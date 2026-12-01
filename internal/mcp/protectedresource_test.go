@@ -90,10 +90,18 @@ func ask(t *testing.T, method, target, token string) answer {
 // how an OAuth client learns where to log in. Without it a client that meets
 // the wall falls back to taking rta's own origin for the authorization
 // server, and the login it starts there goes nowhere.
+//
+// A token that was sent and refused also says so, as RFC 6750 §3.1 has it and
+// as the SDK has answered since 1.9.0, so a client knows to get a new one
+// instead of taking the 401 for a missing login. A request with no token names
+// no error: it asked for nothing that could be wrong.
 func TestEvery401NamesWhereTheResourceMetadataIs(t *testing.T) {
 	addr, _ := startResourceRemote(t, "", nil)
-	want := `Bearer resource_metadata="http://` + addr + `/.well-known/oauth-protected-resource"`
-	for _, token := range []string{"", "tok-wrong-0123456789abcdef"} {
+	metadata := `resource_metadata="http://` + addr + `/.well-known/oauth-protected-resource"`
+	for token, want := range map[string]string{
+		"":                           `Bearer ` + metadata,
+		"tok-wrong-0123456789abcdef": `Bearer error="invalid_token", ` + metadata,
+	} {
 		got := ask(t, http.MethodPost, "http://"+addr+"/", token)
 		if got.status != http.StatusUnauthorized {
 			t.Errorf("token %q: %d, want 401", token, got.status)
