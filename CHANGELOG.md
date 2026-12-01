@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.62.3](https://github.com/this-is-tobi/rta/compare/v0.62.2...v0.62.3) (2026-12-01)
+
+
+### Dependencies
+
+* **deps:** update go modules ([f098a6c](https://github.com/this-is-tobi/rta/commit/f098a6caa58950631e347b0e00586e621c2b5857))
+
 ## [0.62.2](https://github.com/this-is-tobi/rta/compare/v0.62.1...v0.62.2) (2026-11-28)
 
 
