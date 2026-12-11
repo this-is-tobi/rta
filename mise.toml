@@ -18,4 +18,4 @@
 # renovate.json tells it to; TestEveryGoPinNamesTheSameRelease fails a pull
 # request in which any of the four disagrees, whoever moved them.
 [tools]
-go = "1.27.4"
+go = "1.27.5"
