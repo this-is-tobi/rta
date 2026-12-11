@@ -145,9 +145,9 @@ func parseRecipient(spec string) (age.Recipient, string, error) {
 // name sits in the working directory, on a write that names no key at all.
 func parseRecipientLiteral(spec string) (age.Recipient, error) {
 	if strings.HasPrefix(spec, "age1") {
-		return age.ParseX25519Recipient(spec)
+		return age.ParseX25519Recipient(spec) //nolint:staticcheck // age refuses to mix post-quantum recipients with the X25519 and SSH keys a store is locked to
 	}
-	r, err := agessh.ParseRecipient(spec)
+	r, err := agessh.ParseRecipient(spec) //nolint:staticcheck // SSH keys cannot be mixed with post-quantum ones either
 	if err != nil {
 		return nil, fmt.Errorf("not an age or SSH public key: %s", redactedSpec(spec))
 	}
@@ -522,7 +522,9 @@ func generateIdentity(sf plugin.Surface, path string) (spec string, verr *view.E
 		}
 		return "", view.Errorf("kv.identity.exists", "%s already exists", path).WithHint(hint)
 	}
-	id, err := age.GenerateX25519Identity()
+	// X25519, not a post-quantum key: age refuses to mix the two in one store,
+	// so a generated key could no longer join one locked to SSH or X25519 keys.
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // see above
 	if err != nil {
 		return "", view.Errorf("kv.identity.generate", "generating a key: %v", err)
 	}

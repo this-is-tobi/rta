@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"filippo.io/age"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/this-is-tobi/rta/internal/grant"
@@ -297,7 +296,7 @@ func TestCopyAndEditAreNeverTools(t *testing.T) {
 // key never reaches parseRecipient at all.
 func TestInitRecipientCannotBeSuppliedOverMCP(t *testing.T) {
 	setup(t)
-	stray, err := age.GenerateX25519Identity()
+	stray, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +336,7 @@ func TestRekeyRecipientCannotBeSuppliedOverMCP(t *testing.T) {
 	text(t, runInit, map[string]any{"identity": owner}, false)
 	t.Setenv(identityEnv, owner)
 
-	stray, err := age.GenerateX25519Identity()
+	stray, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
