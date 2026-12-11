@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.62.4](https://github.com/this-is-tobi/rta/compare/v0.62.3...v0.62.4) (2026-12-11)
+
+
+### Dependencies
+
+* **deps:** update filippo.io/age to v1.4.0 ([43a3451](https://github.com/this-is-tobi/rta/commit/43a3451024027f054823504f087167b3081ea601))
+* **deps:** update go modules ([71ecbc4](https://github.com/this-is-tobi/rta/commit/71ecbc40a31471ce3693edcfbca36a7964de2e05))
+* **deps:** update go toolchain to v1.27.5 ([7ab06b0](https://github.com/this-is-tobi/rta/commit/7ab06b08ea4f3cac0c8fa3f8abaaa04c4f74bb23))
+* **deps:** update golang.org/x/net to v0.64.0 ([291eae6](https://github.com/this-is-tobi/rta/commit/291eae6c5c8c13d069933748e04f2be469e2a2bb))
+
 ## [0.62.3](https://github.com/this-is-tobi/rta/compare/v0.62.2...v0.62.3) (2026-12-01)
 
 
