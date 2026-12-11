@@ -25,6 +25,12 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// generateX25519Identity is the one place the tests make a key of the kind a
+// store is locked to; age deprecates the call, the format stays supported.
+func generateX25519Identity() (*age.X25519Identity, error) {
+	return age.GenerateX25519Identity() //nolint:staticcheck // see above
+}
+
 // TestMain lowers the passphrase KDF cost for the whole package. The suite
 // encrypts and decrypts hundreds of times and never tests the KDF itself;
 // at age's shipped work factor it would spend minutes doing nothing else.
@@ -1145,11 +1151,11 @@ func TestMultiKeyIdentityFileUsesEveryKeyNotJustTheFirst(t *testing.T) {
 	setup(t)
 	text(t, runSet, map[string]any{"key": "first", "value": "before-migration"}, false)
 
-	decoy, err := age.GenerateX25519Identity()
+	decoy, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	real, err := age.GenerateX25519Identity()
+	real, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1185,7 +1191,7 @@ func TestMultiKeyIdentityFileUsesEveryKeyNotJustTheFirst(t *testing.T) {
 // it belongs in an error message that reaches the terminal, shell history,
 // or a log capturing command output.
 func TestParseRecipientNeverEchoesAPastedPrivateKey(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1225,7 +1231,7 @@ func TestParseRecipientNeverEchoesAPastedPrivateKey(t *testing.T) {
 // beside it: that is what proves this branch ran rather than the sibling
 // lookup one line below it in publicHalf.
 func TestParseRecipientDerivesTheRecipientFromAPathToARawAgeIdentity(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1922,7 +1928,7 @@ func TestUnlockableDoesNotTrustAStaleIdentityEnvVar(t *testing.T) {
 func TestRekeyErrorNamesTheStaleRecipientsFileWhenOnlyThatWriteFails(t *testing.T) {
 	dataDir := setup(t)
 
-	id, err := age.GenerateX25519Identity()
+	id, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -193,7 +193,7 @@ func TestAnOrdinaryFirstWriteStillNeedsNoSetup(t *testing.T) {
 // recipient it opens for.
 func ageKey(t *testing.T, dir, name string) (path, recipient string) {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestANamedRecipientIsNotProofOfHoldingItsKey(t *testing.T) {
 	keys := t.TempDir()
 	victimKey, _ := ageKey(t, keys, "victim")
 	_, colleague := ageKey(t, keys, "colleague")
-	planted, err := age.GenerateX25519Identity()
+	planted, err := generateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
