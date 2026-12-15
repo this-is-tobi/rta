@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.64.1](https://github.com/this-is-tobi/rta/compare/v0.64.0...v0.64.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **plugin:** rta knows all nineteen first-party plugins, and its docs name every one ([34b0a78](https://github.com/this-is-tobi/rta/commit/34b0a7836d7251ca12c18b63e22993f2ca8a29de))
+
 ## [0.64.0](https://github.com/this-is-tobi/rta/compare/v0.63.0...v0.64.0) (2026-12-15)
 
 
