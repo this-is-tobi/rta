@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.63.0](https://github.com/this-is-tobi/rta/compare/v0.62.4...v0.63.0) (2026-12-15)
+
+
+### Features
+
+* **plugins:** configure the kubeconfig files plugins read ([faa9f65](https://github.com/this-is-tobi/rta/commit/faa9f65124902084811cc5c03a0089da59364d66))
+
+
+### Dependencies
+
+* **deps:** update github.com/charmbracelet/x/exp/teatest/v2 to ca85e24 ([7095404](https://github.com/this-is-tobi/rta/commit/7095404bbccf344515cb6321cd09e007fec70735))
+
 ## [0.62.4](https://github.com/this-is-tobi/rta/compare/v0.62.3...v0.62.4) (2026-12-11)
 
 
