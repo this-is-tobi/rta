@@ -76,6 +76,9 @@ func pluginDocView(p plugin.Plugin) (view.View, *view.Error) {
 	if len(p.Needs) > 0 {
 		head += "\nAsks for " + needsLine(p.Needs) + " — granted, or not, with `rta plugin access add " + p.Name + "`.\n"
 	}
+	if len(p.Runs) > 0 {
+		head += "\n" + runsSentence(p.Runs) + "\n"
+	}
 	page := view.Sections{Items: []view.Section{
 		{View: view.Text{Body: head, Markdown: true}},
 		{Title: "Capabilities", View: catalogView(reg.Capabilities())},

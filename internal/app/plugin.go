@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
@@ -517,6 +518,54 @@ func needNames(ns []plugin.Need) string {
 		out[i] = string(n)
 	}
 	return strings.Join(out, ", ")
+}
+
+// programsHere is where each program p declares it runs (plugin.Plugin.Runs)
+// is found on this machine, as one line, and the ones found nowhere.
+//
+// Looked up the way the plugin will start it. exec.Command resolves a bare
+// name on $PATH, which is rta's own — pluginhost hands it through — and
+// takes a name with a separator as the file it names; exec.LookPath is that
+// same rule. A program the operator chose with the declared setting, from
+// the applied section, is looked up in Name's place, so a machine running
+// tofu through terraform's `binary` is not told terraform is missing.
+func programsHere(p plugin.Plugin, section map[string]any) (line string, missing []string) {
+	parts := make([]string, len(p.Runs))
+	for i, r := range p.Runs {
+		name := r.Name
+		if r.Setting != "" {
+			if v, ok := config.SectionValue(section, r.Setting); ok {
+				if s, ok := v.(string); ok && s != "" {
+					name = s
+				}
+			}
+		}
+		where, err := exec.LookPath(name)
+		if err != nil {
+			parts[i] = name + " (not found)"
+			missing = append(missing, name)
+			continue
+		}
+		parts[i] = name + " (" + where + ")"
+	}
+	return strings.Join(parts, ", "), missing
+}
+
+// runsSentence is Plugin.Runs as the README says it, for a reader on another
+// machine: what to install, and which setting chooses another program.
+func runsSentence(runs []plugin.Program) string {
+	names := make([]string, len(runs))
+	for i, r := range runs {
+		names[i] = "`" + r.Name + "`"
+		if r.Setting != "" {
+			names[i] += " (or the program the `" + r.Setting + "` setting names)"
+		}
+	}
+	it := "it is"
+	if len(runs) > 1 {
+		it = "each is"
+	}
+	return "Runs " + format.And(names) + ", looked up on $PATH: `rta doctor` says whether " + it + " found."
 }
 
 func containsArg(args []string, want string) bool { return slices.Contains(args, want) }
@@ -1306,6 +1355,10 @@ func devReport(reg *registry.Registry, c *pluginhost.Client) view.View {
 		pairs = append(pairs, view.Pair{Key: "credentials",
 			Value: needNames(p.Needs) + " — readable here because you compiled it. " +
 				"Installed, it needs `rta plugin access add " + p.Name + "`"})
+	}
+	if len(p.Runs) > 0 {
+		line, _ := programsHere(p, pluginConfig.For(p.Name))
+		pairs = append(pairs, view.Pair{Key: "runs", Value: line})
 	}
 	if p.Version != "" {
 		pairs = append(pairs, view.Pair{Key: "version", Value: p.Version})

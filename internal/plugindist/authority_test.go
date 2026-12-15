@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/plugintrust"
@@ -204,6 +205,24 @@ func TestTheDeclarationDiffNamesCredentialNeeds(t *testing.T) {
 		if diff[i] != want[i] {
 			t.Errorf("diff[%d] = %q, want %q", i, diff[i], want[i])
 		}
+	}
+}
+
+// A program the new artifact declares is news for the operator and nothing
+// for the gate: the old artifact could already start it without saying so,
+// so holding the upgrade would gate the declaration, not the authority.
+func TestADeclaredProgramIsListedNotHeld(t *testing.T) {
+	caps := []plugin.Capability{{ID: "pg.query", Safety: plugin.Read}}
+	old := plugin.Plugin{Name: "pg", Capabilities: caps, Runs: []plugin.Program{{Name: "psql"}}}
+	next := plugin.Plugin{Name: "pg", Capabilities: caps,
+		Runs: []plugin.Program{{Name: "pg_restore"}, {Name: "pg_dump"}}}
+
+	want := []string{"+ runs pg_dump", "+ runs pg_restore", "- runs psql"}
+	if diff := declarationDiff(old, next); !slices.Equal(diff, want) {
+		t.Errorf("diff = %q, want %q", diff, want)
+	}
+	if held := widenings(old, next); len(held) != 0 {
+		t.Errorf("a declared program was held as a widening: %q", held)
 	}
 }
 

@@ -496,6 +496,9 @@ func PluginToProto(p plugin.Plugin) *rtav1.Plugin {
 		Capabilities: mapSlice(p.Capabilities, CapabilityToProto),
 		Needs:        mapSlice(p.Needs, func(n plugin.Need) string { return string(n) }),
 		Renamed:      maps.Clone(p.Renamed),
+		Runs: mapSlice(p.Runs, func(r plugin.Program) *rtav1.Program {
+			return &rtav1.Program{Name: r.Name, Setting: r.Setting}
+		}),
 	}
 }
 
@@ -525,5 +528,8 @@ func PluginFromProto(p *rtav1.Plugin) (plugin.Plugin, map[string][]string) {
 		// should be told, not one the codec should tidy away.
 		Needs:   mapSlice(p.GetNeeds(), func(n string) plugin.Need { return plugin.Need(n) }),
 		Renamed: maps.Clone(p.GetRenamed()),
+		Runs: mapSlice(p.GetRuns(), func(r *rtav1.Program) plugin.Program {
+			return plugin.Program{Name: r.GetName(), Setting: r.GetSetting()}
+		}),
 	}, unknown
 }

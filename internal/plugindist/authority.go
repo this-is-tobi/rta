@@ -26,8 +26,8 @@ type declChange struct {
 // declarationDiff lists what changed between two declarations, in the
 // dimensions an authorization hangs off: each capability's safety class and
 // grant, whether it reveals a value a masked view withholds, who it is offered
-// to (an agent at all, a remote caller), and the credential locations the
-// plugin asks to read. A capability changing safety class,
+// to (an agent at all, a remote caller), the credential locations the
+// plugin asks to read, and the programs it says it runs. A capability changing safety class,
 // or a destructive one appearing, is the supply-chain event that matters —
 // and precisely what a signature does not tell you.
 func declarationDiff(old, next plugin.Plugin) []string {
@@ -166,14 +166,35 @@ func declarationChanges(old, next plugin.Plugin) []declChange {
 		removed = append(removed, declChange{line: "- asks to read " + string(n)})
 	}
 
-	// Capabilities, then needs, then everything that went away — grouped
-	// rather than sorted as one list so the axis an operator is scanning for
-	// stays together, and removals last because they are the only lines that
-	// never need a decision.
+	ran := map[string]bool{}
+	for _, r := range old.Runs {
+		ran[r.Name] = true
+	}
+	var runs []declChange
+	for _, r := range next.Runs {
+		if ran[r.Name] {
+			delete(ran, r.Name)
+			continue
+		}
+		// Listed, never held. A declared program is a statement and not a
+		// permission (plugin.Plugin.Runs): the old artifact could already
+		// start it, undeclared, so holding the upgrade for it would gate the
+		// honesty and not the authority.
+		runs = append(runs, declChange{line: "+ runs " + r.Name})
+	}
+	for name := range ran {
+		removed = append(removed, declChange{line: "- runs " + name})
+	}
+
+	// Capabilities, then needs, then programs, then everything that went
+	// away — grouped rather than sorted as one list so the axis an operator
+	// is scanning for stays together, and removals last because they are the
+	// only lines that never need a decision.
 	sortChanges(caps)
 	sortChanges(needs)
+	sortChanges(runs)
 	sortChanges(removed)
-	return slices.Concat(caps, needs, removed)
+	return slices.Concat(caps, needs, runs, removed)
 }
 
 func sortChanges(cs []declChange) {

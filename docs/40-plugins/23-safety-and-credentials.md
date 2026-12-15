@@ -56,6 +56,24 @@ Ask for the least you need. Every location you declare is one the operator has t
 
 `rta explain <capability>` prints the exact flag an operator would need. So does `rta plugin dev`, in its `Agents` column, which is the fastest way to check you classified something the way you meant to.
 
+## If your plugin runs another program
+
+A plugin that starts `kubectl`, `pg_dump` or `pandoc` works only where that program is installed. Say so in the declaration, once:
+
+```go
+plugin.Plugin{
+    Name: "tf",
+    Runs: []plugin.Program{{Name: "terraform", Setting: "binary"}},
+    ...
+}
+```
+
+`Name` is the bare name `$PATH` finds it by, never a path. `Setting` is optional: it names the config key of the input that lets the operator run another program in its place, here `tofu` or a full path. That input must be `Local` and read from config, and registration refuses the declaration otherwise: which program runs on this machine is the operator's choice, never an agent's.
+
+The declaration reaches the plugin's README ("Runs `terraform` (or the program the `binary` setting names)…"), the report `rta plugin install` prints and the one `rta plugin dev` prints, each looking the program up on this machine, and `rta doctor`, which warns about a program it cannot find. An upgrade that starts running a new program lists it among the declaration's changes.
+
+It is a statement, not a fence. Nothing holds your plugin to the programs it declares, and `confine: strict` still lets it execute what the system directories and `$PATH` hold, since a program needs its loader and libraries from the same places. So `Runs` grants nothing, and the operator approves nothing for it.
+
 ## A credential goes to the host it was configured for
 
 A plugin that talks to a service over HTTP sends its credential with every request, and Go's `http.Client` follows a redirect unless told otherwise. On one that leaves the host it drops `Authorization` and cookies and sends every other header on, `X-Vault-Token`, an `api-key` or a `PRIVATE-TOKEN` included, to whatever host the answer names. A 301, 302 or 303 answering a write sends it again as a `GET` without its body, which your handler then reads as a write that succeeded. A [`plugin.Service`](./21-declaring-inputs.md#a-connection-declared-once)'s `HTTPClient(req)` is built with the SDK's policy, and its `Refusal(req, err)` words a redirect it refused; give a client of your own the same policy:

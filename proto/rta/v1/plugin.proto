@@ -445,6 +445,20 @@ message Plugin {
   // withheld like one stating any key nothing reads. Added, so a plugin
   // compiled before it sends nothing and is answered as before.
   map<string, string> renamed = 6;
+  // Programs this plugin starts, for what a person is told before a call
+  // fails for want of one. A statement, never a fence: nothing holds a plugin
+  // to it, so it grants and withholds nothing. Added, so a plugin compiled
+  // before it sends nothing and is shown as running nothing.
+  repeated Program runs = 7;
+}
+
+// Program is one program a plugin starts.
+message Program {
+  // The name $PATH finds it by, with no directory.
+  string name = 1;
+  // The config key of the Local input that names a program to run in its
+  // place, or empty.
+  string setting = 2;
 }
 
 message DescribeRequest {}

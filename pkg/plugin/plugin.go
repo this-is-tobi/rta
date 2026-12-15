@@ -1021,6 +1021,22 @@ type Plugin struct {
 	// file, which is the honest outcome and the one that tells the operator
 	// what to grant.
 	Needs []Need
+	// Runs is the programs this plugin starts: kubectl, pg_dump, pandoc.
+	//
+	// A plugin that shells out works only where that program is installed,
+	// and until this field a person found that out from the error of a call
+	// that failed, or from a sentence deep in one capability's description.
+	// Declared once here, the same fact reaches the plugin's README, the
+	// install report, `rta plugin dev` and `rta doctor`, which looks each
+	// program up on the $PATH the plugin is started with.
+	//
+	// **A statement, never a fence.** Nothing holds a plugin to the programs
+	// it declares: it is a process of its own, and even `confine: strict`
+	// lets it execute what the system directories and $PATH hold, because a
+	// program needs its libraries and loader from the same places. So unlike
+	// a Need it grants nothing and withholds nothing, and an upgrade that
+	// adds one is listed as a change, not held as a widening.
+	Runs []Program
 	// Renamed maps a config key this plugin no longer reads to the key that
 	// replaced it, for what an operator is told about a file still stating
 	// the old one: "pg reads `tls` in its place", rather than "nothing in pg
@@ -1046,6 +1062,26 @@ func (p Plugin) Capability(id string) Capability {
 		}
 	}
 	return Capability{}
+}
+
+// Program is one program a plugin starts (Plugin.Runs).
+type Program struct {
+	// Name is the program as it is looked up on $PATH, bare: `pg_dump`, never
+	// `/usr/bin/pg_dump`. Where it lives is the machine's business, and a
+	// path in a declaration would be the author's machine described to
+	// everybody else's.
+	Name string
+	// Setting is the config key of the input that names a program to run in
+	// Name's place — terraform's `binary`, which may say `tofu`, or convert's
+	// `pandoc`, which may give a path. Empty when the program is always Name.
+	//
+	// The input must be Local and read from config: the program a plugin
+	// runs is the operator's choice, and one an agent could name would be a
+	// remote caller choosing what executes on this machine. Registration
+	// refuses a Setting that is not such an input, so the README sentence
+	// "or the program the `binary` setting names" is never a promise about
+	// a key nothing reads.
+	Setting string
 }
 
 // Need names one credential location a plugin may ask to read.

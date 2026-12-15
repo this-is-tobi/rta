@@ -1957,3 +1957,65 @@ func TestPluginTrustSaysItLoadsOnlyIfTheNamespaceIsTheFilesName(t *testing.T) {
 		t.Errorf("trust promises the load without the condition: %q", out)
 	}
 }
+
+// A plugin that shells out says so once, in its declaration, and each surface
+// that tells a person before a call fails reads that one fact: the README a
+// stranger reads, and — looked up on this machine, on $PATH or at the program
+// the operator named in the declared setting — the dev report and doctor.
+func TestADeclaredProgramIsNamedAndLookedUpWhereItWillRun(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"pg_dump", "tofu"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+
+	p := plugin.Plugin{
+		Name: "acme", Summary: "acme things",
+		Runs: []plugin.Program{{Name: "pg_dump"}, {Name: "terraform", Setting: "binary"}},
+		Capabilities: []plugin.Capability{{
+			ID: "acme.get", Summary: "one acme thing", Safety: plugin.Read,
+			Inputs: []plugin.Field{{Name: "binary", Type: plugin.String, Help: "the program",
+				Local: true, Config: "binary", Default: "terraform"}},
+			Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil },
+		}},
+	}
+
+	page, verr := pluginDocView(p)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	head := page.(view.Sections).Items[0].View.(view.Text).Body
+	want := "Runs `pg_dump` and `terraform` (or the program the `binary` setting names), " +
+		"looked up on $PATH: `rta doctor` says whether each is found."
+	if !strings.Contains(head, want) {
+		t.Errorf("the README head does not name the programs:\n%s", head)
+	}
+
+	line, missing := programsHere(p, nil)
+	if wantLine := "pg_dump (" + filepath.Join(dir, "pg_dump") + "), terraform (not found)"; line != wantLine {
+		t.Errorf("programsHere = %q, want %q", line, wantLine)
+	}
+	if !slices.Equal(missing, []string{"terraform"}) {
+		t.Errorf("missing = %q, want terraform", missing)
+	}
+	// The operator's choice is what runs, so it is what is looked up: a
+	// machine on tofu is not told terraform is missing.
+	if _, missing := programsHere(p, map[string]any{"binary": "tofu"}); len(missing) != 0 {
+		t.Errorf("the configured program was not the one looked up: missing %q", missing)
+	}
+
+	reg := registry.New()
+	if err := reg.RegisterFrom(p, registry.Origin{Path: "/usr/local/bin/rta-plugin-acme", Digest: "sha256:acme"}); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := cli.Render(&buf, devReport(reg, &pluginhost.Client{Declared: p}),
+		cli.Options{Format: cli.Pretty, NoColor: true, Width: 200}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "terraform (not found)") {
+		t.Errorf("the dev report does not say which program is missing:\n%s", buf.String())
+	}
+}
