@@ -107,7 +107,7 @@ This is the shape of every answer a plugin gives. [Declaring inputs](./21-declar
 
 ## Worked examples, in the order worth reading them
 
-Twelve first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins), and they are not a showcase — they are the proof the contract works, written against the same public SDK you have, from the same released rta. Every one is a separate module that cannot reach into rta's internals, so anything they do, you can do.
+Nineteen first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins), and they are not a showcase — they are the proof the contract works, written against the same public SDK you have, from the same released rta. Every one is a separate module that cannot reach into rta's internals, so anything they do, you can do.
 
 Read them in this order and each one adds exactly one idea:
 
@@ -126,6 +126,13 @@ Read them in this order and each one adds exactly one idea:
 | [`docker`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/docker) | A local daemon socket rather than a network endpoint |
 | [`redis`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/redis) | Speaking a wire protocol in-package when the client library would triple the binary |
 | [`keycloak`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/keycloak) | A plugin whose whole reason to exist is an audit: `pkg/findings` from a plugin, a representation decoded into a shape that has no field for the secret it carries, and a credential exchanged for a five-minute token on every call |
+| [`github`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/github) | A hosted API with an hourly budget: every capability kept off the automatic dashboard, a redirect followed only where the token already goes |
+| [`gitlab`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/gitlab) | A self-managed instance as the default case: nested group paths as one encoded segment, and a redirect followed only where the token already goes |
+| [`openstack`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/openstack) | A service catalog as the source of every address, and credentials taken as settings rather than read out of a file holding every cloud's |
+| [`terraform`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/terraform) | A reveal built for piping: one output's raw value behind a grant naming it, and a plan gated for what it runs rather than what it changes |
+| [`archive`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/archive) | A plugin that writes where an agent asks: paths rta judges against the MCP roots, a destination opened as an `os.Root`, and bounds only the operator can raise |
+| [`convert`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/convert) | Shelling out to a tool that parses untrusted input: every argument the plugin's own, the document on standard input, an empty environment, and bounds the tool cannot outgrow |
+| [`pdf`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/pdf) | The other answer to the same risk: a native parser of untrusted input compiled to WebAssembly and run inside the plugin, with no file system, a memory cap, a stop that reaches inside the parser and an instance per call |
 
 `rta plugin new <name>` scaffolds one that builds, passes its conformance suite and runs, so none of these is where you start — they are where you look when your plugin needs the thing they already do.
 

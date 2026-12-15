@@ -34,7 +34,9 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **CNPG** — CloudNativePG, the PostgreSQL operator for Kubernetes that the `cnpg` plugin reads.
 - **CWE** — Common Weakness Enumeration, the numbered weaknesses (`CWE-250`) an `rta audit` finding cites beside its OWASP category.
 - **DSN** — data source name, a database's connection string; a profile spells the same thing as separate `set:` keys.
+- **EPUB** — the e-book format, a zip of web pages; the `convert` plugin reads one as Markdown and writes one, through pandoc.
 - **gRPC** — the remote procedure call protocol a plugin serves its declaration over.
+- **HTML** — the markup a web page is written in; `convert` reads it as Markdown and writes it from Markdown.
 - **ISO** — the International Organization for Standardization; ISO 8601 is how a table's time with no zone is valued in `-o json`, `2026-10-31T14:02:05`, and a date, `2026-10-31`.
 - **JSONC** — JSON with comments, the format VS Code's `mcp.json` is written in, which is why rta prints its block instead of editing the file.
 - **JWK** — JSON Web Key, a key written as JSON; `rta codec jwk` reads one and says its type, size and thumbprint, and whether it is private.
@@ -43,6 +45,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **OIDC** — OpenID Connect; an HTTP-hosted server can require a token from an identity provider. [OIDC](../30-boundary/70-oidc.md)
 - **OSV** — the open vulnerability database `rta audit deps` asks.
 - **OWASP** — the Open Worldwide Application Security Project, whose Top 10 categories (`A01:2025`) an `rta audit` finding cites.
+- **PDF** — Portable Document Format; the `pdf` plugin reads a PDF's text and rearranges its pages, with the parser run in a WebAssembly sandbox. [Using plugins](../40-plugins/10-plugins.md)
 - **RBAC** — role-based access control; in Kubernetes, what decides who may read which resource, and what rta's `kube` plugin leaves to the cluster. [Kubernetes](../30-boundary/80-kubernetes.md)
 - **RESP** — the REdis Serialization Protocol; the `redis` plugin speaks it itself rather than linking a client library.
 - **REST** — the style of HTTP API that names a thing by its URL and acts on it with `GET`, `POST`, `PUT` and `DELETE`; `rta http` is a client for one.
