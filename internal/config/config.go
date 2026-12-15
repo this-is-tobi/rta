@@ -28,6 +28,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/shellquote"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -245,8 +246,21 @@ type Config struct {
 	//
 	// A layer can set it and none can unset it: a file that does not state
 	// it leaves what another states, and strict is the only word it takes.
-	Confine   string    `yaml:"confine,omitempty" json:"confine,omitempty"`
-	Dashboard Dashboard `yaml:"dashboard,omitempty" json:"dashboard,omitempty"`
+	Confine string `yaml:"confine,omitempty" json:"confine,omitempty"`
+	// Kubeconfig is the kubeconfig files a plugin granted the kubeconfig need
+	// reads, merged in this order as KUBECONFIG merges them. Unset, it reads
+	// what $KUBECONFIG names where rta was started, and kubectl's own
+	// ~/.kube/config when that is unset too (pluginhost.KubeconfigFiles).
+	//
+	// A key of rta's rather than an environment variable crossing on its own:
+	// the plugin environment is an allowlist (pluginhost.allowedEnv), and a
+	// server an agent starts inherits whatever shell started the agent, so the
+	// cluster a plugin reaches was decided by whichever terminal it happened
+	// to be. Only a file somebody named can set it (TrustedKubeconfig): a
+	// kubeconfig runs the exec credential helper it names, so one chosen by a
+	// working directory's .rta.yaml is a program chosen by that directory.
+	Kubeconfig []string  `yaml:"kubeconfig,omitempty" json:"kubeconfig,omitempty"`
+	Dashboard  Dashboard `yaml:"dashboard,omitempty" json:"dashboard,omitempty"`
 	// Plugins holds each plugin's own settings, so an operator states a
 	// connection once instead of retyping it on every invocation.
 	//
@@ -361,6 +375,22 @@ func (c Config) StrictConfinement() (bool, *view.Error) {
 	return false, view.Errorf("config.confine", "confine: %q in %s is not a confinement rta knows",
 		c.Confine, Where("confine", "")).
 		WithHint("confine takes " + ConfineStrict + " — or remove the key, and plugins are confined as the platform confines them")
+}
+
+// TrustedKubeconfig is the kubeconfig: key with a leading ~ expanded, and
+// nothing when the file is the working-directory fallback rather than one
+// somebody named (Config.Kubeconfig says why).
+func (c Config) TrustedKubeconfig() []string {
+	if !c.trusted {
+		return nil
+	}
+	out := make([]string, 0, len(c.Kubeconfig))
+	for _, p := range c.Kubeconfig {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, plugin.ExpandHome(p))
+		}
+	}
+	return out
 }
 
 // TrustedDashboard is the arrangement to actually draw: the stated one when

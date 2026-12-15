@@ -136,6 +136,7 @@ func withEnvironment(cfg Config) Config {
 // fails that test rather than sharing.
 func (c Config) clone() Config {
 	out := c
+	out.Kubeconfig = slices.Clone(c.Kubeconfig)
 	out.Dashboard = c.Dashboard.clone()
 	if c.Plugins != nil {
 		out.Plugins = make(map[string]map[string]any, len(c.Plugins))

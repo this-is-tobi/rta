@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"strconv"
 	"strings"
 
@@ -46,7 +47,7 @@ type configKey struct {
 func settingKeys(reg *registry.Registry) []configKey {
 	slots := theme.Fields()
 	keys := make([]configKey, 0, 5+len(slots))
-	keys = append(keys, outputKey(), confineKey(), widthKey(), heightKey(), refreshKey(),
+	keys = append(keys, outputKey(), confineKey(), kubeconfigKey(), widthKey(), heightKey(), refreshKey(),
 		capabilityListKey(reg, "dashboard.hidden", "tiles to leave off the screen",
 			"nothing is hidden",
 			func(c *config.Config) *[]string { return &c.Dashboard.Hidden }),
@@ -84,6 +85,42 @@ func confineKey() configKey {
 		drop: func(c *config.Config) bool {
 			had := c.Confine != ""
 			c.Confine = ""
+			return had
+		},
+	}
+}
+
+// kubeconfigKey is `kubeconfig`, the files a plugin granted the kubeconfig
+// need reads (config.Config.Kubeconfig). Each value is one file, as a
+// KUBECONFIG list holds them, and a value holding the list separator is
+// refused rather than split: a path with a colon in it is a file name, and a
+// list typed as one value is two files the operator meant to name apart.
+func kubeconfigKey() configKey {
+	return configKey{
+		Name: "kubeconfig", Help: "the kubeconfig files plugins read, merged in order as KUBECONFIG merges them",
+		Default: "$KUBECONFIG where rta was started, then ~/.kube/config", Example: "~/.kube/work.yaml",
+		parse: func(values []string) (any, *view.Error) {
+			out := make([]string, 0, len(values))
+			for _, v := range values {
+				v = strings.TrimSpace(v)
+				switch {
+				case v == "":
+					return nil, view.Errorf("core.config.set.kubeconfig", "an empty kubeconfig path names no file").
+						WithHint("`rta config unset kubeconfig` goes back to $KUBECONFIG and ~/.kube/config")
+				case strings.ContainsRune(v, os.PathListSeparator):
+					return nil, view.Errorf("core.config.set.kubeconfig", "%q is a list, and kubeconfig takes one file per value", v).
+						WithHint("name the files apart: `rta config set kubeconfig " +
+							strings.ReplaceAll(v, string(os.PathListSeparator), " ") + "`")
+				}
+				out = append(out, v)
+			}
+			return out, nil
+		},
+		read:  func(c config.Config) (any, bool) { return c.Kubeconfig, len(c.Kubeconfig) > 0 },
+		write: func(c *config.Config, v any) { c.Kubeconfig = v.([]string) },
+		drop: func(c *config.Config) bool {
+			had := len(c.Kubeconfig) > 0
+			c.Kubeconfig = nil
 			return had
 		},
 	}

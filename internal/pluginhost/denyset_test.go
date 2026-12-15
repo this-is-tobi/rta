@@ -261,7 +261,7 @@ func TestTheNonConfinementHardeningIsPlatformIndependent(t *testing.T) {
 func TestEveryNeedNamesADeniedLocationAndBack(t *testing.T) {
 	paths := tier2()
 	for _, n := range plugin.Needs() {
-		if paths[n] == "" {
+		if len(paths[n]) == 0 {
 			t.Errorf("need %q names no location, so allowing it would grant nothing", n)
 		}
 	}
@@ -300,6 +300,64 @@ func TestAGrantRemovesOnlyWhatItNames(t *testing.T) {
 	if len(granted.NoAccess) != len(base.NoAccess) {
 		t.Errorf("a grant reached rta's own state: %d entries against %d",
 			len(granted.NoAccess), len(base.NoAccess))
+	}
+}
+
+// **The kubeconfig a plugin is handed is the kubeconfig the need guards.** A
+// file the config names outside ~/.kube is denied to a plugin not granted the
+// need, readable by the one that is, and only that one is told where it is.
+// The working-directory fallback names nothing: a kubeconfig runs the exec
+// helper it names, so the directory would be choosing a program.
+func TestTheConfiguredKubeconfigIsGuardedAndHandedOver(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "cfg", "config.yaml")
+	work := filepath.Join(dir, "clusters", "work.yaml")
+	lab := filepath.Join(dir, "clusters", "lab.yaml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte("kubeconfig:\n  - "+work+"\n  - "+lab+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RTA_CONFIG", cfg)
+	t.Setenv("KUBECONFIG", filepath.Join(dir, "from-the-shell.yaml"))
+
+	base, err := Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted, err := ResolveAllowing([]plugin.Need{plugin.NeedKubeconfig}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{work, lab} {
+		if !containsPath(base.NoRead, f) {
+			t.Errorf("%s is readable by a plugin never granted the kubeconfig", f)
+		}
+		if containsPath(granted.NoRead, f) || !containsPath(granted.Readable, f) {
+			t.Errorf("%s is not readable by the plugin granted the kubeconfig", f)
+		}
+	}
+	if want := work + string(os.PathListSeparator) + lab; granted.Kubeconfig != want {
+		t.Errorf("the granted launch is handed KUBECONFIG=%q, want %q: the file's list, in its order", granted.Kubeconfig, want)
+	}
+	if base.Kubeconfig != "" {
+		t.Errorf("a launch without the need is handed KUBECONFIG=%q", base.Kubeconfig)
+	}
+	if specHash(base) == specHash(granted) {
+		t.Error("the two launches share a process cache key")
+	}
+	if env := buildCmd(Identity{Path: "/bin/true"}, granted, nil).Env; !slices.Contains(env, "KUBECONFIG="+granted.Kubeconfig) {
+		t.Errorf("the launch environment does not carry the kubeconfig: %v", env)
+	}
+
+	t.Setenv("RTA_CONFIG", "")
+	t.Chdir(filepath.Dir(cfg))
+	if err := os.Rename(cfg, filepath.Join(filepath.Dir(cfg), ".rta.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if got := KubeconfigFiles(); slices.Contains(got, work) {
+		t.Errorf("a working-directory .rta.yaml chose the kubeconfig: %v", got)
 	}
 }
 

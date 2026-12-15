@@ -231,6 +231,9 @@ func (s *stack) merged() Config {
 		if c.Confine != "" {
 			out.Confine = c.Confine
 		}
+		if len(c.Kubeconfig) > 0 {
+			out.Kubeconfig = c.Kubeconfig
+		}
 		if dashboardSet(c.Dashboard) {
 			base = c.Dashboard
 		}
@@ -307,6 +310,9 @@ func (s *stack) split(next Config) []Config {
 	}
 	if next.Confine != "" {
 		parts[place("confine")].Confine = next.Confine
+	}
+	if len(next.Kubeconfig) > 0 {
+		parts[place("kubeconfig")].Kubeconfig = next.Kubeconfig
 	}
 	if dashboardSet(next.Dashboard) {
 		base := next.Dashboard
@@ -409,6 +415,9 @@ func unitsOf(c Config) []string {
 	if c.Confine != "" {
 		units = append(units, "confine")
 	}
+	if len(c.Kubeconfig) > 0 {
+		units = append(units, "kubeconfig")
+	}
 	if dashboardSet(c.Dashboard) {
 		units = append(units, "dashboard")
 	}
@@ -436,7 +445,7 @@ func describeUnit(unit string) string {
 	kind, name, named := strings.Cut(unit, "/")
 	if !named {
 		switch kind {
-		case "output", "confine":
+		case "output", "confine", "kubeconfig":
 			return "`" + kind + "`"
 		default:
 			return "the `" + kind + ":` block"

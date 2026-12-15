@@ -80,7 +80,14 @@ func tier1() []string {
 // left out of that plugin's profile. Everything ungranted is denied exactly
 // as before, so the default is unchanged and the exception is something
 // somebody said out loud.
-func tier2() map[plugin.Need]string {
+//
+// A need may name more than one location, and NeedKubeconfig is the one that
+// does: ~/.kube, and the files KubeconfigFiles names wherever they are. A
+// kubeconfig kept at ~/work/clusters.yaml was readable by every plugin while
+// ~/.kube was denied, and unreadable under strict by the plugin granted it —
+// both backwards — so the files the need hands a plugin are the files the need
+// denies everyone else.
+func tier2() map[plugin.Need][]string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
@@ -97,11 +104,39 @@ func tier2() map[plugin.Need]string {
 		plugin.NeedPyPI:       ".pypirc",
 		plugin.NeedGitCreds:   ".git-credentials",
 	}
-	out := make(map[plugin.Need]string, len(rel))
+	out := make(map[plugin.Need][]string, len(rel))
 	for need, r := range rel {
-		out[need] = filepath.Join(home, r)
+		out[need] = []string{filepath.Join(home, r)}
 	}
+	out[plugin.NeedKubeconfig] = append(out[plugin.NeedKubeconfig], KubeconfigFiles()...)
 	return out
+}
+
+// KubeconfigFiles is the kubeconfig a plugin granted NeedKubeconfig reads: the
+// files the config's kubeconfig: key names, or else those $KUBECONFIG names
+// where rta was started, or else nothing, which leaves kubectl to its own
+// ~/.kube/config. Absolute paths only: a relative one would be read against
+// whatever directory the plugin was started from, which is not a place the
+// operator chose.
+//
+// A config that does not load answers as though the key were unset: that file
+// is refused loudly everywhere else, and what it costs here is the environment's
+// kubeconfig instead of the file's — the operator's own either way.
+func KubeconfigFiles() []string {
+	var files []string
+	if cfg, err := config.Load(); err == nil {
+		files = cfg.TrustedKubeconfig()
+	}
+	if len(files) == 0 {
+		files = filepath.SplitList(os.Getenv("KUBECONFIG"))
+	}
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		if f = plugin.ExpandHome(strings.TrimSpace(f)); filepath.IsAbs(f) {
+			out = append(out, filepath.Clean(f))
+		}
+	}
+	return dedupe(out)
 }
 
 // asNeeds converts a stored grant to the closed set.
@@ -136,9 +171,9 @@ func declaredOnly(stored []string, declared []plugin.Need) []plugin.Need {
 	return out
 }
 
-// Tier2Path is the location a need names, for a caller that has to say which
-// file an operator is about to allow.
-func Tier2Path(n plugin.Need) string { return tier2()[n] }
+// Tier2Path is the locations a need names, for a caller that has to say which
+// files an operator is about to allow.
+func Tier2Path(n plugin.Need) string { return strings.Join(tier2()[n], ", ") }
 
 // DenySet is the resolved policy for this machine, so that a caller — `rta
 // doctor`, a test, the profile builder — reads one value rather than
@@ -214,6 +249,12 @@ type DenySet struct {
 	// rta's own and of the credential locations this artifact was not given
 	// lies inside one is carved out of it, as it is out of /etc.
 	Named []string
+	// Kubeconfig is the KUBECONFIG a launch is given: KubeconfigFiles joined
+	// as the variable lists them, for an artifact granted NeedKubeconfig, and
+	// empty for every other, which is not handed the variable at all. Its files
+	// are on NoRead for those, so the name would only point at what they may
+	// not open.
+	Kubeconfig string
 }
 
 // Resolve builds the deny set for this machine.
@@ -284,14 +325,16 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	// test and not a comment.
 	paths := tier2()
 	for _, need := range plugin.Needs() {
-		p := paths[need]
-		switch {
-		case p == "":
-		case allowed[need]:
-			d.Readable = append(d.Readable, withTarget(p)...)
-		default:
-			d.NoRead = append(d.NoRead, withTarget(p)...)
+		for _, p := range paths[need] {
+			if allowed[need] {
+				d.Readable = append(d.Readable, withTarget(p)...)
+			} else {
+				d.NoRead = append(d.NoRead, withTarget(p)...)
+			}
 		}
+	}
+	if allowed[plugin.NeedKubeconfig] {
+		d.Kubeconfig = strings.Join(KubeconfigFiles(), string(os.PathListSeparator))
 	}
 	// Held to CheckPath at every launch, and not only on the day it was named:
 	// a path is where it leads now, and one swapped for a link to the home

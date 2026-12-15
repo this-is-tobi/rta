@@ -33,6 +33,10 @@ func TestMain(m *testing.M) {
 	// Resolve reads whether plugins are confined strictly, so the tests read
 	// a configuration of their own and not the machine's.
 	os.Setenv("RTA_CONFIG", dir+"/config.yaml")
+	// And the kubeconfig the need names beside ~/.kube is the shell's
+	// KUBECONFIG when the file names none: a runner or a terminal that
+	// exports one would otherwise move the locations every test counts.
+	os.Unsetenv("KUBECONFIG")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

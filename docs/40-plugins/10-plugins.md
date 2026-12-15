@@ -152,6 +152,17 @@ rta plugin access rm cnpg              # take it back
 
 This is deliberately a second decision, separate from `rta plugin trust`. Letting an artifact run and letting it read your cluster credentials are different questions, and an answer to the first must not stand in for the second. Both attach to the artifact's digest, so **rebuilding a plugin asks again** — for the credential grant exactly as for trust, and for the same reason. Upgrading one asks again for the credential grant alone: installing the new build approves it to run, and its receipt names what the old build could read, with the command that gives it back ([what an upgrade leaves behind](./12-indexes-and-upgrades.md#what-an-upgrade-leaves-behind)).
 
+#### A kubeconfig somewhere else
+
+`kubeconfig` is `~/.kube` and whichever kubeconfig files you keep elsewhere, so the files a plugin granted it reads are the files every other plugin is denied. rta looks for them in its config first, then in `$KUBECONFIG` where rta was started, and leaves kubectl to its own `~/.kube/config` when neither names any:
+
+```bash
+rta config set kubeconfig ~/clusters/work.yaml ~/clusters/lab.yaml   # merged in this order, as KUBECONFIG merges them
+rta config unset kubeconfig                                          # back to $KUBECONFIG, then ~/.kube/config
+```
+
+A plugin granted the need is started with `KUBECONFIG` set to that list, and one that is not is never told it. Prefer the key to the variable for `rta mcp serve`: a server an agent starts inherits whatever shell started the agent, while the key says the same thing wherever it runs. A working directory's `.rta.yaml` cannot set it, since a kubeconfig runs the credential helper it names. A new list reaches a plugin process the next time one starts.
+
 You can only give a plugin what its artifact asked for. A location a plugin never declared is access nobody requested, so there is no way to hand it over — and a record that names one anyway, written by anything but `rta plugin access add`, opens nothing.
 
 A plugin whose need is not granted still runs. It fails at the call that wanted the file, which is the honest outcome — and `rta doctor` names it as a decision rather than leaving you to read someone else's "operation not permitted":
