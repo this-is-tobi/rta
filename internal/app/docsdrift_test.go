@@ -360,29 +360,42 @@ func namesCapability(prose, id string, wholeNamespace bool) bool {
 	return false
 }
 
-// The installation page quotes `rta doctor`, whose first row states the same
-// two numbers as the sentence the test above holds. It was left out of that
-// test and drifted on its own, reading 18 and 115 after the sentence it
-// sits under had moved on — the first command the page tells a new reader to
-// run, disagreeing with the page.
-func TestTheInstallationPageQuotesDoctorsCounts(t *testing.T) {
+// Two samples quote the built-in counts the way rta prints them, and each
+// drifted on its own once a test held the README's sentence and not them. The
+// installation page quotes `rta doctor`, and read 18 and 115 after the
+// sentence it sits under had moved on — the first command the page tells a new
+// reader to run, disagreeing with the page. The TUI chapter quotes the search
+// line across the top of the dashboard, which counts the same registry, and
+// read 131 capabilities four capabilities later, beside an installation page
+// this test already kept right.
+func TestTheSamplesQuoteTheRegistrysCounts(t *testing.T) {
 	reg, err := NewRegistry()
 	if err != nil {
 		t.Fatalf("building the built-in registry: %v", err)
 	}
-	const rel = "docs/10-getting-started/10-installation.md"
-	body := readDoc(t, repoRoot(t), rel)
-	m := regexp.MustCompile(`capabilities\s+ok\s+(\d+) plugins, (\d+) capabilities`).FindStringSubmatch(body)
-	if m == nil {
-		t.Fatalf("%s no longer quotes doctor's capabilities row; if the sample moved, "+
-			"move this test with it", rel)
-	}
-	if got, _ := strconv.Atoi(m[1]); got != len(reg.Plugins()) {
-		t.Errorf("%s quotes doctor counting %d plugins, the registry has %d", rel, got, len(reg.Plugins()))
-	}
-	if got, _ := strconv.Atoi(m[2]); got != len(reg.Capabilities()) {
-		t.Errorf("%s quotes doctor counting %d capabilities, the registry has %d",
-			rel, got, len(reg.Capabilities()))
+	root := repoRoot(t)
+	for _, sample := range []struct {
+		rel, what string
+		counts    *regexp.Regexp
+	}{
+		{"docs/10-getting-started/10-installation.md", "doctor's capabilities row",
+			regexp.MustCompile(`capabilities\s+ok\s+(\d+) plugins, (\d+) capabilities`)},
+		{"docs/20-using/20-tui.md", "the dashboard's search line",
+			regexp.MustCompile(`⌕ (\d+) plugins · (\d+) capabilities`)},
+	} {
+		m := sample.counts.FindStringSubmatch(readDoc(t, root, sample.rel))
+		if m == nil {
+			t.Errorf("%s no longer quotes %s; if the sample moved, move this test with it", sample.rel, sample.what)
+			continue
+		}
+		if got, _ := strconv.Atoi(m[1]); got != len(reg.Plugins()) {
+			t.Errorf("%s quotes %s counting %d plugins, the registry has %d",
+				sample.rel, sample.what, got, len(reg.Plugins()))
+		}
+		if got, _ := strconv.Atoi(m[2]); got != len(reg.Capabilities()) {
+			t.Errorf("%s quotes %s counting %d capabilities, the registry has %d",
+				sample.rel, sample.what, got, len(reg.Capabilities()))
+		}
 	}
 }
 
