@@ -75,7 +75,10 @@ A dotted key is one key however it is written: as one key, the way `rta explain`
 | --- | --- | --- |
 | `-A` | `all-namespaces` | `cnpg`, `kube` |
 | `-a` | `all` | `docker` |
+| `-b` | `base` | `github` |
+| `-b` | `branch` | `github` |
 | `-b` | `bucket` | `s3` |
+| `-C` | `dir` | `terraform` |
 | `-c` | `clean` | `pg` |
 | `-c` | `client` | `keycloak` |
 | `-c` | `cluster` | `cnpg` |
@@ -87,17 +90,25 @@ A dotted key is one key however it is written: as one key, the way `rta explain`
 | `-e` | `exact` | `qdrant` |
 | `-F` | `format` | `pg` |
 | `-f` | `out` | `pg` |
+| `-g` | `group` | `gitlab`, `openstack` |
 | `-j` | `jobs` | `pg` |
-| `-n` | `limit` | `etcd`, `keycloak`, `mariadb`, `mysql`, `pg`, `qdrant`, `redis`, `s3` |
+| `-l` | `label` | `github`, `gitlab` |
+| `-l` | `lines` | `github`, `gitlab` |
+| `-n` | `limit` | `archive`, `etcd`, `github`, `gitlab`, `keycloak`, `mariadb`, `mysql`, `openstack`, `pg`, `qdrant`, `redis`, `s3` |
 | `-n` | `namespace` | `cnpg`, `kube` |
 | `-O` | `no-owner` | `pg` |
 | `-P` | `port` | `mariadb`, `mysql` |
+| `-P` | `project` | `gitlab` |
 | `-p` | `port` | `pg` |
 | `-p` | `prefix` | `s3` |
+| `-R` | `repo` | `github` |
 | `-r` | `realm` | `keycloak` |
 | `-r` | `recursive` | `s3` |
+| `-r` | `ref` | `gitlab` |
 | `-s` | `schema` | `pg` |
+| `-s` | `state` | `github`, `gitlab` |
 | `-t` | `table` | `mariadb`, `mysql` |
+| `-t` | `target` | `gitlab` |
 | `-t` | `ttl` | `s3` |
 | `-t` | `type` | `keycloak` |
 | `-U` | `user` | `pg` |

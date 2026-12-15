@@ -63,7 +63,7 @@ func bulkScope(cmd *cobra.Command, args []string, all bool, code, verb string) (
 // left is what the moved plugins left behind (sweepLeftBehind), a section of
 // its own under the table for the same reason: the sweep's page was the table
 // alone, while `upgrade <name>` named the profiles and the section pinned to
-// the old build, so the command that moves twelve plugins at once was the one
+// the old build, so the command that moves every plugin at once was the one
 // that said nothing of what they left.
 func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryRun bool) (view.View, *view.Error) {
 	if len(outcomes) == 0 {

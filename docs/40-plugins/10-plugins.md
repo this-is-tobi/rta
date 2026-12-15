@@ -6,7 +6,7 @@ A plugin is a program that returns a declaration and serves it over [gRPC](../95
 rta plugin list
 ```
 
-Twelve first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins). They are the proof the contract works, and each is a separate binary you install only if you want it — none of them is linked into `rta` itself, so the ones you skip cost you nothing.
+Nineteen first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins). They are the proof the contract works, and each is a separate binary you install only if you want it — none of them is linked into `rta` itself, so the ones you skip cost you nothing.
 
 | Plugin | Service |
 | --- | --- |
@@ -22,6 +22,13 @@ Twelve first-party plugins live in [rta-plugins](https://github.com/this-is-tobi
 | [`cnpg`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/cnpg) | CloudNativePG: which PostgreSQL clusters exist, what one will tell you about its own health, replication, recovery settings, backups and volumes, and asking for a backup now |
 | [`docker`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/docker) | containers and images |
 | [`keycloak`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/keycloak) | Keycloak: users, clients, roles, flows, sessions and events, and a realm graded against named controls — acting as a service account with the `view-*` roles, never an administrator |
+| [`github`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/github) | GitHub: repositories, issues, pull requests with their reviews and checks, Actions runs and their jobs, and releases — acting as the token it is given, with a run retried or cancelled behind a grant |
+| [`gitlab`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/gitlab) | GitLab: projects, issues, merge requests with their approvals and pipelines, CI pipelines and their jobs, and releases — acting as the token it is given, with a pipeline or job retried or cancelled behind a grant |
+| [`openstack`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/openstack) | OpenStack: servers, networks, security groups, floating addresses, volumes and quota usage of one project, with servers powered and volumes snapshotted behind a grant |
+| [`terraform`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/terraform) | Terraform and OpenTofu: outputs, state, workspaces and drift, read from a working directory through the binary you already run — never an apply |
+| [`archive`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/archive) | Archives looked into, unpacked and made: zip, tar, gzip, zstd, snappy and bzip2, sealed with age — every entry judged before a byte is written |
+| [`convert`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/convert) | Documents converted with pandoc: Word, OpenDocument, EPUB, PowerPoint, HTML and more read as Markdown, or written to a new file — pandoc in its sandbox, bounded in size, memory and time |
+| [`pdf`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/pdf) | PDF files: the text page by page, what a PDF is, and pages extracted, merged and rotated into a new file — PDFium compiled to WebAssembly, with no file system, capped memory and a time limit |
 
 Every one of them draws the same line in the same place: the read tier describes the thing, and anything that returns a value somebody stored is a write. `mysql.schema` tells you a database's shape and `mysql.query` returns its rows; `etcd.kv.list` gives you key names and `etcd.kv.get` gives you what a key holds. That is what makes read worth granting.
 

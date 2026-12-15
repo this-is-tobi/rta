@@ -56,8 +56,9 @@ const FirstPartyIndex = "official"
 // is installable is still the attached index's statement, and what an install
 // trusts is still the digest of the bytes it verified.
 var firstParty = []string{
-	"cnpg", "docker", "etcd", "keycloak", "kube", "mariadb",
-	"mysql", "pg", "qdrant", "redis", "s3", "vault",
+	"archive", "cnpg", "convert", "docker", "etcd", "github", "gitlab",
+	"keycloak", "kube", "mariadb", "mysql", "openstack", "pdf", "pg",
+	"qdrant", "redis", "s3", "terraform", "vault",
 }
 
 // firstPartyAliases are other names a first-party plugin is called by, and
