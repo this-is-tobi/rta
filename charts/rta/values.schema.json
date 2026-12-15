@@ -380,6 +380,14 @@
           },
           "type": "object"
         },
+        "kubeconfig": {
+          "description": "The kubeconfig files a plugin granted the kubeconfig need reads, merged in this order as KUBECONFIG merges them. Unset, $KUBECONFIG where rta was started, then ~/.kube/config. Ignored in a working-directory .rta.yaml.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
         "output": {
           "description": "Default --output format when the flag is not given.",
           "enum": [
