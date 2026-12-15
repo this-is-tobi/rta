@@ -609,6 +609,9 @@ func buildCmd(id Identity, deny DenySet, args []string) *exec.Cmd {
 	// of that very file for a plugin outside the stores), and the arguments are
 	// the host's own.
 	cmd.Env = Environ()
+	if deny.Kubeconfig != "" {
+		cmd.Env = append(cmd.Env, "KUBECONFIG="+deny.Kubeconfig)
+	}
 	harden(cmd)
 	return cmd
 }

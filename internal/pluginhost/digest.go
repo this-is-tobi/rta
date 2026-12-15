@@ -114,6 +114,9 @@ func specHash(d DenySet) string {
 	write("own", d.Own)
 	write("readable", d.Readable)
 	write("named", d.Named)
+	// The KUBECONFIG it was started with, which a process keeps: one launched
+	// before kubeconfig: changed would go on reading the files it was given.
+	write("kubeconfig", []string{d.Kubeconfig})
 	return hex.EncodeToString(h.Sum(nil))
 }
 

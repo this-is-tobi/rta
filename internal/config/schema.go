@@ -95,6 +95,13 @@ func Schema() map[string]any {
 				"type": "string",
 				"enum": []any{"strict"},
 			},
+			"kubeconfig": map[string]any{
+				"description": "The kubeconfig files a plugin granted the kubeconfig need reads, merged in " +
+					"this order as KUBECONFIG merges them. Unset, $KUBECONFIG where rta was started, " +
+					"then ~/.kube/config. Ignored in a working-directory .rta.yaml.",
+				"type":  "array",
+				"items": map[string]any{"type": "string", "minLength": 1},
+			},
 			"dashboard": map[string]any{
 				"description": "The TUI's landing screen. With nothing set it builds itself, " +
 					"one tile per registered plugin, and plugins installed later still appear.",

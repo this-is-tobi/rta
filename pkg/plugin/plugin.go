@@ -1059,7 +1059,7 @@ func (p Plugin) Capability(id string) Capability {
 type Need string
 
 const (
-	NeedKubeconfig Need = "kubeconfig"      // ~/.kube
+	NeedKubeconfig Need = "kubeconfig"      // ~/.kube, and the files the kubeconfig: key or $KUBECONFIG names
 	NeedSSH        Need = "ssh"             // ~/.ssh
 	NeedAWS        Need = "aws"             // ~/.aws
 	NeedGnuPG      Need = "gnupg"           // ~/.gnupg

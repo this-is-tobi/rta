@@ -54,11 +54,13 @@ func CheckPath(raw string) (string, *view.Error) {
 				return "", bad("%s is rta's own state, which no plugin reads", form)
 			}
 		}
-		for need, location := range tier2() {
-			if slices.ContainsFunc(withTarget(location), func(l string) bool { return inside(form, l) }) {
-				return "", bad("%s is in %s, the %s credential location, which a plugin reads only when it declares that it needs it",
-					form, location, need).
-					WithHint("`rta plugin access add <name> " + string(need) + "` gives it to a plugin that declares it")
+		for need, locations := range tier2() {
+			for _, location := range locations {
+				if slices.ContainsFunc(withTarget(location), func(l string) bool { return inside(form, l) }) {
+					return "", bad("%s is in %s, the %s credential location, which a plugin reads only when it declares that it needs it",
+						form, location, need).
+						WithHint("`rta plugin access add <name> " + string(need) + "` gives it to a plugin that declares it")
+				}
 			}
 		}
 	}
