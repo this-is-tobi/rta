@@ -73,6 +73,21 @@ func TestCodeAndArithmeticAreNotEmphasis(t *testing.T) {
 	}
 }
 
+// A table is one of the forms shown as written, and as written it is rows:
+// drawn as paragraph text it was one line of pipes, joined with its neighbours.
+func TestATableKeepsItsRows(t *testing.T) {
+	const table = "| key | value |\n|-----|-------|\n| a   | [x](https://example.org) |"
+	for _, noColor := range []bool{true, false} {
+		got := ansi.Strip(drawn(t, "Before.\n\n"+table+"\n\nAfter.", noColor, 80))
+		if !strings.Contains(got, table) {
+			t.Errorf("the table is not shown as written (no colour %v):\n%s", noColor, got)
+		}
+		if !strings.Contains(got, "Before.\n\n| key") || !strings.Contains(got, "|\n\nAfter.") {
+			t.Errorf("the table ran into the paragraphs around it (no colour %v):\n%s", noColor, got)
+		}
+	}
+}
+
 // A list item, a quote and a paragraph wrap inside the width, each continuing
 // under itself.
 func TestMarkdownWrapsInsideTheWidthAndHangsUnderItself(t *testing.T) {

@@ -60,6 +60,14 @@ func prettyMarkdown(w io.Writer, body string, st styles) error {
 			out = append(out, "")
 			continue
 		}
+		if strings.HasPrefix(trimmed, "|") {
+			// A table row, shown as written like the other forms left out.
+			// Taken for paragraph text, the rows were joined with the
+			// paragraph around them and a table read as one line of pipes.
+			flush()
+			out = append(out, trimmed)
+			continue
+		}
 		if m := mdHeading.FindStringSubmatch(trimmed); m != nil {
 			flush()
 			out = append(out, headingLine(m[1], m[2], st))
