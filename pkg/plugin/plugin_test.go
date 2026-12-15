@@ -969,6 +969,56 @@ func TestADuplicateNeedIsRefused(t *testing.T) {
 	}
 }
 
+// A declared program is printed as a sentence on the README, the install
+// report and doctor, so each entry is held to what that sentence claims: a
+// bare name $PATH can find, said once, and a setting only the operator sets.
+// A setting an agent could fill would be a remote caller choosing what this
+// machine executes, which is refused however the rest reads.
+func TestADeclaredProgramIsABareNameTheOperatorAloneCanReplace(t *testing.T) {
+	binary := func(local bool, config string) Field {
+		return Field{Name: "binary", Type: String, Help: "the program", Local: local, Config: config}
+	}
+	declare := func(runs []Program, inputs ...Field) Plugin {
+		return Plugin{
+			Name: "demo", Summary: "s", Runs: runs,
+			Capabilities: []Capability{{ID: "demo.get", Summary: "g", Safety: Read, Run: noop, Inputs: inputs}},
+		}
+	}
+	cases := []struct {
+		name string
+		p    Plugin
+		want string // "" registers; otherwise a fragment of the refusal
+	}{
+		{"a bare name", declare([]Program{{Name: "pg_dump"}, {Name: "mariadb-dump"}, {Name: "clang++"}}), ""},
+		{"a setting the operator alone sets",
+			declare([]Program{{Name: "terraform", Setting: "binary"}}, binary(true, "binary")), ""},
+		{"a path", declare([]Program{{Name: "/usr/bin/pg_dump"}}), "bare name"},
+		{"a relative path", declare([]Program{{Name: "bin/tool"}}), "bare name"},
+		{"an option", declare([]Program{{Name: "-rf"}}), "bare name"},
+		{"nothing", declare([]Program{{Name: ""}}), "bare name"},
+		{"twice", declare([]Program{{Name: "kubectl"}, {Name: "kubectl"}}), "twice"},
+		{"a setting an agent could fill",
+			declare([]Program{{Name: "terraform", Setting: "binary"}}, binary(false, "binary")),
+			"declare it Local"},
+		{"a setting nothing reads",
+			declare([]Program{{Name: "terraform", Setting: "binary"}}, binary(true, "")),
+			"no input reads"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.p.Validate()
+			switch {
+			case tc.want == "" && err != nil:
+				t.Fatalf("refused: %v", err)
+			case tc.want != "" && err == nil:
+				t.Fatal("registered")
+			case tc.want != "" && !strings.Contains(err.Error(), tc.want):
+				t.Errorf("the refusal does not say %q: %v", tc.want, err)
+			}
+		})
+	}
+}
+
 // A renamed key is a config key on both sides, and not the same one twice:
 // an entry the host could not read as a key would only ever mislead. A well
 // formed one registers, whether or not its keys are declared, since that is

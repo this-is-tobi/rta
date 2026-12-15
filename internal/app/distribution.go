@@ -126,6 +126,15 @@ func installView(rep plugindist.Report, dryRun bool) view.View {
 			Value: strings.Join(asks, ", ") + " — not granted by installing; " +
 				"`rta plugin access add " + rep.Name + "` decides"})
 	}
+	// Looked up now, while the person who chose this plugin is reading:
+	// a program missing here is otherwise met as the first call's failure.
+	if len(rep.Declared.Runs) > 0 {
+		line, missing := programsHere(rep.Declared, pluginConfig.For(rep.Name))
+		if len(missing) > 0 {
+			line += " — calls that start " + format.And(missing) + " fail until it is installed"
+		}
+		pairs = append(pairs, view.Pair{Key: "runs", Value: line})
+	}
 	installedLabel := "installed"
 	// What to do next depends on what the plugin reads from a config. One that
 	// reads nothing was told "to configure it" all the same, with a heading for

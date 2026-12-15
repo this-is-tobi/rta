@@ -24,7 +24,11 @@ var (
 	// "..", nothing that could be read as a filesystem path by whatever
 	// looks at it next.
 	configKeyRe = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`)
-	safetySet   = map[Safety]bool{Read: true, Write: true, Destructive: true}
+	// A program as $PATH finds it: pg_dump, mariadb-dump, clang++. No
+	// separator, so it can only be a name, and no leading dash or dot, so it
+	// can be neither an option nor a hidden file wherever it is printed.
+	programRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]*$`)
+	safetySet = map[Safety]bool{Read: true, Write: true, Destructive: true}
 	// safeties is safetySet in the order harm increases, which is the order
 	// anything listing them should use.
 	safeties = []Safety{Read, Write, Destructive}
@@ -69,6 +73,11 @@ const (
 // has ever stopped reading, which no plugin comes near, against a declaration
 // built to be large.
 const maxRenamed = 256
+
+// maxPrograms bounds Plugin.Runs. The plugins that shell out run one to
+// three programs; a declaration listing more is describing a toolbox, not
+// what it needs, and every surface prints the list whole.
+const maxPrograms = 16
 
 // FieldTypes returns every type an input may declare, in the order the
 // rejection message lists them.
@@ -173,6 +182,28 @@ func (p Plugin) Validate() error {
 			return fmt.Errorf("plugin %q: duplicate need %q", p.Name, n)
 		}
 		askedFor[n] = true
+	}
+	// Runs is printed as a sentence on every surface that reads it, so each
+	// entry is held to what that sentence claims: a name $PATH can find, said
+	// once, and a setting the operator alone controls.
+	if len(p.Runs) > maxPrograms {
+		return fmt.Errorf("plugin %q: runs %d programs, want at most %d", p.Name, len(p.Runs), maxPrograms)
+	}
+	ran := map[string]bool{}
+	for _, r := range p.Runs {
+		if !programRe.MatchString(r.Name) || len(r.Name) > maxIdentifier {
+			return fmt.Errorf("plugin %q: runs %q; want the program's bare name as $PATH finds it, "+
+				"with no directory, at most %d characters", p.Name, r.Name, maxIdentifier)
+		}
+		if ran[r.Name] {
+			return fmt.Errorf("plugin %q: runs %q twice", p.Name, r.Name)
+		}
+		ran[r.Name] = true
+		if r.Setting != "" {
+			if err := p.programSetting(r); err != nil {
+				return err
+			}
+		}
 	}
 	// Renamed only words a refusal, so an entry that names a key in no
 	// grammar would only ever mislead; it is refused as a declaration the host
@@ -1204,4 +1235,33 @@ func ReservedNamespaces() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// programSetting checks that r.Setting is an input the operator alone sets:
+// read from config, and Local on every capability that reads it.
+//
+// Every capability is asked, not the first found. A key two capabilities
+// read is one setting, and one of them offering it to MCP would let a
+// caller choose the program for the other: the host resolves config per
+// capability, but the README sentence and doctor speak for the key.
+func (p Plugin) programSetting(r Program) error {
+	read := false
+	for _, c := range p.Capabilities {
+		for _, f := range c.Inputs {
+			if f.Config != r.Setting {
+				continue
+			}
+			if !f.Local {
+				return fmt.Errorf("plugin %q: runs %q in place of the %q setting, which %s offers to MCP "+
+					"callers as input %q; declare it Local — which program runs is the operator's to name, "+
+					"never a caller's", p.Name, r.Name, r.Setting, c.ID, f.Name)
+			}
+			read = true
+		}
+	}
+	if !read {
+		return fmt.Errorf("plugin %q: runs %q in place of the %q setting, which no input reads from config",
+			p.Name, r.Name, r.Setting)
+	}
+	return nil
 }

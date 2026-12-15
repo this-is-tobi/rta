@@ -396,6 +396,7 @@ func fullDeclaration() plugin.Plugin {
 		Version: "1.2.3",
 		Needs:   []plugin.Need{plugin.NeedKubeconfig},
 		Renamed: map[string]string{"thing.size": "thing.limit"},
+		Runs:    []plugin.Program{{Name: "pg_dump", Setting: "pg-dump"}},
 		Capabilities: []plugin.Capability{{
 			ID:           "demo.thing.get",
 			Summary:      "get a thing",

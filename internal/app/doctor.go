@@ -1556,6 +1556,17 @@ func doctorLoadedPlugins(add func(check, status, detail string)) {
 				detail += fmt.Sprintf(" — may read %s; `rta plugin access rm %s` takes it back",
 					needNames(p.Declared.Needs), p.Declared.Name)
 			}
+			// A program it starts and this machine does not have. Said here
+			// for the reason the ungranted need is: the call that needs it
+			// fails with whatever exec says, and doctor is where somebody
+			// looks when a plugin that installed fine does nothing.
+			if len(p.Declared.Runs) > 0 {
+				if _, missing := programsHere(p.Declared, pluginConfig.For(p.Declared.Name)); len(missing) > 0 {
+					status = "warn"
+					detail += fmt.Sprintf(" — runs %s, not found on $PATH; calls that start it fail",
+						format.And(missing))
+				}
+			}
 			// And the paths named for it, the operator's own decision, said as
 			// the granted needs are, and said to change nothing where strict
 			// does not confine: a path named on a laptop is read anyway there.
