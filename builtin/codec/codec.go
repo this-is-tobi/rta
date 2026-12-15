@@ -42,8 +42,9 @@ func Plugin() plugin.Plugin {
 
 	return plugin.Plugin{
 		Name:    "codec",
-		Summary: "Mechanical encode/decode: base64, hex, URL escaping, JWT and JWK inspection",
+		Summary: "Mechanical encode/decode: base64, hex, URL escaping, JWT and JWK inspection, data formats",
 		Capabilities: []plugin.Capability{
+			dataCapability(valueField),
 			{
 				ID:      "codec.b64",
 				Summary: "Base64 encode or decode a value",

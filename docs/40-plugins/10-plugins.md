@@ -44,7 +44,7 @@ What is built in, with a first command for each. `rta plugin list` is the same i
 | `kv` | Encrypted local store for secrets, certificates and key files | `rta kv init --generate` |
 | `note` | Local notebook: capture, tag, cross-link, schedule, break down, check off | `rta note add "renew the certificate"` |
 | `gen` | Generate passwords, tokens and UUIDs — offline, crypto/rand only | `rta gen password` |
-| `codec` | Mechanical encode/decode: base64, hex, URL escaping, JWT and JWK inspection | `rta codec b64 hello` |
+| `codec` | Mechanical encode/decode: base64, hex, URL escaping, JWT and JWK inspection, data formats | `rta codec b64 hello` |
 | `time` | Read an instant in every form worth having: epoch, UTC, local, a named zone | `rta time at` |
 | `eol` | Support windows and end-of-life dates, via endoflife.date | `rta eol check go` |
 | `pkg` | What is outdated on this machine — every package manager, your own binaries, the OS — and one upgrade at a time | `rta pkg overview` |
