@@ -109,8 +109,10 @@ RUN set -eux; \
 # Alpine rather than the primary image's distroless base, and that is forced
 # rather than preferred: distroless has no package manager and no shell, and
 # the whole point here is the tools. Every one below is something a capability
-# shells out to — see docs/10-getting-started/10-installation.md's table, which is the list this
-# tracks:
+# shells out to — see docs/95-reference/40-external-tools.md's table, which is
+# the list this tracks. That table also lists terraform and pandoc, for the
+# terraform and convert plugins; neither is installed here, so in this image
+# those two plugins refuse, naming the program they could not find:
 #
 #   postgresql-client  pg_dump, pg_restore and psql, for pg.dump and pg.restore
 #   kubectl            the kube and cnpg plugins, audit.kube.*, kube: forwards
