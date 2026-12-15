@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.64.0](https://github.com/this-is-tobi/rta/compare/v0.63.0...v0.64.0) (2026-12-15)
+
+
+### Features
+
+* **codec:** convert data between json, yaml, ndjson, csv and tsv, keeping key order ([22078bd](https://github.com/this-is-tobi/rta/commit/22078bd820df5fb32e62a86c5ce1072a1b3db14e))
+* **plugin:** a plugin declares the programs it runs, and every surface that warns names them ([0ab8e04](https://github.com/this-is-tobi/rta/commit/0ab8e04cbdd02c64dc81c249f57a31b227110f7c))
+
+
+### Bug Fixes
+
+* **cli:** a markdown table is drawn as its rows, not joined into one paragraph ([7cbc2ac](https://github.com/this-is-tobi/rta/commit/7cbc2ac52b144ad25aa428677fc7c49001e0fabb))
+
 ## [0.63.0](https://github.com/this-is-tobi/rta/compare/v0.62.4...v0.63.0) (2026-12-15)
 
 
