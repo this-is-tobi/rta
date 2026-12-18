@@ -602,7 +602,8 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// Read before m.current moves: an action carries on from the view it was
 	// pressed in, so the form has to open on that view's inputs and not on
 	// the declared defaults of the capability replacing it.
-	prev := over(m.suggested(cap), m.continuing(cap))
+	onScreen := m.continuing(cap)
+	prev := over(m.suggested(cap), onScreen)
 	// The environment travels with it, and it is not one of those inputs:
 	// `profile` is reserved on a capability a profile can fill, so `asked`
 	// filters it out by construction. Without this, a row from a listing run
@@ -621,15 +622,48 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// to open a form holding nothing but the passphrase box. Disclosing
 	// capabilities are left out inside — see kvsession.go.
 	base = withStoreSession(cap, base)
+	// The connection travels as well, for the reason the aim and the profile
+	// do: the rows on screen are the records of the server the view was read
+	// from. A list whose form was given another url than the configuration's,
+	// or a tile whose inputs name one, opened its rows on the configured
+	// server instead, because an action that runs without its form runs on
+	// what the row held and the configuration fills the rest: enter on
+	// `default` in a vault overview read from B fetched A's policy of that
+	// name, under a title that does not say which server it came from. Only
+	// the connection travels (plugin.Connection) — never a limit or an `all`,
+	// which are questions the list asked and not where it was read — and
+	// never over what the action already holds.
+	//
+	// A credential the view was given travels with its server or not at all.
+	// The server alone would hand the credential the environment supplies to
+	// the server that was typed: a call the list never made, the credential
+	// of one server sent to another. So a read takes the pair, the list's own
+	// connection again, under the discipline the store session's passphrase
+	// keeps (kvsession.go): a caller value at the run, refused by
+	// recent.Record, and stripped before it could seed a form. A write does
+	// not: a credential typed to read a list is not authority for a change,
+	// which is the passphrase's rule above and the reason the session stops
+	// short of a reveal, so the write opens on its form with the server in
+	// its box, and the person answers for what it sends.
+	given, credential := connectionGiven(cap, onScreen, base)
+	if credential && cap.Safety != plugin.Read {
+		return m.startFormWith(cap, base, prev)
+	}
 	// A bare action waives only the optional-field form — never the
 	// destructive gate, which is the confirmation screen and is reached
 	// whether or not a form came first: with inputs still to ask, the form
 	// collects them and hands over; with nothing left to ask, the screen
 	// opens directly on what the call would do.
-	if !a.bare {
-		if values, quick := m.quickRunFrom(cap, base); quick {
-			base, a.bare = values, true
-		}
+	//
+	// The connection goes into base only on the way to a run. A form shows it
+	// in its boxes instead, from prev, where it can be read and changed. Laid
+	// on a copy, for withStoreSession's reason: base can be a row's identity
+	// that the view keeps. connectionGiven never names what base holds, so
+	// the row's keys stand either way.
+	if a.bare {
+		base = over(base, given)
+	} else if values, quick := m.quickRunFrom(cap, over(base, given)); quick {
+		base, a.bare = values, true
 	}
 	if !a.bare && len(fieldsAfter(cap, base)) > 0 {
 		return m.startFormWith(cap, base, prev)
@@ -664,6 +698,35 @@ func (m Model) aimedElsewhere(cap plugin.Capability) map[string]any {
 		aim[f.Name] = v
 	}
 	return aim
+}
+
+// connectionGiven is what the view on screen was given (onScreen, read by
+// continuing) that is part of the connection c is aimed at, less what base
+// already answers, and whether a credential is among it.
+//
+// An empty value is skipped, as aimedElsewhere skips one: it names no server,
+// and a credential box nobody filled is no credential to carry or ask about.
+func connectionGiven(c plugin.Capability, onScreen, base map[string]any) (map[string]any, bool) {
+	var given map[string]any
+	credential := false
+	for _, f := range c.Inputs {
+		v, ok := onScreen[f.Name]
+		if !ok || !plugin.Connection(c, f) {
+			continue
+		}
+		if _, held := base[f.Name]; held {
+			continue
+		}
+		if s, isString := v.(string); isString && s == "" {
+			continue
+		}
+		if given == nil {
+			given = map[string]any{}
+		}
+		given[f.Name] = v
+		credential = credential || f.Type.Sensitive()
+	}
+	return given, credential
 }
 
 // follows reports whether a can go where the view it is pressed in was

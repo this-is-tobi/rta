@@ -316,3 +316,200 @@ func TestARowSeedsEveryInputItShowsAColumnFor(t *testing.T) {
 		t.Errorf("an em dash seeded profile = %v", v)
 	}
 }
+
+// connPlugin is a list, a record's page and a change to a record on one
+// server, the shape of every plugin that reaches one: a url only a person may
+// give, which the configuration fills when nobody does, and with credential a
+// token the environment can supply. Each also takes a limit and an `all`,
+// which are questions about the list and not about where it was read.
+func connPlugin(credential bool) plugin.Plugin {
+	run := func(context.Context, plugin.Request) (view.View, error) {
+		return view.Table{Columns: []view.Column{{Name: "Name"}}, Rows: [][]string{{"one"}, {"two"}}}, nil
+	}
+	inputs := func(own ...plugin.Field) []plugin.Field {
+		out := append(own, plugin.Field{Name: "url", Type: plugin.String, Config: "url", Local: true, Help: "which server"})
+		if credential {
+			out = append(out, plugin.Field{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
+				Help: "the server's credential"})
+		}
+		return append(out,
+			plugin.Field{Name: "limit", Type: plugin.Int, Help: "how many rows"},
+			plugin.Field{Name: "all", Type: plugin.Bool, Help: "every row, the retired ones too"})
+	}
+	name := plugin.Field{Name: "name", Type: plugin.String, Positional: true, Required: true, Help: "which record"}
+	return plugin.Plugin{
+		Name: "conn", Summary: "a list, a record's page and a change on one server",
+		Capabilities: []plugin.Capability{
+			{ID: "conn.list", Summary: "list", Safety: plugin.Read, Inputs: inputs(), Run: run},
+			{ID: "conn.show", Summary: "show", Safety: plugin.Read, Inputs: inputs(name), Run: run},
+			{ID: "conn.touch", Summary: "touch", Safety: plugin.Write, Inputs: inputs(name), Run: run},
+		},
+	}
+}
+
+// connListing is a model showing conn.list, run with values.
+func connListing(t *testing.T, credential bool, values map[string]any) Model {
+	t.Helper()
+	t.Setenv("RTA_CONFIG", t.TempDir()+"/config.yaml")
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	reg := registry.New()
+	if err := reg.Register(connPlugin(credential)); err != nil {
+		t.Fatal(err)
+	}
+	m := New(reg, config.Dashboard{}, nil)
+	m.width, m.height = 100, 40
+	m.current, _ = reg.Capability("conn.list")
+	m.lastValues = values
+	return m
+}
+
+// openRow presses a row action onto conn.show on the list's first row: bare,
+// the way a list opens its rows' own page, or not, the way any other read off
+// a row opens.
+func openRow(m Model, bare bool) Model {
+	return pressOnRow(m, "conn.show", bare)
+}
+
+// pressOnRow presses a row action onto target on the list's first row.
+func pressOnRow(m Model, target string, bare bool) Model {
+	c, _ := m.reg.Capability(target)
+	tbl := view.Table{Columns: []view.Column{{Name: "Name"}}, Rows: [][]string{{"one"}}}
+	model, _ := m.runAction(capAction{key: "enter", label: "act", cap: c, src: srcRow, bare: bare},
+		rowCursor{table: tbl})
+	return model.(Model)
+}
+
+// A row opens on the server its list was read from.
+//
+// A list read from a url typed into its form, rather than the one the
+// configuration names, opened its rows on the configured server: a bare action
+// ran on what the row held and nothing else, and the configuration filled the
+// rest. The page that came up was the record of the same name on another
+// server, under a title that does not say which.
+func TestARowOpensOnTheServerItsListWasReadFrom(t *testing.T) {
+	next := openRow(connListing(t, false, map[string]any{"url": "https://b.example"}), true)
+	if next.form != nil {
+		t.Fatal("a bare row action opened a form")
+	}
+	if got := next.lastValues["url"]; got != "https://b.example" {
+		t.Errorf("the row's page ran with url %v, want the list's https://b.example", got)
+	}
+	if got := next.lastValues["name"]; got != "one" {
+		t.Errorf("name = %v, want the row's", got)
+	}
+}
+
+// The same for a read off a row that is not bare and has nothing left to ask:
+// it runs at once (quick.go), and it too ran on what the row held, so on the
+// configured server.
+func TestARowReadThatRunsAtOnceStaysOnItsListsServer(t *testing.T) {
+	next := openRow(connListing(t, false, map[string]any{"url": "https://b.example"}), false)
+	if next.form != nil {
+		t.Fatal("a read with nothing left to ask opened a form")
+	}
+	if got := next.lastValues["url"]; got != "https://b.example" {
+		t.Errorf("the row's page ran with url %v, want the list's https://b.example", got)
+	}
+}
+
+// Only the connection travels. A limit or a switch such as `all` is a question
+// the list asked, and a page that took them would answer another one: `all`
+// is the input that must never ride along unseen.
+func TestOnlyTheConnectionTravelsFromAListToItsRow(t *testing.T) {
+	next := openRow(connListing(t, false, map[string]any{"url": "https://b.example", "limit": 5, "all": true}), true)
+	if got := next.lastValues["url"]; got != "https://b.example" {
+		t.Errorf("url = %v, want the list's", got)
+	}
+	for _, name := range []string{"limit", "all"} {
+		if v, carried := next.lastValues[name]; carried {
+			t.Errorf("%s = %v travelled from the list to its row's page", name, v)
+		}
+	}
+}
+
+// A list nobody aimed has nothing to carry: its rows read the configuration,
+// as the list did. An empty value is no aim either, and an empty credential no
+// credential to carry or ask for.
+func TestARowOfAListNobodyAimedReadsTheConfiguration(t *testing.T) {
+	for _, values := range []map[string]any{{}, {"url": "", "token": ""}} {
+		next := openRow(connListing(t, true, values), true)
+		if next.form != nil {
+			t.Errorf("a list given %v opened its row's form", values)
+		}
+		if v, carried := next.lastValues["url"]; carried {
+			t.Errorf("url = %q, from a list given %v", v, values)
+		}
+	}
+}
+
+// A read off a row of a list given a credential takes it with the server: the
+// list's own connection again. The server alone would send the credential the
+// environment supplies to the server that was typed, a call the list never
+// made; asking again would be a form holding nothing but the box the person
+// filled one screen ago.
+func TestARowReadTakesTheCredentialWithTheServer(t *testing.T) {
+	for _, bare := range []bool{true, false} {
+		next := openRow(connListing(t, true, map[string]any{"url": "https://b.example", "token": "typed-for-b"}), bare)
+		if next.form != nil {
+			t.Fatalf("bare %v: the read opened a form", bare)
+		}
+		if got := next.lastValues["url"]; got != "https://b.example" {
+			t.Errorf("bare %v: url = %v, want the list's https://b.example", bare, got)
+		}
+		if got := next.lastValues["token"]; got != "typed-for-b" {
+			t.Errorf("bare %v: the read ran without the credential its list was read with", bare)
+		}
+	}
+}
+
+// A write is not a read: a credential typed to read a list is not authority
+// for a change, which is the passphrase's rule for a write to another server.
+// It opens on its form, the server in its box and the credential typed for
+// the list nowhere in it, and what the form sends is what the person answers.
+func TestAWriteOffARowAsksForTheCredentialItsListWasGiven(t *testing.T) {
+	next := pressOnRow(connListing(t, true, map[string]any{"url": "https://b.example", "token": "typed-for-b"}),
+		"conn.touch", true)
+	if next.form == nil {
+		t.Fatal("a write ran on a credential typed to read its list")
+	}
+	if box, shown := next.form.bindings["url"]; !shown {
+		t.Error("no url box, want the list's server where the person can read it")
+	} else if *box != "https://b.example" {
+		t.Errorf("url box holds %q, want the list's https://b.example", *box)
+	}
+	if box, asked := next.form.bindings["token"]; !asked {
+		t.Error("no token box, want the credential asked for")
+	} else if *box == "typed-for-b" {
+		t.Error("the token box holds the credential typed for the list")
+	}
+	if got := next.form.values()["url"]; got != "https://b.example" {
+		t.Errorf("the form would send url %v, want the list's https://b.example", got)
+	}
+}
+
+// Without a credential the write goes where the list was read, as a read
+// does: what the environment supplies follows the server here exactly as it
+// did for the list.
+func TestAWriteOffARowOfAnAimedListGoesToItsServer(t *testing.T) {
+	next := pressOnRow(connListing(t, true, map[string]any{"url": "https://b.example"}), "conn.touch", true)
+	if next.form != nil {
+		t.Fatal("a bare write given no credential opened a form")
+	}
+	if got := next.lastValues["url"]; got != "https://b.example" {
+		t.Errorf("the write ran with url %v, want the list's https://b.example", got)
+	}
+}
+
+// What the action already holds stays its own: a key the row seeded, the
+// store session's answer or the aim is neither replaced by what the list was
+// given nor asked for again. Nothing seeds a connection input from a row
+// today, and no rule stops a declaration from making one a row's key.
+func TestTheActionsOwnValueIsNotReplacedByItsListsConnection(t *testing.T) {
+	show := connPlugin(true).Capabilities[1]
+	given, credential := connectionGiven(show,
+		map[string]any{"url": "https://b.example", "token": "typed-for-b"},
+		map[string]any{"url": "https://row.example", "token": "held"})
+	if len(given) != 0 || credential {
+		t.Errorf("given %v, credential %v, want nothing carried over what the action holds", given, credential)
+	}
+}
