@@ -100,10 +100,10 @@ type runRef struct {
 	cap    plugin.Capability
 	values map[string]any
 	// What the reader left the result in when another took the screen: its
-	// order and the row the cursor was on, by its first cell (cursorKey), so
-	// that coming back from a drill-down shows it as it was left.
+	// order and the row the cursor was on (rowHold), so that coming back
+	// from a drill-down shows it as it was left.
 	order  tableOrder
-	cursor string
+	cursor rowHold
 }
 
 // PluginConfig is the operator's per-plugin configuration as the shell reads
@@ -986,7 +986,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The order the reader put the table in stays with it, as a web table
 		// keeps its sort when it reloads, and so does the row the cursor was
 		// on (heldState).
-		order, key, back := m.heldState(msg.cap.ID)
+		order, hold, back := m.heldState(msg.cap.ID)
 		msg = msg.inOrder(order)
 		m.result = msg
 		m.enterTrail(msg.cap, m.lastValues)
@@ -996,18 +996,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.formBehind = true
 		}
 		tail := false
-		if tbl, _, ok := rowTable(msg.view); ok {
-			m.row = rowNamed(tbl, key, m.row)
-			// A log opens where things are now — its last row — and is
-			// walked back from there. On a refresh too: the newest row is
-			// the one that changed, so the cursor goes to it rather than
-			// staying on whatever row it was. In the log's own order, and not
-			// back from a drill-down: sorted newest first, its last row is
-			// the oldest, and the row somebody opened is the one they return
-			// to.
-			if tbl.Tail && order == (tableOrder{}) && !back {
-				m.row, tail = max(len(tbl.Rows)-1, 0), true
-			}
+		tables := m.walkedIn(msg.view)
+		m.row = rowNamedIn(tables, hold, m.row)
+		// A log opens where things are now — its last row — and is walked
+		// back from there. On a refresh too: the newest row is the one that
+		// changed, so the cursor goes to it rather than staying on whatever
+		// row it was. In the log's own order, and not back from a drill-down:
+		// sorted newest first, its last row is the oldest, and the row
+		// somebody opened is the one they return to. A log that is the one
+		// list walked: on a page of several, its last row is the middle of
+		// the page, and the pane would open on that and not on the top.
+		if len(tables) == 1 && tables[0].table.Tail && order == (tableOrder{}) && !back {
+			m.row, tail = max(len(tables[0].table.Rows)-1, 0), true
 		}
 		m.renderResult()
 		if tail {

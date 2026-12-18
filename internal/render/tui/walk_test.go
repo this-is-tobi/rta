@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -267,5 +268,154 @@ func TestAPageWithOneListMarksTheRowOfThatList(t *testing.T) {
 	}
 	if meta := m.resultMeta(); !strings.Contains(meta, "row 2/2") {
 		t.Errorf("a page of one list says %q, want row 2/2", meta)
+	}
+}
+
+// answer lands v as capability id's answer on m, as a refresh or a re-run does.
+func answer(t *testing.T, m Model, id string, v view.View) Model {
+	t.Helper()
+	c, _ := m.reg.Capability(id)
+	next, _ := m.Update(resultMsg{cap: c, view: v})
+	return next.(Model)
+}
+
+// pageWith is page with section id's view replaced by v, or dropped for nil.
+func pageWith(page view.Sections, id string, v view.View) view.Sections {
+	var out view.Sections
+	for _, it := range page.Items {
+		if it.ID == id {
+			if v == nil {
+				continue
+			}
+			it.View = v
+		}
+		out.Items = append(out.Items, it)
+	}
+	return out
+}
+
+// standsOn fails t unless the cursor of m is on the row of section whose
+// column col reads cell.
+func standsOn(t *testing.T, m Model, section string, col int, cell string) {
+	t.Helper()
+	at, ok := m.cursorIn(m.result.view)
+	if !ok || at.section != section || at.table.Rows[at.row][col] != cell {
+		var row []string
+		if ok {
+			row = at.table.Rows[at.row]
+		}
+		t.Fatalf("the cursor stands on %s row %d %q (ok %v), want the row of %s reading %q", at.section, at.row, row, ok, section, cell)
+	}
+}
+
+func TestARefreshKeepsTheCursorOnItsRowInItsSection(t *testing.T) {
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
+	m = pressAll(t, m, keyDown, keyDown)
+	standsOn(t, m, "b", 0, "7")
+	grown := pageWith(homePage(), "a", view.Table{Columns: []view.Column{{Name: "Repo"}, {Name: "#"}, {Name: "Title"}},
+		Rows: [][]string{{"acme/api", "413", "new"}, {"acme/api", "412", "bump"}, {"acme/web", "9", "fix"}}, Total: 3})
+	standsOn(t, answer(t, m, "demo.home", grown), "b", 0, "7")
+}
+
+func TestARefreshThatEmptiedTheCursorsListMovesToTheNextRow(t *testing.T) {
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
+	m = pressAll(t, m, keyDown)
+	standsOn(t, m, "a", 1, "9")
+	emptied := pageWith(homePage(), "a", view.Table{Columns: []view.Column{{Name: "Repo"}, {Name: "#"}, {Name: "Title"}}, Empty: "none"})
+	m = answer(t, m, "demo.home", emptied)
+	standsOn(t, m, "b", 0, "7")
+	bare := view.Sections{Items: homePage().Items[:1]}
+	m = answer(t, m, "demo.home", bare)
+	if m.interactive() {
+		t.Error("a page with no list left is still walked")
+	}
+	if got := m.resultOptions().Highlight; got != (cli.RowMark{}) {
+		t.Errorf("a page with no list left highlights %+v", got)
+	}
+}
+
+// threeRuns is list b of homePage holding three runs.
+func threeRuns() view.Table {
+	return view.Table{Columns: []view.Column{{Name: "ID"}, {Name: "Name"}},
+		Rows: [][]string{{"7", "release"}, {"8", "lint"}, {"9", "test"}}, Total: 3}
+}
+
+// A refresh that dropped the list the cursor was in goes to the first row of
+// the next list still on the page. Kept at its index over every list, the
+// cursor went to the second run, a row of the next list nobody had reached.
+func TestARefreshThatDroppedTheCursorsListGoesToTheNextList(t *testing.T) {
+	page := pageWith(homePage(), "b", threeRuns())
+	m := homeResult(t, homeRegistry(t, func() view.View { return page }, &ran{}), "demo.home", page)
+	m = pressAll(t, m, keyDown)
+	standsOn(t, m, "a", 1, "9")
+	standsOn(t, answer(t, m, "demo.home", pageWith(page, "a", nil)), "b", 0, "7")
+}
+
+// A row that went is replaced by the row that took its place in its own list,
+// whatever the lists above it did. Placed by its index over every list, it was
+// replaced a row higher when a list above grew by one.
+func TestARowThatWentIsReplacedByTheOneThatTookItsPlaceInItsList(t *testing.T) {
+	page := pageWith(homePage(), "b", threeRuns())
+	m := homeResult(t, homeRegistry(t, func() view.View { return page }, &ran{}), "demo.home", page)
+	m = pressAll(t, m, keyDown, keyDown, keyDown)
+	standsOn(t, m, "b", 0, "8")
+	runs := threeRuns()
+	runs.Rows = slices.Delete(runs.Rows, 1, 2)
+	grown := pageWith(pageWith(page, "b", runs), "a", view.Table{Columns: []view.Column{{Name: "Repo"}, {Name: "#"}, {Name: "Title"}},
+		Rows: [][]string{{"acme/api", "413", "new"}, {"acme/api", "412", "bump"}, {"acme/web", "9", "fix"}}, Total: 3})
+	standsOn(t, answer(t, m, "demo.home", grown), "b", 0, "9")
+}
+
+func TestSortingTheCursorsListKeepsItOnItsRow(t *testing.T) {
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
+	standsOn(t, m, "a", 1, "412")
+	m = m.sortResult(tableOrder{section: "a", column: "Title", desc: true})
+	standsOn(t, m, "a", 1, "412")
+	if at, _ := m.cursorIn(m.result.view); at.row != 1 {
+		t.Errorf("the sorted list has the cursor on row %d, want 1 where 412 went", at.row)
+	}
+	standsOn(t, m.sortResult(tableOrder{}), "a", 1, "412")
+}
+
+func TestSortingAnotherListLeavesTheCursorWhereItIs(t *testing.T) {
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
+	m = pressAll(t, m, keyDown, keyDown)
+	m = m.sortResult(tableOrder{section: "a", column: "Title", desc: true})
+	standsOn(t, m, "b", 0, "7")
+	standsOn(t, m.sortResult(tableOrder{}), "b", 0, "7")
+}
+
+// S on a page of several lists sorts the list the cursor is in, the one whose
+// rows the highlight, the keys and the count are about: the menu offers that
+// list's columns, under its title, and not another list's.
+func TestSOnAPageOfListsSortsTheListTheCursorIsIn(t *testing.T) {
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
+	var labels []string
+	for _, o := range m.sortOptions() {
+		labels = append(labels, o.label)
+	}
+	if !slices.Contains(labels, "as returned") || !slices.Contains(labels, "A › Title — A to Z") {
+		t.Errorf("on list a, S offers %q, want as returned and list a's columns", labels)
+	}
+	for _, label := range labels {
+		if strings.HasPrefix(label, "Skip ›") {
+			t.Errorf("on list a, S offers another list's order %q", label)
+		}
+	}
+}
+
+func TestBackFromARowOfAPageOfListsTheCursorIsOnThatRow(t *testing.T) {
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
+	m = pressAll(t, m, keyDown, keyDown)
+	m = answer(t, m, "demo.run.show", view.Text{Body: "run"})
+	standsOn(t, answer(t, m, "demo.home", homePage()), "b", 0, "7")
+}
+
+func TestALogStillOpensOnItsLastRow(t *testing.T) {
+	log := rowsOf(3)
+	log.Tail = true
+	m := homeResult(t, homeRegistry(t, func() view.View { return log }, &ran{}), "demo.plain", log)
+	if at, ok := m.cursorIn(m.result.view); !ok || at.row != 2 {
+		t.Errorf("a log opens on %+v, want its last row", at)
 	}
 }

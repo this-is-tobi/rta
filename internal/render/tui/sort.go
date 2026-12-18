@@ -238,26 +238,50 @@ func orderOptions(v view.View) []pickOption {
 // sortable reports whether the result on screen has a table with rows to put
 // in order and a column to put them in order by.
 func (m Model) sortable() bool {
-	return m.result.returned != nil && len(orderOptions(m.result.raw)) > 1
+	return m.result.returned != nil && len(m.sortOptions()) > 1
+}
+
+// sortOptions are the orders S offers on the result on screen: every table's,
+// and on a page of several lists the cursor walks, the list the cursor is in.
+// That list's rows are the ones the highlight, the keys and the count are
+// about, an order is one list's, and the menu of every list's columns asked
+// which list S was for on a screen that had already said it.
+func (m Model) sortOptions() []pickOption {
+	options := orderOptions(m.result.raw)
+	cur, onRow := m.cursorIn(m.result.raw)
+	if !onRow || len(m.walkedIn(m.result.raw)) < 2 {
+		return options
+	}
+	return slices.DeleteFunc(options, func(o pickOption) bool {
+		return o.value != "" && orderOfPick(o.value).section != cur.section
+	})
 }
 
 // startSortPick opens the sort picker on the order the result is in.
 func (m Model) startSortPick() (tea.Model, tea.Cmd) {
-	return m.openPick(newPickForm(pickSort, "sort by", m.result.order.pickValue(), orderOptions(m.result.raw), m.current, modeResult))
+	return m.openPick(newPickForm(pickSort, "sort by", m.result.order.pickValue(), m.sortOptions(), m.current, modeResult))
 }
 
 // sortResult puts the result's table in order o, the cursor staying on the row
 // it was on rather than on whatever row moved under it: the row an action acts
 // on is the one the cursor shows.
+//
+// Mapped through the order only when the cursor is in the list being ordered:
+// an order is one table's (tableOrder.section), its perm that table's rows,
+// and a cursor in another list of the page has a row the order never moved.
 func (m Model) sortResult(o tableOrder) Model {
-	at := m.row
-	if at < len(m.result.perm) {
-		at = m.result.perm[at]
+	cur, _ := m.cursorIn(m.result.view)
+	returned := cur.row
+	if cur.section == m.result.order.section && returned < len(m.result.perm) {
+		returned = m.result.perm[returned]
 	}
 	m.result = m.result.inOrder(o)
-	m.row = at
-	if m.result.perm != nil {
-		m.row = max(slices.Index(m.result.perm, at), 0)
+	shown := returned
+	if cur.section == m.result.order.section && m.result.perm != nil {
+		shown = max(slices.Index(m.result.perm, returned), 0)
+	}
+	if i := flatIndex(m.walkedIn(m.result.view), cur.section, shown); i >= 0 {
+		m.row = i
 	}
 	m.renderResult()
 	return m
@@ -280,7 +304,7 @@ func (r resultMsg) inOrder(o tableOrder) resultMsg {
 }
 
 // heldState is the order a result of capability id lands in and the row its
-// cursor goes back to (cursorKey), and whether that came from the trail: the
+// cursor goes back to (rowHold), and whether that came from the trail: the
 // result on screen's when it is the same capability (a re-run, a refresh, a
 // live tick), and otherwise what the trail kept for id when it last left the
 // screen. The result on screen is kept on its own trail entry first, so that
@@ -290,51 +314,97 @@ func (r resultMsg) inOrder(o tableOrder) resultMsg {
 // parked call above the cursor moved it to another call, and a list that came
 // back from a drill-down unsorted put it on another note, and the next key —
 // a deny, a done — acted on that one.
-func (m *Model) heldState(id string) (order tableOrder, key string, back bool) {
-	key = cursorKey(m.result.view, m.row)
+func (m *Model) heldState(id string) (order tableOrder, hold rowHold, back bool) {
+	hold = holdAt(m.walkedIn(m.result.view), m.row)
 	if m.result.cap.ID == id {
-		return m.result.order, key, false
+		return m.result.order, hold, false
 	}
 	for i := range m.trail {
 		if m.trail[i].cap.ID == m.result.cap.ID {
-			m.trail[i].order, m.trail[i].cursor = m.result.order, key
+			m.trail[i].order, m.trail[i].cursor = m.result.order, hold
 		}
 	}
 	for _, t := range m.trail {
 		if t.cap.ID == id {
-			return t.order, t.cursor, t.cursor != ""
+			return t.order, t.cursor, t.cursor.held
 		}
 	}
-	return tableOrder{}, "", false
+	return tableOrder{}, rowHold{}, false
 }
 
-// cursorKey names row i of v's row table by its first cell, which names the
-// row on every screen (it is never given up), or is "" where there is no such
-// row.
-func cursorKey(v view.View, i int) string {
-	tbl, _, ok := rowTable(v)
-	if !ok || i < 0 || i >= len(tbl.Rows) || len(tbl.Rows[i]) == 0 {
-		return ""
+// rowHold is the walked row the cursor is on, as the next answer of its
+// capability finds it again (rowNamedIn): the key of its list, its first cell,
+// which names the row on every screen (it is never given up), its index in its
+// list, and the keys of the lists walked after it. The list, because on a page
+// of several the same first cell can name a row of two of them — a pull
+// request and an issue are both #412; the index in it, for the row that took
+// its place when it went, wherever the lists above it moved; the lists after
+// it, for where the cursor goes when its own list went.
+type rowHold struct {
+	held          bool
+	section, cell string
+	row           int
+	after         []string
+}
+
+// holdAt is the hold of the walked row at the cursor's index i, and holds
+// nothing where there is no such row.
+func holdAt(tables []rowCursor, i int) rowHold {
+	offset := 0
+	for k, t := range tables {
+		if j := i - offset; j >= 0 && j < len(t.table.Rows) {
+			h := rowHold{held: true, section: t.section, row: j}
+			if cells := t.table.Rows[j]; len(cells) > 0 {
+				h.cell = cells[0]
+			}
+			for _, next := range tables[k+1:] {
+				h.after = append(h.after, next.section)
+			}
+			return h
+		}
+		offset += len(t.table.Rows)
 	}
-	return tbl.Rows[i][0]
+	return rowHold{}
 }
 
-// rowNamed is the row of tbl whose first cell is key, the one nearest i where
-// several are, and i kept inside the table where none is: a row that went is
-// replaced by the one that took its place.
-func rowNamed(tbl view.Table, key string, i int) int {
-	found := -1
-	if key != "" {
-		for j, row := range tbl.Rows {
-			if len(row) > 0 && row[0] == key && (found < 0 || abs(j-i) < abs(found-i)) {
+// rowNamedIn is the cursor's index, over the walked tables, of the row h
+// holds: in its list, the row whose first cell is h's, the one nearest its old
+// place where several are. A row that went is replaced by the one that took its
+// place in its list; a list that emptied, by the first row of the next one,
+// which is where a person walking down the page would have gone next; a list
+// that went, by the first row of the first list after it still walked, or the
+// last row where none is. Holding nothing, i kept inside the rows.
+func rowNamedIn(tables []rowCursor, h rowHold, i int) int {
+	last := max(walkedRowCount(tables)-1, 0)
+	if !h.held {
+		return min(max(i, 0), last)
+	}
+	offset := 0
+	for _, t := range tables {
+		if t.section != h.section {
+			offset += len(t.table.Rows)
+			continue
+		}
+		found := -1
+		for j, row := range t.table.Rows {
+			if len(row) > 0 && row[0] == h.cell && (found < 0 || abs(j-h.row) < abs(found-h.row)) {
 				found = j
 			}
 		}
+		switch {
+		case found >= 0:
+			return offset + found
+		case len(t.table.Rows) == 0:
+			return min(offset, last)
+		}
+		return offset + min(h.row, len(t.table.Rows)-1)
 	}
-	if found >= 0 {
-		return found
+	for _, section := range h.after {
+		if at := flatIndex(tables, section, 0); at >= 0 {
+			return min(at, last)
+		}
 	}
-	return min(max(i, 0), max(len(tbl.Rows)-1, 0))
+	return last
 }
 
 func abs(n int) int { return max(n, -n) }

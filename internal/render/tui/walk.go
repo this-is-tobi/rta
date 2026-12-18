@@ -79,13 +79,19 @@ func walkedTables(v view.View, named map[string]bool) []rowCursor {
 // row.
 func drawnKey(it view.Section) string { return textclean.Terminal(it.Key()) }
 
-// walkedIn are the tables of v the cursor walks, by what the capability on
-// screen names. v is the result as drawn (m.result.view) or as returned
-// (m.result.raw), and the walk is the same in both, keys and titles read as
-// drawn: only the cells differ, and a row's action reads them as returned
-// (actionSeed).
+// walkedIn are the tables of v the cursor walks, by what the capability whose
+// answer is on screen names. v is that answer as drawn (m.result.view) or as
+// returned (m.result.raw), and the walk is the same in both, keys and titles
+// read as drawn: only the cells differ, and a row's action reads them as
+// returned (actionSeed).
+//
+// The result's capability and not m.current, which moves to an answer's
+// capability before the answer it replaces is put away (heldState): read
+// through m.current, the page being left was walked by the sections of the
+// record opened from it, which names none, and coming back from the record
+// lost the row it was opened from.
 func (m Model) walkedIn(v view.View) []rowCursor {
-	return walkedTables(v, sectionsNamed(m.current))
+	return walkedTables(v, sectionsNamed(m.result.cap))
 }
 
 // cursorIn is the table of v the cursor is in and its row there.
