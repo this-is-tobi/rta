@@ -43,16 +43,16 @@ func prettyMarkdown(w io.Writer, body string, st styles) error {
 	for _, line := range strings.Split(strings.ReplaceAll(strings.TrimRight(body, "\n"), "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) {
+			if fenceCloses(trimmed, fence) {
 				fence = ""
 				continue
 			}
 			out = append(out, "  "+st.muted.Render(line))
 			continue
 		}
-		if m := mdFence.FindString(trimmed); m != "" {
+		if run := fenceOpens(trimmed); run != "" {
 			flush()
-			fence = m
+			fence = run
 			continue
 		}
 		if trimmed == "" {
@@ -103,8 +103,34 @@ func prettyMarkdown(w io.Writer, body string, st styles) error {
 	return err
 }
 
+// fenceOpens is the run a line, trimmed of its indentation, opens a fenced code
+// block with, or "": three or more ` or ~, and for backticks no backtick after
+// the run, since "```npm i``` fails" is a line of prose starting with a code
+// span. It and fenceCloses are CommonMark's rules, which every other reader of
+// a note or a page follows: read by their first three characters, a block was
+// drawn as code where the text's other readers showed prose, or ended where
+// they went on with it.
+func fenceOpens(line string) string {
+	if line == "" || (line[0] != '`' && line[0] != '~') {
+		return ""
+	}
+	n := len(line) - len(strings.TrimLeft(line, line[:1]))
+	if n < 3 || (line[0] == '`' && strings.Contains(line[n:], "`")) {
+		return ""
+	}
+	return line[:n]
+}
+
+// fenceCloses reports whether a line, trimmed of its indentation, closes the
+// block run opened: a run of its character at least as long, with nothing after
+// it. A block of four backticks shows a fence of three, and "``` and more" is a
+// line of the block it is in.
+func fenceCloses(line, run string) bool {
+	rest := strings.TrimLeft(line, run[:1])
+	return len(line)-len(rest) >= len(run) && strings.TrimSpace(rest) == ""
+}
+
 var (
-	mdFence   = regexp.MustCompile("^(```|~~~)")
 	mdHeading = regexp.MustCompile(`^(#{1,6})\s+(.*?)\s*#*$`)
 	mdRule    = regexp.MustCompile(`^([-*_])(\s*[-*_]){2,}$`)
 	mdItem    = regexp.MustCompile(`^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$`)
