@@ -276,6 +276,27 @@ const (
 // this block and that list from drifting.
 var fileKinds = []FileKind{FileNone, FileCertificates}
 
+// CheckoutPart is what of the git checkout rta works in the host may fill an
+// input with (Field.Checkout).
+//
+// The set is closed and the zero value is a member — CheckoutNone, an input
+// the checkout never fills, which is every input of every plugin that has not
+// said otherwise.
+type CheckoutPart string
+
+const (
+	// CheckoutNone is an input the checkout never fills. The zero value.
+	CheckoutNone CheckoutPart = ""
+	// CheckoutRepo is the repository a remote of the checkout names on the
+	// forge the capability's API is served from: `owner/name` on GitHub,
+	// `group/subgroup/name` on GitLab.
+	CheckoutRepo CheckoutPart = "repo"
+)
+
+// checkoutParts is every legal part, for validation and for the AST test that
+// keeps this block and that list from drifting.
+var checkoutParts = []CheckoutPart{CheckoutNone, CheckoutRepo}
+
 // Field declares one capability input.
 type Field struct {
 	Name string
@@ -535,6 +556,44 @@ type Field struct {
 	// A host older than the field does not know it, and hands such a mapping
 	// over as the text it holds, as every host did before.
 	File FileKind
+	// Checkout says the host may fill this input from the git checkout rta
+	// is working in: CheckoutRepo for the repository a forge plugin reads, so
+	// `rta github pr list` run inside a clone lists that clone's pull
+	// requests, and an agent working in a project reads that project's issues
+	// without being told which one it is in.
+	//
+	// **It names a record, never a destination.** The remote fills this input
+	// only when its host is the one the capability's own EndpointURL input
+	// already points at — the same host, or the one whose API is its `api.`
+	// subdomain, as api.github.com is github.com's — so a clone of somebody's
+	// GitLab project never sends the operator's GitHub token anywhere, and
+	// never names a GitHub repository that only shares the path. Which host
+	// the token goes to stays the operator's to say, through that Local
+	// input, and a capability declaring this without one is refused at
+	// registration.
+	//
+	// **Below what anybody stated, above what the operator set once.** The
+	// caller and a profile beat it, being somebody naming the record for
+	// this call or this connection; it beats the plugin's section of the
+	// config and the declared default, being a more specific statement about
+	// what is being worked on than a default written for every directory.
+	// Under a profile's fence it fills only a value the fence allows. It never
+	// fills the input a capability declares as its Scope, for the reason a
+	// profile does not (ProfileFillable): a grant is checked against the
+	// record the call names, so a write names its repository.
+	//
+	// **The host decides whether there is a checkout to read.** Read once per
+	// process, from the directory rta was started in: on an MCP server only
+	// inside its roots, and never on one an agent reaches over HTTP, whose
+	// working directory is nothing the agent is working in. A plugin process
+	// never reads it, and sdktest has none, so a test sees the input as its
+	// author declared it.
+	//
+	// A String with a Config key, not Local, not Sensitive: the shape of a
+	// record a caller names and an operator may state once. Refused at
+	// registration otherwise. A host older than the field does not know it,
+	// and fills nothing.
+	Checkout CheckoutPart
 	// Suggest returns values that exist right now: the tags you have used,
 	// the keys in your store, the hostnames in your hosts file. Unlike
 	// Options it is not exhaustive — anything may still be typed — so it

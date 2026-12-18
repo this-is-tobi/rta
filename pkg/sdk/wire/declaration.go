@@ -112,6 +112,36 @@ func FileKindFromProto(k rtav1.FileKind) plugin.FileKind {
 	return plugin.FileNone
 }
 
+var checkoutParts = []struct {
+	go_ plugin.CheckoutPart
+	pb  rtav1.CheckoutPart
+}{
+	{plugin.CheckoutNone, rtav1.CheckoutPart_CHECKOUT_PART_UNSPECIFIED},
+	{plugin.CheckoutRepo, rtav1.CheckoutPart_CHECKOUT_PART_REPO},
+}
+
+// CheckoutPartToProto encodes what of the checkout rta works in fills an input.
+func CheckoutPartToProto(p plugin.CheckoutPart) rtav1.CheckoutPart {
+	for _, m := range checkoutParts {
+		if m.go_ == p {
+			return m.pb
+		}
+	}
+	return rtav1.CheckoutPart_CHECKOUT_PART_UNSPECIFIED
+}
+
+// CheckoutPartFromProto decodes it, and a part this host does not know decodes
+// to CheckoutNone: the input is then one the checkout never fills, which is
+// what a host that cannot tell what was asked for should do.
+func CheckoutPartFromProto(p rtav1.CheckoutPart) plugin.CheckoutPart {
+	for _, m := range checkoutParts {
+		if m.pb == p {
+			return m.go_
+		}
+	}
+	return plugin.CheckoutNone
+}
+
 var actionSources = []struct {
 	go_ plugin.ActionSource
 	pb  rtav1.ActionSource
@@ -319,6 +349,7 @@ func FieldToProto(f plugin.Field) *rtav1.Field {
 		EnvFallback: f.EnvFallback,
 		Endpoint:    EndpointRoleToProto(f.Endpoint),
 		File:        FileKindToProto(f.File),
+		Checkout:    CheckoutPartToProto(f.Checkout),
 		Config:      f.Config,
 		Options:     f.Options,
 		Min:         ValueToProto(f.Min),
@@ -357,6 +388,7 @@ func FieldFromProto(f *rtav1.Field) (plugin.Field, bool) {
 		EnvFallback: f.GetEnvFallback(),
 		Endpoint:    EndpointRoleFromProto(f.GetEndpoint()),
 		File:        FileKindFromProto(f.GetFile()),
+		Checkout:    CheckoutPartFromProto(f.GetCheckout()),
 		Config:      f.GetConfig(),
 		Options:     f.GetOptions(),
 		Min:         ValueFromProto(f.GetMin()),

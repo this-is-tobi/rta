@@ -480,6 +480,11 @@ func fullDeclaration() plugin.Plugin {
 				// the plugin reads a path.
 				{Name: "ca-file", Type: plugin.String, Help: "CA", Local: true, Config: "ca-file",
 					File: plugin.FileCertificates},
+				// Checkout crosses as data: a host that lost it would leave a
+				// forge plugin asking for the repository of the clone it is
+				// run in.
+				{Name: "repo", Type: plugin.String, Help: "repository", Config: "repo",
+					Checkout: plugin.CheckoutRepo},
 			},
 		}},
 	}

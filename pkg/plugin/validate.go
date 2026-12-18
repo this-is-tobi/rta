@@ -473,6 +473,28 @@ func (c Capability) validate(ns string) error {
 					"three", c.ID, f.Name, f.File)
 			}
 		}
+		if f.Checkout != CheckoutNone {
+			if !slices.Contains(checkoutParts, f.Checkout) {
+				return fmt.Errorf("capability %q: input %q declares that the checkout fills it with %q, which "+
+					"the host does not recognise; the one part is %q", c.ID, f.Name, f.Checkout, CheckoutRepo)
+			}
+			// The shape of a record a caller names and an operator may state
+			// once. Local is the other kind of input — where a call goes and
+			// what it carries — and the directory rta stands in must never
+			// choose either.
+			if f.Type != String || f.Local || f.Config == "" {
+				return fmt.Errorf("capability %q: input %q declares that the checkout fills it and is not "+
+					"a String a caller may give with a Config key; the checkout names a record, the way "+
+					"a caller or the operator's config does", c.ID, f.Name)
+			}
+			// What keeps a remote from naming a record on another forge: the
+			// fill is held to the host this input names.
+			if !slices.ContainsFunc(c.Inputs, func(in Field) bool { return in.Endpoint == EndpointURL }) {
+				return fmt.Errorf("capability %q: input %q declares that the checkout fills it, and no input "+
+					"takes the url endpoint role; the host fills it only from a remote on the server that "+
+					"input names, so without one there is nothing to hold the remote to", c.ID, f.Name)
+			}
+		}
 		if f.Config != "" {
 			if !configKeyRe.MatchString(f.Config) {
 				return fmt.Errorf("capability %q: input %q has config key %q; want dot-separated lowercase segments",

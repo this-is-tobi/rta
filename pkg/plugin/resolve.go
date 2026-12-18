@@ -123,9 +123,11 @@ type Inputs struct {
 // declared or defaulted.
 //
 // Precedence is caller, then profile, then the namespace-wide environment
-// fallback, then config, then Default. A handler reads req.String("host") and
-// cannot tell which of the five it got, which is the point: a config-backed
-// input is an ordinary input, and so is a profile-backed one.
+// fallback, then the checkout rta works in for an input that declares it
+// (Field.Checkout), then config, then Default. A handler reads
+// req.String("host") and cannot tell which of the six it got, which is the
+// point: a config-backed input is an ordinary input, and so is a
+// profile-backed one.
 func Resolve(c Capability, in Inputs) map[string]any {
 	out, _ := resolve(c, in)
 	return out
@@ -157,12 +159,15 @@ func ResolveRequest(c Capability, in Inputs, dryRun, yes bool) Request {
 	return req
 }
 
-// origin is where a value the operator stated came from: a config key, or
-// the profile that set it. Never the value.
+// origin is where a value the operator stated came from: a config key, the
+// profile that set it, or the checkout rta works in. Never the value.
 type origin struct {
 	key     string // the Field.Config key, for a value from the config
 	section string // the heading that key sits under, "" for the namespace
 	profile string // the profile's name, for a value from one
+	// checkout is a value the remote of the git checkout rta works in
+	// supplied (Field.Checkout).
+	checkout bool
 }
 
 func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
@@ -212,6 +217,9 @@ func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 	// profile — supplied, for the clamp below (see clampInt) and for a
 	// refusal to say where the value came from (ResolveRequest).
 	from := map[string]origin{}
+	// named is what a profile or the caller stated, which the checkout never
+	// overrides: somebody named the record for this connection or this call.
+	named := map[string]bool{}
 	for _, f := range c.Inputs {
 		if f.Config == "" {
 			continue
@@ -308,6 +316,7 @@ func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 		if v, ok := in.Profile[f.Name]; ok && v != nil {
 			out[f.Name] = v
 			from[f.Name] = origin{profile: in.ProfileName}
+			named[f.Name] = true
 		}
 	}
 	// A nil from either of these layers is nothing given, and leaves what is
@@ -323,6 +332,33 @@ func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 		}
 		out[k] = v
 		delete(from, k)
+		named[k] = true
+	}
+	// The record the checkout rta works in names (Field.Checkout), over the
+	// config and the default and under anybody who named one. Last, and not
+	// between the config and the profile, because which server the remote
+	// has to be on is the EndpointURL input's final value, and a profile or
+	// the caller may be what set it: decided any earlier, a remote on
+	// github.com would fill a call a profile had aimed at an Enterprise
+	// Server, naming a repository there that only shares the path.
+	//
+	// Never the Scope, which a grant is checked against (Field.Checkout), and
+	// under a fence only a value it allows: the fence is the operator saying
+	// which records this connection reaches, and a value outside it would
+	// turn a call that ran into one CheckFence refuses.
+	for _, f := range c.Inputs {
+		if !CheckoutFills(c, f) || named[f.Name] {
+			continue
+		}
+		v, ok := checkoutValue(c, f, out)
+		if !ok {
+			continue
+		}
+		if allowed, fenced := in.Fence.of(f); fenced && !FenceAllows(f, allowed, v) {
+			continue
+		}
+		out[f.Name] = v
+		from[f.Name] = origin{checkout: true}
 	}
 
 	byName := make(map[string]Field, len(c.Inputs))

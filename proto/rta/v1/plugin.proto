@@ -231,6 +231,22 @@ message Field {
   // the host hands it a file. Only on a local string with a config key; a
   // host refuses it anywhere else.
   FileKind file = 24;
+  // What of the git checkout rta works in the host may fill this input with,
+  // when nobody stated a value: the repository a remote names, held to the
+  // server the capability's url-role input points at, so it names a record and
+  // never a destination. Only on a string a caller may give, with a config key,
+  // in a capability with a url-role input; a host refuses it anywhere else.
+  CheckoutPart checkout = 25;
+}
+
+// CheckoutPart is what of the git checkout rta works in fills an input.
+enum CheckoutPart {
+  // Nothing: the checkout never fills the input. Every input that has not said
+  // otherwise.
+  CHECKOUT_PART_UNSPECIFIED = 0;
+  // The repository a remote names on the capability's server: owner/name on
+  // GitHub, group/subgroup/name on GitLab.
+  CHECKOUT_PART_REPO = 1;
 }
 
 // FileKind is what the file a string setting names holds.
