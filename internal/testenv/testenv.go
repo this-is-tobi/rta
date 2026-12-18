@@ -31,6 +31,14 @@ import (
 // read once, before anything moves, and kept as they are where the person already set
 // one.
 //
+// **And the toolchain's telemetry is off in the new home.** `go` keeps it under the user
+// configuration directory, which moves with HOME, and the first `go` run under a home
+// where it is not off starts a sidecar: a process of its own that outlives the command
+// and goes on writing reports into that home, so a test's cleanup removing the home
+// failed with "directory not empty" while it did. `go telemetry off` is the one go
+// command that starts none, and what a temporary home would collect is never uploaded
+// anyway.
+//
 // **The repository the tests are run from is let go too.** git exports GIT_DIR to a hook,
 // and to the command of `git rebase --exec` run from a linked worktree, so a test that
 // runs `git -C <temporary directory> commit` acts on that repository and not on its own:
@@ -71,7 +79,20 @@ func Isolate(dir string) error {
 			return err
 		}
 	}
+	turnGoTelemetryOff()
 	return nil
+}
+
+// turnGoTelemetryOff runs `go telemetry off` under the home Isolate made. Where there is
+// no go to run, there is no sidecar of its to start either; where it fails, the home is
+// left as it was, at the cost of the sidecar a later `go` starts, which is no reason to
+// stop the tests.
+func turnGoTelemetryOff() {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		return
+	}
+	_ = exec.CommandContext(context.Background(), goBin, "telemetry", "off").Run()
 }
 
 // gitRepositoryVariables are the variables that make git act on a repository other than
