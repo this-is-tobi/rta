@@ -128,7 +128,9 @@ func (m Model) resultOptions() cli.Options {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
 	}
 	if o := m.result.order; o.column != "" {
-		opts.Sorted = cli.SortMark{Section: o.section, Column: o.column, Desc: o.desc}
+		// The column as the render's own copy names it: o.column is the name
+		// as returned, which an order is applied to the answer by (ordered).
+		opts.Sorted = cli.SortMark{Section: o.section, Column: textclean.Terminal(o.column), Desc: o.desc}
 	}
 	return opts
 }
