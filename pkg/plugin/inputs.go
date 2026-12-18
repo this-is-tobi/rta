@@ -154,6 +154,10 @@ func fromSource(verr *view.Error, how string, c Capability, f Field, req Request
 		where = "the config's plugins." + section + "." + o.key
 		change = "`rta explain " + c.ID + "` names the file"
 	}
+	if o.checkout {
+		where = "a remote of the git checkout rta works in"
+		change = "`git remote -v` lists them"
+	}
 	out := *verr
 	out.Message += ", which " + where + " sets"
 	s := req.Surface()
