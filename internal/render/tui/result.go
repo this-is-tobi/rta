@@ -124,7 +124,15 @@ func (m Model) resultOptions() cli.Options {
 	// the frame is not restraint, it is a gap where a title could have been.
 	opts := cli.Options{Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Screen: true}
 	if m.interactive() {
-		opts.Highlight = m.row + 1
+		// The section the list is in, on a page: a mark naming none is for
+		// the table that is the whole view, and reaches no table of a page.
+		mark := cli.RowMark{Row: m.row + 1}
+		if page, isPage := m.result.view.(view.Sections); isPage {
+			if _, at, ok := rowTable(page); ok {
+				mark.Section = page.Items[at].Key()
+			}
+		}
+		opts.Highlight = mark
 	}
 	if o := m.result.order; o.column != "" {
 		opts.Sorted = cli.SortMark{Section: o.section, Column: o.column, Desc: o.desc}
@@ -159,7 +167,7 @@ func linesAbove(page view.Sections, at int, opts cli.Options) int {
 		return 1
 	}
 	var buf bytes.Buffer
-	opts.Highlight = 0
+	opts.Highlight = cli.RowMark{}
 	if err := cli.Render(&buf, view.Sections{Items: page.Items[:at]}, opts); err != nil {
 		return 1
 	}

@@ -553,8 +553,8 @@ func (m Model) interactive() bool {
 // one screen the docs send people to before they walk away from a machine.
 //
 // One table and no other anywhere on the page, nested pages included: the
-// row under the cursor has to be a row of one table, and the highlight a
-// render draws (cli.Options.Highlight) reaches every table it renders.
+// row under the cursor has to be a row of one table, which the highlight a
+// render draws names by its section (cli.RowMark).
 func rowTable(v view.View) (tbl view.Table, at int, ok bool) {
 	switch t := v.(type) {
 	case view.Table:

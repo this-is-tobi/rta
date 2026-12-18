@@ -129,7 +129,7 @@ func TestOrdinaryTablesStayGrids(t *testing.T) {
 // background band, because --no-color leaves the band as nothing at all and
 // the TUI's row cursor is the one thing on that screen a person is steering.
 func TestTheSelectedRecordIsMarked(t *testing.T) {
-	out, _ := renderWidth(t, findingsTable(), Options{Width: 60, Fill: true, Highlight: 2})
+	out, _ := renderWidth(t, findingsTable(), Options{Width: 60, Fill: true, Highlight: RowMark{Row: 2}})
 	var marked []string
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "▸ ") {
@@ -138,6 +138,53 @@ func TestTheSelectedRecordIsMarked(t *testing.T) {
 	}
 	if len(marked) != 1 || marked[0] != "express" {
 		t.Errorf("marked %v, want exactly [express]:\n%s", marked, out)
+	}
+}
+
+// A page of several lists has one row under the cursor, in one of them. The
+// mark used to reach every table a page drew, which is why the TUI walked a
+// page with one table and no other: the same row of every list was lit.
+func TestARowMarkReachesOnlyItsSection(t *testing.T) {
+	page := view.Sections{Items: []view.Section{
+		{ID: "first", Title: "First", View: findingsTable()},
+		{ID: "second", Title: "Second", View: findingsTable()},
+	}}
+	out, _ := renderWidth(t, page, Options{Width: 60, Fill: true, Highlight: RowMark{Section: "second", Row: 2}})
+	second := -1
+	var marked []int
+	for i, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "SECOND") {
+			second = i
+		}
+		if strings.HasPrefix(line, "▸ ") {
+			marked = append(marked, i)
+		}
+	}
+	if second < 0 || len(marked) != 1 || marked[0] < second {
+		t.Errorf("marked lines %v with the second list's heading at %d, want one mark under it:\n%s", marked, second, out)
+	}
+}
+
+// Two sections of one key are one name for two tables, and the TUI walks and
+// sorts the first of them only (its walkedTables, ordered): a mark reaching
+// both drew a highlighted row and a sorted heading on a table nothing pointed
+// at.
+func TestAMarkReachesTheFirstSectionOfItsKeyOnly(t *testing.T) {
+	page := view.Sections{Items: []view.Section{
+		{ID: "dup", Title: "First", View: findingsTable()},
+		{ID: "dup", Title: "Second", View: findingsTable()},
+	}}
+	out, _ := renderWidth(t, page, Options{Width: 60, Fill: true,
+		Highlight: RowMark{Section: "dup", Row: 2}})
+	second := strings.Index(out, "SECOND")
+	if marks := strings.Count(out, "▸ "); marks != 1 || second < 0 || strings.Index(out, "▸ ") > second {
+		t.Errorf("%d row marks, the first at %d with the second heading at %d, want one, under the first:\n%s",
+			marks, strings.Index(out, "▸ "), second, out)
+	}
+	col := findingsTable().Columns[0].Name
+	wide, _ := renderWidth(t, page, Options{Width: 200, Fill: true, Sorted: SortMark{Section: "dup", Column: col}})
+	if arrows := strings.Count(wide, strings.ToUpper(col)+" ↑"); arrows != 1 {
+		t.Errorf("%d headings marked sorted, want the first table's only:\n%s", arrows, wide)
 	}
 }
 
