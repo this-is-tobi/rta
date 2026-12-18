@@ -178,12 +178,13 @@ func ActionSourceFromProto(s rtav1.ActionSource) plugin.ActionSource {
 // ActionToProto encodes one key a result offers.
 func ActionToProto(a plugin.Action) *rtav1.Action {
 	return &rtav1.Action{
-		Key:    a.Key,
-		Label:  a.Label,
-		Target: a.Target,
-		Source: ActionSourceToProto(a.Source),
-		Bare:   a.Bare,
-		Seed:   a.Seed,
+		Key:     a.Key,
+		Label:   a.Label,
+		Target:  a.Target,
+		Source:  ActionSourceToProto(a.Source),
+		Bare:    a.Bare,
+		Seed:    a.Seed,
+		Section: a.Section,
 	}
 }
 
@@ -195,12 +196,13 @@ func ActionFromProto(a *rtav1.Action) plugin.Action {
 		seed = a.GetSeed()
 	}
 	return plugin.Action{
-		Key:    a.GetKey(),
-		Label:  a.GetLabel(),
-		Target: a.GetTarget(),
-		Source: ActionSourceFromProto(a.GetSource()),
-		Bare:   a.GetBare(),
-		Seed:   seed,
+		Key:     a.GetKey(),
+		Label:   a.GetLabel(),
+		Target:  a.GetTarget(),
+		Source:  ActionSourceFromProto(a.GetSource()),
+		Bare:    a.GetBare(),
+		Seed:    seed,
+		Section: a.GetSection(),
 	}
 }
 

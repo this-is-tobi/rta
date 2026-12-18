@@ -24,6 +24,12 @@ var (
 	// "..", nothing that could be read as a filesystem path by whatever
 	// looks at it next.
 	configKeyRe = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$`)
+	// A section's ID, as an action names it (Action.Section): what a page
+	// producer writes in view.Section.ID, which plugins already spell like
+	// cpu_temp, so the underscore is in. Bounded here rather than by
+	// maxIdentifier because it is a label inside one page, not a name
+	// anything else is keyed by.
+	sectionRe = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,39}$`)
 	// A program as $PATH finds it: pg_dump, mariadb-dump, clang++. No
 	// separator, so it can only be a name, and no leading dash or dot, so it
 	// can be neither an option nor a hidden file wherever it is printed.

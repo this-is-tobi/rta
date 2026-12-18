@@ -378,10 +378,16 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 	// author sees their own declaration the way an operator meets it.
 	for _, a := range c.Actions {
 		detail := a.Label + " → " + a.Target
-		switch a.Source {
-		case plugin.ActionRow:
+		key := "action:" + a.Key
+		switch {
+		case a.Section != "":
+			// One key per list of a page: enter opens a different record
+			// from each, so the key alone would name two rows of the card.
+			detail += ", from a row of section " + a.Section
+			key += " (" + a.Section + ")"
+		case a.Source == plugin.ActionRow:
 			detail += ", from the row"
-		case plugin.ActionSelf:
+		case a.Source == plugin.ActionSelf:
 			detail += ", from this record"
 		}
 		if a.Bare {
@@ -390,7 +396,7 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		for input, column := range a.Seed {
 			detail += fmt.Sprintf(", %s read from %q", input, column)
 		}
-		pairs = append(pairs, view.Pair{Key: "action:" + a.Key, Value: detail})
+		pairs = append(pairs, view.Pair{Key: key, Value: detail})
 	}
 	for _, tg := range c.Toggles {
 		pairs = append(pairs, view.Pair{Key: "toggle:" + tg.Key, Value: tg.Label + " — flips --" + tg.Input + " and runs again"})

@@ -540,6 +540,39 @@ func TestExplainCardSaysTheCheckoutFillsTheRepository(t *testing.T) {
 	}
 }
 
+// A page of several lists binds enter once per list, and the card is where an
+// author or an operator reads which list opens what: two lines both called
+// action:enter would say it twice and say neither.
+func TestExplainCardNamesTheSectionAnActionReads(t *testing.T) {
+	answer := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "forge", Summary: "a forge", Capabilities: []plugin.Capability{
+		{ID: "forge.overview", Summary: "the morning page", Safety: plugin.Read, Run: answer,
+			Actions: []plugin.Action{
+				{Key: "enter", Label: "show", Target: "forge.pr.show", Source: plugin.ActionRow, Section: "review"},
+				{Key: "enter", Label: "show", Target: "forge.issue.show", Source: plugin.ActionRow, Section: "issues"},
+			}},
+		{ID: "forge.pr.show", Summary: "a pull request", Safety: plugin.Read, Run: answer,
+			Inputs: []plugin.Field{{Name: "number", Type: plugin.Int, Positional: true, Required: true, Help: "n"}}},
+		{ID: "forge.issue.show", Summary: "an issue", Safety: plugin.Read, Run: answer,
+			Inputs: []plugin.Field{{Name: "number", Type: plugin.Int, Positional: true, Required: true, Help: "n"}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, reg, "explain", "forge.overview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"action:enter (review)", "show → forge.pr.show, from a row of section review",
+		"action:enter (issues)", "show → forge.issue.show, from a row of section issues",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the card does not say %q:\n%s", want, out)
+		}
+	}
+}
+
 func inputLine(out, name string) string {
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "input:"+name+" ") {
