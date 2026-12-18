@@ -58,6 +58,9 @@ func markdownView(b *strings.Builder, v view.View, level int) {
 // a plain one is prose we wrote — fencing it to preserve its line breaks would
 // turn every "no notes yet" into a code sample, which reads far worse than a
 // reflowed sentence does.
+//
+// Verbatim but for one line: the closing of a code block the body leaves open,
+// which closingFence says.
 func markdownText(b *strings.Builder, t view.Text) {
 	body := strings.TrimRight(t.Body, "\n")
 	if body == "" {
@@ -65,6 +68,43 @@ func markdownText(b *strings.Builder, t view.Text) {
 		return
 	}
 	b.WriteString("\n" + body + "\n")
+	if fence := closingFence(body); fence != "" {
+		b.WriteString(fence + "\n")
+	}
+}
+
+// closingFence is the line that closes the fenced code block text leaves open,
+// or "" when it leaves none.
+//
+// The document goes on after a text — the next section's heading, its table,
+// the warnings — and a block left open swallowed all of it for every reader of
+// the report: a pasted log cut mid-block, a description whose author never
+// closed one. Blocks are read as CommonMark reads a document's own, a fence
+// indented three spaces at most, since four or a tab make indented code. The
+// line is indented as the one that opened the block: a block opened in a list
+// item closes among the item's lines, where a fence at the margin would end the
+// item, which closes its block anyway, and open a block of its own.
+func closingFence(text string) string {
+	indent, run := "", ""
+	for _, line := range strings.Split(text, "\n") {
+		rest := strings.TrimLeft(line, " ")
+		lead := line[:len(line)-len(rest)]
+		if len(lead) > 3 {
+			continue
+		}
+		switch {
+		case run == "":
+			if r := fenceOpens(rest); r != "" {
+				indent, run = lead, r
+			}
+		case fenceCloses(rest, run):
+			indent, run = "", ""
+		}
+	}
+	if run == "" {
+		return ""
+	}
+	return indent + run
 }
 
 func markdownPairs(b *strings.Builder, kv view.KeyValue) {
