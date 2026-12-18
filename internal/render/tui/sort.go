@@ -92,15 +92,25 @@ type placedTable struct {
 // page holds as one of its sections. A page with several tables sorts any of
 // them: fs.usage's detail page holds its biggest entries and its largest files,
 // and with the key reaching one table alone, neither could be sorted.
+//
+// Keyed and titled as the page is drawn (drawnKey), and the first table of a
+// key only, because an order names its table by key to the render that marks
+// its heading, and the render keys the copy it cleans for itself and marks the
+// first table of a key. Keyed as returned, a key with a terminal control in it
+// marked no heading; offered the second table of a key, a sort by one of its
+// columns sorted the first, or nothing.
 func tablesOf(v view.View) []placedTable {
 	switch t := v.(type) {
 	case view.Table:
 		return []placedTable{{table: t}}
 	case view.Sections:
 		var out []placedTable
+		seen := map[string]bool{}
 		for _, it := range t.Items {
-			if tbl, ok := it.View.(view.Table); ok {
-				out = append(out, placedTable{section: it.Key(), title: it.Title, table: tbl})
+			tbl, ok := it.View.(view.Table)
+			if key := drawnKey(it); ok && !seen[key] {
+				seen[key] = true
+				out = append(out, placedTable{section: key, title: textclean.Terminal(it.Title), table: tbl})
 			}
 		}
 		return out
@@ -154,7 +164,9 @@ func orderSaid(v view.View, o tableOrder) string {
 	if o.desc != firstDesc {
 		words = second
 	}
-	name := o.column
+	// Cleaned, as the menu it was picked from is: this line is the TUI's own
+	// drawing, and nothing cleans it after this.
+	name := textclean.Terminal(o.column)
 	if len(tablesOf(v)) > 1 {
 		name = p.title + " › " + name
 	}
@@ -225,7 +237,7 @@ func orderOptions(v view.View) []pickOption {
 			first, second, firstDesc := orderWords(c.Kind)
 			label := textclean.Terminal(c.Name)
 			if len(tables) > 1 {
-				label = textclean.Terminal(p.title) + " › " + label
+				label = p.title + " › " + label
 			}
 			options = append(options,
 				pickOption{label: label + " — " + first, value: tableOrder{p.section, c.Name, firstDesc}.pickValue()},
@@ -421,7 +433,7 @@ func ordered(v view.View, o tableOrder) (view.View, []int, bool) {
 	case view.Sections:
 		for i, it := range t.Items {
 			tbl, ok := it.View.(view.Table)
-			if !ok || it.Key() != o.section {
+			if !ok || drawnKey(it) != o.section {
 				continue
 			}
 			col := orderColumn(tbl, o.column)

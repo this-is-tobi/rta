@@ -435,3 +435,53 @@ func TestAPageWithTwoTablesSortsTheOneChosen(t *testing.T) {
 		t.Errorf("after a refresh the largest files are %v", got)
 	}
 }
+
+// A sort names its list and its column as the pane draws them. The line is the
+// TUI's own drawing, which nothing cleans after it, so a name returned with a
+// terminal control in it — a column a database was asked to name — reached the
+// terminal; and a render marks a heading on the copy it cleans for itself,
+// where a mark naming the column as returned found no heading to mark.
+func TestASortNamesItsListAndColumnAsThePaneDrawsThem(t *testing.T) {
+	page := twoTables()
+	page.Items[2].ID, page.Items[2].Title = "largest-files\a", "largest files\a"
+	files := page.Items[2].View.(view.Table)
+	files.Columns = slices.Clone(files.Columns)
+	files.Columns[1].Name = "Size\a"
+	page.Items[2].View = files
+	m := New(registry.New(), config.Dashboard{}, nil)
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 180, Height: 40})
+	shown, _ := sized.(Model).Update(resultMsg{cap: sortCap(), view: page})
+	var picked tableOrder
+	for _, o := range orderOptions(shown.(Model).result.raw) {
+		if o.label == "largest files › Size — largest first" {
+			picked = orderOfPick(o.value)
+		}
+	}
+	if picked.column == "" {
+		t.Fatal("the largest files' size is not offered")
+	}
+	sorted := shown.(Model).sortResult(picked)
+	if meta := sorted.resultMeta(); strings.Contains(meta, "\a") || !strings.Contains(plain(meta), "sorted by largest files › Size, largest first") {
+		t.Errorf("the line says %q, want the order named as drawn", meta)
+	}
+	if got := sorted.resultOptions().Sorted; got != (cli.SortMark{Section: "largest-files", Column: "Size", Desc: true}) {
+		t.Errorf("the heading is marked for %#v, want the largest files' Size as drawn", got)
+	}
+}
+
+// A page holding a key twice is sorted through the first table of it, the one
+// a render marks a key's heading on: offered the second's columns too, a sort
+// by one of them sorted the first table, or nothing, while the menu said
+// otherwise.
+func TestAPageHoldingAKeyTwiceOffersTheFirstOfItsTables(t *testing.T) {
+	other := view.Table{Columns: []view.Column{{Name: "Other"}}, Rows: [][]string{{"b"}, {"a"}}, Total: 2}
+	page := view.Sections{Items: []view.Section{
+		{ID: "dup", Title: "first", View: storeListing()},
+		{ID: "dup", Title: "second", View: other},
+	}}
+	for _, o := range orderOptions(page) {
+		if strings.Contains(o.label, "Other") || strings.Contains(o.label, "second") {
+			t.Errorf("the second table of key dup is offered: %q", o.label)
+		}
+	}
+}
