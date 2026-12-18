@@ -1,14 +1,12 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime/pprof"
 	"strings"
 	"testing"
 	"time"
@@ -320,13 +318,10 @@ func TestACredentialHoldsAtMostItsCapOfSessions(t *testing.T) {
 	defer cancel()
 	open := func(token string) *sdk.ClientSession {
 		t.Helper()
-		client := sdk.NewClient(&sdk.Implementation{Name: "test-client", Version: "0"}, nil)
-		session, err := client.Connect(ctx,
-			&sdk.StreamableClientTransport{Endpoint: "http://" + addr, HTTPClient: authedClient(token)}, nil)
+		session, err := openSession(ctx, t, "http://"+addr, token)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = session.Close() })
 		return session
 	}
 
@@ -335,39 +330,18 @@ func TestACredentialHoldsAtMostItsCapOfSessions(t *testing.T) {
 	for range maxSessions + 1 {
 		alice = append(alice, open("tok-a-0123456789abcdef"))
 	}
-	// Asked until it stops answering, within a bound, and not once: on a loaded
-	// CI runner the oldest still answered the first ping after the newest had
-	// connected, a race no run outside CI reproduced. Nothing but the cap closes
-	// a session, so a cap that did not close it still fails, at the bound.
-	//
-	// It failed so once more, a coverage run on a loaded runner, and runs by the
-	// hundred under that run's seed, flags and load did not. The failure carries
-	// every goroutine's stack, for the one thing its message cannot say: whether
-	// the cap's close is stuck somewhere, or never ran.
-	start := time.Now()
-	for alice[0].Ping(ctx, nil) == nil {
-		if time.Since(start) > 10*time.Second {
-			t.Fatalf("alice's oldest session %s still answers %s after she opened %d more; every goroutine:\n%s",
-				alice[0].ID(), time.Since(start).Round(time.Millisecond), maxSessions, goroutines())
-		}
-		time.Sleep(20 * time.Millisecond)
+	alive := answeringOnceCapped(ctx, alice)
+	if alive[0] {
+		t.Errorf("alice's oldest session %s still answers after she opened %d more", alice[0].ID(), maxSessions)
 	}
-	for i, s := range alice[1:] {
-		if err := s.Ping(ctx, nil); err != nil {
-			t.Errorf("alice's session %d of the newest %d was closed: %v", i+1, maxSessions, err)
+	for i, answers := range alive[1:] {
+		if !answers {
+			t.Errorf("alice's session %d of the newest %d was closed", i+1, maxSessions)
 		}
 	}
 	if err := bob.Ping(ctx, nil); err != nil {
 		t.Errorf("bob's session was closed for alice's: %v", err)
 	}
-}
-
-// goroutines is every goroutine's stack, alike ones counted together, for a
-// failure that only a loaded runner has shown.
-func goroutines() string {
-	var stacks bytes.Buffer
-	_ = pprof.Lookup("goroutine").WriteTo(&stacks, 1)
-	return stacks.String()
 }
 
 // This is the test that answers whether the SDK carries a per-request
