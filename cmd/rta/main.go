@@ -11,11 +11,13 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/app"
+	"github.com/this-is-tobi/rta/internal/checkout"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/stdio"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // version and commit are set by the linker at release time
@@ -134,6 +136,15 @@ func main() {
 	// token file and the roster `mcp serve --http` was named are denied to
 	// them as rta's own files, and nothing has parsed the command line yet.
 	app.ProtectServeFiles(os.Args[1:])
+
+	// The checkout rta was started in, for an input declaring
+	// plugin.Field.Checkout: the repository a forge plugin reads, filled from
+	// the clone a person or an agent is working in. Read on first use, so a
+	// command that resolves no such input opens none of its files; `mcp serve`
+	// replaces it with one held to its roots, or with none over HTTP.
+	if wd, err := os.Getwd(); err == nil {
+		plugin.SetCheckout(checkout.Remotes(wd, nil))
+	}
 
 	// External plugins, before the command tree is built: cobra materializes
 	// one command per capability, so a capability that arrives afterwards has

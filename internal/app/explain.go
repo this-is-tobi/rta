@@ -332,6 +332,15 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 				detail += ", the scope — a call names it, and a profile's `set:` never fills it"
 			}
 		}
+		// The other source an operator did not type anywhere, and the one most
+		// likely to surprise: run inside a clone, a forge capability reads that
+		// clone's repository. Said beside the config key it outranks, with the
+		// input whose server the remote has to be on, since that is the whole
+		// of why one clone fills it and another does not.
+		if plugin.CheckoutFills(c, f) {
+			detail += ", from a remote of the git checkout rta runs in that is on the server " +
+				plugin.CheckoutServerInput(c) + " names, before the config"
+		}
 		if f.Endpoint != plugin.EndpointNone {
 			// Named on the same page and for the same reason the config key
 			// is: this answers "why did that host appear?" for the one source

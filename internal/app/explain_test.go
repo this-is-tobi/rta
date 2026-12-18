@@ -508,6 +508,38 @@ func groupedPlugin() plugin.Plugin {
 	}
 }
 
+// The card says a repository may come from the checkout rta runs in, and from
+// a remote on which server, beside the config key it is filled before — and
+// says nothing of it on a write's scope, which the call names.
+func TestExplainCardSaysTheCheckoutFillsTheRepository(t *testing.T) {
+	answer := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }
+	inputs := []plugin.Field{
+		{Name: "repo", Type: plugin.String, Config: "repo", Help: "the repository", Checkout: plugin.CheckoutRepo},
+		{Name: "url", Type: plugin.String, Config: "url", Local: true, Endpoint: plugin.EndpointURL, Help: "the API"},
+	}
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "forge", Summary: "a forge", Capabilities: []plugin.Capability{
+		{ID: "forge.issue.list", Summary: "issues", Safety: plugin.Read, Inputs: inputs, Run: answer},
+		{ID: "forge.run.retry", Summary: "retry", Safety: plugin.Write, Scope: "repo", Inputs: inputs, Run: answer},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, reg, "explain", "forge.issue.list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := inputLine(out, "repo"); !strings.Contains(line, "from a remote of the git checkout rta runs in that is on the server url names, before the config") {
+		t.Errorf("read: %q", line)
+	}
+	out, _, err = run(t, reg, "explain", "forge.run.retry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := inputLine(out, "repo"); strings.Contains(line, "checkout") {
+		t.Errorf("a write's scope says the checkout fills it: %q", line)
+	}
+}
+
 func inputLine(out, name string) string {
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "input:"+name+" ") {

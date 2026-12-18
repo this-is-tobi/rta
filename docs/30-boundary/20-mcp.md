@@ -66,6 +66,8 @@ rta mcp install claude --root ~/projects --root /tmp/scratch
 
 `rta mcp serve --root` is the same flag for a server you start yourself.
 
+**The checkout under the root names the repository a forge tool reads.** An input a plugin declares [`Checkout`](../40-plugins/21-declaring-inputs.md) on — the repository a forge plugin reads — is filled, when the agent leaves it out, from a remote of the git checkout the server was started in, and only from one on the server that plugin's `url` points at: a clone of a GitLab project names nothing to a GitHub tool. A value the agent sends, or a profile states, wins; the plugin's own config section does not. The checkout is read through the gate below, so one above the roots is none, and a server reached over HTTP has none at all, since the directory it runs in is nothing the agent works in. A write still names its repository: a grant is checked against the record the call names, and the checkout never fills it.
+
 The gate has a great deal to say about links, `git`, hard links and what rta withholds as its own; all of it is on [The path gate](../95-reference/20-the-path-gate.md). What you need day to day is that rta says its roots out loud at startup rather than leaving them to be discovered from a refusal:
 
 ```
