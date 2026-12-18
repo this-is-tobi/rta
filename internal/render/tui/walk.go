@@ -79,6 +79,26 @@ func walkedTables(v view.View, named map[string]bool) []rowCursor {
 // row.
 func drawnKey(it view.Section) string { return textclean.Terminal(it.Key()) }
 
+// walkedIn are the tables of v the cursor walks, by what the capability on
+// screen names. v is the result as drawn (m.result.view) or as returned
+// (m.result.raw), and the walk is the same in both, keys and titles read as
+// drawn: only the cells differ, and a row's action reads them as returned
+// (actionSeed).
+func (m Model) walkedIn(v view.View) []rowCursor {
+	return walkedTables(v, sectionsNamed(m.current))
+}
+
+// cursorIn is the table of v the cursor is in and its row there.
+func (m Model) cursorIn(v view.View) (rowCursor, bool) {
+	return cursorAt(m.walkedIn(v), m.row)
+}
+
+// lastWalkedRow is the index of the last row the cursor can stand on in v, 0
+// when it has none.
+func (m Model) lastWalkedRow(v view.View) int {
+	return max(walkedRowCount(m.walkedIn(v))-1, 0)
+}
+
 // walkedRowCount is how many rows the cursor can stand on.
 func walkedRowCount(tables []rowCursor) int {
 	n := 0

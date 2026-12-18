@@ -599,7 +599,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				m.renderResult()
 				return m, nil, true
 			case "down", "j":
-				m.row = min(m.row+1, max(len(tbl.Rows)-1, 0))
+				m.row = min(m.row+1, m.lastWalkedRow(m.result.raw))
 				m.renderResult()
 				return m, nil, true
 			}

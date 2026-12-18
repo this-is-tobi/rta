@@ -86,9 +86,10 @@ func TestTheRowActionsWorkOnARosterLedByARole(t *testing.T) {
 	}
 }
 
-// Only a page with one table and no other is walked: the row under the
-// cursor is one row of one table, whose section the highlight names.
-func TestAPageWithMoreThanOneTableIsNotWalked(t *testing.T) {
+// rowTable is a page's only table, nested pages included: such a page is
+// walked whatever its actions name, and a page of several tables only through
+// the sections they name (walkedTables).
+func TestRowTableIsAPagesOnlyTable(t *testing.T) {
 	tbl := view.Table{Columns: []view.Column{{Name: "id"}}, Rows: [][]string{{"1"}}}
 	note := view.Text{Body: "said around it"}
 	for _, c := range []struct {
