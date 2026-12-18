@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.66.0](https://github.com/this-is-tobi/rta/compare/v0.65.1...v0.66.0) (2026-12-18)
+
+
+### Features
+
+* **sdk:** a column of names hands each name over as it is ([e8d8880](https://github.com/this-is-tobi/rta/commit/e8d8880a238c52bdb6a503fb21309ed9176c81c3))
+
+
+### Bug Fixes
+
+* **mcp:** the session cap closes the session opened first and loses none in a burst ([45bd0ef](https://github.com/this-is-tobi/rta/commit/45bd0ef52696e427481b01c26240b7cd22eba661))
+* rta's own lists of names hand each name over as it is ([00d9157](https://github.com/this-is-tobi/rta/commit/00d9157d538642098b2c355d7e49f5c372453e6f))
+* **tui:** a row's key is the name its list sent, never its drawing ([1806710](https://github.com/this-is-tobi/rta/commit/1806710e1d5d7d430ab6eeaf9edfbc129a95b14b))
+
 ## [0.65.1](https://github.com/this-is-tobi/rta/compare/v0.65.0...v0.65.1) (2026-12-18)
 
 
