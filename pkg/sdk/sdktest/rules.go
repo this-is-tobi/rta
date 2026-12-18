@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -714,8 +715,9 @@ func secretReason(c plugin.Capability) string {
 // what a pipe is handed — is one the capability actually returns. Validate
 // sees a well-formed name; a name that misses the view is a copy key that
 // hints on the footer and never fires, or a pipe that is handed nothing,
-// which is exactly the shape a conformance suite exists to catch. The rest of
-// the declaration — keys, targets, bare, toggles, live, flash — is admitted by
+// which is exactly the shape a conformance suite exists to catch. So is the
+// section a row action names on a page (checkSections). The rest of the
+// declaration — keys, targets, bare, toggles, live, flash — is admitted by
 // Validate, which checkDeclaration already runs.
 func checkActions(t reporter, seen []observed, cfg config) {
 	t.Helper()
@@ -730,14 +732,56 @@ func checkActions(t reporter, seen []observed, cfg config) {
 		// previews it, and a Primary of the response body failed there; a
 		// request's dry run that happened to show the request's body
 		// passed, for the wrong body.
-		if (c.Copy == "" && c.Primary == "") || o.err != nil || o.dry || cfg.skipped(RuleActions, c.ID) {
+		if o.err != nil || o.dry || cfg.skipped(RuleActions, c.ID) {
 			continue
+		}
+		if page, isPage := o.view.(view.Sections); isPage {
+			checkSections(t, c, page)
 		}
 		if c.Copy != "" {
 			checkNamed(t, c, o.view, "Copy", c.Copy)
 		}
 		if c.Primary != "" {
 			checkNamed(t, c, o.view, "Primary", c.Primary)
+		}
+	}
+}
+
+// checkSections holds each section an action names to the page it is read
+// from: a list, carrying every column the action seeds from. A section the
+// page left out is no finding — a page rightly drops a list it has nothing
+// for, no token or no repository — so the plugin's own tests are what show
+// each one present.
+func checkSections(t reporter, c plugin.Capability, page view.Sections) {
+	t.Helper()
+
+	for _, a := range c.Actions {
+		if a.Section == "" {
+			continue
+		}
+		// A key names one list: a host walks, marks and sorts the first section
+		// of it, and the second is a list whose rows nothing can act on.
+		if n := len(slices.DeleteFunc(slices.Clone(page.Items), func(it view.Section) bool { return it.Key() != a.Section })); n > 1 {
+			t.Errorf("sdktest: %s: %s's action %q names section %q, which the page holds %d times; a section key names one list",
+				RuleActions, c.ID, a.Key, a.Section, n)
+		}
+		for _, it := range page.Items {
+			if it.Key() != a.Section {
+				continue
+			}
+			tbl, isTable := it.View.(view.Table)
+			if !isTable {
+				t.Errorf("sdktest: %s: %s's action %q names section %q, which holds a %s; a row action reads a table",
+					RuleActions, c.ID, a.Key, a.Section, view.TypeOf(it.View))
+				break
+			}
+			for _, column := range slices.Sorted(maps.Values(a.Seed)) {
+				if !slices.ContainsFunc(tbl.Columns, func(col view.Column) bool { return strings.EqualFold(col.Name, column) }) {
+					t.Errorf("sdktest: %s: %s's action %q reads section %q, which has no column %q",
+						RuleActions, c.ID, a.Key, a.Section, column)
+				}
+			}
+			break
 		}
 	}
 }

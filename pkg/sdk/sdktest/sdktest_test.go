@@ -100,6 +100,50 @@ func TestAnErrorNamingAnInputItDoesNotDeclareIsRejected(t *testing.T) {
 	}
 }
 
+// An action names a section of a page, and only a run can say what that
+// section holds: Validate sees an ID, and an ID that names a list of facts,
+// or a list without the column a key reads, is a key that never opens
+// anything. A section the answer leaves out is no finding, since a page
+// rightly leaves a list out — no token, no repository.
+func TestASectionActionIsHeldToTheSectionItNames(t *testing.T) {
+	table := view.Table{Columns: []view.Column{{Name: "#"}, {Name: "Title"}}, Rows: [][]string{{"7", "a"}}, Total: 1}
+	facts := view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "ok"}}}
+	cases := []struct {
+		name    string
+		page    view.Sections
+		wantSub string
+	}{
+		{"a section of facts", view.Sections{Items: []view.Section{{ID: "review", Title: "Review", View: facts}}}, `section "review"`},
+		{"a list without the seeded column", view.Sections{Items: []view.Section{{ID: "review", Title: "Review",
+			View: view.Table{Columns: []view.Column{{Name: "Title"}}, Rows: [][]string{{"a"}}, Total: 1}}}}, `no column "#"`},
+		{"the section left out", view.Sections{Items: []view.Section{{ID: "summary", Title: "Summary", View: facts}}}, ""},
+		{"the section held twice", view.Sections{Items: []view.Section{{ID: "review", Title: "Review", View: table},
+			{ID: "review", Title: "Also review", View: table}}}, "holds 2 times"},
+		{"the list it names", view.Sections{Items: []view.Section{{ID: "summary", Title: "Summary", View: facts},
+			{ID: "review", Title: "Review", View: table}}}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := plugin.Capability{ID: "demo.home", Summary: "the morning page", Safety: plugin.Read, Idempotent: true,
+				Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "demo.item.show", Source: plugin.ActionRow,
+					Section: "review", Seed: map[string]string{"number": "#"}}},
+				Run: func(context.Context, plugin.Request) (view.View, error) { return tc.page, nil }}
+			show := plugin.Capability{ID: "demo.item.show", Summary: "show one item", Safety: plugin.Read, Idempotent: true,
+				Inputs: []plugin.Field{{Name: "number", Type: plugin.Int, Positional: true, Required: true, Help: "n"}},
+				Run:    func(context.Context, plugin.Request) (view.View, error) { return facts, nil }}
+			p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{home, show}}
+			rec := &recorder{}
+			checkActions(rec, drive(rec, p, noConfig(), t.TempDir(), nil), noConfig())
+			switch {
+			case tc.wantSub == "" && len(rec.errs) > 0:
+				t.Errorf("refused:\n%s", rec.errText())
+			case tc.wantSub != "" && (!strings.Contains(rec.errText(), tc.wantSub) || !strings.Contains(rec.errText(), string(RuleActions))):
+				t.Errorf("want an error under %s mentioning %q, got:\n%s", RuleActions, tc.wantSub, rec.errText())
+			}
+		})
+	}
+}
+
 // Copy names the column `c` copies from a result, and only a run can say
 // whether the column is there: Validate sees a well-formed name, and a name
 // that misses the view is a copy key that hints on the footer and never
