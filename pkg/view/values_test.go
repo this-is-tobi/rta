@@ -340,13 +340,93 @@ func TestRedactDropsAMaskedCellsValue(t *testing.T) {
 }
 
 // The values are strings a model reads beside the cells, so the walk that
-// cleans every string visits them too.
-func TestMapStringsVisitsTheValues(t *testing.T) {
+// cleans every string visits them too \u2014 and drops one it would change rather
+// than rewrite it. A name cleaned of a control character is another name, the
+// one a program would then act on; a well-formed number, time or status word
+// is never changed, so what goes is a name like that or a value that was
+// malformed to begin with, which cleaning should not make well formed.
+func TestMapStringsDropsAValueItWouldChange(t *testing.T) {
 	d := disk()
 	d.Values[0][3] = "warn\u200b"
 	got, _ := MapStrings(d, func(s string) string { return strings.ReplaceAll(s, "\u200b", "") }).(Table)
-	if got.Values[0][3] != "warn" {
-		t.Errorf("the value reads %q after the walk", got.Values[0][3])
+	if got.Values[0][3] != "" {
+		t.Errorf("the malformed status reads %q after the walk, want it dropped", got.Values[0][3])
+	}
+	if got.Values[0][1] != "994662584320" {
+		t.Errorf("the size beside it reads %q after the walk", got.Values[0][1])
+	}
+
+	names := Table{Columns: []Column{{Name: "Key", Kind: KindName}}}
+	names.Add(Name("a\x1bb"))
+	names.Add(Name("ok"))
+	got, _ = MapStrings(names, func(s string) string { return strings.ReplaceAll(s, "\x1b", "") }).(Table)
+	if len(got.Values) != 2 || len(got.Values[0]) != 1 || len(got.Values[1]) != 1 {
+		t.Fatalf("the names' values after the walk: %q", got.Values)
+	}
+	if got.Values[0][0] != "" || got.Rows[0][0] != `"a\x1bb"` {
+		t.Errorf("a name holding ESC reads %q valued %q after the walk, want its drawing and no value", got.Rows[0][0], got.Values[0][0])
+	}
+	if got.Values[1][0] != "ok" {
+		t.Errorf("a plain name reads %q after the walk", got.Values[1][0])
+	}
+}
+
+// A name is drawn as a list of names draws one \u2014 as it is when it reads as
+// itself, quoted where it does not \u2014 and valued as the name itself, so a
+// program and a row's key read the name and never its drawing. A name no
+// value can carry has none: one that is not UTF-8, which the plugin wire
+// refuses and JSON would rewrite, one longer than any name a store takes, and
+// the empty one.
+func TestANameIsValuedAsItself(t *testing.T) {
+	long := strings.Repeat("k", maxName+1)
+	for _, c := range []struct{ name, text, value string }{
+		{"plain", "plain", "plain"},
+		{"a b", "a b", "a b"},
+		{"a\nb", `"a\nb"`, "a\nb"},
+		{" padded ", `" padded "`, " padded "},
+		{`"quoted"`, `"\"quoted\""`, `"quoted"`},
+		{"bad\xff", `"bad\xff"`, ""},
+		{long, long, ""},
+		{"", `""`, ""},
+	} {
+		if got := Name(c.name); got.Text != c.text || got.Value != c.value {
+			t.Errorf("Name(%q) = %q valued %q, want %q valued %q", c.name, got.Text, got.Value, c.text, c.value)
+		}
+	}
+	for v, ok := range map[string]bool{
+		"a\nb": true, "x": true, strings.Repeat("k", maxName): true,
+		"": false, "bad\xff": false, long: false,
+	} {
+		if ValueOK(KindName, v) != ok {
+			t.Errorf("ValueOK(KindName, %.20q\u2026) = %v, want %v", v, !ok, ok)
+		}
+	}
+}
+
+// A name is valued by its producer or not at all, never from its text: a
+// list of names holds rows that are none \u2014 `(no folder)` for the keys in no
+// folder \u2014 and read from its text, that row was a folder a program was told
+// the store holds. A quoted text would be a guess besides.
+func TestANameWithNoValueOfItsOwnHasNone(t *testing.T) {
+	tbl := Table{Columns: []Column{{Name: "Folder", Kind: KindName}}, Rows: [][]string{{"plain"}, {`"a\nb"`}, {"(no folder)"}, {"\u2014"}}}
+	for i := range tbl.Rows {
+		if got := tbl.Value(i, 0); got != "" {
+			t.Errorf("row %d (%q) is valued %q, want none", i, tbl.Rows[i][0], got)
+		}
+	}
+}
+
+// A column of names is drawn, wrapped and given room as text is: Textual is
+// the test the renderers ask instead of comparing with KindText.
+func TestANameColumnIsTextual(t *testing.T) {
+	for kind, want := range map[ColumnKind]bool{
+		KindText: true, KindName: true,
+		KindNumber: false, KindBytes: false, KindPercent: false, KindDuration: false,
+		KindTimestamp: false, KindStatus: false, KindUsage: false,
+	} {
+		if kind.Textual() != want {
+			t.Errorf("%q.Textual() = %v, want %v", kind, !want, want)
+		}
 	}
 }
 

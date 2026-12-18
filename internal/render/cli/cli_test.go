@@ -851,6 +851,18 @@ func TestFillSharesTheSlackBetweenTextColumns(t *testing.T) {
 	}
 }
 
+// A column of names is text too, and is given the slack as text is: a key
+// beside its size stretched nothing, as if it were a table of figures.
+func TestFillGivesAColumnOfNamesTheSlack(t *testing.T) {
+	keys := view.Table{
+		Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}},
+		Rows:    [][]string{{"db-password", "16 B"}},
+	}
+	if _, got := renderWidth(t, keys, Options{Width: 80, Fill: true}); got != 80 {
+		t.Errorf("table width = %d, want the names stretched to 80", got)
+	}
+}
+
 // Too wide is still too wide: filling must not disable shrinking.
 func TestFillStillShrinksAnOverwideTable(t *testing.T) {
 	long := view.Table{

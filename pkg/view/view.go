@@ -103,6 +103,18 @@ const (
 	// A hint that graded every percentage would be wrong about more columns
 	// than it was right about, which makes this the one to opt into.
 	KindUsage ColumnKind = "usage"
+	// KindName is a column of names somebody else chose — an object's key, a
+	// file, a store's entry — each drawn as a list of names draws one and
+	// valued as the name itself (Name).
+	//
+	// **Because a drawing is not the name.** A name that does not read as
+	// itself is drawn quoted, `"a\nb"` for one holding a line break, so that a
+	// person can tell it from the names around it. Read back as the key a row
+	// action takes, that spelling named another object or none, and anyone who
+	// can write a name can make one spelled that way, for a destructive key on
+	// the row to act on. The value is what a row's key and a program read; the
+	// text stays the person's.
+	KindName ColumnKind = "name"
 )
 
 // UsageWarn and UsageBad are the bands a KindUsage column is graded in: below

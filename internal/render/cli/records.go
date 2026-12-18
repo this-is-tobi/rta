@@ -78,7 +78,7 @@ func fitsAsGrid(t view.Table, headers []string, st styles) bool {
 	budget := st.width - (len(t.Columns) + 1)
 	var text []int
 	for i, c := range t.Columns {
-		if c.Kind == view.KindText {
+		if c.Kind.Textual() {
 			text = append(text, i)
 			continue
 		}
@@ -254,7 +254,7 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 		// noise. A *kinded* first column is not that: `note list` leads with a
 		// number, and a bare "2" heading a block reads as a stray figure where
 		// "ID │ 2" under a heading never could.
-		if len(t.Columns) > 0 && t.Columns[0].Kind != view.KindText {
+		if len(t.Columns) > 0 && !t.Columns[0].Kind.Textual() {
 			name = strings.TrimSpace(label(0)) + " " + strings.TrimSpace(name)
 		}
 		// The selected record is marked as well as accented: a background band
