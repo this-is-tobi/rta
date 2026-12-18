@@ -55,7 +55,7 @@ func TestEveryOneKeyActionFromARecordsPageSeedsWhatItsTargetAccepts(t *testing.T
 				}
 			}
 			m := Model{reg: reg, current: from, lastValues: ran}
-			seed, ok := m.actionSeed(a, view.Table{})
+			seed, _, ok := m.actionSeed(a, view.Table{})
 			if !ok {
 				continue
 			}
