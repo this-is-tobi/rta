@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.65.0](https://github.com/this-is-tobi/rta/compare/v0.64.1...v0.65.0) (2026-12-18)
+
+
+### Features
+
+* **mcp:** read the remotes of the checkout rta was started in ([9cd73ce](https://github.com/this-is-tobi/rta/commit/9cd73cec7d6d499f48277729229371669a1c335f))
+* **plugin:** a row action names the section of a page whose rows it reads ([bd19a40](https://github.com/this-is-tobi/rta/commit/bd19a40ed98418ce8b8407ce5b8ae8deebd7c1e4))
+* **sdk:** an input can be filled from the git checkout rta works in ([44886b4](https://github.com/this-is-tobi/rta/commit/44886b4050e1c0c5e255bddf668b8ae971020c82))
+* **sdktest:** an action naming a section is held to the table that section holds ([ddabdec](https://github.com/this-is-tobi/rta/commit/ddabdecf1277966fb63607d660575ff663c24f6c))
+* **tui:** a page of several lists is walked from one list to the next ([655e5fd](https://github.com/this-is-tobi/rta/commit/655e5fd5615e67589e37381641bf5cc5bc295e83))
+* **tui:** a refresh or a sort keeps the cursor on its row in its own list ([e2453b4](https://github.com/this-is-tobi/rta/commit/e2453b41517eb0c03b6d6dac791edc36a30e7d83))
+* **tui:** the keys a row answers are its own list's actions ([18dad2c](https://github.com/this-is-tobi/rta/commit/18dad2c36d4bf9fda6fbc65ab14ff04cd6761f61))
+* **tui:** the tables a cursor walks on a page are the ones its actions name ([5b20d64](https://github.com/this-is-tobi/rta/commit/5b20d649406744d7d6d066273def732205d22c71))
+
+
+### Bug Fixes
+
+* **tui:** a list drawn as records keeps the cursor's record in view ([d285ef4](https://github.com/this-is-tobi/rta/commit/d285ef475551aed61bc1beeec4608e4f494874b8))
+* **tui:** a row whose identity cannot be read says so instead of doing nothing ([2494e95](https://github.com/this-is-tobi/rta/commit/2494e9587c204469b9f09e7d44c19a2214a605f5))
+* **tui:** a sort names its list and column as the pane draws them ([a509dfb](https://github.com/this-is-tobi/rta/commit/a509dfbb02253f7f545637ff8604cab5950c6e17))
+
+
+### Code Refactoring
+
+* **cli:** the row highlight names the section whose table it marks ([185e7a4](https://github.com/this-is-tobi/rta/commit/185e7a4012883205473f6d87aa70c2124a3e808f))
+
 ## [0.64.1](https://github.com/this-is-tobi/rta/compare/v0.64.0...v0.64.1) (2026-12-15)
 
 
