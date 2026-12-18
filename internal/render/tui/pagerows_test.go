@@ -13,6 +13,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -86,8 +87,7 @@ func TestTheRowActionsWorkOnARosterLedByARole(t *testing.T) {
 }
 
 // Only a page with one table and no other is walked: the row under the
-// cursor is one row of one table, and the highlight a render draws reaches
-// every table on the page.
+// cursor is one row of one table, whose section the highlight names.
 func TestAPageWithMoreThanOneTableIsNotWalked(t *testing.T) {
 	tbl := view.Table{Columns: []view.Column{{Name: "id"}}, Rows: [][]string{{"1"}}}
 	note := view.Text{Body: "said around it"}
@@ -150,6 +150,11 @@ func TestTheSelectedRowOfAPageStaysInView(t *testing.T) {
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
 	withRes, _ := sized.(Model).Update(resultMsg{cap: c, view: v})
 	rm := withRes.(Model)
+	// The mark names the list's section: one naming none is for a table that
+	// is the whole view, and a page drew its list with no row highlighted.
+	if got := rm.resultOptions().Highlight; got != (cli.RowMark{Section: "rows", Row: 1}) {
+		t.Errorf("the page's list is marked %+v, want its first row, in its own section", got)
+	}
 	// The page opens at its top, as every result does, and what it says
 	// there leads the rows; from the first key on, the cursor's row is
 	// kept in view, down to the last and back up to the first.

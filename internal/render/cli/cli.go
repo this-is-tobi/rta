@@ -86,6 +86,27 @@ func (s SortMark) at(key string) SortMark {
 	return s
 }
 
+// RowMark names the row a person is steering (Options.Highlight): Row,
+// 1-based, of the table in the section keyed Section on a page, or of the
+// table that is the whole view for "". The zero mark marks nothing.
+//
+// A section and not only a row, because a page of several lists has its
+// cursor in one of them: a bare row number reached every table a page drew,
+// and lit the same row of each.
+type RowMark struct {
+	Section string
+	Row     int
+}
+
+// at is the mark for the table in the section keyed key, and the zero mark
+// for any other — SortMark.at's rule.
+func (r RowMark) at(key string) RowMark {
+	if r.Row <= 0 || r.Section != key {
+		return RowMark{}
+	}
+	return r
+}
+
 // Options configures rendering.
 type Options struct {
 	Format  Format
@@ -104,9 +125,9 @@ type Options struct {
 	// whatever the content does, so a table floating at half its width is
 	// just wasted room, and it is exactly the room a task title needs.
 	Fill bool
-	// Highlight, when > 0, accents that table row (1-based). Interactive
-	// hosts use it for row selection; 0 renders tables uniformly.
-	Highlight int
+	// Highlight accents the row it marks. Interactive hosts use it for row
+	// selection; the zero mark renders tables uniformly.
+	Highlight RowMark
 	// Sorted marks the column a table is sorted by on its heading, an arrow up
 	// for an ascending order and down for a descending one, the way a web
 	// table marks the column its rows follow. Said only on the line above the
@@ -475,7 +496,7 @@ func renderPretty(w io.Writer, v view.View, opts Options) error {
 	case view.KeyValue:
 		return prettyKeyValue(w, t, st)
 	case view.Table:
-		return prettyTable(w, t, st, opts.Highlight, opts.Sorted.at(""))
+		return prettyTable(w, t, st, opts.Highlight.at("").Row, opts.Sorted.at(""))
 	case view.Tree:
 		return prettyTree(w, t, st)
 	case view.Chart:
@@ -503,6 +524,7 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		}
 		said = true
 	}
+	marked := map[string]bool{}
 	for i, item := range s.Items {
 		if i > 0 {
 			if _, err := fmt.Fprintln(w); err != nil {
@@ -527,10 +549,21 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		if item.View == nil {
 			continue
 		}
-		// The mark goes to the one table it names, as that table's own.
+		// The mark goes to the one table it names, as that table's own: the
+		// first table of the section key it names, which is the table a host
+		// walks and sorts by that key. A second table under the same key was
+		// lit as well, a highlighted row and a sorted heading on a table
+		// nothing pointed at.
 		inner := opts
-		if inner.Sorted = opts.Sorted.at(item.Key()); inner.Sorted.Column != "" {
-			inner.Sorted.Section = ""
+		inner.Sorted, inner.Highlight = SortMark{}, RowMark{}
+		if _, isTable := item.View.(view.Table); isTable && !marked[item.Key()] {
+			marked[item.Key()] = true
+			if inner.Sorted = opts.Sorted.at(item.Key()); inner.Sorted.Column != "" {
+				inner.Sorted.Section = ""
+			}
+			if inner.Highlight = opts.Highlight.at(item.Key()); inner.Highlight.Row > 0 {
+				inner.Highlight.Section = ""
+			}
 		}
 		if err := renderPretty(w, item.View, inner); err != nil {
 			return err
