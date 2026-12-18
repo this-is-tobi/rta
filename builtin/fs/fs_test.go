@@ -256,6 +256,45 @@ func TestUsageDetailIsASectionedPage(t *testing.T) {
 	}
 }
 
+// A name the filesystem holds is drawn quoted where it does not read as
+// itself, and handed to a program as it is: a script that reads the values
+// gets a name it can open, and the drawing names no file. A directory's slash
+// is the drawing's, not the name's.
+func TestUsageHandsAProgramEachNameAsItIs(t *testing.T) {
+	root := fixture(t, map[string]int{" padded": 10, "odd dir /inner.bin": 3000})
+	page := run(t, runUsage, map[string]any{"path": root, "limit": 20, "detail": true}).(view.Sections)
+	tables := map[string]view.Table{}
+	for _, item := range page.Items {
+		if tbl, ok := item.View.(view.Table); ok {
+			tables[item.Title] = tbl
+		}
+	}
+	for _, c := range []struct{ table, drawn, name string }{
+		{"biggest entries", `" padded"`, " padded"},
+		{"biggest entries", `"odd dir "/`, "odd dir "},
+		{"largest files anywhere beneath", `" padded"`, " padded"},
+		{"largest files anywhere beneath", "odd dir /inner.bin", "odd dir /inner.bin"},
+	} {
+		tbl := tables[c.table]
+		if len(tbl.Columns) == 0 || tbl.Columns[0].Kind != view.KindName {
+			t.Errorf("%s: the first column is not one of names: %+v", c.table, tbl.Columns)
+		}
+		found := false
+		for i, r := range tbl.Rows {
+			if r[0] != c.drawn {
+				continue
+			}
+			found = true
+			if got := tbl.Value(i, 0); got != c.name {
+				t.Errorf("%s: the row drawn %s is valued %q, want %q", c.table, c.drawn, got, c.name)
+			}
+		}
+		if !found {
+			t.Errorf("%s: no row draws %s: %q", c.table, c.drawn, tbl.Rows)
+		}
+	}
+}
+
 // One of something reads as one.
 //
 // `rta fs tree <dir> --depth 1` printed "1 entries" against a directory it

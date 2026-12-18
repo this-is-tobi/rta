@@ -256,12 +256,9 @@ func TestDashboardSectionsListsEverySectionWithHowItStarts(t *testing.T) {
 	}
 }
 
-// A name a file states is shown as a listed name is, whatever it holds: the
-// sections table and the SECTION column of list drew a line break in one as a row
-// of its own, in every format a table has but JSON, which escapes it anyway.
-func TestSectionNamesWithALineBreakStayOnOneRow(t *testing.T) {
-	run := session(t, setRegistry(t))
-	dropIn(t, "10-hostile.yaml", `dashboard:
+// hostileSections states a section and a view whose names do not read as
+// themselves: a line break in one, an escape sequence in the other.
+const hostileSections = `dashboard:
   add:
   - id: db.status
     section: "two\nlines"
@@ -271,7 +268,14 @@ func TestSectionNamesWithALineBreakStayOnOneRow(t *testing.T) {
       - id: db.status
         profile: x
         section: "red\u001b[31m"
-`)
+`
+
+// A name a file states is shown as a listed name is, whatever it holds: the
+// sections table and the SECTION column of list drew a line break in one as a row
+// of its own, in every format a table has but JSON, which escapes it anyway.
+func TestSectionNamesWithALineBreakStayOnOneRow(t *testing.T) {
+	run := session(t, setRegistry(t))
+	dropIn(t, "10-hostile.yaml", hostileSections)
 	for _, args := range [][]string{{"dashboard", "sections"}, {"dashboard", "list"}} {
 		for _, format := range []string{"csv", "md"} {
 			out, errOut, err := run(append(args, "-o", format)...)

@@ -89,7 +89,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	cols := []view.Column{
-		{Name: "Key"},
+		{Name: "Key", Kind: view.KindName},
 		{Name: "Kind"},
 		{Name: "Size", Kind: view.KindBytes},
 		{Name: "Description"},
@@ -114,7 +114,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	t := view.Table{Columns: cols}
 	for _, k := range names {
 		e := s.Entries[k]
-		row := []view.Cell{view.Plain(plugin.ListedName(k)), view.Plain(e.Kind), view.Bytes(len(e.Value)),
+		row := []view.Cell{view.Name(k), view.Plain(e.Kind), view.Bytes(len(e.Value)),
 			view.Plain(e.Description), itemstore.AgeCell(e.Updated)}
 		if withHistory {
 			row = append(row, view.Plain(historyCell(len(e.Previous))))

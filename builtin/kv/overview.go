@@ -613,27 +613,29 @@ func (inv inventory) setLine() string {
 // folder is a row, and counted as one it would be a folder that is not there.
 //
 // **A folder is named by whoever wrote a key in it**, so its name is shown
-// (plugin.ListedName) and not cleaned: the cleaner a renderer applies to a cell
-// is right of a body and wrong of a name. A newline in one started a row of its
+// (view.Name) and not cleaned: the cleaner a renderer applies to a cell is
+// right of a body and wrong of a name. A newline in one started a row of its
 // own, a folder the store does not have; an escape sequence or an override was
 // dropped, so `prod<ESC>[0m/` drew as a second `prod/`, and over MCP the model
-// was told so. A plain name reads as itself, spaces and accents included.
+// was told so. A plain name reads as itself, spaces and accents included. The
+// row of keys in no folder is a label in the same column, and has no value: a
+// program is not told of a folder called that.
 func (inv inventory) foldersTable(sf plugin.Surface) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "Folder"},
+		{Name: "Folder", Kind: view.KindName},
 		{Name: "Keys", Kind: view.KindNumber},
 		{Name: "Size", Kind: view.KindBytes},
 	}}
-	row := func(label string, f folderTally) []view.Cell {
-		return []view.Cell{view.Plain(label), view.Count(f.keys), view.Bytes(f.bytes)}
+	row := func(folder view.Cell, f folderTally) []view.Cell {
+		return []view.Cell{folder, view.Count(f.keys), view.Bytes(f.bytes)}
 	}
 	shown := min(len(inv.top), overviewFolders)
 	for _, f := range inv.top[:shown] {
-		t.Add(row(plugin.ListedName(f.name), f)...)
+		t.Add(row(view.Name(f.name), f)...)
 	}
 	t.Total = len(inv.top)
 	if inv.loose.keys > 0 {
-		t.Add(row(noFolder, inv.loose)...)
+		t.Add(row(view.Plain(noFolder), inv.loose)...)
 		t.Total++
 	}
 	// Advisory: every row there is is right, and the rest is one call away.
