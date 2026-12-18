@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,6 +71,31 @@ func TestCodeAndArithmeticAreNotEmphasis(t *testing.T) {
 	got := drawn(t, "run `ls **/*.go` and 5 * 3 * 2", true, 80)
 	if !strings.Contains(got, "run `ls **/*.go` and 5 * 3 * 2") {
 		t.Errorf("code or arithmetic was read as emphasis: %q", got)
+	}
+}
+
+// A fence opens and closes a block where CommonMark says it does, which is
+// where every other reader of a note or a page draws it: "```npm i``` fails"
+// is a line of prose starting with a code span, a block of four backticks
+// shows a fence of three, and a fence with words after it is a line of the
+// block it is in. Read by their first three characters, each of these drew
+// the rest of the text as code, or the code as text.
+func TestAFenceOpensAndClosesABlockWhereCommonMarkDoes(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"a code span opening a line", "```npm i``` fails\nfor everyone", []string{"```npm i``` fails for everyone"}},
+		{"three backticks inside four", "````\n```\nx\n````\nafter", []string{"  ```", "  x", "after"}},
+		{"a fence with words after it", "```\nx\n``` y\n```\nafter", []string{"  x", "  ``` y", "after"}},
+	} {
+		got := drawn(t, tc.body, true, 80)
+		lines := strings.Split(got, "\n")
+		for _, w := range tc.want {
+			if !slices.Contains(lines, w) {
+				t.Errorf("%s: no line %q in:\n%s", tc.name, w, got)
+			}
+		}
 	}
 }
 
