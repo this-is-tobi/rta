@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,6 +185,59 @@ func TestTheSelectedRowOfAPageStaysInView(t *testing.T) {
 		if at < top || at >= top+rm.viewport.Height() {
 			t.Fatalf("%s: %s is drawn on line %d, and the pane shows lines %d to %d",
 				key, name, at, top, top+rm.viewport.Height()-1)
+		}
+	}
+}
+
+// A list too narrow for its grid is drawn as records, a block of lines a row
+// (cli's prettyRecords), and the pane keeps the record the cursor is on in
+// view. Counted as one line a row, the cursor walked off the bottom of the pane
+// while the pane stayed where it was, and the next key acted on a record
+// nobody could see.
+func TestTheSelectedRecordOfANarrowListStaysInView(t *testing.T) {
+	cols := []view.Column{{Name: "name"}, {Name: "owner"}, {Name: "state"}, {Name: "updated"}, {Name: "note"}}
+	rows := make([][]string, 12)
+	for i := range rows {
+		rows[i] = []string{fmt.Sprintf("row-%02d", i), "someone", "open", "yesterday", "a note that takes a line"}
+	}
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{
+		Name: "demo", Summary: "demo",
+		Capabilities: []plugin.Capability{
+			{ID: "demo.list", Summary: "list", Safety: plugin.Read, Idempotent: true,
+				Actions: []plugin.Action{{Key: "x", Label: "remove", Target: "demo.rm", Source: plugin.ActionRow}},
+				Run: func(context.Context, plugin.Request) (view.View, error) {
+					return view.Table{Columns: cols, Rows: rows}, nil
+				}},
+			{ID: "demo.rm", Summary: "remove", Safety: plugin.Write, Idempotent: true,
+				Inputs: []plugin.Field{{Name: "name", Type: plugin.String, Positional: true, Required: true, Help: "n"}},
+				Run: func(context.Context, plugin.Request) (view.View, error) {
+					return view.Text{Body: "removed"}, nil
+				}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := reg.Capability("demo.list")
+	m := New(reg, config.Dashboard{}, nil)
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 44, Height: 20})
+	withRes, _ := sized.(Model).Update(resultMsg{cap: c, view: view.Table{Columns: cols, Rows: rows}})
+	rm := withRes.(Model)
+	if !strings.Contains(rm.viewport.GetContent(), "owner") || strings.Contains(rm.viewport.GetContent(), "OWNER") {
+		t.Fatalf("the list is not drawn as records at this width:\n%s", rm.viewport.GetContent())
+	}
+	for i := range 2 * (len(rows) - 1) {
+		code := tea.KeyDown
+		if i >= len(rows)-1 {
+			code = tea.KeyUp
+		}
+		next, _ := rm.Update(tea.KeyPressMsg{Code: code})
+		rm = next.(Model)
+		name := rows[rm.row][0]
+		at := slices.IndexFunc(strings.Split(rm.viewport.GetContent(), "\n"), func(line string) bool { return strings.Contains(line, name) })
+		top := rm.viewport.YOffset()
+		if at < top || at >= top+rm.viewport.Height() {
+			t.Fatalf("step %d: %s is drawn on line %d, and the pane shows lines %d to %d", i+1, name, at, top, top+rm.viewport.Height()-1)
 		}
 	}
 }

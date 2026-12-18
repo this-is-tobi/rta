@@ -63,6 +63,55 @@ type resultMsg struct {
 	returned view.View
 	order    tableOrder
 	perm     []int
+	// drawn is where raw's rows are drawn, a fresh one for each raw (cleaned,
+	// inOrder): see drawnRows.
+	drawn *drawnRows
+}
+
+// drawnRows is where a result's rows are drawn at the pane's options: the
+// drawing with no row marked, and the line each mark was found on in the
+// drawing with it (rowLine). Kept with the result, because finding a row draws
+// the answer with its mark and without, and drawn afresh at every step of the
+// cursor, a step down a list of a thousand rows took three drawings where it
+// had taken one.
+type drawnRows struct {
+	opts  cli.Options
+	plain []string
+	at    map[cli.RowMark]int
+}
+
+// lineOf is the first line of raw's drawing under opts that the mark in opts
+// changes, and false where it changes none; marked is that drawing where the
+// caller has it, and "" to draw it here.
+func (d *drawnRows) lineOf(raw view.View, opts cli.Options, marked string) (int, bool) {
+	plain := opts
+	plain.Highlight = cli.RowMark{}
+	if d.plain == nil || d.opts != plain {
+		var buf bytes.Buffer
+		if cli.Render(&buf, raw, plain) != nil {
+			return 0, false
+		}
+		*d = drawnRows{opts: plain, plain: strings.Split(buf.String(), "\n"), at: map[cli.RowMark]int{}}
+	}
+	line, seen := d.at[opts.Highlight]
+	if !seen {
+		if marked == "" {
+			var buf bytes.Buffer
+			if cli.Render(&buf, raw, opts) != nil {
+				return 0, false
+			}
+			marked = buf.String()
+		}
+		line = -1
+		for i, drawn := range strings.Split(marked, "\n") {
+			if i >= len(d.plain) || drawn != d.plain[i] {
+				line = i
+				break
+			}
+		}
+		d.at[opts.Highlight] = line
+	}
+	return line, line >= 0
 }
 
 // cleaned is r as it arrives on screen: view cleaned once, for everything the
@@ -82,7 +131,7 @@ type resultMsg struct {
 // for view is the TUI's own drawing around the pane: the meta line's section
 // titles, a flashed one-liner.
 func (r resultMsg) cleaned() resultMsg {
-	r.raw, r.returned = r.view, r.view
+	r.raw, r.returned, r.drawn = r.view, r.view, &drawnRows{}
 	r.view = view.MapStrings(r.view, textclean.Terminal)
 	return r
 }
@@ -110,7 +159,7 @@ func (m *Model) renderResult() {
 	m.viewport.SetContent(content)
 	if m.interactive() {
 		// Keep the selected row in view.
-		line, top, h := m.rowLine(opts), m.viewport.YOffset(), m.viewport.Height()
+		line, top, h := m.rowLineDrawn(opts, buf.String()), m.viewport.YOffset(), m.viewport.Height()
 		if line < top {
 			m.viewport.SetYOffset(line)
 		} else if line >= top+h-1 {
@@ -135,10 +184,31 @@ func (m Model) resultOptions() cli.Options {
 	return opts
 }
 
-// rowLine is the line of the answer the cursor's row is drawn on: meta(2) +
-// table chrome(2) + its row of its table, below whatever a page draws above
-// that table.
+// rowLine is the line of the answer the cursor's row is drawn on, as the pane
+// holds it: below the meta line and the blank under it (2), the first line of
+// the drawing that the mark on the row changes.
+//
+// Found in the drawing and not counted, because a row is not always a line: a
+// list too narrow for its grid is drawn as records, a block of lines a row
+// (cli's prettyRecords), and counted as one line a row, the cursor walked off
+// the bottom of the pane while the pane stayed where it was. Counted where the
+// mark changes nothing to find — a grid drawn without colour, whose rows are a
+// line each: table chrome (2) and the row, below whatever a page draws above
+// its table.
 func (m Model) rowLine(opts cli.Options) int {
+	cur, _ := m.cursorIn(m.result.raw)
+	opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
+	return m.rowLineDrawn(opts, "")
+}
+
+// rowLineDrawn is rowLine with the cursor's mark in opts, and marked the
+// answer drawn under them where the caller has drawn it.
+func (m Model) rowLineDrawn(opts cli.Options, marked string) int {
+	if m.result.drawn != nil {
+		if line, ok := m.result.drawn.lineOf(m.result.raw, opts, marked); ok {
+			return line + 2
+		}
+	}
 	cur, _ := m.cursorIn(m.result.raw)
 	line := cur.row + 4
 	if page, isPage := m.result.raw.(view.Sections); isPage {
