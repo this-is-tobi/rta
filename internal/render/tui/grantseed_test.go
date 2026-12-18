@@ -14,6 +14,15 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// cellNamed is row's cell under the column whose header matches name, as the
+// row draws it.
+func cellNamed(tbl view.Table, row []string, name string) (string, bool) {
+	if col := columnNamed(tbl, row, name); col >= 0 {
+		return row[col], true
+	}
+	return "", false
+}
+
 // grantRowActions is x and n on grant.list, as the real registry declares
 // them.
 func grantRowActions(t *testing.T, m Model) []capAction {

@@ -38,10 +38,15 @@ const (
 	ActionNone ActionSource = ""
 	// ActionRow seeds the target from the selected row: each input from the
 	// column of the same name, or the column Seed maps it to, else the row's
-	// first column for the positional identity.
+	// first column for the positional identity. A column of names
+	// (view.KindName) is read by its value, the name itself, and never by the
+	// quoted spelling its cell draws: a row whose name has no value seeds
+	// nothing from it, and a bare action on that row is refused.
 	ActionRow ActionSource = "row"
 	// ActionSelf seeds the target from the record's own page — the pairs a
-	// detail view shows — the same way.
+	// detail view shows — the same way. A pair is read as the page wrote it,
+	// so a pair an action reads holds the name itself and not
+	// ListedName's drawing of it.
 	ActionSelf ActionSource = "self"
 )
 
