@@ -19,7 +19,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
-	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -206,7 +205,7 @@ func statesAScreen(cfg config.Config) bool {
 }
 
 func problemsTable(problems []configProblem, empty string) view.Table {
-	t := view.Table{Columns: []view.Column{{Name: "Line", Kind: view.KindNumber}, {Name: "Key"}, {Name: "Problem"}}}
+	t := view.Table{Columns: []view.Column{{Name: "Line", Kind: view.KindNumber}, {Name: "Key", Kind: view.KindName}, {Name: "Problem"}}}
 	// A file column only when the configuration is more than one file: a
 	// problem is no use without the file to open, and the one-file case reads
 	// as it always did.
@@ -223,8 +222,9 @@ func problemsTable(problems []configProblem, empty string) view.Table {
 			line = view.Count(p.Line)
 		}
 		// A problem is one line: its key and the names inside its sentence come
-		// from the file, and a newline in one is a second row of this table.
-		row := []view.Cell{line, view.Plain(plugin.ListedName(p.Key)), view.Plain(oneLine(p.Text))}
+		// from the file, and a newline in one is a second row of this table. A
+		// file that does not parse has no key to name.
+		row := []view.Cell{line, nameCell(p.Key), view.Plain(oneLine(p.Text))}
 		if named {
 			row = append([]view.Cell{view.Plain(configFileName(p.File))}, row...)
 		}

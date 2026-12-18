@@ -597,6 +597,23 @@ func TestTheFoldersTableIsBoundedAndSaysSo(t *testing.T) {
 }
 
 // A table that was not cut has nothing to say about it.
+// A folder is valued as its name, as kv list's keys are, and the row of keys
+// in no folder is no folder: it has no value a program could take for one.
+func TestTheFoldersTableValuesEachFolderAsItIs(t *testing.T) {
+	tbl := inventoryOf(store{Entries: map[string]entry{
+		"pro\x1bd/one": {Value: []byte("1")}, "loose": {Value: []byte("3")},
+	}}).foldersTable(plugin.SurfaceCLI)
+	if tbl.Columns[0].Kind != view.KindName {
+		t.Errorf("the Folder column is %q, want names", tbl.Columns[0].Kind)
+	}
+	if got := tbl.Value(0, 0); got != "pro\x1bd/" || tbl.Rows[0][0] != `"pro\x1bd/"` {
+		t.Errorf("the folder reads %q valued %q, want it drawn quoted and valued as it is", tbl.Rows[0][0], got)
+	}
+	if last := len(tbl.Rows) - 1; tbl.Rows[last][0] != noFolder || tbl.Value(last, 0) != "" {
+		t.Errorf("the row of keys in no folder reads %q valued %q", tbl.Rows[last][0], tbl.Value(last, 0))
+	}
+}
+
 func TestTheFoldersTableOfAFewFoldersSaysNothingMore(t *testing.T) {
 	tbl := inventoryOf(store{Entries: map[string]entry{
 		"a/one": {Value: []byte("1")}, "b/two": {Value: []byte("2")}, "loose": {Value: []byte("3")},

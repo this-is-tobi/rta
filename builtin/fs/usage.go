@@ -13,7 +13,6 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/pathguard"
-	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -339,7 +338,7 @@ func depthWarning(sf plugin.Surface, path string, s *scanner) view.Error {
 // the warning under the table says why.
 func usageTable(path string, entries []entry, total int64, limit, skipped int) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "Entry"},
+		{Name: "Entry", Kind: view.KindName},
 		{Name: "Size", Kind: view.KindBytes},
 		// Percent rather than KindUsage: this is one entry's proportion of
 		// what was scanned, and nothing is filling up. A directory holding
@@ -352,11 +351,13 @@ func usageTable(path string, entries []entry, total int64, limit, skipped int) v
 		shown = shown[:limit]
 	}
 	for _, e := range shown {
-		name := textclean.Name(e.name)
+		// The slash is the drawing's: the directory's name, which a program is
+		// handed, has none.
+		name := view.Name(e.name)
 		if e.dir {
-			name += "/"
+			name.Text += "/"
 		}
-		t.Add(view.Plain(name), view.Bytes(e.size), shareCell(e.size, total), view.Count(e.files))
+		t.Add(name, view.Bytes(e.size), shareCell(e.size, total), view.Count(e.files))
 	}
 	t.Total = len(entries)
 	if len(entries) == 0 {
@@ -411,9 +412,9 @@ func usageDetail(ctx context.Context, req plugin.Request, path string,
 	p.PutAs("entries", "biggest entries", usageTable(path, entries, total, req.Int("limit"), s.skipped+s.withheld))
 
 	if len(s.largest) > 0 {
-		lt := view.Table{Columns: []view.Column{{Name: "File"}, {Name: "Size", Kind: view.KindBytes}}}
+		lt := view.Table{Columns: []view.Column{{Name: "File", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}}}
 		for _, f := range s.largest {
-			lt.Add(view.Plain(textclean.Name(f.path)), view.Bytes(f.size))
+			lt.Add(view.Name(f.path), view.Bytes(f.size))
 		}
 		lt.Total = len(lt.Rows)
 		p.PutAs("largest-files", "largest files anywhere beneath", lt)

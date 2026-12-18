@@ -307,6 +307,25 @@ func TestACutListSaysHowManyThereAre(t *testing.T) {
 	}
 }
 
+// A template's name is valued as itself (view.KindName), so a key on the row
+// and a program read the name and not its drawing, and a cut list keeps each
+// value beside the row it names.
+func TestTheListValuesEachTemplateAsItsName(t *testing.T) {
+	_, src := newRepo(t, sample())
+	tbl, _ := list(t, src, map[string]any{"limit": 3})
+	if tbl.Columns[0].Kind != view.KindName {
+		t.Errorf("the Template column is %q, want names", tbl.Columns[0].Kind)
+	}
+	if len(tbl.Rows) != 3 || len(tbl.Values) != len(tbl.Rows) {
+		t.Fatalf("%d rows carry %d rows of values", len(tbl.Rows), len(tbl.Values))
+	}
+	for i, row := range tbl.Rows {
+		if v := tbl.Value(i, 0); v != row[0] {
+			t.Errorf("row %d draws %q and is valued %q", i, row[0], v)
+		}
+	}
+}
+
 func TestAListWithNothingInItSaysSoAndNamesTheWayOn(t *testing.T) {
 	_, src := newRepo(t, sample())
 	tbl, err := list(t, src, map[string]any{"term": "nonesuch"})

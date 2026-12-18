@@ -49,6 +49,60 @@ func TestKVListShowsEveryNameAsItIs(t *testing.T) {
 	}
 }
 
+// The listing a row's keys act on carries each key as it is beside its
+// drawing (view.KindName): x on the row drawn "nl-key\n…" removed the key
+// spelled with that backslash and n — one nobody stored, or one somebody
+// stored to be found that way — and not the key the row is about. The list
+// of removed keys is acted on the same way.
+func TestKVListHandsEachRowItsKeyAsItIs(t *testing.T) {
+	setup(t)
+	names := []string{"prod/db/password", nameWithEscape, nameWithNewline, nameWithOverride}
+	setKeys(t, names...)
+	removed := "gone\nkey"
+	setKeys(t, removed)
+	text(t, runRemove, map[string]any{"key": removed}, false)
+
+	for _, c := range []struct {
+		input map[string]any
+		want  []string
+	}{
+		{map[string]any{}, names},
+		{map[string]any{"removed": true}, []string{removed}},
+	} {
+		out, err := runList(context.Background(), req(c.input, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tbl := out.(view.Table)
+		if tbl.Columns[0].Kind != view.KindName {
+			t.Errorf("%v: the Key column is %q, want names", c.input, tbl.Columns[0].Kind)
+		}
+		var got []string
+		for i := range tbl.Rows {
+			got = append(got, tbl.Value(i, 0))
+		}
+		if !sameNames(got, c.want) {
+			t.Errorf("%v: the rows hand their actions %q, want %q", c.input, got, c.want)
+		}
+	}
+}
+
+func sameNames(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := map[string]int{}
+	for _, s := range a {
+		seen[s]++
+	}
+	for _, s := range b {
+		if seen[s]--; seen[s] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func TestKVTreeShowsEveryNameAsItIs(t *testing.T) {
 	setup(t)
 	setKeys(t, "prod/db/password", nameWithEscape, nameWithNewline, nameWithOverride)

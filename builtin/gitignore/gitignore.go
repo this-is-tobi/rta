@@ -116,7 +116,8 @@ func runListAt(ctx context.Context, req plugin.Request, src *source) (view.View,
 	term := strings.ToLower(strings.TrimSpace(req.String("term")))
 	only := req.String("kind")
 
-	t := view.Table{Columns: []view.Column{{Name: "Template"}, {Name: "Kind"}}}
+	t := view.Table{Columns: []view.Column{{Name: "Template", Kind: view.KindName}, {Name: "Kind"}}}
+	limit := req.Int("limit")
 	for _, e := range cat.Entries {
 		if only != "" && string(e.Kind) != only {
 			continue
@@ -124,14 +125,15 @@ func runListAt(ctx context.Context, req plugin.Request, src *source) (view.View,
 		if term != "" && !e.matches(term) {
 			continue
 		}
-		// A name upstream chose goes through ListedName like any name a stranger
-		// chose: shown as it is when it reads as itself, quoted when it would
-		// not.
-		t.Rows = append(t.Rows, []string{plugin.ListedName(e.Ref), string(e.Kind)})
-	}
-	t.Total = len(t.Rows)
-	if limit := req.Int("limit"); limit > 0 && len(t.Rows) > limit {
-		t.Rows = t.Rows[:limit]
+		// Counted past the limit and not added: the rows and the values
+		// beside them are cut together by never being filled (Table.Add).
+		if t.Total++; limit > 0 && len(t.Rows) >= limit {
+			continue
+		}
+		// A name upstream chose is a name like any a stranger chose: shown as
+		// it is when it reads as itself, quoted when it would not, and valued
+		// as itself (view.Name).
+		t.Add(view.Name(e.Ref), view.Plain(string(e.Kind)))
 	}
 	if len(t.Rows) == 0 {
 		if term != "" {

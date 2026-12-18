@@ -15,7 +15,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/tui"
-	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -134,7 +133,7 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 	t := view.Table{Columns: []view.Column{
 		{Name: "Tile"},
 		{Name: "Profile"},
-		{Name: "Section"},
+		{Name: "Section", Kind: view.KindName},
 		{Name: "Source"},
 		{Name: "Screen"},
 		{Name: "Re-runs"},
@@ -153,7 +152,8 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 		if p.Hidden {
 			screen = "hidden"
 		}
-		t.Rows = append(t.Rows, []string{p.ID, p.Profile, nameCell(p.Section), source, screen, every, withLine(p.With)})
+		t.Add(view.Plain(p.ID), view.Plain(p.Profile), nameCell(p.Section), view.Plain(source), view.Plain(screen),
+			view.Plain(every), view.Plain(withLine(p.With)))
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -171,7 +171,7 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 // read from the file whether or not this configuration is one that draws it.
 func sectionsTable(reg *registry.Registry, cfg config.Config) view.View {
 	t := view.Table{Columns: []view.Column{
-		{Name: "View"}, {Name: "Section"}, {Name: "Tiles", Kind: view.KindNumber},
+		{Name: "View", Kind: view.KindName}, {Name: "Section", Kind: view.KindName}, {Name: "Tiles", Kind: view.KindNumber},
 		{Name: "Starts"}, {Name: "Width", Kind: view.KindNumber}, {Name: "Height", Kind: view.KindNumber},
 		{Name: "Refresh"}, {Name: "File"},
 	}}
@@ -209,7 +209,7 @@ func sectionsTable(reg *registry.Registry, cfg config.Config) view.View {
 			if n := stated[section].Height; n > 0 {
 				height = strconv.Itoa(n)
 			}
-			t.Add(view.Plain(nameCell(name)), view.Plain(nameCell(section)), view.Count(counts[section]), view.Plain(starts),
+			t.Add(nameCell(name), nameCell(section), view.Count(counts[section]), view.Plain(starts),
 				sizeCell(width, stated[section].Width), sizeCell(height, stated[section].Height),
 				view.Plain(stated[section].Refresh), view.Plain(configFileName(file)))
 		}
@@ -218,17 +218,18 @@ func sectionsTable(reg *registry.Registry, cfg config.Config) view.View {
 	return t
 }
 
-// nameCell is a name a file states — a section's, a view's — as a cell of a table
-// shows it: as it is when it reads as itself, and quoted with what it holds written
-// out otherwise. A section is a heading and a view an identifier, and a file can
-// state either with a line break in it, which made a row of the table of one cell
-// in csv and a second line in the pretty table. Nothing, for no name, so that a
-// tile in no section has an empty cell and not a pair of quotation marks.
-func nameCell(name string) string {
+// nameCell is a name a file states — a section's, a view's, a key's — as a cell
+// of a column of names (view.Name): as it is when it reads as itself, and quoted
+// with what it holds written out otherwise, and valued as the name. A section is
+// a heading and a view an identifier, and a file can state either with a line
+// break in it, which made a row of the table of one cell in csv and a second line
+// in the pretty table. Nothing, for no name, so that a tile in no section has an
+// empty cell and not a pair of quotation marks.
+func nameCell(name string) view.Cell {
 	if name == "" {
-		return ""
+		return view.Plain("")
 	}
-	return textclean.Name(name)
+	return view.Name(name)
 }
 
 // withLine spells a tile's inputs the way `--with` states them.
@@ -1197,7 +1198,7 @@ func completeViews(cmd *cobra.Command, _ []string, _ string) ([]cobra.Completion
 // drawn.
 func viewsTable(cfg config.Config) view.View {
 	t := view.Table{Columns: []view.Column{
-		{Name: "View"}, {Name: "Linked To"}, {Name: "Entries", Kind: view.KindNumber}, {Name: "File"}, {Name: "Drawn Now"},
+		{Name: "View", Kind: view.KindName}, {Name: "Linked To"}, {Name: "Entries", Kind: view.KindNumber}, {Name: "File"}, {Name: "Drawn Now"},
 	}}
 	now := drawnView(cfg)
 	// Who links a view is who walks it with V, so this asks the same question
@@ -1231,7 +1232,7 @@ func viewsTable(cfg config.Config) view.View {
 		for i, who := range selected {
 			listed[i] = plugin.ListedName(who)
 		}
-		t.Add(view.Plain(plugin.ListedName(name)), view.Plain(strings.Join(listed, ", ")), view.Count(tiles),
+		t.Add(nameCell(name), view.Plain(strings.Join(listed, ", ")), view.Count(tiles),
 			view.Plain(configFileName(file)), view.Plain(drawn))
 	}
 	base := cfg.Dashboard

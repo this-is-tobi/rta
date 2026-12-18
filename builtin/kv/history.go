@@ -220,7 +220,7 @@ func removedTable(sf plugin.Surface, s store) view.View {
 	}
 	sort.Strings(names)
 	t := view.Table{Columns: []view.Column{
-		{Name: "Key"},
+		{Name: "Key", Kind: view.KindName},
 		{Name: "Kind"},
 		{Name: "Size", Kind: view.KindBytes},
 		{Name: "Description"},
@@ -229,7 +229,7 @@ func removedTable(sf plugin.Surface, s store) view.View {
 		sf.CapabilityName("kv.restore") + " brings it back or " + sf.InputName("purge") + " drops it."}
 	for _, k := range names {
 		r := s.Removed[k]
-		t.Add(view.Plain(plugin.ListedName(k)), view.Plain(r.Kind), view.Bytes(len(r.Value)), view.Plain(r.Description),
+		t.Add(view.Name(k), view.Plain(r.Kind), view.Bytes(len(r.Value)), view.Plain(r.Description),
 			itemstore.AgeCell(r.RemovedAt))
 	}
 	t.Total = len(t.Rows)
