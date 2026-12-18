@@ -527,8 +527,10 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	base, missing, ok := m.actionSeed(a, at)
 	if !ok {
 		switch {
-		case missing != "":
-			m.refuse(fmt.Sprintf("this row has no %s to %s", missing, a.label))
+		case missing.escaped:
+			m.refuse(fmt.Sprintf("this row's %s is shown escaped, and the list sent no name to %s with it", missing.column, a.label))
+		case missing.column != "":
+			m.refuse(fmt.Sprintf("this row has no %s to %s", missing.column, a.label))
 		case a.section != "" && len(at.table.Rows) == 0:
 			m.refuse(m.noRowSaid(a))
 		case a.src == srcRow && len(at.table.Rows) == 0:
@@ -777,7 +779,7 @@ func hereOnly(fields []plugin.Field) []plugin.Field {
 // already about, or from nowhere at all (add).
 // ok is false when the screen has nothing to act on, and missing then names
 // the column of the row that could not serve as the record's identity, or
-// is "" when the reason is not one cell.
+// no column when the reason is not one cell.
 //
 // **missing, because a row that names no record used to do nothing.** A dash
 // or a word in a number column failed to parse, this returned false, and
@@ -785,7 +787,7 @@ func hereOnly(fields []plugin.Field) []plugin.Field {
 // not work. A bare action on an empty identity ran instead, and the target
 // refused it for an input the person was never shown a box for. Both now
 // stop at the row, which says which of its cells it lacks.
-func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missing string, ok bool) {
+func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missing seedGap, ok bool) {
 	tbl := at.table
 	base = map[string]any{}
 	keys, _ := keyFields(a.cap)
@@ -799,11 +801,12 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			keys = firstPositional(a.cap)
 		}
 		if len(tbl.Rows) == 0 || len(keys) == 0 {
-			return nil, "", false
+			return nil, seedGap{}, false
 		}
-		row := tbl.Rows[min(max(at.row, 0), len(tbl.Rows)-1)]
+		r := min(max(at.row, 0), len(tbl.Rows)-1)
+		row := tbl.Rows[r]
 		if len(row) == 0 {
-			return nil, "", false
+			return nil, seedGap{}, false
 		}
 		// Every key input a column is named for, and the first column for
 		// the first key otherwise. A record is not always one value: a lock
@@ -812,30 +815,30 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		// reads its own column, and is left for the form when the row has
 		// none: the first column is an id, and an id is the wrong lock name.
 		// A bare action has no form to leave it to, so an identity the row
-		// does not hold stops it here.
+		// does not hold stops it here, and so does one it shows escaped.
 		for i, f := range keys {
-			var raw string
-			var found bool
 			column := a.seed[f.Name]
+			var col int
 			switch {
 			case column != "":
-				raw, found = cellNamed(tbl, row, column)
+				col = columnNamed(tbl, row, column)
 			default:
 				column = f.Name
-				if raw, found = cellNamed(tbl, row, column); !found && i == 0 && len(tbl.Columns) > 0 {
-					raw, found, column = row[0], true, tbl.Columns[0].Name
+				if col = columnNamed(tbl, row, column); col < 0 && i == 0 && len(tbl.Columns) > 0 {
+					col, column = 0, tbl.Columns[0].Name
 				}
 			}
 			column = columnSpelled(tbl, column)
-			if !found || noValue(raw) {
+			raw, escaped := seedCell(tbl, r, col)
+			if col < 0 || escaped || noValue(raw) {
 				if a.bare {
-					return nil, column, false
+					return nil, seedGap{column: column, escaped: escaped}, false
 				}
 				continue
 			}
 			v, err := rowKey(f, raw)
 			if err != nil {
-				return nil, column, false
+				return nil, seedGap{column: column}, false
 			}
 			base[f.Name] = v
 		}
@@ -850,19 +853,19 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				continue
 			}
 			column := f.Name
-			raw, found := cellNamed(tbl, row, column)
-			if !found {
+			col := columnNamed(tbl, row, column)
+			if col < 0 {
 				column = columnAlias[f.Name]
-				raw, found = cellNamed(tbl, row, column)
+				col = columnNamed(tbl, row, column)
 			}
-			if !found {
+			if col < 0 {
 				continue
 			}
 			if read := cellReader[a.from][strings.ToLower(column)]; read != nil {
 				// The value the cell is drawn from, exactly, or nothing: a
 				// cell that reads back as no value leaves its box for the
 				// form, like the dash below.
-				value, ok := read(raw)
+				value, ok := read(row[col])
 				if !ok {
 					unread = true
 					continue
@@ -871,6 +874,12 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 					continue
 				}
 				base[f.Name] = value
+				continue
+			}
+			// A name shown escaped leaves its box for the form the same way.
+			raw, escaped := seedCell(tbl, r, col)
+			if escaped {
+				unread = true
 				continue
 			}
 			if noValue(raw) {
@@ -923,11 +932,20 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		}
 		for _, f := range keys {
 			if _, done := base[f.Name]; !done {
-				return nil, "", false
+				return nil, seedGap{}, false
 			}
 		}
 	}
-	return base, "", true
+	return base, seedGap{}, true
+}
+
+// seedGap is the cell of a row that could not serve as the record's
+// identity: its column, as the table spells it, and whether the row shows it
+// escaped — a name drawn quoted with no name beside it to act on — rather than
+// not at all.
+type seedGap struct {
+	column  string
+	escaped bool
 }
 
 // noValue is a cell that holds nothing: empty, or the dash a table draws for
@@ -974,12 +992,11 @@ func pairNamed(kv view.KeyValue, key string) string {
 }
 
 // rowKey parses the selected row's identity cell to the key field's type.
-// cellNamed returns the row's cell under the column whose header matches an
-// input's name, case-insensitively — the convention that lets a producer
-// mark which column is which identity without a second declaration.
-// columnAlias maps an input to the column that shows it under another
-// word: a grant's scope is its "Record" on screen, because that is what a
-// person reads it as.
+// columnNamed finds the row's column whose header matches an input's name,
+// case-insensitively — the convention that lets a producer mark which column
+// is which identity without a second declaration. columnAlias maps an input
+// to the column that shows it under another word: a grant's scope is its
+// "Record" on screen, because that is what a person reads it as.
 var columnAlias = map[string]string{"scope": "record"}
 
 // cellReader reads a cell drawn for a person back into the value it shows,
@@ -1019,16 +1036,53 @@ func hasBoolInput(c plugin.Capability, name string) bool {
 	return false
 }
 
-func cellNamed(tbl view.Table, row []string, name string) (string, bool) {
+// columnNamed is the index of the column whose header matches name, among the
+// ones row reaches, or -1 where there is none.
+func columnNamed(tbl view.Table, row []string, name string) int {
 	if name == "" {
-		return "", false
+		return -1
 	}
 	for i, c := range tbl.Columns {
 		if i < len(row) && strings.EqualFold(c.Name, name) {
-			return row[i], true
+			return i
 		}
 	}
-	return "", false
+	return -1
+}
+
+// seedCell is row i's cell in column col as an action reads it: a name
+// column's (view.KindName) the name itself, and any other column's the text
+// it shows.
+//
+// **A name, because its text is a drawing.** A name that does not read as
+// itself is drawn quoted — `"a\nb"` for a key holding a line break — and
+// seeded as drawn, the action was handed that spelling: a key nobody stored,
+// or one somebody stored to be found that way, for x on the row to remove.
+// So the name is the cell's value (Table.Value), and its text only where the
+// text is the name as a list draws it. escaped is a name with neither: drawn
+// quoted and sent with no value, which happens to a name that is not UTF-8,
+// since no value can carry it. Read back, it would be a guess, which is the
+// bug; the caller refuses or leaves the box to the person instead.
+//
+// **The text, everywhere else.** A status's value is the word it grades by,
+// a size's its bytes: readings of the cell for a program, not the record's
+// identity, which is what the row shows. The roster's columns are read by
+// cellReader before this is asked.
+func seedCell(tbl view.Table, i, col int) (cell string, escaped bool) {
+	if i < 0 || i >= len(tbl.Rows) || col < 0 || col >= len(tbl.Rows[i]) {
+		return "", false
+	}
+	text := tbl.Rows[i][col]
+	if col >= len(tbl.Columns) || tbl.Columns[col].Kind != view.KindName {
+		return text, false
+	}
+	if v := tbl.Value(i, col); v != "" {
+		return v, false
+	}
+	if noValue(text) || textclean.Name(text) == text {
+		return text, false
+	}
+	return "", true
 }
 
 func rowKey(f plugin.Field, raw string) (any, error) {
