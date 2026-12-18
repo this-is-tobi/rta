@@ -43,7 +43,8 @@ func newPluginListCommand(reg *registry.Registry, opts *globalOpts) *cobra.Comma
 			"A plugin that is installed and not running has a row too, saying which\n" +
 			"way: waiting for your approval, or approved and unable to start.\n\n" +
 			"Use `rta explain` for the capabilities themselves, and the TUI's `p`\n" +
-			"pane to choose which plugins appear on the dashboard.",
+			"pane to choose which plugins appear on the dashboard. What the attached\n" +
+			"indexes offer, installed or not, is `rta plugin search` with no term.",
 		Args:              cobra.NoArgs,
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
