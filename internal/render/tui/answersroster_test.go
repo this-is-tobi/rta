@@ -100,7 +100,7 @@ func TestXOnARowThatNamesNoSingleGrantOpensTheFormInstead(t *testing.T) {
 		}
 	}
 	tbl, _, _ := rowTable(roster.result.raw)
-	base, _, ok := roster.actionSeed(revoke, tbl)
+	base, _, ok := roster.actionSeed(revoke, rowCursor{table: tbl, row: roster.row})
 	if !ok || base["exact"] != true {
 		t.Fatalf("the roster row seeds %v, %v", base, ok)
 	}

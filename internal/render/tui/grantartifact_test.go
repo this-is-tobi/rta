@@ -58,7 +58,7 @@ func TestTheGrantListMarksAGrantOnAReplacedBuild(t *testing.T) {
 			revoke = a
 		}
 	}
-	base, _, ok := (Model{reg: reg}).actionSeed(revoke, tbl)
+	base, _, ok := (Model{reg: reg}).actionSeed(revoke, rowCursor{table: tbl})
 	if !ok || base["target"] != "kv.get" || base["scope"] != "db" {
 		t.Errorf("x on the marked row seeded %v, want its grant", base)
 	}

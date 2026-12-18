@@ -1399,6 +1399,10 @@ func (m Model) dashOwnItems() []hintItem {
 //
 // The claimed set is derived from dashOwnItems rather than listed again here,
 // so it cannot drift from the bar when a pane key moves.
+//
+// A key once, with every label it has: several lists of a page may bind one
+// key (plugin.Action.Section), and a tile has no row to say which list it is
+// for, so offered once per action, the footer read "o show · o open".
 func (m Model) offeredTileActions(i int) []capAction {
 	claimed := map[string]bool{}
 	for _, h := range m.dashOwnItems() {
@@ -1407,6 +1411,7 @@ func (m Model) offeredTileActions(i int) []capAction {
 		}
 	}
 	var offered []capAction
+	at := map[string]int{}
 	for _, a := range m.tiles[i].actions {
 		if a.key == "enter" {
 			continue // enter opens the tile itself
@@ -1414,6 +1419,13 @@ func (m Model) offeredTileActions(i int) []capAction {
 		if claimed[a.key] {
 			continue
 		}
+		if j, seen := at[a.key]; seen {
+			if !slices.Contains(strings.Split(offered[j].label, "/"), a.label) {
+				offered[j].label += "/" + a.label
+			}
+			continue
+		}
+		at[a.key] = len(offered)
 		offered = append(offered, a)
 	}
 	return offered

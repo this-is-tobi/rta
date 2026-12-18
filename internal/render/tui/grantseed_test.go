@@ -55,7 +55,7 @@ func TestOnlyTheRosterIsReadAsTheRoster(t *testing.T) {
 	}
 	for i := range tbl.Rows {
 		m := Model{row: i}
-		base, _, ok := m.actionSeed(capAction{key: "x", label: "remove", cap: rm, src: srcRow, from: "demo.list"}, tbl)
+		base, _, ok := m.actionSeed(capAction{key: "x", label: "remove", cap: rm, src: srcRow, from: "demo.list"}, rowCursor{table: tbl, row: m.row})
 		if !ok || !maps.Equal(base, want[i]) {
 			t.Errorf("row %d seeded %v, want its cells as they are: %v", i, base, want[i])
 		}
@@ -113,7 +113,7 @@ func TestARowActionOnAGrantSeedsTheRecordItHolds(t *testing.T) {
 				t.Fatalf("the roster draws a record as %q, which this test does not know", row[record])
 			}
 			m.row = i
-			base, _, ok := m.actionSeed(a, tbl)
+			base, _, ok := m.actionSeed(a, rowCursor{table: tbl, row: m.row})
 			if !ok {
 				t.Fatalf("%s on %q seeded nothing", a.cap.ID, row[record])
 			}
@@ -145,11 +145,11 @@ func TestARowActionOnAChangedConnectionSeedsTheProfile(t *testing.T) {
 	}
 	for _, a := range grantRowActions(t, m) {
 		m.row = 0
-		if base, _, _ := m.actionSeed(a, tbl); base["profile"] != "staging" {
+		if base, _, _ := m.actionSeed(a, rowCursor{table: tbl, row: m.row}); base["profile"] != "staging" {
 			t.Errorf("%s on a changed connection seeded profile %v, want staging", a.cap.ID, base["profile"])
 		}
 		m.row = 1
-		if base, _, _ := m.actionSeed(a, tbl); base["profile"] != nil || base["scope"] != "db" {
+		if base, _, _ := m.actionSeed(a, rowCursor{table: tbl, row: m.row}); base["profile"] != nil || base["scope"] != "db" {
 			t.Errorf("%s on the base connection seeded %v, want the record and no profile", a.cap.ID, base)
 		}
 	}
@@ -170,7 +170,7 @@ func TestTheFormARowOpensRunsOnTheSeededGrant(t *testing.T) {
 		Rows:    [][]string{{"kv.get", "staging (changed)", "claude", strconv.QuoteToASCII(padded)}},
 	}
 	for _, a := range grantRowActions(t, m) {
-		model, _ := m.runAction(a, tbl)
+		model, _ := m.runAction(a, rowCursor{table: tbl, row: m.row})
 		next := model.(Model)
 		var got map[string]any
 		switch {
@@ -232,7 +232,7 @@ func TestARowActionOnARowNamingNoRecordActsOnThatGrantAlone(t *testing.T) {
 	}
 	m.row = row
 	for _, a := range grantRowActions(t, m) {
-		base, _, ok := m.actionSeed(a, tbl)
+		base, _, ok := m.actionSeed(a, rowCursor{table: tbl, row: m.row})
 		if !ok || base["exact"] != true || base["scope"] != nil || base["profile"] != nil {
 			t.Fatalf("%s on the row seeded %v, want exact and no record or profile", a.cap.ID, base)
 		}
@@ -283,7 +283,7 @@ func TestARowActionThatCannotFollowARemoteRosterIsNotOffered(t *testing.T) {
 		t.Errorf("a remote roster offers %v, want revoke and not renew", offered)
 	}
 	for _, a := range grantRowActions(t, m) {
-		model, _ := m.runAction(a, tbl)
+		model, _ := m.runAction(a, rowCursor{table: tbl, row: m.row})
 		next := model.(Model)
 		switch a.cap.ID {
 		case "grant.renew":
@@ -318,7 +318,7 @@ func TestARowWhoseCellsDoNotReadBackIsNotExact(t *testing.T) {
 		Rows:    [][]string{{"kv.get", "—", "claude", "\"not quoted right"}},
 	}
 	for _, a := range grantRowActions(t, m) {
-		if base, _, _ := m.actionSeed(a, tbl); base["exact"] != nil {
+		if base, _, _ := m.actionSeed(a, rowCursor{table: tbl, row: m.row}); base["exact"] != nil {
 			t.Errorf("%s on a row whose record does not read back seeded %v, want no exact", a.cap.ID, base)
 		}
 	}

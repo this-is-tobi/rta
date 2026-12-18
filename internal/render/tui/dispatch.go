@@ -591,7 +591,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	// its actions one key away either way — adding to an empty list
 	// must not require finding a non-empty one first.
 	if m.atTop() {
-		tbl, _, _ := rowTable(m.result.raw)
+		cur, _ := m.cursorIn(m.result.raw)
 		if m.interactive() {
 			switch msg.String() {
 			case "up", "k":
@@ -604,13 +604,17 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				return m, nil, true
 			}
 		}
-		for _, a := range capActions(m.reg, m.current.ID) {
+		for _, a := range m.actionsHere() {
 			if a.key == msg.String() {
-				nm, cmd := m.runAction(a, tbl)
+				nm, cmd := m.runAction(a, cur)
 				return nm, cmd, true
 			}
 		}
-		if nm, cmd, ok := m.answerKeys(msg.String(), tbl); ok {
+		if said, ok := m.keyElsewhere(msg.String()); ok {
+			m.refuse(said)
+			return m, nil, true
+		}
+		if nm, cmd, ok := m.answerKeys(msg.String(), cur); ok {
 			return nm, cmd, true
 		}
 		if t, ok := m.toggleFor(msg.String()); ok {
