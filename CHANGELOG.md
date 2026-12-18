@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.65.1](https://github.com/this-is-tobi/rta/compare/v0.65.0...v0.65.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **cli:** -o md closes the code block a text leaves open ([a8777d8](https://github.com/this-is-tobi/rta/commit/a8777d82d9456378dd14d84b6a18ed17365cf7ef))
+* **cli:** a fenced block opens and closes where CommonMark says it does ([649d249](https://github.com/this-is-tobi/rta/commit/649d24919179dd5832a99c66686199014b883158))
+* **tui:** a row's key acts on the server its list was read from ([1cd987c](https://github.com/this-is-tobi/rta/commit/1cd987c3dab60fa6b55c8dc8c5a140d4ceff6929))
+
 ## [0.65.0](https://github.com/this-is-tobi/rta/compare/v0.64.1...v0.65.0) (2026-12-18)
 
 
