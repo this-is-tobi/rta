@@ -27,6 +27,38 @@ func TestTheDetailInputIsAShortSwitchWithNoDefault(t *testing.T) {
 	}
 }
 
+// An input the checkout fills says it may be left out, in few words, on a
+// server that has a checkout to fill it from, and says nothing of one where it
+// has none — over HTTP, or started outside a clone — nor on a write's scope,
+// which the call names.
+func TestACheckoutInputSaysSoOnlyWhereThereIsOne(t *testing.T) {
+	repo := plugin.Field{Name: "repo", Type: plugin.String, Config: "repo", Help: "the repository",
+		Checkout: plugin.CheckoutRepo}
+	url := plugin.Field{Name: "url", Type: plugin.String, Config: "url", Local: true, Endpoint: plugin.EndpointURL}
+	read := plugin.Capability{ID: "forge.issue.list", Safety: plugin.Read, Inputs: []plugin.Field{repo, url}}
+	write := plugin.Capability{ID: "forge.run.retry", Safety: plugin.Write, Scope: "repo",
+		Inputs: []plugin.Field{repo, url}}
+	describe := func(c plugin.Capability) string {
+		return InputSchema(c, nil, nil)["properties"].(map[string]any)["repo"].(map[string]any)["description"].(string)
+	}
+	previous := plugin.SetCheckout(nil)
+	t.Cleanup(func() { plugin.SetCheckout(previous) })
+	if got := describe(read); got != "the repository" {
+		t.Errorf("with no checkout: %q", got)
+	}
+	plugin.SetCheckout(func() []plugin.Remote { return []plugin.Remote{{Host: "github.com", Path: "acme/api"}} })
+	got := describe(read)
+	if !strings.HasPrefix(got, "the repository; left out, ") || len(got)-len("the repository") > 50 {
+		t.Errorf("with a checkout: %q", got)
+	}
+	if strings.Contains(got, "acme") {
+		t.Errorf("the schema names the checkout's repository, which every tool would repeat: %q", got)
+	}
+	if got := describe(write); got != "the repository" {
+		t.Errorf("a write's scope: %q", got)
+	}
+}
+
 func TestTheProfileInputStandsAloneInFewWords(t *testing.T) {
 	c := plugin.Capability{ID: "pg.query", Safety: plugin.Read, Inputs: []plugin.Field{
 		{Name: "host", Type: plugin.String, Config: "host", Local: true},

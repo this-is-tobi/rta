@@ -25,6 +25,7 @@ import (
 	grantcap "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/checkout"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
@@ -418,6 +419,25 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 				return view.Errorf("core.mcp.root", "%v", err).
 					WithHint("a --root is resolved through every symlink in it, and this one could not be")
 			}
+			// The checkout an input declaring plugin.Field.Checkout is filled
+			// from, in place of the one main set: the directory this server was
+			// started in, read through the gate every path an agent names goes
+			// through, so a checkout outside the roots, or a .git pointing out of
+			// them, is one this server does not know of. None over HTTP: the
+			// directory a hosted server runs in is nothing the agent at the far
+			// end works in, and its repository filled in would answer about
+			// another project.
+			var served func() []plugin.Remote
+			if wd, err := os.Getwd(); err == nil && httpAddr == "" {
+				served = checkout.Remotes(wd, func(p string) bool {
+					_, verr := guard.Derived("checkout", p)
+					return verr == nil
+				})
+			}
+			// The process's own put back when the server returns, which only a
+			// server run in-process, by a test, ever outlives.
+			previous := plugin.SetCheckout(served)
+			defer func() { plugin.SetCheckout(previous) }()
 			if verr := emptyAreaFlag(cmd, areas); verr != nil {
 				return verr
 			}

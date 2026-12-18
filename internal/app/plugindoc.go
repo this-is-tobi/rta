@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -114,10 +115,14 @@ func configKeysView(reg *registry.Registry, p plugin.Plugin) view.View {
 		caps []string
 	}
 	byKey := map[string][]*use{}
+	var fromCheckout []string
 	for _, c := range reg.Capabilities() {
 		for _, f := range c.Inputs {
 			if f.Config == "" {
 				continue
+			}
+			if plugin.CheckoutFills(c, f) && !slices.Contains(fromCheckout, f.Config) {
+				fromCheckout = append(fromCheckout, f.Config)
 			}
 			var u *use
 			for _, seen := range byKey[f.Config] {
@@ -157,6 +162,16 @@ func configKeysView(reg *registry.Registry, p plugin.Plugin) view.View {
 		"exact line. The caller always wins, so a configured value is a " +
 		"default, never a lock. A profile can state a lock where it matters: its `only:` list fences " +
 		"an input to the values that connection reaches, and a call outside it is refused."
+	// The one value a section can lose without anybody typing anything: run
+	// inside a clone, its repository is read instead. Said where the operator
+	// writes the key, since a section that seems to be ignored is otherwise
+	// what they would go looking for.
+	if len(fromCheckout) > 0 {
+		sort.Strings(fromCheckout)
+		note += " Inside a git checkout whose remote is on the server this plugin reads, `" +
+			strings.Join(fromCheckout, "`, `") + "` is that repository, before this section's value and " +
+			"after a profile's or the call's."
+	}
 	return view.Sections{Items: []view.Section{
 		{View: view.Text{Body: note, Markdown: true}},
 		{View: t},

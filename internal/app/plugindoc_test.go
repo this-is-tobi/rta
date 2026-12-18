@@ -222,6 +222,29 @@ func TestPluginDocSaysWhereAProfileCanLockAConfiguredValue(t *testing.T) {
 	}
 }
 
+// A key the checkout fills before the section's value is the one an operator
+// would otherwise find ignored inside a clone, so the note names it — and only
+// a plugin that has one says anything about checkouts at all.
+func TestPluginDocSaysWhichKeysTheCheckoutFillsFirst(t *testing.T) {
+	note := func(p plugin.Plugin) string {
+		return docSection(t, docPage(t, p), "Configuration").(view.Sections).Items[0].View.(view.Text).Body
+	}
+	if got := note(docFixture()); strings.Contains(got, "checkout") {
+		t.Errorf("a plugin no checkout fills speaks of one:\n%s", got)
+	}
+	p := docFixture()
+	p.Capabilities = append(p.Capabilities, plugin.Capability{
+		ID: "shelf.repo", Summary: "A shelf's repository", Safety: plugin.Read, Run: noopHandler,
+		Inputs: []plugin.Field{
+			{Name: "repo", Type: plugin.String, Config: "repo", Help: "the repository", Checkout: plugin.CheckoutRepo},
+			{Name: "url", Type: plugin.String, Config: "url", Local: true, Endpoint: plugin.EndpointURL, Help: "the API"},
+		},
+	})
+	if got := note(p); !strings.Contains(got, "Inside a git checkout") || !strings.Contains(got, "`repo` is that repository") {
+		t.Errorf("the note does not name the key the checkout fills:\n%s", got)
+	}
+}
+
 // The README is the card, so it says which block a form shows each input in with
 // the line `rta explain` does, and the layout of the page is otherwise the same.
 func TestPluginDocCardsCarryTheGroupOfEachInput(t *testing.T) {
