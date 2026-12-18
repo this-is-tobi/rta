@@ -156,3 +156,22 @@ func TestIsolateKeepsAToolchainVariableThatWasSet(t *testing.T) {
 		t.Errorf("GOMODCACHE = %q, want the one that was set, %q", got, own)
 	}
 }
+
+// The first `go` run under a home where the toolchain's telemetry is not off starts a
+// sidecar that outlives the command and goes on writing its reports into that home, and
+// a test's cleanup removing the home failed on a macOS runner with "directory not empty"
+// while it did. In the home Isolate makes it is off.
+func TestIsolateTurnsTheToolchainsTelemetryOff(t *testing.T) {
+	for _, name := range []string{
+		"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "RTA_CONFIG", "RTA_DATA_DIR",
+		"GOCACHE", "GOMODCACHE", "GOPATH", "GOENV",
+	} {
+		t.Setenv(name, os.Getenv(name))
+	}
+	if err := Isolate(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if got := goEnv(t, "GOTELEMETRY"); got != "off" {
+		t.Errorf("the toolchain's telemetry is %q in the home Isolate made, not off", got)
+	}
+}
