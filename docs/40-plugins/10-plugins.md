@@ -3,10 +3,11 @@
 A plugin is a program that returns a declaration and serves it over [gRPC](../95-reference/10-glossary.md#acronyms). rta launches it and renders what it declares on every surface at once — CLI, TUI and [MCP](../95-reference/10-glossary.md#acronyms). There is no separate registration step, and no way for a plugin to appear on one surface but not another.
 
 ```bash
-rta plugin list
+rta plugin list      # what rta has: built in, installed or found on $PATH
+rta plugin search    # what the attached indexes offer, installed or not
 ```
 
-Nineteen first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins). They are the proof the contract works, and each is a separate binary you install only if you want it — none of them is linked into `rta` itself, so the ones you skip cost you nothing.
+Nineteen first-party plugins live in [rta-plugins](https://github.com/this-is-tobi/rta-plugins). They are the proof the contract works, and each is a separate binary you install only if you want it — none of them is linked into `rta` itself, so the ones you skip cost you nothing. `rta plugin search` with no term lists every one of them once the first-party index is attached (`rta plugin index add official`), with what each claims it can do; [Indexes and upgrades](./12-indexes-and-upgrades.md) covers attaching an index and installing from it.
 
 | Plugin | Service |
 | --- | --- |
