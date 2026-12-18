@@ -68,6 +68,9 @@ type capAction struct {
 	// from is the capability that declared the action, whose view it acts
 	// on: what a row's cells mean is that capability's (cellReader).
 	from string
+	// section is the section of from's page whose rows the action reads, or
+	// "" for one that reads the page's only list (plugin.Action.Section).
+	section string
 }
 
 // viewToggle flips one boolean input of the view you are already looking at.
@@ -120,7 +123,7 @@ func capActions(reg *registry.Registry, capID string) []capAction {
 		}
 		out = append(out, capAction{
 			key: a.Key, label: a.Label, cap: target,
-			src: sourceOf(a.Source), bare: a.Bare, seed: a.Seed, from: capID,
+			src: sourceOf(a.Source), bare: a.Bare, seed: a.Seed, from: capID, section: a.Section,
 		})
 	}
 	return out

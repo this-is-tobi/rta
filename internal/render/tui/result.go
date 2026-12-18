@@ -437,7 +437,7 @@ func (m Model) selectedAction(key string) (capAction, bool) {
 // already about, or from nowhere at all (add). Mutations reload the view
 // afterwards; anything still missing — edit content, a destructive
 // confirmation — opens a form first.
-func (m Model) runAction(a capAction, tbl view.Table) (tea.Model, tea.Cmd) {
+func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	// The row an action acts on is one on screen. On a page with more than a
 	// pane beyond its list the pager carries the pane past the list (walks),
 	// and the cursor's row off it; an action pressed there acted on a row
@@ -452,12 +452,14 @@ func (m Model) runAction(a capAction, tbl view.Table) (tea.Model, tea.Cmd) {
 		m.refuse(a.cap.ID + " acts on this machine only, and these rows are " + where + "'s")
 		return m, nil
 	}
-	base, missing, ok := m.actionSeed(a, tbl)
+	base, missing, ok := m.actionSeed(a, at)
 	if !ok {
 		switch {
 		case missing != "":
 			m.refuse(fmt.Sprintf("this row has no %s to %s", missing, a.label))
-		case a.src == srcRow && len(tbl.Rows) == 0:
+		case a.section != "" && len(at.table.Rows) == 0:
+			m.refuse(m.noRowSaid(a))
+		case a.src == srcRow && len(at.table.Rows) == 0:
 			// A page with no row has nothing for a row's key to act on, and
 			// the press was dropped without a word: x on the grant page,
 			// which draws the grants in a section of their own, did nothing
@@ -635,8 +637,9 @@ func hereOnly(fields []plugin.Field) []plugin.Field {
 	return out
 }
 
-// actionSeed is the identity an action acts on, read from the selected row,
-// from the record the page is already about, or from nowhere at all (add).
+// actionSeed is the identity an action acts on, read from the row at (the one
+// under the cursor, in the list it is in), from the record the page is
+// already about, or from nowhere at all (add).
 // ok is false when the screen has nothing to act on, and missing then names
 // the column of the row that could not serve as the record's identity, or
 // is "" when the reason is not one cell.
@@ -647,7 +650,8 @@ func hereOnly(fields []plugin.Field) []plugin.Field {
 // not work. A bare action on an empty identity ran instead, and the target
 // refused it for an input the person was never shown a box for. Both now
 // stop at the row, which says which of its cells it lacks.
-func (m Model) actionSeed(a capAction, tbl view.Table) (base map[string]any, missing string, ok bool) {
+func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missing string, ok bool) {
+	tbl := at.table
 	base = map[string]any{}
 	keys, _ := keyFields(a.cap)
 	switch a.src {
@@ -662,7 +666,7 @@ func (m Model) actionSeed(a capAction, tbl view.Table) (base map[string]any, mis
 		if len(tbl.Rows) == 0 || len(keys) == 0 {
 			return nil, "", false
 		}
-		row := tbl.Rows[min(m.row, len(tbl.Rows)-1)]
+		row := tbl.Rows[min(max(at.row, 0), len(tbl.Rows)-1)]
 		if len(row) == 0 {
 			return nil, "", false
 		}
@@ -987,7 +991,7 @@ func (m Model) resultFooterItems() []hintItem {
 		case scrolls:
 			keys = append(keys, alias(item(bindScroll), "home", "end"))
 		}
-		for _, a := range capActions(m.reg, m.current.ID) {
+		for _, a := range m.actionsHere() {
 			if a.src == srcRow && !m.interactive() {
 				continue
 			}
@@ -1155,6 +1159,9 @@ func (m Model) pagingHint(others []hintItem) hintItem {
 	for _, it := range others {
 		taken = append(taken, it.keys...)
 	}
+	// Every key an action of the view binds, and not the ones the cursor's
+	// place answers: a key bound in another list is refused there rather
+	// than paging (keyElsewhere).
 	for _, a := range capActions(m.reg, m.current.ID) {
 		taken = append(taken, a.key)
 	}

@@ -1335,7 +1335,7 @@ func TestRowActionOnAnOptionalPositional(t *testing.T) {
 		Columns: []view.Column{{Name: "Capability"}},
 		Rows:    [][]string{{"kv.get"}, {"note.rm"}},
 	}
-	acted, _ := sm.runAction(capAction{key: "x", label: "revoke", cap: revoke, src: srcRow}, tbl)
+	acted, _ := sm.runAction(capAction{key: "x", label: "revoke", cap: revoke, src: srcRow}, rowCursor{table: tbl, row: sm.row})
 	am := acted.(Model)
 	// Other fields remain, so it opens a form seeded with the row's identity
 	// rather than firing blind.
@@ -1425,7 +1425,7 @@ func TestRowActionSuppliesAStringSliceScopeAsOneRecord(t *testing.T) {
 		Columns: []view.Column{{Name: "Hostname"}},
 		Rows:    [][]string{{"myhost.local"}},
 	}
-	acted, _ := sm.runAction(capAction{key: "x", label: "remove", cap: rm, src: srcRow}, tbl)
+	acted, _ := sm.runAction(capAction{key: "x", label: "remove", cap: rm, src: srcRow}, rowCursor{table: tbl, row: sm.row})
 	am := acted.(Model)
 	// Destructive with nothing left to ask: it goes to the dry run for the
 	// confirmation screen, seeded with the row's identity, rather than

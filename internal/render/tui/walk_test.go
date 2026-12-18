@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -112,6 +113,15 @@ func homePage() view.Sections {
 		{ID: "b", Title: "B", View: view.Table{Columns: []view.Column{{Name: "ID"}, {Name: "Name"}},
 			Rows: [][]string{{"7", "release"}}, Total: 1}},
 	}}
+}
+
+// bellPage is homePage with list a's ID returned with a BEL, which the copy a
+// render draws drops (textclean.Terminal): the page holds list a under the key
+// its action names as drawn, and under another as returned.
+func bellPage() view.Sections {
+	page := homePage()
+	page.Items[1].ID = "a\a"
+	return page
 }
 
 // ran records the inputs each show capability ran with.
@@ -246,6 +256,22 @@ func TestHomeAndEndGoToTheFirstAndLastWalkedRow(t *testing.T) {
 	m = pressAll(t, m, keyHome)
 	if at, _ := m.cursorIn(m.result.view); at.section != "a" || at.row != 0 {
 		t.Errorf("home stands on %s row %d, want a row 0", at.section, at.row)
+	}
+}
+
+// A list is walked under the key the render draws it with, the one a mark is
+// compared with. Walked as returned, list a of bellPage was out of the walk an
+// action reads and in the one the highlight reads: end went to a row of the
+// drawn page that was not its last, and enter on list a opened list b's run.
+func TestAListIsWalkedUnderTheKeyItIsDrawnWith(t *testing.T) {
+	got := &ran{}
+	m := homeResult(t, homeRegistry(t, func() view.View { return bellPage() }, got), "demo.home", bellPage())
+	if mark := pressAll(t, m, keyEnd).resultOptions().Highlight; mark != (cli.RowMark{Section: "b", Row: 1}) {
+		t.Errorf("end highlights %+v, want b's row, the last", mark)
+	}
+	pressRun(t, m, keyEnter)
+	if got.item["number"] != 412 || got.run != nil {
+		t.Errorf("enter on list a's first row ran item %v and run %v, want item 412", got.item, got.run)
 	}
 }
 
@@ -417,5 +443,150 @@ func TestALogStillOpensOnItsLastRow(t *testing.T) {
 	m := homeResult(t, homeRegistry(t, func() view.View { return log }, &ran{}), "demo.plain", log)
 	if at, ok := m.cursorIn(m.result.view); !ok || at.row != 2 {
 		t.Errorf("a log opens on %+v, want its last row", at)
+	}
+}
+
+// footerLabels counts the footer's entries of m by label.
+func footerLabels(m Model) map[string]int {
+	out := map[string]int{}
+	for _, it := range m.resultFooterItems() {
+		out[it.label]++
+	}
+	return out
+}
+
+// pressRun presses k on m and runs whatever the press started.
+func pressRun(t *testing.T, m Model, k tea.KeyPressMsg) Model {
+	t.Helper()
+	next, cmd := m.Update(k)
+	drain(t, cmd)
+	return next.(Model)
+}
+
+func TestTheKeysOfARowAreItsOwnLists(t *testing.T) {
+	got := &ran{}
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, got), "demo.home", homePage())
+	if labels := footerLabels(m); labels["show"] != 1 || labels["open"] != 0 {
+		t.Errorf("on list a the footer offers %v, want show once and no open", labels)
+	}
+	pressRun(t, m, keyEnter)
+	if got.item["number"] != 412 || got.run != nil {
+		t.Errorf("enter on a's first row ran item %v and run %v, want item 412", got.item, got.run)
+	}
+	*got = ran{}
+	m = pressAll(t, m, keyDown, keyDown)
+	if labels := footerLabels(m); labels["open"] != 1 || labels["show"] != 0 {
+		t.Errorf("on list b the footer offers %v, want open once and no show", labels)
+	}
+	pressRun(t, m, keyEnter)
+	if got.run["id"] != 7 || got.item != nil {
+		t.Errorf("enter on b's row ran run %v and item %v, want run 7", got.run, got.item)
+	}
+}
+
+func TestARowSeedsTheRepositoryItNames(t *testing.T) {
+	got := &ran{}
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, got), "demo.home", homePage())
+	m.lastValues = map[string]any{"repo": "x/y"}
+	pressRun(t, m, keyEnter)
+	if got.item["repo"] != "acme/api" {
+		t.Errorf("enter on a row of acme/api ran with repo %v, want the row's", got.item["repo"])
+	}
+}
+
+func TestAnUnsectionedRowActionIsNotOfferedAcrossSeveralLists(t *testing.T) {
+	got := &ran{}
+	extra := plugin.Action{Key: "x", Label: "remove", Target: "demo.item.show", Source: plugin.ActionRow, Bare: true}
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, got, extra), "demo.home", homePage())
+	if labels := footerLabels(m); labels["remove"] != 0 {
+		t.Errorf("a row action naming no list is offered on a page of several: %v", labels)
+	}
+	if m = pressRun(t, m, tea.KeyPressMsg{Code: 'x', Text: "x"}); got.item != nil || m.mode != modeResult {
+		t.Errorf("x ran %v (mode %v), want nothing", got.item, m.mode)
+	}
+}
+
+// Nor on a page holding several tables of which one list is walked: which
+// table the action's columns are is as much a guess there, made by which lists
+// the page's other actions happen to name.
+func TestAnUnsectionedRowActionIsNotOfferedOnAPageOfSeveralTables(t *testing.T) {
+	got := &ran{}
+	extra := plugin.Action{Key: "x", Label: "remove", Target: "demo.item.show", Source: plugin.ActionRow, Bare: true}
+	home := homePage()
+	page := view.Sections{Items: []view.Section{home.Items[0], home.Items[1], home.Items[3]}}
+	m := homeResult(t, homeRegistry(t, func() view.View { return page }, got, extra), "demo.home", page)
+	if labels := footerLabels(m); labels["remove"] != 0 {
+		t.Errorf("a row action naming no list is offered beside a table no action names: %v", labels)
+	}
+	if m = pressRun(t, m, tea.KeyPressMsg{Code: 'x', Text: "x"}); got.item != nil || m.mode != modeResult {
+		t.Errorf("x ran %v (mode %v), want nothing", got.item, m.mode)
+	}
+}
+
+// tallHome is homePage with list a long enough to page through.
+func tallHome() view.Sections {
+	a := view.Table{Columns: []view.Column{{Name: "Repo"}, {Name: "#"}, {Name: "Title"}}}
+	for i := range 60 {
+		a.Rows = append(a.Rows, []string{"acme/api", strconv.Itoa(100 + i), "change"})
+	}
+	a.Total = len(a.Rows)
+	return pageWith(homePage(), "a", a)
+}
+
+// A key a list's action binds is that list's alone: pressed in another list it
+// says where it acts, and is not passed on to the pane's pager, which has d
+// for half a page down. Passed on, d paged down the page until the cursor
+// crossed into the list that binds it, and the next d acted on whatever row it
+// had crossed into.
+func TestAListsKeyInAnotherListSaysWhereItActsRatherThanPaging(t *testing.T) {
+	got := &ran{}
+	rerun := plugin.Action{Key: "d", Label: "rerun", Target: "demo.run.show", Source: plugin.ActionRow, Bare: true, Section: "b"}
+	m := homeResult(t, homeRegistry(t, func() view.View { return tallHome() }, got, rerun), "demo.home", tallHome())
+	m = pressRun(t, m, tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if got.run != nil || m.row != 0 || !strings.Contains(m.flashBad, "d rerun acts on a row of B; the cursor is in A") {
+		t.Errorf("d in list a ran %v, moved the cursor to %d and said %q, want it to say where it acts", got.run, m.row, m.flashBad)
+	}
+	for _, it := range m.resultFooterItems() {
+		if it.label == "page" && slices.Contains(it.keys, "d") {
+			t.Errorf("the footer pages on d, which list b's rerun binds: %v", it.keys)
+		}
+	}
+}
+
+// A tile has no row to say which list a key's action is for, so a key bound
+// in several lists is offered once on its footer, with each label it has
+// there: offered once per action, the footer read "o show · o open", one key
+// twice.
+func TestATileOffersAKeySeveralListsBindOnce(t *testing.T) {
+	m := sectioned(t, listed("alpha", ""), 120, 40)
+	m.selected = 1
+	c := plugin.Capability{ID: "alpha.status", Safety: plugin.Read}
+	m.tiles[1].actions = []capAction{
+		{key: "o", label: "show", src: srcRow, section: "a", cap: c},
+		{key: "o", label: "open", src: srcRow, section: "b", cap: c},
+		{key: "o", label: "show", src: srcRow, section: "gap", cap: c},
+	}
+	var offered []string
+	for _, a := range m.offeredTileActions(1) {
+		offered = append(offered, a.key+" "+a.label)
+	}
+	if len(offered) != 1 || offered[0] != "o show/open" {
+		t.Errorf("the tile offers %q, want o once as show/open", offered)
+	}
+}
+
+func TestAListKeyOnAPageOfEmptyListsSaysThereIsNoRow(t *testing.T) {
+	empty := view.Table{Columns: []view.Column{{Name: "#"}}, Empty: "none"}
+	page := pageWith(pageWith(homePage(), "a", empty), "b", empty)
+	got := &ran{}
+	m := homeResult(t, homeRegistry(t, func() view.View { return page }, got), "demo.home", page)
+	m = pressRun(t, m, keyEnter)
+	if got.item != nil || got.run != nil || !strings.Contains(m.flashBad, "enter acts on a row of A, Gap or B, and none of them has one") {
+		t.Errorf("enter on a page of empty lists ran %v %v and said %q, want it to say its lists have no row", got.item, got.run, m.flashBad)
+	}
+	one := pageWith(pageWith(pageWith(homePage(), "a", empty), "b", nil), "gap", nil)
+	m = pressRun(t, homeResult(t, homeRegistry(t, func() view.View { return one }, got), "demo.home", one), keyEnter)
+	if !strings.Contains(m.flashBad, "enter acts on a row of A, which has none") {
+		t.Errorf("enter on a page whose one list is empty said %q, want it to name that list", m.flashBad)
 	}
 }

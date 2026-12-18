@@ -98,7 +98,7 @@ func TestTheRowUnderTheCursorIsTheRequestThatGetsAnswered(t *testing.T) {
 		Columns: []view.Column{{Name: "id"}, {Name: "capability"}},
 		Rows:    [][]string{{"aaaa1111", "kv.get"}, {"bbbb2222", "kv.rm"}},
 	}
-	next, _ := m.runAction(capAction{key: "d", label: "deny", cap: mustCap(t, reg, "agent.deny"), src: srcRow, bare: true}, tbl)
+	next, _ := m.runAction(capAction{key: "d", label: "deny", cap: mustCap(t, reg, "agent.deny"), src: srcRow, bare: true}, rowCursor{table: tbl, row: m.row})
 	nm := next.(Model)
 	if got := nm.lastValues["id"]; got != "bbbb2222" {
 		t.Fatalf("the answer was aimed at %v, not at the row under the cursor", got)

@@ -5,7 +5,6 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/pkg/plugin"
-	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // sampleOf is a value of the type an input declares, for a page that ran with
@@ -55,7 +54,7 @@ func TestEveryOneKeyActionFromARecordsPageSeedsWhatItsTargetAccepts(t *testing.T
 				}
 			}
 			m := Model{reg: reg, current: from, lastValues: ran}
-			seed, _, ok := m.actionSeed(a, view.Table{})
+			seed, _, ok := m.actionSeed(a, rowCursor{})
 			if !ok {
 				continue
 			}

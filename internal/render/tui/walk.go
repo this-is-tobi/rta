@@ -1,6 +1,11 @@
 package tui
 
 import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -94,9 +99,139 @@ func (m Model) walkedIn(v view.View) []rowCursor {
 	return walkedTables(v, sectionsNamed(m.result.cap))
 }
 
-// cursorIn is the table of v the cursor is in and its row there.
+// cursorIn is the table of v the cursor is in and its row there. A cursor past
+// the last row stands on the last row, as a list's cursor always has.
 func (m Model) cursorIn(v view.View) (rowCursor, bool) {
-	return cursorAt(m.walkedIn(v), m.row)
+	tables := m.walkedIn(v)
+	return cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
+}
+
+// actionsHere are the actions of the view on screen that the cursor's place
+// answers, in declaration order: an action naming a section while the cursor
+// is in that section's list, an action naming none that reads a row while at
+// most one list is walked, and every other action.
+//
+// A row action naming no section reads the page's one table, and on a page
+// holding several, one of them walked, it reads no list: which table its
+// columns are would be a guess, and a wrong guess seeds one list's record from
+// another's row. Left off, it is neither offered nor run. Several anywhere on
+// the page and not several walked, because one list walked beside a table no
+// action names is as much a guess, made by which lists the page's other
+// actions happen to name. Any action is kept while no row is walked at all,
+// so that its key says the page has no row to act on (runAction) rather than
+// nothing.
+func (m Model) actionsHere() []capAction {
+	tables := m.walkedIn(m.result.raw)
+	cur, onRow := cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
+	all := capActions(m.reg, m.current.ID)
+	out := make([]capAction, 0, len(all))
+	for _, a := range all {
+		switch {
+		case a.section != "" && onRow && a.section != cur.section:
+			continue
+		case a.section == "" && a.src == srcRow && len(tables) > 0 && severalTables(m.result.raw):
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// severalTables reports whether v is a page holding more than one table,
+// nested pages included: one where no row is a row of the page's one table
+// (rowTable).
+func severalTables(v view.View) bool {
+	page, isPage := v.(view.Sections)
+	if !isPage {
+		return false
+	}
+	_, _, one := rowTable(page)
+	return !one && holdsTable(page)
+}
+
+// keyElsewhere is what key says when an action of the view binds it and the
+// cursor's place answers none (actionsHere): where it acts, which is a row of
+// another list, or of a page holding one list. Said, and not passed on to the
+// keys after the view's own, because next in line is the pane's pager: a key
+// that paged in one list and acted in the next acted on whatever row the
+// cursor had crossed into while paging — d, half a page down, is a plugin's to
+// bind.
+func (m Model) keyElsewhere(key string) (string, bool) {
+	bound := m.boundTo(key)
+	if len(bound) == 0 {
+		return "", false
+	}
+	if bound[0].section == "" {
+		return fmt.Sprintf("%s %s acts on a row of a page's only list, and this page holds several", key, bound[0].label), true
+	}
+	tables := m.walkedIn(m.result.raw)
+	cur, _ := cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
+	return fmt.Sprintf("%s acts on %s; the cursor is in %s",
+		keyWithLabel(key, bound), rowsOfLists(listsOf(tables, bound)), cmp.Or(cur.title, cur.section)), true
+}
+
+// noRowSaid is what a's key says on a page of lists none of which has a row:
+// which lists it acts on, and that they are empty. The words for a page with
+// no list said the list was on its own screen, on the screen that shows it.
+func (m Model) noRowSaid(a capAction) string {
+	bound := m.boundTo(a.key)
+	switch lists := listsOf(m.walkedIn(m.result.raw), bound); len(lists) {
+	case 0:
+		return fmt.Sprintf("%s acts on %s", keyWithLabel(a.key, bound), rowsOfLists(nil))
+	case 1:
+		return fmt.Sprintf("%s acts on a row of %s, which has none", keyWithLabel(a.key, bound), lists[0])
+	default:
+		return fmt.Sprintf("%s acts on %s, and none of them has one", keyWithLabel(a.key, bound), rowsOfLists(lists))
+	}
+}
+
+// boundTo are the actions of the view on screen that key runs somewhere.
+func (m Model) boundTo(key string) []capAction {
+	var out []capAction
+	for _, a := range capActions(m.reg, m.current.ID) {
+		if a.key == key {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// listsOf are the titles, in page order, of the walked lists the actions bound
+// act on.
+func listsOf(tables []rowCursor, bound []capAction) []string {
+	var out []string
+	for _, t := range tables {
+		if slices.ContainsFunc(bound, func(a capAction) bool { return a.section == t.section }) {
+			out = append(out, cmp.Or(t.title, t.section))
+		}
+	}
+	return out
+}
+
+// rowsOfLists says where a key acts, given the titles of its lists on the
+// page: a row of one, or of either, or of a list the page does not hold.
+func rowsOfLists(lists []string) string {
+	if len(lists) == 0 {
+		return "a row of a list this page does not hold"
+	}
+	return "a row of " + orJoined(lists)
+}
+
+// keyWithLabel is key with the label of its one action, or key alone where it
+// binds several.
+func keyWithLabel(key string, bound []capAction) string {
+	if len(bound) == 1 {
+		return key + " " + bound[0].label
+	}
+	return key
+}
+
+// orJoined is words as a sentence lists alternatives: a, a or b, a, b or c.
+func orJoined(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
 }
 
 // lastWalkedRow is the index of the last row the cursor can stand on in v, 0

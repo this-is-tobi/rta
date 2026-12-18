@@ -27,14 +27,14 @@ func TestTheLockKeyFillsTheAgentInFromTheQueueRow(t *testing.T) {
 		Columns: []view.Column{{Name: "id"}, {Name: "agent"}, {Name: "capability"}},
 		Rows:    [][]string{{"aaaa1111", "codex", "kv.get"}, {"bbbb2222", "claude", "kv.rm"}},
 	}
-	base, _, ok := m.actionSeed(lock, tbl)
+	base, _, ok := m.actionSeed(lock, rowCursor{table: tbl, row: m.row})
 	if !ok || base["name"] != "claude" {
 		t.Fatalf("seed = %v, %v; want the agent under the cursor", base, ok)
 	}
 	// No agent column — an unnamed queue — leaves the name for the form
 	// rather than taking the id from the first column.
 	bare := view.Table{Columns: []view.Column{{Name: "id"}}, Rows: [][]string{{"aaaa1111"}, {"bbbb2222"}}}
-	if base, _, ok := m.actionSeed(lock, bare); !ok || base["name"] != nil {
+	if base, _, ok := m.actionSeed(lock, rowCursor{table: bare, row: m.row}); !ok || base["name"] != nil {
 		t.Fatalf("seed without an agent column = %v, %v; want the name left open", base, ok)
 	}
 }
@@ -52,7 +52,7 @@ func TestTheLockKeyFillsTheAgentInFromTheDetailPage(t *testing.T) {
 	}
 	m := Model{reg: reg}
 	m.result = resultMsg{view: view.KeyValue{Pairs: []view.Pair{{Key: "id", Value: "aaaa1111"}, {Key: "agent", Value: "claude"}}}}.cleaned()
-	base, _, ok := m.actionSeed(lock, view.Table{})
+	base, _, ok := m.actionSeed(lock, rowCursor{})
 	if !ok || base["name"] != "claude" {
 		t.Fatalf("seed = %v, %v; want the agent the page names", base, ok)
 	}

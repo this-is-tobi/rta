@@ -11,7 +11,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
-	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Answering: what the keys do where you decide something about an agent.
@@ -187,13 +186,13 @@ func (m Model) armedItems() []hintItem {
 
 // answerKeys are the two capitals that answer on the screens that have the
 // lower-case key: A for the form of the approve `a` shortcut, X for every grant.
-func (m Model) answerKeys(key string, tbl view.Table) (tea.Model, tea.Cmd, bool) {
+func (m Model) answerKeys(key string, at rowCursor) (tea.Model, tea.Cmd, bool) {
 	switch key {
 	case "A":
-		for _, a := range capActions(m.reg, m.current.ID) {
+		for _, a := range m.actionsHere() {
 			if a.cap.ID == approveCapability && a.key == "a" {
 				a.form = true
-				nm, cmd := m.runAction(a, tbl)
+				nm, cmd := m.runAction(a, at)
 				return nm, cmd, true
 			}
 		}
