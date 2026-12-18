@@ -534,11 +534,7 @@ func (m Model) atTop() bool { return m.isTop(m.current) }
 // An actionable view with no rows is still actionable (you can add to an
 // empty list) — it just has no row to select.
 func (m Model) interactive() bool {
-	if !m.atTop() {
-		return false
-	}
-	tbl, _, ok := rowTable(m.result.view)
-	return ok && len(tbl.Rows) > 0
+	return m.atTop() && walkedRowCount(m.walkedIn(m.result.view)) > 0
 }
 
 // rowTable is the table whose rows v is walked and acted on by: v itself, or

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -123,16 +124,8 @@ func (m Model) resultOptions() cli.Options {
 	// Fill: this is a bordered pane of a fixed size, so a table narrower than
 	// the frame is not restraint, it is a gap where a title could have been.
 	opts := cli.Options{Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Screen: true}
-	if m.interactive() {
-		// The section the list is in, on a page: a mark naming none is for
-		// the table that is the whole view, and reaches no table of a page.
-		mark := cli.RowMark{Row: m.row + 1}
-		if page, isPage := m.result.view.(view.Sections); isPage {
-			if _, at, ok := rowTable(page); ok {
-				mark.Section = page.Items[at].Key()
-			}
-		}
-		opts.Highlight = mark
+	if cur, ok := m.cursorIn(m.result.view); ok && m.interactive() {
+		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
 	}
 	if o := m.result.order; o.column != "" {
 		opts.Sorted = cli.SortMark{Section: o.section, Column: o.column, Desc: o.desc}
@@ -141,12 +134,13 @@ func (m Model) resultOptions() cli.Options {
 }
 
 // rowLine is the line of the answer the cursor's row is drawn on: meta(2) +
-// table chrome(2) + row, below whatever a page draws above its table.
+// table chrome(2) + its row of its table, below whatever a page draws above
+// that table.
 func (m Model) rowLine(opts cli.Options) int {
-	line := m.row + 4
+	cur, _ := m.cursorIn(m.result.raw)
+	line := cur.row + 4
 	if page, isPage := m.result.raw.(view.Sections); isPage {
-		_, at, _ := rowTable(page)
-		line += linesAbove(page, at, opts)
+		line += linesAbove(page, cur.at, opts)
 	}
 	return line
 }
@@ -221,6 +215,19 @@ func (m Model) resultMeta() string {
 			parts = append(parts, theme.Subtle.Render("markdown"))
 		}
 	case view.Sections:
+		// Which row the cursor is on, as a table's own line says; on a page
+		// of several lists, which list too, since the count is of that list's
+		// rows and "row 1/1" alone does not say which list has one. Ahead of
+		// the titles, because a line too narrow for every part gives up the
+		// last first (fitMeta): the forge's seven section titles fill 120
+		// columns, and after them, the count went whenever they did.
+		if cur, ok := m.cursorIn(v); ok && m.interactive() {
+			name := "row"
+			if len(m.walkedIn(v)) > 1 {
+				name = cmp.Or(cur.title, cur.section)
+			}
+			parts = append(parts, theme.Subtle.Render(fmt.Sprintf("%s %d/%d", name, cur.row+1, len(cur.table.Rows))))
+		}
 		titles := make([]string, 0, len(v.Items))
 		for _, it := range v.Items {
 			titles = append(titles, it.Title)
@@ -230,11 +237,6 @@ func (m Model) resultMeta() string {
 		// pointing at nothing.
 		if len(titles) > 0 {
 			parts = append(parts, theme.Subtle.Render(strings.Join(titles, " › ")))
-		}
-		// Which row the cursor is on, for a page walked by its table
-		// (rowTable), as a table's own line says.
-		if tbl, _, ok := rowTable(v); ok && m.interactive() {
-			parts = append(parts, theme.Subtle.Render(fmt.Sprintf("row %d/%d", m.row+1, len(tbl.Rows))))
 		}
 		// The title list is the page's table of contents, and a page that
 		// lost three of its sections lists the survivors exactly as
@@ -1051,12 +1053,11 @@ func (m Model) resultFooterItems() []hintItem {
 // keeps the row in view, which on a page with more under its table than the pane
 // holds is the one case where the bottom is not where the last row is.
 func (m Model) toEnd(last bool) Model {
-	tbl, _, _ := rowTable(m.result.raw)
 	walked := m.interactive()
 	if walked {
 		m.row = 0
 		if last {
-			m.row = max(len(tbl.Rows)-1, 0)
+			m.row = m.lastWalkedRow(m.result.raw)
 		}
 	}
 	if last {
@@ -1107,11 +1108,10 @@ func (m Model) walks(step int) bool {
 	if !m.interactive() || !m.scrolls() || !m.rowShown() {
 		return false
 	}
-	tbl, _, _ := rowTable(m.result.raw)
 	if step < 0 {
 		return m.row > 0
 	}
-	return m.row < len(tbl.Rows)-1
+	return m.row < m.lastWalkedRow(m.result.raw)
 }
 
 // walkRows moves the cursor of a list by step rows and the pane by as many
@@ -1124,11 +1124,15 @@ func (m Model) walks(step int) bool {
 // cursor, which leaves the last row where the cursor was and the next step to
 // the pager (walks). The render keeps the row in view where the pane could not
 // move as far.
+//
+// By the lines the cursor's row moved down the answer, and not by the rows: on
+// a page of several lists a step can cross from one list to the next, and the
+// blank line and heading between them are lines the row moved too.
 func (m Model) walkRows(step int) Model {
-	tbl, _, _ := rowTable(m.result.raw)
-	from := m.row
-	m.row = min(max(m.row+step, 0), max(len(tbl.Rows)-1, 0))
-	m.viewport.SetYOffset(m.viewport.YOffset() + m.row - from)
+	opts := m.resultOptions()
+	from := m.rowLine(opts)
+	m.row = min(max(m.row+step, 0), m.lastWalkedRow(m.result.raw))
+	m.viewport.SetYOffset(m.viewport.YOffset() + m.rowLine(opts) - from)
 	m.renderResult()
 	return m
 }
