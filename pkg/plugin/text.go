@@ -258,8 +258,10 @@ func checkText(what, s string, max int) error {
 // wrong of a name: an escape sequence in a key came out as another, ordinary
 // name, a newline split a row, and nothing told the reader the name was odd.
 // Hand every name a bucket or a store lets a stranger choose through this
-// before it goes in a row or a tree label, in every format. The built-in `fs`
-// capabilities do.
+// before it goes in a tree label or a sentence, in every format. The built-in
+// `fs` capabilities do. A table's cell is view.Name, in a view.KindName
+// column: drawn as this draws it, and carrying the name itself beside the
+// drawing, which is what a row's action is handed and a program reads.
 func ListedName(s string) string { return glyph.Name(s) }
 
 // checkLine is checkText for text with nowhere to put a second line.

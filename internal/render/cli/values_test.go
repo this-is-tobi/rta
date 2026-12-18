@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,36 @@ func TestCSVNamesTheUnitItsValuesAreIn(t *testing.T) {
 	got, _, _ := strings.Cut(render(t, tbl, CSV), "\n")
 	if want := "Name,Size (bytes),Age (seconds),Use%,CPU (%),At,Raw"; got != want {
 		t.Errorf("header %q, want %q", got, want)
+	}
+}
+
+// A name is written as a person reads it in csv, quoted where it does not read
+// as itself, the way a status keeps its text. Every format but json is cleaned
+// of what a terminal acts on, and the name itself would reach the file without
+// its escape, which is another name; the quoted spelling comes through whole
+// and says what the name was. Drawn even where cleaning would leave the name
+// alone, so that a cell opening with a quotation mark is always a drawing and
+// a program can read every one back the same way. json writes the name
+// itself, and yaml writes none where cleaning would have changed it.
+func TestANameIsWrittenAsDrawnInCSVAndAsItselfInJSON(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{{Name: "Key", Kind: view.KindName}}}
+	tbl.Add(view.Name("a\x1bb"))
+	tbl.Add(view.Name("a b"))
+	tbl.Add(view.Name(" padded "))
+	if got, want := render(t, tbl, CSV), "Key\n\"\"\"a\\x1bb\"\"\"\na b\n\"\"\" padded \"\"\"\n"; got != want {
+		t.Errorf("csv:\n%q\nwant:\n%q", got, want)
+	}
+	var doc struct {
+		Values [][]any `json:"values"`
+	}
+	if err := json.Unmarshal([]byte(render(t, tbl, JSON)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Values) != 3 || doc.Values[0][0] != "a\x1bb" || doc.Values[1][0] != "a b" || doc.Values[2][0] != " padded " {
+		t.Errorf("json values %q, want the names themselves", doc.Values)
+	}
+	if got := render(t, tbl, YAML); strings.Contains(got, "- ab") || !strings.Contains(got, "- a b") {
+		t.Errorf("yaml values are not the names it can write whole:\n%s", got)
 	}
 }
 

@@ -8,7 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/format"
 )
 
@@ -54,9 +56,30 @@ func (t *Table) Add(cells ...Cell) {
 	t.Rows = append(t.Rows, row)
 }
 
-// Plain is a cell with no value of its own: a name, a word, a path — or a
-// status or a count, which the encoder values from its text (typedValues).
+// Plain is a cell with no value of its own: a word, a sentence — or a status
+// or a count, which the encoder values from its text (typedValues). A name
+// somebody else chose is a Name.
 func Plain(text string) Cell { return Cell{Text: text} }
+
+// Name is a name somebody else chose — an object's key, a file, a store's
+// entry — drawn as a list of names draws one (glyph.Name, which
+// plugin.ListedName is): as it is when it reads as itself, quoted where it
+// does not. Valued as the name itself, for a KindName column, so that the key
+// a row action takes and the name a program reads are the name and never its
+// drawing. A name no value can carry (ValueOK) has none and is drawn all the
+// same.
+func Name(s string) Cell {
+	c := Cell{Text: glyph.Name(s)}
+	if ValueOK(KindName, s) {
+		c.Value = s
+	}
+	return c
+}
+
+// maxName bounds a name's value: the longest path Linux takes (PATH_MAX), and
+// four times the longest key S3 takes. A name past it is drawn and has no
+// value, as one that is not UTF-8 has none.
+const maxName = 4096
 
 // PlainRow is a row of Plain cells, for a table filled through Add whose row
 // is text alone: the row that stands in for the ones a limit left out, or a
@@ -248,12 +271,19 @@ func TimeOf(value string) (time.Time, bool) {
 // a JSON number for a count, a size, a percentage or a duration in seconds; a
 // time for a timestamp, in RFC 3339 or, for one whose source gives no zone,
 // as a wall-clock time or a date with none (TimeOf); a lower-case word for a
-// status. A text column has no values, so nothing is one.
+// status; and for a name, the name as it is, so long as it is UTF-8 and at
+// most maxName bytes. A text column has no values, so nothing is one.
 //
 // What a value from a plugin is held to (pkg/sdk/wire), since what is written
 // here reaches JSON as a number without being quoted: a value that is not one
-// would break the document a program parses, not merely be wrong in it.
+// would break the document a program parses, not merely be wrong in it. A
+// name is written as a string, and is held to UTF-8 because nothing else
+// survives the trip: the plugin wire refuses a string that is not, and JSON
+// writes U+FFFD in place of each stray byte, which is another name.
 func ValueOK(kind ColumnKind, value string) bool {
+	if kind == KindName {
+		return value != "" && len(value) <= maxName && utf8.ValidString(value)
+	}
 	if value == "" || len(value) > 64 {
 		return false
 	}
@@ -280,12 +310,20 @@ func (k ColumnKind) numeric() bool {
 	return false
 }
 
+// Textual reports whether a column of this kind is drawn as text is: plain
+// text, or names. What the renderers ask before they give a column the room
+// a table has left, wrap it, or head a record with its cell alone, where a
+// number, a time or a status is as wide as it will ever be and says nothing
+// on its own. Asked as "is it KindText", a column of names was laid out as a
+// column of figures.
+func (k ColumnKind) Textual() bool { return k == KindText || k == KindName }
+
 // typedValues is t's values as JSON writes them, row for row with Rows and
-// column for column: a number as a number, a time and a status as strings,
-// and null where a cell has none or its value is not one its column takes. A
-// cell its producer gave no value is valued as its text, where the text
-// already is one (textValue). Nil for a table with no column of a kind and no
-// values, which encodes as it always did.
+// column for column: a number as a number, a time, a status and a name as
+// strings, and null where a cell has none or its value is not one its column
+// takes. A cell its producer gave no value is valued as its text, where the
+// text already is one (textValue). Nil for a table with no column of a kind
+// and no values, which encodes as it always did.
 //
 // Written for every other table, values or none: an empty
 // list as [] and a row with nothing in it as nulls. Left out where no cell had
@@ -304,7 +342,7 @@ func typedValues(t Table) [][]any {
 				continue
 			}
 			switch c.Kind {
-			case KindTimestamp, KindStatus:
+			case KindTimestamp, KindStatus, KindName:
 				row[j] = value
 			default:
 				row[j] = json.Number(value)
@@ -362,6 +400,12 @@ func (t Table) Value(row, col int) string {
 // and its times, and fills the rest through the cell helpers; a value it gives
 // always wins, and a malformed one is written as none rather than replaced by
 // this. The zero time is none, as Time has it.
+//
+// Never a name's. A list of names holds rows that are not one — `(no
+// folder)` for the keys in none, a total — and read from its text, such a
+// row was a folder a program was told the store holds. A quoted name would be
+// a guess besides: a table that draws its names raw can hold one that only
+// looks quoted. A name is valued by its producer, through Name, or not at all.
 func textValue(kind ColumnKind, text string) string {
 	switch kind {
 	case KindStatus:

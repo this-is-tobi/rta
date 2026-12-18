@@ -211,7 +211,7 @@ func glanceKept(t view.Table, rows [][]string, widths []int, inner int) (kept []
 	}
 	flex = 0
 	for _, i := range kept[1:] {
-		if t.Columns[i].Priority == 0 && t.Columns[i].Kind == view.KindText && !sparse(t, rows, i) && widths[i] >= glanceProse {
+		if t.Columns[i].Priority == 0 && t.Columns[i].Kind.Textual() && !sparse(t, rows, i) && widths[i] >= glanceProse {
 			flex = i
 		}
 	}

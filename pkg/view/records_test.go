@@ -205,6 +205,38 @@ func TestATimestampIsItsInstantOrNull(t *testing.T) {
 	}
 }
 
+// A name is written as the name, in values and in its record, and null where
+// the cell carries none: the record is what a script passes on to the next
+// command, and the quoted spelling a person reads would name another key —
+// as a row that is no name, the keys in no folder, would name a folder.
+func TestANameIsItsNameOrNull(t *testing.T) {
+	tbl := Table{Columns: []Column{{Name: "Key", Kind: KindName}, {Name: "Size", Kind: KindBytes}}}
+	tbl.Add(Name("a\nb"), Bytes(3))
+	tbl.Add(Name("bad\xff"), Bytes(1))
+	tbl.Add(Plain("(no folder)"), Bytes(2))
+	m := withRecords(t, tbl)
+	values, _ := m["values"].([]any)
+	if len(values) != 3 {
+		t.Fatalf("values = %#v", m["values"])
+	}
+	for i, want := range []any{"a\nb", nil, nil} {
+		if got := values[i].([]any)[0]; got != want {
+			t.Errorf("row %d's name is valued %#v, want %#v", i, got, want)
+		}
+	}
+	want := []map[string]any{
+		{"Key": "a\nb", "Size": json.Number("3")},
+		{"Key": nil, "Size": json.Number("1")},
+		{"Key": nil, "Size": json.Number("2")},
+	}
+	if got := recordsOf(t, m); !reflect.DeepEqual(got, want) {
+		t.Errorf("records\n got: %#v\nwant: %#v", got, want)
+	}
+	if rows := m["rows"].([]any); rows[0].([]any)[0] != `"a\nb"` {
+		t.Errorf("the row reads %#v, want the name as a person reads it", rows[0].([]any)[0])
+	}
+}
+
 // A number keeps every digit it was given, through json and through the map
 // yaml and csv are written from — the same promise the table's values make.
 func TestARecordKeepsEveryDigitOfANumber(t *testing.T) {

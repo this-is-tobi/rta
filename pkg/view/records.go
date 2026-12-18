@@ -46,6 +46,9 @@ func addRecords(m map[string]any) {
 // the cell has none, never its text. The text is for a person (`n/a`, `never`),
 // and jq orders a string above every number, so a text in a column of numbers
 // would make `select(.["Use%"] > 90)` match the very rows that have no figure.
+// A column of names holds the name the same way, and null where the cell
+// carries none: a record's name is what a script hands the next command, and
+// the quoted spelling a person reads (`"a\nb"`) would name another key.
 // Every other column, a status included, holds the cell's text: a record is the
 // row as the table shows it, so `Running` is what the cell says and not the
 // word `values` grades it by, and the text of a status says more than its word.
@@ -61,7 +64,7 @@ func tableRecords(m map[string]any) []any {
 		column, _ := c.(map[string]any)
 		names[i], _ = column["name"].(string)
 		kind, _ := column["kind"].(string)
-		valued[i] = ColumnKind(kind).numeric() || ColumnKind(kind) == KindTimestamp
+		valued[i] = ColumnKind(kind).numeric() || ColumnKind(kind) == KindTimestamp || ColumnKind(kind) == KindName
 	}
 	keys := recordKeys(names)
 

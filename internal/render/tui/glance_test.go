@@ -509,6 +509,22 @@ func TestAProseColumnGoesBeforeTheVerdictDoes(t *testing.T) {
 	}
 }
 
+// A column of names gives way as prose does, cut short rather than dropped: a
+// key is what the row is, after the first column as much as in it.
+func TestAColumnOfNamesIsCutBeforeItIsDropped(t *testing.T) {
+	tbl := view.Table{
+		Columns: []view.Column{{Name: "ID", Kind: view.KindNumber}, {Name: "Key", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}},
+		Rows: [][]string{
+			{"1", "billing/db-password-for-the-replica", "16 B"},
+			{"2", "billing/api-token-for-the-payments-provider", "40 B"},
+		},
+	}
+	lines := glanced(t, tbl, 30)
+	if !strings.Contains(lines[0], "KEY") || !strings.Contains(lines[1], "replica") || !strings.Contains(lines[2], "provider") {
+		t.Errorf("at 30 cells the names were dropped:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
 // The same on the dashboard, through the model: a certificate tile with a host
 // that does not answer, beside one without, and a tools tile with a lookup that
 // failed, at the size of the smallest terminal the tiles are drawn on.

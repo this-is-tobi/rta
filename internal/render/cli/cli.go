@@ -247,7 +247,13 @@ func renderCSV(w io.Writer, v view.View, opts Options) error {
 	// csv is read by programs alone, and a spreadsheet sums 994662584320 where
 	// it cannot sum "926.4 GiB". Not a status's: its value is the word it
 	// grades by, and its text says more — `WARN soon · Oct 31` is a due date as
-	// well as a grade, and "warn" in its place would drop the date.
+	// well as a grade, and "warn" in its place would drop the date. Nor a
+	// name's (view.KindName). csv is cleaned of what a terminal acts on before
+	// it is written, and a name holding an escape would reach the file without
+	// it, which is another name; its drawing, quoted where it does not read as
+	// itself, comes through whole. Drawn even where cleaning would leave the
+	// name alone, so that a cell opening with a quotation mark is always a
+	// drawing, and a program reads every one back the same way.
 	rows := make([][]string, len(t.Rows))
 	for i, row := range t.Rows {
 		out := make([]string, len(row))
@@ -255,7 +261,7 @@ func renderCSV(w io.Writer, v view.View, opts Options) error {
 			// The value json writes, a value taken from the text among them
 			// (view.Table.Value): read from Values alone, a time written with
 			// its offset stayed as written here and was UTC in json.
-			if j < len(t.Columns) && t.Columns[j].Kind != view.KindStatus {
+			if j < len(t.Columns) && t.Columns[j].Kind != view.KindStatus && t.Columns[j].Kind != view.KindName {
 				if v := t.Value(i, j); v != "" {
 					cell = v
 				}
@@ -1131,7 +1137,7 @@ func grownColumns(t view.Table, headers []string, st styles) map[int]int {
 	}
 	var text []int
 	for i, c := range t.Columns {
-		if c.Kind == view.KindText {
+		if c.Kind.Textual() {
 			text = append(text, i)
 		}
 	}

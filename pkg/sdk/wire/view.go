@@ -24,6 +24,7 @@ var columnKinds = []struct {
 	{view.KindTimestamp, rtav1.ColumnKind_COLUMN_KIND_TIMESTAMP},
 	{view.KindStatus, rtav1.ColumnKind_COLUMN_KIND_STATUS},
 	{view.KindUsage, rtav1.ColumnKind_COLUMN_KIND_USAGE},
+	{view.KindName, rtav1.ColumnKind_COLUMN_KIND_NAME},
 }
 
 // rowsToProto is t's rows, each with its values beside its cells where it has

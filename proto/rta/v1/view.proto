@@ -106,6 +106,12 @@ enum ColumnKind {
   // the Go contract beside the kind, and what a band looks like is still the
   // host's.
   COLUMN_KIND_USAGE = 7;
+  // Names somebody else chose: an object's key, a file, a store's entry. A
+  // cell's text is the name as a person reads it, quoted where it does not
+  // read as itself, and its value the name itself, which is what a key on
+  // the row acts on. A host built before this kind reads the column as text
+  // and drops the values, which is what it always did.
+  COLUMN_KIND_NAME = 8;
 }
 
 message Column {

@@ -751,7 +751,7 @@ func TestTheGlossaryExplainsEveryAcronymTheDocsUse(t *testing.T) {
 	root := repoRoot(t)
 	known := map[string]bool{}
 	for _, w := range strings.Fields(`AI API ASCII CI CPU CSV DNS ES256 GID HEAD HMAC HTTP IAM ID IP JSON
-		JSONL JWT KV MB OS PATH PEM PS256 README RPC RPM RS256 S3 SDK SQL SSH TCP TOML UI UID URL UUID VPN VS YAML`) {
+		JSONL JWT KV MB OS PATH PEM PS256 README RPC RPM RS256 S3 SDK SQL SSH TCP TOML UI UID URL UTF UUID VPN VS YAML`) {
 		known[w] = true
 	}
 	glossary := readDoc(t, root, "docs/95-reference/10-glossary.md")

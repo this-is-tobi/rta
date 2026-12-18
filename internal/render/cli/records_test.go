@@ -513,6 +513,19 @@ func TestAKindedNameKeepsItsLabel(t *testing.T) {
 	if strings.Contains(out, "check lodash") {
 		t.Errorf("a named record was labelled anyway:\n%s", out)
 	}
+
+	// Nor does a name, which is the record's identity in words as much.
+	keys := view.Table{
+		Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Description"}},
+		Rows:    [][]string{{"db-password", "the password the billing service connects to its database with"}},
+	}
+	out, _ = renderWidth(t, keys, Options{Width: 34, Fill: true})
+	if isGrid(out) {
+		t.Fatalf("expected records at 34 cells:\n%s", out)
+	}
+	if strings.Contains(out, "key db-password") {
+		t.Errorf("a record named by its key was labelled anyway:\n%s", out)
+	}
 }
 
 // A URL that cannot fit beside its label takes the line to itself rather than

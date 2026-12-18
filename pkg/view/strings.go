@@ -1,5 +1,7 @@
 package view
 
+import "slices"
+
 // MapStrings returns v with f applied to every string a renderer will show.
 //
 // It exists so that "walk every displayable string in a view" is written once.
@@ -93,10 +95,9 @@ func mapStrings(v View, f func(string) string) (View, bool) {
 		cols, cc := mapColumns(t.Columns, f)
 		rows, rc := mapRows(t.Rows, f)
 		// The values too, though a well-formed one is digits, a time or a word
-		// that no cleaning changes: they reach a model beside the cells, and a
-		// plugin's value is its text until the encoder has held it to its
-		// kind, which writes one that f changed out of shape as none.
-		values, vc := mapRows(t.Values, f)
+		// that no cleaning changes: they reach a model beside the cells. One
+		// that f would change is dropped and not rewritten (mapValues).
+		values, vc := mapValues(t.Values, f)
 		// Page.Next is as much plugin-controlled text as a cell is: it round
 		// trips through the caller and reaches a model in both the text and
 		// the structured halves of an MCP result. It was the one string on a
@@ -198,6 +199,39 @@ func mapColumns(in []Column, f func(string) string) ([]Column, bool) {
 		out[i].Name = f(c.Name)
 		if out[i] != c {
 			changed = true
+		}
+	}
+	if !changed {
+		return in, false
+	}
+	return out, true
+}
+
+// mapValues is mapRows for a table's values, except that a value f would
+// change is dropped, and the cell left with none, rather than rewritten.
+//
+// **A value cleaned is another value.** A name is a value as it is
+// (KindName), and a name cleaned of the escape it holds names another key,
+// the one a program reading -o yaml would then act on; the text beside it is
+// the quoted drawing, which no cleaning touches and which still says what the
+// name was. A well-formed number, time or status word holds nothing f
+// removes, so what goes besides is a value that was malformed to begin with,
+// and cleaning one into shape would hand a program a value its producer never
+// gave.
+func mapValues(in [][]string, f func(string) string) ([][]string, bool) {
+	changed := false
+	out := make([][]string, len(in))
+	for i, row := range in {
+		out[i] = row
+		cloned := false
+		for j, v := range row {
+			if v == "" || f(v) == v {
+				continue
+			}
+			if !cloned {
+				out[i], cloned = slices.Clone(row), true
+			}
+			out[i][j], changed = "", true
 		}
 	}
 	if !changed {
