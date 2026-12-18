@@ -442,14 +442,17 @@ func (m Model) runAction(a capAction, tbl view.Table) (tea.Model, tea.Cmd) {
 		m.refuse(a.cap.ID + " acts on this machine only, and these rows are " + where + "'s")
 		return m, nil
 	}
-	base, ok := m.actionSeed(a, tbl)
+	base, missing, ok := m.actionSeed(a, tbl)
 	if !ok {
-		// A page with no row has nothing for a row's key to act on, and the
-		// press was dropped without a word: x on the grant page, which draws
-		// the grants in a section of their own, did nothing a person could
-		// see. It says so, and the footer, which leaves a row action off such
-		// a page, agrees with it.
-		if a.src == srcRow && len(tbl.Rows) == 0 {
+		switch {
+		case missing != "":
+			m.refuse(fmt.Sprintf("this row has no %s to %s", missing, a.label))
+		case a.src == srcRow && len(tbl.Rows) == 0:
+			// A page with no row has nothing for a row's key to act on, and
+			// the press was dropped without a word: x on the grant page,
+			// which draws the grants in a section of their own, did nothing
+			// a person could see. It says so, and the footer, which leaves a
+			// row action off such a page, agrees with it.
 			m.refuse(fmt.Sprintf("%s %s acts on a highlighted row of a list, and this page has none — "+
 				"it is on the list's own screen", a.key, a.label))
 		}
@@ -624,9 +627,18 @@ func hereOnly(fields []plugin.Field) []plugin.Field {
 
 // actionSeed is the identity an action acts on, read from the selected row,
 // from the record the page is already about, or from nowhere at all (add).
-// ok is false when the screen has nothing to act on.
-func (m Model) actionSeed(a capAction, tbl view.Table) (map[string]any, bool) {
-	base := map[string]any{}
+// ok is false when the screen has nothing to act on, and missing then names
+// the column of the row that could not serve as the record's identity, or
+// is "" when the reason is not one cell.
+//
+// **missing, because a row that names no record used to do nothing.** A dash
+// or a word in a number column failed to parse, this returned false, and
+// runAction returned without a word: enter on such a row was a key that did
+// not work. A bare action on an empty identity ran instead, and the target
+// refused it for an input the person was never shown a box for. Both now
+// stop at the row, which says which of its cells it lacks.
+func (m Model) actionSeed(a capAction, tbl view.Table) (base map[string]any, missing string, ok bool) {
+	base = map[string]any{}
 	keys, _ := keyFields(a.cap)
 	switch a.src {
 	case srcRow:
@@ -638,11 +650,11 @@ func (m Model) actionSeed(a capAction, tbl view.Table) (map[string]any, bool) {
 			keys = firstPositional(a.cap)
 		}
 		if len(tbl.Rows) == 0 || len(keys) == 0 {
-			return nil, false
+			return nil, "", false
 		}
 		row := tbl.Rows[min(m.row, len(tbl.Rows)-1)]
 		if len(row) == 0 {
-			return nil, false
+			return nil, "", false
 		}
 		// Every key input a column is named for, and the first column for
 		// the first key otherwise. A record is not always one value: a lock
@@ -650,22 +662,31 @@ func (m Model) actionSeed(a capAction, tbl view.Table) (map[string]any, bool) {
 		// a form asking for the half it is already showing. A seeded key
 		// reads its own column, and is left for the form when the row has
 		// none: the first column is an id, and an id is the wrong lock name.
+		// A bare action has no form to leave it to, so an identity the row
+		// does not hold stops it here.
 		for i, f := range keys {
 			var raw string
 			var found bool
-			if col := a.seed[f.Name]; col != "" {
-				if raw, found = cellNamed(tbl, row, col); !found || strings.TrimSpace(raw) == "" {
-					continue
+			column := a.seed[f.Name]
+			switch {
+			case column != "":
+				raw, found = cellNamed(tbl, row, column)
+			default:
+				column = f.Name
+				if raw, found = cellNamed(tbl, row, column); !found && i == 0 && len(tbl.Columns) > 0 {
+					raw, found, column = row[0], true, tbl.Columns[0].Name
 				}
-			} else if raw, found = cellNamed(tbl, row, f.Name); !found {
-				if i != 0 {
-					continue
+			}
+			column = columnSpelled(tbl, column)
+			if !found || noValue(raw) {
+				if a.bare {
+					return nil, column, false
 				}
-				raw = row[0]
+				continue
 			}
 			v, err := rowKey(f, raw)
 			if err != nil {
-				return nil, false
+				return nil, column, false
 			}
 			base[f.Name] = v
 		}
@@ -703,7 +724,7 @@ func (m Model) actionSeed(a capAction, tbl view.Table) (map[string]any, bool) {
 				base[f.Name] = value
 				continue
 			}
-			if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "—" {
+			if noValue(raw) {
 				continue
 			}
 			if v, err := rowKey(f, raw); err == nil {
@@ -753,11 +774,30 @@ func (m Model) actionSeed(a capAction, tbl view.Table) (map[string]any, bool) {
 		}
 		for _, f := range keys {
 			if _, done := base[f.Name]; !done {
-				return nil, false
+				return nil, "", false
 			}
 		}
 	}
-	return base, true
+	return base, "", true
+}
+
+// noValue is a cell that holds nothing: empty, or the dash a table draws for
+// none.
+func noValue(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	return raw == "" || raw == "—"
+}
+
+// columnSpelled is name as tbl spells its column — cellNamed matches without
+// regard to case, and a refusal quotes the heading the person reads — or name
+// itself where tbl has no such column.
+func columnSpelled(tbl view.Table, name string) string {
+	for _, c := range tbl.Columns {
+		if strings.EqualFold(c.Name, name) {
+			return c.Name
+		}
+	}
+	return name
 }
 
 // carried is a value the page ran with, in the type of the input it fills on

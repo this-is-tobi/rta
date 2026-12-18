@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -75,6 +76,77 @@ func TestRowActionSeedsEveryKeyAColumnIsNamedFor(t *testing.T) {
 // The convention is additive: a list whose columns are not named for the
 // keys still feeds its first column to the first key, as every list did
 // before.
+// identityResult is a list whose one row's ID cell is id, open on screen with
+// enter declared onto a show that takes the row's ID, bare or not.
+func identityResult(t *testing.T, id string, bare bool) Model {
+	t.Helper()
+	reg := registry.New()
+	err := reg.Register(plugin.Plugin{
+		Name: "demo", Summary: "demo",
+		Capabilities: []plugin.Capability{
+			{ID: "demo.item.list", Summary: "list", Safety: plugin.Read, Idempotent: true,
+				Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "demo.item.show", Source: plugin.ActionRow, Bare: bare}},
+				Run: func(context.Context, plugin.Request) (view.View, error) {
+					return view.Table{Columns: []view.Column{{Name: "ID"}, {Name: "Name"}}, Rows: [][]string{{id, "a"}}, Total: 1}, nil
+				}},
+			{ID: "demo.item.show", Summary: "show", Safety: plugin.Read, Idempotent: true,
+				Inputs: []plugin.Field{{Name: "id", Type: plugin.Int, Positional: true, Required: true, Help: "i"}},
+				Run: func(context.Context, plugin.Request) (view.View, error) {
+					return view.Text{Body: "shown"}, nil
+				}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(reg, config.Dashboard{}, nil)
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	c, _ := reg.Capability("demo.item.list")
+	v, err := c.Run(context.Background(), plugin.NewRequest(nil, false, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, _ := sized.(Model).Update(resultMsg{cap: c, view: v})
+	return shown.(Model)
+}
+
+// A dash in a number column is a row that names no record. enter on it did
+// nothing at all — actionSeed gave up and runAction returned without a word —
+// which on a list reads as a key that is broken.
+func TestARowWhoseIdentityIsADashIsRefusedByItsColumn(t *testing.T) {
+	pressed, _ := identityResult(t, "—", true).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	got := pressed.(Model)
+	if got.mode == modeRunning || got.current.ID != "demo.item.list" {
+		t.Fatalf("enter on a row with no ID left mode %v on %s, want the list kept", got.mode, got.current.ID)
+	}
+	if !strings.Contains(got.flashBad, "this row has no ID to show") {
+		t.Errorf("enter on a row with no ID said %q, want it to name the column", got.flashBad)
+	}
+}
+
+// A bare action never asks, so a row with an empty identity cannot become a
+// run that the target then refuses for a missing input it never showed.
+func TestABareRowActionOnAnEmptyIdentityIsRefusedNotRun(t *testing.T) {
+	pressed, _ := identityResult(t, "", true).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	got := pressed.(Model)
+	if got.mode == modeRunning || got.current.ID != "demo.item.list" {
+		t.Fatalf("enter on a row with an empty ID left mode %v on %s, want the list kept", got.mode, got.current.ID)
+	}
+	if !strings.Contains(got.flashBad, "this row has no ID to show") {
+		t.Errorf("enter on a row with an empty ID said %q, want it to name the column", got.flashBad)
+	}
+}
+
+// An action with a form is still the person's to finish: an empty identity
+// leaves its box to them, as an empty seeded column always has.
+func TestAFormActionOnAnEmptyIdentityStillOpensItsForm(t *testing.T) {
+	pressed, _ := identityResult(t, "", false).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	got := pressed.(Model)
+	if got.mode != modeForm || got.current.ID != "demo.item.show" {
+		t.Fatalf("enter on a row with an empty ID left mode %v on %s, want demo.item.show's form", got.mode, got.current.ID)
+	}
+}
+
 func TestRowActionFallsBackToTheFirstColumn(t *testing.T) {
 	var doneLog []int
 	m := listResult(t, listRegistry(t, &doneLog))
