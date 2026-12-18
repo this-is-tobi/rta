@@ -309,6 +309,46 @@ func TestMarkdownSkipsEmptyContent(t *testing.T) {
 	}
 }
 
+// A text goes into the document verbatim, and the document goes on after it:
+// a code block the text leaves open, a log cut mid-block or a body whose
+// author never closed one, swallowed every heading and table after it for
+// whoever read the report. The block is closed as a CommonMark reader would
+// close it, on its own run and at its own indentation, and a block that
+// reader never opened gets nothing, since a fence written for it opens one.
+func TestMarkdownATextLeavesNoCodeBlockOpen(t *testing.T) {
+	for _, tc := range []struct{ name, body, closing string }{
+		{"an open block", "```\npanic", "```"},
+		{"an info string", "```go\nx", "```"},
+		{"tildes", "~~~\nx", "~~~"},
+		{"three backticks inside four", "````\n```\nx", "````"},
+		{"a fence with words after it", "```\nx\n``` y", "```"},
+		{"a block in a list item", "1. Run:\n   ```sh\n   make", "   ```"},
+		{"CRLF line ends", "```\r\nx", "```"},
+		{"a closed block", "```\nx\n```", ""},
+		{"a code span opening a line", "```npm i``` fails", ""},
+		{"four spaces in", "a\n\n    ```\n    x", ""},
+		{"a tab in", "\t```\nx", ""},
+	} {
+		if got := closingFence(tc.body); got != tc.closing {
+			t.Errorf("%s: closed with %q, want %q", tc.name, got, tc.closing)
+		}
+		for _, markdown := range []bool{true, false} {
+			out := md(t, view.Sections{Items: []view.Section{
+				{Title: "log", View: view.Text{Body: tc.body, Markdown: markdown}},
+				{Title: "next", View: view.Text{Body: "after"}},
+			}})
+			want := strings.ReplaceAll(tc.body, "\r\n", "\n") + "\n"
+			if tc.closing != "" {
+				want += tc.closing + "\n"
+			}
+			if !strings.Contains(out, want+"\n## next\n") {
+				t.Errorf("%s (markdown %v): the next section does not follow the text and its block's closing:\n%q",
+					tc.name, markdown, out)
+			}
+		}
+	}
+}
+
 // A paginated table read as the whole set is the sort of quiet wrongness a
 // report must not carry: the reader has no terminal to page in.
 func TestMarkdownDeclaresATruncatedTable(t *testing.T) {
