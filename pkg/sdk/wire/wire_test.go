@@ -423,7 +423,7 @@ func fullDeclaration() plugin.Plugin {
 			// actions, which is the second-class plugin the fields exist to
 			// end. Two actions so that Seed and Bare are each set somewhere.
 			Actions: []plugin.Action{
-				{Key: "enter", Label: "show", Target: "demo.thing.get", Source: plugin.ActionRow, Bare: true},
+				{Key: "enter", Label: "show", Target: "demo.thing.get", Source: plugin.ActionRow, Bare: true, Section: "items"},
 				{Key: "x", Label: "remove", Target: "demo.thing.get", Source: plugin.ActionSelf,
 					Seed: map[string]string{"key": "name"}},
 			},

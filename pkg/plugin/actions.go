@@ -82,6 +82,23 @@ type Action struct {
 	// does not carry is left for the form rather than taken from the first
 	// column, which is an id and the wrong value.
 	Seed map[string]string
+	// Section names the list of a page whose rows this row action reads: the
+	// ID (view.Section.ID) of a section holding a table. Empty is the table
+	// that is the whole result, or a page's only table.
+	//
+	// **Because a page of several lists had no rows anyone could act on.**
+	// The TUI walked the one table of a page and no other, since a row is a
+	// row of one table and the render's highlight reached every table it
+	// drew; a forge's morning page — the pull requests waiting on you, the
+	// red runs, the open incidents — was several lists, and enter on a row
+	// of any of them could not say which record it meant, a pull request or
+	// a run. A section names the list, so each list opens its own detail:
+	// the key is unique per section, not per capability.
+	//
+	// **An ID and never a title**, because a title is wording, free to change
+	// in the next release, and a renamed heading would quietly cut every key
+	// on its rows. A page whose rows are acted on sets its sections' IDs.
+	Section string
 }
 
 // Toggle is a key that flips one Bool input of the capability whose result
@@ -135,10 +152,31 @@ func (p Plugin) checkActions() error {
 	}
 	for _, c := range p.Capabilities {
 		taken := map[string]bool{}
+		// One key, one meaning: a key a section's rows answer is not also the
+		// whole view's, or a list walked through one table would answer it
+		// twice, by whichever the surface checked first.
+		plain, sectioned := map[string]bool{}, map[string]bool{}
 		for _, a := range c.Actions {
 			where := fmt.Sprintf("capability %q: action %q", c.ID, a.Key)
-			if err := checkActionKey(c.ID, a.Key, a.Source == ActionRow, taken); err != nil {
+			if a.Section != "" {
+				if a.Source != ActionRow {
+					return fmt.Errorf("%s names section %q, and only a row action reads a section's rows", where, a.Section)
+				}
+				if !sectionRe.MatchString(a.Section) {
+					return fmt.Errorf("%s names section %q; want a section ID: lower-case letters, digits, '_', '.' or '-', at most 40",
+						where, a.Section)
+				}
+			}
+			if err := checkActionKey(c.ID, a.Key, a.Section, a.Source == ActionRow, taken); err != nil {
 				return err
+			}
+			if a.Section == "" {
+				plain[a.Key] = true
+			} else {
+				sectioned[a.Key] = true
+			}
+			if plain[a.Key] && sectioned[a.Key] {
+				return fmt.Errorf("capability %q binds %q both on a section and off one", c.ID, a.Key)
 			}
 			if a.Label == "" {
 				return fmt.Errorf("%s: label is required", where)
@@ -216,8 +254,11 @@ func (p Plugin) checkActions() error {
 		}
 		for _, tg := range c.Toggles {
 			where := fmt.Sprintf("capability %q: toggle %q", c.ID, tg.Key)
-			if err := checkActionKey(c.ID, tg.Key, false, taken); err != nil {
+			if err := checkActionKey(c.ID, tg.Key, "", false, taken); err != nil {
 				return err
+			}
+			if sectioned[tg.Key] {
+				return fmt.Errorf("capability %q binds %q both on a section and off one", c.ID, tg.Key)
 			}
 			if tg.Label == "" {
 				return fmt.Errorf("%s: label is required", where)
@@ -256,8 +297,9 @@ func (p Plugin) checkActions() error {
 
 // checkActionKey admits one key: a single printable character nobody's
 // screen owns, or enter for a row's own page, and not one this capability
-// has already bound.
-func checkActionKey(capID, key string, detailPage bool, taken map[string]bool) error {
+// has already bound in the same section — taken is keyed by both, so enter
+// may open a different detail from each list of a page.
+func checkActionKey(capID, key, section string, detailPage bool, taken map[string]bool) error {
 	where := fmt.Sprintf("capability %q", capID)
 	if key == "enter" {
 		if !detailPage {
@@ -272,10 +314,14 @@ func checkActionKey(capID, key string, detailPage bool, taken map[string]bool) e
 			return fmt.Errorf("%s binds %q, which every screen already uses for %s", where, key, why)
 		}
 	}
-	if taken[key] {
+	slot := section + "\x00" + key
+	if taken[slot] {
+		if section != "" {
+			return fmt.Errorf("%s binds %q twice in section %q", where, key, section)
+		}
 		return fmt.Errorf("%s binds %q twice", where, key)
 	}
-	taken[key] = true
+	taken[slot] = true
 	return nil
 }
 

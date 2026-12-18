@@ -423,6 +423,9 @@ message Action {
   // Input name of the target → the column (or the page's key) it is read
   // from, when that is not the column of the same name.
   map<string, string> seed = 6;
+  // The ID of the page section whose table rows a row action reads; empty
+  // for the table that is the whole result, or a page's only table.
+  string section = 7;
 }
 
 // Toggle is a key that flips one Bool input of the capability whose result

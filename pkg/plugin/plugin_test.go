@@ -81,11 +81,30 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 	if err := across.Validate(); err != nil {
 		t.Fatalf("an action onto another plugin, or a toggle on detail, was refused: %v", err)
 	}
+	// A page of several lists opens a different record from each, so enter
+	// is bound once per section, each to its own detail.
+	sectioned := actionable()
+	list(&sectioned).Actions[0].Section = "a"
+	list(&sectioned).Actions = append(list(&sectioned).Actions,
+		Action{Key: "enter", Label: "show", Target: "demo.item.show", Source: ActionRow, Section: "b"})
+	if err := sectioned.Validate(); err != nil {
+		t.Fatalf("enter bound once in each of two sections was refused: %v", err)
+	}
 	tests := []struct {
 		name    string
 		mutate  func(*Plugin)
 		wantSub string
 	}{
+		{"a section off a row", func(p *Plugin) { list(p).Actions[1].Section = "a" }, "only a row action"},
+		{"a section that is not an ID", func(p *Plugin) { list(p).Actions[2].Section = "Has Space" }, "section ID"},
+		{"a section longer than an ID", func(p *Plugin) { list(p).Actions[2].Section = strings.Repeat("a", 41) }, "section ID"},
+		{"one key on a section and off one", func(p *Plugin) {
+			list(p).Actions = append(list(p).Actions, Action{Key: "x", Label: "remove", Target: "demo.item.rm", Source: ActionRow, Section: "a"})
+		}, "both on a section and off one"},
+		{"enter twice in one section", func(p *Plugin) {
+			list(p).Actions[0].Section = "a"
+			list(p).Actions = append(list(p).Actions, Action{Key: "enter", Label: "open", Target: "demo.item.show", Source: ActionRow, Section: "a"})
+		}, "twice in section \"a\""},
 		{"a key every screen owns", func(p *Plugin) { list(p).Actions[1].Key = "j" }, "every screen already uses for down"},
 		{"a key nobody can press", func(p *Plugin) { list(p).Actions[1].Key = "ctrl+a" }, "one printable character"},
 		{"a blank key", func(p *Plugin) { list(p).Actions[1].Key = " " }, "one printable character"},
