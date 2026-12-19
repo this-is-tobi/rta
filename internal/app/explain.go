@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -393,8 +395,8 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		if a.Bare {
 			detail += ", without a form"
 		}
-		for input, column := range a.Seed {
-			detail += fmt.Sprintf(", %s read from %q", input, column)
+		for _, input := range slices.Sorted(maps.Keys(a.Seed)) {
+			detail += fmt.Sprintf(", %s read from %q", input, a.Seed[input])
 		}
 		pairs = append(pairs, view.Pair{Key: key, Value: detail})
 	}

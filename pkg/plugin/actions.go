@@ -3,6 +3,7 @@ package plugin
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -244,7 +245,8 @@ func (p Plugin) checkActions() error {
 					}
 				}
 			}
-			for input, column := range a.Seed {
+			for _, input := range slices.Sorted(maps.Keys(a.Seed)) {
+				column := a.Seed[input]
 				if a.Source == ActionNone {
 					return fmt.Errorf("%s seeds %q from a source it does not have; a seed reads the row or the page",
 						where, input)
