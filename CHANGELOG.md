@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.69.0](https://github.com/this-is-tobi/rta/compare/v0.68.0...v0.69.0) (2026-12-19)
+
+
+### Features
+
+* **plugin:** a bare action may carry a required flag that Seed reads ([0802be6](https://github.com/this-is-tobi/rta/commit/0802be672f223a97a05f56a3f59e24b186e5b571))
+* **plugin:** a drawing's reply warns when a name is spelled as another's ([eb39046](https://github.com/this-is-tobi/rta/commit/eb390463309e4891fe7181b07ee89539dfcde5c6))
+* **render:** a usage cell on a screen draws a bar beside its number ([ebabd81](https://github.com/this-is-tobi/rta/commit/ebabd81868efaea4c525f82a1b0835ee47161982))
+* **sdk:** sdktest.Preview runs a NoPreview capability a test points at a fake ([5eb538e](https://github.com/this-is-tobi/rta/commit/5eb538ecdfe8f82b97261fe68e0ec07f74917c52))
+* **tui:** a key/value tile draws the trend of each figure its lines name ([7c58c03](https://github.com/this-is-tobi/rta/commit/7c58c0342a6ee174f904fac87e6592f68d58bae5))
+* **tui:** a write whose answer carries a warning opens it as a page ([578df0f](https://github.com/this-is-tobi/rta/commit/578df0fc31789377a0b839e81d3b8bd7e411a314))
+* **view:** a key/value line names the number it is the sentence of ([2f90cd5](https://github.com/this-is-tobi/rta/commit/2f90cd59743c658b0f8cfb3a2af47c209e912d7c))
+* **view:** every kind of answer carries warnings ([7bf2df3](https://github.com/this-is-tobi/rta/commit/7bf2df3ad6980d1ce4d7aa46894d0a50e753ca74))
+
+
+### Bug Fixes
+
+* **plugin:** an action's seeds are listed and checked in one order ([6a9a067](https://github.com/this-is-tobi/rta/commit/6a9a0679a1d19faf2ce52a509e962b7ca32ab286))
+* **sys:** the overview's load number is the five-minute share its line prints ([53c4367](https://github.com/this-is-tobi/rta/commit/53c4367426d45c101d9d5a7eadc77849c79dcf05))
+
 ## [0.68.0](https://github.com/this-is-tobi/rta/compare/v0.67.0...v0.68.0) (2026-12-19)
 
 
