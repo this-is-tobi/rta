@@ -45,10 +45,24 @@ import (
 // input, because a model reading "file" has every reason to think of its own
 // working directory when the path is resolved on the machine running rta. That
 // is a fact about every path argument, so it is said here once.
+//
+// How a name comes back. A table's cells are all an agent is sent of it, not
+// the values -o json writes beside them (encoded), so a name somebody else
+// chose reaches the agent only as its drawing: as it is when it reads as
+// itself, and otherwise in quotes, as a JSON string with each character
+// nobody would see written as its code point (glyph.Name). Told nothing, an
+// agent passed the cell on as it read, quotes and escapes included, which is
+// another name: refused by an exact grant on the real one, not found by the
+// tool, or, where a store holds a name spelled that way, acted on in the real
+// one's place. The column says it holds names ("kind":"name"), and a cell
+// in one that opens with a quotation mark is always a drawing, since a name
+// that opens with one is drawn quoted itself — so the sentence is exact,
+// and true of every tool that lists a name.
 var instructions = "rta is a security boundary in front of this machine, not a shell. " +
 	"Every tool answers with one JSON object whose \"type\" names its shape (table, keyvalue, text, sections, ...). " +
 	"A table is cut when its \"total\" is more than the rows sent, or when it has none " +
 	"and a warning says the list continues; the tool's \"limit\" or a narrower call shows the rest. " +
+	"A \"kind\":\"name\" cell opening with a double quote is the name as a JSON string: decode it to pass it on. " +
 	"A failure is {\"type\":\"error\",\"code\",\"message\",\"hint\",\"input\"}: the hint says what to change in the call, " +
 	"or whose the fix is. A command in a hint (`rta ...`) is the operator's to run and you have no terminal, so say what " +
 	"is needed and ask the operator rather than retrying. A tool that needs a grant is refused until a person issues one, " +
