@@ -67,9 +67,6 @@ func PrintPrimary(w io.Writer, v view.View, name string, opts Options) bool {
 		if t.Total > len(t.Rows) {
 			notes = append(notes, fmt.Sprintf("%d of %s", len(t.Rows), format.CountOf(t.Total, "row")))
 		}
-		for _, e := range t.Warnings {
-			notes = append(notes, e.Code+" "+e.Message)
-		}
 	case view.KeyValue:
 		found := false
 		for _, p := range t.Pairs {
@@ -89,6 +86,9 @@ func PrintPrimary(w io.Writer, v view.View, name string, opts Options) bool {
 		}
 	default:
 		return false
+	}
+	for _, e := range view.WarningsOf(v) {
+		notes = append(notes, warningNote(e, glyphsFor(opts.ASCII)))
 	}
 	if len(values) == 0 || slices.Contains(values, view.Mask) {
 		return false

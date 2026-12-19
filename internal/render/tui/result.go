@@ -270,14 +270,6 @@ func (m Model) resultMeta() string {
 		if m.interactive() && n > 0 {
 			parts = append(parts, theme.Subtle.Render(fmt.Sprintf("row %d/%d", m.row+1, n)))
 		}
-		// A table's own warnings, headed as a page's are below and for their
-		// reason: a table carries the field a page does (view.Table.Warnings),
-		// and a listing short of what it could not read was headed as whole
-		// on its own and as partial inside a page — the grant roster among
-		// them, flat until a role stood.
-		if head := warningsHead(v.Warnings); head != "" {
-			warn = theme.WarnText.Render(head)
-		}
 	case view.KeyValue:
 		parts = append(parts, theme.Subtle.Render(format.CountOf(len(v.Pairs), "field")))
 	case view.Chart:
@@ -310,17 +302,23 @@ func (m Model) resultMeta() string {
 		if len(titles) > 0 {
 			parts = append(parts, theme.Subtle.Render(strings.Join(titles, " › ")))
 		}
-		// The title list is the page's table of contents, and a page that
-		// lost three of its sections lists the survivors exactly as
-		// confidently as a whole one does. This line is above the fold, so
-		// it is where "you are not looking at all of it" has to be said.
-		// Which parts and why is the renderer's job: the pane draws through
-		// cli.Render, which already prints the warnings under the sections,
-		// and a second copy here drew every one of them twice — in a
-		// narrower block that truncated the messages the first copy wrapped.
-		if head := warningsHead(pageWarnings(v)); head != "" {
-			warn = theme.WarnText.Render(head)
-		}
+	}
+	// What the answer could not produce, or what a person should know about
+	// it, said above the fold for every kind of answer that can carry it. A
+	// page's title list is its table of contents, and a page that lost three
+	// of its sections lists the survivors exactly as confidently as a whole
+	// one does; a table, a value or a tree is no different. Only the head:
+	// which parts and why is the renderer's job, since the pane draws through
+	// cli.Render, which prints the warnings under the answer, and a second
+	// copy here drew every one of them twice — in a narrower block that
+	// truncated the messages the first copy wrapped.
+	//
+	// One head for every kind, and not one per kind: a table's own warnings
+	// were headed as whole on their own and as partial inside a page — the
+	// grant roster among them, flat until a role stood — and a key/value
+	// list's, a text's, a tree's and a chart's were not headed at all.
+	if head := warningsHead(pageWarnings(m.result.view)); head != "" {
+		warn = theme.WarnText.Render(head)
 	}
 	if said := orderSaid(m.result.raw, m.result.order); said != "" {
 		parts = append(parts, theme.Subtle.Render(said))
@@ -389,25 +387,21 @@ func warningsHead(warnings []view.Error) string {
 	return "⚠ " + format.CountOf(n, "warning")
 }
 
-// pageWarnings collects what a composite page could not produce, recursing
-// into nested pages: a detail view is sections of sections, so a sensor that
-// failed two levels down is exactly as absent as one that failed at the top,
-// and just as worth saying out loud.
+// pageWarnings collects the warnings of an answer, recursing into nested
+// pages: a detail view is sections of sections, so a sensor that failed two
+// levels down is exactly as absent as one that failed at the top, and just as
+// worth saying out loud. Every other kind carries the same field for the same
+// reason, and is as able to be partial inside a section as the page around it.
 func pageWarnings(v view.View) []view.Error {
-	switch t := v.(type) {
-	case view.Sections:
-		out := append([]view.Error(nil), t.Warnings...)
-		for _, item := range t.Items {
-			out = append(out, pageWarnings(item.View)...)
-		}
-		return out
-	case view.Table:
-		// A table carries the same field for the same reason, and a table
-		// nested in a section is exactly as able to be partial as the page
-		// around it.
-		return t.Warnings
+	t, ok := v.(view.Sections)
+	if !ok {
+		return view.WarningsOf(v)
 	}
-	return nil
+	out := append([]view.Error(nil), t.Warnings...)
+	for _, item := range t.Items {
+		out = append(out, pageWarnings(item.View)...)
+	}
+	return out
 }
 
 // flashText condenses an action result into a one-line footer notice.

@@ -34,6 +34,12 @@ type Text struct {
 	// x.patch` on a clean tree wrote "no uncommitted changes" into the file,
 	// and -o json handed a script that sentence as the diff.
 	Empty string `json:"-"`
+	// Warnings is what a reader should know beside the text, as a table
+	// carries it (Table.Warnings): a part the text could not include, or,
+	// marked Advisory, something about a text that is whole. Never in the
+	// body, for Empty's reason: the body is what a pipe writes to a file, so
+	// a terminal draws the warnings under it and a pipe is told them apart.
+	Warnings []Error `json:"warnings,omitempty"`
 }
 
 // Pair is a single key/value entry.
@@ -65,6 +71,12 @@ type KeyValue struct {
 	// non-finite number cannot be written in JSON, and a name outside that
 	// grammar is not a name; both are dropped on the way in from a plugin.
 	Numbers map[string]float64 `json:"numbers,omitempty"`
+	// Warnings is what the page could not read, or, marked Advisory, what a
+	// reader should know about a page that is whole: Table.Warnings, on a
+	// record's own page. A page of one record had no place for either, so a
+	// value read from a record whose name another record is listed as came
+	// back as plainly as any other.
+	Warnings []Error `json:"warnings,omitempty"`
 }
 
 // ColumnKind is a semantic hint about what a column holds. It selects
@@ -304,6 +316,10 @@ type Chart struct {
 	// it outright, making the documented guarantee false for half of
 	// ChartKind.
 	Max float64 `json:"max,omitempty"`
+	// Warnings is what the chart could not plot — a series whose source did
+	// not answer — or, marked Advisory, what a reader should know about one
+	// that is whole (Table.Warnings).
+	Warnings []Error `json:"warnings,omitempty"`
 }
 
 // Node is one node of a Tree.
@@ -317,7 +333,8 @@ type Node struct {
 //
 // A branch that does not list everything ends in a leaf labelled CutLabel,
 // whose Detail says what it left out. That is a line for a screen: json, yaml,
-// csv, md and MCP carry it as a warning instead (WithoutCuts).
+// csv, md and MCP carry it as a warning instead, after the tree's own
+// (WithoutCuts).
 type Tree struct {
 	Roots []Node `json:"roots"`
 	// Empty is what a person is told in place of a tree with no roots. The
@@ -325,6 +342,11 @@ type Tree struct {
 	// is a tree with nothing in it to `jq '.roots[]'`, and only a person
 	// needs telling in words.
 	Empty string `json:"-"`
+	// Warnings is what the walk could not cover — a folder it could not
+	// enter, a prefix the credential may not list — or, marked Advisory, what
+	// a reader should know about a tree that is whole (Table.Warnings). A
+	// branch cut short for length says so with its CutLabel leaf instead.
+	Warnings []Error `json:"warnings,omitempty"`
 }
 
 // Section is one titled part of a composite view.

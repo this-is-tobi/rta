@@ -175,6 +175,15 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 		t.Errorf("sdktest: %s: %s does not survive redaction and encoding: %v", RuleViews, jsonName(c, v), err)
 	}
 	checkRendered(t, c, v)
+	for _, w := range view.WarningsOf(v) {
+		if w.Code == "" {
+			// Warnings exist so a partial answer says it is partial. An
+			// uncoded one cannot be told from any other partial answer by
+			// anything that is not a person reading English.
+			t.Logf("sdktest: %s: %s carries an uncoded warning %q", RuleViews, c.ID, w.Message)
+		}
+		checkErrorInput(t, c, &w)
+	}
 
 	switch t2 := v.(type) {
 	case view.Table:
@@ -182,15 +191,6 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 		// is arithmetic no reader can make sense of: "showing 40 of 12".
 		if t2.Total > 0 && t2.Total < len(t2.Rows) {
 			t.Errorf("sdktest: %s: %s reports Total %d with %d rows", RuleViews, c.ID, t2.Total, len(t2.Rows))
-		}
-		for _, w := range t2.Warnings {
-			if w.Code == "" {
-				// Same rule the Sections branch below holds, for the same
-				// field: an uncoded warning cannot be told from any other
-				// by anything that is not a person reading English.
-				t.Logf("sdktest: %s: %s carries an uncoded warning %q", RuleViews, c.ID, w.Message)
-			}
-			checkErrorInput(t, c, &w)
 		}
 		checkCursor(t, c, t2)
 		for i, col := range t2.Columns {
@@ -237,15 +237,6 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 					"set view.Section.ID (or Page.PutAs/AddAs) if anything is meant to address it",
 					RuleViews, c.ID, sec.Title)
 			}
-		}
-		for _, w := range t2.Warnings {
-			if w.Code == "" {
-				// Warnings exist so a partial page says it is partial. An
-				// uncoded one cannot be told from any other partial page by
-				// anything that is not a person reading English.
-				t.Logf("sdktest: %s: %s carries an uncoded warning %q", RuleViews, c.ID, w.Message)
-			}
-			checkErrorInput(t, c, &w)
 		}
 	}
 }

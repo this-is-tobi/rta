@@ -53,24 +53,31 @@ func (kv KeyValue) WithoutLayout() KeyValue {
 
 func laidOut(p Pair) bool { return p.Key != strings.TrimSpace(p.Key) }
 
-// WithoutCuts is t without its cut markers, and one warning for each, in the
-// order they stand in the tree: the marker's Detail, behind the labels of the
-// branches it is in ("project/docs/: 2 more"), so that a program told a tree
-// is partial is told where. The warnings are the field a table carries what
-// it could not list in, and are not Advisory for the same reason: a branch
-// that stops short is a part of the answer that is missing.
+// WithoutCuts is t without its cut markers, and one warning for each after
+// the tree's own, in the order they stand in the tree: the marker's Detail,
+// behind the labels of the branches it is in ("project/docs/: 2 more"), so
+// that a program told a tree is partial is told where. The warnings are the
+// field a table carries what it could not list in, and are not Advisory for
+// the same reason: a branch that stops short is a part of the answer that is
+// missing.
+//
+// After the tree's own, and never in their place: the cuts were once written
+// over the one key a tree's warnings were encoded under, before a tree carried
+// any of its own, and a walk that could not open a folder would have been told
+// to a program as nothing at all.
 //
 // A marker is a leaf with the label CutLabel; one with children is a branch
 // somebody labelled so and is kept. t is not edited, and is returned as it is
 // when it has no marker.
-func (t Tree) WithoutCuts() (Tree, []Error) {
+func (t Tree) WithoutCuts() Tree {
 	var cuts []Error
 	roots := withoutCuts(t.Roots, "", &cuts)
 	if len(cuts) == 0 {
-		return t, nil
+		return t
 	}
 	t.Roots = roots
-	return t, cuts
+	t.Warnings = append(slices.Clone(t.Warnings), cuts...)
+	return t
 }
 
 func withoutCuts(nodes []Node, where string, cuts *[]Error) []Node {

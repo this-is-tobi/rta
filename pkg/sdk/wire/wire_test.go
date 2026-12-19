@@ -200,11 +200,13 @@ func everyViewType() map[string]view.View {
 	return map[string]view.View{
 		// Empty beside content rather than in place of it: the fixture's job
 		// is that every field is non-zero, and a host decides when it draws.
-		"text": view.Text{Body: "body", Markdown: true, Empty: "nothing changed"},
+		"text": view.Text{Body: "body", Markdown: true, Empty: "nothing changed",
+			Warnings: []view.Error{{Code: "x.twin", Message: "another name is drawn this way", Advisory: true}}},
 		"keyvalue": view.KeyValue{
 			Pairs:    []view.Pair{{Key: "k", Value: "v"}, {Key: "secret", Value: "s"}},
 			Redacted: []string{"secret"},
 			Numbers:  map[string]float64{"keys": 16, "value_bytes": 2891},
+			Warnings: []view.Error{{Code: "x.partial", Message: "one field could not be read", Input: "key"}},
 		},
 		"table": view.Table{
 			Columns:  []view.Column{{Name: "A", Kind: view.KindBytes}, {Name: "B", Kind: view.KindStatus, Priority: 2}},
@@ -227,12 +229,13 @@ func everyViewType() map[string]view.View {
 				{Label: "child", Detail: "cd", Children: []view.Node{{Label: "grandchild", Detail: "gd"}}},
 			}},
 			{Label: "second root"},
-		}, Empty: "no keys yet"},
+		}, Empty: "no keys yet", Warnings: []view.Error{{Code: "x.partial", Message: "a folder was not entered"}}},
 		"chart": view.Chart{
-			Kind:   view.ChartLine,
-			Series: []view.Series{{Name: "cpu", Points: []float64{1, 2.5, 3}}},
-			Unit:   "%",
-			Max:    100,
+			Kind:     view.ChartLine,
+			Series:   []view.Series{{Name: "cpu", Points: []float64{1, 2.5, 3}}},
+			Unit:     "%",
+			Max:      100,
+			Warnings: []view.Error{{Code: "x.partial", Message: "one core did not answer", Hint: "h"}},
 		},
 		"sections": view.Sections{
 			Items: []view.Section{

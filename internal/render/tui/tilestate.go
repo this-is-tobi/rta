@@ -267,7 +267,6 @@ func viewGrade(v view.View) grade {
 				}
 			}
 		}
-		worst = max(worst, warningsGrade(v.Warnings))
 	case view.KeyValue:
 		if waitingCalls(v) > 0 {
 			worst = gradeWarn
@@ -291,9 +290,10 @@ func viewGrade(v view.View) grade {
 				worst = max(worst, viewGrade(s.View))
 			}
 		}
-		worst = max(worst, warningsGrade(v.Warnings))
 	}
-	return worst
+	// Every kind carries warnings, and a value or a tree that says a part of
+	// it is missing is as partial on a tile as a table that does.
+	return max(worst, warningsGrade(view.WarningsOf(v)))
 }
 
 // cellGrade grades one cell of a graded column the way the table's own colours do.
