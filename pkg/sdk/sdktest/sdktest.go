@@ -22,7 +22,8 @@
 // That is a real invocation: whatever they read, they read. A capability that
 // should not be run unasked declares NoPreview — the same flag that keeps it
 // off the TUI dashboard, for the same reason — and the suite skips it and
-// says so.
+// says so, unless the test runs it with Preview, its inputs pointed at a
+// fake.
 //
 // It never runs a Write or Destructive capability for real. Those are run
 // with DryRun set, exactly once, against a temporary RTA_DATA_DIR, and the
@@ -166,9 +167,10 @@ const runTimeout = 30 * time.Second
 type Option func(*config)
 
 type config struct {
-	inputs func(dir string) map[string]map[string]any
-	skips  map[Rule]map[string]string
-	source string
+	inputs   func(dir string) map[string]map[string]any
+	skips    map[Rule]map[string]string
+	previews map[string]string
+	source   string
 }
 
 // WithInputs supplies values for capabilities the suite cannot drive from
@@ -202,6 +204,27 @@ func Skip(rule Rule, capabilityID, why string) Option {
 			c.skips[rule] = map[string]string{}
 		}
 		c.skips[rule][capabilityID] = why
+	}
+}
+
+// Preview runs one NoPreview capability, which the suite otherwise leaves
+// alone, with the inputs WithInputs gives it.
+//
+// NoPreview says that running the capability unasked has a cost — an overview
+// page reads a service across a dozen calls — and the suite is an unasked run.
+// Skipped, it is checked by no rule a run holds, and a page is where most
+// sections, actions and warnings are. A test that points the capability's
+// connection inputs at a fake has taken the cost away, and says so here.
+//
+// The reason is required and is printed on every run, as Skip's is: a
+// capability its declaration says not to run unasked was run, and the record
+// says why that was all right.
+func Preview(capabilityID, why string) Option {
+	return func(c *config) {
+		if c.previews == nil {
+			c.previews = map[string]string{}
+		}
+		c.previews[capabilityID] = why
 	}
 }
 
@@ -255,6 +278,7 @@ func checkAll(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[st
 	}
 	checkGivenInputs(t, p, inputs)
 	checkSkips(t, p, cfg)
+	checkPreviews(t, p, cfg)
 	checkVerbs(t, p, cfg)
 	checkKeywords(t, p, cfg)
 	checkReach(t, p, cfg)
@@ -367,14 +391,44 @@ func checkSkips(t reporter, p plugin.Plugin, cfg config) {
 	}
 }
 
-// skipLines renders the declared opt-outs in a stable order, because test
-// output that reorders itself between runs cannot be diffed.
+// checkPreviews holds each Preview to a capability it makes the suite run. One
+// naming no capability of p runs nothing, and one naming a capability the
+// suite runs anyway — a read without NoPreview, or a write, which is always
+// run once as a dry run — says nothing: either is the test's mistake, and
+// left alone it outlives the capability it was written for. Only the IDs in
+// p's own namespace are p's, as with Skip.
+func checkPreviews(t reporter, p plugin.Plugin, cfg config) {
+	t.Helper()
+	caps := make(map[string]plugin.Capability, len(p.Capabilities))
+	for _, c := range p.Capabilities {
+		caps[c.ID] = c
+	}
+	for _, id := range slices.Sorted(maps.Keys(cfg.previews)) {
+		if !strings.HasPrefix(id, p.Name+".") {
+			continue
+		}
+		c, ok := caps[id]
+		switch {
+		case !ok:
+			t.Errorf("sdktest: Preview names %q, which is no capability of %s, so it runs nothing", id, p.Name)
+		case !c.NoPreview || c.Safety == plugin.Write || c.Safety == plugin.Destructive:
+			t.Errorf("sdktest: Preview names %s, which the suite runs without it, so it says nothing", id)
+		}
+	}
+}
+
+// skipLines renders the declared opt-outs, and the NoPreview capabilities run
+// all the same, in a stable order, because test output that reorders itself
+// between runs cannot be diffed.
 func skipLines(cfg config) []string {
 	var out []string
 	for rule, ids := range cfg.skips {
 		for id, why := range ids {
 			out = append(out, fmt.Sprintf("sdktest: %s: %s skipped — %s", rule, id, why))
 		}
+	}
+	for id, why := range cfg.previews {
+		out = append(out, fmt.Sprintf("sdktest: %s run although it declares NoPreview — %s", id, why))
 	}
 	sort.Strings(out)
 	return out
@@ -419,8 +473,9 @@ func drive(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[strin
 
 		// NoPreview is the capability saying that running it unasked has a
 		// cost — a network round trip, an unbounded scan. This suite is an
-		// unasked run, so it is the same answer.
-		if c.NoPreview && !mutating {
+		// unasked run, so it is the same answer, unless the test ran it with
+		// Preview, its inputs pointed somewhere the cost is not paid.
+		if _, previewed := cfg.previews[c.ID]; c.NoPreview && !mutating && !previewed {
 			t.Logf("sdktest: %s: %s not run — NoPreview (running it unasked has a cost)", rule, c.ID)
 			continue
 		}

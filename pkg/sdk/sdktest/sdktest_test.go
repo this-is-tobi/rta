@@ -1259,3 +1259,72 @@ func TestANegativeColumnPriorityIsAConformanceFailure(t *testing.T) {
 		t.Errorf("a negative priority passed: %q", rec.errText())
 	}
 }
+
+// A NoPreview capability is not run unasked, and that costs it every rule a
+// run holds: an overview page is where most sections, actions and warnings
+// are, and none of them was read. Preview runs one, for a test that points its
+// inputs at a fake, and the rules then see the page it answers.
+func TestPreviewRunsANoPreviewCapabilityTheRulesThenRead(t *testing.T) {
+	ran := 0
+	page := plugin.Capability{
+		ID: "demo.overview", Summary: "the items at a glance", Safety: plugin.Read, NoPreview: true,
+		Run: func(context.Context, plugin.Request) (view.View, error) {
+			ran++
+			// Total below the rows on hand, which the view rule fails.
+			return view.Sections{Items: []view.Section{{ID: "items", Title: "Items",
+				View: view.Table{Columns: []view.Column{{Name: "name"}}, Rows: [][]string{{"a"}, {"b"}}, Total: 1}}}}, nil
+		},
+	}
+	p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{ok(), page}}
+
+	rec := &recorder{}
+	checkViews(rec, drive(rec, p, noConfig(), t.TempDir(), nil), noConfig())
+	if ran != 0 || !strings.Contains(rec.logText(), "demo.overview not run — NoPreview") {
+		t.Fatalf("a NoPreview capability was run unasked (%d runs): %s", ran, rec.logText())
+	}
+
+	cfg := noConfig()
+	Preview("demo.overview", "its inputs point at a fake")(&cfg)
+	rec = &recorder{}
+	checkViews(rec, drive(rec, p, cfg, t.TempDir(), nil), cfg)
+	if ran != 1 {
+		t.Fatalf("Preview ran demo.overview %d times, want once", ran)
+	}
+	if !strings.Contains(rec.errText(), "demo.overview reports Total 1 with 2 rows") {
+		t.Errorf("the rules did not read the page Preview ran: %q", rec.errText())
+	}
+	if lines := strings.Join(skipLines(cfg), "\n"); !strings.Contains(lines,
+		"demo.overview run although it declares NoPreview — its inputs point at a fake") {
+		t.Errorf("the reason is not printed: %q", lines)
+	}
+}
+
+// A Preview that runs nothing is the test's mistake: a capability the plugin
+// does not declare, or one the suite runs without it — a read that is not
+// NoPreview, and a write, which is always run once as a dry run.
+func TestAPreviewThatRunsNothingIsRejected(t *testing.T) {
+	write := ok()
+	write.ID, write.Safety, write.NoPreview = "demo.item.set", plugin.Write, true
+	p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{ok(), write}}
+	for id, want := range map[string]string{
+		"demo.item.absent": `Preview names "demo.item.absent", which is no capability of demo`,
+		"demo.item.list":   "Preview names demo.item.list, which the suite runs without it",
+		"demo.item.set":    "Preview names demo.item.set, which the suite runs without it",
+	} {
+		cfg := noConfig()
+		Preview(id, "a fake")(&cfg)
+		rec := &recorder{}
+		checkPreviews(rec, p, cfg)
+		if !strings.Contains(rec.errText(), want) {
+			t.Errorf("Preview(%q): %q, want %q", id, rec.errText(), want)
+		}
+	}
+	// Another plugin's capability is a catalogue's to hold, as with Skip.
+	cfg := noConfig()
+	Preview("other.overview", "a fake")(&cfg)
+	rec := &recorder{}
+	checkPreviews(rec, p, cfg)
+	if len(rec.errs) > 0 {
+		t.Errorf("a Preview of another plugin's capability was held to demo: %s", rec.errText())
+	}
+}
