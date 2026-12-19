@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.68.0](https://github.com/this-is-tobi/rta/compare/v0.67.0...v0.68.0) (2026-12-19)
+
+
+### Features
+
+* **sdk:** a refusal on a name's drawing hands over the call on the name ([12700fd](https://github.com/this-is-tobi/rta/commit/12700fd7161c3af269677ab5e7b47bc8c69500e7))
+* **view:** a walk that maps every string of a view but each table's cursor ([1e331ac](https://github.com/this-is-tobi/rta/commit/1e331ac26e415ecfe7d8690dfcd96d2e2bfdb15d))
+
+
+### Bug Fixes
+
+* **mcp:** a cursor reaches the agent exact, its unseen characters escaped ([0247852](https://github.com/this-is-tobi/rta/commit/0247852e0ffbb7b10ebb0e00e66965dedf7ef361))
+
+
+### Code Refactoring
+
+* **kv:** a key's drawing is answered through plugin.Drawing ([620cbdf](https://github.com/this-is-tobi/rta/commit/620cbdfaeda47798b8d5d58aa2f3800628bfe367))
+
 ## [0.67.0](https://github.com/this-is-tobi/rta/compare/v0.66.0...v0.67.0) (2026-12-19)
 
 
