@@ -157,7 +157,7 @@ func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	e, ok := s.Entries[key]
 	if !ok {
-		return nil, notFound(req.Surface(), s, key)
+		return nil, notFound(req.Surface(), s, key, callOn(req.Surface(), "kv.show"))
 	}
 	pairs := []view.Pair{
 		{Key: "key", Value: key},
@@ -209,7 +209,7 @@ func runGet(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	e, ok := s.Entries[key]
 	if !ok {
-		return nil, notFound(req.Surface(), s, key)
+		return nil, notFound(req.Surface(), s, key, callOn(req.Surface(), "kv.get"))
 	}
 	out := req.String("out")
 	if out == "" {
@@ -325,7 +325,7 @@ func runEnv(ctx context.Context, req plugin.Request) (view.View, error) {
 	for _, k := range keys {
 		e, ok := s.Entries[k]
 		if !ok {
-			return nil, notFound(req.Surface(), s, k)
+			return nil, notFound(req.Surface(), s, k, envRetry(req.Surface(), keys, k))
 		}
 		name := envName(prefix, k)
 		if other, taken := from[name]; taken {
@@ -431,7 +431,9 @@ func throughDescriptor(path string) bool {
 	return p == "/dev/stdin" || strings.HasPrefix(p, "/dev/fd/") || strings.HasPrefix(p, "/proc/self/fd/")
 }
 
-// checkKeyName refuses the one key shape the folder convention cannot afford.
+// checkKeyName refuses the key shapes a name that enters the store cannot
+// take: one the folder convention cannot afford, and two that read as another
+// name.
 //
 // A "/" in a key is a folder separator: `kv list --match prod/` browses one,
 // and a grant scoped `prod/` covers the records under it and nothing else
@@ -448,6 +450,21 @@ func throughDescriptor(path string) bool {
 // never reaches the store. White space as strings.TrimSpace reads it, the
 // no-break space included.
 //
+// Nor a quotation mark at the start. A list draws a name that does not read
+// as itself in quotes, as a JSON string (plugin.ListedName), and an agent is
+// shown only that drawing, since an MCP answer carries a table's rows and not
+// its values. A key spelled as another's drawing — `"a\nb"`, quotes and all,
+// beside the key holding a line break — is the one an agent reaches when it
+// copies the other's cell as it reads instead of decoding it: its value read
+// in the other's place, or it removed while the key that was meant stays. The
+// list draws the two differently, and that is the trap: the one's name is the
+// other's cell, letter for letter. So the store never holds a name opening
+// with a quotation mark, the mark that opens every drawing of a name that
+// does not read as itself and no other (glyph.Name). Refused where a name
+// enters it: set, rename
+// and the TUI's credential action; a key written before this is still read,
+// renamed and removed by the name it has.
+//
 // Nothing else about a key is constrained. Keys are opaque strings and stay
 // that way: a "." or ".." segment is legal here and is simply never swept into
 // a folder grant, which is the grant matcher's job rather than this one's.
@@ -461,6 +478,13 @@ func checkKeyName(key string) *view.Error {
 		return view.Errorf("kv.set.foldername", "%s ends in a slash, so it names a folder rather than an entry", textclean.Record(key)).
 			WithHint("drop the trailing slash — a folder is not stored, it is what the names " +
 				"share, and a kv.get grant scoped to " + textclean.Record(key) + " already covers everything under it")
+	}
+	if strings.HasPrefix(key, `"`) {
+		return view.Errorf("kv.set.quoted", "%s opens with a quotation mark, which a list draws only around a name it quotes",
+			textclean.Record(key)).
+			WithHint("give a name that does not open with one — a list draws a name that does not read as itself " +
+				"in quotes, as a JSON string, so a key opening with one would be listed as another key's drawing; " +
+				"a name copied off a list in quotes is that string, decoded")
 	}
 	return nil
 }
@@ -876,7 +900,8 @@ func runRename(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	e, ok := s.Entries[from]
 	if !ok {
-		return nil, notFound(req.Surface(), s, from)
+		return nil, notFound(req.Surface(), s, from, callOn(req.Surface(), "kv.rename",
+			plugin.Arg{Name: "new-name", Value: to, Positional: true}))
 	}
 	// Refused, never confirmed. The overwrite would destroy the secret under
 	// the target name with no history and no undo, which is exactly what
@@ -930,7 +955,7 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 			return view.Text{Body: fmt.Sprintf("purged %s — it was removed %s, and is gone now", textclean.Record(key),
 				itemstore.Age(r.RemovedAt))}, nil
 		}
-		return nil, notFound(req.Surface(), s, key)
+		return nil, notFound(req.Surface(), s, key, removeRetry(req.Surface(), purge))
 	}
 	if req.DryRun {
 		if purge {

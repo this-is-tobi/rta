@@ -88,6 +88,8 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			given: func(*testing.T) map[string]any { return map[string]any{"key": " k", "value": "v"} }},
 		{name: "a key that names a folder", cap: "kv.set", code: "kv.set.foldername", input: "key",
 			given: func(*testing.T) map[string]any { return map[string]any{"key": "db/", "value": "v"} }},
+		{name: "a key opening with a quotation mark", cap: "kv.set", code: "kv.set.quoted", input: "key",
+			given: func(*testing.T) map[string]any { return map[string]any{"key": `"k"`, "value": "v"} }},
 		{name: "a kind there is none of", cap: "kv.set", code: "kv.set.badkind", input: "kind",
 			given: func(*testing.T) map[string]any {
 				return map[string]any{"key": "k", "value": "v", "kind": "nonsense"}
@@ -110,6 +112,11 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			given: func(t *testing.T) map[string]any {
 				set(t, "k", "v")
 				return map[string]any{"key": "k", "new-name": "db/"}
+			}},
+		{name: "a new name opening with a quotation mark", cap: "kv.rename", code: "kv.set.quoted", input: "new-name",
+			given: func(t *testing.T) map[string]any {
+				set(t, "k", "v")
+				return map[string]any{"key": "k", "new-name": `"k2"`}
 			}},
 		{name: "a new name another entry has", cap: "kv.rename", code: "kv.rename.taken", input: "new-name",
 			given: func(t *testing.T) map[string]any {

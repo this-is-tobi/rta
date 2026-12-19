@@ -686,10 +686,16 @@ func writeAtomic(data []byte) *view.Error {
 // scoped to one), the keys in it, since the name was a reasonable guess at one
 // of them; otherwise the listing. s is the store as loaded, for the hint that
 // reads it.
-func notFound(sf plugin.Surface, s store, key string) *view.Error {
+//
+// retry spells the call that was made, on another key: the not-found answer
+// to a call on a key's drawing hands it back on the key (drawnHint).
+func notFound(sf plugin.Surface, s store, key string, retry func(key string) string) *view.Error {
 	verr := view.Errorf("kv.notfound", "no key %s", textclean.Record(key)).WithInput("key")
 	if !fileExists(storePath()) {
 		return verr.WithHint("no store yet — " + NoStoreNext(sf, key))
+	}
+	if hint := drawnHint(s, key, retry); hint != "" {
+		return verr.WithHint(hint)
 	}
 	if hint := folderHint(sf, s, key); hint != "" {
 		return verr.WithHint(hint)
@@ -704,6 +710,70 @@ func notFound(sf plugin.Surface, s store, key string) *view.Error {
 		hint = "did you mean " + textclean.Record(nearest) + "? " + hint
 	}
 	return verr.WithHint(hint)
+}
+
+// drawnHint hands over the call on the key that key is the drawing of, or ""
+// when it is the drawing of no key the store holds, removed ones included.
+//
+// An agent is shown a key only as its cell, and the cell of a key that does
+// not read as itself is the key in quotes, as a JSON string. Copied as it
+// reads rather than decoded, it is a call on the quotes and the escapes as
+// text, which no key is spelled as (checkKeyName refuses one opening with a
+// quotation mark), and the listing hint below answered it by sending the
+// agent to the list it had copied the cell from. The near-name guess missed
+// it as well: the escapes put a key holding one line break four edits from
+// its drawing, past what a guess allows. The call is spelled whole, on the
+// key, as the caller's surface makes it, because that is the spelling an
+// agent copies without having to decode anything.
+func drawnHint(s store, key string, retry func(key string) string) string {
+	name, ok := plugin.ReadListedName(key)
+	if !ok || name == key || retry == nil {
+		return ""
+	}
+	_, live := s.Entries[name]
+	_, removed := s.Removed[name]
+	if !live && !removed {
+		return ""
+	}
+	return "`" + retry(name) + "` names it — a list draws a key that does not read as itself in quotes, " +
+		"as a JSON string, and this is that drawing: the key is the string decoded"
+}
+
+// callOn is the retry a not-found answer spells (notFound): capability id
+// called on a key, with more after it.
+func callOn(sf plugin.Surface, id string, more ...plugin.Arg) func(key string) string {
+	return func(key string) string { return sf.Call(id, append([]plugin.Arg{keyArg(key)}, more...)...) }
+}
+
+// removeRetry is kv.rm's retry, with --purge when the call had it, which is
+// the difference between setting a key aside and destroying it.
+func removeRetry(sf plugin.Surface, purge bool) func(key string) string {
+	if purge {
+		return callOn(sf, "kv.rm", plugin.Arg{Name: "purge", Value: true})
+	}
+	return callOn(sf, "kv.rm")
+}
+
+// restoreRetry is kv.restore's retry, naming the revision when the call did.
+func restoreRetry(sf plugin.Surface, revision int) func(key string) string {
+	if revision > 0 {
+		return callOn(sf, "kv.restore", plugin.Arg{Name: "revision", Value: revision})
+	}
+	return callOn(sf, "kv.restore")
+}
+
+// envRetry is kv.env's retry: the keys the call named, with missing, the one
+// not found, given as the key it drew.
+func envRetry(sf plugin.Surface, keys []string, missing string) func(key string) string {
+	return func(key string) string {
+		given := slices.Clone(keys)
+		for i, k := range given {
+			if k == missing {
+				given[i] = key
+			}
+		}
+		return sf.Call("kv.env", plugin.Arg{Name: "key", Value: given, Positional: true})
+	}
 }
 
 // maxFolderNames is how many of a folder's keys a hint spells out. A folder of

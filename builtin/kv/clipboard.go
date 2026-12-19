@@ -51,7 +51,7 @@ func runCopy(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	e, ok := s.Entries[key]
 	if !ok {
-		return nil, notFound(req.Surface(), s, key)
+		return nil, notFound(req.Surface(), s, key, callOn(req.Surface(), "kv.copy"))
 	}
 	size := format.Bytes(len(e.Value))
 	if req.DryRun {
