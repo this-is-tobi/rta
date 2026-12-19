@@ -713,30 +713,20 @@ func notFound(sf plugin.Surface, s store, key string, retry func(key string) str
 }
 
 // drawnHint hands over the call on the key that key is the drawing of, or ""
-// when it is the drawing of no key the store holds, removed ones included.
+// when it is the drawing of no key the store holds, removed ones included
+// (plugin.Drawing says why).
 //
-// An agent is shown a key only as its cell, and the cell of a key that does
-// not read as itself is the key in quotes, as a JSON string. Copied as it
-// reads rather than decoded, it is a call on the quotes and the escapes as
-// text, which no key is spelled as (checkKeyName refuses one opening with a
-// quotation mark), and the listing hint below answered it by sending the
+// No key is spelled as a drawing (checkKeyName refuses one opening with a
+// quotation mark), and the listing hint below answered one by sending the
 // agent to the list it had copied the cell from. The near-name guess missed
 // it as well: the escapes put a key holding one line break four edits from
-// its drawing, past what a guess allows. The call is spelled whole, on the
-// key, as the caller's surface makes it, because that is the spelling an
-// agent copies without having to decode anything.
+// its drawing, past what a guess allows.
 func drawnHint(s store, key string, retry func(key string) string) string {
-	name, ok := plugin.ReadListedName(key)
-	if !ok || name == key || retry == nil {
-		return ""
-	}
-	_, live := s.Entries[name]
-	_, removed := s.Removed[name]
-	if !live && !removed {
-		return ""
-	}
-	return "`" + retry(name) + "` names it — a list draws a key that does not read as itself in quotes, " +
-		"as a JSON string, and this is that drawing: the key is the string decoded"
+	return plugin.Drawing{What: "key", Retry: retry, Exists: func(name string) bool {
+		_, live := s.Entries[name]
+		_, removed := s.Removed[name]
+		return live || removed
+	}}.Hint(key)
 }
 
 // callOn is the retry a not-found answer spells (notFound): capability id
