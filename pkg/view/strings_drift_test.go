@@ -100,6 +100,35 @@ var exemptFromMapping = map[string]string{}
 // test parses the union rather than restating it: a hand-written list only
 // catches drift in the direction somebody remembered.
 func TestMapStringsVisitsEveryStringField(t *testing.T) {
+	for path := range unvisited(MapStrings) {
+		if why, ok := exemptFromMapping[path]; ok {
+			t.Logf("%s is deliberately not mapped: %s", path, why)
+			continue
+		}
+		t.Errorf("MapStrings never visits %s, so every consumer of it — the terminal "+
+			"renderers and the MCP bridge — passes that string through unfiltered", path)
+	}
+}
+
+// MapStringsExceptCursors is the same walk less one string, a table's cursor,
+// and it must leave out no other: a field it skipped would reach a model as
+// sent, the drift above in the walk the MCP bridge uses.
+func TestMapStringsExceptCursorsVisitsEveryStringFieldButTheCursor(t *testing.T) {
+	left := unvisited(MapStringsExceptCursors)
+	if !left["Table.Page.Next"] {
+		t.Error("MapStringsExceptCursors maps the cursor it is for leaving as it is")
+	}
+	for path := range left {
+		if _, ok := exemptFromMapping[path]; !ok && path != "Table.Page.Next" {
+			t.Errorf("MapStringsExceptCursors never visits %s, which then reaches a model as sent", path)
+		}
+	}
+}
+
+// unvisited is where each plain-string field of the view union is that walk
+// never hands its function.
+func unvisited(walk func(View, func(string) string) View) map[string]bool {
+	left := map[string]bool{}
 	for _, proto := range []View{Text{}, KeyValue{}, Table{}, Tree{}, Chart{}, Sections{}} {
 		rt := reflect.TypeOf(proto)
 		pv := reflect.New(rt)
@@ -107,23 +136,17 @@ func TestMapStringsVisitsEveryStringField(t *testing.T) {
 		fillStrings(pv.Elem(), rt.Name(), want, 0)
 
 		seen := map[string]bool{}
-		MapStrings(pv.Elem().Interface().(View), func(s string) string {
+		walk(pv.Elem().Interface().(View), func(s string) string {
 			seen[s] = true
 			return s
 		})
-
 		for sentinel, path := range want {
-			if seen[sentinel] {
-				continue
+			if !seen[sentinel] {
+				left[path] = true
 			}
-			if why, ok := exemptFromMapping[path]; ok {
-				t.Logf("%s is deliberately not mapped: %s", path, why)
-				continue
-			}
-			t.Errorf("MapStrings never visits %s, so every consumer of it — the terminal "+
-				"renderers and the MCP bridge — passes that string through unfiltered", path)
 		}
 	}
+	return left
 }
 
 // fillStrings writes a unique sentinel into every settable plain-string field
