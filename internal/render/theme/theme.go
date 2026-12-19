@@ -874,17 +874,8 @@ func isWord(v, word string) bool {
 // where 150 is ordinary is one of the several that must not declare this kind
 // at all, and view.KindUsage's own comment names them.
 func ClassifyUsage(cell string) StatusKind {
-	v := strings.TrimSuffix(strings.TrimSpace(cell), "%")
-	pct, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	// NaN is a number as far as ParseFloat is concerned — it reads "NaN",
-	// "Inf" and "Infinity" case-insensitively and returns a nil error — and
-	// every comparison against NaN is false, so it would fall past both bands
-	// to the comfortable one and paint "could not measure this" green. That is
-	// the precise opposite of what the paragraph above promises, and it is the
-	// one wrong answer that matters: a cell rta cannot read must never claim
-	// there is room. Reachable from any plugin that declares KindUsage, since
-	// the cell is whatever text it wrote.
-	if err != nil || math.IsNaN(pct) || math.IsInf(pct, 0) {
+	pct, ok := UsagePercent(cell)
+	if !ok {
 		return StatusNeutral
 	}
 	switch {
@@ -895,6 +886,27 @@ func ClassifyUsage(cell string) StatusKind {
 	default:
 		return StatusGood
 	}
+}
+
+// UsagePercent is the percentage a view.KindUsage cell says, read the way
+// ClassifyUsage grades it, and false for a cell that says none: the grade and
+// a bar drawn beside the number (the renderer's) must agree on which cells
+// hold one.
+func UsagePercent(cell string) (float64, bool) {
+	v := strings.TrimSuffix(strings.TrimSpace(cell), "%")
+	pct, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	// NaN is a number as far as ParseFloat is concerned — it reads "NaN",
+	// "Inf" and "Infinity" case-insensitively and returns a nil error — and
+	// every comparison against NaN is false, so it would fall past both bands
+	// to the comfortable one and paint "could not measure this" green. That is
+	// the precise opposite of what ClassifyUsage promises, and it is the one
+	// wrong answer that matters: a cell rta cannot read must never claim there
+	// is room, in a colour or in a bar. Reachable from any plugin that declares
+	// KindUsage, since the cell is whatever text it wrote.
+	if err != nil || math.IsNaN(pct) || math.IsInf(pct, 0) {
+		return 0, false
+	}
+	return pct, true
 }
 
 // UsageStyle returns the style for a usage cell, graded the way StatusStyle
