@@ -140,3 +140,111 @@ func TestABareActionOnAnEscapedNameSaysWhy(t *testing.T) {
 		t.Errorf("enter on an escaped name said %q", got.flashBad)
 	}
 }
+
+// A page may take its record as a required flag rather than a positional — a
+// qdrant collection's, a bucket's — and enter on a row of the list names it.
+// Seed says which column holds it, so the flag is part of what the row
+// identifies: read by its value, and a bare action on a row that does not
+// show it stops there rather than run without it. With a form, the box is
+// left for the person.
+func TestASeededRequiredFlagIsPartOfTheRowsIdentity(t *testing.T) {
+	show := plugin.Capability{ID: "demo.owner.show", Summary: "show", Safety: plugin.Read,
+		Inputs: []plugin.Field{{Name: "team", Type: plugin.String, Required: true, Config: "team"}},
+		Run:    func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil }}
+	act := capAction{key: "enter", label: "show", cap: show, src: srcRow, bare: true, seed: map[string]string{"team": "Owner"}}
+	base, _, ok := Model{}.actionSeed(act, rowCursor{table: keyTable()})
+	if !ok || !maps.Equal(base, map[string]any{"team": "ops team"}) {
+		t.Errorf("a bare action seeded %q (ok %v), want the owner the row shows", base, ok)
+	}
+
+	keysOnly := view.Table{Columns: []view.Column{{Name: "Key", Kind: view.KindName}}}
+	keysOnly.Add(view.Name("plain"))
+	if base, missing, ok := (Model{}).actionSeed(act, rowCursor{table: keysOnly}); ok || missing.column != "Owner" {
+		t.Errorf("a bare action on a row with no Owner seeded %q (ok %v, missing %+v), want it stopped there", base, ok, missing)
+	}
+	act.bare = false
+	base, _, ok = Model{}.actionSeed(act, rowCursor{table: keysOnly})
+	if !ok {
+		t.Fatal("an action with a form was refused on a row with no Owner")
+	}
+	if v, seeded := base["team"]; seeded {
+		t.Errorf("an action with a form seeded team as %q from a row that shows none", v)
+	}
+}
+
+// Seed maps any input of the target to the column it is read from, and an
+// optional one too: the row shows the owner under Owner, and the box named
+// by was left empty because only a column of its own name was looked for.
+func TestSeedFillsAnOptionalInputFromTheColumnItNames(t *testing.T) {
+	rm := keyCap(
+		plugin.Field{Name: "key", Type: plugin.String, Positional: true, Required: true},
+		plugin.Field{Name: "by", Type: plugin.String},
+	)
+	act := capAction{key: "x", label: "remove", cap: rm, src: srcRow, seed: map[string]string{"by": "Owner"}}
+	base, _, ok := Model{}.actionSeed(act, rowCursor{table: keyTable()})
+	if want := map[string]any{"key": "a\nb", "by": "ops team"}; !ok || !maps.Equal(base, want) {
+		t.Errorf("seeded %q (ok %v), want %q", base, ok, want)
+	}
+}
+
+// A record's own page names its subject in a pair, and Seed reads the flag
+// from the pair it names, as it reads a positional. A bare action on a page
+// that shows no such pair, and did not run with the flag, stops there.
+func TestARecordsPageSeedsARequiredFlagFromThePairSeedNames(t *testing.T) {
+	show := plugin.Capability{ID: "demo.owner.show", Summary: "show", Safety: plugin.Read,
+		Inputs: []plugin.Field{{Name: "owner", Type: plugin.String, Required: true, Config: "owner"}},
+		Run:    func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil }}
+	act := capAction{key: "o", label: "owner", cap: show, src: srcSelf, bare: true, seed: map[string]string{"owner": "owned by"}}
+	page := view.KeyValue{Pairs: []view.Pair{{Key: "owned by", Value: "ops team"}}}
+	base, _, ok := Model{result: resultMsg{view: page, raw: page}}.actionSeed(act, rowCursor{})
+	if !ok || !maps.Equal(base, map[string]any{"owner": "ops team"}) {
+		t.Errorf("the page seeded %q (ok %v), want the owner its pair names", base, ok)
+	}
+	other := view.KeyValue{Pairs: []view.Pair{{Key: "size", Value: "3 B"}}}
+	if base, _, ok := (Model{result: resultMsg{view: other, raw: other}}).actionSeed(act, rowCursor{}); ok {
+		t.Errorf("a bare action on a page with no owner seeded %q, want it stopped there", base)
+	}
+}
+
+// A bare key on a record's page that does not show the line its seed reads
+// did nothing and said nothing: the page could not say which owner it meant,
+// and the press was dropped. It names the line it lacks, as a row names its
+// cell.
+func TestABareKeyOnAPageWithoutTheLineItReadsSaysSo(t *testing.T) {
+	reg := registry.New()
+	err := reg.Register(plugin.Plugin{
+		Name: "demo", Summary: "demo",
+		Capabilities: []plugin.Capability{
+			{ID: "demo.item.show", Summary: "show", Safety: plugin.Read, Idempotent: true,
+				Actions: []plugin.Action{{Key: "o", Label: "owner", Target: "demo.owner.show", Source: plugin.ActionSelf,
+					Bare: true, Seed: map[string]string{"owner": "owned by"}}},
+				Run: func(context.Context, plugin.Request) (view.View, error) {
+					return view.KeyValue{Pairs: []view.Pair{{Key: "size", Value: "3 B"}}}, nil
+				}},
+			{ID: "demo.owner.show", Summary: "owner", Safety: plugin.Read, Idempotent: true,
+				Inputs: []plugin.Field{{Name: "owner", Type: plugin.String, Required: true, Help: "o"}},
+				Run: func(context.Context, plugin.Request) (view.View, error) {
+					return view.Text{Body: "shown"}, nil
+				}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(reg, config.Dashboard{}, nil)
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	c, _ := reg.Capability("demo.item.show")
+	v, err := c.Run(context.Background(), plugin.NewRequest(nil, false, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, _ := sized.(Model).Update(resultMsg{cap: c, view: v, raw: v})
+	pressed, _ := shown.(Model).Update(tea.KeyPressMsg{Code: 'o', Text: "o"})
+	got := pressed.(Model)
+	if got.mode == modeRunning || got.current.ID != "demo.item.show" {
+		t.Fatalf("o on a page with no owner left mode %v on %s, want the page kept", got.mode, got.current.ID)
+	}
+	if !strings.Contains(got.flashBad, "this page shows no owned by to owner") {
+		t.Errorf("o on a page with no owner said %q, want it to name the line", got.flashBad)
+	}
+}

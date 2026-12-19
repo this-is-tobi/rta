@@ -529,6 +529,8 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 		switch {
 		case missing.escaped:
 			m.refuse(fmt.Sprintf("this row's %s is shown escaped, and the list sent no name to %s with it", missing.column, a.label))
+		case missing.page:
+			m.refuse(fmt.Sprintf("this page shows no %s to %s", missing.column, a.label))
 		case missing.column != "":
 			m.refuse(fmt.Sprintf("this row has no %s to %s", missing.column, a.label))
 		case a.section != "" && len(at.table.Rows) == 0:
@@ -800,6 +802,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		if len(keys) == 0 {
 			keys = firstPositional(a.cap)
 		}
+		keys = append(keys, seededFlags(a)...)
 		if len(tbl.Rows) == 0 || len(keys) == 0 {
 			return nil, seedGap{}, false
 		}
@@ -847,16 +850,25 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		// note.rm rows used to revoke both because only the target seeded.
 		// The boxes still open for anything a person would change; these
 		// fill them with what the row already says.
+		//
+		// An input Seed maps reads the column it names and no other: the
+		// mapping says the column of its own name is not it.
 		unread := false
 		for _, f := range a.cap.Inputs {
-			if _, done := base[f.Name]; done || f.Local || (f.Type != plugin.String && f.Type != plugin.Int) {
+			if _, done := base[f.Name]; done || !f.Seedable() {
 				continue
 			}
-			column := f.Name
-			col := columnNamed(tbl, row, column)
-			if col < 0 {
-				column = columnAlias[f.Name]
+			column := a.seed[f.Name]
+			var col int
+			switch {
+			case column != "":
 				col = columnNamed(tbl, row, column)
+			default:
+				column = f.Name
+				if col = columnNamed(tbl, row, column); col < 0 {
+					column = columnAlias[f.Name]
+					col = columnNamed(tbl, row, column)
+				}
 			}
 			if col < 0 {
 				continue
@@ -907,10 +919,14 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		// The first positional stands in when none is required, as on a row:
 		// `lock add` takes its agent or --all, and the agent's own page still
 		// names the agent. It seeds what the page knows and requires nothing.
+		// A required flag Seed names is read the same way, and a bare action
+		// needs it as it needs the key (plugin.Action.Bare).
 		seedKeys := keys
 		if len(seedKeys) == 0 {
 			seedKeys = firstPositional(a.cap)
 		}
+		flags := seededFlags(a)
+		seedKeys = append(seedKeys[:len(seedKeys):len(seedKeys)], flags...)
 		if kv, ok := m.result.raw.(view.KeyValue); ok {
 			for _, f := range seedKeys {
 				if key := a.seed[f.Name]; key != "" {
@@ -930,22 +946,43 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				base[f.Name] = carried(f, v)
 			}
 		}
-		for _, f := range keys {
+		need := keys
+		if a.bare {
+			need = append(need[:len(need):len(need)], flags...)
+		}
+		for _, f := range need {
 			if _, done := base[f.Name]; !done {
-				return nil, seedGap{}, false
+				return nil, seedGap{column: cmp.Or(a.seed[f.Name], f.Name), page: true}, false
 			}
 		}
 	}
 	return base, seedGap{}, true
 }
 
+// seededFlags are the required inputs of a's target that are not positional
+// and that Seed names a column or a line for: with the positional identity,
+// the record a key acts on (plugin.Action.Bare).
+func seededFlags(a capAction) []plugin.Field {
+	var out []plugin.Field
+	for _, f := range a.cap.Inputs {
+		if f.Required && !f.Positional && a.seed[f.Name] != "" && f.Seedable() {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // seedGap is the cell of a row that could not serve as the record's
 // identity: its column, as the table spells it, and whether the row shows it
 // escaped — a name drawn quoted with no name beside it to act on — rather than
-// not at all.
+// not at all; or the line of a record's page that could not (page).
 type seedGap struct {
 	column  string
 	escaped bool
+	// page is a record's own page lacking the line column names, where the
+	// rest is a row lacking a cell. Without it a key on the page that could
+	// not say what it acts on did nothing at all, and said nothing either.
+	page bool
 }
 
 // noValue is a cell that holds nothing: empty, or the dash a table draws for

@@ -81,12 +81,22 @@ type Action struct {
 	// supply is refused at run time — which is why Validate refuses Bare
 	// wherever that could happen. It is the one key that acts without a
 	// pause, so it is for the fail-safe direction: a deny, a read.
+	//
+	// The source supplies the positional identity, and any required flag
+	// Seed names a column (or a page's line) for, when that flag is a
+	// String or an Int and not Local (Field.Seedable): a collection lives
+	// on one cluster, so a row of clusters' collections is a collection and
+	// a cluster, and the cluster is a flag. Such a flag is part of the
+	// identity the key acts on, so a row without that column, or with it
+	// empty, stops the key there and opens nothing.
 	Bare bool
 	// Seed maps an input of the target to the column (or the page's key) it
 	// is read from, when that is not the column of the same name: lock.add's
 	// `name` is the queue's `agent`. An input seeded from a column the row
 	// does not carry is left for the form rather than taken from the first
-	// column, which is an id and the wrong value.
+	// column, which is an id and the wrong value — and not from a column of
+	// its own name either, since the mapping says that column is not it. A
+	// required flag named here is part of the record's identity (see Bare).
 	Seed map[string]string
 	// Section names the list of a page whose rows this row action reads: the
 	// ID (view.Section.ID) of a section holding a table. Empty is the table
@@ -236,10 +246,12 @@ func (p Plugin) checkActions() error {
 				// bare waives only the optional-field form; a required input
 				// it never asks for turns the one-key action into a validation
 				// error. Positional identity comes from the row or the page,
-				// so only the non-positional kind — or any kind, from nothing
-				// — can strand it.
+				// and so does a required flag Seed names a column for — the
+				// TUI reads that column as part of the identity and refuses
+				// the key on a row that lacks it — so only an unseeded flag,
+				// or any input from nothing, can strand it.
 				for _, f := range target.Inputs {
-					if f.Required && (!f.Positional || a.Source == ActionNone) {
+					if f.Required && (a.Source == ActionNone || !f.Positional && !seedsFlag(a, f)) {
 						return fmt.Errorf("%s is bare and %q requires %q, which a bare action never asks for",
 							where, a.Target, f.Name)
 					}
@@ -330,6 +342,23 @@ func checkActionKey(capID, key, section string, detailPage bool, taken map[strin
 	}
 	taken[slot] = true
 	return nil
+}
+
+// Seedable reports whether an action may fill f from a cell of a row or a
+// line of a page: a String or an Int, which one cell spells whole. A list or
+// a switch has no single cell that says it. A Local input is never read from
+// one, because what a row or a page shows is what the server on the other
+// end chose, and a Local input is where a call goes or what unlocks it — a
+// box the person fills, not one a server's answer fills for them.
+func (f Field) Seedable() bool {
+	return !f.Local && (f.Type == String || f.Type == Int)
+}
+
+// seedsFlag reports whether a reads the non-positional input f from a column
+// Seed names for it, which makes f part of the identity the action needs
+// rather than a box left for a form.
+func seedsFlag(a Action, f Field) bool {
+	return a.Seed[f.Name] != "" && f.Seedable()
 }
 
 func inputOf(c Capability, name string) (Field, bool) {
