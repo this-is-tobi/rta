@@ -573,6 +573,38 @@ func TestExplainCardNamesTheSectionAnActionReads(t *testing.T) {
 	}
 }
 
+// An action's seeds were listed in the order Go walks a map, which is a
+// different order on each run: the card, the reference an author checks a
+// declaration against, changed between two runs of the same binary.
+func TestExplainCardListsAnActionsSeedsInOneOrder(t *testing.T) {
+	answer := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "vec", Summary: "vectors", Capabilities: []plugin.Capability{
+		{ID: "vec.collection.list", Summary: "collections", Safety: plugin.Read, Run: answer,
+			Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "vec.collection.show", Source: plugin.ActionRow,
+				Seed: map[string]string{"zone": "Zone", "collection": "Name", "cluster": "Cluster"}}}},
+		{ID: "vec.collection.show", Summary: "a collection", Safety: plugin.Read, Run: answer,
+			Inputs: []plugin.Field{
+				{Name: "collection", Type: plugin.String, Positional: true, Required: true, Help: "c"},
+				{Name: "cluster", Type: plugin.String, Help: "k"},
+				{Name: "zone", Type: plugin.String, Help: "z"},
+			}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	want := `show → vec.collection.show, from the row, cluster read from "Cluster", collection read from "Name", ` +
+		`zone read from "Zone"`
+	for range 12 {
+		out, _, err := run(t, reg, "explain", "vec.collection.list")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, want) {
+			t.Fatalf("the card does not say %q:\n%s", want, out)
+		}
+	}
+}
+
 func inputLine(out, name string) string {
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "input:"+name+" ") {

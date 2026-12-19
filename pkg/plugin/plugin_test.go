@@ -1145,3 +1145,17 @@ func TestAgentTextIsWhatAnAgentReadsInPlaceOfTheDescription(t *testing.T) {
 		t.Errorf("a capability with agent text was refused: %v", err)
 	}
 }
+
+// Two bad seeds were reported in the order Go walks a map, so loading the
+// same plugin twice could name either: an author fixing one saw the other
+// on the next run and could not tell whether the fix had taken.
+func TestValidateNamesTheSameBadSeedEveryTime(t *testing.T) {
+	p := actionable()
+	p.Capabilities[0].Actions[3].Seed = map[string]string{"zeta": "Z", "alpha": "A", "mid": "M"}
+	for range 12 {
+		err := p.Validate()
+		if err == nil || !strings.Contains(err.Error(), "seeds \"alpha\"") {
+			t.Fatalf("Validate said %v, want the first bad seed by name, alpha", err)
+		}
+	}
+}
