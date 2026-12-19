@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Caps on declared text, in runes.
@@ -275,8 +277,113 @@ func ListedName(s string) string { return glyph.Name(s) }
 // has that name, it tries again with the same spelling. When cell is the
 // drawing of a name you hold, hand over the call on that name (Surface.Call),
 // which is the call it meant; a cell that draws no name you hold has nothing
-// to suggest.
+// to suggest. Drawing does all of that for a refusal that nothing goes by a
+// name.
 func ReadListedName(cell string) (name string, ok bool) { return glyph.ReadName(cell) }
+
+// Drawing answers a refusal that nothing goes by a name, when what the call
+// was given is a list's drawing of one (ListedName), with the call on the
+// name in place of the refusal's hint:
+//
+//	v, err := get(ctx, client, req.String("key"))
+//	return v, plugin.Drawing{
+//		Code: "acme.key.notfound", Input: "key", What: "key",
+//		Exists: func(name string) bool { return client.Has(ctx, name) },
+//		Retry: func(name string) string {
+//			return req.Surface().Call("acme.key.get", plugin.Arg{Name: "key", Value: name, Positional: true})
+//		},
+//	}.Answer(err, req)
+//
+// **An agent copies the cell.** It is shown a table's cells and not its
+// values, and the cell of a name that does not read as itself is the name in
+// quotes, as a JSON string, its unseen characters written as escapes. Copied
+// as it reads rather than decoded, it is a call on the quotes and the
+// escapes as text, which nothing goes by, and a refusal pointing at the
+// listing sends the agent back to the cell it copied, to copy it again. The
+// call is spelled whole, on the name, as the caller's surface makes it,
+// because that is the one spelling an agent copies without decoding
+// anything.
+//
+// **Looked for before it is offered.** A drawing whose name nothing goes by
+// either — removed since it was listed — gets the refusal as it was, and so
+// does one whose look failed: a hint that points at nothing is a second
+// refusal for the same call. The look runs only on that refusal and only for
+// a value that is a drawing, so it costs a call that would have failed
+// anyway one more request, and every other call nothing.
+type Drawing struct {
+	// Code and Input are the refusal it answers: its code, and the input it
+	// names (view.Error.Input), whose value nothing went by. A refusal that
+	// names no input is not answered, since its value could be any of them.
+	Code, Input string
+	// What is what the name names, as a list calls it: "key", "path",
+	// "collection".
+	What string
+	// After is the separator a list's name may follow in the value, when the
+	// list draws the names in a folder without the folder: vault lists the
+	// entries of a path by name, and the call on one is the path, a slash and
+	// the entry, the entry's drawing and all. "" when every list draws whole
+	// names.
+	After string
+	// Exists reports whether something goes by name, false on a look that
+	// failed.
+	Exists func(name string) bool
+	// Retry is the call that was refused made again on name, spelled as
+	// Surface.Call spells it, which the hint puts in backticks.
+	Retry func(name string) string
+}
+
+// Answer is err with the call on the name its value draws in place of its
+// hint (Drawing), when err is the refusal d answers; err as it is otherwise.
+func (d Drawing) Answer(err error, req Request) error {
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr == nil || verr.Code != d.Code || verr.Input == "" || verr.Input != d.Input {
+		return err
+	}
+	if hint := d.Hint(req.String(d.Input)); hint != "" {
+		return verr.WithHint(hint)
+	}
+	return err
+}
+
+// Hint is the call on the name given is a list's drawing of, in the sentence
+// that says why, or "" when given is no drawing or nothing goes by its name.
+// Answer is this for a refusal; a handler that words its own hands Hint the
+// value.
+func (d Drawing) Hint(given string) string {
+	name, ok := d.read(given)
+	if !ok || d.Exists == nil || d.Retry == nil || !d.Exists(name) {
+		return ""
+	}
+	return "`" + d.Retry(name) + "` names it — a list draws a " + d.What + " that does not read as itself in " +
+		"quotes, as a JSON string, and this is that drawing: the " + d.What + " is the string decoded"
+}
+
+// read is the name given draws, whole or after the separator, and ok false
+// when given draws none but itself.
+//
+// After a separator, what follows it reads back as itself unless it is a
+// drawing (ReadListedName), and the first place that reads as one wins, so the
+// separator may stand inside the drawing as well as before it.
+func (d Drawing) read(given string) (string, bool) {
+	if name, ok := ReadListedName(given); ok && name != given {
+		return name, true
+	}
+	if d.After == "" {
+		return "", false
+	}
+	for at := 0; ; {
+		i := strings.Index(given[at:], d.After)
+		if i < 0 {
+			return "", false
+		}
+		at += i + len(d.After)
+		if tail := given[at:]; tail != "" {
+			if name, ok := ReadListedName(tail); ok && name != tail {
+				return given[:at] + name, true
+			}
+		}
+	}
+}
 
 // checkLine is checkText for text with nowhere to put a second line.
 func checkLine(what, s string, max int) error {
