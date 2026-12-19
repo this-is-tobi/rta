@@ -1,11 +1,11 @@
 package grant
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -53,7 +53,7 @@ func ShownRecord(scope, none string) string {
 	case "":
 		return none
 	case none:
-		return strconv.Quote(scope)
+		return glyph.Quote(scope)
 	}
 	return textclean.Record(scope)
 }
@@ -94,8 +94,8 @@ func RecordOfRoster(cell string) (string, bool) {
 	case body == rosterAnyRecord && !folder:
 		scope = ""
 	case strings.HasPrefix(body, `"`):
-		unquoted, err := strconv.Unquote(body)
-		if err != nil {
+		unquoted, ok := glyph.Unquote(body)
+		if !ok {
 			return "", false
 		}
 		scope = unquoted

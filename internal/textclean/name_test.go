@@ -8,14 +8,14 @@ import "testing"
 // does to a cell.
 func TestNameIsQuotedOnlyWhereItDoesNotReadAsItself(t *testing.T) {
 	nbsp, zwsp := string(rune(0xa0)), string(rune(0x200b))
-	// The escape Go writes for a code point, built here from its parts so
+	// The escape JSON writes for a code point, built here from its parts so
 	// the file holds no character that draws as nothing.
 	escaped := func(code string) string { return `"a` + string(rune(92)) + `u` + code + `b"` }
 	for name, want := range map[string]string{
 		"main.go":                "main.go",
 		"Annual Report (v2).pdf": "Annual Report (v2).pdf",
 		"naïve café.txt":         "naïve café.txt",
-		"esc\x1b[31mred":         `"esc\x1b[31mred"`,
+		"esc\x1b[31mred":         `"esc\u001b[31mred"`,
 		"line\nbreak":            `"line\nbreak"`,
 		"tab\there":              `"tab\there"`,
 		"bad\xffbyte":            `"bad\xffbyte"`,

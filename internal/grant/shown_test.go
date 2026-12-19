@@ -81,6 +81,9 @@ func TestARosterRecordReadsBackAsTheRecord(t *testing.T) {
 		"db" + string(rune(0xa0)), " db", "db ", "a b", `"quoted`, `back\slash`, "tab\there",
 		"line\nbreak", "\xff", "zw" + string(rune(0x200b)) + "sp", "blank" + string(rune(0x2800)),
 		"prod/" + string(rune(0x200b)) + "/", string(rune(0x202e)) + "fdp.exe",
+		// Past U+FFFF, drawn as a surrogate pair: a tag character, a
+		// supplementary variation selector.
+		"tag" + string(rune(0xe0041)), "vs" + string(rune(0xe0100)) + "/",
 		// A host written in anything but ASCII is drawn with its xn-- name
 		// beside it, a folder's width after that.
 		"https://g" + string(rune(0x456)) + "thub.com/", "g" + string(rune(0x456)) + "thub.com",

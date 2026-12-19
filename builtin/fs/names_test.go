@@ -42,7 +42,7 @@ func drawn(t *testing.T, v view.View) string {
 // one that does is left as it is.
 func TestAFileNameWithAControlCharacterIsShownEscapedNotCleaned(t *testing.T) {
 	root := oddNames(t)
-	want := []string{`"esc\x1b[31mred"`, `"line\nbreak"`, `"tab\there"`, "Annual Report.pdf"}
+	want := []string{`"esc\u001b[31mred"`, `"line\nbreak"`, `"tab\there"`, "Annual Report.pdf"}
 
 	for name, v := range map[string]view.View{
 		"tree":  run(t, runTree, map[string]any{"path": root}),

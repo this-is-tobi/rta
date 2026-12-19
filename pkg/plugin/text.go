@@ -251,7 +251,9 @@ func checkText(what, s string, max int) error {
 // ListedName is a name your plugin lists — an object's key, a file, a store's
 // entry — as a person reads it in a list of them: as it is when it reads as
 // itself, spaces and accents included, and otherwise in double quotes with each
-// character they would not see written out (`"esc\x1b[31mred"`, `"line\nbreak"`).
+// character they would not see written out (`"esc\u001b[31mred"`, `"line\nbreak"`).
+// Quoted, it is the name as a JSON string, which is how an agent shown only
+// the drawing passes the name back.
 //
 // **A name cannot be cleaned, only shown.** A renderer strips the control
 // characters from a cell on the way to a terminal, which is right of a body and
@@ -263,6 +265,18 @@ func checkText(what, s string, max int) error {
 // column: drawn as this draws it, and carrying the name itself beside the
 // drawing, which is what a row's action is handed and a program reads.
 func ListedName(s string) string { return glyph.Name(s) }
+
+// ReadListedName is ListedName read back: the name a list drew as cell, and
+// ok false for a cell ListedName draws for no name.
+//
+// For the answer to a call that names something by its drawing. An agent is
+// shown a table's cells and never its values, so one that copies a quoted
+// name quotes and all calls on a name nobody listed: told only that nothing
+// has that name, it tries again with the same spelling. When cell is the
+// drawing of a name you hold, hand over the call on that name (Surface.Call),
+// which is the call it meant; a cell that draws no name you hold has nothing
+// to suggest.
+func ReadListedName(cell string) (name string, ok bool) { return glyph.ReadName(cell) }
 
 // checkLine is checkText for text with nowhere to put a second line.
 func checkLine(what, s string, max int) error {

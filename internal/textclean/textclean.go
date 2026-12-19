@@ -124,6 +124,15 @@ func Terminal(s string) string {
 // written out as escapes would be a hidden instruction any model can read
 // back, which is the thing this exists to remove.
 //
+// A name is the one place that is not so, and it is not this function's: a
+// list draws a name holding such a character with each one written as the
+// escape of its code point (glyph.Name), the tag block's included, because a
+// name cleaned is another name and the agent has to be able to pass the
+// right one back. Those escapes stand in the text the person reviewing reads
+// as plainly as in the model's, a wall of them is itself the sign that a name
+// is odd, and reading letters out of them takes arithmetic, where the raw
+// characters are read as tokens with none.
+//
 // The order is load-bearing. ansi.Strip works on bytes, so from invalid UTF-8
 // it could drop a stray byte and leave the bytes either side of it forming a
 // character that was not in the input — a tag character, found by FuzzModel.
@@ -169,9 +178,9 @@ func Deceives(s string) bool {
 
 // Record is a record — the key, name, address or path a grant is scoped to
 // and a call is judged on — as a person reads it where they approve, grant or
-// audit one: as it is when it reads as itself, and otherwise quoted, as Go
-// quotes a string, with every character a reader would not see as itself
-// named by its code point.
+// audit one: as it is when it reads as itself, and otherwise quoted as a
+// JSON string, with every character a reader would not see as itself named
+// by its code point (glyph.Quote).
 //
 // The gate compares records byte for byte, and Terminal does not draw them
 // that way. A no-break space draws as a space, a space at either end draws as
@@ -188,7 +197,7 @@ func Deceives(s string) bool {
 // records are listed one after another with spaces between them, where "a b"
 // would read as two. And it does not begin with a quotation mark, so a record
 // shown as it is can never be mistaken for one shown quoted: every quoted
-// form begins with one, and Go's quoting is one to one, so no two records
+// form begins with one, and the quoting is one to one, so no two records
 // are ever shown alike — the property a byte-for-byte judge needs from what
 // the person answering it reads.
 //

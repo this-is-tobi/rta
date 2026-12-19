@@ -295,7 +295,7 @@ func TestSectionNamesWithALineBreakStayOnOneRow(t *testing.T) {
 		}
 	}
 	out, _, err := run("dashboard", "sections", "-o", "csv")
-	if err != nil || !strings.Contains(out, `"""vE\nline2"""`) || !strings.Contains(out, `\x1b[31m`) {
+	if err != nil || !strings.Contains(out, `"""vE\nline2"""`) || !strings.Contains(out, `\u001b[31m`) {
 		t.Errorf("the sections table does not spell out the view's and the section's names: %v\n%s", err, out)
 	}
 }

@@ -1,7 +1,6 @@
 package textclean
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -100,8 +99,8 @@ func FuzzRecord(f *testing.F) {
 			}
 			return
 		}
-		if back, err := strconv.Unquote(out); err != nil || back != s {
-			t.Fatalf("Record(%q) = %q, which reads back as %q (%v)", s, out, back, err)
+		if back, ok := glyph.Unquote(out); !ok || back != s {
+			t.Fatalf("Record(%q) = %q, which reads back as %q (%v)", s, out, back, ok)
 		}
 	})
 }

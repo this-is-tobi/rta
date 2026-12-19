@@ -2,12 +2,13 @@ package textclean
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -297,7 +298,8 @@ func TestFormatPlainTextDumpsOnlyWhatTerminalWouldDrop(t *testing.T) {
 func TestARecordThatIsNotWhatItShowsIsQuoted(t *testing.T) {
 	named := func(r rune) string {
 		if r > 0xffff {
-			return fmt.Sprintf("%cU%08x", '\\', r)
+			hi, lo := utf16.EncodeRune(r)
+			return fmt.Sprintf("%cu%04x%cu%04x", '\\', hi, '\\', lo)
 		}
 		return fmt.Sprintf("%cu%04x", '\\', r)
 	}
@@ -330,7 +332,7 @@ func TestARecordThatIsNotWhatItShowsIsQuoted(t *testing.T) {
 	}
 	for _, padded := range []string{"prod/db ", " prod/db", "prod/db\t", "two words", `"quoted"`, ""} {
 		got := Record(padded)
-		if back, err := strconv.Unquote(got); err != nil || back != padded || got == padded {
+		if back, ok := glyph.Unquote(got); !ok || back != padded || got == padded {
 			t.Errorf("Record(%q) = %q, want it quoted so it reads back as itself", padded, got)
 		}
 	}
