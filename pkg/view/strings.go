@@ -95,12 +95,13 @@ func mapStrings(v View, f func(string) string) (View, bool) {
 		cols, cc := mapColumns(t.Columns, f)
 		rows, rc := mapRows(t.Rows, f)
 		// The values too, though a well-formed one is digits, a time or a word
-		// that no cleaning changes: they reach a model beside the cells. One
-		// that f would change is dropped and not rewritten (mapValues).
+		// that no cleaning changes: they reach a program beside the cells (-o
+		// json, -o yaml), and a name among them is text somebody else chose.
+		// One that f would change is dropped and not rewritten (mapValues).
 		values, vc := mapValues(t.Values, f)
 		// Page.Next is as much plugin-controlled text as a cell is: it round
-		// trips through the caller and reaches a model in both the text and
-		// the structured halves of an MCP result. It was the one string on a
+		// trips through the caller and reaches a model in the text of an MCP
+		// result, the one copy that is sent. It was the one string on a
 		// Table this function did not visit. The input that takes it is the
 		// plugin's text too, and is read as a name a model is told to give.
 		page, pc := t.Page, false
