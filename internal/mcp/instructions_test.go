@@ -21,8 +21,10 @@ func TestTheHandshakeCarriesWhatIsTrueOfEveryTool(t *testing.T) {
 	// a size: growing past it means a per-tool fact has been put in the wrong
 	// place. The figure moved from 1024 when the grant command left every tool
 	// that needs one and came here, once: about 100 bytes against some 6 KB.
-	if len(got) > 1200 {
-		t.Errorf("the instructions are %d bytes, over the 1200 they are held to", len(got))
+	// And from 1200 when the rule for passing a quoted name back came: about
+	// 100 bytes, true of every tool that lists a name and said in none.
+	if len(got) > 1300 {
+		t.Errorf("the instructions are %d bytes, over the 1300 they are held to", len(got))
 	}
 }
 
@@ -58,6 +60,19 @@ func TestTheHandshakeSaysWhatATableWithNoTotalMeans(t *testing.T) {
 	for _, want := range []string{"more than the rows sent", "has none", "a warning", "continues"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the handshake never says %q about a table with no total:\n%s", want, got)
+		}
+	}
+}
+
+// A name is sent to an agent only as its cell, drawn quoted where it does not
+// read as itself, and the handshake says how to pass it back: decoded as the
+// JSON string the drawing is. Told nothing, an agent passed the quotes and
+// escapes on as the name, which is another one.
+func TestTheHandshakeSaysAQuotedNameIsAJSONString(t *testing.T) {
+	got := connect(t, Options{}).InitializeResult().Instructions
+	for _, want := range []string{`"kind":"name"`, "double quote", "JSON string", "decode"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the handshake never says %q about a name drawn quoted:\n%s", want, got)
 		}
 	}
 }
