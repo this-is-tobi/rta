@@ -78,3 +78,31 @@ func TestTheHintsGrantCommandSpellsACharacterThatDrawsAsNothing(t *testing.T) {
 		}
 	}
 }
+
+// A record spelled as a list draws a name — the cell an agent copied, quotes
+// and escapes and all — is said to be one before the hint asks a person for
+// a grant: an exact grant on the name itself covers no call on its drawing,
+// and the command alone asked the operator to grant a record nobody meant.
+// The command still follows, since a name may really be spelled that way;
+// quotation marks around a name that reads as itself are no drawing, and get
+// the command alone.
+func TestTheHintSaysARecordSpelledAsAListDrawsANameIsOne(t *testing.T) {
+	setup(t)
+	c := declare("kv.get", plugin.Write, "key", true)
+	drawn := plugin.ListedName("db\npassword")
+	verr := gate(t, c, map[string]any{"key": drawn}, "", "")
+	if verr == nil || verr.Code != "core.grant.required" {
+		t.Fatalf("the drawing went through ungranted: %v", verr)
+	}
+	advice := strings.Index(verr.Hint, "call again with the string decoded")
+	command := strings.Index(verr.Hint, "grant allow kv.get")
+	if advice < 0 || command < 0 || advice > command {
+		t.Errorf("hint = %q, want it to say the record is a drawing before it hands on the command", verr.Hint)
+	}
+	for _, record := range []string{`"db-password"`, "db-password", `say "hi"`} {
+		verr := gate(t, c, map[string]any{"key": record}, "", "")
+		if verr == nil || strings.Contains(verr.Hint, "decoded") {
+			t.Errorf("%q: hint = %v, want the command alone", record, verr)
+		}
+	}
+}

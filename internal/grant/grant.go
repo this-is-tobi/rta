@@ -2176,9 +2176,32 @@ func refuseMissing(c plugin.Capability, missing []string, profile, agent string)
 	if rest := len(missing) - len(commands); rest > 0 {
 		hint += fmt.Sprintf(", and the same for the other %d %s the call names", rest, format.Plural(rest, "record", "records"))
 	}
+	// **A record spelled as a list draws a name is said to be one first.** An
+	// agent is shown a name only as its cell, and the cell of one that does not
+	// read as itself is the name in quotes, as a JSON string. Copied as it
+	// reads, the quotes and escapes are the record, and a grant on the name
+	// itself — the exact one an operator who narrows grants issues — does not
+	// cover it: this refusal is all the agent hears, with a command that asks
+	// a person to grant the drawing. Said before the command, because the call
+	// the agent meant needs no new grant, and a person asked for one on the
+	// drawing is asked about a record nobody meant, which on a store that holds
+	// a name spelled that way is another object.
+	if slices.ContainsFunc(missing, drawsAnotherName) {
+		hint = "a record the call names opens with a quotation mark, the way a list draws a name that does not " +
+			"read as itself, as a JSON string: if that name is meant, call again with the string decoded — " +
+			"otherwise " + hint
+	}
 	// The one command line an agent is handed, and in the one form that
 	// hands it on (plugin.AskOperator): only a person issues a grant.
 	return view.Errorf("core.grant.required", "no active grant for %s", describe(tool, missing)).WithHint(hint)
+}
+
+// drawsAnotherName reports whether record is the quoted drawing a list of
+// names makes of another name (plugin.ReadListedName), rather than a name
+// drawn as it is.
+func drawsAnotherName(record string) bool {
+	name, ok := plugin.ReadListedName(record)
+	return ok && name != record
 }
 
 // allowCommand is the `grant allow` a refusal hands on for target, after
