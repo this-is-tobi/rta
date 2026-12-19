@@ -293,6 +293,13 @@ func Store(name, value, description, origin string) *view.Error {
 	if name == "" {
 		return view.Errorf("kv.key.empty", "no entry named")
 	}
+	// The names set and rename refuse, refused here too: this path writes a
+	// key as well, and skipping the check let it store the padded name, the
+	// one ending in a slash and the one spelled as another's drawing that
+	// those two exist to keep out.
+	if verr := checkKeyName(name); verr != nil {
+		return verr
+	}
 	// The bound kv set and kv edit hold a value to, since an entry is held to
 	// it however it arrives; checked before the store is unlocked for it.
 	if len(value) > maxValueBytes {

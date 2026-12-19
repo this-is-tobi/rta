@@ -161,11 +161,12 @@ What needs no grant is the shape of the store. `kv.list`, `kv.tree` and `kv.over
 
 **Reach for `--max-uses 1` here more than anywhere else.** A secret an agent needs once is the clearest case in the whole model: one key, one read, then the grant is gone whether or not you remember it.
 
-Four further bounds worth knowing:
+Five further bounds worth knowing:
 
 - **`require-scope: [kv.get]`** in a [team policy](../30-boundary/50-team-policy.md) makes `rta grant allow kv.get` — which would cover the entire store — an error. Only a grant naming one key is accepted.
 - **A rename needs a grant for both names.** A key's name decides which grants can read it, so moving `prod/db-password` to `scratch/db-password` is a question about where it lands as much as about what moves: with a read grant on `scratch/`, a rename checked only at its source would be a read of the prod secret. `rta grant allow kv.rename prod/` covers moves inside `prod/`; a grant naming one key needs a second naming the new name. A rename grant naming no key moves any key to any name, so beside a read grant it reads as far as that grant reaches — narrow it to a folder.
 - **A key is written as the call names it.** A grant is compared with the name a call sends, white space included, so `kv set` and `kv rename` refuse a name with white space around it rather than write the name without it: the key an agent was allowed to write is the key written.
+- **A key never opens with a quotation mark.** A list shows a name that does not read as itself — one holding a line break, an escape or a character nobody sees — in double quotes, written as a JSON string, and an agent is sent only what the list shows. A key spelled as another's drawing would be the one an agent reached by copying that drawing as it reads, so `kv set`, `kv rename` and the TUI's credential action refuse a name opening with one. A call that names a key by its drawing is answered with the call on the key itself.
 - **Values are masked in the record.** [`rta agent log`](../30-boundary/40-audit-trail.md) shows that `kv.get db-password` happened, not what came back.
 
 ## Related

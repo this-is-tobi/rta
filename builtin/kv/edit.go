@@ -165,7 +165,7 @@ func runEdit(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	e, ok := s.Entries[key]
 	if !ok {
-		return nil, notFound(req.Surface(), s, key)
+		return nil, notFound(req.Surface(), s, key, callOn(req.Surface(), "kv.edit"))
 	}
 	// A DER certificate, a PKCS#12 bundle or a JKS keystore opened in a text
 	// editor comes back re-encoded, line-ending-normalised and one newline
