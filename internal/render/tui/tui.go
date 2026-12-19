@@ -963,21 +963,30 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// view's subject (removing the very task whose page we were on),
 		// come back one level further instead of reloading a record that no
 		// longer exists.
+		//
+		// Unless its answer carries a warning, which opens the answer as a
+		// page like any other: the footer holds one line, the answer's first,
+		// and a warning beside it — a part the write could not do, a name it
+		// reached that another is listed as — went with the rest of the page.
+		// esc from that page goes back to the one the write was launched
+		// from, reloaded (a leaf result's esc), so the page it removed leaves
+		// the trail first here as well.
 		if m.refreshPending && msg.err == nil && !m.isTop(msg.cap) {
-			m.refreshPending = false
-			m.flash = flashText(msg)
-			if m.said != "" {
-				m.flash = m.said
-			}
-			m.said = ""
 			if m.subjectGone {
-				m.subjectGone = false
 				m.trail = m.trail[:len(m.trail)-1]
 			}
-			if len(m.trail) > 0 {
-				return m.reopenTop()
+			if len(pageWarnings(msg.view)) == 0 {
+				m.refreshPending, m.subjectGone = false, false
+				m.flash = flashText(msg)
+				if m.said != "" {
+					m.flash = m.said
+				}
+				m.said = ""
+				if len(m.trail) > 0 {
+					return m.reopenTop()
+				}
+				return m.closeToOrigin()
 			}
-			return m.closeToOrigin()
 		}
 		m.refreshPending, m.subjectGone = false, false
 		m.said = ""
