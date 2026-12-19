@@ -263,7 +263,7 @@ func TestAPathTooLongForItsTileIsCutInTheMiddle(t *testing.T) {
 		t.Error("the view the capability returned was edited in place; the copy key reads it")
 	}
 
-	body := plain(tileBody(kv, 36, everyLine))
+	body := plain(tileBody(kv, 36, everyLine, nil))
 	if n := strings.Count(strings.TrimRight(body, "\n"), "\n") + 1; n > 4 {
 		t.Errorf("the tile still takes %d lines:\n%s", n, body)
 	}
@@ -373,7 +373,7 @@ func TestAGlancedTableIsCleanedOfTerminalEscapes(t *testing.T) {
 	tbl.Columns[4].Name = "Note\x1b]0;owned\x07"
 	for _, body := range []string{
 		strings.Join(glanced(t, tbl, 35), "\n"),
-		plain(tileBody(tbl, 35, everyLine)),
+		plain(tileBody(tbl, 35, everyLine, nil)),
 	} {
 		if strings.ContainsAny(body, "\x1b\a\r") {
 			t.Errorf("a control character reached the screen through a glanced table: %q", body)
@@ -384,7 +384,7 @@ func TestAGlancedTableIsCleanedOfTerminalEscapes(t *testing.T) {
 	}
 
 	kv := view.KeyValue{Pairs: []view.Pair{{Key: "store", Value: "/home/somebody/\x1b]52;c;aGk=\x07/a/long/path/to/the/file.age"}}}
-	if body := plain(tileBody(kv, 30, everyLine)); strings.ContainsAny(body, "\x1b\a") {
+	if body := plain(tileBody(kv, 30, everyLine, nil)); strings.ContainsAny(body, "\x1b\a") {
 		t.Errorf("a control character reached the screen through a cut path: %q", body)
 	}
 }

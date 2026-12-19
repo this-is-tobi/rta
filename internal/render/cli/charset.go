@@ -72,6 +72,9 @@ type glyphs struct {
 	// in ten cells (usageBar). None in ASCII, which rounds to whole cells.
 	full, empty string
 	eighths     []string
+	// levels are a trend's eight heights, lowest first (sparkline). None in
+	// ASCII, which draws no trend: no eight of its characters read as heights.
+	levels []string
 	// marker points at the selected record, and is as wide as its absence.
 	marker string
 	// ascending and descending follow the heading of the column a table is
@@ -96,6 +99,7 @@ var unicodeGlyphs = glyphs{
 	branch: "├── ", last: "└── ", trunk: "│   ", gap: "    ",
 	full: "█", empty: "░",
 	eighths:   []string{"▏", "▎", "▍", "▌", "▋", "▊", "▉"},
+	levels:    []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"},
 	marker:    "▸ ",
 	ascending: "↑", descending: "↓",
 	bullet: "•", quote: "│ ",
