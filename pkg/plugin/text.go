@@ -281,18 +281,20 @@ func ListedName(s string) string { return glyph.Name(s) }
 // name.
 func ReadListedName(cell string) (name string, ok bool) { return glyph.ReadName(cell) }
 
-// Drawing answers a refusal that nothing goes by a name, when what the call
-// was given is a list's drawing of one (ListedName), with the call on the
-// name in place of the refusal's hint:
+// Drawing answers a call whose value is a list's drawing of a name
+// (ListedName): a refusal that nothing goes by the value, with the call on the
+// name in place of its hint (Answer), and an answer for something that goes by
+// the value as written, with a warning that the name it draws is there too
+// (Reply):
 //
 //	v, err := get(ctx, client, req.String("key"))
-//	return v, plugin.Drawing{
+//	return plugin.Drawing{
 //		Code: "acme.key.notfound", Input: "key", What: "key",
 //		Exists: func(name string) bool { return client.Has(ctx, name) },
 //		Retry: func(name string) string {
 //			return req.Surface().Call("acme.key.get", plugin.Arg{Name: "key", Value: name, Positional: true})
 //		},
-//	}.Answer(err, req)
+//	}.Reply(v, err, req)
 //
 // **An agent copies the cell.** It is shown a table's cells and not its
 // values, and the cell of a name that does not read as itself is the name in
@@ -356,17 +358,71 @@ func (d Drawing) Answer(err error, req Request) error {
 	return err
 }
 
+// Reply is v and err answered for a value that is a list's drawing of a name:
+// a refusal as Answer answers it, and an answer with a warning when the name
+// the value draws is there as well as the one it is, written as it is.
+//
+// **Two names, one spelling.** A name that opens with a quotation mark can be
+// spelled as exactly another name's drawing, and an agent that copies that
+// other name's cell from a list is then answered for this one — its value
+// read, its object removed — as plainly as for the one it meant. Nothing in
+// the answer is wrong, and nothing in it says which of the two it is. So the
+// answer says it, as an Advisory warning beside it naming the input, coded
+// as Code with its last part "alike" ("acme.key.notfound" warns as
+// "acme.key.alike"), and with the call on the other name as its hint. A write
+// that refuses to make such a name (a key that opens with a quotation mark)
+// keeps new ones from being made; this is for the ones already there.
+//
+// **Looked for as Answer looks**, under the same conditions (Drawing), and on
+// a dry run not at all: a dry run sends nothing it does not have to, and the
+// look is a request to the service the call was not given. An answer with
+// nothing to show and a warning to say is a text with no body (view.WithWarnings).
+func (d Drawing) Reply(v view.View, err error, req Request) (view.View, error) {
+	if err != nil {
+		return v, d.Answer(err, req)
+	}
+	if req.DryRun {
+		return v, nil
+	}
+	name, ok := d.drawn(req.String(d.Input))
+	if !ok {
+		return v, nil
+	}
+	code := "alike"
+	if i := strings.LastIndexByte(d.Code, '.'); i >= 0 {
+		code = d.Code[:i+1] + code
+	}
+	return view.WithWarnings(v, append(slices.Clone(view.WarningsOf(v)), view.Error{
+		Code: code,
+		Message: "this is the " + d.What + " named with the quotation marks, as written; a list draws another " +
+			d.What + " the same way",
+		Hint:     "`" + d.Retry(name) + "` names that one, the string decoded",
+		Input:    d.Input,
+		Advisory: true,
+	})), nil
+}
+
 // Hint is the call on the name given is a list's drawing of, in the sentence
 // that says why, or "" when given is no drawing or nothing goes by its name.
 // Answer is this for a refusal; a handler that words its own hands Hint the
 // value.
 func (d Drawing) Hint(given string) string {
-	name, ok := d.read(given)
-	if !ok || d.Exists == nil || d.Retry == nil || !d.Exists(name) {
+	name, ok := d.drawn(given)
+	if !ok {
 		return ""
 	}
 	return "`" + d.Retry(name) + "` names it — a list draws a " + d.What + " that does not read as itself in " +
 		"quotes, as a JSON string, and this is that drawing: the " + d.What + " is the string decoded"
+}
+
+// drawn is the name given is a list's drawing of, and ok false when given
+// draws none but itself or nothing goes by the name it draws.
+func (d Drawing) drawn(given string) (string, bool) {
+	name, ok := d.read(given)
+	if !ok || d.Exists == nil || d.Retry == nil || !d.Exists(name) {
+		return "", false
+	}
+	return name, true
 }
 
 // read is the name given draws, whole or after the separator, and ok false
