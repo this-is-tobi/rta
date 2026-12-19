@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.67.0](https://github.com/this-is-tobi/rta/compare/v0.66.0...v0.67.0) (2026-12-19)
+
+
+### Features
+
+* **mcp:** the handshake says a quoted name is a JSON string ([f8918df](https://github.com/this-is-tobi/rta/commit/f8918dfc19bbe179902fba46d003754e85092b63))
+
+
+### Bug Fixes
+
+* a name drawn quoted is the JSON string of the name ([863fad1](https://github.com/this-is-tobi/rta/commit/863fad10cce72cca2ce2fd35174013d180fce285))
+* **grant:** a refusal says when a record is spelled as a list draws a name ([07f861c](https://github.com/this-is-tobi/rta/commit/07f861cc718410cf86b461275631a35fe1c14ffa))
+* **kv:** a key never opens with a quotation mark, and its drawing gets the call on it ([525354e](https://github.com/this-is-tobi/rta/commit/525354e78683c2f8f997cca666cb18908a134aaf))
+
 ## [0.66.0](https://github.com/this-is-tobi/rta/compare/v0.65.1...v0.66.0) (2026-12-18)
 
 
