@@ -1,12 +1,14 @@
 package mcp
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -108,18 +110,37 @@ func joinWith(items []string, sep, last string) string {
 }
 
 // encoded is v as the one JSON text a result is sent as: the envelope -o json
-// writes, without a table's values (withoutValues).
+// writes, each table without its values (withoutValues) and with its cursor
+// spelled out (quotedCursor).
 func encoded(v view.View) ([]byte, error) {
 	m, err := view.ToMap(v)
 	if err != nil {
 		return nil, err
 	}
-	withoutValues(m)
+	eachTable(m, func(t map[string]any) {
+		withoutValues(t)
+		quotedCursor(t)
+	})
 	return view.Marshal(m)
 }
 
-// withoutValues takes the values out of every table in m, an encoded view, at
-// whatever depth a page holds one.
+// eachTable calls f on every table in m, an encoded view, at whatever depth a
+// page holds one.
+func eachTable(m map[string]any, f func(table map[string]any)) {
+	if m["type"] == "table" {
+		f(m)
+	}
+	items, _ := m["items"].([]any)
+	for _, item := range items {
+		if s, ok := item.(map[string]any); ok {
+			if inner, ok := s["view"].(map[string]any); ok {
+				eachTable(inner, f)
+			}
+		}
+	}
+}
+
+// withoutValues takes the values out of t, an encoded table.
 //
 // They are the rows again for a program, `994662584320` beside `926.4 GiB`
 // and `warn` beside `WARN soon · Oct 31`, and a model reads the cell as well
@@ -129,17 +150,28 @@ func encoded(v view.View) ([]byte, error) {
 // them was also cut at fewer rows. That is the structured copy viewResult
 // stopped sending, for the same reason. What it gives up is a program reading
 // typed numbers from an MCP answer, and -o json is where those stay.
-func withoutValues(m map[string]any) {
-	if m["type"] == "table" {
-		delete(m, "values")
-	}
-	items, _ := m["items"].([]any)
-	for _, item := range items {
-		if s, ok := item.(map[string]any); ok {
-			if inner, ok := s["view"].(map[string]any); ok {
-				withoutValues(inner)
-			}
-		}
+func withoutValues(t map[string]any) { delete(t, "values") }
+
+// quotedCursor writes the cursor of t, an encoded table, as glyph.Quote spells
+// it: a JSON string with each character a reader would not see as its escape.
+//
+// It is the one string of an answer not cleaned (handedOn), so the one that
+// can still hold a control, a zero-width or a tag character, and view.Marshal
+// escapes the controls and the characters that reorder text and writes the
+// others as they are. Escaped, the model reads that there is something there
+// and how many, nothing it cannot see, and the agent's parser decodes the
+// cursor the list stopped at. glyph.Quote is how a list draws a name that does
+// not read as itself, so a key an agent is shown in a row and the same key as
+// a cursor are written alike.
+//
+// Always a string, never what the cursor's text would read as on its own: the
+// agent log's cursor is digits, which bare would arrive as a number. One that
+// is not UTF-8 has no JSON spelling, and handedOn withheld it: what reaches
+// here has been through encoding/json once already (view.ToMap).
+func quotedCursor(t map[string]any) {
+	page, _ := t["page"].(map[string]any)
+	if next, ok := page["next"].(string); ok {
+		page["next"] = json.RawMessage(glyph.Quote(next))
 	}
 }
 

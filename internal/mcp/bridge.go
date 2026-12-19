@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -1504,6 +1505,8 @@ func viewResult(v view.View) (*sdk.CallToolResult, error) {
 
 // cleanedView is v masked and made safe to read, whole: what the operator's
 // limit on an answer is measured against (the call), before anything is cut.
+// A table's cursor is the one string kept as it came, and made safe where it
+// is encoded instead (handedOn).
 //
 // A handler with nothing to show may return no view, which is legal and which
 // the encoding writes as {"type":"unknown"}: a shape the handshake tells a
@@ -1518,7 +1521,62 @@ func cleanedView(v view.View) view.View {
 	// are in an error (operatorPaths): kv.status says where the store is, and
 	// that is for the person who runs it.
 	names := operatorNames()
-	return view.Redact(view.MapStrings(v, func(s string) string { return names(textclean.Model(s)) }))
+	cleaned := view.MapStringsExceptCursors(v, func(s string) string { return names(textclean.Model(s)) })
+	return view.Redact(handedOn(cleaned, names))
+}
+
+// handedOn is v with each table's cursor kept where an agent can be handed it
+// exact, at whatever depth a page holds one. Every other string is cleaned;
+// the cursor is left as it came (view.MapStringsExceptCursors says why) and
+// written with its escapes once encoded (encoded), and some cursors have no
+// exact spelling an agent can be sent.
+//
+// One that is not UTF-8 is not a JSON string: encoding/json would write
+// U+FFFD in place of each stray byte, and no argument an agent sends can hold
+// the byte either, so what came back would be another cursor. Escaping hides
+// nothing a reader can see, so a cursor holding what the cleaning removes from
+// every other string for what it says rather than how it looks — the
+// operator's own places (operatorPaths), and a line reading as the one that
+// closes a plugin's words (plugin.StripFrames) — would hand that over intact,
+// and changed it is not the cursor.
+//
+// Those are withheld, and the table says that the list goes on: a cursor is
+// how an answer says there is more, and rows with none read as the whole
+// list.
+func handedOn(v view.View, names func(string) string) view.View {
+	switch t := v.(type) {
+	case view.Table:
+		if t.Page == nil {
+			return t
+		}
+		var why string
+		switch next := t.Page.Next; {
+		case !utf8.ValidString(next):
+			why = "it holds bytes that are not text, which no argument can carry"
+		case names(next) != next:
+			why = "it names a place of the operator's on this machine"
+		case plugin.StripFrames(next) != next:
+			why = "it holds the line rta closes a plugin's words with"
+		default:
+			return t
+		}
+		t.Page = nil
+		t.Warnings = append(append([]view.Error(nil), t.Warnings...), view.Error{
+			Code:    "core.mcp.cursor.withheld",
+			Message: "the list goes on past these rows, and where it stopped is not handed on: " + why,
+			Hint:    "ask for the rest by what is in it rather than by where this page stopped: a narrower prefix or filter, so what is left fits one answer",
+		})
+		return t
+	case view.Sections:
+		items := make([]view.Section, len(t.Items))
+		for i, s := range t.Items {
+			s.View = handedOn(s.View, names)
+			items[i] = s
+		}
+		t.Items = items
+		return t
+	}
+	return v
 }
 
 // fittedResult is a cleaned view cut to what a model can hold (fitResult) and
