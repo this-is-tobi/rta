@@ -124,6 +124,17 @@ dashboard:
 
 A value takes a unit, `30s`, `5m`, `1h30m`, and at most `24h`; nothing below the five-second tick is possible and nothing below a declared pace is accepted. `rta dashboard add pg.status --profile prod/orders --refresh 10s` writes the same entry and refuses a pace the capability cannot run at, `rta config set dashboard.refresh 1m` sets the screen's, and `rta dashboard list` prints each tile's pace with where it was stated, `every 10s (tile)`, and `rta dashboard sections` each section's. Switching environments re-runs every tile that follows the switch, since its inputs just changed, and leaves a pinned tile inside its pace, since its did not.
 
+**A tile keeps what its runs said, and draws how it moved.** A line of a key/value tile that names its figure keeps that figure's last 60 readings, one per run, and draws as many of the latest as fit in a column after the values: `sys.overview`'s disk, memory, CPU and swap shares, and its load per core.
+
+```
+mem   ok — 24.0 of 36.0 GiB  ▅▅▅▅▅▆▆▆▆▇▇
+load  ok — 27%/core (5 min)  ▂▂▃▃▂▂▂▃▃▄▃
+```
+
+A share is drawn against 0–100, so a steady 79% is a flat line high up and two tiles of it compare; any other figure against zero and the largest reading in view. The readings are in memory only, for as long as the tile is on the screen: nothing is written to disk, and the trend starts again when the TUI does. A run that fails adds nothing and takes nothing away. A tile too narrow for four readings beside its values draws none, and so does a line that is masked. A plugin names a line's figure with `view.Pair.Figure` ([writing a plugin](../40-plugins/20-writing-a-plugin.md)).
+
+A table on a tile with the room draws a bar beside each `usage` cell, as the CLI does on a terminal ([the shape of a result](./10-cli.md#the-shape-of-a-result)).
+
 Two things the block will not do, whatever you write in it:
 
 - **A tile that is not `Read` is dropped.** Otherwise `{id: kv.rm, with: {key: old-token}}` would delete that key on startup and keep deleting it — on a timer, with no form and no confirmation, since the destructive gate lives on the CLI and the browse path and a tile goes through neither.

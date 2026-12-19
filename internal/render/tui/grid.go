@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -778,16 +779,59 @@ type returned struct {
 	// across the failures that follow it and replaced by the next good one.
 	good   view.View
 	goodAt time.Time
+	// trend is the readings of each figure the good answers named, oldest
+	// first, the last trendKeep of them (trendWith): what the panel draws
+	// beside the line that names the figure.
+	trend map[string][]float64
 }
 
 // answeredWith is what a tile holds once an answer arrives, given what it held
-// before: the answer itself, and the last good one, which an error leaves alone.
+// before: the answer itself, and the last good one, which an error leaves alone
+// with the readings that led to it.
 func answeredWith(prev returned, v view.View, err *view.Error, now time.Time) returned {
-	r := returned{view: v, err: err, at: now, good: prev.good, goodAt: prev.goodAt}
+	r := returned{view: v, err: err, at: now, good: prev.good, goodAt: prev.goodAt, trend: prev.trend}
 	if err == nil && v != nil {
 		r.good, r.goodAt = v, now
+		r.trend = trendWith(prev.trend, v)
 	}
 	return r
+}
+
+// trendKeep is how many readings of a figure a tile keeps: an hour of a tile
+// that runs every minute, five minutes of one that runs every five seconds,
+// and more than the widest tile has cells to draw.
+const trendKeep = 60
+
+// trendWith is the readings once a good answer v arrives: each figure a line
+// of v names (view.Pair.Figure) with v's number added, the oldest past
+// trendKeep let go, and no figure v does not name, which has nothing to
+// continue.
+//
+// Only a key/value page names figures, and only as it would be drawn: a line
+// that is masked has no figure (view.Redact), so a number that is the masked
+// value in another form is never kept to be drawn. In memory and for as long as
+// the tile is on the dashboard, as the rest of what it returned is: nothing is
+// written anywhere. And rebuilt, never appended in place, since a copy of the
+// model taken before this answer still reads the slices it holds.
+func trendWith(prev map[string][]float64, v view.View) map[string][]float64 {
+	kv, ok := view.Redact(v).(view.KeyValue)
+	if !ok {
+		return nil
+	}
+	var out map[string][]float64
+	for _, p := range kv.Pairs {
+		n, ok := kv.Numbers[p.Figure]
+		if p.Figure == "" || !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+			continue
+		}
+		if out == nil {
+			out = map[string][]float64{}
+		}
+		old := prev[p.Figure]
+		old = old[max(len(old)+1-trendKeep, 0):]
+		out[p.Figure] = append(slices.Clip(slices.Clone(old)), n)
+	}
+	return out
 }
 
 // rawKey names a tile in Model.tileRaw: its key and the values it runs with.
@@ -818,6 +862,7 @@ func (m Model) asReturned(i int) tile {
 	if r, ok := m.tileRaw[rawKey(t)]; ok {
 		t.view, t.err = r.view, r.err
 		t.kept = keepAnswer(t, r, time.Now())
+		t.trend = r.trend
 	}
 	return t
 }
@@ -856,7 +901,7 @@ func tileLines(t tile, width int, selected bool, most int) []string {
 		// current one, and the panel's border says when it was current.
 		kept := t
 		kept.view = t.kept.view
-		body = dimmed(tileBody(keyPromised(kept, selected), inner, most))
+		body = dimmed(tileBody(keyPromised(kept, selected), inner, most, t.trend))
 	case t.err != nil:
 		if say, quiet := quietSentence(t); quiet {
 			body = theme.Subtle.Render(ansi.Wordwrap(say, max(inner, 1), ""))
@@ -866,7 +911,7 @@ func tileLines(t tile, width int, selected bool, most int) []string {
 		_ = cli.RenderError(&buf, pausedAs(t), cli.Options{Format: cli.Pretty, Width: inner})
 		body = buf.String()
 	case t.view != nil:
-		body = tileBody(keyPromised(t, selected), inner, most)
+		body = tileBody(keyPromised(t, selected), inner, most, t.trend)
 	case t.deferred(time.Now()):
 		body = theme.Subtle.Render(ansi.Wordwrap(notRunYet, max(inner, 1), ""))
 	default:

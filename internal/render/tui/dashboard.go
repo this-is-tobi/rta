@@ -131,6 +131,9 @@ type tile struct {
 	// kept is the answer the tile is drawn from in place of its latest run, set by
 	// asReturned for drawing and never stored: nil for a tile drawn as it answered.
 	kept *keptAnswer
+	// trend is the readings of the tile's figures (returned.trend), set the
+	// same way and for the same use.
+	trend map[string][]float64
 }
 
 // credentialRefusals is how many answers in a row that refuse a tile's

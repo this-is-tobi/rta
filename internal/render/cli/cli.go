@@ -152,6 +152,16 @@ type Options struct {
 	// can display (ASCIIOnly), and never a per-view one. The text a view carries
 	// is not rewritten.
 	ASCII bool
+	// Trends are the readings a host kept of a page's figures: a dashboard
+	// tile's, kept across the runs it makes. A key/value page draws the latest
+	// of them beside the line that names the figure, on a screen and where they
+	// fit (trendsOf). nil draws none, which is every host that keeps none: the
+	// CLI runs once.
+	//
+	// A pointer, so that Options stays comparable: a result page keys the
+	// drawing it keeps on them (tui's drawnRows), and a map in this struct is
+	// a compile error there, or, behind an interface, a panic at run time.
+	Trends *Trends
 	// Notes is where the renderer reports things that must not pollute the
 	// output stream itself. nil discards them, which is the right default
 	// for a host that has nowhere sensible to put them (a TUI pane).
@@ -493,7 +503,7 @@ func renderPretty(w io.Writer, v view.View, opts Options) error {
 	case view.Text:
 		return prettyText(w, t, st, opts.Notes)
 	case view.KeyValue:
-		err = prettyKeyValue(w, t, st)
+		err = prettyKeyValue(w, t, st, opts.Trends.readings())
 	case view.Table:
 		// The footer draws them, under the count and the cursor.
 		return prettyTable(w, t, st, opts.Highlight.at("").Row, opts.Sorted.at(""))
@@ -684,12 +694,13 @@ func prettyWarnings(w io.Writer, warnings []view.Error, st styles) error {
 	return nil
 }
 
-func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles) error {
+func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string][]float64) error {
 	width := 0
 	for _, p := range kv.Pairs {
 		width = max(width, lipgloss.Width(p.Key))
 	}
-	for _, p := range kv.Pairs {
+	trendAt, sparks := trendsOf(kv, width+2, st, trends)
+	for i, p := range kv.Pairs {
 		val := p.Value
 		if st.color && theme.ClassifyStatus(val) != theme.StatusNeutral {
 			val = theme.StatusStyle(val).Render(val)
@@ -709,7 +720,13 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles) error {
 			continue
 		}
 		key := st.key.Render(pad(p.Key, width))
-		val = wrap(val, st.width, strings.Repeat(" ", width+2))
+		if spark, ok := sparks[i]; ok {
+			// One line that fits with its trend after it, so nothing to wrap:
+			// trendsOf measured it.
+			val = pad(val, trendAt-width-2-trendGap) + strings.Repeat(" ", trendGap) + st.muted.Render(spark)
+		} else {
+			val = wrap(val, st.width, strings.Repeat(" ", width+2))
+		}
 		if _, err := fmt.Fprintf(w, "%s  %s\n", key, val); err != nil {
 			return err
 		}

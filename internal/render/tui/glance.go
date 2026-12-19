@@ -46,8 +46,9 @@ const (
 
 // tileBody draws a tile's view at the width its box leaves for content, and no
 // glanced row past most lines, which is as many as its box can show
-// (glanceTable).
-func tileBody(v view.View, inner, most int) string {
+// (glanceTable), with the trend of each figure a line names beside it where
+// there is room (cli.Options.Trends).
+func tileBody(v view.View, inner, most int, trend map[string][]float64) string {
 	if lines, ok := glanceTable(v, inner, most); ok {
 		return strings.Join(lines, "\n")
 	}
@@ -59,7 +60,11 @@ func tileBody(v view.View, inner, most int) string {
 	// Fill: a tile is drawn at the grid's width whether its content wants it
 	// or not, so the slack belongs to the content rather than to the space
 	// beside it.
-	if err := cli.Render(&buf, glanceKeyValue(v, inner), tileRenderOptions(inner)); err != nil {
+	opts := tileRenderOptions(inner)
+	if len(trend) > 0 {
+		opts.Trends = &cli.Trends{Readings: trend}
+	}
+	if err := cli.Render(&buf, glanceKeyValue(v, inner), opts); err != nil {
 		return ""
 	}
 	return buf.String()
