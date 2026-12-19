@@ -64,18 +64,42 @@ import "slices"
 // returned as itself rather than as a copy, so a host re-rendering the same
 // view on every keystroke does not allocate one per frame.
 func MapStrings(v View, f func(string) string) View {
-	out, _ := mapStrings(v, f)
+	out, _ := mapStrings(v, f, f)
 	return out
 }
 
-// mapStrings is MapStrings with the answer to "did anything change".
+// MapStringsExceptCursors is MapStrings leaving every table's cursor
+// (Cursor.Next) as it is, at whatever depth a page holds one, for a reader
+// that has to be handed it back exact.
+//
+// A cursor is the one string of a view its reader gives back: a listing that
+// resumes after its last key makes the key the cursor, and any character a
+// key may hold, a cursor may. Rewritten as a cell is, a key with a control or
+// a zero-width character in it was handed to a model without them, and the
+// call resuming after the rewritten key started somewhere else, past keys
+// nobody had listed, with nothing to say so. A terminal only shows a cursor,
+// so MapStrings cleans it there with the rest. The MCP bridge hands it on,
+// and writes it exact, each character a reader would not see as its JSON
+// escape (internal/mcp's encoded), so nothing invisible reaches the model
+// and the agent's parser reads back the key. The input that takes it is
+// still mapped: that is a name a model is told to give, read and not given
+// back.
+func MapStringsExceptCursors(v View, f func(string) string) View {
+	out, _ := mapStrings(v, f, asItIs)
+	return out
+}
+
+func asItIs(s string) string { return s }
+
+// mapStrings is MapStrings with the answer to "did anything change", and
+// next mapping each table's cursor where f maps every other string.
 //
 // The nested cases need that answer and cannot get it by comparing: Table,
 // Tree, Chart, KeyValue and Sections all hold slices, so == on an interface
 // holding one of them is a runtime panic rather than a compile error. That
 // surfaced as a nil-pointer panic inside a section carrying a table, which is
 // every composed detail page in the catalogue.
-func mapStrings(v View, f func(string) string) (View, bool) {
+func mapStrings(v View, f, next func(string) string) (View, bool) {
 	switch t := v.(type) {
 	case Text:
 		body, empty := f(t.Body), f(t.Empty)
@@ -104,11 +128,13 @@ func mapStrings(v View, f func(string) string) (View, bool) {
 		// result, the one copy that is sent. It was the one string on a
 		// Table this function did not visit. The input that takes it is the
 		// plugin's text too, and is read as a name a model is told to give.
+		// The cursor is next's and not f's: MapStringsExceptCursors says
+		// whose reader needs it exact.
 		page, pc := t.Page, false
 		if t.Page != nil {
-			next, input := f(t.Page.Next), f(t.Page.Input)
-			if next != t.Page.Next || input != t.Page.Input {
-				page, pc = &Cursor{Next: next, Input: input}, true
+			cursor, input := next(t.Page.Next), f(t.Page.Input)
+			if cursor != t.Page.Next || input != t.Page.Input {
+				page, pc = &Cursor{Next: cursor, Input: input}, true
 			}
 		}
 		red, dc := mapNames(t.Redacted, f)
@@ -132,7 +158,7 @@ func mapStrings(v View, f func(string) string) (View, bool) {
 			return t, true
 		}
 	case Sections:
-		items, ic := mapSections(t.Items, f)
+		items, ic := mapSections(t.Items, f, next)
 		warns, wc := mapErrors(t.Warnings, f)
 		if empty := f(t.Empty); ic || wc || empty != t.Empty {
 			t.Items, t.Warnings, t.Empty = items, warns, empty
@@ -299,14 +325,14 @@ func mapNodes(in []Node, f func(string) string) ([]Node, bool) {
 	return out, true
 }
 
-func mapSections(in []Section, f func(string) string) ([]Section, bool) {
+func mapSections(in []Section, f, next func(string) string) ([]Section, bool) {
 	if len(in) == 0 {
 		return in, false
 	}
 	changed := false
 	out := make([]Section, len(in))
 	for i, s := range in {
-		inner, ic := mapStrings(s.View, f)
+		inner, ic := mapStrings(s.View, f, next)
 		out[i] = Section{ID: f(s.ID), Title: f(s.Title), View: inner}
 		if ic || out[i].Title != s.Title || out[i].ID != s.ID {
 			changed = true
