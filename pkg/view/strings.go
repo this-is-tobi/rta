@@ -186,7 +186,12 @@ func mapPairs(in []Pair, f func(string) string) ([]Pair, bool) {
 	changed := false
 	out := make([]Pair, len(in))
 	for i, p := range in {
-		out[i] = Pair{Key: f(p.Key), Value: f(p.Value)}
+		out[i] = Pair{Key: f(p.Key), Value: f(p.Value), Figure: p.Figure}
+		// A figure is a number's name, and dropped where the number would be
+		// (mapNumbers): renamed, it could name another number.
+		if f(p.Figure) != p.Figure {
+			out[i].Figure = ""
+		}
 		if out[i] != p {
 			changed = true
 		}

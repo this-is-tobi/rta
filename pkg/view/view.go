@@ -46,6 +46,20 @@ type Text struct {
 type Pair struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
+	// Figure names the number in KeyValue.Numbers this line is the sentence
+	// of: "mem_percent" beside "79% of 16 GiB". "" for a line that is no one
+	// number's. It is how a reader that keeps a page's numbers over time — a
+	// dashboard tile drawing a trend beside the line — knows which line a
+	// number belongs to, and how a program reading `-o json` knows which
+	// number to read for the line it found; the value is written for a person
+	// and says neither.
+	//
+	// A number's name, so held to its grammar, and dropped with its number:
+	// a line that is masked takes the number its figure names with it
+	// (Redact), and a figure a plugin sends outside the grammar does not cross
+	// the wire. A figure naming no number of the page draws nothing, and
+	// sdktest says so.
+	Figure string `json:"figure,omitempty"`
 }
 
 // KeyValue is a flat set of labelled values (host info, cert summary, ...).
@@ -482,17 +496,23 @@ func Redact(v View) View {
 		}
 		pairs := make([]Pair, len(t.Pairs))
 		copy(pairs, t.Pairs)
+		// A number named for a masked key, or by a masked line's figure, is
+		// the value in another form.
+		hidden := map[string]bool{}
 		for i, p := range pairs {
 			if t.IsRedacted(p.Key) {
 				pairs[i].Value = Mask
+				if p.Figure != "" {
+					hidden[p.Figure] = true
+					pairs[i].Figure = ""
+				}
 			}
 		}
 		t.Pairs = pairs
-		// A number named for a masked key is the value in another form.
 		if len(t.Numbers) > 0 {
 			numbers := make(map[string]float64, len(t.Numbers))
 			for name, n := range t.Numbers {
-				if !t.IsRedacted(name) {
+				if !t.IsRedacted(name) && !hidden[name] {
 					numbers[name] = n
 				}
 			}
