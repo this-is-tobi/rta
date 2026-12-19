@@ -784,8 +784,11 @@ func hangsUnderKey(val string, keyCol, width int) bool {
 }
 
 func prettyTable(w io.Writer, t view.Table, st styles, highlight int, sorted SortMark) error {
+	if barred, ok := fittingBars(t, st, sorted); ok {
+		return drawTable(w, t, barred, st, highlight, nil, sorted)
+	}
 	t, hidden := fitColumns(t, st, sorted)
-	return drawTable(w, t, st, highlight, hidden, sorted)
+	return drawTable(w, t, nil, st, highlight, hidden, sorted)
 }
 
 // heading is a column's heading: its name in capitals, and the arrow of the
@@ -893,7 +896,11 @@ func fitColumns(t view.Table, st styles, sorted SortMark) (view.Table, []string)
 	return t, hidden
 }
 
-func drawTable(w io.Writer, t view.Table, st styles, highlight int, hidden []string, sorted SortMark) error {
+// drawTable draws t, as a grid when it has the room and as records when it has
+// not. barred, when there is one, is t's rows with a bar beside every usage
+// number (fittingBars), which the grid draws in place of the rows: the grade,
+// and the records layout, still read the rows themselves.
+func drawTable(w io.Writer, t view.Table, barred [][]string, st styles, highlight int, hidden []string, sorted SortMark) error {
 	// The sentence an empty table carries is drawn in its place on a screen:
 	// headings over nothing read as a listing that failed. See
 	// view.Table.Empty. The footer still follows, since an empty listing can
@@ -953,15 +960,21 @@ func drawTable(w io.Writer, t view.Table, st styles, highlight int, hidden []str
 		}
 		return tableFooter(w, t, st, hidden)
 	}
-	if !fitsAsGrid(t, headers, st) {
+	// laid is the table the grid measures and draws: the rows, or the rows
+	// with their bars.
+	laid := t
+	if barred != nil {
+		laid.Rows = barred
+	}
+	if !fitsAsGrid(laid, headers, st) {
 		return asRecords()
 	}
 
 	// Where the slack goes when there is room to spare. Computed once, from
 	// the same headers and rows lipgloss is about to measure.
-	grown := grownColumns(t, headers, st)
+	grown := grownColumns(laid, headers, st)
 	// And how the columns are arranged when there is not. See squeezedWidths.
-	squeezed := squeezedWidths(t, headers, st)
+	squeezed := squeezedWidths(laid, headers, st)
 
 	// A hyphen is not a place to break a line, inside a table cell either.
 	//
@@ -977,9 +990,9 @@ func drawTable(w io.Writer, t view.Table, st styles, highlight int, hidden []str
 	// The status lookup below deliberately reads the *unshielded* rows: it
 	// classifies a cell by its text, and a vocabulary that ever grows a
 	// hyphenated word would silently stop matching.
-	shield, restore := hyphenShield(append(slices.Concat(rows...), headers...)...)
-	display := make([][]string, len(rows))
-	for i, row := range rows {
+	shield, restore := hyphenShield(append(slices.Concat(laid.Rows...), headers...)...)
+	display := make([][]string, len(laid.Rows))
+	for i, row := range laid.Rows {
 		display[i] = make([]string, len(row))
 		for j, cell := range row {
 			display[i][j] = shield(cell)

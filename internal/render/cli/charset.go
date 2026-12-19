@@ -67,8 +67,11 @@ type glyphs struct {
 	join, dash string
 	// branch, last, trunk and gap are a tree's connectors, each four cells.
 	branch, last, trunk, gap string
-	// full and empty are a bar's two halves.
+	// full and empty are a bar's two halves, and eighths the cell between
+	// them that is one to seven eighths full, for a bar that has to say 31%
+	// in ten cells (usageBar). None in ASCII, which rounds to whole cells.
 	full, empty string
+	eighths     []string
 	// marker points at the selected record, and is as wide as its absence.
 	marker string
 	// ascending and descending follow the heading of the column a table is
@@ -92,6 +95,7 @@ var unicodeGlyphs = glyphs{
 	dash:   " — ",
 	branch: "├── ", last: "└── ", trunk: "│   ", gap: "    ",
 	full: "█", empty: "░",
+	eighths:   []string{"▏", "▎", "▍", "▌", "▋", "▊", "▉"},
 	marker:    "▸ ",
 	ascending: "↑", descending: "↓",
 	bullet: "•", quote: "│ ",
