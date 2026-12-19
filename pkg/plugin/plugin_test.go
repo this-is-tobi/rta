@@ -1146,6 +1146,44 @@ func TestAgentTextIsWhatAnAgentReadsInPlaceOfTheDescription(t *testing.T) {
 	}
 }
 
+// A required flag is no identity a row stands in for, so a bare action onto a
+// target that needs one stranded it in a validation error — unless the action
+// seeds it from the column, or the page's key, Seed names: a qdrant
+// collection's page takes the collection as a flag, and enter on a row of the
+// list names it. What a row cannot fill stays refused: a flag Seed leaves
+// out, a Local one, which is the operator's to give, and a list, which no
+// cell is read into.
+func TestABareActionMayCarryARequiredFlagItSeeds(t *testing.T) {
+	withFlag := func(f Field, seed map[string]string, src ActionSource) Plugin {
+		p := actionable()
+		p.Capabilities[1].Inputs = append(p.Capabilities[1].Inputs, f)
+		p.Capabilities[0].Actions[0].Seed = seed
+		p.Capabilities[0].Actions[0].Source = src
+		if src == ActionSelf {
+			p.Capabilities[0].Actions[0].Key = "o"
+		}
+		return p
+	}
+	flag := Field{Name: "format", Type: String, Help: "f", Required: true}
+	for _, src := range []ActionSource{ActionRow, ActionSelf} {
+		if err := withFlag(flag, map[string]string{"format": "Format"}, src).Validate(); err != nil {
+			t.Errorf("a bare %s action seeding the required flag was refused: %v", src, err)
+		}
+	}
+	local, list := flag, flag
+	local.Local = true
+	list.Type = StringSlice
+	for name, p := range map[string]Plugin{
+		"a flag Seed leaves out": withFlag(flag, map[string]string{"id": "ID"}, ActionRow),
+		"a Local flag":           withFlag(local, map[string]string{"format": "Format"}, ActionRow),
+		"a list flag":            withFlag(list, map[string]string{"format": "Format"}, ActionRow),
+	} {
+		if err := p.Validate(); err == nil || !strings.Contains(err.Error(), `requires "format"`) {
+			t.Errorf("%s: %v, want the bare action refused for format", name, err)
+		}
+	}
+}
+
 // Two bad seeds were reported in the order Go walks a map, so loading the
 // same plugin twice could name either: an author fixing one saw the other
 // on the next run and could not tell whether the fix had taken.
