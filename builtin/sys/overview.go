@@ -187,10 +187,34 @@ func (f overviewFacts) page() (view.KeyValue, bool) {
 	kv.Pairs = append(kv.Pairs, statusRow(rows))
 	for _, r := range rows {
 		if r.key != "" {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: r.key, Value: r.value})
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: r.key, Value: r.value, Figure: figureOf(kv.Numbers, r.key)})
 		}
 	}
 	return kv, true
+}
+
+// figures are the numbers a line can be the sentence of, the first the page
+// holds winning: load against the cores that share it, which compares between
+// a laptop and a build server, and the bare load where the count is unknown.
+var figures = map[string][]string{
+	"disk": {"disk_percent"},
+	"mem":  {"mem_percent"},
+	"load": {"load_per_core", "load1"},
+	"cpu":  {"cpu_percent"},
+	"swap": {"swap_percent"},
+}
+
+// figureOf is the figure the line key names (view.Pair.Figure): the first of
+// its figures the page holds a number for, and none for a line that could not
+// be read, since a trend drawn of a number the page left out is drawn of
+// nothing.
+func figureOf(numbers map[string]float64, key string) string {
+	for _, name := range figures[key] {
+		if _, ok := numbers[name]; ok {
+			return name
+		}
+	}
+	return ""
 }
 
 // statusRow is the page's first line: "ok", or the worst row's grade and what

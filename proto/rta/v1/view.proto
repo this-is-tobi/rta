@@ -70,6 +70,9 @@ message Text {
 message Pair {
   string key = 1;
   string value = 2;
+  // The name in KeyValue.numbers this line is the sentence of, "" for none
+  // (view.Pair.Figure). Held to a number's name on the way in.
+  string figure = 3;
 }
 
 // KeyValue is a flat set of labelled values.

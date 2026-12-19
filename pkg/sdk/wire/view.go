@@ -106,6 +106,15 @@ func wellFormedNumbers(in map[string]float64) map[string]float64 {
 	return out
 }
 
+// figureName is a line's figure as it may cross: the name of a number, or ""
+// for one outside a number's grammar (view.Pair.Figure).
+func figureName(s string) string {
+	if !numberName(s) {
+		return ""
+	}
+	return s
+}
+
 // maxNumberName bounds a number's name: the longest rta's own pages use is a
 // third of it.
 const maxNumberName = 64
@@ -225,7 +234,7 @@ func ViewToProto(v view.View) *rtav1.View {
 	case view.KeyValue:
 		return &rtav1.View{Kind: &rtav1.View_KeyValue{KeyValue: &rtav1.KeyValue{
 			Pairs: mapSlice(t.Pairs, func(p view.Pair) *rtav1.Pair {
-				return &rtav1.Pair{Key: p.Key, Value: p.Value}
+				return &rtav1.Pair{Key: p.Key, Value: p.Value, Figure: p.Figure}
 			}),
 			Redacted: t.Redacted,
 			Numbers:  t.Numbers,
@@ -297,7 +306,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 	case *rtav1.View_KeyValue:
 		return view.KeyValue{
 			Pairs: mapSlice(k.KeyValue.GetPairs(), func(p *rtav1.Pair) view.Pair {
-				return view.Pair{Key: p.GetKey(), Value: p.GetValue()}
+				return view.Pair{Key: p.GetKey(), Value: p.GetValue(), Figure: figureName(p.GetFigure())}
 			}),
 			Redacted: k.KeyValue.GetRedacted(),
 			Numbers:  wellFormedNumbers(k.KeyValue.GetNumbers()),

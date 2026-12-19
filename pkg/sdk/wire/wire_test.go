@@ -203,7 +203,7 @@ func everyViewType() map[string]view.View {
 		"text": view.Text{Body: "body", Markdown: true, Empty: "nothing changed",
 			Warnings: []view.Error{{Code: "x.twin", Message: "another name is drawn this way", Advisory: true}}},
 		"keyvalue": view.KeyValue{
-			Pairs:    []view.Pair{{Key: "k", Value: "v"}, {Key: "secret", Value: "s"}},
+			Pairs:    []view.Pair{{Key: "k", Value: "v", Figure: "keys"}, {Key: "secret", Value: "s"}},
 			Redacted: []string{"secret"},
 			Numbers:  map[string]float64{"keys": 16, "value_bytes": 2891},
 			Warnings: []view.Error{{Code: "x.partial", Message: "one field could not be read", Input: "key"}},

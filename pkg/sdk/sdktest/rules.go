@@ -217,6 +217,16 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 			}
 		}
 		checkValues(t, c, t2)
+	case view.KeyValue:
+		for _, p := range t2.Pairs {
+			// The page reads the same either way, which is why nothing else
+			// would say so: a figure naming no number is a line a dashboard
+			// never draws a trend for and a program never finds its number by.
+			if _, ok := t2.Numbers[p.Figure]; p.Figure != "" && !ok {
+				t.Errorf("sdktest: %s: %s line %q names figure %q, which is not one of the page's Numbers",
+					RuleViews, c.ID, p.Key, p.Figure)
+			}
+		}
 	case view.Chart:
 		if t2.Kind != view.ChartLine && t2.Kind != view.ChartBar {
 			t.Errorf("sdktest: %s: %s has chart kind %q, want %q or %q",
