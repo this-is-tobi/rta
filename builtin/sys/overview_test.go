@@ -347,23 +347,23 @@ func TestTheOverviewCarriesItsFiguresAsNumbers(t *testing.T) {
 	f.mem.pressure = pressureWarn
 	kv, _ := f.page()
 	for name, want := range map[string]float64{
-		"disk_percent":     40,
-		"disk_used_bytes":  200 * gib,
-		"disk_total_bytes": 500 * gib,
-		"mem_pressure":     1,
-		"mem_percent":      66.7,
-		"mem_used_bytes":   24 * gib,
-		"mem_total_bytes":  36 * gib,
-		"load_per_core":    4.41 / 14,
-		"load1":            4.41,
-		"load5":            4.48,
-		"load15":           4.73,
-		"cpu_percent":      20.1,
-		"cores":            14,
-		"swap_percent":     50,
-		"swap_used_bytes":  2 * gib,
-		"swap_total_bytes": 4 * gib,
-		"uptime_seconds":   (3*24*time.Hour + 4*time.Hour + 5*time.Minute).Seconds(),
+		"disk_percent":           40,
+		"disk_used_bytes":        200 * gib,
+		"disk_total_bytes":       500 * gib,
+		"mem_pressure":           1,
+		"mem_percent":            66.7,
+		"mem_used_bytes":         24 * gib,
+		"mem_total_bytes":        36 * gib,
+		"load5_per_core_percent": 4.48 / 14 * 100,
+		"load1":                  4.41,
+		"load5":                  4.48,
+		"load15":                 4.73,
+		"cpu_percent":            20.1,
+		"cores":                  14,
+		"swap_percent":           50,
+		"swap_used_bytes":        2 * gib,
+		"swap_total_bytes":       4 * gib,
+		"uptime_seconds":         (3*24*time.Hour + 4*time.Hour + 5*time.Minute).Seconds(),
 	} {
 		got, there := kv.Numbers[name]
 		if !there || math.Abs(got-want) > 1e-9 {
@@ -441,7 +441,7 @@ func TestTheLiveOverviewHasTheVerdictFirstAndAllItsRows(t *testing.T) {
 	if len(kv.Pairs) > 8 {
 		t.Errorf("%d rows, want at most eight", len(kv.Pairs))
 	}
-	if _, there := kv.Numbers["load_per_core"]; !there {
-		t.Errorf("no load_per_core in %v", kv.Numbers)
+	if _, there := kv.Numbers["load5_per_core_percent"]; !there {
+		t.Errorf("no load5_per_core_percent in %v", kv.Numbers)
 	}
 }

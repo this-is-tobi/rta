@@ -199,7 +199,7 @@ func (f overviewFacts) page() (view.KeyValue, bool) {
 var figures = map[string][]string{
 	"disk": {"disk_percent"},
 	"mem":  {"mem_percent"},
-	"load": {"load_per_core", "load1"},
+	"load": {"load5_per_core_percent", "load1"},
 	"cpu":  {"cpu_percent"},
 	"swap": {"swap_percent"},
 }
@@ -401,8 +401,12 @@ func (f overviewFacts) numbers() map[string]float64 {
 	}
 	if f.load.err == nil {
 		n["load1"], n["load5"], n["load15"] = f.load.load1, f.load.load5, f.load.load15
+		// The five-minute load per core the load line prints (loadRow), and
+		// not the one-minute one it carried before, which no line said: the
+		// trend a tile draws beside the line, and a script reading the
+		// line's figure, read what the line reads.
 		if f.cores > 0 {
-			n["load_per_core"] = f.load.load1 / float64(f.cores)
+			n["load5_per_core_percent"] = f.load.load5 / float64(f.cores) * 100
 		}
 	}
 	if f.cpu.err == nil {
