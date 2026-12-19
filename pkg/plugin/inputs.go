@@ -688,26 +688,24 @@ func (c Capability) ErrorInput(verr *view.Error) (Field, bool) {
 // wrote, and no surface acts on one, so what a reader is told of it is held to
 // what a reader is told of an error.
 func (c Capability) HeldWarnings(v view.View, keep func(Field) bool) view.View {
-	switch t := v.(type) {
-	case view.Table:
-		t.Warnings = c.heldWarnings(t.Warnings, keep)
-		return t
-	case view.Sections:
-		t.Warnings = c.heldWarnings(t.Warnings, keep)
-		if len(t.Items) > 0 {
-			items := make([]view.Section, len(t.Items))
-			for i, s := range t.Items {
-				s.View = c.HeldWarnings(s.View, keep)
-				items[i] = s
-			}
-			t.Items = items
+	if page, ok := v.(view.Sections); ok && len(page.Items) > 0 {
+		items := make([]view.Section, len(page.Items))
+		for i, s := range page.Items {
+			s.View = c.HeldWarnings(s.View, keep)
+			items[i] = s
 		}
-		return t
+		page.Items = items
+		v = page
+	}
+	if held, changed := c.heldWarnings(view.WarningsOf(v), keep); changed {
+		return view.WithWarnings(v, held)
 	}
 	return v
 }
 
-func (c Capability) heldWarnings(ws []view.Error, keep func(Field) bool) []view.Error {
+// heldWarnings is ws with each input c does not let a reader be told cleared,
+// and whether any was: a copy when one was, and ws itself when none.
+func (c Capability) heldWarnings(ws []view.Error, keep func(Field) bool) ([]view.Error, bool) {
 	var out []view.Error
 	for i, w := range ws {
 		if w.Input == "" {
@@ -722,9 +720,9 @@ func (c Capability) heldWarnings(ws []view.Error, keep func(Field) bool) []view.
 		out[i].Input = ""
 	}
 	if out == nil {
-		return ws
+		return ws, false
 	}
-	return out
+	return out, true
 }
 
 // CheckRequired reports the first input a request must carry and does not —

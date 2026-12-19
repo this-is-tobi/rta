@@ -103,16 +103,18 @@ func mapStrings(v View, f, next func(string) string) (View, bool) {
 	switch t := v.(type) {
 	case Text:
 		body, empty := f(t.Body), f(t.Empty)
-		if body != t.Body || empty != t.Empty {
-			t.Body, t.Empty = body, empty
+		warns, wc := mapErrors(t.Warnings, f)
+		if body != t.Body || empty != t.Empty || wc {
+			t.Body, t.Empty, t.Warnings = body, empty, warns
 			return t, true
 		}
 	case KeyValue:
 		pairs, pc := mapPairs(t.Pairs, f)
 		red, rc := mapNames(t.Redacted, f)
 		numbers, nc := mapNumbers(t.Numbers, f)
-		if pc || rc || nc {
-			t.Pairs, t.Redacted, t.Numbers = pairs, red, numbers
+		warns, wc := mapErrors(t.Warnings, f)
+		if pc || rc || nc || wc {
+			t.Pairs, t.Redacted, t.Numbers, t.Warnings = pairs, red, numbers, warns
 			return t, true
 		}
 	case Table:
@@ -147,14 +149,16 @@ func mapStrings(v View, f, next func(string) string) (View, bool) {
 	case Chart:
 		series, sc := mapSeries(t.Series, f)
 		unit := f(t.Unit)
-		if sc || unit != t.Unit {
-			t.Series, t.Unit = series, unit
+		warns, wc := mapErrors(t.Warnings, f)
+		if sc || wc || unit != t.Unit {
+			t.Series, t.Unit, t.Warnings = series, unit, warns
 			return t, true
 		}
 	case Tree:
 		roots, rc := mapNodes(t.Roots, f)
-		if empty := f(t.Empty); rc || empty != t.Empty {
-			t.Roots, t.Empty = roots, empty
+		warns, wc := mapErrors(t.Warnings, f)
+		if empty := f(t.Empty); rc || wc || empty != t.Empty {
+			t.Roots, t.Empty, t.Warnings = roots, empty, warns
 			return t, true
 		}
 	case Sections:

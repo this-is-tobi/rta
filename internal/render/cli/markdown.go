@@ -45,13 +45,21 @@ func markdownView(b *strings.Builder, v view.View, level int) {
 		markdownPairs(b, t)
 	case view.Table:
 		markdownTable(b, t)
+		return // after its footer
 	case view.Tree:
+		// Its cuts, said under it: the marker a branch ends in is a line for
+		// the screen, and a report says what was left out under the tree, as
+		// a table's does, and not as an entry pasted into a ticket.
+		t = t.WithoutCuts()
 		markdownTree(b, t)
+		v = t
 	case view.Chart:
 		markdownChart(b, t)
 	case view.Sections:
 		markdownSections(b, t, level)
+		return // after the sections, which carry their own
 	}
+	markdownWarnings(b, view.WarningsOf(v))
 }
 
 // Both kinds of Text go out verbatim. A Markdown body already is markdown, and
@@ -213,10 +221,6 @@ func markdownTree(b *strings.Builder, t view.Tree) {
 		markdownEmpty(b, t.Empty)
 		return
 	}
-	// The marker a branch ends in is a line for the screen; a report says what
-	// was left out under the tree, as a table's does, and not as an entry
-	// pasted into a ticket.
-	t, cuts := t.WithoutCuts()
 	b.WriteString("\n")
 	var walk func(nodes []view.Node, depth int)
 	walk = func(nodes []view.Node, depth int) {
@@ -230,7 +234,6 @@ func markdownTree(b *strings.Builder, t view.Tree) {
 		}
 	}
 	walk(t.Roots, 0)
-	markdownWarnings(b, cuts)
 }
 
 // Markdown has no chart, and pretending otherwise with block characters would

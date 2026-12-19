@@ -61,6 +61,9 @@ message Text {
   // kind: a host draws it on a screen and in a report, and never encodes it
   // into json, yaml, csv or an MCP result — see Table.empty.
   string empty = 3;
+  // What a reader should know beside the text — see Table.warnings. Never
+  // part of body, which is what a pipe writes to a file.
+  repeated Error warnings = 4;
 }
 
 // Pair is one labelled value.
@@ -82,6 +85,9 @@ message KeyValue {
   // and one whose name is not a lower-case letter followed by lower-case
   // letters, digits and underscores, at most 64 bytes.
   map<string, double> numbers = 3;
+  // What the page could not read, or what a reader should know about a page
+  // that is whole — see Table.warnings.
+  repeated Error warnings = 4;
 }
 
 // ColumnKind is a semantic hint for formatting and alignment. It never
@@ -197,6 +203,9 @@ message Chart {
   // the series share one axis — see pkg/view for what the per-series version
   // silently got wrong.
   double max = 4;
+  // What the chart could not plot, or what a reader should know about one
+  // that is whole — see Table.warnings.
+  repeated Error warnings = 5;
 }
 
 message Node {
@@ -210,6 +219,9 @@ message Tree {
   // What a person is told in place of a tree with no roots — see
   // Table.empty.
   string empty = 2;
+  // What the walk could not cover, or what a reader should know about a
+  // tree that is whole — see Table.warnings.
+  repeated Error warnings = 3;
 }
 
 // Section is one titled part of a composite view.

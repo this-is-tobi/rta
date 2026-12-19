@@ -51,6 +51,34 @@ func TestAWarningsInputIsHeldToTheDeclaration(t *testing.T) {
 	}
 }
 
+// Every kind of answer carries warnings now, and each is held the way a table's
+// is: a record's page that named a Local input in a warning handed an agent the
+// name of an argument it is not offered.
+func TestAWarningOnAnyKindOfAnswerIsHeldToTheDeclaration(t *testing.T) {
+	c := Capability{ID: "demo.item.show", Inputs: []Field{
+		{Name: "name", Type: String},
+		{Name: "passphrase", Type: Secret, Local: true},
+	}}
+	ws := []view.Error{{Code: "demo.a", Input: "name"}, {Code: "demo.b", Input: "passphrase"}}
+	for _, v := range []view.View{
+		view.Text{Warnings: ws}, view.KeyValue{Warnings: ws}, view.Tree{Warnings: ws}, view.Chart{Warnings: ws},
+	} {
+		page := view.Sections{Items: []view.Section{{Title: "part", View: v}}}
+		for _, got := range []view.View{
+			c.HeldWarnings(v, func(f Field) bool { return !f.Local }),
+			c.HeldWarnings(page, func(f Field) bool { return !f.Local }).(view.Sections).Items[0].View,
+		} {
+			held := view.WarningsOf(got)
+			if view.TypeOf(got) != view.TypeOf(v) || len(held) != 2 || held[0].Input != "name" || held[1].Input != "" {
+				t.Errorf("%s held as %#v, want the Local input cleared and the other kept", view.TypeOf(v), got)
+			}
+		}
+	}
+	if ws[1].Input != "passphrase" {
+		t.Error("holding the warnings changed the slice the answers were given")
+	}
+}
+
 // A section a sibling could not produce is a warning of the page, and the input
 // the sibling's refusal named is one of the sibling's call: the page takes none.
 func TestASiblingsRefusalOnAPageNamesNoInput(t *testing.T) {

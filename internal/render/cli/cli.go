@@ -296,7 +296,7 @@ func renderCSV(w io.Writer, v view.View, opts Options) error {
 	// the other formats all carry Warnings, and a table missing what its
 	// credential may not see is otherwise the whole of a smaller one.
 	for _, e := range t.Warnings {
-		csvNote(opts.Notes, e.Code+" "+e.Message)
+		csvNote(opts.Notes, warningNote(e, glyphsFor(opts.ASCII)))
 	}
 	return nil
 }
@@ -340,9 +340,9 @@ func csvTable(v view.View) (view.Table, error) {
 		for i, p := range t.Pairs {
 			rows[i] = []string{p.Key, p.Value}
 		}
-		return view.Table{Columns: []view.Column{{Name: "key"}, {Name: "value"}}, Rows: rows}, nil
+		return view.Table{Columns: []view.Column{{Name: "key"}, {Name: "value"}}, Rows: rows, Warnings: t.Warnings}, nil
 	case view.Text:
-		out := view.Table{Columns: []view.Column{{Name: "text"}}}
+		out := view.Table{Columns: []view.Column{{Name: "text"}}, Warnings: t.Warnings}
 		// The test pretty output uses for "nothing here": see holdsNothing.
 		if strings.TrimRight(t.Body, "\n") != "" {
 			out.Rows = [][]string{{t.Body}}
@@ -369,17 +369,20 @@ func csvTable(v view.View) (view.Table, error) {
 // which a script that skips the header and acts on each row read as one
 // result — about a store with nothing in it, or a patch with nothing to
 // apply. A chart's kind and unit say how to draw series it does not have,
-// and are no more a result than a table's column names are. A page with no
-// sections is not empty while it carries warnings: what it could not
-// produce is then all it has to say.
+// and are no more a result than a table's column names are. None of them is
+// empty while it carries warnings: what it could not produce, or what a
+// person should know about the nothing it found, is then all it has to say.
 func holdsNothing(v view.View) bool {
+	if len(view.WarningsOf(v)) > 0 {
+		return false
+	}
 	switch t := v.(type) {
 	case view.Tree:
 		return len(t.Roots) == 0
 	case view.Chart:
 		return len(t.Series) == 0
 	case view.Sections:
-		return len(t.Items) == 0 && len(t.Warnings) == 0
+		return len(t.Items) == 0
 	}
 	return false
 }
@@ -484,29 +487,20 @@ func renderPretty(w io.Writer, v view.View, opts Options) error {
 	st.fill = opts.Fill
 	st.screen = opts.Screen
 	st.glyphs = glyphsFor(opts.ASCII)
-	switch t := view.Redact(v).(type) {
+	v = view.Redact(v)
+	var err error
+	switch t := v.(type) {
 	case view.Text:
-		body := strings.TrimRight(t.Body, "\n")
-		if body == "" {
-			// Nothing, not a blank line: an empty text is an answer with
-			// nothing in it, and `rta git diff > x.patch` on a clean tree is
-			// owed an empty file. What a screen is told instead is the
-			// sentence beside it (view.Text.Empty).
-			return drawEmpty(w, t.Empty, st)
-		}
-		if t.Markdown {
-			return prettyMarkdown(w, t.Body, st)
-		}
-		_, err := fmt.Fprintln(w, wrap(body, st.width, ""))
-		return err
+		return prettyText(w, t, st, opts.Notes)
 	case view.KeyValue:
-		return prettyKeyValue(w, t, st)
+		err = prettyKeyValue(w, t, st)
 	case view.Table:
+		// The footer draws them, under the count and the cursor.
 		return prettyTable(w, t, st, opts.Highlight.at("").Row, opts.Sorted.at(""))
 	case view.Tree:
-		return prettyTree(w, t, st)
+		err = prettyTree(w, t, st)
 	case view.Chart:
-		return prettyChart(w, t, st)
+		err = prettyChart(w, t, st)
 	case view.Sections:
 		return prettySections(w, t, st, opts)
 	case *view.Error:
@@ -514,6 +508,74 @@ func renderPretty(w io.Writer, v view.View, opts Options) error {
 	default:
 		return fmt.Errorf("no pretty renderer for view %q", view.TypeOf(v))
 	}
+	if err != nil {
+		return err
+	}
+	// Directly under the answer, the way a table's sit under its footer: the
+	// pairs, the branches and the bars each end in a shape of their own.
+	return prettyWarnings(w, view.WarningsOf(v), st)
+}
+
+// prettyText draws a text's body, and its warnings where they cannot end up in
+// what the body is written into.
+//
+// A text is the shape whose body is most often the data itself — a patch, an
+// object's content, a stored value — which a pipe is waiting on byte for byte,
+// and a warning written under it is written into the file: `rta git diff >
+// x.patch` would no longer apply. So on a screen the warnings follow the body,
+// parted from it by a blank line the way a page's are parted from its
+// sections, since prose has no border to end it; off a screen they go to the
+// notes stream, marked "#" as the notes of a value piped alone are
+// (PrintPrimary). A host with no notes stream has nowhere to put them that is
+// not the file.
+func prettyText(w io.Writer, t view.Text, st styles, notes io.Writer) error {
+	body := strings.TrimRight(t.Body, "\n")
+	switch {
+	case body == "":
+		// Nothing, not a blank line: an empty text is an answer with
+		// nothing in it, and `rta git diff > x.patch` on a clean tree is
+		// owed an empty file. What a screen is told instead is the
+		// sentence beside it (view.Text.Empty).
+		if err := drawEmpty(w, t.Empty, st); err != nil {
+			return err
+		}
+	case t.Markdown:
+		if err := prettyMarkdown(w, t.Body, st); err != nil {
+			return err
+		}
+	default:
+		if _, err := fmt.Fprintln(w, wrap(body, st.width, "")); err != nil {
+			return err
+		}
+	}
+	if len(t.Warnings) == 0 {
+		return nil
+	}
+	if !st.screen {
+		if notes != nil {
+			for _, e := range t.Warnings {
+				csvNote(notes, warningNote(e, st.glyphs))
+			}
+		}
+		return nil
+	}
+	if body != "" || t.Empty != "" {
+		if _, err := fmt.Fprintln(w); err != nil {
+			return err
+		}
+	}
+	return prettyWarnings(w, t.Warnings, st)
+}
+
+// warningNote is a warning as the notes stream says it: its code, its message,
+// and its hint, which is the part a warning about a call says what to call
+// instead with, and was left out of every note once.
+func warningNote(e view.Error, g glyphs) string {
+	note := e.Code + " " + e.Message
+	if e.Hint != "" {
+		note += g.dash + e.Hint
+	}
+	return note
 }
 
 // prettySections renders a composite view: each section gets an accented

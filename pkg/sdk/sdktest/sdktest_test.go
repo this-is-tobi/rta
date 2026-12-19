@@ -72,7 +72,8 @@ func TestACorrectPluginPassesEveryRule(t *testing.T) {
 // An error names the input it is about by a name the capability declares, or
 // a host acts on nothing: the form does not reopen and an agent is not told.
 // One naming an input that is not there points at a box that is not there. A
-// warning crosses the wire as an error does, and is held to the same rule.
+// warning crosses the wire as an error does, and is held to the same rule,
+// whichever kind of answer it sits beside.
 func TestAnErrorNamingAnInputItDoesNotDeclareIsRejected(t *testing.T) {
 	refused := func(name string) (view.View, error) {
 		return nil, view.Errorf("demo.item.unknown", "no such item").WithInput(name)
@@ -80,6 +81,11 @@ func TestAnErrorNamingAnInputItDoesNotDeclareIsRejected(t *testing.T) {
 	warned := func(name string) (view.View, error) {
 		return view.Table{Columns: []view.Column{{Name: "name"}}, Warnings: []view.Error{
 			{Code: "demo.item.partial", Message: "one page was not read", Input: name},
+		}}, nil
+	}
+	warnedValue := func(name string) (view.View, error) {
+		return view.KeyValue{Pairs: []view.Pair{{Key: "name", Value: "x"}}, Warnings: []view.Error{
+			{Code: "demo.item.look.alike", Message: "another item is drawn the same", Input: name, Advisory: true},
 		}}, nil
 	}
 	check := func(run func(string) (view.View, error), name string) *recorder {
@@ -90,7 +96,9 @@ func TestAnErrorNamingAnInputItDoesNotDeclareIsRejected(t *testing.T) {
 		checkViews(rec, drive(rec, p, noConfig(), t.TempDir(), nil), noConfig())
 		return rec
 	}
-	for what, run := range map[string]func(string) (view.View, error){"an error": refused, "a warning": warned} {
+	for what, run := range map[string]func(string) (view.View, error){
+		"an error": refused, "a warning": warned, "a value's warning": warnedValue,
+	} {
 		if rec := check(run, "item"); !strings.Contains(rec.errText(), `"item", which it does not declare`) {
 			t.Errorf("%s naming an undeclared input was accepted: %q", what, rec.errText())
 		}

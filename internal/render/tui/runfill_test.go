@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -137,7 +138,7 @@ func TestALiveRefreshWhoseCredentialCannotBeFetchedKeepsItsRows(t *testing.T) {
 	genBefore := m.tickGen
 	next, cmd := m.Update(answer)
 	got := next.(Model)
-	if got.mode != modeResult || got.result.err != nil || got.result.view != shown {
+	if got.mode != modeResult || got.result.err != nil || !reflect.DeepEqual(got.result.view, view.View(shown)) {
 		t.Errorf("mode %v, error %v: the refusal replaced the rows on screen", got.mode, got.result.err)
 	}
 	if got.flashBad == "" || got.flashBad != answer.err.Message {

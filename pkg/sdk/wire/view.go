@@ -220,7 +220,7 @@ func ViewToProto(v view.View) *rtav1.View {
 		return &rtav1.View{}
 	case view.Text:
 		return &rtav1.View{Kind: &rtav1.View_Text{Text: &rtav1.Text{
-			Body: t.Body, Markdown: t.Markdown, Empty: t.Empty,
+			Body: t.Body, Markdown: t.Markdown, Empty: t.Empty, Warnings: warningsToProto(t.Warnings),
 		}}}
 	case view.KeyValue:
 		return &rtav1.View{Kind: &rtav1.View_KeyValue{KeyValue: &rtav1.KeyValue{
@@ -229,6 +229,7 @@ func ViewToProto(v view.View) *rtav1.View {
 			}),
 			Redacted: t.Redacted,
 			Numbers:  t.Numbers,
+			Warnings: warningsToProto(t.Warnings),
 		}}}
 	case view.Table:
 		tbl := &rtav1.Table{
@@ -239,10 +240,8 @@ func ViewToProto(v view.View) *rtav1.View {
 			Total:    int32Of(t.Total),
 			Redacted: t.Redacted,
 			Tail:     t.Tail,
-			Warnings: mapSlice(t.Warnings, func(w view.Error) *rtav1.Error {
-				return ErrorToProto(&w)
-			}),
-			Empty: t.Empty,
+			Warnings: warningsToProto(t.Warnings),
+			Empty:    t.Empty,
 		}
 		if t.Page != nil {
 			tbl.Page = &rtav1.Cursor{Next: t.Page.Next, Input: t.Page.Input}
@@ -250,7 +249,7 @@ func ViewToProto(v view.View) *rtav1.View {
 		return &rtav1.View{Kind: &rtav1.View_Table{Table: tbl}}
 	case view.Tree:
 		return &rtav1.View{Kind: &rtav1.View_Tree{Tree: &rtav1.Tree{
-			Roots: nodesToProto(t.Roots), Empty: t.Empty,
+			Roots: nodesToProto(t.Roots), Empty: t.Empty, Warnings: warningsToProto(t.Warnings),
 		}}}
 	case view.Chart:
 		return &rtav1.View{Kind: &rtav1.View_Chart{Chart: &rtav1.Chart{
@@ -259,16 +258,15 @@ func ViewToProto(v view.View) *rtav1.View {
 				return &rtav1.Series{Name: s.Name, Points: s.Points}
 			}),
 			Unit: t.Unit, Max: t.Max,
+			Warnings: warningsToProto(t.Warnings),
 		}}}
 	case view.Sections:
 		return &rtav1.View{Kind: &rtav1.View_Sections{Sections: &rtav1.Sections{
 			Items: mapSlice(t.Items, func(s view.Section) *rtav1.Section {
 				return &rtav1.Section{Id: s.ID, Title: s.Title, View: ViewToProto(s.View)}
 			}),
-			Warnings: mapSlice(t.Warnings, func(w view.Error) *rtav1.Error {
-				return ErrorToProto(&w)
-			}),
-			Empty: t.Empty,
+			Warnings: warningsToProto(t.Warnings),
+			Empty:    t.Empty,
 		}}}
 	case *view.Error:
 		return &rtav1.View{Kind: &rtav1.View_Error{Error: ErrorToProto(t)}}
@@ -294,7 +292,8 @@ func ViewFromProto(v *rtav1.View) view.View {
 	}
 	switch k := v.Kind.(type) {
 	case *rtav1.View_Text:
-		return view.Text{Body: k.Text.GetBody(), Markdown: k.Text.GetMarkdown(), Empty: k.Text.GetEmpty()}
+		return view.Text{Body: k.Text.GetBody(), Markdown: k.Text.GetMarkdown(), Empty: k.Text.GetEmpty(),
+			Warnings: warningsFromProto(k.Text.GetWarnings())}
 	case *rtav1.View_KeyValue:
 		return view.KeyValue{
 			Pairs: mapSlice(k.KeyValue.GetPairs(), func(p *rtav1.Pair) view.Pair {
@@ -302,6 +301,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 			}),
 			Redacted: k.KeyValue.GetRedacted(),
 			Numbers:  wellFormedNumbers(k.KeyValue.GetNumbers()),
+			Warnings: warningsFromProto(k.KeyValue.GetWarnings()),
 		}
 	case *rtav1.View_Table:
 		t := view.Table{
@@ -314,17 +314,8 @@ func ViewFromProto(v *rtav1.View) view.View {
 			Total:    int(k.Table.GetTotal()),
 			Redacted: k.Table.GetRedacted(),
 			Tail:     k.Table.GetTail(),
-			Warnings: mapSlice(k.Table.GetWarnings(), func(w *rtav1.Error) view.Error {
-				// Guarded the way Sections' warnings are, and for the same
-				// reason: unreachable from the wire, but an embedder can
-				// construct a nil element by hand and a deref would take the
-				// host down with it.
-				if e := ErrorFromProto(w); e != nil {
-					return *e
-				}
-				return view.Error{}
-			}),
-			Empty: k.Table.GetEmpty(),
+			Warnings: warningsFromProto(k.Table.GetWarnings()),
+			Empty:    k.Table.GetEmpty(),
 		}
 		if p := k.Table.GetPage(); p != nil {
 			t.Page = &view.Cursor{Next: p.GetNext(), Input: p.GetInput()}
@@ -332,37 +323,49 @@ func ViewFromProto(v *rtav1.View) view.View {
 		t.Values = valuesFromProto(t.Columns, k.Table.GetRows())
 		return t
 	case *rtav1.View_Tree:
-		return view.Tree{Roots: nodesFromProto(k.Tree.GetRoots()), Empty: k.Tree.GetEmpty()}
+		return view.Tree{Roots: nodesFromProto(k.Tree.GetRoots()), Empty: k.Tree.GetEmpty(),
+			Warnings: warningsFromProto(k.Tree.GetWarnings())}
 	case *rtav1.View_Chart:
 		return view.Chart{
 			Kind: chartKindFromProto(k.Chart.GetKind()),
 			Series: mapSlice(k.Chart.GetSeries(), func(s *rtav1.Series) view.Series {
 				return view.Series{Name: s.GetName(), Points: s.GetPoints()}
 			}),
-			Unit: k.Chart.GetUnit(),
-			Max:  k.Chart.GetMax(),
+			Unit:     k.Chart.GetUnit(),
+			Max:      k.Chart.GetMax(),
+			Warnings: warningsFromProto(k.Chart.GetWarnings()),
 		}
 	case *rtav1.View_Sections:
 		return view.Sections{
 			Items: mapSlice(k.Sections.GetItems(), func(s *rtav1.Section) view.Section {
 				return view.Section{ID: s.GetId(), Title: s.GetTitle(), View: ViewFromProto(s.GetView())}
 			}),
-			Warnings: mapSlice(k.Sections.GetWarnings(), func(w *rtav1.Error) view.Error {
-				// Not reachable from the wire — proto.Unmarshal turns a nil
-				// element into an empty message, verified — but this is a
-				// public package, and a nil deref here would take the host
-				// down over a value an embedder can construct by hand.
-				if e := ErrorFromProto(w); e != nil {
-					return *e
-				}
-				return view.Error{}
-			}),
-			Empty: k.Sections.GetEmpty(),
+			Warnings: warningsFromProto(k.Sections.GetWarnings()),
+			Empty:    k.Sections.GetEmpty(),
 		}
 	case *rtav1.View_Error:
 		return ErrorFromProto(k.Error)
 	}
 	return nil
+}
+
+func warningsToProto(in []view.Error) []*rtav1.Error {
+	return mapSlice(in, func(w view.Error) *rtav1.Error { return ErrorToProto(&w) })
+}
+
+// warningsFromProto decodes the warnings any kind of view carries.
+//
+// A nil element is not reachable from the wire — proto.Unmarshal turns one
+// into an empty message, verified — but this is a public package, and a nil
+// deref here would take the host down over a value an embedder can construct
+// by hand, so one decodes to an empty warning.
+func warningsFromProto(in []*rtav1.Error) []view.Error {
+	return mapSlice(in, func(w *rtav1.Error) view.Error {
+		if e := ErrorFromProto(w); e != nil {
+			return *e
+		}
+		return view.Error{}
+	})
 }
 
 func nodesFromProto(in []*rtav1.Node) []view.Node {
