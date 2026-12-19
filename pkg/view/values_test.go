@@ -363,7 +363,7 @@ func TestMapStringsDropsAValueItWouldChange(t *testing.T) {
 	if len(got.Values) != 2 || len(got.Values[0]) != 1 || len(got.Values[1]) != 1 {
 		t.Fatalf("the names' values after the walk: %q", got.Values)
 	}
-	if got.Values[0][0] != "" || got.Rows[0][0] != `"a\x1bb"` {
+	if got.Values[0][0] != "" || got.Rows[0][0] != `"a\u001bb"` {
 		t.Errorf("a name holding ESC reads %q valued %q after the walk, want its drawing and no value", got.Rows[0][0], got.Values[0][0])
 	}
 	if got.Values[1][0] != "ok" {

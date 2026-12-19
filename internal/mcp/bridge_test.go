@@ -2282,7 +2282,7 @@ func TestRefusedArtifactsAreReportedAtServerStartup(t *testing.T) {
 		if strings.ContainsAny(got, "\x1b\a\u3164") {
 			t.Errorf("problem = %q, writes the name's hidden characters as they are", got)
 		}
-		listed := `"weather\x1b]0;owned\a\u3164"`
+		listed := `"weather\u001b]0;owned\u0007\u3164"`
 		if n := strings.Count(got, listed); n != 2 {
 			t.Errorf("problem = %q, names %s %d times, want both mentions", got, listed, n)
 		}

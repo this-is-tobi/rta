@@ -86,7 +86,7 @@ func TestAnUntrustedFileNameReachesTheNoticeQuotedAndNotActedOn(t *testing.T) {
 	if strings.ContainsAny(got, "\x1b\a") {
 		t.Errorf("the notice wrote a file name's control characters to the terminal: %q", got)
 	}
-	for _, want := range []string{`"weather\x1b]0;owned\a"`, `"kv\x1b]52;c;aGk=\a"`} {
+	for _, want := range []string{`"weather\u001b]0;owned\u0007"`, `"kv\u001b]52;c;aGk=\u0007"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the notice does not show the name as %s: %q", want, got)
 		}

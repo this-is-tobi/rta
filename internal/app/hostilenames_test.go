@@ -3,9 +3,10 @@ package app
 import (
 	"encoding/json"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 )
 
 // A profile or a view is named by a key in a config file, and a config file can
@@ -94,7 +95,7 @@ func TestAListingHandsAProgramEachNameAsItIs(t *testing.T) {
 		if doc.Columns[col].Kind != "name" {
 			t.Errorf("%v: the %s column is %q, want names", c.args, c.column, doc.Columns[col].Kind)
 		}
-		drawn := strconv.Quote(c.name)
+		drawn := glyph.Name(c.name)
 		found := false
 		for i, r := range doc.Rows {
 			if col >= len(r) || r[col] != drawn {

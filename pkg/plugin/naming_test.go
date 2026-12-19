@@ -1,15 +1,19 @@
 package plugin
 
 import (
+	"encoding/json"
+	"fmt"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/spf13/pflag"
 
 	"github.com/this-is-tobi/rta/internal/boxlist"
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 )
 
 // One capability and one input, spelled the way each surface's reader finds
@@ -138,7 +142,7 @@ func TestAWholeCallIsSpelledTheWayItsSurfaceMakesIt(t *testing.T) {
 func TestABoxValueSpellsACharacterAReaderDoesNotSeeByItsCodePoint(t *testing.T) {
 	for _, r := range []rune{0x3164, 0x115f, 0xffa0, 0x2800, 0x1d159, 0x16fe4, 0xfe0f, 0xe0100, 0x034f, 0xad, 0xa0, 0x202e} {
 		got := SurfaceTUI.Call("kv.get", Arg{Name: "key", Value: "prod/db" + string(r)})
-		want := `kv.get key="prod/db` + strings.Trim(strconv.QuoteRuneToASCII(r), "'") + `"`
+		want := `kv.get key="prod/db` + codePoint(r) + `"`
 		if got != want {
 			t.Errorf("a value ending in U+%04X in the TUI = %s, want %s", r, got, want)
 		}
@@ -149,8 +153,8 @@ func TestABoxValueSpellsACharacterAReaderDoesNotSeeByItsCodePoint(t *testing.T) 
 	if want := `kv.get key="a b\xff\"\\"`; bad != want {
 		t.Errorf("a value with a byte that is not UTF-8 in the TUI = %s, want %s", bad, want)
 	}
-	if v, err := strconv.Unquote(strings.TrimPrefix(bad, "kv.get key=")); err != nil || v != "a b\xff\"\\" {
-		t.Errorf("the quoted value reads back as %q (%v)", v, err)
+	if v, ok := glyph.Unquote(strings.TrimPrefix(bad, "kv.get key=")); !ok || v != "a b\xff\"\\" {
+		t.Errorf("the quoted value reads back as %q (%v)", v, ok)
 	}
 	// A character a reader sees as itself stays as it is, however far from
 	// ASCII: an accented letter, an ideograph, an emoji.
@@ -158,6 +162,52 @@ func TestABoxValueSpellsACharacterAReaderDoesNotSeeByItsCodePoint(t *testing.T) 
 		if got, want := SurfaceTUI.Call("kv.get", Arg{Name: "key", Value: s}), "kv.get key="+s; got != want {
 			t.Errorf("a plain value in the TUI = %s, want %s", got, want)
 		}
+	}
+}
+
+// codePoint is r as JSON escapes it, which is how Quote names a character a
+// reader does not see: \u and four hex digits, and past U+FFFF the two of
+// its surrogate pair.
+func codePoint(r rune) string {
+	if r > 0xffff {
+		hi, lo := utf16.EncodeRune(r)
+		return fmt.Sprintf(`\u%04x\u%04x`, hi, lo)
+	}
+	return fmt.Sprintf(`\u%04x`, r)
+}
+
+// A call spelled for an agent reaches it whole. Every string an agent is sent
+// is cleaned of what a person reviewing it would not see, and encoding/json
+// wrote a bidi control, a zero-width space and DEL as they are, so the call
+// a hint spelled on a key holding one arrived as the call on the key without
+// it. Each is written as its code point instead, which cleaning leaves, and
+// the arguments are still the JSON of the value.
+func TestAnMCPCallSpellsEveryStringSoItReachesTheAgentWhole(t *testing.T) {
+	for _, key := range []string{
+		"a" + string(rune(0x202e)) + "b", "zw" + string(rune(0x200b)), "del\x7f", "tag" + string(rune(0xe0041)),
+		"esc\x1b[31m", "line\nbreak", "plain", "caf\u00e9", "<file>",
+	} {
+		got := SurfaceMCP.Call("kv.get", Arg{Name: "key", Value: key, Positional: true})
+		args, ok := strings.CutPrefix(got, "kv_get ")
+		if !ok {
+			t.Fatalf("the call on %q is %s, not kv_get with arguments", key, got)
+		}
+		if strings.ContainsFunc(args, func(r rune) bool { return !glyph.Seen(r) }) {
+			t.Errorf("the call on %q is %s, which keeps a character cleaning drops", key, got)
+		}
+		var back map[string]string
+		if err := json.Unmarshal([]byte(args), &back); err != nil || back["key"] != key {
+			t.Errorf("the call on %q is %s, whose arguments read back as %q (%v)", key, got, back["key"], err)
+		}
+		list := SurfaceMCP.Call("kv.env", Arg{Name: "key", Value: []string{key, "other"}, Positional: true})
+		var keys map[string][]string
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(list, "kv_env ")), &keys); err != nil ||
+			!slices.Equal(keys["key"], []string{key, "other"}) {
+			t.Errorf("the list call on %q is %s, which reads back as %q (%v)", key, list, keys["key"], err)
+		}
+	}
+	if got, want := SurfaceMCP.InputTo("key", "a"+string(rune(0x202e))+"b"), `the "key" argument set to "a`+codePoint(0x202e)+`b"`; got != want {
+		t.Errorf("an input over MCP = %s, want %s", got, want)
 	}
 }
 

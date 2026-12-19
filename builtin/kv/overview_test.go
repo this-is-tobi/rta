@@ -606,7 +606,7 @@ func TestTheFoldersTableValuesEachFolderAsItIs(t *testing.T) {
 	if tbl.Columns[0].Kind != view.KindName {
 		t.Errorf("the Folder column is %q, want names", tbl.Columns[0].Kind)
 	}
-	if got := tbl.Value(0, 0); got != "pro\x1bd/" || tbl.Rows[0][0] != `"pro\x1bd/"` {
+	if got := tbl.Value(0, 0); got != "pro\x1bd/" || tbl.Rows[0][0] != `"pro\u001bd/"` {
 		t.Errorf("the folder reads %q valued %q, want it drawn quoted and valued as it is", tbl.Rows[0][0], got)
 	}
 	if last := len(tbl.Rows) - 1; tbl.Rows[last][0] != noFolder || tbl.Value(last, 0) != "" {

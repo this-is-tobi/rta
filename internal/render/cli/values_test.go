@@ -68,7 +68,7 @@ func TestANameIsWrittenAsDrawnInCSVAndAsItselfInJSON(t *testing.T) {
 	tbl.Add(view.Name("a\x1bb"))
 	tbl.Add(view.Name("a b"))
 	tbl.Add(view.Name(" padded "))
-	if got, want := render(t, tbl, CSV), "Key\n\"\"\"a\\x1bb\"\"\"\na b\n\"\"\" padded \"\"\"\n"; got != want {
+	if got, want := render(t, tbl, CSV), "Key\n\"\"\"a\\u001bb\"\"\"\na b\n\"\"\" padded \"\"\"\n"; got != want {
 		t.Errorf("csv:\n%q\nwant:\n%q", got, want)
 	}
 	var doc struct {

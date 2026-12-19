@@ -25,7 +25,7 @@ const (
 // own and stays as it is.
 var folderNames = map[string]string{
 	"fnl\nforged-folder/inner": `"fnl\nforged-folder/"`,
-	"prod" + escape + "[0m/x":  `"prod\x1b[0m/"`,
+	"prod" + escape + "[0m/x":  `"prod\u001b[0m/"`,
 	rightToLeft + "evil/x":     `"\u202eevil/"`,
 	"Spaced Folder/key":        "Spaced Folder/",
 	"prod/db/password":         "prod/",

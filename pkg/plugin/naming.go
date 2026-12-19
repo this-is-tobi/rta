@@ -227,16 +227,30 @@ func readsAsFlag(word string) bool { return len(word) > 1 && word[0] == '-' }
 // that is not JSON, so no agent can send it as it stands and take it for
 // the value. A list holding one is spelled element by element, so the
 // others still read as themselves.
+//
+// **A string is spelled by glyph.Quote, not by encoding/json.** Every string
+// an agent is sent is cleaned on the way (textclean.Model), which drops what
+// a person reviewing the text would not see: a bidi control, a zero-width
+// space, DEL, the tag block. encoding/json writes all of those as they are,
+// so the call a hint spelled on a key holding one reached the agent as the
+// call on the key without it, another record: kv_show's reveal line, and a
+// page's next-page call, named an object nobody listed. glyph.Quote writes
+// each as the escape of its code point, which cleaning leaves alone, and it
+// is still JSON, the same string encoding/json would have written for the
+// rest. It is also how a list of names draws the name (glyph.Name), so a
+// name an agent copies off a list and a call it is handed on that name spell
+// it alike.
 func mcpValue(v any) string {
 	switch t := v.(type) {
 	case Placeholder:
-		v = t.String()
+		return glyph.Quote(t.String())
 	case string:
 		if !utf8.ValidString(t) {
 			return "<not UTF-8: " + glyph.Quote(t) + ">"
 		}
+		return glyph.Quote(t)
 	case []string:
-		if slices.ContainsFunc(t, func(s string) bool { return !utf8.ValidString(s) }) {
+		if len(t) > 0 {
 			items := make([]string, len(t))
 			for i, s := range t {
 				items[i] = mcpValue(s)
