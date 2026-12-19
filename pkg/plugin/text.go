@@ -310,6 +310,17 @@ func ReadListedName(cell string) (name string, ok bool) { return glyph.ReadName(
 // refusal for the same call. The look runs only on that refusal and only for
 // a value that is a drawing, so it costs a call that would have failed
 // anyway one more request, and every other call nothing.
+//
+// **Only where a free listing shows the names, on an input no profile
+// fences.** The look asks after a name the call was never given. Where a Read
+// capability that needs no grant lists every such name, it tells the caller
+// nothing that listing would not, and the call it hands over needs whatever
+// grant the name needs. Where the listing is itself granted, as a directory's
+// users are, the look tells a caller that a name exists past the grant that
+// keeps the list. And an input with a Config key can be fenced in a profile,
+// which holds the value a call gives and never the name its drawing decodes
+// to: a fence that lists the drawing, copied from a list as it reads, lets the
+// look ask after a name the fence leaves out, for a call the fence refuses.
 type Drawing struct {
 	// Code and Input are the refusal it answers: its code, and the input it
 	// names (view.Error.Input), whose value nothing went by. A refusal that
