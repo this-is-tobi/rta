@@ -13,6 +13,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/app"
 	"github.com/this-is-tobi/rta/internal/checkout"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/profile"
@@ -104,6 +105,16 @@ func main() {
 	// documented this in two places and it was implemented in none, which is
 	// the worst shape a security claim can have.
 	pluginhost.HardenSelf()
+
+	// An AI CLI runs `rta hook <cli> <event>` on every event it reports, every
+	// tool call an agent makes included, and Copilot CLI waits for it. So it is
+	// answered here, before what an ordinary command needs and the receiver
+	// does not: the registry, and LoadPlugins, which starts and hashes every
+	// installed plugin. The receiver reads the config file on a session start
+	// and on no other event.
+	if hook.IsReceiver(os.Args[1:]) {
+		os.Exit(hook.Receive(os.Args[2:], stdio.Real(), os.Stdout))
+	}
 
 	// First, before anything at all: LoadPlugins below spawns every installed
 	// plugin to read its declarations, and go-plugin gives each child
