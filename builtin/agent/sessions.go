@@ -238,9 +238,10 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 	// which Did says by kind, then the turns and the start, which Last stands
 	// near. The failures outlast them, since nothing else in a row says that a
 	// call failed — Did counts kinds, not outcomes — then what the session
-	// touched, which its page says call by call, and the mode goes last, since
-	// a session run with its CLI's checks off is the row this list is most
-	// often read for.
+	// touched, which its page says call by call and whose one order that
+	// matters the overview warns of today, and the mode goes last, since a
+	// session run with its CLI's checks off is the row this list is most often
+	// read for.
 	//
 	// Touched is plain and not a status: drawn by its words, every session
 	// that read a web page would be amber.
@@ -886,8 +887,9 @@ func orDash(s string) string {
 }
 
 // cliRows are the overview's rows about the AI CLIs' own hooks: what asks for
-// something — a session that ran with its permission checks off, hooks that
-// are not what this rta wrote — and the activity, each only when it has
+// something — a session that reached outward after it took in untrusted input
+// and touched a secret, one that ran with its permission checks off, hooks
+// that are not what this rta wrote — and the activity, each only when it has
 // something to say; under detail the activity row also when it has not, to
 // say how to start the record.
 type cliRows struct {
@@ -898,8 +900,12 @@ type cliRows struct {
 
 func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *verdict.Verdict) cliRows {
 	var out cliRows
-	if row, ok := hooksRow(sf, tile, now, found); ok {
-		out.warns = append(out.warns, row)
+	// Each warning is noted in the order its row is shown, which the verdict
+	// keeps the first of: the sessions' before the hooks'.
+	hooks := func() {
+		if row, ok := hooksRow(sf, tile, now, found); ok {
+			out.warns = append(out.warns, row)
+		}
 	}
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	// From midnight, or from an hour ago when that is earlier: the trend's
@@ -911,6 +917,7 @@ func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *ver
 	dir := paths.Data()
 	events, _, err := activity.Read(dir, from, now)
 	if err != nil {
+		hooks()
 		found.Warn("the CLIs' record could not be read")
 		out.activity = &activityRow{Pair: view.Pair{Key: "in your CLIs", Value: view.CouldNotRead(err.Error())}}
 		return out
@@ -942,25 +949,22 @@ func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *ver
 			last = s.Last
 		}
 		if checksOff(s) {
-			name := labelOf(s.CLI)
-			if p := projects.of(s.Cwd); p != "" {
-				name += " in " + p
-			}
-			if !tile {
-				name += ", " + when(s.Started, now)
-			}
-			off = append(off, name)
+			off = append(off, sessionName(s, projects, tile, now))
 		}
 	}
+	if row, ok := ruleOfTwoRow(sf, tile, today, projects, now, found); ok {
+		out.warns = append(out.warns, row)
+	}
 	if len(off) > 0 {
-		out.warns = append([]activityRow{{Pair: view.Pair{Key: "permission checks off",
-			Value: "warn — " + format.CountOf(len(off), "session") + " today: " + strings.Join(off, " · ")}}}, out.warns...)
+		out.warns = append(out.warns, activityRow{Pair: view.Pair{Key: "permission checks off",
+			Value: "warn — " + format.CountOf(len(off), "session") + " today: " + strings.Join(off, " · ")}})
 		if tile {
 			found.Warn("checks off")
 		} else {
 			found.Warn("a session ran with its CLI's permission checks off")
 		}
 	}
+	hooks()
 
 	switch {
 	case len(today) > 0:
@@ -992,6 +996,61 @@ func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *ver
 		out.activity = &activityRow{Pair: view.Pair{Key: "in your CLIs", Value: value}, quiet: true}
 	}
 	return out
+}
+
+// sessionName is how a row of the overview names a session: its CLI and its
+// project, and on a page when it started.
+func sessionName(s activity.Session, projects projectNames, tile bool, now time.Time) string {
+	name := labelOf(s.CLI)
+	if p := projects.of(s.Cwd); p != "" {
+		name += " in " + p
+	}
+	if !tile {
+		name += ", " + when(s.Started, now)
+	}
+	return name
+}
+
+// ruleOfTwoRow is the overview's row on today's sessions that reached outward
+// after they took in untrusted input and touched a secret (touched.go): by
+// name on a tile, and on a page with when each started and where its calls
+// are. rta's record not reading leaves its reveals out of the count, and is
+// said by the rows of the overview that read the record for themselves.
+func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projects projectNames, now time.Time, found *verdict.Verdict) (activityRow, bool) {
+	marks, _ := touchedAll(today, placesOf(projects), now)
+	var names, ids []string
+	for i, s := range today {
+		if marks[i].inOrder {
+			names, ids = append(names, sessionName(s, projects, tile, now)), append(ids, short(s.ID))
+		}
+	}
+	if len(names) == 0 {
+		return activityRow{}, false
+	}
+	if tile {
+		found.Warn("rule of two")
+		return activityRow{Pair: view.Pair{Key: "rule of two", Value: "warn — " + strings.Join(names, " · ")}}, true
+	}
+	did := " reached outward after it took in untrusted input and touched a secret"
+	who := "a session"
+	if len(names) > 1 {
+		did = " reached outward after they took in untrusted input and touched a secret"
+		who = strconv.Itoa(len(names)) + " sessions"
+	}
+	value := "warn — " + format.CountOf(len(names), "session") + " today" + did + ": " + strings.Join(names, " · ")
+	switch {
+	case sf == plugin.SurfaceTUI && len(names) == 1:
+		value += " — press s, then enter on it"
+	case sf == plugin.SurfaceTUI:
+		value += " — press s, then enter on one"
+	case len(names) == 1:
+		value += " — `" + sf.Call("agent.session.show", plugin.Arg{Name: "session", Value: ids[0], Positional: true}) +
+			"` shows its calls"
+	default:
+		value += " — `" + sf.Call("agent.session.list") + "` marks them"
+	}
+	found.Warn(who + did)
+	return activityRow{Pair: view.Pair{Key: "rule of two", Value: value}}, true
 }
 
 // perCLICounts is how many sessions each CLI ran: "Claude Code 2 · GitHub

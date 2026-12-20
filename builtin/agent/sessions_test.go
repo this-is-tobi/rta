@@ -158,8 +158,9 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 // outlast them, since no other column says a call failed — a real session at
 // a hundred and ten columns showed its three calls beside "2 reads · 1 shell"
 // and hid the one that failed — then what the session touched, which its page
-// says call by call, and the mode goes last of all, since a session run with
-// its checks off is the one row this list is read for.
+// says call by call and whose one order that matters the overview warns of,
+// and the mode goes last of all, since a session run with its checks off is
+// the one row this list is read for.
 func TestSessionListGivesUpWhatAnotherColumnSaysFirst(t *testing.T) {
 	isolate(t)
 	twoSessions(t)
@@ -555,7 +556,7 @@ func TestOverviewPermissionChecksOffRow(t *testing.T) {
 func TestOverviewSaysNothingWithoutActivity(t *testing.T) {
 	isolate(t)
 	kv := overviewKV(t, nil)
-	for _, key := range []string{"in your CLIs", "permission checks off", "hooks"} {
+	for _, key := range []string{"in your CLIs", "rule of two", "permission checks off", "hooks"} {
 		if p, ok := pairOf(kv, key); ok {
 			t.Errorf("%s = %q on a machine whose CLIs reported nothing, want no row", key, p.Value)
 		}
@@ -610,6 +611,70 @@ func TestOverviewHooksRowSaysWhatToRun(t *testing.T) {
 	}
 	if row, ok := pairOf(tile.(view.KeyValue), "hooks"); !ok || strings.Contains(row.Value, "rta hook install") {
 		t.Errorf("the tile's hooks = %q (%v), want the problem in a word and no command", row.Value, ok)
+	}
+}
+
+// The verdict names what the first warning row says. The sessions' rows came
+// before the hooks' while the hooks were noted first, and a page whose first
+// row said a session ran with its checks off was headed "warn — Claude Code's
+// hooks are not what rta wrote".
+func TestOverviewVerdictNamesTheFirstWarningRow(t *testing.T) {
+	isolate(t)
+	outdatedHooks(t)
+	recordActivity(t, hookEvent(recent(), "claude", "bypassed", activity.EventSessionStart, func(e *activity.Event) {
+		e.Cwd, e.Mode = repoDir(t, "rta"), "bypassPermissions"
+	}))
+	kv := overviewKV(t, nil)
+	var keys []string
+	for _, pair := range kv.Pairs {
+		keys = append(keys, pair.Key)
+	}
+	if off, hooks := slices.Index(keys, "permission checks off"), slices.Index(keys, "hooks"); off < 0 || hooks < off {
+		t.Fatalf("rows %v, want the permission checks off, then the hooks", keys)
+	}
+	if status, _ := pairOf(kv, "status"); status.Value != "warn — a session ran with its CLI's permission checks off" {
+		t.Errorf("status = %q, want what the first warning row says", status.Value)
+	}
+}
+
+// outdatedHooks installs Claude Code's hooks as an rta at another path wrote
+// them, which the overview's hooks row warns are out of date.
+func outdatedHooks(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", t.TempDir())
+	p, err := hook.HostParams(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Binary = "/opt/old/bin/rta"
+	claude, _ := hook.Find("claude")
+	rec := hook.Record{Files: map[string]string{}}
+	if _, _, err := hook.Apply(claude, hook.HostEnv(), p, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.Save(p.DataDir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The hooks row does not come from the CLIs' record, and a record that does
+// not read leaves it, first, as the verdict.
+func TestOverviewKeepsTheHooksRowWhenTheCLIsRecordCannotBeRead(t *testing.T) {
+	isolate(t)
+	outdatedHooks(t)
+	today := filepath.Join(activity.Dir(paths.Data()), time.Now().Format("2006-01-02")+".jsonl")
+	if err := os.MkdirAll(today, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	kv := overviewKV(t, nil)
+	if row, ok := pairOf(kv, "hooks"); !ok || !strings.HasPrefix(row.Value, "warn — ") {
+		t.Errorf("hooks = %q (%v), want the warning, which the record does not give", row.Value, ok)
+	}
+	if row, _ := pairOf(kv, "in your CLIs"); !strings.HasPrefix(row.Value, "could not be read") {
+		t.Errorf("in your CLIs = %q, want the record that could not be read said", row.Value)
+	}
+	if status, _ := pairOf(kv, "status"); status.Value != "warn — Claude Code's hooks are not what rta wrote" {
+		t.Errorf("status = %q, want the hooks, whose row comes first", status.Value)
 	}
 }
 
