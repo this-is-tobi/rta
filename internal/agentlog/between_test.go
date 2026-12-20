@@ -3,6 +3,7 @@ package agentlog
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func TestBetweenKeepsItsWindowAcrossSegments(t *testing.T) {
 		at := now.Add(-time.Duration(total-i) * 10 * time.Minute)
 		write(t, Entry{At: at, Cap: "kv.get", Tool: "kv_get", Session: fmt.Sprintf("s%d", i%3),
 			Client: "claude-code 2.1.345", Outcome: Ran, Auth: Standing, Revealed: i%2 == 0,
-			Args: map[string]any{"pad": strings.Repeat("x", 40+i*7)}})
+			Records: []string{fmt.Sprintf("db/key-%d", i)}, Args: map[string]any{"pad": strings.Repeat("x", 40+i*7)}})
 	}
 	if files, _ := Segments(); len(files) < 2 {
 		t.Fatalf("the record is one segment, a rotation was meant to be crossed: %v", files)
@@ -45,7 +46,8 @@ func TestBetweenKeepsItsWindowAcrossSegments(t *testing.T) {
 	for i, b := range got {
 		e := want[i]
 		if !b.At.Equal(e.At) || b.Cap != e.Cap || b.Tool != e.Tool || b.Session != e.Session ||
-			b.Client != e.Client || b.Outcome != e.Outcome || b.Auth != e.Auth || b.Revealed != e.Revealed {
+			b.Client != e.Client || b.Outcome != e.Outcome || b.Auth != e.Auth || b.Revealed != e.Revealed ||
+			!slices.Equal(b.Records, e.Records) {
 			t.Fatalf("call %d is %+v, the record says %+v", i, b, e)
 		}
 	}

@@ -45,6 +45,25 @@ func TestSessionsPairsACallWithItsResult(t *testing.T) {
 	}
 }
 
+// A call keeps when its result came, which is when rta's own record of the
+// same call was written: what joins the two (builtin/agent). A result with no
+// call before it ended when it arrived; a call never answered has no end.
+func TestACallKeepsWhenItsResultCame(t *testing.T) {
+	s := Sessions([]Event{
+		ev(at(19, 12, 0), "claude", "e", EventCall, func(e *Event) { e.Kind = KindMCP; e.Subject = "rta/kv_get"; e.Call = "t1" }),
+		ev(at(19, 12, 1), "claude", "e", EventCall, func(e *Event) { e.Kind = KindShell; e.Subject = "sleep 60"; e.Call = "t2" }),
+		ev(at(19, 12, 7), "claude", "e", EventResult, func(e *Event) { e.Call = "t1"; e.Outcome = OutcomeOK }),
+		ev(at(19, 12, 9), "claude", "e", EventResult, func(e *Event) { e.Kind = KindRead; e.Subject = "a.go"; e.Outcome = OutcomeOK }),
+	})[0]
+	ended := map[string]time.Time{}
+	for _, entry := range s.Timeline {
+		ended[entry.Subject] = entry.Ended
+	}
+	if !ended["rta/kv_get"].Equal(at(19, 12, 7)) || !ended["a.go"].Equal(at(19, 12, 9)) || !ended["sleep 60"].IsZero() {
+		t.Fatalf("ends %v: want the kv_get at its result, the lone result at its own time, the open call at none", ended)
+	}
+}
+
 // Copilot CLI sends no call id and rta hooks only its results: a result is a
 // call of its own.
 func TestSessionsKeepsAResultWithNoCall(t *testing.T) {
