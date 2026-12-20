@@ -6,10 +6,11 @@ import (
 	"time"
 )
 
-// Brief is an entry without its arguments, records and seal: when the call
-// was recorded, what it was, which server and client it came through, and
-// what became of it. It is the part of the record an AI CLI's own report of
-// the same call is matched to (builtin/agent), read a window at a time.
+// Brief is an entry without its arguments and seal: when the call was
+// recorded, what it was and on which records, which server and client it came
+// through, and what became of it. It is the part of the record an AI CLI's own
+// report of the same call is matched to (builtin/agent), read a window at a
+// time.
 //
 // **Its own type, beside Call and not in it.** Call is what a count splits on,
 // decoded for every entry of the record on each scrape of `agent metrics`;
@@ -24,6 +25,7 @@ type Brief struct {
 	Outcome  Outcome       `json:"outcome"`
 	Auth     Authorization `json:"auth"`
 	Code     string        `json:"code,omitempty"`
+	Records  []string      `json:"records,omitempty"`
 	Revealed bool          `json:"revealed,omitempty"`
 }
 

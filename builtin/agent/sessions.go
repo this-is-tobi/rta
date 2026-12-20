@@ -32,6 +32,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/verdict"
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/paths"
@@ -97,11 +98,15 @@ func sessionCapabilities() []plugin.Capability {
 			Summary: "One session of an AI CLI: where it ran, what it did, and its timeline",
 			Description: "The session as its CLI's hooks reported it: the CLI, the project and directory, " +
 				"the model, when it ran and in which permission mode; what it did — its calls by kind, " +
-				"the files it edited most, the commands it ran most, the hosts it reached; and the " +
-				"timeline, each prompt's title over the calls that answered it, with how each ended " +
-				"and how long it took. The latest `limit` entries; `detail` adds the tool each call " +
-				"named. The id may be cut short to any part that starts only one session, and left " +
-				"out it is the latest. Not rta's sealed record: anything running as you can write to it.",
+				"the files it edited most, the commands it ran most, the hosts it reached; its calls " +
+				"to rta's own MCP server as rta's sealed record has them — how many the record holds, " +
+				"how rta decided each, the stored values they handed the agent, the server that " +
+				"answered; and the timeline, each prompt's title over the calls that answered it, " +
+				"with how each ended — refused or declined where rta's record says so — and how long " +
+				"it took. The latest `limit` entries; `detail` adds the tool each call named. The id " +
+				"may be cut short to any part that starts only one session, and left out it is the " +
+				"latest. What the CLI reported is not a sealed record: anything running as you can " +
+				"write to it.",
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Live:       true,
@@ -283,11 +288,16 @@ func runSessionShow(_ context.Context, req plugin.Request) (view.View, error) {
 		limit = 100
 	}
 	detail := req.Bool("detail")
-	return view.Sections{Items: []view.Section{
+	sections := []view.Section{
 		{ID: "session", Title: "The session", View: view.Text{Body: sessionHead(s, now, detail)}},
 		{ID: "did", Title: "What it did", View: whatItDid(s)},
-		{ID: "timeline", Title: "Timeline", View: timeline(req.Surface(), s, limit, detail)},
-	}}, nil
+	}
+	part, rows := rtasPart(req.Surface(), s, now)
+	if part != nil {
+		sections = append(sections, *part)
+	}
+	sections = append(sections, view.Section{ID: "timeline", Title: "Timeline", View: timeline(req.Surface(), s, limit, detail, rows)})
+	return view.Sections{Items: sections}, nil
 }
 
 // findSession is the session an id names: the one whose id it is, else the
@@ -507,8 +517,10 @@ func subcommand(word string) bool {
 // timeline is the session's entries, oldest first, the latest limit of them:
 // each prompt a row of its own, its title quoted, over the calls that
 // answered it. A turn's ordinary end is the next prompt and has no row; one
-// that failed or was interrupted does.
-func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool) view.Table {
+// that failed or was interrupted does. A call to rta that its record says was
+// refused says so, which its CLI saw only as an error: rows are rta's record
+// of the calls, by their index in the timeline.
+func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, rows map[int]agentlog.Brief) view.Table {
 	columns := []view.Column{
 		{Name: "Time", Kind: view.KindTimestamp},
 		{Name: "What"},
@@ -524,8 +536,8 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool) vie
 		layout = "Jan 2 15:04:05"
 	}
 	cli, _ := hook.Find(s.CLI)
-	rows := make([][]view.Cell, 0, len(s.Timeline))
-	for _, e := range s.Timeline {
+	cells := make([][]view.Cell, 0, len(s.Timeline))
+	for i, e := range s.Timeline {
 		what, subject, outcome := e.Event, e.Subject, e.Outcome
 		switch e.Event {
 		case activity.EventSessionStart:
@@ -540,6 +552,9 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool) vie
 			}
 		case activity.EventCall:
 			what = orDash(e.Kind)
+			if r, ok := rows[i]; ok && refusalOf(r) != "" {
+				outcome = refusalOf(r)
+			}
 		case activity.EventTurnEnd:
 			switch {
 			case e.Reason == activity.ReasonInterrupt:
@@ -561,7 +576,7 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool) vie
 			d := time.Duration(e.Millis) * time.Millisecond
 			took = view.Duration(tookText(d), d)
 		}
-		cells := []view.Cell{
+		row := []view.Cell{
 			view.Time(e.At.Local().Format(layout), e.At),
 			view.Plain(what),
 			view.Plain(orDash(subject)),
@@ -569,18 +584,18 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool) vie
 			took,
 		}
 		if detail {
-			cells = append(cells, view.Plain(e.Tool))
+			row = append(row, view.Plain(e.Tool))
 		}
-		rows = append(rows, cells)
+		cells = append(cells, row)
 	}
-	t := view.Table{Columns: columns, Tail: true, Total: len(rows)}
-	for _, r := range rows[max(0, len(rows)-limit):] {
+	t := view.Table{Columns: columns, Tail: true, Total: len(cells)}
+	for _, r := range cells[max(0, len(cells)-limit):] {
 		t.Add(r...)
 	}
-	if hidden := len(rows) - limit; hidden > 0 {
+	if hidden := len(cells) - limit; hidden > 0 {
 		t.Warnings = append(t.Warnings, view.Error{Code: codeSessionEarlier, Advisory: true,
 			Message: format.Count(hidden, "earlier event is", "earlier events are") + " not shown",
-			Hint:    moreHint(sf, len(rows))})
+			Hint:    moreHint(sf, len(cells))})
 	}
 	return t
 }

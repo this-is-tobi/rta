@@ -30,6 +30,11 @@ type Entry struct {
 	Event, Tool, Kind, Subject, Title, Outcome string
 	Agent, Reason                              string
 	Millis                                     int64
+	// Ended is when a call's result came, zero while none has: the moment rta's
+	// own record of a call to it is written, which is what joins the two
+	// (builtin/agent). Millis says how long the CLI timed it, and not every CLI
+	// does.
+	Ended time.Time
 }
 
 // liveFor is how long after it last spoke a session that never reported its
@@ -109,10 +114,11 @@ func Sessions(events []Event) []Session {
 			if i, ok := b.open[e.Call]; ok && e.Call != "" {
 				s.Timeline[i].Outcome = e.Outcome
 				s.Timeline[i].Millis = e.Millis
+				s.Timeline[i].Ended = e.At
 				delete(b.open, e.Call)
 				continue
 			}
-			entry.Event = EventCall
+			entry.Event, entry.Ended = EventCall, e.At
 		case EventTurnEnd:
 			b.inTurn = false
 			if e.Reason == ReasonInterrupt {
