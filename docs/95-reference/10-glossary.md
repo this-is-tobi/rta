@@ -37,6 +37,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **EPUB** — the e-book format, a zip of web pages; the `convert` plugin reads one as Markdown and writes one, through pandoc.
 - **gRPC** — the remote procedure call protocol a plugin serves its declaration over.
 - **HTML** — the markup a web page is written in; `convert` reads it as Markdown and writes it from Markdown.
+- **IDE** — integrated development environment, an editor with a project's tools built in; Antigravity's reads the same hooks file as its CLI. [What your AI CLIs did](../30-boundary/42-what-your-ai-clis-did.md)
 - **ISO** — the International Organization for Standardization; ISO 8601 is how a table's time with no zone is valued in `-o json`, `2026-10-31T14:02:05`, and a date, `2026-10-31`.
 - **JSONC** — JSON with comments, the format VS Code's `mcp.json` is written in, which is why rta prints its block instead of editing the file.
 - **JWK** — JSON Web Key, a key written as JSON; `rta codec jwk` reads one and says its type, size and thumbprint, and whether it is private.
