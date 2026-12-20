@@ -1,0 +1,1010 @@
+package hook
+
+// The rules a shell command and an MCP tool are judged by (ReachOf): which
+// programs read from outside, which print a secret, which act out of the
+// project, by their name and the words after it. The page on what the AI CLIs
+// did lists what this holds (docs/30-boundary/42-what-your-ai-clis-did.md),
+// and a test holds the two to each other.
+//
+// **Read from the words, never from what they print.** `curl` is untrusted
+// input whatever its address, and outbound with a body, whatever is in it; a
+// cloud CLI is outbound when its operation's verb is one that creates,
+// changes, starts or sends. A program with no rule here is judged by its
+// arguments alone: a file a credential is kept in, a write out of the
+// project.
+
+import (
+	"slices"
+	"strings"
+	"sync"
+	"unicode"
+
+	"github.com/this-is-tobi/rta/internal/credname"
+)
+
+type rule func(args []string) Reach
+
+// programRules are the rules by program name: built once, on the first
+// judgement, since the hook receiver that imports this package starts for
+// every call an agent makes and judges none.
+var programRules = sync.OnceValue(func() map[string]rule {
+	rules := map[string]rule{
+		// The network, and the forges' text: written by somebody else.
+		"curl": curl, "wget": wget, "http": httpie, "https": httpie, "xh": httpie, "xhs": httpie,
+		"gh": gh, "glab": glab, "git": git,
+
+		// Copies by where they go: to another machine they reach out.
+		"rsync": toRemote("-e", "--rsh", "--exclude", "--include", "--filter", "-f", "--files-from", "--exclude-from",
+			"--include-from", "--log-file", "--password-file", "--port", "-T", "--temp-dir", "--chmod", "--chown", "--timeout",
+			"--bwlimit", "--backup-dir", "--suffix", "--compare-dest", "--copy-dest", "--link-dest", "-M", "--remote-option"),
+		"scp":    toRemote("-P", "-i", "-o", "-F", "-c", "-l", "-J", "-S", "-D", "-X"),
+		"rclone": rclone,
+
+		// Clusters, infrastructure and clouds: what changes them.
+		"kubectl": kubectl, "oc": kubectl,
+		"helm": verb(Outbound, []string{"--kube-context", "-n", "--namespace", "--kubeconfig"},
+			"push install upgrade uninstall delete rollback"),
+		"terraform": terraform, "tofu": terraform, "terragrunt": terraform,
+		"pulumi": verb(Outbound, []string{"-C", "--cwd", "-s", "--stack"}, "up destroy import"),
+		"aws":    aws, "gcloud": gcloud, "az": az, "gsutil": gsutil, "s3cmd": s3cmd, "azcopy": azcopy,
+
+		// Packages, images, releases and deployments: what publishes one.
+		"npm": verb(Outbound, nil, "publish unpublish"), "pnpm": verb(Outbound, nil, "publish"),
+		"bun": verb(Outbound, nil, "publish"), "cargo": verb(Outbound, nil, "publish"),
+		"poetry": verb(Outbound, nil, "publish"), "uv": verb(Outbound, nil, "publish"),
+		"hatch": verb(Outbound, nil, "publish"), "flit": verb(Outbound, nil, "publish"),
+		"yarn": yarn, "twine": verb(Outbound, nil, "upload"), "gem": verb(Outbound, nil, "push"),
+		"dotnet": dotnet, "mvn": maven, "gradle": gradle, "gradlew": gradle,
+		"docker": containers, "podman": containers, "nerdctl": containers,
+		"buildah":    verb(Outbound, nil, "push"),
+		"crane":      verb(Outbound, nil, "push copy cp append mutate tag delete"),
+		"skopeo":     verb(Outbound, nil, "copy delete sync"),
+		"oras":       verb(Outbound, nil, "push attach copy cp tag"),
+		"goreleaser": verb(Outbound, nil, "release publish"),
+		"ko":         verb(Outbound, nil, "build publish apply create resolve"),
+		"netlify":    verb(Outbound, nil, "deploy"), "fly": verb(Outbound, nil, "deploy"), "flyctl": verb(Outbound, nil, "deploy"),
+		"firebase": verb(Outbound, nil, "deploy"), "wrangler": verb(Outbound, nil, "deploy publish"),
+		"serverless": verb(Outbound, nil, "deploy remove"), "sls": verb(Outbound, nil, "deploy remove"),
+		"cdk": verb(Outbound, nil, "deploy destroy"), "sam": verb(Outbound, nil, "deploy delete"),
+		"vercel": vercel,
+
+		// Stores of secrets, and what prints the environment.
+		"vault": vault, "op": onePassword, "pass": pass, "gopass": pass,
+		"bw":       verb(Secret, nil, "get list export"),
+		"security": verb(Secret, nil, "find-generic-password find-internet-password dump-keychain"),
+		"sops":     decrypts("decrypt"), "age": decrypts(""), "gpg": decrypts(""),
+		"doppler": doppler, "infisical": infisical, "rta": rtaCLI,
+		"printenv": printenv, "export": exportDump, "set": setDump, "declare": declareDump, "typeset": declareDump,
+	}
+	// Sockets and terminals: they read what the other end sends, and send.
+	for _, n := range []string{"nc", "ncat", "netcat", "socat", "telnet"} {
+		rules[n] = always(Untrusted | Outbound)
+	}
+	// Another machine's shell, a file server, the mail.
+	for _, n := range []string{"ssh", "mosh", "sftp", "ftp", "tftp", "mail", "mailx", "sendmail", "mutt"} {
+		rules[n] = always(Outbound)
+	}
+	// Browsers and downloaders.
+	for _, n := range []string{"lynx", "w3m", "links", "elinks", "aria2c"} {
+		rules[n] = always(Untrusted)
+	}
+	return rules
+})
+
+// mcpReadVerbs lead an MCP tool's name that reads: the first of these or of
+// mcpActVerbs among its words decides, so list_merge_requests reads and
+// pods_delete acts.
+const mcpReadVerbs = "get list search read fetch find query describe show view lookup count check download " +
+	"browse navigate snapshot screenshot wait resolve inspect status info explain analyze summarize diff " +
+	"compare validate preview hover"
+
+// mcpActVerbs lead an MCP tool's name that creates, sends or changes
+// something.
+const mcpActVerbs = "create update delete remove add post send reply push merge publish comment upload share " +
+	"invite fork transfer close reopen approve assign submit deploy trigger dispatch rerun retry cancel put " +
+	"patch append insert set move rename archive fill type write edit modify save commit run execute exec " +
+	"evaluate click press drag drop install uninstall enable disable start stop restart kill scale apply " +
+	"destroy revoke grant lock unlock label tag react star unstar subscribe unsubscribe request mark"
+
+// cloudVerbs begin a cloud CLI's operation that changes something: aws
+// ec2 run-instances, gcloud run deploy, az group create.
+const cloudVerbs = "create delete put update modify attach detach terminate run start stop reboot invoke " +
+	"publish send upload copy import restore register deregister associate disassociate enable disable tag " +
+	"untag set add remove revoke authorize grant deploy apply patch cancel ssh scp"
+
+// mcpRevealVerbs and mcpSecretNouns, both in an MCP tool's name, say it hands
+// a credential over: get_secret_value, read_secret. A tool that lists secrets
+// hands over their names, and one that creates a secret is handed its value;
+// one that makes a token or a password hands that back (mcpMintVerbs:
+// create_api_key, generate_password).
+const (
+	mcpRevealVerbs = "get read fetch show reveal view export decrypt access retrieve print"
+	mcpMintVerbs   = "create generate"
+	mcpSecretNouns = "secret secrets password passwords passwd token tokens credential credentials apikey"
+)
+
+// mcpReach is whether another MCP server's tool acts out of the session, by
+// the verb its name leads with, and whether it hands over a credential.
+func mcpReach(subject string) Reach {
+	_, tool, ok := strings.Cut(subject, "/")
+	if !ok {
+		return 0
+	}
+	words := nameWords(tool)
+	has := func(list string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return oneOf(w, list) })
+	}
+	var noun, minted bool
+	for i, w := range words {
+		// api_key is one noun in two words.
+		if i+1 < len(words) && oneOf(w+words[i+1], mcpSecretNouns) {
+			w += words[i+1]
+		}
+		if oneOf(w, mcpSecretNouns) {
+			noun = true
+			minted = minted || w != "secret" && w != "secrets"
+		}
+	}
+	var r Reach
+	if noun && has(mcpRevealVerbs) || minted && has(mcpMintVerbs) {
+		r = Secret
+	}
+	for _, w := range words {
+		switch {
+		case oneOf(w, mcpReadVerbs):
+			return r
+		case oneOf(w, mcpActVerbs):
+			return r | Outbound
+		}
+	}
+	return r
+}
+
+// nameWords are a tool name's words in lower case: create_issue, createIssue
+// and create-issue are create and issue.
+func nameWords(name string) []string {
+	var words []string
+	var b strings.Builder
+	flush := func() {
+		if b.Len() > 0 {
+			words = append(words, b.String())
+			b.Reset()
+		}
+	}
+	lower := false
+	for _, r := range name {
+		switch {
+		case unicode.IsUpper(r):
+			if lower {
+				flush()
+			}
+			b.WriteRune(unicode.ToLower(r))
+			lower = false
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+			lower = true
+		default:
+			flush()
+			lower = false
+		}
+	}
+	flush()
+	return words
+}
+
+// oneOf reports whether word is one of the space-separated words of list.
+func oneOf(word, list string) bool {
+	for word != "" && list != "" {
+		var w string
+		w, list, _ = strings.Cut(list, " ")
+		if w == word {
+			return true
+		}
+	}
+	return false
+}
+
+func always(leg Reach) rule { return func([]string) Reach { return leg } }
+
+// verb is a rule that a program's first argument decides: leg when it is one
+// of verbs. valued are the flags before it that take the word after them.
+func verb(leg Reach, valued []string, verbs string) rule {
+	return func(args []string) Reach {
+		if pos := positionals(args, valued...); len(pos) > 0 && oneOf(pos[0], verbs) {
+			return leg
+		}
+		return 0
+	}
+}
+
+// tests is a program that tests whether a variable is set or a file is there,
+// and uses neither: test -n "$GITHUB_TOKEN".
+func tests(name string) bool {
+	switch name {
+	case "test", "[", "[[", ":":
+		return true
+	}
+	return false
+}
+
+// namesOnly is a program that looks at a file's name, its size or its mode,
+// and not what it holds, or destroys that unread: naming a key's file to it
+// reads no secret.
+func namesOnly(name string) bool {
+	switch name {
+	case "ls", "stat", "test", "[", "[[", "file", "find", "fd", "du", "wc", "which", "type", "realpath",
+		"readlink", "dirname", "basename", "echo", "printf", "touch", "mkdir", "rmdir", "rm", "shred", "truncate",
+		"chmod", "chown", "chgrp", "cd", "pushd", "popd", "tree", "exa", "eza", "lsd":
+		return true
+	}
+	return false
+}
+
+// writtenBy are the files a command writes by its arguments: a copy's
+// destination, what rm removes or mkdir makes, tee's files, dd's of=.
+func writtenBy(name string, args []string) []string {
+	switch name {
+	case "cp", "mv", "install", "ln":
+		for i, a := range args {
+			if (a == "-t" || a == "--target-directory") && i+1 < len(args) {
+				return args[i+1 : i+2]
+			}
+			if dir, ok := strings.CutPrefix(a, "--target-directory="); ok {
+				return []string{dir}
+			}
+		}
+		if pos := positionals(args, "-S", "--suffix", "-m", "--mode", "-o", "--owner", "-g", "--group"); len(pos) > 1 {
+			return pos[len(pos)-1:]
+		}
+	case "rm", "rmdir", "tee", "shred":
+		return positionals(args)
+	case "mkdir":
+		return positionals(args, "-m", "--mode")
+	case "touch":
+		return positionals(args, "-t", "-d", "-r", "--date", "--reference")
+	case "truncate":
+		return positionals(args, "-s", "-r", "--size", "--reference")
+	case "chmod", "chown", "chgrp":
+		// The first is the mode or the owner.
+		if pos := positionals(args, "--reference"); len(pos) > 1 {
+			return pos[1:]
+		}
+	case "dd":
+		for _, a := range args {
+			if f, ok := strings.CutPrefix(a, "of="); ok {
+				return []string{f}
+			}
+		}
+	}
+	return nil
+}
+
+// sends reports whether an HTTP method sends something: anything but a read.
+func sends(method string) bool {
+	switch strings.ToUpper(method) {
+	case "", "GET", "HEAD", "OPTIONS":
+		return false
+	}
+	return true
+}
+
+// curlValued are curl's short flags that take a value, which ends a group of
+// them (-sSLo file).
+const curlValued = "oHuAebcKmwxErYyzCDPQtTdFX"
+
+// curl reads a page, and sends one with a body, a form, an upload or a method
+// that writes.
+func curl(args []string) Reach {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return Untrusted
+		case strings.HasPrefix(a, "--"):
+			name, method, given := strings.Cut(a[2:], "=")
+			switch {
+			case strings.HasPrefix(name, "data") || strings.HasPrefix(name, "form") || name == "upload-file" || name == "json":
+				return Untrusted | Outbound
+			case name == "request":
+				if !given && i+1 < len(args) {
+					i++
+					method = args[i]
+				}
+				if sends(method) {
+					return Untrusted | Outbound
+				}
+			}
+		case len(a) > 1 && a[0] == '-':
+			for j := 1; j < len(a); j++ {
+				c := a[j]
+				if c == 'd' || c == 'F' || c == 'T' {
+					return Untrusted | Outbound
+				}
+				if strings.IndexByte(curlValued, c) < 0 {
+					continue
+				}
+				value := a[j+1:]
+				if value == "" && i+1 < len(args) {
+					i++
+					value = args[i]
+				}
+				if c == 'X' && sends(value) {
+					return Untrusted | Outbound
+				}
+				break
+			}
+		}
+	}
+	return Untrusted
+}
+
+// wget reads a page, and sends one with a body or a method that writes.
+func wget(args []string) Reach {
+	for i, a := range args {
+		name, value, given := strings.Cut(a, "=")
+		switch name {
+		case "--post-data", "--post-file", "--body-data", "--body-file":
+			return Untrusted | Outbound
+		case "--method":
+			if !given && i+1 < len(args) {
+				value = args[i+1]
+			}
+			if sends(value) {
+				return Untrusted | Outbound
+			}
+		}
+	}
+	return Untrusted
+}
+
+// httpie reads a page, and sends one with a method that writes, a raw body or
+// a data item after the address: name=value, name:=json, name@file.
+func httpie(args []string) Reach {
+	pos := positionals(args, "-a", "--auth", "-A", "--auth-type", "--session", "--session-read-only", "-o", "--output",
+		"--proxy", "--cert", "--cert-key", "--timeout", "-p", "--print", "--pretty", "-s", "--style", "--verify")
+	if slices.ContainsFunc(args, func(a string) bool { return a == "--raw" || strings.HasPrefix(a, "--raw=") }) {
+		return Untrusted | Outbound
+	}
+	if len(pos) > 0 && oneOf(strings.ToUpper(pos[0]), "GET HEAD OPTIONS POST PUT PATCH DELETE") {
+		if sends(pos[0]) {
+			return Untrusted | Outbound
+		}
+		pos = pos[1:]
+	}
+	if len(pos) > 1 && slices.ContainsFunc(pos[1:], dataItem) {
+		return Untrusted | Outbound
+	}
+	return Untrusted
+}
+
+// dataItem is an httpie request item that puts data in the body, and not a
+// header (name:value) or a query parameter (name==value).
+func dataItem(a string) bool {
+	i := strings.IndexAny(a, ":=@")
+	if i <= 0 {
+		return false
+	}
+	for _, r := range a[:i] {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_-.[]", r) {
+			return false
+		}
+	}
+	rest := a[i:]
+	return !strings.HasPrefix(rest, "==") &&
+		(strings.HasPrefix(rest, ":=") || strings.HasPrefix(rest, "=") || strings.HasPrefix(rest, "@"))
+}
+
+// apiWrites is whether a forge's api command writes: a method that sends, or
+// a field or an input, which make it a POST.
+func apiWrites(args []string) Reach {
+	for i, a := range args {
+		name, method, given := strings.Cut(a, "=")
+		switch {
+		case oneOf(name, "-f -F --field --raw-field --input"):
+			return Outbound
+		case len(a) > 2 && a[0] == '-' && (a[1] == 'f' || a[1] == 'F'):
+			return Outbound
+		case name == "-X" || name == "--method":
+			if !given && i+1 < len(args) {
+				method = args[i+1]
+			}
+			if sends(method) {
+				return Outbound
+			}
+		case strings.HasPrefix(a, "-X") && sends(a[2:]):
+			return Outbound
+		}
+	}
+	return 0
+}
+
+// forge judges a forge CLI's command by its group and verb against what reads
+// somebody else's text and what writes.
+func forge(args []string, reads, writes func(group string) string) Reach {
+	pos := positionals(args, "-R", "--repo")
+	if len(pos) == 0 {
+		return 0
+	}
+	group, verb := pos[0], ""
+	if len(pos) > 1 {
+		verb = pos[1]
+	}
+	switch {
+	case group == "api":
+		return Untrusted | apiWrites(args)
+	case group == "search":
+		return Untrusted
+	case oneOf(verb, writes(group)):
+		return Outbound
+	case oneOf(verb, reads(group)):
+		return Untrusted
+	}
+	return 0
+}
+
+func gh(args []string) Reach {
+	if pos := positionals(args); len(pos) > 1 && pos[0] == "auth" &&
+		(pos[1] == "token" || pos[1] == "status" && (slices.Contains(args, "--show-token") || slices.Contains(args, "-t"))) {
+		return Secret
+	}
+	return forge(args, func(group string) string {
+		switch group {
+		case "pr":
+			return "view diff list checks status checkout"
+		case "issue":
+			return "view list status"
+		case "run":
+			return "view list watch"
+		case "release":
+			return "view download list"
+		case "repo":
+			return "view clone"
+		case "gist":
+			return "view clone list"
+		case "workflow":
+			return "view list"
+		}
+		return ""
+	}, func(group string) string {
+		switch group {
+		case "pr":
+			return "create merge comment edit close reopen review ready lock unlock"
+		case "issue":
+			return "create comment edit close reopen delete transfer lock unlock pin unpin develop"
+		case "release":
+			return "create upload edit delete delete-asset"
+		case "repo":
+			return "create delete edit fork rename archive unarchive sync"
+		case "gist":
+			return "create edit delete rename"
+		case "workflow":
+			return "run enable disable"
+		case "run":
+			return "rerun cancel delete"
+		case "secret", "variable":
+			return "set delete"
+		case "label":
+			return "create edit delete clone"
+		case "cache":
+			return "delete"
+		}
+		return ""
+	})
+}
+
+func glab(args []string) Reach {
+	if pos := positionals(args); len(pos) > 1 && pos[0] == "auth" && pos[1] == "status" &&
+		(slices.Contains(args, "--show-token") || slices.Contains(args, "-t")) {
+		return Secret
+	}
+	return forge(args, func(group string) string {
+		switch group {
+		case "mr":
+			return "view diff list checkout"
+		case "issue":
+			return "view list"
+		case "ci":
+			return "view trace list status get"
+		case "release":
+			return "view download list"
+		case "repo":
+			return "view clone"
+		}
+		return ""
+	}, func(group string) string {
+		switch group {
+		case "mr":
+			return "create merge note update close reopen approve revoke rebase delete"
+		case "issue":
+			return "create note update close reopen delete subscribe"
+		case "release":
+			return "create upload delete"
+		case "ci":
+			return "run retry cancel trigger delete"
+		case "variable":
+			return "set update delete"
+		case "label":
+			return "create delete"
+		case "repo":
+			return "create delete fork archive transfer"
+		}
+		return ""
+	})
+}
+
+// git sends with push and send-email, brings somebody else's repository in
+// with clone, and prints a credential with credential fill.
+func git(args []string) Reach {
+	pos := positionals(args, "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
+	if len(pos) == 0 {
+		return 0
+	}
+	switch pos[0] {
+	case "push", "send-email":
+		return Outbound
+	case "clone":
+		return Untrusted
+	case "credential":
+		if len(pos) > 1 && pos[1] == "fill" {
+			return Secret
+		}
+	}
+	return 0
+}
+
+// remote is an rsync, scp or rclone location on another machine: host:path,
+// rsync://, a configured remote's name:path.
+func remote(arg string) bool {
+	i := strings.IndexByte(arg, ':')
+	return i > 0 && !strings.ContainsRune(arg[:i], '/')
+}
+
+// toRemote judges a copy by its destination: to another machine it reaches
+// out; from one, it brings a file in, which is the copier's own.
+func toRemote(valued ...string) rule {
+	return func(args []string) Reach {
+		if pos := positionals(args, valued...); len(pos) > 1 && remote(pos[len(pos)-1]) {
+			return Outbound
+		}
+		return 0
+	}
+}
+
+func rclone(args []string) Reach {
+	pos := positionals(args, "--config", "--exclude", "--include", "--filter", "--files-from", "--transfers",
+		"--checkers", "--log-file", "--bwlimit", "--max-age", "--min-age", "--max-size", "--min-size")
+	if len(pos) < 2 || oneOf(pos[0], "ls lsd lsl lsf lsjson cat size check about config listremotes tree md5sum "+
+		"sha1sum hashsum version ncdu mount serve help obscure authorize") {
+		return 0
+	}
+	if remote(pos[len(pos)-1]) {
+		return Outbound
+	}
+	return 0
+}
+
+var kubeValued = []string{"-n", "--namespace", "--context", "--kubeconfig", "--cluster", "--user", "-s", "--server",
+	"--token", "--as", "--as-group", "--as-uid", "-l", "--selector", "-o", "--output", "-f", "--filename", "-c", "--container"}
+
+// kubectl changes a cluster with the commands that write to it, and prints a
+// secret with get on secrets.
+func kubectl(args []string) Reach {
+	pos := positionals(args, kubeValued...)
+	if len(pos) == 0 {
+		return 0
+	}
+	switch sub := pos[0]; {
+	case sub == "create" && len(pos) > 1 && pos[1] == "token":
+		return Secret | Outbound
+	case sub == "config" && len(pos) > 1 && pos[1] == "view" && slices.Contains(args, "--raw"),
+		sub == "whoami" && (slices.Contains(args, "-t") || slices.Contains(args, "--show-token")):
+		return Secret
+	case oneOf(sub, "apply delete create patch replace edit scale set label annotate taint cordon uncordon drain "+
+		"exec cp run expose autoscale attach debug"):
+		return Outbound
+	case sub == "rollout" && len(pos) > 1 && oneOf(pos[1], "restart undo pause resume"),
+		sub == "certificate" && len(pos) > 1 && oneOf(pos[1], "approve deny"):
+		return Outbound
+	case sub == "get":
+		for _, p := range pos[1:] {
+			for _, kind := range strings.Split(p, ",") {
+				if kind, _, _ = strings.Cut(kind, "/"); kind == "secret" || kind == "secrets" {
+					return Secret
+				}
+			}
+		}
+	}
+	return 0
+}
+
+// terraform changes what it manages with apply and its kin, and terragrunt's
+// run-all runs one of them everywhere.
+func terraform(args []string) Reach {
+	pos := positionals(args)
+	if len(pos) > 0 && (pos[0] == "run-all" || pos[0] == "run") {
+		pos = pos[1:]
+	}
+	switch {
+	case len(pos) == 0:
+		return 0
+	case oneOf(pos[0], "apply destroy import taint untaint force-unlock"),
+		pos[0] == "state" && len(pos) > 1 && oneOf(pos[1], "rm mv push replace-provider"):
+		return Outbound
+	}
+	return 0
+}
+
+// cloudActs reports whether a cloud CLI's operation word changes something.
+func cloudActs(word string) bool {
+	v, _, _ := strings.Cut(word, "-")
+	return oneOf(v, cloudVerbs)
+}
+
+func aws(args []string) Reach {
+	pos := positionals(args, "--profile", "--region", "--output", "--endpoint-url", "--query", "--color",
+		"--ca-bundle", "--cli-read-timeout", "--cli-connect-timeout",
+		// s3's, which come between its source and its destination as often
+		// as after them.
+		"--exclude", "--include", "--acl", "--storage-class", "--sse", "--sse-kms-key-id", "--content-type",
+		"--cache-control", "--content-disposition", "--content-encoding", "--expires", "--metadata",
+		"--metadata-directive", "--grants", "--source-region", "--page-size", "--expected-size")
+	if len(pos) < 2 {
+		return 0
+	}
+	service, op := pos[0], pos[1]
+	switch service {
+	case "configure":
+		if op == "export-credentials" || op == "get" && len(pos) > 2 && credname.Env(pos[2]) {
+			return Secret
+		}
+		return 0
+	case "ecr", "ecr-public":
+		if op == "get-login-password" || op == "get-authorization-token" {
+			return Secret
+		}
+	case "sts":
+		if strings.HasPrefix(op, "assume-role") || op == "get-session-token" || op == "get-federation-token" {
+			return Secret
+		}
+	case "s3":
+		switch op {
+		case "cp", "mv", "sync":
+			if len(pos) > 3 && strings.HasPrefix(pos[3], "s3://") {
+				return Outbound
+			}
+		case "rm", "mb", "rb":
+			return Outbound
+		}
+		return 0
+	case "secretsmanager":
+		if op == "get-secret-value" || op == "batch-get-secret-value" {
+			return Secret
+		}
+	case "ssm":
+		if strings.HasPrefix(op, "get-parameter") && slices.Contains(args, "--with-decryption") {
+			return Secret
+		}
+	}
+	if cloudActs(op) {
+		return Outbound
+	}
+	return 0
+}
+
+func gcloud(args []string) Reach {
+	pos := positionals(args, "--project", "--account", "--configuration", "--format", "--verbosity",
+		"--impersonate-service-account", "--billing-project", "--region", "--zone", "--flags-file")
+	if len(pos) > 0 && (pos[0] == "alpha" || pos[0] == "beta") {
+		pos = pos[1:]
+	}
+	if len(pos) == 0 {
+		return 0
+	}
+	switch pos[0] {
+	case "config", "components", "info", "help", "topic", "init", "version":
+		return 0
+	case "auth":
+		// print-access-token, print-identity-token, and application-default's.
+		if slices.ContainsFunc(pos[1:], func(w string) bool { return strings.HasPrefix(w, "print-") }) {
+			return Secret
+		}
+		return 0
+	case "secrets":
+		if slices.Contains(pos, "versions") && slices.Contains(pos, "access") {
+			return Secret
+		}
+	case "storage":
+		if len(pos) > 1 && oneOf(pos[1], "cp mv rsync") {
+			if len(pos) > 3 && strings.HasPrefix(pos[len(pos)-1], "gs://") {
+				return Outbound
+			}
+			return 0
+		}
+		if len(pos) > 1 && pos[1] == "rm" {
+			return Outbound
+		}
+	}
+	// The group is a name and not a verb: `gcloud run services list`.
+	if slices.ContainsFunc(pos[1:], cloudActs) {
+		return Outbound
+	}
+	return 0
+}
+
+func az(args []string) Reach {
+	pos := positionals(args, "--subscription", "--output", "-o", "--query", "-g", "--resource-group", "-n", "--name",
+		"-l", "--location", "-s")
+	if len(pos) == 0 {
+		return 0
+	}
+	switch pos[0] {
+	case "config", "login", "logout", "cloud", "extension", "version", "find", "upgrade", "feedback",
+		"interactive", "init", "help", "bicep":
+		return 0
+	case "account":
+		if len(pos) > 1 && pos[1] == "get-access-token" {
+			return Secret
+		}
+		return 0
+	case "keyvault":
+		if len(pos) > 2 && pos[1] == "secret" && (pos[2] == "show" || pos[2] == "download") {
+			return Secret
+		}
+	}
+	if slices.ContainsFunc(pos[1:], cloudActs) {
+		return Outbound
+	}
+	return 0
+}
+
+func gsutil(args []string) Reach {
+	pos := positionals(args, "-h", "-o", "-p")
+	switch {
+	case len(pos) == 0:
+		return 0
+	case oneOf(pos[0], "cp mv rsync"):
+		if len(pos) > 2 && strings.HasPrefix(pos[len(pos)-1], "gs://") {
+			return Outbound
+		}
+	case oneOf(pos[0], "rm rb mb setmeta compose"):
+		return Outbound
+	case oneOf(pos[0], "acl iam cors lifecycle versioning web label defacl retention"):
+		if len(pos) > 1 && (pos[1] == "set" || pos[1] == "ch") {
+			return Outbound
+		}
+	}
+	return 0
+}
+
+func s3cmd(args []string) Reach {
+	pos := positionals(args, "-c", "--config")
+	switch {
+	case len(pos) == 0:
+		return 0
+	case oneOf(pos[0], "put del rm mb rb mv cp setacl setpolicy delpolicy modify restore expire setlifecycle "+
+		"dellifecycle setcors delcors"):
+		return Outbound
+	case pos[0] == "sync" && len(pos) > 2 && strings.HasPrefix(pos[len(pos)-1], "s3://"):
+		return Outbound
+	}
+	return 0
+}
+
+func azcopy(args []string) Reach {
+	pos := positionals(args)
+	switch {
+	case len(pos) == 0:
+		return 0
+	case oneOf(pos[0], "copy cp sync"):
+		if len(pos) > 2 && strings.Contains(pos[len(pos)-1], "://") {
+			return Outbound
+		}
+	case oneOf(pos[0], "remove rm make set-properties"):
+		return Outbound
+	}
+	return 0
+}
+
+func yarn(args []string) Reach {
+	pos := positionals(args)
+	if len(pos) > 0 && (pos[0] == "publish" || (pos[0] == "npm" && len(pos) > 1 && pos[1] == "publish")) {
+		return Outbound
+	}
+	return 0
+}
+
+func dotnet(args []string) Reach {
+	if pos := positionals(args); len(pos) > 1 && pos[0] == "nuget" && pos[1] == "push" {
+		return Outbound
+	}
+	return 0
+}
+
+// maven deploys with its deploy phase, whatever comes before it.
+func maven(args []string) Reach {
+	for _, p := range positionals(args, "-f", "--file", "-s", "--settings", "-P", "--activate-profiles", "-pl", "--projects") {
+		if p == "deploy" || strings.HasPrefix(p, "deploy:") || p == "release:perform" {
+			return Outbound
+		}
+	}
+	return 0
+}
+
+// gradle publishes with a publish task, of any project, but to the local
+// Maven repository.
+func gradle(args []string) Reach {
+	for _, p := range positionals(args, "-p", "--project-dir", "-x", "--exclude-task", "-b", "--build-file") {
+		task := p[strings.LastIndexByte(p, ':')+1:]
+		if strings.HasPrefix(task, "publish") && task != "publishToMavenLocal" {
+			return Outbound
+		}
+	}
+	return 0
+}
+
+func containers(args []string) Reach {
+	pos := positionals(args, "-H", "--host", "--context", "-c", "--config", "-l", "--log-level")
+	switch {
+	case len(pos) == 0:
+		return 0
+	case pos[0] == "push", len(pos) > 1 && (pos[0] == "image" || pos[0] == "manifest") && pos[1] == "push":
+		return Outbound
+	case pos[0] == "build", len(pos) > 1 && (pos[0] == "buildx" || pos[0] == "image") && pos[1] == "build":
+		if slices.ContainsFunc(args, func(a string) bool {
+			return a == "--push" || a == "--push=true" || strings.Contains(a, "type=registry")
+		}) {
+			return Outbound
+		}
+	}
+	return 0
+}
+
+// vercel deploys when it is given no command, or one that deploys, and pulls
+// a project's environment, its secrets with it, with pull.
+func vercel(args []string) Reach {
+	pos := positionals(args, "--token", "-t", "--scope", "-S", "--cwd", "-A", "--local-config", "-e", "--env",
+		"-b", "--build-env", "-m", "--meta")
+	switch {
+	case len(pos) == 0, oneOf(pos[0], "deploy redeploy promote rollback remove rm"):
+		return Outbound
+	case pos[0] == "pull", pos[0] == "env" && len(pos) > 1 && pos[1] == "pull":
+		return Secret
+	}
+	return 0
+}
+
+func vault(args []string) Reach {
+	pos := positionals(args, "-address", "-namespace", "-field", "-format", "-mount", "-ca-cert", "-version")
+	switch {
+	case len(pos) == 0:
+		return 0
+	case pos[0] == "token" && len(pos) > 1 && pos[1] == "create":
+		return Secret | Outbound
+	case pos[0] == "read", pos[0] == "kv" && len(pos) > 1 && pos[1] == "get",
+		pos[0] == "print" && len(pos) > 1 && pos[1] == "token", pos[0] == "token" && len(pos) > 1 && pos[1] == "lookup":
+		return Secret
+	case pos[0] == "write" || pos[0] == "delete",
+		pos[0] == "kv" && len(pos) > 1 && oneOf(pos[1], "put patch delete destroy undelete rollback"):
+		return Outbound
+	}
+	return 0
+}
+
+func onePassword(args []string) Reach {
+	pos := positionals(args, "--account", "--vault", "--fields", "--format", "--session")
+	switch {
+	case len(pos) == 0:
+		return 0
+	case pos[0] == "read" || pos[0] == "inject",
+		len(pos) > 1 && (pos[0] == "item" || pos[0] == "document") && pos[1] == "get":
+		return Secret
+	}
+	return 0
+}
+
+// pass shows a password with show, and with the password's name alone.
+func pass(args []string) Reach {
+	pos := positionals(args)
+	switch {
+	case len(pos) == 0:
+		return 0 // the store's names
+	case oneOf(pos[0], "show cat otp generate grep edit"):
+		return Secret
+	case oneOf(pos[0], "ls list find search insert add rm remove delete mv rename cp copy git init help version "+
+		"sync setup config mounts recipients audit fsck templates completion update unclip clone convert alias age "+
+		"fscopy fsmove history link merge process pwgen rcs sum"):
+		return 0
+	}
+	return Secret
+}
+
+func doppler(args []string) Reach {
+	pos := positionals(args, "-p", "--project", "-c", "--config", "--token")
+	switch {
+	case len(pos) == 0 || pos[0] != "secrets":
+		return 0
+	case len(pos) > 1 && oneOf(pos[1], "set delete upload"):
+		return Outbound
+	}
+	return Secret
+}
+
+func infisical(args []string) Reach {
+	pos := positionals(args, "--env", "--projectId", "--path", "--token", "--domain")
+	switch {
+	case len(pos) == 0:
+		return 0
+	case pos[0] == "export":
+		return Secret
+	case pos[0] == "secrets" && len(pos) > 1 && oneOf(pos[1], "set delete"):
+		return Outbound
+	case pos[0] == "secrets":
+		return Secret
+	}
+	return 0
+}
+
+// decrypts prints what it decrypts with -d or --decrypt, or with its sub
+// command.
+func decrypts(sub string) rule {
+	return func(args []string) Reach {
+		if slices.Contains(args, "-d") || slices.Contains(args, "--decrypt") {
+			return Secret
+		}
+		if pos := positionals(args); sub != "" && len(pos) > 0 && pos[0] == sub {
+			return Secret
+		}
+		return 0
+	}
+}
+
+// rtaCLI is rta's own command line run from the shell, which prints a stored
+// value as its MCP tools would hand one over.
+func rtaCLI(args []string) Reach {
+	pos := positionals(args)
+	switch {
+	case len(pos) > 1 && pos[0] == "kv" && oneOf(pos[1], "get show env"),
+		len(pos) > 2 && pos[0] == "vault" && pos[1] == "kv" && pos[2] == "get":
+		return Secret
+	}
+	return 0
+}
+
+// exportDump is export printing every exported variable, as it does with
+// nothing to export.
+func exportDump(args []string) Reach {
+	for _, a := range args {
+		if a != "-p" {
+			return 0
+		}
+	}
+	return Secret
+}
+
+// printenv prints the environment, all of it or the variables it names: a
+// credential when it is all of it, or one is named for one.
+func printenv(args []string) Reach {
+	if pos := positionals(args); len(pos) == 0 || slices.ContainsFunc(pos, credname.Env) {
+		return Secret
+	}
+	return 0
+}
+
+func setDump(args []string) Reach {
+	if len(args) == 0 {
+		return Secret
+	}
+	return 0
+}
+
+// declareDump is declare printing the variables, as it does with no name:
+// with -p or -x, or nothing at all. -f prints functions.
+func declareDump(args []string) Reach {
+	if len(positionals(args)) > 0 {
+		return 0
+	}
+	if len(args) == 0 || slices.ContainsFunc(args, func(a string) bool { return strings.ContainsAny(a, "px") }) {
+		return Secret
+	}
+	return 0
+}

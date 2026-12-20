@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/credname"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -274,6 +275,27 @@ func TestEveryNeedNamesADeniedLocationAndBack(t *testing.T) {
 	if len(paths) != len(plugin.Needs()) {
 		t.Errorf("%d locations against %d needs; the two sets have drifted",
 			len(paths), len(plugin.Needs()))
+	}
+}
+
+// A credential a plugin is denied is one an AI CLI's session is marked for
+// reading (credname.Path, internal/hook): a location added here and not there
+// would be kept from every plugin and read by an agent without a word.
+func TestEveryDeniedLocationIsOneTheSessionPagesCallASecret(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := credname.HomeLocations()
+	for n, paths := range tier2() {
+		rel, err := filepath.Rel(home, paths[0])
+		if err != nil || strings.HasPrefix(rel, "..") {
+			t.Errorf("need %q denies %s, which is not under the home directory", n, paths[0])
+			continue
+		}
+		if !slices.Contains(known, rel) {
+			t.Errorf("need %q denies ~/%s, which credname.HomeLocations does not list", n, rel)
+		}
 	}
 }
 
