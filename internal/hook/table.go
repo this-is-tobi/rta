@@ -71,13 +71,23 @@ type Rule struct {
 }
 
 // Fields are the keys a CLI's payload holds each thing under; "" when it has
-// none.
+// none. A key is a dotted path when the payload nests the thing in an object of
+// its own (Antigravity's `toolCall.name`), and names alternatives as `a|b` when
+// the payload may hold it under either, the first that holds a value winning:
+// a field a later release added, before the one every release sends.
 type Fields struct {
 	Session, Cwd, Tool, Input, Call   string
 	Prompt, InitialPrompt             string
 	Model, Mode, History              string
 	Millis, Interrupt, Source, Reason string
 	Agent                             string
+	// Failure is the field of a CLI that says a call failed only by sending its
+	// error: a result holding a non-empty one failed. Its text is never kept.
+	Failure string
+	// Own is the payload's own conversation, for a CLI whose Session names the
+	// conversation a payload belongs to: one whose Own is not its Session is a
+	// subagent's.
+	Own string
 }
 
 // Tool is what rta makes of one tool: its kind, and where in its input the
