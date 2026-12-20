@@ -21,7 +21,7 @@ var now = time.Date(2026, time.December, 20, 10, 0, 0, 0, time.UTC)
 
 func opts() Options { return Options{Now: now, Home: "/home/u", Titles: true} }
 
-func fixture(t *testing.T, name string) []byte {
+func fixture(t testing.TB, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {

@@ -337,14 +337,15 @@ lint: $(GOLANGCI) ## golangci-lint, with .golangci.yml's linters, as the host an
 # masking of what the AI CLIs report, the path gate, an index's OCI
 # reference, the token file, the roster, the YAML anchor check, the mail
 # domain a grant is written from, the mail grader that reads a third party's
-# zone and the terminal output debug.ansi explains — and the terminal UI,
-# which is sent whatever a keyboard can, each with a Fuzz target beside its
-# tests. `go test` runs their seed corpora on every ordinary run; this is the
+# zone and the terminal output debug.ansi explains — the hook receiver, which
+# reads whatever an AI CLI sends it, and the terminal UI, which is sent
+# whatever a keyboard can, each with a Fuzz target beside its tests.
+# `go test` runs their seed corpora on every ordinary run; this is the
 # mutating run, which a pull request does not pay for and the scheduled scan
 # does. FUZZTIME is per target.
 FUZZTIME ?= 20s
 FUZZ_TARGETS := internal/textclean:FuzzTerminal internal/textclean:FuzzModel \
-	internal/textclean:FuzzSecrets \
+	internal/textclean:FuzzSecrets internal/hook:FuzzReceive \
 	internal/pathguard:FuzzCheck internal/plugindist:FuzzParseOCIRef \
 	internal/plugindist:FuzzParseManifest \
 	internal/mcp:FuzzLoadTokenFile internal/operator:FuzzLoadRoster \
