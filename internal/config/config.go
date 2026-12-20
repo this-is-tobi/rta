@@ -261,6 +261,9 @@ type Config struct {
 	// working directory's .rta.yaml is a program chosen by that directory.
 	Kubeconfig []string  `yaml:"kubeconfig,omitempty" json:"kubeconfig,omitempty"`
 	Dashboard  Dashboard `yaml:"dashboard,omitempty" json:"dashboard,omitempty"`
+	// Hooks is how much of the record of what the AI CLIs reported to their
+	// hooks is kept. Honoured only from a file somebody named (TrustedHooks).
+	Hooks Hooks `yaml:"hooks,omitempty" json:"hooks,omitempty"`
 	// Plugins holds each plugin's own settings, so an operator states a
 	// connection once instead of retyping it on every invocation.
 	//

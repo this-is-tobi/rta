@@ -234,6 +234,9 @@ func (s *stack) merged() Config {
 		if len(c.Kubeconfig) > 0 {
 			out.Kubeconfig = c.Kubeconfig
 		}
+		if c.Hooks != (Hooks{}) {
+			out.Hooks = c.Hooks
+		}
 		if dashboardSet(c.Dashboard) {
 			base = c.Dashboard
 		}
@@ -313,6 +316,9 @@ func (s *stack) split(next Config) []Config {
 	}
 	if len(next.Kubeconfig) > 0 {
 		parts[place("kubeconfig")].Kubeconfig = next.Kubeconfig
+	}
+	if next.Hooks != (Hooks{}) {
+		parts[place("hooks")].Hooks = next.Hooks
 	}
 	if dashboardSet(next.Dashboard) {
 		base := next.Dashboard
@@ -417,6 +423,9 @@ func unitsOf(c Config) []string {
 	}
 	if len(c.Kubeconfig) > 0 {
 		units = append(units, "kubeconfig")
+	}
+	if c.Hooks != (Hooks{}) {
+		units = append(units, "hooks")
 	}
 	if dashboardSet(c.Dashboard) {
 		units = append(units, "dashboard")

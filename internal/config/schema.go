@@ -109,6 +109,25 @@ func Schema() map[string]any {
 				"additionalProperties": false,
 				"properties":           withViews(dashboardFields()),
 			},
+			"hooks": map[string]any{
+				"description": "How much rta keeps of what the AI CLIs report to their hooks. " +
+					"The oldest day goes first. Ignored in a working-directory .rta.yaml.",
+				"type":                 "object",
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"keep": map[string]any{
+						"description": "How long a day of the record is kept (14d, 90d; from 1d to 3650d). Left out, 30 days.",
+						"type":        "string",
+						"pattern":     schemaDuration,
+					},
+					"max_mb": map[string]any{
+						"description": "The most the record takes on disk, in megabytes. Left out, 64.",
+						"type":        "integer",
+						"minimum":     1,
+						"maximum":     MaxHooksMB,
+					},
+				},
+			},
 			"plugins": map[string]any{
 				"description": "Each plugin's own settings, stated once instead of retyped per " +
 					"invocation. The key is a namespace for a built-in and " +
