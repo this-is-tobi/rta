@@ -134,7 +134,7 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 		t.Fatalf("%d rows, want 2: %v", len(table.Rows), table.Rows)
 	}
 	for column, want := range map[string]string{
-		"CLI": "GitHub Copilot CLI", "Project": "homelab", "Calls": "2", "Mode": "—", "Touched": "—", "Last": "live",
+		"CLI": "Copilot CLI", "Project": "homelab", "Calls": "2", "Mode": "—", "Touched": "—", "Last": "live",
 	} {
 		if got := cellOf(t, table, 0, column); got != want {
 			t.Errorf("the newest session's %s = %q, want %q", column, got, want)

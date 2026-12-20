@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/activity"
 )
@@ -488,5 +489,26 @@ func TestFindKnowsEachCLI(t *testing.T) {
 		if c.Name == "" || c.Label == "" {
 			t.Errorf("an entry without a name or a label: %+v", c)
 		}
+	}
+}
+
+// shortLabelMax is the longest a CLI's name in a table may be: Claude Code's
+// and Antigravity's.
+const shortLabelMax = 11
+
+// The session list names a CLI in a column of a table short of room, where
+// "GitHub Copilot CLI" alone took seven more cells than any other name and
+// pushed the column that warns of a session off a hundred columns.
+func TestEveryCLIHasANameThatFitsATable(t *testing.T) {
+	for _, c := range CLIs() {
+		if n := utf8.RuneCountInString(c.ShortLabel()); n > shortLabelMax {
+			t.Errorf("%s's short label %q is %d characters, more than %d", c.Name, c.ShortLabel(), n, shortLabelMax)
+		}
+	}
+	if c := mustFind(t, "copilot"); c.ShortLabel() != "Copilot CLI" || c.Label != "GitHub Copilot CLI" {
+		t.Errorf("copilot is %q in a table and %q on a page, want Copilot CLI and GitHub Copilot CLI", c.ShortLabel(), c.Label)
+	}
+	if c := mustFind(t, "claude"); c.ShortLabel() != c.Label {
+		t.Errorf("claude is %q in a table, want its label %q", c.ShortLabel(), c.Label)
 	}
 }

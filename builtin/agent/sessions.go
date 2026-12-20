@@ -290,7 +290,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 		cells := []view.Cell{
 			view.Plain(id),
 			view.Time(when(s.Started, now), s.Started),
-			view.Plain(labelOf(s.CLI)),
+			view.Plain(shortLabelOf(s.CLI)),
 			view.Plain(orDash(projects.of(s.Cwd))),
 			view.Count(s.Turns),
 			view.Count(s.Calls),
@@ -810,6 +810,15 @@ func (p projectNames) find(cwd string) project {
 func labelOf(cli string) string {
 	if c, ok := hook.Find(cli); ok {
 		return c.Label
+	}
+	return cli
+}
+
+// shortLabelOf is how the session list names a CLI, in a column of a table
+// short of room: "Copilot CLI" there, "GitHub Copilot CLI" on its page.
+func shortLabelOf(cli string) string {
+	if c, ok := hook.Find(cli); ok {
+		return c.ShortLabel()
 	}
 	return cli
 }
