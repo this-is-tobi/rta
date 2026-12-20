@@ -11,6 +11,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -105,7 +106,14 @@ func TestRtaCallsCountOnlyWhatTheirRowRevealed(t *testing.T) {
 // touchedSession records a session of calls in a repository, a second apart.
 func touchedSession(t *testing.T, id string, at time.Time, calls ...[2]string) {
 	t.Helper()
-	dir := repoDir(t, "app")
+	touchedIn(t, id, "app", at, calls...)
+}
+
+// touchedIn records a session of calls in a repository called project, a
+// second apart.
+func touchedIn(t *testing.T, id, project string, at time.Time, calls ...[2]string) {
+	t.Helper()
+	dir := repoDir(t, project)
 	for i, c := range calls {
 		recordActivity(t, hookEvent(at.Add(time.Duration(i)*time.Second), "claude", id, activity.EventResult, func(e *activity.Event) {
 			e.Kind, e.Subject, e.Outcome, e.Cwd, e.Millis = c[0], c[1], activity.OutcomeOK, dir, 10
@@ -295,5 +303,107 @@ func TestTheRuleOfTwoCitesWhatRtaHandedOver(t *testing.T) {
 	}
 	if got := pairValue(rule, "in order"); !strings.HasPrefix(got, "warn — ") {
 		t.Errorf("in order %q, want warned of", got)
+	}
+}
+
+// anyPair is the pair key names in a page of key/values or of sections of
+// them.
+func anyPair(v view.View, key string) (view.Pair, bool) {
+	switch v := v.(type) {
+	case view.KeyValue:
+		return pairOf(v, key)
+	case view.Sections:
+		for _, s := range v.Items {
+			if p, ok := anyPair(s.View, key); ok {
+				return p, true
+			}
+		}
+	}
+	return view.Pair{}, false
+}
+
+// The overview warns of today's sessions that reached outward after they took
+// in untrusted input and touched a secret, first of the rows the CLIs' record
+// gives and in the verdict, by name on a tile and on the page with when each
+// started and what shows it. A session that touched the three in another
+// order is not warned of.
+func TestOverviewWarnsOfTheRuleOfTwo(t *testing.T) {
+	isolate(t)
+	at := recent()
+	touchedIn(t, "rule-in-order", "rta", at, webCall, envCall, pushCall)
+	touchedIn(t, "rule-send-first", "homelab", at, pushCall, webCall, envCall)
+	recordActivity(t, hookEvent(at, "claude", "rule-checks-off", activity.EventSessionStart, func(e *activity.Event) {
+		e.Cwd, e.Mode = repoDir(t, "infra"), "bypassPermissions"
+	}))
+
+	kv := overviewKV(t, nil)
+	row, ok := pairOf(kv, "rule of two")
+	want := "warn — 1 session today reached outward after it took in untrusted input and touched a secret: " +
+		"Claude Code in rta, " + when(at, time.Now()) + " — `rta agent session show rule-in-` shows its calls"
+	if !ok || row.Value != want {
+		t.Errorf("rule of two = %q (%v), want %q", row.Value, ok, want)
+	}
+	if status, _ := pairOf(kv, "status"); status.Value != "warn — a session reached outward after it took in untrusted input and touched a secret" {
+		t.Errorf("status = %q, want the rule of two, the first thing the page warns of", status.Value)
+	}
+	keys := make([]string, len(kv.Pairs))
+	for i, p := range kv.Pairs {
+		keys[i] = p.Key
+	}
+	if rule, off := slices.Index(keys, "rule of two"), slices.Index(keys, "permission checks off"); off < 0 || rule > off {
+		t.Errorf("rows %v, want the rule of two before the permission checks off", keys)
+	}
+
+	tile := overviewOn(t, plugin.SurfaceTUI, nil)
+	if row, _ := anyPair(tile, "rule of two"); row.Value != "warn — Claude Code in rta" {
+		t.Errorf("the tile's rule of two = %q, want the session by name", row.Value)
+	}
+	if status, _ := anyPair(tile, "status"); status.Value != "warn — rule of two" {
+		t.Errorf("the tile's status = %q, want the rule of two in a word", status.Value)
+	}
+	if row, _ := anyPair(overviewOn(t, plugin.SurfaceTUI, map[string]any{"detail": true}), "rule of two"); !strings.HasSuffix(row.Value, " — press s, then enter on it") {
+		t.Errorf("the TUI page's rule of two = %q, want the key that leads to it", row.Value)
+	}
+}
+
+// Two sessions are named together, the newest first as every row of the
+// overview names sessions, and the list is where both are.
+func TestOverviewNamesEverySessionThatPutTheThreeTogether(t *testing.T) {
+	isolate(t)
+	at := recent()
+	touchedIn(t, "rule-one", "rta", at, webCall, envCall, pushCall)
+	touchedIn(t, "rule-two", "homelab", at.Add(5*time.Second), envCall, webCall, pushCall)
+	row, _ := pairOf(overviewKV(t, nil), "rule of two")
+	if !strings.HasPrefix(row.Value, "warn — 2 sessions today reached outward after they took in untrusted input and touched a secret: ") ||
+		!strings.Contains(row.Value, ": Claude Code in homelab, ") || !strings.Contains(row.Value, " · Claude Code in rta, ") ||
+		!strings.HasSuffix(row.Value, " — `rta agent session list` marks them") {
+		t.Errorf("rule of two = %q, want both sessions and the list", row.Value)
+	}
+	if status, _ := pairOf(overviewKV(t, nil), "status"); status.Value != "warn — 2 sessions reached outward after they took in untrusted input and touched a secret" {
+		t.Errorf("status = %q, want both sessions counted", status.Value)
+	}
+	if row, _ := anyPair(overviewOn(t, plugin.SurfaceTUI, map[string]any{"detail": true}), "rule of two"); !strings.HasSuffix(row.Value, " — press s, then enter on one") {
+		t.Errorf("the TUI page's rule of two = %q, want the key that leads to them", row.Value)
+	}
+	if row, _ := anyPair(overviewOn(t, plugin.SurfaceTUI, nil), "rule of two"); row.Value != "warn — Claude Code in homelab · Claude Code in rta" {
+		t.Errorf("the tile's rule of two = %q, want both by name", row.Value)
+	}
+}
+
+// A secret rta handed over counts toward the overview's rule of two once rta's
+// record says it did, and not before.
+func TestOverviewCountsWhatRtaHandedOverForTheRuleOfTwo(t *testing.T) {
+	isolate(t)
+	at := recent().Truncate(time.Second)
+	recordActivity(t, hookCall(at, "claude", "h4nded", activity.KindWeb, "https://example.com/docs", activity.OutcomeOK, 10))
+	recordActivity(t, answered(at.Add(2*time.Second), "h4nded", "c1", "rta/kv_get", 900*time.Millisecond, activity.OutcomeOK)...)
+	recordActivity(t, hookCall(at.Add(5*time.Second), "claude", "h4nded", activity.KindShell, "git push origin main", activity.OutcomeOK, 10))
+	if row, ok := pairOf(overviewKV(t, nil), "rule of two"); ok {
+		t.Errorf("rule of two = %q before rta's record said anything was handed over", row.Value)
+	}
+	sealRows(t, agentlog.Entry{At: at.Add(3 * time.Second), Cap: "kv.get", Tool: "kv_get", Session: "4f9c2a1b",
+		Outcome: agentlog.Ran, Auth: agentlog.Live, Records: []string{"db/password"}, Revealed: true})
+	if row, ok := pairOf(overviewKV(t, nil), "rule of two"); !ok || !strings.HasPrefix(row.Value, "warn — 1 session today") {
+		t.Errorf("rule of two = %q (%v), want the session warned of", row.Value, ok)
 	}
 }
