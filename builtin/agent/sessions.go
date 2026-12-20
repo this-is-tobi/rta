@@ -966,16 +966,23 @@ func hooksRow(sf plugin.Surface, tile bool, found *verdict.Verdict) (activityRow
 	for _, c := range conds {
 		name, label := c.CLI.Name, c.CLI.Label
 		var problem, fix string
-		switch c.Health() {
-		case hook.Elsewhere:
+		health := c.Health()
+		yours := c.Yours(env)
+		switch {
+		case yours != "" && (health == hook.Elsewhere || health == hook.Outdated):
+			// The person's own hooks file: theirs to change, never to delete.
+			problem = "out of date"
+			fix = fmt.Sprintf("%s's entries in %s are out of date: `rta hook install %s` says what to put in their place",
+				label, yours, name)
+		case health == hook.Elsewhere:
 			problem = "records elsewhere"
 			fix = fmt.Sprintf("%s's hooks record to %s, which this rta does not read: `RTA_DATA_DIR=%s rta hook uninstall %s`, then `rta hook install %s`",
 				label, env.Shown(c.RecordsTo), c.RecordsTo, name, name)
-		case hook.Edited:
+		case health == hook.Edited:
 			problem = "edited"
 			fix = fmt.Sprintf("%s's %s was edited since rta wrote it: delete it, then `rta hook install %s`",
 				label, format.And(c.Edited(env)), name)
-		case hook.Outdated:
+		case health == hook.Outdated:
 			problem = "out of date"
 			fix = fmt.Sprintf("%s's hooks are out of date: `rta hook install %s`", label, name)
 		default:

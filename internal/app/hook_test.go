@@ -33,6 +33,7 @@ func hookMachine(t *testing.T, onPath ...string) (home, dataDir string) {
 	t.Setenv("PATH", bin)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("COPILOT_HOME", "")
+	t.Setenv("CODEX_HOME", "")
 	t.Setenv("RTA_OUTPUT", "")
 	dataDir, _ = isolate(t)
 	saved := confirmTerminal
@@ -574,5 +575,181 @@ func TestDoctorHooksRow(t *testing.T) {
 	if row := report(t)["hooks"]; row[0] != "warn" || !strings.Contains(row[1], "edited") ||
 		!strings.Contains(row[1], "rta hook install claude") {
 		t.Errorf("an edited hooks file: %v, want warn saying so and how to put rta's back", row)
+	}
+}
+
+func codexHooksFile(home string) string { return filepath.Join(home, ".codex", "hooks.json") }
+
+// yourCodexHooks is a Codex hooks file of the person's: a hook of theirs, and
+// none of rta's.
+const yourCodexHooks = `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 ~/.codex/hooks/stop.py"}]}]}}`
+
+func writeHookFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readHookFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// codexEntries is what `rta hook install codex --show -o json` prints, merged
+// into a hooks file of the person's as the plan says: each event's group
+// added to the same event in theirs. edit changes each command first.
+func codexEntries(t *testing.T, into string, edit func(string) string) string {
+	t.Helper()
+	out, _, err := hookRun(t, "hook", "install", "codex", "--show", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files struct {
+		Pairs []view.Pair `json:"pairs"`
+	}
+	if err := json.Unmarshal([]byte(out), &files); err != nil || len(files.Pairs) != 1 {
+		t.Fatalf("--show -o json = %q (%v), want one file", out, err)
+	}
+	var ours struct {
+		Hooks map[string][]map[string][]map[string]any `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(files.Pairs[0].Value), &ours); err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]map[string][]any
+	if err := json.Unmarshal([]byte(into), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for event, groups := range ours.Hooks {
+		for _, g := range groups {
+			for _, h := range g["hooks"] {
+				h["command"] = edit(h["command"].(string))
+			}
+			doc["hooks"][event] = append(doc["hooks"][event], g)
+		}
+	}
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// With no hooks file of Codex's, rta writes one, says what Codex asks before
+// it runs a hook, and takes it out again.
+func TestHookInstallWritesCodexsHooksFileWhereThereIsNone(t *testing.T) {
+	home, _ := hookMachine(t, "codex")
+	out, _, err := hookRun(t, "hook", "install", "--yes", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(codexHooksFile(home)); err != nil {
+		t.Fatalf("no hooks file written: %v", err)
+	}
+	if !strings.Contains(out, "trust them in /hooks") {
+		t.Errorf("the answer does not say Codex runs a hook once it is trusted:\n%s", out)
+	}
+	if r := statusRows(t)["Codex"]; len(r) < 2 || r[1] != "installed (hooks file)" {
+		t.Errorf("status = %q, want installed (hooks file)", r)
+	}
+	out, _, err = hookRun(t, "hook", "uninstall", "codex", "--no-color")
+	if err != nil || !strings.Contains(out, "removed 1 file") {
+		t.Errorf("uninstall = %q (%v), want the file rta wrote removed", out, err)
+	}
+	if got := homeFiles(t, home); len(got) != 0 {
+		t.Errorf("left in the home: %v", got)
+	}
+}
+
+// A hooks file of the person's is never written. The plan and the answer say
+// where rta's entries go and how to print them, --show prints them as
+// entries to add, status reads them as installed once they are added, and an
+// uninstall leaves the file and says what of rta's to take out.
+func TestHookInstallNeverWritesYourHooksFile(t *testing.T) {
+	home, dataDir := hookMachine(t, "codex")
+	path := codexHooksFile(home)
+	writeHookFile(t, path, yourCodexHooks)
+
+	plan, _, err := hookRun(t, "hook", "install", "--dry-run", "--no-color")
+	if err != nil || !strings.Contains(plan, "add to") || !strings.Contains(plan, "rta hook install codex --show") ||
+		!strings.Contains(plan, "never") {
+		t.Errorf("plan = %q (%v), want where rta's entries go, how to print them, and what they never do", plan, err)
+	}
+	answer, _, err := hookRun(t, "hook", "install", "--yes", "--no-color")
+	if err != nil || !strings.Contains(answer, "not installed") || !strings.Contains(answer, "rta hook install codex --show") {
+		t.Errorf("answer = %q (%v), want not installed and how to print rta's entries", answer, err)
+	}
+	if strings.Contains(answer, "rta agent session list") {
+		t.Errorf("the answer sends the person to sessions no hook reports:\n%s", answer)
+	}
+	if got := readHookFile(t, path); got != yourCodexHooks {
+		t.Errorf("the person's hooks file was written:\n%s", got)
+	}
+	if r := statusRows(t)["Codex"]; len(r) < 5 || r[1] != "not installed" || r[2] != "—" || r[4] != "rta hook install codex" {
+		t.Errorf("status = %q, want not installed, never heard, and the install", r)
+	}
+
+	show, _, err := hookRun(t, "hook", "install", "codex", "--show", "--no-color")
+	if err != nil || !strings.Contains(show, "add to") || !strings.Contains(show, `under "hooks"`) ||
+		!strings.Contains(show, "hook codex PreToolUse --data "+dataDir) {
+		t.Errorf("--show = %q (%v), want rta's entries, to add to the person's file", show, err)
+	}
+
+	// Added by hand, as --show says.
+	merged := codexEntries(t, yourCodexHooks, func(cmd string) string { return cmd })
+	writeHookFile(t, path, merged)
+	if r := statusRows(t)["Codex"]; len(r) < 2 || r[1] != "installed (in your hooks file)" {
+		t.Errorf("status with rta's entries added = %q, want installed in the person's hooks file", r)
+	}
+	answer, _, err = hookRun(t, "hook", "install", "codex", "--yes", "--no-color")
+	if err != nil || !strings.Contains(answer, "already installed") {
+		t.Errorf("install with rta's entries added = %q (%v), want already installed", answer, err)
+	}
+
+	out, _, err := hookRun(t, "hook", "uninstall", "codex", "--no-color")
+	if err != nil || !strings.Contains(out, "left as it is") || !strings.Contains(out, "rta hook codex") {
+		t.Errorf("uninstall = %q (%v), want the file left and rta's entries in it named", out, err)
+	}
+	if got := readHookFile(t, path); got != merged {
+		t.Errorf("the uninstall changed the person's hooks file:\n%s", got)
+	}
+}
+
+// Entries of rta's in a person's hooks file that this rta does not write are
+// theirs to change: status says outdated, the doctor and the install say
+// what to put in their place, and nothing is written.
+func TestHookStatusOfOldEntriesInYourHooksFile(t *testing.T) {
+	home, _ := hookMachine(t, "codex")
+	path := codexHooksFile(home)
+	old := codexEntries(t, yourCodexHooks, func(cmd string) string {
+		_, rest, _ := strings.Cut(cmd, " hook codex ")
+		return "/opt/old/bin/rta hook codex " + rest
+	})
+	writeHookFile(t, path, old)
+	if r := statusRows(t)["Codex"]; len(r) < 5 || r[1] != "outdated" || r[4] != "rta hook install codex" {
+		t.Errorf("status = %q, want outdated and the install", r)
+	}
+	if row := report(t)["hooks"]; row[0] != "warn" || !strings.Contains(row[1], "~/.codex/hooks.json") ||
+		!strings.Contains(row[1], "rta hook install codex") || strings.Contains(row[1], "delete") {
+		t.Errorf("doctor = %v, want a warning naming the file and the install, and no deletion", row)
+	}
+	answer, _, err := hookRun(t, "hook", "install", "codex", "--yes", "--no-color")
+	if err != nil || !strings.Contains(answer, "outdated") || !strings.Contains(answer, "take those out") {
+		t.Errorf("install = %q (%v), want outdated and what to do with the old entries", answer, err)
+	}
+	show, _, err := hookRun(t, "hook", "install", "codex", "--show", "--no-color")
+	if err != nil || !strings.Contains(show, "take the entries of rta's out of yours, then") {
+		t.Errorf("--show = %q (%v), want the old entries taken out before this rta's go in", show, err)
+	}
+	if got := readHookFile(t, path); got != old {
+		t.Errorf("the person's hooks file was written:\n%s", got)
 	}
 }
