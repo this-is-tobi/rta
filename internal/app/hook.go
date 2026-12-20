@@ -146,16 +146,11 @@ func lookedFor(env hook.Env, clis []hook.CLI) string {
 // install` registers it, and the data directory it reads, made absolute — a
 // relative RTA_DATA_DIR would be read from wherever the agent works.
 func hookParams(titles bool) (hook.Params, *view.Error) {
-	binary, err := registeredBinary()
+	p, err := hook.HostParams(titles)
 	if err != nil {
-		return hook.Params{}, view.Errorf("core.hook.binary", "rta cannot say where its own binary is: %v", err).
-			WithHint("run rta by its full path")
+		return hook.Params{}, view.Errorf("core.hook.params", "%v", err)
 	}
-	dir, err := filepath.Abs(paths.Data())
-	if err != nil {
-		return hook.Params{}, view.Errorf("core.hook.data", "the data directory %s: %v", paths.Data(), err)
-	}
-	return hook.Params{Binary: binary, DataDir: dir, PromptTitles: titles}, nil
+	return p, nil
 }
 
 func loadHookRecord(dataDir string) (hook.Record, *view.Error) {
@@ -604,42 +599,24 @@ func uninstallPlan(env hook.Env, targets []hook.CLI, rec hook.Record, dataDir st
 	return plan
 }
 
-// hookCondition is one CLI's hooks as status and the doctor read them.
+// hookCondition is one CLI's hooks as status and the doctor read them, and
+// when the CLI was last heard.
 type hookCondition struct {
-	hookPlan
-	found bool
-	// recordsTo is the data directory the hooks on disk record to, "" for none.
-	recordsTo string
-	heard     activity.Heard
-}
-
-func (h hookCondition) installed() bool { return every(h.states, hook.StateInstalled) }
-func (h hookCondition) absent() bool    { return every(h.states, hook.StateAbsent) }
-
-// elsewhere says the hooks on disk are rta's, written for a data directory
-// this rta does not read: installed from a shell with another RTA_DATA_DIR.
-func (h hookCondition) elsewhere(dataDir string) bool {
-	return !h.installed() && h.recordsTo != "" && h.recordsTo != dataDir
+	hook.Condition
+	heard activity.Heard
 }
 
 // hookConditions reads every CLI rta puts hooks into, and when each was last
 // heard within what the record keeps.
 func hookConditions(env hook.Env, p hook.Params, rec hook.Record, keep time.Duration, now time.Time) ([]hookCondition, error) {
-	var out []hookCondition
-	for _, c := range installableCLIs() {
-		files, states, err := hook.Inspect(c, env, p, rec)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, hookCondition{
-			hookPlan:  hookPlan{cli: c, home: c.HomeIn(env), files: files, states: states},
-			found:     c.Found(env),
-			recordsTo: hook.RecordsTo(c, env),
-		})
+	conds, err := hook.Conditions(env, p, rec)
+	if err != nil {
+		return nil, err
 	}
 	heard, err := activity.LastHeard(p.DataDir, cliNames(installableCLIs()), now.Add(-keep), now)
-	for i := range out {
-		out[i].heard = heard[out[i].cli.Name]
+	out := make([]hookCondition, len(conds))
+	for i, c := range conds {
+		out[i] = hookCondition{Condition: c, heard: heard[c.CLI.Name]}
 	}
 	return out, err
 }
@@ -658,30 +635,28 @@ func hookRetention(load func() (config.Config, error)) activity.Retention {
 // command that fixes it, and, when a command is not the whole story, the
 // sentence that is.
 func (h hookCondition) statusOf(env hook.Env, dataDir string) (state, next string, warning *view.Error) {
-	name := h.cli.Name
-	switch {
-	case !h.found && h.absent():
+	name := h.CLI.Name
+	switch h.Health() {
+	case hook.NotHere:
 		return "not on this machine", "", nil
-	case h.absent():
+	case hook.NotInstalled:
 		return "not installed", "rta hook install " + name, nil
-	case h.elsewhere(dataDir):
-		return "records elsewhere", "RTA_DATA_DIR=" + h.recordsTo + " rta hook uninstall " + name,
+	case hook.Elsewhere:
+		return "records elsewhere", "RTA_DATA_DIR=" + h.RecordsTo + " rta hook uninstall " + name,
 			&view.Error{Code: "core.hook.elsewhere", Advisory: true,
 				Message: fmt.Sprintf("%s's hooks record to %s, which this rta does not read (it reads %s)",
-					h.cli.Label, env.Shown(h.recordsTo), env.Shown(dataDir)),
-				Hint: "`RTA_DATA_DIR=" + h.recordsTo + " rta hook uninstall " + name + "`, then `rta hook install " + name +
+					h.CLI.Label, env.Shown(h.RecordsTo), env.Shown(dataDir)),
+				Hint: "`RTA_DATA_DIR=" + h.RecordsTo + " rta hook uninstall " + name + "`, then `rta hook install " + name +
 					"`, moves them here"}
-	}
-	if edited := h.pathsIn(env, hook.StateChanged); len(edited) > 0 {
+	case hook.Edited:
 		return "edited", "delete it, then rta hook install " + name,
 			&view.Error{Code: "core.hook.edited", Advisory: true,
-				Message: fmt.Sprintf("%s was edited since rta wrote it, so rta leaves it as it is", format.And(edited)),
+				Message: fmt.Sprintf("%s was edited since rta wrote it, so rta leaves it as it is", format.And(h.Edited(env))),
 				Hint:    "delete it, then `rta hook install " + name + "` writes rta's again"}
-	}
-	if !h.installed() {
+	case hook.Outdated:
 		return "outdated", "rta hook install " + name, nil
 	}
-	return "installed (" + h.cli.Install.Kind + ")", "", nil
+	return "installed (" + h.CLI.Install.Kind + ")", "", nil
 }
 
 func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table {
@@ -697,7 +672,7 @@ func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table
 		if warning != nil {
 			t.Warnings = append(t.Warnings, *warning)
 		}
-		present := !h.absent()
+		present := !every(h.States, hook.StateAbsent)
 		last := view.Plain("—")
 		switch {
 		case !h.heard.Last.IsZero():
@@ -712,7 +687,7 @@ func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table
 		if next == "" {
 			next = "—"
 		}
-		t.Add(view.Plain(h.cli.Label), view.Plain(state), last, today, view.Plain(next))
+		t.Add(view.Plain(h.CLI.Label), view.Plain(state), last, today, view.Plain(next))
 	}
 	t.Total = len(t.Rows)
 	return t

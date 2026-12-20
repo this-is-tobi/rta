@@ -47,25 +47,27 @@ func doctorHooks(add func(check, status, detail string)) {
 
 	var problems, heard, bare []string
 	for _, h := range conds {
-		name, label := h.cli.Name, h.cli.Label
-		switch {
-		case !h.found && h.absent():
-		case h.absent():
+		name, label := h.CLI.Name, h.CLI.Label
+		switch h.Health() {
+		case hook.NotHere:
+		case hook.NotInstalled:
 			bare = append(bare, label)
-		case h.elsewhere(p.DataDir):
+		case hook.Elsewhere:
 			problems = append(problems, fmt.Sprintf("%s's hooks record to %s, which this rta does not read — "+
 				"`RTA_DATA_DIR=%s rta hook uninstall %s`, then `rta hook install %s`",
-				label, env.Shown(h.recordsTo), h.recordsTo, name, name))
-		case len(h.pathsIn(env, hook.StateChanged)) > 0:
+				label, env.Shown(h.RecordsTo), h.RecordsTo, name, name))
+		case hook.Edited:
 			problems = append(problems, fmt.Sprintf("%s's %s was edited since rta wrote it, so rta leaves it — "+
-				"delete it, then `rta hook install %s`", label, format.And(h.pathsIn(env, hook.StateChanged)), name))
-		case !h.installed():
+				"delete it, then `rta hook install %s`", label, format.And(h.Edited(env)), name))
+		case hook.Outdated:
 			problems = append(problems, fmt.Sprintf("%s's hooks are not what this rta writes — "+
 				"`rta hook install %s` updates them", label, name))
-		case h.heard.Last.IsZero():
-			heard = append(heard, label+" installed, not heard yet")
-		default:
-			heard = append(heard, label+" heard "+format.Ago(h.heard.Last))
+		case hook.Installed:
+			if h.heard.Last.IsZero() {
+				heard = append(heard, label+" installed, not heard yet")
+			} else {
+				heard = append(heard, label+" heard "+format.Ago(h.heard.Last))
+			}
 		}
 	}
 	if len(problems) > 0 {
