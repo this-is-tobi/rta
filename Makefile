@@ -352,11 +352,20 @@ FUZZ_TARGETS := internal/textclean:FuzzTerminal internal/textclean:FuzzModel \
 	builtin/debug:FuzzExplainAnsi internal/render/tui:FuzzFormKeys \
 	internal/render/tui:FuzzAppKeys
 
+# FUZZMINIMIZETIME bounds how long each new input is minimized. Go's default
+# is 60 s for every input that finds new coverage, during which nothing is
+# fuzzed and the progress line reads 0 execs/sec as if the run had hung: a
+# target that keeps finding coverage spent whole runs that way. Five runs per
+# input leave the time to fuzzing; what they cost is a corpus less reduced,
+# and a failing input saved closer to how it was found.
+FUZZMINIMIZETIME ?= 5x
+
 fuzz: ## Fuzz every hostile-input parser for FUZZTIME each
 	@for t in $(FUZZ_TARGETS); do \
 		pkg=$${t%%:*}; name=$${t#*:}; \
 		echo "==> $$pkg $$name"; \
-		go test ./$$pkg -run '^$$' -fuzz="^$$name\$$" -fuzztime=$(FUZZTIME) || exit 1; \
+		go test ./$$pkg -run '^$$' -fuzz="^$$name\$$" -fuzztime=$(FUZZTIME) \
+			-fuzzminimizetime=$(FUZZMINIMIZETIME) || exit 1; \
 	done
 
 check: vet hard ## vet, then the hard test run
