@@ -119,7 +119,7 @@ func spliceText(old []byte, cfg Config) ([]byte, error) {
 	}
 
 	var oldCfg Config
-	if err := yaml.Unmarshal(old, &oldCfg); err != nil {
+	if err := yamlguard.Unmarshal(old, &oldCfg); err != nil {
 		return withComments(old, cfg, fresh, true)
 	}
 	oldTree, err := typedTree(oldCfg)
@@ -127,7 +127,7 @@ func spliceText(old []byte, cfg Config) ([]byte, error) {
 		return nil, err
 	}
 	newTree := map[string]any{}
-	if err := yaml.Unmarshal(fresh, &newTree); err != nil {
+	if err := yamlguard.Unmarshal(fresh, &newTree); err != nil {
 		return nil, err
 	}
 
@@ -245,7 +245,7 @@ func typedTree(cfg Config) (map[string]any, error) {
 		return nil, err
 	}
 	tree := map[string]any{}
-	if err := yaml.Unmarshal(data, &tree); err != nil {
+	if err := yamlguard.Unmarshal(data, &tree); err != nil {
 		return nil, err
 	}
 	return tree, nil
@@ -267,12 +267,12 @@ func withComments(old []byte, cfg Config, fresh []byte, edges bool) ([]byte, err
 	}
 	cm := yaml.CommentMap{}
 	var rawOld any
-	if err := yaml.UnmarshalWithOptions(old, &rawOld, yaml.CommentToMap(cm)); err != nil || len(cm) == 0 {
+	if err := yamlguard.Unmarshal(old, &rawOld, yaml.CommentToMap(cm)); err != nil || len(cm) == 0 {
 		//nolint:nilerr // a comment that cannot be read is left out, and refusing the write over it is the worse answer
 		return append([]byte(configHeader), fresh...), nil
 	}
 	var rawNew any
-	if err := yaml.Unmarshal(fresh, &rawNew); err != nil {
+	if err := yamlguard.Unmarshal(fresh, &rawNew); err != nil {
 		return nil, err
 	}
 	kept := remapComments(cm, rawOld, rawNew, edges)

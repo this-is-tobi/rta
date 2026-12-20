@@ -213,7 +213,7 @@ func ParseManifest(raw []byte) (Manifest, *view.Error) {
 	if err := yamlguard.RefuseAnchors(raw); err != nil {
 		return m, view.Errorf("plugin.index.manifest", "%v", err)
 	}
-	if err := yaml.UnmarshalWithOptions(raw, &m, yaml.Strict()); err != nil {
+	if err := yamlguard.Unmarshal(raw, &m, yaml.Strict()); err != nil {
 		// A document of a newer apiVersion fails here for whatever it changed
 		// — a key this struct has no field for, a field it retyped — and that
 		// symptom would blame the manifest for what is this rta being old. So
@@ -257,7 +257,7 @@ func statedAPIVersion(raw []byte) string {
 	var probe struct {
 		APIVersion string `yaml:"apiVersion"`
 	}
-	_ = yaml.Unmarshal(raw, &probe)
+	_ = yamlguard.Unmarshal(raw, &probe)
 	return probe.APIVersion
 }
 
