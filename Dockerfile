@@ -2,7 +2,7 @@
 
 # Pinned by digest, not by tag - the same reason `rta plugin trust` binds to a
 # digest rather than a name: a tag can move under you, a digest cannot.
-FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 WORKDIR /src
 
 # go.mod/go.sum copied first so this layer only invalidates on a dependency
