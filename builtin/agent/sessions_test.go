@@ -127,14 +127,14 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 	for _, c := range table.Columns {
 		names = append(names, c.Name)
 	}
-	if got := strings.Join(names, ","); got != "Session,Started,CLI,Project,Turns,Calls,Failed,Did,Mode,Last" {
+	if got := strings.Join(names, ","); got != "Session,Started,CLI,Project,Turns,Calls,Failed,Did,Mode,Touched,Last" {
 		t.Fatalf("columns = %s", got)
 	}
 	if len(table.Rows) != 2 {
 		t.Fatalf("%d rows, want 2: %v", len(table.Rows), table.Rows)
 	}
 	for column, want := range map[string]string{
-		"CLI": "GitHub Copilot CLI", "Project": "homelab", "Calls": "2", "Mode": "—", "Last": "live",
+		"CLI": "GitHub Copilot CLI", "Project": "homelab", "Calls": "2", "Mode": "—", "Touched": "—", "Last": "live",
 	} {
 		if got := cellOf(t, table, 0, column); got != want {
 			t.Errorf("the newest session's %s = %q, want %q", column, got, want)
@@ -142,7 +142,7 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 	}
 	for column, want := range map[string]string{
 		"Session": "7f3a9c21", "CLI": "Claude Code", "Project": "rta", "Turns": "1", "Calls": "5",
-		"Failed": "1", "Did": "3 shell · 1 edit · 1 web", "Mode": "default", "Last": "3 hours ago",
+		"Failed": "1", "Did": "3 shell · 1 edit · 1 web", "Mode": "default", "Touched": "untrusted", "Last": "3 hours ago",
 	} {
 		if got := cellOf(t, table, 1, column); got != want {
 			t.Errorf("the older session's %s = %q, want %q", column, got, want)
@@ -150,15 +150,16 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 	}
 }
 
-// Ten columns do not fit a terminal of a hundred and ten, and the list drew
+// Ten columns did not fit a terminal of a hundred and ten, and the list drew
 // each session as a card of ten lines. What a list of sessions is scanned for
 // — which one, which CLI, where, what it did, whether it is still going —
 // stays. What another column says too goes first: the calls, which Did says
 // by kind, then the turns and the start, which Last stands near. The failures
 // outlast them, since no other column says a call failed — a real session at
 // a hundred and ten columns showed its three calls beside "2 reads · 1 shell"
-// and hid the one that failed — and the mode goes last of all, since a
-// session run with its checks off is the one row this list is read for.
+// and hid the one that failed — then what the session touched, which its page
+// says call by call, and the mode goes last of all, since a session run with
+// its checks off is the one row this list is read for.
 func TestSessionListGivesUpWhatAnotherColumnSaysFirst(t *testing.T) {
 	isolate(t)
 	twoSessions(t)
@@ -167,7 +168,7 @@ func TestSessionListGivesUpWhatAnotherColumnSaysFirst(t *testing.T) {
 	for _, i := range table.DropOrder() {
 		order = append(order, table.Columns[i].Name)
 	}
-	if want := []string{"Calls", "Turns", "Started", "Failed", "Mode"}; !slices.Equal(order, want) {
+	if want := []string{"Calls", "Turns", "Started", "Failed", "Touched", "Mode"}; !slices.Equal(order, want) {
 		t.Errorf("the list gives up %v for width, want %v", order, want)
 	}
 }

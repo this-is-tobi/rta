@@ -426,6 +426,27 @@ func TestAWriteOutsideTheProject(t *testing.T) {
 	}
 }
 
+// A write to a temporary directory stays on the machine: the system's, macOS's
+// under the name the CLI may have resolved it to, and the one $TMPDIR gives
+// this person, which the system's do not hold everywhere.
+func TestTheTemporaryDirectoriesHoldThePersonsOwn(t *testing.T) {
+	t.Setenv("TMPDIR", "/scratch/ada/tmp/")
+	dirs := TempDirs()
+	for _, want := range []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", "/scratch/ada/tmp"} {
+		if !slices.Contains(dirs, want) {
+			t.Errorf("TempDirs() = %v, want it to hold %s", dirs, want)
+		}
+	}
+	p := Place{Cwd: "/home/ada/dev/app", Project: "/home/ada/dev/app", Home: "/home/ada", Temp: dirs}
+	if got := ReachOf(activity.KindShell, "cp dist.tgz /scratch/ada/tmp/x", p); got != 0 {
+		t.Errorf("a copy into $TMPDIR: %s, want nothing", got)
+	}
+	t.Setenv("TMPDIR", "/var/folders/xy/abc/T/")
+	if got := TempDirs(); slices.ContainsFunc(got, func(d string) bool { return strings.HasPrefix(d, "/var/folders/") }) {
+		t.Errorf("TempDirs() = %v: a $TMPDIR under /var/folders adds nothing", got)
+	}
+}
+
 // The lexer splits a line where a shell would and keeps what quotes hold
 // together, and it follows what runs inside the line: substitutions, a
 // shell's script, a process substitution.

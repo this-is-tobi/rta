@@ -51,6 +51,7 @@ const (
 	codeSessionReported   = "agent.session.reported"
 	codeSessionOlder      = "agent.session.older"
 	codeSessionEarlier    = "agent.session.earlier"
+	codeSessionSealed     = "agent.session.sealed"
 )
 
 // shortID is how much of a session id the list shows: enough to tell a
@@ -65,7 +66,9 @@ func sessionCapabilities() []plugin.Capability {
 			Description: "One row per session of an AI CLI on this machine, as the hooks `rta hook install` " +
 				"puts into it reported it: when it started, the CLI, the project (the repository its " +
 				"directory is in, or the directory), its turns and tool calls, how many failed, the " +
-				"kinds of call it made most, the permission mode the CLI reported, and when it last " +
+				"kinds of call it made most, the permission mode the CLI reported, what its calls " +
+				"touched (untrusted input, a secret, a reach outward; `rule of two` when a call reached " +
+				"outward after the other two — a heuristic, which blocks nothing), and when it last " +
 				"spoke — `live` while it runs. Enter opens one. With `detail`: the whole id, the " +
 				"directory, the model and every kind of call, and how far back the record goes. What " +
 				"the CLIs reported, not rta's sealed record: anything running as you can write to it.",
@@ -98,12 +101,16 @@ func sessionCapabilities() []plugin.Capability {
 			Summary: "One session of an AI CLI: where it ran, what it did, and its timeline",
 			Description: "The session as its CLI's hooks reported it: the CLI, the project and directory, " +
 				"the model, when it ran and in which permission mode; what it did — its calls by kind, " +
-				"the files it edited most, the commands it ran most, the hosts it reached; its calls " +
-				"to rta's own MCP server as rta's sealed record has them — how many the record holds, " +
-				"how rta decided each, the stored values they handed the agent, the server that " +
-				"answered; and the timeline, each prompt's title over the calls that answered it, " +
-				"with how each ended — refused or declined where rta's record says so — and how long " +
-				"it took. The latest `limit` entries; `detail` adds the tool each call named. The id " +
+				"the files it edited most, the commands it ran most, the hosts it reached, how many " +
+				"calls took in untrusted input, touched a secret or reached outward; when it touched " +
+				"all three, whether a call reached outward after the other two, and the calls that " +
+				"show it (Meta's Agents Rule of Two — a heuristic read from what the CLI reported, " +
+				"which blocks nothing); its calls to rta's own MCP server as rta's sealed record has " +
+				"them — how many the record holds, how rta decided each, the stored values they " +
+				"handed the agent, the server that answered; and the timeline, each prompt's title " +
+				"over the calls that answered it, with how each ended — refused or declined where " +
+				"rta's record says so — what it touched, and how long it took. The latest `limit` " +
+				"entries; `detail` adds the tool each call named. The id " +
 				"may be cut short to any part that starts only one session, and left out it is the " +
 				"latest. What the CLI reported is not a sealed record: anything running as you can " +
 				"write to it.",
@@ -172,7 +179,9 @@ func runSessionList(_ context.Context, req plugin.Request) (view.View, error) {
 		matching = append(matching, s)
 	}
 	detail := req.Bool("detail")
-	table := sessionTable(matching[:min(limit, len(matching))], projects, now, detail)
+	shown := matching[:min(limit, len(matching))]
+	marks, markErr := touchedAll(shown, placesOf(projects), now)
+	table := sessionTable(shown, projects, marks, now, detail)
 	table.Total = len(matching)
 	if hidden := len(matching) - len(table.Rows); hidden > 0 {
 		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionOlder, Advisory: true,
@@ -186,6 +195,11 @@ func runSessionList(_ context.Context, req plugin.Request) (view.View, error) {
 	if skipped > 0 {
 		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionSkipped,
 			Message: format.Count(skipped, "line", "lines") + " of the record could not be read, and what they said is not here"})
+	}
+	if markErr != nil {
+		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionSealed,
+			Message: "rta's sealed record could not be read, and Touched leaves out the stored values rta's own calls " +
+				"handed over: " + markErr.Error()})
 	}
 	ext, _ := activity.Measure(dir)
 	if detail && ext.Files > 0 {
@@ -216,15 +230,20 @@ func emptySessions(ext activity.Extent, cli hook.CLI, project string, from time.
 	return "no " + what + " since " + when(from, time.Now())
 }
 
-func sessionTable(sessions []activity.Session, projects projectNames, now time.Time, detail bool) view.Table {
-	// Ten columns are wider than most terminals. What a list of sessions is
+// sessionTable is the list of sessions, marks[i] being what the i-th touched.
+func sessionTable(sessions []activity.Session, projects projectNames, marks []touched, now time.Time, detail bool) view.Table {
+	// Eleven columns are wider than most terminals. What a list of sessions is
 	// scanned for stays: which one, which CLI, where, what it did and whether
 	// it is still going. What another column says too goes first: the calls,
 	// which Did says by kind, then the turns and the start, which Last stands
 	// near. The failures outlast them, since nothing else in a row says that a
-	// call failed — Did counts kinds, not outcomes — and the mode goes last,
-	// since a session run with its CLI's checks off is the row this list is
-	// most often read for.
+	// call failed — Did counts kinds, not outcomes — then what the session
+	// touched, which its page says call by call, and the mode goes last, since
+	// a session run with its CLI's checks off is the row this list is most
+	// often read for.
+	//
+	// Touched is plain and not a status: drawn by its words, every session
+	// that read a web page would be amber.
 	columns := []view.Column{
 		{Name: "Session"},
 		{Name: "Started", Kind: view.KindTimestamp, Priority: 3},
@@ -235,6 +254,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, now time.T
 		{Name: "Failed", Kind: view.KindNumber, Priority: 2},
 		{Name: "Did"},
 		{Name: "Mode", Priority: 1},
+		{Name: "Touched", Priority: 1},
 		{Name: "Last", Kind: view.KindTimestamp},
 	}
 	if detail {
@@ -242,7 +262,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, now time.T
 	}
 	t := view.Table{Columns: columns}
 	env := hook.HostEnv()
-	for _, s := range sessions {
+	for i, s := range sessions {
 		id, did := s.ID, didOf(s.Kinds, 3)
 		if !detail {
 			id = short(id)
@@ -263,6 +283,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, now time.T
 			failedCell(s),
 			view.Plain(orDash(did)),
 			view.Plain(orDash(modesOf(s))),
+			view.Plain(marks[i].cell()),
 			view.Time(last, s.Last),
 		}
 		if detail {
@@ -288,15 +309,20 @@ func runSessionShow(_ context.Context, req plugin.Request) (view.View, error) {
 		limit = 100
 	}
 	detail := req.Bool("detail")
+	section, part := rtasPart(req.Surface(), s, now)
+	marks := touchedBy(s, part, placesOf(projectNames{}).of(s.Cwd))
 	sections := []view.Section{
 		{ID: "session", Title: "The session", View: view.Text{Body: sessionHead(s, now, detail)}},
-		{ID: "did", Title: "What it did", View: whatItDid(s)},
+		{ID: "did", Title: "What it did", View: whatItDid(s, marks)},
 	}
-	part, rows := rtasPart(req.Surface(), s, now)
-	if part != nil {
-		sections = append(sections, *part)
+	if rule := ruleOfTwo(s, marks, part.Rows); rule != nil {
+		sections = append(sections, *rule)
 	}
-	sections = append(sections, view.Section{ID: "timeline", Title: "Timeline", View: timeline(req.Surface(), s, limit, detail, rows)})
+	if section != nil {
+		sections = append(sections, *section)
+	}
+	sections = append(sections, view.Section{ID: "timeline", Title: "Timeline",
+		View: timeline(req.Surface(), s, limit, detail, part.Rows, marks.per)})
 	return view.Sections{Items: sections}, nil
 }
 
@@ -394,12 +420,16 @@ func sessionHead(s activity.Session, now time.Time, detail bool) string {
 	return body
 }
 
-// whatItDid is the session in counts: its calls by kind, and the files, the
-// commands and the hosts it came back to most.
-func whatItDid(s activity.Session) view.KeyValue {
+// whatItDid is the session in counts: its calls by kind, the files, the
+// commands and the hosts it came back to most, and how many of its calls took
+// in untrusted input, touched a secret and reached outward, as marks has it.
+func whatItDid(s activity.Session, marks touched) view.KeyValue {
 	kv := view.KeyValue{Numbers: map[string]float64{"turns": float64(s.Turns), "calls": float64(s.Calls)}}
 	if s.Failed > 0 || s.Untold == 0 {
 		kv.Numbers["failed_calls"] = float64(s.Failed)
+	}
+	for leg, key := range [3]string{"untrusted_calls", "secret_calls", "outbound_calls"} {
+		kv.Numbers[key] = float64(marks.counts[leg])
 	}
 	if s.Turns > 0 {
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "turns", Value: strconv.Itoa(s.Turns), Figure: "turns"})
@@ -444,6 +474,9 @@ func whatItDid(s activity.Session) view.KeyValue {
 		if len(line.t) > 0 {
 			kv.Pairs = append(kv.Pairs, view.Pair{Key: line.key, Value: line.t.top(3, line.noun, line.n)})
 		}
+	}
+	if words := marks.inWords(); words != "" {
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "touched", Value: words})
 	}
 	return kv
 }
@@ -519,8 +552,11 @@ func subcommand(word string) bool {
 // answered it. A turn's ordinary end is the next prompt and has no row; one
 // that failed or was interrupted does. A call to rta that its record says was
 // refused says so, which its CLI saw only as an error: rows are rta's record
-// of the calls, by their index in the timeline.
-func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, rows map[int]agentlog.Brief) view.Table {
+// of the calls, by their index in the timeline. In a session that touched any
+// of untrusted input, a secret or a reach outward, each call says which, from
+// per by the same index: the first column a narrow screen gives up, since the
+// page's rule of two section cites the calls that matter.
+func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, rows map[int]agentlog.Brief, per map[int]hook.Reach) view.Table {
 	columns := []view.Column{
 		{Name: "Time", Kind: view.KindTimestamp},
 		{Name: "What"},
@@ -528,13 +564,14 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 		{Name: "Outcome", Kind: view.KindStatus},
 		{Name: "Took", Kind: view.KindDuration},
 	}
+	marked := len(per) > 0
+	if marked {
+		columns = append(columns, view.Column{Name: "Touched", Priority: 1})
+	}
 	if detail {
 		columns = append(columns, view.Column{Name: "Tool"})
 	}
-	layout := "15:04:05"
-	if !sameDay(s.Started, s.Last) {
-		layout = "Jan 2 15:04:05"
-	}
+	layout := secondsLayout(s)
 	cli, _ := hook.Find(s.CLI)
 	cells := make([][]view.Cell, 0, len(s.Timeline))
 	for i, e := range s.Timeline {
@@ -583,6 +620,13 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			view.Plain(outcome),
 			took,
 		}
+		if marked {
+			reach := ""
+			if r := per[i]; r != 0 {
+				reach = r.String()
+			}
+			row = append(row, view.Plain(reach))
+		}
 		if detail {
 			row = append(row, view.Plain(e.Tool))
 		}
@@ -598,6 +642,15 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			Hint:    moreHint(sf, len(cells))})
 	}
 	return t
+}
+
+// secondsLayout is how a page gives the time of one of session s's entries:
+// to the second, with the date when it ran across midnight.
+func secondsLayout(s activity.Session) string {
+	if !sameDay(s.Started, s.Last) {
+		return "Jan 2 15:04:05"
+	}
+	return "15:04:05"
 }
 
 // tookText is how long a call took, to the tenth of a second under ten
@@ -694,23 +747,31 @@ func checksOff(s activity.Session) bool {
 	return false
 }
 
-// projectNames is the name a person calls the project a session ran in: the
-// repository's, when the directory is in one, and the directory's own
-// otherwise. Worked out once per directory per page, since a page of thirty
-// sessions is mostly three directories.
-type projectNames map[string]string
+// projectNames is the project a session ran in, by the name a person calls it
+// and the directory it starts at: the repository's, when the directory is in
+// one, and the directory's own otherwise. Worked out once per directory per
+// page, since a page of thirty sessions is mostly three directories.
+type projectNames map[string]project
 
-func (p projectNames) of(cwd string) string {
+type project struct{ name, root string }
+
+func (p projectNames) of(cwd string) string { return p.find(cwd).name }
+
+// root is where the project starts, which a write out of it leaves
+// (internal/hook).
+func (p projectNames) root(cwd string) string { return p.find(cwd).root }
+
+func (p projectNames) find(cwd string) project {
 	if cwd == "" {
-		return ""
+		return project{}
 	}
-	if name, ok := p[cwd]; ok {
-		return name
+	if found, ok := p[cwd]; ok {
+		return found
 	}
-	name := filepath.Base(cwd)
+	found := project{name: filepath.Base(cwd), root: cwd}
 	for dir := cwd; ; {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			name = filepath.Base(dir)
+			found = project{name: filepath.Base(dir), root: dir}
 			break
 		}
 		parent := filepath.Dir(dir)
@@ -719,8 +780,8 @@ func (p projectNames) of(cwd string) string {
 		}
 		dir = parent
 	}
-	p[cwd] = name
-	return name
+	p[cwd] = found
+	return found
 }
 
 func labelOf(cli string) string {
