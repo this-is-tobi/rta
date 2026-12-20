@@ -74,6 +74,24 @@ func TestSessionsClosesOpenCallsOnInterrupt(t *testing.T) {
 	}
 }
 
+// Codex says that a call ended and not how: such a call is neither ok nor
+// failed, and the session counts it apart from both.
+func TestACallThatOnlyEndedIsNeitherOKNorFailed(t *testing.T) {
+	s := Sessions([]Event{
+		ev(at(19, 10, 0), "codex", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Call = "c1" }),
+		ev(at(19, 10, 1), "codex", "a", EventResult, func(e *Event) { e.Call = "c1"; e.Outcome = OutcomeEnded }),
+		ev(at(19, 10, 2), "codex", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Call = "c2" }),
+		ev(at(19, 10, 3), "codex", "a", EventCall, func(e *Event) { e.Kind = KindEdit; e.Call = "c3" }),
+		ev(at(19, 10, 4), "codex", "a", EventResult, func(e *Event) { e.Call = "c3"; e.Outcome = OutcomeEnded }),
+	})[0]
+	if s.Calls != 3 || s.Failed != 0 || s.Untold != 2 {
+		t.Errorf("%d calls, %d failed, %d untold; want 3, 0 and 2", s.Calls, s.Failed, s.Untold)
+	}
+	if got := s.Timeline[0].Outcome; got != OutcomeEnded {
+		t.Errorf("the first call's outcome is %q, want ended", got)
+	}
+}
+
 // Antigravity reports its prompt before each model call: the calls of one turn
 // are one turn, and the same words after the turn ended are a new one.
 func TestARepeatedPromptInOneTurnIsOneTurn(t *testing.T) {

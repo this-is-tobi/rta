@@ -266,7 +266,8 @@ func TestReceivePrunesNothingWhenTheConfigDoesNotRead(t *testing.T) {
 func FuzzReceive(f *testing.F) {
 	for _, name := range []string{"claude/pre-bash.json", "claude/post-bash.json", "claude/session-start.json",
 		"claude/pre-mcp.json", "copilot/post-bash.json", "copilot/session-start.json", "grok/pre-shell.json",
-		"antigravity/pre-call-mcp.json", "antigravity/post-failure.json", "antigravity/subagent-start.json"} {
+		"antigravity/pre-call-mcp.json", "antigravity/post-failure.json", "antigravity/subagent-start.json",
+		"codex/pre-patch.json", "codex/post-bash.json"} {
 		f.Add(fixture(f, name))
 	}
 	f.Add([]byte(""))
@@ -278,7 +279,7 @@ func FuzzReceive(f *testing.F) {
 		for _, run := range []struct{ cli, event, reply string }{
 			{"claude", "PreToolUse", ""}, {"claude", "PostToolUse", ""}, {"claude", "SessionStart", ""},
 			{"antigravity", "PreToolUse", "{}"}, {"antigravity", "PostToolUse", "{}"},
-			{"antigravity", "SessionStart", "{}"},
+			{"antigravity", "SessionStart", "{}"}, {"codex", "PreToolUse", ""},
 		} {
 			var out bytes.Buffer
 			if code := Receive([]string{run.cli, run.event, "--data", dir}, bytes.NewReader(payload), &out); code != 0 || out.String() != run.reply {

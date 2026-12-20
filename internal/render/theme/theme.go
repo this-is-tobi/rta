@@ -807,7 +807,8 @@ func ClassifyStatus(s string) StatusKind {
 		isWord(v, "done") ||
 		// A call in a session's timeline that the person cut short: neither
 		// its success nor its failure, and drawn plain beside them before.
-		isWord(v, "stopped"):
+		// One that ended without its CLI saying how is neither either.
+		isWord(v, "stopped") || isWord(v, "ended"):
 		return StatusMuted
 	default:
 		return StatusNeutral

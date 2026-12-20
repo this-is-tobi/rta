@@ -255,7 +255,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, now time.T
 			view.Plain(orDash(projects.of(s.Cwd))),
 			view.Count(s.Turns),
 			view.Count(s.Calls),
-			view.Count(s.Failed),
+			failedCell(s),
 			view.Plain(orDash(did)),
 			view.Plain(orDash(modesOf(s))),
 			view.Time(last, s.Last),
@@ -387,9 +387,10 @@ func sessionHead(s activity.Session, now time.Time, detail bool) string {
 // whatItDid is the session in counts: its calls by kind, and the files, the
 // commands and the hosts it came back to most.
 func whatItDid(s activity.Session) view.KeyValue {
-	kv := view.KeyValue{Numbers: map[string]float64{
-		"turns": float64(s.Turns), "calls": float64(s.Calls), "failed_calls": float64(s.Failed),
-	}}
+	kv := view.KeyValue{Numbers: map[string]float64{"turns": float64(s.Turns), "calls": float64(s.Calls)}}
+	if s.Failed > 0 || s.Untold == 0 {
+		kv.Numbers["failed_calls"] = float64(s.Failed)
+	}
 	if s.Turns > 0 {
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "turns", Value: strconv.Itoa(s.Turns), Figure: "turns"})
 	}
@@ -398,6 +399,9 @@ func whatItDid(s activity.Session) view.KeyValue {
 		calls = strconv.Itoa(s.Calls) + " — " + didOf(s.Kinds, 0)
 		if s.Failed > 0 {
 			calls += " · " + strconv.Itoa(s.Failed) + " failed"
+		}
+		if s.Untold > 0 {
+			calls += " · " + format.Count(s.Untold, "outcome", "outcomes") + " not reported"
 		}
 	}
 	kv.Pairs = append(kv.Pairs, view.Pair{Key: "calls", Value: calls, Figure: "calls"})
@@ -591,6 +595,16 @@ func tookText(d time.Duration) string {
 		return strconv.FormatFloat(d.Seconds(), 'f', 1, 64) + "s"
 	}
 	return format.Duration(d)
+}
+
+// failedCell is a session's count of failed calls, or a dash when none is
+// known to have failed and some ended without their CLI saying how: a 0 there
+// would claim that nothing failed.
+func failedCell(s activity.Session) view.Cell {
+	if s.Failed == 0 && s.Untold > 0 {
+		return view.Plain("—")
+	}
+	return view.Count(s.Failed)
 }
 
 // didOf is a session's calls by kind, the most made first: the first n of

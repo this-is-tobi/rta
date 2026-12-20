@@ -98,6 +98,7 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		// agent: how a call in a session's timeline ended (activity.Outcome*)
 		"failed":  StatusBad,
 		"stopped": StatusMuted,
+		"ended":   StatusMuted,
 	}
 	for word, want := range cases {
 		if got := ClassifyStatus(word); got != want {

@@ -158,6 +158,91 @@ func TestCopilotEventsBecomeActivity(t *testing.T) {
 }
 
 const (
+	codexSession = "019b2f4e-7c1a-7d33-9e0f-5a8b6c2d1e40"
+	codexHistory = "/home/u/.codex/sessions/2026/12/20/rollout-2026-12-20T10-00-00-" + codexSession + ".jsonl"
+)
+
+// Codex reports a command that failed as it reports one that worked, so its
+// results say only that the call ended.
+func TestCodexEventsBecomeActivity(t *testing.T) {
+	c := mustFind(t, "codex")
+	base := activity.Event{V: 1, At: now, CLI: "codex", Session: codexSession, Cwd: "/workspace/project",
+		Model: "gpt-5.5", Mode: "default"}
+	with := func(set func(*activity.Event)) activity.Event { e := base; set(&e); return e }
+	call := func(event, tool, kind, subject string) func(*activity.Event) {
+		return func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = event, tool, kind, subject, "call_01"
+		}
+	}
+	ended := func(tool, kind, subject string) func(*activity.Event) {
+		return func(e *activity.Event) {
+			call(activity.EventResult, tool, kind, subject)(e)
+			e.Outcome = activity.OutcomeEnded
+		}
+	}
+	for _, tc := range []struct {
+		file, event string
+		want        activity.Event
+	}{
+		{"session-start.json", "SessionStart", with(func(e *activity.Event) {
+			e.Event, e.History, e.Reason = activity.EventSessionStart, codexHistory, "startup"
+		})},
+		{"session-start-bypass.json", "SessionStart", with(func(e *activity.Event) {
+			e.Event, e.History, e.Reason, e.Mode = activity.EventSessionStart, codexHistory, "resume", "bypassPermissions"
+		})},
+		{"prompt.json", "UserPromptSubmit", with(func(e *activity.Event) { e.Event, e.Title = activity.EventPrompt, "Fix the failing unit test" })},
+		{"pre-bash.json", "PreToolUse", with(call(activity.EventCall, "Bash", activity.KindShell, "npm test"))},
+		{"post-bash.json", "PostToolUse", with(ended("Bash", activity.KindShell, "npm test"))},
+		{"pre-patch.json", "PreToolUse", with(call(activity.EventCall, "apply_patch", activity.KindEdit,
+			"docs/notes.md, src/app.ts, ~/old.txt, src/a.ts, src/b.ts"))},
+		{"pre-mcp.json", "PreToolUse", with(call(activity.EventCall, "mcp__rta__kv_get", activity.KindMCP, "rta/kv_get"))},
+		{"post-mcp.json", "PostToolUse", with(ended("mcp__rta__kv_get", activity.KindMCP, "rta/kv_get"))},
+		{"pre-spawn.json", "PreToolUse", with(call(activity.EventCall, "spawn_agent", activity.KindAgent, "reviewer"))},
+		{"pre-plan.json", "PreToolUse", with(call(activity.EventCall, "update_plan", activity.KindOther, ""))},
+		{"stop.json", "Stop", with(func(e *activity.Event) { e.Event, e.History = activity.EventTurnEnd, codexHistory })},
+		{"interrupt.json", "Interrupt", with(func(e *activity.Event) {
+			e.Event, e.History, e.Reason = activity.EventTurnEnd, codexHistory, activity.ReasonInterrupt
+		})},
+		{"session-end.json", "SessionEnd", with(func(e *activity.Event) { e.Event, e.Reason, e.Mode = activity.EventSessionEnd, "other", "" })},
+		{"subagent-start.json", "SubagentStart", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentStart, "reviewer" })},
+		{"subagent-stop.json", "SubagentStop", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentEnd, "reviewer" })},
+	} {
+		got, ok := Normalize(c, tc.event, fixture(t, "codex/"+tc.file), opts())
+		if !ok {
+			t.Errorf("%s: not recorded", tc.file)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("%s:\n got %+v\nwant %+v", tc.file, got, tc.want)
+		}
+	}
+}
+
+// apply_patch's subject is the files its patch names, read from the patch's
+// header lines alone: no line of an edit is read.
+func TestAPatchNamesItsPaths(t *testing.T) {
+	long := strings.Repeat("a", 120)
+	full := long + ", " + long + "b, " + long + "c"
+	for _, tc := range []struct{ name, patch, want string }{
+		{"each file once, in order, whatever the line ends",
+			"*** Begin Patch\r\n*** Update File: a.go\r\n+x\r\n*** Update File: a.go\r\n*** Add File: /w/b.go\r\n*** End Patch",
+			"a.go, b.go"},
+		{"lines of an edit that only look like headers",
+			"*** Begin Patch\n*** Add File: c.go\n+*** Add File: SECRET.go\n*** Update File: d.go\n *** Delete File: SECRET.go\n*** End Patch",
+			"c.go, d.go"},
+		{"a header with no path", "*** Add File: \n*** Delete File:  e.go ", "e.go"},
+		{"no patch at all", "echo hi", ""},
+		{"more files than the subject holds",
+			"*** Add File: " + long + "\n*** Add File: " + long + "b\n*** Add File: " + long + "c\n*** Add File: d.go\n",
+			full[:299] + "…"},
+	} {
+		if got := shapePatch(tc.patch, "/w", "/home/u", 300); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+const (
 	agySession = "ec33ebf9-0cba-4100-8142-c61503f6c587"
 	agyHistory = "/home/u/.gemini/antigravity-cli/brain/" + agySession + "/.system_generated/logs/transcript.jsonl"
 )
@@ -224,6 +309,9 @@ func TestAnUnmappedEventIsNotRecorded(t *testing.T) {
 	if _, ok := Normalize(mustFind(t, "antigravity"), "PostInvocation", fixture(t, "antigravity/post-invocation.json"), opts()); ok {
 		t.Error("Antigravity's PostInvocation was recorded")
 	}
+	if _, ok := Normalize(mustFind(t, "codex"), "PreCompact", fixture(t, "codex/pre-compact.json"), opts()); ok {
+		t.Error("Codex's PreCompact was recorded")
+	}
 	if _, ok := Normalize(mustFind(t, "claude"), "Notification", fixture(t, "claude/notification.json"), opts()); ok {
 		t.Error("Claude Code's Notification was recorded")
 	}
@@ -240,7 +328,7 @@ func TestAnUnmappedEventIsNotRecorded(t *testing.T) {
 // What a payload carries that is content — a tool's output, an error's text, a
 // reply, a prompt past its first line, an edit's strings — is in no field.
 func TestNothingThatCarriesContentIsKept(t *testing.T) {
-	for _, dir := range []string{"claude", "copilot", "grok", "antigravity"} {
+	for _, dir := range []string{"claude", "copilot", "grok", "antigravity", "codex"} {
 		entries, err := os.ReadDir(filepath.Join("testdata", dir))
 		if err != nil {
 			t.Fatal(err)
@@ -388,7 +476,7 @@ func TestACutPayloadStillNamesItsSessionAndTool(t *testing.T) {
 }
 
 func TestFindKnowsEachCLI(t *testing.T) {
-	for _, name := range []string{"claude", "copilot", "grok", "antigravity"} {
+	for _, name := range []string{"claude", "copilot", "grok", "antigravity", "codex"} {
 		if _, ok := Find(name); !ok {
 			t.Errorf("no entry %q", name)
 		}

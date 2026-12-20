@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -93,6 +94,38 @@ func shapePath(p, cwd, home string, max int) string {
 		}
 	}
 	return clip(textclean.Secrets(p), max, false)
+}
+
+// patchHeads begin the lines of an apply_patch patch that name a file. Every
+// other line is a hunk's @@ or a line of a file, which starts with a space, a +
+// or a -, so no line of an edit is taken for a header.
+var patchHeads = []string{"*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "}
+
+// shapePatch is an apply_patch call's subject: the files its patch names, in
+// order and once each, every one as a path is shown. Reading stops once the
+// subject is full, so a patch of a thousand files is not read to its end.
+func shapePatch(patch, cwd, home string, max int) string {
+	var shown []string
+	length := 0
+	for rest := patch; rest != "" && length <= max; {
+		var line string
+		line, rest, _ = strings.Cut(rest, "\n")
+		for _, head := range patchHeads {
+			p, ok := strings.CutPrefix(line, head)
+			if !ok {
+				continue
+			}
+			if p = shapePath(strings.TrimSpace(p), cwd, home, max); p != "" && !slices.Contains(shown, p) {
+				if len(shown) > 0 {
+					length += len(", ")
+				}
+				shown = append(shown, p)
+				length += utf8.RuneCountInString(p)
+			}
+			break
+		}
+	}
+	return clip(strings.Join(shown, ", "), max, false)
 }
 
 func under(base, p string) (string, bool) {

@@ -123,6 +123,8 @@ const (
 	// asMCP is server/tool, how an MCP call reads whichever way its CLI
 	// spells it.
 	asMCP = "mcp"
+	// asPatch is the files an apply_patch patch names (shapePatch).
+	asPatch = "patch"
 )
 
 // CLIs is every entry, in the order pages list them.
@@ -222,6 +224,35 @@ var table = sync.OnceValue(func() []CLI {
 			},
 		},
 		{
+			// Claude Code's field names and event names, from Codex's own hooks
+			// file. Every payload names the session and the model, and a
+			// subagent's names its parent's session, under which its calls are
+			// filed, as Claude Code's are.
+			//
+			// **A result says only that the call ended.** PostToolUse comes
+			// after a command that failed as after one that worked, and what
+			// tells them apart is the tool's output, which is content: a
+			// result is OutcomeEnded, never ok.
+			Name: "codex", Label: "Codex", Bin: "codex", HomeEnv: "CODEX_HOME", HomeDir: ".codex",
+			Events: map[string]Rule{
+				"SessionStart":     {Event: activity.EventSessionStart},
+				"UserPromptSubmit": {Event: activity.EventPrompt},
+				"PreToolUse":       {Event: activity.EventCall},
+				"PostToolUse":      {Event: activity.EventResult, Outcome: activity.OutcomeEnded},
+				"Stop":             {Event: activity.EventTurnEnd},
+				"Interrupt":        {Event: activity.EventTurnEnd, Reason: activity.ReasonInterrupt},
+				"SessionEnd":       {Event: activity.EventSessionEnd},
+				"SubagentStart":    {Event: activity.EventSubagentStart},
+				"SubagentStop":     {Event: activity.EventSubagentEnd},
+			},
+			Fields: claudeFields, Tools: tools, MCPPrefix: "mcp__", MCPSep: "__",
+			ModesOff: []string{"bypassPermissions"},
+			Starts: map[string]string{"startup": "new", "resume": "resumed", "clear": "after /clear",
+				"compact": "compacted", "fork": "forked"},
+			// The only reason Codex gives so far, which says nothing.
+			Ends: map[string]string{"other": ""},
+		},
+		{
 			// One hooks file, ~/.gemini/config/hooks.json, serves Antigravity's
 			// CLI, app and IDE, which is why the entry is named for the
 			// product.
@@ -277,6 +308,10 @@ func toolTable() map[string]Tool {
 		"web_fetch": fetch, "task": agent,
 		// Grok Build's shell, when it runs Claude Code's hooks.
 		"Shell": shell,
+		// Codex's, beside the Bash it shares with Claude Code: a patch names
+		// its files in its own headers.
+		"apply_patch": {Kind: activity.KindEdit, Keys: []string{"command"}, Shape: asPatch, Max: 300},
+		"spawn_agent": agent,
 		// Antigravity's, whose arguments are capitalised.
 		"run_command":     {Kind: activity.KindShell, Keys: []string{"CommandLine"}, Max: 300, Lines: true},
 		"read_file":       {Kind: activity.KindRead, Keys: []string{"Path"}, Shape: asPath, Max: 300},

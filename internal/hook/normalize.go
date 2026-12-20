@@ -192,6 +192,8 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 		switch spec.Shape {
 		case asPath:
 			return spec.Kind, shapePath(v, cwd, home, spec.Max)
+		case asPatch:
+			return spec.Kind, shapePatch(v, cwd, home, spec.Max)
 		case asURL:
 			return spec.Kind, shapeURL(v, spec.Max)
 		}

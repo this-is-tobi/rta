@@ -249,6 +249,40 @@ func showSections(t *testing.T, values map[string]any) map[string]view.View {
 	return out
 }
 
+// Codex says that a call ended and not how, so its sessions have no count of
+// failures to show, and a 0 would claim that nothing failed.
+func TestASessionThatNeverSaysHowACallWentCountsNoFailures(t *testing.T) {
+	isolate(t)
+	at := recent()
+	const codex = "019b2f4e-aaaa"
+	recordActivity(t,
+		hookEvent(at, "codex", codex, activity.EventCall, func(e *activity.Event) {
+			e.Kind, e.Subject, e.Call = activity.KindShell, "npm test", "c1"
+		}),
+		hookEvent(at.Add(time.Second), "codex", codex, activity.EventResult, func(e *activity.Event) {
+			e.Kind, e.Subject, e.Call, e.Outcome = activity.KindShell, "npm test", "c1", activity.OutcomeEnded
+		}),
+		hookCall(at.Add(2*time.Second), "codex", codex, activity.KindEdit, "src/app.ts", activity.OutcomeEnded, 0),
+	)
+	table := listSessions(t, nil)
+	if got := cellOf(t, table, 0, "Failed"); got != "—" {
+		t.Errorf("Failed = %q, want —", got)
+	}
+	if got := cellOf(t, table, 0, "CLI"); got != "Codex" {
+		t.Errorf("CLI = %q, want Codex", got)
+	}
+	page := showSections(t, map[string]any{"session": "019b"})
+	did, _ := page["did"].(view.KeyValue)
+	for _, p := range did.Pairs {
+		if p.Key == "calls" && !strings.Contains(p.Value, "2 outcomes not reported") {
+			t.Errorf("calls = %q, want it to say that 2 outcomes were not reported", p.Value)
+		}
+	}
+	if _, ok := did.Numbers["failed_calls"]; ok {
+		t.Errorf("numbers = %v: a count of failed calls nobody reported", did.Numbers)
+	}
+}
+
 func TestSessionShowFindsAPrefix(t *testing.T) {
 	isolate(t)
 	twoSessions(t)

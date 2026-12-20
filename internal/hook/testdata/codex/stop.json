@@ -1,0 +1,11 @@
+{
+  "session_id": "019b2f4e-7c1a-7d33-9e0f-5a8b6c2d1e40",
+  "transcript_path": "/home/u/.codex/sessions/2026/12/20/rollout-2026-12-20T10-00-00-019b2f4e-7c1a-7d33-9e0f-5a8b6c2d1e40.jsonl",
+  "cwd": "/workspace/project",
+  "hook_event_name": "Stop",
+  "model": "gpt-5.5",
+  "turn_id": "019b2f4f-0a11-7b20-8c3d-4e5f6a7b8c9d",
+  "permission_mode": "default",
+  "stop_hook_active": false,
+  "last_assistant_message": "SECRET reply"
+}
