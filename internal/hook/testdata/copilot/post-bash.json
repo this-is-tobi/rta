@@ -1,0 +1,14 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "c0p1-aaaa-bbbb",
+  "timestamp": "2026-12-20T10:00:00.000Z",
+  "cwd": "/w/homelab",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "kubectl get pods"
+  },
+  "tool_result": {
+    "result_type": "success",
+    "text_result_for_llm": "SECRET output"
+  }
+}
