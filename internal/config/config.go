@@ -20,7 +20,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
@@ -556,7 +555,7 @@ func parse(path string, data []byte) (Config, error) {
 			body = file.Docs[0].Body
 		}
 		if err == nil && body != nil {
-			err = yaml.NodeToValue(body, &cfg)
+			err = yamlguard.NodeToValue(body, &cfg)
 		}
 		if err != nil {
 			if refusal := refuseBadSections(path, data); refusal != nil {
@@ -588,7 +587,7 @@ func parse(path string, data []byte) (Config, error) {
 		var raw struct {
 			Profiles map[string]map[string]any `yaml:"profiles"`
 		}
-		_ = yaml.NodeToValue(body, &raw)
+		_ = yamlguard.NodeToValue(body, &raw)
 		for name, p := range cfg.Profiles {
 			p = cfg.Stamp(p)
 			p.unknown = unclaimed(raw.Profiles[name], profileKeys)

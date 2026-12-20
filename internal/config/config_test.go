@@ -168,6 +168,21 @@ func TestConfigRefusesYAMLAnchorsAndAliases(t *testing.T) {
 	}
 }
 
+// A tagged single value where Config declares a list panics the decoder, and
+// Load runs before nearly every command: one tag in a shared config would end
+// each of them in a stack trace instead of a message.
+func TestAConfigThatCrashesTheDecoderIsRefused(t *testing.T) {
+	p := setPath(t)
+	if err := os.WriteFile(p, []byte("output: json\nkubeconfig: !x /tmp/kubeconfig\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load()
+	ve := view.AsError(err, "x")
+	if ve == nil || ve.Code != "config.invalid" || !strings.Contains(ve.Message, "crashes the YAML decoder") {
+		t.Fatalf("want config.invalid saying the decoder crashed, got %+v", err)
+	}
+}
+
 // aliasBomb builds a "billion laughs"-style bomb sized to the exact
 // levels/fan-out the audit finding measured against this project's own
 // pinned goccy-yaml version: 6 levels of 10x fan-out, well under 1 KB on

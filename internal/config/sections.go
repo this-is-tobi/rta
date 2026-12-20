@@ -8,10 +8,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
 
+	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -211,7 +211,7 @@ func sectionsFault(key string, node ast.Node) *sectionFault {
 				continue
 			}
 			var n int
-			if yaml.NodeToValue(field.Value, &n) == nil {
+			if yamlguard.NodeToValue(field.Value, &n) == nil {
 				continue
 			}
 			// A number too large for an int is not read as one by the parser either,

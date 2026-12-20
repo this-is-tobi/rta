@@ -14,8 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goccy/go-yaml"
-
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
@@ -84,7 +82,7 @@ func ServerURL(name string) (string, *view.Error) {
 		return "", view.Errorf("core.operator.remotes", "parsing %s: %v", RemotesPath(), err)
 	}
 	var rf remotesFile
-	if err := yaml.Unmarshal(data, &rf); err != nil {
+	if err := yamlguard.Unmarshal(data, &rf); err != nil {
 		return "", view.Errorf("core.operator.remotes", "parsing %s: %v", RemotesPath(), err)
 	}
 	s, ok := rf.Servers[name]

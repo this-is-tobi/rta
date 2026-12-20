@@ -142,6 +142,10 @@ func TestHostileManifestsAreRefused(t *testing.T) {
 		{"unknown key", mutate("homepage:", "homepgae:"), "homepgae"},
 		{"no platforms", mutate("platforms:", "unplatforms:"), ""},
 		{"no capabilities", mutate("capabilities:", "uncapabilities:"), ""},
+		// goccy/go-yaml panics on a tagged single value where the struct
+		// declares a list; the first, as `make fuzz` found it.
+		{"an empty tag for the capabilities", "apiVersion: r\x01a/v2\ncapabilities:\n  ! ", "crashes the YAML decoder"},
+		{"a tagged value for the platforms", mutate("platforms:", "platforms: !x linux\nunplatforms:"), "crashes the YAML decoder"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

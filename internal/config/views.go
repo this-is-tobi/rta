@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 
+	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -182,7 +182,7 @@ func (d *ProfileDashboard) UnmarshalYAML(node ast.Node) error {
 		d.Names = names
 	case *ast.MappingNode, *ast.MappingValueNode:
 		var v View
-		if err := yaml.NodeToValue(node, &v); err != nil {
+		if err := yamlguard.NodeToValue(node, &v); err != nil {
 			return err
 		}
 		d.Inline = &v

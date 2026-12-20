@@ -40,8 +40,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goccy/go-yaml"
-
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/near"
@@ -429,7 +427,7 @@ func Parse(path string, data []byte) (Ceiling, *view.Error) {
 			WithHint("a policy that cannot be parsed is not a policy — fix it, or " +
 				"remove it and say so to whoever shares it")
 	}
-	if err := yaml.Unmarshal(data, &c); err != nil {
+	if err := yamlguard.Unmarshal(data, &c); err != nil {
 		return Ceiling{}, view.Errorf("policy.malformed", "%s: %v", path, err).
 			WithHint("a policy that cannot be parsed is not a policy — fix it, or " +
 				"remove it and say so to whoever shares it")
@@ -442,7 +440,7 @@ func Parse(path string, data []byte) (Ceiling, *view.Error) {
 	// file with a stray key refuses every gated call until fixed, which is
 	// loud, local and recoverable.
 	var raw map[string]any
-	_ = yaml.Unmarshal(data, &raw)
+	_ = yamlguard.Unmarshal(data, &raw)
 	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		if !policyKeys[key] {
 			return Ceiling{}, unknownKey(path, key)

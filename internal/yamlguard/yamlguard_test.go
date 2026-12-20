@@ -101,7 +101,9 @@ var decoders = []string{
 // The guard only works if it runs, and it only runs if somebody remembers to
 // call it. config had it for a full round while policy and plugindist — the
 // two files reached from a *repository* rather than from the operator's own
-// config directory — did not, because nothing checked.
+// config directory — did not, because nothing checked. The same goes for the
+// decode itself, which goes through yamlguard so that a document that crashes
+// the decoder is a refusal of the file and not the end of the command.
 //
 // Parsed rather than grepped, for the same reason the sibling drift tests are:
 // the comments around these calls name yaml.Unmarshal, and a comment naming
@@ -153,8 +155,13 @@ func TestEveryYAMLDecodeIsGuarded(t *testing.T) {
 						return true
 					}
 					switch {
-					case id.Name == "yaml" && strings.HasPrefix(sel.Sel.Name, "Unmarshal"),
-						id.Name == "yaml" && sel.Sel.Name == "NewDecoder":
+					case id.Name == "yaml" && (strings.HasPrefix(sel.Sel.Name, "Unmarshal") ||
+						sel.Sel.Name == "NewDecoder" || sel.Sel.Name == "NodeToValue"):
+						t.Errorf("%s:%d: %s calls yaml.%s, whose decoder panics on some documents "+
+							"(a tagged single value where a list belongs); decode through "+
+							"yamlguard.Unmarshal or yamlguard.NodeToValue, which answer that as an error.",
+							rel, fset.Position(call.Pos()).Line, fn.Name.Name, sel.Sel.Name)
+					case id.Name == "yamlguard" && sel.Sel.Name == "Unmarshal":
 						decodes++
 					case id.Name == "yamlguard" && sel.Sel.Name == "RefuseAnchors":
 						guards++
