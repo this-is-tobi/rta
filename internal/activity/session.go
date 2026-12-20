@@ -16,9 +16,11 @@ type Session struct {
 	Started, Last time.Time
 	Ended         bool
 	Turns, Calls  int
-	Failed        int
-	Kinds         map[string]int
-	Timeline      []Entry
+	// Failed counts the calls that failed, and Untold the ones whose CLI did
+	// not say how they went (OutcomeEnded), which are not known to be either.
+	Failed, Untold int
+	Kinds          map[string]int
+	Timeline       []Entry
 }
 
 // Entry is one line of a session's timeline: a prompt, a call with how it
@@ -132,8 +134,11 @@ func Sessions(events []Event) []Session {
 			}
 			b.s.Calls++
 			b.s.Kinds[entry.Kind]++
-			if entry.Outcome == OutcomeFailed {
+			switch entry.Outcome {
+			case OutcomeFailed:
 				b.s.Failed++
+			case OutcomeEnded:
+				b.s.Untold++
 			}
 		}
 		out = append(out, *b.s)

@@ -1,0 +1,9 @@
+{
+  "session_id": "019b2f4e-7c1a-7d33-9e0f-5a8b6c2d1e40",
+  "transcript_path": "/home/u/.codex/sessions/2026/12/20/rollout-2026-12-20T10-00-00-019b2f4e-7c1a-7d33-9e0f-5a8b6c2d1e40.jsonl",
+  "cwd": "/workspace/project",
+  "hook_event_name": "SessionStart",
+  "model": "gpt-5.5",
+  "permission_mode": "bypassPermissions",
+  "source": "resume"
+}

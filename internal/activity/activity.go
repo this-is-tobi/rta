@@ -94,6 +94,10 @@ const (
 	OutcomeOK      = "ok"
 	OutcomeFailed  = "failed"
 	OutcomeStopped = "stopped"
+	// OutcomeEnded is a call that returned, from a CLI that does not say how:
+	// Codex reports a command that failed as it reports one that worked, and
+	// a reader of its tool's output would be reading content.
+	OutcomeEnded = "ended"
 )
 
 // Reasons rta gives an event of its own accord, beside the codes a CLI sends
