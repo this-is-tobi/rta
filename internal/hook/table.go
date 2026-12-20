@@ -26,8 +26,9 @@ import (
 // CLI is one AI CLI rta can hear from.
 type CLI struct {
 	// Name is the CLI's word on rta's command line (`rta hook claude …`) and in
-	// the record; Label is how a page names it.
-	Name, Label string
+	// the record; Label is how a page names it, and Short how a table short of
+	// room does, when Label is long (ShortLabel).
+	Name, Label, Short string
 	// Bin is the command a person runs, looked for on PATH to say whether the
 	// CLI is on this machine; HomeDir its directory under $HOME, or HomeEnv's
 	// value when that is set.
@@ -133,6 +134,15 @@ const (
 // CLIs is every entry, in the order pages list them.
 func CLIs() []CLI { return table() }
 
+// ShortLabel is how a table short of room names the CLI: its Short, or its
+// Label when it has none.
+func (c CLI) ShortLabel() string {
+	if c.Short != "" {
+		return c.Short
+	}
+	return c.Label
+}
+
 // Find is the entry named name.
 func Find(name string) (CLI, bool) {
 	for _, c := range table() {
@@ -197,7 +207,7 @@ var table = sync.OnceValue(func() []CLI {
 			// cannot cost an agent anything. Copilot reports no call id either,
 			// so a call and its result could not be paired: the result alone is
 			// the call, with how it ended.
-			Name: "copilot", Label: "GitHub Copilot CLI", Bin: "copilot", HomeEnv: "COPILOT_HOME", HomeDir: ".copilot",
+			Name: "copilot", Label: "GitHub Copilot CLI", Short: "Copilot CLI", Bin: "copilot", HomeEnv: "COPILOT_HOME", HomeDir: ".copilot",
 			// session-state/<session>/events.jsonl from 1.0, and before it
 			// session-state/<session>.jsonl, which an older release writes
 			// still: the one that ignores rta's file.
