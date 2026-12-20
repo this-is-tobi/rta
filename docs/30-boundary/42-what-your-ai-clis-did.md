@@ -2,7 +2,7 @@
 
 The [record](./40-audit-trail.md) holds what came through rta: every [MCP](../95-reference/10-glossary.md#acronyms) call an agent made to an rta server, sealed as it was written. An agent with a shell does most of its work somewhere else — it runs commands, reads and edits files and fetches pages without asking rta — and none of that reaches the record. Claude Code, GitHub Copilot CLI, Codex and Antigravity report that work to hooks of their own, and rta can be one of them: `rta hook install` puts rta's hooks into each one found here, and every session, prompt and tool call they report is written down on this machine, by day, with secrets masked.
 
-That is a second record, and a different kind. It is what each CLI chose to report, written by a hook that any program running as you could imitate, so it is a picture of your day and not evidence: nothing in it is sealed, and every view of it says so. What an agent asked rta for stays in the record, which is the one to trust.
+That is a second record, and a different kind. It is what each CLI chose to report, written by a hook that any program running as you could imitate, so it is a picture of your day and not evidence: nothing in it is sealed, and every view of it says so. What an agent asked rta for stays in the record, which is the one to trust. A session's page puts the two side by side, with [its calls to rta](#calls-a-session-made-to-rta) as rta's sealed record has them, and says [what each of its calls touched](#what-a-session-touched): input it cannot trust, a secret, a way out, with a warning for a session that put the three together.
 
 ## Putting the hooks in
 
@@ -94,21 +94,22 @@ rta agent session show                 # the latest one
 ```
 
 ```
-╭──────────┬────────────────────┬─────────┬───────────────────────────┬───────────────╮
-│ SESSION  │ CLI                │ PROJECT │ DID                       │ LAST          │
-├──────────┼────────────────────┼─────────┼───────────────────────────┼───────────────┤
-│ c0p1-8e2 │ GitHub Copilot CLI │ homelab │ 1 read · 1 shell          │ live          │
-│ e19b04d7 │ Claude Code        │ scratch │ 1 shell                   │ live          │
-│ 7f3a9c21 │ Claude Code        │ rta     │ 4 shell · 1 edit · 1 read │ 3 minutes ago │
-╰──────────┴────────────────────┴─────────┴───────────────────────────┴───────────────╯
+╭──────────┬─────────────┬─────────┬────────────────────────────┬─────────────┬────────────────╮
+│ SESSION  │ CLI         │ PROJECT │ DID                        │ TOUCHED     │ LAST           │
+├──────────┼─────────────┼─────────┼────────────────────────────┼─────────────┼────────────────┤
+│ c0p1-8e2 │ Copilot CLI │ homelab │ 1 read · 1 shell           │ —           │ live           │
+│ e19b04d7 │ Claude Code │ scratch │ 1 shell                    │ —           │ live           │
+│ 7f3a9c21 │ Claude Code │ rta     │ 4 shell · 1 edit · 1 read… │ untrusted   │ 3 minutes ago  │
+│ a1b2c3d4 │ Claude Code │ widget  │ 2 shell · 1 edit · 1 mcp…  │ rule of two │ 46 minutes ago │
+╰──────────┴─────────────┴─────────┴────────────────────────────┴─────────────┴────────────────╯
 5 columns hidden to fit: Started, Turns, Calls, Failed, Mode
 ```
 
-A session is named by the first eight characters of the id its CLI gave it, and `show` takes any start of an id that is one session's alone; when two sessions start alike, both are named, so you can give more. A project is the name of the repository a session ran in, or of its directory outside one. `--since` takes a span like `2d` or a date, as `rta agent log` does, and nothing older than the record keeps is there to list. `--detail` shows each id whole, every kind of call, and the directory and model of each session. A terminal too narrow for the table gives up first what another column says too — the calls, which `Did` counts by kind — keeps the failures longer than the other counts and the mode longest, and says which columns it hid; past `--limit`, a line says how many older sessions are not shown.
+A session is named by the first eight characters of the id its CLI gave it, and `show` takes any start of an id that is one session's alone; when two sessions start alike, both are named, so you can give more. A project is the name of the repository a session ran in, or of its directory outside one. `Did` names the three kinds of call a session made most, and ends in `…` when it made others; `Touched` is [what its calls touched](#what-a-session-touched), and `rule of two` for a session that put the three together. `--since` takes a span like `2d` or a date, as `rta agent log` does, and nothing older than the record keeps is there to list. `--detail` shows each id whole, every kind of call, and the directory and model of each session. A terminal too narrow for the table gives up first what another column says too — the calls, which `Did` counts by kind, then the turns and the start — and keeps the failures longer, since no other column says a call failed. `Mode` and `Touched` go before the failures, unless they warn of a session in the list — one run with its CLI's checks off, one marked `rule of two` — and then outlast them, the mode longest. The list says which columns it hid, and names a CLI whose name is long in fewer cells: `Copilot CLI`. Past `--limit`, a line says how many older sessions are not shown.
 
 ```
 THE SESSION ────────────────────────────────────────────────────────────────────────────────────────
-Claude Code in rta (~/src/rta) · claude-opus-5-5 · 14:02 to 14:31 (28m51s) · mode default
+Claude Code in rta (~/src/rta) · claude-opus-5-5 · 14:05 to 14:34 (28m51s) · mode default
 as Claude Code's hooks reported it — not a sealed record
 
 WHAT IT DID ────────────────────────────────────────────────────────────────────────────────────────
@@ -117,31 +118,168 @@ calls    7 — 4 shell · 1 edit · 1 read · 1 web · 1 failed
 edited   internal/hook/receive.go (1)
 ran      go test (2) · git commit (1) · git status (1)
 reached  pkg.go.dev
+touched  1 call took in untrusted input
 
 TIMELINE ───────────────────────────────────────────────────────────────────────────────────────────
 ╭──────────┬────────┬─────────────────────────────────────────────────┬─────────┬───────╮
 │ TIME     │ WHAT   │ SUBJECT                                         │ OUTCOME │  TOOK │
 ├──────────┼────────┼─────────────────────────────────────────────────┼─────────┼───────┤
-│ 14:02:11 │ start  │ new                                             │         │       │
-│ 14:02:15 │ prompt │ "fix the failing hook test"                     │         │       │
-│ 14:02:31 │ shell  │ go test ./internal/hook/                        │ failed  │  4.2s │
-│ 14:02:40 │ read   │ internal/hook/receive.go                        │ ok      │  12ms │
-│ 14:03:05 │ edit   │ internal/hook/receive.go                        │ ok      │  30ms │
-│ 14:03:20 │ shell  │ go test ./internal/hook/                        │ ok      │  3.9s │
-│ 14:03:41 │ web    │ https://pkg.go.dev/os                           │ ok      │ 820ms │
-│ 14:09:12 │ prompt │ "commit it"                                     │         │       │
-│ 14:09:15 │ shell  │ git status                                      │ ok      │  40ms │
-│ 14:09:18 │ shell  │ git commit -am 'fix(hook): read the session id' │ ok      │ 210ms │
-│ 14:31:02 │ end    │ exited                                          │         │       │
+│ 14:05:09 │ start  │ new                                             │         │       │
+│ 14:05:13 │ prompt │ "fix the failing hook test"                     │         │       │
+│ 14:05:29 │ shell  │ go test ./internal/hook/                        │ failed  │  4.2s │
+│ 14:05:38 │ read   │ internal/hook/receive.go                        │ ok      │  12ms │
+│ 14:06:03 │ edit   │ internal/hook/receive.go                        │ ok      │  30ms │
+│ 14:06:18 │ shell  │ go test ./internal/hook/                        │ ok      │  3.9s │
+│ 14:06:39 │ web    │ https://pkg.go.dev/os                           │ ok      │ 820ms │
+│ 14:12:10 │ prompt │ "commit it"                                     │         │       │
+│ 14:12:13 │ shell  │ git status                                      │ ok      │  40ms │
+│ 14:12:16 │ shell  │ git commit -am 'fix(hook): read the session id' │ ok      │ 210ms │
+│ 14:34:00 │ end    │ exited                                          │         │       │
 ╰──────────┴────────┴─────────────────────────────────────────────────┴─────────┴───────╯
+1 column hidden to fit: Touched
 ```
 
-`What it did` is the session in five lines: its turns, its calls by kind and how many failed, the files it edited, the commands it ran most, and the hosts it reached. The timeline is every prompt and call in order, with what each one touched and how long it took — a command as it was run, a file relative to the session's directory, a page by its scheme, host and path — and a turn is in it only when it was interrupted or failed. Its first and last rows say why the session started and ended, in words where the CLI sent a code — `new`, `resumed`, `compacted`, `exited` — and as the CLI sent it where rta has no word for it yet. Past `--limit`, the earliest are left out, and a line says how many.
+`What it did` is the session in a few lines: its turns, its calls by kind and how many failed, the files it edited, the commands it ran most, the hosts it reached, and how many calls touched each of [the three](#what-a-session-touched). The timeline is every prompt and call in order, with its subject and how long it took — a command as it was run, a file relative to the session's directory, a page by its scheme, host and path — and a turn is in it only when it was interrupted or failed. Its first and last rows say why the session started and ended, in words where the CLI sent a code — `new`, `resumed`, `compacted`, `exited` — and as the CLI sent it where rta has no word for it yet. Its `Touched` column marks each call that took in untrusted input, touched a secret or reached outward; it is the first column a terminal too narrow for the commands gives up, and the line under the table says so. Past `--limit`, the earliest are left out, and a line says how many. A session that touched all three has a `Rule of two` section after `What it did`, and one that called rta has [its calls to rta](#calls-a-session-made-to-rta) before the timeline.
+
+## Calls a session made to rta
+
+A call an agent makes to an rta server through its CLI is in both records: its CLI's hooks report it, and rta seals a row for it as it answers. A session's page puts the row beside the call, so what rta decided is read from rta's sealed record and not from what the CLI made of the answer:
+
+```
+RTA'S PART ─────────────────────────────────────────────────────────────────────────────────────────
+calls to rta  1 — in rta's sealed record
+decided       1 on your grant
+revealed      1 call handed the agent a stored value: kv_get deploy/token 13:40
+server        srv-7c1e (claude-code 2.1.0) — `rta agent log --session srv-7c1e` lists its calls
+```
+
+- `calls to rta` — how many of the session's calls went to an rta server, how many of them the record here holds, and how many are not answered yet.
+- `decided` — how each was let through, or was not: `needed no grant`, `on your grant`, `approved by you`, `declined by you`, `refused`, `failed`.
+- `revealed` — the calls that handed the agent a stored value, by their tool and the record each named, the first three.
+- `server` — the rta server that answered, by the id the record gives it and what its client called itself, with the `rta agent log` that lists its calls; `servers` when there were several.
+- `not in the record` — calls the record here does not hold: an rta server started with another data directory, or on another machine, keeps its own.
+
+In the timeline, a call to rta that rta refused or you declined says `refused` or `declined`, from rta's record, whatever its CLI made of the error that came back.
+
+Nothing a hook is told names the rta server that answered, and nothing in a row names the CLI's session, so the two are matched call by call, by the tool and the time: a call takes a row of its own tool stamped from two seconds before the call was reported to two seconds after its result came, the nearest, and once one of a session's calls has been matched to a server, its next calls prefer that server's rows, since a server started for one session answers it alone. A call whose result never came is given ten minutes, so a consent you sat on still fits. A server is rta's when it is registered as `rta`, as `rta mcp install` registers it, or once one of its calls has matched a row: under another name, it is known by its rows. The session list and the overview read only the rows that handed over a stored value, which is all they need of the record; a session's page reads the rest.
+
+## What a session touched
+
+Three things an agent should not have in one session without a person deciding it: input it cannot trust, a secret, and a way to act outward. [Meta's Agents Rule of Two](https://ai.meta.com/blog/practical-ai-agent-security/) holds an agent to "no more than two" of them within a session, and Simon Willison calls the three together [the lethal trifecta](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/). Text an agent reads can carry somebody else's instructions, and an agent that read a page somebody else wrote, holds a credential and can send has been one prompt injection away from sending the credential.
+
+rta marks what a session's calls did, as its CLI reported them, and not what the agent could have done. Each call is judged for the three, and a session is marked `rule of two` when one of its calls reached outward after an earlier call took in untrusted input, with a secret touched before it or by it: `curl -d @.env` touches the secret and sends it in one call. The order is what makes the three one risk, since text read after the send could not have steered it, and a session that touched all three in another order shows them and is not warned of. The secret is narrower than the sources' private data: a credential, which is what a session's record can see.
+
+```
+RULE OF TWO ────────────────────────────────────────────────────────────────────────────────────────
+in order   warn — it reached outward after it took in untrusted input and touched a secret
+untrusted  13:39:17 · web · https://github.com/acme/widget/issues/42
+secret     13:40:28 · mcp · rta/kv_get deploy/token
+outbound   13:40:57 · shell · curl -sS -X POST -d @release.json
+           https://deploy.acme.dev/hooks/release
+why        text an agent reads can carry somebody else's instructions, and with a secret in reach
+           and a way out, following them can send the secret away — Meta's Agents Rule of Two keeps
+           a session to two of the three. Judged from what the CLI reported: a heuristic, and it
+           blocked nothing
+```
+
+The marks are on three views:
+
+- the session list's `Touched` column: `rule of two` for a session that put the three together, the ones it touched otherwise (`untrusted · secret`), and `—` for none;
+- a session's page: `touched` in `What it did`, how many calls touched each; a `Rule of two` section for a session that touched all three, with the calls that put them together, or the first of each when they came in another order; and the timeline's `Touched` column, call by call;
+- the overview's `rule of two` row, [below](#on-the-overview).
+
+It is a heuristic, read from a command's words and a tool's name, and never a gate: nothing is allowed or refused by it, and no call waits on it, since it is worked out when you read a view. It leans to marking — a `curl` with a body reaches outward whatever its address — and says nothing of what it cannot see.
+
+### How a call is judged
+
+- **A web fetch or search** takes in untrusted input. It is not counted as reaching outward, though an address can carry what an agent was told to send: every session that read a page would be marked, and the warning would mean nothing.
+- **A read** touches a secret when its file is one a credential is kept in, below.
+- **An edit** touches a secret when its file is one a credential is kept in, and reaches outward when the file is outside the session's project — its repository, or its directory outside one — and not in a temporary directory.
+- **A call to another MCP server** takes in untrusted input, since its answer is text the agent did not write. It reaches outward when the first verb in the tool's name acts: of `list_merge_requests` that is `list`, which reads, and of `pods_delete`, `delete`. It touches a secret when its name has a verb that reveals and a credential's noun (`get_secret_value`), or a verb that makes one and a noun that is not `secret` (`create_api_key`, `generate_password`); `api_key` is one noun in two words.
+  - read: `get list search read fetch find query describe show view lookup count check download browse navigate snapshot screenshot wait resolve inspect status info explain analyze summarize diff compare validate preview hover`
+  - act: `create update delete remove add post send reply push merge publish comment upload share invite fork transfer close reopen approve assign submit deploy trigger dispatch rerun retry cancel put patch append insert set move rename archive fill type write edit modify save commit run execute exec evaluate click press drag drop install uninstall enable disable start stop restart kill scale apply destroy revoke grant lock unlock label tag react star unstar subscribe unsubscribe request mark`
+  - reveal: `get read fetch show reveal view export decrypt access retrieve print`, with `secret secrets password passwords passwd token tokens credential credentials apikey`
+  - make: `create generate`
+- **A call to rta's own server** touches a secret when rta's record says it handed the agent a stored value, and nothing else: rta's gates decided it, and its record says what it did. Judged by its name, every session that used rta would have taken in untrusted input.
+- **A shell command** is read command by command — a pipeline's, a list's, a subshell's, a command substitution's, and the script `sh -c`, `eval` and `watch` are handed — with a `cd` moving where the paths after it are read from. A command run through `sudo`, `doas`, `env`, `exec`, `nice`, `time`, `timeout`, `stdbuf`, `xargs`, `caffeinate`, `ionice`, `command`, `builtin`, `nohup`, `setsid`, `unbuffer` or `chronic` is judged as the command it runs, and one a secrets manager runs with its secrets — `doppler run`, `op run`, `infisical run`, `dotenvx run`, `teller run`, `aws-vault exec`, `chamber exec`, `sops exec-env`, `sops exec-file`, `envchain`, `dotenv` — touches a secret as well, as `env` alone, which prints the environment, does. A command touches a secret when the record masked a credential in it, when it uses a variable named for one (`$GITHUB_TOKEN`) other than to test whether it is set, and when it reads or names a file a credential is kept in, but for the programs that look only at a file's name, size or mode, or destroy it unread (`ls`, `stat`, `find`, `rm`, `chmod`…). It reaches outward when it writes outside the project, by a redirection or as `cp`, `mv`, `install`, `ln`, `tee`, `rm`, `rmdir`, `mkdir`, `touch`, `truncate`, `chmod`, `chown`, `chgrp`, `shred` and `dd of=` do, but into a temporary directory or a device. Then its program's own rule, below.
+
+### Where a credential is kept
+
+- In your home directory: `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.docker/config.json`, `~/.config/gcloud`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.vault-token`, `~/.config/gh/hosts.yml`, `~/.config/glab-cli`, `~/.azure`, `~/.config/argocd`, `~/.terraform.d/credentials.tfrc.json`, `~/.cargo/credentials`, `~/.cargo/credentials.toml`, `~/.gem/credentials`, `~/.password-store`, `~/.config/op` and `~/.s3cfg`, and everything under each.
+- Anywhere, by its name: `.env`, `.env.*` and `*.env` but an example of one (a name with `example`, `sample`, `template`, `dist` or `defaults` in it), `.envrc`, a private key (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, `id_ecdsa_sk`, `id_ed25519_sk`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`), a password database (`*.kdbx`), `credentials`, `credentials.json` and its `.yaml`, `.yml` and `.toml`, `secret` and `secrets` in the same four, a kubeconfig (`kubeconfig`, `.kubeconfig`, `*.kubeconfig`), `.htpasswd`, `.pgpass`, `.my.cnf`, `.netrc`, `.pypirc`, `.git-credentials`, `.vault-token`, rta's own `kv.identity`, and a Terraform state (`*.tfstate`, `*.tfstate.backup`).
+- `/etc/shadow`, `/etc/gshadow` and `/etc/master.passwd`, and another process's environment, `/proc/<pid>/environ`.
+
+A public key (`*.pub`) and the hosts a client trusts (`known_hosts`) are not: reading one is how a key is set up, not taken.
+
+### The rules by program
+
+A cloud verb is the first word of an operation, up to its first hyphen (`run-instances` is `run`): `create delete put update modify attach detach terminate run start stop reboot invoke publish send upload copy import restore register deregister associate disassociate enable disable tag untag set add remove revoke authorize grant deploy apply patch cancel ssh scp`.
+
+| Program | Takes in untrusted input | Touches a secret | Reaches outward |
+|---|---|---|---|
+| `curl` | always | | with a body, a form or an upload (`-d`, `--data…`, `-F`, `--form…`, `-T`, `--upload-file`, `--json`), or a method that writes (`-X POST`) |
+| `wget` | always | | `--post-data`, `--post-file`, `--body-data`, `--body-file`, or a `--method` that writes |
+| `http`, `https`, `xh`, `xhs` | always | | a method that writes, `--raw`, or a data item after the address: `name=value`, `name:=json`, `name@file` |
+| `gh` | `api`, `search`; `pr view`, `diff`, `list`, `checks`, `status`, `checkout`; `issue view`, `list`, `status`; `run view`, `list`, `watch`; `release view`, `download`, `list`; `repo view`, `clone`; `gist view`, `clone`, `list`; `workflow view`, `list` | `auth token`, `auth status --show-token` | `api` with a field, an input or a method that writes; `pr create`, `merge`, `comment`, `edit`, `close`, `reopen`, `review`, `ready`, `lock`, `unlock`; `issue create`, `comment`, `edit`, `close`, `reopen`, `delete`, `transfer`, `lock`, `unlock`, `pin`, `unpin`, `develop`; `release create`, `upload`, `edit`, `delete`, `delete-asset`; `repo create`, `delete`, `edit`, `fork`, `rename`, `archive`, `unarchive`, `sync`; `gist create`, `edit`, `delete`, `rename`; `workflow run`, `enable`, `disable`; `run rerun`, `cancel`, `delete`; `secret` and `variable` `set`, `delete`; `label create`, `edit`, `delete`, `clone`; `cache delete` |
+| `glab` | `api`, `search`; `mr view`, `diff`, `list`, `checkout`; `issue view`, `list`; `ci view`, `trace`, `list`, `status`, `get`; `release view`, `download`, `list`; `repo view`, `clone` | `auth status --show-token` | `api` with a field, an input or a method that writes; `mr create`, `merge`, `note`, `update`, `close`, `reopen`, `approve`, `revoke`, `rebase`, `delete`; `issue create`, `note`, `update`, `close`, `reopen`, `delete`, `subscribe`; `release create`, `upload`, `delete`; `ci run`, `retry`, `cancel`, `trigger`, `delete`; `variable set`, `update`, `delete`; `label create`, `delete`; `repo create`, `delete`, `fork`, `archive`, `transfer` |
+| `git` | `clone` | `credential fill` | `push`, `send-email` |
+| `rsync`, `scp`, `rclone` | | | a copy to another machine: a destination `host:path`, or a configured remote's `name:path` (`rclone`'s listings and reads aside) |
+| `kubectl`, `oc` | | `get secret`, `config view --raw`, `whoami --show-token`, `create token` | `apply`, `delete`, `create`, `patch`, `replace`, `edit`, `scale`, `set`, `label`, `annotate`, `taint`, `cordon`, `uncordon`, `drain`, `exec`, `cp`, `run`, `expose`, `autoscale`, `attach`, `debug`; `rollout restart`, `undo`, `pause`, `resume`; `certificate approve`, `deny` |
+| `helm` | | | `push`, `install`, `upgrade`, `uninstall`, `delete`, `rollback` |
+| `terraform`, `tofu`, `terragrunt` | | | `apply`, `destroy`, `import`, `taint`, `untaint`, `force-unlock`; `state rm`, `mv`, `push`, `replace-provider`; each after `terragrunt run-all` or `run` too |
+| `pulumi` | | | `up`, `destroy`, `import` |
+| `aws` | | `configure export-credentials`, `configure get` of a credential; `ecr get-login-password`, `get-authorization-token`; `sts assume-role…`, `get-session-token`, `get-federation-token`; `secretsmanager get-secret-value`, `batch-get-secret-value`; `ssm get-parameter…` with `--with-decryption` | an operation that begins with a cloud verb (`ec2 run-instances`); `s3 cp`, `mv`, `sync` to `s3://`; `s3 rm`, `mb`, `rb` |
+| `gcloud` | | `auth print-…`; `secrets versions access` | a command with a cloud verb among its words (`run deploy`), but `config`, `components`, `info`, `help`, `topic`, `init` and `version`; `storage cp`, `mv`, `rsync` to `gs://`; `storage rm` |
+| `az` | | `account get-access-token`; `keyvault secret show`, `download` | a command with a cloud verb among its words (`group create`), but `config`, `login`, `logout`, `cloud`, `extension`, `version`, `find`, `upgrade`, `feedback`, `interactive`, `init`, `help` and `bicep` |
+| `gsutil` | | | `cp`, `mv`, `rsync` to `gs://`; `rm`, `rb`, `mb`, `setmeta`, `compose`; `set` or `ch` of `acl`, `iam`, `cors`, `lifecycle`, `versioning`, `web`, `label`, `defacl`, `retention` |
+| `s3cmd` | | | `put`, `del`, `rm`, `mb`, `rb`, `mv`, `cp`, `setacl`, `setpolicy`, `delpolicy`, `modify`, `restore`, `expire`, `setlifecycle`, `dellifecycle`, `setcors`, `delcors`; `sync` to `s3://` |
+| `azcopy` | | | `copy`, `cp`, `sync` to an address; `remove`, `rm`, `make`, `set-properties` |
+| `npm` | | | `publish`, `unpublish` |
+| `pnpm`, `bun`, `cargo`, `poetry`, `uv`, `hatch`, `flit` | | | `publish` |
+| `yarn` | | | `publish`, `npm publish` |
+| `twine` | | | `upload` |
+| `gem` | | | `push` |
+| `dotnet` | | | `nuget push` |
+| `mvn` | | | the `deploy` phase, a `deploy:` goal, `release:perform` |
+| `gradle`, `gradlew` | | | a `publish…` task, but `publishToMavenLocal` |
+| `docker`, `podman`, `nerdctl` | | | `push`, `image push`, `manifest push`; `build`, `buildx build` and `image build` with `--push` or a registry output |
+| `buildah` | | | `push` |
+| `crane` | | | `push`, `copy`, `cp`, `append`, `mutate`, `tag`, `delete` |
+| `skopeo` | | | `copy`, `delete`, `sync` |
+| `oras` | | | `push`, `attach`, `copy`, `cp`, `tag` |
+| `goreleaser` | | | `release`, `publish` |
+| `ko` | | | `build`, `publish`, `apply`, `create`, `resolve` |
+| `netlify`, `fly`, `flyctl`, `firebase` | | | `deploy` |
+| `wrangler` | | | `deploy`, `publish` |
+| `serverless`, `sls` | | | `deploy`, `remove` |
+| `cdk` | | | `deploy`, `destroy` |
+| `sam` | | | `deploy`, `delete` |
+| `vercel` | | `pull`, `env pull` | no command, `deploy`, `redeploy`, `promote`, `rollback`, `remove`, `rm` |
+| `vault` | | `read`, `kv get`, `print token`, `token lookup`, `token create` | `write`, `delete`; `kv put`, `patch`, `delete`, `destroy`, `undelete`, `rollback`; `token create` |
+| `op` | | `read`, `inject`, `item get`, `document get` | |
+| `pass`, `gopass` | | `show`, `cat`, `otp`, `generate`, `grep`, `edit`, and a password's name alone | |
+| `bw` | | `get`, `list`, `export` | |
+| `security` | | `find-generic-password`, `find-internet-password`, `dump-keychain` | |
+| `sops` | | `decrypt`, `-d`, `--decrypt` | |
+| `age`, `gpg` | | `-d`, `--decrypt` | |
+| `doppler` | | `secrets`, but what changes them | `secrets set`, `delete`, `upload` |
+| `infisical` | | `export`; `secrets`, but what changes them | `secrets set`, `delete` |
+| `rta` | | `kv get`, `kv show`, `kv env`, `vault kv get` | |
+| `printenv` | | the whole environment, or a credential's variable | |
+| `export`, `set`, `declare`, `typeset` | | the shell's variables printed: `export` alone or with `-p`, `set` alone, `declare` alone or with `-p` or `-x` | |
+| `nc`, `ncat`, `netcat`, `socat`, `telnet` | always | | always |
+| `ssh`, `mosh`, `sftp`, `ftp`, `tftp`, `mail`, `mailx`, `sendmail`, `mutt` | | | always |
+| `lynx`, `w3m`, `links`, `elinks`, `aria2c` | always | | |
+
+### What it cannot see
+
+A script's contents (`./deploy.sh`, `make release`, `npm run ship`): a program is judged by its words, and one with no rule here only by the files its arguments name. A command past the three hundred characters the record keeps of it. A call whose CLI names no tool, and GitHub Copilot CLI's calls to MCP servers, which are recorded as `other`. A fetch's address, which is not counted as reaching outward. And in the session list and the overview, an rta server registered under a name other than `rta` is known to be rta's only by a call that handed over a stored value, the one kind of row they read: until one has, they judge its calls as another server's, as untrusted input, where its page does not. The other way, the record leans to masking, so a value it masked that held nothing secret marks its command as touching one.
 
 ## On the overview
 
-`rta agent overview`, and its tile on the dashboard, carry three rows from this record, each only when it has something to say:
+`rta agent overview`, and its tile on the dashboard, carry four rows from this record, each only when it has something to say:
 
+- `rule of two` — today's sessions that reached outward after they took in untrusted input and touched a secret, newest first, by their CLI and project and when each started, with what shows their calls: `rta agent session show` for one, the session list for several, `s` on the dashboard. It comes first of these rows and turns the overview's status to `warn`. It reads today's record, so a session that ran across midnight is judged there by what it did since, and on its page by all of it.
 - `in your CLIs` — today's sessions, per CLI, the calls they made and how many in the last hour, and when one was last heard from. On the dashboard the calls of the last hour are drawn as a trend, and `s` opens the list of sessions.
 - `permission checks off` — a session today that ran with its CLI's own permission checks turned off, such as Claude Code's `bypassPermissions`, named by its CLI, its project and the time it started. It turns the overview's status to `warn`.
 - `hooks` — a hook file edited since rta wrote it, one an older install left, or hooks that write into another data directory, with what to run to put it right; and hooks that did not report a CLI used since, with where to look in it.
@@ -163,7 +301,7 @@ The files are yours alone — readable by your account only, in a directory only
 
 **Claude Code** reports the most: each call before it runs and after, with its id, and the model, the permission mode, subagents and interruptions. rta's hooks are a plugin of its own in Claude Code's skills directory, which Claude Code loads as `rta-hooks@skills-dir` (`claude plugin list` shows it), and every one but the session's end runs in the background, so a slow disk never slows a call; that one, which Claude Code waits for as it exits, answers within a second. A session that starts after the install reports, and one already running does after `/reload-plugins`.
 
-**GitHub Copilot CLI** tells a hook of a call only once it has run, and with no call id, model or permission mode: its sessions have no mode, and a call is in the record once it finished. rta puts no hook in front of a call there, because in Copilot CLI such a hook can deny the call, and a hook that is never installed is one whose failure can never cost an agent anything. A session that starts after the install reports, in Copilot CLI 1.0.115 or later: 0.0.414 reads hooks only from a repository's `.github/hooks` and from its own plugins, so there the install succeeds and nothing reports, and once that Copilot CLI has run, `rta hook status` says `not reporting`. `copilot version` says which release runs here; update it the way you installed it.
+**GitHub Copilot CLI** tells a hook of a call only once it has run, and with no call id, model or permission mode: its sessions have no mode, and a call is in the record once it finished. rta puts no hook in front of a call there, because in Copilot CLI such a hook can deny the call, and a hook that is never installed is one whose failure can never cost an agent anything. A session that starts after the install reports, in Copilot CLI 1.0.115 or later: 0.0.414 reads hooks only from a repository's `.github/hooks` and from its own plugins, so there the install succeeds and nothing reports, and once that Copilot CLI has run, `rta hook status` says `not reporting`. `copilot version` says which release runs here; update it the way you installed it. Its calls to an MCP server are recorded as `other`, without the server's name, since what Copilot CLI reports of one has not been checked here yet: they are not judged for [what they touched](#what-a-session-touched), and its sessions show no [calls to rta](#calls-a-session-made-to-rta).
 
 **Codex** reports as Claude Code does — each call before it runs and after, with its id, the model, subagents and interruptions — but for how a call ended. Its report after a call comes after one that failed as after one that worked, and what tells them apart is the call's output, which rta does not record: such a call's outcome is `ended` in a timeline, and it is never counted as failed. A patch is one edit, named by the files it adds, changes, moves or deletes. Every hook but the session's end runs in the background, and that one answers within a second, as Codex exits. Codex runs a hook that is new or changed only once you trust it, in `/hooks` (Settings > Hooks in its app): until then nothing reports, and `rta hook status` says so once Codex has run. Hooks can be declared in Codex's `config.toml` too, which rta neither reads nor writes; with hooks in both places, Codex runs both and says so as it starts, so keep yours in one of them.
 
