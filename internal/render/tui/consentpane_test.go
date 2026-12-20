@@ -187,7 +187,7 @@ func TestTheOverviewTileLeadsToTheQueueAndTheRecord(t *testing.T) {
 			t.Fatalf("%s asks for a row on a tile that has none", a.cap.ID)
 		}
 	}
-	want := "w=agent.pending g=agent.log L=lock.add"
+	want := "w=agent.pending g=agent.log s=agent.session.list L=lock.add"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("overview actions = %q, want %q", strings.Join(got, " "), want)
 	}

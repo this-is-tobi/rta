@@ -136,6 +136,19 @@ func TestHookInstallPlanNamesTheCLIsNotHere(t *testing.T) {
 	}
 }
 
+// A person who has just installed has nothing left to type, and the answer
+// is where they learn what reads the record the hooks start.
+func TestHookInstallSaysWhereTheSessionsAreRead(t *testing.T) {
+	hookMachine(t, "claude")
+	out, _, err := hookRun(t, "hook", "install", "--yes", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "rta agent session list") {
+		t.Errorf("the answer does not say what reads the sessions:\n%s", out)
+	}
+}
+
 // Copilot CLI reads a hooks file of the person's own only from a 1.0 release
 // on: 0.0.414 reads a repository's .github/hooks and its plugins' and nothing
 // in COPILOT_HOME, so an install there succeeds and nothing ever reports. The
@@ -414,6 +427,24 @@ func TestHookUninstallNamesHooksItHasNoRecordOf(t *testing.T) {
 	}
 	if _, err := os.Stat(claudeHooksFile(home)); err != nil {
 		t.Errorf("a file rta has no record of writing was removed: %v", err)
+	}
+}
+
+// "next" sends a person to the sessions the hooks report. An install that
+// left every CLI's hooks as somebody else's has none to report, and its kept
+// rows already say what to do instead.
+func TestHookInstallSaysNextOnlyWhenAHookWillReport(t *testing.T) {
+	home, _ := hookMachine(t, "claude")
+	out, _, err := hookRun(t, "hook", "install", "claude", "--yes", "--no-color")
+	if err != nil || !strings.Contains(out, "use the CLIs as you do") {
+		t.Fatalf("the first install = %q (%v), want what to do next", out, err)
+	}
+	if err := os.WriteFile(claudeHooksFile(home), []byte(`{"hooks":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = hookRun(t, "hook", "install", "claude", "--yes", "--no-color")
+	if err != nil || strings.Contains(out, "use the CLIs as you do") {
+		t.Errorf("an install that kept the only CLI's edited hooks = %q (%v), want no next", out, err)
 	}
 }
 

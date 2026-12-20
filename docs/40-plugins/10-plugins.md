@@ -59,7 +59,7 @@ What is built in, with a first command for each. `rta plugin list` is the same i
 | `keys` | Back up an SSH private key as memorizable words, and restore it | `rta keys list` |
 | `debug` | Explain terminal escape sequences, and the characters that hide themselves | `rta debug ansi` |
 | `grant` | Permissions for AI agents that expire on their own | `rta grant list` |
-| `agent` | What AI agents asked rta for, what they got, and what is waiting on you | `rta agent log` |
+| `agent` | What AI agents asked rta for and got, what is waiting on you, and what your AI CLIs did | `rta agent log` |
 | `lock` | Freeze one principal now — the instant path when revoking and restarting are too slow | `rta lock list` |
 | `operator` | Your identity for managing remote rta servers: a key only your passphrase can use | `rta operator status` |
 

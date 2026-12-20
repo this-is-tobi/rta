@@ -1294,10 +1294,11 @@ func groupRoot(root *cobra.Command, reg *registry.Registry) {
 // sentences: for the switch that puts a passphrase in front of issuing grants,
 // the line that says what it is for was its own name and its verbs.
 var groupSummaries = map[string]string{
-	"rta audit kube":   "Grade a cluster: end-of-life software, network policies, pod security, quotas and RBAC",
-	"rta grant guard":  "A passphrase in front of issuing grants: turn it on or off, see its state, or trust remote operators to sign",
-	"rta net hosts":    "Read and change the hosts file: add, remove or switch off an entry",
-	"rta net resolver": "Show the system resolver and set the nameservers",
+	"rta agent session": "The sessions your AI CLIs ran, as their own hooks reported them: list them, or show one call by call",
+	"rta audit kube":    "Grade a cluster: end-of-life software, network policies, pod security, quotas and RBAC",
+	"rta grant guard":   "A passphrase in front of issuing grants: turn it on or off, see its state, or trust remote operators to sign",
+	"rta net hosts":     "Read and change the hosts file: add, remove or switch off an entry",
+	"rta net resolver":  "Show the system resolver and set the nameservers",
 }
 
 // describeGroups gives every noun command the summary findOrCreate could

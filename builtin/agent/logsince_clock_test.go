@@ -25,12 +25,12 @@ func TestSinceNamesAClockReadingTheZoneShowedTwiceOrNever(t *testing.T) {
 	timefmt.Zone = func() *time.Location { return paris }
 	t.Cleanup(func() { timefmt.Zone = was })
 
-	_, _, verr := parseSince("2026-03-29 02:30")
+	_, _, verr := parseSince("2026-03-29 02:30", "agent.log.since")
 	if verr == nil || verr.Code != "agent.log.since" || !strings.Contains(verr.Hint, "2026-03-29T02:30:00+01:00") {
 		t.Errorf("a time the clock skipped: %v, want it refused with the offset that names it", verr)
 	}
 
-	since, note, verr := parseSince("2026-10-25 02:30")
+	since, note, verr := parseSince("2026-10-25 02:30", "agent.log.since")
 	if verr != nil {
 		t.Fatal(verr)
 	}
@@ -42,7 +42,7 @@ func TestSinceNamesAClockReadingTheZoneShowedTwiceOrNever(t *testing.T) {
 	}
 
 	for _, fine := range []string{"2026-10-25 01:30", "2026-10-25 03:30", "2026-10-25T02:30:00+02:00", "2h", "2026-10-25"} {
-		if _, note, verr := parseSince(fine); verr != nil || note != "" {
+		if _, note, verr := parseSince(fine, "agent.log.since"); verr != nil || note != "" {
 			t.Errorf("%q: note %q, error %v, want a plain reading", fine, note, verr)
 		}
 	}

@@ -14,7 +14,7 @@ A search line across the top, and one tile per plugin that has something to show
 
 ```
  rta  dashboard  ↓ more
- ⌕ 21 plugins · 135 capabilities — press / to search
+ ⌕ 21 plugins · 137 capabilities — press / to search
 ╭─ sys.overview ──────────────────────╮ ╭─ agent.overview ─────────────────────╮
 │ status  ok                          │ │ status          ok                   │
 │ disk    ok — 41% of / (380.1 of     │ │ waiting on you  0                    │

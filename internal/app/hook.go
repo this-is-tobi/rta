@@ -474,6 +474,7 @@ func applyHooks(cmd *cobra.Command, opts *globalOpts, env hook.Env, targets []ho
 	}
 	var answer view.KeyValue
 	var failed error
+	reports := false
 	for _, c := range targets {
 		written, kept, err := hook.Apply(c, env, p, &rec)
 		if err != nil {
@@ -498,6 +499,7 @@ func applyHooks(cmd *cobra.Command, opts *globalOpts, env hook.Env, targets []ho
 		for _, k := range kept {
 			answer.Pairs = append(answer.Pairs, view.Pair{Key: "kept", Value: env.Shown(k) + keptNote(env, c, p.DataDir)})
 		}
+		reports = reports || len(kept) == 0
 	}
 	if err := rec.Save(p.DataDir); err != nil && failed == nil {
 		failed = view.Errorf("core.hook.record", "saving the record of the files rta wrote: %v", err)
@@ -507,6 +509,13 @@ func applyHooks(cmd *cobra.Command, opts *globalOpts, env hook.Env, targets []ho
 			_ = renderView(cmd, opts, answer)
 		}
 		return failed
+	}
+	// The sessions to read are the ones rta's hooks report: when every CLI's
+	// were kept as they were, none will, and each kept row says what to do
+	// instead.
+	if reports {
+		answer.Pairs = append(answer.Pairs, view.Pair{Key: "next",
+			Value: "use the CLIs as you do; `rta agent session list` shows the sessions they report"})
 	}
 	return renderView(cmd, opts, answer)
 }

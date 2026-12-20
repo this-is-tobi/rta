@@ -1,0 +1,986 @@
+package agent
+
+// This file is the namespace's view of the AI CLIs themselves — Claude Code,
+// GitHub Copilot CLI — as their own hooks report them (internal/hook, `rta hook
+// install`): the sessions they ran, one session's page, and the overview's
+// rows about them.
+//
+// **Not the ledger, and every page says so.** The ledger is what rta did,
+// sealed as it happened. This record is what a CLI told a hook, appended by
+// anything running as the person that starts `rta hook` — the agent included —
+// and a page that read it with the ledger's confidence would lend it a seal it
+// does not have. A session's page says whose hooks reported it; the list says
+// it under `detail`, beside how far back the record goes.
+//
+// **Read, and never pruned here.** A page that deleted a day of the record
+// would be neither a read nor idempotent. What is older than hooks.keep is left
+// out of every view, and removed by the receiver when a session starts, the one
+// moment the record grows into a new day.
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/this-is-tobi/rta/builtin/internal/verdict"
+	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+const (
+	codeSessionCLI        = "agent.session.cli"
+	codeSessionNotFound   = "agent.session.not_found"
+	codeSessionAmbiguous  = "agent.session.ambiguous"
+	codeSessionUnreadable = "agent.session.unreadable"
+	codeSessionSince      = "agent.session.since"
+	codeSessionSkipped    = "agent.session.skipped"
+	codeSessionReported   = "agent.session.reported"
+	codeSessionOlder      = "agent.session.older"
+	codeSessionEarlier    = "agent.session.earlier"
+)
+
+// shortID is how much of a session id the list shows: enough to tell a
+// fortnight of sessions apart, and what `agent.session.show` takes back.
+const shortID = 8
+
+func sessionCapabilities() []plugin.Capability {
+	return []plugin.Capability{
+		{
+			ID:      "agent.session.list",
+			Summary: "The sessions your AI CLIs ran, newest first, as their own hooks reported them",
+			Description: "One row per session of an AI CLI on this machine, as the hooks `rta hook install` " +
+				"puts into it reported it: when it started, the CLI, the project (the repository its " +
+				"directory is in, or the directory), its turns and tool calls, how many failed, the " +
+				"kinds of call it made most, the permission mode the CLI reported, and when it last " +
+				"spoke — `live` while it runs. Enter opens one. With `detail`: the whole id, the " +
+				"directory, the model and every kind of call, and how far back the record goes. What " +
+				"the CLIs reported, not rta's sealed record: anything running as you can write to it.",
+			Safety:     plugin.Read,
+			Idempotent: true,
+			Live:       true,
+			Detailed:   true,
+			NoPreview:  true, // agent.overview is the tile; this is the page
+			HumanOnly:  true,
+			Inputs: []plugin.Field{
+				{Name: "since", Type: plugin.String, Default: "7d", Suggest: suggestSince,
+					Help: "only sessions that spoke after this: `today`, a span like `2h` or `3d`, or a date like 2026-08-30"},
+				{Name: "cli", Type: plugin.String, Suggest: suggestCLIs,
+					Help: "only this CLI's sessions"},
+				{Name: "project", Type: plugin.String,
+					Help: "only the sessions in this project, by the name the Project column shows"},
+				{Name: "limit", Type: plugin.Int, Default: 30, Min: 1, Max: maxRows,
+					Help: "how many of the newest sessions to show"},
+			},
+			// Bare, because reading the session is the whole of what enter asks:
+			// the row is its identity, and a form between the list and the page
+			// would ask for nothing the row does not already say.
+			Actions: []plugin.Action{
+				{Key: "enter", Label: "show", Target: "agent.session.show", Source: plugin.ActionRow, Bare: true},
+			},
+			Run: runSessionList,
+		},
+		{
+			ID:      "agent.session.show",
+			Summary: "One session of an AI CLI: where it ran, what it did, and its timeline",
+			Description: "The session as its CLI's hooks reported it: the CLI, the project and directory, " +
+				"the model, when it ran and in which permission mode; what it did — its calls by kind, " +
+				"the files it edited most, the commands it ran most, the hosts it reached; and the " +
+				"timeline, each prompt's title over the calls that answered it, with how each ended " +
+				"and how long it took. The latest `limit` entries; `detail` adds the tool each call " +
+				"named. The id may be cut short to any part that starts only one session, and left " +
+				"out it is the latest. Not rta's sealed record: anything running as you can write to it.",
+			Safety:     plugin.Read,
+			Idempotent: true,
+			Live:       true,
+			Detailed:   true,
+			NoPreview:  true,
+			HumanOnly:  true,
+			Inputs: []plugin.Field{
+				{Name: "session", Type: plugin.String, Positional: true, Suggest: suggestSessions,
+					Help: "the session's id, or its start as `agent.session.list` shows it; left out, the latest"},
+				{Name: "limit", Type: plugin.Int, Default: 100, Min: 1, Max: maxRows,
+					Help: "how many of the timeline's latest entries to show"},
+			},
+			Run: runSessionShow,
+		},
+	}
+}
+
+// kept is how far back the views read: what the config file keeps of the
+// record, or the record's default when the file does not read. A typo in the
+// file must not hide a month of sessions from the page that would show them.
+func kept() time.Duration {
+	cfg, err := config.Load()
+	if err != nil {
+		return activity.DefaultRetention().Keep
+	}
+	return hook.Retention(cfg).Keep
+}
+
+func runSessionList(_ context.Context, req plugin.Request) (view.View, error) {
+	now := time.Now()
+	since, sinceNote, sinceErr := parseSince(req.String("since"), codeSessionSince)
+	if sinceErr != nil {
+		return nil, sinceErr.WithInput("since")
+	}
+	cli, verr := cliFilter(req.String("cli"))
+	if verr != nil {
+		return nil, verr.WithInput("cli")
+	}
+	project := strings.TrimSpace(req.String("project"))
+	limit := req.Int("limit")
+	if limit <= 0 {
+		limit = 30
+	}
+	keep := kept()
+	from := now.Add(-keep)
+	if since.After(from) {
+		from = since
+	}
+	dir := paths.Data()
+	events, skipped, err := activity.Read(dir, from, now)
+	if err != nil {
+		return nil, view.Errorf(codeSessionUnreadable, "the record of what the AI CLIs reported: %v", err)
+	}
+	projects := projectNames{}
+	var matching []activity.Session
+	for _, s := range activity.Sessions(events) {
+		if cli.Name != "" && s.CLI != cli.Name {
+			continue
+		}
+		if project != "" && !strings.EqualFold(projects.of(s.Cwd), project) {
+			continue
+		}
+		matching = append(matching, s)
+	}
+	detail := req.Bool("detail")
+	table := sessionTable(matching[:min(limit, len(matching))], projects, now, detail)
+	table.Total = len(matching)
+	if hidden := len(matching) - len(table.Rows); hidden > 0 {
+		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionOlder, Advisory: true,
+			Message: format.Count(hidden, "older session is", "older sessions are") + " not shown",
+			Hint:    moreHint(req.Surface(), len(matching), "since", "cli", "project")})
+	}
+
+	if sinceNote != "" {
+		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionSince, Message: sinceNote})
+	}
+	if skipped > 0 {
+		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionSkipped,
+			Message: format.Count(skipped, "line", "lines") + " of the record could not be read, and what they said is not here"})
+	}
+	ext, _ := activity.Measure(dir)
+	if detail && ext.Files > 0 {
+		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionReported, Advisory: true,
+			Message: fmt.Sprintf("what the AI CLIs' hooks reported, not a sealed record — it goes back to %s, "+
+				"and keeps %s", ext.Oldest.Format("Jan 2"), daysOf(keep))})
+	}
+	if len(table.Rows) == 0 {
+		table.Empty = emptySessions(ext, cli, project, from)
+	}
+	return table, nil
+}
+
+// emptySessions is what a list with no rows tells a person: how to start the
+// record when there is none, and what matched nothing when there is one.
+func emptySessions(ext activity.Extent, cli hook.CLI, project string, from time.Time) string {
+	if ext.Files == 0 {
+		return "nothing recorded yet — `rta hook install` puts rta's hooks into the AI CLIs found here, " +
+			"and the sessions they report are listed here"
+	}
+	what := "session"
+	if cli.Label != "" {
+		what = cli.Label + " session"
+	}
+	if project != "" {
+		what += " in " + project
+	}
+	return "no " + what + " since " + when(from, time.Now())
+}
+
+func sessionTable(sessions []activity.Session, projects projectNames, now time.Time, detail bool) view.Table {
+	// Ten columns are wider than most terminals. What a list of sessions is
+	// scanned for stays: which one, which CLI, where, what it did and whether
+	// it is still going. What another column says too goes first: the calls,
+	// which Did says by kind, then the turns and the start, which Last stands
+	// near. The failures outlast them, since nothing else in a row says that a
+	// call failed — Did counts kinds, not outcomes — and the mode goes last,
+	// since a session run with its CLI's checks off is the row this list is
+	// most often read for.
+	columns := []view.Column{
+		{Name: "Session"},
+		{Name: "Started", Kind: view.KindTimestamp, Priority: 3},
+		{Name: "CLI"},
+		{Name: "Project"},
+		{Name: "Turns", Kind: view.KindNumber, Priority: 3},
+		{Name: "Calls", Kind: view.KindNumber, Priority: 4},
+		{Name: "Failed", Kind: view.KindNumber, Priority: 2},
+		{Name: "Did"},
+		{Name: "Mode", Priority: 1},
+		{Name: "Last", Kind: view.KindTimestamp},
+	}
+	if detail {
+		columns = append(columns, view.Column{Name: "Directory", Priority: 3}, view.Column{Name: "Model", Priority: 3})
+	}
+	t := view.Table{Columns: columns}
+	env := hook.HostEnv()
+	for _, s := range sessions {
+		id, did := s.ID, didOf(s.Kinds, 3)
+		if !detail {
+			id = short(id)
+		} else {
+			did = didOf(s.Kinds, 0)
+		}
+		last := format.Ago(s.Last)
+		if s.Live(now) {
+			last = "live"
+		}
+		cells := []view.Cell{
+			view.Plain(id),
+			view.Time(when(s.Started, now), s.Started),
+			view.Plain(labelOf(s.CLI)),
+			view.Plain(orDash(projects.of(s.Cwd))),
+			view.Count(s.Turns),
+			view.Count(s.Calls),
+			view.Count(s.Failed),
+			view.Plain(orDash(did)),
+			view.Plain(orDash(modesOf(s))),
+			view.Time(last, s.Last),
+		}
+		if detail {
+			cwd := ""
+			if s.Cwd != "" {
+				cwd = env.Shown(s.Cwd)
+			}
+			cells = append(cells, view.Plain(orDash(cwd)), view.Plain(orDash(s.Model)))
+		}
+		t.Add(cells...)
+	}
+	return t
+}
+
+func runSessionShow(_ context.Context, req plugin.Request) (view.View, error) {
+	now := time.Now()
+	s, verr := findSession(req.Surface(), strings.TrimSpace(req.String("session")), now)
+	if verr != nil {
+		return nil, verr.WithInput("session")
+	}
+	limit := req.Int("limit")
+	if limit <= 0 {
+		limit = 100
+	}
+	detail := req.Bool("detail")
+	return view.Sections{Items: []view.Section{
+		{ID: "session", Title: "The session", View: view.Text{Body: sessionHead(s, now, detail)}},
+		{ID: "did", Title: "What it did", View: whatItDid(s)},
+		{ID: "timeline", Title: "Timeline", View: timeline(req.Surface(), s, limit, detail)},
+	}}, nil
+}
+
+// findSession is the session an id names: the one whose id it is, else the
+// one whose id it starts, and the latest when it is empty.
+func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Session, *view.Error) {
+	dir, from := paths.Data(), now.Add(-kept())
+	var events []activity.Event
+	var err error
+	if prefix == "" {
+		// A week first, which is where the latest is unless the CLIs have been
+		// quiet for longer, and the whole record only then.
+		week := now.AddDate(0, 0, -7)
+		if week.Before(from) {
+			week = from
+		}
+		if events, _, err = activity.Read(dir, week, now); err == nil && len(events) == 0 && week.After(from) {
+			events, _, err = activity.Read(dir, from, now)
+		}
+	} else {
+		events, _, err = activity.ReadSession(dir, prefix, from, now)
+	}
+	if err != nil {
+		return activity.Session{}, view.Errorf(codeSessionUnreadable, "the record of what the AI CLIs reported: %v", err)
+	}
+	sessions := activity.Sessions(events)
+	list := sf.CapabilityName("agent.session.list")
+	if prefix == "" {
+		if len(sessions) == 0 {
+			return activity.Session{}, view.Errorf(codeSessionNotFound, "the record holds no session yet").
+				WithHint("`rta hook install` puts rta's hooks into the AI CLIs found here")
+		}
+		latest := sessions[0]
+		for _, s := range sessions[1:] {
+			if s.Last.After(latest.Last) {
+				latest = s
+			}
+		}
+		return latest, nil
+	}
+	matches := sessions
+	if exact := slices.DeleteFunc(slices.Clone(sessions), func(s activity.Session) bool { return s.ID != prefix }); len(exact) > 0 {
+		matches = exact
+	}
+	switch len(matches) {
+	case 0:
+		return activity.Session{}, view.Errorf(codeSessionNotFound,
+			"no session in the record starts with %q", prefix).
+			WithHint(list + " lists them; the record keeps " + daysOf(kept()))
+	case 1:
+		return matches[0], nil
+	}
+	names := make([]string, 0, min(len(matches), 5))
+	projects := projectNames{}
+	for _, s := range matches[:min(len(matches), 5)] {
+		names = append(names, fmt.Sprintf("%s (%s in %s, %s)", s.ID, labelOf(s.CLI), orDash(projects.of(s.Cwd)), when(s.Started, now)))
+	}
+	if more := len(matches) - len(names); more > 0 {
+		names = append(names, format.Count(more, "other", "others"))
+	}
+	return activity.Session{}, view.Errorf(codeSessionAmbiguous,
+		"%q starts %d sessions: %s", prefix, len(matches), format.And(names)).
+		WithHint("give more of the id")
+}
+
+// sessionHead is the page's first section: the session in a line, then whose
+// word it is.
+func sessionHead(s activity.Session, now time.Time, detail bool) string {
+	label := labelOf(s.CLI)
+	line := label
+	if s.Cwd != "" {
+		line += " in " + (projectNames{}).of(s.Cwd) + " (" + hook.HostEnv().Shown(s.Cwd) + ")"
+	}
+	if s.Model != "" {
+		line += " · " + s.Model
+	}
+	end, until := when(s.Last, now), s.Last
+	if s.Live(now) {
+		end, until = "now", now
+	} else if sameDay(s.Started, s.Last) {
+		end = s.Last.Local().Format("15:04")
+	}
+	line += " · " + when(s.Started, now) + " to " + end + " (" + format.Duration(until.Sub(s.Started)) + ")"
+	if modes := modesOf(s); modes != "" {
+		line += " · mode " + modes
+	}
+	reported := "as " + label + "'s hooks reported it — not a sealed record"
+	if s.Via != "" && s.Via != s.CLI {
+		reported = "as " + label + " reported it to " + labelOf(s.Via) + "'s hooks — not a sealed record"
+	}
+	body := line + "\n" + reported
+	if detail {
+		body += "\nsession " + s.ID
+	}
+	return body
+}
+
+// whatItDid is the session in counts: its calls by kind, and the files, the
+// commands and the hosts it came back to most.
+func whatItDid(s activity.Session) view.KeyValue {
+	kv := view.KeyValue{Numbers: map[string]float64{
+		"turns": float64(s.Turns), "calls": float64(s.Calls), "failed_calls": float64(s.Failed),
+	}}
+	if s.Turns > 0 {
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "turns", Value: strconv.Itoa(s.Turns), Figure: "turns"})
+	}
+	calls := "none"
+	if s.Calls > 0 {
+		calls = strconv.Itoa(s.Calls) + " — " + didOf(s.Kinds, 0)
+		if s.Failed > 0 {
+			calls += " · " + strconv.Itoa(s.Failed) + " failed"
+		}
+	}
+	kv.Pairs = append(kv.Pairs, view.Pair{Key: "calls", Value: calls, Figure: "calls"})
+	edited, ran, reached := tally{}, tally{}, tally{}
+	for _, e := range s.Timeline {
+		if e.Event != activity.EventCall || e.Subject == "" {
+			continue
+		}
+		switch e.Kind {
+		case activity.KindEdit:
+			edited.add(e.Subject)
+		case activity.KindShell:
+			ran.add(commandOf(e.Subject))
+		case activity.KindWeb:
+			if u, err := url.Parse(e.Subject); err == nil && u.Host != "" {
+				reached.add(u.Host)
+			}
+		}
+	}
+	for _, line := range []struct {
+		key  string
+		t    tally
+		noun string
+		n    bool
+	}{
+		{"edited", edited, "file", true},
+		{"ran", ran, "command", true},
+		{"reached", reached, "host", false},
+	} {
+		if len(line.t) > 0 {
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: line.key, Value: line.t.top(3, line.noun, line.n)})
+		}
+	}
+	return kv
+}
+
+// tally counts how often each value came back.
+type tally map[string]int
+
+func (t tally) add(v string) {
+	if v != "" {
+		t[v]++
+	}
+}
+
+// top is the n values counted most, each with its count when counts says so,
+// and how many more there are.
+func (t tally) top(n int, noun string, counts bool) string {
+	keys := make([]string, 0, len(t))
+	for k := range t {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if t[keys[i]] != t[keys[j]] {
+			return t[keys[i]] > t[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	var parts []string
+	for _, k := range keys[:min(n, len(keys))] {
+		if counts {
+			k += " (" + strconv.Itoa(t[k]) + ")"
+		}
+		parts = append(parts, k)
+	}
+	if more := len(keys) - n; more > 0 {
+		parts = append(parts, strconv.Itoa(more)+" more "+format.PluralOf(more, noun))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// commandOf is how a shell call is counted: its program, and the word after
+// it when that word is a subcommand (`go test`, `git status`, `make ci`) and
+// not an argument — a flag, a path, a file. An assignment in front of the
+// program is the call's environment, not its name.
+func commandOf(line string) string {
+	words := strings.Fields(line)
+	for len(words) > 0 && strings.Contains(words[0], "=") {
+		words = words[1:]
+	}
+	if len(words) == 0 {
+		return ""
+	}
+	program := filepath.Base(words[0])
+	if len(words) > 1 && subcommand(words[1]) {
+		return program + " " + words[1]
+	}
+	return program
+}
+
+func subcommand(word string) bool {
+	if word == "" || word[0] == '-' {
+		return false
+	}
+	for _, r := range word {
+		if (r < 'a' || r > 'z') && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// timeline is the session's entries, oldest first, the latest limit of them:
+// each prompt a row of its own, its title quoted, over the calls that
+// answered it. A turn's ordinary end is the next prompt and has no row; one
+// that failed or was interrupted does.
+func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool) view.Table {
+	columns := []view.Column{
+		{Name: "Time", Kind: view.KindTimestamp},
+		{Name: "What"},
+		{Name: "Subject"},
+		{Name: "Outcome", Kind: view.KindStatus},
+		{Name: "Took", Kind: view.KindDuration},
+	}
+	if detail {
+		columns = append(columns, view.Column{Name: "Tool"})
+	}
+	layout := "15:04:05"
+	if !sameDay(s.Started, s.Last) {
+		layout = "Jan 2 15:04:05"
+	}
+	cli, _ := hook.Find(s.CLI)
+	rows := make([][]view.Cell, 0, len(s.Timeline))
+	for _, e := range s.Timeline {
+		what, subject, outcome := e.Event, e.Subject, e.Outcome
+		switch e.Event {
+		case activity.EventSessionStart:
+			what, subject = "start", inWords(cli.Starts, e.Reason)
+			if e.Title != "" {
+				subject = strings.TrimSpace(subject + ` "` + e.Title + `"`)
+			}
+		case activity.EventPrompt:
+			what, subject = "prompt", "—"
+			if e.Title != "" {
+				subject = `"` + e.Title + `"`
+			}
+		case activity.EventCall:
+			what = orDash(e.Kind)
+		case activity.EventTurnEnd:
+			switch {
+			case e.Reason == "interrupt":
+				what, outcome = "turn", activity.OutcomeStopped
+			case e.Outcome == activity.OutcomeFailed:
+				what = "turn"
+			default:
+				continue
+			}
+		case activity.EventSubagentStart:
+			what, subject = "subagent", strings.TrimSpace(e.Agent+" started")
+		case activity.EventSubagentEnd:
+			what, subject = "subagent", strings.TrimSpace(e.Agent+" ended")
+		case activity.EventSessionEnd:
+			what, subject = "end", inWords(cli.Ends, e.Reason)
+		}
+		took := view.Plain("")
+		if e.Millis > 0 {
+			d := time.Duration(e.Millis) * time.Millisecond
+			took = view.Duration(tookText(d), d)
+		}
+		cells := []view.Cell{
+			view.Time(e.At.Local().Format(layout), e.At),
+			view.Plain(what),
+			view.Plain(orDash(subject)),
+			view.Plain(outcome),
+			took,
+		}
+		if detail {
+			cells = append(cells, view.Plain(e.Tool))
+		}
+		rows = append(rows, cells)
+	}
+	t := view.Table{Columns: columns, Tail: true, Total: len(rows)}
+	for _, r := range rows[max(0, len(rows)-limit):] {
+		t.Add(r...)
+	}
+	if hidden := len(rows) - limit; hidden > 0 {
+		t.Warnings = append(t.Warnings, view.Error{Code: codeSessionEarlier, Advisory: true,
+			Message: format.Count(hidden, "earlier event is", "earlier events are") + " not shown",
+			Hint:    moreHint(sf, len(rows))})
+	}
+	return t
+}
+
+// tookText is how long a call took, to the tenth of a second under ten
+// seconds, where the difference between a cached test run and a real one is.
+func tookText(d time.Duration) string {
+	switch {
+	case d < time.Second:
+		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	case d < 10*time.Second:
+		return strconv.FormatFloat(d.Seconds(), 'f', 1, 64) + "s"
+	}
+	return format.Duration(d)
+}
+
+// didOf is a session's calls by kind, the most made first: the first n of
+// them, or all of them when n is 0.
+func didOf(kinds map[string]int, n int) string {
+	names := make([]string, 0, len(kinds))
+	for k, c := range kinds {
+		if c > 0 {
+			names = append(names, k)
+		}
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if kinds[names[i]] != kinds[names[j]] {
+			return kinds[names[i]] > kinds[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	if n > 0 && len(names) > n {
+		names = names[:n]
+	}
+	parts := make([]string, len(names))
+	for i, k := range names {
+		parts[i] = kindCount(k, kinds[k])
+	}
+	return strings.Join(parts, " · ")
+}
+
+// kindCount says n calls of a kind: "38 edits", "120 shell", "4 web".
+func kindCount(kind string, n int) string {
+	switch kind {
+	case activity.KindRead:
+		return format.Count(n, "read", "reads")
+	case activity.KindEdit:
+		return format.Count(n, "edit", "edits")
+	case activity.KindSearch:
+		return format.Count(n, "search", "searches")
+	case activity.KindAgent:
+		return format.Count(n, "subagent", "subagents")
+	case "":
+		return strconv.Itoa(n) + " " + activity.KindOther
+	}
+	return strconv.Itoa(n) + " " + kind
+}
+
+// modesOf is the permission modes the session ran in, any that turned the
+// CLI's own checks off first: a list cut short to its width still says that.
+func modesOf(s activity.Session) string {
+	c, _ := hook.Find(s.CLI)
+	modes := slices.Clone(s.Modes)
+	slices.SortStableFunc(modes, func(a, b string) int {
+		aOff, bOff := slices.Contains(c.ModesOff, a), slices.Contains(c.ModesOff, b)
+		switch {
+		case aOff && !bOff:
+			return -1
+		case bOff && !aOff:
+			return 1
+		}
+		return 0
+	})
+	return strings.Join(modes, ", ")
+}
+
+// checksOff reports whether the session ran with its CLI's own permission
+// checks off at some point.
+func checksOff(s activity.Session) bool {
+	c, _ := hook.Find(s.CLI)
+	for _, m := range s.Modes {
+		if slices.Contains(c.ModesOff, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// projectNames is the name a person calls the project a session ran in: the
+// repository's, when the directory is in one, and the directory's own
+// otherwise. Worked out once per directory per page, since a page of thirty
+// sessions is mostly three directories.
+type projectNames map[string]string
+
+func (p projectNames) of(cwd string) string {
+	if cwd == "" {
+		return ""
+	}
+	if name, ok := p[cwd]; ok {
+		return name
+	}
+	name := filepath.Base(cwd)
+	for dir := cwd; ; {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			name = filepath.Base(dir)
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	p[cwd] = name
+	return name
+}
+
+func labelOf(cli string) string {
+	if c, ok := hook.Find(cli); ok {
+		return c.Label
+	}
+	return cli
+}
+
+// inWords is why a session started or ended, in the words its CLI's entry
+// gives the code it sent, or the code itself when the entry has none.
+func inWords(words map[string]string, reason string) string {
+	if w, ok := words[reason]; ok {
+		return w
+	}
+	return reason
+}
+
+// cliFilter is the CLI `cli` names, by its name or its label, and nothing
+// when it is empty.
+func cliFilter(raw string) (hook.CLI, *view.Error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return hook.CLI{}, nil
+	}
+	var names []string
+	for _, c := range hook.CLIs() {
+		if strings.EqualFold(c.Name, raw) || strings.EqualFold(c.Label, raw) {
+			return c, nil
+		}
+		names = append(names, c.Name)
+	}
+	return hook.CLI{}, view.Errorf(codeSessionCLI, "%q is not a CLI rta hears from", raw).
+		WithHint("one of " + format.And(names))
+}
+
+func suggestCLIs(context.Context, plugin.Request) []string {
+	clis := hook.CLIs()
+	out := make([]string, 0, len(clis))
+	for _, c := range clis {
+		out = append(out, c.Name+"\t"+c.Label)
+	}
+	return out
+}
+
+// suggestSessions offers the latest twenty sessions of the last week, each
+// with what a person recognises it by.
+func suggestSessions(context.Context, plugin.Request) []string {
+	now := time.Now()
+	events, _, err := activity.Read(paths.Data(), now.AddDate(0, 0, -7), now)
+	if err != nil {
+		return nil
+	}
+	projects := projectNames{}
+	var out []string
+	for _, s := range activity.Sessions(events) {
+		out = append(out, fmt.Sprintf("%s\t%s in %s, %s", s.ID, labelOf(s.CLI), orDash(projects.of(s.Cwd)), when(s.Started, now)))
+		if len(out) == 20 {
+			break
+		}
+	}
+	return out
+}
+
+// when is a moment of the record as a row shows it: the time alone on the
+// day it is read, the date in front of it on another.
+func when(t, now time.Time) string {
+	t = t.Local()
+	switch {
+	case sameDay(t, now):
+		return t.Format("15:04")
+	case t.Year() == now.Local().Year():
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("2006-01-02 15:04")
+}
+
+func sameDay(a, b time.Time) bool {
+	ay, am, ad := a.Local().Date()
+	by, bm, bd := b.Local().Date()
+	return ay == by && am == bm && ad == bd
+}
+
+func daysOf(d time.Duration) string {
+	return format.CountOf(int(d/(24*time.Hour)), "day")
+}
+
+// short is an id's first shortID characters: cut inside one, it would start no
+// session's id, and its row would not open its own session.
+func short(id string) string {
+	if runes := []rune(id); len(runes) > shortID {
+		return string(runes[:shortID])
+	}
+	return id
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}
+
+// cliRows are the overview's rows about the AI CLIs' own hooks: what asks for
+// something — a session that ran with its permission checks off, hooks that
+// are not what this rta wrote — and the activity, each only when it has
+// something to say; under detail the activity row also when it has not, to
+// say how to start the record.
+type cliRows struct {
+	warns    []activityRow
+	activity *activityRow
+	numbers  map[string]float64
+}
+
+func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *verdict.Verdict) cliRows {
+	var out cliRows
+	if row, ok := hooksRow(sf, tile, found); ok {
+		out.warns = append(out.warns, row)
+	}
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	// From midnight, or from an hour ago when that is earlier: the trend's
+	// hour does not stop at midnight.
+	hourAgo, from := now.Add(-time.Hour), midnight
+	if hourAgo.Before(midnight) {
+		from = hourAgo
+	}
+	dir := paths.Data()
+	events, _, err := activity.Read(dir, from, now)
+	if err != nil {
+		found.Warn("the CLIs' record could not be read")
+		out.activity = &activityRow{Pair: view.Pair{Key: "in your CLIs", Value: view.CouldNotRead(err.Error())}}
+		return out
+	}
+	var today []activity.Session
+	var off []string
+	callsToday, callsHour := 0, 0
+	var last time.Time
+	perCLI := tally{}
+	projects := projectNames{}
+	for _, s := range activity.Sessions(events) {
+		for _, e := range s.Timeline {
+			if e.Event != activity.EventCall {
+				continue
+			}
+			if !e.At.Before(midnight) {
+				callsToday++
+			}
+			if !e.At.Before(hourAgo) {
+				callsHour++
+			}
+		}
+		if s.Last.Before(midnight) {
+			continue
+		}
+		today = append(today, s)
+		perCLI.add(labelOf(s.CLI))
+		if s.Last.After(last) {
+			last = s.Last
+		}
+		if checksOff(s) {
+			name := labelOf(s.CLI)
+			if p := projects.of(s.Cwd); p != "" {
+				name += " in " + p
+			}
+			if !tile {
+				name += ", " + when(s.Started, now)
+			}
+			off = append(off, name)
+		}
+	}
+	if len(off) > 0 {
+		out.warns = append([]activityRow{{Pair: view.Pair{Key: "permission checks off",
+			Value: "warn — " + format.CountOf(len(off), "session") + " today: " + strings.Join(off, " · ")}}}, out.warns...)
+		if tile {
+			found.Warn("checks off")
+		} else {
+			found.Warn("a session ran with its CLI's permission checks off")
+		}
+	}
+
+	switch {
+	case len(today) > 0:
+		value := ""
+		if len(perCLI) == 1 {
+			for label := range perCLI {
+				value = format.Count(len(today), label+" session", label+" sessions") + " today"
+			}
+		} else {
+			value = format.CountOf(len(today), "session") + " today · " + perCLICounts(perCLI)
+		}
+		if tile {
+			value += " · " + strconv.Itoa(callsHour) + " calls last hour"
+		} else {
+			value += " · " + format.CountOf(callsToday, "call") + ", " + strconv.Itoa(callsHour) +
+				" in the last hour · last " + format.Ago(last)
+		}
+		out.activity = &activityRow{Pair: view.Pair{Key: "in your CLIs", Value: value, Figure: "cli_calls_hour"}}
+		out.numbers = map[string]float64{"cli_calls_hour": float64(callsHour)}
+	case detail:
+		value := "no session today"
+		if ext, err := activity.Measure(dir); err == nil && ext.Files == 0 {
+			value = "nothing recorded yet — `rta hook install` records what the AI CLIs on this machine do"
+		} else if sf == plugin.SurfaceTUI {
+			value += " — press s for the earlier ones"
+		} else {
+			value += " — " + sf.CapabilityName("agent.session.list") + " lists the earlier ones"
+		}
+		out.activity = &activityRow{Pair: view.Pair{Key: "in your CLIs", Value: value}, quiet: true}
+	}
+	return out
+}
+
+// perCLICounts is how many sessions each CLI ran: "Claude Code 2 · GitHub
+// Copilot CLI 1", the busiest first.
+func perCLICounts(t tally) string {
+	labels := make([]string, 0, len(t))
+	for l := range t {
+		labels = append(labels, l)
+	}
+	sort.Slice(labels, func(i, j int) bool {
+		if t[labels[i]] != t[labels[j]] {
+			return t[labels[i]] > t[labels[j]]
+		}
+		return labels[i] < labels[j]
+	})
+	parts := make([]string, len(labels))
+	for i, l := range labels {
+		parts[i] = l + " " + strconv.Itoa(t[l])
+	}
+	return strings.Join(parts, " · ")
+}
+
+// hooksRow is the overview's row about hooks on disk that are not what this
+// rta wrote — edited, out of date, or recording where this rta does not read
+// — read the way `rta hook status` reads them (hook.Conditions), with the
+// command that fixes each on a page and the problem in a word on a tile.
+// Nothing to say is no row: a CLI without hooks is a choice, and status is
+// where it is listed.
+func hooksRow(sf plugin.Surface, tile bool, found *verdict.Verdict) (activityRow, bool) {
+	p, err := hook.HostParams(true)
+	if err != nil {
+		return activityRow{}, false
+	}
+	rec, err := hook.LoadRecord(p.DataDir)
+	if err != nil {
+		found.Warn("the record of rta's hooks could not be read")
+		return activityRow{Pair: view.Pair{Key: "hooks", Value: view.CouldNotRead(err.Error())}}, true
+	}
+	env := hook.HostEnv()
+	// Whether a CLI is on PATH changes no row here, only a problem with the
+	// files on disk does; a CLI that is not found reads as one with no hooks.
+	env.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	conds, err := hook.Conditions(env, p, rec)
+	if err != nil {
+		return activityRow{}, false
+	}
+	var problems, who []string
+	for _, c := range conds {
+		name, label := c.CLI.Name, c.CLI.Label
+		var problem, fix string
+		switch c.Health() {
+		case hook.Elsewhere:
+			problem = "records elsewhere"
+			fix = fmt.Sprintf("%s's hooks record to %s, which this rta does not read: `RTA_DATA_DIR=%s rta hook uninstall %s`, then `rta hook install %s`",
+				label, env.Shown(c.RecordsTo), c.RecordsTo, name, name)
+		case hook.Edited:
+			problem = "edited"
+			fix = fmt.Sprintf("%s's %s was edited since rta wrote it: delete it, then `rta hook install %s`",
+				label, format.And(c.Edited(env)), name)
+		case hook.Outdated:
+			problem = "out of date"
+			fix = fmt.Sprintf("%s's hooks are out of date: `rta hook install %s`", label, name)
+		default:
+			continue
+		}
+		who = append(who, label)
+		if tile {
+			problems = append(problems, label+" "+problem)
+		} else {
+			problems = append(problems, fix)
+		}
+	}
+	if len(problems) == 0 {
+		return activityRow{}, false
+	}
+	if tile {
+		found.Warn("hooks")
+	} else {
+		found.Warn(format.And(who) + "'s hooks are not what rta wrote")
+	}
+	return activityRow{Pair: view.Pair{Key: "hooks", Value: "warn — " + strings.Join(problems, "; ")}}, true
+}

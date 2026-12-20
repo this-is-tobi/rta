@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -144,6 +145,47 @@ func TestReadSpansMidnight(t *testing.T) {
 	}
 	if len(events) != 2 || events[0].Subject != "before" || events[1].Subject != "after" {
 		t.Fatalf("got %+v, want before then after", events)
+	}
+}
+
+func TestReadSessionReadsTheLinesOfTheSessionsItNames(t *testing.T) {
+	dir := t.TempDir()
+	for _, e := range []Event{
+		call(at(19, 23, 50), "s1-aaaa", "before midnight"),
+		call(at(20, 0, 10), "s1-aaaa", "after midnight"),
+		call(at(20, 0, 20), "s2-bbbb", "another session"),
+		// A subject that spells the needle is inside a string, where its quotes
+		// are escaped: it names no session.
+		call(at(20, 0, 30), "s3-cccc", `"session":"s1-aaaa"`),
+		call(at(20, 0, 40), `q"uote`, "an id with a quote in it"),
+	} {
+		if err := Append(dir, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	subjects := func(prefix string) []string {
+		t.Helper()
+		events, _, err := ReadSession(dir, prefix, at(19, 0, 0), at(20, 1, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range events {
+			out = append(out, e.Subject)
+		}
+		return out
+	}
+	if got := subjects("s1"); !slices.Equal(got, []string{"before midnight", "after midnight"}) {
+		t.Errorf("s1 = %q, want its two calls across midnight", got)
+	}
+	if got := subjects("s"); len(got) != 4 {
+		t.Errorf("s = %q, want the four calls of s1, s2 and s3", got)
+	}
+	if got := subjects(`q"u`); !slices.Equal(got, []string{"an id with a quote in it"}) {
+		t.Errorf(`q"u = %q, want the call of the id with a quote`, got)
+	}
+	if got := subjects("nobody"); len(got) != 0 {
+		t.Errorf("nobody = %q, want nothing", got)
 	}
 }
 
