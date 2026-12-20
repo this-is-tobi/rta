@@ -61,6 +61,10 @@ type rtaPart struct {
 	// Rows are the sealed rows matched to the session's calls, by the call's
 	// index in the session's timeline.
 	Rows map[int]agentlog.Brief
+	// Entries are the session's calls to rta's server by the same index, the
+	// ones the record does not hold too: what rta's record and gates answer
+	// for, and no rule of what a call touched (internal/hook).
+	Entries map[int]bool
 	// Servers are the rta servers those rows came from, in the order they were
 	// first matched.
 	Servers []rtaServer
@@ -125,7 +129,7 @@ func joinLedger(sessions []activity.Session, rows []agentlog.Brief, now time.Tim
 	parts := make([]rtaPart, len(sessions))
 	each := make([][]mcpTarget, len(sessions))
 	for i, s := range sessions {
-		parts[i].Rows = map[int]agentlog.Brief{}
+		parts[i].Rows, parts[i].Entries = map[int]agentlog.Brief{}, map[int]bool{}
 		each[i] = targetsOf(i, s)
 	}
 	targets := slices.Concat(each...)
@@ -174,6 +178,7 @@ func joinLedger(sessions []activity.Session, rows []agentlog.Brief, now time.Tim
 			continue
 		}
 		parts[t.session].Calls++
+		parts[t.session].Entries[t.entry] = true
 		// A call with no result yet may still be running, and its row is
 		// written when it ends: missing only once it could have ended.
 		if !matched[n] && (t.answered || now.After(t.end)) {
@@ -210,13 +215,12 @@ func gap(stamped, end time.Time) time.Duration {
 }
 
 // rtasPart is the section of a session's page on its calls to rta's own
-// server, from rta's sealed record of them, and the rows matched to those
-// calls by their index in its timeline: nil when it made none, and no rows
-// when the record did not read.
-func rtasPart(sf plugin.Surface, s activity.Session, now time.Time) (*view.Section, map[int]agentlog.Brief) {
+// server, from rta's sealed record of them, and the part itself: nil when it
+// made none, and an empty part when the record did not read.
+func rtasPart(sf plugin.Surface, s activity.Session, now time.Time) (*view.Section, rtaPart) {
 	from, to, ok := joinWindow(s)
 	if !ok {
-		return nil, nil
+		return nil, rtaPart{}
 	}
 	section := &view.Section{ID: "rta", Title: "rta's part"}
 	rows, err := agentlog.Between(from, to)
@@ -225,17 +229,17 @@ func rtasPart(sf plugin.Surface, s activity.Session, now time.Time) (*view.Secti
 		// rows: with none read, only a call to the name rta installs itself
 		// under is.
 		if !slices.ContainsFunc(targetsOf(0, s), func(t mcpTarget) bool { return t.server == rtaServerName }) {
-			return nil, nil
+			return nil, rtaPart{}
 		}
 		section.View = view.KeyValue{Pairs: []view.Pair{{Key: "calls to rta", Value: view.CouldNotRead(err.Error())}}}
-		return section, nil
+		return section, rtaPart{}
 	}
 	p := joinLedger([]activity.Session{s}, rows, now)[0]
 	if p.Calls == 0 {
-		return nil, nil
+		return nil, p
 	}
 	section.View = partPairs(sf, p, sameDay(s.Started, s.Last))
-	return section, p.Rows
+	return section, p
 }
 
 // decisions are the words a session's calls to rta are counted by, in the

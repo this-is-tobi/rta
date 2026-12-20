@@ -21,6 +21,7 @@ package hook
 // every session that used rta.
 
 import (
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -71,6 +72,19 @@ func (r Reach) String() string {
 type Place struct {
 	Cwd, Project, Home string
 	Temp               []string
+}
+
+// TempDirs are the directories a write to stays on the machine and out of
+// every project: the system's, and the one $TMPDIR gives the person, which
+// on Linux is often neither. macOS's are listed under /private as well, where
+// they are: a CLI that resolved the link reports that name.
+func TempDirs() []string {
+	dirs := []string{"/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders"}
+	own := filepath.Clean(os.TempDir())
+	if !slices.ContainsFunc(dirs, func(d string) bool { _, in := under(d, own); return in }) {
+		dirs = append(dirs, own)
+	}
+	return dirs
 }
 
 // ReachOf is what a call of kind reached for, judged by its subject as the
