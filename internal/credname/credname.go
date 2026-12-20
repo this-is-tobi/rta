@@ -1,5 +1,6 @@
 // Package credname tells a name a credential is kept under from one it is
-// not, by the name alone: a field's, a header's, a URL query parameter's.
+// not, by the name alone: a field's, a header's, a URL query parameter's, an
+// environment variable's.
 //
 // It is shared by what masks a credential and what forgets one: the http dry
 // run, which shows a request with its credential headers masked, and the
@@ -17,9 +18,20 @@
 // A name heuristic and never a gate: the value is never read, and nothing is
 // allowed or refused by it. Wrong in the direction it leans, it masks a header
 // that held nothing secret, or leaves out a suggestion nobody sees.
+//
+// Paths too: the files a credential is kept in, by where they are and what
+// they are called, for the page that says which of an AI CLI's calls touched
+// one (internal/hook). Wrong there, a session is marked as having touched a
+// secret it did not, or not marked for one it did: a mark on a page, never a
+// refusal.
 package credname
 
-import "strings"
+import (
+	"path"
+	"slices"
+	"strings"
+	"sync"
+)
 
 // fieldWords are the names a field carries when it holds a credential,
 // whatever type its author declared it as.
@@ -60,6 +72,138 @@ func Header(name string) bool {
 func Param(name string) bool {
 	folded := fold(name)
 	return folded == "sig" || folded == "pwd" || containsAny(folded, headerWords)
+}
+
+// placeSuffixes end a variable's name that holds where a credential is kept,
+// how long one lasts, or who someone is, and not a credential: SSH_AUTH_SOCK,
+// AWS_SHARED_CREDENTIALS_FILE, TOKEN_TTL, GIT_AUTHOR_NAME.
+var placeSuffixes = []string{
+	"_SOCK", "_SOCKET", "_FILE", "_PATH", "_DIR", "_ADDR", "_URL", "_HOST", "_PORT", "_NAME", "_EMAIL", "_TTL",
+	"_TIMEOUT",
+}
+
+// Env reports whether an environment variable named name holds a credential:
+// named as a header that carries one is, but for the names placeSuffixes end.
+// Narrower than the record's masking (internal/textclean), which holds a
+// variable to the header list: a value masked for nothing costs nothing there,
+// where a mark set for nothing (internal/hook) costs a warning nobody can
+// believe the next time.
+func Env(name string) bool {
+	upper := strings.ToUpper(name)
+	for _, s := range placeSuffixes {
+		if strings.HasSuffix(upper, s) {
+			return false
+		}
+	}
+	return Header(name)
+}
+
+// HomeLocations are where in a home directory the standard tools keep their
+// credentials, relative to it.
+func HomeLocations() []string { return slices.Clone(homeLocations()) }
+
+// homeLocations is a function, not a table built at start: the hook receiver
+// imports this package, and it starts once for every call an agent makes.
+var homeLocations = sync.OnceValue(func() []string {
+	return []string{
+		// The plugin sandbox's, which denies them to every plugin not granted
+		// them (internal/pluginhost, whose test holds that list to this one).
+		".ssh", ".aws", ".kube", ".gnupg", ".docker/config.json", ".config/gcloud",
+		".netrc", ".npmrc", ".pypirc", ".git-credentials",
+		// And the ones the CLIs a person runs beside them keep a token or a
+		// key in.
+		".vault-token", ".config/gh/hosts.yml", ".config/glab-cli", ".azure", ".config/argocd",
+		".terraform.d/credentials.tfrc.json", ".cargo/credentials", ".cargo/credentials.toml",
+		".gem/credentials", ".password-store", ".config/op", ".s3cfg",
+	}
+})
+
+// Path reports whether the file at p is one a credential is kept in, by its
+// path alone: p as a session's record gives it — relative to its directory,
+// under ~ for one in the home directory, or absolute — or as a command line
+// names it, under $HOME.
+//
+// A public key and the hosts a client trusts are not, though they are kept
+// beside the keys: reading one is how a key is set up, not taken.
+func Path(p string) bool {
+	if p = strings.TrimSpace(p); p == "" {
+		return false
+	}
+	clean := path.Clean(p)
+	base := path.Base(clean)
+	if strings.HasSuffix(base, ".pub") || strings.HasPrefix(base, "known_hosts") {
+		return false
+	}
+	if rel, ok := HomeRelative(clean); ok {
+		for _, loc := range homeLocations() {
+			if rel == loc || strings.HasPrefix(rel, loc+"/") {
+				return true
+			}
+		}
+	}
+	switch {
+	case clean == "/etc/shadow" || clean == "/etc/gshadow" || clean == "/etc/master.passwd":
+		return true
+	case strings.HasPrefix(clean, "/proc/") && base == "environ":
+		// Another process's environment, its tokens with it.
+		return true
+	}
+	return credentialName(base)
+}
+
+// HomeRelative is p under the home directory, for p spelled from it as a
+// shell or a session's record spells it: ~/, $HOME/ or ${HOME}/.
+func HomeRelative(p string) (string, bool) {
+	for _, home := range []string{"~/", "$HOME/", "${HOME}/"} {
+		if rest, ok := strings.CutPrefix(p, home); ok {
+			return rest, true
+		}
+	}
+	return "", false
+}
+
+// credentialName reports whether a file called base keeps a credential
+// wherever it is: a dotenv file that is not an example of one, a private key,
+// a keystore, a cloud's credentials, a kubeconfig, a Terraform state.
+func credentialName(base string) bool {
+	switch base {
+	case ".env", ".envrc", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk",
+		"credentials", "kubeconfig", ".kubeconfig", ".htpasswd", ".pgpass", ".my.cnf", "kv.identity",
+		".netrc", ".pypirc", ".git-credentials", ".vault-token":
+		return true
+	}
+	if rest, ok := strings.CutPrefix(base, ".env."); ok {
+		return !example(strings.Split(rest, "."))
+	}
+	if strings.HasSuffix(base, ".tfstate.backup") {
+		return true
+	}
+	dot := strings.LastIndexByte(base, '.')
+	if dot <= 0 {
+		return false
+	}
+	stem, ext := base[:dot], base[dot+1:]
+	switch ext {
+	case "pem", "key", "p12", "pfx", "jks", "keystore", "kdbx", "tfstate", "kubeconfig":
+		return true
+	case "env":
+		return !example(strings.FieldsFunc(stem, func(r rune) bool { return r == '.' || r == '-' || r == '_' }))
+	case "json", "yaml", "yml", "toml":
+		return stem == "credentials" || stem == "secret" || stem == "secrets"
+	}
+	return false
+}
+
+// example reports whether the words a dotenv file's name is made of say it is
+// an example of one, kept in the repository for its names and not its values.
+func example(words []string) bool {
+	for _, w := range words {
+		switch strings.ToLower(w) {
+		case "example", "sample", "template", "dist", "defaults":
+			return true
+		}
+	}
+	return false
 }
 
 func fold(name string) string {
