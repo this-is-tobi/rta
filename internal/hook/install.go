@@ -28,10 +28,11 @@ import (
 // did not write. So each CLI gets files of rta's beside the person's — a
 // plugin directory, a drop-in — which the CLI combines with theirs, and rta
 // changes or removes one only while it is byte for byte what rta wrote there
-// (Record).
+// (Record). A CLI that reads its hooks from one file of the person's gets
+// that file only where there is none (Shared).
 type Install struct {
 	// Kind is what the files are to the CLI, as status names them: "plugin",
-	// "drop-in".
+	// "drop-in", "hooks file".
 	Kind string
 	// Writes follows the files' path in the plan: what they are, and what is
 	// left untouched.
@@ -46,8 +47,11 @@ type Install struct {
 	// reported finds the files already there.
 	Needs string
 	// Render is the files for p, by path under the CLI's home, in the order they
-	// are written. The paths do not depend on p.
+	// are written. The paths do not depend on p. For a Shared CLI it is one
+	// file, the CLI's hooks file.
 	Render func(c CLI, p Params) ([]File, error)
+	// Shared is set for a CLI whose hooks file is the person's own.
+	Shared *Shared
 }
 
 // Params are what the hook commands are written with.
@@ -243,9 +247,28 @@ const (
 	// this rta would write: an older rta's, or one written for another binary.
 	StateOutdated FileState = "outdated"
 	// StateChanged is anything else: a file somebody edited since, one rta never
-	// wrote, a link, a directory. rta neither changes nor removes it.
+	// wrote, a link, a directory. rta neither changes nor removes it. A shared
+	// hooks file is never changed: one that is not rta's is the person's, in
+	// one of the three states below.
 	StateChanged FileState = "changed"
+	// StateMerged is a hooks file of the person's that runs every command this
+	// rta's would: rta's entries, added by hand.
+	StateMerged FileState = "merged"
+	// StatePartial is a hooks file of the person's holding some of rta's
+	// entries, or rta's as another rta or data directory wrote them.
+	StatePartial FileState = "partial"
+	// StateTheirs is a hooks file of the person's with none of rta's entries,
+	// or one that does not read as a JSON object.
+	StateTheirs FileState = "theirs"
 )
+
+// Installed says whether a file holds the hooks this rta would write: its own
+// file, or the person's with rta's entries added.
+func (s FileState) Installed() bool { return s == StateInstalled || s == StateMerged }
+
+// Yours says whether a file is a hooks file of the person's, which rta reads
+// and never writes.
+func (s FileState) Yours() bool { return s == StateMerged || s == StatePartial || s == StateTheirs }
 
 // Check renders the CLI's files for p and says where each stands on disk.
 func Check(c CLI, env Env, p Params, rec Record) ([]File, []FileState, error) {
@@ -255,7 +278,7 @@ func Check(c CLI, env Env, p Params, rec Record) ([]File, []FileState, error) {
 	}
 	states := make([]FileState, len(files))
 	for i, f := range files {
-		states[i] = stateOf(filepath.Join(home, f.Path), f.Content, rec)
+		states[i] = stateOf(c, p, filepath.Join(home, f.Path), f.Content, rec)
 	}
 	return files, states, nil
 }
@@ -267,19 +290,20 @@ func Check(c CLI, env Env, p Params, rec Record) ([]File, []FileState, error) {
 // titles.
 func Inspect(c CLI, env Env, p Params, rec Record) ([]File, []FileState, error) {
 	files, states, err := Check(c, env, p, rec)
-	if err != nil || every(states, StateInstalled) {
+	if err != nil || AllInstalled(states) {
 		return files, states, err
 	}
 	p.PromptTitles = !p.PromptTitles
-	if other, otherStates, err := Check(c, env, p, rec); err == nil && every(otherStates, StateInstalled) {
+	if other, otherStates, err := Check(c, env, p, rec); err == nil && AllInstalled(otherStates) {
 		return other, otherStates, nil
 	}
 	return files, states, nil
 }
 
-func every(states []FileState, s FileState) bool {
-	for _, got := range states {
-		if got != s {
+// AllInstalled says whether every file holds the hooks this rta would write.
+func AllInstalled(states []FileState) bool {
+	for _, s := range states {
+		if !s.Installed() {
 			return false
 		}
 	}
@@ -303,23 +327,26 @@ func render(c CLI, env Env, p Params) ([]File, string, error) {
 
 // stateOf reads what is at path against what this rta would write there and
 // what it recorded writing. Anything but a regular file is changed: rta never
-// writes through a link, or over something that is not a file of its own.
-func stateOf(path string, want []byte, rec Record) FileState {
+// writes through a link, or over something that is not a file of its own. A
+// shared hooks file that is not rta's is the person's, read for rta's entries
+// instead (Shared).
+func stateOf(c CLI, p Params, path string, want []byte, rec Record) FileState {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return StateAbsent
 	}
-	if err != nil || !info.Mode().IsRegular() {
-		return StateChanged
+	if err == nil && info.Mode().IsRegular() {
+		got, err := atomicfile.ReadCapped(path, maxHookFile)
+		switch {
+		case err != nil:
+		case bytes.Equal(got, want):
+			return StateInstalled
+		case rec.Files[path] != "" && rec.Files[path] == digest(got):
+			return StateOutdated
+		}
 	}
-	got, err := atomicfile.ReadCapped(path, maxHookFile)
-	switch {
-	case err != nil:
-		return StateChanged
-	case bytes.Equal(got, want):
-		return StateInstalled
-	case rec.Files[path] != "" && rec.Files[path] == digest(got):
-		return StateOutdated
+	if shared := c.Install.Shared; shared != nil {
+		return shared.state(c, p, path)
 	}
 	return StateChanged
 }
@@ -330,8 +357,10 @@ func digest(b []byte) string {
 }
 
 // Apply writes the CLI's files that are absent or outdated, and records each
-// one it wrote; a file already installed is recorded as it is. A changed file
-// is left as it is, and named in kept: written and kept are absolute paths.
+// one it wrote; a file already installed is recorded as it is. A changed file,
+// and a hooks file of the person's that wants rta's entries, is left as it is
+// and named in kept; one that holds them is neither written nor recorded.
+// written and kept are absolute paths.
 func Apply(c CLI, env Env, p Params, rec *Record) (written, kept []string, err error) {
 	files, home, err := render(c, env, p)
 	if err != nil {
@@ -342,9 +371,11 @@ func Apply(c CLI, env Env, p Params, rec *Record) (written, kept []string, err e
 	}
 	for _, f := range files {
 		path := filepath.Join(home, f.Path)
-		switch stateOf(path, f.Content, *rec) {
-		case StateChanged:
+		switch stateOf(c, p, path, f.Content, *rec) {
+		case StateChanged, StatePartial, StateTheirs:
 			kept = append(kept, path)
+			continue
+		case StateMerged:
 			continue
 		case StateInstalled:
 			rec.Files[path] = digest(f.Content)
@@ -397,8 +428,10 @@ func makeDirs(dir string, rec *Record) error {
 // Removable is what Remove would do in the CLI's home, and changes nothing:
 // the recorded files that are still byte for byte what rta wrote, which it
 // would remove, and the ones somebody edited since or put a link in place of,
-// which it would leave. A recorded file that is gone is in neither. It is what
-// an uninstall's --dry-run shows, and what Remove acts on.
+// which it would leave. A recorded file that is gone is in neither, and so is
+// a shared hooks file somebody edited until none of rta's entries is left in
+// it: the person's, with nothing of rta's to name. It is what an uninstall's
+// --dry-run shows, and what Remove acts on.
 func Removable(c CLI, env Env, rec Record) (remove, kept []string, err error) {
 	if c.Install == nil {
 		return nil, nil, fmt.Errorf("rta puts no hooks into %s", c.Label)
@@ -415,15 +448,16 @@ func Removable(c CLI, env Env, rec Record) (remove, kept []string, err error) {
 		if err != nil {
 			return remove, kept, err
 		}
-		if !info.Mode().IsRegular() {
-			kept = append(kept, path)
+		if info.Mode().IsRegular() {
+			if got, err := atomicfile.ReadCapped(path, maxHookFile); err == nil && digest(got) == rec.Files[path] {
+				remove = append(remove, path)
+				continue
+			}
+		}
+		if c.Install.Shared != nil && !holdsRta(c, path) {
 			continue
 		}
-		if got, err := atomicfile.ReadCapped(path, maxHookFile); err != nil || digest(got) != rec.Files[path] {
-			kept = append(kept, path)
-			continue
-		}
-		remove = append(remove, path)
+		kept = append(kept, path)
 	}
 	return remove, kept, nil
 }
@@ -511,13 +545,19 @@ func hookPaths(c CLI, env Env) []string {
 // Present is the CLI's hook files that are on disk, whoever wrote them, in the
 // order an install writes them. The record holds only what rta wrote from this
 // data directory, so an uninstall reads here what it leaves besides: rta's
-// hooks for another data directory, or files rta has no record of writing.
+// hooks for another data directory, or files rta has no record of writing. A
+// shared hooks file is one of them only while it holds rta's entries: without
+// them it is the person's, and none of rta's business.
 func Present(c CLI, env Env) []string {
 	var out []string
 	for _, path := range hookPaths(c, env) {
-		if _, err := os.Lstat(path); err == nil {
-			out = append(out, path)
+		if _, err := os.Lstat(path); err != nil {
+			continue
 		}
+		if c.Install.Shared != nil && !holdsRta(c, path) {
+			continue
+		}
+		out = append(out, path)
 	}
 	return out
 }

@@ -228,7 +228,15 @@ func planView(env hook.Env, plans []hookPlan, installed, notHere []hook.CLI, p h
 		for _, f := range h.pathsIn(env, hook.StateChanged) {
 			kv.Pairs = append(kv.Pairs, view.Pair{Key: "keeps", Value: f + keptNote(env, h.cli, p.DataDir)})
 		}
-		if !h.pending() {
+		yours := false
+		for i, f := range h.files {
+			if s := h.states[i]; s == hook.StatePartial || s == hook.StateTheirs {
+				kv.Pairs = append(kv.Pairs, view.Pair{Key: "add to",
+					Value: env.Shown(filepath.Join(h.home, f.Path)) + yoursNote(env, h.cli, p.DataDir, s)})
+				yours = true
+			}
+		}
+		if !h.pending() && !yours {
 			// Every file is there and edited: the install writes nothing, so
 			// there is no record, no promise and no undo to speak of.
 			page.Items = append(page.Items, view.Section{ID: h.cli.Name, Title: h.cli.Label, View: kv})
@@ -237,10 +245,15 @@ func planView(env hook.Env, plans []hookPlan, installed, notHere []hook.CLI, p h
 		if needs := h.cli.Install.Needs; needs != "" {
 			kv.Pairs = append(kv.Pairs, view.Pair{Key: "needs", Value: needs + "; an older one reads none of it"})
 		}
+		// Entries a person adds by hand are theirs to take out again, so an
+		// undo is said only for what rta writes; what they record and never do
+		// is the same however they got there, and is what they decide on.
 		kv.Pairs = append(kv.Pairs,
 			view.Pair{Key: "records", Value: recordsLine(env, p)},
-			view.Pair{Key: "never", Value: h.cli.Install.Never},
-			view.Pair{Key: "undo", Value: "rta hook uninstall " + h.cli.Name})
+			view.Pair{Key: "never", Value: h.cli.Install.Never})
+		if h.pending() {
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: "undo", Value: "rta hook uninstall " + h.cli.Name})
+		}
 		page.Items = append(page.Items, view.Section{ID: h.cli.Name, Title: h.cli.Label, View: kv})
 	}
 	if len(installed) > 0 {
@@ -263,48 +276,91 @@ func every(states []hook.FileState, s hook.FileState) bool {
 	return len(states) > 0
 }
 
+// yoursNote follows the path of a hooks file of the person's an install
+// leaves, wherever it names one: rta never writes it, so the note says what
+// of rta's is in it and how this rta's go there instead.
+func yoursNote(env hook.Env, c hook.CLI, dataDir string, s hook.FileState) string {
+	show := "`rta hook install " + c.Name + " --show` prints "
+	if s == hook.StateTheirs {
+		return " — your own hooks file, which rta never writes: " + show + "rta's entries; " + c.Install.Shared.Merge
+	}
+	holds := "entries of rta's that are not the ones this rta writes"
+	if dir := elsewhere(env, c, dataDir); dir != "" {
+		holds = "entries of rta's that record to " + env.Shown(dir) + ", which this rta does not read"
+	}
+	return " — your own hooks file, which rta never writes, holds " + holds + ": " + show +
+		"this rta's; take those out of it, then " + c.Install.Shared.Merge
+}
+
+// shownFile is one file --show prints: where it goes and what it holds, and,
+// for a hooks file of the person's, how what it holds goes into theirs.
+type shownFile struct {
+	path, content, merge string
+}
+
 // filesView is --show: every file an install writes, whole, by where it goes —
-// a pair each, so that a script lifts one file out of -o json by its path, as
-// it lifts `rta mcp install --show`'s block.
-func filesView(env hook.Env, targets []hook.CLI, p hook.Params) (view.KeyValue, *view.Error) {
-	var files view.KeyValue
+// a pair each in files, so that a script lifts one file out of -o json by its
+// path, as it lifts `rta mcp install --show`'s block. A hooks file of the
+// person's is the same pair, and the entries rta's file holds are what goes
+// into theirs; a terminal says so (renderFiles).
+func filesView(env hook.Env, targets []hook.CLI, p hook.Params, rec hook.Record) ([]shownFile, *view.Error) {
+	var shown []shownFile
 	for _, c := range targets {
-		rendered, _, err := hook.Check(c, env, p, hook.Record{})
+		rendered, states, err := hook.Check(c, env, p, rec)
 		if err != nil {
-			return files, view.Errorf("core.hook.params", "%v", err)
+			return nil, view.Errorf("core.hook.params", "%v", err)
 		}
-		for _, f := range rendered {
-			files.Pairs = append(files.Pairs, view.Pair{Key: filepath.Join(c.HomeIn(env), f.Path), Value: string(f.Content)})
+		for i, f := range rendered {
+			file := shownFile{path: filepath.Join(c.HomeIn(env), f.Path), content: string(f.Content)}
+			switch states[i] {
+			case hook.StateTheirs:
+				file.merge = c.Install.Shared.Merge
+			case hook.StatePartial:
+				file.merge = "take the entries of rta's out of yours, then " + c.Install.Shared.Merge
+			case hook.StateMerged:
+				file.merge = "yours holds them already"
+			}
+			shown = append(shown, file)
 		}
 	}
-	return files, nil
+	return shown, nil
 }
 
 // renderFiles draws --show. At a terminal each file is its path and then its
 // lines as they are, unwrapped, which is how a file is read before it is
-// trusted; anywhere else it is the key/value answer, for a program.
-func renderFiles(cmd *cobra.Command, opts *globalOpts, env hook.Env, files view.KeyValue) error {
+// trusted, or, for a hooks file of the person's, where the lines go and how;
+// anywhere else it is the key/value answer, for a program.
+func renderFiles(cmd *cobra.Command, opts *globalOpts, env hook.Env, shown []shownFile) error {
 	f, err := opts.format()
 	if err != nil {
 		return err
 	}
 	if f != cli.Pretty {
+		var files view.KeyValue
+		for _, s := range shown {
+			files.Pairs = append(files.Pairs, view.Pair{Key: s.path, Value: s.content})
+		}
 		return renderView(cmd, opts, files)
 	}
 	out := cmd.OutOrStdout()
 	o := renderOptions(cmd, f, opts.noColor)
-	for i, p := range files.Pairs {
+	for i, s := range shown {
 		if i > 0 {
 			if _, err := fmt.Fprintln(out); err != nil {
 				return err
 			}
 		}
-		if err := cli.Render(out, view.KeyValue{Pairs: []view.Pair{{Key: "file", Value: env.Shown(p.Key)}}}, o); err != nil {
+		head := []view.Pair{{Key: "file", Value: env.Shown(s.path)}}
+		if s.merge != "" {
+			head = []view.Pair{{Key: "add to", Value: env.Shown(s.path) + " — your own hooks file, which rta never writes"},
+				{Key: "how", Value: s.merge}}
+		}
+		if err := cli.Render(out, view.KeyValue{Pairs: head}, o); err != nil {
 			return err
 		}
 		block := o
 		block.Width = 0
-		if err := cli.Render(out, view.Text{Body: p.Value}, block); err != nil {
+		if err := cli.Render(out, view.Text{Body: s.content}, block); err != nil {
 			return err
 		}
 	}
@@ -320,9 +376,12 @@ func newHookInstallCommand(opts *globalOpts) *cobra.Command {
 		Long: "Puts rta's hooks into each AI CLI found on this machine, or into the ones named, " +
 			"so that each reports its sessions, prompts and tool calls into rta's record.\n\n" +
 			"Only files of rta's own are written: a Claude Code plugin under ~/.claude/skills/rta-hooks, " +
-			"a hooks file in ~/.copilot/hooks. Neither CLI's settings file is touched, and a file " +
-			"somebody edited since rta wrote it is left as it is. Each hook names this rta's path " +
-			"and its data directory, so a CLI started from another environment still records here.\n\n" +
+			"a hooks file in ~/.copilot/hooks, and the hooks file Codex (~/.codex/hooks.json) or " +
+			"Antigravity (~/.gemini/config/hooks.json) reads where there is none yet. No CLI's settings " +
+			"file is touched, and a file somebody edited since rta wrote it is left as it is. A hooks " +
+			"file of yours is never written: --show prints rta's entries for you to add, and status " +
+			"reads them there once you have. Each hook names this rta's path and its data directory, " +
+			"so a CLI started from another environment still records here.\n\n" +
 			"At a terminal it shows what it would write and asks; --yes answers for a script, " +
 			"--dry-run shows the plan, and --show prints the files themselves. Run again, it " +
 			"rewrites only rta's own files that an older rta wrote.",
@@ -337,21 +396,28 @@ func newHookInstallCommand(opts *globalOpts) *cobra.Command {
 			if verr != nil {
 				return verr
 			}
+			rec, verr := loadHookRecord(p.DataDir)
 			if show {
-				files, verr := filesView(env, targets, p)
+				// --show writes nothing, so a record that does not read only
+				// costs telling rta's own outdated file from one of the
+				// person's, which is not worth refusing to print the files.
+				if verr != nil {
+					rec = hook.Record{}
+				}
+				files, verr := filesView(env, targets, p, rec)
 				if verr != nil {
 					return verr
 				}
 				return renderFiles(cmd, opts, env, files)
 			}
-			rec, verr := loadHookRecord(p.DataDir)
 			if verr != nil {
 				return verr
 			}
 			// plans are the CLIs the plan has something to say about: pending
 			// the ones with files to write, and beside them the ones whose files
-			// are all there but edited, which an install keeps. installed are
-			// the ones holding exactly what this rta would write.
+			// are there and edited, which an install keeps, or are the person's,
+			// to add rta's entries to. installed are the ones holding the hooks
+			// this rta would write.
 			var plans, pending []hookPlan
 			var installed []hook.CLI
 			for _, c := range targets {
@@ -363,10 +429,10 @@ func newHookInstallCommand(opts *globalOpts) *cobra.Command {
 				switch {
 				case h.pending():
 					plans, pending = append(plans, h), append(pending, h)
-				case slices.Contains(states, hook.StateChanged):
-					plans = append(plans, h)
-				default:
+				case hook.AllInstalled(states):
 					installed = append(installed, c)
+				default:
+					plans = append(plans, h)
 				}
 			}
 			// A dry run returns here whatever there is to do: with nothing to
@@ -440,8 +506,19 @@ func unrecorded(env hook.Env, c hook.CLI, known []string) []string {
 // record of writing: the person's, or rta's from before its record was
 // deleted, which it cannot tell apart and so leaves to them. Unnamed, either
 // read as "not installed" while the hooks went on running.
+//
+// A hooks file of the person's is never edited, by an uninstall from here or
+// from another data directory: what is left of rta's in it is theirs to take
+// out, and the row says which entries those are.
 func leftRows(env hook.Env, c hook.CLI, dataDir string, kept, left []string) []view.Pair {
 	rows := make([]view.Pair, 0, len(kept)+len(left))
+	if c.Install.Shared != nil {
+		for _, path := range append(slices.Clone(kept), left...) {
+			rows = append(rows, view.Pair{Key: "kept", Value: env.Shown(path) +
+				" — your own hooks file, which rta never edits: take out the entries in it that run `rta hook " + c.Name + "`"})
+		}
+		return rows
+	}
 	for _, k := range kept {
 		rows = append(rows, view.Pair{Key: "kept", Value: env.Shown(k) + " — edited since rta wrote it, so left for you to remove"})
 	}
@@ -477,10 +554,25 @@ func applyHooks(cmd *cobra.Command, opts *globalOpts, env hook.Env, targets []ho
 	var failed error
 	reports := false
 	for _, c := range targets {
+		// What each file was before the install, for what is said of the
+		// ones it keeps: an edit of rta's file, or a hooks file of the
+		// person's, which it never writes either way.
+		files, states, err := hook.Check(c, env, p, rec)
+		if err != nil {
+			failed = view.Errorf("core.hook.params", "%v", err)
+			break
+		}
+		was := map[string]hook.FileState{}
+		for i, f := range files {
+			was[filepath.Join(c.HomeIn(env), f.Path)] = states[i]
+		}
 		written, kept, err := hook.Apply(c, env, p, &rec)
 		if err != nil {
 			failed = view.Errorf("core.hook.write", "writing %s's hooks: %v", c.Label, err)
 			break
+		}
+		keptAs := func(s hook.FileState) bool {
+			return slices.ContainsFunc(kept, func(k string) bool { return was[k] == s })
 		}
 		// A file kept is the CLI's hooks as `rta hook status` will name them,
 		// whatever else was written beside it, and the kept row says why.
@@ -488,8 +580,12 @@ func applyHooks(cmd *cobra.Command, opts *globalOpts, env hook.Env, targets []ho
 		switch {
 		case len(kept) > 0 && elsewhere(env, c, p.DataDir) != "":
 			state = "records elsewhere"
-		case len(kept) > 0:
+		case keptAs(hook.StateChanged):
 			state = "edited"
+		case keptAs(hook.StatePartial):
+			state = "outdated"
+		case keptAs(hook.StateTheirs):
+			state = "not installed"
 		case len(written) > 0:
 			state = "installed: " + c.Install.Takes
 		}
@@ -498,6 +594,10 @@ func applyHooks(cmd *cobra.Command, opts *globalOpts, env hook.Env, targets []ho
 		}
 		answer.Pairs = append(answer.Pairs, view.Pair{Key: c.Label, Value: state})
 		for _, k := range kept {
+			if s := was[k]; s.Yours() {
+				answer.Pairs = append(answer.Pairs, view.Pair{Key: "add to", Value: env.Shown(k) + yoursNote(env, c, p.DataDir, s)})
+				continue
+			}
 			answer.Pairs = append(answer.Pairs, view.Pair{Key: "kept", Value: env.Shown(k) + keptNote(env, c, p.DataDir)})
 		}
 		reports = reports || len(kept) == 0
@@ -529,8 +629,9 @@ func newHookUninstallCommand(opts *globalOpts) *cobra.Command {
 			"what rta wrote, and the directories it made once they are empty. A file somebody " +
 			"edited since is left, and named, and so are hooks rta wrote for another data " +
 			"directory, with the uninstall that takes them out, and a hook file rta has no " +
-			"record of writing. Nothing else in the CLI's directory is touched, so " +
-			"nothing is asked.\n\n" +
+			"record of writing. A hooks file of yours that holds rta's entries is never edited: " +
+			"it is named, with the entries to take out. Nothing else in the CLI's directory is " +
+			"touched, so nothing is asked.\n\n" +
 			"The record of what the CLIs reported stays: it goes as hooks.keep and hooks.max_mb " +
 			"say, or with the data directory.",
 		ValidArgs: hookCompletions(),
@@ -646,12 +747,22 @@ func hookRetention(load func() (config.Config, error)) activity.Retention {
 // sentence that is.
 func (h hookCondition) statusOf(env hook.Env, dataDir string) (state, next string, warning *view.Error) {
 	name := h.CLI.Name
+	yours := h.Yours(env)
 	switch h.Health() {
 	case hook.NotHere:
 		return "not on this machine", "", nil
 	case hook.NotInstalled:
 		return "not installed", "rta hook install " + name, nil
 	case hook.Elsewhere:
+		if yours != "" {
+			// An uninstall from that directory never edits the person's file:
+			// the install from here says what to put in place of the entries.
+			return "records elsewhere", "rta hook install " + name,
+				&view.Error{Code: "core.hook.elsewhere", Advisory: true,
+					Message: fmt.Sprintf("%s's entries in %s record to %s, which this rta does not read (it reads %s)",
+						h.CLI.Label, yours, env.Shown(h.RecordsTo), env.Shown(dataDir)),
+					Hint: "`rta hook install " + name + "` says what to put in their place"}
+		}
 		return "records elsewhere", "RTA_DATA_DIR=" + h.RecordsTo + " rta hook uninstall " + name,
 			&view.Error{Code: "core.hook.elsewhere", Advisory: true,
 				Message: fmt.Sprintf("%s's hooks record to %s, which this rta does not read (it reads %s)",
@@ -665,6 +776,9 @@ func (h hookCondition) statusOf(env hook.Env, dataDir string) (state, next strin
 				Hint:    "delete it, then `rta hook install " + name + "` writes rta's again"}
 	case hook.Outdated:
 		return "outdated", "rta hook install " + name, nil
+	}
+	if yours != "" {
+		return "installed (in your hooks file)", "", nil
 	}
 	return "installed (" + h.CLI.Install.Kind + ")", "", nil
 }
@@ -682,7 +796,8 @@ func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table
 		if warning != nil {
 			t.Warnings = append(t.Warnings, *warning)
 		}
-		present := !every(h.States, hook.StateAbsent)
+		health := h.Health()
+		present := health != hook.NotHere && health != hook.NotInstalled
 		last := view.Plain("—")
 		switch {
 		case !h.heard.Last.IsZero():

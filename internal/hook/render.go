@@ -121,6 +121,83 @@ func renderCopilot(c CLI, p Params) ([]File, error) {
 	return []File{f}, nil
 }
 
+// Codex runs a hook with "async" set in the background, and waits for the
+// session's end whatever its hook says. codexTimeout is the backstop of the
+// rest; codexEndTimeout that of the session's end and an interrupt, which
+// Codex gives a second unless told more and three at most, in the background
+// or not: two leaves the receiver its own second and the process start.
+const (
+	codexTimeout    = 10
+	codexEndTimeout = 2
+)
+
+func renderCodex(c CLI, p Params) ([]File, error) {
+	type handler struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+		Async   bool   `json:"async,omitempty"`
+		Timeout int    `json:"timeout"`
+	}
+	type group struct {
+		Hooks []handler `json:"hooks"`
+	}
+	hooks := map[string][]group{}
+	for event := range c.Events {
+		h := handler{Type: "command", Command: command(p, c.Name, event), Async: true, Timeout: codexTimeout}
+		switch event {
+		case "SessionEnd":
+			h.Async, h.Timeout = false, codexEndTimeout
+		case "Interrupt":
+			h.Timeout = codexEndTimeout
+		}
+		hooks[event] = []group{{Hooks: []handler{h}}}
+	}
+	f, err := encodeFile("hooks.json", struct {
+		Description string             `json:"description"`
+		Hooks       map[string][]group `json:"hooks"`
+	}{
+		Description: "rta's hooks, from `rta hook install codex`: each event is recorded on this machine, " +
+			"and no call is blocked, changed or delayed.",
+		Hooks: hooks,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return []File{f}, nil
+}
+
+// antigravityTimeout is the backstop for Antigravity, which waits for every
+// hook.
+const antigravityTimeout = 5
+
+// renderAntigravity is one hook named rta. A tool's events list matcher
+// groups, and "*" matches every tool; the others list handlers.
+func renderAntigravity(c CLI, p Params) ([]File, error) {
+	type handler struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+		Timeout int    `json:"timeout"`
+	}
+	type group struct {
+		Matcher string    `json:"matcher"`
+		Hooks   []handler `json:"hooks"`
+	}
+	events := map[string]any{}
+	for event := range c.Events {
+		h := handler{Type: "command", Command: command(p, c.Name, event), Timeout: antigravityTimeout}
+		if event == "PreToolUse" || event == "PostToolUse" {
+			events[event] = []group{{Matcher: "*", Hooks: []handler{h}}}
+		} else {
+			events[event] = []handler{h}
+		}
+	}
+	f, err := encodeFile(path.Join("config", "hooks.json"), map[string]any{"rta": events})
+	if err != nil {
+		return nil, err
+	}
+	return []File{f}, nil
+}
+
 // encodeFile is v as the file at path: indented, with a final newline, and
 // with < > & as themselves. The same value gives the same bytes — maps are
 // written in key order — which is what lets a file on disk be compared with

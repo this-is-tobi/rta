@@ -48,7 +48,15 @@ func doctorHooks(add func(check, status, detail string)) {
 	var problems, heard, bare []string
 	for _, h := range conds {
 		name, label := h.CLI.Name, h.CLI.Label
-		switch h.Health() {
+		health := h.Health()
+		// A hooks file of the person's is theirs to change, whatever is wrong
+		// with rta's entries in it: the install says what to put there.
+		if yours := h.Yours(env); yours != "" && (health == hook.Elsewhere || health == hook.Outdated) {
+			problems = append(problems, fmt.Sprintf("%s's entries in %s are not what this rta writes — "+
+				"`rta hook install %s` says what to put in their place", label, yours, name))
+			continue
+		}
+		switch health {
 		case hook.NotHere:
 		case hook.NotInstalled:
 			bare = append(bare, label)

@@ -580,6 +580,7 @@ func TestOverviewHooksRowSaysWhatToRun(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("COPILOT_HOME", "")
+	t.Setenv("CODEX_HOME", "")
 	t.Setenv("PATH", t.TempDir())
 	p, err := hook.HostParams(true)
 	if err != nil {
@@ -608,5 +609,47 @@ func TestOverviewHooksRowSaysWhatToRun(t *testing.T) {
 	}
 	if row, ok := pairOf(tile.(view.KeyValue), "hooks"); !ok || strings.Contains(row.Value, "rta hook install") {
 		t.Errorf("the tile's hooks = %q (%v), want the problem in a word and no command", row.Value, ok)
+	}
+}
+
+// rta's entries in a hooks file of the person's are theirs to change: the row
+// names the file and the install, and never says to delete it, which would
+// delete their own hooks with rta's.
+func TestOverviewHooksRowNeverSaysToDeleteYourHooksFile(t *testing.T) {
+	isolate(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("COPILOT_HOME", "")
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("PATH", t.TempDir())
+	p, err := hook.HostParams(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The entries an rta at another path printed, beside a hook of the
+	// person's.
+	p.Binary = "/opt/old/bin/rta"
+	codex, _ := hook.Find("codex")
+	files, err := codex.Install.Render(codex, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := strings.Replace(string(files[0].Content), `"hooks": {`,
+		`"hooks": {"PermissionRequest": [{"hooks": [{"type": "command", "command": "python3 policy.py"}]}], `, 1)
+	path := filepath.Join(home, ".codex", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(theirs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	row, ok := pairOf(overviewKV(t, nil), "hooks")
+	if !ok || !strings.HasPrefix(row.Value, "warn — ") || !strings.Contains(row.Value, "~/.codex/hooks.json") ||
+		!strings.Contains(row.Value, "rta hook install codex") || strings.Contains(row.Value, "delete") {
+		t.Errorf("hooks = %q (%v), want a warning naming the file and the install, and no deletion", row.Value, ok)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != theirs {
+		t.Errorf("the person's hooks file changed (%v)", err)
 	}
 }

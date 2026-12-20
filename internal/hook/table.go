@@ -251,6 +251,20 @@ var table = sync.OnceValue(func() []CLI {
 				"compact": "compacted", "fork": "forked"},
 			// The only reason Codex gives so far, which says nothing.
 			Ends: map[string]string{"other": ""},
+			Install: &Install{
+				Kind: "hooks file",
+				// config.toml can declare hooks too, and holds the person's
+				// settings besides; it is not read, and not written.
+				Writes: "Codex's hooks file, which is not there yet: rta's until you add hooks of your own to it; " +
+					"config.toml is not touched",
+				Never:  "blocks, changes or delays a call: every hook but the session's end runs in the background",
+				Takes:  "trust them in /hooks (Settings > Hooks in the app): Codex runs a new or changed hook once it is trusted",
+				Render: renderCodex,
+				Shared: &Shared{
+					Merge:    `add each event's group under "hooks" to the same event in yours, then trust them in /hooks`,
+					Commands: codexCommands,
+				},
+			},
 		},
 		{
 			// One hooks file, ~/.gemini/config/hooks.json, serves Antigravity's
@@ -279,6 +293,20 @@ var table = sync.OnceValue(func() []CLI {
 			Tools: tools, MCPPrefix: "mcp_", MCPSep: "_",
 			Cancels: []string{"USER_CANCELED"},
 			Reply:   "{}",
+			Install: &Install{
+				Kind: "hooks file",
+				Writes: "the hooks file Antigravity's CLI, app and IDE read, which is not there yet: " +
+					"rta's until you add hooks of your own to it",
+				// Antigravity waits for every hook, so a call waits the few
+				// milliseconds the receiver takes: never "delays" here.
+				Never:  "blocks or changes a call: each hook answers that it has no opinion, within a second at most",
+				Takes:  "new conversations report from now on; /hooks in the CLI lists the hooks it loaded",
+				Render: renderAntigravity,
+				Shared: &Shared{
+					Merge:    `add its "rta" hook to yours, beside your own`,
+					Commands: antigravityCommands,
+				},
+			},
 		},
 		{
 			// Not installed: Grok Build (formerly Cursor) runs Claude Code's hooks

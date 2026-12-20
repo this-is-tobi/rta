@@ -82,10 +82,14 @@ func Conditions(env Env, p Params, rec Record) ([]Condition, error) {
 
 // Health says what the hooks are. A file written for another data directory
 // is said to be that before it is said to be edited: it is rta's, and what
-// fixes it is an uninstall from that directory, not a deletion by hand.
+// fixes it is an uninstall from that directory, not a deletion by hand. A
+// hooks file of the person's with none of rta's entries is no hook of rta's.
 func (c Condition) Health() Health {
-	absent := every(c.States, StateAbsent)
-	installed := every(c.States, StateInstalled)
+	absent := len(c.States) > 0
+	for _, s := range c.States {
+		absent = absent && (s == StateAbsent || s == StateTheirs)
+	}
+	installed := AllInstalled(c.States)
 	switch {
 	case !c.Found && absent:
 		return NotHere
@@ -112,6 +116,19 @@ func (c Condition) Edited(env Env) []string {
 		}
 	}
 	return out
+}
+
+// Yours is the hooks file of the person's that the CLI's hooks are in, or go
+// into, as a page shows a path; "" when they are in files of rta's own. A page
+// says what to change in it where it would say what to run, since rta never
+// writes it.
+func (c Condition) Yours(env Env) string {
+	for i, s := range c.States {
+		if s.Yours() {
+			return env.Shown(filepath.Join(c.CLI.HomeIn(env), c.Files[i].Path))
+		}
+	}
+	return ""
 }
 
 // HostParams is what this rta writes into the CLIs: the path another program
