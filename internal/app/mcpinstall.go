@@ -25,6 +25,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/notify"
 	"github.com/this-is-tobi/rta/internal/pathguard"
+	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/shellquote"
@@ -483,48 +484,6 @@ func otherClient(name string) mcpClient {
 	}
 }
 
-// registeredBinary is the path a client is told to launch.
-//
-// The path the operator ran, when it is on PATH and is the same file as this
-// process: a package manager's link (/opt/homebrew/bin/rta) stays true across
-// an upgrade, where the versioned directory it points into disappears, and the
-// client then fails to start rta with nothing naming the cause. Otherwise the
-// file with every symlink resolved — a symlink into a build tree is the kind
-// of thing that stops being true quietly, and nothing on PATH vouches for it.
-//
-// A link on PATH is only as trustworthy as PATH is, which is what a command
-// typed by name has always been.
-func registeredBinary() (string, error) {
-	self, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	if resolved, err := filepath.EvalSymlinks(self); err == nil {
-		self = resolved
-	}
-	return stableBinary(os.Args[0], self), nil
-}
-
-// stableBinary is registeredBinary for a given argv[0] and resolved path.
-func stableBinary(argv0, resolved string) string {
-	if argv0 == "" {
-		return resolved
-	}
-	onPath, err := exec.LookPath(filepath.Base(argv0))
-	if err != nil {
-		return resolved
-	}
-	if abs, err := filepath.Abs(onPath); err == nil {
-		onPath = abs
-	}
-	a, errA := os.Stat(onPath)
-	b, errB := os.Stat(resolved)
-	if errA != nil || errB != nil || !os.SameFile(a, b) {
-		return resolved
-	}
-	return onPath
-}
-
 // clientChoices lists the clients a person can name, the ones found on this
 // machine first and marked, since the one they have is the one they mean.
 func clientChoices(seen []clientSeen) string {
@@ -727,7 +686,7 @@ type installStep struct {
 // person at a terminal still reads both.
 func installClient(ctx context.Context, said io.Writer, req installRequest) (installOutcome, error) {
 	c := req.client
-	self, err := registeredBinary()
+	self, err := paths.Executable()
 	if err != nil {
 		return installOutcome{}, view.Errorf("core.mcp.install.self", "locating the rta binary: %v", err).
 			WithHint("the client is registered with this binary's path, so it has to be " +

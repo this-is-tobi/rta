@@ -1,0 +1,130 @@
+package hook
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+
+	"github.com/this-is-tobi/rta/internal/paths"
+)
+
+// Health is what one CLI's hooks are, against what this rta writes. It is read
+// once, here, and worded by each page that shows it — `rta hook status`, the
+// doctor's row and the agent tile — so the three can never disagree about a
+// hook, only say it at their own length.
+type Health int
+
+const (
+	// NotHere is a CLI that is not on this machine, with no hook of rta's.
+	NotHere Health = iota
+	// NotInstalled is a CLI on this machine that none of rta's files are in.
+	NotInstalled
+	// Elsewhere is rta's hooks, written for a data directory this rta does not
+	// read: installed from a shell with another RTA_DATA_DIR. Their events are
+	// recorded, and no page of this rta shows them.
+	Elsewhere
+	// Edited is a hook file somebody changed since rta wrote it, which rta
+	// neither rewrites nor removes.
+	Edited
+	// Outdated is rta's own files, no longer what this rta writes: rta moved,
+	// or the hooks it writes changed.
+	Outdated
+	// Installed is every file what this rta writes.
+	Installed
+)
+
+func (h Health) String() string {
+	switch h {
+	case NotHere:
+		return "not here"
+	case NotInstalled:
+		return "not installed"
+	case Elsewhere:
+		return "elsewhere"
+	case Edited:
+		return "edited"
+	case Outdated:
+		return "outdated"
+	case Installed:
+		return "installed"
+	}
+	return fmt.Sprintf("Health(%d)", int(h))
+}
+
+// Condition is one CLI's hooks as they are on disk.
+type Condition struct {
+	CLI    CLI
+	Found  bool
+	Files  []File
+	States []FileState
+	// RecordsTo is the data directory the hooks on disk record to, "" when no
+	// file of rta's names one.
+	RecordsTo string
+	dataDir   string
+}
+
+// Conditions reads every CLI rta puts hooks into, against what p writes.
+func Conditions(env Env, p Params, rec Record) ([]Condition, error) {
+	var out []Condition
+	for _, c := range table() {
+		if c.Install == nil {
+			continue
+		}
+		files, states, err := Inspect(c, env, p, rec)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Condition{CLI: c, Found: c.Found(env), Files: files, States: states,
+			RecordsTo: RecordsTo(c, env), dataDir: p.DataDir})
+	}
+	return out, nil
+}
+
+// Health says what the hooks are. A file written for another data directory
+// is said to be that before it is said to be edited: it is rta's, and what
+// fixes it is an uninstall from that directory, not a deletion by hand.
+func (c Condition) Health() Health {
+	absent := every(c.States, StateAbsent)
+	installed := every(c.States, StateInstalled)
+	switch {
+	case !c.Found && absent:
+		return NotHere
+	case absent:
+		return NotInstalled
+	case !installed && c.RecordsTo != "" && c.RecordsTo != c.dataDir:
+		return Elsewhere
+	case slices.Contains(c.States, StateChanged):
+		return Edited
+	case !installed:
+		return Outdated
+	}
+	return Installed
+}
+
+// Edited is the files of the CLI's hooks somebody changed, as a page shows a
+// path (Env.Shown).
+func (c Condition) Edited(env Env) []string {
+	home := c.CLI.HomeIn(env)
+	var out []string
+	for i, s := range c.States {
+		if s == StateChanged {
+			out = append(out, env.Shown(filepath.Join(home, c.Files[i].Path)))
+		}
+	}
+	return out
+}
+
+// HostParams is what this rta writes into the CLIs: the path another program
+// starts it by (paths.Executable), and its data directory made absolute, since
+// a hook runs in whatever directory its CLI is in.
+func HostParams(titles bool) (Params, error) {
+	binary, err := paths.Executable()
+	if err != nil {
+		return Params{}, fmt.Errorf("rta cannot say where its own binary is: %w", err)
+	}
+	dir, err := filepath.Abs(paths.Data())
+	if err != nil {
+		return Params{}, fmt.Errorf("the data directory %s: %w", paths.Data(), err)
+	}
+	return Params{Binary: binary, DataDir: dir, PromptTitles: titles}, nil
+}
