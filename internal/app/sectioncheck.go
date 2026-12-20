@@ -138,6 +138,25 @@ func namesNoTile(name string, names map[string]bool) string {
 	return text + " (the sections here are " + strings.Join(slices.Sorted(maps.Keys(names)), ", ") + ")"
 }
 
+// hooksProblems is what the hooks: block says that the record cannot do: a
+// length of time or a size it cannot read, each named with what the record does
+// instead, and a block in a working-directory file, which is never honoured
+// (config.TrustedHooks says why).
+func hooksProblems(cfg config.Config) []sectionProblem {
+	var out []sectionProblem
+	if cfg.Hooks != (config.Hooks{}) && !config.TrustedPath() {
+		out = append(out, sectionProblem{"hooks", "is read from a working-directory config file, so it is not " +
+			"honoured: the record keeps 30 days and 64 MB (set $RTA_CONFIG to name this file deliberately)"})
+	}
+	if _, err := config.ParseHooksKeep(cfg.Hooks.Keep); err != nil {
+		out = append(out, sectionProblem{"hooks.keep", err.Error() + ", so the record keeps 30 days"})
+	}
+	if err := config.CheckHooksMaxMB(cfg.Hooks.MaxMB); err != nil {
+		out = append(out, sectionProblem{"hooks.max_mb", err.Error() + ", so the record takes up to 64 MB"})
+	}
+	return out
+}
+
 // refreshProblems is every `refresh:` of one screen that cannot be what it says.
 //
 // The same three questions at every level, since the key is meant to work the

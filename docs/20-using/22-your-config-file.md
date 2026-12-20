@@ -53,7 +53,7 @@ With no file it says so and that every key is at its default. `rta config show` 
 
 ## Change one key
 
-A key is named the way `rta explain` prints it: `output`, `dashboard.width`, `dashboard.hidden`, `dashboard.order`, `theme.<slot>`, `theme.status` and `plugins.<plugin>.<key>`. A setting several capabilities of a plugin share is one key (`plugins.http.timeout`), and one that a single capability reads is spelled with its name (`plugins.sys.cpu.cores`, which makes `rta sys cpu` draw every core). `rta explain http.get` lists the ones a capability reads and carries the line that sets one. In the file a plugin key with dots in it is one key written either way: as one key, `cpu.cores: true`, which is how `rta config set` and the TUI write it, or nested a block per segment, `cpu: {cores: true}`. A section that states one key both ways is refused, since nothing can tell which value you meant.
+A key is named the way `rta explain` prints it: `output`, `dashboard.width`, `dashboard.hidden`, `dashboard.order`, `theme.<slot>`, `theme.status`, `hooks.keep`, `hooks.max_mb` and `plugins.<plugin>.<key>`. A setting several capabilities of a plugin share is one key (`plugins.http.timeout`), and one that a single capability reads is spelled with its name (`plugins.sys.cpu.cores`, which makes `rta sys cpu` draw every core). `rta explain http.get` lists the ones a capability reads and carries the line that sets one. In the file a plugin key with dots in it is one key written either way: as one key, `cpu.cores: true`, which is how `rta config set` and the TUI write it, or nested a block per segment, `cpu: {cores: true}`. A section that states one key both ways is refused, since nothing can tell which value you meant.
 
 ```bash
 rta config set theme.primary '#7aa2f7'

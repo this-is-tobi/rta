@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -48,6 +50,7 @@ func settingKeys(reg *registry.Registry) []configKey {
 	slots := theme.Fields()
 	keys := make([]configKey, 0, 5+len(slots))
 	keys = append(keys, outputKey(), confineKey(), kubeconfigKey(), widthKey(), heightKey(), refreshKey(),
+		hooksKeepKey(), hooksMaxMBKey(),
 		capabilityListKey(reg, "dashboard.hidden", "tiles to leave off the screen",
 			"nothing is hidden",
 			func(c *config.Config) *[]string { return &c.Dashboard.Hidden }),
@@ -232,6 +235,71 @@ func refreshKey() configKey {
 		drop: func(c *config.Config) bool {
 			had := c.Dashboard.Refresh != ""
 			c.Dashboard.Refresh = ""
+			return had
+		},
+	}
+}
+
+// hooksKeepKey is `hooks.keep`, how long the record of what the AI CLIs reported
+// to their hooks is kept (config.Hooks). Written back the way a duration prints,
+// so `336h` and `14d` are one line in the file.
+func hooksKeepKey() configKey {
+	const name, example = "hooks.keep", "30d"
+	return configKey{
+		Name: name, Help: "how long rta keeps what the AI CLIs reported to their hooks", Example: example,
+		Default: "30 days",
+		parse: func(values []string) (any, *view.Error) {
+			if verr := oneValue(name, example, values); verr != nil {
+				return nil, verr
+			}
+			d, err := config.ParseHooksKeep(values[0])
+			var outside *config.RangeError
+			switch {
+			case errors.As(err, &outside):
+				return nil, view.Errorf("core.config.set.range", "%s %s", name, err.Error()).
+					WithHint("write it as `rta config set " + name + " " + example + "`")
+			case err != nil || d == 0:
+				return nil, view.Errorf("core.config.set.type", "%s takes a length of time, such as %s", name, example).
+					WithHint("write it as `rta config set " + name + " " + example + "`")
+			}
+			return format.FormatDuration(d), nil
+		},
+		read:  func(c config.Config) (any, bool) { return c.Hooks.Keep, c.Hooks.Keep != "" },
+		write: func(c *config.Config, v any) { c.Hooks.Keep = v.(string) },
+		drop: func(c *config.Config) bool {
+			had := c.Hooks.Keep != ""
+			c.Hooks.Keep = ""
+			return had
+		},
+	}
+}
+
+// hooksMaxMBKey is `hooks.max_mb`, the most disk that record takes.
+func hooksMaxMBKey() configKey {
+	const name, example = "hooks.max_mb", "64"
+	return configKey{
+		Name: name, Help: "the most disk, in megabytes, that record takes; the oldest day goes first", Example: example,
+		Default: "64 MB",
+		parse: func(values []string) (any, *view.Error) {
+			if verr := oneValue(name, example, values); verr != nil {
+				return nil, verr
+			}
+			n, err := strconv.Atoi(values[0])
+			if err != nil {
+				return nil, view.Errorf("core.config.set.type", "%s takes a whole number of megabytes", name).
+					WithHint("write it as `rta config set " + name + " " + example + "`")
+			}
+			if n == 0 || config.CheckHooksMaxMB(n) != nil {
+				return nil, view.Errorf("core.config.set.range", "%s takes 1 to %d megabytes", name, config.MaxHooksMB).
+					WithHint("`rta config unset " + name + "` goes back to 64 MB")
+			}
+			return n, nil
+		},
+		read:  func(c config.Config) (any, bool) { return c.Hooks.MaxMB, c.Hooks.MaxMB != 0 },
+		write: func(c *config.Config, v any) { c.Hooks.MaxMB = v.(int) },
+		drop: func(c *config.Config) bool {
+			had := c.Hooks.MaxMB != 0
+			c.Hooks.MaxMB = 0
 			return had
 		},
 	}
