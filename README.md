@@ -65,7 +65,7 @@ Ask Claude Code to add a note and rta asks you first — `rta agent pending` sho
 - [Grants](./docs/30-boundary/30-grants.md) *- Time-boxed permission for one capability, optionally one record*
 - [Roles, consent and the guard](./docs/30-boundary/35-roles-consent-and-the-guard.md) *- A day of grants under one word, answering a parked call, and a passphrase in front of issuance*
 - [The record](./docs/30-boundary/40-audit-trail.md) *- What agents asked for, what they got, and what is waiting on you*
-- [What your AI CLIs did](./docs/30-boundary/42-what-your-ai-clis-did.md) *- The sessions Claude Code, Copilot CLI, Codex and Antigravity report to rta's hooks: what each ran, read, edited and reached*
+- [What your AI CLIs did](./docs/30-boundary/42-what-your-ai-clis-did.md) *- The sessions Claude Code, Copilot CLI, Codex and Antigravity report to rta's hooks: what each ran, read, edited and reached, its calls to rta, and which put untrusted input, a secret and a way out together*
 - [Stop an agent now](./docs/30-boundary/45-stop-an-agent-now.md) *- Locks: the instant no, ahead of any expiry or revocation*
 - [Harden in five minutes](./docs/30-boundary/46-harden-in-five-minutes.md) *- A checklist: doctor, init, a lock, a ceiling, small grants and the record*
 - [Team policy](./docs/30-boundary/50-team-policy.md) *- A ceiling a repository can commit, which can only ever subtract*
