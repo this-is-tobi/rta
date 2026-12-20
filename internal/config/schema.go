@@ -110,8 +110,9 @@ func Schema() map[string]any {
 				"properties":           withViews(dashboardFields()),
 			},
 			"hooks": map[string]any{
-				"description": "How much rta keeps of what the AI CLIs report to their hooks. " +
-					"The oldest day goes first. Ignored in a working-directory .rta.yaml.",
+				"description": "How much rta keeps of what the AI CLIs report to the hooks " +
+					"`rta hook install` puts into them. The oldest day goes first. Ignored in a " +
+					"working-directory .rta.yaml.",
 				"type":                 "object",
 				"additionalProperties": false,
 				"properties": map[string]any{

@@ -1168,6 +1168,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 		attach(nsCmds[c.Words()[0]], c, opts)
 	}
 	root.AddCommand(newMCPCommand(reg, version, opts))
+	root.AddCommand(newHookCommand(opts))
 	root.AddCommand(newExplainCommand(reg, opts))
 	root.AddCommand(newPluginCommand(reg, version, opts))
 	root.AddCommand(newDoctorCommand(reg, opts))

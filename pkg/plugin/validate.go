@@ -1239,9 +1239,12 @@ var reservedNamespaces = map[string]string{
 	"doctor":  "diagnoses the installation, plugins included — the one command that must not be maskable",
 	"explain": "prints what a capability takes and what it is allowed to do",
 	"help":    "cobra's help command",
-	"init":    "writes a starter configuration",
-	"mcp":     "serves and installs the MCP server",
-	"plugin":  "lists, installs and scaffolds plugins",
+	"hook": "rta's own `rta hook` commands, which write into the AI CLIs' directories the hooks " +
+		"those CLIs run on every tool call — a plugin shadowing the command that installs them, " +
+		"or says whether they report, would sit where an operator decides what every agent runs",
+	"init":   "writes a starter configuration",
+	"mcp":    "serves and installs the MCP server",
+	"plugin": "lists, installs and scaffolds plugins",
 	"policy": "reads and writes the ceiling no grant may exceed — a plugin taking this " +
 		"name would shadow the command that reports whether a ceiling is in force, which is " +
 		"the one answer that must not come from something an operator has not audited",

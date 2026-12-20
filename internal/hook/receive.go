@@ -35,13 +35,14 @@ const deadline = time.Second
 
 // IsReceiver says whether a command line is a CLI running the receiver: `rta
 // hook <cli> …` for an entry rta puts hooks into. cmd/rta asks before anything
-// else, so the receiver costs a process start and no more.
+// else, so the receiver costs a process start and no more. Every other `rta
+// hook` line — install, uninstall, status — is the command tree's.
 func IsReceiver(args []string) bool {
 	if len(args) < 2 || args[0] != "hook" {
 		return false
 	}
 	c, ok := Find(args[1])
-	return ok && len(c.Events) > 0
+	return ok && c.Install != nil
 }
 
 // request is the receiver's command line: `<cli> <event> [--data <dir>]
@@ -96,7 +97,8 @@ func receiveWithin(deadline time.Duration, args []string, stdin io.Reader, stdou
 		// Standard error, so that standard output carries the Reply alone even
 		// in a case nobody foresaw.
 		fmt.Fprintln(os.Stderr, "rta hook is run by an AI CLI on each of its events, "+
-			"with the event on its standard input: at a terminal it has nothing to read.")
+			"with the event on its standard input: at a terminal it has nothing to read. "+
+			"`rta hook install` puts it into the CLIs found here.")
 		return 0
 	}
 	done := make(chan struct{})

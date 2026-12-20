@@ -1,0 +1,100 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/pkg/format"
+)
+
+// doctorHooks is the report's one row about the hooks in the AI CLIs: none when
+// no CLI rta puts hooks into is on this machine, a warning that names the
+// command when one's hooks are edited, outdated or record where this rta does
+// not read, and otherwise when each was last heard and how far back the record
+// goes against what it may take.
+//
+// One row and not one per CLI: `rta hook status` is the table, and a report
+// that grows a row for every CLI rta knows reads as a report about them.
+func doctorHooks(add func(check, status, detail string)) {
+	env := hook.HostEnv()
+	anyHere := false
+	for _, c := range installableCLIs() {
+		anyHere = anyHere || c.Found(env)
+	}
+	if !anyHere {
+		return
+	}
+	p, verr := hookParams(true)
+	if verr != nil {
+		add("hooks", "warn", verr.Message)
+		return
+	}
+	rec, verr := loadHookRecord(p.DataDir)
+	if verr != nil {
+		add("hooks", "warn", verr.Message+" — "+verr.Hint)
+		return
+	}
+	retention := hookRetention(config.Load)
+	conds, err := hookConditions(env, p, rec, retention.Keep, time.Now())
+	if err != nil {
+		add("hooks", "warn", err.Error())
+		return
+	}
+
+	var problems, heard, bare []string
+	for _, h := range conds {
+		name, label := h.cli.Name, h.cli.Label
+		switch {
+		case !h.found && h.absent():
+		case h.absent():
+			bare = append(bare, label)
+		case h.elsewhere(p.DataDir):
+			problems = append(problems, fmt.Sprintf("%s's hooks record to %s, which this rta does not read — "+
+				"`RTA_DATA_DIR=%s rta hook uninstall %s`, then `rta hook install %s`",
+				label, env.Shown(h.recordsTo), h.recordsTo, name, name))
+		case len(h.pathsIn(env, hook.StateChanged)) > 0:
+			problems = append(problems, fmt.Sprintf("%s's %s was edited since rta wrote it, so rta leaves it — "+
+				"delete it, then `rta hook install %s`", label, format.And(h.pathsIn(env, hook.StateChanged)), name))
+		case !h.installed():
+			problems = append(problems, fmt.Sprintf("%s's hooks are not what this rta writes — "+
+				"`rta hook install %s` updates them", label, name))
+		case h.heard.Last.IsZero():
+			heard = append(heard, label+" installed, not heard yet")
+		default:
+			heard = append(heard, label+" heard "+format.Ago(h.heard.Last))
+		}
+	}
+	if len(problems) > 0 {
+		add("hooks", "warn", strings.Join(problems, "; "))
+		return
+	}
+	if len(heard) == 0 {
+		verb := "does"
+		if len(bare) > 1 {
+			verb = "do"
+		}
+		add("hooks", "ok", format.And(bare)+" found here — `rta hook install` records what "+
+			pronoun(len(bare))+" "+verb)
+		return
+	}
+	detail := strings.Join(heard, ", ")
+	if len(bare) > 0 {
+		detail += " · no hooks in " + format.And(bare)
+	}
+	if ext, err := activity.Measure(p.DataDir); err == nil && ext.Files > 0 {
+		detail += fmt.Sprintf(" · the record goes back to %s, %s of %s", ext.Oldest.Format("Jan 2"),
+			format.Bytes(ext.Bytes), format.Bytes(retention.MaxBytes))
+	}
+	add("hooks", "ok", detail)
+}
+
+func pronoun(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "they"
+}

@@ -62,15 +62,17 @@ var commandKeywords = map[string][]string{
 
 // firstChoice names, for a word that is the verb of several commands, the one
 // people mean: `rta install pg` is `rta plugin install pg` and not `mcp
-// install`, and `rta log` is the record before it is a repository's history.
+// install` or `hook install`, `rta uninstall pg` is its undoing and not `hook
+// uninstall`, and `rta log` is the record before it is a repository's history.
 // It is the whole answer, and carries the arguments typed after the word. A test
 // holds every path to a command.
 var firstChoice = map[string]string{
-	"install": "rta plugin install",
-	"log":     "rta agent log",
-	"status":  "rta agent overview",
-	"allow":   "rta grant allow",
-	"revoke":  "rta grant revoke",
+	"install":   "rta plugin install",
+	"uninstall": "rta plugin rm",
+	"log":       "rta agent log",
+	"status":    "rta agent overview",
+	"allow":     "rta grant allow",
+	"revoke":    "rta grant revoke",
 }
 
 // manyHits is how many whole-name matches a word may have before it is no
