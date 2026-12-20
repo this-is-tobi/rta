@@ -1,0 +1,102 @@
+package activity
+
+import (
+	"testing"
+	"time"
+)
+
+func ev(when time.Time, cli, session, event string, set func(*Event)) Event {
+	e := Event{V: 1, At: when, CLI: cli, Session: session, Event: event}
+	if set != nil {
+		set(&e)
+	}
+	return e
+}
+
+func TestSessionsPairsACallWithItsResult(t *testing.T) {
+	events := []Event{
+		ev(at(19, 10, 0), "claude", "a", EventSessionStart, func(e *Event) { e.Cwd = "/w/rta"; e.Model = "m1"; e.Mode = "default" }),
+		ev(at(19, 10, 1), "claude", "a", EventPrompt, func(e *Event) { e.Title = "fix the test" }),
+		ev(at(19, 10, 2), "claude", "a", EventCall, func(e *Event) { e.Tool = "Bash"; e.Kind = KindShell; e.Subject = "go test"; e.Call = "t1" }),
+		ev(at(19, 10, 3), "claude", "a", EventCall, func(e *Event) { e.Tool = "Read"; e.Kind = KindRead; e.Subject = "a.go"; e.Call = "t2" }),
+		ev(at(19, 10, 4), "claude", "a", EventResult, func(e *Event) { e.Call = "t2"; e.Outcome = OutcomeOK }),
+		ev(at(19, 10, 9), "claude", "a", EventResult, func(e *Event) { e.Call = "t1"; e.Outcome = OutcomeFailed; e.Millis = 4200 }),
+		ev(at(19, 10, 10), "claude", "a", EventTurnEnd, nil),
+	}
+	got := Sessions(events)
+	if len(got) != 1 {
+		t.Fatalf("%d sessions, want 1", len(got))
+	}
+	s := got[0]
+	if s.CLI != "claude" || s.ID != "a" || s.Cwd != "/w/rta" || s.Model != "m1" || !s.Started.Equal(at(19, 10, 0)) || !s.Last.Equal(at(19, 10, 10)) {
+		t.Fatalf("session %+v", s)
+	}
+	if s.Turns != 1 || s.Calls != 2 || s.Failed != 1 || s.Kinds[KindShell] != 1 || s.Kinds[KindRead] != 1 {
+		t.Fatalf("counts: %d turns, %d calls, %d failed, kinds %v", s.Turns, s.Calls, s.Failed, s.Kinds)
+	}
+	var shell *Entry
+	for i := range s.Timeline {
+		if s.Timeline[i].Subject == "go test" {
+			shell = &s.Timeline[i]
+		}
+	}
+	if shell == nil || shell.Outcome != OutcomeFailed || shell.Millis != 4200 || !shell.At.Equal(at(19, 10, 2)) {
+		t.Fatalf("the shell call is %+v, want it failed after 4.2 s, at its call's time", shell)
+	}
+}
+
+// Copilot CLI sends no call id and rta hooks only its results: a result is a
+// call of its own.
+func TestSessionsKeepsAResultWithNoCall(t *testing.T) {
+	s := Sessions([]Event{
+		ev(at(19, 11, 0), "copilot", "c", EventResult, func(e *Event) {
+			e.Tool = "Bash"
+			e.Kind = KindShell
+			e.Subject = "ls"
+			e.Outcome = OutcomeOK
+		}),
+	})[0]
+	if s.Calls != 1 || len(s.Timeline) != 1 || s.Timeline[0].Subject != "ls" || s.Timeline[0].Outcome != OutcomeOK {
+		t.Fatalf("got %+v", s)
+	}
+}
+
+func TestSessionsClosesOpenCallsOnInterrupt(t *testing.T) {
+	s := Sessions([]Event{
+		ev(at(19, 10, 0), "claude", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Subject = "sleep 99"; e.Call = "t1" }),
+		ev(at(19, 10, 1), "claude", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Subject = "denied"; e.Call = "t0" }),
+		ev(at(19, 10, 5), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = "interrupt" }),
+	})[0]
+	for _, entry := range s.Timeline {
+		if entry.Event == EventCall && entry.Outcome != OutcomeStopped {
+			t.Errorf("%q is %q after an interrupt, want stopped", entry.Subject, entry.Outcome)
+		}
+	}
+}
+
+func TestSessionsAreNewestFirstAndKeepEachMode(t *testing.T) {
+	got := Sessions([]Event{
+		ev(at(19, 9, 0), "claude", "old", EventPrompt, func(e *Event) { e.Mode = "default" }),
+		ev(at(19, 9, 5), "claude", "old", EventPrompt, func(e *Event) { e.Mode = "bypassPermissions" }),
+		ev(at(19, 9, 6), "claude", "old", EventPrompt, func(e *Event) { e.Mode = "default" }),
+		ev(at(19, 12, 0), "copilot", "new", EventSessionStart, nil),
+		ev(at(19, 12, 0), "claude", "", EventCall, nil),
+	})
+	if len(got) != 2 || got[0].ID != "new" || got[1].ID != "old" {
+		t.Fatalf("got %+v, want new then old, and nothing for an event with no session", got)
+	}
+	if modes := got[1].Modes; len(modes) != 2 || modes[0] != "default" || modes[1] != "bypassPermissions" {
+		t.Fatalf("modes %v, want each one once, in order", modes)
+	}
+}
+
+func TestSessionLiveForTenMinutesAfterItLastSpoke(t *testing.T) {
+	s := Session{Last: at(19, 10, 0)}
+	if !s.Live(at(19, 10, 9)) || s.Live(at(19, 10, 11)) {
+		t.Fatal("live means it spoke in the last ten minutes")
+	}
+	s.Ended = true
+	if s.Live(at(19, 10, 1)) {
+		t.Fatal("an ended session is not live")
+	}
+}

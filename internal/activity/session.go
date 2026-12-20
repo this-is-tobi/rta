@@ -1,0 +1,129 @@
+package activity
+
+import (
+	"slices"
+	"time"
+)
+
+// Session is one CLI session as its hooks reported it: who, where, when, and
+// what it did, in order.
+type Session struct {
+	CLI, Via, ID string
+	// Cwd and Model are the latest reported; Modes each permission mode the CLI
+	// reported, once, in the order it first did.
+	Cwd, Model    string
+	Modes         []string
+	Started, Last time.Time
+	Ended         bool
+	Turns, Calls  int
+	Failed        int
+	Kinds         map[string]int
+	Timeline      []Entry
+}
+
+// Entry is one line of a session's timeline: a prompt, a call with how it
+// ended, a turn's or the session's end, a subagent.
+type Entry struct {
+	At                                         time.Time
+	Event, Tool, Kind, Subject, Title, Outcome string
+	Agent, Reason                              string
+	Millis                                     int64
+}
+
+// liveFor is how long after it last spoke a session that never reported its
+// end still counts as running.
+const liveFor = 10 * time.Minute
+
+// Live reports whether the session is still running: it has not ended and it
+// spoke within the last ten minutes. A CLI killed without its end hook is
+// closed by the silence.
+func (s Session) Live(now time.Time) bool { return !s.Ended && now.Sub(s.Last) < liveFor }
+
+// Sessions groups events by CLI and session, newest first. A call and the
+// result with its id are one entry, at the call's time; a result with no call
+// before it is an entry of its own (Copilot CLI reports no call id, and rta
+// hooks only its results); a call never answered is left without an outcome
+// unless an interrupt ended its turn. An event that names no session belongs
+// to none and is left out.
+func Sessions(events []Event) []Session {
+	type building struct {
+		s    *Session
+		open map[string]int // call id → index in the timeline
+	}
+	byKey := map[string]*building{}
+	var order []*building
+	for _, e := range events {
+		if e.Session == "" {
+			continue
+		}
+		key := e.CLI + "\x00" + e.Session
+		b := byKey[key]
+		if b == nil {
+			b = &building{s: &Session{CLI: e.CLI, Via: e.Via, ID: e.Session, Started: e.At, Kinds: map[string]int{}},
+				open: map[string]int{}}
+			byKey[key] = b
+			order = append(order, b)
+		}
+		s := b.s
+		if e.At.Before(s.Started) {
+			s.Started = e.At
+		}
+		if e.At.After(s.Last) {
+			s.Last = e.At
+		}
+		if e.Cwd != "" {
+			s.Cwd = e.Cwd
+		}
+		if e.Model != "" {
+			s.Model = e.Model
+		}
+		if e.Mode != "" && !slices.Contains(s.Modes, e.Mode) {
+			s.Modes = append(s.Modes, e.Mode)
+		}
+		entry := Entry{At: e.At, Event: e.Event, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject,
+			Title: e.Title, Outcome: e.Outcome, Agent: e.Agent, Reason: e.Reason, Millis: e.Millis}
+		switch e.Event {
+		case EventPrompt:
+			s.Turns++
+		case EventCall:
+			entry.Outcome = ""
+			if e.Call != "" {
+				b.open[e.Call] = len(s.Timeline)
+			}
+		case EventResult:
+			if i, ok := b.open[e.Call]; ok && e.Call != "" {
+				s.Timeline[i].Outcome = e.Outcome
+				s.Timeline[i].Millis = e.Millis
+				delete(b.open, e.Call)
+				continue
+			}
+			entry.Event = EventCall
+		case EventTurnEnd:
+			if e.Reason == "interrupt" {
+				for id, i := range b.open {
+					s.Timeline[i].Outcome = OutcomeStopped
+					delete(b.open, id)
+				}
+			}
+		case EventSessionEnd:
+			s.Ended = true
+		}
+		s.Timeline = append(s.Timeline, entry)
+	}
+	out := make([]Session, 0, len(order))
+	for _, b := range order {
+		for _, entry := range b.s.Timeline {
+			if entry.Event != EventCall {
+				continue
+			}
+			b.s.Calls++
+			b.s.Kinds[entry.Kind]++
+			if entry.Outcome == OutcomeFailed {
+				b.s.Failed++
+			}
+		}
+		out = append(out, *b.s)
+	}
+	slices.SortStableFunc(out, func(a, b Session) int { return b.Started.Compare(a.Started) })
+	return out
+}
