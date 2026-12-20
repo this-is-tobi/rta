@@ -157,20 +157,49 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 // by kind, then the turns and the start, which Last stands near. The failures
 // outlast them, since no other column says a call failed — a real session at
 // a hundred and ten columns showed its three calls beside "2 reads · 1 shell"
-// and hid the one that failed — then what the session touched, which its page
-// says call by call and whose one order that matters the overview warns of,
-// and the mode goes last of all, since a session run with its checks off is
-// the one row this list is read for.
+// and hid the one that failed.
+//
+// The mode and what a session touched outlast the failures when they warn of
+// a session in the list, and go before them when they do not: a hundred
+// columns kept "default" beside every session and hid the "rule of two" of
+// the one the list was read for. When both warn, the mode outlasts the mark:
+// a mode is what the CLI said, the mark a judgement of what it reported.
 func TestSessionListGivesUpWhatAnotherColumnSaysFirst(t *testing.T) {
-	isolate(t)
-	twoSessions(t)
-	table := listSessions(t, nil)
-	var order []string
-	for _, i := range table.DropOrder() {
-		order = append(order, table.Columns[i].Name)
+	checksOff := func(t *testing.T) {
+		recordActivity(t, hookEvent(recent(), "claude", "checks-off", activity.EventSessionStart, func(e *activity.Event) {
+			e.Cwd, e.Mode = repoDir(t, "infra"), "bypassPermissions"
+		}))
 	}
-	if want := []string{"Calls", "Turns", "Started", "Failed", "Touched", "Mode"}; !slices.Equal(order, want) {
-		t.Errorf("the list gives up %v for width, want %v", order, want)
+	ruleOfTwo := func(t *testing.T) { touchedIn(t, "rule-in-order", "rta", recent(), webCall, envCall, pushCall) }
+	for _, c := range []struct {
+		name     string
+		sessions []func(*testing.T)
+		detail   bool
+		want     []string
+	}{
+		{"neither warns", []func(*testing.T){twoSessions}, false, []string{"Calls", "Turns", "Started", "Touched", "Mode", "Failed"}},
+		{"the rule of two", []func(*testing.T){twoSessions, ruleOfTwo}, false, []string{"Calls", "Turns", "Started", "Mode", "Failed", "Touched"}},
+		{"checks off", []func(*testing.T){twoSessions, checksOff}, false, []string{"Calls", "Turns", "Started", "Touched", "Failed", "Mode"}},
+		{"both", []func(*testing.T){checksOff, ruleOfTwo}, false, []string{"Calls", "Turns", "Started", "Failed", "Touched", "Mode"}},
+		// The directory and the model go with the turns and the start: Last
+		// and the session's page say both.
+		{"detail", []func(*testing.T){twoSessions}, true,
+			[]string{"Calls", "Model", "Directory", "Turns", "Started", "Touched", "Mode", "Failed"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolate(t)
+			for _, record := range c.sessions {
+				record(t)
+			}
+			table := listSessions(t, map[string]any{"detail": c.detail})
+			var order []string
+			for _, i := range table.DropOrder() {
+				order = append(order, table.Columns[i].Name)
+			}
+			if !slices.Equal(order, c.want) {
+				t.Errorf("the list gives up %v for width, want %v", order, c.want)
+			}
+		})
 	}
 }
 
