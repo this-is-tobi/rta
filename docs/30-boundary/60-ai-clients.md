@@ -187,6 +187,10 @@ So of those four, an agent reaches two `audit` checks with no grant, `audit deps
 
 Everything else is a grant a person issues — for a plugin, one capability, or one record of it — and that is [MCP and the safety gate](./20-mcp.md) and [Grants](./30-grants.md).
 
+## What the CLIs do outside rta
+
+An agent with a shell does most of its work without asking rta: the commands it runs, the files it reads and edits and the pages it fetches never reach the record. Claude Code and GitHub Copilot CLI tell hooks about that work, and `rta hook install` puts rta's hooks into each one found here, writing only files of its own and never their settings. [What your AI CLIs did](./42-what-your-ai-clis-did.md) is the page for that second record: what it holds, what it never does, and how to read it.
+
 ## Related
 
 - [MCP and the safety gate](./20-mcp.md) — what is exposed before you decide anything

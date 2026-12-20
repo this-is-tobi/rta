@@ -31,7 +31,7 @@ When you want more of the everyday surface, these stand alone and read well in t
 5. [Stop an agent now](./30-boundary/45-stop-an-agent-now.md) — a lock, the instant no.
 6. [Harden in five minutes](./30-boundary/46-harden-in-five-minutes.md) — the checklist to run once on a machine an agent will use: doctor, init, a lock, a ceiling, small grants and the record.
 
-[MCP and the safety gate](./30-boundary/20-mcp.md) is the reference for what a connected agent can reach and what every call is held to, [Roles, consent and the guard](./30-boundary/35-roles-consent-and-the-guard.md) is what to add once grants are routine, and [Connecting your AI tool](./30-boundary/60-ai-clients.md) has the detail for each client.
+[MCP and the safety gate](./30-boundary/20-mcp.md) is the reference for what a connected agent can reach and what every call is held to, [Roles, consent and the guard](./30-boundary/35-roles-consent-and-the-guard.md) is what to add once grants are routine, and [Connecting your AI tool](./30-boundary/60-ai-clients.md) has the detail for each client. [What your AI CLIs did](./30-boundary/42-what-your-ai-clis-did.md) is the other half: what an agent did without asking rta, from its CLI's own hooks.
 
 ### C. Run it for a team
 
