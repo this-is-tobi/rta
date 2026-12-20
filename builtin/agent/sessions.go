@@ -690,7 +690,11 @@ func failedCell(s activity.Session) view.Cell {
 }
 
 // didOf is a session's calls by kind, the most made first: the first n of
-// them, or all of them when n is 0.
+// them, ending in an ellipsis when it left any out, or all of them when n is
+// 0. Cut silently, a session's shell command read as nothing beside an edit,
+// an MCP call and a read, one call each. An ellipsis and not "· 2 more": the
+// list it is cut for is the one short of room, and eight more cells pushed
+// the column that warns of a session off a hundred columns.
 func didOf(kinds map[string]int, n int) string {
 	names := make([]string, 0, len(kinds))
 	for k, c := range kinds {
@@ -704,14 +708,19 @@ func didOf(kinds map[string]int, n int) string {
 		}
 		return names[i] < names[j]
 	})
-	if n > 0 && len(names) > n {
+	cut := n > 0 && len(names) > n
+	if cut {
 		names = names[:n]
 	}
 	parts := make([]string, len(names))
 	for i, k := range names {
 		parts[i] = kindCount(k, kinds[k])
 	}
-	return strings.Join(parts, " · ")
+	did := strings.Join(parts, " · ")
+	if cut {
+		did += "…"
+	}
+	return did
 }
 
 // kindCount says n calls of a kind: "38 edits", "120 shell", "4 web".

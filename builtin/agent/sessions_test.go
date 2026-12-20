@@ -203,6 +203,24 @@ func TestSessionListGivesUpWhatAnotherColumnSaysFirst(t *testing.T) {
 	}
 }
 
+// Did names a session's three most made kinds of call, and ends in an
+// ellipsis when it left one out: a session of four kinds, one call each, read
+// "1 edit · 1 mcp · 1 read" and hid the shell command it ran. "· 2 more"
+// said it too, and was wide enough to push the column that warns off a
+// hundred columns. --detail names them all.
+func TestSessionListSaysDidLeftKindsOut(t *testing.T) {
+	isolate(t)
+	touchedIn(t, "five-kinds", "app", recent(), testCall, pushCall, webCall, envCall,
+		[2]string{activity.KindEdit, "main.go"}, [2]string{activity.KindSearch, "TODO"})
+	if got, want := cellOf(t, listSessions(t, nil), 0, "Did"), "2 shell · 1 edit · 1 read…"; got != want {
+		t.Errorf("Did = %q, want %q", got, want)
+	}
+	detail := listSessions(t, map[string]any{"detail": true})
+	if got, want := cellOf(t, detail, 0, "Did"), "2 shell · 1 edit · 1 read · 1 search · 1 web"; got != want {
+		t.Errorf("Did with detail = %q, want %q", got, want)
+	}
+}
+
 func TestSessionListFiltersByCLIAndProject(t *testing.T) {
 	isolate(t)
 	twoSessions(t)
