@@ -19,18 +19,18 @@ godebug x509sslcertoverrideplatform=0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.1.1
 	filippo.io/age v1.4.0
 	github.com/charmbracelet/colorprofile v0.4.3
-	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94
-	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261213002756-ca85e2449521
+	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
+	github.com/charmbracelet/x/ansi v0.12.1
+	github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261220002019-573528d801cf
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376
 	github.com/go-git/go-billy/v5 v5.9.2
-	github.com/go-git/go-git/v5 v5.19.4
+	github.com/go-git/go-git/v5 v5.19.5
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/uuid v1.6.0
@@ -43,7 +43,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/tyler-smith/go-bip39 v1.1.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
