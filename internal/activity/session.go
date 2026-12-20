@@ -43,12 +43,18 @@ func (s Session) Live(now time.Time) bool { return !s.Ended && now.Sub(s.Last) <
 // result with its id are one entry, at the call's time; a result with no call
 // before it is an entry of its own (Copilot CLI reports no call id, and rta
 // hooks only its results); a call never answered is left without an outcome
-// unless an interrupt ended its turn. An event that names no session belongs
-// to none and is left out.
+// unless an interrupt ended its turn. A prompt reported before each model call
+// (ReasonEachCall) that repeats the open turn's words is that turn's, neither
+// counted nor shown again. An event that names no session belongs to none and
+// is left out.
 func Sessions(events []Event) []Session {
 	type building struct {
 		s    *Session
 		open map[string]int // call id → index in the timeline
+		// words are the open turn's prompt title, and inTurn whether a turn
+		// is open: a prompt seen and no turn end since.
+		words  string
+		inTurn bool
 	}
 	byKey := map[string]*building{}
 	var order []*building
@@ -84,7 +90,14 @@ func Sessions(events []Event) []Session {
 			Title: e.Title, Outcome: e.Outcome, Agent: e.Agent, Reason: e.Reason, Millis: e.Millis}
 		switch e.Event {
 		case EventPrompt:
+			// The words decide with the open turn, so that a turn whose end
+			// never arrived is not taken for the next one. With titles off
+			// both are "", and the open turn alone decides.
+			if e.Reason == ReasonEachCall && b.inTurn && e.Title == b.words {
+				continue
+			}
 			s.Turns++
+			b.words, b.inTurn = e.Title, true
 		case EventCall:
 			entry.Outcome = ""
 			if e.Call != "" {
@@ -99,7 +112,8 @@ func Sessions(events []Event) []Session {
 			}
 			entry.Event = EventCall
 		case EventTurnEnd:
-			if e.Reason == "interrupt" {
+			b.inTurn = false
+			if e.Reason == ReasonInterrupt {
 				for id, i := range b.open {
 					s.Timeline[i].Outcome = OutcomeStopped
 					delete(b.open, id)

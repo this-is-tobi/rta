@@ -32,6 +32,11 @@ type CLI struct {
 	// CLI is on this machine; HomeDir its directory under $HOME, or HomeEnv's
 	// value when that is set.
 	Bin, HomeEnv, HomeDir string
+	// Signs are directories under HomeDir that only this CLI makes, for a
+	// HomeDir another CLI keeps too: ~/.gemini is Gemini CLI's as much as
+	// Antigravity's. When there are any, one of them present says the CLI is
+	// here, and HomeDir alone does not.
+	Signs []string
 	// Events maps the CLI's own event names to what rta records; an event not
 	// here is neither installed nor recorded.
 	Events map[string]Rule
@@ -51,9 +56,13 @@ type CLI struct {
 	// version adds still reaches the reader, and one given "" is shown as
 	// nothing, since it says nothing (Claude Code's "other").
 	Starts, Ends map[string]string
+	// Cancels are the reasons a turn's end gives under Fields.Reason that mean
+	// the person stopped it, recorded as an interrupt.
+	Cancels []string
 	// Reply is what the receiver prints for the CLI to read as "no opinion".
-	// Empty for every CLI so far: Claude Code ignores what a background hook
-	// prints, and Copilot CLI reads empty output as its default behaviour.
+	// Empty for Claude Code, which ignores what a background hook prints, and
+	// for Copilot CLI, which reads empty output as its default behaviour;
+	// Antigravity reads a JSON object, and an empty one is no opinion.
 	Reply string
 	// Marks are top-level payload keys only this CLI sends: a payload carrying
 	// one arrived at another CLI's hook and is recorded as this CLI's.
@@ -81,8 +90,9 @@ type Fields struct {
 	Model, Mode, History              string
 	Millis, Interrupt, Source, Reason string
 	Agent                             string
-	// Failure is the field of a CLI that says a call failed only by sending its
-	// error: a result holding a non-empty one failed. Its text is never kept.
+	// Failure is the field of a CLI that says a call or a turn failed only by
+	// sending its error: a result or a turn's end holding a non-empty one
+	// failed. Its text is never kept.
 	Failure string
 	// Own is the payload's own conversation, for a CLI whose Session names the
 	// conversation a payload belongs to: one whose Own is not its Session is a
@@ -95,7 +105,7 @@ type Fields struct {
 type Tool struct {
 	Kind string
 	// Keys are tried in order and the first present is the subject, except for
-	// a joined subject, which is every present one.
+	// a joined or an MCP subject, which is every present one.
 	Keys  []string
 	Shape string
 	// Max is how many characters of the subject are kept, after masking.
@@ -110,6 +120,9 @@ const (
 	asPath   = "path"
 	asURL    = "url"
 	asJoined = "joined"
+	// asMCP is server/tool, how an MCP call reads whichever way its CLI
+	// spells it.
+	asMCP = "mcp"
 )
 
 // CLIs is every entry, in the order pages list them.
@@ -145,7 +158,7 @@ var table = sync.OnceValue(func() []CLI {
 				"PostToolUseFailure": {Event: activity.EventResult, Outcome: activity.OutcomeFailed},
 				"Stop":               {Event: activity.EventTurnEnd},
 				"StopFailure":        {Event: activity.EventTurnEnd, Outcome: activity.OutcomeFailed},
-				"Interrupt":          {Event: activity.EventTurnEnd, Reason: "interrupt"},
+				"Interrupt":          {Event: activity.EventTurnEnd, Reason: activity.ReasonInterrupt},
 				"SessionEnd":         {Event: activity.EventSessionEnd},
 				"SubagentStart":      {Event: activity.EventSubagentStart},
 				"SubagentStop":       {Event: activity.EventSubagentEnd},
@@ -209,6 +222,34 @@ var table = sync.OnceValue(func() []CLI {
 			},
 		},
 		{
+			// One hooks file, ~/.gemini/config/hooks.json, serves Antigravity's
+			// CLI, app and IDE, which is why the entry is named for the
+			// product.
+			//
+			// PreInvocation is the prompt: it comes before each model call
+			// with the turn's words, and the session builder counts the calls
+			// of one turn once (activity.ReasonEachCall). A subagent is a
+			// conversation of its own whose payloads name the one it belongs
+			// to, under which they are filed. An eager MCP tool is named
+			// mcp_<server>_<tool>, and a server whose name holds a "_" is
+			// read only up to it.
+			Name: "antigravity", Label: "Antigravity", Bin: "agy", HomeDir: ".gemini",
+			Signs: []string{"antigravity-cli", "antigravity", "antigravity-ide"},
+			Events: map[string]Rule{
+				"SessionStart":  {Event: activity.EventSessionStart},
+				"PreInvocation": {Event: activity.EventPrompt, Reason: activity.ReasonEachCall},
+				"PreToolUse":    {Event: activity.EventCall},
+				"PostToolUse":   {Event: activity.EventResult, Outcome: activity.OutcomeOK},
+				"Stop":          {Event: activity.EventTurnEnd},
+			},
+			Fields: Fields{Session: "rootConversationId|conversationId", Own: "conversationId", Cwd: "cwd",
+				Tool: "toolCall.name", Input: "toolCall.args", Call: "toolCall.id", Prompt: "lastUserInput",
+				Model: "modelName", History: "transcriptPath", Reason: "terminationReason", Failure: "error"},
+			Tools: tools, MCPPrefix: "mcp_", MCPSep: "_",
+			Cancels: []string{"USER_CANCELED"},
+			Reply:   "{}",
+		},
+		{
 			// Not installed: Grok Build (formerly Cursor) runs Claude Code's hooks
 			// with payloads of its own, which are recorded as its.
 			Name: "grok", Label: "Grok Build",
@@ -236,5 +277,15 @@ func toolTable() map[string]Tool {
 		"web_fetch": fetch, "task": agent,
 		// Grok Build's shell, when it runs Claude Code's hooks.
 		"Shell": shell,
+		// Antigravity's, whose arguments are capitalised.
+		"run_command":     {Kind: activity.KindShell, Keys: []string{"CommandLine"}, Max: 300, Lines: true},
+		"read_file":       {Kind: activity.KindRead, Keys: []string{"Path"}, Shape: asPath, Max: 300},
+		"write_file":      {Kind: activity.KindEdit, Keys: []string{"Path"}, Shape: asPath, Max: 300},
+		"edit_file":       {Kind: activity.KindEdit, Keys: []string{"Path"}, Shape: asPath, Max: 300},
+		"search_web":      query,
+		"call_mcp_tool":   {Kind: activity.KindMCP, Keys: []string{"ServerName", "ToolName"}, Shape: asMCP, Max: idLength},
+		"list_resources":  {Kind: activity.KindMCP, Keys: []string{"ServerName"}, Shape: asMCP, Max: idLength},
+		"read_resource":   {Kind: activity.KindMCP, Keys: []string{"ServerName"}, Shape: asMCP, Max: idLength},
+		"invoke_subagent": {Kind: activity.KindAgent},
 	}
 }

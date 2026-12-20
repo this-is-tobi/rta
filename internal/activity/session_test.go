@@ -65,11 +65,62 @@ func TestSessionsClosesOpenCallsOnInterrupt(t *testing.T) {
 	s := Sessions([]Event{
 		ev(at(19, 10, 0), "claude", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Subject = "sleep 99"; e.Call = "t1" }),
 		ev(at(19, 10, 1), "claude", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Subject = "denied"; e.Call = "t0" }),
-		ev(at(19, 10, 5), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = "interrupt" }),
+		ev(at(19, 10, 5), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt }),
 	})[0]
 	for _, entry := range s.Timeline {
 		if entry.Event == EventCall && entry.Outcome != OutcomeStopped {
 			t.Errorf("%q is %q after an interrupt, want stopped", entry.Subject, entry.Outcome)
+		}
+	}
+}
+
+// Antigravity reports its prompt before each model call: the calls of one turn
+// are one turn, and the same words after the turn ended are a new one.
+func TestARepeatedPromptInOneTurnIsOneTurn(t *testing.T) {
+	prompt := func(minute int, title string) Event {
+		return ev(at(19, 10, minute), "antigravity", "a", EventPrompt, func(e *Event) { e.Title = title; e.Reason = ReasonEachCall })
+	}
+	for _, titles := range []bool{true, false} {
+		word := func(s string) string {
+			if titles {
+				return s
+			}
+			return ""
+		}
+		s := Sessions([]Event{
+			prompt(0, word("fix the test")),
+			ev(at(19, 10, 1), "antigravity", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Call = "t1" }),
+			prompt(2, word("fix the test")),
+			prompt(3, word("fix the test")),
+			ev(at(19, 10, 4), "antigravity", "a", EventTurnEnd, nil),
+			prompt(5, word("fix the test")),
+			ev(at(19, 10, 6), "antigravity", "a", EventTurnEnd, nil),
+		})[0]
+		var prompts int
+		for _, entry := range s.Timeline {
+			if entry.Event == EventPrompt {
+				prompts++
+			}
+		}
+		if s.Turns != 2 || prompts != 2 {
+			t.Errorf("titles kept %v: %d turns and %d prompts shown, want 2 of each", titles, s.Turns, prompts)
+		}
+		if !s.Last.Equal(at(19, 10, 6)) {
+			t.Errorf("titles kept %v: last spoke %v", titles, s.Last)
+		}
+	}
+	// A turn whose end was never heard is not taken for the next one when the
+	// words differ, and a CLI that reports a prompt once a turn has each
+	// counted, the same words or not.
+	s := Sessions([]Event{
+		prompt(0, "fix the test"),
+		prompt(1, "now the docs"),
+		ev(at(19, 10, 2), "claude", "b", EventPrompt, func(e *Event) { e.Title = "again" }),
+		ev(at(19, 10, 3), "claude", "b", EventPrompt, func(e *Event) { e.Title = "again" }),
+	})
+	for _, s := range s {
+		if s.Turns != 2 {
+			t.Errorf("%s: %d turns, want 2", s.CLI, s.Turns)
 		}
 	}
 }

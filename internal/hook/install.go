@@ -139,7 +139,7 @@ func (c CLI) HomeIn(env Env) string {
 }
 
 // Found says whether the CLI is on this machine: its command on PATH, or its
-// directory present.
+// directory present, or one of its Signs in it when it has any.
 func (c CLI) Found(env Env) bool {
 	if c.Bin != "" && env.LookPath != nil {
 		if _, err := env.LookPath(c.Bin); err == nil {
@@ -150,7 +150,19 @@ func (c CLI) Found(env Env) bool {
 	if home == "" {
 		return false
 	}
-	info, err := os.Stat(home)
+	if len(c.Signs) == 0 {
+		return isDir(home)
+	}
+	for _, sign := range c.Signs {
+		if isDir(filepath.Join(home, sign)) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }
 

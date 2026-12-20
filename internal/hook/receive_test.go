@@ -131,6 +131,27 @@ func TestReceiveAlwaysExitsZeroAndPrintsOnlyTheReply(t *testing.T) {
 	}
 }
 
+// Antigravity reads a hook's standard output as JSON, and an empty object as
+// no opinion: the receiver prints that for every event, recorded or not.
+func TestAntigravityRepliesNoOpinion(t *testing.T) {
+	dir, _ := isolated(t)
+	for _, c := range []struct {
+		name, event string
+		stdin       []byte
+	}{
+		{"a tool call", "PreToolUse", fixture(t, "antigravity/pre-run-command.json")},
+		{"an event it does not record", "PostInvocation", fixture(t, "antigravity/post-invocation.json")},
+		{"a payload that is not JSON", "PreToolUse", []byte("{{{{ not json")},
+	} {
+		if out := receive(t, bytes.NewReader(c.stdin), "antigravity", c.event, "--data", dir); out != "{}" {
+			t.Errorf("%s: printed %q, want {}", c.name, out)
+		}
+	}
+	if events := recorded(t, dir); len(events) != 1 || events[0].Tool != "run_command" {
+		t.Errorf("recorded %+v, want the one call", events)
+	}
+}
+
 // stalled is a standard input nothing is ever written to, as a CLI that hung
 // before writing its payload would leave it.
 type stalled struct{ release chan struct{} }
@@ -244,18 +265,24 @@ func TestReceivePrunesNothingWhenTheConfigDoesNotRead(t *testing.T) {
 
 func FuzzReceive(f *testing.F) {
 	for _, name := range []string{"claude/pre-bash.json", "claude/post-bash.json", "claude/session-start.json",
-		"claude/pre-mcp.json", "copilot/post-bash.json", "copilot/session-start.json", "grok/pre-shell.json"} {
+		"claude/pre-mcp.json", "copilot/post-bash.json", "copilot/session-start.json", "grok/pre-shell.json",
+		"antigravity/pre-call-mcp.json", "antigravity/post-failure.json", "antigravity/subagent-start.json"} {
 		f.Add(fixture(f, name))
 	}
 	f.Add([]byte(""))
 	f.Add([]byte(`{"session_id":`))
+	f.Add([]byte(`{"toolCall":{"name":{"args":1}},"rootConversationId":[]}`))
 	isolated(f)
 	f.Fuzz(func(t *testing.T, payload []byte) {
 		dir := t.TempDir()
-		for _, event := range []string{"PreToolUse", "PostToolUse", "SessionStart"} {
+		for _, run := range []struct{ cli, event, reply string }{
+			{"claude", "PreToolUse", ""}, {"claude", "PostToolUse", ""}, {"claude", "SessionStart", ""},
+			{"antigravity", "PreToolUse", "{}"}, {"antigravity", "PostToolUse", "{}"},
+			{"antigravity", "SessionStart", "{}"},
+		} {
 			var out bytes.Buffer
-			if code := Receive([]string{"claude", event, "--data", dir}, bytes.NewReader(payload), &out); code != 0 || out.Len() != 0 {
-				t.Fatalf("%s: exit %d, printed %q", event, code, out.String())
+			if code := Receive([]string{run.cli, run.event, "--data", dir}, bytes.NewReader(payload), &out); code != 0 || out.String() != run.reply {
+				t.Fatalf("%s %s: exit %d, printed %q", run.cli, run.event, code, out.String())
 			}
 		}
 	})

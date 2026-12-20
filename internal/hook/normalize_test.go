@@ -98,7 +98,7 @@ func TestClaudeEventsBecomeActivity(t *testing.T) {
 			e.Event, e.History, e.Outcome = activity.EventTurnEnd, claudeHistory, activity.OutcomeFailed
 		})},
 		{"interrupt.json", "Interrupt", with(func(e *activity.Event) {
-			e.Event, e.History, e.Reason = activity.EventTurnEnd, claudeHistory, "interrupt"
+			e.Event, e.History, e.Reason = activity.EventTurnEnd, claudeHistory, activity.ReasonInterrupt
 		})},
 		{"session-end.json", "SessionEnd", with(func(e *activity.Event) { e.Event, e.Reason = activity.EventSessionEnd, "prompt_input_exit" })},
 		{"subagent-start.json", "SubagentStart", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentStart, "Explore" })},
@@ -157,7 +157,73 @@ func TestCopilotEventsBecomeActivity(t *testing.T) {
 	}
 }
 
+const (
+	agySession = "ec33ebf9-0cba-4100-8142-c61503f6c587"
+	agyHistory = "/home/u/.gemini/antigravity-cli/brain/" + agySession + "/.system_generated/logs/transcript.jsonl"
+)
+
+func TestAntigravityEventsBecomeActivity(t *testing.T) {
+	c := mustFind(t, "antigravity")
+	base := activity.Event{V: 1, At: now, CLI: "antigravity", Session: agySession, Cwd: "/workspace/project",
+		Model: "gemini-3.6-flash-medium"}
+	with := func(set func(*activity.Event)) activity.Event { e := base; set(&e); return e }
+	call := func(event, tool, kind, subject string) func(*activity.Event) {
+		return func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = event, tool, kind, subject, "toolu_01"
+		}
+	}
+	for _, tc := range []struct {
+		file, event string
+		want        activity.Event
+	}{
+		{"session-start.json", "SessionStart", with(func(e *activity.Event) { e.Event, e.History = activity.EventSessionStart, agyHistory })},
+		{"prompt.json", "PreInvocation", with(func(e *activity.Event) {
+			e.Event, e.Title, e.Reason = activity.EventPrompt, "Fix the failing unit test", activity.ReasonEachCall
+		})},
+		{"pre-run-command.json", "PreToolUse", with(call(activity.EventCall, "run_command", activity.KindShell, "npm test"))},
+		{"post-run-command.json", "PostToolUse", with(func(e *activity.Event) {
+			call(activity.EventResult, "run_command", activity.KindShell, "npm test")(e)
+			e.Outcome = activity.OutcomeOK
+		})},
+		{"post-failure.json", "PostToolUse", with(func(e *activity.Event) {
+			call(activity.EventResult, "run_command", activity.KindShell, "npm run build")(e)
+			e.Outcome = activity.OutcomeFailed
+		})},
+		{"pre-read-file.json", "PreToolUse", with(call(activity.EventCall, "read_file", activity.KindRead, "src/app.ts"))},
+		{"pre-edit-file.json", "PreToolUse", with(call(activity.EventCall, "edit_file", activity.KindEdit, "src/app.ts"))},
+		{"pre-write-file-home.json", "PreToolUse", with(call(activity.EventCall, "write_file", activity.KindEdit, "~/notes.md"))},
+		{"pre-search-web.json", "PreToolUse", with(call(activity.EventCall, "search_web", activity.KindWeb, "golang o_append atomic writes"))},
+		{"pre-call-mcp.json", "PreToolUse", with(call(activity.EventCall, "call_mcp_tool", activity.KindMCP, "rta/kv_get"))},
+		{"pre-mcp-eager.json", "PreToolUse", with(call(activity.EventCall, "mcp_github_list_issues", activity.KindMCP, "github/list_issues"))},
+		{"pre-subagent.json", "PreToolUse", with(call(activity.EventCall, "invoke_subagent", activity.KindAgent, ""))},
+		{"pre-other.json", "PreToolUse", with(call(activity.EventCall, "manage_task", activity.KindOther, ""))},
+		{"stop.json", "Stop", with(func(e *activity.Event) { e.Event, e.History = activity.EventTurnEnd, agyHistory })},
+		{"stop-canceled.json", "Stop", with(func(e *activity.Event) {
+			e.Event, e.History, e.Reason = activity.EventTurnEnd, agyHistory, activity.ReasonInterrupt
+		})},
+		{"stop-error.json", "Stop", with(func(e *activity.Event) {
+			e.Event, e.History, e.Outcome = activity.EventTurnEnd, agyHistory, activity.OutcomeFailed
+		})},
+		// A subagent's payloads, filed under the conversation it belongs to.
+		{"subagent-start.json", "SessionStart", with(func(e *activity.Event) { e.Event = activity.EventSubagentStart })},
+		{"subagent-call.json", "PreToolUse", with(call(activity.EventCall, "run_command", activity.KindShell, "go vet ./..."))},
+		{"subagent-stop.json", "Stop", with(func(e *activity.Event) { e.Event = activity.EventSubagentEnd })},
+	} {
+		got, ok := Normalize(c, tc.event, fixture(t, "antigravity/"+tc.file), opts())
+		if !ok {
+			t.Errorf("%s: not recorded", tc.file)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("%s:\n got %+v\nwant %+v", tc.file, got, tc.want)
+		}
+	}
+}
+
 func TestAnUnmappedEventIsNotRecorded(t *testing.T) {
+	if _, ok := Normalize(mustFind(t, "antigravity"), "PostInvocation", fixture(t, "antigravity/post-invocation.json"), opts()); ok {
+		t.Error("Antigravity's PostInvocation was recorded")
+	}
 	if _, ok := Normalize(mustFind(t, "claude"), "Notification", fixture(t, "claude/notification.json"), opts()); ok {
 		t.Error("Claude Code's Notification was recorded")
 	}
@@ -174,7 +240,7 @@ func TestAnUnmappedEventIsNotRecorded(t *testing.T) {
 // What a payload carries that is content — a tool's output, an error's text, a
 // reply, a prompt past its first line, an edit's strings — is in no field.
 func TestNothingThatCarriesContentIsKept(t *testing.T) {
-	for _, dir := range []string{"claude", "copilot", "grok"} {
+	for _, dir := range []string{"claude", "copilot", "grok", "antigravity"} {
 		entries, err := os.ReadDir(filepath.Join("testdata", dir))
 		if err != nil {
 			t.Fatal(err)
@@ -189,11 +255,12 @@ func TestNothingThatCarriesContentIsKept(t *testing.T) {
 			data := fixture(t, dir+"/"+entry.Name())
 			var top struct {
 				Event string `json:"hook_event_name"`
+				Camel string `json:"hookEventName"`
 			}
 			if err := json.Unmarshal(data, &top); err != nil {
 				t.Fatal(err)
 			}
-			e, ok := Normalize(receiver, top.Event, data, opts())
+			e, ok := Normalize(receiver, top.Event+top.Camel, data, opts())
 			if !ok {
 				continue
 			}
@@ -321,7 +388,7 @@ func TestACutPayloadStillNamesItsSessionAndTool(t *testing.T) {
 }
 
 func TestFindKnowsEachCLI(t *testing.T) {
-	for _, name := range []string{"claude", "copilot", "grok"} {
+	for _, name := range []string{"claude", "copilot", "grok", "antigravity"} {
 		if _, ok := Find(name); !ok {
 			t.Errorf("no entry %q", name)
 		}
