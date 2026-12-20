@@ -3,6 +3,7 @@ package hook
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,6 +120,12 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 		}
 	case activity.EventTurnEnd:
 		e.History = str(func(f Fields) string { return f.History })
+		if slices.Contains(from.Cancels, str(func(f Fields) string { return f.Reason })) {
+			e.Reason = activity.ReasonInterrupt
+		}
+		if str(func(f Fields) string { return f.Failure }) != "" {
+			e.Outcome = activity.OutcomeFailed
+		}
 	case activity.EventSessionEnd:
 		if reason := str(func(f Fields) string { return f.Reason }); reason != "" {
 			e.Reason = clip(reason, idLength, false)
@@ -164,14 +171,18 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 	if !ok {
 		return activity.KindOther, ""
 	}
-	if spec.Shape == asJoined {
+	if spec.Shape == asJoined || spec.Shape == asMCP {
 		var parts []string
 		for _, key := range spec.Keys {
 			if v, ok := stringField(in, key); ok && strings.TrimSpace(v) != "" {
 				parts = append(parts, v)
 			}
 		}
-		return spec.Kind, shapeText(strings.Join(parts, ": "), spec.Max, false)
+		sep := ": "
+		if spec.Shape == asMCP {
+			sep = "/"
+		}
+		return spec.Kind, shapeText(strings.Join(parts, sep), spec.Max, false)
 	}
 	for _, key := range spec.Keys {
 		v, ok := stringField(in, key)

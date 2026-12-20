@@ -574,6 +574,31 @@ func TestHomeInAndFound(t *testing.T) {
 	}
 }
 
+// ~/.gemini is Gemini CLI's as much as Antigravity's: Antigravity is found by
+// its command, or by a directory only its CLI, app or IDE keeps there.
+func TestAntigravityIsFoundByItsAppDirectories(t *testing.T) {
+	c := mustFind(t, "antigravity")
+	env := machine(t)
+	if err := os.MkdirAll(filepath.Join(env.Home, ".gemini", "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if c.Found(env) {
+		t.Error("found with only a ~/.gemini, which Gemini CLI keeps too")
+	}
+	for _, sign := range []string{"antigravity-cli", "antigravity", "antigravity-ide"} {
+		env := machine(t)
+		if err := os.MkdirAll(filepath.Join(env.Home, ".gemini", sign), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if !c.Found(env) {
+			t.Errorf("not found with a ~/.gemini/%s", sign)
+		}
+	}
+	if !c.Found(machine(t, "agy")) {
+		t.Error("not found with agy on PATH")
+	}
+}
+
 func TestRecordsToReadsTheDataDirectoryTheHooksName(t *testing.T) {
 	env := machine(t, "claude", "copilot")
 	p := params(t)

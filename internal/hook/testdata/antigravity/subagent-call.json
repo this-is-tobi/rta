@@ -1,0 +1,22 @@
+{
+  "toolCall": {
+    "id": "toolu_01",
+    "name": "run_command",
+    "args": {
+      "CommandLine": "go vet ./...",
+      "WaitMsBeforeAsync": 5000
+    }
+  },
+  "stepIdx": 19,
+  "hookEventName": "PreToolUse",
+  "cwd": "/workspace/project",
+  "conversationId": "5b1d0c2e-9a7f-4e21-8c3d-0f6a2b9e7d41",
+  "rootConversationId": "ec33ebf9-0cba-4100-8142-c61503f6c587",
+  "workspacePaths": [
+    "/workspace/project"
+  ],
+  "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/5b1d0c2e-9a7f-4e21-8c3d-0f6a2b9e7d41/.system_generated/logs/transcript.jsonl",
+  "artifactDirectoryPath": "/home/u/.gemini/antigravity-cli/brain/5b1d0c2e-9a7f-4e21-8c3d-0f6a2b9e7d41",
+  "modelName": "gemini-3.6-flash-medium",
+  "lastUserInput": "Fix the failing unit test\nthe SECRET is in line two"
+}

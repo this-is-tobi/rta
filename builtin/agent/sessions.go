@@ -538,7 +538,7 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool) vie
 			what = orDash(e.Kind)
 		case activity.EventTurnEnd:
 			switch {
-			case e.Reason == "interrupt":
+			case e.Reason == activity.ReasonInterrupt:
 				what, outcome = "turn", activity.OutcomeStopped
 			case e.Outcome == activity.OutcomeFailed:
 				what = "turn"

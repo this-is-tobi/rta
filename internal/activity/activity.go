@@ -96,6 +96,18 @@ const (
 	OutcomeStopped = "stopped"
 )
 
+// Reasons rta gives an event of its own accord, beside the codes a CLI sends
+// for a session's start and end.
+const (
+	// ReasonInterrupt is a turn the person stopped: the calls it left open
+	// were stopped with it.
+	ReasonInterrupt = "interrupt"
+	// ReasonEachCall is a prompt reported before each model call rather than
+	// once a turn (Antigravity's PreInvocation), so one that repeats the open
+	// turn's words is that turn going on, not another.
+	ReasonEachCall = "each-call"
+)
+
 // MaxLine is the most bytes one line takes, its newline included.
 const MaxLine = 4096
 

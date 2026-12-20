@@ -1,0 +1,18 @@
+{
+  "hookEventName": "Stop",
+  "cwd": "/workspace/project",
+  "conversationId": "ec33ebf9-0cba-4100-8142-c61503f6c587",
+  "rootConversationId": "ec33ebf9-0cba-4100-8142-c61503f6c587",
+  "workspacePaths": [
+    "/workspace/project"
+  ],
+  "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/ec33ebf9-0cba-4100-8142-c61503f6c587/.system_generated/logs/transcript.jsonl",
+  "artifactDirectoryPath": "/home/u/.gemini/antigravity-cli/brain/ec33ebf9-0cba-4100-8142-c61503f6c587",
+  "modelName": "gemini-3.6-flash-medium",
+  "lastUserInput": "Fix the failing unit test\nthe SECRET is in line two",
+  "executionNum": 0,
+  "terminationReason": "USER_CANCELED",
+  "error": "",
+  "fullyIdle": true,
+  "continuationActive": false
+}
