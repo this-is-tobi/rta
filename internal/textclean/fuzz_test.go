@@ -104,3 +104,25 @@ func FuzzRecord(f *testing.F) {
 		}
 	})
 }
+
+// Secrets, held against arbitrary text: masking twice is masking once, so a
+// subject masked when it was recorded and again when it is shown reads the
+// same; and no token of a shape it knows survives it.
+func FuzzSecrets(f *testing.F) {
+	for _, seed := range []string{
+		"PGPASSWORD=s3cret psql", "curl -u a:b -H 'Authorization: Bearer x' https://u:p@h/?token=t",
+		"mysql -pX app", "sshpass -p x ssh h", "--token=a --password b", `{"api_key":"k"}`,
+		"ghp_" + strings.Repeat("a", 36), "-----BEGIN RSA PRIVATE KEY-----\nMII", "", "\xff",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		out := Secrets(s)
+		if again := Secrets(out); again != out {
+			t.Fatalf("Secrets is not idempotent: %q -> %q -> %q", s, out, again)
+		}
+		if left := secretShapes().tokens.FindString(out); left != "" {
+			t.Fatalf("Secrets(%q) = %q still holds %q", s, out, left)
+		}
+	})
+}
