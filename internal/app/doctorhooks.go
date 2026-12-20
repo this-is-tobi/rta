@@ -14,8 +14,9 @@ import (
 // doctorHooks is the report's one row about the hooks in the AI CLIs: none when
 // no CLI rta puts hooks into is on this machine, a warning that names the
 // command when one's hooks are edited, outdated or record where this rta does
-// not read, and otherwise when each was last heard and how far back the record
-// goes against what it may take.
+// not read, and where to look when a CLI ran since its hooks last reported it,
+// and otherwise when each was last heard and how far back the record goes
+// against what it may take.
 //
 // One row and not one per CLI: `rta hook status` is the table, and a report
 // that grows a row for every CLI rta knows reads as a report about them.
@@ -71,6 +72,10 @@ func doctorHooks(add func(check, status, detail string)) {
 			problems = append(problems, fmt.Sprintf("%s's hooks are not what this rta writes — "+
 				"`rta hook install %s` updates them", label, name))
 		case hook.Installed:
+			if h.Unheard(h.used, h.heard.Last) {
+				problems = append(problems, h.UnheardLine(h.used, h.heard.Last)+" — "+h.CLI.Install.Unheard.Hint)
+				continue
+			}
 			if h.heard.Last.IsZero() {
 				heard = append(heard, label+" installed, not heard yet")
 			} else {

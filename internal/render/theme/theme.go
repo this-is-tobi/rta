@@ -773,10 +773,12 @@ func ClassifyStatus(s string) StatusKind {
 		strings.HasPrefix(v, "unknown") || strings.HasPrefix(v, "terminating") ||
 		strings.HasPrefix(v, "restarting") || strings.HasPrefix(v, "expiring") ||
 		strings.HasPrefix(v, "degraded") ||
-		// rta's hooks in an AI CLI that are not what this rta wrote: the
-		// doctor warns of each, and the hook status drew every one but
-		// "outdated" plain.
-		isWord(v, "edited") || strings.HasPrefix(v, "records elsewhere"):
+		// rta's hooks in an AI CLI that are not what this rta wrote, or that
+		// did not report a CLI that ran: the doctor warns of each, and the
+		// hook status drew every one but "outdated" plain. Not "silent": a
+		// trace says it of a hop that did not answer, where nothing is wrong.
+		isWord(v, "edited") || strings.HasPrefix(v, "records elsewhere") ||
+		strings.HasPrefix(v, "not reporting"):
 		return StatusWarn
 	case strings.HasPrefix(v, "error") || strings.HasPrefix(v, "expired") ||
 		strings.HasPrefix(v, "invalid") || strings.HasPrefix(v, "fail") ||

@@ -822,7 +822,7 @@ type cliRows struct {
 
 func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *verdict.Verdict) cliRows {
 	var out cliRows
-	if row, ok := hooksRow(sf, tile, found); ok {
+	if row, ok := hooksRow(sf, tile, now, found); ok {
 		out.warns = append(out.warns, row)
 	}
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
@@ -940,11 +940,11 @@ func perCLICounts(t tally) string {
 
 // hooksRow is the overview's row about hooks on disk that are not what this
 // rta wrote — edited, out of date, or recording where this rta does not read
-// — read the way `rta hook status` reads them (hook.Conditions), with the
-// command that fixes each on a page and the problem in a word on a tile.
-// Nothing to say is no row: a CLI without hooks is a choice, and status is
-// where it is listed.
-func hooksRow(sf plugin.Surface, tile bool, found *verdict.Verdict) (activityRow, bool) {
+// — and hooks that are, in a CLI that ran since they last reported it: read
+// the way `rta hook status` reads them (hook.Conditions), with what fixes
+// each on a page and the problem in a word on a tile. Nothing to say is no
+// row: a CLI without hooks is a choice, and status is where it is listed.
+func hooksRow(sf plugin.Surface, tile bool, now time.Time, found *verdict.Verdict) (activityRow, bool) {
 	p, err := hook.HostParams(true)
 	if err != nil {
 		return activityRow{}, false
@@ -962,10 +962,12 @@ func hooksRow(sf plugin.Surface, tile bool, found *verdict.Verdict) (activityRow
 	if err != nil {
 		return activityRow{}, false
 	}
-	var problems, who []string
+	used, heard := usedUnheard(env, p.DataDir, conds, now)
+	var problems, wrong, quiet []string
 	for _, c := range conds {
 		name, label := c.CLI.Name, c.CLI.Label
 		var problem, fix string
+		unheard := false
 		health := c.Health()
 		yours := c.Yours(env)
 		switch {
@@ -985,10 +987,17 @@ func hooksRow(sf plugin.Surface, tile bool, found *verdict.Verdict) (activityRow
 		case health == hook.Outdated:
 			problem = "out of date"
 			fix = fmt.Sprintf("%s's hooks are out of date: `rta hook install %s`", label, name)
+		case c.Unheard(used[name], heard[name].Last):
+			problem, unheard = "not reporting", true
+			fix = c.UnheardLine(used[name], heard[name].Last) + " — " + c.CLI.Install.Unheard.Hint
 		default:
 			continue
 		}
-		who = append(who, label)
+		if unheard {
+			quiet = append(quiet, label)
+		} else {
+			wrong = append(wrong, label)
+		}
 		if tile {
 			problems = append(problems, label+" "+problem)
 		} else {
@@ -998,10 +1007,49 @@ func hooksRow(sf plugin.Surface, tile bool, found *verdict.Verdict) (activityRow
 	if len(problems) == 0 {
 		return activityRow{}, false
 	}
-	if tile {
+	switch {
+	case tile:
 		found.Warn("hooks")
-	} else {
-		found.Warn(format.And(who) + "'s hooks are not what rta wrote")
+	case len(wrong) > 0:
+		found.Warn(format.And(wrong) + "'s hooks are not what rta wrote")
+	case len(quiet) == 1:
+		found.Warn(quiet[0] + " ran, and its hooks did not report it")
+	default:
+		found.Warn(format.And(quiet) + " ran, and their hooks did not report them")
 	}
 	return activityRow{Pair: view.Pair{Key: "hooks", Value: "warn — " + strings.Join(problems, "; ")}}, true
+}
+
+// usedUnheard is when each CLI whose hooks are installed was last used, for
+// those used since the hooks were written, and when their hooks last reported
+// them: the record is read only for such a CLI, and from no further back than
+// the oldest of their installs, so an overview of CLIs that report costs a
+// look at their sessions and nothing more. A record that does not read is
+// none here: the activity row says it.
+func usedUnheard(env hook.Env, dataDir string, conds []hook.Condition, now time.Time) (map[string]time.Time, map[string]activity.Heard) {
+	used := map[string]time.Time{}
+	var names []string
+	var from time.Time
+	for _, c := range conds {
+		if c.Health() != hook.Installed {
+			continue
+		}
+		u := c.CLI.LastUsed(env)
+		if !c.Unheard(u, time.Time{}) {
+			continue
+		}
+		used[c.CLI.Name] = u
+		names = append(names, c.CLI.Name)
+		if from.IsZero() || c.Since.Before(from) {
+			from = c.Since
+		}
+	}
+	if len(names) == 0 {
+		return used, nil
+	}
+	heard, err := activity.LastHeard(dataDir, names, from, now)
+	if err != nil {
+		return nil, nil
+	}
+	return used, heard
 }

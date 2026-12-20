@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/paths"
 )
@@ -60,7 +61,10 @@ type Condition struct {
 	// RecordsTo is the data directory the hooks on disk record to, "" when no
 	// file of rta's names one.
 	RecordsTo string
-	dataDir   string
+	// Since is when the hooks were last written, read for hooks that are
+	// Installed; a use of the CLI before it owes them nothing (Unheard).
+	Since   time.Time
+	dataDir string
 }
 
 // Conditions reads every CLI rta puts hooks into, against what p writes.
@@ -74,8 +78,12 @@ func Conditions(env Env, p Params, rec Record) ([]Condition, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Condition{CLI: c, Found: c.Found(env), Files: files, States: states,
-			RecordsTo: RecordsTo(c, env), dataDir: p.DataDir})
+		cond := Condition{CLI: c, Found: c.Found(env), Files: files, States: states,
+			RecordsTo: RecordsTo(c, env), dataDir: p.DataDir}
+		if cond.Health() == Installed {
+			cond.Since = written(c.HomeIn(env), files)
+		}
+		out = append(out, cond)
 	}
 	return out, nil
 }

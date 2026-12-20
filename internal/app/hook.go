@@ -613,10 +613,12 @@ func applyHooks(cmd *cobra.Command, opts *globalOpts, env hook.Env, targets []ho
 	}
 	// The sessions to read are the ones rta's hooks report: when every CLI's
 	// were kept as they were, none will, and each kept row says what to do
-	// instead.
+	// instead. Status is named beside them because an install can succeed
+	// and a CLI still not run its hooks, and status is where that shows.
 	if reports {
 		answer.Pairs = append(answer.Pairs, view.Pair{Key: "next",
-			Value: "use the CLIs as you do; `rta agent session list` shows the sessions they report"})
+			Value: "use the CLIs as you do; `rta agent session list` shows the sessions they report, " +
+				"and `rta hook status` says whether each one does"})
 	}
 	return renderView(cmd, opts, answer)
 }
@@ -710,15 +712,17 @@ func uninstallPlan(env hook.Env, targets []hook.CLI, rec hook.Record, dataDir st
 	return plan
 }
 
-// hookCondition is one CLI's hooks as status and the doctor read them, and
-// when the CLI was last heard.
+// hookCondition is one CLI's hooks as status and the doctor read them, when
+// the CLI was last heard, and when it was last used.
 type hookCondition struct {
 	hook.Condition
 	heard activity.Heard
+	used  time.Time
 }
 
-// hookConditions reads every CLI rta puts hooks into, and when each was last
-// heard within what the record keeps.
+// hookConditions reads every CLI rta puts hooks into, when each was last heard
+// within what the record keeps, and when each CLI on this machine was last
+// used, hooks or none.
 func hookConditions(env hook.Env, p hook.Params, rec hook.Record, keep time.Duration, now time.Time) ([]hookCondition, error) {
 	conds, err := hook.Conditions(env, p, rec)
 	if err != nil {
@@ -728,6 +732,9 @@ func hookConditions(env hook.Env, p hook.Params, rec hook.Record, keep time.Dura
 	out := make([]hookCondition, len(conds))
 	for i, c := range conds {
 		out[i] = hookCondition{Condition: c, heard: heard[c.CLI.Name]}
+		if c.Health() != hook.NotHere {
+			out[i].used = c.CLI.LastUsed(env)
+		}
 	}
 	return out, err
 }
@@ -777,18 +784,27 @@ func (h hookCondition) statusOf(env hook.Env, dataDir string) (state, next strin
 	case hook.Outdated:
 		return "outdated", "rta hook install " + name, nil
 	}
+	if h.Unheard(h.used, h.heard.Last) {
+		u := h.CLI.Install.Unheard
+		return "not reporting", u.Next, &view.Error{Code: "core.hook.unheard", Advisory: true,
+			Message: h.UnheardLine(h.used, h.heard.Last), Hint: u.Hint}
+	}
 	if yours != "" {
 		return "installed (in your hooks file)", "", nil
 	}
 	return "installed (" + h.CLI.Install.Kind + ")", "", nil
 }
 
+// statusTable is status's rows. A terminal too narrow for them gives up the
+// count first, then when the CLI was used, then when it was heard: the state
+// says what the times add up to, and the next step is the reason to look.
 func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "CLI"},
 		{Name: "Hook", Kind: view.KindStatus},
-		{Name: "Last Heard", Kind: view.KindTimestamp},
-		{Name: "Today", Kind: view.KindNumber},
+		{Name: "Last Used", Kind: view.KindTimestamp, Priority: 2},
+		{Name: "Last Heard", Kind: view.KindTimestamp, Priority: 1},
+		{Name: "Today", Kind: view.KindNumber, Priority: 3},
 		{Name: "Next"},
 	}}
 	for _, h := range conds {
@@ -809,10 +825,14 @@ func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table
 		if present || !h.heard.Last.IsZero() {
 			today = view.Count(h.heard.Today)
 		}
+		used := view.Plain("—")
+		if !h.used.IsZero() {
+			used = view.Time(format.Ago(h.used), h.used)
+		}
 		if next == "" {
 			next = "—"
 		}
-		t.Add(view.Plain(h.CLI.Label), view.Plain(state), last, today, view.Plain(next))
+		t.Add(view.Plain(h.CLI.Label), view.Plain(state), used, last, today, view.Plain(next))
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -821,10 +841,13 @@ func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table
 func newHookStatusCommand(opts *globalOpts) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Say which AI CLIs report to rta, when each was last heard, and what to do about one that does not",
-		Long: "One row per AI CLI rta puts hooks into: whether its hooks are installed, when it " +
-			"last reported and how many events it reported today, and the command that fixes a " +
-			"hook that is missing, outdated, edited or recording into another data directory.",
+		Short: "Say which AI CLIs report to rta, when each was last used and heard, and what to do about one that does not",
+		Long: "One row per AI CLI rta puts hooks into: whether its hooks are installed, when the " +
+			"CLI was last used, read from the sessions it keeps, when it last reported and how many " +
+			"events it reported today, and what fixes a hook that is missing, outdated, edited, " +
+			"recording into another data directory, or not reporting a CLI that ran since it was " +
+			"installed — which is the CLI's to fix, not rta's: a hook it was never told to trust, or " +
+			"a release too old to read it.",
 		Args:        cobra.NoArgs,
 		Annotations: readOnly(),
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -99,10 +99,11 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		"failed":  StatusBad,
 		"stopped": StatusMuted,
 		"ended":   StatusMuted,
-		// hook status: hooks that are not what this rta wrote, each one the
-		// doctor warns of
+		// hook status: hooks that are not what this rta wrote, or that do
+		// not report a CLI that ran — each one the doctor warns of
 		"edited":            StatusWarn,
 		"records elsewhere": StatusWarn,
+		"not reporting":     StatusWarn,
 	}
 	for word, want := range cases {
 		if got := ClassifyStatus(word); got != want {
@@ -189,6 +190,8 @@ func TestTheStatesThatAreNotATroubleStayPlain(t *testing.T) {
 		"ContainerCreating", "PodInitializing", "Init:0/1", "Init:2/3", "primary", "replica",
 		// hook status: a choice, and hooks that are what rta wrote
 		"not installed", "not on this machine", "installed (plugin)", "installed (in your hooks file)",
+		// net trace: a hop that did not answer, which is a result
+		"silent", "target",
 	} {
 		if got := ClassifyStatus(word); got != StatusNeutral {
 			t.Errorf("ClassifyStatus(%q) = %v, want it left plain", word, got)
