@@ -1,0 +1,10 @@
+{
+  "hook_event_name": "SubagentStop",
+  "session_id": "c0p1-aaaa-bbbb",
+  "timestamp": "2026-12-20T10:00:00.000Z",
+  "cwd": "/w/homelab",
+  "agent_id": "s1",
+  "agent_type": "task",
+  "agent_name": "explore",
+  "last_assistant_message": "SECRET"
+}

@@ -1,0 +1,337 @@
+package hook
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/this-is-tobi/rta/internal/activity"
+)
+
+const (
+	claudeSession  = "7f3a2b1c-1111-2222-3333-444455556666"
+	claudeHistory  = "/home/u/.claude/projects/-w-rta/" + claudeSession + ".jsonl"
+	copilotSession = "c0p1-aaaa-bbbb"
+)
+
+var now = time.Date(2026, time.December, 20, 10, 0, 0, 0, time.UTC)
+
+func opts() Options { return Options{Now: now, Home: "/home/u", Titles: true} }
+
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func mustFind(t *testing.T, name string) CLI {
+	t.Helper()
+	c, ok := Find(name)
+	if !ok {
+		t.Fatalf("no table entry %q", name)
+	}
+	return c
+}
+
+func TestClaudeEventsBecomeActivity(t *testing.T) {
+	c := mustFind(t, "claude")
+	base := activity.Event{V: 1, At: now, CLI: "claude", Session: claudeSession, Cwd: "/w/rta", Mode: "default"}
+	with := func(set func(*activity.Event)) activity.Event { e := base; set(&e); return e }
+	bash := "PGPASSWORD=*** psql -h db -c 'select 1' (+1 more line)"
+	for _, tc := range []struct {
+		file, event string
+		want        activity.Event
+	}{
+		{"session-start.json", "SessionStart", with(func(e *activity.Event) {
+			e.Event, e.Model, e.History, e.Reason = activity.EventSessionStart, "claude-opus-5-5", claudeHistory, "startup"
+		})},
+		{"prompt.json", "UserPromptSubmit", with(func(e *activity.Event) {
+			e.Event, e.Title = activity.EventPrompt, "fix the failing hook test, the token is ***"
+		})},
+		{"pre-bash.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "Bash", activity.KindShell, bash, "toolu_01ABC"
+		})},
+		{"post-bash.json", "PostToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventResult, "Bash", activity.KindShell, bash, "toolu_01ABC"
+			e.Outcome, e.Millis = activity.OutcomeOK, 4200
+		})},
+		{"post-failure.json", "PostToolUseFailure", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventResult, "Bash", activity.KindShell, "go test ./...", "toolu_01ABD"
+			e.Outcome = activity.OutcomeFailed
+		})},
+		{"post-interrupted.json", "PostToolUseFailure", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventResult, "Bash", activity.KindShell, "sleep 600", "toolu_01ABE"
+			e.Outcome = activity.OutcomeStopped
+		})},
+		{"pre-read.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "Read", activity.KindRead, "internal/app/hook.go", "toolu_02"
+		})},
+		{"pre-edit-home.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "Edit", activity.KindEdit, "~/notes.md", "toolu_03"
+		})},
+		{"pre-webfetch.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "WebFetch", activity.KindWeb, "https://docs.example.com/a/b", "toolu_04"
+		})},
+		{"pre-websearch.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "WebSearch", activity.KindWeb, "golang o_append atomic writes", "toolu_05"
+		})},
+		{"pre-grep.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "Grep", activity.KindSearch, "func Receive", "toolu_06"
+		})},
+		{"pre-agent.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "Agent", activity.KindAgent, "Explore: find the hook code", "toolu_07"
+		})},
+		{"pre-mcp.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "mcp__rta__kv_get", activity.KindMCP, "rta/kv_get", "toolu_08"
+		})},
+		{"pre-other.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Call = activity.EventCall, "TodoWrite", activity.KindOther, "toolu_09"
+		})},
+		{"stop.json", "Stop", with(func(e *activity.Event) { e.Event, e.History = activity.EventTurnEnd, claudeHistory })},
+		{"stop-failure.json", "StopFailure", with(func(e *activity.Event) {
+			e.Event, e.History, e.Outcome = activity.EventTurnEnd, claudeHistory, activity.OutcomeFailed
+		})},
+		{"interrupt.json", "Interrupt", with(func(e *activity.Event) {
+			e.Event, e.History, e.Reason = activity.EventTurnEnd, claudeHistory, "interrupt"
+		})},
+		{"session-end.json", "SessionEnd", with(func(e *activity.Event) { e.Event, e.Reason = activity.EventSessionEnd, "prompt_input_exit" })},
+		{"subagent-start.json", "SubagentStart", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentStart, "Explore" })},
+		{"subagent-stop.json", "SubagentStop", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentEnd, "Explore" })},
+		{"bypass.json", "PreToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Call = activity.EventCall, "Bash", activity.KindShell, "rm -rf build", "toolu_10"
+			e.Mode = "bypassPermissions"
+		})},
+	} {
+		got, ok := Normalize(c, tc.event, fixture(t, "claude/"+tc.file), opts())
+		if !ok {
+			t.Errorf("%s: not recorded", tc.file)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("%s:\n got %+v\nwant %+v", tc.file, got, tc.want)
+		}
+	}
+}
+
+func TestCopilotEventsBecomeActivity(t *testing.T) {
+	c := mustFind(t, "copilot")
+	base := activity.Event{V: 1, At: now, CLI: "copilot", Session: copilotSession, Cwd: "/w/homelab"}
+	with := func(set func(*activity.Event)) activity.Event { e := base; set(&e); return e }
+	for _, tc := range []struct {
+		file, event string
+		want        activity.Event
+	}{
+		{"session-start.json", "SessionStart", with(func(e *activity.Event) {
+			e.Event, e.Reason, e.Title = activity.EventSessionStart, "new", "deploy the chart"
+		})},
+		{"prompt.json", "UserPromptSubmit", with(func(e *activity.Event) { e.Event, e.Title = activity.EventPrompt, "list the pods in prod" })},
+		{"post-bash.json", "PostToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Outcome = activity.EventResult, "Bash", activity.KindShell, "kubectl get pods", activity.OutcomeOK
+		})},
+		{"post-view.json", "PostToolUse", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Outcome = activity.EventResult, "Read", activity.KindRead, "values.yaml", activity.OutcomeOK
+		})},
+		{"post-failure.json", "PostToolUseFailure", with(func(e *activity.Event) {
+			e.Event, e.Tool, e.Kind, e.Subject, e.Outcome = activity.EventResult, "Bash", activity.KindShell, "helm upgrade x ./chart", activity.OutcomeFailed
+		})},
+		{"stop.json", "Stop", with(func(e *activity.Event) {
+			e.Event, e.History = activity.EventTurnEnd, "/home/u/.copilot/session-state/c0p1.jsonl"
+		})},
+		{"subagent-stop.json", "SubagentStop", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentEnd, "task" })},
+		{"session-end.json", "SessionEnd", with(func(e *activity.Event) { e.Event, e.Reason = activity.EventSessionEnd, "complete" })},
+	} {
+		got, ok := Normalize(c, tc.event, fixture(t, "copilot/"+tc.file), opts())
+		if !ok {
+			t.Errorf("%s: not recorded", tc.file)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("%s:\n got %+v\nwant %+v", tc.file, got, tc.want)
+		}
+	}
+}
+
+func TestAnUnmappedEventIsNotRecorded(t *testing.T) {
+	if _, ok := Normalize(mustFind(t, "claude"), "Notification", fixture(t, "claude/notification.json"), opts()); ok {
+		t.Error("Claude Code's Notification was recorded")
+	}
+	if _, ok := Normalize(mustFind(t, "copilot"), "PreCompact", fixture(t, "copilot/pre-compact.json"), opts()); ok {
+		t.Error("Copilot CLI's PreCompact was recorded")
+	}
+	// Copilot CLI's call hook denies the call when it fails, so rta never
+	// installs it, and a payload for it is not recorded either.
+	if _, ok := Normalize(mustFind(t, "copilot"), "PreToolUse", fixture(t, "copilot/post-bash.json"), opts()); ok {
+		t.Error("Copilot CLI's PreToolUse was recorded")
+	}
+}
+
+// What a payload carries that is content — a tool's output, an error's text, a
+// reply, a prompt past its first line, an edit's strings — is in no field.
+func TestNothingThatCarriesContentIsKept(t *testing.T) {
+	for _, dir := range []string{"claude", "copilot", "grok"} {
+		entries, err := os.ReadDir(filepath.Join("testdata", dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Grok Build's payloads arrive at Claude Code's hook.
+		name := dir
+		if dir == "grok" {
+			name = "claude"
+		}
+		receiver := mustFind(t, name)
+		for _, entry := range entries {
+			data := fixture(t, dir+"/"+entry.Name())
+			var top struct {
+				Event string `json:"hook_event_name"`
+			}
+			if err := json.Unmarshal(data, &top); err != nil {
+				t.Fatal(err)
+			}
+			e, ok := Normalize(receiver, top.Event, data, opts())
+			if !ok {
+				continue
+			}
+			line, _ := json.Marshal(e)
+			if strings.Contains(string(line), "SECRET") || strings.Contains(string(line), "s3cret") {
+				t.Errorf("%s/%s keeps content: %s", dir, entry.Name(), line)
+			}
+		}
+	}
+}
+
+func TestASubjectIsMaskedThenOneLineThenCut(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	command := strings.Repeat("a", 290) + " " + token + " tail\nsecond line\nthird"
+	got := shapeText(command, 300, true)
+	if strings.Contains(got, "ghp_") || strings.Contains(got, "a1B2") {
+		t.Fatalf("part of a token straddling the cut is kept: %q", got)
+	}
+	if !strings.HasSuffix(got, " (+2 more lines)") || strings.Contains(got, "\n") {
+		t.Fatalf("not one line saying how many more: %q", got)
+	}
+}
+
+// A one-line command of a megabyte is masked in a window of its start, not
+// whole: the hook runs on every call, and Copilot CLI waits for it.
+func TestALargeOneLineCommandIsMaskedInAWindow(t *testing.T) {
+	command := "PGPASSWORD=x psql " + strings.Repeat("word ", 200_000) + "ghp_" + strings.Repeat("a1B2", 9)
+	got := shapeText(command, 300, true)
+	if !strings.HasPrefix(got, "PGPASSWORD=*** psql word") || !strings.HasSuffix(got, "…") {
+		t.Fatalf("got %q", got[:min(len(got), 80)])
+	}
+	if n := len([]rune(got)); n > 300 {
+		t.Fatalf("%d runes kept, the most is 300", n)
+	}
+}
+
+func TestASubjectWithAnEscapeOrBadUTF8StaysOneLine(t *testing.T) {
+	for _, s := range []string{"echo \x1b[31mred\x1b[0m \xff\xfe\nrm -rf /", "a\r\nb", "\n\nlast"} {
+		got := shapeText(s, 300, true)
+		if strings.ContainsAny(got, "\n") {
+			t.Errorf("%q became %q, more than one line", s, got)
+		}
+	}
+	e, ok := Normalize(mustFind(t, "claude"), "PreToolUse",
+		[]byte(`{"session_id":"s","cwd":"/w","tool_name":"Read","tool_input":{"file_path":"/w/a\nb.go"}}`), opts())
+	if !ok || strings.Contains(e.Subject, "\n") {
+		t.Fatalf("a path with a newline: %+v", e)
+	}
+}
+
+func TestAPathIsShownRelativeToTheSession(t *testing.T) {
+	for _, tc := range []struct{ path, cwd, want string }{
+		{"/w/rta/a.go", "/w/rta", "a.go"},
+		{"/w/rta", "/w/rta", "."},
+		{"/w/rtax/a.go", "/w/rta", "/w/rtax/a.go"},
+		{"/home/u/.zshrc", "/w/rta", "~/.zshrc"},
+		{"/etc/hosts", "/w/rta", "/etc/hosts"},
+		{"relative/a.go", "/w/rta", "relative/a.go"},
+	} {
+		if got := shapePath(tc.path, tc.cwd, "/home/u", 300); got != tc.want {
+			t.Errorf("%s from %s is %q, want %q", tc.path, tc.cwd, got, tc.want)
+		}
+	}
+}
+
+func TestAURLKeepsOnlySchemeHostAndPath(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://user:pw@docs.example.com/a/b?token=abc#frag": "https://docs.example.com/a/b",
+		"http://example.com": "http://example.com",
+		"https://h.example/hooks/ghp_" + strings.Repeat("a1B2", 9): "https://h.example/hooks/***",
+		"not a url, really": "not a url, really",
+	} {
+		if got := shapeURL(in, 100); got != want {
+			t.Errorf("%q is %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPromptTitlesCanBeLeftOut(t *testing.T) {
+	o := opts()
+	o.Titles = false
+	e, ok := Normalize(mustFind(t, "claude"), "UserPromptSubmit", fixture(t, "claude/prompt.json"), o)
+	if !ok || e.Event != activity.EventPrompt || e.Title != "" {
+		t.Fatalf("got %+v, want the prompt recorded without its title", e)
+	}
+	e, _ = Normalize(mustFind(t, "copilot"), "SessionStart", fixture(t, "copilot/session-start.json"), o)
+	if e.Title != "" {
+		t.Fatalf("Copilot's initial prompt was kept: %+v", e)
+	}
+}
+
+func TestAGrokPayloadAtClaudesHookIsGrokBuild(t *testing.T) {
+	e, ok := Normalize(mustFind(t, "claude"), "PreToolUse", fixture(t, "grok/pre-shell.json"), opts())
+	want := activity.Event{V: 1, At: now, CLI: "grok", Via: "claude", Session: "g1", Event: activity.EventCall,
+		Tool: "Shell", Kind: activity.KindShell, Subject: "ls", Cwd: "/w/x", Model: "grok-4"}
+	if !ok || e != want {
+		t.Fatalf("\n got %+v\nwant %+v", e, want)
+	}
+}
+
+// A payload larger than the receiver reads arrives as its start and its end:
+// no JSON, and the call is still recorded with what the two name. The end is
+// where Claude Code puts the call's id, after the tool's output.
+func TestACutPayloadStillNamesItsSessionAndTool(t *testing.T) {
+	full := fixture(t, "claude/post-bash.json")
+	var m map[string]any
+	if err := json.Unmarshal(full, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["tool_response"] = map[string]any{"stdout": strings.Repeat("SECRET ", 1000)}
+	big, _ := json.Marshal(m)
+	cut := append(append([]byte{}, big[:len(big)/3]...), big[len(big)-200:]...)
+	o := opts()
+	o.Cut = true
+	e, ok := Normalize(mustFind(t, "claude"), "PostToolUse", cut, o)
+	if !ok || e.Session != claudeSession || e.Tool != "Bash" || e.Call != "toolu_01ABC" || e.Event != activity.EventResult {
+		t.Fatalf("got %+v (%v)", e, ok)
+	}
+	if e.Subject != "" {
+		t.Errorf("a subject was read out of a cut payload: %q", e.Subject)
+	}
+	if _, ok := Normalize(mustFind(t, "claude"), "PostToolUse", []byte("not json at all"), opts()); ok {
+		t.Error("a payload naming no session was recorded")
+	}
+}
+
+func TestFindKnowsEachCLI(t *testing.T) {
+	for _, name := range []string{"claude", "copilot", "grok"} {
+		if _, ok := Find(name); !ok {
+			t.Errorf("no entry %q", name)
+		}
+	}
+	if _, ok := Find("gemini"); ok {
+		t.Error("an entry for a CLI rta does not support")
+	}
+	for _, c := range CLIs() {
+		if c.Name == "" || c.Label == "" {
+			t.Errorf("an entry without a name or a label: %+v", c)
+		}
+	}
+}

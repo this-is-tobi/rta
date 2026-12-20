@@ -1,0 +1,7 @@
+{
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "c0p1-aaaa-bbbb",
+  "timestamp": "2026-12-20T10:00:00.000Z",
+  "cwd": "/w/homelab",
+  "prompt": "list the pods in prod"
+}

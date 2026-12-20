@@ -1,0 +1,15 @@
+{
+  "conversation_id": "g1",
+  "generation_id": "x",
+  "model": "grok-4",
+  "hook_event_name": "PreToolUse",
+  "cursor_version": "3.1.0",
+  "workspace_roots": [
+    "/w/x"
+  ],
+  "tool_name": "Shell",
+  "tool_input": {
+    "command": "ls"
+  },
+  "cwd": "/w/x"
+}

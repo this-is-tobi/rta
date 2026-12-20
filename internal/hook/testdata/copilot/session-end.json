@@ -1,0 +1,7 @@
+{
+  "hook_event_name": "SessionEnd",
+  "session_id": "c0p1-aaaa-bbbb",
+  "timestamp": "2026-12-20T10:00:00.000Z",
+  "cwd": "/w/homelab",
+  "reason": "complete"
+}
