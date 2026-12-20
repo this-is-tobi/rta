@@ -382,7 +382,7 @@
         },
         "hooks": {
           "additionalProperties": false,
-          "description": "How much rta keeps of what the AI CLIs report to their hooks. The oldest day goes first. Ignored in a working-directory .rta.yaml.",
+          "description": "How much rta keeps of what the AI CLIs report to the hooks `rta hook install` puts into them. The oldest day goes first. Ignored in a working-directory .rta.yaml.",
           "properties": {
             "keep": {
               "description": "How long a day of the record is kept (14d, 90d; from 1d to 3650d). Left out, 30 days.",

@@ -153,7 +153,7 @@ func TestAnInputInBackticksIsSpelledAsItsFlagOnTheCommandLine(t *testing.T) {
 // neither flag; it still accepts them, as every command does.
 func TestACommandThatOnlyReadsListsNeitherDryRunNorYes(t *testing.T) {
 	root := helpTree(t)
-	for _, path := range []string{"rta config get", "rta config path", "rta config check", "rta config show"} {
+	for _, path := range []string{"rta config get", "rta config path", "rta config check", "rta config show", "rta hook status"} {
 		cmd := commandAt(root, path)
 		if cmd == nil {
 			t.Fatalf("no command %q", path)

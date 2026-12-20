@@ -58,6 +58,9 @@ type CLI struct {
 	// Marks are top-level payload keys only this CLI sends: a payload carrying
 	// one arrived at another CLI's hook and is recorded as this CLI's.
 	Marks []string
+	// Install is how `rta hook install` puts hooks into the CLI; nil for one rta
+	// only hears through another's.
+	Install *Install
 }
 
 // Rule is what one of a CLI's events becomes.
@@ -143,6 +146,13 @@ var table = sync.OnceValue(func() []CLI {
 				"compact": "compacted", "fork": "forked"},
 			Ends: map[string]string{"prompt_input_exit": "exited", "clear": "/clear", "resume": "/resume",
 				"logout": "logged out", "other": ""},
+			Install: &Install{
+				Kind:   "plugin",
+				Writes: "a Claude Code plugin that rta owns; settings.json is not touched",
+				Never:  "blocks, changes or delays a call: every hook but the session's end runs in the background",
+				Takes:  "new sessions report from now on, and a running one after /reload-plugins",
+				Render: renderClaude,
+			},
 		},
 		{
 			// The PascalCase event names, which select Copilot CLI's
@@ -171,6 +181,22 @@ var table = sync.OnceValue(func() []CLI {
 			// "new", "complete" and "error" are words already.
 			Starts: map[string]string{"startup": "new", "resume": "resumed"},
 			Ends:   map[string]string{"user_exit": "exited", "abort": "aborted", "timeout": "timed out"},
+			Install: &Install{
+				Kind: "drop-in",
+				// config.json held a person's hooks once and settings.json holds
+				// them now; neither is written.
+				Writes: "a hooks file rta owns, beside any of yours; config.json and settings.json are not touched",
+				Never:  "blocks or changes a call: it hears of each one after it ran",
+				Takes:  "new sessions report from now on",
+				// 0.0.414 reads hooks from a repository's .github/hooks, from its
+				// session and from its plugins, and from nothing under
+				// COPILOT_HOME: installed there, the file is never read. 1.0.115
+				// is the first release whose changelog names the user hooks
+				// directory; the one that brought it is not known, and 1.0.115 is
+				// a version a person can be told and be right.
+				Needs:  "Copilot CLI 1.0.115 or later",
+				Render: renderCopilot,
+			},
 		},
 		{
 			// Not installed: Grok Build (formerly Cursor) runs Claude Code's hooks

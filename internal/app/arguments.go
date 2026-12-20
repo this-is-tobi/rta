@@ -148,6 +148,10 @@ func documentArguments(root *cobra.Command) {
 		"rta explain": {{"capability", "capability ID to print in full, e.g. sys.cpu — omit to list every one, or give a plugin (sys) to list its own"}},
 		"rta mcp install": {{"client",
 			"MCP client to register rta in: " + strings.Join(clients, ", ")}},
+		"rta hook install": {{"cli...",
+			"AI CLI to put rta's hooks into: " + strings.Join(cliNames(installableCLIs()), ", ") +
+				" — omit for every one found here"}},
+		"rta hook uninstall": {{"cli...", "AI CLI to take rta's hooks out of — omit for every one"}},
 		"rta plugin access add": {
 			{"name", "plugin to give access to"},
 			{"location...", "credential locations it may read, from the ones that plugin declares — " +
