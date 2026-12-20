@@ -39,12 +39,13 @@ const codeHookNotFound = "core.hook.not_found"
 func newHookCommand(opts *globalOpts) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook",
-		Short: "Hear what your AI CLIs do: put rta's hooks into them, and see they report",
+		Short: "Hear what your AI CLIs do: put rta's hooks into them, see that they report, or take them out",
 		Long: "rta keeps a record, on this machine, of what the AI CLIs you already use " +
 			"report through their hooks: each session, prompt and tool call, and how it ended, " +
 			"secrets masked. `rta hook install` puts rta's hooks into the CLIs found here, " +
 			"writing only files of its own; `rta hook status` says which report and when each " +
-			"was last heard; `rta hook uninstall` takes them out again.\n\n" +
+			"was last heard; `rta hook uninstall` takes them out again. `rta agent session list` " +
+			"shows the sessions they reported.\n\n" +
 			"A hook runs inside the CLI and is the CLI's to run: it never blocks, changes or " +
 			"delays a call, and what it records is what the CLI said.",
 		RunE: groupRunE,

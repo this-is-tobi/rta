@@ -112,6 +112,7 @@ Which makes "ship the record somewhere durable" a cron line rather than a featur
 
 - [Grants](./30-grants.md) — what the record is a record of
 - [Team policy](./50-team-policy.md) — bounds nobody on the team can raise
+- [What your AI CLIs did](./42-what-your-ai-clis-did.md) — what an agent did without asking rta, as its CLI's own hooks reported it: kept beside this record, never sealed like it
 
 ## Next
 

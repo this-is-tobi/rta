@@ -376,7 +376,8 @@ func TestEveryFlagOfTheSetUpAndBoundaryCommandsIsNamedInTheDocs(t *testing.T) {
 	}
 	roots := map[string]bool{
 		"agent": true, "grant": true, "lock": true, "mcp": true, "operator": true, "policy": true,
-		"config": true, "dashboard": true, "doctor": true, "init": true, "plugin": true, "profile": true, "use": true,
+		"config": true, "dashboard": true, "doctor": true, "hook": true, "init": true, "plugin": true, "profile": true,
+		"use": true,
 	}
 	checked := 0
 	for path, cmd := range rtaCommandTree(t) {
