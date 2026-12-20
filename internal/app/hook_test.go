@@ -22,6 +22,7 @@ import (
 // home variables. Every run of one test shares it.
 func hookMachine(t *testing.T, onPath ...string) (home, dataDir string) {
 	t.Helper()
+	dataDir, _ = isolate(t)
 	home = t.TempDir()
 	bin := t.TempDir()
 	for _, name := range onPath {
@@ -31,11 +32,7 @@ func hookMachine(t *testing.T, onPath ...string) (home, dataDir string) {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin)
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	t.Setenv("COPILOT_HOME", "")
-	t.Setenv("CODEX_HOME", "")
 	t.Setenv("RTA_OUTPUT", "")
-	dataDir, _ = isolate(t)
 	saved := confirmTerminal
 	t.Cleanup(func() { confirmTerminal = saved })
 	confirmTerminal = func() bool { return false }

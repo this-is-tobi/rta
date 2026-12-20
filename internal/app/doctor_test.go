@@ -67,7 +67,20 @@ func isolate(t *testing.T) (dataDir, configDir string) {
 	t.Setenv("RTA_CONFIG", filepath.Join(configDir, "config.yaml"))
 	t.Setenv("RTA_KV_IDENTITY", "")
 	t.Setenv("RTA_KV_PASSPHRASE", "")
+	noHostCLIs(t)
 	return dataDir, configDir
+}
+
+// noHostCLIs gives a test a home of its own, with none of the AI CLIs' home
+// variables set: the doctor reads every CLI rta puts hooks into, and a report
+// built from the developer's own ~/.claude or ~/.codex would pass or fail on
+// what that laptop has installed. A test that wants a CLI there puts one in.
+func noHostCLIs(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	for _, v := range []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
+		t.Setenv(v, "")
+	}
 }
 
 // report returns doctor's rows keyed by check name.
