@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.70.0](https://github.com/this-is-tobi/rta/compare/v0.69.0...v0.70.0) (2026-12-20)
+
+
+### Features
+
+* **activity:** a local record of what the ai clis report, by day, with retention ([23e1538](https://github.com/this-is-tobi/rta/commit/23e1538baf6f3324cd8b531836a583e01f5cf1cf))
+* **agent:** a narrow session list keeps the column that warns of a session in it ([c36d105](https://github.com/this-is-tobi/rta/commit/c36d1055c9d309bc0a7fd1cf9a482fb807eba6e6))
+* **agent:** a session's page shows its calls to rta as rta's sealed record has them ([28d3539](https://github.com/this-is-tobi/rta/commit/28d35395e35372028b20b2b8c5c17967aa2ff3d7))
+* **agentlog:** read the calls of a window of the record, without their arguments ([d25df75](https://github.com/this-is-tobi/rta/commit/d25df75ff60d016b2e83c88d1919900c8913e1cf))
+* **agent:** the overview names a session that reached outward after untrusted input and a secret ([de2d619](https://github.com/this-is-tobi/rta/commit/de2d619358882a6fba2c6d325d83344b8782cd39))
+* **agent:** the session list and page say what each session touched, and in what order ([47b7124](https://github.com/this-is-tobi/rta/commit/47b71245c78e0ed9259d26a0fd16b16dc31c8878))
+* **agent:** the session list names a cli by a short name where it has one ([41910b8](https://github.com/this-is-tobi/rta/commit/41910b8547f1cdf6a121badf677fa9dfeec11033))
+* **agent:** the sessions your ai clis ran, one session's timeline, and the overview's rows ([8b0836a](https://github.com/this-is-tobi/rta/commit/8b0836a9960ad9dcee9f1b8d301c89a91d448ec9))
+* **config:** hooks.keep and hooks.max_mb say how much of the cli record is kept ([76c5397](https://github.com/this-is-tobi/rta/commit/76c5397a82f3f5b8b0237dc0877418dddab229e7))
+* **hook:** hear antigravity: its prompt once a turn, its subagents under their root ([0454b9d](https://github.com/this-is-tobi/rta/commit/0454b9d114e769a93efb016a3cf35162be56d57c))
+* **hook:** hear codex: a call that only ended, and the files a patch names ([f5dfde8](https://github.com/this-is-tobi/rta/commit/f5dfde8edeef0d3bda1d8b5303bcb2ff25beef56))
+* **hook:** install into codex and antigravity; a hooks file of yours is read, never written ([13794d1](https://github.com/this-is-tobi/rta/commit/13794d1c6a353809026942b72ab35e9a979296d5))
+* **hook:** nested and alternative payload keys, a failure field, subagents under their root ([ca555e2](https://github.com/this-is-tobi/rta/commit/ca555e259f5f1416833961e5f311e72ff154f390))
+* **hook:** rta hook install, uninstall and status, writing only files rta owns ([dada65f](https://github.com/this-is-tobi/rta/commit/dada65fa2e4abea8a28404162f236887286d8c65))
+* **hook:** say when an AI CLI ran and its hooks did not report it ([916bad4](https://github.com/this-is-tobi/rta/commit/916bad45c06791277ebd427ea8508c589c81ed8e))
+* **hook:** tell what a recorded call touched: untrusted input, a secret, a reach outward ([993e32f](https://github.com/this-is-tobi/rta/commit/993e32fb42af2b96f11bc23696dab5580d22a85a))
+* **hook:** the claude code and copilot cli entries, and what each event becomes ([3ce98fe](https://github.com/this-is-tobi/rta/commit/3ce98fe6ebce99577db454854a44d02de28f9cfb))
+* **hook:** the receiver the clis run, dispatched before the registry and plugins ([97faf99](https://github.com/this-is-tobi/rta/commit/97faf999f08a3f8bbde75111f66b72e152975cbf))
+* **textclean:** mask the secrets a command line or a sentence carries ([1f5c9f1](https://github.com/this-is-tobi/rta/commit/1f5c9f15ed2f680cbd02a40050126235a1b1e230))
+
+
+### Bug Fixes
+
+* **agent:** a session list's did ends in an ellipsis when it leaves a kind out ([d132050](https://github.com/this-is-tobi/rta/commit/d132050494e515f31b69eda26153a0c49840ad68))
+* **theme:** a call the person stopped is drawn muted, not plain beside ok and failed ([07de058](https://github.com/this-is-tobi/rta/commit/07de0586885ddb6a7194ebfefc05d35ca8fba936))
+* **theme:** an edited hook and one that records elsewhere are drawn amber, as outdated is ([dd341b8](https://github.com/this-is-tobi/rta/commit/dd341b8f29a6f1c2b720a98db2dac91c7247a206))
+* **yamlguard:** a document that crashes the yaml decoder is a refused file, not a crash ([c861467](https://github.com/this-is-tobi/rta/commit/c861467650e0e4985976e4f7c20f94881969661e))
+
+
+### Code Refactoring
+
+* **hook:** one reading of each cli's hooks, shared by status, the doctor and the tile ([81b616e](https://github.com/this-is-tobi/rta/commit/81b616e48b636b2ccc31b8cd64840c8889203467))
+
+
+### Dependencies
+
+* **deps:** update go modules ([af99cb3](https://github.com/this-is-tobi/rta/commit/af99cb33b69a506018aebf3bad4866d3d3578211))
+* **make:** fuzzing spends its time fuzzing, not minimizing each new input ([fe18d85](https://github.com/this-is-tobi/rta/commit/fe18d85e4c0920503bede064948c3476c3c6c222))
+
 ## [0.69.0](https://github.com/this-is-tobi/rta/compare/v0.68.0...v0.69.0) (2026-12-19)
 
 
