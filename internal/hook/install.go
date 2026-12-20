@@ -46,6 +46,9 @@ type Install struct {
 	// install run with --yes shows no plan, and one run again because nothing
 	// reported finds the files already there.
 	Needs string
+	// Unheard is what to look at when the CLI ran and these hooks did not
+	// report it.
+	Unheard Unheard
 	// Render is the files for p, by path under the CLI's home, in the order they
 	// are written. The paths do not depend on p. For a Shared CLI it is one
 	// file, the CLI's hooks file.

@@ -37,6 +37,9 @@ type CLI struct {
 	// Antigravity's. When there are any, one of them present says the CLI is
 	// here, and HomeDir alone does not.
 	Signs []string
+	// Sessions are where the CLI writes its sessions as they run, which say
+	// when it was last used (LastUsed).
+	Sessions []SessionDir
 	// Events maps the CLI's own event names to what rta records; an event not
 	// here is neither installed nor recorded.
 	Events map[string]Rule
@@ -152,6 +155,8 @@ var table = sync.OnceValue(func() []CLI {
 	return []CLI{
 		{
 			Name: "claude", Label: "Claude Code", Bin: "claude", HomeEnv: "CLAUDE_CONFIG_DIR", HomeDir: ".claude",
+			// projects/<the folder it ran in, spelled as a name>/<session>.jsonl
+			Sessions: []SessionDir{{Path: "projects", Depth: 2}},
 			Events: map[string]Rule{
 				"SessionStart":       {Event: activity.EventSessionStart},
 				"UserPromptSubmit":   {Event: activity.EventPrompt},
@@ -176,6 +181,9 @@ var table = sync.OnceValue(func() []CLI {
 				Writes: "a Claude Code plugin that rta owns; settings.json is not touched",
 				Never:  "blocks, changes or delays a call: every hook but the session's end runs in the background",
 				Takes:  "new sessions report from now on, and a running one after /reload-plugins",
+				Unheard: Unheard{Next: "/reload-plugins in the session",
+					Hint: "a session started before the install reports once /reload-plugins runs in it, " +
+						"and `claude plugin list` shows rta-hooks@skills-dir, which has to be enabled"},
 				Render: renderClaude,
 			},
 		},
@@ -190,6 +198,10 @@ var table = sync.OnceValue(func() []CLI {
 			// so a call and its result could not be paired: the result alone is
 			// the call, with how it ended.
 			Name: "copilot", Label: "GitHub Copilot CLI", Bin: "copilot", HomeEnv: "COPILOT_HOME", HomeDir: ".copilot",
+			// session-state/<session>/events.jsonl from 1.0, and before it
+			// session-state/<session>.jsonl, which an older release writes
+			// still: the one that ignores rta's file.
+			Sessions: []SessionDir{{Path: "session-state", Depth: 1, File: "events.jsonl"}, {Path: "session-state", Depth: 1}},
 			Events: map[string]Rule{
 				"SessionStart":       {Event: activity.EventSessionStart},
 				"UserPromptSubmit":   {Event: activity.EventPrompt},
@@ -219,7 +231,10 @@ var table = sync.OnceValue(func() []CLI {
 				// is the first release whose changelog names the user hooks
 				// directory; the one that brought it is not known, and 1.0.115 is
 				// a version a person can be told and be right.
-				Needs:  "Copilot CLI 1.0.115 or later",
+				Needs: "Copilot CLI 1.0.115 or later",
+				Unheard: Unheard{Next: "copilot version: 1.0.115 or later",
+					Hint: "Copilot CLI reads this hooks file from 1.0.115 on, and an older one ignores it without a word: " +
+						"`copilot version` says which one runs here"},
 				Render: renderCopilot,
 			},
 		},
@@ -234,6 +249,8 @@ var table = sync.OnceValue(func() []CLI {
 			// tells them apart is the tool's output, which is content: a
 			// result is OutcomeEnded, never ok.
 			Name: "codex", Label: "Codex", Bin: "codex", HomeEnv: "CODEX_HOME", HomeDir: ".codex",
+			// sessions/<year>/<month>/<day>/rollout-<time>-<session>.jsonl
+			Sessions: []SessionDir{{Path: "sessions", Depth: 4}},
 			Events: map[string]Rule{
 				"SessionStart":     {Event: activity.EventSessionStart},
 				"UserPromptSubmit": {Event: activity.EventPrompt},
@@ -257,8 +274,11 @@ var table = sync.OnceValue(func() []CLI {
 				// settings besides; it is not read, and not written.
 				Writes: "Codex's hooks file, which is not there yet: rta's until you add hooks of your own to it; " +
 					"config.toml is not touched",
-				Never:  "blocks, changes or delays a call: every hook but the session's end runs in the background",
-				Takes:  "trust them in /hooks (Settings > Hooks in the app): Codex runs a new or changed hook once it is trusted",
+				Never: "blocks, changes or delays a call: every hook but the session's end runs in the background",
+				Takes: "trust them in /hooks (Settings > Hooks in the app): Codex runs a new or changed hook once it is trusted",
+				Unheard: Unheard{Next: "trust rta's hooks in /hooks",
+					Hint: "Codex runs a new or changed hook only once it is trusted: " +
+						"open /hooks (Settings > Hooks in the app) and trust rta's"},
 				Render: renderCodex,
 				Shared: &Shared{
 					Merge:    `add each event's group under "hooks" to the same event in yours, then trust them in /hooks`,
@@ -280,6 +300,13 @@ var table = sync.OnceValue(func() []CLI {
 			// read only up to it.
 			Name: "antigravity", Label: "Antigravity", Bin: "agy", HomeDir: ".gemini",
 			Signs: []string{"antigravity-cli", "antigravity", "antigravity-ide"},
+			// <app>/brain/<conversation>/ holds what the agent made as well as
+			// its transcript, which is the one file it writes as it runs.
+			Sessions: []SessionDir{
+				{Path: "antigravity-cli/brain", Depth: 1, File: ".system_generated/logs/transcript.jsonl"},
+				{Path: "antigravity/brain", Depth: 1, File: ".system_generated/logs/transcript.jsonl"},
+				{Path: "antigravity-ide/brain", Depth: 1, File: ".system_generated/logs/transcript.jsonl"},
+			},
 			Events: map[string]Rule{
 				"SessionStart":  {Event: activity.EventSessionStart},
 				"PreInvocation": {Event: activity.EventPrompt, Reason: activity.ReasonEachCall},
@@ -299,8 +326,11 @@ var table = sync.OnceValue(func() []CLI {
 					"rta's until you add hooks of your own to it",
 				// Antigravity waits for every hook, so a call waits the few
 				// milliseconds the receiver takes: never "delays" here.
-				Never:  "blocks or changes a call: each hook answers that it has no opinion, within a second at most",
-				Takes:  "new conversations report from now on; /hooks in the CLI lists the hooks it loaded",
+				Never: "blocks or changes a call: each hook answers that it has no opinion, within a second at most",
+				Takes: "new conversations report from now on; /hooks in the CLI lists the hooks it loaded",
+				Unheard: Unheard{Next: "/hooks in agy",
+					Hint: "/hooks in Antigravity's CLI, or … > Customizations > Hooks in its IDE, lists the hooks it loaded: " +
+						"rta's should be among them, and on"},
 				Render: renderAntigravity,
 				Shared: &Shared{
 					Merge:    `add its "rta" hook to yours, beside your own`,

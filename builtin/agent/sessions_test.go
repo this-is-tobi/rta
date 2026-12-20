@@ -653,3 +653,67 @@ func TestOverviewHooksRowNeverSaysToDeleteYourHooksFile(t *testing.T) {
 		t.Errorf("the person's hooks file changed (%v)", err)
 	}
 }
+
+// Hooks that are what rta wrote, in a CLI used since, that did not report it:
+// the page that should show its sessions shows none, and says why to look in
+// the CLI — in a word on the tile.
+func TestOverviewHooksRowSaysACLIThatRanUnheard(t *testing.T) {
+	isolate(t)
+	home := os.Getenv("HOME")
+	t.Setenv("PATH", t.TempDir())
+	p, err := hook.HostParams(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex, _ := hook.Find("codex")
+	rec := hook.Record{Files: map[string]string{}}
+	if _, _, err := hook.Apply(codex, hook.HostEnv(), p, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.Save(p.DataDir); err != nil {
+		t.Fatal(err)
+	}
+	installed := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(home, ".codex", "hooks.json"), installed, installed); err != nil {
+		t.Fatal(err)
+	}
+	session := filepath.Join(home, ".codex/sessions/2026/12/20/rollout-2026-12-20T08-00-00-0b1c.jsonl")
+	if err := os.MkdirAll(filepath.Dir(session), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(session, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	used := time.Now().Add(-20 * time.Minute)
+	if err := os.Chtimes(session, used, used); err != nil {
+		t.Fatal(err)
+	}
+
+	kv := overviewKV(t, nil)
+	row, ok := pairOf(kv, "hooks")
+	if !ok || !strings.HasPrefix(row.Value, "warn — ") || !strings.Contains(row.Value, "Codex was used 20 minutes ago") ||
+		!strings.Contains(row.Value, "trust rta's") {
+		t.Errorf("hooks = %q (%v), want a warning that Codex ran unheard and where to look", row.Value, ok)
+	}
+	if status, _ := pairOf(kv, "status"); !strings.Contains(status.Value, "Codex ran") {
+		t.Errorf("status = %q, want it to say Codex ran unheard", status.Value)
+	}
+	c := capability(t, "agent.overview")
+	tile, err := c.Run(context.Background(), plugin.NewRequest(
+		plugin.Resolve(c, plugin.Inputs{Caller: nil}), false, false).WithSurface(plugin.SurfaceTUI))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, ok := pairOf(tile.(view.KeyValue), "hooks"); !ok || row.Value != "warn — Codex not reporting" {
+		t.Errorf("the tile's hooks = %q (%v), want the problem in a word", row.Value, ok)
+	}
+
+	// Heard since: the hooks run, and there is nothing to say.
+	e := activity.Event{V: 1, At: time.Now().Add(-19 * time.Minute), CLI: "codex", Session: "s", Event: activity.EventCall}
+	if err := activity.Append(p.DataDir, e); err != nil {
+		t.Fatal(err)
+	}
+	if row, ok := pairOf(overviewKV(t, nil), "hooks"); ok {
+		t.Errorf("heard since it was used: hooks = %q, want no row", row.Value)
+	}
+}

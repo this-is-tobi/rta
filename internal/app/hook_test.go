@@ -434,8 +434,8 @@ func TestHookUninstallNamesHooksItHasNoRecordOf(t *testing.T) {
 func TestHookInstallSaysNextOnlyWhenAHookWillReport(t *testing.T) {
 	home, _ := hookMachine(t, "claude")
 	out, _, err := hookRun(t, "hook", "install", "claude", "--yes", "--no-color")
-	if err != nil || !strings.Contains(out, "use the CLIs as you do") {
-		t.Fatalf("the first install = %q (%v), want what to do next", out, err)
+	if err != nil || !strings.Contains(out, "use the CLIs as you do") || !strings.Contains(out, "rta hook status") {
+		t.Fatalf("the first install = %q (%v), want what to do next, and how to see that each reports", out, err)
 	}
 	if err := os.WriteFile(claudeHooksFile(home), []byte(`{"hooks":{}}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -485,8 +485,9 @@ func TestHookUninstallKeepsAnEditedFile(t *testing.T) {
 	}
 }
 
-// statusRows is `rta hook status -o json`'s rows by CLI.
-func statusRows(t *testing.T) map[string][]string {
+// statusRows is `rta hook status -o json`'s rows by CLI, each cell by its
+// column's name.
+func statusRows(t *testing.T) map[string]map[string]string {
 	t.Helper()
 	out, _, err := hookRun(t, "hook", "status", "-o", "json")
 	if err != nil {
@@ -499,16 +500,22 @@ func statusRows(t *testing.T) map[string][]string {
 	if err := json.Unmarshal([]byte(out), &tbl); err != nil {
 		t.Fatalf("status -o json = %q: %v", out, err)
 	}
-	rows := map[string][]string{}
+	rows := map[string]map[string]string{}
 	for _, r := range tbl.Rows {
-		rows[r[0]] = r
+		cells := map[string]string{}
+		for i, c := range tbl.Columns {
+			if i < len(r) {
+				cells[c.Name] = r[i]
+			}
+		}
+		rows[r[0]] = cells
 	}
 	return rows
 }
 
 func TestHookStatusSaysLastHeardAndToday(t *testing.T) {
 	_, dataDir := hookMachine(t, "claude")
-	if r := statusRows(t)["Claude Code"]; len(r) < 5 || r[1] != "not installed" || !strings.Contains(r[4], "rta hook install claude") {
+	if r := statusRows(t)["Claude Code"]; r["Hook"] != "not installed" || !strings.Contains(r["Next"], "rta hook install claude") {
 		t.Errorf("before install: %q, want not installed and the command", r)
 	}
 	if _, _, err := hookRun(t, "hook", "install", "--yes"); err != nil {
@@ -529,20 +536,119 @@ func TestHookStatusSaysLastHeardAndToday(t *testing.T) {
 	}
 	rows := statusRows(t)
 	r := rows["Claude Code"]
-	heard := len(r) > 2 && (strings.HasSuffix(r[2], " ago") || r[2] == "just now")
-	if len(r) < 5 || r[1] != "installed (plugin)" || !heard || r[3] != "2" || r[4] != "—" {
+	heard := strings.HasSuffix(r["Last Heard"], " ago") || r["Last Heard"] == "just now"
+	if r["Hook"] != "installed (plugin)" || !heard || r["Today"] != "2" || r["Next"] != "—" {
 		t.Errorf("Claude Code = %q, want installed (plugin), heard a moment ago, 2 today, nothing next", r)
 	}
-	if r := rows["GitHub Copilot CLI"]; len(r) < 2 || r[1] != "not on this machine" {
-		t.Errorf("GitHub Copilot CLI = %q, want not on this machine", r)
+	if r := rows["GitHub Copilot CLI"]; r["Hook"] != "not on this machine" || r["Last Used"] != "—" {
+		t.Errorf("GitHub Copilot CLI = %q, want not on this machine, and never used", r)
 	}
 
 	// Hooks that record somewhere this rta does not read are said to.
 	elsewhere := t.TempDir()
 	t.Setenv("RTA_DATA_DIR", elsewhere)
 	r = statusRows(t)["Claude Code"]
-	if len(r) < 5 || !strings.Contains(strings.Join(r, " "), dataDir) {
+	if r["Hook"] != "records elsewhere" || !strings.Contains(r["Next"], dataDir) {
 		t.Errorf("read from another data directory: %q, want the one the hooks record to", r)
+	}
+}
+
+// sessionAt writes a session file the way a CLI does, last written at at.
+func sessionAt(t *testing.T, path string, at time.Time) {
+	t.Helper()
+	writeHookFile(t, path, "{}\n")
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// When each CLI was last used is read from its own sessions, hooks or none: a
+// CLI used an hour ago that has no hooks is the one an install is for.
+func TestHookStatusSaysWhenEachCLIWasLastUsed(t *testing.T) {
+	home, _ := hookMachine(t, "claude")
+	sessionAt(t, filepath.Join(home, ".claude/projects/-Users-me-src-app/0b1c.jsonl"), time.Now().Add(-3*time.Hour))
+	rows := statusRows(t)
+	if r := rows["Claude Code"]; r["Hook"] != "not installed" || r["Last Used"] != "3 hours ago" {
+		t.Errorf("Claude Code = %q, want not installed, used 3 hours ago", r)
+	}
+	if r := rows["Codex"]; r["Last Used"] != "—" {
+		t.Errorf("Codex = %q, want it never used", r)
+	}
+}
+
+// A CLI used since its hooks were written, and not heard since: the install
+// succeeded and the CLI did not run them, which only the CLI can change. The
+// row says where to look, and the doctor warns of it.
+func TestHookStatusSaysACLIThatRanUnheard(t *testing.T) {
+	home, dataDir := hookMachine(t, "codex")
+	if _, _, err := hookRun(t, "hook", "install", "codex", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	installed := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(codexHooksFile(home), installed, installed); err != nil {
+		t.Fatal(err)
+	}
+	session := filepath.Join(home, ".codex/sessions/2026/12/20/rollout-2026-12-20T08-00-00-0b1c.jsonl")
+	sessionAt(t, session, time.Now().Add(-20*time.Minute))
+
+	r := statusRows(t)["Codex"]
+	if r["Hook"] != "not reporting" || r["Last Used"] != "20 minutes ago" || r["Last Heard"] != "not yet" ||
+		r["Next"] != "trust rta's hooks in /hooks" {
+		t.Errorf("Codex = %q, want not reporting, used 20 minutes ago, not heard yet, and where to look", r)
+	}
+	out, _, err := hookRun(t, "hook", "status", "--no-color")
+	if err != nil || !strings.Contains(out, "Codex was used 20 minutes ago") || !strings.Contains(out, "2 days ago") ||
+		!strings.Contains(out, "trust rta's") {
+		t.Errorf("status = %q (%v), want when Codex was used, since when its hooks were not heard, and why", out, err)
+	}
+	if row := report(t)["hooks"]; row[0] != "warn" || !strings.Contains(row[1], "Codex was used") ||
+		!strings.Contains(row[1], "/hooks") {
+		t.Errorf("doctor = %v, want a warning saying Codex ran unheard and where to look", row)
+	}
+
+	// Heard since: the hooks run.
+	e := activity.Event{V: 1, At: time.Now().Add(-19 * time.Minute), CLI: "codex", Session: "s", Event: activity.EventCall}
+	if err := activity.Append(dataDir, e); err != nil {
+		t.Fatal(err)
+	}
+	if r := statusRows(t)["Codex"]; r["Hook"] != "installed (hooks file)" {
+		t.Errorf("heard since it was used: %q, want installed", r)
+	}
+	if row := report(t)["hooks"]; row[0] != "ok" || !strings.Contains(row[1], "Codex heard") {
+		t.Errorf("doctor, heard since: %v, want ok saying when Codex was heard", row)
+	}
+}
+
+// A terminal too narrow for every column keeps the table, the state and what
+// to do, and gives up the counts and the times first: a row per CLI is read
+// across, and a page of stacked records is not.
+func TestHookStatusFitsANarrowTerminalByGivingUpTheTimesFirst(t *testing.T) {
+	home, _ := hookMachine(t, "claude", "codex")
+	if _, _, err := hookRun(t, "hook", "install", "claude", "codex", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	installed := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(codexHooksFile(home), installed, installed); err != nil {
+		t.Fatal(err)
+	}
+	sessionAt(t, filepath.Join(home, ".codex/sessions/2026/12/20/rollout-a.jsonl"), time.Now().Add(-20*time.Minute))
+	t.Setenv("COLUMNS", "90")
+	out, _, err := hookRun(t, "hook", "status", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) < 2 {
+		t.Fatalf("status at 90 columns = %q", out)
+	}
+	header := lines[1]
+	for _, want := range []string{"CLI", "HOOK", "NEXT"} {
+		if !strings.Contains(header, want) {
+			t.Errorf("status at 90 columns:\n%s\nwant a table that keeps %s", out, want)
+		}
+	}
+	if strings.Contains(header, "TODAY") || !strings.Contains(out, "hidden to fit") || !strings.Contains(out, "Today") {
+		t.Errorf("status at 90 columns:\n%s\nwant Today given up first, and named", out)
 	}
 }
 
@@ -654,7 +760,7 @@ func TestHookInstallWritesCodexsHooksFileWhereThereIsNone(t *testing.T) {
 	if !strings.Contains(out, "trust them in /hooks") {
 		t.Errorf("the answer does not say Codex runs a hook once it is trusted:\n%s", out)
 	}
-	if r := statusRows(t)["Codex"]; len(r) < 2 || r[1] != "installed (hooks file)" {
+	if r := statusRows(t)["Codex"]; r["Hook"] != "installed (hooks file)" {
 		t.Errorf("status = %q, want installed (hooks file)", r)
 	}
 	out, _, err = hookRun(t, "hook", "uninstall", "codex", "--no-color")
@@ -690,7 +796,7 @@ func TestHookInstallNeverWritesYourHooksFile(t *testing.T) {
 	if got := readHookFile(t, path); got != yourCodexHooks {
 		t.Errorf("the person's hooks file was written:\n%s", got)
 	}
-	if r := statusRows(t)["Codex"]; len(r) < 5 || r[1] != "not installed" || r[2] != "—" || r[4] != "rta hook install codex" {
+	if r := statusRows(t)["Codex"]; r["Hook"] != "not installed" || r["Last Heard"] != "—" || r["Next"] != "rta hook install codex" {
 		t.Errorf("status = %q, want not installed, never heard, and the install", r)
 	}
 
@@ -703,7 +809,7 @@ func TestHookInstallNeverWritesYourHooksFile(t *testing.T) {
 	// Added by hand, as --show says.
 	merged := codexEntries(t, yourCodexHooks, func(cmd string) string { return cmd })
 	writeHookFile(t, path, merged)
-	if r := statusRows(t)["Codex"]; len(r) < 2 || r[1] != "installed (in your hooks file)" {
+	if r := statusRows(t)["Codex"]; r["Hook"] != "installed (in your hooks file)" {
 		t.Errorf("status with rta's entries added = %q, want installed in the person's hooks file", r)
 	}
 	answer, _, err = hookRun(t, "hook", "install", "codex", "--yes", "--no-color")
@@ -731,7 +837,7 @@ func TestHookStatusOfOldEntriesInYourHooksFile(t *testing.T) {
 		return "/opt/old/bin/rta hook codex " + rest
 	})
 	writeHookFile(t, path, old)
-	if r := statusRows(t)["Codex"]; len(r) < 5 || r[1] != "outdated" || r[4] != "rta hook install codex" {
+	if r := statusRows(t)["Codex"]; r["Hook"] != "outdated" || r["Next"] != "rta hook install codex" {
 		t.Errorf("status = %q, want outdated and the install", r)
 	}
 	if row := report(t)["hooks"]; row[0] != "warn" || !strings.Contains(row[1], "~/.codex/hooks.json") ||
