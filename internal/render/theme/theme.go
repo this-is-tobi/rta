@@ -804,7 +804,10 @@ func ClassifyStatus(s string) StatusKind {
 		return StatusBad
 	case strings.HasPrefix(v, "closed") || isWord(v, "info") ||
 		isWord(v, "none") || strings.HasPrefix(v, "disabled") ||
-		isWord(v, "done"):
+		isWord(v, "done") ||
+		// A call in a session's timeline that the person cut short: neither
+		// its success nor its failure, and drawn plain beside them before.
+		isWord(v, "stopped"):
 		return StatusMuted
 	default:
 		return StatusNeutral

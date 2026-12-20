@@ -95,6 +95,9 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		"sealed — 0 of 1 unseal key shares given": StatusBad,
 		"unreadable — profile prod refused":       StatusWarn,
 		"not initialized":                         StatusWarn,
+		// agent: how a call in a session's timeline ended (activity.Outcome*)
+		"failed":  StatusBad,
+		"stopped": StatusMuted,
 	}
 	for word, want := range cases {
 		if got := ClassifyStatus(word); got != want {
