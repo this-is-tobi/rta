@@ -772,7 +772,11 @@ func ClassifyStatus(s string) StatusKind {
 		// word that is neither red nor green was drawn plain before.
 		strings.HasPrefix(v, "unknown") || strings.HasPrefix(v, "terminating") ||
 		strings.HasPrefix(v, "restarting") || strings.HasPrefix(v, "expiring") ||
-		strings.HasPrefix(v, "degraded"):
+		strings.HasPrefix(v, "degraded") ||
+		// rta's hooks in an AI CLI that are not what this rta wrote: the
+		// doctor warns of each, and the hook status drew every one but
+		// "outdated" plain.
+		isWord(v, "edited") || strings.HasPrefix(v, "records elsewhere"):
 		return StatusWarn
 	case strings.HasPrefix(v, "error") || strings.HasPrefix(v, "expired") ||
 		strings.HasPrefix(v, "invalid") || strings.HasPrefix(v, "fail") ||
