@@ -237,29 +237,42 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 	// it is still going. What another column says too goes first: the calls,
 	// which Did says by kind, then the turns and the start, which Last stands
 	// near. The failures outlast them, since nothing else in a row says that a
-	// call failed — Did counts kinds, not outcomes — then what the session
-	// touched, which its page says call by call and whose one order that
-	// matters the overview warns of today, and the mode goes last, since a
-	// session run with its CLI's checks off is the row this list is most often
-	// read for.
+	// call failed — Did counts kinds, not outcomes.
+	//
+	// The mode and what a session touched are what this list is read for when
+	// they warn of a session in it — one run with its CLI's checks off, one
+	// that reached outward after untrusted input and a secret — and the least
+	// of it when they do not: a hundred columns kept "default" beside every
+	// session and hid the "rule of two" of the one that put the three
+	// together. Each outlasts the failures when it warns of a session here,
+	// and goes before them when it does not; when both warn, the mode outlasts
+	// the mark, since a mode is what the CLI said and the mark a judgement of
+	// what it reported.
 	//
 	// Touched is plain and not a status: drawn by its words, every session
 	// that read a web page would be amber.
+	mode, marked := 3, 3
+	if slices.ContainsFunc(sessions, checksOff) {
+		mode = 1
+	}
+	if slices.ContainsFunc(marks, func(m touched) bool { return m.inOrder }) {
+		marked = 1
+	}
 	columns := []view.Column{
 		{Name: "Session"},
-		{Name: "Started", Kind: view.KindTimestamp, Priority: 3},
+		{Name: "Started", Kind: view.KindTimestamp, Priority: 4},
 		{Name: "CLI"},
 		{Name: "Project"},
-		{Name: "Turns", Kind: view.KindNumber, Priority: 3},
-		{Name: "Calls", Kind: view.KindNumber, Priority: 4},
+		{Name: "Turns", Kind: view.KindNumber, Priority: 4},
+		{Name: "Calls", Kind: view.KindNumber, Priority: 5},
 		{Name: "Failed", Kind: view.KindNumber, Priority: 2},
 		{Name: "Did"},
-		{Name: "Mode", Priority: 1},
-		{Name: "Touched", Priority: 1},
+		{Name: "Mode", Priority: mode},
+		{Name: "Touched", Priority: marked},
 		{Name: "Last", Kind: view.KindTimestamp},
 	}
 	if detail {
-		columns = append(columns, view.Column{Name: "Directory", Priority: 3}, view.Column{Name: "Model", Priority: 3})
+		columns = append(columns, view.Column{Name: "Directory", Priority: 4}, view.Column{Name: "Model", Priority: 4})
 	}
 	t := view.Table{Columns: columns}
 	env := hook.HostEnv()
