@@ -71,10 +71,26 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 	if e.Session == "" {
 		return activity.Event{}, false
 	}
+	// A subagent's payload, filed under the conversation it belongs to, as
+	// Claude Code and Codex file a subagent's calls under the parent session:
+	// its calls are that session's, and its own start and stop are a
+	// subagent's, not a second start of the session or the end of its turn.
+	// Its prompt is what the agent asked of it, and a page that lists what the
+	// person asked would list it as theirs.
+	if own := clip(str(func(f Fields) string { return f.Own }), idLength, false); own != "" && own != e.Session {
+		switch e.Event {
+		case activity.EventSessionStart:
+			e.Event = activity.EventSubagentStart
+		case activity.EventTurnEnd:
+			e.Event = activity.EventSubagentEnd
+		case activity.EventPrompt:
+			return activity.Event{}, false
+		}
+	}
 	e.Cwd = str(func(f Fields) string { return f.Cwd })
 	e.Mode = clip(str(func(f Fields) string { return f.Mode }), idLength, false)
 	e.Model = clip(str(func(f Fields) string { return f.Model }), idLength, false)
-	switch rule.Event {
+	switch e.Event {
 	case activity.EventSessionStart:
 		e.History = str(func(f Fields) string { return f.History })
 		e.Reason = clip(str(func(f Fields) string { return f.Source }), idLength, false)
@@ -88,8 +104,13 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 	case activity.EventCall, activity.EventResult:
 		e.Tool = clip(str(func(f Fields) string { return f.Tool }), idLength, false)
 		e.Call = clip(str(func(f Fields) string { return f.Call }), idLength, false)
-		if rule.Event == activity.EventResult && boolField(top, c.Fields.Interrupt) {
-			e.Outcome = activity.OutcomeStopped
+		if rule.Event == activity.EventResult {
+			switch {
+			case boolField(top, c.Fields.Interrupt):
+				e.Outcome = activity.OutcomeStopped
+			case str(func(f Fields) string { return f.Failure }) != "":
+				e.Outcome = activity.OutcomeFailed
+			}
 		}
 		e.Millis = intField(top, c.Fields.Millis)
 		e.Kind, e.Subject = describe(from, c, e.Tool, input(top, c.Fields.Input), e.Cwd, o.Home)
@@ -171,7 +192,7 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 // input is a tool's arguments. Copilot CLI sends them parsed "when possible",
 // and as the JSON string they arrived in when not.
 func input(top map[string]json.RawMessage, key string) map[string]json.RawMessage {
-	raw := top[key]
+	raw, _ := rawField(top, key)
 	var in map[string]json.RawMessage
 	if json.Unmarshal(raw, &in) == nil {
 		return in
@@ -183,26 +204,69 @@ func input(top map[string]json.RawMessage, key string) map[string]json.RawMessag
 	return nil
 }
 
+// stringField is the string at key (Fields): of its alternatives, the first
+// that holds a non-empty string, else the first that holds an empty one. A
+// value of another type is no value: an id a CLI sends as a number is not one
+// rta can place.
 func stringField(m map[string]json.RawMessage, key string) (string, bool) {
-	raw, ok := m[key]
-	if !ok {
-		return "", false
+	found := false
+	for rest := key; rest != ""; {
+		var alt string
+		alt, rest, _ = strings.Cut(rest, "|")
+		raw, ok := field(m, alt)
+		if !ok {
+			continue
+		}
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			continue
+		}
+		if s != "" {
+			return s, true
+		}
+		found = true
 	}
-	var s string
-	if json.Unmarshal(raw, &s) != nil {
-		return "", false
+	return "", found
+}
+
+// rawField is the value at key (Fields): the first of its alternatives the
+// payload holds.
+func rawField(m map[string]json.RawMessage, key string) (json.RawMessage, bool) {
+	for rest := key; rest != ""; {
+		var alt string
+		alt, rest, _ = strings.Cut(rest, "|")
+		if raw, ok := field(m, alt); ok {
+			return raw, true
+		}
 	}
-	return s, true
+	return nil, false
+}
+
+// field is the value at one dotted path: a step into a value that is not an
+// object is a path the payload does not hold.
+func field(m map[string]json.RawMessage, path string) (json.RawMessage, bool) {
+	head, rest, nested := strings.Cut(path, ".")
+	raw, ok := m[head]
+	if !ok || !nested {
+		return raw, ok
+	}
+	var inner map[string]json.RawMessage
+	if json.Unmarshal(raw, &inner) != nil {
+		return nil, false
+	}
+	return field(inner, rest)
 }
 
 func boolField(m map[string]json.RawMessage, key string) bool {
 	var b bool
-	return key != "" && json.Unmarshal(m[key], &b) == nil && b
+	raw, ok := rawField(m, key)
+	return ok && json.Unmarshal(raw, &b) == nil && b
 }
 
 func intField(m map[string]json.RawMessage, key string) int64 {
 	var f float64
-	if key == "" || json.Unmarshal(m[key], &f) != nil || f < 0 || f > 1e15 {
+	raw, ok := rawField(m, key)
+	if !ok || json.Unmarshal(raw, &f) != nil || f < 0 || f > 1e15 {
 		return 0
 	}
 	return int64(f)
@@ -212,16 +276,46 @@ func intField(m map[string]json.RawMessage, key string) int64 {
 // payload that was cut, which no JSON decoder takes. A field nested deeper
 // with the same name could be read first; for the session, the tool and the
 // call, which every CLI sends before the tool's input, that is no worse than
-// losing the event.
+// losing the event. A dotted key is looked for after its object opens, and
+// handed back nested the way the payload held it; a path deeper than one
+// object is not looked for.
 func scanStrings(payload []byte, f Fields) map[string]json.RawMessage {
 	out := map[string]json.RawMessage{}
-	for _, key := range []string{f.Session, f.Tool, f.Call, f.Cwd, f.Mode} {
-		if key == "" {
-			continue
+	objects := map[string]map[string]json.RawMessage{}
+	for _, key := range []string{f.Session, f.Own, f.Tool, f.Call, f.Cwd, f.Mode} {
+		for rest := key; rest != ""; {
+			var alt string
+			alt, rest, _ = strings.Cut(rest, "|")
+			head, name, dotted := strings.Cut(alt, ".")
+			if strings.Contains(name, ".") {
+				continue
+			}
+			from := payload
+			if dotted {
+				open := regexp.MustCompile(`"` + regexp.QuoteMeta(head) + `"\s*:\s*\{`).FindIndex(payload)
+				if open == nil {
+					continue
+				}
+				from = payload[open[1]:]
+			} else {
+				name = alt
+			}
+			m := regexp.MustCompile(`"` + regexp.QuoteMeta(name) + `"\s*:\s*("(?:[^"\\]|\\.)*")`).FindSubmatch(from)
+			switch {
+			case m == nil:
+			case dotted:
+				if objects[head] == nil {
+					objects[head] = map[string]json.RawMessage{}
+				}
+				objects[head][name] = m[1]
+			default:
+				out[alt] = m[1]
+			}
 		}
-		re := regexp.MustCompile(`"` + regexp.QuoteMeta(key) + `"\s*:\s*("(?:[^"\\]|\\.)*")`)
-		if m := re.FindSubmatch(payload); m != nil {
-			out[key] = json.RawMessage(m[1])
+	}
+	for head, fields := range objects {
+		if b, err := json.Marshal(fields); err == nil {
+			out[head] = b
 		}
 	}
 	return out
