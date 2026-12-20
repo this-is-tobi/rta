@@ -38,9 +38,16 @@ func withPolicy(t *testing.T, body string) {
 	t.Setenv("HOME", t.TempDir())
 }
 
+// isolate gives a test a data directory and a home of its own, with none of
+// the AI CLIs' home variables set: the overview reads every CLI rta puts hooks
+// into, and must not read the developer's.
 func isolate(t *testing.T) {
 	t.Helper()
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	for _, v := range []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
+		t.Setenv(v, "")
+	}
 }
 
 func capability(t *testing.T, id string) plugin.Capability {
