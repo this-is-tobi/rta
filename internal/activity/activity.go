@@ -179,9 +179,36 @@ func encode(e Event) ([]byte, error) {
 // it could not read — a line cut by a full disk, one somebody else wrote. A
 // record that does not exist yet is no events and no error.
 func Read(dataDir string, from, now time.Time) (events []Event, skipped int, err error) {
+	return read(dataDir, from, now, nil, "")
+}
+
+// ReadSession is Read for the sessions whose id starts with prefix.
+//
+// **One session's page is read from the whole record**, since it may be a
+// month old, and parsing a month to keep a hundred lines is the 64 MiB read
+// LastHeard avoids. So a line is parsed only when it holds the prefix as rta
+// writes a session id — encoded as encode encodes it, so an id holding a
+// quote or a non-ASCII rune is found too — and a line that does not is
+// passed over at the speed of a byte search. The needle cannot match inside
+// another field: a quote in a string is escaped, so `"session":"` occurs once
+// in a line rta wrote, as that key.
+func ReadSession(dataDir, prefix string, from, now time.Time) (events []Event, skipped int, err error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(prefix); err != nil {
+		return nil, 0, err
+	}
+	quoted := bytes.TrimSuffix(bytes.TrimSuffix(b.Bytes(), []byte("\n")), []byte(`"`))
+	return read(dataDir, from, now, append([]byte(`"session":`), quoted...), prefix)
+}
+
+// read is Read of the lines that hold needle, all of them when it is nil, kept
+// when their session starts with prefix.
+func read(dataDir string, from, now time.Time, needle []byte, prefix string) (events []Event, skipped int, err error) {
 	last := startOfDay(now)
 	for day := startOfDay(from); !day.After(last); day = day.AddDate(0, 0, 1) {
-		n, err := readDay(dayFile(dataDir, day), from, &events)
+		n, err := readDay(dayFile(dataDir, day), from, needle, prefix, &events)
 		skipped += n
 		if err != nil {
 			return events, skipped, err
@@ -191,7 +218,7 @@ func Read(dataDir string, from, now time.Time) (events []Event, skipped int, err
 	return events, skipped, nil
 }
 
-func readDay(path string, from time.Time, events *[]Event) (skipped int, err error) {
+func readDay(path string, from time.Time, needle []byte, prefix string, events *[]Event) (skipped int, err error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
@@ -210,11 +237,11 @@ func readDay(path string, from time.Time, events *[]Event) (skipped int, err err
 			}
 			continue
 		}
-		if len(bytes.TrimSpace(line)) > 0 {
+		if len(bytes.TrimSpace(line)) > 0 && (needle == nil || bytes.Contains(line, needle)) {
 			var e Event
 			if json.Unmarshal(line, &e) != nil || e.V < 1 || e.At.IsZero() {
 				skipped++
-			} else if !e.At.Before(from) {
+			} else if !e.At.Before(from) && strings.HasPrefix(e.Session, prefix) {
 				*events = append(*events, e)
 			}
 		}

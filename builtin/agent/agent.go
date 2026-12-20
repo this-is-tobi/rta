@@ -57,8 +57,8 @@ const maxRows = 500
 func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, bool)) plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "agent",
-		Summary: "What AI agents asked rta for, what they got, and what is waiting on you",
-		Capabilities: []plugin.Capability{
+		Summary: "What AI agents asked rta for and got, what is waiting on you, and what your AI CLIs did",
+		Capabilities: append([]plugin.Capability{
 			{
 				ID:      "agent.overview",
 				Summary: "Agent activity at a glance: recent calls, refusals, anything waiting",
@@ -82,10 +82,12 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				// server this machine's own waiting calls are on. `L` opens the lock form
 				// from the same screen you notice you need it on: another plugin's
 				// capability, which is why it is never bare — what another plugin runs is
-				// always on a form the operator reads first.
+				// always on a form the operator reads first. `s` opens the sessions the
+				// AI CLIs ran, bare like `w`: the list needs nothing a form would ask.
 				Actions: []plugin.Action{
 					{Key: "w", Label: "waiting", Target: "agent.pending", Bare: true},
 					{Key: "g", Label: "log", Target: "agent.log"},
+					{Key: "s", Label: "sessions", Target: "agent.session.list", Bare: true},
 					{Key: "L", Label: "lock", Target: "lock.add"},
 				},
 				Run: runOverview,
@@ -299,7 +301,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				HumanOnly: true,
 				Run:       runDeny,
 			},
-		},
+		}, sessionCapabilities()...),
 	}
 }
 
@@ -521,6 +523,7 @@ var tileKeys = map[string]string{
 	"malformed or unknown calls": "malformed",
 	"calls in the last hour":     "last hour",
 	"you approved live":          "approved live",
+	"permission checks off":      "checks off",
 }
 
 // couldNotRead is a row the page could not fill, in the words every overview
@@ -659,6 +662,14 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 		}
 	}
 
+	// The AI CLIs' own hooks, a source of their own: left out of one agent's
+	// overview, since an MCP client's name is not a CLI's.
+	var clis cliRows
+	if agent == "" {
+		clis = readCLIRows(sf, tile, req.Bool("detail"), time.Now(), &found)
+	}
+	rows = append(rows, clis.warns...)
+
 	// Presence before activity: "is anything attached" is the question
 	// every zero below raises, and it is the one the ledger cannot answer.
 	connected, n, connErr := connectedFor(agent)
@@ -677,6 +688,9 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 		connected = "none — no client has an rta server open; `rta mcp install claude`, then restart the client"
 	}
 	rows = append(rows, activityRow{Pair: view.Pair{Key: "connected now", Value: connected}})
+	if clis.activity != nil {
+		rows = append(rows, *clis.activity)
+	}
 
 	locked, lockErr := lockedLine(sf, tile)
 	switch {
@@ -716,12 +730,12 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 		compact = append(compact, r.Pair)
 	}
 	if !req.Bool("detail") {
-		return view.KeyValue{Pairs: compact}, nil
+		return view.KeyValue{Pairs: compact, Numbers: clis.numbers}, nil
 	}
 
 	rep, verr := agentlog.Verify()
 	return view.Sections{Items: []view.Section{
-		{ID: "activity", Title: "Activity", View: view.KeyValue{Pairs: all}},
+		{ID: "activity", Title: "Activity", View: view.KeyValue{Pairs: all, Numbers: clis.numbers}},
 		{ID: "connected", Title: "Connected now", View: connectedView(agent)},
 		{ID: "record", Title: "The record", View: view.KeyValue{Pairs: recordPairs(rep, verr)}},
 		{ID: "waiting", Title: "Waiting on you", View: waitingView(req.Surface(), waiting, pendingErr)},
@@ -912,7 +926,7 @@ func runLog(_ context.Context, req plugin.Request) (view.View, error) {
 	if limit <= 0 {
 		limit = 30
 	}
-	since, sinceNote, sinceErr := parseSince(req.String("since"))
+	since, sinceNote, sinceErr := parseSince(req.String("since"), "agent.log.since")
 	if sinceErr != nil {
 		return nil, sinceErr.WithInput("since")
 	}
@@ -1028,7 +1042,7 @@ func runLog(_ context.Context, req plugin.Request) (view.View, error) {
 	if hidden := total - len(shown); hidden > 0 && reachedBack && f.after == 0 {
 		table.Warnings = append(table.Warnings, view.Error{Code: "agent.log.older", Advisory: true,
 			Message: format.Count(hidden, "older "+matching+"call is", "older "+matching+"calls are") + " not shown",
-			Hint:    moreHint(sf, total)})
+			Hint:    moreHint(sf, total, "since", "agent", "refused")})
 	}
 	if !reachedBack && f.picks() {
 		table.Warnings = append(table.Warnings, view.Error{Code: "agent.log.window", Advisory: true,
@@ -1057,8 +1071,9 @@ func runLog(_ context.Context, req plugin.Request) (view.View, error) {
 }
 
 // moreHint is how to see what a listing left out: the limit that shows it, as
-// far as a limit goes, and the filters that make the rest smaller.
-func moreHint(sf plugin.Surface, total int) string {
+// far as a limit goes, and the inputs named in narrow, which make the rest
+// smaller.
+func moreHint(sf plugin.Surface, total int, narrow ...string) string {
 	ask := min(total, maxRows)
 	hint := sf.InputTo("limit", ask) + " shows "
 	if total > maxRows {
@@ -1066,8 +1081,14 @@ func moreHint(sf plugin.Surface, total int) string {
 	} else {
 		hint += "all of them"
 	}
-	narrow := []string{sf.InputName("since"), sf.InputName("agent"), sf.InputName("refused")}
-	return hint + "; " + format.And(narrow) + " narrow it"
+	if len(narrow) == 0 {
+		return hint
+	}
+	names := make([]string, len(narrow))
+	for i, n := range narrow {
+		names[i] = sf.InputName(n)
+	}
+	return hint + "; " + format.And(names) + " narrow it"
 }
 
 // unknownAgentClause says, when --agent matched nothing, which agents the
@@ -2115,7 +2136,7 @@ func clip(line string) string { return format.Clip(line, 60) }
 // went back) is read as the earlier of the two, the reading that keeps every
 // call the person could have meant, and the second return is the sentence the
 // listing carries to say so and to name the other.
-func parseSince(raw string) (time.Time, string, *view.Error) {
+func parseSince(raw, code string) (time.Time, string, *view.Error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return time.Time{}, "", nil
@@ -2141,7 +2162,7 @@ func parseSince(raw string) (time.Time, string, *view.Error) {
 	}
 	if t, ok := timefmt.ParseInstant(raw, zone); ok {
 		if wall, skipped := timefmt.SkippedWallClock(raw, zone); skipped {
-			return time.Time{}, "", view.Errorf("agent.log.since",
+			return time.Time{}, "", view.Errorf(code,
 				"%q never showed on this machine's clock — the clocks went forward over it", raw).
 				WithHint("name the instant with an offset (" + timefmt.SkippedExample(wall, t) +
 					"), or write a time the clock did show")
@@ -2154,10 +2175,10 @@ func parseSince(raw string) (time.Time, string, *view.Error) {
 		return t, "", nil
 	}
 	if field := timefmt.OutOfRange(raw, zone); field != "" {
-		return time.Time{}, "", view.Errorf("agent.log.since",
+		return time.Time{}, "", view.Errorf(code,
 			"%q is written as a date, but its %s is out of range", raw, field).WithHint(timefmt.RangeHint)
 	}
-	return time.Time{}, "", view.Errorf("agent.log.since",
+	return time.Time{}, "", view.Errorf(code,
 		"%q is not a time this understands", raw).
 		WithHint("`today` or `yesterday`, a span back from now (`2h`, `15m`, `3d`), a day (`2026-08-30`), " +
 			"or an exact instant (`2026-08-30T14:00:00Z`)")

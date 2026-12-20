@@ -177,7 +177,7 @@ rta plugin list
 
 ```
 PLUGIN   CAPABILITIES   CAN           SUMMARY
-agent               7   write         What AI agents asked rta for, what they got, and what is waiting on you
+agent               9   write         What AI agents asked rta for and got, what is waiting on you, and what your AI CLIs did
 audit              11   read          Security hardening checks, each graded against a named OWASP/CWE control
 grant              10   write         Permissions for AI agents that expire on their own
 kv                 16   destructive   Encrypted local store for secrets, certificates and key files

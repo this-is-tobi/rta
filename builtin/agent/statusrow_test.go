@@ -250,8 +250,8 @@ func TestATilesValuesFitTheRoomATileLeavesBesideAKey(t *testing.T) {
 func TestTheQuietRowsLeaveTheCompactAnswerAndStayOnTheDetailPage(t *testing.T) {
 	isolate(t)
 	activity := activityOf(t, plugin.SurfaceCLI)
-	want := []string{"status", "waiting on you", "needs your grant", "connected now", "locked", "roles in force",
-		"calls in the last hour", "you approved live", "last call"}
+	want := []string{"status", "waiting on you", "needs your grant", "connected now", "in your CLIs", "locked",
+		"roles in force", "calls in the last hour", "you approved live", "last call"}
 	if !slices.Equal(keysOf(activity), want) {
 		t.Errorf("detail activity rows = %v, want every row there is, quiet ones too: %v", keysOf(activity), want)
 	}
