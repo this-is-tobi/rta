@@ -105,6 +105,7 @@ func managerField() plugin.Field {
 func outdatedCapability() plugin.Capability {
 	return host(plugin.Capability{
 		ID:         "pkg.outdated",
+		Title:      "Outdated packages",
 		Summary:    "Every package behind its latest, across every manager on this machine, with the command that fixes each",
 		Safety:     plugin.Read,
 		Idempotent: true,
@@ -200,6 +201,7 @@ func outdatedTable(l listing) view.Table {
 func overviewCapability() plugin.Capability {
 	return host(plugin.Capability{
 		ID:         "pkg.overview",
+		Title:      "Packages",
 		Summary:    "Is this machine up to date: every manager's outdated count, your own binaries, the OS and the kernel",
 		Safety:     plugin.Read,
 		Idempotent: true,

@@ -87,6 +87,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:      "lock.list",
+				Title:   "Locks",
 				Summary: "Who is frozen right now, and why",
 				Description: "The live locks: kind, principal, the note the locked party is shown, " +
 					"who placed it and until when. With `server`: reads a remote server's " +

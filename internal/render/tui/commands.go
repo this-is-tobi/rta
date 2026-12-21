@@ -798,6 +798,9 @@ func (m Model) commandLine(c command, selected bool, inner int, g commandsBox) s
 		detail = givenText(c.cap, m.commands.given)
 	}
 	if room := inner - ansi.StringWidth(left) - ansi.StringWidth(right) - 2; room >= 16 && detail != "" {
+		if c.kind == commandCapability && len(m.commands.given) == 0 {
+			detail = titled(c.cap, detail, room)
+		}
 		left += " " + theme.Subtle.Render(ansi.Truncate(oneLine(textclean.Terminal(detail)), room, "…"))
 	}
 	gap := max(inner-ansi.StringWidth(left)-ansi.StringWidth(right), 1)

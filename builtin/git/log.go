@@ -25,6 +25,7 @@ const (
 func logCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.log",
+		Title:        "Commits",
 		Summary:      "Recent commit history",
 		Safety:       plugin.Read,
 		HostSpecific: true,

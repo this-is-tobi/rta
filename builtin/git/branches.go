@@ -21,6 +21,7 @@ import (
 func branchesCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.branches",
+		Title:        "Branches",
 		Summary:      "Local branches, what each tracks, and which one is checked out",
 		Safety:       plugin.Read,
 		HostSpecific: true,

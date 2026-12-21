@@ -23,6 +23,7 @@ const detailLogLimit = 10
 func overviewCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.overview",
+		Title:        "Repository",
 		Summary:      "Branch, working-tree state and the latest commit, at a glance",
 		Safety:       plugin.Read,
 		HostSpecific: true,

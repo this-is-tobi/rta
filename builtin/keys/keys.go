@@ -43,7 +43,7 @@ func Plugin() plugin.Plugin {
 		Summary: "Back up an SSH private key as memorizable words, and restore it",
 		Capabilities: []plugin.Capability{
 			{
-				ID: "keys.list", Summary: "List the SSH private keys in ~/.ssh, how protected each is, and whether it can be backed up",
+				ID: "keys.list", Title: "SSH keys", Summary: "List the SSH private keys in ~/.ssh, how protected each is, and whether it can be backed up",
 				Safety: plugin.Read, HostSpecific: true, Idempotent: true,
 				Description: "Keys are found by their PEM preamble rather than an id_* name, so a key called " +
 					"work_ed25519 or symlinked in under any name is listed, and a stray file that was never a " +

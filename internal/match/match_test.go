@@ -218,3 +218,31 @@ func TestATailThatIsNotAPluralIsAnotherWord(t *testing.T) {
 		}
 	}
 }
+
+// A title is the name a person calls a thing, so it finds it: above a word of a
+// summary and a keyword, and below the ID's own segments, so an ID typed whole
+// still comes first whatever another item is titled.
+func TestATitleFindsAnItemAndAnExactIDStillComesFirst(t *testing.T) {
+	items := []Item{
+		{ID: "net.resolver.list", Summary: "Show the system resolver"},
+		{ID: "cache.list", Summary: "List entries", Keywords: []string{"system"}},
+		{ID: "sys.overview", Summary: "One-screen host health", Title: "System"},
+		{ID: "evil.thing.get", Summary: "A thing", Title: "sys overview"},
+	}
+	if got := ids(items, Find("system", items)); len(got) == 0 || got[0] != "sys.overview" {
+		t.Errorf("system finds %v, want sys.overview first", got)
+	}
+	if got := ids(items, Find("syst", items)); len(got) == 0 || got[0] != "sys.overview" {
+		t.Errorf("syst finds %v, want sys.overview first", got)
+	}
+	if got := ids(items, Find("sys.overview", items)); len(got) == 0 || got[0] != "sys.overview" {
+		t.Errorf("sys.overview finds %v, want itself first", got)
+	}
+	segments := []Item{
+		{ID: "demo.thing.get", Summary: "A thing", Title: "Grants"},
+		{ID: "grant.list", Summary: "List grants"},
+	}
+	if got := ids(segments, Find("grant", segments)); len(got) == 0 || got[0] != "grant.list" {
+		t.Errorf("grant finds %v, want the ID's own segment first", got)
+	}
+}

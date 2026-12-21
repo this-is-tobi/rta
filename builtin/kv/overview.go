@@ -36,7 +36,7 @@ const noFolder = "(no folder)"
 
 func overviewCapability() plugin.Capability {
 	return plugin.Capability{
-		ID: "kv.overview", Summary: "What the secret store holds, by count and kind, and what can open it",
+		ID: "kv.overview", Title: "Secrets", Summary: "What the secret store holds, by count and kind, and what can open it",
 		// The words a person says it in rather than the ones it is written in:
 		// "how many secrets are stored" has neither "secrets" nor "stored" in
 		// the summary, whose words are the singular and "holds". What they keep in

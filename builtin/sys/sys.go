@@ -49,6 +49,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			{
 				ID:           "sys.overview",
+				Title:        "System",
 				Summary:      "One-screen host health: cpu, memory, load, disk, uptime",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -70,6 +71,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:           "sys.cpu",
+				Title:        "CPU",
 				Summary:      "Show CPU model, core count and current usage",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -82,6 +84,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:           "sys.mem",
+				Title:        "Memory",
 				Summary:      "Show memory and swap usage",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -90,6 +93,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:           "sys.disk",
+				Title:        "Disks",
 				Summary:      "Show disk usage per mounted filesystem",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -102,6 +106,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:           "sys.load",
+				Title:        "Load",
 				Summary:      "Show load averages, normalized per core",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -110,6 +115,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:           "sys.host",
+				Title:        "Host",
 				Summary:      "Show host info: OS, kernel, uptime, addresses",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -118,6 +124,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:      "sys.ps",
+				Title:   "Processes",
 				Summary: "List top processes by CPU or memory", Keywords: []string{"process", "pid", "hog", "task", "running"},
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -135,6 +142,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:      "sys.temp",
+				Title:   "Temperatures",
 				Summary: "Show sensor temperatures", Keywords: []string{"temperature", "thermal", "hot", "heat", "celsius", "overheating", "fan"},
 				Safety:       plugin.Read,
 				HostSpecific: true,

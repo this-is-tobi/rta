@@ -34,6 +34,7 @@ import (
 func statusCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.status",
+		Title:        "Changes",
 		Summary:      "What has changed in the working tree, staged and unstaged",
 		Safety:       plugin.Read,
 		HostSpecific: true,

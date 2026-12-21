@@ -54,6 +54,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			{
 				ID:      "gen.overview",
+				Title:   "Generators",
 				Summary: "A sampler of the shapes worth generating, ready to use",
 				// Being called `overview` would make this gen's dashboard tile, and
 				// the host leaves it off the automatic dashboard on purpose
@@ -107,6 +108,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:      "gen.password",
+				Title:   "Password",
 				Summary: "Generate a cryptographically random password",
 				Description: "Characters are drawn uniformly, with no modulo bias. Reports entropy in " +
 					"bits: length x log2(alphabet size).",
@@ -138,6 +140,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:      "gen.token",
+				Title:   "Token",
 				Summary: "Generate random bytes, formatted as hex/base64/base32", Keywords: []string{"api", "secret", "bearer", "key", "create"},
 				Description: "crypto/rand bytes, formatted by `encoding`. base32 at the right length " +
 					"is already a TOTP secret (RFC 4648/6238) — there is no separate gen.totp.",
@@ -155,6 +158,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:      "gen.uuid",
+				Title:   "UUID",
 				Summary: "Generate a UUID: v4 random (default) or v7 time-ordered",
 				Description: "v1/v3/v5/v6 are deliberately not offered: v1 leaks the generating machine's " +
 					"MAC address and a timestamp, v3/v5 hash a namespace+name instead of generating " +

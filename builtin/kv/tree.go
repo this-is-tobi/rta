@@ -28,7 +28,7 @@ import (
 // took no input to narrow it with.
 func treeCapability() plugin.Capability {
 	return plugin.Capability{
-		ID: "kv.tree", Summary: "The store as a tree of the folders its keys share",
+		ID: "kv.tree", Title: "Folders", Summary: "The store as a tree of the folders its keys share",
 		Safety: plugin.Read, Idempotent: true,
 		Description: "Keys named with slashes — `staging/db/password`, `prod/deploy-key` — are " +
 			"drawn as the folders they share, each leaf labelled with its kind. Names only, " +

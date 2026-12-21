@@ -131,7 +131,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			{
-				ID: "kv.list", Summary: "List stored keys (names and metadata only, never values)",
+				ID: "kv.list", Title: "Stored keys", Summary: "List stored keys (names and metadata only, never values)",
 				Safety: plugin.Read, Idempotent: true,
 				Detailed: true,
 				Description: "Never returns a value or a preview of one — only key names, what kind of " +
@@ -418,7 +418,7 @@ func Plugin() plugin.Plugin {
 				Run: runShow,
 			},
 			{
-				ID: "kv.recipients", Summary: "List the public keys that can decrypt the store",
+				ID: "kv.recipients", Title: "Recipients", Summary: "List the public keys that can decrypt the store",
 				Safety: plugin.Read, Idempotent: true,
 				Description: "Answers \"who can read this?\" without unlocking anything — recipients " +
 					"are public keys, so the list is plaintext by design. An empty list means the " +
@@ -488,7 +488,7 @@ func Plugin() plugin.Plugin {
 				Run: runRekey,
 			},
 			{
-				ID: "kv.status", Summary: "Where the store is and what can open it",
+				ID: "kv.status", Title: "Secret store", Summary: "Where the store is and what can open it",
 				Safety: plugin.Read, HostSpecific: true, Idempotent: true,
 				Description: "Everything about the store that can be known without unlocking it: " +
 					"whether it exists, how big it is, when it last changed, whether it is locked " +
