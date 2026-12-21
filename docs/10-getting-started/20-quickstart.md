@@ -117,12 +117,9 @@ rta agent pending
 ```
 
 ```
-╭──────────┬────────┬────────────┬────────┬────────┬─────────┬────────────────────────┬────────────╮
-│ ID       │ AGENT  │ CAPABILITY │ RECORD │ SAFETY │ PROFILE │ WOULD DO               │ EXPIRES IN │
-├──────────┼────────┼────────────┼────────┼────────┼─────────┼────────────────────────┼────────────┤
-│ 0a5df861 │ claude │ note.add   │ —      │ write  │         │ title="remember the    │      1m25s │
-│          │        │            │        │        │         │ milk"                  │            │
-╰──────────┴────────┴────────────┴────────┴────────┴─────────┴────────────────────────┴────────────╯
+ID        AGENT   CAPABILITY  SAFETY  WOULD DO                   EXPIRES IN
+0a5df861  claude  note.add    write   title="remember the milk"       1m25s
+2 columns hidden to fit: Record (empty), Profile (empty) — --wide shows them
 ```
 
 Answer it yourself, in your own terminal. An agent cannot answer for itself, and that is the point:
@@ -149,12 +146,9 @@ rta agent log
 ```
 
 ```
-╭──────────┬──────────────┬────────────────────╮
-│ AT       │ CAPABILITY   │ RESULT             │
-├──────────┼──────────────┼────────────────────┤
-│ 01:31:07 │ sys.overview │ ran                │
-│ 01:31:12 │ note.add     │ ran · you approved │
-╰──────────┴──────────────┴────────────────────╯
+AT        CAPABILITY    RESULT
+01:31:07  sys.overview  ran
+01:31:12  note.add      ran · you approved
 ```
 
 `rta agent approve 0a5df861 --ttl 15m` also issues the grant you would have typed, so the same question is not asked again for fifteen minutes, and `rta agent deny 0a5df861` refuses it. A server registered with `--no-consent` refuses the call instead, and the refusal carries the line that lets it through: `rta grant allow note.add --agent claude --ttl 15m`.

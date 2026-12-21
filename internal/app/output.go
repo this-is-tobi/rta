@@ -70,9 +70,16 @@ func viewRender(opts *globalOpts, prettyOnBadFormat bool) renderFn {
 func renderOptions(cmd *cobra.Command, format cli.Format, noColor bool) cli.Options {
 	screen := isTTY()
 	o := cli.Options{Format: format, NoColor: noColor || !screen, Width: termWidth(), Screen: screen,
-		ASCII: cli.ASCIIOnly(os.Getenv)}
+		ASCII: cli.ASCIIOnly(os.Getenv), HiddenHint: "--wide shows them"}
 	if cmd != nil {
 		o.Notes = cmd.ErrOrStderr()
+		// Read off the command, and not handed in beside noColor: every caller
+		// that draws a result has the command, so the flag reaches all of
+		// them, renderOptionsFor's root included, without a parameter
+		// threaded through each.
+		if wide := cmd.Flag("wide"); wide != nil {
+			o.Wide = wide.Value.String() == "true"
+		}
 	}
 	return o
 }

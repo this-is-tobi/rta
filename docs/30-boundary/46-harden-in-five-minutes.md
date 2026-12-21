@@ -66,11 +66,8 @@ rta agent log --detail
 ```
 
 ```
-╭──────────┬──────────────┬──────────────────╮
-│ AT       │ CAPABILITY   │ RESULT           │
-├──────────┼──────────────┼──────────────────┤
-│ 23:07:12 │ sys.overview │ refused · locked │
-╰──────────┴──────────────┴──────────────────╯
+AT        CAPABILITY    RESULT
+23:07:12  sys.overview  refused · locked
 ```
 
 `overview` is the last hour: what is waiting on you, who is connected, what needs a grant of yours and what was malformed. `--refused` is the one to reach for first when something is not working, since a refusal is the boundary doing its job, and `--detail` ends with whether the record's hash chain is whole. `rta doctor` surfaces a break without being asked. [The record](./40-audit-trail.md) says how to ship it somewhere durable.
