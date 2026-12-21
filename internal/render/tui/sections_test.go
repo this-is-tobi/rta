@@ -399,7 +399,7 @@ func TestWhatGradesATile(t *testing.T) {
 		}}, gradeBad},
 		"text": {view.Text{Body: "error"}, gradeNone},
 	} {
-		if got := viewGrade(tc.v); got != tc.want {
+		if got := gradedFacts(tc.v).grade; got != tc.want {
 			t.Errorf("%s graded %v, want %v", name, got, tc.want)
 		}
 	}

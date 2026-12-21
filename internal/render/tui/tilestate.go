@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -182,13 +181,8 @@ const waitingKey = "waiting on you"
 // worth carrying out of a tile that is not drawn: a section folded to its header
 // still has to say that something inside it is wrong.
 //
-// **It is read from the answer on demand and not tracked.** A tile holds what its
-// capability returned, kept since the last run (tileRaw), and the status columns
-// and the warnings in it are already what the tile's panel colours. So a header
-// that wants the worst of its tiles reads them as the panel does, when the header
-// is drawn, and there is no second record of a tile's state to keep in step with
-// the first. It costs a pass over each answer's rows per paint of a header, which
-// is nothing next to rendering the panels a folded section does not draw.
+// It is the worst of the facts the answer gives (gradedFacts), so what colours a
+// border, what a head says and what a header counts cannot disagree.
 type grade int
 
 const (
@@ -235,84 +229,14 @@ func gradeOf(k theme.StatusKind) grade {
 // says it is still loading instead.
 func tileGrade(t tile) (g grade, answered bool) {
 	switch {
-	case t.err != nil:
-		if _, quiet := quietSentence(t); quiet {
-			return gradeNone, true
-		}
-		return gradeBad, true
-	case t.view != nil:
-		return viewGrade(t.view), true
+	case t.err != nil, t.view != nil:
+		return t.reading().grade, true
 	case t.deferred(time.Now()):
 		// It has said all it will until it is run, and a header that read it as
 		// still loading would say so for the hour.
 		return gradeNone, true
 	}
 	return gradeNone, false
-}
-
-// viewGrade is the worst grade in a view: each status or usage cell, read by the
-// words the table colours them by, a warning that says the answer is partial,
-// the calls the agent tile says are waiting, and everything inside a composite.
-func viewGrade(v view.View) grade {
-	worst := gradeNone
-	switch v := v.(type) {
-	case view.Table:
-		for col, c := range v.Columns {
-			if c.Kind != view.KindStatus && c.Kind != view.KindUsage {
-				continue
-			}
-			for _, row := range v.Rows {
-				if col < len(row) {
-					worst = max(worst, cellGrade(c.Kind, row[col]))
-				}
-			}
-		}
-	case view.KeyValue:
-		if waitingCalls(v) > 0 {
-			worst = gradeWarn
-		}
-		// A page of facts has no status column, but the line that says its backend
-		// is down is drawn red by the words it begins with, and what is red on a
-		// tile is what its header counts. Only the bad and the partial: "up 3
-		// days" is a good word and a fact, and a header says ok when a tile said
-		// so. A masked value is not read, whatever it says.
-		for _, p := range v.Pairs {
-			if slices.Contains(v.Redacted, p.Key) {
-				continue
-			}
-			if g := gradeOf(theme.ClassifyStatus(p.Value)); g == gradeWarn || g == gradeBad {
-				worst = max(worst, g)
-			}
-		}
-	case view.Sections:
-		for _, s := range v.Items {
-			if s.View != nil {
-				worst = max(worst, viewGrade(s.View))
-			}
-		}
-	}
-	// Every kind carries warnings, and a value or a tree that says a part of
-	// it is missing is as partial on a tile as a table that does.
-	return max(worst, warningsGrade(view.WarningsOf(v)))
-}
-
-// cellGrade grades one cell of a graded column the way the table's own colours do.
-func cellGrade(kind view.ColumnKind, cell string) grade {
-	if kind == view.KindUsage {
-		return gradeOf(theme.ClassifyUsage(cell))
-	}
-	return gradeOf(theme.ClassifyStatus(cell))
-}
-
-// warningsGrade is a warning when the answer says it is partial. An advisory
-// warning sits beside a complete answer, by its own account, so it is not one.
-func warningsGrade(warnings []view.Error) grade {
-	for _, w := range warnings {
-		if !w.Advisory {
-			return gradeWarn
-		}
-	}
-	return gradeNone
 }
 
 // waitingCalls is how many calls the tile says are parked waiting for an
@@ -328,10 +252,18 @@ func waitingCalls(v view.View) int {
 		if p.Key != waitingKey {
 			continue
 		}
-		digits, _, _ := strings.Cut(p.Value, " ")
-		if n, err := strconv.Atoi(digits); err == nil && n > 0 {
+		if n := callsIn(p.Value); n > 0 {
 			return n
 		}
+	}
+	return 0
+}
+
+// callsIn is the count a value of that line leads with, 0 for one that has none.
+func callsIn(value string) int {
+	digits, _, _ := strings.Cut(value, " ")
+	if n, err := strconv.Atoi(digits); err == nil && n > 0 {
+		return n
 	}
 	return 0
 }

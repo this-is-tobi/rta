@@ -32,14 +32,14 @@ func TestEveryKindIsHeadedAndGradedByItsWarnings(t *testing.T) {
 		if got := plain(m.resultMeta()); !strings.Contains(got, "⚠ 1 warning") || strings.Contains(got, "partial") {
 			t.Errorf("%s with an advisory: meta = %q, want \"⚠ 1 warning\"", name, got)
 		}
-		if g := viewGrade(kind(advisory)); g != gradeNone {
+		if g := gradedFacts(kind(advisory)).grade; g != gradeNone {
 			t.Errorf("%s with an advisory grades %v, want none", name, g)
 		}
 		m.result.view = kind(missing)
 		if got := plain(m.resultMeta()); !strings.Contains(got, "⚠ partial (1 warning)") {
 			t.Errorf("%s with a missing part: meta = %q, want it headed partial", name, got)
 		}
-		if g := viewGrade(kind(missing)); g != gradeWarn {
+		if g := gradedFacts(kind(missing)).grade; g != gradeWarn {
 			t.Errorf("%s with a missing part grades %v, want a warning", name, g)
 		}
 		m.result.view = kind(nil)
