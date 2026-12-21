@@ -149,6 +149,87 @@ func TestTheRuleOfTwoRefusesAWordItDoesNotKnow(t *testing.T) {
 	}
 }
 
+// Each rule is a key of its own, taking the answers that rule gives: a rule
+// that only tells refuses ask.
+func TestEachRuleIsAConfigKey(t *testing.T) {
+	reg := configRegistry(t)
+	for _, name := range config.HookRuleNames() {
+		_, errOut, file, err := configRun(t, reg, "", "config", "set", "hooks.rules."+name, "tell")
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, errOut)
+		}
+		cfg, perr := config.Parse([]byte(file))
+		if perr != nil || cfg.Hooks.Rules.Get(name) != config.RuleTell {
+			t.Errorf("%s: the file reads back as %+v, %v:\n%s", name, cfg.Hooks, perr, file)
+		}
+	}
+	_, errOut, file, err := configRun(t, reg, "", "config", "set", "hooks.rules.secret", "ask")
+	if err == nil || codeOf(t, errOut) != "core.config.set.type" || !strings.Contains(errOut, "write off or tell") {
+		t.Fatalf("secret ask: accepted, or refused as %q: %v\n%s", codeOf(t, errOut), err, errOut)
+	}
+	if file != "" {
+		t.Errorf("a refused value was written:\n%s", file)
+	}
+}
+
+// The hooks are rewritten when the rules go from none on to some, or back:
+// a second rule turned on, or one of two turned off, is a setting the hooks
+// read at their next call.
+func TestATellRuleSaysWhenTheHooksNeedAnInstall(t *testing.T) {
+	reg := configRegistry(t)
+	for _, c := range []struct {
+		file, key, set string
+		want           bool
+	}{
+		{"", "destructive", "tell", true},
+		{"hooks:\n  rules:\n    rule_of_two: ask\n", "secret", "tell", false},
+		{"hooks:\n  rules:\n    secret: tell\n    nudge: tell\n", "nudge", "off", false},
+		{"hooks:\n  rules:\n    secret: tell\n", "secret", "off", true},
+		{"hooks:\n  rules:\n    secret: tell\n", "rule_of_two", "ask", false},
+	} {
+		out, errOut, _, err := configRun(t, reg, c.file, "config", "set", "hooks.rules."+c.key, c.set, "-o", "pretty")
+		if err != nil {
+			t.Fatalf("%q then %s %s: %v\n%s", c.file, c.key, c.set, err, errOut)
+		}
+		if got := strings.Contains(out, "rta hook install"); got != c.want {
+			t.Errorf("%q then %s %s: names rta hook install = %v, want %v:\n%s", c.file, c.key, c.set, got, c.want, out)
+		}
+	}
+}
+
+// Unsetting the last rule on leaves hooks that every call still waits for,
+// which the receipt says as `rta config set ... off` does.
+func TestUnsettingTheLastRuleSaysTheHooksStillWait(t *testing.T) {
+	reg := configRegistry(t)
+	for _, c := range []struct {
+		file string
+		want bool
+	}{
+		{"hooks:\n  rules:\n    rule_of_two: ask\n", true},
+		{"hooks:\n  rules:\n    rule_of_two: ask\n    secret: tell\n", false},
+	} {
+		out, errOut, _, err := configRun(t, reg, c.file, "config", "unset", "hooks.rules.rule_of_two", "-o", "pretty")
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", c.file, err, errOut)
+		}
+		if got := strings.Contains(out, "rta hook install"); got != c.want {
+			t.Errorf("%q: names rta hook install = %v, want %v:\n%s", c.file, got, c.want, out)
+		}
+	}
+}
+
+func TestConfigCheckNamesATellRuleItCannotRead(t *testing.T) {
+	out, _, _, err := configRun(t, configRegistry(t), "hooks:\n  rules:\n    nudge: ask\n", "config", "check", "-o", "pretty")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("exit %d, %v", ExitCode(err), err)
+	}
+	for _, want := range []string{"hooks.rules.nudge", "write off or tell", "so the rule is off"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("check does not say %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestConfigCheckSaysARuleItCannotRead(t *testing.T) {
 	out, _, _, err := configRun(t, configRegistry(t), "hooks:\n  rules:\n    rule_of_two: maybe\n", "config", "check", "-o", "pretty")
 	if err == nil || ExitCode(err) != 1 {

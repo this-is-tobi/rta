@@ -124,7 +124,7 @@ func TestAStateFileIsTheOwnersAlone(t *testing.T) {
 		if found {
 			t.Error("a state that was never written was found")
 		}
-		s.RuleOfTwo = "ask"
+		s.Rules.RuleOfTwo = "ask"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -167,6 +167,23 @@ func TestAStateFileIsTheOwnersAlone(t *testing.T) {
 
 // One session's state is one name, whatever its id holds, and no other
 // session's.
+// A state written by an rta whose state held only the rule of two reads as
+// none, and is rebuilt from the record: read as this shape, its rules would
+// be every rule off until the config file changed.
+func TestAStateOfTheFirstShapeIsRebuilt(t *testing.T) {
+	path := statePath(t.TempDir(), "claude", "s1")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"v":1,"print":"abc","rule_of_two":"ask","untrusted":{"kind":"web","at":"2026-12-21T12:00:00Z"}}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, found := readState(path); found {
+		t.Fatalf("a state of the first shape was read: %+v", s)
+	}
+}
+
 func TestAStateIsNamedForItsSession(t *testing.T) {
 	a, b := statePath("/d", "claude", "s1"), statePath("/d", "claude", "../../s1")
 	if a == b || filepath.Dir(a) != filepath.Dir(b) || filepath.Dir(a) != activity.StateDir("/d") {

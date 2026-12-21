@@ -397,14 +397,46 @@
             },
             "rules": {
               "additionalProperties": false,
-              "description": "What the hooks answer an AI CLI before a call. A rule that tells says so to you and the agent and lets the call run; one that asks puts the question in the CLI's own prompt. Every rule is off when left out.",
+              "description": "What the hooks answer an AI CLI before a call. A rule that tells says so \u2014 to you, the agent or both, as each rule says \u2014 and lets the call run; one that asks puts the question in the CLI's own prompt. Every rule is off when left out.",
               "properties": {
+                "destructive": {
+                  "description": "Before a shell command that destroys what it cannot give back: a forced push, a hard reset, a delete outside the project, a dropped table. Tells you, each time.",
+                  "enum": [
+                    "off",
+                    "tell"
+                  ],
+                  "type": "string"
+                },
+                "nudge": {
+                  "description": "Before a program rta has tools for, run directly \u2014 psql, kubectl, gh: tells the agent which of rta's tools do it under your grants, once a session for each program, where those tools are installed and rta's MCP server is added to that CLI.",
+                  "enum": [
+                    "off",
+                    "tell"
+                  ],
+                  "type": "string"
+                },
+                "rta_commands": {
+                  "description": "Before a shell call to an rta command that decides what agents may do \u2014 rta grant allow, rta kv set, rta plugin trust: tells you and the agent that it is yours to run.",
+                  "enum": [
+                    "off",
+                    "tell"
+                  ],
+                  "type": "string"
+                },
                 "rule_of_two": {
-                  "description": "Before a call that would send outward after the session took in untrusted input, since you last let such a send through, and touched a secret.",
+                  "description": "Before a call that would send outward after the session took in untrusted input, since you last let such a send through, and touched a secret. Asks you, or tells you and the agent.",
                   "enum": [
                     "off",
                     "tell",
                     "ask"
+                  ],
+                  "type": "string"
+                },
+                "secret": {
+                  "description": "Before a call, not to rta's server, that touches a secret: a credential's file, a masked credential, a credential variable, a command that prints one. Tells you, once a session for each.",
+                  "enum": [
+                    "off",
+                    "tell"
                   ],
                   "type": "string"
                 }

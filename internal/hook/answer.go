@@ -19,10 +19,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 )
 
-// RuleOfTwo is the rule's name, as the config, the command line and the record
-// spell it.
-const RuleOfTwo = "rule_of_two"
-
 // What an answer does: AnswerAsk puts the question in the CLI's prompt, and
 // AnswerTell says it to the person and the agent and lets the call run.
 const (
@@ -111,17 +107,18 @@ func (c CLI) RuleLine(rule string) string {
 // r: a send outward, after untrusted input since the last yes, with a secret
 // touched before or carried in the send itself.
 func decideRuleOfTwo(s State, r Reach) Answer {
-	if (s.RuleOfTwo != config.RuleAsk && s.RuleOfTwo != config.RuleTell) || r&Outbound == 0 || s.Untrusted == nil {
+	rule := s.Rules.RuleOfTwo
+	if (rule != config.RuleAsk && rule != config.RuleTell) || r&Outbound == 0 || s.Untrusted == nil {
 		return Answer{}
 	}
 	if s.Secret == nil && r&Secret == 0 {
 		return Answer{}
 	}
 	kind := AnswerTell
-	if s.RuleOfTwo == config.RuleAsk {
+	if rule == config.RuleAsk {
 		kind = AnswerAsk
 	}
-	return Answer{Rule: RuleOfTwo, Kind: kind, Said: ruleOfTwoSaid(*s.Untrusted, s.Secret, time.Local)}
+	return Answer{Rule: config.RuleOfTwo, Kind: kind, Said: ruleOfTwoSaid(*s.Untrusted, s.Secret, time.Local)}
 }
 
 // TryRuleOfTwo is what the rule of two, set to rule, answers before a call
@@ -130,7 +127,7 @@ func decideRuleOfTwo(s State, r Reach) Answer {
 // did neither. The legs it names are stand-ins, said as such, for a person
 // trying a call: the hooks answer with the calls the session made.
 func TryRuleOfTwo(rule string, r Reach, primed bool, now time.Time) Answer {
-	s := State{RuleOfTwo: rule}
+	s := State{Rules: config.HookRules{RuleOfTwo: rule}}
 	if primed {
 		s.Untrusted = &Leg{Kind: activity.KindWeb, Subject: "a page it read", At: now}
 		s.Secret = &Leg{Kind: activity.KindRead, Subject: "a secret it read", At: now}

@@ -90,9 +90,9 @@ func Conditions(env Env, p Params, rec Record) ([]Condition, error) {
 			cond.Since = written(c.HomeIn(env), files)
 		case Outdated:
 			flip := p
-			flip.RuleOfTwo = config.RuleAsk
-			if p.Rules() {
-				flip.RuleOfTwo = config.RuleOff
+			flip.Rules = config.HookRules{RuleOfTwo: config.RuleAsk}
+			if p.Answering() {
+				flip.Rules = config.HookRules{}
 			}
 			_, other, err := Inspect(c, env, flip, rec)
 			if err != nil {
@@ -173,18 +173,15 @@ func HostParams(titles bool) (Params, error) {
 	if err != nil {
 		return Params{}, fmt.Errorf("the data directory %s: %w", paths.Data(), err)
 	}
-	return Params{Binary: binary, DataDir: dir, PromptTitles: titles, RuleOfTwo: RuleOfTwoIn(config.Load)}, nil
+	return Params{Binary: binary, DataDir: dir, PromptTitles: titles, Rules: RulesIn(config.Load)}, nil
 }
 
-// RuleOfTwoIn is what the configuration load reads says of the rule of two,
-// and off when it does not read.
-func RuleOfTwoIn(load func() (config.Config, error)) string {
+// RulesIn is what the configuration load reads says of the rules, each as
+// the hooks read it, and every rule off when it does not read.
+func RulesIn(load func() (config.Config, error)) config.HookRules {
 	cfg, err := load()
 	if err != nil {
-		return config.RuleOff
+		return config.HookRules{}.Resolved()
 	}
-	return cfg.TrustedHooks().RuleOfTwo()
+	return cfg.TrustedHooks().Rules.Resolved()
 }
-
-// RulesOn says whether a rule set to rule answers before a call.
-func RulesOn(rule string) bool { return rule == config.RuleAsk || rule == config.RuleTell }

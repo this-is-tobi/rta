@@ -149,8 +149,10 @@ func hooksProblems(cfg config.Config) []sectionProblem {
 			"honoured: the record keeps 30 days and 64 MB, and every rule is off (set $RTA_CONFIG to name " +
 			"this file deliberately)"})
 	}
-	if _, err := config.ParseRuleOfTwo(cfg.Hooks.Rules.RuleOfTwo); err != nil {
-		out = append(out, sectionProblem{"hooks.rules.rule_of_two", err.Error() + ", so the rule is off"})
+	for _, name := range config.HookRuleNames() {
+		if _, err := config.ParseRule(name, cfg.Hooks.Rules.Get(name)); err != nil {
+			out = append(out, sectionProblem{"hooks.rules." + name, err.Error() + ", so the rule is off"})
+		}
 	}
 	if _, err := config.ParseHooksKeep(cfg.Hooks.Keep); err != nil {
 		out = append(out, sectionProblem{"hooks.keep", err.Error() + ", so the record keeps 30 days"})

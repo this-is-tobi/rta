@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
-	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -39,8 +38,10 @@ type configKey struct {
 	// there would change nothing.
 	Honoured bool
 	// afterChange is what a write that changed the key leaves to do, for a
-	// key whose change reaches past the next command; "" when nothing.
-	afterChange func(before, after any) string
+	// key whose change reaches past the next command; "" when nothing. It is
+	// handed the whole configuration before and after, as the files state
+	// it, for a key whose effect depends on the keys beside it.
+	afterChange func(was, now config.Config) string
 
 	parse func(values []string) (any, *view.Error)
 	read  func(config.Config) (any, bool)
@@ -54,7 +55,11 @@ func settingKeys(reg *registry.Registry) []configKey {
 	slots := theme.Fields()
 	keys := make([]configKey, 0, 5+len(slots))
 	keys = append(keys, outputKey(), confineKey(), kubeconfigKey(), widthKey(), heightKey(), refreshKey(),
-		hooksKeepKey(), hooksMaxMBKey(), hooksRuleOfTwoKey(),
+		hooksKeepKey(), hooksMaxMBKey())
+	for _, name := range config.HookRuleNames() {
+		keys = append(keys, hooksRuleKey(name))
+	}
+	keys = append(keys,
 		capabilityListKey(reg, "dashboard.hidden", "tiles to leave off the screen",
 			"nothing is hidden",
 			func(c *config.Config) *[]string { return &c.Dashboard.Hidden }),
@@ -309,54 +314,69 @@ func hooksMaxMBKey() configKey {
 	}
 }
 
-// ruleWord is a setting the key read as the hooks read it: a word they cannot
-// read is off to them, and so is a file that says nothing.
-func ruleWord(v any) string {
-	s, _ := v.(string)
-	return config.Hooks{Rules: config.HookRules{RuleOfTwo: s}}.RuleOfTwo()
-}
-
-// hooksRuleOfTwoKey is `hooks.rules.rule_of_two`: what the AI CLIs' hooks do
-// before a call that would send outward after the session took in untrusted
-// input and touched a secret (config.HookRules).
-func hooksRuleOfTwoKey() configKey {
-	const name, example = "hooks.rules.rule_of_two", config.RuleAsk
+// hooksRuleKey is `hooks.rules.<name>`: what the AI CLIs' hooks do before a
+// call the rule fires on (config.HookRules).
+func hooksRuleKey(rule string) configKey {
+	name := "hooks.rules." + rule
+	answers := config.RuleAnswers(rule)
+	example := answers[len(answers)-1]
 	return configKey{
 		Name: name, Example: example, Default: config.RuleOff,
-		Help:    "what the AI CLIs' hooks do before a send that would complete the rule of two: off, tell or ask",
-		Options: []string{config.RuleOff, config.RuleTell, config.RuleAsk},
+		Help:    ruleHelp(rule) + ": " + format.Or(answers),
+		Options: answers,
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue(name, example, values); verr != nil {
 				return nil, verr
 			}
-			rule, err := config.ParseRuleOfTwo(values[0])
+			value, err := config.ParseRule(rule, values[0])
 			if err != nil {
 				return nil, view.Errorf("core.config.set.type", "%s: %s", name, err.Error()).
 					WithHint("write it as `rta config set " + name + " " + example + "`")
 			}
-			return rule, nil
+			return value, nil
 		},
-		// Hooks written without a rule never read the file, and hooks written
-		// with one make each call wait for them; between tell and ask, the
-		// hooks read the setting again at their next call.
-		afterChange: func(before, after any) string {
-			was, now := hook.RulesOn(ruleWord(before)), hook.RulesOn(ruleWord(after))
-			switch {
-			case now && !was:
-				return "the AI CLIs' hooks answer before a call once `rta hook install` rewrites them; until then they only record"
-			case was && !now:
-				return "the hooks stop answering at their next call; `rta hook install` rewrites them so that no call waits for them"
-			}
-			return ""
+		afterChange: rulesAfterChange,
+		read: func(c config.Config) (any, bool) {
+			v := c.Hooks.Rules.Get(rule)
+			return v, v != ""
 		},
-		read:  func(c config.Config) (any, bool) { return c.Hooks.Rules.RuleOfTwo, c.Hooks.Rules.RuleOfTwo != "" },
-		write: func(c *config.Config, v any) { c.Hooks.Rules.RuleOfTwo = v.(string) },
+		write: func(c *config.Config, v any) { c.Hooks.Rules.Set(rule, v.(string)) },
 		drop: func(c *config.Config) bool {
-			had := c.Hooks.Rules.RuleOfTwo != ""
-			c.Hooks.Rules.RuleOfTwo = ""
+			had := c.Hooks.Rules.Get(rule) != ""
+			c.Hooks.Rules.Set(rule, "")
 			return had
 		},
 	}
+}
+
+// rulesAfterChange is what a rule's write leaves to do. Hooks written with
+// every rule off never read the rules, and hooks written with one on make
+// each call wait for them, whichever rule it is; any other change the hooks
+// read at their next call.
+func rulesAfterChange(was, now config.Config) string {
+	before, after := was.Hooks.Rules.AnyOn(), now.Hooks.Rules.AnyOn()
+	switch {
+	case after && !before:
+		return "the AI CLIs' hooks answer before a call once `rta hook install` rewrites them; until then they only record"
+	case before && !after:
+		return "the hooks stop answering at their next call; `rta hook install` rewrites them so that no call waits for them"
+	}
+	return ""
+}
+
+// ruleHelp is what a rule is for, as `rta config` lists its key.
+func ruleHelp(rule string) string {
+	switch rule {
+	case config.RuleSecret:
+		return "whether the AI CLIs' hooks tell you before a call that touches a secret"
+	case config.RuleDestructive:
+		return "whether the AI CLIs' hooks tell you before a command that destroys what it cannot give back"
+	case config.RuleNudge:
+		return "whether the AI CLIs' hooks tell the agent which of rta's tools do what a program it runs does"
+	case config.RuleRTACommands:
+		return "whether the AI CLIs' hooks tell you and the agent before an rta command that is yours to run"
+	}
+	return "what the AI CLIs' hooks do before a send that would complete the rule of two"
 }
 
 // capabilityListKey is a dashboard key that names tiles: each value is a

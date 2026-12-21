@@ -116,13 +116,21 @@ func doctorHooks(add func(check, status, detail string)) {
 }
 
 // ruleNotCarried is what is wrong with hooks whose only difference from this
-// rta's is the rule: a rule set in the file and not carried does nothing, and
-// one turned off leaves every call waiting on a hook with nothing to answer.
+// rta's is the rules: a rule set in the file and not carried does nothing,
+// and every rule turned off leaves each call waiting on a hook with nothing
+// to answer.
 func ruleNotCarried(p hook.Params) string {
-	if p.Rules() {
-		return "do not carry hooks.rules.rule_of_two (" + p.RuleOfTwo + "), so it does nothing there"
+	var on []string
+	for _, name := range config.HookRuleNames() {
+		if v := p.Rules.Get(name); v != config.RuleOff && v != "" {
+			on = append(on, "hooks.rules."+name+" ("+v+")")
+		}
 	}
-	return "still wait for a rule, and hooks.rules.rule_of_two is off"
+	if len(on) > 0 {
+		return "do not carry " + format.And(on) + ", so " + format.Plural(len(on), "it does", "they do") +
+			" nothing there"
+	}
+	return "still wait for a rule, and every rule is off"
 }
 
 func pronoun(n int) string {

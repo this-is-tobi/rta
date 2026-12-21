@@ -22,12 +22,13 @@ import (
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/filelock"
 )
 
 // stateVersion is the shape of a state file. One of another shape is read as
 // none, and rebuilt from the record.
-const stateVersion = 1
+const stateVersion = 2
 
 // What a state file may hold, and how long its lock waits.
 const (
@@ -58,10 +59,10 @@ type Leg struct {
 // State is what the rule of two knows of a session before its next call.
 type State struct {
 	V int `json:"v"`
-	// Print is the configuration's fingerprint when RuleOfTwo was read from
-	// it (config.Fingerprint): the rule is read again only when it changes.
-	Print     string `json:"print,omitempty"`
-	RuleOfTwo string `json:"rule_of_two,omitempty"`
+	// Print is the configuration's fingerprint when Rules were read from it
+	// (config.Fingerprint): they are read again only when it changes.
+	Print string           `json:"print,omitempty"`
+	Rules config.HookRules `json:"rules"`
 	// Untrusted is the first untrusted input since Yes, and Secret the first
 	// secret the session touched. A yes clears the one and not the other:
 	// the person let a send through for what the session had read by then,

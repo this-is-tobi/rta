@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/shellquote"
 )
 
@@ -71,16 +72,19 @@ type Params struct {
 	// PromptTitles keeps a prompt's first line; without it the record keeps
 	// only that a prompt was sent.
 	PromptTitles bool
-	// RuleOfTwo is the rule's setting (config.HookRules), as the install plan
-	// names it. With the rule on (Rules), every command carries --rules, and
-	// the hooks before a call and on its result are waited for, so that rta's
-	// answer reaches the CLI and the next call sees the last result. Off, the
-	// files are byte for byte those of an rta that has no rules.
-	RuleOfTwo string
+	// Rules are the rules' settings, as the install plan names them. With any
+	// rule on (Answering), every command carries --rules, and the hooks before
+	// a call and on its result are waited for, so that rta's answer reaches
+	// the CLI and the next call sees the last result. With every rule off,
+	// the files are byte for byte those of an rta that has no rules.
+	Rules config.HookRules
 }
 
-// Rules says whether the hooks are written for a rule that answers.
-func (p Params) Rules() bool { return RulesOn(p.RuleOfTwo) }
+// Answering says whether the hooks are written for rules that answer. Any
+// rule on writes the same files, whichever it is: the hooks read which rules
+// are on at each call, so turning another one on is a setting and not a
+// rewrite.
+func (p Params) Answering() bool { return p.Rules.AnyOn() }
 
 // File is one file rta writes into a CLI's home.
 type File struct {
@@ -112,7 +116,7 @@ func command(p Params, cli, event string) string {
 	if !p.PromptTitles {
 		cmd += " --no-prompt-titles"
 	}
-	if p.Rules() {
+	if p.Answering() {
 		cmd += " --rules"
 	}
 	return cmd

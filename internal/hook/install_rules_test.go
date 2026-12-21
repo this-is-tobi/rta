@@ -77,9 +77,19 @@ func TestRulesOffWritesPhaseOneFiles(t *testing.T) {
 	}
 }
 
-func TestRulesOnMakesThePreCallAndResultHooksWait(t *testing.T) {
-	p := params(t)
-	p.RuleOfTwo = config.RuleAsk
+// Any rule on writes the same files, a rule that only tells included: the
+// hooks then wait for rta on every call, so turning the rule of two on later
+// is a setting the hooks read and not a rewrite.
+func TestAnyRuleOnMakesThePreCallAndResultHooksWait(t *testing.T) {
+	for _, rules := range []config.HookRules{{RuleOfTwo: config.RuleAsk}, {Destructive: config.RuleTell}} {
+		p := params(t)
+		p.Rules = rules
+		rulesOnWait(t, p)
+	}
+}
+
+func rulesOnWait(t *testing.T, p Params) {
+	t.Helper()
 	waits := map[string][]string{
 		"claude":      {"PreToolUse", "PostToolUse", "PostToolUseFailure"},
 		"codex":       {"PreToolUse", "PostToolUse"},
@@ -128,7 +138,7 @@ func TestStatusSaysOutdatedWhenTheRuleAndTheHooksDisagree(t *testing.T) {
 			t.Fatal(err)
 		}
 		on := p
-		on.RuleOfTwo = config.RuleTell
+		on.Rules = config.HookRules{RuleOfTwo: config.RuleTell}
 		_, states, err := Inspect(c, env, on, rec)
 		if err != nil {
 			t.Fatal(err)
@@ -145,7 +155,7 @@ func TestRecordsToReadsADataDirectoryBeforeTheRules(t *testing.T) {
 	env := machine(t, "codex")
 	p := params(t)
 	p.DataDir = filepath.Join(t.TempDir(), "it's here")
-	p.PromptTitles, p.RuleOfTwo = false, config.RuleAsk
+	p.PromptTitles, p.Rules = false, config.HookRules{RuleOfTwo: config.RuleAsk}
 	rec := emptyRecord()
 	c := entry(t, "codex")
 	if _, _, err := Apply(c, env, p, &rec); err != nil {
