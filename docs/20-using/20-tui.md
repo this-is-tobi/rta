@@ -145,6 +145,8 @@ The grant [roster](../95-reference/10-glossary.md#terms) answers the same way. O
 | `X` | Revoke every grant, behind the dry run that says how many — `enter` on it is the consent |
 | `n` | Renew the grant under the cursor — a form |
 
+`grant list --detail` answers `x` and `n` on the rows of its `granted` table as the roster does; on a row of what an agent reaches with no grant, they say which list they act on and do nothing.
+
 On the lock list `x` lifts the lock under the cursor. The queue refreshes itself every few seconds while it is on screen, so a call that parks while you are reading appears, and one that expires leaves. A form opened from one of these screens asks only about this machine: the `--server` box that aims the same command at a remote queue, and the operator passphrase that signs it, are offered when you type the command's name, not when you act on a row.
 
 ## The catalogue

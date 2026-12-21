@@ -269,10 +269,17 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				// the grant under the cursor — renew, not a fresh allow: the re-issue path
 				// is the one `grant renew --help` warns turns a one-time grant into an
 				// unlimited one.
+				//
+				// Each twice: naming no section for the roster on its own, which
+				// the tile refreshes, and naming "granted" for the same roster on
+				// the detail page, where it sits beside the tables of what needs
+				// no grant and a key naming no list reads none of them.
 				Actions: []plugin.Action{
 					{Key: "a", Label: "allow", Target: "grant.allow"},
 					{Key: "n", Label: "renew", Target: "grant.renew", Source: plugin.ActionRow},
 					{Key: "x", Label: "revoke", Target: "grant.revoke", Source: plugin.ActionRow},
+					{Key: "n", Label: "renew", Target: "grant.renew", Source: plugin.ActionRow, Section: grantedSection},
+					{Key: "x", Label: "revoke", Target: "grant.revoke", Source: plugin.ActionRow, Section: grantedSection},
 				},
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return runList(ctx, req, catalog, artifact)
@@ -1262,7 +1269,7 @@ func runList(ctx context.Context, req plugin.Request, catalog func() []plugin.Ca
 	if r.roles != "" {
 		p.PutAs("roles", "Roles in force", view.Text{Body: r.roles})
 	}
-	p.PutAs("granted", "granted", r.table)
+	p.PutAs(grantedSection, "granted", r.table)
 	if r.suppressed > 0 {
 		// A partial suppression is the confusing one: some rows are here, the one
 		// being looked for is not, and nothing on the screen accounts for it.
@@ -1284,6 +1291,10 @@ func runList(ctx context.Context, req plugin.Request, catalog func() []plugin.Ca
 	}
 	return p.View(), nil
 }
+
+// grantedSection is the ID of the detail page's section holding the roster,
+// which grant.list's row actions name to read its rows there.
+const grantedSection = "granted"
 
 // reachTiers name the ways an agent's access is decided, in widening order
 // of what it takes to get there: free, a person's decision per record and
