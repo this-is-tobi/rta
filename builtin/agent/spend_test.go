@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/usage"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -70,6 +71,27 @@ func copilotEvent(t *testing.T, home string, at time.Time, kind string, data map
 	t.Helper()
 	appendJSONL(t, filepath.Join(home, ".copilot", "session-state", "s-copilot", "events.jsonl"),
 		map[string]any{"type": kind, "data": data, "id": "ev-" + kind + at.String(), "timestamp": stamp(at)})
+}
+
+// copilotCreditsIn writes a Copilot CLI session, started in root, that had
+// used total credits by at.
+func copilotCreditsIn(t *testing.T, home, session, root string, at time.Time, total float64) {
+	t.Helper()
+	path := filepath.Join(home, ".copilot", "session-state", session, "events.jsonl")
+	appendJSONL(t, path, map[string]any{"type": "session.start", "id": session + "-start", "timestamp": stamp(at.Add(-time.Second)),
+		"data": map[string]any{"context": map[string]any{"cwd": root, "gitRoot": root}}})
+	appendJSONL(t, path, map[string]any{"type": "session.usage_checkpoint", "id": session + "-checkpoint", "timestamp": stamp(at),
+		"data": map[string]any{"totalNanoAiu": total * 1e9}})
+}
+
+// allowCredits states a Copilot allowance of n credits a month in the
+// configuration file roleSetup made.
+func allowCredits(t *testing.T, configDir string, n int) {
+	t.Helper()
+	body := fmt.Sprintf("hooks:\n  plans:\n    copilot: %d credits\n", n)
+	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func usagePageSections(t *testing.T, values map[string]any) map[string]view.View {
@@ -245,6 +267,56 @@ func TestCopilotCreditsResetOnTheFirstInUTC(t *testing.T) {
 		map[string]config.Allowance{"copilot": {N: 300, Unit: config.AllowanceRequests}}, now)
 	if row.Window != "premium requests" || row.Used == nil || fmt.Sprintf("%.2f", *row.Used) != "2.33" {
 		t.Errorf("premium requests %+v", row)
+	}
+}
+
+// Copilot's credits are the account's, whatever project the page is narrowed
+// to: one project's share read against the whole allowance would say there
+// is room left when there is not.
+func TestCreditsHeadroomIsTheAccountsUnderAProjectFilter(t *testing.T) {
+	configDir := roleSetup(t)
+	t.Setenv("PATH", t.TempDir())
+	home := os.Getenv("HOME")
+	at := time.Now().Add(-10 * time.Second)
+	copilotCreditsIn(t, home, "s-one", "/work/rta", at, 50)
+	copilotCreditsIn(t, home, "s-two", "/work/other", at, 750)
+	allowCredits(t, configDir, 1000)
+
+	plansTable := usagePageSections(t, map[string]any{"project": "rta"})["plans"].(view.Table)
+	if used := rowWith(t, plansTable, "Window", "credits")["Used"]; used != "80%" {
+		t.Errorf("credits used %q under --project rta, want the account's 80%%", used)
+	}
+}
+
+// A Copilot quota refusal stands until a later call on the plan goes
+// through: credits bought since or an allowance raised end it before the
+// month does, and the credits counted since are the figure again.
+func TestACopilotRefusalEndsWithALaterPlanCall(t *testing.T) {
+	planHome(t)
+	now := time.Now()
+	env := hook.HostEnv()
+	var root string
+	for _, c := range hook.CLIs() {
+		if c.Name == "copilot" {
+			root = c.HomeIn(env)
+		}
+	}
+	tally := usage.New()
+	tally.Refuse(usage.Refusal{CLI: "copilot", Root: root, Window: "quota", At: now.Add(-3 * time.Hour), Resets: now.Add(24 * time.Hour)})
+	usedUp := func() bool {
+		rows := withTallyRows(nil, spendFigures{tally: tally}, tally.Rows(time.Time{}), "copilot", env, now)
+		return slices.ContainsFunc(rows, func(r planRow) bool { return r.Window == "credits" && r.Used != nil && *r.Used == 100 })
+	}
+	if !usedUp() {
+		t.Fatal("a quota refusal alone shows no used-up credits")
+	}
+	tally.Add(0, now.Add(-time.Hour), usage.Key{CLI: "copilot", Model: "gpt-6.1-sol", Provider: usage.ProviderOwnKey}, usage.Counts{Calls: 1, Input: 10})
+	if !usedUp() {
+		t.Error("a call on an own key ended a refusal of the plan's credits")
+	}
+	tally.Add(0, now.Add(-time.Hour), usage.Key{CLI: "copilot", Model: "gpt-6.1-sol", Provider: usage.ProviderPlan}, usage.Counts{Calls: 1, Input: 10})
+	if usedUp() {
+		t.Error("a later call on the plan went through, and the credits still read used up")
 	}
 }
 
