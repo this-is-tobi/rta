@@ -164,6 +164,14 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 // columns kept "default" beside every session and hid the "rule of two" of
 // the one the list was read for. When both warn, the mode outlasts the mark:
 // a mode is what the CLI said, the mark a judgement of what it reported.
+// spentInTheFirst writes a reply of twoSessions' Claude Code session to its
+// transcript, so the list has a cost to show.
+func spentInTheFirst(t *testing.T) {
+	t.Helper()
+	claudeReplyIn(t, os.Getenv("HOME"), "7f3a9c21-aaaa-bbbb", time.Now().Add(-time.Hour), "a", "claude-opus-5-5",
+		map[string]any{"input_tokens": 1000})
+}
+
 func TestSessionListGivesUpWhatAnotherColumnSaysFirst(t *testing.T) {
 	checksOff := func(t *testing.T) {
 		recordActivity(t, hookEvent(recent(), "claude", "checks-off", activity.EventSessionStart, func(e *activity.Event) {
@@ -185,6 +193,11 @@ func TestSessionListGivesUpWhatAnotherColumnSaysFirst(t *testing.T) {
 		// and the session's page say both.
 		{"detail", []func(*testing.T){twoSessions}, true,
 			[]string{"Calls", "Model", "Directory", "Turns", "Started", "Touched", "Mode", "Failed"}},
+		// What a session cost is said nowhere else in a row: it outlasts the
+		// columns another says, and a mode or a mark that is not warning, and
+		// goes before the failures.
+		{"a cost", []func(*testing.T){twoSessions, spentInTheFirst}, false,
+			[]string{"Calls", "Turns", "Started", "Touched", "Mode", "Cost", "Failed"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			isolate(t)

@@ -42,10 +42,16 @@ func stamp(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.00
 // transcript under home.
 func claudeSpent(t *testing.T, home string, at time.Time, id, model string, in, out int64) {
 	t.Helper()
-	appendJSONL(t, filepath.Join(home, ".claude", "projects", "-work-app", "s-claude.jsonl"), map[string]any{
-		"type": "assistant", "sessionId": "s-claude", "cwd": "/work/app", "timestamp": stamp(at), "requestId": "req_" + id,
-		"message": map[string]any{"id": "msg_" + id, "model": model, "content": []any{},
-			"usage": map[string]any{"input_tokens": in, "output_tokens": out}},
+	claudeReplyIn(t, home, "s-claude", at, id, model, map[string]any{"input_tokens": in, "output_tokens": out})
+}
+
+// claudeReplyIn writes one reply of a Claude Code session, with the usage
+// given as the transcript spells it.
+func claudeReplyIn(t *testing.T, home, session string, at time.Time, id, model string, u map[string]any) {
+	t.Helper()
+	appendJSONL(t, filepath.Join(home, ".claude", "projects", "-work-app", session+".jsonl"), map[string]any{
+		"type": "assistant", "sessionId": session, "cwd": "/work/app", "timestamp": stamp(at), "requestId": "req_" + id,
+		"message": map[string]any{"id": "msg_" + id, "model": model, "content": []any{}, "usage": u},
 	})
 }
 
@@ -66,7 +72,7 @@ func copilotEvent(t *testing.T, home string, at time.Time, kind string, data map
 		map[string]any{"type": kind, "data": data, "id": "ev-" + kind + at.String(), "timestamp": stamp(at)})
 }
 
-func usageSections(t *testing.T, values map[string]any) map[string]view.View {
+func usagePageSections(t *testing.T, values map[string]any) map[string]view.View {
 	t.Helper()
 	v, err := run(t, "agent.usage", values)
 	if err != nil {
@@ -117,7 +123,7 @@ func TestUsagePageSpendsByCLIAndModel(t *testing.T) {
 	claudeSpent(t, home, now.Add(-time.Hour), "a", "claude-opus-5-5", 200_000, 20_000)
 	copilotSpent(t, home, now.Add(-2*time.Hour), "use-1", "gpt-6.1-sol", 200_000, 20_000, false)
 
-	page := usageSections(t, nil)
+	page := usagePageSections(t, nil)
 	tbl := page["spend"].(view.Table)
 	claude := rowWith(t, tbl, "Model", "claude-opus-5-5")
 	if claude["CLI"] != "Claude Code" || claude["Input"] != "200K" || claude["Output"] != "20K" || claude["Cost"] != "$1.20" {
@@ -142,7 +148,7 @@ func TestSpendSaysWhichModelsHaveNoPrice(t *testing.T) {
 	claudeSpent(t, home, now.Add(-time.Hour), "a", "claude-unreleased-9", 1000, 100)
 	copilotSpent(t, home, now.Add(-time.Hour), "use-1", "mirai/code", 1000, 100, true)
 
-	tbl := usageSections(t, nil)["spend"].(view.Table)
+	tbl := usagePageSections(t, nil)["spend"].(view.Table)
 	for model, shown := range map[string]string{"claude-unreleased-9": "claude-unreleased-9", "mirai/code": "mirai/code (own key)"} {
 		if row := rowWith(t, tbl, "Model", shown); row["Cost"] != "—" {
 			t.Errorf("%s costs %q, want —", model, row["Cost"])
@@ -171,11 +177,11 @@ func TestUsageSinceKeepsTheWindow(t *testing.T) {
 	claudeSpent(t, home, now.Add(-49*time.Hour), "old", "claude-opus-5-5", 9_000, 1)
 	claudeSpent(t, home, now.Add(-time.Hour), "new", "claude-opus-5-5", 1_000, 1)
 
-	tbl := usageSections(t, map[string]any{"since": "1d"})["spend"].(view.Table)
+	tbl := usagePageSections(t, map[string]any{"since": "1d"})["spend"].(view.Table)
 	if row := rowWith(t, tbl, "Model", "claude-opus-5-5"); row["Input"] != "1K" {
 		t.Errorf("input %q, want only the reply within the day", row["Input"])
 	}
-	tbl = usageSections(t, map[string]any{"since": "3d"})["spend"].(view.Table)
+	tbl = usagePageSections(t, map[string]any{"since": "3d"})["spend"].(view.Table)
 	if row := rowWith(t, tbl, "Model", "claude-opus-5-5"); row["Input"] != "10K" {
 		t.Errorf("input %q over three days, want both replies", row["Input"])
 	}
@@ -194,7 +200,7 @@ func TestByDayDrawsALinePerCLI(t *testing.T) {
 	copilotSpent(t, home, today, "use-2", "gpt-6.1-sol", 100_000, 0, false)
 
 	since := midnight.AddDate(0, 0, -2).Format("2006-01-02")
-	chart, ok := usageSections(t, map[string]any{"since": since})["byday"].(view.Chart)
+	chart, ok := usagePageSections(t, map[string]any{"since": since})["byday"].(view.Chart)
 	if !ok {
 		t.Fatal("no by-day chart")
 	}
@@ -267,7 +273,7 @@ func TestAClaudeLimitRefusalShowsUntilItsReset(t *testing.T) {
 
 func TestUsageWithNothingSaysWhatWouldFillIt(t *testing.T) {
 	planHome(t)
-	page := usageSections(t, nil)
+	page := usagePageSections(t, nil)
 	tbl := page["spend"].(view.Table)
 	if len(tbl.Rows) != 0 || !strings.Contains(tbl.Empty, "No history from Claude Code, Codex or Copilot CLI") ||
 		!strings.Contains(tbl.Empty, "rta hook install antigravity") {
@@ -281,7 +287,7 @@ func TestUsageWithNothingSaysWhatWouldFillIt(t *testing.T) {
 func TestSpendUnderDetailSplitsByProjectAndSaysItsPrices(t *testing.T) {
 	home := planHome(t)
 	claudeSpent(t, home, time.Now().Add(-time.Hour), "a", "claude-opus-5-5", 1000, 10)
-	tbl := usageSections(t, map[string]any{"detail": true})["spend"].(view.Table)
+	tbl := usagePageSections(t, map[string]any{"detail": true})["spend"].(view.Table)
 	row := rowWith(t, tbl, "Model", "claude-opus-5-5")
 	if row["Project"] != "app" || !strings.Contains(row["Prices"], "rta's table") || !strings.Contains(row["Prices"], "$4") {
 		t.Errorf("detail row %v", row)

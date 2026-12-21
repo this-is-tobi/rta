@@ -489,10 +489,19 @@ func waitingView(sf plugin.Surface, reqs []consent.Request, err error, reveals f
 // the compact answer leaves out, because a zero on a tile reads as a thing
 // somebody is meant to watch. The detail page keeps every line, so that moving
 // the quiet ones out of the glance loses none of them.
+//
+// spare marks a line the compact answer keeps only while it has room: past
+// compactRows, the answer is a busy hour, and what it holds then — calls
+// waiting, refusals — is what a person acts on before anything spare.
 type activityRow struct {
 	view.Pair
 	quiet bool
+	spare bool
 }
+
+// compactRows is the most lines the compact answer holds with its spare ones:
+// a tile a third of the screen wide shows about that many under its title.
+const compactRows = 8
 
 // waitingVerdict and needsGrantVerdict are the verdict's words for the two things
 // that ask something of the operator. A tile's are shorter: the room beside the
@@ -715,6 +724,17 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 			}
 		}
 	}
+	if agent == "" {
+		if row, today, ok := overviewCost(req, time.Now()); ok {
+			rows = append(rows, row)
+			if row.Figure != "" {
+				if numbers == nil {
+					numbers = map[string]float64{}
+				}
+				numbers[row.Figure] = today
+			}
+		}
+	}
 	if clis.told != nil {
 		rows = append(rows, *clis.told)
 	}
@@ -746,10 +766,22 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 
 	all := []view.Pair{{Key: "status", Value: found.String()}}
 	compact := slices.Clone(all)
+	room := compactRows - len(compact)
+	for _, r := range rows {
+		if !r.quiet && !r.spare {
+			room--
+		}
+	}
 	for _, r := range rows {
 		all = append(all, r.Pair)
 		if r.quiet {
 			continue
+		}
+		if r.spare {
+			if room <= 0 {
+				continue
+			}
+			room--
 		}
 		if short, ok := tileKeys[r.Key]; ok && tile {
 			r.Key = short

@@ -40,10 +40,14 @@ const (
 // seconds reads for a second at a time, newest first, says how far it got,
 // and lets a catch-up that finished stand for a while before listing every
 // history file again.
+//
+// The overview is a glance even at a terminal: it waits two seconds and says
+// how far it got, and the page it points to is the one that waits.
 const (
-	pageBudget = 20 * time.Second
-	liveBudget = time.Second
-	liveEvery  = 15 * time.Second
+	pageBudget   = 20 * time.Second
+	glanceBudget = 2 * time.Second
+	liveBudget   = time.Second
+	liveEvery    = 15 * time.Second
 )
 
 // refusalShown is how long after its window reset a refusal is still shown:
@@ -59,9 +63,10 @@ type spendFigures struct {
 	allowance map[string]config.Allowance
 }
 
-// tallyFor catches the tally up on the CLIs' history, as far as the surface
-// can wait. The error is the catch-up's; the figures hold what it got.
-func tallyFor(req plugin.Request, now time.Time) (spendFigures, error) {
+// tallyFor catches the tally up on the CLIs' history, for wait at most, or
+// for the dashboard's second. The error is the catch-up's; the figures hold
+// what it got.
+func tallyFor(req plugin.Request, now time.Time, wait time.Duration) (spendFigures, error) {
 	keep := activity.DefaultRetention().Keep
 	var h config.Hooks
 	if cfg, err := config.Load(); err == nil {
@@ -76,7 +81,7 @@ func tallyFor(req plugin.Request, now time.Time) (spendFigures, error) {
 		}
 		return ""
 	}
-	o := usage.Options{Budget: pageBudget, Keep: keep, UsageKeep: usageKeep, Now: now}
+	o := usage.Options{Budget: wait, Keep: keep, UsageKeep: usageKeep, Now: now}
 	if req.Surface() == plugin.SurfaceTUI {
 		o.Budget, o.Every = liveBudget, liveEvery
 	}

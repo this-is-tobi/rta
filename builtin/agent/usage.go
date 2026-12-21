@@ -192,7 +192,7 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 	env := hook.HostEnv()
 	rows, err := planWindows(paths.Data(), env, now)
 
-	fig, tallyErr := tallyFor(req, now)
+	fig, tallyErr := tallyFor(req, now, pageBudget)
 	var spent []usage.Row
 	if fig.tally != nil {
 		// The month's rows too when the window starts later: Copilot's
