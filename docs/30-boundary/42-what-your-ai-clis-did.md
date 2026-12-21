@@ -463,7 +463,7 @@ Claude Code, Antigravity and Codex know how much of your plan is used and when i
 
 - **In the CLI's own status line.** Claude Code and Antigravity hand their plan's figures only to the command that draws their status line, so rta can be that command: `rta hook install` prints the setting to put in the CLI's settings file, which rta does not write. The line shows the model, each window of the plan as a bar and a percentage with when it resets, the share of the context used, `rule of two` when the session has both its legs, and what the session has cost so far at list price. The percentages turn amber at 80% and red at 90%, the bands of every usage bar in rta. A status line you already had stays: rta runs it first and prints its line ahead of its own.
 - **On the overview**, as its `plans` row (see [On the overview](#on-the-overview)).
-- **On a page of its own**, `rta agent usage`: every window of every plan, when it resets, when its figure was seen and where it came from, and, for a CLI on this machine that has handed rta none, why.
+- **On a page of its own**, `rta agent usage`: every window of every plan, when it resets, when its figure was seen and where it came from, and, for a CLI on this machine that has handed rta none, why. Below the plans it shows [what the CLIs spent](#tokens-and-cost).
 
 ```sh
 rta agent usage        # every window of every plan, and where each figure came from
@@ -478,9 +478,65 @@ rta agent usage        # every window of every plan, and where each figure came 
 
 A figure is the CLI's own, as its plan's server reported it: rta knows no plan's allowance and works none out. A window that has reset since its figure was seen reads `reset since 14:00`, never its old figure, since what is used of it now is unknown until the CLI says again, and it counts for nothing in the overview's status. A reset today is said as its time, one within the week with its weekday (`Fri 09:00`), and one further off with its date. Every session of an account draws its status line with the figures of its own last answer, so a session left open an hour has hour-old ones: rta keeps the newer of two figures for a window, the later period's or the higher share of the same one, and a window one session lacks is dropped only when the session that reported it stops sending it. The latest figures from each CLI are kept beside the record (see [Where rta keeps things](../95-reference/50-where-rta-keeps-things.md)), one file for each configuration directory, so two Claude Code accounts keep two plans.
 
+## Tokens and cost
+
+The hooks hear a turn start and end but never what a model call cost, so the tokens are read where each CLI writes them, after the fact, and only what each wrote since rta last looked:
+
+| CLI | Where its tokens come from |
+| --- | --- |
+| Claude Code | its transcripts, `projects/<project>/<session>.jsonl` in its configuration directory, and its subagents' |
+| Codex | its rollouts, `sessions` and `archived_sessions` in `$CODEX_HOME`, else `~/.codex` |
+| GitHub Copilot CLI | each session's `events.jsonl` in `session-state`, with the credits and premium requests it counts |
+| Antigravity | the totals of its status line, once rta is the command that draws it (see [Plan headroom](#plan-headroom)): it keeps its history in a database of its own, so rta counts what each totals line adds to the one before |
+
+What is kept is numbers and names you chose, by the hour: a model, whether the call went on a plan or on your own key, the project's directory and a session's id, with the counts of input, cache writes, cache reads and output. Never a message, a tool's input or its output. A total is the figure the CLI wrote, so a call a CLI does not write down is not in it: Claude Code's own background calls are not in its transcripts, and what they spent is not counted.
+
+```sh
+rta agent usage                    # each plan, then what the last 7 days spent, then a line per CLI by day
+rta agent usage --since today      # today only; a span like 2d or a date like 2026-12-01 works too
+rta agent usage --cli claude       # one CLI's plan and spend
+rta agent usage --project rta      # one project's spend, by the name the session list shows
+rta agent usage --detail           # by project and price tier too, and the prices each row was worked out from
+```
+
+The page has three parts. **Plans** is [what is left of each plan](#plan-headroom), with Copilot's credits this month and any limit that refused a request since the status line's last figures. **Spend** is a row for each CLI and model with its tokens by kind and its cost, the costliest first, and a title that says the total and the date the prices were checked. **By day** draws a line for each CLI of what it spent each day of the window, from priced calls only. Like the rest of `rta agent`, it answers a person: an agent over MCP cannot ask for it.
+
+Counting a year of history for the first time takes seconds, so the page waits up to twenty for it and says how far it got if that was not enough (`counting your history — 40% read: the figures are what is read so far`). On the dashboard it reads a second at a time, newest first, and carries on at its next refresh.
+
+### What a dollar figure is
+
+It is what the calls would have cost at **API list price**: the vendors' published prices per million tokens, in a table rta carries with the date it was last checked against their pages. A call is priced by the tier it fell in (the fast mode, a region the vendor charges extra for, a prompt long enough for its long-context price) as the vendor prices it. That is an estimate and not a bill. A subscription charges a flat fee whatever the tokens, a discount or a credit moves what you pay, and a vendor can change a price after the table was checked. A figure that must be exact is the vendor's invoice; this page is for seeing where the tokens went.
+
+A model the table does not have shows `—` for its cost, and the page says where to state one. A row whose calls are not all priced has no total, since a call priced at nothing would read as a saving, and the title says `at least` what the others came to. Prices are yours to state or correct in the config file, under `hooks.prices`: see [Your config file](../20-using/22-your-config-file.md#what-the-tokens-are-kept-and-priced-by).
+
+**A cost the CLI reports itself** comes before the table: Antigravity's status line says what a session has cost, and that figure is the hour's cost, shown as the CLI's own, where the table could only estimate it from the tokens. An hour it reported no cost for is priced from the table, and a price you state under `hooks.prices` comes before both.
+
+**Calls on your own key** (Copilot CLI can run a model on a key of your own, and Codex on a provider of your own, named by `model_provider` in its `config.toml`, even one serving a model under OpenAI's name) are counted in tokens and shown as `(own key)`, and they have no cost until you state one: the table is what a vendor charges for its own API, never what anybody else's does.
+
+### Copilot's credits and premium requests
+
+Copilot CLI counts AI credits, and premium requests on the plans that still count those, and not dollars. The Plans section shows this month's, counted from the 1st at `00:00 UTC`, when every Copilot allowance resets. Copilot keeps no figure of what your plan includes on this machine, so without one the row is a count, and says where to state it:
+
+```sh
+rta config set hooks.plans.copilot '1000 credits'     # or '300 requests' on the older billing
+```
+
+With it, the row is a share of the allowance like any other window's. The share is the account's: `--project` narrows Spend, never a plan's figures. A number with no unit is refused: the same plan is 1500 credits or 300 requests, and a wrong guess puts every percentage off by a factor of five. A quota error from Copilot shows as the window used up until it resets, or until a later call on the plan goes through, as one does once credits are bought or the allowance is raised.
+
+### How long the totals are kept
+
+The CLIs prune their own history, and Claude Code deletes a transcript after 30 days unless it is told otherwise, so the totals do not depend on the files they were read from: a file that goes keeps what it contributed. They are kept for `hooks.usage_keep`, **400 days** unless you say, from 30d to 3650d, independently of how long [the record of what the hooks reported](#how-long-it-is-kept) is. What is older is kept only as a total a day by CLI, model, provider and tier, for the [metrics](../90-recipes/01-readme.md#put-it-on-a-dashboard) counters, which would otherwise fall as an hour goes; no view shows it. A totals file that cannot be read is counted again from the history still on this machine, and the page says so; what only it held, from transcripts already deleted, is then lost to the views, and the file is kept beside the new one as `usage.json.unreadable`. One that a newer rta wrote is left as it is, and the page says the tokens could not be counted until this rta is upgraded.
+
+### Where else it shows
+
+- **The overview** has an `at API price` row, with today and this week from Monday and the two CLIs that spent most (`today $41 · this week $212 — Claude Code $180 · Codex $32`; the tile says `today $41 · week $212`). It gives way first when the compact answer would pass eight lines, and `--detail` always lists it. A week whose calls all lack a price says so, and where to state one.
+- **The session list** has a `Cost` column when a listed session has counted calls: `$4.10`, `$4.10+` when some of its calls have no price, `own key` or `no price` when none has, and `—` for a session with nothing counted.
+- **A session's page** has a `Usage` section, with its cost, how much of its input was read from the cache, Copilot's credits and premium requests, and the plan's windows when this session last moved them, and a `Usage by model` table below it with the tokens of each model and their cost.
+- **A metrics scrape** carries the tokens, the cost and the plan windows as series, as the CLIs' own files recorded them and not sealed: [Put it on a dashboard](../90-recipes/01-readme.md#put-it-on-a-dashboard).
+
 ## On the overview
 
-`rta agent overview`, and its tile on the dashboard, carry five rows from this record and one from your plans, each only when it has something to say:
+`rta agent overview`, and its tile on the dashboard, carry five rows from this record, one from your plans and one from what they spent, each only when it has something to say:
 
 - `rule of two` — today's sessions in which rta asked you before a send, then those that reached outward after they took in untrusted input and touched a secret, newest first, by their CLI and project and when each started, with what shows their calls: `rta agent session show` for one, the session list for several, `s` on the dashboard. It comes first of these rows and turns the overview's status to `warn`. It reads today's record, so a session that ran across midnight is judged there by what it did since, and on its page by all of it.
 - `in your CLIs` — today's sessions, per CLI, the calls they made and how many in the last hour, and when one was last heard from. On the dashboard the calls of the last hour are drawn as a trend, and `s` opens the list of sessions.
@@ -488,6 +544,7 @@ A figure is the CLI's own, as its plan's server reported it: rta knows no plan's
 - `permission checks off` — a session today that ran with its CLI's own permission checks turned off, such as Claude Code's `bypassPermissions`, named by its CLI, its project and the time it started. It turns the overview's status to `warn`.
 - `hooks` — a hook file edited since rta wrote it, one an older install left, or hooks that write into another data directory, with what to run to put it right; and hooks that did not report a CLI used since, with where to look in it.
 - `plans` — each CLI's plan window nearest its limit and when it comes back (`Claude Code 5h 62%, back 15:40 · Codex week 41%, back Fri 09:00`), every window with `--detail`; see [Plan headroom](#plan-headroom). A CLI's figures seen more than 15 minutes ago say when (`as of Dec 17 10:00`): they are from a CLI not in use, and blind to what the plan was used for since. It turns the overview's status to `warn` once a window reads 80% and to `fail` once one reads 100%, and on the dashboard the most used window is drawn as a trend.
+- `at API price` — what the calls of today and of this week would have cost at list price, with the two CLIs that spent most (`today $41 · this week $212 — Claude Code $180 · Codex $32`); see [Tokens and cost](#tokens-and-cost). On the dashboard today's figure is drawn as a trend. It grades nothing: what was spent is not something the boundary failed at.
 
 `rta agent overview --detail` shows `in your CLIs` even on a quiet day, and until anything is recorded it says to run `rta hook install`. The rows are left out when the overview is narrowed to one agent with `--agent`: an agent there is a client of rta's own server, and a CLI's session is not one.
 
@@ -501,6 +558,8 @@ rta config set hooks.max_mb 256    # from 1 to 10240
 ```
 
 The files are yours alone — readable by your account only, in a directory only it can open — and a line is at most 4 KiB. `rta doctor` says how far back the record goes and how much of its cap it takes.
+
+The totals of tokens are not the record's and outlast it: they are kept for `hooks.usage_keep`, 400 days unless you say (see [Tokens and cost](#tokens-and-cost)).
 
 ## Each CLI
 

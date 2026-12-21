@@ -53,7 +53,7 @@ With no file it says so and that every key is at its default. `rta config show` 
 
 ## Change one key
 
-A key is named the way `rta explain` prints it: `output`, `dashboard.width`, `dashboard.hidden`, `dashboard.order`, `theme.<slot>`, `theme.status`, `hooks.keep`, `hooks.max_mb`, `hooks.rules.<rule>` (`rule_of_two`, `secret`, `destructive`, `nudge` and `rta_commands`) and `plugins.<plugin>.<key>`. A setting several capabilities of a plugin share is one key (`plugins.http.timeout`), and one that a single capability reads is spelled with its name (`plugins.sys.cpu.cores`, which makes `rta sys cpu` draw every core). `rta explain http.get` lists the ones a capability reads and carries the line that sets one. In the file a plugin key with dots in it is one key written either way: as one key, `cpu.cores: true`, which is how `rta config set` and the TUI write it, or nested a block per segment, `cpu: {cores: true}`. A section that states one key both ways is refused, since nothing can tell which value you meant.
+A key is named the way `rta explain` prints it: `output`, `dashboard.width`, `dashboard.hidden`, `dashboard.order`, `theme.<slot>`, `theme.status`, `hooks.keep`, `hooks.max_mb`, `hooks.usage_keep`, `hooks.plans.copilot`, `hooks.rules.<rule>` (`rule_of_two`, `secret`, `destructive`, `nudge` and `rta_commands`) and `plugins.<plugin>.<key>`. The prices under `hooks.prices` are written in the file, [below](#what-the-tokens-are-kept-and-priced-by). A setting several capabilities of a plugin share is one key (`plugins.http.timeout`), and one that a single capability reads is spelled with its name (`plugins.sys.cpu.cores`, which makes `rta sys cpu` draw every core). `rta explain http.get` lists the ones a capability reads and carries the line that sets one. In the file a plugin key with dots in it is one key written either way: as one key, `cpu.cores: true`, which is how `rta config set` and the TUI write it, or nested a block per segment, `cpu: {cores: true}`. A section that states one key both ways is refused, since nothing can tell which value you meant.
 
 ```bash
 rta config set theme.primary '#7aa2f7'
@@ -163,6 +163,35 @@ dashboard:
 **A write goes where the thing lives.** `rta profile set prod`, `rta dashboard add`, `rta config set` and the TUI edit the file that states what they change, with your comments kept, and put something nothing states yet in `config.yaml`. The answer names the file it wrote. `rta config` lists the drop-ins and the file each setting is in, `rta config check` checks every file, and `rta config edit 10-prod` opens one of them (a new one is created when you save), holding what you save to the same rule: a profile, role or block that another file already states is refused while you are still looking at it. A first line of `# yaml-language-server: $schema=../config.schema.json` gives a drop-in the completion the file has.
 
 **Only a file somebody named has a directory.** The `./.rta.yaml` rta falls back to when there is no config directory has none, for the reason it has no profiles and no dashboard: a cloned repository does not get to arrange what rta connects to. Only regular files are read, or a link to one, which is what a dotfiles manager makes of this directory; a name that starts with a dot, ends in `~` or is not `.yaml` or `.yml` is left alone, and at most 64 are read. Nothing in a drop-in grants anything, any more than a line of the file does, and the plugins' own sandbox keeps the directory from them as it keeps the file.
+
+## What the tokens are kept and priced by
+
+Three keys under `hooks:` say how [what your AI CLIs spent](../30-boundary/42-what-your-ai-clis-did.md#tokens-and-cost) is kept and priced. All three are optional, and none states anything rta cannot do without: left out, the totals are kept 400 days, no Copilot allowance is shown, and every model is priced from rta's own table.
+
+```yaml
+hooks:
+  usage_keep: 730d
+  plans:
+    copilot: 1000 credits
+  prices:
+    mirai/code:
+      input: 0.2
+      output: 1.5
+    claude-opus-5-5:              # replaces rta's row for the model: a negotiated price, say
+      input: 3.5
+      output: 18
+      cache_read: 0.35
+      cache_write: 4.4
+      cache_write_1h: 7
+```
+
+**`hooks.usage_keep`** is how long the totals of tokens are kept, a length of time from `30d` to `3650d`, and `400d` when left out. It is not `hooks.keep`: the CLIs prune their own history, and the totals are what outlives it. `rta config set hooks.usage_keep 730d` writes it.
+
+**`hooks.plans.copilot`** is what your Copilot plan includes each month, a whole number and the unit it counts: `1000 credits`, or `300 requests` on the plans that still count premium requests (`1 credit` and `1 request` work too). A number with no unit is refused and not guessed at, since the same plan is 1500 credits or 300 requests. `rta config set hooks.plans.copilot '1000 credits'` writes it, quoted as one word. Without it the plans section of `rta agent usage` counts this month's credits and says so.
+
+**`hooks.prices`** is what a model costs, by the name the CLI writes it under, in dollars per million tokens. An entry needs `input` or `output` at least, and takes `cache_read`, `cache_write` (the five-minute lifetime) and `cache_write_1h`, each a number from 0 up: a model that costs nothing says `input: 0`, since a figure left out is one you did not state and not a price of 0. An entry replaces rta's own row for that model, whatever it was called by the vendor, and is applied as written, with no tier on top: you wrote what you pay. A cache price you leave out costs what the input does, and a 1-hour write what the 5-minute one does; a figure that cannot be filled from another leaves the model unpriced for the calls that need it, and the page says which. It is how a model rta's table does not have gets a price, and the only way a call on your own key does. The model name matches as the CLI writes it or as the vendor spells it, so `claude-opus-5.5` finds a call that says `claude-opus-5-5`.
+
+A key here is read only from a file somebody named, the config file and its drop-ins, and never from the `./.rta.yaml` rta falls back to when there is no config directory: a repository that could state `input: 0` would make your spend read as nothing. `rta config check` names a key that cannot be read, at its line, and the entry is ignored until it is fixed: a price that is not a number, a model with neither an input nor an output, a figure below 0.
 
 ## Lengths of time
 
