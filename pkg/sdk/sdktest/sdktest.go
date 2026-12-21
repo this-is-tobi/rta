@@ -281,6 +281,7 @@ func checkAll(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[st
 	checkPreviews(t, p, cfg)
 	checkVerbs(t, p, cfg)
 	checkKeywords(t, p, cfg)
+	checkTitles(t, p, cfg)
 	checkReach(t, p, cfg)
 	checkAgentSecrets(t, p, cfg)
 	checkRepeats(t, p, cfg)

@@ -482,6 +482,31 @@ func checkKeywords(t reporter, p plugin.Plugin, cfg config) {
 	}
 }
 
+// checkTitles says when a tile would be headed by less than it could be: an
+// overview with no title, which the dashboard shows without being asked and so
+// heads by its ID alone, and a title that is the ID or the namespace again,
+// which the head already draws beside it.
+//
+// A note and never a failure: a tile headed by its ID works, and only the
+// author knows what a person would call the thing.
+func checkTitles(t reporter, p plugin.Plugin, cfg config) {
+	t.Helper()
+
+	for _, c := range p.Capabilities {
+		if cfg.skipped(RuleDeclaration, c.ID) {
+			continue
+		}
+		switch {
+		case c.Title == "" && strings.HasSuffix(c.ID, ".overview"):
+			t.Logf("sdktest: %s: %s has no Title; its tile is headed by the ID alone, so name what it "+
+				"shows in a word or two", RuleDeclaration, c.ID)
+		case strings.EqualFold(c.Title, c.ID) || strings.EqualFold(c.Title, p.Name):
+			t.Logf("sdktest: %s: %s title %q repeats the ID or the namespace, which the head draws "+
+				"beside it; name what it shows, or leave Title empty", RuleDeclaration, c.ID, c.Title)
+		}
+	}
+}
+
 // checkReach says when a capability that is offered to agents can never be
 // called by one: it has an input that is Required and Local with no Config key
 // and no EnvFallback, so nothing but a person at a terminal can give it. The

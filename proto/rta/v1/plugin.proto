@@ -364,6 +364,11 @@ message Capability {
   // about flags, pipes and the dashboard is spent context for a model that has
   // none of those. Empty means description serves both readers, as before.
   string agent = 26;
+  // What a person calls what this capability shows, a few words at most, for
+  // the head of its dashboard tile. A host draws the id beside it, so it says
+  // nothing about which plugin this is. Empty shows the id alone. See
+  // plugin.Capability.
+  string title = 27;
   // The column of a Table, or the key of a KeyValue, that is the whole answer
   // when the answer is one value (the password a generator made, a response
   // body). A host writing to something that is not a terminal prints that

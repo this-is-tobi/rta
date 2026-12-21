@@ -430,6 +430,7 @@ func fullDeclaration() plugin.Plugin {
 		Capabilities: []plugin.Capability{{
 			ID:           "demo.thing.get",
 			Summary:      "get a thing",
+			Title:        "Things",
 			Description:  "The long form.\n\nWith paragraphs.",
 			Safety:       plugin.Destructive,
 			Idempotent:   true,
