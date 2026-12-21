@@ -134,9 +134,9 @@ func pageAroundList(t *testing.T, width, height, n int) Model {
 // either side of that, the pane turns as on any long answer.
 func TestThePagerReachesAPageBeyondItsList(t *testing.T) {
 	opened := pageAroundList(t, 100, 20, 3)
-	if !opened.interactive() || !opened.scrolls() || opened.viewport.AtTop() || opened.viewport.AtBottom() {
-		t.Fatalf("the fixture is not a long page open on its list: interactive %v, scrolls %v, at line %d of %d",
-			opened.interactive(), opened.scrolls(), opened.viewport.YOffset(), opened.viewport.TotalLineCount())
+	if !opened.walked() || !opened.scrolls() || opened.viewport.AtTop() || opened.viewport.AtBottom() {
+		t.Fatalf("the fixture is not a long page open on its list: walked %v, scrolls %v, at line %d of %d",
+			opened.walked(), opened.scrolls(), opened.viewport.YOffset(), opened.viewport.TotalLineCount())
 	}
 	ways := []struct {
 		name     string

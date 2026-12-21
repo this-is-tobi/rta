@@ -7,25 +7,33 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/textclean"
-	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Which rows of a result the cursor walks, and where it stands among them.
 //
-// A result used to be walked when it was a table, or a page with exactly one
-// table on it (rowTable), and never otherwise: a row is a row of one table,
-// and the highlight a render drew reached every table on the page. A forge's
-// morning page is several lists — the pull requests waiting on you, the red
-// runs, the open incidents — and each opens a different record. So a page of
-// several tables is walked through the ones its capability's actions name
-// (plugin.Action.Section), in page order, and the cursor is one index over
-// their rows together: up and down cross from one list to the next with no
-// special case, and the highlight names the section it is in (cli.RowMark).
+// Every table of a result is walked: the table that is the result, or each
+// table a page holds as one of its own sections, in page order, and the cursor
+// is one index over their rows together. Up and down cross from one list to
+// the next with no special case, and the highlight names the section it is in
+// (cli.RowMark). A forge's morning page is several lists — the pull requests
+// waiting on you, the red runs, the open incidents — and fs.usage's detail page
+// is two, and a row of any of them is as much worth reaching as a row of a
+// list on its own.
 //
-// Only the named ones, so that no page shown before sections could be named
-// changes: fs.usage's detail page is two tables and names neither, and is
-// drawn whole and not walked, as it always was.
+// Whether the capability can act on a row is another question, answered
+// elsewhere (atTop, actionsHere): a cursor is the way into a row, and not only
+// the way to act on one. The cursor used to come with an action. A capability
+// with none, sys ps or git log, answered rows nobody could stand on, and a
+// page was walked only through the lists its actions named, so fs.usage's
+// detail page was drawn whole and never walked.
+//
+// The top level only. A section names its list by its key (cli.RowMark), keys
+// repeat across the levels of a nested page, and a table two levels down is
+// another capability's answer composed into a detail page, walked on that
+// capability's own page. The first table of each key only, because that is
+// the table a render marks under it: a second one was a cursor on a row no
+// highlight showed.
 
 // rowCursor is a table the cursor walks, and a row of it: the section the
 // table is in ("" for a result that is the table), its title, its place among
@@ -36,35 +44,21 @@ type rowCursor struct {
 	at, row        int
 }
 
-// sectionsNamed are the sections c's actions read rows from.
-func sectionsNamed(c plugin.Capability) map[string]bool {
-	named := map[string]bool{}
-	for _, a := range c.Actions {
-		if a.Section != "" {
-			named[a.Section] = true
-		}
-	}
-	return named
-}
-
 // walkedTables are the tables of v the cursor walks, in page order, each at
-// its row 0: v itself when it is a table, a page's only table, or the tables
-// of the sections named — the first section of each key, top-level only. Each
-// keyed and titled as the page is drawn (drawnKey).
-func walkedTables(v view.View, named map[string]bool) []rowCursor {
+// its row 0: v itself when it is a table, or the tables a page holds as its own
+// sections, the first of each key. Each keyed and titled as the page is drawn
+// (drawnKey).
+func walkedTables(v view.View) []rowCursor {
 	switch t := v.(type) {
 	case view.Table:
 		return []rowCursor{{table: t, at: -1}}
 	case view.Sections:
-		if tbl, at, ok := rowTable(t); ok {
-			return []rowCursor{{table: tbl, section: drawnKey(t.Items[at]), title: textclean.Terminal(t.Items[at].Title), at: at}}
-		}
 		var out []rowCursor
 		seen := map[string]bool{}
 		for i, it := range t.Items {
 			key := drawnKey(it)
 			tbl, isTable := it.View.(view.Table)
-			if !isTable || !named[key] || seen[key] {
+			if !isTable || seen[key] {
 				continue
 			}
 			seen[key] = true
@@ -84,44 +78,32 @@ func walkedTables(v view.View, named map[string]bool) []rowCursor {
 // row.
 func drawnKey(it view.Section) string { return textclean.Terminal(it.Key()) }
 
-// walkedIn are the tables of v the cursor walks, by what the capability whose
-// answer is on screen names. v is that answer as drawn (m.result.view) or as
-// returned (m.result.raw), and the walk is the same in both, keys and titles
-// read as drawn: only the cells differ, and a row's action reads them as
-// returned (actionSeed).
-//
-// The result's capability and not m.current, which moves to an answer's
-// capability before the answer it replaces is put away (heldState): read
-// through m.current, the page being left was walked by the sections of the
-// record opened from it, which names none, and coming back from the record
-// lost the row it was opened from.
-func (m Model) walkedIn(v view.View) []rowCursor {
-	return walkedTables(v, sectionsNamed(m.result.cap))
-}
-
 // cursorIn is the table of v the cursor is in and its row there. A cursor past
 // the last row stands on the last row, as a list's cursor always has.
+//
+// v is the answer as drawn (m.result.view) or as returned (m.result.raw), and
+// the walk is the same in both, keys and titles read as drawn: only the cells
+// differ, and a row's action reads them as returned (actionSeed).
 func (m Model) cursorIn(v view.View) (rowCursor, bool) {
-	tables := m.walkedIn(v)
+	tables := walkedTables(v)
 	return cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
 }
 
 // actionsHere are the actions of the view on screen that the cursor's place
 // answers, in declaration order: an action naming a section while the cursor
-// is in that section's list, an action naming none that reads a row while at
-// most one list is walked, and every other action.
+// is in that section's list, an action naming none that reads a row on a page
+// holding at most one table, and every other action.
 //
 // A row action naming no section reads the page's one table, and on a page
-// holding several, one of them walked, it reads no list: which table its
-// columns are would be a guess, and a wrong guess seeds one list's record from
-// another's row. Left off, it is neither offered nor run. Several anywhere on
-// the page and not several walked, because one list walked beside a table no
-// action names is as much a guess, made by which lists the page's other
-// actions happen to name. Any action is kept while no row is walked at all,
-// so that its key says the page has no row to act on (runAction) rather than
-// nothing.
+// holding several it reads no list: which table its columns are would be a
+// guess, and a wrong guess seeds one list's record from another's row. Left
+// off, it is neither offered nor run. Several anywhere on the page, a nested
+// page's included, and not only the ones walked: one list walked beside a
+// table in a page nested under it is as much a guess. Any action is kept while
+// no list is walked at all, so that its key says the page has no row to act on
+// (runAction) rather than nothing.
 func (m Model) actionsHere() []capAction {
-	tables := m.walkedIn(m.result.raw)
+	tables := walkedTables(m.result.raw)
 	cur, onRow := cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
 	all := capActions(m.reg, m.current.ID)
 	out := make([]capAction, 0, len(all))
@@ -164,7 +146,7 @@ func (m Model) keyElsewhere(key string) (string, bool) {
 	if bound[0].section == "" {
 		return fmt.Sprintf("%s %s acts on a row of a page's only list, and this page holds several", key, bound[0].label), true
 	}
-	tables := m.walkedIn(m.result.raw)
+	tables := walkedTables(m.result.raw)
 	cur, _ := cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
 	return fmt.Sprintf("%s acts on %s; the cursor is in %s",
 		keyWithLabel(key, bound), rowsOfLists(listsOf(tables, bound)), cmp.Or(cur.title, cur.section)), true
@@ -175,7 +157,7 @@ func (m Model) keyElsewhere(key string) (string, bool) {
 // no list said the list was on its own screen, on the screen that shows it.
 func (m Model) noRowSaid(a capAction) string {
 	bound := m.boundTo(a.key)
-	switch lists := listsOf(m.walkedIn(m.result.raw), bound); len(lists) {
+	switch lists := listsOf(walkedTables(m.result.raw), bound); len(lists) {
 	case 0:
 		return fmt.Sprintf("%s acts on %s", keyWithLabel(a.key, bound), rowsOfLists(nil))
 	case 1:
@@ -237,7 +219,7 @@ func orJoined(words []string) string {
 // lastWalkedRow is the index of the last row the cursor can stand on in v, 0
 // when it has none.
 func (m Model) lastWalkedRow(v view.View) int {
-	return max(walkedRowCount(m.walkedIn(v))-1, 0)
+	return max(walkedRowCount(walkedTables(v))-1, 0)
 }
 
 // walkedRowCount is how many rows the cursor can stand on.

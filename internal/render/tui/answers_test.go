@@ -113,7 +113,7 @@ func barOf(m Model) string { return footerOf(m.resultView(), footerMaxLines) }
 func TestAOnAParkedCallSaysWhatItWouldAllowAndWaits(t *testing.T) {
 	id := parkCall(t, "note.rm", "2", "would remove note 2: third note")
 	queue := screenOf(t, "agent.pending", nil)
-	if queue.current.ID != "agent.pending" || !queue.interactive() {
+	if queue.current.ID != "agent.pending" || !queue.atTop() || !queue.walked() {
 		t.Fatalf("the queue did not open as a list of calls: %q", queue.current.ID)
 	}
 	armed := press(t, queue, "a")

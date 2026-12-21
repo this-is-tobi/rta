@@ -59,7 +59,7 @@ func TestTheRowActionsWorkOnARosterLedByARole(t *testing.T) {
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	withRes, _ := sized.(Model).Update(resultMsg{cap: list, view: v})
 	rm := withRes.(Model)
-	if !rm.interactive() {
+	if !rm.walked() {
 		t.Fatal("the roster's page is not a list to walk")
 	}
 	offered := map[string]bool{}

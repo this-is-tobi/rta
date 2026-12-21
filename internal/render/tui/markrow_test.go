@@ -14,7 +14,7 @@ import (
 func TestTheCursorsRowStaysInViewFromItsMark(t *testing.T) {
 	for _, width := range []int{80, 44} {
 		m := listPage(t, width, 16, 30, 60)
-		if !m.interactive() {
+		if !m.walked() {
 			t.Fatal("the page's list is not walked")
 		}
 		var keys []string

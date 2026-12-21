@@ -742,7 +742,7 @@ func listResult(t *testing.T, reg *registry.Registry) Model {
 	}
 	withRes, _ := sized.(Model).Update(resultMsg{cap: c, view: v})
 	rm := withRes.(Model)
-	if !rm.interactive() {
+	if !rm.atTop() || !rm.walked() {
 		t.Fatal("note.list result did not become an interactive list")
 	}
 	return rm
@@ -1061,7 +1061,7 @@ func TestEmptyListStillOffersAdd(t *testing.T) {
 	empty, _ := sized.(Model).Update(resultMsg{cap: c, view: view.Text{Body: "Nothing to do"}})
 	em := empty.(Model)
 
-	if em.interactive() {
+	if em.walked() {
 		t.Error("no rows: there is nothing to navigate")
 	}
 	if !em.atTop() {

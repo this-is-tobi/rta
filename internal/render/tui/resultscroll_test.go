@@ -206,7 +206,7 @@ func TestEveryKeyTheResultTeachesForPagingScrollsThePane(t *testing.T) {
 // removed that one.
 func TestHomeAndEndOnAListMoveTheCursorAndThePaneTogether(t *testing.T) {
 	m := longList(t, 100, 20, 80)
-	if !m.interactive() {
+	if !m.walked() {
 		t.Fatal("the fixture is not a list")
 	}
 	last := send(t, m, "end")
@@ -267,7 +267,8 @@ func TestTheLastLineOfALongConfirmationIsOnScreen(t *testing.T) {
 // the arrows aside, and every named key it lists beside them is a row of the table.
 func TestTheDocsTableOfAResultsKeysHasEveryKeyTheFooterOffers(t *testing.T) {
 	documented := documentedKeys(t, "## Working with results")
-	for _, m := range []Model{longModel(t, 200, 20, 80), longList(t, 200, 20, 80)} {
+	leaf := psOn(t, func() view.View { return procs(80) }, 200, 20)
+	for _, m := range []Model{longModel(t, 200, 20, 80), longList(t, 200, 20, 80), leaf} {
 		for _, it := range m.footerItems(modeResult) {
 			for _, key := range strings.Fields(it.display) {
 				if strings.ContainsAny(key, "↑↓") || documented[key] {

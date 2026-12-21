@@ -171,7 +171,7 @@ func (r resultMsg) cleaned() resultMsg {
 // same heading-plus-rule grammar the sections themselves use.
 //
 // renderResult produces the viewport content for the current result at the
-// current width; interactive lists get their selected row accented.
+// current width; a walked list gets its selected row accented.
 func (m *Model) renderResult() {
 	var buf bytes.Buffer
 	var marks []cli.Mark
@@ -196,7 +196,7 @@ func (m *Model) renderResult() {
 	}
 	m.viewport.SetContent(content)
 	m.heads = headingsOf(marks, above)
-	if !m.interactive() {
+	if !m.walked() {
 		return
 	}
 	mark, found := m.cursorMark(marks)
@@ -319,9 +319,9 @@ func (m Model) resultOptions() cli.Options {
 	// before every row, so a row does not move when the cursor comes to it.
 	opts := cli.Options{
 		Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0),
-		Screen: true, Cursor: m.interactive(),
+		Screen: true, Cursor: m.walked(),
 	}
-	if cur, ok := m.cursorIn(m.result.view); ok && m.interactive() {
+	if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
 	}
 	if o := m.result.order; o.column != "" {
@@ -429,7 +429,7 @@ func (m Model) resultMeta() string {
 		if n > 0 || v.Empty == "" {
 			parts = append(parts, theme.Subtle.Render(rowCount(v)))
 		}
-		if m.interactive() && n > 0 {
+		if m.walked() && n > 0 {
 			parts = append(parts, theme.Subtle.Render(fmt.Sprintf("row %d/%d", m.row+1, n)))
 		}
 	case view.KeyValue:
@@ -452,9 +452,9 @@ func (m Model) resultMeta() string {
 		// the titles, because a line too narrow for every part gives up the
 		// last first (fitMeta): the forge's seven section titles fill 120
 		// columns, and after them, the count went whenever they did.
-		if cur, ok := m.cursorIn(v); ok && m.interactive() {
+		if cur, ok := m.cursorIn(v); ok && m.walked() {
 			name := "row"
-			if len(m.walkedIn(v)) > 1 {
+			if len(walkedTables(v)) > 1 {
 				name = cmp.Or(cur.title, cur.section)
 			}
 			parts = append(parts, theme.Subtle.Render(fmt.Sprintf("%s %d/%d", name, cur.row+1, len(cur.table.Rows))))
@@ -676,7 +676,7 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	// and the cursor's row off it; an action pressed there acted on a row
 	// nobody could see, which on the grant roster is x revoking a grant at
 	// once. So the press brings the row back, and the next one acts on it.
-	if a.src == srcRow && m.mode == modeResult && m.interactive() && !m.rowShown() {
+	if a.src == srcRow && m.mode == modeResult && m.walked() && !m.rowShown() {
 		m.renderResult()
 		m.guide(fmt.Sprintf("%s %s acts on the highlighted row, back on screen now — press %s again", a.key, a.label, a.key))
 		return m, nil
@@ -1377,13 +1377,13 @@ func (m Model) resultFooterItems() []hintItem {
 		// cursor goes with them, and the ends of the pane on a page that scrolls;
 		// aliases of the arrows, which a hand reaches for and a bar need not say.
 		switch {
-		case m.interactive():
+		case m.walked():
 			keys = append(keys, alias(labelled(bindColumn, "row"), "home", "end"))
 		case scrolls:
 			keys = append(keys, alias(item(bindScroll), "home", "end"))
 		}
 		for _, a := range m.actionsHere() {
-			if a.src == srcRow && !m.interactive() {
+			if a.src == srcRow && !m.walked() {
 				continue
 			}
 			if _, ok := m.follows(a); !ok {
@@ -1411,7 +1411,11 @@ func (m Model) resultFooterItems() []hintItem {
 		if rerunnable {
 			keys = append(keys, item(bindRerun))
 		}
-		keys = append(keys, alias(item(bindScroll), "home", "end"))
+		if m.walked() {
+			keys = append(keys, alias(labelled(bindColumn, "row"), "home", "end"))
+		} else {
+			keys = append(keys, alias(item(bindScroll), "home", "end"))
+		}
 	}
 	// Outside the branch, as `e` below: a leaf result's table sorts as an
 	// actionable view's does.
@@ -1448,7 +1452,7 @@ func (m Model) resultFooterItems() []hintItem {
 // keeps the row in view, which on a page with more under its table than the pane
 // holds is the one case where the bottom is not where the last row is.
 func (m Model) toEnd(last bool) Model {
-	walked := m.interactive()
+	walked := m.walked()
 	if walked {
 		m.row = 0
 		if last {
@@ -1471,11 +1475,20 @@ func (m Model) toEnd(last bool) Model {
 // one of them. The pane's own bindings say which keys those are, so a list
 // answers to exactly the keys a long answer pages on.
 func (m Model) pageStep(msg tea.KeyPressMsg) (int, bool) {
-	_, covered := m.pinnedAt(m.viewport.YOffset())
-	keys, page := m.viewport.KeyMap, max(m.viewport.Height()-covered, 1)
+	top, h := m.viewport.YOffset(), m.viewport.Height()
+	_, covered := m.pinnedAt(top)
+	keys, page := m.viewport.KeyMap, max(h-covered, 1)
 	switch {
 	case key.Matches(msg, keys.PageDown):
-		return page, true
+		// The line after the last one shown opens the next page, below the
+		// heading the pane keeps over it there, as turnPane turns it. Counted
+		// by the heading over the pane now, the first page down from the top of
+		// a table, whose heading is drawn in its place there and not kept over
+		// the pane, went a line further than the pane had shown, and the row
+		// on that line was under the heading when the pane arrived: paged
+		// down from its top, a list skipped a row nobody ever saw.
+		_, below := m.pinnedAt(top + h)
+		return max(h-below, 1), true
 	case key.Matches(msg, keys.PageUp):
 		return -page, true
 	case key.Matches(msg, keys.HalfPageDown):
@@ -1501,7 +1514,7 @@ func (m Model) pageStep(msg tea.KeyPressMsg) (int, bool) {
 // to. So at either end of the list the keys turn the pane, as they always did,
 // and the walk starts again once the cursor's row comes back on screen.
 func (m Model) walks(step int) bool {
-	if !m.interactive() || !m.scrolls() || !m.rowShown() {
+	if !m.walked() || !m.scrolls() || !m.rowShown() {
 		return false
 	}
 	if step < 0 {
