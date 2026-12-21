@@ -113,7 +113,7 @@ func agentFiles(home, wd string) []agentFile {
 	// A project's own scopes Codex's servers to it, and Codex reads it once
 	// the project is trusted; graded whether or not it is, since it is made
 	// to be committed and a credential in it travels with the repository.
-	add(codexLabel+" (this project)", wd, ".codex", "config.toml")
+	add(codexProjectLabel, wd, ".codex", "config.toml")
 	if runtime.GOOS == "darwin" {
 		add("VS Code", home, "Library", "Application Support", "Code", "User", "mcp.json")
 	} else {
@@ -124,6 +124,9 @@ func agentFiles(home, wd string) []agentFile {
 
 // codexLabel is Codex's, the one client whose file is TOML.
 const codexLabel = "Codex CLI"
+
+// codexProjectLabel is a Codex project's own file's.
+const codexProjectLabel = codexLabel + " (this project)"
 
 // antigravityLabel is Antigravity's, whose fix for a header differs from
 // every other client's (clientRefs.referWith).

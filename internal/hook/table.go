@@ -434,9 +434,15 @@ func claudeServers(env Env, dirs []string) [][]string {
 	return out
 }
 
-// codexServers are the rta servers Codex starts, from its config.toml.
-func codexServers(env Env, _ []string) [][]string {
-	found := audit.CodexRegistrations(audit.CodexHome(env.Home, env.Getenv))
+// codexServers are the rta servers Codex starts for a session in dirs, the
+// first of which is where it runs: its config.toml's, and those of the
+// project's own .codex/config.toml layers when the project is trusted.
+func codexServers(env Env, dirs []string) [][]string {
+	home := audit.CodexHome(env.Home, env.Getenv)
+	found := audit.CodexRegistrations(home)
+	if len(dirs) > 0 {
+		found = append(found, audit.CodexProjectRegistrations(home, dirs[0])...)
+	}
 	out := make([][]string, 0, len(found))
 	for _, r := range found {
 		out = append(out, r.Args)
