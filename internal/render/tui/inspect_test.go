@@ -591,8 +591,8 @@ func TestTheInspectorsBarsKeepTheirFiveHintsAt80Columns(t *testing.T) {
 		want []string
 	}{
 		{"split, the list has the keys", split, []string{"↑↓ row", "tab fields", "space close", "q quit", "? help"}},
-		{"split, the record has them", keysOn(t, split, "tab"), []string{"↑↓ field", "←→ row", "esc close", "? help"}},
-		{"sheet", keysOn(t, deploysOn(t, 12, 80, 24), "space"), []string{"↑↓ field", "←→ row", "esc close", "? help"}},
+		{"split, the record has them", keysOn(t, split, "tab"), []string{"↑↓ field", "←→ row", "c copy", "esc close", "? help"}},
+		{"sheet", keysOn(t, deploysOn(t, 12, 80, 24), "space"), []string{"↑↓ field", "←→ row", "c copy", "esc close", "? help"}},
 	} {
 		items := tc.m.footerItems(modeResult)
 		for _, w := range []int{80, 60, 44} {

@@ -79,7 +79,7 @@
 │                                                                                              │┃                                                              ┃
 │                                                                                              │┃                                                              ┃
 ╰──────────────────────────────────────────────────────────────────────────────────────────────╯┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
- ↑↓ field · ←→ row · r refresh · S sort · C columns · W wrap · y copy json · tab list · esc close · q quit · ctrl+k commands · ? help
+ ↑↓ field · ←→ row · c copy · r refresh · S sort · C columns · W wrap · y copy… · tab list · esc close · q quit · ctrl+k commands · ? help
 === 80x24 over the list ===
 ┏━ notifications-dispatcher  relay.deploys ━━━━━━━━━━━━━━━━━━━━━━━━ 3/30 · 0% ━┓
 ┃ enter show · p promote ✎ · x roll back ⚠                                     ┃
@@ -103,7 +103,7 @@
 ┃   + size      48.2 MiB · 50541363 bytes                                      ┃
 ┃   ↓ started, took, rollout below                                             ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
- ↑↓ field · ←→ row · r refresh · S sort · C columns · W wrap · y copy json
+ ↑↓ field · ←→ row · c copy · r refresh · S sort · C columns · W wrap · y copy…
  pgup/pgdn page · esc close · q quit · ctrl+k commands · ? help
 === 80x24 over the list, at its end ===
 ┏━ notifications-dispatcher  relay.deploys ━━━━━━━━━━━━━━━━━━━━━━ 3/30 · 100% ━┓
@@ -128,5 +128,5 @@
 ┃                                                                              ┃
 ┃   + not in the list · … cut there                                            ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
- ↑↓ field · ←→ row · r refresh · S sort · C columns · W wrap · y copy json
+ ↑↓ field · ←→ row · c copy · r refresh · S sort · C columns · W wrap · y copy…
  pgup/pgdn page · esc close · q quit · ctrl+k commands · ? help

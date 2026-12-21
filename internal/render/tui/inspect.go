@@ -389,9 +389,25 @@ func (m Model) inspectFooterItems() []hintItem {
 	alone.inspect = inspector{}
 	offered, listed := m.offeredActions(), alone.resultFooterItems()
 	rest := make([]hintItem, 0, len(listed))
+	// What the record copies, in the place of the list's own two copies: a `c`
+	// the view declares is as much the key of what is under the cursor there, so
+	// the bar keeps it in its place.
+	var copies []hintItem
+	if m.copiesField() {
+		copies = append(copies, item(bindCopyField))
+	}
 	for _, it := range listed {
+		is := func(key string) bool { return slices.Contains(it.keys, key) }
 		switch {
-		case it.group == groupNavigate || teachesKey([]hintItem{it}, "space"):
+		case it.group == groupNavigate || is("space"):
+			continue
+		case m.inspect.focus && is("y"):
+			it = item(bindCopyRecord)
+		case m.inspect.focus && is("c"):
+			if !m.copiesField() {
+				it.rank = rankAction
+				copies = append(copies, it)
+			}
 			continue
 		case slices.ContainsFunc(it.keys, func(k string) bool { return teachesKey(offered, k) }):
 			it.inPane = true
@@ -417,7 +433,8 @@ func (m Model) inspectFooterItems() []hintItem {
 		}
 		return append(keys, closes, item(bindQuit))
 	}
-	keys := append([]hintItem{alias(led(labelled(bindColumn, "field")), "home", "end"), led(item(bindStep))}, rest...)
+	keys := append([]hintItem{alias(led(labelled(bindColumn, "field")), "home", "end"), led(item(bindStep))}, copies...)
+	keys = append(keys, rest...)
 	if shape == inspectSplit {
 		list := labelled(bindFields, "list")
 		list.rank = rankExtra

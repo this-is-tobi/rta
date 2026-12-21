@@ -668,11 +668,8 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			}
 		}
 	}
-	if msg.String() == "enter" && m.entersRecord() {
-		if m.recordKeyed() {
-			return m, nil, true
-		}
-		return m.takeKeys(), nil, true
+	if nm, cmd, ok := m.recordKeys(msg.String()); ok {
+		return nm, cmd, true
 	}
 	if m.atTop() {
 		cur, _ := m.cursorIn(m.result.raw)
