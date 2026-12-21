@@ -333,7 +333,9 @@ func runRm(ctx context.Context, req plugin.Request) (view.View, error) {
 // lockedView confirms one placed lock; where names the server for the
 // remote flow, empty locally.
 func lockedView(sf plugin.Surface, l lockdown.Lock, where, unknown string) view.View {
-	effect := "refused on its next call — running servers need no restart"
+	// Not led by "refused", which the theme grades amber: this line is the
+	// receipt of what was just done, and a lock placed is not a warning.
+	effect := "its next call is refused — running servers need no restart"
 	if l.Kind == lockdown.KindAgent && l.Name == lockdown.Everyone {
 		effect = "every agent is refused on its next call, the ones running now and any that connects later"
 	}

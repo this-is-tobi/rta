@@ -102,6 +102,15 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		// agent: a call a rule asked the person about, and what came of it
 		"asked → ran":       StatusWarn,
 		"asked · no result": StatusWarn,
+		// agent: the log's result for a call the boundary did not make, and
+		// for one that handed the agent a stored value; a session's timeline
+		// says the first two of a call rta's record refused
+		"refused · no grant":      StatusWarn,
+		"refused · you declined":  StatusWarn,
+		"refused":                 StatusWarn,
+		"declined":                StatusWarn,
+		"revealed · by grant":     StatusWarn,
+		"revealed · you approved": StatusWarn,
 		// hook status: hooks that are not what this rta wrote, or that do
 		// not report a CLI that ran — each one the doctor warns of
 		"edited":            StatusWarn,
@@ -197,6 +206,9 @@ func TestTheStatesThatAreNotATroubleStayPlain(t *testing.T) {
 		"set", "not set", "your own",
 		// net trace: a hop that did not answer, which is a result
 		"silent", "target",
+		// agent log: a call that ran is the ordinary row, which the refusals
+		// and the reveals stand out from
+		"ran", "ran · by grant", "ran · you approved",
 	} {
 		if got := ClassifyStatus(word); got != StatusNeutral {
 			t.Errorf("ClassifyStatus(%q) = %v, want it left plain", word, got)
@@ -215,6 +227,7 @@ func TestATroubleWordInsideAnotherWordOrANameIsNotATrouble(t *testing.T) {
 		"crashloop-demo", "evicted-pods", "unhealthy_hosts", "oomkilled/last-hour",
 		"unknown-host", "terminating-controller", "restarting.example.com", "degraded-mode",
 		"notready-nodes", "imagepull/policy", "Init:", "Init: a stage called done",
+		"refusals", "revealedness", "declined-calls",
 	} {
 		if got := ClassifyStatus(in); got != StatusNeutral {
 			t.Errorf("ClassifyStatus(%q) = %v, want it left plain", in, got)

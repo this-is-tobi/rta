@@ -783,7 +783,17 @@ func ClassifyStatus(s string) StatusKind {
 		// before it ran: what they let through after a warning is what a
 		// person reading it back comes to find. One that failed grades as a
 		// failure (builtin/agent gives it that value).
-		isWord(v, "asked"):
+		isWord(v, "asked") ||
+		// The agent log's result for a call the boundary did not make, and a
+		// session timeline's for one rta's record refused or the person
+		// declined; and the log's for a call that handed the agent a stored
+		// value. On the record of what agents did those are the rows that
+		// matter, and they were drawn as plainly as every call that ran.
+		// Amber and not red: a refusal is the gate doing its job, and a reveal
+		// was allowed, so neither is a failure, and both are what a person
+		// reading the record came to find. A call that ran is no word here
+		// and stays plain, which is what lets the two stand out from it.
+		isWord(v, "refused") || isWord(v, "declined") || isWord(v, "revealed"):
 		return StatusWarn
 	case strings.HasPrefix(v, "error") || strings.HasPrefix(v, "expired") ||
 		strings.HasPrefix(v, "invalid") || strings.HasPrefix(v, "fail") ||

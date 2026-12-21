@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -12,13 +13,52 @@ import (
 // refusal of the same capability does not: the phrase is for what happened.
 func TestACallThatRevealedAValueSaysSoInItsResult(t *testing.T) {
 	ran := agentlog.Entry{Cap: "kv.get", Outcome: agentlog.Ran, Auth: agentlog.Standing, Revealed: true}
-	if got, want := resultPhrase(ran), "ran · by grant · revealed"; got != want {
+	if got, want := resultPhrase(ran), "revealed · by grant"; got != want {
 		t.Errorf("a revealing call reads %q, want %q", got, want)
+	}
+	approved := ran
+	approved.Auth = agentlog.Live
+	if got, want := resultPhrase(approved), "revealed · you approved"; got != want {
+		t.Errorf("a revealing call approved live reads %q, want %q", got, want)
 	}
 	plain := ran
 	plain.Revealed = false
 	if got := resultPhrase(plain); got != "ran · by grant" {
 		t.Errorf("a call that revealed nothing reads %q", got)
+	}
+}
+
+// On the record of what agents did, the rows that matter are the calls the
+// boundary did not make and the ones that handed over a value: the result
+// column grades them by its first word, a refusal and a reveal in the colour of
+// what wants a look, a failure in the colour of what broke, and a call that ran
+// in none, so that the exceptions stand out from it.
+func TestTheLogsResultColumnGradesRefusalsAndReveals(t *testing.T) {
+	var result logColumn
+	for _, c := range logColumns(nil, true, false) {
+		if c.Name == "result" {
+			result = c
+		}
+	}
+	if result.Kind != view.KindStatus {
+		t.Fatalf("the result column is of kind %q, want a status the renderer grades", result.Kind)
+	}
+	for _, tc := range []struct {
+		e    agentlog.Entry
+		want theme.StatusKind
+	}{
+		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.grant.required"}, theme.StatusWarn},
+		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.consent.expired"}, theme.StatusWarn},
+		{agentlog.Entry{Outcome: agentlog.Refused}, theme.StatusWarn},
+		{agentlog.Entry{Outcome: agentlog.Ran, Auth: agentlog.Standing, Revealed: true}, theme.StatusWarn},
+		{agentlog.Entry{Outcome: agentlog.Failed, Code: "sys.host.read"}, theme.StatusBad},
+		{agentlog.Entry{Outcome: agentlog.Ran}, theme.StatusNeutral},
+		{agentlog.Entry{Outcome: agentlog.Ran, Auth: agentlog.Live}, theme.StatusNeutral},
+	} {
+		cell := result.cell(tc.e, "")
+		if got := theme.ClassifyStatus(cell); got != tc.want {
+			t.Errorf("%q is graded %v, want %v", cell, got, tc.want)
+		}
 	}
 }
 
