@@ -151,6 +151,14 @@ message Column {
   // host that predates the field ignores it and names the row by its first
   // column, and a host that does not know a value reads it as unspecified.
   ColumnRole role = 4;
+  // Never cut this column's values: a host drawing a row to a line wraps a
+  // long one inside its cell instead, for a value whose cut changes what the
+  // row says (a generated key, a list whose every item counts, a sentence
+  // whose last word turns it). A hint for drawing and never a filter, like
+  // priority and role: every encoding carries every value whole already. A
+  // host that predates the field ignores it and draws the column as it draws
+  // any other.
+  bool whole = 5;
 }
 
 // Cursor carries contract-level pagination state.

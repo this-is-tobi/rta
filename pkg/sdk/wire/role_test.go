@@ -41,6 +41,32 @@ func TestAColumnsRoleCrossesTheWireAndAbsentMeansNone(t *testing.T) {
 	}
 }
 
+// A column that asks to be read whole crosses the wire asking it, beside its
+// role and priority, and a column written before the field existed may be cut
+// as it always could.
+func TestAColumnsAskToBeReadWholeCrossesTheWire(t *testing.T) {
+	in := view.Table{Columns: []view.Column{
+		{Name: "for"},
+		{Name: "value", Whole: true, Role: view.RoleTitle},
+		{Name: "command", Whole: true, Priority: 1},
+	}}
+	out, ok := ViewFromProto(ViewToProto(in)).(view.Table)
+	if !ok {
+		t.Fatalf("round trip made %#v", ViewFromProto(ViewToProto(in)))
+	}
+	for i, c := range out.Columns {
+		if c != in.Columns[i] {
+			t.Errorf("column %d crossed as %#v, want %#v", i, c, in.Columns[i])
+		}
+	}
+
+	old := &rtav1.Column{Name: "x"}
+	got := ViewFromProto(&rtav1.View{Kind: &rtav1.View_Table{Table: &rtav1.Table{Columns: []*rtav1.Column{old}}}}).(view.Table)
+	if got.Columns[0].Whole {
+		t.Error("a column without the field decoded as one to read whole")
+	}
+}
+
 // A role this build does not know is a plain column, not an error: a plugin
 // newer than the host names a role the host cannot draw, and the column still
 // has to show.
