@@ -62,6 +62,9 @@ type Event struct {
 	History string `json:"history,omitempty"`
 	Agent   string `json:"agent,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// Said is what a hook's answer before a call said, word for word: the
+	// question an ask put in the CLI's prompt, or what a tell told.
+	Said string `json:"said,omitempty"`
 }
 
 // The events rta records, whatever each CLI calls them.
@@ -74,6 +77,11 @@ const (
 	EventSessionEnd    = "session.end"
 	EventSubagentStart = "subagent.start"
 	EventSubagentEnd   = "subagent.end"
+	// EventAsk and EventTell are rta's own answers before a call: a rule that
+	// put a question in the CLI's prompt, and one that told the person and the
+	// agent. Reason names the rule, and Said what it said.
+	EventAsk  = "ask"
+	EventTell = "tell"
 )
 
 // What a tool call is, for counting and for choosing its subject.

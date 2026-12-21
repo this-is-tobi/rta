@@ -3,13 +3,17 @@ package hook
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/term"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/paths"
 )
@@ -46,11 +50,14 @@ func IsReceiver(args []string) bool {
 }
 
 // request is the receiver's command line: `<cli> <event> [--data <dir>]
-// [--no-prompt-titles]`, the shape rta writes into a hook.
+// [--no-prompt-titles] [--rules]`, the shape rta writes into a hook. --rules
+// is written when a rule is on (`rta hook rules`): only such a hook answers
+// before a call, and one without it is phase one's, which records alone.
 type request struct {
 	cli, event string
 	data       string
 	titles     bool
+	rules      bool
 }
 
 // parseRequest reads the arguments after `rta hook`. A word it does not know
@@ -75,6 +82,8 @@ func parseRequest(args []string) request {
 			}
 		case "--no-prompt-titles":
 			r.titles = false
+		case "--rules":
+			r.rules = true
 		}
 	}
 	return r
@@ -82,10 +91,11 @@ func parseRequest(args []string) request {
 
 // Receive is what a CLI runs on one of its events: it reads the payload from
 // stdin, records what the CLI's entry keeps of it, and prints the entry's
-// Reply and nothing else. It answers 0 whatever happens — an unknown CLI or
-// event, a payload that is not JSON, a record it cannot write, a deadline
-// passed, a panic of its own — because some CLIs read any other exit as a
-// verdict on the call, and a hook rta installed must never be one.
+// Reply and nothing else — or, before a call a rule fires on, the rule's
+// answer in the CLI's shape (answer.go). It answers 0 whatever happens — an
+// unknown CLI or event, a payload that is not JSON, a record it cannot write,
+// a deadline passed, a panic of its own — because some CLIs read any other
+// exit as a verdict on the call, and a hook rta installed must never be one.
 func Receive(args []string, stdin io.Reader, stdout io.Writer) int {
 	return receiveWithin(deadline, args, stdin, stdout)
 }
@@ -102,10 +112,12 @@ func receiveWithin(deadline time.Duration, args []string, stdin io.Reader, stdou
 		return 0
 	}
 	done := make(chan struct{})
+	start := time.Now()
+	v := &verdict{}
 	go func() {
 		defer close(done)
 		defer func() { _ = recover() }()
-		record(r, stdin, time.Now())
+		record(r, stdin, start, start.Add(deadline), v)
 	}()
 	timer := time.NewTimer(deadline)
 	defer timer.Stop()
@@ -113,21 +125,47 @@ func receiveWithin(deadline time.Duration, args []string, stdin io.Reader, stdou
 	case <-done:
 	case <-timer.C:
 	}
-	if c, ok := Find(r.cli); ok && c.Reply != "" {
-		_, _ = io.WriteString(stdout, c.Reply)
+	reply, answered := v.giveUp()
+	if !answered {
+		if c, ok := Find(r.cli); ok {
+			reply = c.Reply
+		}
+	}
+	if reply != "" {
+		_, _ = io.WriteString(stdout, reply)
+	}
+	if answered {
+		// The answer is printed; what is left is writing it down, which a
+		// process that exits now would cut. Cut short, the ask is not kept, and
+		// the next send asks again.
+		select {
+		case <-done:
+		case <-time.After(keepGrace):
+		}
 	}
 	return 0
 }
+
+// keepGrace is how long an answer printed at the deadline waits for its own
+// record and state to be written.
+const keepGrace = 250 * time.Millisecond
 
 // record reads the whole payload, whatever it is for, and records the event
 // it carries. Reading comes first: a hook that exits with its input unread
 // leaves the CLI writing into a closed pipe, which it may report as the
 // hook's failure.
-func record(r request, stdin io.Reader, now time.Time) {
+//
+// With --rules it then answers a pre-call (answerCall) or takes a result into
+// the session's state (observeResult), in time for until.
+func record(r request, stdin io.Reader, now, until time.Time, v *verdict) {
 	payload, cut := readPayload(stdin)
 	c, ok := Find(r.cli)
 	if !ok {
 		return
+	}
+	precall := r.rules && c.Asks != nil && r.event == c.Asks.Event
+	if precall {
+		c = withCallRule(c)
 	}
 	home, _ := os.UserHomeDir()
 	e, ok := Normalize(c, r.event, payload, Options{Now: now, Home: home, Titles: r.titles, Cut: cut})
@@ -141,7 +179,154 @@ func record(r request, stdin io.Reader, now time.Time) {
 	if e.Event == activity.EventSessionStart {
 		prune(dir, now)
 	}
-	_ = activity.Append(dir, e)
+	if !precall || c.Asks.Records {
+		_ = activity.Append(dir, e)
+	}
+	switch {
+	case precall:
+		answerCall(c, dir, e, home, until, v)
+	case r.rules && c.Asks != nil && e.Event == activity.EventResult:
+		observeResult(dir, e, home, until)
+	}
+}
+
+// withCallRule is c with its pre-call event read as a call, for a CLI whose
+// recorded events leave it out (Copilot CLI, whose hooks name it only when a
+// rule is on).
+func withCallRule(c CLI) CLI {
+	if _, ok := c.Events[c.Asks.Event]; ok {
+		return c
+	}
+	events := maps.Clone(c.Events)
+	events[c.Asks.Event] = Rule{Event: activity.EventCall}
+	c.Events = events
+	return c
+}
+
+// answerCall is a rule's answer before the call e, kept in the record and the
+// session's state only once the verdict says it will be printed.
+func answerCall(c CLI, dir string, e activity.Event, home string, until time.Time, v *verdict) {
+	_ = updateState(dir, e.CLI, e.Session, time.Until(until), func(s *State, found bool) error {
+		if !found {
+			rebuildState(s, dir, e.CLI, e.Session, home, e.At)
+		}
+		readRules(s)
+		a := decideRuleOfTwo(*s, JudgeCall(e.Kind, e.Subject, placeOf(e.Cwd, home), rtasCall(e), false))
+		if a.Kind == "" {
+			return nil
+		}
+		if a.Kind == AnswerAsk && !c.Asks.CanAsk {
+			a.Kind = AnswerTell
+		}
+		a.ChecksOff = slices.Contains(c.ModesOff, e.Mode)
+		if !v.answer(c.Asks.Encode(a)) {
+			return errAbandoned
+		}
+		said := activity.Event{V: e.V, At: e.At, CLI: e.CLI, Via: e.Via, Session: e.Session, Event: a.Kind,
+			Tool: e.Tool, Kind: e.Kind, Subject: e.Subject, Call: e.Call, Cwd: e.Cwd, Agent: e.Agent,
+			Reason: a.Rule, Said: a.Said}
+		_ = activity.Append(dir, said)
+		if a.Kind == AnswerAsk {
+			if s.Asked == nil {
+				s.Asked = map[string]Leg{}
+			}
+			s.Asked[askKey(e.Call, e.Tool, e.Subject)] = Leg{Kind: e.Kind, Subject: e.Subject, At: e.At}
+		}
+		return nil
+	})
+}
+
+// observeResult takes the result e, already recorded, into its session's
+// state. A state that is not there is rebuilt from the record, which holds e.
+func observeResult(dir string, e activity.Event, home string, until time.Time) {
+	_ = updateState(dir, e.CLI, e.Session, time.Until(until), func(s *State, found bool) error {
+		if !found {
+			rebuildState(s, dir, e.CLI, e.Session, home, e.At)
+			return nil
+		}
+		revealed := false
+		if rtasCall(e) {
+			rows, _ := agentlog.RevealedBetween(e.At.Add(-revealLead), e.At.Add(revealLag))
+			revealed = revealFor(rows, map[int]bool{}, mcpTool(e.Subject), e.At)
+		}
+		s.Observe(e, JudgeCall(e.Kind, e.Subject, placeOf(e.Cwd, home), rtasCall(e), revealed))
+		return nil
+	})
+}
+
+// rebuildState is a session's state drawn from its record, for a session
+// whose state was never written — the rule turned on in the middle of it — or
+// was pruned. rta's reveals are read from its record once, for the span of
+// the session's calls to it.
+func rebuildState(s *State, dir, cli, session, home string, now time.Time) {
+	events, _, _ := activity.ReadSession(dir, session, now.Add(-activity.DefaultRetention().Keep), now.Add(time.Minute))
+	var rows []agentlog.Brief
+	var first, last time.Time
+	for _, e := range events {
+		if e.CLI == cli && e.Session == session && e.Event == activity.EventResult && rtasCall(e) {
+			if first.IsZero() {
+				first = e.At
+			}
+			last = e.At
+		}
+	}
+	if !first.IsZero() {
+		rows, _ = agentlog.RevealedBetween(first.Add(-revealLead), last.Add(revealLag))
+	}
+	used := map[int]bool{}
+	places := map[string]Place{}
+	for _, e := range events {
+		if e.CLI != cli || e.Session != session {
+			continue
+		}
+		switch e.Event {
+		case activity.EventResult:
+			p, ok := places[e.Cwd]
+			if !ok {
+				p = placeOf(e.Cwd, home)
+				places[e.Cwd] = p
+			}
+			revealed := rtasCall(e) && revealFor(rows, used, mcpTool(e.Subject), e.At)
+			s.Observe(e, JudgeCall(e.Kind, e.Subject, p, rtasCall(e), revealed))
+		case activity.EventAsk:
+			if s.Asked == nil {
+				s.Asked = map[string]Leg{}
+			}
+			s.Asked[askKey(e.Call, e.Tool, e.Subject)] = Leg{Kind: e.Kind, Subject: e.Subject, At: e.At}
+		}
+	}
+}
+
+// readRules reads the rules again when the configuration's bytes changed
+// since s last did. A file that does not read leaves the rule as it was read
+// last: a typo mid-session neither turns a rule off nor on.
+func readRules(s *State) {
+	fp, ok := config.Fingerprint()
+	if !ok || fp == s.Print {
+		return
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return
+	}
+	s.RuleOfTwo, s.Print = cfg.TrustedHooks().RuleOfTwo(), fp
+}
+
+// placeOf is where a call in cwd ran, which its paths are read against.
+func placeOf(cwd, home string) Place {
+	return Place{Cwd: cwd, Project: ProjectRoot(cwd), Home: home, Temp: TempDirs()}
+}
+
+// rtasCall is a call to rta's own server.
+func rtasCall(e activity.Event) bool {
+	server, _, _ := strings.Cut(e.Subject, "/")
+	return e.Kind == activity.KindMCP && server == RTAServer
+}
+
+// mcpTool is the tool of an MCP call's server/tool subject.
+func mcpTool(subject string) string {
+	_, tool, _ := strings.Cut(subject, "/")
+	return tool
 }
 
 // readPayload reads stdin to its end: the first MaxPayload bytes, and of the

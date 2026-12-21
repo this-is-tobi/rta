@@ -5,9 +5,10 @@
 //
 // A hook runs inside the agent's own process and settings. It hardens and
 // correlates and never gates: what it reports is what the CLI said, recorded
-// for the person to read (internal/activity), and it never blocks, changes or
-// delays a call — the receiver exits 0 whatever happens, rta's own bugs
-// included.
+// for the person to read (internal/activity), and it never refuses or changes
+// a call — the receiver exits 0 whatever happens, rta's own bugs included.
+// With a rule on (answer.go) it may ask the person before a call, in the
+// CLI's own prompt; the person decides, never rta.
 //
 // A CLI is an entry in a table and not a package, so the next one is cheap:
 // an entry is data wherever data can say it — event names, field names, tool
@@ -74,6 +75,9 @@ type CLI struct {
 	// Install is how `rta hook install` puts hooks into the CLI; nil for one rta
 	// only hears through another's.
 	Install *Install
+	// Asks is how the CLI's hooks answer before a call when a rule is on; nil
+	// for one rta puts no hooks into.
+	Asks *Asking
 }
 
 // Rule is what one of a CLI's events becomes.
@@ -196,17 +200,19 @@ var table = sync.OnceValue(func() []CLI {
 						"and `claude plugin list` shows rta-hooks@skills-dir, which has to be enabled"},
 				Render: renderClaude,
 			},
+			Asks: &Asking{Event: "PreToolUse", Records: true, CanAsk: true, Encode: encodeClaude},
 		},
 		{
 			// The PascalCase event names, which select Copilot CLI's
 			// VS Code-compatible payload: Claude Code's field names, and Claude
 			// Code's names for the tools that have one.
 			//
-			// **No PreToolUse.** In Copilot CLI a call hook that exits non-zero
-			// denies the call, and one rta never installs is one whose failure
-			// cannot cost an agent anything. Copilot reports no call id either,
-			// so a call and its result could not be paired: the result alone is
-			// the call, with how it ended.
+			// **No PreToolUse recorded.** Copilot reports no call id, so a call
+			// and its result could not be paired: the result alone is the call,
+			// with how it ended. And in Copilot CLI a call hook that exits
+			// non-zero denies the call, so rta installs one only when a rule is
+			// on, to be answered (Asks) and not recorded; the receiver exits 0
+			// whatever happens.
 			Name: "copilot", Label: "GitHub Copilot CLI", Short: "Copilot CLI", Bin: "copilot", HomeEnv: "COPILOT_HOME", HomeDir: ".copilot",
 			// session-state/<session>/events.jsonl from 1.0, and before it
 			// session-state/<session>.jsonl, which an older release writes
@@ -247,6 +253,7 @@ var table = sync.OnceValue(func() []CLI {
 						"`copilot version` says which one runs here"},
 				Render: renderCopilot,
 			},
+			Asks: &Asking{Event: "PreToolUse", CanAsk: true, Encode: encodeCopilot},
 		},
 		{
 			// Claude Code's field names and event names, from Codex's own hooks
@@ -295,6 +302,9 @@ var table = sync.OnceValue(func() []CLI {
 					Commands: codexCommands,
 				},
 			},
+			// Codex parses a hook's ask and runs the call, marking the hook
+			// failed: its asks are told.
+			Asks: &Asking{Event: "PreToolUse", Records: true, Encode: encodeClaude},
 		},
 		{
 			// One hooks file, ~/.gemini/config/hooks.json, serves Antigravity's
@@ -347,6 +357,7 @@ var table = sync.OnceValue(func() []CLI {
 					Commands: antigravityCommands,
 				},
 			},
+			Asks: &Asking{Event: "PreToolUse", Records: true, CanAsk: true, Encode: encodeAntigravity},
 		},
 		{
 			// Not installed: Grok Build (formerly Cursor) runs Claude Code's hooks
