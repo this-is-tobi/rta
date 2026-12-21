@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -111,6 +113,97 @@ func TestACallTwoRulesToldOfCountsOnce(t *testing.T) {
 	}
 	if got := did.Numbers["told"]; got != 1 {
 		t.Errorf("number told = %v, want 1", got)
+	}
+}
+
+// The overview says what the rules told you of today, rule by rule, and in
+// which session: where the CLI showed you nothing before a call, it is the
+// first place to hear of it. The nudge was said to the agent, about rta's
+// tools, and is not counted; a tell asks nothing of you, and turns nothing
+// to warn.
+func TestTheOverviewSaysWhatTheRulesToldYouToday(t *testing.T) {
+	isolate(t)
+	at := recent()
+	toldSession(t, "told-session", "app", at,
+		toldCall{"git push -f origin main", []string{config.RuleDestructive}},
+		toldCall{"git reset --hard", []string{config.RuleDestructive}},
+		toldCall{"cat .env", []string{config.RuleSecret}},
+		toldCall{"psql -l", []string{config.RuleNudge}})
+	kv := overviewKV(t, nil)
+	row, ok := pairOf(kv, "told")
+	if !ok || !strings.HasPrefix(row.Value, "2 destructive, 1 secret today — Claude Code in app") ||
+		!strings.Contains(row.Value, "agent session show told-ses") {
+		t.Errorf("told = %q (%v), want each rule's count and the session, with what shows it", row.Value, ok)
+	}
+	if status, _ := pairOf(kv, "status"); strings.HasPrefix(status.Value, "warn") {
+		t.Errorf("status = %q: a tell asks nothing of the person", status.Value)
+	}
+
+	c := capability(t, "agent.overview")
+	tile, err := c.Run(context.Background(), plugin.NewRequest(
+		plugin.Resolve(c, plugin.Inputs{Caller: nil}), false, false).WithSurface(plugin.SurfaceTUI))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, ok := pairOf(tile.(view.KeyValue), "told"); !ok || row.Value != "2 destructive, 1 secret" {
+		t.Errorf("the tile's told = %q (%v), want the counts alone", row.Value, ok)
+	}
+}
+
+// Several sessions told of are counted, not named: a quiet row that names
+// six "Codex in repo" one after another says less than its count.
+func TestTheOverviewCountsTheSessionsTheRulesToldOf(t *testing.T) {
+	isolate(t)
+	at := recent()
+	toldSession(t, "first-told", "app", at, toldCall{"git reset --hard", []string{config.RuleDestructive}})
+	toldSession(t, "second-told", "lib", at, toldCall{"cat .env", []string{config.RuleSecret}})
+	row, ok := pairOf(overviewKV(t, nil), "told")
+	if !ok || row.Value != "1 destructive, 1 secret today, in 2 sessions — `rta agent session list` lists them" {
+		t.Errorf("told = %q (%v), want the sessions counted and what lists them", row.Value, ok)
+	}
+}
+
+// A day the rules told the person nothing has no told row: a nudge alone is
+// the agent's, and yesterday's tells are yesterday's.
+func TestTheOverviewHasNoToldRowForANudgeOrYesterday(t *testing.T) {
+	isolate(t)
+	toldSession(t, "nudged", "app", recent(), toldCall{"psql -l", []string{config.RuleNudge}})
+	toldSession(t, "yesterday", "app", recent().Add(-48*time.Hour),
+		toldCall{"git reset --hard", []string{config.RuleDestructive}})
+	if row, ok := pairOf(overviewKV(t, nil), "told"); ok {
+		t.Errorf("told = %q, want no row", row.Value)
+	}
+}
+
+// A session that runs past midnight counts only today's tells: the overview's
+// hour reaches back before midnight for its trend, and yesterday's tell read
+// with it is not today's.
+func TestTheToldRowCountsFromMidnight(t *testing.T) {
+	midnight := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
+	told := func(at time.Time, rule string) activity.Entry {
+		return activity.Entry{At: at, Event: activity.EventCall,
+			Answers: []activity.Answered{{Rule: rule, Kind: activity.EventTell}}}
+	}
+	s := activity.Session{ID: "late-session", CLI: "claude", Started: midnight.Add(-time.Hour), Last: midnight.Add(time.Minute),
+		Timeline: []activity.Entry{
+			told(midnight.Add(-time.Minute), config.RuleDestructive),
+			told(midnight.Add(time.Minute), config.RuleSecret),
+		}}
+	row, ok := toldRow(plugin.SurfaceTUI, true, []activity.Session{s}, projectNames{}, midnight, midnight.Add(2*time.Minute))
+	if !ok || row.Value != "1 secret" {
+		t.Errorf("told = %q (%v), want today's secret alone", row.Value, ok)
+	}
+}
+
+// The rule of two's tells are its own row's, which says what the session did
+// before the send: counted here too, a send would be said twice.
+func TestTheToldRowLeavesTheRuleOfTwoToItsOwnRow(t *testing.T) {
+	now := recent()
+	s := activity.Session{ID: "sent-session", CLI: "claude", Started: now, Last: now,
+		Timeline: []activity.Entry{{At: now, Event: activity.EventCall,
+			Answers: []activity.Answered{{Rule: config.RuleOfTwo, Kind: activity.EventTell}}}}}
+	if row, ok := toldRow(plugin.SurfaceTUI, true, []activity.Session{s}, projectNames{}, now.Add(-time.Minute), now); ok {
+		t.Errorf("told = %q, want no row", row.Value)
 	}
 }
 

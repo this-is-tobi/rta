@@ -691,6 +691,9 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 	if clis.activity != nil {
 		rows = append(rows, *clis.activity)
 	}
+	if clis.told != nil {
+		rows = append(rows, *clis.told)
+	}
 
 	locked, lockErr := lockedLine(sf, tile)
 	switch {

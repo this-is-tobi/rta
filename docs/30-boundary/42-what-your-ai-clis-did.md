@@ -450,10 +450,11 @@ The others are plugins, told of only once `rta plugin install` has put them wher
 
 ## On the overview
 
-`rta agent overview`, and its tile on the dashboard, carry four rows from this record, each only when it has something to say:
+`rta agent overview`, and its tile on the dashboard, carry five rows from this record, each only when it has something to say:
 
 - `rule of two` — today's sessions in which rta asked you before a send, then those that reached outward after they took in untrusted input and touched a secret, newest first, by their CLI and project and when each started, with what shows their calls: `rta agent session show` for one, the session list for several, `s` on the dashboard. It comes first of these rows and turns the overview's status to `warn`. It reads today's record, so a session that ran across midnight is judged there by what it did since, and on its page by all of it.
 - `in your CLIs` — today's sessions, per CLI, the calls they made and how many in the last hour, and when one was last heard from. On the dashboard the calls of the last hour are drawn as a trend, and `s` opens the list of sessions.
+- `told` — the calls today that a rule in [Telling before a call](#telling-before-a-call) told you of, counted by rule (`3 rta commands, 1 secret today`), with the session they were in and what shows its calls, or how many sessions when there were several and what lists them; the tile shows the counts alone. It is where Copilot CLI and Antigravity, which show nothing a hook says before a call, let you hear of one. It asks nothing of you and leaves the status as it was. The nudge is not counted, since it was said to the agent, and the rule of two keeps its own row.
 - `permission checks off` — a session today that ran with its CLI's own permission checks turned off, such as Claude Code's `bypassPermissions`, named by its CLI, its project and the time it started. It turns the overview's status to `warn`.
 - `hooks` — a hook file edited since rta wrote it, one an older install left, or hooks that write into another data directory, with what to run to put it right; and hooks that did not report a CLI used since, with where to look in it.
 
