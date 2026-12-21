@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -57,7 +58,7 @@ func TestATypoOfAKnownClientIsAnsweredWithTheOneItWasNear(t *testing.T) {
 	if !errors.As(err, &ve) || ve.Code != CodeUsage || !strings.Contains(ve.Message, `"claude"`) {
 		t.Fatalf("err = %#v, want a usage refusal naming claude", err)
 	}
-	for _, name := range []string{"claude", "codex", "copilot", "cursor", "gemini", "vscode"} {
+	for _, name := range []string{"antigravity", "claude", "codex", "copilot", "cursor", "gemini", "vscode"} {
 		if !strings.Contains(ve.Hint, name) {
 			t.Errorf("%q is not offered in %q", name, ve.Hint)
 		}
@@ -443,6 +444,32 @@ func TestInstallGlobalFallsBackWhenTheClientIsNotInstalled(t *testing.T) {
 	}
 }
 
+// `agy mcp add` writes the one user-level file Antigravity's CLI, app and IDE
+// share, and takes the server's command after --, as its documentation shows.
+// It has no scope to choose, so --global runs the same command and is not
+// refused as a flag rta does not know.
+func TestAntigravityIsRegisteredThroughAgyForEveryProject(t *testing.T) {
+	self, err := paths.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{}, {"--global"}} {
+		argv := fakeClient(t, "agy", 0)
+		cmd := append([]string{"mcp", "install", "antigravity", "-o", "json"}, args...)
+		out, errOut, err := run(t, testRegistry(t), cmd...)
+		if err != nil {
+			t.Fatalf("%v: %v %q", args, err, errOut)
+		}
+		got := strings.Join(argvOf(t, argv), " ")
+		if want := "mcp add rta -- " + self + " mcp serve --as antigravity"; !strings.HasPrefix(got, want) {
+			t.Errorf("%v: agy was run as %q, want it to start %q", args, got, want)
+		}
+		if scope := answerPairs(t, out)["scope"]; !strings.Contains(scope, "every project") {
+			t.Errorf("%v: scope = %q, want every project", args, scope)
+		}
+	}
+}
+
 // VS Code's own command already writes to the one user-level file it has —
 // --global changes nothing about what runs, and must not be refused as
 // though it asked for something rta cannot do.
@@ -556,6 +583,7 @@ func TestEachClientGetsItsOwnShape(t *testing.T) {
 		{"vscode", "servers"},
 		{"cursor", "mcpServers"},
 		{"gemini", "mcpServers"},
+		{"antigravity", "mcpServers"},
 		{"copilot", "mcpServers"},
 	} {
 		t.Run(tc.client, func(t *testing.T) {

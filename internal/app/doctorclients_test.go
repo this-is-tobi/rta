@@ -218,9 +218,50 @@ func TestEveryOtherClientOnTheMachineIsAskedWhetherRtaIsRegistered(t *testing.T)
 	if r := rows["copilot"]; r[1] != "warn" || !strings.Contains(r[2], "is not known") {
 		t.Errorf("copilot = %v, want a warning that it could not tell", r)
 	}
-	for _, absent := range []string{"codex", "vscode", "claude"} {
+	// ~/.gemini is Gemini CLI's as much as Antigravity's, so it says nothing
+	// of Antigravity.
+	for _, absent := range []string{"codex", "vscode", "claude", "antigravity"} {
 		if _, ok := rows[absent]; ok {
 			t.Errorf("a row for %s, which is not on this machine: %v", absent, rows[absent])
 		}
+	}
+}
+
+// Antigravity is found by its command, or by a directory only its CLI, app or
+// IDE keeps under ~/.gemini, as `rta hook install` finds it; and rta is
+// registered with it by a declaration in its user-level file.
+func TestAntigravityIsFoundByTheDirectoriesItsAppsKeep(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, sign := range []string{"antigravity-cli", "antigravity", "antigravity-ide"} {
+		home, wd := t.TempDir(), t.TempDir()
+		if err := os.MkdirAll(filepath.Join(home, ".gemini", sign), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		rows := map[string][3]string{}
+		for _, r := range otherClientRows(home, wd) {
+			rows[r[0]] = r
+		}
+		if r := rows["antigravity"]; r[1] != "info" || !strings.Contains(r[2], "`rta mcp install antigravity`") {
+			t.Errorf("with ~/.gemini/%s, antigravity = %v, want installed and not registered", sign, r)
+		}
+	}
+	home, wd := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".gemini", "antigravity-cli"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(`{"mcpServers":{"rta":{"command":"/opt/homebrew/bin/rta",`+
+		`"args":["mcp","serve","--as","antigravity"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string][3]string{}
+	for _, r := range otherClientRows(home, wd) {
+		rows[r[0]] = r
+	}
+	if r := rows["antigravity"]; r[1] != "ok" || !strings.Contains(r[2], "starts rta as antigravity") {
+		t.Errorf("antigravity = %v, want a registered row", r)
 	}
 }

@@ -526,3 +526,58 @@ func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+// `agy mcp add` writes Antigravity's user-level file, so only a declaration
+// there is the registration it would make. Read with the one a workspace
+// keeps in .agents/mcp_config.json, an install run from that workspace said
+// there was nothing to do, and every other workspace stayed without rta.
+func TestAnAntigravityWorkspaceDeclarationIsNotItsUserLevelOne(t *testing.T) {
+	calls := loggingClient(t, "agy", "exit 0")
+	wd := t.TempDir()
+	t.Chdir(wd)
+	if _, _, err := run(t, testRegistry(t), "mcp", "install", "antigravity"); err != nil {
+		t.Fatal(err)
+	}
+	first := calls()
+	if len(first) != 1 {
+		t.Fatalf("agy was run %d times, want once: %v", len(first), first)
+	}
+	_, server, ok := strings.Cut(first[0], " -- ")
+	if !ok {
+		t.Fatalf("agy was run as %q, with no -- before the server", first[0])
+	}
+	fields := strings.Fields(server)
+	declared, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"rta": map[string]any{"command": fields[0], "args": fields[1:]},
+	}})
+	declare := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, declared, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	declare(filepath.Join(wd, ".agents", "mcp_config.json"))
+	if _, _, err := run(t, testRegistry(t), "mcp", "install", "antigravity"); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls(); len(got) != 2 {
+		t.Errorf("with the declaration in the workspace alone, agy was run %d times in all, want twice: %v",
+			len(got), got)
+	}
+
+	declare(filepath.Join(os.Getenv("HOME"), ".gemini", "config", "mcp_config.json"))
+	out, _, err := run(t, testRegistry(t), "mcp", "install", "antigravity", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := calls(); len(got) != 2 {
+		t.Errorf("with the user-level declaration, agy was run again: %v", got)
+	}
+	if answerPairs(t, out)["already registered"] != "Antigravity" {
+		t.Errorf("answered %s, want it to say it is already registered", out)
+	}
+}

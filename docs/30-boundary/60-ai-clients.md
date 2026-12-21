@@ -26,8 +26,9 @@ On a new machine, `rta init` does this for every client it finds: one question e
 | GitHub Copilot CLI | prints the block | `~/.copilot/mcp-config.json` | block only — Copilot configures MCP from its own `/mcp` prompt |
 | OpenAI Codex CLI | runs `codex mcp add` | `~/.codex/config.toml` (in `CODEX_HOME` when it is set) | ⚠ command declared, not verified |
 | Gemini CLI | runs `gemini mcp add` | `~/.gemini/settings.json` | ⚠ command declared, not verified |
+| Antigravity | runs `agy mcp add` | `~/.gemini/config/mcp_config.json`, or `.agents/mcp_config.json` per workspace | ⚠ command declared, not verified |
 
-The "verified" column is honest rather than reassuring. Two of these commands were written from their documented interface and have not been run against the tool itself, so if one has moved, rta falls back to printing the block instead of failing — which is the whole reason the fallback exists.
+The "verified" column is honest rather than reassuring. Three of these commands were written from their documented interface and have not been run against the tool itself, so if one has moved, rta falls back to printing the block instead of failing — which is the whole reason the fallback exists.
 
 `--show` prints the block without running anything, for any client:
 
@@ -35,7 +36,7 @@ The "verified" column is honest rather than reassuring. Two of these commands we
 rta mcp install codex --show
 ```
 
-`--global` installs for every project instead of just the one rta happens to run in, where the client actually supports the distinction — Claude Code does, and rta passes its own `--scope user` through. Where a client's own command is declared but not verified (codex, gemini), `--global` refuses rather than guess a flag on a command nobody has confirmed against the real CLI; `--show` still prints the block, and picking user versus project scope is then the same manual step it always was. VS Code has no such distinction to make — every install already lands in its one user-level file, so `--global` changes nothing there and is accepted as a no-op.
+`--global` installs for every project instead of just the one rta happens to run in, where the client actually supports the distinction — Claude Code does, and rta passes its own `--scope user` through. Where a client's own command is declared but not verified (codex, gemini), `--global` refuses rather than guess a flag on a command nobody has confirmed against the real CLI; `--show` still prints the block, and picking user versus project scope is then the same manual step it always was. VS Code and Antigravity have no such distinction to make — every install already lands in their one user-level file, so `--global` changes nothing there and is accepted as a no-op.
 
 ## Why rta does not write client config files
 
@@ -141,6 +142,14 @@ rta mcp install gemini
 ```
 
 Tries `gemini mcp add`, falling back to a block for `~/.gemini/settings.json`, which uses the same `mcpServers` shape Claude Desktop established.
+
+## Antigravity
+
+```bash
+rta mcp install antigravity
+```
+
+Tries `agy mcp add`, which writes `~/.gemini/config/mcp_config.json`, the one file Antigravity's CLI, app and [IDE](../95-reference/10-glossary.md#acronyms) all read, so the registration holds in every workspace. It falls back to a block for that file in the same `mcpServers` shape. A workspace can carry its own `.agents/mcp_config.json`, which Antigravity reads once you trust the workspace; `rta audit clients` grades both, and `rta mcp install` counts only the user-level one as the registration its command makes. `~/.gemini` is Gemini CLI's too, so rta finds Antigravity by `agy` on `PATH` or by a directory only its CLI, app or IDE keeps there.
 
 ## Any other MCP client
 

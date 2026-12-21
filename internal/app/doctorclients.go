@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	agentcap "github.com/this-is-tobi/rta/builtin/agent"
@@ -174,12 +175,26 @@ func seenClients(home string) []clientSeen {
 			seen.cli = err == nil
 		}
 		if c.dir != nil && home != "" {
-			info, err := os.Stat(c.dir(home))
-			seen.dir = err == nil && info.IsDir()
+			seen.dir = hasDir(c.dir(home), c.signs)
 		}
 		out = append(out, seen)
 	}
 	return out
+}
+
+// hasDir reports whether dir is there or, when there are signs, one of them is
+// in it.
+func hasDir(dir string, signs []string) bool {
+	if len(signs) == 0 {
+		info, err := os.Stat(dir)
+		return err == nil && info.IsDir()
+	}
+	for _, sign := range signs {
+		if hasDir(filepath.Join(dir, sign), nil) {
+			return true
+		}
+	}
+	return false
 }
 
 // otherClientRows says, for every client but Claude Code that is on this

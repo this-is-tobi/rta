@@ -21,6 +21,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/audit"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/mcp"
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/notify"
@@ -106,9 +107,12 @@ type mcpClient struct {
 	// is the reader that finds out whether rta is in them. dir is where the
 	// client leaves its own directory in the home directory once it has been
 	// run, which is how it is told apart from one that is not on this
-	// machine at all.
+	// machine at all. signs, when there are any, are the directories in dir
+	// that only this client makes, for a dir another client shares: one of
+	// them is the sign instead.
 	auditLabel string
 	dir        func(home string) string
+	signs      []string
 }
 
 // serveOptions are the options of `rta mcp serve` that a registration can
@@ -433,6 +437,30 @@ func mcpClients() []mcpClient {
 			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
 			auditLabel: "Gemini CLI",
 			dir:        func(home string) string { return filepath.Join(home, ".gemini") },
+		},
+		{
+			name: "antigravity", label: "Antigravity",
+			// Declared from Antigravity's documentation on MCP, and not
+			// verified against agy here, as codex above. Its command has no
+			// scope: it writes the one user-level file Antigravity's CLI, app
+			// and IDE share, so --global runs the same command and guesses no
+			// flag.
+			bin: "agy",
+			args: func(self string, serve []string) []string {
+				return append([]string{"mcp", "add", "rta", "--", self}, serve...)
+			},
+			alwaysGlobal: true,
+			scope: func(bool, string) string {
+				return "every project — Antigravity keeps one user-level mcp_config.json for its CLI, app and IDE"
+			},
+			file:       "~/.gemini/config/mcp_config.json (or .agents/mcp_config.json for one workspace)",
+			globalFile: "~/.gemini/config/mcp_config.json",
+			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
+			auditLabel: "Antigravity",
+			// ~/.gemini is Gemini CLI's as much as Antigravity's, which is
+			// found as `rta hook install` finds it.
+			dir:   func(home string) string { return filepath.Join(home, ".gemini") },
+			signs: hookSigns("antigravity"),
 		},
 		{
 			name: "cursor", label: "Cursor",
@@ -986,18 +1014,33 @@ func restoreArgs(c mcpClient, was audit.ClaudeRegistration) []string {
 
 // alreadyDeclared reports whether the file a client keeps already launches
 // exactly this server under the name rta gives it.
+//
+// For a client whose command writes only its user-level file, that file
+// alone: a declaration in one workspace's file is not what the command would
+// make, and read as one, an install run from that workspace said there was
+// nothing to do and left every other workspace without rta.
 func alreadyDeclared(c mcpClient, self string, serve []string, home, wd string) bool {
 	if c.auditLabel == "" || home == "" {
 		return false
 	}
 	found, _ := audit.Registrations(home, wd)
 	for _, r := range found {
-		if strings.HasPrefix(r.Label, c.auditLabel) && r.Name == "rta" &&
-			r.Command == self && slices.Equal(r.Args, serve) {
+		ours := strings.HasPrefix(r.Label, c.auditLabel)
+		if c.alwaysGlobal {
+			ours = r.Label == c.auditLabel
+		}
+		if ours && r.Name == "rta" && r.Command == self && slices.Equal(r.Args, serve) {
 			return true
 		}
 	}
 	return false
+}
+
+// hookSigns are the directories only one CLI makes in a home directory it
+// shares with another, as `rta hook install` reads them.
+func hookSigns(name string) []string {
+	cli, _ := hook.Find(name)
+	return cli.Signs
 }
 
 // describeChange says how a registration that is there differs from the one
