@@ -29,16 +29,39 @@ type Entry struct {
 	At                                         time.Time
 	Event, Tool, Kind, Subject, Title, Outcome string
 	Agent, Reason                              string
-	// Rule, Answer and Said are a rule's answer before the call, when one
-	// answered: the rule's name, EventAsk or EventTell, and its words.
-	Rule, Answer, Said string
-	Millis             int64
+	// Answers are what the rules said before the call, one per rule that
+	// answered, in the order the hook gave them.
+	Answers []Answered
+	Millis  int64
 	// Ended is when a call's result came, zero while none has: the moment rta's
 	// own record of a call to it is written, which is what joins the two
 	// (builtin/agent). Millis says how long the CLI timed it, and not every CLI
 	// does.
 	Ended time.Time
 }
+
+// Answered is one rule's answer before a call: the rule's name, EventAsk or
+// EventTell, and its words.
+type Answered struct{ Rule, Kind, Said string }
+
+// Asked says whether a rule asked the person about the call.
+func (e Entry) Asked() bool {
+	return slices.ContainsFunc(e.Answers, func(a Answered) bool { return a.Kind == EventAsk })
+}
+
+// ToldBy are the rules that told of the call, in the order they answered.
+func (e Entry) ToldBy() []string {
+	var out []string
+	for _, a := range e.Answers {
+		if a.Kind == EventTell {
+			out = append(out, a.Rule)
+		}
+	}
+	return out
+}
+
+// Told says whether rule told of the call.
+func (e Entry) Told(rule string) bool { return slices.Contains(e.ToldBy(), rule) }
 
 // liveFor is how long after it last spoke a session that never reported its
 // end still counts as running.
@@ -53,9 +76,10 @@ func (s Session) Live(now time.Time) bool { return !s.Ended && now.Sub(s.Last) <
 // result with its id are one entry, at the call's time; a result with no call
 // before it is an entry of its own (Copilot CLI reports no call id, and rta
 // records only its results); a call never answered is left without an
-// outcome unless an interrupt ended its turn. A rule's answer before a call is
-// that call's: by its id, or, from Copilot CLI, which names none, it stands for
-// the call and the next result of the same tool and subject is its outcome.
+// outcome unless an interrupt ended its turn. The rules' answers before a call
+// are that call's: by its id, or, from Copilot CLI, which names none, they
+// stand for the call — those of one moment, tool and subject being one
+// call's — and the next result of the same tool and subject is its outcome.
 // One whose call never ran stays a call with no outcome. A prompt reported
 // before each model call (ReasonEachCall) that repeats the open turn's words is
 // that turn's, neither counted nor shown again. An event that names no session
@@ -120,12 +144,20 @@ func Sessions(events []Event) []Session {
 				b.open[e.Call] = len(s.Timeline)
 			}
 		case EventAsk, EventTell:
+			answer := Answered{Rule: e.Reason, Kind: e.Event, Said: e.Said}
 			if i, ok := b.open[e.Call]; ok && e.Call != "" {
-				s.Timeline[i].Rule, s.Timeline[i].Answer, s.Timeline[i].Said = e.Reason, e.Event, e.Said
+				s.Timeline[i].Answers = append(s.Timeline[i].Answers, answer)
+				continue
+			}
+			// Copilot CLI's answers of one pre-call share its moment, its tool
+			// and its subject: they are one call, which an earlier answer of
+			// the same call at another moment is not.
+			if i, ok := b.asked[e.Tool+"\x00"+e.Subject]; ok && e.Call == "" && s.Timeline[i].At.Equal(e.At) {
+				s.Timeline[i].Answers = append(s.Timeline[i].Answers, answer)
 				continue
 			}
 			entry.Event, entry.Outcome, entry.Reason = EventCall, "", ""
-			entry.Rule, entry.Answer, entry.Said = e.Reason, e.Event, e.Said
+			entry.Answers = []Answered{answer}
 			if e.Call != "" {
 				b.open[e.Call] = len(s.Timeline)
 			} else {
