@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/pipetest"
 )
 
 func writeClientFile(t *testing.T, path, body string) {
@@ -99,5 +101,83 @@ func TestARegistrationIsFoundByTheServerItStarts(t *testing.T) {
 	}
 	if (Registration{Args: []string{"mcp", "serve"}}).As() != "" {
 		t.Error("a registration with no --as reported a name")
+	}
+}
+
+func TestClaudeRegistrationsTellTheThreeScopesApart(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	if got := ClaudeRegistrations(home, dir); len(got) != 0 {
+		t.Fatalf("nothing configured = %v", got)
+	}
+	project := `{"mcpServers":{"rta":{"command":"/usr/local/bin/rta","args":["mcp","serve","--as","claude"]}}}`
+	writeClientFile(t, filepath.Join(dir, ".mcp.json"), project)
+	user := `{"mcpServers":{"other":{"command":"npx","args":["x"]}},"projects":{"` + dir + `":{"mcpServers":{"rta":{"type":"stdio","command":"/Users/me/go/bin/rta","args":["mcp","serve","--as","claude-here"]}}}}}`
+	writeClientFile(t, filepath.Join(home, ".claude.json"), user)
+	got := ClaudeRegistrations(home, dir)
+	if len(got) != 2 {
+		t.Fatalf("registrations = %+v, want the project file and the directory entry", got)
+	}
+	if got[0].Scope != ScopeProject || got[0].As() != "claude" {
+		t.Errorf("project = %+v", got[0])
+	}
+	if got[1].Scope != ScopeLocal || got[1].As() != "claude-here" ||
+		got[1].Command != "/Users/me/go/bin/rta" || strings.Join(got[1].Args, " ") != "mcp serve --as claude-here" {
+		t.Errorf("directory = %+v", got[1])
+	}
+	userWide := `{"mcpServers":{"rta":{"command":"rta","args":["mcp","serve"]}}}`
+	writeClientFile(t, filepath.Join(home, ".claude.json"), userWide)
+	got = ClaudeRegistrations(home, t.TempDir())
+	if len(got) != 1 || got[0].Scope != ScopeUser || got[0].As() != "" {
+		t.Errorf("user-wide without --as = %+v", got)
+	}
+}
+
+// `rta doctor` reads the .mcp.json of the directory it runs in, which is
+// whatever that directory holds, and the client's own file in the home
+// directory. A named pipe at either held the diagnosis that was run to find
+// out what was wrong.
+func TestANamedPipeWhereAClientsConfigGoesDoesNotHoldDoctor(t *testing.T) {
+	for _, name := range []string{".mcp.json", ".claude.json"} {
+		t.Run(name, func(t *testing.T) {
+			home, dir := t.TempDir(), t.TempDir()
+			pipe := filepath.Join(dir, name)
+			if name == ".claude.json" {
+				pipe = filepath.Join(home, name)
+			}
+			pipetest.Plant(t, pipe)
+			pipetest.Returns(t, pipe, "reading "+name, func() { _ = ClaudeRegistrations(home, dir) })
+		})
+	}
+}
+
+// What the hooks ask before they point an agent at rta's tools: does Codex,
+// in the directory it keeps its files, start rta's server. Read by the walk
+// Registrations reads every client with, so a server is rta's by what it
+// starts, whatever it is named.
+func TestCodexRegisteredReadsTheServerItStarts(t *testing.T) {
+	for name, body := range map[string]string{
+		"named rta":                        "[mcp_servers.rta]\ncommand = \"/opt/homebrew/bin/rta\"\nargs = [\"mcp\", \"serve\", \"--as\", \"codex\"]\n",
+		"rta's binary under another name":  "[mcp_servers.\"tools\"]\ncommand = \"/usr/local/bin/rta\"\n",
+		"rta's server from another binary": "[mcp_servers.dev]\ncommand = \"/work/rta-dev\"\nargs = [\"mcp\", \"serve\", \"--as\", \"dev\"]\n",
+	} {
+		codexHome := t.TempDir()
+		writeClientFile(t, filepath.Join(codexHome, "config.toml"), body)
+		if !CodexRegistered(codexHome) {
+			t.Errorf("%s: not registered, in\n%s", name, body)
+		}
+	}
+	for name, body := range map[string]string{
+		"another server": "[mcp_servers.other]\ncommand = \"node\"\nargs = [\"server.js\"]\n",
+		"not toml":       "[mcp_servers.rta\ncommand = ",
+		"no servers":     "model = \"o3\"\n",
+	} {
+		codexHome := t.TempDir()
+		writeClientFile(t, filepath.Join(codexHome, "config.toml"), body)
+		if CodexRegistered(codexHome) {
+			t.Errorf("%s: registered, in\n%s", name, body)
+		}
+	}
+	if CodexRegistered(t.TempDir()) {
+		t.Error("registered with no config.toml at all")
 	}
 }

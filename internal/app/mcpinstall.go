@@ -101,7 +101,7 @@ type mcpClient struct {
 	// nil where rta has not verified one. With a way to read what is
 	// registered (registered) it is what lets a second install replace the
 	// first rather than refuse beside it.
-	removeArgs func(scope claudeScope) []string
+	removeArgs func(scope audit.ClaudeScope) []string
 	// auditLabel is how `rta audit clients` names this client's files, which
 	// is the reader that finds out whether rta is in them. dir is where the
 	// client leaves its own directory in the home directory once it has been
@@ -354,7 +354,7 @@ func mcpClients() []mcpClient {
 			// Verified against claude's own `mcp remove --help`: <name> and
 			// --scope local|user|project, which without it takes the entry
 			// out of whichever scope holds it and refuses when two do.
-			removeArgs: func(scope claudeScope) []string {
+			removeArgs: func(scope audit.ClaudeScope) []string {
 				return []string{"mcp", "remove", "rta", "--scope", string(scope)}
 			},
 			scope: func(global bool, wd string) string {
@@ -674,7 +674,7 @@ type installOutcome struct {
 type installStep struct {
 	args   []string
 	remove bool
-	scope  claudeScope
+	scope  audit.ClaudeScope
 }
 
 // installClient registers rta with one client through its own command, or says
@@ -802,7 +802,7 @@ func (r *installRun) do(step installStep) error {
 // for, which is an error and not a receipt, and the state a half-done
 // replacement leaves, which is put back when it can be.
 func (r *installRun) failed(step installStep, err error) (installOutcome, error) {
-	manual := manualRemove(r.c, step.scope == scopeUser || (step.scope == "" && r.req.global))
+	manual := manualRemove(r.c, step.scope == audit.ScopeUser || (step.scope == "" && r.req.global))
 	switch {
 	case step.remove && r.done == 0:
 		return installOutcome{}, view.Errorf("core.mcp.install.remove",
@@ -846,9 +846,9 @@ func (r *installRun) restore() bool {
 // manualRemove is the exact line that takes rta out of a client by hand.
 func manualRemove(c mcpClient, global bool) string {
 	if c.removeArgs != nil {
-		scope := scopeLocal
+		scope := audit.ScopeLocal
 		if global {
-			scope = scopeUser
+			scope = audit.ScopeUser
 		}
 		return c.bin + " " + shellJoin(c.removeArgs(scope))
 	}
@@ -876,15 +876,15 @@ type installPlan struct {
 	steps []installStep
 	// replaces is the registration in the target scope that differs from the
 	// one asked for, and restore the command that puts it back.
-	replaces *claudeRegistration
+	replaces *audit.ClaudeRegistration
 	restore  []string
 	// redundant is a directory-only registration that --global makes
 	// pointless, and worse than pointless: it overrides the new one here.
-	redundant *claudeRegistration
+	redundant *audit.ClaudeRegistration
 	// kept is a directory-only registration that --global would have taken out
 	// as redundant, left in place because it sets variables of the operator's
 	// that nothing would bring back.
-	kept *claudeRegistration
+	kept *audit.ClaudeRegistration
 	// same is the registration already in place, identical to the one asked
 	// for, when there is one.
 	same bool
@@ -925,24 +925,24 @@ func planInstall(c mcpClient, req installRequest, self string, serve []string,
 		return installPlan{steps: []installStep{add}}
 	}
 
-	target := scopeLocal
+	target := audit.ScopeLocal
 	if req.global {
-		target = scopeUser
+		target = audit.ScopeUser
 	}
-	var here, local *claudeRegistration
-	for _, r := range claudeRegistrations(home, wd) {
+	var here, local *audit.ClaudeRegistration
+	for _, r := range audit.ClaudeRegistrations(home, wd) {
 		switch {
-		case r.scope == target && r.managed():
+		case r.Scope == target && r.Managed():
 			here = &r
-		case r.scope == scopeLocal && r.managed():
+		case r.Scope == audit.ScopeLocal && r.Managed():
 			local = &r
 		}
 	}
 	plan := installPlan{}
 	switch {
-	case here != nil && here.command == self && slices.Equal(here.args, serve):
+	case here != nil && here.Command == self && slices.Equal(here.Args, serve):
 		plan.same = true
-	case here != nil && len(here.env) > 0:
+	case here != nil && len(here.Env) > 0:
 		// Taking an entry out and adding it again is the client's own pair of
 		// commands, and the add makes a new entry from what rta passes it: the
 		// variables the operator set on the old one do not come back, and rta
@@ -952,8 +952,8 @@ func planInstall(c mcpClient, req installRequest, self string, serve []string,
 		// again. So it is theirs to replace, with the variables in front of them.
 		plan.refuse = view.Errorf("core.mcp.install.env",
 			"the registration %s holds sets %s, which replacing it would drop",
-			c.label, strings.Join(here.env, ", ")).
-			WithHint("take it out with `" + manualRemove(c, target == scopeUser) + "` and add it again with the " +
+			c.label, strings.Join(here.Env, ", ")).
+			WithHint("take it out with `" + manualRemove(c, target == audit.ScopeUser) + "` and add it again with the " +
 				"options you want and your own variables, or leave it as it is")
 	case here != nil:
 		plan.replaces = here
@@ -964,24 +964,24 @@ func planInstall(c mcpClient, req installRequest, self string, serve []string,
 		plan.steps = append(plan.steps, add)
 	}
 	switch {
-	case req.global && local != nil && len(local.env) > 0:
+	case req.global && local != nil && len(local.Env) > 0:
 		// What the replacement above refuses for the same reason: a removal
 		// is the client's own command, and it takes the variables with it.
 		plan.kept = local
 	case req.global && local != nil:
 		plan.redundant = local
-		plan.steps = append(plan.steps, installStep{args: c.removeArgs(scopeLocal), remove: true, scope: scopeLocal})
+		plan.steps = append(plan.steps, installStep{args: c.removeArgs(audit.ScopeLocal), remove: true, scope: audit.ScopeLocal})
 	}
 	return plan
 }
 
 // restoreArgs is the command that registers an entry as it was.
-func restoreArgs(c mcpClient, was claudeRegistration) []string {
+func restoreArgs(c mcpClient, was audit.ClaudeRegistration) []string {
 	args := []string{"mcp", "add", "rta"}
-	if was.scope != scopeLocal {
-		args = append(args, "--scope", string(was.scope))
+	if was.Scope != audit.ScopeLocal {
+		args = append(args, "--scope", string(was.Scope))
 	}
-	return append(append(args, "--", was.command), was.args...)
+	return append(append(args, "--", was.Command), was.Args...)
 }
 
 // alreadyDeclared reports whether the file a client keeps already launches
@@ -1002,24 +1002,24 @@ func alreadyDeclared(c mcpClient, self string, serve []string, home, wd string) 
 
 // describeChange says how a registration that is there differs from the one
 // asked for, in the three things that can differ.
-func describeChange(was claudeRegistration, self string, serve []string, as string) string {
+func describeChange(was audit.ClaudeRegistration, self string, serve []string, as string) string {
 	var parts []string
-	if was.as != as {
-		old := was.as
+	if was.As() != as {
+		old := was.As()
 		if old == "" {
 			old = "no name"
 		}
 		parts = append(parts, "name "+old+" → "+as)
 	}
-	if was.command != self {
-		parts = append(parts, "binary "+was.command+" → "+self)
+	if was.Command != self {
+		parts = append(parts, "binary "+was.Command+" → "+self)
 	}
-	oldOpts, newOpts := optionTail(was.args), optionTail(serve)
+	oldOpts, newOpts := optionTail(was.Args), optionTail(serve)
 	if !slices.Equal(oldOpts, newOpts) {
 		parts = append(parts, "options "+orNone(oldOpts)+" → "+orNone(newOpts))
 	}
 	if len(parts) == 0 {
-		parts = append(parts, "arguments "+shellJoin(was.args)+" → "+shellJoin(serve))
+		parts = append(parts, "arguments "+shellJoin(was.Args)+" → "+shellJoin(serve))
 	}
 	return strings.Join(parts, "; ")
 }
@@ -1086,7 +1086,7 @@ func (r installReceipt) answer() view.KeyValue {
 			drop = "would remove"
 		}
 		what := "the directory-only registration for " + r.wd
-		if tail := optionTail(red.args); len(tail) > 0 && !slices.Equal(tail, optionTail(serveArgs(r.req.as, r.req.serve))) {
+		if tail := optionTail(red.Args); len(tail) > 0 && !slices.Equal(tail, optionTail(serveArgs(r.req.as, r.req.serve))) {
 			what += " (started with " + orNone(tail) + ", which this one does not carry)"
 		}
 		pairs = append(pairs, view.Pair{Key: drop, Value: what + ", which would have overridden this one there"})
@@ -1097,7 +1097,7 @@ func (r installReceipt) answer() view.KeyValue {
 			keep = "would keep"
 		}
 		pairs = append(pairs, view.Pair{Key: keep, Value: "the directory-only registration for " + r.wd +
-			" sets " + strings.Join(kept.env, ", ") + ", which removing it would drop, so it stays and " +
+			" sets " + strings.Join(kept.Env, ", ") + ", which removing it would drop, so it stays and " +
 			"overrides this one there — `" + manualRemove(r.client, false) + "` takes it out"})
 	}
 	pairs = append(pairs, r.req.serve.pairs()...)

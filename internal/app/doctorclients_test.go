@@ -7,40 +7,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/audit"
 	agentsession "github.com/this-is-tobi/rta/internal/session"
 )
 
-func TestClaudeRegistrationsTellTheThreeScopesApart(t *testing.T) {
-	home, dir := t.TempDir(), t.TempDir()
-	if got := claudeRegistrations(home, dir); len(got) != 0 {
-		t.Fatalf("nothing configured = %v", got)
-	}
-	project := `{"mcpServers":{"rta":{"command":"/usr/local/bin/rta","args":["mcp","serve","--as","claude"]}}}`
-	if err := os.WriteFile(filepath.Join(dir, ".mcp.json"), []byte(project), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	user := `{"mcpServers":{"other":{"command":"npx","args":["x"]}},"projects":{"` + dir + `":{"mcpServers":{"rta":{"type":"stdio","command":"/Users/me/go/bin/rta","args":["mcp","serve","--as","claude-here"]}}}}}`
-	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(user), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := claudeRegistrations(home, dir)
-	if len(got) != 2 {
-		t.Fatalf("registrations = %+v, want the project file and the directory entry", got)
-	}
-	if got[0].scope != scopeProject || got[0].scope.where() != "this project (.mcp.json)" || got[0].as != "claude" {
-		t.Errorf("project = %+v", got[0])
-	}
-	if got[1].scope != scopeLocal || got[1].scope.where() != "this directory only" || got[1].as != "claude-here" ||
-		got[1].command != "/Users/me/go/bin/rta" || strings.Join(got[1].args, " ") != "mcp serve --as claude-here" {
-		t.Errorf("directory = %+v", got[1])
-	}
-	userWide := `{"mcpServers":{"rta":{"command":"rta","args":["mcp","serve"]}}}`
-	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(userWide), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got = claudeRegistrations(home, t.TempDir())
-	if len(got) != 1 || got[0].scope != scopeUser || got[0].scope.where() != "every project" || got[0].as != "" {
-		t.Errorf("user-wide without --as = %+v", got)
+// A scope is said as where it reaches, not as claude's flag names it.
+func TestEachScopeIsSaidAsWhereItReaches(t *testing.T) {
+	for scope, want := range map[audit.ClaudeScope]string{
+		audit.ScopeProject: "this project (.mcp.json)",
+		audit.ScopeLocal:   "this directory only",
+		audit.ScopeUser:    "every project",
+	} {
+		if got := scopeWhere(scope); got != want {
+			t.Errorf("scopeWhere(%s) = %q, want %q", scope, got, want)
+		}
 	}
 }
 
@@ -147,15 +127,16 @@ func TestTheClaudeRowsNameTheCommandThatFixesThem(t *testing.T) {
 		t.Errorf("no claude and nothing registered = %v, want no row about a client that is not here", rows)
 	}
 
-	local := claudeRegistration{scope: scopeLocal, as: "claude", name: "rta"}
-	rows = claudeRows(true, []claudeRegistration{local})
+	serveAs := func(name string) []string { return []string{"mcp", "serve", "--as", name} }
+	local := audit.ClaudeRegistration{Scope: audit.ScopeLocal, Name: "rta", Args: serveAs("claude")}
+	rows = claudeRows(true, []audit.ClaudeRegistration{local})
 	if len(rows) != 1 || rows[0][1] != "info" || !strings.Contains(rows[0][2], "`rta mcp install claude --global`") ||
 		strings.Contains(rows[0][2], "claude mcp add") {
 		t.Errorf("directory only = %v, want the nag with rta's own command", rows)
 	}
 
-	user := claudeRegistration{scope: scopeUser, as: "claude", name: "rta"}
-	rows = claudeRows(true, []claudeRegistration{user, local})
+	user := audit.ClaudeRegistration{Scope: audit.ScopeUser, Name: "rta", Args: serveAs("claude")}
+	rows = claudeRows(true, []audit.ClaudeRegistration{user, local})
 	for _, r := range rows {
 		if r[1] != "ok" || strings.Contains(r[2], "a session opened elsewhere") {
 			t.Errorf("both scopes, same name = %v, want ok rows and no nag", r)
@@ -163,13 +144,13 @@ func TestTheClaudeRowsNameTheCommandThatFixesThem(t *testing.T) {
 	}
 
 	elsewhere := local
-	elsewhere.as = "claude-here"
-	rows = claudeRows(true, []claudeRegistration{user, elsewhere})
+	elsewhere.Args = serveAs("claude-here")
+	rows = claudeRows(true, []audit.ClaudeRegistration{user, elsewhere})
 	if len(rows) != 2 || rows[1][1] != "info" || !strings.Contains(rows[1][2], "overrides the every-project registration") {
 		t.Errorf("both scopes, two names = %v, want the override said", rows)
 	}
 
-	rows = claudeRows(true, []claudeRegistration{{scope: scopeUser, name: "rta"}})
+	rows = claudeRows(true, []audit.ClaudeRegistration{{Scope: audit.ScopeUser, Name: "rta"}})
 	if len(rows) != 1 || rows[0][1] != "warn" || !strings.Contains(rows[0][2], "refuses to start without one") {
 		t.Errorf("no --as = %v, want a warning: rta mcp serve refuses to start without a name", rows)
 	}
