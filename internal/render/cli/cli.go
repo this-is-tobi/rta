@@ -1460,7 +1460,8 @@ const tokenBreaks = ":/"
 // the last "/" in "https://osv.dev/vulnerability/GHSA-29mw-wpgm-hmr9" sits at
 // cell 30 of a 40-cell budget and is worth taking, while the "/" in
 // "https://" sits at cell 8 and is not — and taking that one is the six-cell
-// line above.
+// line above. It does not apply to a "/" that keeps the segment after it whole
+// (separatorCut).
 func tokenBreakFloor(budget int) int { return budget - budget/4 }
 
 // hardBreakOverlong splits only the lines a word wrap could not fit — a
@@ -1479,8 +1480,11 @@ func hardBreakOverlong(wrapped string, budget int) []string {
 	return out
 }
 
-// breakToken splits one over-budget token, preferring a separator late in the
-// budget and falling back to the hard break that has always finished the job.
+// breakToken splits one over-budget token at the separators separatorCut
+// picks, and where there is none breaks a budget's worth of it hard, the break
+// that has always finished the job. What is left after a hard break is looked
+// over for separators again, so that a path whose first segment is longer than
+// the line is not broken without regard to its slashes to its last character.
 //
 // A token carrying an escape sequence keeps the hard break. The search below
 // is over bytes, and SGR has an ITU colon-separated form (ESC[38:2:r:g:bm)
@@ -1503,7 +1507,16 @@ func breakToken(line string, budget int) []string {
 	for left > budget {
 		cut := separatorCut(line, budget)
 		if cut == 0 {
-			return append(out, strings.Split(ansi.Hardwrap(line, budget, false), "\n")...)
+			// The budget's worth: a character that does not fit is not cut in two,
+			// and a token that is nothing but one is left to the hard wrap.
+			piece := ansi.Truncate(line, budget, "")
+			if piece == "" || piece == line {
+				return append(out, strings.Split(ansi.Hardwrap(line, budget, false), "\n")...)
+			}
+			out = append(out, piece)
+			left -= cellWidth(piece)
+			line = line[len(piece):]
+			continue
 		}
 		out = append(out, line[:cut])
 		left -= cellWidth(line[:cut])
@@ -1515,8 +1528,21 @@ func breakToken(line string, budget int) []string {
 	return out
 }
 
-// separatorCut reports the byte after the last separator that sits inside the
-// budget and no earlier than its floor, or 0 when there is none.
+// separatorCut reports the byte after the separator a token is broken at, or 0
+// when it is broken in the middle of a piece instead.
+//
+// A path is broken between its segments: at the last "/" that sits inside the
+// budget, where the segment the break leaves for the next line — what runs from
+// that "/" to the next — fits a line of its own. The segment that does not is
+// broken inside, as a token with no "/" in it is: at the last separator inside
+// the budget that is no earlier than its floor, or hard where there is none.
+//
+// The floor alone broke `notifications-dispatcher/values.staging-eu.yaml` as
+// "notifications-dispatcher/values.stagin" / "g-eu.yaml", because the "/" that
+// would have kept the file name whole sat at cell 25 of 38: a name nobody can
+// copy from either line, with the separator that would have mended it on the
+// first. The "/" of a scheme is never the one taken, for the reason the floor
+// exists: "https://" is a line of eight cells and the host under it.
 //
 // Byte indices against a cell budget: a separator is ASCII, and every
 // continuation byte of a multi-byte rune is >= 0x80, so no non-ASCII
@@ -1527,6 +1553,7 @@ func breakToken(line string, budget int) []string {
 // again from its start at every separator.
 func separatorCut(line string, budget int) int {
 	cut, floor := 0, tokenBreakFloor(budget)
+	slash := 0
 	width, from := 0, 0
 	for i := 0; i < len(line); i++ {
 		if !strings.ContainsRune(tokenBreaks, rune(line[i])) {
@@ -1534,14 +1561,32 @@ func separatorCut(line string, budget int) int {
 		}
 		width += cellWidth(line[from : i+1])
 		from = i + 1
-		switch {
-		case width > budget:
-			return cut
-		case width >= floor:
+		if width > budget {
+			break
+		}
+		if width >= floor {
 			cut = i + 1
+		}
+		if line[i] == '/' && !opensScheme(line, i) {
+			slash = i + 1
+		}
+	}
+	if slash != 0 {
+		segment := line[slash:]
+		if next := strings.IndexByte(segment, '/'); next >= 0 {
+			segment = segment[:next+1]
+		}
+		if cellWidth(segment) <= budget {
+			return slash
 		}
 	}
 	return cut
+}
+
+// opensScheme reports whether the "/" at line[i] is one of the two after the
+// colon of a scheme.
+func opensScheme(line string, i int) bool {
+	return (i > 0 && line[i-1] == ':') || (i > 1 && line[i-1] == '/' && line[i-2] == ':')
 }
 
 const ansiEscape = 0x1b

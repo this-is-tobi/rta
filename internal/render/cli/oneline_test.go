@@ -274,8 +274,11 @@ func TestARecordIsOneLineAField(t *testing.T) {
 	}
 }
 
-// Wrapped, a table is drawn exactly as it was when every value wrapped: these
-// frames are what the renderer drew then, and --no-trunc and W give them back.
+// Wrapped, a table is drawn the old layout: every value wraps inside its column,
+// a row keeps all the lines of its cells, and a rule parts the rows when any of
+// them takes more than one. --no-trunc and W give it. A path or a URL is broken
+// between its segments, which is how every wrapped text breaks one now
+// (separatorCut), and these frames hold it so.
 func TestWrappedATableIsDrawnAsItAlwaysWas(t *testing.T) {
 	const paths = `PATH                                                        SIZE  USE%  MODIFIED
 /Users/ada/work/platform/services/orbit-api/internal/    4.0 KiB    0%        0d
@@ -294,8 +297,8 @@ internal/handlers/v2/invoice_handler_03_test.go
     service   orbit-api
     status    ok
     image
-      registry.example.invalid/platform/orbit-api@sha256:003f2ab7c9d1e0f4a6b8c2d
-      5e7f9a1b3c5d7e9f0a2b4c6d8e0091c
+      registry.example.invalid/platform/
+      orbit-api@sha256:003f2ab7c9d1e0f4a6b8c2d5e7f9a1b3c5d7e9f0a2b4c6d8e0091c
     config
       /srv/releases/2026/12/orbit-api/config/overlays/production/eu-west-1/
       values-00.yaml
@@ -314,8 +317,8 @@ internal/handlers/v2/invoice_handler_03_test.go
     service   orbit-worker
     status    ok
     image
-      registry.example.invalid/platform/orbit-worker@sha256:013f2ab7c9d1e0f4a6b8
-      c2d5e7f9a1b3c5d7e9f0a2b4c6d8e0791c
+      registry.example.invalid/platform/
+      orbit-worker@sha256:013f2ab7c9d1e0f4a6b8c2d5e7f9a1b3c5d7e9f0a2b4c6d8e0791c
     config
       /srv/releases/2026/12/orbit-worker/config/overlays/production/us-east-2/
       values-01.yaml
@@ -353,8 +356,8 @@ dev     yours                          claude  8h   kv.get app/db-password
                                                     note.add
 ────────────────────────────────────────────────────────────────────────────────
 oncall  the team's                     —       2h   sys
-        (~/work/platform/.rta-policy.               kube.pod.list --profile
-        yaml)                                       prod-eu-west-1
+        (~/work/platform/                           kube.pod.list --profile
+        .rta-policy.yaml)                           prod-eu-west-1
                                                     kv.get
                                                     ops/pagerduty-routing-key
                                                     git.log
@@ -365,18 +368,18 @@ review  yours                          codex   30m  git
 	const cursor = `  PATH                                  SIZE  USE%  MODIFIED
   /Users/ada/work/platform/          4.0 KiB    0%        0d
   services/orbit-api/internal/
-  handlers/v2/session_handler_00_te
-  st.go
+  handlers/v2/
+  session_handler_00_test.go
   ----------------------------------------------------------
 > /Users/ada/work/platform/          4.9 KiB   13%        1d
   services/orbit-worker/internal/
-  handlers/v2/token_handler_01_test
-  .go
+  handlers/v2/
+  token_handler_01_test.go
   ----------------------------------------------------------
   /Users/ada/work/platform/          5.8 KiB   26%        2d
   services/billing-gateway/
-  internal/handlers/v2/webhook_hand
-  ler_02_test.go
+  internal/handlers/v2/
+  webhook_handler_02_test.go
 `
 	for _, tc := range []struct {
 		name string

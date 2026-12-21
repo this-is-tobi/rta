@@ -204,7 +204,7 @@ rta sys ps --wide
 
 ## `--no-trunc`
 
-Fits every table to the terminal as a plain run does, but wraps a value too long for its column inside it instead of cutting it, and keeps a cell's own lines one under the other: every character on the screen, at the width you have. A row takes as many lines as its longest cell, and a faint rule parts the rows when any of them does. It is the CLI's twin of `W` in [the TUI](./20-tui.md#working-with-results). With `--wide` as well, `--wide` wins: at natural width a value has nothing to wrap. Like `--wide` it changes `pretty` alone. A pipe with no `COLUMNS` has no width to wrap to, and there `--no-trunc` keeps a cell's lines one under the other, where a plain pipe joins them on its row's line.
+Fits every table to the terminal as a plain run does, but wraps a value too long for its column inside it instead of cutting it, and keeps a cell's own lines one under the other: every character on the screen, at the width you have. A path or a URL wraps after a slash, so a file name stays whole, and is broken inside a segment only where that segment is longer than the line. A row takes as many lines as its longest cell, and a faint rule parts the rows when any of them does. It is the CLI's twin of `W` in [the TUI](./20-tui.md#working-with-results). With `--wide` as well, `--wide` wins: at natural width a value has nothing to wrap. Like `--wide` it changes `pretty` alone. A pipe with no `COLUMNS` has no width to wrap to, and there `--no-trunc` keeps a cell's lines one under the other, where a plain pipe joins them on its row's line.
 
 ```bash
 rta git log --no-trunc

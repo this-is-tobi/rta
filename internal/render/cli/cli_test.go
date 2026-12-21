@@ -983,10 +983,13 @@ func TestALaidOutValueIsDrawnUnderItsKeyRatherThanBroken(t *testing.T) {
 }
 
 // The floor is what keeps the separator break from wasting more line than
-// the mid-token break costs. Two anchors pin it, so a future change to the
-// fraction has to argue with both: the last "/" of an advisory URL sits at
+// the mid-token break costs. Three anchors pin it, so a future change to the
+// fraction has to argue with all: the last "/" of an advisory URL sits at
 // cell 30 of a 40-cell budget and is worth taking; a path whose only
-// separators sit before the floor keeps the hard break, byte for byte.
+// separators sit before the floor keeps the hard break where the segment
+// after the last of them is longer than a line, byte for byte; and where that
+// segment fits a line the break is taken before it, whatever the floor says,
+// since a segment broken in two is a name nobody can copy.
 func TestASeparatorBreakIsTakenOnlyLateInTheBudget(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -995,8 +998,10 @@ func TestASeparatorBreakIsTakenOnlyLateInTheBudget(t *testing.T) {
 	}{
 		{"advisory URL", "https://osv.dev/vulnerability/GHSA-29mw-wpgm-hmr9",
 			"https://osv.dev/vulnerability/"},
-		{"no separator late enough", "https://example.com/" + strings.Repeat("a-very-long-path-segment/", 6),
+		{"no separator late enough, and the segment after it too long", "https://example.com/" + strings.Repeat("a-very-long-path-segment-", 6),
 			"https://example.com/a-very-long-path-seg"},
+		{"no separator late enough, and the segment after it fits", "https://example.com/" + strings.Repeat("a-very-long-path-segment/", 6),
+			"https://example.com/"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
