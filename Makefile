@@ -105,7 +105,7 @@ GOLANGCI ?= $(TOOLS)/golangci-lint-$(GOLANGCI_VERSION)
 # the build carries the same -X main.version the upstream release does, or
 # every regeneration would drop the last line.
 # renovate: datasource=go depName=github.com/norwoodj/helm-docs
-HELM_DOCS_VERSION := v1.14.2
+HELM_DOCS_VERSION := v1.16.1
 HELM_DOCS ?= $(TOOLS)/helm-docs-$(HELM_DOCS_VERSION)
 
 # Colours, unless the caller said not to. NO_COLOR is the convention, and
