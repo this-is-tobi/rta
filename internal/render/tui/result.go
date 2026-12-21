@@ -308,7 +308,9 @@ func (m Model) turnPane(msg tea.KeyPressMsg) (Model, bool) {
 func (m Model) resultOptions() cli.Options {
 	// Fill: this is a bordered pane of a fixed size, so a table narrower than
 	// the frame is not restraint, it is a gap where a title could have been.
-	opts := cli.Options{Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Screen: true}
+	// Height: the pane, less the meta line over the answer and the blank line
+	// under it, which is what a line chart is drawn to fill.
+	opts := cli.Options{Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0), Screen: true}
 	if cur, ok := m.cursorIn(m.result.view); ok && m.interactive() {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
 	}

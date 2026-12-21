@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -424,8 +425,8 @@ func TestPrettyChartLine(t *testing.T) {
 		Series: []view.Series{{Name: "rtt", Points: []float64{1, 5, 3, 8, 2}}},
 	}
 	out := render(t, chart, Pretty)
-	if !strings.Contains(out, "rtt (ms)") {
-		t.Errorf("caption missing:\n%s", out)
+	if !strings.Contains(out, "── rtt  1.00  8.00  2.00") || !regexp.MustCompile(`ms +min +max +last`).MatchString(out) {
+		t.Errorf("legend missing:\n%s", out)
 	}
 	if !strings.Contains(out, "┤") {
 		t.Errorf("no plot axis drawn:\n%s", out)

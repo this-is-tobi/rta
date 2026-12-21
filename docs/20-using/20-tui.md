@@ -290,6 +290,8 @@ rta sys cpu --cores
 rta net ping example.com --graph
 ```
 
+A line chart is drawn to the pane: its points spread across the width, its scale down the height, and each series in a line of its own, light, double, heavy or dashed, which tells them apart without colour, and in a colour of its own with it. Under the plot a legend names each series beside its line, with its lowest, highest and last point. There is no axis along the bottom: a series is points in order, and nothing in it says when each was taken. On the command line the chart keeps its own size, since its output is read in the scrollback.
+
 Markdown bodies — notes, `audit` findings, anything returning prose — are rendered rather than dumped.
 
 ## Related
