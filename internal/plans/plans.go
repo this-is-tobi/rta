@@ -102,6 +102,14 @@ type Reading struct {
 	// Plan is the plan's name when the CLI says it (Antigravity's plan_tier).
 	Plan    string   `json:"plan,omitempty"`
 	Windows []Window `json:"windows,omitempty"`
+	// In and Out are the tokens the session took and gave so far, and Cwd
+	// where it runs, for a CLI whose history rta has no other way to count
+	// (Antigravity, which keeps it in a database of its own): RecordTotals
+	// keeps them. A CLI whose transcripts rta reads leaves them nil, or its
+	// tokens would be counted twice.
+	In  *int64 `json:"in,omitempty"`
+	Out *int64 `json:"out,omitempty"`
+	Cwd string `json:"cwd,omitempty"`
 }
 
 // Snapshot is the latest of a CLI's plan figures, as kept.

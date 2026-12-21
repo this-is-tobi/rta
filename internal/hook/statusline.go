@@ -135,6 +135,9 @@ func statusLine(ctx context.Context, r request, stdin io.Reader, env func(string
 			_, _ = plans.Save(dir, plans.Snapshot{CLI: c.Name, Root: root, Source: plans.SourceStatusLine,
 				Session: reading.Session, Plan: reading.Plan, At: now, Windows: reading.Windows}, now)
 		}
+		// Whatever the windows say: a session on an API key has no plan
+		// figures and still spends.
+		_ = plans.RecordTotals(dir, c.Name, now, reading)
 	}
 	own := ""
 	if theirs != nil {

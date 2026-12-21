@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -145,6 +146,37 @@ func TestAntigravityStatusLineUsesItsOwnWidth(t *testing.T) {
 	}
 	if strings.Contains(out, "example.invalid") {
 		t.Errorf("the line shows the account's email: %q", out)
+	}
+}
+
+func TestTheStatusLineRecordsNoEmailAndNoTitle(t *testing.T) {
+	payload, err := os.ReadFile(filepath.Join("..", "plans", "testdata", "antigravity-statusline.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	statusOf(t, statusEnv(t, "COLUMNS", "200"), mon, payload, "antigravity", "statusline", "--data", dir)
+	totals := plans.TotalsFile(dir, mon)
+	if _, err := os.Stat(totals); err != nil {
+		t.Fatalf("the session's totals were not kept: %v", err)
+	}
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, private := range []string{"example.invalid", "Tidy the build"} {
+			if bytes.Contains(data, []byte(private)) {
+				t.Errorf("%s holds %q", path, private)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
