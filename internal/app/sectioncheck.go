@@ -139,14 +139,15 @@ func namesNoTile(name string, names map[string]bool) string {
 }
 
 // hooksProblems is what the hooks: block says that rta cannot do: a length of
-// time, a size or a rule it cannot read, each named with what rta does instead,
-// and a block in a working-directory file, which is never honoured
-// (config.TrustedHooks says why).
+// time, a size, an allowance, a price or a rule it cannot read, each named with
+// what rta does instead, and a block in a working-directory file, which is never
+// honoured (config.TrustedHooks says why).
 func hooksProblems(cfg config.Config) []sectionProblem {
 	var out []sectionProblem
-	if cfg.Hooks != (config.Hooks{}) && !config.TrustedPath() {
+	if !cfg.Hooks.IsZero() && !config.TrustedPath() {
 		out = append(out, sectionProblem{"hooks", "is read from a working-directory config file, so it is not " +
-			"honoured: the record keeps 30 days and 64 MB, and every rule is off (set $RTA_CONFIG to name " +
+			"honoured: the record keeps 30 days and 64 MB, the totals of tokens 400 days, every rule is off, no " +
+			"allowance is shown and the prices are rta's built-in prices (set $RTA_CONFIG to name " +
 			"this file deliberately)"})
 	}
 	for _, name := range config.HookRuleNames() {
@@ -159,6 +160,19 @@ func hooksProblems(cfg config.Config) []sectionProblem {
 	}
 	if err := config.CheckHooksMaxMB(cfg.Hooks.MaxMB); err != nil {
 		out = append(out, sectionProblem{"hooks.max_mb", err.Error() + ", so the record takes up to 64 MB"})
+	}
+	if _, err := config.ParseUsageKeep(cfg.Hooks.UsageKeep); err != nil {
+		out = append(out, sectionProblem{"hooks.usage_keep", err.Error() + ", so the totals keep 400 days"})
+	}
+	if text := cfg.Hooks.Plans.Copilot; text != "" {
+		if _, err := config.ParseAllowance(text); err != nil {
+			out = append(out, sectionProblem{"hooks.plans.copilot", err.Error() + ", so no allowance is shown"})
+		}
+	}
+	for _, model := range slices.Sorted(maps.Keys(cfg.Hooks.Prices)) {
+		if err := config.CheckPrice(model, cfg.Hooks.Prices[model]); err != nil {
+			out = append(out, sectionProblem{"hooks.prices." + model, err.Error() + ", so the entry is ignored"})
+		}
 	}
 	return out
 }

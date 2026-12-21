@@ -291,6 +291,9 @@ func unknownConfigKey(reg *registry.Registry, raw string) *view.Error {
 	case head == "roles":
 		return view.Errorf("core.config.key.managed", "roles are written in the file, not by key").
 			WithHint("`rta config edit` opens it, and `rta grant roles` lists them")
+	case head == "hooks" && (rest == "prices" || strings.HasPrefix(rest, "prices.")):
+		return view.Errorf("core.config.key.managed", "prices are written in the file, not by key").
+			WithHint("`rta config edit` opens it and checks what you wrote when you save")
 	}
 	verr := view.Errorf("core.config.key.unknown", "no config key named %q", raw)
 	names := configKeyNames(reg)

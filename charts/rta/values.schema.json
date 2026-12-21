@@ -382,7 +382,7 @@
         },
         "hooks": {
           "additionalProperties": false,
-          "description": "How much rta keeps of what the AI CLIs report to the hooks `rta hook install` puts into them, and what those hooks say before a call. Ignored in a working-directory .rta.yaml.",
+          "description": "How much rta keeps of what the AI CLIs report to the hooks `rta hook install` puts into them, what those hooks say before a call, and how the tokens those CLIs used are totalled and priced. Ignored in a working-directory .rta.yaml.",
           "properties": {
             "keep": {
               "description": "How long a day of the record is kept (14d, 90d; from 1d to 3650d). Left out, 30 days.",
@@ -394,6 +394,54 @@
               "maximum": 10240,
               "minimum": 1,
               "type": "integer"
+            },
+            "plans": {
+              "additionalProperties": false,
+              "description": "What your plans include each month, so that what you used can be told as a share of it.",
+              "properties": {
+                "copilot": {
+                  "description": "Your Copilot plan's monthly allowance: `1000 credits`, or `300 requests` on a plan that still counts premium requests. Left out, no allowance is shown.",
+                  "pattern": "^[0-9]+ (credits?|requests?)$",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "prices": {
+              "additionalProperties": {
+                "additionalProperties": false,
+                "description": "One model's price. An input or an output figure at least; one left out is not stated.",
+                "properties": {
+                  "cache_read": {
+                    "description": "Dollars per million tokens read back from the cache.",
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "cache_write": {
+                    "description": "Dollars per million tokens written to the cache, for the five-minute lifetime.",
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "cache_write_1h": {
+                    "description": "Dollars per million tokens written to the cache, for the one-hour lifetime.",
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "input": {
+                    "description": "Dollars per million input tokens that were neither read from nor written to the cache.",
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "output": {
+                    "description": "Dollars per million tokens the model wrote, thinking included.",
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "description": "What a model costs, in dollars per million tokens, by the name the AI CLI writes for it. Replaces, or completes, the list prices rta carries, for a model it has none for or a price that changed. A model you call with your own key is never priced from rta's table, only from here. Counts only in your own config file: a working-directory .rta.yaml may not state one.",
+              "type": "object"
             },
             "rules": {
               "additionalProperties": false,
@@ -442,6 +490,11 @@
                 }
               },
               "type": "object"
+            },
+            "usage_keep": {
+              "description": "How long the totals of tokens the AI CLIs used are kept (400d; from 30d to 3650d). Longer than the record by default, since the CLIs prune their own history and the totals are what outlives it. Left out, 400 days.",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|\u03bcs|ms|s|m|h|d|w))+$",
+              "type": "string"
             }
           },
           "type": "object"

@@ -48,6 +48,10 @@ func TestCheckNamesTheKeysOfTheFileRtaIgnores(t *testing.T) {
 			[]string{"plugins.gen.password.symbols (line 1): is a dotted path written as one key, and the file nests it " +
 				"(write it nested, `plugins: {gen: {password: {symbols: <value>}}}`, " +
 				"or let `rta config set plugins.gen.password.symbols <value>` do it)"}},
+		{"a typo in a model's price, whatever the model is called", "hooks:\n  prices:\n    mirai/code:\n      inptu: 0.2\n",
+			[]string{`hooks.prices.mirai/code.inptu (line 4): is not a key rta reads (did you mean "input"?)`}},
+		{"a typo under plans", "hooks:\n  plans:\n    copilt: 1000 credits\n",
+			[]string{`hooks.plans.copilt (line 3): is not a key rta reads (did you mean "copilot"?)`}},
 		{"a misplaced credential is not echoed", "plugins.pg.password: hunter2\n",
 			[]string{"plugins.pg.password (line 1): is a dotted path written as one key, and the file nests it " +
 				"(write it nested, `plugins: {pg: {password: <value>}}`, " +
