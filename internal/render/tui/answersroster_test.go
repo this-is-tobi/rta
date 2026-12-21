@@ -2,10 +2,12 @@ package tui
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // twoGrants issues two grants to one agent in a fresh data directory and
@@ -74,20 +76,66 @@ func TestXOnAGrantRowRevokesThatGrantAndNoOther(t *testing.T) {
 // **A row's key on a page it cannot read a row of says so.** The grant page
 // draws the grants in a section of their own beside the tables of what needs
 // no grant, and x there did nothing a person could see: no revoke, no message.
-// Its lists are walked, and x, which names no list, still reads none of them:
-// which table its columns are would be a guess (actionsHere).
+// On a row of one of those tables, x says the list it acts on and the one the
+// cursor is in, and revokes nothing.
 func TestARowKeyOnAPageOfSeveralListsSaysWhyItDoesNotAct(t *testing.T) {
 	twoGrants(t)
 	page := screenOf(t, "grant.list", map[string]any{"detail": true})
 	if !page.walked() {
 		t.Fatal("the grant page's lists are not walked")
 	}
+	page = pressAll(t, page, keyDown, keyDown)
+	if at, ok := page.cursorIn(page.result.raw); !ok || at.section == "granted" {
+		t.Fatalf("two steps down stand on %q, want a row of a table of what an agent reaches", at.section)
+	}
 	got := press(t, page, "x")
-	if got.mode == modeRunning || !strings.Contains(got.flashBad, "acts on a row of a page's only list, and this page holds several") {
-		t.Errorf("x on the grant page left mode %v and the footer %q, want it told why it does not act here", got.mode, got.flashBad)
+	if got.mode == modeRunning || !strings.Contains(got.flashBad, "x revoke acts on a row of granted; the cursor is in ") {
+		t.Errorf("x on a row of what needs no grant left mode %v and the footer %q, want it told which list x acts on", got.mode, got.flashBad)
 	}
 	if left := standing(t); len(left) != 2 {
-		t.Errorf("x on a page with no row revoked something: %v", left)
+		t.Errorf("x on a row that is no grant revoked something: %v", left)
+	}
+}
+
+// The detailed roster is the roster beside what an agent reaches with no
+// grant, and its grants are revoked and renewed from there as from the roster
+// on its own: the same keys, read off the same row into the same call.
+func TestXAndNOnAGrantOfTheDetailedRosterActAsOnTheRoster(t *testing.T) {
+	roster := twoGrants(t)
+	page := screenOf(t, "grant.list", map[string]any{"detail": true})
+	standsOn(t, page, "granted", 0, roster.result.raw.(view.Table).Rows[0][0])
+	bare, detailed := press(t, roster, "x"), press(t, page, "x")
+	if detailed.mode != modeRunning || detailed.current.ID != "grant.revoke" || detailed.form != nil {
+		t.Fatalf("x on a granted row left %v on %q (form %v), want the revoke running on the row",
+			detailed.mode, detailed.current.ID, detailed.form != nil)
+	}
+	if !reflect.DeepEqual(detailed.lastValues, bare.lastValues) || detailed.said != bare.said {
+		t.Errorf("x on the detailed roster revokes %v saying %q, want %v saying %q as on the roster",
+			detailed.lastValues, detailed.said, bare.lastValues, bare.said)
+	}
+	bare, detailed = press(t, roster, "n"), press(t, page, "n")
+	if detailed.form == nil || detailed.current.ID != "grant.renew" {
+		t.Fatalf("n on a granted row left %v on %q, want the renew's form", detailed.mode, detailed.current.ID)
+	}
+	if bare.form == nil || !reflect.DeepEqual(detailed.form.values(), bare.form.values()) {
+		t.Errorf("n on the detailed roster opens %v, want %v as on the roster", detailed.form.values(), bare.form.values())
+	}
+}
+
+// The roster on its own answers its keys as it always did, by the bindings
+// that name no section.
+func TestTheRosterAnswersItsKeysByItsOwnBindings(t *testing.T) {
+	roster := twoGrants(t)
+	for _, key := range []string{"n", "x"} {
+		var got []capAction
+		for _, a := range roster.actionsHere() {
+			if a.key == key {
+				got = append(got, a)
+			}
+		}
+		if len(got) != 1 || got[0].section != "" {
+			t.Errorf("%s on the roster is answered by %+v, want its one binding naming no section", key, got)
+		}
 	}
 }
 
@@ -97,7 +145,7 @@ func TestXOnARowThatNamesNoSingleGrantOpensTheFormInstead(t *testing.T) {
 	roster := twoGrants(t)
 	var revoke capAction
 	for _, a := range capActions(roster.reg, rosterCapability) {
-		if a.key == "x" {
+		if a.key == "x" && a.section == "" {
 			revoke = a
 		}
 	}

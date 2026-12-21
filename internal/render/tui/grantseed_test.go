@@ -29,7 +29,7 @@ func grantRowActions(t *testing.T, m Model) []capAction {
 	t.Helper()
 	var out []capAction
 	for _, a := range capActions(m.reg, "grant.list") {
-		if a.src == srcRow {
+		if a.src == srcRow && a.section == "" {
 			out = append(out, a)
 		}
 	}
