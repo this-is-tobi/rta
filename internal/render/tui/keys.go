@@ -264,7 +264,8 @@ var (
 	}
 	bindToggle = binding{display: "space", keys: []string{" ", "space", "x"}, label: "show/hide", rank: rankPrimary, group: groupArrange}
 	// bindSort opens the orders a result's table can be read in (sort.go).
-	bindSort = binding{display: "S", keys: []string{"S"}, label: "sort", rank: rankExtra, group: groupArrange}
+	bindSort = binding{display: "S", keys: []string{"S"}, label: "sort", rank: rankExtra, group: groupArrange,
+		detail: "put the table's rows in order by one of its columns", words: []string{"order", "ascending", "descending"}}
 	// bindColumns opens the columns of the cursor's table, to turn off the ones
 	// not wanted and ask for the ones the pane had no room for (columnpick.go):
 	// the CLI's --columns. Shift like S and W, beside
@@ -276,7 +277,8 @@ var (
 	// rather than be cut to a line a row (cli.Options.Wrap), and back: the
 	// CLI's --no-trunc. Shift like S, beside which it sits: both change how a
 	// table is read and not what it holds.
-	bindWrap = binding{display: "W", keys: []string{"W"}, label: "wrap", rank: rankExtra, group: groupArrange}
+	bindWrap = binding{display: "W", keys: []string{"W"}, label: "wrap", rank: rankExtra, group: groupArrange,
+		detail: "wrap long values inside their columns, or cut them to a line", words: []string{"truncate", "no-trunc", "lines"}}
 	bindMore = binding{display: "M", keys: []string{"M"}, label: "more rows", rank: rankPrimary, group: groupAct}
 	// "approve" rather than "trust", because the footer has to say what the
 	// key does and not what the subsystem is called: somebody looking at a
