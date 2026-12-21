@@ -3,14 +3,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ─────────────────────────────────────────╮
 │ who   ANSWER-alpha                                       │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij01234567 │
-│       89abcdefghij                                       │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456… │
+│                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ beta.overview ──────────────────────────────────────────╮
 │ who   ANSWER-beta                                        │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij01234567 │
-│       89abcdefghij                                       │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456… │
+│                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
@@ -20,14 +20,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ beta.overview ──────────────────────────────────────────╮
 │ who   ANSWER-beta                                        │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij01234567 │
-│       89abcdefghij                                       │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456… │
+│                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ delta.overview ─────────────────────────────────────────╮
 │ who   ANSWER-delta                                       │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij01234567 │
-│       89abcdefghij                                       │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456… │
+│                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details
@@ -37,14 +37,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ epsilon.overview ───────────────────────────────────────╮
 │ who   ANSWER-epsilon                                     │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij01234567 │
-│       89abcdefghij                                       │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456… │
+│                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ gamma.overview ─────────────────────────────────────────╮
 │ who   ANSWER-gamma                                       │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij01234567 │
-│       89abcdefghij                                       │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456… │
+│                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
@@ -60,8 +60,8 @@
 ╰──────────────────────────────────────────────────────────╯
 ╭─ alpha.overview ─────────────────────────────────────────╮
 │ who   ANSWER-alpha                                       │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij01234567 │
-│       89abcdefghij                                       │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456… │
+│                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear
@@ -295,15 +295,15 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────╮ ╭─ beta.overview ──────────────────────╮
 │ who   ANSWER-alpha                  │ │ who   ANSWER-beta                    │
-│ blob  ZZ0123456789abcdefghij0123456 │ │ blob  ZZ0123456789abcdefghij01234567 │
-│       789abcdefghij0123456789abcdef │ │       89abcdefghij0123456789abcdefgh │
-│       ghij                          │ │       ij                             │
+│ blob  ZZ0123456789abcdefghij012345… │ │ blob  ZZ0123456789abcdefghij0123456… │
+│                                     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ delta.overview ────────────────────╮ ╭─ epsilon.overview ───────────────────╮
 │ who   ANSWER-delta                  │ │ who   ANSWER-epsilon                 │
-│ blob  ZZ0123456789abcdefghij0123456 │ │ blob  ZZ0123456789abcdefghij01234567 │
-│       789abcdefghij0123456789abcdef │ │       89abcdefghij0123456789abcdefgh │
-│       ghij                          │ │       ij                             │
+│ blob  ZZ0123456789abcdefghij012345… │ │ blob  ZZ0123456789abcdefghij0123456… │
+│                                     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ gamma.overview ─────────────────────────────────────────────────────────────╮
 │ who   ANSWER-gamma                                                           │
@@ -318,15 +318,15 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────╮ ╭─ beta.overview ──────────────────────╮
 │ who   ANSWER-alpha                  │ │ who   ANSWER-beta                    │
-│ blob  ZZ0123456789abcdefghij0123456 │ │ blob  ZZ0123456789abcdefghij01234567 │
-│       789abcdefghij0123456789abcdef │ │       89abcdefghij0123456789abcdefgh │
-│       ghij                          │ │       ij                             │
+│ blob  ZZ0123456789abcdefghij012345… │ │ blob  ZZ0123456789abcdefghij0123456… │
+│                                     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ delta.overview ────────────────────╮ ╭─ epsilon.overview ───────────────────╮
 │ who   ANSWER-delta                  │ │ who   ANSWER-epsilon                 │
-│ blob  ZZ0123456789abcdefghij0123456 │ │ blob  ZZ0123456789abcdefghij01234567 │
-│       789abcdefghij0123456789abcdef │ │       89abcdefghij0123456789abcdefgh │
-│       ghij                          │ │       ij                             │
+│ blob  ZZ0123456789abcdefghij012345… │ │ blob  ZZ0123456789abcdefghij0123456… │
+│                                     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ gamma.overview ─────────────────────────────────────────────────────────────╮
 │ who   ANSWER-gamma                                                           │
@@ -341,15 +341,15 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────╮ ╭─ beta.overview ──────────────────────╮
 │ who   ANSWER-alpha                  │ │ who   ANSWER-beta                    │
-│ blob  ZZ0123456789abcdefghij0123456 │ │ blob  ZZ0123456789abcdefghij01234567 │
-│       789abcdefghij0123456789abcdef │ │       89abcdefghij0123456789abcdefgh │
-│       ghij                          │ │       ij                             │
+│ blob  ZZ0123456789abcdefghij012345… │ │ blob  ZZ0123456789abcdefghij0123456… │
+│                                     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ delta.overview ────────────────────╮ ╭─ epsilon.overview ───────────────────╮
 │ who   ANSWER-delta                  │ │ who   ANSWER-epsilon                 │
-│ blob  ZZ0123456789abcdefghij0123456 │ │ blob  ZZ0123456789abcdefghij01234567 │
-│       789abcdefghij0123456789abcdef │ │       89abcdefghij0123456789abcdefgh │
-│       ghij                          │ │       ij                             │
+│ blob  ZZ0123456789abcdefghij012345… │ │ blob  ZZ0123456789abcdefghij0123456… │
+│                                     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ gamma.overview ─────────────────────────────────────────────────────────────╮
 │ who   ANSWER-gamma                                                           │
@@ -370,15 +370,15 @@
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─ alpha.overview ────────────────────╮ ╭─ beta.overview ──────────────────────╮
 │ who   ANSWER-alpha                  │ │ who   ANSWER-beta                    │
-│ blob  ZZ0123456789abcdefghij0123456 │ │ blob  ZZ0123456789abcdefghij01234567 │
-│       789abcdefghij0123456789abcdef │ │       89abcdefghij0123456789abcdefgh │
-│       ghij                          │ │       ij                             │
+│ blob  ZZ0123456789abcdefghij012345… │ │ blob  ZZ0123456789abcdefghij0123456… │
+│                                     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ delta.overview ────────────────────╮ ╭─ epsilon.overview ───────────────────╮
 │ who   ANSWER-delta                  │ │ who   ANSWER-epsilon                 │
-│ blob  ZZ0123456789abcdefghij0123456 │ │ blob  ZZ0123456789abcdefghij01234567 │
-│       789abcdefghij0123456789abcdef │ │       89abcdefghij0123456789abcdefgh │
-│       ghij                          │ │       ij                             │
+│ blob  ZZ0123456789abcdefghij012345… │ │ blob  ZZ0123456789abcdefghij0123456… │
+│                                     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
 === stated 80x24 initial ===
@@ -652,14 +652,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ────────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                              │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefg │ │ blob  ZZ0123456789abcdefghij0123456789abcdefgh │
-│       hij0123456789abcdefghij                 │ │       ij0123456789abcdefghij                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdef… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefg… │
+│                                               │ │                                                │
 │                                               │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ delta.overview ──────────────────────────────╮ ╭─ epsilon.overview ─────────────────────────────╮
 │ who   ANSWER-delta                            │ │ who   ANSWER-epsilon                           │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefg │ │ blob  ZZ0123456789abcdefghij0123456789abcdefgh │
-│       hij0123456789abcdefghij                 │ │       ij0123456789abcdefghij                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdef… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefg… │
+│                                               │ │                                                │
 │                                               │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ gamma.overview ─────────────────────────────────────────────────────────────────────────────────╮
@@ -675,14 +675,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ────────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                              │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefg │ │ blob  ZZ0123456789abcdefghij0123456789abcdefgh │
-│       hij0123456789abcdefghij                 │ │       ij0123456789abcdefghij                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdef… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefg… │
+│                                               │ │                                                │
 │                                               │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ delta.overview ──────────────────────────────╮ ╭─ epsilon.overview ─────────────────────────────╮
 │ who   ANSWER-delta                            │ │ who   ANSWER-epsilon                           │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefg │ │ blob  ZZ0123456789abcdefghij0123456789abcdefgh │
-│       hij0123456789abcdefghij                 │ │       ij0123456789abcdefghij                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdef… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefg… │
+│                                               │ │                                                │
 │                                               │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ gamma.overview ─────────────────────────────────────────────────────────────────────────────────╮
@@ -698,14 +698,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ────────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                              │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefg │ │ blob  ZZ0123456789abcdefghij0123456789abcdefgh │
-│       hij0123456789abcdefghij                 │ │       ij0123456789abcdefghij                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdef… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefg… │
+│                                               │ │                                                │
 │                                               │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ delta.overview ──────────────────────────────╮ ╭─ epsilon.overview ─────────────────────────────╮
 │ who   ANSWER-delta                            │ │ who   ANSWER-epsilon                           │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefg │ │ blob  ZZ0123456789abcdefghij0123456789abcdefgh │
-│       hij0123456789abcdefghij                 │ │       ij0123456789abcdefghij                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdef… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefg… │
+│                                               │ │                                                │
 │                                               │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ gamma.overview ─────────────────────────────────────────────────────────────────────────────────╮
@@ -729,14 +729,14 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ────────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                              │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefg │ │ blob  ZZ0123456789abcdefghij0123456789abcdefgh │
-│       hij0123456789abcdefghij                 │ │       ij0123456789abcdefghij                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdef… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefg… │
+│                                               │ │                                                │
 │                                               │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ delta.overview ──────────────────────────────╮ ╭─ epsilon.overview ─────────────────────────────╮
 │ who   ANSWER-delta                            │ │ who   ANSWER-epsilon                           │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefg │ │ blob  ZZ0123456789abcdefghij0123456789abcdefgh │
-│       hij0123456789abcdefghij                 │ │       ij0123456789abcdefghij                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdef… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefg… │
+│                                               │ │                                                │
 │                                               │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ gamma.overview ─────────────────────────────────────────────────────────────────────────────────╮
@@ -1082,14 +1082,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────────╮ ╭─ beta.overview ─────────────────────────╮ ╭─ delta.overview ─────────────────────────╮
 │ who   ANSWER-alpha                      │ │ who   ANSWER-beta                       │ │ who   ANSWER-delta                       │
-│ blob  ZZ0123456789abcdefghij0123456789a │ │ blob  ZZ0123456789abcdefghij0123456789a │ │ blob  ZZ0123456789abcdefghij0123456789ab │
-│       bcdefghij0123456789abcdefghij     │ │       bcdefghij0123456789abcdefghij     │ │       cdefghij0123456789abcdefghij       │
+│ blob  ZZ0123456789abcdefghij0123456789… │ │ blob  ZZ0123456789abcdefghij0123456789… │ │ blob  ZZ0123456789abcdefghij0123456789a… │
+│                                         │ │                                         │ │                                          │
 │                                         │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ epsilon.overview ────────────────────────────────────────────╮ ╭─ gamma.overview ───────────────────────────────────────────────╮
 │ who   ANSWER-epsilon                                          │ │ who   ANSWER-gamma                                             │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abc │ │ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abcd │
-│       defghij                                                 │ │       efghij                                                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789ab… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abc… │
+│                                                               │ │                                                                │
 │                                                               │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile · U unlock store
@@ -1099,14 +1099,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────────╮ ╭─ beta.overview ─────────────────────────╮ ╭─ delta.overview ─────────────────────────╮
 │ who   ANSWER-alpha                      │ │ who   ANSWER-beta                       │ │ who   ANSWER-delta                       │
-│ blob  ZZ0123456789abcdefghij0123456789a │ │ blob  ZZ0123456789abcdefghij0123456789a │ │ blob  ZZ0123456789abcdefghij0123456789ab │
-│       bcdefghij0123456789abcdefghij     │ │       bcdefghij0123456789abcdefghij     │ │       cdefghij0123456789abcdefghij       │
+│ blob  ZZ0123456789abcdefghij0123456789… │ │ blob  ZZ0123456789abcdefghij0123456789… │ │ blob  ZZ0123456789abcdefghij0123456789a… │
+│                                         │ │                                         │ │                                          │
 │                                         │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ epsilon.overview ────────────────────────────────────────────╮ ╭─ gamma.overview ───────────────────────────────────────────────╮
 │ who   ANSWER-epsilon                                          │ │ who   ANSWER-gamma                                             │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abc │ │ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abcd │
-│       defghij                                                 │ │       efghij                                                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789ab… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abc… │
+│                                                               │ │                                                                │
 │                                                               │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile
@@ -1116,14 +1116,14 @@
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────────╮ ╭─ beta.overview ─────────────────────────╮ ╭─ delta.overview ─────────────────────────╮
 │ who   ANSWER-alpha                      │ │ who   ANSWER-beta                       │ │ who   ANSWER-delta                       │
-│ blob  ZZ0123456789abcdefghij0123456789a │ │ blob  ZZ0123456789abcdefghij0123456789a │ │ blob  ZZ0123456789abcdefghij0123456789ab │
-│       bcdefghij0123456789abcdefghij     │ │       bcdefghij0123456789abcdefghij     │ │       cdefghij0123456789abcdefghij       │
+│ blob  ZZ0123456789abcdefghij0123456789… │ │ blob  ZZ0123456789abcdefghij0123456789… │ │ blob  ZZ0123456789abcdefghij0123456789a… │
+│                                         │ │                                         │ │                                          │
 │                                         │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ epsilon.overview ────────────────────────────────────────────╮ ╭─ gamma.overview ───────────────────────────────────────────────╮
 │ who   ANSWER-epsilon                                          │ │ who   ANSWER-gamma                                             │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abc │ │ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abcd │
-│       defghij                                                 │ │       efghij                                                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789ab… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abc… │
+│                                                               │ │                                                                │
 │                                                               │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile · U unlock store
@@ -1144,14 +1144,14 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ alpha.overview ────────────────────────╮ ╭─ beta.overview ─────────────────────────╮ ╭─ delta.overview ─────────────────────────╮
 │ who   ANSWER-alpha                      │ │ who   ANSWER-beta                       │ │ who   ANSWER-delta                       │
-│ blob  ZZ0123456789abcdefghij0123456789a │ │ blob  ZZ0123456789abcdefghij0123456789a │ │ blob  ZZ0123456789abcdefghij0123456789ab │
-│       bcdefghij0123456789abcdefghij     │ │       bcdefghij0123456789abcdefghij     │ │       cdefghij0123456789abcdefghij       │
+│ blob  ZZ0123456789abcdefghij0123456789… │ │ blob  ZZ0123456789abcdefghij0123456789… │ │ blob  ZZ0123456789abcdefghij0123456789a… │
+│                                         │ │                                         │ │                                          │
 │                                         │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ epsilon.overview ────────────────────────────────────────────╮ ╭─ gamma.overview ───────────────────────────────────────────────╮
 │ who   ANSWER-epsilon                                          │ │ who   ANSWER-gamma                                             │
-│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abc │ │ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abcd │
-│       defghij                                                 │ │       efghij                                                   │
+│ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789ab… │ │ blob  ZZ0123456789abcdefghij0123456789abcdefghij0123456789abc… │
+│                                                               │ │                                                                │
 │                                                               │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit

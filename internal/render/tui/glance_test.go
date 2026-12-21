@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 
@@ -256,16 +258,13 @@ func TestAPathTooLongForItsTileIsCutInTheMiddle(t *testing.T) {
 	if !strings.HasPrefix(cut, "/Users") || !strings.HasSuffix(cut, "team-secrets.age") || !strings.Contains(cut, "…") {
 		t.Errorf("a path cut in the middle keeps its start and the file's name: %q", cut)
 	}
-	if got.Pairs[1].Value != kv.Pairs[1].Value {
-		t.Errorf("prose was cut, and it wraps instead: %q", got.Pairs[1].Value)
-	}
 	if kv.Pairs[0].Value != path {
 		t.Error("the view the capability returned was edited in place; the copy key reads it")
 	}
 
 	body := plain(tileBody(kv, 36, everyLine, nil))
-	if n := strings.Count(strings.TrimRight(body, "\n"), "\n") + 1; n > 4 {
-		t.Errorf("the tile still takes %d lines:\n%s", n, body)
+	if n := strings.Count(strings.TrimRight(body, "\n"), "\n") + 1; n != len(kv.Pairs) {
+		t.Errorf("the tile takes %d lines for %d pairs:\n%s", n, len(kv.Pairs), body)
 	}
 }
 
@@ -316,17 +315,111 @@ func TestALogPositionIsNotCutLikeAPath(t *testing.T) {
 	}
 }
 
-// A value that fits, or that is words and not a path, is left exactly as it is.
-func TestAValueThatFitsOrIsProseIsNotCut(t *testing.T) {
+// A value that fits is left exactly as it is.
+func TestAValueThatFitsIsNotCut(t *testing.T) {
 	kv := view.KeyValue{Pairs: []view.Pair{
 		{Key: "store", Value: "/tmp/kv.age"},
-		{Key: "note", Value: strings.Repeat("words ", 12)},
+		{Key: "note", Value: strings.Repeat("words ", 4)},
 	}}
 	if got := glanceKeyValue(kv, 36); got.(view.KeyValue).Pairs[0].Value != "/tmp/kv.age" || got.(view.KeyValue).Pairs[1].Value != kv.Pairs[1].Value {
 		t.Errorf("a short path or prose was changed: %v", got)
 	}
 	if got := glanceKeyValue(view.Text{Body: "/a/very/long/path/that/is/not/a/pair"}, 10); got.(view.Text).Body != "/a/very/long/path/that/is/not/a/pair" {
 		t.Error("a text view was cut")
+	}
+}
+
+// A sentence wider than its tile went on over the lines under it, and a tile is
+// cut at the lines its box holds: `mem  warn — pressure, 28.1 of` was followed
+// by the tile's last line, a fraction with no denominator. It is cut where a
+// word ends and says so with an ellipsis, one line per pair; the page enter
+// opens has all of it.
+func TestAValueTooLongForItsTileEndsInAnEllipsisOnOneLine(t *testing.T) {
+	kv := view.KeyValue{Pairs: []view.Pair{
+		{Key: "status", Value: "ok"},
+		{Key: "mem", Value: "warn — pressure, 28.1 of 36.0 GiB"},
+		{Key: "state", Value: "no store yet — `kv.set` creates it the first time it runs"},
+		{Key: "rates", Value: "rx 1.0 MiB/s · tx 21.4 KiB/s, sampled over half a second"},
+	}}
+	const inner = 30
+	room := inner - len("status") - 2
+	got := glanceKeyValue(kv, inner).(view.KeyValue)
+	for i, p := range got.Pairs[1:] {
+		whole := kv.Pairs[i+1].Value
+		if w := lipgloss.Width(p.Value); w > room || !strings.HasSuffix(p.Value, "…") {
+			t.Errorf("%s = %q (%d cells): want it cut to %d with an ellipsis", p.Key, p.Value, w, room)
+			continue
+		}
+		kept := strings.TrimSuffix(p.Value, "…")
+		if !strings.HasPrefix(whole, kept) {
+			t.Errorf("%s = %q is not the start of %q", p.Key, p.Value, whole)
+			continue
+		}
+		if next, _ := utf8.DecodeRuneInString(whole[len(kept):]); unicode.IsLetter(next) || unicode.IsDigit(next) {
+			t.Errorf("%s = %q is cut inside a word of %q", p.Key, p.Value, whole)
+		}
+		if last, _ := utf8.DecodeLastRuneInString(kept); !unicode.IsLetter(last) && !unicode.IsDigit(last) && last != '`' {
+			t.Errorf("%s = %q ends on a separator before its ellipsis", p.Key, p.Value)
+		}
+	}
+	body := plain(tileBody(kv, inner, everyLine, nil))
+	if lines := strings.Split(strings.TrimRight(body, "\n"), "\n"); len(lines) != len(kv.Pairs) {
+		t.Errorf("%d pairs drew %d lines:\n%s", len(kv.Pairs), len(lines), body)
+	}
+}
+
+// A figure is not cut from its unit: "note.rm refused, 1…" left of "1 hour ago"
+// a number that reads as a count of anything. The cut goes back to the word
+// before it.
+func TestACutDoesNotEndOnAFigureWithoutItsUnit(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		room  int
+		want  string
+	}{
+		{"note.rm refused, 1 hour ago", 20, "note.rm refused…"},
+		{"warn — pressure, 28.1 of 36.0 GiB", 22, "warn — pressure…"},
+		{"ok — 42% of 926.4 GiB on the data volume", 22, "ok — 42% of 926.4 GiB…"},
+		{"ZZ0123456789abcdefghij0123456789", 12, "ZZ012345678…"},
+	} {
+		if got := cutAtWord(tc.value, tc.room); got != tc.want {
+			t.Errorf("cutAtWord(%q, %d) = %q, want %q", tc.value, tc.room, got, tc.want)
+		}
+	}
+}
+
+// Where the key leaves a value less room beside it than a phrase needs, the
+// renderer puts the value under the key on a line of its own (cli.ValueRoom),
+// and that line is the room it is cut to: "none — no c…" beside the key said
+// nothing.
+func TestAValueUnderItsKeyIsCutToTheLineUnderIt(t *testing.T) {
+	kv := view.KeyValue{Pairs: []view.Pair{
+		{Key: "connected now", Value: "none — no client has an rta server open right now"},
+	}}
+	const inner = 26
+	lines := strings.Split(strings.TrimRight(plain(tileBody(kv, inner, everyLine, nil)), "\n"), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(strings.TrimSpace(lines[1]), "none — no client") || !strings.HasSuffix(strings.TrimRight(lines[1], " "), "…") {
+		t.Errorf("want the key, then the value cut to one line under it:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// What a cut would misrepresent is left to the renderer as it was: a value laid
+// out over several lines by whoever wrote it, one masked whatever its length, and
+// a log position, whose end is digits that would read as another position.
+func TestAValueACutWouldMisrepresentIsLeftWhole(t *testing.T) {
+	kv := view.KeyValue{
+		Pairs: []view.Pair{
+			{Key: "dump", Value: "0000  de ad be ef 00 11 22 33 44 55 66 77 88 99 aa bb\n0010  cc dd ee ff"},
+			{Key: "token", Value: strings.Repeat("s3cr3t-", 9)},
+			{Key: "replay position", Value: "FFFFFFFF/FFFFFFFF"},
+		},
+		Redacted: []string{"token"},
+	}
+	got := glanceKeyValue(kv, 30).(view.KeyValue)
+	for i, p := range got.Pairs {
+		if p.Value != kv.Pairs[i].Value {
+			t.Errorf("%s was changed to %q", p.Key, p.Value)
+		}
 	}
 }
 

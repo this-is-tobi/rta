@@ -127,8 +127,8 @@ A value takes a unit, `30s`, `5m`, `1h30m`, and at most `24h`; nothing below the
 **A tile keeps what its runs said, and draws how it moved.** A line of a key/value tile that names its figure keeps that figure's last 60 readings, one per run, and draws as many of the latest as fit in a column after the values: `sys.overview`'s disk, memory, CPU and swap shares, and its load per core.
 
 ```
-mem   ok — 24.0 of 36.0 GiB  ▅▅▅▅▅▆▆▆▆▇▇
-load  ok — 27%/core (5 min)  ▂▂▃▃▂▂▂▃▃▄▃
+mem   ok — 24.0/36.0 GiB  ▅▅▅▅▅▆▆▆▆▇▇
+load  ok — 27%/core       ▂▂▃▃▂▂▂▃▃▄▃
 ```
 
 A share is drawn against 0–100, so a steady 79% is a flat line high up and two tiles of it compare; any other figure against zero and the largest reading in view. The readings are in memory only, for as long as the tile is on the screen: nothing is written to disk, and the trend starts again when the TUI does. A run that fails adds nothing and takes nothing away. A tile too narrow for four readings beside its values draws none, and so does a line that is masked. A plugin names a line's figure with `view.Pair.Figure` ([writing a plugin](../40-plugins/20-writing-a-plugin.md)).

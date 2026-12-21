@@ -13,7 +13,7 @@ import (
 // the cores it is shared by, since the bare load of a laptop and of a build
 // server do not compare.
 func TestEachLineThatMovesNamesItsFigure(t *testing.T) {
-	kv, _ := calm().page()
+	kv, _ := calm().page(false)
 	want := map[string]string{
 		"disk": "disk_percent", "mem": "mem_percent", "load": "load5_per_core_percent",
 		"cpu": "cpu_percent", "swap": "swap_percent", "status": "", "host": "",
@@ -34,7 +34,7 @@ func TestALineWithoutItsNumberNamesNoFigure(t *testing.T) {
 	f := calm()
 	f.disk = diskFact{err: errors.New("denied")}
 	f.cores = 0
-	kv, _ := f.page()
+	kv, _ := f.page(false)
 	for _, p := range kv.Pairs {
 		switch p.Key {
 		case "disk":
@@ -53,7 +53,7 @@ func TestALineWithoutItsNumberNamesNoFigure(t *testing.T) {
 // the one-minute one it carried drew a trend, and handed -o json a figure, the
 // line never said.
 func TestTheLoadLinesNumberIsTheOneItPrints(t *testing.T) {
-	kv, _ := calm().page()
+	kv, _ := calm().page(false)
 	got, ok := kv.Numbers["load5_per_core_percent"]
 	if !ok || fmt.Sprintf("%.0f%%/core", got) != "32%/core" {
 		t.Errorf("load5_per_core_percent = %v (present: %v), want the 32%% the line prints", got, ok)

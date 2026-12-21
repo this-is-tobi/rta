@@ -207,7 +207,7 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 // tileAction runs the selected tile's action on key: one key opens a sibling
 // capability (e.g. `a` on the note tile opens the add form). A bare Read
 // action skips open's form and runs on its defaults — openTile's own fast
-// path, for the tile promise that names it: "press w to answer" has to land on
+// path, for the tile promise that names it: "w to answer" has to land on
 // the queue, not on a form for the optional remote-flow inputs the local queue
 // never needs. A key that is no action of the tile does nothing.
 func (m Model) tileAction(key string) (tea.Model, tea.Cmd, bool) {

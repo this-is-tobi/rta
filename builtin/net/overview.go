@@ -239,35 +239,76 @@ func (t trafficFact) text() string {
 	return fmt.Sprintf("rx %s/s · tx %s/s", format.Bytes(t.rx), format.Bytes(t.tx))
 }
 
-// rates is the throughput at a tile's width: the unit said once when both
-// directions are in it.
-func (t trafficFact) rates() string {
-	rx, tx := format.Bytes(t.rx), format.Bytes(t.tx)
-	if i := strings.LastIndexByte(rx, ' '); i > 0 && strings.HasSuffix(tx, rx[i:]) {
-		return "rx " + rx[:i] + " · tx " + tx + "/s"
+// rates is the throughput at the compact page's width: the unit said once when
+// both directions are in it, and each direction named unless the row's key
+// names them.
+func (t trafficFact) rates(named bool) string {
+	rx, tx := format.Bytes(t.rx), format.Bytes(t.tx)+"/s"
+	if i := strings.LastIndexByte(rx, ' '); i > 0 && strings.HasSuffix(tx, rx[i:]+"/s") {
+		rx = rx[:i]
+	} else {
+		rx += "/s"
 	}
-	return "rx " + rx + "/s · tx " + tx + "/s"
+	if named {
+		return "rx " + rx + " · tx " + tx
+	}
+	return rx + " · " + tx
 }
 
-// rows are the lines after the verdict, in the order they are drawn.
-func (f netFacts) rows() []row {
-	return []row{f.routeRow(), f.trafficRow(), f.dnsRow(), f.hostsRow(), f.addrRow()}
+// rows are the lines after the verdict, in the order they are drawn, as a tile
+// says them when tile is set (page).
+func (f netFacts) rows(tile bool) []row {
+	return []row{f.routeRow(tile), f.trafficRow(tile), f.dnsRow(tile), f.hostsRow(tile), f.addrRow(tile)}
 }
 
 // page is the compact overview: the verdict, then the way out, then the traffic
 // on it and the resolver that names things, then what the owner changed, and the
 // addresses — which say which machine this is — last. A tile is cut from the
 // bottom, so the order is the argument.
-func (f netFacts) page() view.KeyValue {
-	rows := f.rows()
+//
+// A tile says each row in a few words: the first resolver and the first address
+// with how many more, which proxy variable is set and not its value, and the
+// throughput under a key that names its two directions. A tile is about
+// thirty-five cells wide, and the sentences wrapped there, a unit or a count on
+// a line of its own out of the eight a tile has.
+func (f netFacts) page(tile bool) view.KeyValue {
+	rows := f.rows(tile)
 	kv := view.KeyValue{Numbers: f.numbers(), Pairs: []view.Pair{statusOf(rows)}}
 	for _, r := range rows {
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: r.key, Value: r.value})
 	}
 	if f.proxy != "" {
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: "proxy", Value: f.proxy})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "proxy", Value: proxyOn(f.proxy, tile)})
 	}
 	return kv
+}
+
+// proxyOn is the proxy environment as a tile names it, its first variable and
+// how many more are set, and whole everywhere else.
+func proxyOn(proxy string, tile bool) string {
+	if !tile {
+		return proxy
+	}
+	set := strings.Split(proxy, " · ")
+	name, _, _ := strings.Cut(set[0], "=")
+	return withMore(name, len(set)-1)
+}
+
+// said is the tile's words or the page's. The status row joins every failure's
+// headline, and "no default route, no resolver" is two lines on a tile.
+func said(tile bool, onTile, onPage string) string {
+	if tile {
+		return onTile
+	}
+	return onPage
+}
+
+// withMore is a first item and how many others there are: "9.9.9.9 (+5)".
+func withMore(first string, more int) string {
+	if more <= 0 {
+		return first
+	}
+	return fmt.Sprintf("%s (+%d)", first, more)
 }
 
 // summary is the detailed page's first section: the verdict and the route, then
@@ -275,7 +316,7 @@ func (f netFacts) page() view.KeyValue {
 // families, every resolver, the proxy whether or not one is set, and the
 // throughput under the key that says what it leaves out.
 func (f netFacts) summary() view.KeyValue {
-	rows := f.rows()
+	rows := f.rows(false)
 	kv := view.KeyValue{Numbers: f.numbers(), Pairs: []view.Pair{statusOf(rows), {Key: rows[0].key, Value: rows[0].value}}}
 	kv.Pairs = append(kv.Pairs, ifacePairs()...)
 	proxy := f.proxy
@@ -315,8 +356,12 @@ func statusOf(rows []row) view.Pair {
 
 // couldNotRead is a row whose reading failed: said in the row, in the
 // vocabulary the theme draws amber, and carried to the verdict. A missing row
-// reads as a healthy one.
-func couldNotRead(key string, err error) row {
+// reads as a healthy one. A tile leaves the reason to the page: it is the
+// operating system's sentence, and as long as it likes.
+func couldNotRead(key string, err error, tile bool) row {
+	if tile {
+		return row{key: key, value: view.CouldNotRead(""), grade: gradeWarn, headline: key + " unreadable"}
+	}
 	return row{
 		key:      key,
 		value:    view.CouldNotRead(err.Error()),
@@ -325,13 +370,13 @@ func couldNotRead(key string, err error) row {
 	}
 }
 
-func (f netFacts) routeRow() row {
+func (f netFacts) routeRow(tile bool) row {
 	r := f.route
 	switch {
 	case r.err != nil:
-		return couldNotRead("route", r.err)
+		return couldNotRead("route", r.err, tile)
 	case !r.found:
-		return row{key: "route", value: "fail — no default route", grade: gradeFail, headline: "no default route"}
+		return row{key: "route", value: "fail — no default route", grade: gradeFail, headline: said(tile, "no route", "no default route")}
 	}
 	var parts []string
 	if r.route.gateway != "" {
@@ -346,30 +391,39 @@ func (f netFacts) routeRow() row {
 	return row{key: "route", value: strings.Join(parts, " ")}
 }
 
-func (f netFacts) trafficRow() row {
-	if f.traffic.err != nil {
-		return couldNotRead("traffic", f.traffic.err)
+// trafficRow is keyed by the two directions on a tile, which takes them out of
+// the value: "rx 1.0 MiB/s · tx 21.4 KiB/s" was a line and a unit at a tile's
+// width.
+func (f netFacts) trafficRow(tile bool) row {
+	key := "traffic"
+	if tile {
+		key = "rx/tx"
 	}
-	return row{key: "traffic", value: f.traffic.rates()}
+	if f.traffic.err != nil {
+		return couldNotRead(key, f.traffic.err, tile)
+	}
+	return row{key: key, value: f.traffic.rates(!tile)}
 }
 
-func (f netFacts) dnsRow() row {
+func (f netFacts) dnsRow(tile bool) row {
 	d := f.dns
 	switch {
 	case d.err != nil:
-		return couldNotRead("dns", d.err)
+		return couldNotRead("dns", d.err, tile)
 	case len(d.servers) == 0:
-		return row{key: "dns", value: "fail — none configured", grade: gradeFail, headline: "no resolver"}
+		return row{key: "dns", value: "fail — none configured", grade: gradeFail, headline: said(tile, "no dns", "no resolver")}
 	case len(d.servers) == 1:
 		return row{key: "dns", value: d.servers[0]}
+	case tile:
+		return row{key: "dns", value: withMore(d.servers[0], len(d.servers)-1)}
 	}
 	return row{key: "dns", value: fmt.Sprintf("%s (+%d fallback)", d.servers[0], len(d.servers)-1)}
 }
 
-func (f netFacts) hostsRow() row {
+func (f netFacts) hostsRow(tile bool) row {
 	h := f.hosts
 	if h.err != nil {
-		return couldNotRead("hosts", h.err)
+		return couldNotRead("hosts", h.err, tile)
 	}
 	value := fmt.Sprintf("%d custom", h.custom)
 	if h.parked > 0 {
@@ -378,16 +432,18 @@ func (f netFacts) hostsRow() row {
 	return row{key: "hosts", value: value}
 }
 
-// shownAddrs is how many addresses fit a tile; the rest are counted.
+// shownAddrs is how many addresses the compact page names; the rest are
+// counted. A tile names one: two IPv4 addresses and a count are twenty-eight
+// cells of a value that has twenty-six.
 const shownAddrs = 2
 
 // addrRow is the IPv4 addresses, the default route's first. An IPv6-only host
 // shows its first IPv6 address instead of nothing; every address of both
 // families is on the detailed page.
-func (f netFacts) addrRow() row {
+func (f netFacts) addrRow(tile bool) row {
 	a := f.addrs
 	if a.err != nil {
-		return couldNotRead("ip", a.err)
+		return couldNotRead("ip", a.err, tile)
 	}
 	all := a.v4
 	if len(all) == 0 && len(a.v6) > 0 {
@@ -396,6 +452,8 @@ func (f netFacts) addrRow() row {
 	switch {
 	case len(all) == 0:
 		return row{key: "ip", value: "none active"}
+	case tile:
+		return row{key: "ip", value: withMore(all[0], len(all)-1)}
 	case len(all) <= shownAddrs:
 		return row{key: "ip", value: strings.Join(all, " · ")}
 	}

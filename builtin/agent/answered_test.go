@@ -7,6 +7,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -59,6 +60,38 @@ func TestARefusalTheOperatorAnsweredIsNoLongerPending(t *testing.T) {
 	}
 	if status := got["status"]; !strings.HasPrefix(status, "ok") {
 		t.Fatalf("status = %q: an answered refusal is no warning", status)
+	}
+}
+
+// A tile says the refusals still to answer and leaves the answered ones to the
+// page: "warn — 1 refused · 1 answered" is two lines beside its key in a tile,
+// and the warning is the part to act on. With nothing left to answer, the count
+// of the answered ones is what says the zero is not a refusal forgotten, and it
+// fits.
+func TestATileSaysTheAnsweredCountOnlyWhenNothingIsLeft(t *testing.T) {
+	isolate(t)
+	appendAll(t,
+		refusedForAGrant("note.add"),
+		refusedForAGrant("kv.get", "db/password"),
+		agentlog.Entry{Cap: "note.add", Agent: "claude", Outcome: agentlog.Ran, Auth: agentlog.Standing},
+	)
+	tile := pairsOf(t, overviewOn(t, plugin.SurfaceTUI, nil))
+	if got := valueOf(t, tile, "needs grant"); got != "warn — 1 refused" {
+		t.Errorf("tile: needs grant = %q, want the one left and not the one answered", got)
+	}
+	page := pairsOf(t, overviewOn(t, plugin.SurfaceCLI, nil))
+	if got := valueOf(t, page, "needs your grant"); !strings.HasSuffix(got, " · 1 answered") {
+		t.Errorf("page: needs your grant = %q, want the answered count kept", got)
+	}
+
+	now := time.Now()
+	if verr := grant.Issue(grant.Grant{Target: "kv.get", Agent: "claude", Scope: "db/password",
+		Issued: now, Expires: now.Add(time.Hour)}, true); verr != nil {
+		t.Fatal(verr)
+	}
+	tile = pairsOf(t, overviewOn(t, plugin.SurfaceTUI, nil))
+	if got := valueOf(t, tile, "needs grant"); got != "0 · 2 answered" {
+		t.Errorf("tile: needs grant = %q, want the answered count once nothing is left", got)
 	}
 }
 

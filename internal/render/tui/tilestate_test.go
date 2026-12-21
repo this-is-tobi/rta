@@ -102,7 +102,7 @@ func TestWaitingCallsReadsTheCountTheAgentTileStates(t *testing.T) {
 		want int
 	}{
 		{parked("0"), 0},
-		{parked("2 — press w to answer"), 2},
+		{parked("2 — w to answer"), 2},
 		{parked("1 — see rta agent pending"), 1},
 		{parked("unreadable — the queue is not readable"), 0},
 		{view.KeyValue{Pairs: []view.Pair{{Key: "connected now", Value: "3"}}}, 0},
@@ -119,7 +119,7 @@ func TestWaitingCallsReadsTheCountTheAgentTileStates(t *testing.T) {
 // always on the first row of a dashboard somebody arranged. The badge is in the
 // tile's own border and in words, so it survives a terminal with no colour.
 func TestATileWithParkedCallsSaysSoInItsBorder(t *testing.T) {
-	waiting := tile{cap: plugin.Capability{ID: "agent.overview"}, view: parked("2 — press w to answer")}
+	waiting := tile{cap: plugin.Capability{ID: "agent.overview"}, view: parked("2 — w to answer")}
 	quiet := tile{cap: plugin.Capability{ID: "agent.overview"}, view: parked("0")}
 	if got := plain(renderTile(waiting, 44, 8, false, false)); !strings.Contains(strings.SplitN(got, "\n", 2)[0], "● 2 waiting") {
 		t.Errorf("the border does not say two calls are waiting:\n%s", got)

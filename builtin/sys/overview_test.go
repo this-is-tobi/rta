@@ -38,7 +38,7 @@ func calm() overviewFacts {
 
 func rowsOf(t *testing.T, f overviewFacts) ([]string, map[string]string) {
 	t.Helper()
-	kv, ok := f.page()
+	kv, ok := f.page(false)
 	if !ok {
 		t.Fatalf("a page was expected, got none")
 	}
@@ -85,7 +85,7 @@ func TestTheCompactOverviewIsOneLinePerRowAtEightyColumns(t *testing.T) {
 	worst.load = loadFact{load1: 21.7, load5: 18, load15: 12}
 	worst.swap = swapFact{used: 3 * gib, total: 4 * gib, percent: 75}
 	for name, f := range map[string]overviewFacts{"calm": calm(), "everything wrong": worst} {
-		kv, ok := f.page()
+		kv, ok := f.page(false)
 		if !ok {
 			t.Fatalf("%s: no page", name)
 		}
@@ -97,6 +97,79 @@ func TestTheCompactOverviewIsOneLinePerRowAtEightyColumns(t *testing.T) {
 		if len(lines) != len(kv.Pairs) || len(lines) > 8 {
 			t.Errorf("%s: %d pairs drew %d lines, want one each and at most 8:\n%s", name, len(kv.Pairs), len(lines), out.String())
 		}
+	}
+}
+
+// A tile is about thirty-five cells wide and the page's sentences wrapped in it:
+// `disk  ok — 42% of / (11.7 of` then `926.4 GiB)` took two of the eight lines
+// a tile has, and a disk named for its data volume would take more. A tile says
+// each row in a few words, one line each however bad the machine is, and the
+// mount, the window an average is over and the reason are the page's.
+func TestTheTileSaysEachRowInAFewWords(t *testing.T) {
+	worst := calm()
+	worst.disk = diskFact{mount: "/System/Volumes/Data", used: 470 * gib, total: 500 * gib, percent: 94}
+	worst.mem = memFact{used: 35 * gib, total: 36 * gib, percent: 97, pressure: pressureCritical}
+	worst.load = loadFact{load1: 21.7, load5: 18, load15: 12}
+	worst.swap = swapFact{used: 233 * gib / 10, total: 24 * gib, percent: 97}
+	denied := errors.New("operation not permitted while reading the mount table")
+	unread := calm()
+	unread.disk, unread.load = diskFact{err: denied}, loadFact{err: denied}
+	noPressure := calm()
+	noPressure.mem.pressureErr = errors.New("no pressure file")
+
+	for _, tc := range []struct {
+		name  string
+		facts overviewFacts
+		want  map[string]string
+	}{
+		{"calm", calm(), map[string]string{
+			"status": "ok",
+			"disk":   "ok — 40% of 500.0 GiB",
+			"mem":    "ok — 24.0/36.0 GiB",
+			"load":   "ok — 32%/core",
+			"cpu":    "20.1% of 14 cores",
+			"swap":   "2.0/4.0 GiB (50%)",
+			"host":   "build-1 · up 3d 4h",
+		}},
+		{"everything wrong", worst, map[string]string{
+			"status": "fail — disk 94%",
+			"disk":   "fail — 94% of 500.0 GiB",
+			"mem":    "critical — 35.0/36.0 GiB",
+			"load":   "overloaded — 129%/core",
+			"swap":   "warn — 23.3/24.0 GiB (97%)",
+		}},
+		{"unreadable", unread, map[string]string{
+			"status": "warn — disk unreadable",
+			"disk":   "could not be read",
+			"load":   "could not be read",
+		}},
+		{"no pressure", noPressure, map[string]string{"mem": "24.0/36.0 GiB (67%)"}},
+	} {
+		kv, ok := tc.facts.page(true)
+		if !ok {
+			t.Fatalf("%s: no page", tc.name)
+		}
+		got := map[string]string{}
+		for _, p := range kv.Pairs {
+			got[p.Key] = p.Value
+		}
+		for key, want := range tc.want {
+			if got[key] != want {
+				t.Errorf("%s: %s = %q, want %q", tc.name, key, got[key], want)
+			}
+		}
+		var out bytes.Buffer
+		if err := cli.Render(&out, kv, cli.Options{Format: cli.Pretty, NoColor: true, Width: 35}); err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n"); len(lines) != len(kv.Pairs) {
+			t.Errorf("%s: %d rows drew %d lines in a 35-cell tile:\n%s", tc.name, len(kv.Pairs), len(lines), out.String())
+		}
+	}
+
+	page, _ := worst.page(false)
+	if got := page.Pairs[1].Value; got != "fail — 94% of /System/Volumes/Data (470.0 of 500.0 GiB)" {
+		t.Errorf("the page lost its sentence: disk = %q", got)
 	}
 }
 
@@ -335,7 +408,7 @@ func TestAHostWithNothingReadableHasNoPage(t *testing.T) {
 		host: hostFact{err: denied}, cpu: cpuFact{err: denied}, mem: memFact{err: denied},
 		swap: swapFact{err: denied}, load: loadFact{err: denied}, disk: diskFact{err: denied},
 	}
-	if _, ok := f.page(); ok {
+	if _, ok := f.page(false); ok {
 		t.Error("a page was made of nothing")
 	}
 }
@@ -345,7 +418,7 @@ func TestAHostWithNothingReadableHasNoPage(t *testing.T) {
 func TestTheOverviewCarriesItsFiguresAsNumbers(t *testing.T) {
 	f := calm()
 	f.mem.pressure = pressureWarn
-	kv, _ := f.page()
+	kv, _ := f.page(false)
 	for name, want := range map[string]float64{
 		"disk_percent":           40,
 		"disk_used_bytes":        200 * gib,
@@ -375,7 +448,7 @@ func TestTheOverviewCarriesItsFiguresAsNumbers(t *testing.T) {
 	f.mem.pressureErr = errors.New("no pressure here")
 	f.swap = swapFact{}
 	f.disk = diskFact{err: errors.New("denied")}
-	kv, _ = f.page()
+	kv, _ = f.page(false)
 	for _, name := range []string{"mem_pressure", "swap_percent", "disk_percent", "disk_used_bytes"} {
 		if _, there := kv.Numbers[name]; there {
 			t.Errorf("numbers[%s] is present for a reading the page does not show", name)
