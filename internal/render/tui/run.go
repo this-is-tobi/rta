@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -498,11 +500,16 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 		// re-rendered the identical detailed page.
 		//
 		// With copies: tile values are reused by refreshes, which stay compact.
-		if _, given := req.Values()["detail"]; c.Detailed && !given {
+		_, given := req.Values()["detail"]
+		detailed := c.Detailed && !given
+		if detailed {
 			req = req.With(map[string]any{"detail": true})
 		}
 		start := time.Now()
 		v, err := c.Run(ctx, req)
+		if err == nil && detailed && !dryRun {
+			v = withGlance(ctx, c, req, v)
+		}
 		elapsed := time.Since(start)
 		if dryRun {
 			var verr *view.Error
@@ -521,6 +528,78 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 		recent.Record(plugin.SurfaceTUI, c, profileName, collected)
 		return resultMsg{cap: c, view: v, elapsed: elapsed, seq: seq, via: via}
 	}
+}
+
+// withGlance is a detailed page with the capability's compact answer above it,
+// when the page does not open with a verdict of its own.
+//
+// A tile is the compact answer and enter opens the detailed one, and the two are
+// different pages: sys.overview's tile said "warn — memory pressure" and its page
+// opened on the host's name and fourteen CPU bars, with the word "pressure"
+// nowhere on it. The person who pressed enter asked why the tile was amber and
+// was told what the machine is called. Asking every capability to repeat its
+// compact answer on its own page works for the ones that do (kv's, net's, git's
+// and the agent's open with their summary) and for no plugin that did not
+// think of it, so the shell does it here, for every capability, from the answer
+// the capability already gives.
+//
+// Run again rather than taken from the tile, so the verdict and the breakdown
+// under it are one moment: the tile's answer is up to a refresh old when enter
+// is pressed and older at every `r`, and a page that is amber above and calm
+// below would be the page contradicting itself. A second run is only free for a
+// capability the dashboard may run on its own every few seconds (previewable),
+// so nothing else gets one: a web audit's page is not worth a second audit.
+//
+// Not when the page already opens with its verdict, which is the line every
+// overview leads with in a word the screen grades: those pages already say it,
+// and asking for the compact answer to throw it away would cost the run — a
+// second scrypt on the page of a store opened with its passphrase. And not
+// when the compact answer's first line is already on the page under the same
+// key, which says it twice as surely.
+func withGlance(ctx context.Context, c plugin.Capability, req plugin.Request, v view.View) view.View {
+	page, ok := v.(view.Sections)
+	if !ok || len(page.Items) == 0 || !previewable(c) || opensWithVerdict(page) {
+		return v
+	}
+	g, err := c.Run(ctx, req.With(map[string]any{"detail": false}))
+	glance, ok := g.(view.KeyValue)
+	if err != nil || !ok || len(glance.Pairs) == 0 || saysKey(page, glance.Pairs[0].Key) {
+		return v
+	}
+	items := make([]view.Section, 0, len(page.Items)+1)
+	page.Items = append(append(items, view.Section{ID: glanceSection, Title: "summary", View: glance}), page.Items...)
+	return page
+}
+
+// glanceSection is the key of the section withGlance adds, named for what it
+// is so that no capability's own section is mistaken for it.
+const glanceSection = "glance"
+
+// opensWithVerdict reports whether a page's first line grades: its first
+// section is a key/value block whose first unmasked line leads with a word of
+// the status vocabulary, as `status  ok` does and `hostname  pear` does not.
+func opensWithVerdict(page view.Sections) bool {
+	kv, ok := page.Items[0].View.(view.KeyValue)
+	if !ok {
+		return false
+	}
+	for _, p := range kv.Pairs {
+		if slices.Contains(kv.Redacted, p.Key) {
+			continue
+		}
+		return theme.ClassifyStatus(p.Value) != theme.StatusNeutral
+	}
+	return false
+}
+
+// saysKey reports whether any key/value section of a page has a line under key.
+func saysKey(page view.Sections, key string) bool {
+	for _, s := range page.Items {
+		if kv, ok := s.View.(view.KeyValue); ok && slices.ContainsFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == key }) {
+			return true
+		}
+	}
+	return false
 }
 
 // refreshInPlace re-runs the view under the reader without taking the
