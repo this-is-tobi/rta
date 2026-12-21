@@ -268,6 +268,7 @@ A cloud verb is the first word of an operation, up to its first hyphen (`run-ins
 | `printenv` | | the whole environment, or a credential's variable | |
 | `export`, `set`, `declare`, `typeset` | | the shell's variables printed: `export` alone or with `-p`, `set` alone, `declare` alone or with `-p` or `-x` | |
 | `nc`, `ncat`, `netcat`, `socat`, `telnet` | always | | always |
+| `openssl` | `s_client` | | `s_client` |
 | `ssh`, `mosh`, `sftp`, `ftp`, `tftp`, `mail`, `mailx`, `sendmail`, `mutt` | | | always |
 | `lynx`, `w3m`, `links`, `elinks`, `aria2c` | always | | |
 

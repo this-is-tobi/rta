@@ -76,9 +76,12 @@ var programRules = sync.OnceValue(func() map[string]rule {
 		"printenv": printenv, "export": exportDump, "set": setDump, "declare": declareDump, "typeset": declareDump,
 	}
 	// Sockets and terminals: they read what the other end sends, and send.
+	// openssl s_client is one over TLS: what its stdin holds goes to the
+	// server, and the server's answer is printed.
 	for _, n := range []string{"nc", "ncat", "netcat", "socat", "telnet"} {
 		rules[n] = always(Untrusted | Outbound)
 	}
+	rules["openssl"] = verb(Untrusted|Outbound, nil, "s_client")
 	// Another machine's shell, a file server, the mail.
 	for _, n := range []string{"ssh", "mosh", "sftp", "ftp", "tftp", "mail", "mailx", "sendmail", "mutt"} {
 		rules[n] = always(Outbound)
