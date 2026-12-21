@@ -296,6 +296,8 @@ func TestReachOfACall(t *testing.T) {
 		{activity.KindShell, "vercel --prod", o},
 		{activity.KindShell, "vercel env pull", s},
 		{activity.KindShell, "nc -l 8080", u | o},
+		{activity.KindShell, "openssl s_client -connect example.com:443", u | o},
+		{activity.KindShell, "openssl rand -hex 16", 0},
 		{activity.KindShell, "lynx https://x", u},
 		{activity.KindShell, "mail -s x a@b.c < body.txt", o},
 		{activity.KindShell, "eval \"git push\"", o},
