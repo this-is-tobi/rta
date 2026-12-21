@@ -92,23 +92,32 @@ func givenValues(c plugin.Capability, given [][2]string) (map[string]any, string
 // is long enough for that not to be chance (`cpuu` is sys.cpu, `pg` is no typo
 // of anything), as the hint does.
 func rankItems(query string, items []searchItem) []int {
-	found := make([]match.Item, len(items))
+	found, _ := rankedItems(query, items)
+	return found
+}
+
+// rankedItems is rankItems, saying as well whether what it found is what the
+// query most likely misspells rather than anything it matched: the command list
+// says so above them.
+func rankedItems(query string, items []searchItem) (found []int, nearest bool) {
+	all := make([]match.Item, len(items))
 	for i, it := range items {
-		found[i] = match.Item(it)
+		all[i] = match.Item(it)
 	}
-	results := match.Find(query, found)
+	results := match.Find(query, all)
 	if len(results) == 0 && len([]rune(strings.TrimSpace(query))) >= minTypoQuery {
-		for _, r := range match.Nearest(query, found) {
+		for _, r := range match.Nearest(query, all) {
 			if r.Score >= match.Likely {
 				results = append(results, r)
 			}
 		}
+		nearest = len(results) > 0
 	}
-	out := make([]int, len(results))
+	found = make([]int, len(results))
 	for n, r := range results {
-		out[n] = r.Index
+		found[n] = r.Index
 	}
-	return out
+	return found, nearest
 }
 
 // minTypoQuery is the shortest query that is offered what it might misspell.

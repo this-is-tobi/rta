@@ -149,7 +149,12 @@ func (m Model) bannerLine() string {
 	line := theme.WarnText.Render("● " + format.CountOf(n, "call") + " waiting")
 	switch {
 	case m.onQueue():
-	case m.answersWaiting():
+	// Not while the command list holds the keyboard, where `w` is a letter of
+	// its query. answersWaiting itself stays true under the list, as the bar the
+	// screen is measured against has to: a pane that lost a line of its bar
+	// when the list opened and found it again when it closed would scroll under
+	// the reader each time.
+	case m.answersWaiting() && m.commands == nil:
 		line += theme.Subtle.Render(" — ") + theme.Key.Render("w") + theme.Subtle.Render(" to answer")
 	default:
 		line += theme.Subtle.Render(" — "+leaveHint(m.mode)+", then ") + theme.Key.Render("w")

@@ -15,7 +15,7 @@ func TestTheShellsOwnKeysAreReservedToPlugins(t *testing.T) {
 	reserved := plugin.ReservedActionKeys()
 	for _, b := range []binding{
 		bindQuit, bindHelp, bindBack, bindOpen, bindRerun, bindEdit, bindCopy,
-		bindBrowse, bindSearch, bindSelect, bindScroll, bindColumn, bindSort, bindWrap,
+		bindBrowse, bindSearch, bindSelect, bindScroll, bindColumn, bindSort, bindWrap, bindCommands,
 	} {
 		for _, k := range b.keys {
 			if len([]rune(k)) != 1 && k != "enter" && k != "esc" && k != "tab" {
@@ -23,6 +23,15 @@ func TestTheShellsOwnKeysAreReservedToPlugins(t *testing.T) {
 			}
 			if _, ok := reserved[k]; !ok {
 				t.Errorf("%q (%s) is a key every screen answers, and plugin.ReservedActionKeys does not name it", k, b.label)
+			}
+		}
+	}
+	// What the refusal tells a plugin author the key already means, which for
+	// the two keys that once shared browse is now one each.
+	for _, b := range []binding{bindBrowse, bindCommands} {
+		for _, k := range b.keys {
+			if len([]rune(k)) == 1 && reserved[k] != b.label {
+				t.Errorf("plugin.ReservedActionKeys says %q is %q, and the screen answers it as %q", k, reserved[k], b.label)
 			}
 		}
 	}

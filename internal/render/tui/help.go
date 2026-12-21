@@ -58,6 +58,14 @@ func (m Model) helpKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m.quit()
 	case "esc", "?":
 		m.help = false
+	case "ctrl+k":
+		// From the list of what the keys are to the list that runs them, over
+		// the screen the overlay was describing. Nothing else this overlay hides
+		// is a key the screen under it would take.
+		m.help = false
+		if m.commandsOffered(m.mode) {
+			return m.openCommands(""), nil, true
+		}
 	case "up", "k":
 		m.scrollHelp(-1)
 	case "down", "j":
