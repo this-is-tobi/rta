@@ -244,13 +244,7 @@ func markdownChart(b *strings.Builder, c view.Chart) {
 	if len(c.Series) == 0 {
 		return
 	}
-	unit := func(f float64) string {
-		s := strconv.FormatFloat(f, 'f', -1, 64)
-		if c.Unit != "" {
-			return s + c.Unit
-		}
-		return s
-	}
+	unit := func(f float64) string { return withUnit(strconv.FormatFloat(f, 'f', -1, 64), c.Unit) }
 	if c.Kind == view.ChartBar {
 		rows := make([][]string, 0, len(c.Series))
 		for _, s := range c.Series {

@@ -134,6 +134,28 @@ func TestMarkdownNamesTheFirstAndLastPointOfALabelledChart(t *testing.T) {
 	}
 }
 
+// A chart's figures are written in a report where they are read in a terminal:
+// a currency before the figure, a symbol after it, a word after a space. "4.5$"
+// was a figure nobody writes.
+func TestMarkdownWritesAChartsUnitWhereItIsRead(t *testing.T) {
+	for _, c := range []struct {
+		kind view.ChartKind
+		unit string
+		want string
+	}{
+		{view.ChartLine, "$", "| claude | -$2 | $9 | -$2 | 3 |"},
+		{view.ChartLine, "%", "| claude | -2% | 9% | -2% | 3 |"},
+		{view.ChartLine, "ms", "| claude | -2 ms | 9 ms | -2 ms | 3 |"},
+		{view.ChartBar, "$", "| claude | $4.5 |"},
+	} {
+		out := md(t, view.Chart{Kind: c.kind, Unit: c.unit,
+			Series: []view.Series{{Name: "claude", Points: []float64{4.5, 9, -2}}}})
+		if !strings.Contains(strings.Join(strings.Fields(out), " "), c.want) {
+			t.Errorf("%s chart in %q has no %q:\n%s", c.kind, c.unit, c.want, out)
+		}
+	}
+}
+
 func rowOf(out, name string) string {
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "| "+name) {
