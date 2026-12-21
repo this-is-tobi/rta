@@ -23,6 +23,7 @@ import (
 func hooksCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.hooks",
+		Title:        "Git hooks",
 		Summary:      "What's in the hooks directory, and which of it git would actually run",
 		Safety:       plugin.Read,
 		HostSpecific: true,

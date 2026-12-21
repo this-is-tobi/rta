@@ -42,6 +42,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			{
 				ID:           "net.overview",
+				Title:        "Network",
 				Summary:      "Local network overview: default route, traffic, DNS, hosts file, addresses",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -68,6 +69,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:      "net.listen",
+				Title:   "Listeners",
 				Summary: "What this machine is listening on, and which process owns it",
 				// The other half of net.port, pointed inward: that one asks
 				// what a host answers from outside, this one asks what this
@@ -292,6 +294,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:           "net.hosts.list",
+				Title:        "Hosts",
 				Summary:      "List hosts-file entries, including disabled ones",
 				Safety:       plugin.Read,
 				HostSpecific: true,
@@ -386,6 +389,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:      "net.resolver.list",
+				Title:   "Resolvers",
 				Summary: "Show the system resolver, and who controls it", Keywords: []string{"dns", "nameserver", "nameservers", "servers", "resolv"},
 				Safety:       plugin.Read,
 				HostSpecific: true,

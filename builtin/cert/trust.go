@@ -48,6 +48,7 @@ func trustCapabilities() []plugin.Capability {
 		},
 		{
 			ID:      "cert.trusted",
+			Title:   "Trusted servers",
 			Summary: "The servers whose certificates this machine trusts, and those waiting",
 			Description: "Every server a plugin's calls met with a certificate nothing here vouches for: the one " +
 				"trusted for it, when, and how — as it arrived through a `kube:` forward, or on your word — and " +

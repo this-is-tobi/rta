@@ -61,6 +61,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 		Capabilities: append([]plugin.Capability{
 			{
 				ID:      "agent.overview",
+				Title:   "Agents",
 				Summary: "Agent activity at a glance: recent calls, refusals, anything waiting",
 				Description: "A verdict first (ok, warn or fail), then the last hour of calls that " +
 					"arrived over MCP, the refusals told apart " +
@@ -94,6 +95,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 			},
 			{
 				ID:      "agent.log",
+				Title:   "Agent calls",
 				Summary: "The record of what agents did — one line per call, refusals included",
 				Description: "Every call that arrived over MCP: the capability, the records it named, " +
 					"exactly as the call spelled them, the arguments (secrets masked), the profile, " +
@@ -156,6 +158,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 			},
 			{
 				ID:      "agent.pending",
+				Title:   "Waiting calls",
 				Summary: "Calls parked right now, waiting for you to approve or deny",
 				Description: "With `rta mcp serve --consent`, a call that needs a grant nobody " +
 					"issued is parked instead of refused, and waits for you. Each row is one such " +

@@ -11,6 +11,7 @@ import (
 func managersCapability() plugin.Capability {
 	return host(plugin.Capability{
 		ID:         "pkg.managers",
+		Title:      "Package managers",
 		Summary:    "Which package managers this machine has, with version and path — and which of the ones pkg knows are not here",
 		Safety:     plugin.Read,
 		Idempotent: true,

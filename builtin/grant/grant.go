@@ -183,7 +183,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				},
 			},
 			{
-				ID: "grant.roles", Summary: "The roles this machine can issue, every line of each, and how long each will really stand",
+				ID: "grant.roles", Title: "Roles", Summary: "The roles this machine can issue, every line of each, and how long each will really stand",
 				HumanOnly: true,
 				Safety:    plugin.Read, Idempotent: true,
 				// Not a dashboard tile: two files that never change on a timer,
@@ -236,7 +236,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				},
 			},
 			{
-				ID: "grant.list", Summary: "List what AI agents are currently allowed to do",
+				ID: "grant.list", Title: "Grants", Summary: "List what AI agents are currently allowed to do",
 				HumanOnly: true,
 				Safety:    plugin.Read, Idempotent: true,
 				Detailed: true,

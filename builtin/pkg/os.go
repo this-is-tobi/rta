@@ -18,6 +18,7 @@ import (
 func osCapability() plugin.Capability {
 	return host(plugin.Capability{
 		ID:         "pkg.os",
+		Title:      "OS updates",
 		Summary:    "The OS's own pending updates, whether a reboot is owed, and the kernel gap",
 		Safety:     plugin.Read,
 		Idempotent: true,

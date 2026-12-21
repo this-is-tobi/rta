@@ -29,6 +29,7 @@ import (
 func configCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.config",
+		Title:        "Git config",
 		Summary:      "Effective config across system, global and local scope",
 		Safety:       plugin.Read,
 		HostSpecific: true,

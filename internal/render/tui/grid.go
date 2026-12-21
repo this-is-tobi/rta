@@ -1286,7 +1286,9 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 		if first+i == min(m.searchSel, len(results)-1) {
 			marker, id = theme.AccentTxt.Render("❯ "), theme.Key.Render(c.ID)
 		}
-		line := marker + id + theme.Subtle.Render("  "+c.Summary)
+		tail := permissionLabel(c) + " "
+		room := inner - ansi.StringWidth(marker+id) - ansi.StringWidth("  ") - ansi.StringWidth(tail) - 2
+		line := marker + id + theme.Subtle.Render("  "+titled(c, c.Summary, room))
 		// A caret on the first and last visible line says the list continues
 		// in that direction — the same language the tile grid uses. It sits
 		// against the right edge, where a scrollbar would be, so it reads as
@@ -1301,7 +1303,7 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 		// What it is allowed to do rides in the same right-hand column the
 		// catalogue uses, so the answer is in the same place on both screens.
 		if inner > 0 {
-			line = rightAlign(line, permissionLabel(c)+" "+more, inner)
+			line = rightAlign(line, tail+more, inner)
 		}
 		lines = append(lines, line)
 	}

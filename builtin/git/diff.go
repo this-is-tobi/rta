@@ -33,6 +33,7 @@ import (
 func diffCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.diff",
+		Title:        "Diff",
 		Summary:      "Line-level changes — uncommitted, or one commit against its parent",
 		Safety:       plugin.Read,
 		HostSpecific: true,

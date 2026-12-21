@@ -44,6 +44,7 @@ const maxWatch = 20
 func watchCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:         "eol.watch",
+		Title:      "End of life",
 		Summary:    "Grade every product and cycle on a configured watchlist at once",
 		Safety:     plugin.Read,
 		Idempotent: true,

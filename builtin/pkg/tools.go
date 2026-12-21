@@ -90,6 +90,7 @@ func badTool(entry string) *view.Error {
 func toolsCapability() plugin.Capability {
 	return host(plugin.Capability{
 		ID:         "pkg.tools",
+		Title:      "Binaries",
 		Summary:    "Your own binaries — from GitHub releases and go install — against their latest release",
 		Safety:     plugin.Read,
 		Idempotent: true,

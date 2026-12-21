@@ -42,6 +42,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			{
 				ID:      "fs.usage",
+				Title:   "Folder sizes",
 				Summary: "Show what is using space under a path, biggest first",
 				// The word a person uses for the path: "what is taking up space
 				// in this folder" found the kv tools, whose folders are keys'.
@@ -88,6 +89,7 @@ func Plugin() plugin.Plugin {
 			},
 			{
 				ID:           "fs.tree",
+				Title:        "Directory",
 				Summary:      "Show a directory as a tree, with sizes",
 				Safety:       plugin.Read,
 				HostSpecific: true,

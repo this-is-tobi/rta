@@ -17,6 +17,7 @@ import (
 func remotesCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:           "git.remotes",
+		Title:        "Remotes",
 		Summary:      "Where this repository fetches from and pushes to",
 		Safety:       plugin.Read,
 		HostSpecific: true,

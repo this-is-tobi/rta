@@ -41,6 +41,12 @@ type Item struct {
 	// Keywords are words that name it without being in either: `todo` for a
 	// note, `ssl` for a certificate, `freeze` for a lock.
 	Keywords []string
+	// Title is what a person calls it: `System` for sys.overview. A name, so a
+	// word of it counts for more than one of the summary or of the keywords,
+	// and for less than one of the ID's own segments: an ID typed whole still
+	// comes first, and a title is its author's to choose where an ID's
+	// namespace is nobody else's.
+	Title string
 }
 
 // Result is one item a query found: where it is in the slice that was asked
@@ -56,10 +62,12 @@ type Result struct {
 const (
 	leafExact     = 100 // the whole last segment of the ID
 	segmentExact  = 90  // the whole of an earlier segment
+	titleExact    = 88  // a word of the title
 	partExact     = 80  // the whole of a hyphen-separated part of a segment
 	keywordExact  = 85  // a keyword
 	segmentPrefix = 70  // the start of a segment
 	partPrefix    = 60  // the start of a hyphen-separated part
+	titlePrefix   = 58  // the start of a word of the title
 	keywordPrefix = 55  // the start of a keyword
 	summaryExact  = 50  // a word of the summary
 	summaryPrefix = 40  // the start of a word of the summary
@@ -182,10 +190,11 @@ type idPart struct {
 	leaf  bool
 }
 
-// text is a word of prose, or a keyword.
+// text is a word of prose, of the title, or a keyword.
 type text struct {
 	word    string
 	keyword bool
+	title   bool
 }
 
 func (it Item) tokens() ([]idPart, []text) {
@@ -197,11 +206,14 @@ func (it Item) tokens() ([]idPart, []text) {
 	var tokens []text
 	for _, k := range it.Keywords {
 		for _, w := range Words(k) {
-			tokens = append(tokens, text{w, true})
+			tokens = append(tokens, text{word: w, keyword: true})
 		}
 	}
+	for _, w := range Words(it.Title) {
+		tokens = append(tokens, text{word: w, title: true})
+	}
 	for _, w := range Words(it.Summary) {
-		tokens = append(tokens, text{w, false})
+		tokens = append(tokens, text{word: w})
 	}
 	return parts, tokens
 }
@@ -256,6 +268,10 @@ func directScore(w string, parts []idPart, tokens []text) int {
 	}
 	for _, t := range tokens {
 		switch {
+		case t.word == w && t.title:
+			raise(titleExact)
+		case strings.HasPrefix(t.word, w) && t.title:
+			raise(titlePrefix)
 		case t.word == w && t.keyword:
 			raise(keywordExact)
 		case t.word == w:

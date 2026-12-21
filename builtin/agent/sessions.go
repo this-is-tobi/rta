@@ -62,6 +62,7 @@ func sessionCapabilities() []plugin.Capability {
 	return []plugin.Capability{
 		{
 			ID:      "agent.session.list",
+			Title:   "Sessions",
 			Summary: "The sessions your AI CLIs ran, newest first, as their own hooks reported them",
 			Description: "One row per session of an AI CLI on this machine, as the hooks `rta hook install` " +
 				"puts into it reported it: when it started, the CLI, the project (the repository its " +

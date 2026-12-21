@@ -36,6 +36,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			{
 				ID:      "time.at",
+				Title:   "Clock",
 				Summary: "Convert an instant between epoch, UTC, local time and a named zone",
 				// What the time is, said the way it is asked: `rta now` and `rta
 				// date` are what a person types, and neither is in the ID or the

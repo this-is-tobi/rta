@@ -39,6 +39,7 @@ const figureFresh = 15 * time.Minute
 func usageCapabilities() []plugin.Capability {
 	return []plugin.Capability{{
 		ID:      "agent.usage",
+		Title:   "Plan usage",
 		Summary: "How much of each AI CLI's plan is used, and when it comes back",
 		Description: "One row per window of each AI CLI's plan — Claude Code's five hours and week, " +
 			"Antigravity's quota buckets, Codex's five hours and week — with how much of it is used, " +

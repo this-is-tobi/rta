@@ -5,7 +5,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/this-is-tobi/rta/internal/match"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -18,17 +21,18 @@ import (
 // wherever it is typed and the rule is a function with a single body.
 
 // searchItem is what a query can find a capability by: its ID, the sentence
-// that says what it is for, and the words that name it without being in
-// either. Field for field the matcher's item, so the one is a conversion of
-// the other.
+// that says what it is for, the words that name it without being in either,
+// and what a person calls it. Field for field the matcher's item, so the one
+// is a conversion of the other.
 type searchItem struct {
 	ID       string
 	Summary  string
 	Keywords []string
+	Title    string
 }
 
 func itemOf(c plugin.Capability) searchItem {
-	return searchItem{ID: c.ID, Summary: c.Summary, Keywords: c.Keywords}
+	return searchItem{ID: c.ID, Summary: c.Summary, Keywords: c.Keywords, Title: c.Title}
 }
 
 // searchCall splits a query typed the way this screen writes a call —
@@ -123,26 +127,46 @@ func rankedItems(query string, items []searchItem) (found []int, nearest bool) {
 // minTypoQuery is the shortest query that is offered what it might misspell.
 const minTypoQuery = 4
 
-// filterTarget is what the catalogue's list filters a capability by: the ID, a
-// space and the summary, and after a unit separator the keywords that name it
-// without being in either, which the list hands back to catalogueFilter whole.
-func filterTarget(c plugin.Capability) string {
-	target := c.ID + " " + c.Summary
-	if len(c.Keywords) > 0 {
-		target += keywordSeparator + strings.Join(c.Keywords, " ")
+// minTitledSummary is the least of a summary a row keeps when its title goes
+// ahead of it. A title names what an entry is, and the summary says what it
+// does, which is what an entry is chosen by.
+const minTitledSummary = 16
+
+// titled is a row's summary with the capability's title ahead of it, so that a
+// row found by its name says the name, after the ID and never in its place. room
+// is what the row has left for the two: the summary alone where it cannot hold
+// the title and enough of the summary beside it. The title is a plugin's own
+// text, cleaned here though registration already refuses what would matter, so
+// that no drawing of it rests on the reader knowing that.
+func titled(c plugin.Capability, summary string, room int) string {
+	title := oneLine(textclean.Terminal(c.Title))
+	const between = " · "
+	need := ansi.StringWidth(title) + ansi.StringWidth(between) + min(ansi.StringWidth(summary), minTitledSummary)
+	if title == "" || need > room {
+		return summary
 	}
-	return target
+	return title + between + summary
 }
 
-// keywordSeparator cannot be in a summary or a keyword, which are one line of
-// words.
-const keywordSeparator = "\x1f"
+// filterTarget is what the catalogue's list filters a capability by: the ID, a
+// space and the summary, and after a unit separator each the keywords and the
+// title, which the list hands back to catalogueFilter whole.
+func filterTarget(c plugin.Capability) string {
+	return c.ID + " " + c.Summary +
+		targetSeparator + strings.Join(c.Keywords, " ") +
+		targetSeparator + c.Title
+}
+
+// targetSeparator cannot be in a summary, a keyword or a title, which are one
+// line with no control character.
+const targetSeparator = "\x1f"
 
 // itemOfTarget is the search item filterTarget wrote.
 func itemOfTarget(target string) searchItem {
 	var it searchItem
-	text, keywords, _ := strings.Cut(target, keywordSeparator)
+	text, rest, _ := strings.Cut(target, targetSeparator)
+	keywords, title, _ := strings.Cut(rest, targetSeparator)
 	it.ID, it.Summary, _ = strings.Cut(text, " ")
-	it.Keywords = strings.Fields(keywords)
+	it.Keywords, it.Title = strings.Fields(keywords), title
 	return it
 }

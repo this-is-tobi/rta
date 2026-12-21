@@ -115,7 +115,7 @@ func Plugin() plugin.Plugin {
 		Summary: "Local notebook: capture, tag, cross-link, schedule, break down, check off",
 		Capabilities: []plugin.Capability{
 			{
-				ID: "note.list", Summary: "List notes", Keywords: []string{"todo", "tasks"}, Safety: plugin.Read, Idempotent: true,
+				ID: "note.list", Title: "Notes", Summary: "List notes", Keywords: []string{"todo", "tasks"}, Safety: plugin.Read, Idempotent: true,
 				Detailed: true,
 				Description: "Open notes, the ones with a due date first — soonest on top — then the " +
 					"rest in the order they were written. Checked-off notes are hidden unless `all`. " +
@@ -180,7 +180,7 @@ func Plugin() plugin.Plugin {
 				Run: runSearch,
 			},
 			{
-				ID: "note.tags", Summary: "List tags in use and how many notes carry each", Safety: plugin.Read, Idempotent: true,
+				ID: "note.tags", Title: "Note tags", Summary: "List tags in use and how many notes carry each", Safety: plugin.Read, Idempotent: true,
 				Run: runTags,
 			},
 			{
