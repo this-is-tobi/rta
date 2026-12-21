@@ -425,7 +425,15 @@ A command is read as the rules by program read it — through `sudo`, `env`, `xa
 
 ### The commands that are yours
 
-`rta_commands` tells of `rta grant allow`, `rta grant guard`, `rta grant issue`, `rta grant renew`, `rta grant revoke`, `rta agent approve`, `rta agent deny`, `rta lock add`, `rta lock rm`, `rta kv copy`, `rta kv edit`, `rta kv init`, `rta kv rekey`, `rta kv rename`, `rta kv restore`, `rta kv rm`, `rta kv set`, `rta plugin trust`, `rta plugin install`, `rta plugin upgrade`, `rta plugin access`, `rta pkg upgrade`, `rta operator init`, `rta hook uninstall`, `rta hook rules set`, `rta config set hooks.rules.<rule>` and `rta config unset hooks.rules.<rule>`, read through what only runs a command (`sudo`, `env`, `xargs`, `sh -c`) as the rules by program are. A command that only shows what was decided, such as `rta grant list`, decides nothing and is not told.
+`rta_commands` tells of the rta commands that decide what agents may do:
+
+- who may do what: `rta grant allow`, `rta grant issue`, `rta grant renew`, `rta grant revoke`, `rta agent approve`, `rta agent deny`, `rta lock add`, `rta lock rm`, `rta grant guard on`, `rta grant guard off`, `rta grant guard remote`, `rta policy init` and `rta policy require`;
+- the store: `rta kv copy`, `rta kv edit`, `rta kv init`, `rta kv rekey`, `rta kv rename`, `rta kv restore`, `rta kv rm` and `rta kv set`;
+- what rta trusts and runs: `rta plugin trust`, `rta plugin untrust`, `rta plugin install`, `rta plugin upgrade`, `rta plugin rm`, `rta plugin access add`, `rta plugin access rm`, `rta config repin`, `rta profile repin`, `rta pkg upgrade` and `rta operator init`;
+- where a grant reaches: `rta profile set`, `rta profile rm` and `rta use <profile>`, since a profile repointed keeps its credential and hands it to the new endpoint; and the plugins' confinement, the clusters they reach and their own settings: `rta config set confine`, `rta config unset confine`, `rta config set kubeconfig`, `rta config unset kubeconfig`, `rta config set plugins.<key>` and `rta config unset plugins.<key>`;
+- the hooks: `rta hook uninstall`, `rta hook rules set`, `rta config set hooks.<key>` and `rta config unset hooks.<key>`, which set the rules and how long the record is kept, and `rta config edit`, which can change any of these.
+
+Each is read through what only runs a command (`sudo`, `env`, `xargs`, `sh -c`) as the rules by program are. A command that only shows what was decided, such as `rta grant list`, `rta grant guard status`, `rta plugin access` or `rta use` alone, decides nothing and is not told, and neither is a key that changes how rta looks, such as `rta config set output json`.
 
 ### The programs rta has tools for
 

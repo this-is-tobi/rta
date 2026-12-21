@@ -10,37 +10,60 @@ package hook
 
 import (
 	"path"
+	"slices"
 	"strings"
 	"sync"
 )
 
-// rtaCommand is one command the rule tells of: its words after `rta`, and,
-// for config set and unset, the start of the keys it is told for.
-type rtaCommand struct {
-	Path, Key string
+// RTACommand is one command the rule tells of: its words after `rta`, and
+// the argument it is told with, as the docs write it.
+type RTACommand struct {
+	Path, Arg string
 }
 
+// RTACommands are the commands rta_commands tells of, for the test that holds
+// them to the command tree.
+func RTACommands() []RTACommand { return slices.Clone(rtaCommands()) }
+
 // rtaCommands are the commands rta_commands tells of, as `rta <Path>` runs
-// each. One that only shows what was decided (rta grant list, rta kv
-// recipients) decides nothing, and is not one.
-var rtaCommands = sync.OnceValue(func() []rtaCommand {
-	var out []rtaCommand
+// each: those that change what a grant reaches or who may give one, what rta
+// trusts and how it holds a plugin, and the record of what agents did. One
+// that only shows what was decided (rta grant list, rta kv recipients)
+// decides nothing, and is not one; nor is one that changes only how rta
+// looks, which is why config set is told only for the keys below.
+var rtaCommands = sync.OnceValue(func() []RTACommand {
+	var out []RTACommand
 	for _, g := range []struct{ group, verbs string }{
-		{"grant", "allow guard issue renew revoke"},
+		{"grant", "allow issue renew revoke"},
+		{"grant guard", "on off remote"},
 		{"agent", "approve deny"},
 		{"lock", "add rm"},
 		{"kv", "copy edit init rekey rename restore rm set"},
-		{"plugin", "trust install upgrade access"},
+		{"plugin", "trust untrust install upgrade rm"},
+		{"plugin access", "add rm"},
 		{"pkg", "upgrade"},
 		{"operator", "init"},
 		{"hook", "uninstall"},
+		{"hook rules", "set"},
+		{"policy", "init require"},
+		// A profile is where a grant on it reaches: one repointed keeps
+		// its credential and hands it to the new endpoint.
+		{"profile", "set rm repin"},
+		{"config", "edit repin"},
 	} {
 		for _, verb := range strings.Fields(g.verbs) {
-			out = append(out, rtaCommand{Path: g.group + " " + verb})
+			out = append(out, RTACommand{Path: g.group + " " + verb})
 		}
 	}
-	return append(out, rtaCommand{Path: "hook rules set"},
-		rtaCommand{Path: "config set", Key: "hooks.rules."}, rtaCommand{Path: "config unset", Key: "hooks.rules."})
+	// The keys that decide what agents may do: the hooks' rules and how
+	// long their record is kept, the plugins' confinement, the clusters
+	// they reach, and a plugin's own settings, which may name an endpoint.
+	for _, key := range []string{"hooks.<key>", "confine", "kubeconfig", "plugins.<key>"} {
+		out = append(out, RTACommand{Path: "config set", Arg: key}, RTACommand{Path: "config unset", Arg: key})
+	}
+	// Alone, rta use only says which environment is on. With one, it moves
+	// a grant that names no profile onto that environment's connections.
+	return append(out, RTACommand{Path: "use", Arg: "<profile>"})
 })
 
 // rtaCommandOf is the first command of line that decides what agents may
@@ -58,11 +81,21 @@ func rtaCommandOf(line string) string {
 			if len(pos) < n || strings.Join(pos[:n], " ") != cmd.Path {
 				continue
 			}
-			if cmd.Key != "" && (len(pos) <= n || !strings.HasPrefix(pos[n], cmd.Key)) {
+			if cmd.Arg != "" && (len(pos) <= n || !cmd.takes(pos[n])) {
 				continue
 			}
 			return "rta " + cmd.Path
 		}
 	}
 	return ""
+}
+
+// takes says whether word is the argument the command is told with: the Arg
+// itself, or, where the Arg holds a <placeholder>, any word that starts as it
+// does — hooks.rules.<rule> takes hooks.rules.secret.
+func (c RTACommand) takes(word string) bool {
+	if prefix, _, family := strings.Cut(c.Arg, "<"); family {
+		return strings.HasPrefix(word, prefix)
+	}
+	return word == c.Arg
 }
