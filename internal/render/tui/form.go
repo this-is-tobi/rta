@@ -50,6 +50,9 @@ type capForm struct {
 	bindings map[string]*string
 	bools    map[string]*bool
 	slices   map[string]*[]string // multi-select bindings
+	// lists is every multi-select on the form, with what its height is
+	// measured from: huh does not size one to show its options (wholeList).
+	lists []wholeList
 	// inputs is each free-text widget by field name, kept so a handler can
 	// reach one after the form is built — the cluster completion sets a
 	// fetched suggestion list on exactly one of them (complete.go), which no
@@ -1337,9 +1340,10 @@ func (cf *capForm) multiSelect(f plugin.Field) huh.Field {
 	for _, o := range cf.fence.Filter(f, f.Options) {
 		opts = append(opts, huh.NewOption(o, o).Selected(slices.Contains(v, o)))
 	}
-	return huh.NewMultiSelect[string]().
-		Title(cf.label(f)).
-		Description(strings.TrimSpace(fieldDescription(f) + " (space to toggle)")).
+	title, description := cf.label(f), strings.TrimSpace(fieldDescription(f)+" (space to toggle)")
+	field := huh.NewMultiSelect[string]().
+		Title(title).
+		Description(description).
 		Options(opts...).
 		Value(&v).
 		Validate(func(picked []string) error {
@@ -1348,6 +1352,48 @@ func (cf *capForm) multiSelect(f plugin.Field) huh.Field {
 			}
 			return nil
 		})
+	cf.lists = append(cf.lists, wholeList{field: field, title: title, description: description, options: len(opts)})
+	return field
+}
+
+// wholeList is a multi-select and what it was built from, kept to size it:
+// huh tells none of it back once the field exists.
+type wholeList struct {
+	field              *huh.MultiSelect[string]
+	title, description string
+	options            int
+}
+
+// fit sizes the list to show every option it has at width, under its title and
+// its description.
+//
+// huh does not: a multi-select given no height is sized as its options less
+// what its title and description take (updateViewportSize, in charm.land/huh/v2's
+// field_multiselect.go), so a titled box with a line of help showed all but two
+// of its options, one fewer again for every line the help wrapped to, and
+// nothing on screen said the list went on. huh.Select sizes itself right and
+// needs none of this.
+//
+// The height huh takes is the whole field's, so the title and the description
+// are measured as huh draws them: in the field's styles, wrapped at its width
+// less its frame, on the characters huh breaks a line at (its wrap.go). Focused
+// and blurred are framed alike, and no size depends on the background. A pane
+// with less room cuts the field to what it has (huh.Group.WithHeight), and the
+// list scrolls under the cursor as huh's does.
+//
+// Measured at every fit and not once when the form is built: the group only
+// ever lowers a field's height, so a list cut on a short pane stayed cut when
+// the pane grew back.
+func (l wholeList) fit(width int, th huh.Theme) {
+	st := th.Theme(false).Focused
+	limit := width - st.Base.GetHorizontalFrameSize()
+	lines := func(text string, style lipgloss.Style) int {
+		if text == "" {
+			return 0
+		}
+		return lipgloss.Height(style.Render(lipgloss.Wrap(text, limit, ",.-; ")))
+	}
+	l.field.Height(l.options + lines(l.title, st.Title) + lines(l.description, st.Description))
 }
 
 // fieldTitle is what a field's box is headed with — f.Name for a capability's
