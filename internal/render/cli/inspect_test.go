@@ -411,6 +411,71 @@ func TestInspectGivesAURLItsOwnLines(t *testing.T) {
 	}
 }
 
+// A path or a link is broken between its segments, at a "/", and inside a
+// segment only where that segment alone is longer than the line: a file name
+// cut in two is a name nobody can copy from either line. The config path at
+// forty-four cells was cut in `values.stagin` and `g-eu.yaml` with the "/"
+// that would have kept it whole on the line above.
+func TestInspectBreaksAPathBetweenItsSegments(t *testing.T) {
+	tbl := deploys()
+	valueLines := func(t *testing.T, name string, o InspectOptions) []string {
+		t.Helper()
+		lines := fieldLines(t, inspect(t, tbl, 0, o), column(tbl, name))
+		var pieces []string
+		for i, line := range lines {
+			line = strings.TrimSpace(line)
+			if i == 0 {
+				line = strings.TrimSpace(strings.TrimPrefix(line, strings.ToLower(name)))
+			}
+			if line != "" {
+				pieces = append(pieces, line)
+			}
+		}
+		return pieces
+	}
+
+	want := []string{"/srv/relay/releases/2026-12-21/", "notifications-dispatcher/", "values.staging-eu.yaml"}
+	if got := valueLines(t, "Config", InspectOptions{Width: 44, NoColor: true}); !slices.Equal(got, want) {
+		t.Errorf("the config path at 44 cells is drawn as %q, want %q", got, want)
+	}
+
+	for _, name := range []string{"Pipeline", "Image", "Config"} {
+		value := tbl.Rows[0][column(tbl, name)]
+		for width := 24; width <= 110; width++ {
+			pieces := valueLines(t, name, InspectOptions{Width: width, NoColor: true})
+			if got := strings.Join(pieces, ""); got != value {
+				t.Fatalf("%s at %d cells reads %q, want %q", name, width, got, value)
+			}
+			budget := width - 4
+			for i := 0; i+1 < len(pieces); i++ {
+				head, tail := pieces[i], pieces[i+1]
+				if head == "https://" {
+					t.Errorf("%s at %d cells: the scheme is a line of its own", name, width)
+				}
+				next := tail
+				if k := strings.IndexByte(next, '/'); k >= 0 {
+					next = next[:k+1]
+				}
+				// The host that opens a link is broken inside where "https://" and it
+				// do not fit together, and not left under a line of eight cells.
+				if strings.HasPrefix(head, "https://") && !strings.Contains(head[len("https://"):], "/") {
+					continue
+				}
+				if strings.HasSuffix(head, "/") {
+					if ansi.StringWidth(head+next) <= budget {
+						t.Errorf("%s at %d cells: %q leaves %q, which fits on its line", name, width, head, next)
+					}
+					continue
+				}
+				segment := head[strings.LastIndexByte(head, '/')+1:] + next
+				if ansi.StringWidth(segment) <= budget {
+					t.Errorf("%s at %d cells: %q is cut inside %q, which fits a line of %d", name, width, head, segment, budget)
+				}
+			}
+		}
+	}
+}
+
 // A usage is drawn with its bar and its number, a status in the colour its
 // first word grades it by, under each way of drawing status. The bar is in
 // every mode, plain or not: Unicode blocks, or hashes and dots in ASCII.
