@@ -527,57 +527,77 @@ func jsonString(s string) string {
 	return string(b)
 }
 
-// `agy mcp add` writes Antigravity's user-level file, so only a declaration
-// there is the registration it would make. Read with the one a workspace
-// keeps in .agents/mcp_config.json, an install run from that workspace said
-// there was nothing to do, and every other workspace stayed without rta.
-func TestAnAntigravityWorkspaceDeclarationIsNotItsUserLevelOne(t *testing.T) {
-	calls := loggingClient(t, "agy", "exit 0")
-	wd := t.TempDir()
-	t.Chdir(wd)
-	if _, _, err := run(t, testRegistry(t), "mcp", "install", "antigravity"); err != nil {
-		t.Fatal(err)
-	}
-	first := calls()
-	if len(first) != 1 {
-		t.Fatalf("agy was run %d times, want once: %v", len(first), first)
-	}
-	_, server, ok := strings.Cut(first[0], " -- ")
-	if !ok {
-		t.Fatalf("agy was run as %q, with no -- before the server", first[0])
-	}
-	fields := strings.Fields(server)
-	declared, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"rta": map[string]any{"command": fields[0], "args": fields[1:]},
-	}})
-	declare := func(path string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, declared, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+// `agy mcp add` and `codex mcp add` write the client's user-level file, so
+// only a declaration there is the registration the command would make. Read
+// with the one a project keeps — Antigravity's .agents/mcp_config.json,
+// Codex's .codex/config.toml — an install run from that project said there
+// was nothing to do, and every other project stayed without rta.
+func TestAProjectsDeclarationIsNotTheClientsUserLevelOne(t *testing.T) {
+	for _, tc := range []struct {
+		client, bin, project string
+		user                 []string // under HOME
+	}{
+		{"antigravity", "agy", ".agents/mcp_config.json", []string{".gemini", "config", "mcp_config.json"}},
+		{"codex", "codex", ".codex/config.toml", []string{".codex", "config.toml"}},
+	} {
+		t.Run(tc.client, func(t *testing.T) {
+			calls := loggingClient(t, tc.bin, "exit 0")
+			t.Setenv("CODEX_HOME", "")
+			wd := t.TempDir()
+			t.Chdir(wd)
+			if _, _, err := run(t, testRegistry(t), "mcp", "install", tc.client); err != nil {
+				t.Fatal(err)
+			}
+			first := calls()
+			if len(first) != 1 {
+				t.Fatalf("%s was run %d times, want once: %v", tc.bin, len(first), first)
+			}
+			_, server, ok := strings.Cut(first[0], " -- ")
+			if !ok {
+				t.Fatalf("%s was run as %q, with no -- before the server", tc.bin, first[0])
+			}
+			fields := strings.Fields(server)
+			declare := func(path string) {
+				t.Helper()
+				body, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+					"rta": map[string]any{"command": fields[0], "args": fields[1:]},
+				}})
+				if filepath.Ext(path) == ".toml" {
+					quoted := make([]string, len(fields)-1)
+					for i, a := range fields[1:] {
+						quoted[i] = jsonString(a)
+					}
+					body = []byte("[mcp_servers.rta]\ncommand = " + jsonString(fields[0]) +
+						"\nargs = [" + strings.Join(quoted, ", ") + "]\n")
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, body, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-	declare(filepath.Join(wd, ".agents", "mcp_config.json"))
-	if _, _, err := run(t, testRegistry(t), "mcp", "install", "antigravity"); err != nil {
-		t.Fatal(err)
-	}
-	if got := calls(); len(got) != 2 {
-		t.Errorf("with the declaration in the workspace alone, agy was run %d times in all, want twice: %v",
-			len(got), got)
-	}
+			declare(filepath.Join(wd, filepath.FromSlash(tc.project)))
+			if _, _, err := run(t, testRegistry(t), "mcp", "install", tc.client); err != nil {
+				t.Fatal(err)
+			}
+			if got := calls(); len(got) != 2 {
+				t.Errorf("with the declaration in the project alone, %s was run %d times in all, want twice: %v",
+					tc.bin, len(got), got)
+			}
 
-	declare(filepath.Join(os.Getenv("HOME"), ".gemini", "config", "mcp_config.json"))
-	out, _, err := run(t, testRegistry(t), "mcp", "install", "antigravity", "-o", "json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := calls(); len(got) != 2 {
-		t.Errorf("with the user-level declaration, agy was run again: %v", got)
-	}
-	if answerPairs(t, out)["already registered"] != "Antigravity" {
-		t.Errorf("answered %s, want it to say it is already registered", out)
+			declare(filepath.Join(append([]string{os.Getenv("HOME")}, tc.user...)...))
+			out, _, err := run(t, testRegistry(t), "mcp", "install", tc.client, "-o", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := calls(); len(got) != 2 {
+				t.Errorf("with the user-level declaration, %s was run again: %v", tc.bin, got)
+			}
+			if c, _ := findClient(tc.client); answerPairs(t, out)["already registered"] != c.label {
+				t.Errorf("answered %s, want it to say it is already registered", out)
+			}
+		})
 	}
 }

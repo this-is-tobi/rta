@@ -2,6 +2,7 @@ package audit
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -191,6 +192,27 @@ func FuzzTOMLTree(f *testing.F) {
 			t.Fatalf("tomlTree(%q) answered neither a tree nor an error", text)
 		}
 	})
+}
+
+// A project's .codex/config.toml scopes Codex's servers to it and is made to
+// be committed, so a credential in it travels with the repository. It was
+// never opened: graded as the user's file is, it names the project.
+func TestAProjectsCodexConfigIsGraded(t *testing.T) {
+	fakeHome(t, nil)
+	wd := t.TempDir()
+	t.Chdir(wd)
+	writeClientFile(t, filepath.Join(wd, ".codex", "config.toml"),
+		"[mcp_servers.svc]\ncommand = \"/usr/local/bin/svc-server\"\nenv = { API_TOKEN = \""+tokenValue+"\" }\n")
+	var failed []string
+	for _, row := range agentRowList(t) {
+		if row[0] == "svc" && row[1] == findings.Fail {
+			failed = append(failed, row[2])
+		}
+	}
+	if got := strings.Join(failed, "\n"); !strings.Contains(got, "API_TOKEN in its env block, in plain text") ||
+		!strings.Contains(got, ".codex/config.toml") {
+		t.Errorf("a credential in the project's .codex/config.toml was graded %q", failed)
+	}
 }
 
 func agentRowList(t *testing.T) [][]string {

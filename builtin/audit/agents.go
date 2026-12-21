@@ -110,6 +110,10 @@ func agentFiles(home, wd string) []agentFile {
 	add(antigravityLabel+" (this project)", wd, ".agents", "mcp_config.json")
 	add("GitHub Copilot CLI", home, ".copilot", "mcp-config.json")
 	add(codexLabel, CodexHome(home, os.Getenv), "config.toml")
+	// A project's own scopes Codex's servers to it, and Codex reads it once
+	// the project is trusted; graded whether or not it is, since it is made
+	// to be committed and a credential in it travels with the repository.
+	add(codexLabel+" (this project)", wd, ".codex", "config.toml")
 	if runtime.GOOS == "darwin" {
 		add("VS Code", home, "Library", "Application Support", "Code", "User", "mcp.json")
 	} else {

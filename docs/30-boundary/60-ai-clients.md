@@ -24,7 +24,7 @@ On a new machine, `rta init` does this for every client it finds: one question e
 | VS Code | runs `code --add-mcp` | VS Code's user `mcp.json` | ✅ against the real CLI |
 | Cursor | prints the block | `~/.cursor/mcp.json`, or `.cursor/mcp.json` per project | block only — Cursor has no CLI for this |
 | GitHub Copilot CLI | prints the block | `~/.copilot/mcp-config.json` | block only — Copilot configures MCP from its own `/mcp` prompt |
-| OpenAI Codex CLI | runs `codex mcp add` | `~/.codex/config.toml` (in `CODEX_HOME` when it is set) | ⚠ command declared, not verified |
+| OpenAI Codex CLI | runs `codex mcp add` | `~/.codex/config.toml` (in `CODEX_HOME` when it is set), or `.codex/config.toml` per trusted project | ⚠ command declared, not verified |
 | Gemini CLI | runs `gemini mcp add` | `~/.gemini/settings.json` | ⚠ command declared, not verified |
 | Antigravity | runs `agy mcp add` | `~/.gemini/config/mcp_config.json`, or `.agents/mcp_config.json` per workspace | ⚠ command declared, not verified |
 
@@ -133,7 +133,7 @@ command = "/usr/local/bin/rta"
 args = ["mcp", "serve", "--as", "codex"]
 ```
 
-That goes in `~/.codex/config.toml`, or in `config.toml` in `CODEX_HOME` when you set it, where rta reads it too. rta will try `codex mcp add` first and print this if the command is missing or fails.
+That goes in `~/.codex/config.toml`, or in `config.toml` in `CODEX_HOME` when you set it, where rta reads it too. rta will try `codex mcp add` first and print this if the command is missing or fails. A project can scope servers to itself in its own `.codex/config.toml`, which Codex reads once you trust the project; `rta audit clients` grades that file too, since it is made to be committed, and `rta mcp install` counts only the user-level file as the registration `codex mcp add` makes.
 
 ## Gemini CLI
 
