@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.71.0](https://github.com/this-is-tobi/rta/compare/v0.70.0...v0.71.0) (2026-12-21)
+
+
+### Features
+
+* **agent:** a session's page and timeline say which rule told before a call ([3ec5011](https://github.com/this-is-tobi/rta/commit/3ec5011b5154673b06dcdf4565f392bd381ddd64))
+* **agent:** a session's timeline and page show each ask and how it ended ([ab89abb](https://github.com/this-is-tobi/rta/commit/ab89abb903199d35c303206d792068ada6a02a0e))
+* **agent:** the overview says what the rules told you of today ([56c7993](https://github.com/this-is-tobi/rta/commit/56c7993da384b12b333de3a53d502576a2eee0d7))
+* **audit:** grade a project's .codex/config.toml ([2f9ceff](https://github.com/this-is-tobi/rta/commit/2f9cefff97f44aca34abcf5067a8247c94f3aaf9))
+* **audit:** read Antigravity's MCP files and the serverUrl of its servers ([507e0db](https://github.com/this-is-tobi/rta/commit/507e0db02149b5c3b2f98428482a4ade21ee62ad))
+* **config:** hooks.rules holds four rules that tell besides the rule of two ([a6f3aeb](https://github.com/this-is-tobi/rta/commit/a6f3aeba4b67b99066b25999a49abaf4e304c92e))
+* **config:** hooks.rules.rule_of_two says whether a cli asks before the rule of two ([e4dbc73](https://github.com/this-is-tobi/rta/commit/e4dbc733c0f33741b99bf026c442d90905a63581))
+* **hook:** a session's state: what it touched since the person last let a send through ([5d63daf](https://github.com/this-is-tobi/rta/commit/5d63daffd88bef2b4cc6a08c93bddc7556b6e3b8))
+* **hook:** ask before a send that would complete the rule of two ([9d9c547](https://github.com/this-is-tobi/rta/commit/9d9c54762bd9f8acdac8523bc3325c1cbe5f2d8e))
+* **hook:** note to the agent the rta tools for a program it runs, where rta offers them ([5294531](https://github.com/this-is-tobi/rta/commit/52945317a200e6014ee6bbb310f835edaea29a0c))
+* **hook:** rta hook rules lists, sets and tries every rule ([2cf11b0](https://github.com/this-is-tobi/rta/commit/2cf11b0cde2f784fbb608b3b8fb4724f0a7909d2))
+* **hook:** rta hook rules lists, sets and tries the rule of two ([ae7d11d](https://github.com/this-is-tobi/rta/commit/ae7d11d6a482f8aec2cbe3593b6def3caa840f91))
+* **hook:** rta_commands tells of every command that decides what agents may do ([bcdec8f](https://github.com/this-is-tobi/rta/commit/bcdec8f1751a5144f1b7591b7e12aff681b04199))
+* **hook:** tell before a command that destroys what it cannot give back ([5f0bc0e](https://github.com/this-is-tobi/rta/commit/5f0bc0ee70011b24951abacbeba8ee7e465b8fe9))
+* **hook:** tell when a call touches a secret, or runs a command that is the person's ([f49a8f3](https://github.com/this-is-tobi/rta/commit/f49a8f37ee5432fc9ceeda76d0ff36f1393460b0))
+* **hook:** with a rule on, the hooks wait for rta's answer before a call ([9a91400](https://github.com/this-is-tobi/rta/commit/9a914008a97f4cff5210e68847b1965a157d3fc8))
+* **mcp:** register rta with Antigravity through agy mcp add ([f4f6504](https://github.com/this-is-tobi/rta/commit/f4f65044687f292ec590ab11a6dc3bd91b0b5dfa))
+
+
+### Bug Fixes
+
+* **audit:** read claude code and codex where their own variables keep them ([7467ff5](https://github.com/this-is-tobi/rta/commit/7467ff59034e09d2bdd84d042bf9891b8d91c3d3))
+* **hook:** openssl s_client sends and reads like the other socket programs ([86d1194](https://github.com/this-is-tobi/rta/commit/86d1194b4067e36bdbc61c6a4bf1b0b40796bbdb))
+* **hook:** read a trusted Codex project's servers for the nudge ([ff83bf8](https://github.com/this-is-tobi/rta/commit/ff83bf8573043d5936d91c6e723346db77be3aeb))
+* **hook:** tell of an rta command with a flag's value before its words ([4d81395](https://github.com/this-is-tobi/rta/commit/4d813959472efb762585a4f46303df93db92045d))
+
+
+### Code Refactoring
+
+* **activity:** a call keeps every rule's answer, not only the last ([a51376a](https://github.com/this-is-tobi/rta/commit/a51376a06126ec17463600570cbfca01bba2a4af))
+* **audit:** claude code's registrations are read beside every other client's ([3b205ae](https://github.com/this-is-tobi/rta/commit/3b205ae62dbeda425e501d9c9dd00b0ebe2829e1))
+* **cert:** guard an empty chain in a way gosec's slice bounds check can follow ([246504c](https://github.com/this-is-tobi/rta/commit/246504c72d591289789f00f948b93c6408bb1ff2))
+* **hook:** an answer before a call carries every rule's words, each to whom it is for ([f927b50](https://github.com/this-is-tobi/rta/commit/f927b5053070f03f77c4ff2914ff36546d42b514))
+* **hook:** one judgement of a call, for the views and the hooks alike ([0abdc70](https://github.com/this-is-tobi/rta/commit/0abdc70f4e12ed59a0e7baf466a14c76225d1433))
+* **hook:** one test for a call to rta's own server, by the name its cli gives it ([bef2270](https://github.com/this-is-tobi/rta/commit/bef2270d11d207245f634be36c3ff3a859ce23b3))
+
 ## [0.70.0](https://github.com/this-is-tobi/rta/compare/v0.69.0...v0.70.0) (2026-12-20)
 
 
