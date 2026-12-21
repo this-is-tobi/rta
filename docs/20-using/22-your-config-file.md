@@ -39,14 +39,11 @@ exists  yes, 15 lines
 from    $XDG_CONFIG_HOME/rta
 
 SETTINGS ───────────────────────────────────────────────────────────────────────────────────
-╭──────────────────────┬───────────────────────────────┬────────╮
-│ KEY                  │ VALUE                         │ SOURCE │
-├──────────────────────┼───────────────────────────────┼────────┤
-│ dashboard.width      │ 6                             │ file   │
-│ theme.primary        │ #7aa2f7                       │ file   │
-│ dashboard.add        │ 1 tile — `rta dashboard list` │ file   │
-│ plugins.http.timeout │ 10s                           │ file   │
-╰──────────────────────┴───────────────────────────────┴────────╯
+KEY                   VALUE                          SOURCE
+dashboard.width       6                              file
+theme.primary         #7aa2f7                        file
+dashboard.add         1 tile — `rta dashboard list`  file
+plugins.http.timeout  10s                            file
 ```
 
 With no file it says so and that every key is at its default. `rta config show` is the same answer under a name that says what it does. A value an environment variable outranks names the variable in the `SOURCE` column and what the file says (`RTA_OUTPUT (the file says json)`), because a file that seems ignored is the first thing worth ruling out when output is not what you wrote.
@@ -131,14 +128,13 @@ rta config check
 ```
 
 ```
-╭──────┬──────────────┬────────────────────────────────────────────────────────────────────────────╮
-│ LINE │ KEY          │ PROBLEM                                                                    │
-├──────┼──────────────┼────────────────────────────────────────────────────────────────────────────┤
-│   17 │ theme.primry │ not a color this rta understands — did you mean `primary`? (one of:        │
-│      │              │ accent, bad, faint, good, ink, inverse, label, muted, primary, warn)       │
-│   18 │ dashbord     │ is not a key rta reads (did you mean "dashboard"?)                         │
-│   20 │ output       │ "jsno" is not an output format (it takes pretty, json, yaml, csv or md)    │
-╰──────┴──────────────┴────────────────────────────────────────────────────────────────────────────╯
+LINE  KEY           PROBLEM
+  17  theme.primry  not a color this rta understands — did you mean `primary`? (one of: accent, bad,
+                    faint, good, ink, inverse, label, muted, primary, status, warn)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  18  dashbord      is not a key rta reads (did you mean "dashboard"?)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  20  output        "jsno" is not an output format (it takes pretty, json, yaml, csv or md)
 ```
 
 The colours are held to the same questions wherever they are written, a profile's own `theme:` included (`profiles.shop-prod.theme.bad`, with its line): a slot the palette does not have (with the one it nearly is), a colour that is not `#rrggbb` (an unquoted `#` is no value at all, and is said to be), and — for a profile's, and for a config file you did not name — a status colour, or `status`, the word that chooses how much of the grade colours is drawn, which only your own config file sets, a text colour too dim to be seen on a black or a white terminal, and a primary that is exactly a status colour, which the palette leaves out. A `status` that is none of `all`, `alerts` and `off` is said to be, with the three. A file is checked on its own, so a profile in a drop-in is judged against the colours of the file it is in, and `rta doctor` is the one that sees them all together.

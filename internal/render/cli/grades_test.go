@@ -63,13 +63,13 @@ func TestTheCommandLineDrawsEveryGradeAsTheSettingSays(t *testing.T) {
 			out := renderColoured(t, gradedTable(), 100)
 			assertGraded(t, out, mode, gradedWords)
 			assertGraded(t, out, mode, gradedUsage)
-			if !strings.Contains(out, "╭") {
+			if !isGrid(ansi.Strip(out)) {
 				t.Fatalf("not drawn as a grid at 100 cells:\n%s", out)
 			}
 		})
 		t.Run("the record layout", func(t *testing.T) {
 			out := renderColoured(t, gradedTable(), 30)
-			if strings.Contains(out, "╭") {
+			if isGrid(ansi.Strip(out)) {
 				t.Fatalf("still a grid at 30 cells:\n%s", out)
 			}
 			assertGraded(t, out, mode, gradedWords)

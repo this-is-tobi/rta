@@ -34,7 +34,13 @@ func findingsTable() view.Table {
 	}
 }
 
-func isGrid(out string) bool { return strings.Contains(out, "╭") }
+// isGrid reports a table drawn as a grid: one that opens on its heading, a
+// line in capitals at the margin, where records open on a block's title behind
+// the marker's gutter.
+func isGrid(out string) bool {
+	first, _, _ := strings.Cut(out, "\n")
+	return first != "" && !strings.HasPrefix(first, " ") && first == strings.ToUpper(first)
+}
 
 // Below the width a grid needs, the same rows are drawn as records — and
 // everything that was in them is still there, whole.
@@ -392,11 +398,13 @@ func TestAnEmptyTextTreeOrPageIsASentenceOnlyToAPerson(t *testing.T) {
 
 // A grid is drawn whole or not at all.
 //
-// A table a few cells wider than the terminal — narrower than its natural
-// width by less than its borders take — was handed back by lipgloss at its
+// A table a few cells wider than the terminal was once handed back at its
 // natural width and cut at the edge: the last column's text stopped mid-word
-// with no ellipsis, and the right border was gone. The agent log did it on a
-// 140-column terminal, and since COLUMNS shapes a pipe, in a redirect too.
+// with no ellipsis. The agent log did it on a 140-column terminal, and since
+// COLUMNS shapes a pipe, in a redirect too. Every width from the one that
+// first holds the grid to the one that holds it whole is walked, since a cut
+// shows only in the few cells between what the layout planned and what was
+// drawn.
 func TestAGridIsNeverCutAtTheEdge(t *testing.T) {
 	tbl := view.Table{
 		Columns: []view.Column{
@@ -417,12 +425,6 @@ func TestAGridIsNeverCutAtTheEdge(t *testing.T) {
 		}
 		if !isGrid(out) {
 			continue
-		}
-		for _, line := range strings.Split(out, "\n") {
-			if r := []rune(line); len(r) == 0 || !strings.ContainsRune("╮│┤╯", r[len(r)-1]) {
-				t.Errorf("width %d: a grid line was cut at the edge: %q\n%s", width, line, out)
-				break
-			}
 		}
 		for _, word := range strings.Fields(tbl.Rows[0][10]) {
 			if !strings.Contains(out, word) {
@@ -519,9 +521,9 @@ func TestAKindedNameKeepsItsLabel(t *testing.T) {
 		Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Description"}},
 		Rows:    [][]string{{"db-password", "the password the billing service connects to its database with"}},
 	}
-	out, _ = renderWidth(t, keys, Options{Width: 34, Fill: true})
+	out, _ = renderWidth(t, keys, Options{Width: 30, Fill: true})
 	if isGrid(out) {
-		t.Fatalf("expected records at 34 cells:\n%s", out)
+		t.Fatalf("expected records at 30 cells:\n%s", out)
 	}
 	if strings.Contains(out, "key db-password") {
 		t.Errorf("a record named by its key was labelled anyway:\n%s", out)

@@ -179,12 +179,19 @@ func TestTheVerdictIsBrokenOnSpacesToTheWidthOfTheScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	verdict := ""
-	for i := len(lines) - 1; i >= 0 && !strings.HasPrefix(lines[i], "╰"); i-- {
-		if n := utf8.RuneCountInString(lines[i]); n > 60 {
-			t.Errorf("line %q is %d columns on a 60-column screen", lines[i], n)
+	for _, line := range lines {
+		if n := utf8.RuneCountInString(line); n > 60 {
+			t.Errorf("line %q is %d columns on a 60-column screen", line, n)
 		}
+	}
+	// The verdict is the last lines, up to the one it opens on: a count, or
+	// "all ok".
+	verdict := ""
+	for i := len(lines) - 1; i >= 0; i-- {
 		verdict = lines[i] + " " + verdict
+		if first, _, _ := strings.Cut(lines[i], " "); strings.HasPrefix(lines[i], "all ok") || first != "" && strings.Trim(first, "0123456789") == "" {
+			break
+		}
 	}
 	if !strings.Contains(verdict, "worth reading") {
 		t.Errorf("the verdict, read back from the lines under the table, is %q", verdict)

@@ -1,0 +1,262 @@
+package cli
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// The grid has no border. Its heading is the column names in capitals, which
+// is what says it is a heading where there is no colour, and its columns are
+// parted by two cells of space and nothing else.
+//
+// A border cost three cells a column and one more, which at eighty columns is
+// what sent `rta agent log`'s sixty-six cells of content to a block a row. A
+// pane in the TUI is a box already, and a box in a box is two lines saying
+// where one edge is. A box only for a table of a few columns would be a
+// cliff: one column more and the same listing changed its look.
+
+// segment is a run of a grid's line drawn in one style.
+type segment struct {
+	text  string
+	style lipgloss.Style
+}
+
+// drawGrid draws t as plan lays it out. highlight is the 1-based row the
+// cursor is on, or 0.
+func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, sorted SortMark) error {
+	cells := t.Rows
+	if plan.Bars {
+		cells, _ = usageBars(t, st.glyphs)
+	}
+	widths := make([]int, len(t.Columns))
+	cols := make([]int, len(plan.Cols))
+	for n, c := range plan.Cols {
+		widths[c.Index], cols[n] = c.Width, c.Index
+	}
+	span := spanOf(cols, widths, plan.Lead)
+	// The band of the cursor's row runs the width of the screen, so that it
+	// reads as one row and not as a run of highlighted words; across the grid
+	// alone where there is no width, or where the grid is wider than it.
+	band := max(st.width, span)
+	counter, counted := w.(*lineCounter)
+	top := 0
+	if counted {
+		top = counter.lines
+	}
+
+	head := []segment{{text: strings.Repeat(" ", plan.Lead)}}
+	for n, c := range plan.Cols {
+		if n > 0 {
+			head = append(head, segment{text: strings.Repeat(" ", columnGap)})
+		}
+		head = append(head, aligned(heading(t.Columns[c.Index], sorted, st.glyphs), c, st.header)...)
+	}
+	if _, err := fmt.Fprintln(w, st.line(head, false, band)); err != nil {
+		return err
+	}
+
+	drawn := make([][][]string, len(cells))
+	several := false
+	for r, row := range cells {
+		drawn[r] = make([][]string, len(plan.Cols))
+		for n, c := range plan.Cols {
+			drawn[r][n] = st.cellLines(row[c.Index], c.Width, t.Columns[c.Index])
+			several = several || len(drawn[r][n]) > 1
+		}
+	}
+	// A rule between the rows when any of them takes more than one line.
+	//
+	// A grid draws no line between rows, so the second line of a cell is the
+	// first line of nothing else only by the blank cells beside it, and in a
+	// listing of descriptions or notes a person reads "thing" under a row's
+	// blank key as a row of its own. Rules put the lines inside the row they
+	// belong to. The alternative, a mark in place of the break, would turn
+	// `rta grant roles`, which lists one grant per line of a role's cell on
+	// purpose ("every line of each"), into a run of text wrapped inside it.
+	// Left off for a grid with none, which keeps the compact grid every
+	// listing has, and never under the heading, whose capitals already part
+	// it from the rows.
+	rule := strings.Repeat(" ", plan.Lead) + st.faint.Render(strings.Repeat(st.glyphs.rule, span-plan.Lead))
+	for r := range drawn {
+		if r > 0 && several {
+			if _, err := fmt.Fprintln(w, rule); err != nil {
+				return err
+			}
+		}
+		marked := highlight > 0 && r == highlight-1
+		height := 1
+		for _, lines := range drawn[r] {
+			height = max(height, len(lines))
+		}
+		for l := range height {
+			lead := strings.Repeat(" ", plan.Lead)
+			// The marker as well as the band: a band is colour, which NO_COLOR
+			// and --no-color leave as nothing at all, and the cursor is the one
+			// thing on the screen a person is steering. On the row's first line
+			// only, where a list's cursor is looked for.
+			if marked && l == 0 && plan.Lead > 0 {
+				lead = pad(st.glyphs.marker, plan.Lead)
+			}
+			segs := []segment{{text: lead}}
+			for n, c := range plan.Cols {
+				if n > 0 {
+					segs = append(segs, segment{text: strings.Repeat(" ", columnGap)})
+				}
+				text := ""
+				if l < len(drawn[r][n]) {
+					text = drawn[r][n][l]
+				}
+				segs = append(segs, aligned(text, c, st.cellStyle(t.Columns[c.Index], t.Rows[r][c.Index]))...)
+			}
+			if _, err := fmt.Fprintln(w, st.line(segs, marked && st.color, band)); err != nil {
+				return err
+			}
+		}
+	}
+	if counted && len(cells) > 0 {
+		counter.grids = append(counter.grids, Grid{Heading: top, Body: top + 1, End: counter.lines - 1})
+	}
+	return nil
+}
+
+// aligned is text in a column of c's width, set flush right for a figure and
+// flush left for the rest, as the segments it is drawn in: the text in its
+// style and the padding in none, so that a coloured cell does not colour the
+// space beside it.
+func aligned(text string, c PlacedColumn, style lipgloss.Style) []segment {
+	fill := segment{text: strings.Repeat(" ", max(c.Width-lipgloss.Width(text), 0))}
+	if c.Right {
+		return []segment{fill, {text: text, style: style}}
+	}
+	return []segment{{text: text, style: style}, fill}
+}
+
+// line joins segs into one line of the grid. A line in the band is padded to
+// the band's width and drawn on it, every segment in its own style; any other
+// line ends at its last character, since spaces after it are noise to a
+// selection, to a diff and to whatever reads a pipe.
+func (st styles) line(segs []segment, banded bool, band int) string {
+	if !banded {
+		for len(segs) > 0 && strings.TrimRight(segs[len(segs)-1].text, " ") == "" {
+			segs = segs[:len(segs)-1]
+		}
+		if len(segs) > 0 {
+			segs[len(segs)-1].text = strings.TrimRight(segs[len(segs)-1].text, " ")
+		}
+	}
+	var b strings.Builder
+	n := 0
+	for _, s := range segs {
+		n += lipgloss.Width(s.text)
+		switch {
+		case banded:
+			b.WriteString(s.style.Background(theme.Faint).Render(s.text))
+		case st.color && s.text != "":
+			b.WriteString(s.style.Render(s.text))
+		default:
+			b.WriteString(s.text)
+		}
+	}
+	if banded && n < band {
+		b.WriteString(lipgloss.NewStyle().Background(theme.Faint).Render(strings.Repeat(" ", band-n)))
+	}
+	return b.String()
+}
+
+// cellStyle is how a cell of column c is coloured: a grade by its word, a
+// usage by its figure, and an id muted, since it is what a program keys the
+// row on and the words beside it are what a person reads. Nothing without
+// colour.
+func (st styles) cellStyle(c view.Column, cell string) lipgloss.Style {
+	if !st.color {
+		return theme.Plain
+	}
+	switch {
+	case c.Kind == view.KindStatus:
+		return theme.StatusStyle(cell)
+	case c.Kind == view.KindUsage:
+		return theme.UsageStyle(cell)
+	case c.Role == view.RoleID:
+		return st.muted
+	}
+	return lipgloss.NewStyle()
+}
+
+// cellLines is a cell drawn in width cells: wrapped onto as many lines as it
+// takes, or cut to one by its shape (Shorten), its line breaks joined.
+func (st styles) cellLines(cell string, width int, c view.Column) []string {
+	if !st.wrap {
+		one := strings.ReplaceAll(cell, "\n", st.glyphs.join)
+		return []string{Shorten(one, width, ShapeOf(c, cell), st.ascii)}
+	}
+	return wrapCell(cell, width)
+}
+
+// wrapCell breaks a cell into lines of at most width cells: at its own line
+// breaks, then at spaces, then, for a word longer than the line, after a
+// separator late in it or at the edge (breakToken).
+//
+// Not wrap(), which leaves a line alone under minWrap: a column is as narrow
+// as its floor says, and a value that ran past its column ran into the next.
+// A hyphen is not a place to break, for wrap's reason: an advisory ID and a URL
+// broken at one are a line nobody can copy.
+func wrapCell(cell string, width int) []string {
+	if width <= 0 {
+		return strings.Split(cell, "\n")
+	}
+	shield, restore := hyphenShield(cell)
+	var out []string
+	for _, line := range strings.Split(cell, "\n") {
+		if lipgloss.Width(line) <= width {
+			out = append(out, line)
+			continue
+		}
+		for _, l := range hardBreakOverlong(ansi.Wordwrap(shield(line), width, ""), width) {
+			out = append(out, strings.TrimRight(restore(l), " "))
+		}
+	}
+	return out
+}
+
+// Grid is where a grid sits in what RenderGrids wrote, in lines: its heading,
+// the first line of its rows, and the last.
+type Grid struct {
+	Heading, Body, End int
+}
+
+// RenderGrids is Render, and where in what it wrote each grid it drew is.
+//
+// For a host that scrolls a drawing and keeps a grid's heading on screen while
+// its rows go under it, as a TUI pane does. Said by the render rather than
+// read back from the drawing, because a borderless grid has no border to be
+// found by: its heading is a line of capitals, and so is a page's section
+// heading, a key's name in a block, or a word somebody stored in capitals. The
+// render counts the lines it writes through every shape a table can sit in,
+// pages of pages included, since they all write through the one writer.
+func RenderGrids(w io.Writer, v view.View, opts Options) ([]Grid, error) {
+	c := &lineCounter{w: w}
+	err := Render(c, v, opts)
+	return c.grids, err
+}
+
+// lineCounter is a writer that counts the lines written through it, and keeps
+// the grids drawn on them.
+type lineCounter struct {
+	w     io.Writer
+	lines int
+	grids []Grid
+}
+
+func (c *lineCounter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.lines += bytes.Count(p[:n], []byte{'\n'})
+	return n, err
+}

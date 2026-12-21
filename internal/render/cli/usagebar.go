@@ -17,37 +17,6 @@ import (
 // of eighty.
 const usageBarWidth = 10
 
-// fittingBars is t's rows with a bar beside every usage number, when there are
-// any and the table drawn with them still fits the screen whole, and false for
-// every other table, which is drawn as it always was.
-//
-// On a screen only. What a pipe receives is what a script parses, and a bar is
-// not a number; csv, markdown and the machine formats never reach a grid. And
-// only whole: a bar is the first thing a narrow terminal gives up, before a
-// column (fitColumns) and before the grid (fitsAsGrid), because the number it
-// stands beside says the same thing and the column it would have cost says
-// something else.
-func fittingBars(t view.Table, st styles, sorted SortMark) ([][]string, bool) {
-	if !st.screen || st.width <= 0 {
-		return nil, false
-	}
-	barred, ok := usageBars(t, st.glyphs)
-	if !ok {
-		return nil, false
-	}
-	headers := make([]string, len(t.Columns))
-	for i, c := range t.Columns {
-		headers[i] = heading(c, sorted, st.glyphs)
-	}
-	laid := t
-	laid.Rows = barred
-	// One border cell per column plus one to close the table.
-	if sum(naturalWidths(laid, headers)) > st.width-(len(t.Columns)+1) {
-		return nil, false
-	}
-	return barred, true
-}
-
 // usageBars is t's rows, one cell per column, with every view.KindUsage cell
 // that holds a number drawn as its bar and the number, and false when no cell
 // does.

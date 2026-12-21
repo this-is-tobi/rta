@@ -1,0 +1,515 @@
+package cli
+
+import (
+	"slices"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// Layout is the arrangement Fit chooses for a table.
+type Layout int
+
+const (
+	// LayoutGrid draws the columns side by side under one heading line, a row
+	// to a line, or to as many as its values wrap to.
+	LayoutGrid Layout = iota
+	// LayoutRecords draws a block a row, its title over every other field: what
+	// a table is when the columns it cannot give up do not fit side by side.
+	LayoutRecords
+)
+
+// PlacedColumn is a column Fit draws: its index in the table, the cells it is
+// given, and whether it is set flush right, its heading with it.
+type PlacedColumn struct {
+	Index, Width int
+	Right        bool
+}
+
+// HiddenColumn is a column Fit leaves off, by name, which the footer under the
+// table says: given up for the width, or Empty in every row.
+type HiddenColumn struct {
+	Name  string
+	Empty bool
+}
+
+// Plan is how a table is drawn: its layout, the columns it draws in the order
+// the table declares them, the ones it leaves off, whether usage cells carry
+// their bars, and the cells a row's lead takes before its first column (the
+// cursor's gutter, Options.Cursor).
+type Plan struct {
+	Layout Layout
+	Cols   []PlacedColumn
+	Hidden []HiddenColumn
+	Bars   bool
+	Lead   int
+}
+
+const (
+	// columnGap is the space between two columns. Two cells, because with no
+	// border between them one space reads as a space inside a value: a
+	// column of names beside a column of words ran together into a sentence.
+	columnGap = 2
+	// cursorLead is the cells before the first column that hold the cursor's
+	// marker on its row: glyphs.marker's width in either character set.
+	cursorLead = 2
+	// minTitle is the least the title is cut to when it has to be cut, on a
+	// page: the column a row is read by, below which the rows of a listing
+	// stop being told apart.
+	minTitle = 20
+	// minCut is the least any other column of text is cut to: below it a cut
+	// value is its ellipsis and a few cells that say nothing.
+	minCut = 10
+	// minID is the least an id is cut to: both its ends and the ellipsis
+	// between them (ShapeMiddle), which is what tells one id from the next.
+	minID = 12
+	// minWrapped is the narrowest a column of text is wrapped to before the
+	// grid stops being worth drawing and the table is drawn as records.
+	//
+	// Four cells above minWrap rather than equal to it, and the gap is
+	// deliberate. minWrap is the point below which wrap() gives up entirely; a
+	// column at exactly that width still renders, it just renders one short
+	// word per line. This is the point below which the arrangement is worse
+	// than the alternative, which arrives first: five columns of prose at
+	// sixty cells, at twelve each, read an audit finding as "advisories :
+	// GHSA- qw6h-vgh9- j6wx" down a column of syllables.
+	minWrapped = minWrap + 4
+	// minSqueezed is the least a status is wrapped to, its heading and its
+	// first word aside: a verdict and a few words of reason, which a narrow
+	// grid can afford where it cannot afford a column of prose.
+	minSqueezed = 12
+	// maxProtectedToken is the widest single word a wrapped column makes room
+	// for. A log position, a WAL segment file name, a short hash, a timestamp
+	// is one token that means nothing once it is broken, and 24 cells holds
+	// each of them. A longer one is a path, a URL, a digest or a
+	// pseudo-version: every renderer breaks those, and a column that kept
+	// room for its one long outlier would starve its neighbours (`rta pkg
+	// outdated go` drew its pseudo-version over two lines so that the other
+	// five columns could keep their headings). Such a token is not ignored
+	// by the grid, it is simply the one thing allowed to wrap.
+	maxProtectedToken = 24
+)
+
+// Fit decides how Render draws t on a page with o: which columns it keeps and
+// how wide each is, which it gives up and why, and whether it is a grid or
+// records. It is the one layout a table has, and it is pure: the table is
+// measured, never changed.
+//
+// t is measured as Render draws it, cleaned and redacted, so that a masked
+// value takes the room its mask does and not the room of the secret.
+//
+// The rules, in the order they are applied:
+//
+//   - On a screen, a column that holds nothing in any row is left off and named,
+//     unless it is the title or the column the rows are sorted by.
+//   - At no width (a pipe) or with Options.Wide, every other column is drawn at
+//     its natural width, whatever the terminal: the terminal is then the one to
+//     wrap the line, or `less -S` to scroll it.
+//   - Every column has a floor, the least it is drawn at. A figure's is its
+//     whole width: a size or a time cut short is a different one.
+//   - The columns a page never gives up (all but view.Table.DropOrder's and the
+//     declared ids, and never the title or the sorted column) are required. When
+//     their floors do not fit side by side, the table is records.
+//   - The optional ones are admitted in the reverse of the order they are given
+//     up in, while each required column still has its natural width beside them
+//     and the title half the line: an optional column never squeezes a required
+//     one. The first that does not fit stops the admission, so what is shown is
+//     always the front of one ranking, and a wider terminal never shows fewer.
+//   - What is left over goes to the title up to half the line, then to a
+//     status's reason, to an id, to the other required text, to the rest of the
+//     title, and last to the optional columns, each up to its natural width.
+//     Nothing is spread past that: a borderless grid has no right edge for a
+//     gap to show against.
+func Fit(t view.Table, o Options) Plan {
+	t, _ = view.Redact(sanitize(t)).(view.Table)
+	t.Rows = evenRows(t)
+	return fit(t, stylesFor(o), o.Sorted.at(""))
+}
+
+// fit is Fit for a table already cleaned, redacted and evened, under the
+// styles of the render drawing it.
+func fit(t view.Table, st styles, sorted SortMark) Plan {
+	plan := Plan{Layout: LayoutGrid}
+	if st.cursor {
+		plan.Lead = cursorLead
+	}
+	if len(t.Columns) == 0 {
+		return plan
+	}
+	title := t.TitleColumn()
+	isSorted := func(i int) bool { return sorted.Column != "" && t.Columns[i].Name == sorted.Column }
+
+	// A column that says nothing is noise, and it is width: `rta dashboard
+	// list` drew Profile, Section and With empty down all eight of its rows,
+	// and at 80 columns that width is what tipped a grid into records. Named
+	// under the table, as a column hidden to fit is, so that the reader knows
+	// the column exists and had nothing in it rather than wondering whether
+	// it was ever there.
+	//
+	// On a screen only, the rule Options.Screen gives the empty sentence: a
+	// pipe's grid is the one a script that reads columns by position was
+	// written against, and a column that came and went with what was in it
+	// would move every column after it. Not the title, which is what the row
+	// is read by, nor the one the rows are sorted by, and not in a table with
+	// no rows, where every column is empty and the headings are what says
+	// what would be there. Nor with --wide, which asked for every column.
+	empty := make([]bool, len(t.Columns))
+	var shown []int
+	var blank []HiddenColumn
+	for i, c := range t.Columns {
+		if st.screen && !st.wide && len(t.Rows) > 0 && i != title && !isSorted(i) && EmptyColumn(t.Rows, i) {
+			empty[i] = true
+			blank = append(blank, HiddenColumn{Name: c.Name, Empty: true})
+			continue
+		}
+		shown = append(shown, i)
+	}
+	// The columns given up for the width are said first, and the empty ones
+	// after them: the first are what a reader is missing, the others what
+	// they are not.
+	done := func() Plan {
+		plan.Hidden = append(plan.Hidden, blank...)
+		return plan
+	}
+	headers := make([]string, len(t.Columns))
+	for i, c := range t.Columns {
+		headers[i] = heading(c, sorted, st.glyphs)
+	}
+	natural := naturalWidths(t.Rows, headers)
+	place := func(cols []int, widths []int) []PlacedColumn {
+		out := make([]PlacedColumn, len(cols))
+		for n, i := range cols {
+			out[n] = PlacedColumn{Index: i, Width: widths[i], Right: rightAligned(t.Columns[i].Kind)}
+		}
+		return out
+	}
+	// A bar beside every usage number, when the table drawn with them at its
+	// natural width still fits the screen. On a screen only: what a pipe
+	// receives is what a script parses, and a bar is not a number. And only
+	// whole: a bar is the first thing a narrow terminal gives up, before a
+	// column and before the grid, because the number it stands beside says
+	// the same thing and the column it would have cost says something else.
+	bars := func(cols []int) []int {
+		if !st.screen || st.width <= 0 {
+			return nil
+		}
+		barred, ok := usageBars(t, st.glyphs)
+		if !ok {
+			return nil
+		}
+		widths := naturalWidths(barred, headers)
+		if spanOf(cols, widths, plan.Lead) > st.width {
+			return nil
+		}
+		return widths
+	}
+
+	if st.width <= 0 || st.wide {
+		widths := natural
+		if barred := bars(shown); barred != nil {
+			widths, plan.Bars = barred, true
+		}
+		plan.Cols = place(shown, widths)
+		return done()
+	}
+
+	floor := floors(t, headers, natural, st, title)
+	optional := dropRanking(t, empty, isSorted, title)
+	isOptional := make([]bool, len(t.Columns))
+	for _, i := range optional {
+		isOptional[i] = true
+	}
+	var required []int
+	for _, i := range shown {
+		if !isOptional[i] {
+			required = append(required, i)
+		}
+	}
+
+	if spanOf(required, floor, plan.Lead) > st.width {
+		plan.Layout = LayoutRecords
+		plan.Cols = place(shown, natural)
+		return done()
+	}
+
+	// need is what a required column is owed before any optional one is let
+	// in: its natural width, and for the title no more than half the line.
+	// Half and not all of it, so that a title as long as the line does not
+	// keep every optional column off it; and no less, so that the columns let
+	// in beside it never leave the name of a row a stub. It grows by half a
+	// cell for every cell the terminal does, which is what keeps admission
+	// monotone: a cell more of width is never a column less.
+	need := make([]int, len(t.Columns))
+	copy(need, natural)
+	need[title] = min(natural[title], max(floor[title], st.width/2))
+	admitted := map[int]bool{}
+	kept := append([]int(nil), required...)
+	used := spanOf(required, need, plan.Lead)
+	for n := len(optional) - 1; n >= 0; n-- {
+		i := optional[n]
+		if used+columnGap+floor[i] > st.width {
+			break
+		}
+		used += columnGap + floor[i]
+		admitted[i] = true
+		kept = append(kept, i)
+	}
+	// In the order the table declares them, which is the order a grid draws
+	// them in: a column given up and let back in comes back to its place,
+	// not to the end of the line.
+	slices.Sort(kept)
+	for _, i := range shown {
+		// An optional column with nothing in any row, off a screen, is given up
+		// first and is not named: nothing was lost with it.
+		if isOptional[i] && !admitted[i] && !EmptyColumn(t.Rows, i) {
+			plan.Hidden = append(plan.Hidden, HiddenColumn{Name: t.Columns[i].Name})
+		}
+	}
+
+	if len(admitted) == len(optional) {
+		if barred := bars(kept); barred != nil {
+			plan.Bars = true
+			plan.Cols = place(kept, barred)
+			return done()
+		}
+	}
+	plan.Cols = place(kept, allocate(t, kept, admitted, floor, need, natural, title, st.width-spanOf(kept, floor, plan.Lead)))
+	return done()
+}
+
+// allocate hands the slack a grid has over its floors to the columns kept,
+// in the order of who is owed it first, and gives back every column's width.
+//
+// The title first, to half the line, because it is what a row is read by.
+// Then a status's reason after its verdict, and an id, both short and both
+// what a person acts on. Then the other required text, in equal shares and not
+// in proportion: neither the column with a forty-character outlier nor the one
+// with a sentence has a better claim to the last cell. Then the title to its
+// whole width, since it is the last long column a cut should reach. And last
+// the optional columns, which were let in at their floors and are owed nothing
+// past them.
+func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natural []int, title, slack int) []int {
+	widths := make([]int, len(t.Columns))
+	copy(widths, floor)
+	grow := func(cols []int, to []int) {
+		for slack > 0 {
+			grew := false
+			for _, i := range cols {
+				if slack > 0 && widths[i] < to[i] {
+					widths[i]++
+					slack--
+					grew = true
+				}
+			}
+			if !grew {
+				return
+			}
+		}
+	}
+	var status, ids, text, extra []int
+	for _, i := range kept {
+		c := t.Columns[i]
+		switch {
+		case i == title:
+		case c.Kind == view.KindStatus || c.Kind == view.KindUsage:
+			status = append(status, i)
+		case c.Role == view.RoleID:
+			ids = append(ids, i)
+		case admitted[i]:
+			extra = append(extra, i)
+		default:
+			text = append(text, i)
+		}
+	}
+	grow([]int{title}, need)
+	grow(status, natural)
+	grow(ids, natural)
+	grow(text, natural)
+	grow([]int{title}, natural)
+	grow(extra, natural)
+	return widths
+}
+
+// floors is the least each column of t is drawn at in a grid.
+//
+// A figure is never less than its whole: a size or a time cut short or broken
+// in two reads as a different one, so a column of them is as wide as it will
+// ever be before any text is given less. No floor is under the column's
+// heading either, which is never cut: a heading is how a column is found.
+//
+// The rest depends on whether values wrap inside their column or are cut to
+// one line. Wrapped, a column of text is never narrower than minWrapped, below
+// which a grid of prose is a column of syllables, nor than its widest word up
+// to maxProtectedToken, since a word broken in half is a different one: a
+// position or a WAL file name drawn over two lines reads as two values, and
+// nothing on the screen says where the break was. A status keeps the same
+// words whole and wraps its reason down to minSqueezed. Cut, the title keeps
+// minTitle, an id minID, a status its first word and the ellipsis after it,
+// and any other text minCut.
+func floors(t view.Table, headers []string, natural []int, st styles, title int) []int {
+	var words, verdicts []int
+	if st.wrap {
+		words = unbreakableWidths(t.Rows, headers)
+	} else {
+		verdicts = verdictWidths(t.Rows, len(t.Columns))
+	}
+	ell := lipgloss.Width(st.glyphs.ellipsis)
+	out := make([]int, len(t.Columns))
+	for i, c := range t.Columns {
+		var f int
+		graded := c.Kind == view.KindStatus || c.Kind == view.KindUsage
+		switch {
+		case fixedWidth(c.Kind):
+			f = natural[i]
+		case st.wrap && graded:
+			f = max(minSqueezed, words[i])
+		case st.wrap:
+			f = max(minWrapped, words[i])
+		case graded:
+			f = max(minCut, verdicts[i]+ell)
+		case i == title:
+			f = minTitle
+		case c.Role == view.RoleID:
+			f = minID
+		default:
+			f = minCut
+		}
+		out[i] = min(natural[i], max(f, lipgloss.Width(headers[i])))
+	}
+	return out
+}
+
+// dropRanking is the columns a page may give up for its width, first to go
+// first: an optional column off a screen that holds nothing in any row, then
+// view.Table.DropOrder's, then the declared ids from the right. Never the
+// title, the sorted column, or a column already left off as empty.
+//
+// A page gives up nothing else. A column that declares no priority is one its
+// table says it cannot do without (view.Column.Priority), and a page that
+// cannot fit those is drawn as records, which keep every one of them.
+func dropRanking(t view.Table, empty []bool, isSorted func(int) bool, title int) []int {
+	droppable := func(i int) bool { return i != title && !empty[i] && !isSorted(i) }
+	var said, silent []int
+	for _, i := range t.DropOrder() {
+		switch {
+		case !droppable(i):
+		case EmptyColumn(t.Rows, i):
+			silent = append(silent, i)
+		default:
+			said = append(said, i)
+		}
+	}
+	order := append(silent, said...)
+	for i := len(t.Columns) - 1; i >= 0; i-- {
+		if t.Columns[i].Role == view.RoleID && t.Columns[i].Priority == 0 && droppable(i) {
+			order = append(order, i)
+		}
+	}
+	return order
+}
+
+// spanOf is the cells the columns cols take side by side at widths, with the
+// gaps between them and the lead before them.
+func spanOf(cols []int, widths []int, lead int) int {
+	if len(cols) == 0 {
+		return lead
+	}
+	n := lead + columnGap*(len(cols)-1)
+	for _, i := range cols {
+		n += widths[i]
+	}
+	return n
+}
+
+// fixedWidth reports the kinds whose values are never cut or wrapped where a
+// layout can help it (ShapeWhole).
+func fixedWidth(k view.ColumnKind) bool {
+	switch k {
+	case view.KindNumber, view.KindBytes, view.KindPercent, view.KindDuration, view.KindTimestamp:
+		return true
+	}
+	return false
+}
+
+// rightAligned reports the kinds a grid sets flush right, heading included: a
+// figure, whose digits line up by their place. A usage too, which is a number
+// as well as a grade.
+func rightAligned(k view.ColumnKind) bool {
+	switch k {
+	case view.KindNumber, view.KindBytes, view.KindPercent, view.KindDuration, view.KindUsage:
+		return true
+	}
+	return false
+}
+
+// evenRows is every row of t at exactly one cell per column.
+//
+// view.Redact truncates a row longer than Columns itself (a cell past the last
+// one has no name to mask it by, and used to reach every renderer in clear
+// regardless), so a row here is never longer than its columns; what is left is
+// padding a row that came back shorter, which view.Redact leaves alone since a
+// missing cell is not a redaction question.
+func evenRows(t view.Table) [][]string {
+	rows := make([][]string, len(t.Rows))
+	for i, row := range t.Rows {
+		cells := make([]string, len(t.Columns))
+		copy(cells, row)
+		rows[i] = cells
+	}
+	return rows
+}
+
+// naturalWidths is each column's width with nothing cut or wrapped: the
+// widest of its heading and its cells, a cell of several lines by its widest.
+func naturalWidths(rows [][]string, headers []string) []int {
+	out := make([]int, len(headers))
+	for i, h := range headers {
+		out[i] = lipgloss.Width(h)
+		for _, row := range rows {
+			if i < len(row) {
+				out[i] = max(out[i], lipgloss.Width(row[i]))
+			}
+		}
+	}
+	return out
+}
+
+// unbreakableWidths is, per column, the widest run of characters with no space
+// in it that is no wider than maxProtectedToken, a heading's included. A cell
+// wraps at spaces, so that run is the narrowest the column can be drawn
+// without splitting a word in half.
+func unbreakableWidths(rows [][]string, headers []string) []int {
+	out := make([]int, len(headers))
+	widest := func(i int, cell string) {
+		for _, word := range strings.Fields(cell) {
+			if w := lipgloss.Width(word); w <= maxProtectedToken {
+				out[i] = max(out[i], w)
+			}
+		}
+	}
+	for i, h := range headers {
+		widest(i, h)
+		for _, row := range rows {
+			if i < len(row) {
+				widest(i, row[i])
+			}
+		}
+	}
+	return out
+}
+
+// verdictWidths is, per column, the widest first word of a cell: a graded
+// cell's verdict, which a cut never reaches into (ShapeVerdict).
+func verdictWidths(rows [][]string, columns int) []int {
+	out := make([]int, columns)
+	for _, row := range rows {
+		for i := range min(columns, len(row)) {
+			if words := strings.Fields(row[i]); len(words) > 0 {
+				out[i] = max(out[i], lipgloss.Width(words[0]))
+			}
+		}
+	}
+	return out
+}

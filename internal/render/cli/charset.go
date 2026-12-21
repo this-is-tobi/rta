@@ -4,7 +4,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"charm.land/lipgloss/v2"
 	"github.com/guptarohit/asciigraph"
 )
 
@@ -60,7 +59,6 @@ func utf8Locale(locale string) bool {
 // is the capability's, and a terminal that shows it wrongly is showing it
 // wrongly in either mode.
 type glyphs struct {
-	border lipgloss.Border
 	// rule is the heading band a section draws to the width of the terminal.
 	rule string
 	// join separates the parts of a footer; dash a message from the hint that
@@ -102,7 +100,6 @@ type glyphs struct {
 }
 
 var unicodeGlyphs = glyphs{
-	border: lipgloss.RoundedBorder(),
 	rule:   "─",
 	join:   " · ",
 	dash:   " — ",
@@ -123,7 +120,6 @@ var unicodeGlyphs = glyphs{
 }
 
 var asciiGlyphs = glyphs{
-	border: lipgloss.ASCIIBorder(),
 	rule:   "-",
 	join:   " - ",
 	dash:   " - ",

@@ -307,33 +307,32 @@ func TestPrettyTable(t *testing.T) {
 // A cell with a line break in it is one cell. The grid draws nothing between
 // rows, so "thing" under a blank key read as a row of its own: a rule between the
 // rows puts the second line in the row it belongs to. A table with no line break
-// in any cell keeps the compact grid, which is every listing there is.
+// in any cell keeps the compact grid, which is every listing there is, and none
+// is drawn under the heading, whose capitals already part it from the rows.
 func TestAMultiLineCellIsBoundedByRowRules(t *testing.T) {
-	cells := view.Table{
-		Columns: []view.Column{{Name: "Key"}, {Name: "Description"}},
-		Rows:    [][]string{{"k1", "does a\nthing"}, {"k2", "plain"}},
-	}
+	cells := multiLine()
+	ruled := func(line string) bool { return strings.HasPrefix(line, "─") }
 	rule := func(out string) int {
 		n := 0
 		for _, line := range strings.Split(strings.TrimRight(ansi.Strip(out), "\n"), "\n") {
-			if strings.HasPrefix(line, "├") {
+			if ruled(line) {
 				n++
 			}
 		}
 		return n
 	}
 	out := render(t, cells, Pretty)
-	if got := rule(out); got != 2 {
-		t.Errorf("a table with a multi-line cell has %d inner rules, want one under the header and one between its rows:\n%s", got, out)
+	if got := rule(out); got != 1 {
+		t.Errorf("a table with a multi-line cell has %d rules, want one between its rows:\n%s", got, out)
 	}
 	lines := strings.Split(strings.TrimRight(ansi.Strip(out), "\n"), "\n")
 	if i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "thing") }); i < 0 ||
-		!strings.HasPrefix(lines[i+1], "├") {
+		!ruled(lines[i+1]) {
 		t.Errorf("the second line of the cell is not closed by the rule under its row:\n%s", out)
 	}
 
 	cells.Rows[0][1] = "does a thing"
-	if out := render(t, cells, Pretty); rule(out) != 1 {
+	if out := render(t, cells, Pretty); rule(out) != 0 {
 		t.Errorf("a table with no line break in a cell gained rules between its rows:\n%s", out)
 	}
 }
@@ -657,10 +656,7 @@ func TestSectionsJSONRoundTrip(t *testing.T) {
 	}
 }
 
-// --- Filling ------------------------------------------------------------
-//
-// A bordered pane is drawn at its own size whatever the content does, so a
-// table that stops halfway across it is a gap, not restraint.
+// --- Widths -------------------------------------------------------------
 
 func renderWidth(t *testing.T, v view.View, opts Options) (string, int) {
 	t.Helper()
@@ -687,39 +683,34 @@ var taskTable = view.Table{
 	Rows: [][]string{{"3", "16h", "add the staging users to the audit group"}},
 }
 
-func TestFillUsesTheWholeWidth(t *testing.T) {
-	_, got := renderWidth(t, taskTable, Options{Width: 80, Fill: true})
-	if got != 80 {
-		t.Errorf("table width = %d, want the 80 it was given", got)
-	}
-}
-
-// columnWidths reads the rendered column widths off the top border, which is
-// the only measurement that cannot disagree with what is on screen.
-func columnWidths(out string) []int {
-	top := strings.Split(out, "\n")[0]
-	top = strings.TrimPrefix(strings.TrimSuffix(top, "╮"), "╭")
-	var widths []int
-	for _, seg := range strings.Split(top, "┬") {
-		widths = append(widths, lipgloss.Width(seg))
-	}
-	return widths
-}
-
-// …and the space goes to the prose, not to the ID column. lipgloss's own
-// expansion widens the *narrowest* column first, which is the wrong answer
-// given with great precision.
-func TestFillWidensTheTextColumn(t *testing.T) {
-	out, _ := renderWidth(t, taskTable, Options{Width: 80, Fill: true})
-	w := columnWidths(out)
-	if len(w) != 3 {
-		t.Fatalf("columns = %v", w)
-	}
-	if w[0] > 4 || w[1] > 5 {
-		t.Errorf("the ID and Age columns grew (%v):\n%s", w, out)
-	}
-	if w[2] < 60 {
-		t.Errorf("the task column got %d cells of the 80:\n%s", w[2], out)
+// A table is drawn at its natural width however much room it is given, Fill
+// or not: a borderless grid has no right edge for the room it does not use to
+// show against, and a row stretched across a wide terminal is harder to
+// follow, not easier. `sys overview` padded a mount of "/" to 65 cells before
+// the size it names, and a person read across them to get from a row's name to
+// its figures.
+func TestATableIsNotStretchedToItsWidth(t *testing.T) {
+	for name, tbl := range map[string]view.Table{
+		"a task": taskTable,
+		"numbers": {
+			Columns: []view.Column{{Name: "ID", Kind: view.KindNumber}, {Name: "Age", Kind: view.KindDuration}},
+			Rows:    [][]string{{"3", "16h"}},
+		},
+		"a name and a size": {
+			Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}},
+			Rows:    [][]string{{"staging/app/db-password", "16 B"}},
+		},
+		"labels": {
+			Columns: []view.Column{{Name: "Mount"}, {Name: "FS"}, {Name: "Size", Kind: view.KindBytes}, {Name: "Use%", Kind: view.KindUsage}},
+			Rows:    [][]string{{"/", "apfs", "926.4 GiB", "45%"}, {"/boot", "ext4", "1.0 GiB", "12%"}},
+		},
+	} {
+		natural, _ := renderWidth(t, tbl, Options{})
+		for _, fill := range []bool{false, true} {
+			if out, _ := renderWidth(t, tbl, Options{Width: 200, Fill: fill}); out != natural {
+				t.Errorf("%s at 200 (fill %v) is not its natural drawing:\n%s\nwant\n%s", name, fill, out, natural)
+			}
+		}
 	}
 }
 
@@ -817,76 +808,6 @@ func TestWidthAloneIsStillACeiling(t *testing.T) {
 	_, got := renderWidth(t, taskTable, Options{Width: 80})
 	if got != natural {
 		t.Errorf("width without fill changed the table: %d, natural %d", got, natural)
-	}
-}
-
-// A table of numbers gains nothing from being stretched: pulling columns
-// apart makes a row harder to follow, not easier.
-func TestFillLeavesATableWithNoProseAlone(t *testing.T) {
-	numbers := view.Table{
-		Columns: []view.Column{{Name: "ID", Kind: view.KindNumber}, {Name: "Age", Kind: view.KindDuration}},
-		Rows:    [][]string{{"3", "16h"}},
-	}
-	_, natural := renderWidth(t, numbers, Options{})
-	_, got := renderWidth(t, numbers, Options{Width: 80, Fill: true})
-	if got != natural {
-		t.Errorf("numeric table stretched to %d, natural %d", got, natural)
-	}
-}
-
-// Of two prose columns, the widest takes what is going spare and the other
-// keeps its width: one column flexes, and the rest stay beside the row's name.
-func TestFillGivesTheSlackToTheWidestProseColumn(t *testing.T) {
-	two := view.Table{
-		Columns: []view.Column{{Name: "ID", Kind: view.KindNumber}, {Name: "Task"}, {Name: "Note"}},
-		Rows:    [][]string{{"3", "add the staging users to the audit group", "after the review"}},
-	}
-	out, got := renderWidth(t, two, Options{Width: 100, Fill: true})
-	if got != 100 {
-		t.Fatalf("table width = %d, want 100", got)
-	}
-	w := columnWidths(out)
-	if w[2] != len("after the review")+2 {
-		t.Errorf("the narrower prose column grew to %d (%v):\n%s", w[2], w, out)
-	}
-}
-
-// A column of names is text too, and is given the slack as text is: a path
-// beside its size stretched nothing, as if it were a table of figures.
-func TestFillGivesAColumnOfNamesTheSlack(t *testing.T) {
-	keys := view.Table{
-		Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}},
-		Rows:    [][]string{{"staging/app/db-password", "16 B"}},
-	}
-	if _, got := renderWidth(t, keys, Options{Width: 80, Fill: true}); got != 80 {
-		t.Errorf("table width = %d, want the names stretched to 80", got)
-	}
-}
-
-// A column of short labels is not prose, and room given to it is distance:
-// `sys overview` padded a mount of "/" to 65 cells and a file system of "apfs"
-// to 64 before the size they name, and `git log` drew a seven-character hash
-// 23 cells wide. A table with nothing that wraps keeps its natural width.
-func TestFillLeavesShortLabelsAtTheirWidth(t *testing.T) {
-	disks := view.Table{
-		Columns: []view.Column{{Name: "Mount"}, {Name: "FS"}, {Name: "Size", Kind: view.KindBytes}, {Name: "Use%", Kind: view.KindUsage}},
-		Rows:    [][]string{{"/", "apfs", "926.4 GiB", "45%"}, {"/boot", "ext4", "1.0 GiB", "12%"}},
-	}
-	_, natural := renderWidth(t, disks, Options{})
-	if out, got := renderWidth(t, disks, Options{Width: 200, Fill: true}); got != natural {
-		t.Errorf("a table of labels stretched to %d, natural %d:\n%s", got, natural, out)
-	}
-
-	log := view.Table{
-		Columns: []view.Column{{Name: "Hash"}, {Name: "Author"}, {Name: "Subject"}, {Name: "When", Kind: view.KindTimestamp}},
-		Rows:    [][]string{{"7ede492", "Ada", "docs: add a guide to the release", "22m"}},
-	}
-	out, got := renderWidth(t, log, Options{Width: 120, Fill: true})
-	if got != 120 {
-		t.Fatalf("table width = %d, want the subject stretched to 120:\n%s", got, out)
-	}
-	if w := columnWidths(out); w[0] != len("HASH")+5 || w[1] != len("AUTHOR")+2 {
-		t.Errorf("the hash and author columns grew (%v):\n%s", w, out)
 	}
 }
 

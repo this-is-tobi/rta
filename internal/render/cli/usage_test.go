@@ -84,7 +84,7 @@ func TestTheRecordLayoutKeepsTheGrading(t *testing.T) {
 		wide.Rows[i] = append(wide.Rows[i], "longhorn-retain-replicated")
 	}
 	out := renderColoured(t, wide, 30)
-	if strings.Contains(out, "╭") {
+	if isGrid(ansi.Strip(out)) {
 		t.Fatalf("still a grid at 30 cells:\n%s", out)
 	}
 	if !strings.Contains(out, theme.BadText.Render("96%")) {

@@ -108,25 +108,33 @@ func TestASCIIDrawsEveryShapeInASCII(t *testing.T) {
 	}
 }
 
-func TestASCIITablesAreDrawnWithPlusDashAndPipe(t *testing.T) {
-	out := renderASCII(t, sampleTable, 0)
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if !strings.HasPrefix(lines[0], "+-") || !strings.HasSuffix(lines[0], "-+") || !strings.HasPrefix(lines[1], "| NAME") {
-		t.Errorf("not an ASCII grid:\n%s", out)
-	}
-	for _, line := range lines {
-		if len(line) != len(lines[0]) {
-			t.Errorf("a row is not as wide as the top rule (%d, want %d): %q", len(line), len(lines[0]), line)
-		}
+// multiLine is a table with a cell of two lines, which a grid parts from the
+// next row with a rule.
+func multiLine() view.Table {
+	return view.Table{
+		Columns: []view.Column{{Name: "Key"}, {Name: "Description"}},
+		Rows:    [][]string{{"k1", "does a\nthing"}, {"k2", "plain"}},
 	}
 }
 
-// A grid that did not fit is told from one that did by its right edge; the
-// ASCII border has a different edge, and a check written for the rounded one
-// found every ASCII grid cut off and redrew it as records.
+// A grid has no box to draw in ASCII, and the rule between rows of several
+// lines is drawn with a dash.
+func TestAnASCIIGridIsRuledWithDashes(t *testing.T) {
+	out := renderASCII(t, multiLine(), 0)
+	if nonASCII(out) != "" {
+		t.Errorf("an ASCII grid drew %q:\n%s", nonASCII(out), out)
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if lines[0] != "KEY  DESCRIPTION" || lines[3] != strings.Repeat("-", len(lines[0])) {
+		t.Errorf("not an ASCII grid ruled between its rows:\n%s", out)
+	}
+}
+
+// A grid that fits in ASCII is a grid, as it is in Unicode: the characters it
+// is drawn with have nothing to do with whether it fits.
 func TestAnASCIITableThatFitsIsStillAGrid(t *testing.T) {
 	out := renderASCII(t, sampleTable, 80)
-	if !strings.HasPrefix(out, "+-") {
+	if !isGrid(out) {
 		t.Errorf("a grid that fits was redrawn:\n%s", out)
 	}
 }
@@ -149,11 +157,11 @@ func TestASCIIBarsAndBranchesAndMarkers(t *testing.T) {
 	}
 }
 
-// The default is the box-drawing it always was, so nothing changes for a
-// terminal that can draw it.
+// The default rules a grid with the line it always did, so nothing changes for
+// a terminal that can draw it.
 func TestWithoutTheOptionTheDrawingIsUnchanged(t *testing.T) {
-	out := render(t, sampleTable, Pretty)
-	if !strings.HasPrefix(out, "╭") {
-		t.Errorf("the default grid changed:\n%s", out)
+	out := render(t, multiLine(), Pretty)
+	if !strings.Contains(out, "\n"+strings.Repeat("─", len("KEY  DESCRIPTION"))+"\n") {
+		t.Errorf("the default rule changed:\n%s", out)
 	}
 }
