@@ -1224,61 +1224,60 @@ func continues(t view.Table) string {
 	return "more rows after " + t.Page.Next
 }
 
-// grownColumns decides which columns absorb the space a table has been given
+// grownColumns decides which column absorbs the space a table has been given
 // and does not need, keyed by column index and holding the full width to
-// render each at (padding included).
+// render it at (padding included).
 //
-// The slack goes to the text columns and nowhere else. lipgloss expands a
-// table by widening its *narrowest* column first, which for a list of tasks
-// means a fifteen-cell ID beside a truncated title — the wrong answer given
-// with great precision. A column's Kind already says which is which: numbers,
-// durations, timestamps and statuses are as wide as they will ever be, and
-// the unkinded ones are the prose. A table with no prose in it is left alone,
-// because stretching numbers apart makes a row harder to follow, not easier.
+// The slack goes to the prose and nowhere else. lipgloss expands a table by
+// widening its *narrowest* column first, which for a list of tasks means a
+// fifteen-cell ID beside a truncated title — the wrong answer given with great
+// precision. A column's Kind already says which columns are text: numbers,
+// durations, timestamps and statuses are as wide as they will ever be.
+//
+// **And a text column is prose only when its widest cell is long**, as wide as
+// minWrap at least. A column of short labels — a mount of "/", a file system
+// of "apfs", a seven-character hash, a git status letter — is never broken by
+// wrap() and has no use for room; given its share, `sys overview` padded "/"
+// to 65 cells and "apfs" to 64 before the size they name, and a person read
+// across 130 empty cells to get from a row's name to its figures. A table with
+// no prose in it is left at its natural width, because stretching a row apart
+// makes it harder to follow, not easier.
+//
+// One column takes it all, the widest prose, the way a list of tasks has one
+// flexible title column and keeps the narrow ones beside the row's name.
+// Shared out, every prose column was stretched apart from its neighbours for
+// room none but the title had a use for.
 func grownColumns(t view.Table, headers []string, st styles) map[int]int {
 	if !st.fill || st.width <= 0 || len(t.Columns) == 0 {
 		return nil
 	}
-	var text []int
-	for i, c := range t.Columns {
-		if c.Kind.Textual() {
-			text = append(text, i)
-		}
-	}
-	if len(text) == 0 {
-		return nil
-	}
-
 	// Natural width, measured the way it will be rendered: the widest cell
 	// in the column, plus the cell padding, plus one border cell per column
 	// and one to close the table.
-	natural := make([]int, len(t.Columns))
-	for i := range t.Columns {
-		w := 0
-		if i < len(headers) {
-			w = lipgloss.Width(headers[i])
-		}
-		for _, row := range t.Rows {
-			if i < len(row) {
-				w = max(w, lipgloss.Width(row[i]))
-			}
-		}
-		natural[i] = w + 2
-	}
+	natural := naturalWidths(t, headers)
 	slack := st.width - (sum(natural) + len(natural) + 1)
 	if slack <= 0 {
 		return nil // already at or over the width: the shrink path handles it
 	}
-
-	grown := make(map[int]int, len(text))
-	share, extra := slack/len(text), slack%len(text)
-	for n, i := range text {
-		grown[i] = natural[i] + share
-		if n < extra {
-			grown[i]++
+	flex, widest := -1, 0
+	for i, c := range t.Columns {
+		if !c.Kind.Textual() {
+			continue
+		}
+		cells := 0
+		for _, row := range t.Rows {
+			if i < len(row) {
+				cells = max(cells, lipgloss.Width(row[i]))
+			}
+		}
+		if cells >= minWrap && cells > widest {
+			flex, widest = i, cells
 		}
 	}
-	return grown
+	if flex < 0 {
+		return nil
+	}
+	return map[int]int{flex: natural[flex] + slack}
 }
 
 // minSqueezed is the least a column is squeezed to when a table has to give
