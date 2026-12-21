@@ -168,7 +168,7 @@ func runTrusted(_ context.Context, req plugin.Request) (view.View, error) {
 		// Plugin and Server are spelled as cert.trust's and cert.forget's inputs
 		// are, so a row action acts on the record under the cursor.
 		Columns: []view.Column{{Name: "Plugin"}, {Name: "Server"}, {Name: "State", Kind: view.KindStatus},
-			{Name: "Since", Kind: view.KindTimestamp}, {Name: "How", Priority: 2}, {Name: "SHA-256", Priority: 1},
+			{Name: "Since", Kind: view.KindTimestamp}, {Name: "How", Priority: 2}, {Name: "SHA-256", Role: view.RoleID, Priority: 1},
 			{Name: "Certificate", Priority: 3}, {Name: "Ends", Kind: view.KindTimestamp, Priority: 2}},
 		Empty: "no server's certificate is trusted or waiting",
 	}

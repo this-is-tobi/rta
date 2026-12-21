@@ -1622,6 +1622,28 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 	// now?" answers a question narrower than the one it was asked.
 	profiled := !terse || has(func(g core.Grant) bool { return g.Profile != "" })
 
+	// What a narrow screen gives up, and in what order, is Column.Priority, and
+	// the roster's answer is that the grant itself is never given up: the
+	// capability, the record it names, the agent, the connection, the plugin
+	// build it is bound to, and how long it stands. That is who may read what,
+	// and a screen too narrow for it is one that falls back to a block per
+	// grant, headed by the capability, where nothing is lost. Everything else
+	// says something about the grant rather than what it allows, and on the
+	// compact roster goes in this order, the first named going first: the
+	// reason beside it (5), the role it was issued from (3), how many uses are
+	// left (2), and last the origin (1), whose arrival is the finding when a
+	// grant was issued with nobody at the terminal.
+	//
+	// **The full table ranks nothing.** It is what `--detail` asked for, every
+	// field of every grant, and a column dropped to fit would answer that with
+	// a page short of what it promised; a terminal too narrow for it gets the
+	// blocks instead, which are long but whole.
+	ranked := func(p int) int {
+		if terse {
+			return p
+		}
+		return 0
+	}
 	type column struct {
 		view.Column
 		cell func(i int, g core.Grant, now time.Time) string
@@ -1632,7 +1654,7 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 			cols = append(cols, column{c, cell})
 		}
 	}
-	add(true, view.Column{Name: "Capability"}, func(_ int, g core.Grant, _ time.Time) string { return g.Target })
+	add(true, view.Column{Name: "Capability", Role: view.RoleTitle}, func(_ int, g core.Grant, _ time.Time) string { return g.Target })
 	add(artifacts, view.Column{Name: "Artifact"}, func(i int, g core.Grant, _ time.Time) string {
 		return core.RosterArtifact(g.Digest, states[i])
 	})
@@ -1653,16 +1675,18 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 	// beside the reading a row action seeds its command from (RecordOfRoster),
 	// so the two cannot drift apart.
 	record := func(_ int, g core.Grant, _ time.Time) string { return core.RosterRecord(g.Scope) }
+	recordColumn := view.Column{Name: "Record"}
+	roleColumn := view.Column{Name: "Role", Priority: ranked(3)}
 	if terse {
-		add(true, view.Column{Name: "Record"}, record)
+		add(true, recordColumn, record)
 		add(named, view.Column{Name: "Agent"}, agent)
-		add(roled, view.Column{Name: "Role"}, role)
+		add(roled, roleColumn, role)
 	} else {
 		add(named, view.Column{Name: "Agent"}, agent)
-		add(roled, view.Column{Name: "Role"}, role)
-		add(true, view.Column{Name: "Record"}, record)
+		add(roled, roleColumn, role)
+		add(true, recordColumn, record)
 	}
-	add(unwatched, view.Column{Name: "Origin"}, func(_ int, g core.Grant, _ time.Time) string { return originLabel(g) })
+	add(unwatched, view.Column{Name: "Origin", Priority: ranked(1)}, func(_ int, g core.Grant, _ time.Time) string { return originLabel(g) })
 	add(true, view.Column{Name: "Expires In", Kind: view.KindDuration}, func(_ int, g core.Grant, now time.Time) string {
 		return format.Duration(g.Expires.Sub(now))
 	})
@@ -1672,15 +1696,11 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 	add(!terse, view.Column{Name: "Expires At", Kind: view.KindTimestamp}, func(_ int, g core.Grant, _ time.Time) string {
 		return g.Expires.UTC().Format(time.RFC3339)
 	})
-	add(true, view.Column{Name: "Budget Left"}, func(_ int, g core.Grant, now time.Time) string { return budgetLeft(g, now) })
+	add(true, view.Column{Name: "Budget Left", Priority: ranked(2)}, func(_ int, g core.Grant, now time.Time) string { return budgetLeft(g, now) })
 	// On a terminal the note is the column given up first when the row does not
 	// fit (Column.Priority): it is the reason beside the grant, not the grant.
 	noted := has(func(g core.Grant) bool { return g.Note != "" })
-	note := view.Column{Name: "Note"}
-	if terse {
-		note.Priority = 1
-	}
-	add(!terse || noted, note, func(_ int, g core.Grant, _ time.Time) string { return g.Note })
+	add(!terse || noted, view.Column{Name: "Note", Priority: ranked(5)}, func(_ int, g core.Grant, _ time.Time) string { return g.Note })
 
 	t := view.Table{Columns: make([]view.Column, len(cols))}
 	for i, c := range cols {

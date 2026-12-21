@@ -51,10 +51,10 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 	defer done()
 
 	t := view.Table{Columns: []view.Column{
-		{Name: "Hash"},
+		{Name: "Hash", Role: view.RoleID},
 		{Name: "Author"},
 		{Name: "Date", Kind: view.KindTimestamp},
-		{Name: "Message"},
+		{Name: "Message", Role: view.RoleTitle},
 	}, Empty: "no commits yet"}
 	opts := &git.LogOptions{Order: git.LogOrderCommitterTime}
 	narrowed := false

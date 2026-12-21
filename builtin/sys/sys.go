@@ -930,20 +930,7 @@ func runPS(ctx context.Context, req plugin.Request) (view.View, error) {
 	if len(rows) > limit {
 		rows = rows[:limit]
 	}
-	t := view.Table{
-		Columns: []view.Column{
-			{Name: "PID", Kind: view.KindNumber},
-			{Name: "Name"},
-			// Percent rather than KindUsage: a process's CPU% is per core, so
-			// 340% is four busy threads rather than a machine three times
-			// over its limit, and there is no capacity here for a percentage
-			// to be a share of.
-			{Name: "CPU%", Kind: view.KindPercent},
-			{Name: "Mem%", Kind: view.KindPercent},
-			{Name: "RSS", Kind: view.KindBytes},
-		},
-		Total: total,
-	}
+	t := view.Table{Columns: psColumns(), Total: total}
 	for _, r := range rows {
 		t.Add(view.Count(r.proc.Pid), view.Plain(r.name),
 			view.Number(fmt.Sprintf("%.1f", r.cpu), r.cpu),
@@ -954,6 +941,23 @@ func runPS(ctx context.Context, req plugin.Request) (view.View, error) {
 		t.Warnings = append(t.Warnings, unreadProcesses(unread, total+unread))
 	}
 	return t, nil
+}
+
+// psColumns are the process table's columns. A process is read by its name and
+// keyed by its PID, so a block drawn for a narrow terminal is headed by the
+// name, with the PID after it.
+func psColumns() []view.Column {
+	return []view.Column{
+		{Name: "PID", Kind: view.KindNumber, Role: view.RoleID},
+		{Name: "Name", Role: view.RoleTitle},
+		// Percent rather than KindUsage: a process's CPU% is per core, so
+		// 340% is four busy threads rather than a machine three times
+		// over its limit, and there is no capacity here for a percentage
+		// to be a share of.
+		{Name: "CPU%", Kind: view.KindPercent},
+		{Name: "Mem%", Kind: view.KindPercent},
+		{Name: "RSS", Kind: view.KindBytes},
+	}
 }
 
 // unreadProcesses is the one line under the process table about the ones it
