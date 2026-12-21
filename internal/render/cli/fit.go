@@ -65,6 +65,11 @@ const (
 	// minID is the least an id is cut to: both its ends and the ellipsis
 	// between them (ShapeMiddle), which is what tells one id from the next.
 	minID = 12
+	// leastSaved is the fewest cells a cut is made to save. A cut of one or two
+	// spends the ellipsis and the cells it stands for on room no other column
+	// notices, and draws a value that is not the one in the row: an eleven-cell
+	// LSN cut to ten was `16/B3…D848`, a position that never was.
+	leastSaved = 3
 	// minWrapped is the narrowest a column of text is wrapped to before the
 	// grid stops being worth drawing and the table is drawn as records.
 	//
@@ -108,7 +113,10 @@ const (
 //     its natural width, whatever the terminal: the terminal is then the one to
 //     wrap the line, or `less -S` to scroll it.
 //   - Every column has a floor, the least it is drawn at. A figure's is its
-//     whole width: a size or a time cut short is a different one.
+//     whole width: a size or a time cut short is a different one. A column
+//     that asks to be read whole takes the floor Options.Wrap gives, and is
+//     wrapped where the others are cut; one that a cut would save fewer than
+//     leastSaved cells of is not cut.
 //   - The columns a page never gives up (all but view.Table.DropOrder's and the
 //     declared ids, and never the title or the sorted column) are required. When
 //     their floors do not fit side by side, the table is records.
@@ -117,15 +125,17 @@ const (
 //     and the title half the line: an optional column never squeezes a required
 //     one. The first that does not fit stops the admission, so what is shown is
 //     always the front of one ranking, and a wider terminal never shows fewer.
-//   - What is left over goes to the title up to half the line, then to a
-//     status's reason, to an id, to the other required text, to the rest of the
-//     title, and last to the optional columns, each up to its natural width.
-//     Nothing is spread past that: a borderless grid has no right edge for a
-//     gap to show against.
+//   - What is left over goes first to a column of names or ids whose values a
+//     cut would make alike, until they are told apart. Then to the title up to
+//     half the line, to a status's reason, to an id, to the other required
+//     text, to the rest of the title, and last to the optional columns, each up
+//     to its natural width. Nothing is spread past that: a borderless grid has
+//     no right edge for a gap to show against.
 func Fit(t view.Table, o Options) Plan {
+	st := stylesFor(o)
 	t, _ = view.Redact(sanitize(t)).(view.Table)
-	t.Rows = evenRows(t)
-	return fit(t, stylesFor(o), o.Sorted.at(""))
+	t.Rows = rowsAsDrawn(t, st)
+	return fit(t, st, o.Sorted.at(""))
 }
 
 // fit is Fit for a table already cleaned, redacted and evened, under the
@@ -275,7 +285,7 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 			return done()
 		}
 	}
-	plan.Cols = place(kept, allocate(t, kept, admitted, floor, need, natural, title, st.width-spanOf(kept, floor, plan.Lead)))
+	plan.Cols = place(kept, allocate(t, kept, admitted, floor, need, natural, title, st.width-spanOf(kept, floor, plan.Lead), st))
 	return done()
 }
 
@@ -290,7 +300,21 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 // whole width, since it is the last long column a cut should reach. And last
 // the optional columns, which were let in at their floors and are owed nothing
 // past them.
-func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natural []int, title, slack int) []int {
+//
+// Ahead of all of them, where values are cut rather than wrapped, a column of
+// names or ids whose values a cut would make alike, up to the width that tells
+// them apart (apartAt): two files cut to "…/values.yaml" are one file on the
+// screen, and two deploys cut to "deploy-orbit-api-produc…canary" one deploy,
+// and the row a person acts on is the one they read. Ahead of the title's half
+// of the line too, and for an optional id as for a required name: it is the one
+// place an optional column is given room before a required one, because a
+// title cut shorter still says which row it is and an id read twice does not.
+//
+// Where the slack cannot tell a column's values apart, the column is given all
+// it can have, and two of its values still read alike. That is not refused or
+// turned into records: what is cut is the drawing, and the value a row's
+// action, its page and a copy read is the row's own, whole.
+func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natural []int, title, slack int, st styles) []int {
 	widths := make([]int, len(t.Columns))
 	copy(widths, floor)
 	grow := func(cols []int, to []int) {
@@ -323,6 +347,17 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 			text = append(text, i)
 		}
 	}
+	apart := make([]int, len(t.Columns))
+	var alike []int
+	for _, i := range kept {
+		if st.wraps(t.Columns[i]) || !names(t.Columns[i], i == title) || floor[i] >= natural[i] {
+			continue
+		}
+		if apart[i] = apartAt(t.Rows, i, t.Columns[i], floor[i], natural[i], st.ascii); apart[i] > floor[i] {
+			alike = append(alike, i)
+		}
+	}
+	grow(alike, apart)
 	grow([]int{title}, need)
 	grow(status, natural)
 	grow(ids, natural)
@@ -330,6 +365,54 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 	grow([]int{title}, natural)
 	grow(extra, natural)
 	return widths
+}
+
+// names reports whether c is a column a row is told from the others by, whose
+// values two rows sharing would be a mistake to read: the title (title), a
+// name, and an id.
+func names(c view.Column, title bool) bool {
+	return title || c.Kind == view.KindName || c.Role == view.RoleID
+}
+
+// apartAt is the least width from from to to at which no two different values
+// of column col are cut to the same text, to being a width at which none is
+// cut at all. It is found by halving, which takes a few passes over the rows
+// and not one for every cell between the two, and which leans on a wider cut
+// being no worse at telling values apart than a narrower one. Where a shape
+// breaks that (a prose cut goes back to the last whole word, so a cell more
+// can cut at the same word), what halving finds is still a width at which the
+// values are told apart, if not always the least one.
+func apartAt(rows [][]string, col int, c view.Column, from, to int, ascii bool) int {
+	seen := map[string]bool{}
+	var values []string
+	for _, row := range rows {
+		if v := row[col]; !seen[v] && !NoValue(v) {
+			seen[v] = true
+			values = append(values, v)
+		}
+	}
+	apart := func(width int) bool {
+		drawn := make(map[string]bool, len(values))
+		for _, v := range values {
+			cut := Shorten(v, width, ShapeOf(c, v), ascii)
+			if drawn[cut] {
+				return false
+			}
+			drawn[cut] = true
+		}
+		return true
+	}
+	if apart(from) {
+		return from
+	}
+	for to-from > 1 {
+		if mid := (from + to) / 2; apart(mid) {
+			to = mid
+		} else {
+			from = mid
+		}
+	}
+	return to
 }
 
 // floors is the least each column of t is drawn at in a grid.
@@ -340,19 +423,23 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 // heading either, which is never cut: a heading is how a column is found.
 //
 // The rest depends on whether values wrap inside their column or are cut to
-// one line. Wrapped, a column of text is never narrower than minWrapped, below
-// which a grid of prose is a column of syllables, nor than its widest word up
-// to maxProtectedToken, since a word broken in half is a different one: a
-// position or a WAL file name drawn over two lines reads as two values, and
-// nothing on the screen says where the break was. A status keeps the same
-// words whole and wraps its reason down to minSqueezed. Cut, the title keeps
-// minTitle, an id minID, a status its first word and the ellipsis after it,
-// and any other text minCut.
+// one line (styles.wraps): every column under Options.Wrap, and otherwise a
+// column that asks to be read whole. Wrapped, a column of text is never
+// narrower than minWrapped, below which a grid of prose is a column of
+// syllables, nor than its widest word up to maxProtectedToken, since a word
+// broken in half is a different one: a position or a WAL file name drawn over
+// two lines reads as two values, and nothing on the screen says where the
+// break was. A status keeps the same words whole and wraps its reason down to
+// minSqueezed. Cut, the title keeps minTitle, an id minID, a status its first
+// word and the ellipsis after it, and any other text minCut; and a column whose
+// floor would save fewer than leastSaved cells of its natural width is not cut
+// at all.
 func floors(t view.Table, headers []string, natural []int, st styles, title int) []int {
 	var words, verdicts []int
-	if st.wrap {
+	if slices.ContainsFunc(t.Columns, st.wraps) {
 		words = unbreakableWidths(t.Rows, headers)
-	} else {
+	}
+	if !st.wrap {
 		verdicts = verdictWidths(t.Rows, len(t.Columns))
 	}
 	ell := lipgloss.Width(st.glyphs.ellipsis)
@@ -360,12 +447,13 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 	for i, c := range t.Columns {
 		var f int
 		graded := c.Kind == view.KindStatus || c.Kind == view.KindUsage
+		wraps := st.wraps(c)
 		switch {
 		case fixedWidth(c.Kind):
 			f = natural[i]
-		case st.wrap && graded:
+		case wraps && graded:
 			f = max(minSqueezed, words[i])
-		case st.wrap:
+		case wraps:
 			f = max(minWrapped, words[i])
 		case graded:
 			f = max(minCut, verdicts[i]+ell)
@@ -377,6 +465,9 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 			f = minCut
 		}
 		out[i] = min(natural[i], max(f, lipgloss.Width(headers[i])))
+		if !wraps && natural[i]-out[i] < leastSaved {
+			out[i] = natural[i]
+		}
 	}
 	return out
 }
@@ -459,6 +550,47 @@ func evenRows(t view.Table) [][]string {
 		rows[i] = cells
 	}
 	return rows
+}
+
+// rowsAsDrawn is every row of t at one cell per column (evenRows), and each
+// cell on one line where a row is drawn on one: its lines joined by
+// glyphs.join, the mark a footer parts its parts with. A column that wraps
+// keeps its lines (styles.wraps), a role's grants one to a line of the cell.
+//
+// Joined before the table is measured and not as a cell is drawn, so that a
+// column is as wide as the text it shows: measured by its widest line, a cell
+// of three grants would be cut at what was taken for its whole width, even at
+// no width at all, where nothing is cut. A line break left in it would start a
+// line that reads as a row of its own, with no border to say it is not. Each
+// line is trimmed, and an empty one dropped, since what was its indentation or
+// a blank line between two paragraphs is a run of spaces or a mark beside
+// nothing once it is joined.
+func rowsAsDrawn(t view.Table, st styles) [][]string {
+	rows := evenRows(t)
+	for i, c := range t.Columns {
+		if st.wraps(c) {
+			continue
+		}
+		for _, row := range rows {
+			row[i] = oneLine(row[i], st.glyphs.join)
+		}
+	}
+	return rows
+}
+
+// oneLine is cell with its lines joined by join, each trimmed and the empty
+// ones left out.
+func oneLine(cell, join string) string {
+	if !strings.Contains(cell, "\n") {
+		return cell
+	}
+	var parts []string
+	for _, line := range strings.Split(cell, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			parts = append(parts, line)
+		}
+	}
+	return strings.Join(parts, join)
 }
 
 // naturalWidths is each column's width with nothing cut or wrapped: the

@@ -48,6 +48,7 @@ const (
 // (glanceTable), with the trend of each figure a line names beside it where
 // there is room (cli.Options.Trends).
 func tileBody(v view.View, inner, most int, trend map[string][]float64) string {
+	v = cutWhole(v)
 	if lines, ok := glanceTable(v, inner, most); ok {
 		return strings.Join(lines, "\n")
 	}
@@ -67,6 +68,32 @@ func tileBody(v view.View, inner, most int, trend map[string][]float64) string {
 		return ""
 	}
 	return buf.String()
+}
+
+// cutWhole is v with no column of its tables asking to be read whole
+// (view.Column.Whole): a tile is a glance, and the page it opens on is one key
+// away and draws the column whole. A row that took the lines of a role's every
+// grant in a box a few lines high would push the rows under it off the tile,
+// which is a glance at fewer rows to save a value the page already gives.
+func cutWhole(v view.View) view.View {
+	switch t := v.(type) {
+	case view.Table:
+		if !slices.ContainsFunc(t.Columns, func(c view.Column) bool { return c.Whole }) {
+			return t
+		}
+		t.Columns = slices.Clone(t.Columns)
+		for i := range t.Columns {
+			t.Columns[i].Whole = false
+		}
+		return t
+	case view.Sections:
+		t.Items = slices.Clone(t.Items)
+		for i := range t.Items {
+			t.Items[i].View = cutWhole(t.Items[i].View)
+		}
+		return t
+	}
+	return v
 }
 
 func tileRenderOptions(inner int) cli.Options {

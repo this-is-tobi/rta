@@ -310,6 +310,45 @@ func TestRolesSayTheWindowEachWillReallyGet(t *testing.T) {
 	}
 }
 
+// At eighty columns every grant of a role is on the screen, one to a line of
+// its cell, while the rest of the table is cut to its line as any table is: the
+// grants are what the role lets an agent do, and cut after the first they read
+// as a role that does less. Where the line is shorter still, where each role is
+// defined is the column given up for them, and the footer says so.
+func TestRolesAreReadWholeAtEighty(t *testing.T) {
+	configDir, _ := roleSetup(t)
+	ownRole(t, configDir, "  dev:\n    ttl: 8h\n    grants: [kv.get app/db-password, pg.query --profile staging, note.add]\n"+
+		"  review:\n    ttl: 30m\n    grants: [sys, git.log, note.list]\n")
+	v := run(t, rolesH, nil)
+	draw := func(width int) string {
+		var out bytes.Buffer
+		if err := cli.Render(&out, v, cli.Options{Format: cli.Pretty, NoColor: true, Screen: true, Width: width}); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	for _, width := range []int{50, 80} {
+		out := draw(width)
+		lines := strings.Split(out, "\n")
+		if !strings.HasPrefix(lines[0], "ROLE ") || !strings.HasPrefix(lines[1], "dev ") {
+			t.Fatalf("at %d, not a heading and a role:\n%s", width, out)
+		}
+		for _, line := range lines {
+			if len([]rune(line)) > width {
+				t.Errorf("at %d, a line runs past the width: %q", width, line)
+			}
+		}
+		for _, grant := range []string{"kv.get app/db-password", "pg.query --profile staging", "note.add", "sys", "git.log", "note.list"} {
+			if !strings.Contains(out, "  "+grant+"\n") {
+				t.Errorf("at %d, %q is not on a line of its own:\n%s", width, grant, out)
+			}
+		}
+	}
+	if out := draw(50); !strings.Contains(out, "hidden to fit: From,") {
+		t.Errorf("at 50, From is not the column given up:\n%s", out)
+	}
+}
+
 // No role defined is a sentence on a screen and a table to a parser. The
 // sentence in place of the table was what every format got: `-o json | jq
 // '.rows[]'` met a text view, and -o csv refused one and exited 2.

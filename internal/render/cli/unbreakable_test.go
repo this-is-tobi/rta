@@ -29,19 +29,46 @@ func replicationTable() view.Table {
 // A grid squeezed past what its narrowest unbreakable cell needs drew that cell
 // over two lines; the table was still "wide enough" by the text-column floor,
 // which counts cells and knows nothing of which of them cannot be broken.
-// Whatever the width, a cell with no space in it is on one line whole — as a
-// grid when there is room, and as records, which give a value the whole line,
-// when there is not.
+// Whatever the width, where values wrap a cell with no space in it is on one
+// line whole — as a grid when there is room, and as records, which give a
+// value the whole line, when there is not. Where they are cut it is on one
+// line too, and its ellipsis says where the cut was.
 func TestAnUnbreakableCellIsNeverSplit(t *testing.T) {
 	tokens := []string{"FFFFFFFF/FFFFFFFF", "16/B374D848", "16/B374D7C0", "00000001000000160000002D", "00000001000000160000002C"}
 	for _, fill := range []bool{false, true} {
 		for width := 50; width <= 200; width++ {
-			out, _ := renderWidth(t, replicationTable(), Options{Width: width, Fill: fill})
+			out, _ := renderWidth(t, replicationTable(), Options{Width: width, Fill: fill, Wrap: true})
 			for _, tok := range tokens {
 				if !strings.Contains(out, tok) {
 					t.Fatalf("fill=%v width=%d: %q was split:\n%s", fill, width, tok, out)
 				}
 			}
+		}
+	}
+}
+
+// A cut that saves a cell or two is not made. An LSN is eleven cells, and cut
+// to a floor of ten it was drawn `16/B3…D848`: one cell saved, a position that
+// never was drawn in its place, and an ellipsis that says so only to whoever
+// stops to look. Wherever the table is a row to a line, it is drawn whole.
+func TestACutThatSavesFewerThanThreeCellsIsNotMade(t *testing.T) {
+	positions := []string{"16/B374D848", "16/B374D7C0", "16/B3740000", "16/B3700000"}
+	for width := 50; width <= 200; width++ {
+		out, _ := renderWidth(t, replicationTable(), Options{Width: width, Screen: true})
+		for _, p := range positions {
+			if !strings.Contains(out, p) {
+				t.Fatalf("width %d: %q was cut:\n%s", width, p, out)
+			}
+		}
+	}
+	st := stylesFor(Options{Width: 80})
+	tbl := replicationTable()
+	headers := headingsOf(tbl)
+	natural := naturalWidths(tbl.Rows, headers)
+	got := floors(tbl, headers, natural, st, tbl.TitleColumn())
+	for i, c := range tbl.Columns {
+		if saved := natural[i] - got[i]; saved > 0 && saved < 3 {
+			t.Errorf("%s is cut to %d of its %d", c.Name, got[i], natural[i])
 		}
 	}
 }

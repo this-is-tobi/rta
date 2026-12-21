@@ -210,7 +210,7 @@ func TestWalkingDownRecordsShowsTheSelectedRecordFromItsName(t *testing.T) {
 // A record taller than the pane opens on its name, and turned under it keeps
 // the name at the top: its fields are not anonymous.
 func TestARecordTallerThanThePaneKeepsItsNameInSight(t *testing.T) {
-	m := records(t, 44, 16, 4, 8)
+	m := records(t, 44, 16, 4, 16)
 	m = send(t, m, "end")
 	name := fmt.Sprintf("▸ row-%02d", m.row)
 	lines := paneLines(m)
@@ -225,7 +225,7 @@ func TestARecordTallerThanThePaneKeepsItsNameInSight(t *testing.T) {
 	if !strings.Contains(lines[0], name) {
 		t.Errorf("turned under the last record, the pane lost its name:\n%s", strings.Join(lines, "\n"))
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "value 7 of row 03") {
+	if !strings.Contains(strings.Join(lines, "\n"), "value 15 of row 03") {
 		t.Errorf("turned under the last record, the pane does not reach its last field:\n%s", strings.Join(lines, "\n"))
 	}
 }

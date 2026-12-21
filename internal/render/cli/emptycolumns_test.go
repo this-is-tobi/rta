@@ -59,7 +59,7 @@ func TestTheEmptyColumnsAreToldApartFromTheOnesHiddenForWidth(t *testing.T) {
 	tbl := tilesTable()
 	tbl.Columns[3].Priority = 1
 	tbl.Rows[0][3] = "automatic, one of several tiles named after the environment"
-	out := onScreen(t, tbl, Options{Width: 40})
+	out := onScreen(t, tbl, Options{Width: 34})
 	if !strings.Contains(flat(out), "4 columns hidden to fit: Source, Profile (empty), Section (empty), With (empty)") {
 		t.Errorf("the hidden columns are not named, or the empty ones not marked:\n%s", out)
 	}

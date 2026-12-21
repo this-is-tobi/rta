@@ -108,8 +108,8 @@ func TestASCIIDrawsEveryShapeInASCII(t *testing.T) {
 	}
 }
 
-// multiLine is a table with a cell of two lines, which a grid parts from the
-// next row with a rule.
+// multiLine is a table with a cell of two lines, which a grid that wraps
+// parts from the next row with a rule.
 func multiLine() view.Table {
 	return view.Table{
 		Columns: []view.Column{{Name: "Key"}, {Name: "Description"}},
@@ -117,10 +117,20 @@ func multiLine() view.Table {
 	}
 }
 
+// renderWrapped is v drawn at width with values wrapped, as --no-trunc draws.
+func renderWrapped(t *testing.T, v view.View, width int, ascii bool) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := Render(&buf, v, Options{Format: Pretty, NoColor: true, ASCII: ascii, Width: width, Wrap: true}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
 // A grid has no box to draw in ASCII, and the rule between rows of several
 // lines is drawn with a dash.
 func TestAnASCIIGridIsRuledWithDashes(t *testing.T) {
-	out := renderASCII(t, multiLine(), 0)
+	out := renderWrapped(t, multiLine(), 40, true)
 	if nonASCII(out) != "" {
 		t.Errorf("an ASCII grid drew %q:\n%s", nonASCII(out), out)
 	}
@@ -160,7 +170,7 @@ func TestASCIIBarsAndBranchesAndMarkers(t *testing.T) {
 // The default rules a grid with the line it always did, so nothing changes for
 // a terminal that can draw it.
 func TestWithoutTheOptionTheDrawingIsUnchanged(t *testing.T) {
-	out := render(t, multiLine(), Pretty)
+	out := renderWrapped(t, multiLine(), 40, false)
 	if !strings.Contains(out, "\n"+strings.Repeat("─", len("KEY  DESCRIPTION"))+"\n") {
 		t.Errorf("the default rule changed:\n%s", out)
 	}

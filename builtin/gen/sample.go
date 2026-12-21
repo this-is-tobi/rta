@@ -148,9 +148,11 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	// reached for most often; --detail (or opening the tile) has the rest.
 	// It drops the command column the detail page carries: a tile is for
 	// recognising the shape you want, and the call is what you want next.
+	// The value is read whole where it is drawn as a page, as the detail
+	// page's is (recipeTable); a tile cuts it all the same.
 	t := view.Table{Columns: []view.Column{
 		{Name: "For"},
-		{Name: "Value"},
+		{Name: "Value", Whole: true},
 		{Name: "Bits", Kind: view.KindNumber},
 	}}
 	for _, r := range []recipe{
@@ -206,13 +208,17 @@ func detailedOverview(ctx context.Context, req plugin.Request) (view.View, error
 // reasoning that used to sit in a fifth column is prose in its own section.
 // Where the terminal is still too narrow, the renderer shrinks columns and
 // wraps inside the cell, which keeps every character of a value present and
-// selectable — it is only ever the line that breaks, never the value.
+// selectable: it is only ever the line that breaks, never the value. The
+// value and the command ask for it (view.Column.Whole), since the renderer
+// cuts a long value to its row's line otherwise. A command cut is a different
+// call that still runs: the base64 and the base64url rows both read
+// "gen token --encoding…" at eighty columns.
 func recipeTable(sf plugin.Surface, recipes []recipe) (view.Table, error) {
 	t := view.Table{Columns: []view.Column{
 		{Name: "For"},
-		{Name: "Value"},
+		{Name: "Value", Whole: true},
 		{Name: "Bits", Kind: view.KindNumber},
-		{Name: "Command"},
+		{Name: "Command", Whole: true},
 	}}
 	for _, r := range recipes {
 		v, bits, err := r.make()

@@ -55,7 +55,10 @@ const (
 // no word does.
 //
 // A log position (LogPosition) has the look of a path and is not one, so it is a
-// token, as any word with no slash in it is: the cut of a hash or an id.
+// token, as any word with no slash in it is: the cut of a hash or an id. So is
+// base64 (base64Like), whose alphabet has the slash in it: a generated key cut
+// as a path kept a stub of its start and what followed its last slash, and
+// `…/6XFgDVglY=` read as a file in a directory nobody had.
 func ShapeOf(c view.Column, cell string) Shape {
 	switch c.Kind {
 	case view.KindNumber, view.KindBytes, view.KindPercent, view.KindDuration, view.KindTimestamp:
@@ -76,6 +79,8 @@ func ShapeOf(c view.Column, cell string) Shape {
 	switch {
 	case word && schemeEnd(cell) >= 0:
 		return ShapeURL
+	case word && base64Like(cell):
+		return ShapeMiddle
 	case (word || c.Kind == view.KindName) && strings.Contains(cell, "/") && !LogPosition(cell):
 		return ShapePath
 	case word:
@@ -347,4 +352,14 @@ func LogPosition(s string) bool {
 		})
 	}
 	return ok && hex(high) && hex(low)
+}
+
+// base64Like reports whether word, which has no whitespace in it, reads as
+// base64 rather than as a path: it has a plus, which the standard alphabet has
+// and a path seldom does, or it ends on the padding a base64 value ends on.
+// Neither is certain, since a directory may be named c++, and a wrong guess
+// costs a cut in the middle where a path's would have kept its root: both
+// ends of the value are still kept.
+func base64Like(word string) bool {
+	return strings.Contains(word, "+") || strings.HasSuffix(word, "=")
 }

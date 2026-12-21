@@ -122,20 +122,24 @@ func TestAnOptionalColumnWithNothingInItGoesFirstAndIsNotNamed(t *testing.T) {
 	for i := range tbl.Rows {
 		tbl.Rows[i][5] = "" // ip says nothing in any row
 	}
-	wide := prettyAt(t, tbl, 160)
-	needed := 0
-	for _, line := range strings.Split(wide, "\n") {
-		needed = max(needed, len([]rune(line)))
+	gaveUp := false
+	for width := 160; width >= 20; width-- {
+		out := prettyAt(t, tbl, width)
+		if !isGrid(out) {
+			break
+		}
+		if strings.Contains(out, "ip") {
+			t.Fatalf("width %d: an empty column that cost nothing was named in the footer:\n%s", width, out)
+		}
+		if !strings.Contains(out, "QOS") || !strings.Contains(out, "NODE") {
+			gaveUp = true
+			if strings.Contains(out, "IP") {
+				t.Fatalf("width %d: a column that held something was given up before the empty one:\n%s", width, out)
+			}
+		}
 	}
-	out := prettyAt(t, tbl, needed-1)
-	if strings.Contains(out, "IP") && !strings.Contains(out, "hidden") {
-		t.Errorf("the empty column was kept while the table was squeezed:\n%s", out)
-	}
-	if strings.Contains(out, "ip") {
-		t.Errorf("an empty column that cost nothing was named in the footer:\n%s", out)
-	}
-	if !strings.Contains(out, "QOS") {
-		t.Errorf("a column that held something was given up before the empty one:\n%s", out)
+	if !gaveUp {
+		t.Fatal("no width gave a column up, so nothing was tested")
 	}
 }
 

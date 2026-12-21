@@ -248,8 +248,11 @@ func runPassword(_ context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 
+	// Read whole: a password up to the longest one allowed, cut to its row's
+	// line, still looks like a password, and copied off the screen it is a
+	// different one.
 	t := view.Table{Columns: []view.Column{
-		{Name: "Password"},
+		{Name: "Password", Whole: true},
 		{Name: "Entropy (bits)", Kind: view.KindNumber},
 	}}
 	for range count {
