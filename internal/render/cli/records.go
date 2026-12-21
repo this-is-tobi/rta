@@ -96,12 +96,23 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 		return strings.ToLower(headers[i])
 	}
 
+	// A block is marked once it is drawn, and the fields below it have several
+	// ways of ending it early (continue), so it is the next block, or the end of
+	// the loop, that says where the last one stopped.
+	block, from := -1, 0
+	endBlock := func() {
+		if block >= 0 {
+			st.rec.mark(st.section, block, from)
+		}
+	}
 	for n, row := range rows {
 		if n > 0 {
+			endBlock()
 			if _, err := fmt.Fprintln(w); err != nil {
 				return err
 			}
 		}
+		block, from = n, st.rec.line()
 		name := ""
 		if title < len(row) {
 			name = row[title]
@@ -241,6 +252,7 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 			}
 		}
 	}
+	endBlock()
 	return nil
 }
 

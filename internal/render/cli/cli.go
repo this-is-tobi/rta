@@ -188,7 +188,7 @@ type Options struct {
 	// CLI runs once.
 	//
 	// A pointer, so that Options stays comparable: a result page keys the
-	// drawing it keeps on them (tui's drawnRows), and a map in this struct is
+	// marks it keeps on them (tui's drawnMarks), and a map in this struct is
 	// a compile error there, or, behind an interface, a panic at run time.
 	Trends *Trends
 	// Notes is where the renderer reports things that must not pollute the
@@ -217,6 +217,22 @@ func writeJSON(w io.Writer, env view.Envelope) error {
 
 // Render writes v to w in the requested format.
 func Render(w io.Writer, v view.View, opts Options) error {
+	switch opts.Format {
+	case JSON, YAML, CSV, Markdown:
+		return renderData(w, v, opts)
+	}
+	// Drawn whole and then written, with whatever was drawn before a failure,
+	// as a render that wrote as it went would have left it.
+	drawn, err := Draw(v, opts)
+	if _, werr := io.WriteString(profiled(w, opts), drawn.Text); err == nil {
+		err = werr
+	}
+	return err
+}
+
+// renderData writes v in one of the formats a program reads, none of which is
+// drawn to a width.
+func renderData(w io.Writer, v view.View, opts Options) error {
 	// json is the one byte-exact channel; see sanitize.
 	if opts.Format != JSON {
 		v = sanitize(v)
@@ -242,10 +258,8 @@ func Render(w io.Writer, v view.View, opts Options) error {
 		return err
 	case CSV:
 		return renderCSV(w, v, opts)
-	case Markdown:
-		return renderMarkdown(w, v)
 	default:
-		return renderPretty(profiled(w, opts), v, opts)
+		return renderMarkdown(w, v)
 	}
 }
 
@@ -526,6 +540,18 @@ func csvUnit(t view.Table, col int) string {
 	return ""
 }
 
+// within is the styles for drawing a section of a page, keyed key, under opts:
+// the page's recorder, and the section the tables in it are marked as.
+func (st styles) within(opts Options, key string) styles {
+	in := stylesFor(opts)
+	in.rec = st.rec
+	in.section = key
+	if st.section != "" {
+		in.section = st.section + "/" + key
+	}
+	return in
+}
+
 // stylesFor is the styles one pretty render draws with under opts.
 func stylesFor(opts Options) styles {
 	st := newStyles(opts.NoColor)
@@ -545,8 +571,9 @@ func stylesFor(opts Options) styles {
 	return st
 }
 
-func renderPretty(w io.Writer, v view.View, opts Options) error {
-	st := stylesFor(opts)
+// renderPretty draws v with st, which is opts as stylesFor makes it and the
+// recorder and section a drawing carries down to its tables (Draw).
+func renderPretty(w io.Writer, v view.View, opts Options, st styles) error {
 	v = view.Redact(v)
 	var err error
 	switch t := v.(type) {
@@ -694,7 +721,7 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 				inner.Highlight.Section = ""
 			}
 		}
-		if err := renderPretty(w, item.View, inner); err != nil {
+		if err := renderPretty(w, item.View, inner, st.within(inner, item.Key())); err != nil {
 			return err
 		}
 	}
@@ -1487,6 +1514,11 @@ type styles struct {
 	wide   bool   // see Options.Wide
 	cursor bool   // see Options.Cursor
 	hint   string // see Options.HiddenHint
+	// rec and section are what a table says where it is by (Draw): the writer
+	// that counts lines, nil where nobody asked, and the key of the section the
+	// table is drawn in, "" for a table that is the whole view.
+	rec     *recorder
+	section string
 	// wrap says a value wider than its column wraps inside it, and does not
 	// cut it to one line (cellLines).
 	wrap      bool
