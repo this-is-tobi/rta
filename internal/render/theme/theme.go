@@ -186,6 +186,22 @@ func rebuildStyles() {
 	HintBadge = lipgloss.NewStyle().Foreground(Ink).Background(Warn).Bold(true).Padding(0, 1)
 }
 
+// Series is the colour of a chart's i-th series: the identity, the accent,
+// the label and the muted grey, in that order, the colours of the palette that
+// are drawn as text and say no state (faint is the chrome a line would vanish
+// into, and inverse and ink are a badge's). good, warn and bad would grade the
+// series they drew, and a red line reads as the one that is failing, not as
+// the third. A chart of more series than four starts again at the first, as
+// the lines the renderer draws them with do, so the fifth is the first's twin
+// and the legend's order tells them apart.
+//
+// Computed on each call, from whatever the palette holds then, for the reason
+// rebuildStyles gives: an override has to reach a chart drawn after it.
+func Series(i int) lipgloss.Style {
+	colors := []color.Color{Primary, Accent, Label, Muted}
+	return lipgloss.NewStyle().Foreground(colors[i%len(colors)])
+}
+
 // Plain is the zero style, used to switch styling off wholesale.
 var Plain = lipgloss.NewStyle()
 

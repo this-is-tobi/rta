@@ -2,6 +2,7 @@ package cli
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/guptarohit/asciigraph"
@@ -62,8 +63,8 @@ type glyphs struct {
 	border lipgloss.Border
 	// rule is the heading band a section draws to the width of the terminal.
 	rule string
-	// join separates the parts of a footer and a chart's legend; dash a message
-	// from the hint that follows it.
+	// join separates the parts of a footer; dash a message from the hint that
+	// follows it.
 	join, dash string
 	// branch, last, trunk and gap are a tree's connectors, each four cells.
 	branch, last, trunk, gap string
@@ -77,18 +78,27 @@ type glyphs struct {
 	levels []string
 	// marker points at the selected record, and is as wide as its absence.
 	marker string
+	// ellipsis ends a name cut to fit, as a line chart's legend cuts one.
+	ellipsis string
 	// ascending and descending follow the heading of the column a table is
 	// sorted by (Options.Sorted).
 	ascending, descending string
 	// bullet heads an item of a markdown list, and quote the lines of a quoted
 	// block, as a note's body draws them (prettyMarkdown).
 	bullet, quote string
-	// plot is what a line chart's series are drawn with, and axis the ticks
-	// down its left edge, which asciigraph draws with characters of its own
-	// that no option reaches: the plain one when axis is ASCII (see
-	// asciiAxis).
-	plot asciigraph.CharSet
-	axis *strings.Replacer
+	// plots are what a line chart's series are drawn with, one set a series
+	// and the first again after the last, and axis the ticks down its left
+	// edge, which asciigraph draws with characters of its own that no option
+	// reaches: the plain one when axis is ASCII.
+	//
+	// A set a series, and no two sets sharing a character, because the line
+	// is what tells two series apart where there is no colour (NO_COLOR, a
+	// pipe, --no-color) and is how the colour finds its series where there is
+	// (seriesRunes): a light line, a double one, a heavy one and a dashed one,
+	// which read as four in any font that draws the box at all. ASCII has no
+	// second line, so its sets past the first are a character a series.
+	plots []asciigraph.CharSet
+	axis  *strings.Replacer
 }
 
 var unicodeGlyphs = glyphs{
@@ -101,9 +111,15 @@ var unicodeGlyphs = glyphs{
 	eighths:   []string{"▏", "▎", "▍", "▌", "▋", "▊", "▉"},
 	levels:    []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"},
 	marker:    "▸ ",
+	ellipsis:  "…",
 	ascending: "↑", descending: "↓",
 	bullet: "•", quote: "│ ",
-	plot: asciigraph.DefaultCharSet,
+	plots: []asciigraph.CharSet{
+		asciigraph.DefaultCharSet,
+		{Horizontal: "═", VerticalLine: "║", ArcDownRight: "╔", ArcDownLeft: "╗", ArcUpRight: "╚", ArcUpLeft: "╝", EndCap: "═", StartCap: "═"},
+		{Horizontal: "━", VerticalLine: "┃", ArcDownRight: "┏", ArcDownLeft: "┓", ArcUpRight: "┗", ArcUpLeft: "┛", EndCap: "╸", StartCap: "╺"},
+		{Horizontal: "┄", VerticalLine: "┆", ArcDownRight: "┌", ArcDownLeft: "┐", ArcUpRight: "└", ArcUpLeft: "┘", EndCap: "┄", StartCap: "┄"},
+	},
 }
 
 var asciiGlyphs = glyphs{
@@ -114,28 +130,44 @@ var asciiGlyphs = glyphs{
 	branch: "|-- ", last: "`-- ", trunk: "|   ", gap: "    ",
 	full: "#", empty: ".",
 	marker:    "> ",
+	ellipsis:  "...",
 	ascending: "^", descending: "v",
 	bullet: "*", quote: "| ",
-	plot: asciigraph.CharSet{
-		Horizontal: "-", VerticalLine: "|",
-		ArcDownRight: "+", ArcDownLeft: "+", ArcUpRight: "+", ArcUpLeft: "+",
-		EndCap: "-", StartCap: "-", UpRight: "+", DownHorizontal: "+",
+	plots: []asciigraph.CharSet{
+		{
+			Horizontal: "-", VerticalLine: "|",
+			ArcDownRight: "+", ArcDownLeft: "+", ArcUpRight: "+", ArcUpLeft: "+",
+			EndCap: "-", StartCap: "-", UpRight: "+", DownHorizontal: "+",
+		},
+		asciiPlot("*"), asciiPlot("o"), asciiPlot("x"),
 	},
 	axis: strings.NewReplacer("┤", "|", "┼", "+"),
 }
 
-// asciiAxis is a line chart with the two axis characters asciigraph hard-codes
-// swapped for plain ones, on every line but the caption: that one is the
-// capability's series names, which are never rewritten.
-func (g glyphs) asciiAxis(plot string) string {
-	if g.axis == nil {
-		return plot
+// asciiPlot is a series drawn in one character, its runs and its turns alike.
+func asciiPlot(c string) asciigraph.CharSet {
+	return asciigraph.CharSet{
+		Horizontal: c, VerticalLine: c, ArcDownRight: c, ArcDownLeft: c, ArcUpRight: c, ArcUpLeft: c,
+		EndCap: c, StartCap: c, UpRight: "+", DownHorizontal: "+",
 	}
-	lines := strings.Split(plot, "\n")
-	for i := range lines[:max(len(lines)-1, 0)] {
-		lines[i] = g.axis.Replace(lines[i])
+}
+
+// plotOf is the set series i of a line chart is drawn with.
+func (g glyphs) plotOf(i int) asciigraph.CharSet { return g.plots[i%len(g.plots)] }
+
+// seriesRunes says which set each character a series is drawn with belongs
+// to, which is how a line of plot is coloured after asciigraph has drawn it:
+// its own colours are the 256 of an old terminal, and the theme's are not
+// among them.
+func (g glyphs) seriesRunes() map[rune]int {
+	owner := map[rune]int{}
+	for i, set := range g.plots {
+		for _, s := range []string{set.Horizontal, set.VerticalLine, set.ArcDownRight, set.ArcDownLeft, set.ArcUpRight, set.ArcUpLeft, set.EndCap, set.StartCap} {
+			r, _ := utf8.DecodeRuneInString(s)
+			owner[r] = i
+		}
 	}
-	return strings.Join(lines, "\n")
+	return owner
 }
 
 func glyphsFor(ascii bool) glyphs {

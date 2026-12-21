@@ -18,7 +18,6 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/goccy/go-yaml"
-	"github.com/guptarohit/asciigraph"
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -116,7 +115,8 @@ type Options struct {
 	// (the terminal wraps). TUI panes always set it.
 	Width int
 	// Fill turns Width from a ceiling into a target: a table narrower than
-	// the space it was given grows to use it.
+	// the space it was given grows to use it, and a line chart's points are
+	// spread across all of it.
 	//
 	// It is a host's decision, not a table's. A command writing to a pipe or
 	// a scrollback wants its natural width — a four-column table stretched
@@ -125,6 +125,17 @@ type Options struct {
 	// whatever the content does, so a table floating at half its width is
 	// just wasted room, and it is exactly the room a task title needs.
 	Fill bool
+	// Height, when > 0, is how many lines the host shows an answer in at
+	// once, and a line chart is drawn to fill them, the legend and the
+	// warnings under it included. The chart had eight rows of scale whatever
+	// it was drawn in, which was a third of a tall pane with every series
+	// squeezed into it and the rest of the pane empty.
+	//
+	// 0, which is what a command writing to a terminal passes, keeps the eight:
+	// its output is read in the scrollback, where a chart the height of the
+	// window pushes the command that drew it off the top. A page of sections
+	// passes 0 to the views in it, whose lines are the page's and not theirs.
+	Height int
 	// Highlight accents the row it marks. Interactive hosts use it for row
 	// selection; the zero mark renders tables uniformly.
 	Highlight RowMark
@@ -495,6 +506,7 @@ func renderPretty(w io.Writer, v view.View, opts Options) error {
 	st := newStyles(opts.NoColor)
 	st.width = opts.Width
 	st.fill = opts.Fill
+	st.height = opts.Height
 	st.screen = opts.Screen
 	st.glyphs = glyphsFor(opts.ASCII)
 	v = view.Redact(v)
@@ -634,6 +646,7 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		// nothing pointed at.
 		inner := opts
 		inner.Sorted, inner.Highlight = SortMark{}, RowMark{}
+		inner.Height = 0
 		if _, isTable := item.View.(view.Table); isTable && !marked[item.Key()] {
 			marked[item.Key()] = true
 			if inner.Sorted = opts.Sorted.at(item.Key()); inner.Sorted.Column != "" {
@@ -1540,7 +1553,8 @@ func prettyTree(w io.Writer, t view.Tree, st styles) error {
 	return nil
 }
 
-// chartWidth/chartHeight bound drawn charts; content stays scannable.
+// chartWidth/chartHeight bound a line chart whose host does not size it (a
+// pane does: Options.Fill and Options.Height); barWidth is a bar's.
 const (
 	chartWidth  = 64
 	chartHeight = 8
@@ -1567,44 +1581,6 @@ func prettyChart(w io.Writer, c view.Chart, st styles) error {
 	default:
 		return prettyLines(w, c, st)
 	}
-}
-
-// prettyLines draws line series with asciigraph; the legend carries names.
-func prettyLines(w io.Writer, c view.Chart, st styles) error {
-	data := make([][]float64, 0, len(c.Series))
-	names := make([]string, 0, len(c.Series))
-	for _, s := range c.Series {
-		if len(s.Points) == 0 {
-			continue
-		}
-		data = append(data, s.Points)
-		names = append(names, s.Name)
-	}
-	if len(data) == 0 {
-		_, err := fmt.Fprintln(w, st.muted.Render("(no data)"))
-		return err
-	}
-	caption := strings.Join(names, st.glyphs.join)
-	if c.Unit != "" {
-		caption += " (" + c.Unit + ")"
-	}
-	opts := []asciigraph.Option{
-		asciigraph.Height(chartHeight),
-		// ~9 cells of asciigraph axis labels on the left.
-		asciigraph.Width(plotWidth(st, chartWidth, 9)),
-		asciigraph.Caption(caption),
-		asciigraph.SeriesChars(slices.Repeat([]asciigraph.CharSet{st.glyphs.plot}, len(data))...),
-	}
-	// A declared scale is a promise the chart is comparable to the next one
-	// drawn of the same metric. The line path used to ignore it and autoscale,
-	// so a run where every value sat between 40% and 42% drew the same
-	// full-height sawtooth as one that swung from 0 to 100.
-	if c.Max > 0 {
-		opts = append(opts, asciigraph.LowerBound(0), asciigraph.UpperBound(c.Max))
-	}
-	plot := st.glyphs.asciiAxis(asciigraph.PlotMany(data, opts...))
-	_, err := fmt.Fprintln(w, plot)
-	return err
 }
 
 // prettyBars draws one horizontal bar per series (first point is the value).
@@ -1638,7 +1614,7 @@ func prettyBars(w io.Writer, c view.Chart, st styles) error {
 		bar := st.key.Render(strings.Repeat(st.glyphs.full, filled)) +
 			st.faint.Render(strings.Repeat(st.glyphs.empty, width-filled))
 		label := pad(s.Name, nameWidth)
-		value := fmt.Sprintf("%.1f%s", v, c.Unit)
+		value := withUnit(strconv.FormatFloat(v, 'f', 1, 64), c.Unit)
 		if _, err := fmt.Fprintf(w, "%s  %s  %s\n", st.muted.Render(label), bar, value); err != nil {
 			return err
 		}
@@ -1940,6 +1916,7 @@ type styles struct {
 	color     bool
 	width     int  // 0 = natural
 	fill      bool // width is a target, not a ceiling
+	height    int  // see Options.Height
 	screen    bool // see Options.Screen
 	glyphs    glyphs
 	key       lipgloss.Style
@@ -1973,4 +1950,13 @@ func newStyles(noColor bool) styles {
 		errBadge:  theme.ErrBadge,
 		hintBadge: theme.HintBadge,
 	}
+}
+
+// series is the colour a chart's i-th series is drawn in, and none without
+// colour, where the line it is drawn with tells it apart (glyphs.plots).
+func (st styles) series(i int) lipgloss.Style {
+	if !st.color {
+		return theme.Plain
+	}
+	return theme.Series(i)
 }
