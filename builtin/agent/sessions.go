@@ -987,12 +987,13 @@ func orDash(s string) string {
 // cliRows are the overview's rows about the AI CLIs' own hooks: what asks for
 // something — a session that reached outward after it took in untrusted input
 // and touched a secret, one that ran with its permission checks off, hooks
-// that are not what this rta wrote — and the activity, each only when it has
-// something to say; under detail the activity row also when it has not, to
-// say how to start the record.
+// that are not what this rta wrote — the activity, and what the rules told the
+// person of, each only when it has something to say; under detail the
+// activity row also when it has not, to say how to start the record.
 type cliRows struct {
 	warns    []activityRow
 	activity *activityRow
+	told     *activityRow
 	numbers  map[string]float64
 }
 
@@ -1082,6 +1083,9 @@ func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *ver
 		}
 		out.activity = &activityRow{Pair: view.Pair{Key: "in your CLIs", Value: value, Figure: "cli_calls_hour"}}
 		out.numbers = map[string]float64{"cli_calls_hour": float64(callsHour)}
+		if row, ok := toldRow(sf, tile, today, projects, midnight, now); ok {
+			out.told = &row
+		}
 	case detail:
 		value := "no session today"
 		if ext, err := activity.Measure(dir); err == nil && ext.Files == 0 {
@@ -1178,6 +1182,59 @@ func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projec
 	}
 	found.Warn(strings.Join(verdicts, ", and "))
 	return activityRow{Pair: view.Pair{Key: "rule of two", Value: value}}, true
+}
+
+// toldRow is the overview's row on what the rules told the person of before a
+// call today: each rule's count, and the sessions the calls were in. Where the
+// CLI shows nothing a hook says before a call — Copilot CLI, Antigravity — it
+// is the first place the person hears of one. It asks nothing of them, since
+// the call was theirs to stop in their CLI or has run, so it never turns the
+// status to warn. The rule of two has its own row, and the nudge was said to
+// the agent, about rta's tools; a call before midnight is yesterday's, though
+// its session runs on.
+func toldRow(sf plugin.Surface, tile bool, today []activity.Session, projects projectNames, midnight, now time.Time) (activityRow, bool) {
+	by := map[string]int{}
+	var names, ids []string
+	for _, s := range today {
+		told := false
+		for _, e := range s.Timeline {
+			if e.Event != activity.EventCall || e.At.Before(midnight) {
+				continue
+			}
+			for _, rule := range e.ToldBy() {
+				if rule == config.RuleOfTwo || rule == config.RuleNudge {
+					continue
+				}
+				by[rule]++
+				told = true
+			}
+		}
+		if told {
+			names, ids = append(names, sessionName(s, projects, tile, now)), append(ids, short(s.ID))
+		}
+	}
+	if len(by) == 0 {
+		return activityRow{}, false
+	}
+	if tile {
+		return activityRow{Pair: view.Pair{Key: "told", Value: toldByRule(by)}}, true
+	}
+	// One session is named, with what shows its calls. Several are counted:
+	// the row asks nothing of the person, and six names of one CLI in one
+	// project say less than their count.
+	value := toldByRule(by) + " today"
+	switch {
+	case len(names) == 1 && sf == plugin.SurfaceTUI:
+		value += " — " + names[0] + " — press s, then enter on it"
+	case len(names) == 1:
+		value += " — " + names[0] + " — `" +
+			sf.Call("agent.session.show", plugin.Arg{Name: "session", Value: ids[0], Positional: true}) + "` shows its calls"
+	case sf == plugin.SurfaceTUI:
+		value += ", in " + format.CountOf(len(names), "session") + " — press s for them"
+	default:
+		value += ", in " + format.CountOf(len(names), "session") + " — `" + sf.Call("agent.session.list") + "` lists them"
+	}
+	return activityRow{Pair: view.Pair{Key: "told", Value: value}}, true
 }
 
 // sessionsWho is n sessions as the subject of a sentence: "a session", "2
