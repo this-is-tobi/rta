@@ -3,6 +3,7 @@ package hook
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/this-is-tobi/rta/internal/activity"
 )
@@ -10,6 +11,15 @@ import (
 // RTAServer is the name `rta mcp install` registers rta under in every CLI,
 // which is how a CLI's report names a call to it.
 const RTAServer = "rta"
+
+// CallsRTA is a call to rta's own server, as its CLI names it: by the server
+// rta registers itself under. A server registered under another name is
+// known to be rta only by rta's record, which the session pages read and a
+// hook, answering before the call, cannot.
+func CallsRTA(kind, subject string) bool {
+	server, _, _ := strings.Cut(subject, "/")
+	return kind == activity.KindMCP && server == RTAServer
+}
 
 // JudgeCall is what a call reached for, as the session pages and the hooks
 // both judge it, so that the rule a hook asks about is the one the page

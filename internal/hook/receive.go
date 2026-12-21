@@ -211,7 +211,7 @@ func answerCall(c CLI, dir string, e activity.Event, home string, until time.Tim
 			rebuildState(s, dir, e.CLI, e.Session, home, e.At)
 		}
 		readRules(s)
-		a := decideRuleOfTwo(*s, JudgeCall(e.Kind, e.Subject, PlaceOf(e.Cwd, home), rtasCall(e), false))
+		a := decideRuleOfTwo(*s, JudgeCall(e.Kind, e.Subject, PlaceOf(e.Cwd, home), CallsRTA(e.Kind, e.Subject), false))
 		if a.Kind == "" {
 			return nil
 		}
@@ -245,11 +245,11 @@ func observeResult(dir string, e activity.Event, home string, until time.Time) {
 			return nil
 		}
 		revealed := false
-		if rtasCall(e) {
+		if CallsRTA(e.Kind, e.Subject) {
 			rows, _ := agentlog.RevealedBetween(e.At.Add(-revealLead), e.At.Add(revealLag))
 			revealed = revealFor(rows, map[int]bool{}, mcpTool(e.Subject), e.At)
 		}
-		s.Observe(e, JudgeCall(e.Kind, e.Subject, PlaceOf(e.Cwd, home), rtasCall(e), revealed))
+		s.Observe(e, JudgeCall(e.Kind, e.Subject, PlaceOf(e.Cwd, home), CallsRTA(e.Kind, e.Subject), revealed))
 		return nil
 	})
 }
@@ -263,7 +263,7 @@ func rebuildState(s *State, dir, cli, session, home string, now time.Time) {
 	var rows []agentlog.Brief
 	var first, last time.Time
 	for _, e := range events {
-		if e.CLI == cli && e.Session == session && e.Event == activity.EventResult && rtasCall(e) {
+		if e.CLI == cli && e.Session == session && e.Event == activity.EventResult && CallsRTA(e.Kind, e.Subject) {
 			if first.IsZero() {
 				first = e.At
 			}
@@ -286,8 +286,8 @@ func rebuildState(s *State, dir, cli, session, home string, now time.Time) {
 				p = PlaceOf(e.Cwd, home)
 				places[e.Cwd] = p
 			}
-			revealed := rtasCall(e) && revealFor(rows, used, mcpTool(e.Subject), e.At)
-			s.Observe(e, JudgeCall(e.Kind, e.Subject, p, rtasCall(e), revealed))
+			revealed := CallsRTA(e.Kind, e.Subject) && revealFor(rows, used, mcpTool(e.Subject), e.At)
+			s.Observe(e, JudgeCall(e.Kind, e.Subject, p, CallsRTA(e.Kind, e.Subject), revealed))
 		case activity.EventAsk:
 			if s.Asked == nil {
 				s.Asked = map[string]Leg{}
@@ -315,12 +315,6 @@ func readRules(s *State) {
 // PlaceOf is where a call in cwd ran, which its paths are read against.
 func PlaceOf(cwd, home string) Place {
 	return Place{Cwd: cwd, Project: ProjectRoot(cwd), Home: home, Temp: TempDirs()}
-}
-
-// rtasCall is a call to rta's own server.
-func rtasCall(e activity.Event) bool {
-	server, _, _ := strings.Cut(e.Subject, "/")
-	return e.Kind == activity.KindMCP && server == RTAServer
 }
 
 // mcpTool is the tool of an MCP call's server/tool subject.

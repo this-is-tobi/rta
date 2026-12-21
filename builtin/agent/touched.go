@@ -100,8 +100,7 @@ func touchedBy(s activity.Session, part rtaPart, p hook.Place) touched {
 // reachOf is what the i-th entry of a session, a call, touched: a call is
 // rta's when its record matched it, or when the CLI named rta's server.
 func reachOf(i int, e activity.Entry, part rtaPart, p hook.Place) hook.Reach {
-	server, _, _ := strings.Cut(e.Subject, "/")
-	rtas := part.Entries[i] || server == hook.RTAServer
+	rtas := part.Entries[i] || hook.CallsRTA(e.Kind, e.Subject)
 	return hook.JudgeCall(e.Kind, e.Subject, p, rtas, rtas && part.Rows[i].Revealed)
 }
 
