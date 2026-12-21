@@ -123,6 +123,20 @@ enum ColumnKind {
   COLUMN_KIND_NAME = 8;
 }
 
+// ColumnRole is what a column is to its row, where ColumnKind is what it holds.
+enum ColumnRole {
+  // No role, and every table written before the field existed: the first column
+  // names the row, as it always did.
+  COLUMN_ROLE_UNSPECIFIED = 0;
+  // The column a row is read by. A host fitting a width never gives it up and
+  // cuts it last among the long columns, and a row drawn as a block is headed
+  // by it. At most one column of a table carries it.
+  COLUMN_ROLE_TITLE = 1;
+  // What a program keys a row on: a number, a hash, a ULID. A host draws it
+  // muted and shortens it in the middle, and it never heads a block.
+  COLUMN_ROLE_ID = 2;
+}
+
 message Column {
   string name = 1;
   ColumnKind kind = 2;
@@ -132,6 +146,11 @@ message Column {
   // screen and never a filter: JSON, YAML, CSV, Markdown and MCP carry every
   // column. A host that predates the field ignores it and draws as it always did.
   uint32 priority = 3;
+  // What this column is to its row. A hint for drawing and never a filter, like
+  // priority: every encoding carries every column and none carries the role. A
+  // host that predates the field ignores it and names the row by its first
+  // column, and a host that does not know a value reads it as unspecified.
+  ColumnRole role = 4;
 }
 
 // Cursor carries contract-level pagination state.

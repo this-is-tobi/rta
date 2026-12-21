@@ -1268,6 +1268,70 @@ func TestANegativeColumnPriorityIsAConformanceFailure(t *testing.T) {
 	}
 }
 
+func roleTable(cols ...view.Column) func(context.Context, plugin.Request) (view.View, error) {
+	row := make([]string, len(cols))
+	return func(context.Context, plugin.Request) (view.View, error) {
+		return view.Table{Columns: cols, Total: 1, Rows: [][]string{row}}, nil
+	}
+}
+
+func viewRulesOver(t *testing.T, run func(context.Context, plugin.Request) (view.View, error)) *recorder {
+	t.Helper()
+	c := ok()
+	c.Run = run
+	rec := &recorder{}
+	p := plugin.Plugin{Name: "demo", Capabilities: []plugin.Capability{c}}
+	checkViews(rec, drive(rec, p, noConfig(), t.TempDir(), nil), noConfig())
+	return rec
+}
+
+// A row has one name. Two titles leave a renderer choosing between them, and
+// it would choose the first: the plugin meant something that cannot be drawn.
+func TestASecondTitleColumnIsAConformanceFailure(t *testing.T) {
+	rec := viewRulesOver(t, roleTable(
+		view.Column{Name: "a", Role: view.RoleTitle}, view.Column{Name: "b"}, view.Column{Name: "c", Role: view.RoleTitle}))
+	if !strings.Contains(rec.errText(), `column "c" is a second title`) {
+		t.Errorf("two titles passed: %q", rec.errText())
+	}
+	one := viewRulesOver(t, roleTable(view.Column{Name: "id", Role: view.RoleID}, view.Column{Name: "b", Role: view.RoleTitle}))
+	if len(one.errs) != 0 {
+		t.Errorf("an id and a title failed: %s", one.errText())
+	}
+}
+
+// The wire carries the roles it has a name for and sends the rest as none, so
+// a plugin that wrote another meant something the host will not do.
+func TestARoleOutsideTheSetIsAConformanceFailure(t *testing.T) {
+	rec := viewRulesOver(t, roleTable(view.Column{Name: "a"}, view.Column{Name: "b", Role: view.ColumnRole("headline")}))
+	if !strings.Contains(rec.errText(), `column "b" has role "headline"`) {
+		t.Errorf("a role outside the set passed: %q", rec.errText())
+	}
+}
+
+// A title is the one column a renderer never gives up, so a priority on it is a
+// hint the host cannot follow. A note and not an error, as a priority on the
+// first column always was: the table still draws, and says what it can.
+func TestAPriorityOnTheTitleIsNotedAndNotAnError(t *testing.T) {
+	declared := viewRulesOver(t, roleTable(
+		view.Column{Name: "when"}, view.Column{Name: "what", Role: view.RoleTitle, Priority: 3}))
+	if !strings.Contains(declared.logText(), `title "what"`) || !strings.Contains(declared.logText(), "a title is never given up") {
+		t.Errorf("a priority on a declared title was not noted: %q", declared.logText())
+	}
+	if len(declared.errs) != 0 {
+		t.Errorf("a priority on a title was made an error: %s", declared.errText())
+	}
+
+	inferred := viewRulesOver(t, roleTable(view.Column{Name: "id", Role: view.RoleID}, view.Column{Name: "note", Priority: 2}))
+	if !strings.Contains(inferred.logText(), `title column "note"`) {
+		t.Errorf("a priority on the title column that nothing declared was not noted: %q", inferred.logText())
+	}
+
+	elsewhere := viewRulesOver(t, roleTable(view.Column{Name: "when", Priority: 2}, view.Column{Name: "what", Role: view.RoleTitle}))
+	if strings.Contains(elsewhere.logText(), "not honoured") || len(elsewhere.errs) != 0 {
+		t.Errorf("a priority on a column that is not the title was noted: %q %q", elsewhere.logText(), elsewhere.errText())
+	}
+}
+
 // A NoPreview capability is not run unasked, and that costs it every rule a
 // run holds: an overview page is where most sections, actions and warnings
 // are, and none of them was read. Preview runs one, for a test that points its

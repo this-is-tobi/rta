@@ -27,6 +27,19 @@ var columnKinds = []struct {
 	{view.KindName, rtav1.ColumnKind_COLUMN_KIND_NAME},
 }
 
+// columnRoles is the ColumnRole mapping, in one place and in both directions
+// for the reason columnKinds is. A role the decoder does not know becomes none:
+// a host reading a newer plugin should draw the column as it draws any other,
+// and no role is what the first column naming the row already means.
+var columnRoles = []struct {
+	go_ view.ColumnRole
+	pb  rtav1.ColumnRole
+}{
+	{view.RoleNone, rtav1.ColumnRole_COLUMN_ROLE_UNSPECIFIED},
+	{view.RoleTitle, rtav1.ColumnRole_COLUMN_ROLE_TITLE},
+	{view.RoleID, rtav1.ColumnRole_COLUMN_ROLE_ID},
+}
+
 // rowsToProto is t's rows, each with its values beside its cells where it has
 // any.
 func rowsToProto(t view.Table) []*rtav1.Row {
@@ -154,6 +167,24 @@ func columnKindFromProto(k rtav1.ColumnKind) view.ColumnKind {
 	return view.KindText
 }
 
+func columnRoleToProto(r view.ColumnRole) rtav1.ColumnRole {
+	for _, m := range columnRoles {
+		if m.go_ == r {
+			return m.pb
+		}
+	}
+	return rtav1.ColumnRole_COLUMN_ROLE_UNSPECIFIED
+}
+
+func columnRoleFromProto(r rtav1.ColumnRole) view.ColumnRole {
+	for _, m := range columnRoles {
+		if m.pb == r {
+			return m.go_
+		}
+	}
+	return view.RoleNone
+}
+
 var chartKinds = []struct {
 	go_ view.ChartKind
 	pb  rtav1.ChartKind
@@ -243,7 +274,7 @@ func ViewToProto(v view.View) *rtav1.View {
 	case view.Table:
 		tbl := &rtav1.Table{
 			Columns: mapSlice(t.Columns, func(c view.Column) *rtav1.Column {
-				return &rtav1.Column{Name: c.Name, Kind: columnKindToProto(c.Kind), Priority: uint32Of(c.Priority)}
+				return &rtav1.Column{Name: c.Name, Kind: columnKindToProto(c.Kind), Priority: uint32Of(c.Priority), Role: columnRoleToProto(c.Role)}
 			}),
 			Rows:     rowsToProto(t),
 			Total:    int32Of(t.Total),
@@ -315,7 +346,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 	case *rtav1.View_Table:
 		t := view.Table{
 			Columns: mapSlice(k.Table.GetColumns(), func(c *rtav1.Column) view.Column {
-				return view.Column{Name: c.GetName(), Kind: columnKindFromProto(c.GetKind()), Priority: int(c.GetPriority())}
+				return view.Column{Name: c.GetName(), Kind: columnKindFromProto(c.GetKind()), Priority: int(c.GetPriority()), Role: columnRoleFromProto(c.GetRole())}
 			}),
 			Rows: mapSlice(k.Table.GetRows(), func(r *rtav1.Row) []string {
 				return r.GetCells()
