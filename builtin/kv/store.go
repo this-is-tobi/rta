@@ -957,6 +957,10 @@ func NoStoreReason(sf plugin.Surface, entries []string) string {
 // agent's reach over the store is bounded by grants alone — and if key
 // material is sitting in a file rather than in the environment, by nothing at
 // all once the agent can read files.
+//
+// The TUI asks it for the person at the keyboard: a kv read whose store opens
+// this way runs on enter, as the CLI's does, rather than opening on a
+// passphrase box nothing needs.
 func Unlockable() (bool, string) {
 	if !fileExists(storePath()) {
 		return false, "no store"

@@ -28,7 +28,10 @@ import (
 // session, the environment switched on — and when nothing has, the run does not
 // fail softly: it comes back as a refusal, on a screen the person then has to
 // leave to find the form that would have asked. So the form stays for a read
-// with an unanswered secret box, which is the kv unlock as it has always been.
+// with an unanswered secret box, which is the kv unlock as it has always been —
+// for a store that needs it. A store that opens from what this process already
+// holds has answered its own box, and asking for it anyway was a form to submit
+// empty before the run that `rta kv list` makes at once (storeOpensUnasked).
 
 // quickRun reports whether enter runs c at once, and with which values: the
 // ones the store session answers, and nothing else — every other input takes
@@ -83,10 +86,14 @@ func readsOnlyAcrossAServer(c plugin.Capability, f plugin.Field, given map[strin
 }
 
 // answered reports whether a secret input already has its value without
-// anyone typing it: given in base (the store session), or filled by the
-// environment that is switched on and still in force.
+// anyone typing it: given in base (the store session), not needed by a store
+// that opens without it, or filled by the environment that is switched on and
+// still in force.
 func (m Model) answered(c plugin.Capability, f plugin.Field, base map[string]any) bool {
 	if _, given := base[f.Name]; given {
+		return true
+	}
+	if storeOpensUnasked(c, f) {
 		return true
 	}
 	if bound := m.currentBind(); bound != nil {
