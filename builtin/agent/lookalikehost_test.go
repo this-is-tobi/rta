@@ -42,8 +42,10 @@ func TestACallOnALookalikeHostIsQueuedShownAndAskedWithTheNameItResolvesAs(t *te
 	if got := table.Rows[0][record]; got != host+note {
 		t.Errorf("agent pending shows the record as %q, want %q", got, host+note)
 	}
-	if got := table.Rows[0][wouldDo]; got != "url="+host+note {
-		t.Errorf("agent pending shows what it would do as %q, want %q", got, "url="+host+note)
+	// No preview, so nothing under Would Do: the arguments are the page's, where
+	// the lookalike is checked below.
+	if got := table.Rows[0][wouldDo]; got != "" {
+		t.Errorf("agent pending shows what a call with no preview would do as %q", got)
 	}
 
 	shown, err := run(t, "agent.show", map[string]any{"id": p.Request.ID})

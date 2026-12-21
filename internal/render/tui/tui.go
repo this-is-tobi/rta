@@ -702,6 +702,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.settleBanner().fitToWindow(), nil
 
 	case waitingMsg:
+		for i, call := range msg.calls {
+			msg.calls[i] = m.told(call)
+		}
 		m.waiting = msg.calls
 		if settled := m.settleBanner(); settled.banner != m.banner {
 			m = settled.fitToWindow()

@@ -300,6 +300,24 @@ func revealsValue(catalog func() []plugin.Capability, id string) bool {
 	return false
 }
 
+// revealsCell is revealsLine in a queue's column, beside the call it is about.
+const revealsCell = "the stored value"
+
+// revealer is revealsValue for every call of a queue, the catalogue read once:
+// nil for a nil catalogue, which says nothing reveals.
+func revealer(catalog func() []plugin.Capability) func(string) bool {
+	if catalog == nil {
+		return nil
+	}
+	reveals := map[string]bool{}
+	for _, c := range catalog() {
+		if c.Reveals {
+			reveals[c.ID] = true
+		}
+	}
+	return func(id string) bool { return reveals[id] }
+}
+
 // kvWarning is what a person approving a kv call is told before the agent finds
 // out: this shell has nothing that opens the store unattended, and a server
 // inherits the environment it was started from — the assumption `rta doctor`

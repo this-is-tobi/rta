@@ -770,6 +770,17 @@ func hereOnly(fields []plugin.Field) []plugin.Field {
 	return out
 }
 
+// editable is whether e has a box worth opening over the result of c. An input
+// that only points the call at another machine, and one read only beside it,
+// is not one on a view of this machine: the queue's only inputs are the server
+// it might be parked on and the passphrase that signs for it, and e on the
+// queue opened a form asking which other machine's queue to show instead.
+// Typing the capability in the search bar still offers every input. On a view
+// already aimed elsewhere, the box that aimed it is the one to edit.
+func (m Model) editable(c plugin.Capability) bool {
+	return c.Run != nil && (len(hereOnly(c.Inputs)) > 0 || len(m.aimedElsewhere(c)) > 0)
+}
+
 // actionSeed is the identity an action acts on, read from the row at (the one
 // under the cursor, in the list it is in), from the record the page is
 // already about, or from nowhere at all (add).
@@ -1252,7 +1263,7 @@ func (m Model) resultFooterItems() []hintItem {
 	}
 	// Outside the branch: `e` answers at any scroll position, and a pane that
 	// only advertises it halfway down is advertising it where nobody is.
-	if m.current.Run != nil && hasInputs(m.current) {
+	if m.editable(m.current) {
 		keys = append(keys, item(bindEdit))
 	}
 	if m.result.view != nil {

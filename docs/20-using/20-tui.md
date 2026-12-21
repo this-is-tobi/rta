@@ -121,6 +121,8 @@ A key that costs something to undo asks before it acts, in a box over the dimmed
 
 A call parked for you shows on every screen: one line above it, `● 1 call waiting — w to answer`, naming the call when there is exactly one, for as long as it waits and until it is answered or runs out. The line takes a row from the screen below it while it is there, and none on a terminal too short to spare one. `w` opens the queue from the dashboard, with or without a tile selected and from the search bar too — where it is the one letter that is a command while a call waits — and from any screen whose letters are commands; over a form or a filter box the line says `esc, then w`. The queue is read every two seconds, whichever screen is up.
 
+A call whose answer is a stored value, `kv.get` the first of them, says so wherever it is named: `claude asks kv.get app/db-password — reveals the stored value` on the line above the screen and in the confirmation of `a`, and a `Reveals` column beside `Safety` in the queue, which keeps the class every gate reads, `write`. It is read from this machine's catalogue, not from the call. The queue's `Would Do` is what a call's dry run said it would do, and empty for a call with no preview; `enter` opens every argument. `e` is not offered on the queue, whose only inputs would aim it at another server, nor on any result whose inputs all do; `agent.pending server=lab` typed in the search bar opens the form for a remote server's queue, and `e` on that queue changes the server.
+
 The agent tile says the same, and opens the queue and the record. From it, and from the queue:
 
 | Key | What it does |
