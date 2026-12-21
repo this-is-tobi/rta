@@ -18,6 +18,8 @@ What it runs is worth knowing before you point it at a connection. Each `Read` c
 
 Two declarations are valid and leave the agent surface poor, so the suite notes each under its rule and the report of `rta plugin dev` warns of each, without failing either. A `Secret` input that is not `Local` asks the model to carry the credential in its tool call and to hold it in its context, so declare it `Local: true, EnvFallback: true` unless the agent is the one that has the value, as for a value to store (`RuleDeclaration`). An input an agent is offered with an empty `Help` has an empty description in the tool's schema, which is the one sentence the agent reads about it (`RuleWording`).
 
+A `go test -v` run also notes, under `RuleDeclaration`, a tile that would be headed by less than it could be: an `overview` with no `Title`, and a `Title` that is only the ID or the namespace again ([what a title is for](./20-writing-a-plugin.md#the-one-thing-to-understand)). Neither fails.
+
 **Fill in `conformanceInputs` as you add capabilities.** The suite cannot invent a bucket name or a record id, so a capability with a required input and no value here is one it cannot drive — and almost every capability that *changes* something has one. A `Write` or `Destructive` capability the suite could not drive is a failure, not a skip, and the message names both ways out: supply a value, or state why not with `sdktest.Skip`. This is not defensiveness. rta's own external plugins each called `Check`, each went green, and behind that six handlers wrote to real systems under `--dry-run` because not one of them was ever run.
 
 Two rules make the difference between a real check and a green nothing:

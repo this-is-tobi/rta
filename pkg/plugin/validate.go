@@ -7,6 +7,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Registration-time validation: the closed sets a declaration may draw
@@ -74,6 +78,10 @@ const (
 	maxKeywords = 12
 	maxKeyword  = 24
 )
+
+// maxTitle bounds a capability's title, in characters: the head of a tile has
+// to hold it beside the ID, which is what says whose it is.
+const maxTitle = 24
 
 // maxRenamed bounds a plugin's table of renamed keys: one entry per key it
 // has ever stopped reading, which no plugin comes near, against a declaration
@@ -302,6 +310,9 @@ func (c Capability) validate(ns string) error {
 		return err
 	}
 	if err := checkKeywords(c); err != nil {
+		return err
+	}
+	if err := checkTitle(c); err != nil {
 		return err
 	}
 	if err := checkLine(fmt.Sprintf("capability %q: primary", c.ID), c.Primary, maxOption); err != nil {
@@ -799,6 +810,31 @@ func checkKeywords(c Capability) error {
 			return fmt.Errorf("capability %q: keyword %q is declared twice", c.ID, k)
 		}
 		seen[k] = true
+	}
+	return nil
+}
+
+// checkTitle holds a title to being one short line a screen can draw beside
+// the ID. Every control and format character is refused, and not only the ones
+// checkText takes out of prose: a title is a few words of a name, so a joiner
+// or a soft hyphen has no work to do in one. The refusals are coded, so that
+// whoever reads one can tell which rule it was without reading its sentence.
+func checkTitle(c Capability) error {
+	title := c.Title
+	refuse := func(code, format string, args ...any) error {
+		return view.Errorf(code, "capability %q: title %+q "+format, append([]any{c.ID, title}, args...)...)
+	}
+	switch {
+	case strings.ContainsAny(title, "\n\r\u2028\u2029"):
+		return refuse("plugin.title.lines", "must be one line, since it heads a tile")
+	case utf8.RuneCountInString(title) > maxTitle:
+		return refuse("plugin.title.long", "is %d characters, want at most %d",
+			utf8.RuneCountInString(title), maxTitle)
+	case strings.ContainsFunc(title, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }):
+		return refuse("plugin.title.character", "holds a control or format character, which a screen "+
+			"would act on or not show")
+	case strings.TrimSpace(title) != title:
+		return refuse("plugin.title.space", "has a space at its start or end; the head puts its own")
 	}
 	return nil
 }

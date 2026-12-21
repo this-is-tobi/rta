@@ -1489,3 +1489,50 @@ func TestAPreviewThatRunsNothingIsRejected(t *testing.T) {
 		t.Errorf("a Preview of another plugin's capability was held to demo: %s", rec.errText())
 	}
 }
+
+// An overview is the tile a plugin gets on the dashboard without being asked,
+// so one with no title is headed by its ID alone. A note, since it loads and
+// runs.
+func TestAnOverviewWithNoTitleIsNoted(t *testing.T) {
+	over, titled, list := ok(), ok(), ok()
+	over.ID = "demo.overview"
+	titled.ID = "demo.item.overview"
+	titled.Title = "Items"
+	rec := &recorder{}
+	checkTitles(rec, demoOf(over, titled, list), noConfig())
+	if len(rec.errs) > 0 {
+		t.Errorf("a missing title was made an error: %s", rec.errText())
+	}
+	if !strings.Contains(rec.logText(), "demo.overview has no Title") {
+		t.Errorf("an untitled overview was not noted: %q", rec.logText())
+	}
+	if strings.Contains(rec.logText(), "demo.item.overview") || strings.Contains(rec.logText(), "demo.item.list") {
+		t.Errorf("a titled overview or an untitled list was noted: %q", rec.logText())
+	}
+}
+
+// A title that is the ID or the namespace again says nothing the head does not
+// already draw beside it, whatever its case.
+func TestATitleThatRepeatsTheIDOrTheNamespaceIsNoted(t *testing.T) {
+	namespace, id, name := ok(), ok(), ok()
+	namespace.ID, namespace.Title = "demo.a.list", "Demo"
+	id.ID, id.Title = "demo.b.list", "Demo.B.List"
+	name.ID, name.Title = "demo.c.list", "Demonstrations"
+	rec := &recorder{}
+	checkTitles(rec, demoOf(namespace, id, name), noConfig())
+	if len(rec.errs) > 0 {
+		t.Errorf("a repeating title was made an error: %s", rec.errText())
+	}
+	for _, repeats := range []string{`demo.a.list title "Demo"`, `demo.b.list title "Demo.B.List"`} {
+		if !strings.Contains(rec.logText(), repeats) {
+			t.Errorf("%s was not noted: %q", repeats, rec.logText())
+		}
+	}
+	if strings.Contains(rec.logText(), "demo.c.list") {
+		t.Errorf("a title of its own was noted: %q", rec.logText())
+	}
+}
+
+func demoOf(caps ...plugin.Capability) plugin.Plugin {
+	return plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: caps}
+}

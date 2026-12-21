@@ -790,8 +790,15 @@ func (f Field) OnlyWith(name string) Field {
 type Capability struct {
 	// ID is dot-separated, 2 or 3 lowercase segments: "sys.cpu", "pg.table.list".
 	// IDs are stable forever; input schemas evolve additively only.
-	ID          string
-	Summary     string
+	ID      string
+	Summary string
+	// Title is what a person calls what this capability shows, for the head of
+	// its dashboard tile: "System", "Grants", "Pods". One to three words, a noun
+	// and not a sentence, of at most 24 characters. The host draws the ID beside
+	// it, always, so a title never has to say which plugin it is. "" shows the
+	// ID alone. It is for a screen: no machine-readable surface and no agent is
+	// given it.
+	Title       string
 	Description string
 	Safety      Safety
 	Idempotent  bool
