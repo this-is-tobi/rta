@@ -1,13 +1,16 @@
 package hook
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -53,11 +56,14 @@ func IsReceiver(args []string) bool {
 // [--no-prompt-titles] [--rules]`, the shape rta writes into a hook. --rules
 // is written when a rule is on (`rta hook rules`): only such a hook answers
 // before a call, and one without it is phase one's, which records alone.
+// The status line is `<cli> statusline [--data <dir>] [--also <command>]`,
+// --also the person's own status line command (statusline.go).
 type request struct {
 	cli, event string
 	data       string
 	titles     bool
 	rules      bool
+	also       string
 }
 
 // parseRequest reads the arguments after `rta hook`. A word it does not know
@@ -84,6 +90,11 @@ func parseRequest(args []string) request {
 			r.titles = false
 		case "--rules":
 			r.rules = true
+		case "--also":
+			if i+1 < len(args) {
+				r.also = args[i+1]
+				i++
+			}
 		}
 	}
 	return r
@@ -110,6 +121,14 @@ func receiveWithin(deadline time.Duration, args []string, stdin io.Reader, stdou
 			"with the event on its standard input: at a terminal it has nothing to read. "+
 			"`rta hook install` puts it into the CLIs found here.")
 		return 0
+	}
+	if r.event == statusLineEvent {
+		// The CLI cancels a run of its status line that the next one
+		// overtakes: the person's command, in a process group of its own,
+		// would outlive rta unless rta kills it on the way out.
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+		defer stop()
+		return statusLineWithin(ctx, statusLineDeadline, r, stdin, stdout, os.Getenv, time.Now())
 	}
 	done := make(chan struct{})
 	start := time.Now()
