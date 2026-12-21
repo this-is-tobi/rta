@@ -108,6 +108,19 @@ func TestAColumnThatSaysNothingGoesFirst(t *testing.T) {
 	}
 }
 
+// The dash a table draws for none says nothing either, on a tile as on a page:
+// a column of them is not the varying column a glance keeps.
+func TestAColumnOfDashesSaysNothingOnATile(t *testing.T) {
+	tbl := notebook()
+	tbl.Columns = append(tbl.Columns, view.Column{Name: "Tags"})
+	for i := range tbl.Rows {
+		tbl.Rows[i] = append(tbl.Rows[i], []string{"—", "", "—"}[i])
+	}
+	if lines := glanced(t, tbl, 44); strings.Contains(lines[0], "TAGS") {
+		t.Errorf("a column of dashes is drawn on the tile: %q", lines[0])
+	}
+}
+
 func services() view.Table {
 	return view.Table{
 		Columns: []view.Column{
