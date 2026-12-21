@@ -307,7 +307,7 @@ func (r resultMsg) inOrder(o tableOrder) resultMsg {
 	if r.returned == nil || o == r.order {
 		return r
 	}
-	r.raw, r.order, r.perm, r.drawn = r.returned, tableOrder{}, nil, &drawnRows{}
+	r.raw, r.order, r.perm, r.drawn = r.returned, tableOrder{}, nil, &drawnMarks{}
 	if v, perm, ok := ordered(r.returned, o); ok {
 		r.raw, r.order, r.perm = v, o, perm
 	}

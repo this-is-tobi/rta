@@ -12,7 +12,6 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -65,70 +64,85 @@ type resultMsg struct {
 	order    tableOrder
 	perm     []int
 	// drawn is where raw's rows are drawn, a fresh one for each raw (cleaned,
-	// inOrder): see drawnRows.
-	drawn *drawnRows
+	// inOrder): see drawnMarks.
+	drawn *drawnMarks
 }
 
-// drawnRows is where a result's rows are drawn at the pane's options: the
-// drawing with no row marked, and the line each mark was found on in the
-// drawing with it (rowLine). Kept with the result, because finding a row draws
-// the answer with its mark and without, and drawn afresh at every step of the
-// cursor, a step down a list of a thousand rows took three drawings where it
-// had taken one.
-type drawnRows struct {
+// drawnMarks is where a result's tables and rows are in its drawing at the
+// pane's options, kept with the result so that the pane does not draw the
+// answer to look for a row it has already drawn.
+//
+// Keyed by the options with no row highlighted, because the highlight changes
+// what the drawing looks like and not where anything is in it (cli.Draw): the
+// drawing made for the cursor's row says where every other row is as well, so a
+// step of the cursor costs the one drawing it is shown with, and a key that
+// asks where the row it moves to is — a page key, the wheel — asks the marks
+// and not another drawing.
+type drawnMarks struct {
 	opts  cli.Options
-	plain []string
-	at    map[cli.RowMark]lineSpan
+	marks []cli.Mark
+	kept  bool
+	// draws is how many drawings were made, which is what a test counts a
+	// step's cost by.
+	draws int
 }
 
-// lineSpan is a run of lines of a drawing, first to last.
+// draw is raw drawn under opts, with where its tables and rows are kept.
+func (d *drawnMarks) draw(raw view.View, opts cli.Options) (cli.Drawing, error) {
+	d.draws++
+	drawing, err := cli.Draw(raw, opts)
+	if err == nil {
+		opts.Highlight = cli.RowMark{}
+		d.opts, d.marks, d.kept = opts, drawing.Marks, true
+	}
+	return drawing, err
+}
+
+// marksFor is where the tables and rows of raw are drawn under opts: what the
+// last drawing at them kept, or a drawing now where there was none. A nil d, a
+// result nothing was kept with, draws and forgets.
+func (d *drawnMarks) marksFor(raw view.View, opts cli.Options) []cli.Mark {
+	if d == nil {
+		drawing, _ := cli.Draw(raw, opts)
+		return drawing.Marks
+	}
+	opts.Highlight = cli.RowMark{}
+	if !d.kept || d.opts != opts {
+		if _, err := d.draw(raw, opts); err != nil {
+			return nil
+		}
+	}
+	return d.marks
+}
+
+// lineSpan is a run of lines of the answer, first to last.
 type lineSpan struct{ first, last int }
 
-// lineOf is the first line of raw's drawing under opts that the mark in opts
-// changes, and false where it changes none; marked is that drawing where the
-// caller has it, and "" to draw it here.
-func (d *drawnRows) lineOf(raw view.View, opts cli.Options, marked string) (int, bool) {
-	span, ok := d.spanOf(raw, opts, marked)
-	return span.first, ok
-}
+// metaLines is what the pane holds above the answer's drawing: the meta line
+// and the blank line under it.
+const metaLines = 2
 
-// spanOf is lineOf's line and the last of the lines after it that the mark
-// changes too: the whole of a row in a grid, whose every line the mark bands,
-// and the name of a record, whose name alone it marks.
-func (d *drawnRows) spanOf(raw view.View, opts cli.Options, marked string) (lineSpan, bool) {
-	plain := opts
-	plain.Highlight = cli.RowMark{}
-	if d.plain == nil || d.opts != plain {
-		var buf bytes.Buffer
-		if cli.Render(&buf, raw, plain) != nil {
-			return lineSpan{}, false
+// headingsOf are the headings the pane keeps over its top, one for each grid
+// in marks, with the lines the pane holds above the drawing (above) added.
+//
+// A grid is the run of marks from its heading (cli.HeadingRow) through the rows
+// numbered after it, and a table drawn as records has no heading of its own to
+// keep: its blocks are pinned one at a time, as the cursor reaches them.
+func headingsOf(marks []cli.Mark, above int) []pinned {
+	var out []pinned
+	for i := 0; i < len(marks); i++ {
+		head := marks[i]
+		if head.Row != cli.HeadingRow {
+			continue
 		}
-		*d = drawnRows{opts: plain, plain: strings.Split(buf.String(), "\n"), at: map[cli.RowMark]lineSpan{}}
+		last := head
+		for i+1 < len(marks) && marks[i+1].Row == last.Row+1 {
+			i++
+			last = marks[i]
+		}
+		out = append(out, pinned{at: head.Line + above, body: head.Line + head.Lines + above, end: last.Line + last.Lines - 1 + above})
 	}
-	span, seen := d.at[opts.Highlight]
-	if !seen {
-		if marked == "" {
-			var buf bytes.Buffer
-			if cli.Render(&buf, raw, opts) != nil {
-				return lineSpan{}, false
-			}
-			marked = buf.String()
-		}
-		span = lineSpan{-1, -1}
-		for i, drawn := range strings.Split(marked, "\n") {
-			changed := i >= len(d.plain) || drawn != d.plain[i]
-			if span.first < 0 && changed {
-				span = lineSpan{i, i}
-			} else if span.first >= 0 {
-				if !changed {
-					break
-				}
-				span.last = i
-			}
-		}
-		d.at[opts.Highlight] = span
-	}
-	return span, span.first >= 0
+	return out
 }
 
 // cleaned is r as it arrives on screen: view cleaned once, for everything the
@@ -148,7 +162,7 @@ func (d *drawnRows) spanOf(raw view.View, opts cli.Options, marked string) (line
 // for view is the TUI's own drawing around the pane: the meta line's section
 // titles, a flashed one-liner.
 func (r resultMsg) cleaned() resultMsg {
-	r.raw, r.returned, r.drawn = r.view, r.view, &drawnRows{}
+	r.raw, r.returned, r.drawn = r.view, r.view, &drawnMarks{}
 	r.view = view.MapStrings(r.view, textclean.Terminal)
 	return r
 }
@@ -160,29 +174,33 @@ func (r resultMsg) cleaned() resultMsg {
 // current width; interactive lists get their selected row accented.
 func (m *Model) renderResult() {
 	var buf bytes.Buffer
-	var grids []cli.Grid
+	var marks []cli.Mark
 	opts := m.resultOptions()
 	switch {
 	case m.result.err != nil:
 		_ = cli.RenderError(&buf, m.result.err, opts)
 	case m.result.raw != nil:
-		drawn, err := cli.RenderGrids(&buf, m.result.raw, opts)
+		if m.result.drawn == nil {
+			m.result.drawn = &drawnMarks{}
+		}
+		drawing, err := m.result.drawn.draw(m.result.raw, opts)
+		buf.WriteString(drawing.Text)
 		if err != nil {
 			_ = cli.RenderError(&buf, view.AsError(err, "core.render.failed"), opts)
 		}
-		grids = drawn
+		marks = drawing.Marks
 	}
 	content, above := strings.TrimRight(buf.String(), "\n"), 0
 	if meta := m.resultMeta(); meta != "" {
-		content, above = meta+"\n\n"+content, 2
+		content, above = meta+"\n\n"+content, metaLines
 	}
 	m.viewport.SetContent(content)
-	lines := strings.Split(content, "\n")
-	m.heads = nil
-	for _, g := range grids {
-		m.heads = append(m.heads, pinned{at: g.Heading + above, body: g.Body + above, end: g.End + above})
-	}
+	m.heads = headingsOf(marks, above)
 	if !m.interactive() {
+		return
+	}
+	mark, found := m.cursorMark(marks)
+	if !found {
 		return
 	}
 	// Keep the selected row in view: the whole of it where it fits, and its
@@ -190,17 +208,15 @@ func (m *Model) renderResult() {
 	// name and every field under it, and the pane stopped as soon as the name
 	// reached its last line, which showed the record above with the selected
 	// one's fields under the fold.
-	row := m.rowSpanDrawn(opts, buf.String())
+	row := spanOf(mark, above)
 	cover := 0
 	for _, p := range m.heads {
 		if p.body <= row.first && row.first <= p.end {
 			cover = p.body - p.at
 		}
 	}
-	if cover == 0 && row.first < len(lines) {
-		end := recordEnd(lines, row.last)
-		m.heads = append(m.heads, pinned{at: row.first, body: row.last + 1, end: end, record: true})
-		row.last = end
+	if cover == 0 {
+		m.heads = append(m.heads, pinned{at: row.first, body: row.first + 1, end: row.last, record: true})
 	}
 	top, h := m.viewport.YOffset(), m.viewport.Height()
 	_, covered := m.pinnedAt(top)
@@ -239,18 +255,6 @@ func (m Model) pinnedAt(top int) (pinned, int) {
 		}
 	}
 	return pinned{}, 0
-}
-
-// recordEnd is the last line of the record whose name ends on line from: the
-// line before the blank one that parts it from the next record, or the
-// answer's last.
-func recordEnd(lines []string, from int) int {
-	for i := from + 1; i < len(lines); i++ {
-		if strings.TrimSpace(ansi.Strip(lines[i])) == "" {
-			return i - 1
-		}
-	}
-	return len(lines) - 1
 }
 
 // paneView is the pane as it is drawn: the answer from where it is scrolled
@@ -328,50 +332,47 @@ func (m Model) resultOptions() cli.Options {
 	return opts
 }
 
-// rowLine is the line of the answer the cursor's row is drawn on, as the pane
-// holds it: below the meta line and the blank under it (2), the first line of
-// the drawing that the mark on the row changes.
+// cursorMark is the mark, in marks, of the row the cursor is on: the first one
+// of its section and its row number, as the first table of a key is the one a
+// page is walked by (walkedTables). False where the drawing has none, which is
+// a list it drew nothing of.
+func (m Model) cursorMark(marks []cli.Mark) (cli.Mark, bool) {
+	cur, _ := m.cursorIn(m.result.raw)
+	for _, mark := range marks {
+		if mark.Section == cur.section && mark.Row == cur.row {
+			return mark, true
+		}
+	}
+	return cli.Mark{}, false
+}
+
+// spanOf is the lines of the answer a mark covers, with above lines held over
+// the drawing: the whole of a row of a grid, and the whole of a record, whose
+// first line is its name.
+func spanOf(mark cli.Mark, above int) lineSpan {
+	return lineSpan{mark.Line + above, mark.Line + mark.Lines - 1 + above}
+}
+
+// rowSpan is the lines of the answer the cursor's row is drawn on, as the pane
+// holds it: below the meta line and the blank under it, the lines its mark
+// says.
 //
 // Found in the drawing and not counted, because a row is not always a line: a
 // list too narrow for its grid is drawn as records, a block of lines a row
 // (cli's prettyRecords), and counted as one line a row, the cursor walked off
-// the bottom of the pane while the pane stayed where it was. Counted where the
-// mark changes nothing to find — a grid drawn without colour, whose rows are a
-// line each: the heading (1) and the row, below whatever a page draws above
-// its table.
+// the bottom of the pane while the pane stayed where it was. And asked of the
+// marks, which do not depend on the row the drawing highlights (cli.Draw), so
+// that the line of a row the cursor has not reached is as near as the line of
+// the one it is on.
+func (m Model) rowSpan(opts cli.Options) (lineSpan, bool) {
+	mark, found := m.cursorMark(m.result.drawn.marksFor(m.result.raw, opts))
+	return spanOf(mark, metaLines), found
+}
+
+// rowLine is the first line of rowSpan.
 func (m Model) rowLine(opts cli.Options) int {
-	cur, _ := m.cursorIn(m.result.raw)
-	opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
-	return m.rowLineDrawn(opts, "")
-}
-
-// rowLineDrawn is rowLine with the cursor's mark in opts, and marked the
-// answer drawn under them where the caller has drawn it.
-func (m Model) rowLineDrawn(opts cli.Options, marked string) int {
-	if m.result.drawn != nil {
-		if line, ok := m.result.drawn.lineOf(m.result.raw, opts, marked); ok {
-			return line + 2
-		}
-	}
-	cur, _ := m.cursorIn(m.result.raw)
-	line := cur.row + 3
-	if page, isPage := m.result.raw.(view.Sections); isPage {
-		line += linesAbove(page, cur.at, opts)
-	}
-	return line
-}
-
-// rowSpanDrawn is the lines of the answer the cursor's row is drawn on, as
-// rowLineDrawn finds its first: the whole of a row of a grid, and the name of a
-// record.
-func (m Model) rowSpanDrawn(opts cli.Options, marked string) lineSpan {
-	if m.result.drawn != nil {
-		if span, ok := m.result.drawn.spanOf(m.result.raw, opts, marked); ok {
-			return lineSpan{span.first + 2, span.last + 2}
-		}
-	}
-	line := m.rowLineDrawn(opts, marked)
-	return lineSpan{line, line}
+	span, _ := m.rowSpan(opts)
+	return span.first
 }
 
 // rowShown says whether the cursor's row is on the pane, by the rule the render
@@ -384,30 +385,21 @@ func (m Model) rowSpanDrawn(opts cli.Options, marked string) lineSpan {
 // with the pane at the bottom of a list the last row is on the last line, and
 // read as off the pane, the wheel and the page keys turned a pane that could
 // not move and never walked the cursor back up.
+//
+// A row the drawing has no mark for is not hidden: there is nothing to bring
+// back onto the pane.
 func (m Model) rowShown() bool {
-	line, top, h := m.rowLine(m.resultOptions()), m.viewport.YOffset(), m.viewport.Height()
+	span, found := m.rowSpan(m.resultOptions())
+	if !found {
+		return true
+	}
+	line, top, h := span.first, m.viewport.YOffset(), m.viewport.Height()
 	_, covered := m.pinnedAt(top)
 	below := top + h - 1
 	if m.viewport.AtBottom() {
 		below = top + h
 	}
 	return line >= top+covered && line < below
-}
-
-// linesAbove is how many lines a page draws above its section at: the
-// sections before it, the blank line parting them from it, and its heading.
-// Drawn rather than counted, since a section's height is whatever its view
-// wraps to at this width.
-func linesAbove(page view.Sections, at int, opts cli.Options) int {
-	if at <= 0 {
-		return 1
-	}
-	var buf bytes.Buffer
-	opts.Highlight = cli.RowMark{}
-	if err := cli.Render(&buf, view.Sections{Items: page.Items[:at]}, opts); err != nil {
-		return 1
-	}
-	return strings.Count(strings.TrimRight(buf.String(), "\n"), "\n") + 1 + 2
 }
 
 // resultMeta is the context line under the panel title: safety class in the

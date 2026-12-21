@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -46,11 +45,7 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 	// reads as one row and not as a run of highlighted words; across the grid
 	// alone where there is no width, or where the grid is wider than it.
 	band := max(st.width, span)
-	counter, counted := w.(*lineCounter)
-	top := 0
-	if counted {
-		top = counter.lines
-	}
+	top := st.rec.line()
 
 	head := []segment{{text: strings.Repeat(" ", plan.Lead)}}
 	for n, c := range plan.Cols {
@@ -61,6 +56,9 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 	}
 	if _, err := fmt.Fprintln(w, st.line(head, false, band)); err != nil {
 		return err
+	}
+	if len(cells) > 0 {
+		st.rec.mark(st.section, HeadingRow, top)
 	}
 
 	drawn := make([][][]string, len(cells))
@@ -96,6 +94,7 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 		for _, lines := range drawn[r] {
 			height = max(height, len(lines))
 		}
+		first := st.rec.line()
 		for l := range height {
 			lead := strings.Repeat(" ", plan.Lead)
 			// The marker as well as the band: a band is colour, which NO_COLOR
@@ -120,9 +119,7 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 				return err
 			}
 		}
-	}
-	if counted && len(cells) > 0 {
-		counter.grids = append(counter.grids, Grid{Heading: top, Body: top + 1, End: counter.lines - 1})
+		st.rec.mark(st.section, r, first)
 	}
 	return nil
 }
@@ -224,39 +221,4 @@ func wrapCell(cell string, width int) []string {
 		}
 	}
 	return out
-}
-
-// Grid is where a grid sits in what RenderGrids wrote, in lines: its heading,
-// the first line of its rows, and the last.
-type Grid struct {
-	Heading, Body, End int
-}
-
-// RenderGrids is Render, and where in what it wrote each grid it drew is.
-//
-// For a host that scrolls a drawing and keeps a grid's heading on screen while
-// its rows go under it, as a TUI pane does. Said by the render rather than
-// read back from the drawing, because a borderless grid has no border to be
-// found by: its heading is a line of capitals, and so is a page's section
-// heading, a key's name in a block, or a word somebody stored in capitals. The
-// render counts the lines it writes through every shape a table can sit in,
-// pages of pages included, since they all write through the one writer.
-func RenderGrids(w io.Writer, v view.View, opts Options) ([]Grid, error) {
-	c := &lineCounter{w: w}
-	err := Render(c, v, opts)
-	return c.grids, err
-}
-
-// lineCounter is a writer that counts the lines written through it, and keeps
-// the grids drawn on them.
-type lineCounter struct {
-	w     io.Writer
-	lines int
-	grids []Grid
-}
-
-func (c *lineCounter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.lines += bytes.Count(p[:n], []byte{'\n'})
-	return n, err
 }
