@@ -383,6 +383,7 @@ func doctorTable(reg *registry.Registry, detail bool) view.Table {
 	doctorSystemPlugins(add)
 	doctorClients(add, detail)
 	doctorHooks(add)
+	doctorStatusLine(add)
 	orderRows(t.Rows)
 	t.Total = len(t.Rows)
 	return t

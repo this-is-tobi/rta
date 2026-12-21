@@ -193,6 +193,8 @@ func TestTheStatesThatAreNotATroubleStayPlain(t *testing.T) {
 		"ContainerCreating", "PodInitializing", "Init:0/1", "Init:2/3", "primary", "replica",
 		// hook status: a choice, and hooks that are what rta wrote
 		"not installed", "not on this machine", "installed (plugin)", "installed (in your hooks file)",
+		// hook status's status line: a choice, and a setting rta did not make
+		"set", "not set", "your own",
 		// net trace: a hop that did not answer, which is a result
 		"silent", "target",
 	} {
