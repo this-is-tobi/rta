@@ -306,6 +306,12 @@ The two probes mean different things, which is the only reason there are two. `/
 | `rta_agent_pending` | calls parked, waiting for a person |
 | `rta_record_intact` | 1 while the hash chain verifies end to end |
 | `rta_record_bytes`, `rta_record_segments` | the record's own size |
+| `rta_cli_tokens_total{cli,model,provider,kind}` | the tokens the AI CLIs spent, by kind of token: `input`, `cache_write_5m`, `cache_write_1h`, `cache_read` and `output` (reasoning is a part of output, and has no series of its own), summed over every project and session and over every day ever counted: what is older than `hooks.usage_keep` stays in it as a total a day, so the counter does not fall as the totals let an hour go |
+| `rta_cli_cost_dollars_total{cli,model}` | those tokens at API list price, from rta's dated table or `hooks.prices`, for the calls that have a price: a call on your own key is in the tokens and not here. An estimate, not a bill |
+| `rta_cli_plan_used_ratio{cli,window}` | how much of an AI CLI's plan window is used, from 0 to 1, with Copilot's credits against the allowance you stated; left out of a window that has reset since its figure was seen |
+| `rta_cli_plan_resets_timestamp_seconds{cli,window}`, `rta_cli_plan_observed_timestamp_seconds{cli,window}` | when that window resets, and when its figure was last seen, in Unix seconds |
+
+**The `rta_cli_` series are not the record's kind of number.** They are the AI CLIs' own figures, as the files they keep on this machine recorded them, and nothing seals those: a person can delete a transcript, and a CLI prunes its own. They are derived and could be recomputed from those files, which is what they keep of the rule that every number here can be recomputed, and they are worth a panel and not an alert on tampering. A scrape counts the history for at most three seconds and carries on at the next, so a first reading of a long history rises over a few scrapes. `rta mcp serve --observe` exposes them only where those files exist: in a pod, with no CLI on it, the families are declared and empty. See [Tokens and cost](../30-boundary/42-what-your-ai-clis-did.md#tokens-and-cost) for what each figure is.
 
 **`rta_record_intact == 0` is the alert worth having.** A record that stops verifying is either a bug or somebody editing it, and both are things to hear about in minutes rather than at the next review:
 
@@ -317,7 +323,7 @@ The two probes mean different things, which is the only reason there are two. `/
     summary: "rta's agent record no longer verifies — run `rta agent log --detail`"
 ```
 
-Nothing is kept to produce any of this: rta stores no counters, so every number is one you could recompute from the record itself.
+Nothing is kept to produce the record's series: rta stores no counters, so every number in them is one you could recompute from the record itself.
 
 The record is hash-chained, so an edited or missing entry is visible:
 
