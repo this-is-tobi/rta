@@ -270,6 +270,10 @@ func (m *Model) fitForm() {
 	m.form.noColor = m.noColor
 	if m.width > 0 {
 		m.form.form = m.form.form.WithWidth(formWidth(m.width))
+		// Before the height, which cuts a list taller than the pane.
+		for _, l := range m.form.lists {
+			l.fit(formWidth(m.width), m.form.theme())
+		}
 	}
 	if m.height > 0 {
 		// Panel border (2) + the blank lead-in line (1) + footer (1) + a row
