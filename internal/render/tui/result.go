@@ -1389,7 +1389,7 @@ func (m Model) resultFooterItems() []hintItem {
 			if _, ok := m.follows(a); !ok {
 				continue
 			}
-			keys = append(keys, action(a.key, a.label))
+			keys = append(keys, a.hint())
 			keys = append(keys, m.answerHints(a)...)
 		}
 		if m.current.ID == rosterCapability && len(m.aimedElsewhere(m.current)) == 0 {
@@ -1402,7 +1402,7 @@ func (m Model) resultFooterItems() []hintItem {
 			if m.toggleOn(t) {
 				label = theme.GoodText.Render("✓") + " " + label
 			}
-			keys = append(keys, action(t.key, label))
+			keys = append(keys, t.hint(label))
 		}
 		if rerunnable {
 			keys = append(keys, labelled(bindRerun, "refresh"))

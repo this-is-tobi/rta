@@ -178,8 +178,8 @@ func (m Model) armedItems() []hintItem {
 		label = ansi.Truncate(label, max(m.width-8, 8), "…")
 	}
 	return []hintItem{
-		{display: "enter", label: label, rank: rankAction, keys: []string{"enter"}},
-		{display: "A", label: "for a while, or a role", rank: rankAction, keys: []string{"A"}},
+		{display: "enter", label: label, rank: rankAction, keys: []string{"enter"}, group: groupAct},
+		{display: "A", label: "for a while, or a role", rank: rankAction, keys: []string{"A"}, group: groupAct},
 		labelled(bindBack, "cancel"),
 	}
 }

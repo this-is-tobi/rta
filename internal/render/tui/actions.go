@@ -85,6 +85,19 @@ type viewToggle struct {
 	key, label, field string
 }
 
+// hint is how the footer and the overlay teach a declared action, an act under
+// whatever words the plugin gave it. The group is derived here, from what the
+// declaration is, and nothing about it is on the wire: a plugin written before
+// groups existed is sorted the same as one written after.
+func (a capAction) hint() hintItem { return action(a.key, a.label) }
+
+// hint is a toggle's entry, in the words the view gives it (which say which way it
+// is pointing). It arranges what the view shows, so it is listed with the
+// other keys that do.
+func (t viewToggle) hint(label string) hintItem {
+	return inGroup(groupArrange, action(t.key, label))
+}
+
 // toggles are the current view's declared toggles, in the shell's shape.
 func (m Model) toggles() []viewToggle {
 	out := make([]viewToggle, 0, len(m.current.Toggles))

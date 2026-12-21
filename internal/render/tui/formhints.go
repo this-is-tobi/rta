@@ -29,7 +29,7 @@ func fieldHints(f *huh.Form, fields int, completes func(*huh.Input) bool) []hint
 		return nil
 	}
 	pick := func(label string) hintItem {
-		return hintItem{display: "↑↓", label: label, rank: rankAction, keys: []string{"up", "down", "k", "j"}}
+		return hintItem{display: "↑↓", label: label, rank: rankAction, keys: []string{"up", "down", "k", "j"}, group: groupNavigate}
 	}
 	switch field := f.GetFocusedField().(type) {
 	case *huh.Input:
@@ -38,15 +38,15 @@ func fieldHints(f *huh.Form, fields int, completes func(*huh.Input) bool) []hint
 			// and j type letters here, so only the arrows are advertised.
 			return []hintItem{
 				action("tab", "complete"),
-				{display: "↑↓", label: "browse", rank: rankAction, keys: []string{"up", "down"}},
+				{display: "↑↓", label: "browse", rank: rankAction, keys: []string{"up", "down"}, group: groupNavigate},
 			}
 		}
 	case *huh.Select[string]:
-		return []hintItem{pick("pick"), action("/", "filter")}
+		return []hintItem{pick("pick"), inGroup(groupOpen, action("/", "filter"))}
 	case *huh.MultiSelect[string]:
-		return []hintItem{pick("pick"), action("space", "toggle"), action("/", "filter")}
+		return []hintItem{pick("pick"), action("space", "toggle"), inGroup(groupOpen, action("/", "filter"))}
 	case *huh.Confirm:
-		return []hintItem{{display: "←→", label: "choose", rank: rankAction,
+		return []hintItem{{display: "←→", label: "choose", rank: rankAction, group: groupNavigate,
 			keys: []string{"left", "right", "h", "l", "y", "n"}}}
 	case *huh.Text:
 		// ctrl+e is rta's own binding to $EDITOR (form.go); ctrl+j is huh's

@@ -1342,7 +1342,7 @@ func (m Model) dashFooterItems() []hintItem {
 	if m.selected > 0 && m.selected < len(m.tiles) {
 		t := m.tiles[m.selected]
 		for _, a := range m.offeredTileActions(m.selected) {
-			items = append(items, action(a.key, a.label))
+			items = append(items, a.hint())
 		}
 		if hint, ok := copyHint(t.cap, m.tileReturned(m.selected)); ok {
 			items = append(items, hint)
@@ -1372,11 +1372,11 @@ func (m Model) dashFooterItems() []hintItem {
 func searchEditingItems() []hintItem {
 	return []hintItem{
 		{
-			display: "↑↓", label: "pick", rank: rankPrimary,
+			display: "↑↓", label: "pick", rank: rankPrimary, group: groupNavigate,
 			keys: []string{"up", "down", "ctrl+p", "ctrl+n", "tab", "pgup", "pgdown"},
 		},
-		labelled(bindOpen, "run"), item(bindAddResult), labelled(bindBack, "clear"),
-		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}},
+		enterActs("run"), item(bindAddResult), labelled(bindBack, "clear"),
+		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate},
 	}
 }
 
@@ -1394,7 +1394,7 @@ func (m Model) dashOwnItems() []hintItem {
 	switch {
 	case m.selected < 0:
 		open = hintItem{
-			display: bindOpen.display, label: m.foldVerb(m.header), rank: bindOpen.rank,
+			display: bindOpen.display, label: m.foldVerb(m.header), rank: bindOpen.rank, group: groupArrange,
 			keys: []string{"enter", " ", "space"},
 		}
 	case m.selected == 0:
