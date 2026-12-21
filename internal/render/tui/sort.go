@@ -364,21 +364,39 @@ func (r resultMsg) inLens(l lens) resultMsg {
 // back from a drill-down unsorted put it on another note, and the next key —
 // a deny, a done — acted on that one.
 func (m *Model) heldState(id string) (was runRef, back bool) {
-	was = runRef{lens: m.result.lens, cursor: holdAt(walkedTables(m.result.view), m.row), inspect: m.inspect}
-	if m.result.cap.ID == id {
-		return was, false
+	if m.result.again(id) {
+		return m.asLeft(), false
 	}
-	for i := range m.trail {
-		if m.trail[i].cap.ID == m.result.cap.ID {
-			m.trail[i].lens, m.trail[i].cursor, m.trail[i].inspect = was.lens, was.cursor, was.inspect
-		}
-	}
+	m.keepOnTrail()
 	for _, t := range m.trail {
 		if t.cap.ID == id {
 			return t, t.cursor.held
 		}
 	}
 	return runRef{}, false
+}
+
+// asLeft is what the reader has the result on screen in. No record has the keys
+// on one with no row, a refusal among them, whatever had them before it.
+func (m Model) asLeft() runRef {
+	tables, in := walkedTables(m.result.view), m.inspect
+	in.focus = in.focus && walkedRowCount(tables) > 0
+	return runRef{lens: m.result.lens, cursor: holdAt(tables, m.row), inspect: in}
+}
+
+// keepOnTrail keeps that on the result's own trail entry, for the way back to
+// it. Before anything takes its place on the screen, and not only an answer: a
+// row's destructive key puts its preview there, and one refused before it ran a
+// page that says why. The list was run again from under those with nothing kept
+// of it, so a cancelled roll-back came back unsorted with the cursor on the
+// first row, and the next key acted on that one.
+func (m *Model) keepOnTrail() {
+	was := m.asLeft()
+	for i := range m.trail {
+		if m.trail[i].cap.ID == m.result.cap.ID && !m.result.preview {
+			m.trail[i].lens, m.trail[i].cursor, m.trail[i].inspect = was.lens, was.cursor, was.inspect
+		}
+	}
 }
 
 // rowHold is the walked row the cursor is on, as the next answer of its

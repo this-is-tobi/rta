@@ -223,6 +223,74 @@ func TestARowThatLeftWhileItsPageWasOpenIsSaidOnTheWayBack(t *testing.T) {
 	}
 }
 
+// A row's key that asks first, or that is refused before it runs, puts another
+// page over the list, and the list comes back as it was left whatever was
+// answered there: the row it was asked about under the cursor, in the order and
+// with the columns chosen. A destructive key cancelled put the cursor on the
+// first row, and the next key acted on that one.
+func TestAListAskedFromComesBackAsItWasLeft(t *testing.T) {
+	left := func(t *testing.T) Model {
+		m := deploysOn(t, 12, 100, 40)
+		m = m.sortResult(tableOrder{column: "ID"})
+		m = toggleColumns(t, m, []string{"ID", "Service", "Status"}, "Status")
+		m = pressAll(t, m, keyHome, keyDown, keyDown, keyDown)
+		standsOn(t, m, "", 0, relayID(8))
+		return m
+	}
+	for name, away := range map[string]func(*testing.T, Model) Model{
+		"cancelled at its question": func(t *testing.T, m Model) Model {
+			m = pump(t, m, pressFor("x"))
+			if m.mode != modeConfirm {
+				t.Fatalf("x left the screen %v, want its question", m.mode)
+			}
+			return pump(t, m, pressFor("esc"))
+		},
+		"answered": func(t *testing.T, m Model) Model {
+			return pump(t, pump(t, m, pressFor("x")), pressFor("enter"))
+		},
+		"refused before it ran": func(t *testing.T, m Model) Model {
+			c, _ := m.reg.Capability("relay.show")
+			refused, _ := m.formError(c, view.Errorf("relay.refused", "no such deploy"))
+			return pump(t, refused.(Model), pressFor("esc"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := left(t)
+			back := away(t, m)
+			if back.mode != modeResult || back.current.ID != "relay.deploys" {
+				t.Fatalf("the way back is %s in mode %v, want the list", back.current.ID, back.mode)
+			}
+			standsOn(t, back, "", 0, relayID(8))
+			if back.result.lens.order != m.result.lens.order || slices.Contains(columnHeadings(back), "STATUS") {
+				t.Errorf("the list came back in order %+v with the columns %v, want %+v without the one turned off",
+					back.result.lens.order, columnHeadings(back), m.result.lens.order)
+			}
+			if bar := barOf(back); strings.Contains(bar, leftSaid) {
+				t.Errorf("the row is still listed, and the bar says it left:\n%s", bar)
+			}
+		})
+	}
+}
+
+// warned is t with a warning, which opens a write's answer as a page.
+func warned(t view.Table) view.Table {
+	t.Warnings = []view.Error{*view.Errorf("relay.partial", "one pod did not answer")}
+	return t
+}
+
+// What a destructive call answers is not its preview read again: a page of rows
+// opens on its first, whatever row the preview, or the list it was asked from,
+// stood on.
+func TestAnAnswerIsNotItsPreviewReadAgain(t *testing.T) {
+	m := pressAll(t, deploysOn(t, 12, 100, 40), keyDown, keyDown)
+	asked := send(t, m, "x")
+	shown, _ := asked.Update(previewMsg{cap: asked.current, view: procs(6), seq: asked.runSeq})
+	next, _ := shown.(Model).Update(resultMsg{cap: asked.current, view: warned(procs(6))})
+	if done := next.(Model); done.mode != modeResult || done.row != 0 {
+		t.Errorf("the answer opens in mode %v on row %d, want the result on its first", done.mode, done.row)
+	}
+}
+
 // toggledDeploys is demo.deploys with two toggles: O asks for the older deploys,
 // another list of the same shape, and P for a page of the deploys beside a
 // table of processes, another shape.

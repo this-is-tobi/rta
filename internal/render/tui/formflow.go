@@ -288,6 +288,7 @@ func (m *Model) fitForm() {
 func (m Model) formError(c plugin.Capability, err error) (tea.Model, tea.Cmd) {
 	m.form = nil
 	m.current = c
+	m.keepOnTrail()
 	m.result = resultMsg{cap: c, err: view.AsError(err, c.ID+".failed")}
 	m.mode = modeResult
 	m.renderResult()

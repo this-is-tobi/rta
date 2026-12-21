@@ -691,6 +691,7 @@ func (m *Model) startRun(c plugin.Capability, values map[string]any, yes bool) t
 		// screen the output would have been on.
 		m.runSeq++
 		m.mode = modeResult
+		m.keepOnTrail()
 		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq}
 		// Without this, m.result held the refusal but View() kept drawing
 		// whatever renderResult last produced — the previous run's body under

@@ -1076,7 +1076,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The order the reader put the table in and the columns they chose
 		// stay with it, as a web table keeps its sort when it reloads, and so
 		// does the row the cursor was on (heldState).
-		again := m.result.cap.ID == msg.cap.ID
+		again := m.result.again(msg.cap.ID)
 		said, own := m.left, m.ownWrite
 		refresh := sameInputs(m.asked, m.lastValues)
 		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)

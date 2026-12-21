@@ -982,11 +982,11 @@ func TestAConfirmationHasNoRecordBesideIt(t *testing.T) {
 	if shape, _, _ := conf.inspectLayout(); shape != inspectClosed || conf.viewport.Width() != 156 {
 		t.Errorf("the confirmation is drawn with the record %v in %d cells, want none and 156", shape, conf.viewport.Width())
 	}
-	// Cancelled, the list comes back with its record beside it.
-	back := answer(t, send(t, conf, "esc"), "relay.deploys", relayDeploys(12))
-	if shape, _, _ := back.inspectLayout(); shape != inspectSplit {
-		t.Errorf("cancelled, the list is drawn with its record %v, want it beside", shape)
-	}
+	// Cancelled, the list comes back with its record beside it and the keys where
+	// they were; answered with a page of rows, that page is walked first.
+	recordOnScreen(t, answer(t, send(t, conf, "esc"), "relay.deploys", relayDeploys(12)), inspectSplit, true)
+	next, _ := conf.Update(resultMsg{cap: conf.current, view: warned(procs(3))})
+	recordOnScreen(t, next.(Model), inspectSplit, false)
 }
 
 // The way back from a page a row's key opened is the record it was opened from,
@@ -1003,6 +1003,12 @@ func TestThePageOfARowComesBackToItsRecord(t *testing.T) {
 		page := answer(t, keysOn(t, m, "enter"), "relay.show", view.KeyValue{Pairs: []view.Pair{{Key: "deploy", Value: "one"}}})
 		if page.inspecting() {
 			t.Fatalf("at %d the row's page is drawn with a record", w)
+		}
+		// Nor does a page refused, asked for again, open with the keys in one.
+		show, _ := m.reg.Capability("relay.show")
+		refused, _ := m.formError(show, view.Errorf("relay.refused", "no such deploy"))
+		if again := answer(t, refused.(Model), "relay.show", procs(3)); again.mode != modeResult || again.inspect.focus {
+			t.Errorf("at %d a page nobody has stood in has the keys in a record", w)
 		}
 		back := answer(t, keysOn(t, page, "esc"), "relay.deploys", relayDeploys(12))
 		if !back.recordKeyed() || back.row != 1 || fieldUnder(t, back) != under {
