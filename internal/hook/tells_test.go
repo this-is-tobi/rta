@@ -131,6 +131,39 @@ func TestRtaCommandOf(t *testing.T) {
 	}
 }
 
+// A flag's value comes apart from it as often as not, and which flags take
+// one is each command's own. Read as a word of the command, the value of a
+// flag before the command's words hid the command: `rta grant --ttl 1h allow
+// kv.get` was told of as nothing. A word after a flag may be its value, and
+// any other word that is not the command's ends the match.
+//
+// Which flags take a value is not known here, so a word after one is read
+// both ways, and either reading that names the command tells: `rta use --for
+// 2h` may name the profile 2h. A tell too many costs the person a line; one
+// missed costs them hearing that an agent ran the command.
+func TestAFlagsValueDoesNotHideAnRtaCommand(t *testing.T) {
+	for line, want := range map[string]string{
+		"rta grant --ttl 1h allow kv.get":             "rta grant allow",
+		"rta --profile prod kv set a b":               "rta kv set",
+		"rta plugin --index official install pg":      "rta plugin install",
+		"rta config set --global hooks.rules.nudge x": "rta config set",
+		"rta config set --scope user hooks.keep 1h":   "rta config set",
+		"rta use --for 2h prod":                       "rta use",
+		"rta use --for 2h":                            "rta use",
+		"rta grant --ttl 1h list":                     "",
+		"rta kv get --profile set a":                  "",
+		"rta note add --tag grant allow":              "",
+		"rta config set --scope user dashboard.width": "",
+		"rta config set --scope=user dashboard.width": "",
+		"rta grant --ttl 1h":                          "",
+		"rta -- grant --ttl allow":                    "",
+	} {
+		if got := rtaCommandOf(line); got != want {
+			t.Errorf("rtaCommandOf(%q) = %q, want %q", line, got, want)
+		}
+	}
+}
+
 // A command that decides what agents may do is the person's: the person
 // hears the agent ran one, and the agent hears that it is not its to run.
 func TestRtaCommandsAreToldToBoth(t *testing.T) {
