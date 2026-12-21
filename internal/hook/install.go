@@ -122,6 +122,17 @@ func command(p Params, cli, event string) string {
 	return cmd
 }
 
+// StatusLineCommand is the command a person sets as c's status line: rta's,
+// spelled like its hooks, and with --also the command they had there before,
+// which rta runs first and prints ahead of its own.
+func (c CLI) StatusLineCommand(p Params, also string) string {
+	cmd := shellquote.Arg(p.Binary) + " hook " + c.Name + " " + statusLineEvent + " --data " + shellquote.Arg(p.DataDir)
+	if also != "" {
+		cmd += " --also " + shellquote.Arg(also)
+	}
+	return cmd
+}
+
 // Env is the machine a CLI is looked for on: a home, the environment, and
 // PATH. A value, so that a test is a machine of its own.
 type Env struct {

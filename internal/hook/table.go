@@ -23,6 +23,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/audit"
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/plans"
 )
 
 // CLI is one AI CLI rta can hear from.
@@ -84,6 +85,9 @@ type CLI struct {
 	// whose configuration rta does not read, which the nudge then never
 	// speaks in.
 	Servers func(env Env, dirs []string) [][]string
+	// StatusLine is how the CLI runs a command as its status line, which rta
+	// can be; nil for a CLI with none.
+	StatusLine *StatusLine
 }
 
 // Rule is what one of a CLI's events becomes.
@@ -208,7 +212,8 @@ var table = sync.OnceValue(func() []CLI {
 						"and `claude plugin list` shows rta-hooks@skills-dir, which has to be enabled"},
 				Render: renderClaude,
 			},
-			Servers: claudeServers,
+			Servers:    claudeServers,
+			StatusLine: &StatusLine{Settings: "settings.json", Read: plans.FromClaude},
 			Asks: &Asking{Event: "PreToolUse", Records: true, CanAsk: true, CanTell: true, Encode: encodeClaude,
 				Unattended: "a print-mode run (claude -p) has nobody to answer, and refuses the call"},
 		},
@@ -375,7 +380,8 @@ var table = sync.OnceValue(func() []CLI {
 					Commands: antigravityCommands,
 				},
 			},
-			Asks: &Asking{Event: "PreToolUse", Records: true, CanAsk: true, Encode: encodeAntigravity},
+			Asks:       &Asking{Event: "PreToolUse", Records: true, CanAsk: true, Encode: encodeAntigravity},
+			StatusLine: &StatusLine{Settings: "antigravity-cli/settings.json", Read: plans.FromAntigravity},
 		},
 		{
 			// Not installed: Grok Build (formerly Cursor) runs Claude Code's hooks
