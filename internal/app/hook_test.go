@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -890,5 +891,138 @@ func TestHookStatusOfOldEntriesInYourHooksFile(t *testing.T) {
 	}
 	if got := readHookFile(t, path); got != old {
 		t.Errorf("the person's hooks file was written:\n%s", got)
+	}
+}
+
+// claudeSettings writes Claude Code's settings.json under home, with the
+// status line command when there is one, and answers its path and bytes.
+func claudeSettings(t *testing.T, home, command string) (string, []byte) {
+	t.Helper()
+	doc := map[string]any{"theme": "dark"}
+	if command != "" {
+		doc["statusLine"] = map[string]any{"type": "command", "command": command}
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".claude", "settings.json")
+	writeHookFile(t, path, string(data))
+	return path, data
+}
+
+// rtasLine is the status line command this rta spells for Claude Code.
+func rtasLine(t *testing.T) (hook.CLI, hook.Params) {
+	t.Helper()
+	p, verr := hookParams(true)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	claude, _ := hook.Find("claude")
+	return claude, p
+}
+
+// The plan is where a person decides, so it says what to put in the settings
+// file rta does not write, whole and on one line however narrow the screen,
+// and the answer to --yes, which is all that person sees, says where to find
+// it.
+func TestInstallPrintsTheStatusLineSetting(t *testing.T) {
+	home, _ := hookMachine(t, "claude")
+	path, before := claudeSettings(t, home, "")
+	claude, p := rtasLine(t)
+	setting, _ := claude.StatusLineIn(hook.HostEnv(), p)
+	t.Setenv("COLUMNS", "60")
+	plan, _, err := hookRun(t, "hook", "install", "claude", "--dry-run", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"status line", "~/.claude/settings.json", "rta does not write that file", strings.ToLower(setting.Want)} {
+		if !strings.Contains(strings.ToLower(plan), want) {
+			t.Errorf("the plan does not say %q:\n%s", want, plan)
+		}
+	}
+	answer, _, err := hookRun(t, "hook", "install", "claude", "--yes", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"status line", "not set", "rta hook install claude --dry-run"} {
+		if !strings.Contains(answer, want) {
+			t.Errorf("the answer does not say %q:\n%s", want, answer)
+		}
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, before) {
+		t.Errorf("settings.json was written: %q, %v", got, err)
+	}
+}
+
+// A status line of the person's may carry more than its command (padding,
+// Antigravity's stack_with_default): the plan has them change the command
+// alone, where a whole statusLine to paste would drop the rest.
+func TestInstallSaysToSetTheCommandOfAStatusLineOfYourOwn(t *testing.T) {
+	home, _ := hookMachine(t, "claude")
+	claudeSettings(t, home, "~/bin/mine.sh")
+	claude, p := rtasLine(t)
+	plan, _, err := hookRun(t, "hook", "install", "claude", "--dry-run", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := `"command": ` + strconv.Quote(claude.StatusLineCommand(p, "~/bin/mine.sh"))
+	if !strings.Contains(plan, command) || strings.Contains(plan, `"statusLine": {`) {
+		t.Errorf("the plan does not set the command alone (%s):\n%s", command, plan)
+	}
+}
+
+func TestInstallSaysNothingWhenTheStatusLineIsRTAs(t *testing.T) {
+	home, _ := hookMachine(t, "claude")
+	claude, p := rtasLine(t)
+	claudeSettings(t, home, claude.StatusLineCommand(p, "~/bin/mine.sh"))
+	plan, _, err := hookRun(t, "hook", "install", "claude", "--dry-run", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, _, err := hookRun(t, "hook", "install", "claude", "--yes", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, out := range map[string]string{"the plan": plan, "the answer": answer} {
+		if strings.Contains(strings.ToLower(out), "status line") {
+			t.Errorf("%s speaks of a status line that is already rta's:\n%s", name, out)
+		}
+	}
+}
+
+func TestStatusShowsWhetherTheStatusLineIsSet(t *testing.T) {
+	home, _ := hookMachine(t, "claude", "agy", "copilot")
+	claude, p := rtasLine(t)
+	claudeSettings(t, home, claude.StatusLineCommand(p, ""))
+	rows := statusRows(t)
+	for label, want := range map[string]string{"Claude Code": "set", "Antigravity": "not set", "GitHub Copilot CLI": "—", "Codex": "—"} {
+		if got := rows[label]["Status Line"]; got != want {
+			t.Errorf("%s: Status Line %q, want %q", label, got, want)
+		}
+	}
+	claudeSettings(t, home, "~/bin/mine.sh")
+	if got := statusRows(t)["Claude Code"]["Status Line"]; got != "your own" {
+		t.Errorf("a status line of the person's: %q", got)
+	}
+}
+
+func TestDoctorSaysTheStatusLineIsNotSet(t *testing.T) {
+	hookMachine(t)
+	if row, ok := report(t)["status line"]; ok {
+		t.Errorf("status line row %v with no CLI on this machine, want none", row)
+	}
+	hookMachine(t, "copilot")
+	if row, ok := report(t)["status line"]; ok {
+		t.Errorf("status line row %v with only a CLI that has none, want none", row)
+	}
+	home, _ := hookMachine(t, "claude")
+	if row := report(t)["status line"]; row[0] != "info" || !strings.Contains(row[1], "rta hook install claude --dry-run") {
+		t.Errorf("not set: %v, want info naming the command", row)
+	}
+	claude, p := rtasLine(t)
+	claudeSettings(t, home, claude.StatusLineCommand(p, ""))
+	if row := report(t)["status line"]; row[0] != "ok" || !strings.Contains(row[1], "Claude Code") {
+		t.Errorf("set: %v, want ok", row)
 	}
 }

@@ -278,6 +278,13 @@ func planView(env hook.Env, plans []hookPlan, installed, notHere []hook.CLI, p h
 		}
 		page.Items = append(page.Items, view.Section{ID: h.cli.Name, Title: h.cli.Label, View: kv})
 	}
+	clis := make([]hook.CLI, 0, len(plans)+len(installed))
+	for _, h := range plans {
+		clis = append(clis, h.cli)
+	}
+	if sec, ok := statusLineSection(env, append(clis, installed...), p); ok {
+		page.Items = append(page.Items, sec)
+	}
 	if len(installed) > 0 {
 		page.Items = append(page.Items, view.Section{ID: "installed", Title: "Already installed",
 			View: view.Text{Body: format.And(cliLabels(installed))}})
@@ -622,6 +629,11 @@ func applyHooks(cmd *cobra.Command, opts *globalOpts, env hook.Env, targets []ho
 			}
 			answer.Pairs = append(answer.Pairs, view.Pair{Key: "kept", Value: env.Shown(k) + keptNote(env, c, p.DataDir)})
 		}
+		// Here as well as in the plan: an install run with --yes shows no plan.
+		if s, ok := c.StatusLineIn(env, p); ok && s.State != hook.LineRTA {
+			answer.Pairs = append(answer.Pairs, view.Pair{Key: "status line",
+				Value: statusLineState(env, c, s) + ", which rta does not write — " + showLine([]string{c.Name})})
+		}
 		reports = reports || len(kept) == 0
 	}
 	if err := rec.Save(p.DataDir); err != nil && failed == nil {
@@ -820,17 +832,18 @@ func (h hookCondition) statusOf(env hook.Env, dataDir string) (state, next strin
 // statusTable is status's rows. A terminal too narrow for them gives up the
 // count first, then when the CLI was used, then when it was heard: the state
 // says what the times add up to, and the next step is the reason to look.
-func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table {
+func statusTable(env hook.Env, conds []hookCondition, p hook.Params) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "CLI"},
 		{Name: "Hook", Kind: view.KindStatus},
 		{Name: "Last Used", Kind: view.KindTimestamp, Priority: 2},
 		{Name: "Last Heard", Kind: view.KindTimestamp, Priority: 1},
 		{Name: "Today", Kind: view.KindNumber, Priority: 3},
+		{Name: "Status Line", Kind: view.KindStatus, Priority: 2},
 		{Name: "Next"},
 	}}
 	for _, h := range conds {
-		state, next, warning := h.statusOf(env, dataDir)
+		state, next, warning := h.statusOf(env, p.DataDir)
 		if warning != nil {
 			t.Warnings = append(t.Warnings, *warning)
 		}
@@ -854,7 +867,8 @@ func statusTable(env hook.Env, conds []hookCondition, dataDir string) view.Table
 		if next == "" {
 			next = "—"
 		}
-		t.Add(view.Plain(h.CLI.Label), view.Plain(state), used, last, today, view.Plain(next))
+		line := view.Plain(statusLineCell(env, h.CLI, health != hook.NotHere, p))
+		t.Add(view.Plain(h.CLI.Label), view.Plain(state), used, last, today, line, view.Plain(next))
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -889,7 +903,7 @@ func newHookStatusCommand(opts *globalOpts) *cobra.Command {
 			if err != nil {
 				return view.AsError(err, "core.hook.status")
 			}
-			return renderView(cmd, opts, statusTable(env, conds, p.DataDir))
+			return renderView(cmd, opts, statusTable(env, conds, p))
 		},
 	}
 }
