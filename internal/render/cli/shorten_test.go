@@ -1,0 +1,274 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// An id is cut in the middle, because the end is what tells two of them apart:
+// two ULIDs minted in the same millisecond share their first twenty cells, and
+// two digests of one family share their algorithm. The tail is six cells, or
+// less where there is less room, and the head takes the rest.
+func TestAnIdIsCutInTheMiddleAndKeepsBothEnds(t *testing.T) {
+	const digest = "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+	for _, tc := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{"dep_01JFZK3Q8F7M2N4P6R8T0V1000XA", 15, "dep_01JF…1000XA"},
+		{digest, 19, "sha256:9f86d…f00a08"},
+		{digest, 20, "sha256:9f86d0…f00a08"},
+		{"dep_01JFZK3Q8F7M2N4P6R8T0V1000XA", 9, "dep_…00XA"},
+		{"dep_01JFZK3Q8F7M2N4P6R8T0V1000XA", 33, "dep_01JFZK3Q8F7M2N4P6R8T0V1000XA"},
+	} {
+		if got := Shorten(tc.s, tc.n, ShapeMiddle, false); got != tc.want {
+			t.Errorf("Shorten(%q, %d, middle) = %q, want %q", tc.s, tc.n, got, tc.want)
+		}
+	}
+}
+
+// A path keeps its root and its first directory, which say where it is, and as
+// many whole directories from its end as fit, which say what it is: a file is
+// told from its neighbours by its name and the directory it is in. Where not even
+// the last name fits beside the head, the head goes, and where the name alone is
+// too long it is cut in the middle, keeping its extension, since the extension
+// is how a reader knows what kind of file it is.
+func TestAPathKeepsItsRootItsFirstDirectoryAndItsEnd(t *testing.T) {
+	const deep = "/Users/ada/work/platform/services/orbit-api/internal/handlers/v2/session_handler_00_test.go"
+	for _, tc := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{deep, 40, "/Users/…/v2/session_handler_00_test.go"},
+		{deep, 30, "…/session_handler_00_test.go"},
+		{deep, 20, "…/session_h…_test.go"},
+		// Room for more of the end than the name, and none for the head.
+		{deep, 34, "…/v2/session_handler_00_test.go"},
+		{deep, 92, deep},
+		{"~/work/platform/services/orbit-api/README.md", 28, "~/work/…/orbit-api/README.md"},
+		{"./services/orbit-api/internal/handlers/v2/routes.go", 30, "./services/…/v2/routes.go"},
+		{"../shared/lib/ingress/routes/v2/routes.go", 30, "../shared/…/v2/routes.go"},
+		{"var/lib/postgresql/17/main/pg_wal/", 24, "var/…/17/main/pg_wal/"},
+		{"/var/lib/postgresql/17/main/pg_wal/000000010000001600000002D", 24, "…/00000001000…600000002D"},
+		{"billing/db-password-for-the-replica", 20, "…/db-passwo…-replica"},
+	} {
+		got := Shorten(tc.s, tc.n, ShapePath, false)
+		if got != tc.want {
+			t.Errorf("Shorten(%q, %d, path) = %q, want %q", tc.s, tc.n, got, tc.want)
+		}
+	}
+}
+
+// A URL is read from its host and its end. The scheme says nothing a reader
+// does not know, so it goes first; then the middle of the path goes, as a
+// path's does; and the query, which is long and the least of what names a page,
+// is left for a mark that there was one.
+func TestAURLDropsItsSchemeThenTheMiddleOfItsPathThenItsQuery(t *testing.T) {
+	const pipeline = "https://ci.example.invalid/platform/orbit-api/-/pipelines/48213?ref=main"
+	for _, tc := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{pipeline, 30, "ci.example.invalid/…/48213?…"},
+		{pipeline, 72, pipeline},
+		{pipeline, 66, "ci.example.invalid/platform/orbit-api/-/pipelines/48213?ref=main"},
+		{pipeline, 57, "ci.example.invalid/platform/orbit-api/-/pipelines/48213?…"},
+		{pipeline, 56, "ci.example.invalid/…/orbit-api/-/pipelines/48213?…"},
+		{pipeline, 38, "ci.example.invalid/…/pipelines/48213?…"},
+		{"https://example.invalid/a/b#section-with-a-long-name", 22, "example.invalid/a/b#…"},
+	} {
+		got := Shorten(tc.s, tc.n, ShapeURL, false)
+		if got != tc.want {
+			t.Errorf("Shorten(%q, %d, url) = %q, want %q", tc.s, tc.n, got, tc.want)
+		}
+	}
+}
+
+// Prose is cut where a word ends, and says so. A cut inside a word leaves a
+// fragment that reads as something else, the "3" of "36.0 GiB", and a figure cut
+// from its unit, "1…" of "1 hour ago", is a count of nothing: the cut goes back
+// to the word before it. A value of one long word is cut where it has to be.
+func TestProseIsCutAtAWordAndNeverLeavesAFigureWithoutItsUnit(t *testing.T) {
+	for _, tc := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{"fix(api): retry the upstream token refresh on 503", 30, "fix(api): retry the upstream…"},
+		{"note.rm refused, 1 hour ago", 20, "note.rm refused…"},
+		{"warn — pressure, 28.1 of 36.0 GiB", 22, "warn — pressure…"},
+		{"ok — 42% of 926.4 GiB on the data volume", 22, "ok — 42% of 926.4 GiB…"},
+		{"ZZ0123456789abcdefghij0123456789", 12, "ZZ012345678…"},
+	} {
+		if got := Shorten(tc.s, tc.n, ShapeEnd, false); got != tc.want {
+			t.Errorf("Shorten(%q, %d, end) = %q, want %q", tc.s, tc.n, got, tc.want)
+		}
+	}
+}
+
+// A verdict is its first word and the reason that follows is what gives way.
+// The cell is cut at its end, a character at a time since a reason is not worth
+// a word of room, but never into the first word: "refus…" is a verdict nobody
+// can read, and the colour the cell is drawn in is the colour of the word that
+// is left.
+func TestAVerdictIsCutAtItsEndAndNeverIntoItsFirstWord(t *testing.T) {
+	const cell = "refused · bad argument"
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{
+		{12, "refused · b…"},
+		{9, "refused…"},
+		{8, "refused…"},
+		{7, "refused"},
+		{6, "refus…"},
+		{30, cell},
+	} {
+		if got := Shorten(cell, tc.n, ShapeVerdict, false); got != tc.want {
+			t.Errorf("Shorten(%q, %d, verdict) = %q, want %q", cell, tc.n, got, tc.want)
+		}
+	}
+	if got := Shorten("ERROR: connecting to localhost:18445: dial tcp: refused", 12, ShapeVerdict, false); got != "ERROR: conn…" {
+		t.Errorf("a first word that carries a colon was cut into: %q", got)
+	}
+}
+
+// A figure is a shape of its own so that a layout can tell which columns to
+// give their natural width, and a layout that has no room left is still held to
+// its widths: the cell is cut, as prose, rather than left to push the next one.
+func TestAFigureThatHasToBeCutIsCutAsProseIs(t *testing.T) {
+	if got := Shorten("12.4 GiB", 8, ShapeWhole, false); got != "12.4 GiB" {
+		t.Errorf("a figure that fits was cut: %q", got)
+	}
+	if got := Shorten("12.4 GiB of 36.0 GiB", 12, ShapeWhole, false); got != "12.4 GiB of…" {
+		t.Errorf("a figure that had to be cut was not cut like prose: %q", got)
+	}
+}
+
+// The ellipsis is drawn with the characters the terminal can show, and what it
+// costs is charged to the room: "..." takes three cells, and a cut that left
+// the width over would push the next column along.
+func TestTheAsciiEllipsisIsChargedToTheRoom(t *testing.T) {
+	const deep = "/Users/ada/work/platform/services/orbit-api/internal/handlers/v2/session_handler_00_test.go"
+	for _, tc := range []struct {
+		s     string
+		n     int
+		shape Shape
+		want  string
+	}{
+		{"dep_01JFZK3Q8F7M2N4P6R8T0V1000XA", 15, ShapeMiddle, "dep_01...1000XA"},
+		{deep, 40, ShapePath, "/Users/.../v2/session_handler_00_test.go"},
+		{deep, 20, ShapePath, ".../session...est.go"},
+		{"https://ci.example.invalid/platform/orbit-api/-/pipelines/48213?ref=main", 34, ShapeURL, "ci.example.invalid/.../48213?..."},
+		{"fix(api): retry the upstream token refresh on 503", 30, ShapeEnd, "fix(api): retry the..."},
+		{"refused · bad argument", 12, ShapeVerdict, "refused..."},
+	} {
+		got := Shorten(tc.s, tc.n, tc.shape, true)
+		if got != tc.want || lipgloss.Width(got) > tc.n {
+			t.Errorf("Shorten(%q, %d, %d, ascii) = %q (%d cells), want %q", tc.s, tc.n, tc.shape, got, lipgloss.Width(got), tc.want)
+		}
+	}
+}
+
+// Whatever the shape, a value is cut to the room it is given and not a cell
+// over, whatever the room is and whichever characters the terminal draws the
+// ellipsis with; and a value that fits is handed back as it came.
+func TestAShortenedValueNeverOverflowsItsRoom(t *testing.T) {
+	values := []string{
+		"/Users/ada/work/platform/services/orbit-api/internal/handlers/v2/session_handler_00_test.go",
+		"/usr/bin/x",
+		"~/a",
+		"/var/lib/postgresql/17/main/pg_wal/",
+		"https://ci.example.invalid/platform/orbit-api/-/pipelines/48213?ref=main",
+		"https://example.invalid",
+		"dep_01JFZK3Q8F7M2N4P6R8T0V1000XA",
+		"refused · bad argument for the upstream",
+		"fix(api): retry the upstream token refresh on 503",
+		"日本語のテキストが長い場合の切り詰め",
+		"/データ/とても/長い/パス/ファイル名のテスト.txt",
+	}
+	for _, ascii := range []bool{false, true} {
+		for _, shape := range []Shape{ShapeEnd, ShapeMiddle, ShapePath, ShapeURL, ShapeVerdict, ShapeWhole} {
+			for _, s := range values {
+				whole := lipgloss.Width(s)
+				for n := 0; n <= whole+2; n++ {
+					got := Shorten(s, n, shape, ascii)
+					if w := lipgloss.Width(got); w > n {
+						t.Errorf("Shorten(%q, %d, %d, ascii=%v) = %q is %d cells", s, n, shape, ascii, got, w)
+					}
+					if n >= whole && got != s {
+						t.Errorf("Shorten(%q, %d, %d, ascii=%v) = %q, a value that fits was changed", s, n, shape, ascii, got)
+					}
+					// A URL that loses only its scheme is not marked: the scheme says
+					// nothing a reader needs, and a mark would cost cells for it.
+					if n >= 6 && n < whole && shape != ShapeVerdict && shape != ShapeURL && !strings.Contains(got, glyphsFor(ascii).ellipsis) {
+						t.Errorf("Shorten(%q, %d, %d, ascii=%v) = %q was cut and does not say so", s, n, shape, ascii, got)
+					}
+				}
+			}
+		}
+	}
+}
+
+// What a cell is cut like follows what it holds, and where a column says what
+// its cells are, from that. Nothing a reader cannot be sure of is a path: "a
+// phrase with a / in it" is prose and is cut as prose.
+func TestWhatACellHoldsDecidesHowItIsCut(t *testing.T) {
+	text := view.Column{Name: "Value"}
+	for _, tc := range []struct {
+		name string
+		col  view.Column
+		cell string
+		want Shape
+	}{
+		{"an id by its role", view.Column{Name: "ID", Role: view.RoleID}, "dep_01JFZK3Q8F7M2N4P6R8T0V1000XA", ShapeMiddle},
+		{"an id by its role, whatever it holds", view.Column{Name: "ID", Role: view.RoleID}, "build/48213", ShapeMiddle},
+		{"a status", view.Column{Name: "State", Kind: view.KindStatus}, "refused · bad argument", ShapeVerdict},
+		{"a usage, which is graded as a status is", view.Column{Name: "Use", Kind: view.KindUsage}, "93%", ShapeVerdict},
+		{"a size", view.Column{Name: "Size", Kind: view.KindBytes}, "12.4 GiB", ShapeWhole},
+		{"a count", view.Column{Name: "N", Kind: view.KindNumber}, "1423", ShapeWhole},
+		{"a share", view.Column{Name: "Share", Kind: view.KindPercent}, "31%", ShapeWhole},
+		{"a duration", view.Column{Name: "Age", Kind: view.KindDuration}, "3d", ShapeWhole},
+		{"a time", view.Column{Name: "At", Kind: view.KindTimestamp}, "2026-12-21T10:00:00Z", ShapeWhole},
+		{"a URL", text, "https://ci.example.invalid/x?y=1", ShapeURL},
+		{"a URL of another scheme", text, "git+ssh://git.example.invalid/orbit.git", ShapeURL},
+		{"a path", text, "/Users/ada/work/x.go", ShapePath},
+		{"a home path", text, "~/work/x.go", ShapePath},
+		{"a relative one", text, "services/orbit-api", ShapePath},
+		{"a name with a slash and a space, in a column of names", view.Column{Name: "Key", Kind: view.KindName}, "team notes/launch plan", ShapePath},
+		{"a name with a space and no slash", view.Column{Name: "Key", Kind: view.KindName}, "launch plan", ShapeEnd},
+		{"a phrase with a slash in it", text, "reads and/or writes the store", ShapeEnd},
+		{"a phrase that is a URL's neighbour", text, "see https://example.invalid/x", ShapeEnd},
+		{"a word that holds a URL in the middle", text, "next=https://example.invalid/x", ShapePath},
+		{"a token", text, "9f86d081884c7d659a2feaa0c55ad015", ShapeMiddle},
+		{"a log position, which is not a path", text, "16/B374D848", ShapeMiddle},
+		{"prose", text, "call the dentist about the appointment", ShapeEnd},
+		{"nothing", text, "", ShapeEnd},
+	} {
+		if got := ShapeOf(tc.col, tc.cell); got != tc.want {
+			t.Errorf("%s: ShapeOf(%q) = %d, want %d", tc.name, tc.cell, got, tc.want)
+		}
+	}
+}
+
+// A WAL position has the look of a path and is not one: the slash joins two
+// numbers, and the middle of one cut out reads as a position that never was.
+func TestALogPositionIsNotAPath(t *testing.T) {
+	for _, s := range []string{"0/3000148", "16/B374D848", "FFFFFFFF/FFFFFFFF"} {
+		if !LogPosition(s) {
+			t.Errorf("%q is a position", s)
+		}
+	}
+	for _, s := range []string{"/tmp/kv.age", "~/x", "a/b", "https://example.com/x", "10/20/30", "ns/pod-0", "1/2/", "123456789/1", "g/1", ""} {
+		if LogPosition(s) {
+			t.Errorf("%q is not a position", s)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -300,6 +301,73 @@ func TestAPathInAGlancedCellIsCutInTheMiddle(t *testing.T) {
 	}
 }
 
+// An id is told from the ones beside it by its last cells: two deploys minted in
+// the same millisecond share their first twenty, and cut at the end they are one
+// row twice. A tile cuts the column that gives in the middle where it holds ids.
+func TestAnIdInAGlancedCellIsCutInTheMiddle(t *testing.T) {
+	tbl := view.Table{
+		Columns: []view.Column{{Name: "Service"}, {Name: "Deploy", Role: view.RoleID}},
+		Rows: [][]string{
+			{"billing", "dep_01JFZK3Q8F7M2N4P6R8T0V1000XA"},
+			{"search", "dep_01JFZK3Q8F7M2N4P6R8T0V2000XB"},
+		},
+	}
+	lines := glanced(t, tbl, 28)
+	for i, tail := range []string{"1000XA", "2000XB"} {
+		if !strings.HasSuffix(lines[i+1], "…"+tail) || !strings.Contains(lines[i+1], "dep_01JF") {
+			t.Errorf("row %d lost one end of its id, and the two read alike without the tail: %q", i, lines[i+1])
+		}
+	}
+}
+
+// A URL is read from its host and the end of its path, and the scheme and the
+// query are what a tile gives up first: cut in the middle as a path is, it came
+// out as "https://ci…lines/48213?ref=main", which is the scheme, a stub of the
+// host and the query.
+func TestAURLInAGlancedCellKeepsItsHostAndItsEnd(t *testing.T) {
+	tbl := view.Table{
+		Columns: []view.Column{{Name: "Name"}, {Name: "Link"}},
+		Rows: [][]string{
+			{"build-1", "https://ci.example.invalid/platform/orbit-api/-/pipelines/48213?ref=main"},
+			{"build-2", "https://ci.example.invalid/platform/orbit-api/-/pipelines/48214?ref=main"},
+		},
+	}
+	lines := glanced(t, tbl, 40)
+	for i, id := range []string{"48213", "48214"} {
+		if want := "ci.example.invalid/…/" + id + "?…"; !strings.HasSuffix(lines[i+1], want) {
+			t.Errorf("row %d does not end in %q: %q", i, want, lines[i+1])
+		}
+	}
+}
+
+// Prose in the column that gives is cut where a word ends, as a value beside a
+// key is, and not in the middle of one: "write the releas…" is a cut a reader
+// has to finish for the writer.
+func TestProseInAGlancedCellIsCutAtAWord(t *testing.T) {
+	notes := []string{"call the dentist about the appointment", "write the release notes"}
+	cuts := 0
+	for inner := 30; inner <= 44; inner++ {
+		lines, ok := glanceTable(notebook(), inner, everyLine)
+		if !ok {
+			continue
+		}
+		for i, note := range notes {
+			line := strings.TrimRight(plain(lines[i+2]), " ")
+			kept, cut := strings.CutSuffix(line[strings.Index(line, note[:4]):], "…")
+			if !cut {
+				continue
+			}
+			cuts++
+			if !strings.HasPrefix(note, kept) || note[len(kept)] != ' ' || strings.HasSuffix(kept, " ") {
+				t.Errorf("%d cells: %q is not cut where a word of %q ends", inner, kept+"…", note)
+			}
+		}
+	}
+	if cuts == 0 {
+		t.Fatal("no note was cut at any width, so the test says nothing")
+	}
+}
+
 // A slash between two numbers is a log position, not a directory, and cutting
 // its middle names a position that never was: `16/B374D848` as `16/…D848` is
 // read as an LSN. It is left whole for the box to wrap, where every digit is
@@ -317,13 +385,13 @@ func TestALogPositionIsNotCutLikeAPath(t *testing.T) {
 		t.Errorf("a path beside it is no longer cut: %q", got.Pairs[1].Value)
 	}
 	for _, s := range []string{"0/3000148", "16/B374D848", "FFFFFFFF/FFFFFFFF"} {
-		if pathLike(s) {
+		if shape := cli.ShapeOf(view.Column{}, s); shape == cli.ShapePath || shape == cli.ShapeURL {
 			t.Errorf("%q is a position, not a path", s)
 		}
 	}
 	for _, s := range []string{"/tmp/kv.age", "~/x", "a/b", "https://example.com/x", "10/20/30", "ns/pod-0"} {
-		if !pathLike(s) {
-			t.Errorf("%q is a path or a name with a slash and is cut in the middle", s)
+		if shape := cli.ShapeOf(view.Column{}, s); shape != cli.ShapePath && shape != cli.ShapeURL {
+			t.Errorf("%q is a path or a name with a slash and is cut by its ends", s)
 		}
 	}
 }
@@ -395,8 +463,8 @@ func TestACutDoesNotEndOnAFigureWithoutItsUnit(t *testing.T) {
 		{"ok — 42% of 926.4 GiB on the data volume", 22, "ok — 42% of 926.4 GiB…"},
 		{"ZZ0123456789abcdefghij0123456789", 12, "ZZ012345678…"},
 	} {
-		if got := cutAtWord(tc.value, tc.room); got != tc.want {
-			t.Errorf("cutAtWord(%q, %d) = %q, want %q", tc.value, tc.room, got, tc.want)
+		if got := cli.Shorten(tc.value, tc.room, cli.ShapeEnd, false); got != tc.want {
+			t.Errorf("Shorten(%q, %d, end) = %q, want %q", tc.value, tc.room, got, tc.want)
 		}
 	}
 }
