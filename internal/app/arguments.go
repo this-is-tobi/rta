@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -153,9 +154,9 @@ func documentArguments(root *cobra.Command) {
 				" — omit for every one found here"}},
 		"rta hook uninstall": {{"cli...", "AI CLI to take rta's hooks out of — omit for every one"}},
 		"rta hook rules set": {
-			{"rule", "rule to set: " + strings.Join(hookRules, ", ")},
-			{"off|tell|ask", "off only records; tell tells you and the agent before a send the rule warns of; " +
-				"ask asks you, in the CLI's own prompt"},
+			{"rule", "rule to set: " + strings.Join(config.HookRuleNames(), ", ")},
+			{"off|tell|ask", "off only records; tell tells before a call the rule fires on, each rule to whom " +
+				"it is for; ask, for rule_of_two only, asks you in the CLI's own prompt"},
 		},
 		"rta hook rules check": {{"command...", "command line to try, after -- (--mcp, --web or --read name another call)"}},
 		"rta plugin access add": {

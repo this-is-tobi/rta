@@ -213,7 +213,7 @@ func answerCall(c CLI, dir string, e activity.Event, home string, until time.Tim
 		readRules(s)
 		place, rtas := PlaceOf(e.Cwd, home), CallsRTA(e.Kind, e.Subject)
 		a := decide(s, call{kind: e.Kind, subject: e.Subject, place: place, rtas: rtas,
-			reach: JudgeCall(e.Kind, e.Subject, place, rtas, false), offers: offered(c, s, e.Cwd, place)})
+			reach: JudgeCall(e.Kind, e.Subject, place, rtas, false), offers: offered(c, s, place)})
 		if len(a.Says) == 0 {
 			return nil
 		}
@@ -243,22 +243,16 @@ func answerCall(c CLI, dir string, e activity.Event, home string, until time.Tim
 	})
 }
 
-// offered is whether the rta servers c starts for the session s, in cwd,
+// offered is whether the rta servers c starts for the session s, in place,
 // offer a program's tools, for the nudge: nil where c shows the agent nothing
-// a hook says, or rta does not read where c registers its servers. Claude
-// Code keys a directory's registrations by where the session started, which
-// is the project's root as often as where the call runs.
-func offered(c CLI, s *State, cwd string, place Place) func(nudged) bool {
-	if !c.Asks.CanTell || c.Servers == nil {
+// a hook says, or rta does not read where c registers its servers.
+func offered(c CLI, s *State, place Place) func(nudged) bool {
+	if c.Asks == nil || !c.Asks.CanTell || c.Servers == nil {
 		return nil
 	}
 	env := HostEnv()
-	dirs := []string{cwd}
-	if place.Project != "" && place.Project != cwd {
-		dirs = append(dirs, place.Project)
-	}
 	return func(n nudged) bool {
-		return (n.Builtin || PluginInstalled(env, n.Area)) && s.serves(c, env, dirs, n.Area)
+		return (n.Builtin || PluginInstalled(env, n.Area)) && s.serves(c, env, place.sessionDirs(), n.Area)
 	}
 }
 
