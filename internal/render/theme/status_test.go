@@ -127,6 +127,24 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 	}
 }
 
+// A state with its reason on the line below leads with its word as one with the
+// reason after a dash does. The reason often opens with a host, a path or a
+// count, and read as part of the first word it made a name of a failure, which
+// was drawn plain and left its tile's border grey.
+func TestALineBreakEndsTheWordAValueIsGradedBy(t *testing.T) {
+	for value, want := range map[string]StatusKind{
+		"failed\nregistry.example.invalid/relay":       StatusBad,
+		"warn\r\n/srv/relay/values.yaml":               StatusWarn,
+		"ok\n3/3 pods":                                 StatusGood,
+		"open-webui\nfailed":                           StatusNeutral,
+		"down.example.invalid\ndid not answer in time": StatusNeutral,
+	} {
+		if got := ClassifyStatus(value); got != want {
+			t.Errorf("ClassifyStatus(%q) = %v, want %v", value, got, want)
+		}
+	}
+}
+
 // The words the first-party plugins put in a status cell or at the head of an
 // overview's line, read from their sources (every KindStatus column and the
 // pairs of the overviews), listed by what each says about the thing it names.
