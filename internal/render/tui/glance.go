@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
@@ -138,15 +137,15 @@ func glanceTable(v view.View, inner, most int) ([]string, bool) {
 	}
 	glanceShare(kept, flex, cut, widths, inner-glanceSpan(kept, widths, cut))
 
-	lines := []string{glanceLine(t, kept, widths, cut, func(i int) (string, lipgloss.Style) {
-		return strings.ToUpper(t.Columns[i].Name), theme.Header
+	lines := []string{glanceLine(t, kept, widths, cut, func(i int) (string, lipgloss.Style, cli.Shape) {
+		return strings.ToUpper(t.Columns[i].Name), theme.Header, cli.ShapeEnd
 	})}
 	for _, row := range rows {
 		if len(lines) > most {
 			return lines, true
 		}
-		lines = append(lines, glanceLine(t, kept, widths, cut, func(i int) (string, lipgloss.Style) {
-			return row[i], glanceCellStyle(t.Columns[i].Kind, row[i])
+		lines = append(lines, glanceLine(t, kept, widths, cut, func(i int) (string, lipgloss.Style, cli.Shape) {
+			return row[i], glanceCellStyle(t.Columns[i].Kind, row[i]), cli.ShapeOf(t.Columns[i], row[i])
 		}))
 	}
 	return append(lines, glanceFooter(t, inner)...), true
@@ -341,13 +340,15 @@ func glanceShare(kept []int, flex int, cut map[int]bool, widths []int, slack int
 }
 
 // glanceLine is one line of a glanced table: a cell for every kept column,
-// padded to the column's width and cut to it where the column gives.
-func glanceLine(t view.Table, kept []int, widths []int, cut map[int]bool, cell func(int) (string, lipgloss.Style)) string {
+// padded to the column's width and cut to it where the column gives, the way
+// its shape says (cli.Shorten). The style is the whole cell's, read before the
+// cut, so a verdict cut short keeps the colour its first word gave it.
+func glanceLine(t view.Table, kept []int, widths []int, cut map[int]bool, cell func(int) (string, lipgloss.Style, cli.Shape)) string {
 	parts := make([]string, 0, len(kept))
 	for _, i := range kept {
-		text, style := cell(i)
+		text, style, shape := cell(i)
 		if cut[i] {
-			text = shorten(text, widths[i])
+			text = cli.Shorten(text, widths[i], shape, false)
 		}
 		pad := strings.Repeat(" ", max(widths[i]-lipgloss.Width(text), 0))
 		if rightAligned(t.Columns[i].Kind) {
@@ -406,52 +407,9 @@ func glanceFooter(t view.Table, inner int) []string {
 	return lines
 }
 
-// shorten cuts s to n cells: a path in the middle, where its end is the part
-// that names the thing, and anything else at the end.
-func shorten(s string, n int) string {
-	if lipgloss.Width(s) <= n {
-		return s
-	}
-	if pathLike(s) {
-		return middleEllipsis(s, n)
-	}
-	return ansi.Truncate(s, n, "…")
-}
-
-// pathLike is a value with a slash in it and no whitespace: a path or a URL,
-// which wraps at no place a reader would choose. A log position is not one,
-// though it has the same look: the slash joins two numbers, and the middle of a
-// position cut out reads as a position that never was.
-func pathLike(s string) bool {
-	return strings.Contains(s, "/") && !strings.ContainsAny(s, " \t\n") && !logPosition(s)
-}
-
-// logPosition is a PostgreSQL write-ahead-log position as it prints, up to
-// eight uppercase hex digits, a slash and up to eight more: 0/3000148,
-// 16/B374D848.
-func logPosition(s string) bool {
-	high, low, ok := strings.Cut(s, "/")
-	hex := func(part string) bool {
-		return part != "" && len(part) <= 8 && !strings.ContainsFunc(part, func(r rune) bool {
-			return (r < '0' || r > '9') && (r < 'A' || r > 'F')
-		})
-	}
-	return ok && hex(high) && hex(low)
-}
-
-// middleEllipsis cuts s to n cells keeping its start and, more of, its end:
-// /private/tmp/…/ux/G1/data/rta/kv.age.
-func middleEllipsis(s string, n int) string {
-	if n < 5 || lipgloss.Width(s) <= n {
-		return ansi.Truncate(s, max(n, 0), "…")
-	}
-	head := max((n-1)/3, 1)
-	tail := n - 1 - head
-	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, lipgloss.Width(s)-tail, "")
-}
-
-// glanceKeyValue keeps each value of a key/value tile to one line: a path cut in
-// the middle, and anything else at the end of its last whole word, with an
+// glanceKeyValue keeps each value of a key/value tile to one line, cut the way
+// its shape says (cli.ShapeOf): a path or a URL by its ends, an id in the
+// middle, and anything else at the end of its last whole word, with an
 // ellipsis. The box wrapped a value wider than itself over the lines under it,
 // and a tile is cut at the lines its box holds, so a wrapped sentence cost the
 // rows after it and could end on the tile's last line in the middle of a
@@ -474,18 +432,19 @@ func glanceKeyValue(v view.View, inner int) view.View {
 	pairs := slices.Clone(kv.Pairs)
 	changed := false
 	for i, p := range pairs {
-		if slices.Contains(kv.Redacted, p.Key) || strings.Contains(p.Value, "\n") || logPosition(p.Value) {
+		if slices.Contains(kv.Redacted, p.Key) || strings.Contains(p.Value, "\n") || cli.LogPosition(p.Value) {
 			continue
 		}
+		shape := cli.ShapeOf(view.Column{}, p.Value)
 		switch {
 		// Beside its key whatever the room, as it always was: a path's end
 		// is what names it, and that end is on the key's own line.
-		case pathLike(p.Value):
+		case shape == cli.ShapePath || shape == cli.ShapeURL:
 			if beside >= glanceFlexMin && lipgloss.Width(p.Value) > beside {
-				pairs[i].Value, changed = middleEllipsis(p.Value, beside), true
+				pairs[i].Value, changed = cli.Shorten(p.Value, beside, shape, false), true
 			}
 		case room >= glanceFlexMin && lipgloss.Width(p.Value) > room:
-			pairs[i].Value, changed = cutAtWord(p.Value, room), true
+			pairs[i].Value, changed = cli.Shorten(p.Value, room, shape, false), true
 		}
 	}
 	if !changed {
@@ -493,35 +452,4 @@ func glanceKeyValue(v view.View, inner int) view.View {
 	}
 	kv.Pairs = pairs
 	return kv
-}
-
-// cutAtWord cuts prose to n cells, ellipsis included, after the last whole word
-// that keeps at least half of them, and with no separator left before the
-// ellipsis. A cut inside a word leaves a fragment that reads as something: the
-// "3" of "36.0 GiB" is a figure. So does a whole figure cut from its unit, "1…"
-// of "1 hour ago", which is the word before it that the cut goes back to. A
-// value of one long word is cut where it has to be.
-func cutAtWord(s string, n int) string {
-	if lipgloss.Width(s) <= n {
-		return s
-	}
-	head := ansi.Truncate(s, n-1, "")
-	kept := func(at int) bool { return at > 0 && lipgloss.Width(head[:at]) >= (n-1)/2 }
-	if !strings.HasPrefix(s[len(head):], " ") && !strings.HasSuffix(head, " ") {
-		if at := strings.LastIndexByte(head, ' '); kept(at) {
-			head = head[:at]
-		}
-	}
-	for {
-		head = strings.TrimRight(head, " ·,;:—–-(")
-		at := strings.LastIndexByte(head, ' ')
-		if !kept(at) || strings.Trim(head[at+1:], "0123456789.,") != "" {
-			break
-		}
-		head = head[:at]
-	}
-	if head == "" {
-		return ansi.Truncate(s, n, "…")
-	}
-	return head + "…"
 }
