@@ -103,7 +103,7 @@ func agentFiles(home, wd string) []agentFile {
 	add("Cursor (this project)", wd, ".cursor", "mcp.json")
 	add("Gemini CLI", home, ".gemini", "settings.json")
 	add("GitHub Copilot CLI", home, ".copilot", "mcp-config.json")
-	add("Codex CLI", home, ".codex", "config.toml")
+	add(codexLabel, home, ".codex", "config.toml")
 	if runtime.GOOS == "darwin" {
 		add("VS Code", home, "Library", "Application Support", "Code", "User", "mcp.json")
 	} else {
@@ -111,6 +111,9 @@ func agentFiles(home, wd string) []agentFile {
 	}
 	return out
 }
+
+// codexLabel is Codex's, the one client whose file is TOML.
+const codexLabel = "Codex CLI"
 
 // Groups order the detail page.
 var (

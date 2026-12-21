@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/builtin/audit"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -36,7 +37,7 @@ func loggingClient(t *testing.T, bin, body string) (calls func() []string) {
 
 // claudeHas writes ~/.claude.json as claude leaves it after `mcp add`: an entry
 // under the scope's own key.
-func claudeHas(t *testing.T, scope claudeScope, args ...string) {
+func claudeHas(t *testing.T, scope audit.ClaudeScope, args ...string) {
 	t.Helper()
 	wd, err := os.Getwd()
 	if err != nil {
@@ -53,9 +54,9 @@ func claudeHas(t *testing.T, scope claudeScope, args ...string) {
 		_ = json.Unmarshal(body, &doc)
 	}
 	switch scope {
-	case scopeUser:
+	case audit.ScopeUser:
 		doc["mcpServers"] = servers
-	case scopeLocal:
+	case audit.ScopeLocal:
 		doc["projects"] = map[string]any{wd: map[string]any{"mcpServers": servers}}
 	}
 	body, _ := json.Marshal(doc)
@@ -278,7 +279,7 @@ func TestARootIsRegisteredAbsolute(t *testing.T) {
 // answered with a failure, and not with a second registration.
 func TestAnIdenticalRegistrationIsLeftAlone(t *testing.T) {
 	calls := loggingClient(t, "claude", "exit 0")
-	claudeHas(t, scopeLocal, "mcp", "serve", "--as", "claude", "--consent")
+	claudeHas(t, audit.ScopeLocal, "mcp", "serve", "--as", "claude", "--consent")
 
 	out, errOut, err := run(t, testRegistry(t), "mcp", "install", "claude", "-o", "json")
 	if err != nil {
@@ -298,7 +299,7 @@ func TestAnIdenticalRegistrationIsLeftAlone(t *testing.T) {
 // exit 0 and keep what was there.
 func TestADifferentRegistrationReplacesTheOldOne(t *testing.T) {
 	calls := loggingClient(t, "claude", "exit 0")
-	claudeHas(t, scopeLocal, "mcp", "serve", "--as", "claude")
+	claudeHas(t, audit.ScopeLocal, "mcp", "serve", "--as", "claude")
 
 	out, errOut, err := run(t, testRegistry(t), "mcp", "install", "claude", "--as", "claude-work", "--consent", "-o", "json")
 	if err != nil {
@@ -323,7 +324,7 @@ func TestADifferentRegistrationReplacesTheOldOne(t *testing.T) {
 // than either registration: the old one is put back.
 func TestAReplacementThatFailsPutsTheOldRegistrationBack(t *testing.T) {
 	calls := loggingClient(t, "claude", `case "$*" in *claude-work*) echo refused >&2; exit 1;; esac`)
-	claudeHas(t, scopeLocal, "mcp", "serve", "--as", "claude")
+	claudeHas(t, audit.ScopeLocal, "mcp", "serve", "--as", "claude")
 
 	_, _, err := run(t, testRegistry(t), "mcp", "install", "claude", "--as", "claude-work")
 	var ve *view.Error
@@ -341,7 +342,7 @@ func TestAReplacementThatFailsPutsTheOldRegistrationBack(t *testing.T) {
 // taken out after the new one is in.
 func TestGlobalTakesOutTheDirectoryOnlyRegistrationItWouldBeShadowedBy(t *testing.T) {
 	calls := loggingClient(t, "claude", "exit 0")
-	claudeHas(t, scopeLocal, "mcp", "serve", "--as", "claude", "--consent", "--consent-notify")
+	claudeHas(t, audit.ScopeLocal, "mcp", "serve", "--as", "claude", "--consent", "--consent-notify")
 
 	out, errOut, err := run(t, testRegistry(t), "mcp", "install", "claude", "--global", "-o", "json")
 	if err != nil {
@@ -408,7 +409,7 @@ func TestAServerThatIsNotRtaUnderRtasNameIsNotReplaced(t *testing.T) {
 // claudeHasWithEnv is claudeHas for an entry the operator added variables to:
 // `claude mcp add -e`, or an edit of ~/.claude.json, either of which rta
 // registers none of.
-func claudeHasWithEnv(t *testing.T, scope claudeScope, env map[string]any, args ...string) {
+func claudeHasWithEnv(t *testing.T, scope audit.ClaudeScope, env map[string]any, args ...string) {
 	t.Helper()
 	wd, _ := os.Getwd()
 	self, err := paths.Executable()
@@ -418,7 +419,7 @@ func claudeHasWithEnv(t *testing.T, scope claudeScope, env map[string]any, args 
 	entry := map[string]any{"type": "stdio", "command": self, "args": args, "env": env}
 	servers := map[string]any{"rta": entry}
 	doc := map[string]any{}
-	if scope == scopeUser {
+	if scope == audit.ScopeUser {
 		doc["mcpServers"] = servers
 	} else {
 		doc["projects"] = map[string]any{wd: map[string]any{"mcpServers": servers}}
@@ -438,7 +439,7 @@ func claudeHasWithEnv(t *testing.T, scope claudeScope, env map[string]any, args 
 // still "nothing to do", variables or not.
 func TestAReplacementThatWouldDropTheOperatorsVariablesIsRefused(t *testing.T) {
 	calls := loggingClient(t, "claude", "exit 0")
-	claudeHasWithEnv(t, scopeLocal, map[string]any{"XDG_DATA_HOME": "/custom/data", "TOKEN": "hunter2"},
+	claudeHasWithEnv(t, audit.ScopeLocal, map[string]any{"XDG_DATA_HOME": "/custom/data", "TOKEN": "hunter2"},
 		"mcp", "serve", "--as", "claude", "--consent")
 
 	_, _, err := run(t, testRegistry(t), "mcp", "install", "claude", "--no-consent")
@@ -470,7 +471,7 @@ func TestAReplacementThatWouldDropTheOperatorsVariablesIsRefused(t *testing.T) {
 // where it is: the answer says which, by name, and what takes it out.
 func TestGlobalLeavesADirectoryOnlyEntryThatSetsVariablesInPlace(t *testing.T) {
 	calls := loggingClient(t, "claude", "exit 0")
-	claudeHasWithEnv(t, scopeLocal, map[string]any{"XDG_DATA_HOME": "/custom/data"}, "mcp", "serve", "--as", "claude")
+	claudeHasWithEnv(t, audit.ScopeLocal, map[string]any{"XDG_DATA_HOME": "/custom/data"}, "mcp", "serve", "--as", "claude")
 
 	out, errOut, err := run(t, testRegistry(t), "mcp", "install", "claude", "--global", "-o", "json")
 	if err != nil {
