@@ -57,6 +57,30 @@ func TestEveryReachRuleIsDocumented(t *testing.T) {
 	}
 }
 
+// tellSection is the part of reachPage on the rules that tell, which lists
+// what each tells of.
+const tellSection = "## Telling before a call"
+
+// Every command rta_commands tells of is on the page, as `rta <command>`, and
+// one told for some keys only is written with them: `rta config set
+// hooks.rules.<rule>`.
+func TestEveryRtaCommandIsDocumented(t *testing.T) {
+	body, err := os.ReadFile(reachPage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spans := codeSpans(sectionOf(t, string(body), tellSection))
+	for _, c := range rtaCommands() {
+		want := "rta " + c.Path
+		if c.Key != "" {
+			want += " " + c.Key + "<rule>"
+		}
+		if !spans[want] {
+			t.Errorf("%s never names `%s`, which rta_commands tells of", reachPage, want)
+		}
+	}
+}
+
 // sectionOf is the part of a page from the heading to the next heading of
 // its level or above.
 func sectionOf(t *testing.T, page, heading string) string {
