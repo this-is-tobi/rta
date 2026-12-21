@@ -713,8 +713,11 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 		rows = append(rows, *clis.activity)
 	}
 	numbers := clis.numbers
+	var fig spendFigures
+	var tallyErr error
 	if agent == "" {
-		if row, used, counted, ok := plansRow(tile, req.Bool("detail"), time.Now(), &found); ok {
+		fig, tallyErr = tallyFor(req, time.Now(), glanceBudget)
+		if row, used, counted, ok := plansRow(tile, req.Bool("detail"), time.Now(), fig, &found); ok {
 			rows = append(rows, row)
 			if counted {
 				if numbers == nil {
@@ -725,7 +728,7 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 		}
 	}
 	if agent == "" {
-		if row, today, ok := overviewCost(req, time.Now()); ok {
+		if row, today, ok := overviewCost(fig, tallyErr, tile, time.Now()); ok {
 			rows = append(rows, row)
 			if row.Figure != "" {
 				if numbers == nil {

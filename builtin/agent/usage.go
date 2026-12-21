@@ -294,13 +294,25 @@ func withTallyRows(rows []planRow, fig spendFigures, spent []usage.Row, only str
 //
 // The number is the most used of the windows that still hold, for a tile's
 // trend.
-func plansRow(tile, detail bool, now time.Time, found *verdict.Verdict) (activityRow, float64, bool, bool) {
+//
+// fig is the tally the overview caught up once for this row and the cost's:
+// the windows only it knows (Copilot's credits, a limit that refused a
+// request) are the page's Plans too, and a glance that left them out would
+// say all is well with the allowance spent. A count with no allowance to read
+// it against is not headroom, and stays on the page.
+func plansRow(tile, detail bool, now time.Time, fig spendFigures, found *verdict.Verdict) (activityRow, float64, bool, bool) {
 	// The notes on CLIs without figures are the page's, so whether a CLI is on
 	// PATH changes nothing here, and a tile refreshed every few seconds need
 	// not look.
 	env := hook.HostEnv()
 	env.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 	rows, err := planWindows(paths.Data(), env, now)
+	if fig.tally != nil {
+		utc := now.UTC()
+		month := time.Date(utc.Year(), utc.Month(), 1, 0, 0, 0, 0, time.UTC)
+		rows = withTallyRows(rows, fig, fig.tally.Rows(month), "", env, now)
+		rows = slices.DeleteFunc(rows, func(r planRow) bool { return r.Used == nil && r.Left == nil && r.Text != "" })
+	}
 	var groups [][]planRow
 	for _, r := range rows {
 		if r.Note != "" {
@@ -334,7 +346,7 @@ func plansRow(tile, detail bool, now time.Time, found *verdict.Verdict) (activit
 			}
 			part = name + " " + strings.Join(ws, " · ")
 		}
-		if seen := g[0].Seen; !tile && now.Sub(seen) > figureFresh {
+		if seen := g[0].Seen; !tile && !seen.IsZero() && now.Sub(seen) > figureFresh {
 			part += ", as of " + when(seen, now)
 		}
 		parts = append(parts, part)

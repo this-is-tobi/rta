@@ -25,15 +25,14 @@ const codeSessionCost = "agent.session.cost"
 // glance. A tally that could not be read at all is a row that says so; it
 // grades nothing, since what was spent is not something the boundary failed
 // at.
-func overviewCost(req plugin.Request, now time.Time) (activityRow, float64, bool) {
-	fig, err := tallyFor(req, now, glanceBudget)
+func overviewCost(fig spendFigures, err error, tile bool, now time.Time) (activityRow, float64, bool) {
 	if fig.tally == nil {
 		if err == nil {
 			return activityRow{}, 0, false
 		}
 		return activityRow{Pair: view.Pair{Key: costKey, Value: view.CouldNotRead(err.Error())}, spare: true}, 0, true
 	}
-	return costRow(isTile(req), fig.tally.Rows(now.AddDate(0, 0, -8)), fig.prices, fig.progress, now)
+	return costRow(tile, fig.tally.Rows(now.AddDate(0, 0, -8)), fig.prices, fig.progress, now)
 }
 
 const costKey = "at API price"

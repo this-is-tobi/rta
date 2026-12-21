@@ -111,6 +111,39 @@ func TestOverviewShowsEachPlansWorstWindow(t *testing.T) {
 	}
 }
 
+// The overview's plans row says what the page's Plans say: Copilot's credits
+// against a stated allowance, and a limit that refused a request when no
+// status line hands Claude Code's figures over.
+func TestOverviewPlansCarryCreditsAndRefusals(t *testing.T) {
+	configDir := roleSetup(t)
+	t.Setenv("PATH", t.TempDir())
+	home := os.Getenv("HOME")
+	now := time.Now()
+	copilotCreditsIn(t, home, "s-one", "/work/rta", now.Add(-10*time.Second), 950)
+	allowCredits(t, configDir, 1000)
+	appendJSONL(t, filepath.Join(home, ".claude", "projects", "-work-app", "s-claude.jsonl"), map[string]any{
+		"type": "assistant", "isApiErrorMessage": true, "sessionId": "s-claude", "cwd": projectIn(t, home, "app"), "timestamp": stamp(now.Add(-time.Minute)),
+		"quotaLimits": map[string]any{"status": "rejected", "rateLimitType": "five_hour", "resetsAt": now.Add(time.Hour).Unix()},
+		"message":     map[string]any{"id": "msg_limit", "model": "<synthetic>", "content": []any{}, "usage": map[string]any{"input_tokens": 0, "output_tokens": 0}},
+	})
+
+	row, ok := pairOf(overviewKV(t, nil), "plans")
+	if !ok {
+		t.Fatal("no plans row")
+	}
+	for _, want := range []string{"Copilot CLI credits 95%", "Claude Code 5h 100%"} {
+		if !strings.Contains(row.Value, want) {
+			t.Errorf("plans = %q, want %q in it", row.Value, want)
+		}
+	}
+	if strings.Contains(row.Value, "as of") {
+		t.Errorf("plans = %q: a figure counted now is not an old one", row.Value)
+	}
+	if status := overviewPair(t, mustOverview(t), "status"); !strings.HasPrefix(status, "fail") || !strings.Contains(status, "Claude Code") {
+		t.Errorf("a refused request: status %q, want a failure naming the plan", status)
+	}
+}
+
 func TestOverviewWarnsWhenAPlanIsNearlyUsed(t *testing.T) {
 	home := planHome(t)
 	savePlan(t, "claude", filepath.Join(home, ".claude"), window("five_hour", "5h", 85, time.Now().Add(time.Hour)))
