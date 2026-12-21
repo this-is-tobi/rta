@@ -91,18 +91,12 @@ func touchedBy(s activity.Session, part rtaPart, p hook.Place) touched {
 	return m
 }
 
-// reachOf is what the i-th entry of a session, a call, touched.
+// reachOf is what the i-th entry of a session, a call, touched: a call is
+// rta's when its record matched it, or when the CLI named rta's server.
 func reachOf(i int, e activity.Entry, part rtaPart, p hook.Place) hook.Reach {
-	if e.Kind == activity.KindMCP {
-		server, _, _ := strings.Cut(e.Subject, "/")
-		if part.Entries[i] || server == rtaServerName {
-			if part.Rows[i].Revealed {
-				return hook.Secret
-			}
-			return 0
-		}
-	}
-	return hook.ReachOf(e.Kind, e.Subject, p)
+	server, _, _ := strings.Cut(e.Subject, "/")
+	rtas := part.Entries[i] || server == hook.RTAServer
+	return hook.JudgeCall(e.Kind, e.Subject, p, rtas, rtas && part.Rows[i].Revealed)
 }
 
 // cell is what the session list says a session touched: "rule of two" for
