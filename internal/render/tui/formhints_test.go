@@ -38,8 +38,8 @@ func TestTheFormFooterSpeaksForTheFocusedField(t *testing.T) {
 		},
 		"a plain box": {
 			first: plugin.Field{Name: "name", Type: plugin.String},
-			want:  []string{"enter next", "⇧enter/alt+enter/ctrl+s submit", "esc cancel"},
-			never: []string{"complete", "browse", "filter"},
+			want:  []string{"enter next", "ctrl+s submit", "esc cancel"},
+			never: []string{"complete", "browse", "filter", "alt+enter", "⇧enter"},
 		},
 	}
 	for name, tc := range cases {

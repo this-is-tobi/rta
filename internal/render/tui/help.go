@@ -23,6 +23,12 @@ import (
 // generated from the same footerItems the bar packs, so the overlay cannot
 // disagree with the bar, and a key added to a screen's bar is listed here
 // without anybody remembering to.
+//
+// It lists them in groups (Act, Navigate, Open, Arrange), the order of which is
+// a decision and not a sort: the act keys differ from screen to screen and are
+// what somebody opens the overlay to find, so they come first. Each key declares
+// its group where it is declared (keys.go), and a plugin's actions and toggles
+// are sorted by what they are.
 
 // helpOffered says whether `?` opens the overlay on this screen right now:
 // where a bare key is a command, and not while a field holds the keyboard —
@@ -43,17 +49,40 @@ func (m Model) helpOffered(screen mode) bool {
 }
 
 // helpKeys is the overlay's own vocabulary: the key that opened it and esc
-// close it, ctrl+c still quits, and nothing else does anything — a key
-// pressed while reading what keys do should not act on the screen
-// underneath.
+// close it, ctrl+c still quits, the keys of a pager scroll a list taller than
+// the terminal, and nothing else does anything — a key pressed while reading
+// what keys do should not act on the screen underneath.
 func (m Model) helpKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	switch msg.String() {
 	case "ctrl+c":
 		return m.quit()
 	case "esc", "?":
 		m.help = false
+	case "up", "k":
+		m.scrollHelp(-1)
+	case "down", "j":
+		m.scrollHelp(1)
+	case "pgup":
+		_, visible := m.helpList()
+		m.scrollHelp(-visible)
+	case "pgdown":
+		_, visible := m.helpList()
+		m.scrollHelp(visible)
+	case "home":
+		m.helpScroll = 0
+	case "end":
+		lines, _ := m.helpList()
+		m.scrollHelp(len(lines))
 	}
 	return m, nil, true
+}
+
+// scrollHelp moves the overlay's window by that many lines, and never past
+// either end of the list: a counter left beyond the last line would take as
+// many presses to come back from as it had overshot.
+func (m *Model) scrollHelp(by int) {
+	lines, visible := m.helpList()
+	m.helpScroll = min(max(m.helpScroll+by, 0), max(len(lines)-visible, 0))
 }
 
 // screenName is how the overlay names the screen under it, in the words
@@ -86,6 +115,9 @@ func screenName(screen mode) string {
 	return "screen"
 }
 
+// glyphOfKey is the symbol a display may spell a key with in place of its name.
+var glyphOfKey = map[string]string{"up": "↑", "down": "↓", "left": "←", "right": "→", "shift+tab": "⇧tab"}
+
 // hiddenKeys are the keys an entry answers to beyond what its display says:
 // the aliases the bar has no room for.
 func hiddenKeys(it hintItem) []string {
@@ -98,6 +130,12 @@ func hiddenKeys(it hintItem) []string {
 		// terminal reports it by, and its own entry is "space": listed bare it
 		// drew as a gap, "also   x".
 		if strings.TrimSpace(k) == "" {
+			continue
+		}
+		// An arrow the display draws is not an alias of itself: "↑↓←→ select also
+		// up down left right" named each arrow twice, once as a glyph and once as
+		// the word the terminal reports it by.
+		if glyph, ok := glyphOfKey[k]; ok && strings.Contains(it.display, glyph) {
 			continue
 		}
 		if k != it.display && !slices.Contains(shown, k) {
@@ -167,20 +205,62 @@ func helpLines(entries [][]string) []string {
 	return lines
 }
 
-// helpColumns lays the keys out in two columns, for a terminal with fewer rows
-// than the list has lines. The overlay cannot scroll, so a list taller than the
-// screen lost its tail, and the tail is where esc, q and ? are: the keys that
-// say how to leave.
+// helpBlocks sorts the entries into the overlay's groups, in their order: one
+// block of lines for each group that has any, led by its name. A block is what
+// the columns are split between and never inside, so a header cannot be left at
+// the foot of one column with its first key at the head of the next.
+//
+// An entry that has no group is not dropped, since a list of some of the keys is
+// what this screen exists to avoid: it follows the others, under no name. The
+// group test is what keeps that from happening.
+func helpBlocks(items []hintItem, keyW, avail int) [][]string {
+	var blocks [][]string
+	for _, g := range append(slices.Clone(groups), groupNone) {
+		var members []hintItem
+		for _, it := range items {
+			if it.group == g || (g == groupNone && !slices.Contains(groups, it.group)) {
+				members = append(members, it)
+			}
+		}
+		if len(members) == 0 {
+			continue
+		}
+		block := helpLines(helpEntries(members, keyW, avail))
+		if g != groupNone {
+			block = append([]string{theme.Header.Render(g.String())}, block...)
+		}
+		blocks = append(blocks, block)
+	}
+	return blocks
+}
+
+// stackBlocks is the blocks one under the other, a blank line between.
+func stackBlocks(blocks [][]string) []string {
+	var lines []string
+	for i, b := range blocks {
+		if i > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, b...)
+	}
+	return lines
+}
+
+// helpColumns lays the groups out in two columns, for a terminal with fewer rows
+// than the list has lines.
 //
 // The split is the one that leaves the shorter tall column, among those that
 // fit the terminal's width, and falls to the narrower of two equally tall ones.
-// Aliases wrap inside their column, since half the width is what each has. It
-// reports false when no split fits both ways, and the overlay is cut as before.
+// It falls between groups. Aliases wrap inside their column, since half the
+// width is what each has. It reports false when no split fits the width.
+//
+// The columns need not fit the height: a list that still does not is scrolled
+// (helpView), and two columns scroll over fewer lines than one.
 func (m Model) helpColumns(items []hintItem, keyW int) ([]string, bool) {
-	if m.width <= 0 || m.height <= 0 {
+	if m.width <= 0 {
 		return nil, false
 	}
-	entries := helpEntries(items, keyW, (m.width-4-helpGutter)/2)
+	blocks := helpBlocks(items, keyW, (m.width-4-helpGutter)/2)
 	widest := func(lines []string) int {
 		w := 0
 		for _, l := range lines {
@@ -189,10 +269,10 @@ func (m Model) helpColumns(items []hintItem, keyW int) ([]string, bool) {
 		return w
 	}
 	best, bestRows, bestWidth := 0, 0, 0
-	for k := 1; k < len(entries); k++ {
-		left, right := helpLines(entries[:k]), helpLines(entries[k:])
+	for k := 1; k < len(blocks); k++ {
+		left, right := stackBlocks(blocks[:k]), stackBlocks(blocks[k:])
 		rows, width := max(len(left), len(right)), widest(left)+helpGutter+widest(right)
-		if rows+2 > m.height || width+4 > m.width {
+		if width+4 > m.width {
 			continue
 		}
 		if best == 0 || rows < bestRows || (rows == bestRows && width < bestWidth) {
@@ -202,7 +282,7 @@ func (m Model) helpColumns(items []hintItem, keyW int) ([]string, bool) {
 	if best == 0 {
 		return nil, false
 	}
-	left, right := helpLines(entries[:best]), helpLines(entries[best:])
+	left, right := stackBlocks(blocks[:best]), stackBlocks(blocks[best:])
 	leftW := widest(left)
 	lines := make([]string, bestRows)
 	for i := range lines {
@@ -218,13 +298,22 @@ func (m Model) helpColumns(items []hintItem, keyW int) ([]string, bool) {
 	return lines, true
 }
 
-// helpView draws the overlay in the panel grammar of every other pane: one
-// line per key the screen answers, its aliases beside it in the muted
-// colour or, when the terminal is too narrow for that, on their own line
-// beneath — a label the bar could not show must not be truncated here too.
-// Where the list is taller than the terminal it takes two columns (helpColumns).
-func (m Model) helpView() string {
-	items := m.footerItems(m.mode)
+// helpList is the whole list as the terminal lays it out, a line to each row of
+// the box, and how many rows of it the box has room for.
+//
+// It is read from a copy of the model with the overlay shut. answersWaiting says
+// no while the help flag is set, since a key pressed over the overlay is the
+// overlay's, so a list built from the model as it stands while open would never
+// hold `w answer`, in the very moments the line above the screen points at it.
+//
+// One column where the list fits the rows there are; two, split between groups,
+// where that is shorter and the width allows. A list taller than the terminal
+// even so is the window's to scroll: this returns all of it, and visible says
+// how much of it shows at once.
+func (m Model) helpList() (lines []string, visible int) {
+	closed := m
+	closed.help = false
+	items := closed.footerItems(m.mode)
 	keyW := 0
 	for _, it := range items {
 		keyW = max(keyW, lipgloss.Width(it.display))
@@ -233,29 +322,55 @@ func (m Model) helpView() string {
 	if m.width <= 0 {
 		avail = 200
 	}
-	lines := helpLines(helpEntries(items, keyW, avail))
-	if m.height > 0 && len(lines)+2 > m.height {
-		if columns, ok := m.helpColumns(items, keyW); ok {
+	lines = stackBlocks(helpBlocks(items, keyW, avail))
+	if m.height <= 0 {
+		return lines, len(lines)
+	}
+	visible = max(m.height-2, 1)
+	if len(lines) > visible {
+		if columns, ok := m.helpColumns(items, keyW); ok && len(columns) < len(lines) {
 			lines = columns
 		}
 	}
+	return lines, visible
+}
+
+// helpView draws the overlay in the panel grammar of every other pane: the keys
+// the screen answers in their groups, one line per key, its aliases beside it in
+// the muted colour or, when the terminal is too narrow for that, on their own
+// line beneath — a label the bar could not show must not be truncated here too.
+//
+// A terminal shorter than the list scrolls it: the keys that move a pager move
+// the window (helpKeys), and the bottom border says how far down it is, as a
+// result does. The list used to be cut at the last row instead, and the part
+// cut was the end of it, where esc, q and ? are — the keys that say how to
+// leave. That is why how to close the overlay is in the top border, which
+// scrolling does not touch, and not on a line of the body.
+func (m Model) helpView() string {
+	lines, visible := m.helpList()
+	foot := ""
+	// The box is as wide as the whole list, not as the part of it on show, so it
+	// does not change width as it scrolls.
+	wide := strings.Join(lines, "\n")
+	if m.height > 0 && len(lines) > visible {
+		top := min(max(m.helpScroll, 0), len(lines)-visible)
+		foot = scrollPercent(top == 0, top == len(lines)-visible, float64(top)/float64(len(lines)-visible))
+		lines = lines[top : top+visible]
+	}
 	body := strings.Join(lines, "\n")
-	// How to close it is in the border, not in a last line of the body: on a
-	// terminal shorter than the list the bottom is what is cut, and an
-	// overlay that does not say how to leave is the one that must.
 	name := "keys on the " + screenName(m.mode)
 	if m.mode == modePick && m.pick != nil {
 		name = "keys on the " + m.pick.kind.noun()
 	}
-	head := panelHead{Title: name, Right: "esc or ? closes"}
-	width := max(lipgloss.Width(body)+4, lipgloss.Width(head.Title)+lipgloss.Width(head.Right)+9)
+	head := panelHead{Title: name, Right: "esc or ? closes", Foot: foot}
+	width := max(lipgloss.Width(wide)+4, lipgloss.Width(head.Title)+lipgloss.Width(head.Right)+9)
 	if m.width > 0 && width > m.width {
 		// Too narrow for the screen's name and the way out together: the way
 		// out gets shorter, and then the name goes, before the way out does.
 		head.Right = "esc closes"
-		width = max(lipgloss.Width(body)+4, lipgloss.Width(head.Title)+lipgloss.Width(head.Right)+9)
+		width = max(lipgloss.Width(wide)+4, lipgloss.Width(head.Title)+lipgloss.Width(head.Right)+9)
 		if width > m.width {
-			head = panelHead{Title: "keys · esc closes"}
+			head = panelHead{Title: "keys · esc closes", Foot: foot}
 		}
 		width = min(width, m.width)
 	}

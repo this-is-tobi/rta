@@ -39,7 +39,7 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m.armedKeys(msg)
 	}
 	if msg.String() == "?" && m.armedDelete == "" && m.helpOffered(m.mode) {
-		m.help = true
+		m.help, m.helpScroll = true, 0
 		return m, nil, true
 	}
 	if msg.String() == "w" && m.answersWaiting() {

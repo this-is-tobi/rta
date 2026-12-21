@@ -175,12 +175,16 @@ var (
 	// A control byte needs nothing negotiated. Bubble Tea puts the terminal in
 	// raw mode, which is what stops ctrl+s being the XOFF it is at a cooked
 	// prompt, and no huh or bubbles field binds it, so it cannot be a letter of
-	// anything typed. All three are shown, because a hint that names only the
-	// key that works for you is a hint that hides the one that works for
-	// someone else.
+	// anything typed.
+	//
+	// The bar names ctrl+s alone, first among the keys, and the overlay lists
+	// the other two beside it as "also". Naming only one never hides a key that
+	// works: it is the one every terminal sends, so whoever can press
+	// shift+enter or alt+enter can press it too, and the bar no longer spells
+	// out all three to teach one verb.
 	bindFastSubmit = binding{
-		display: "⇧enter/alt+enter/ctrl+s",
-		keys:    []string{"shift+enter", "alt+enter", "ctrl+s"},
+		display: "ctrl+s",
+		keys:    []string{"ctrl+s", "shift+enter", "alt+enter"},
 		label:   "submit", rank: rankExtra,
 		group: groupAct,
 	}
@@ -721,7 +725,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 		enter := enterActs(m.formEnterWord())
 		// Where enter and the fast keys do the same, one entry teaches both
 		// (alias): the last box of a first stage read "enter next ·
-		// ⇧enter/alt+enter/ctrl+s next".
+		// ctrl+s next".
 		if enter.label == fastWord {
 			return append(hints, alias(enter, bindFastSubmit.keys...), labelled(bindBack, escWord))
 		}

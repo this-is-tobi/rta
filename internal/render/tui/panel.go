@@ -32,6 +32,9 @@ type panelHead struct {
 	// keeps the note muted, and so does anything that is not a #rrggbb colour.
 	NoteColor string
 	Right     string // muted, right-aligned in the top border: a cost, a count
+	// Foot is muted and right-aligned in the bottom border: how far down a
+	// pane that scrolls is, in a pane whose top border has its own words to say.
+	Foot string
 	// Attention says the panel is asking for something: its border and its
 	// Right text are drawn in the warning colour instead of the quiet ones. The
 	// text carries the meaning, so a terminal that shows no colour loses the
@@ -80,8 +83,8 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	if width < 10 {
 		return body // degenerate terminal: give the content back unframed
 	}
-	h.Title, h.Note, h.Right = textclean.Terminal(h.Title),
-		textclean.Terminal(h.Note), textclean.Terminal(h.Right)
+	h.Title, h.Note, h.Right, h.Foot = textclean.Terminal(h.Title),
+		textclean.Terminal(h.Note), textclean.Terminal(h.Right), textclean.Terminal(h.Foot)
 	border := theme.Border
 	asking, askingText := theme.Warn, theme.WarnText
 	if h.Severe {
@@ -143,6 +146,14 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 		line = ansi.Truncate(line, inner, "…")
 		pad := strings.Repeat(" ", max(inner-lipgloss.Width(line), 0))
 		b.WriteString("\n" + side + " " + line + pad + " " + side)
+	}
+	// Bottom border: "╰─fill─ foot ─╯", the foot dropped when it would not leave
+	// the corners and one stretch of line.
+	if foot := " " + theme.Subtle.Render(h.Foot) + " "; h.Foot != "" && width-lipgloss.Width(foot)-3 >= 1 {
+		fill := width - lipgloss.Width(foot) - 3
+		b.WriteString("\n" + border.Render(box.bottomLeft+strings.Repeat(box.across, fill)) + foot +
+			border.Render(box.across+box.bottomRight))
+		return b.String()
 	}
 	b.WriteString("\n" + border.Render(box.bottomLeft+strings.Repeat(box.across, width-2)+box.bottomRight))
 	return b.String()

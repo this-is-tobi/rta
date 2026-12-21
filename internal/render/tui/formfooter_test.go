@@ -161,7 +161,7 @@ func TestHowToLeaveIsNotLeftAloneOnTheSecondRow(t *testing.T) {
 	m := openFormOn(t, New(fastFormRegistry(t, completingCap()), config.Dashboard{}, nil), completingCap())
 	m.current, m.width, m.height = completingCap(), 80, 24
 	m.fitForm()
-	for _, w := range []int{80, 60, 44} {
+	for _, w := range []int{66, 60, 56} {
 		m.width = w
 		rows := barRows(m)
 		if len(rows) != 2 {

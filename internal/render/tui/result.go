@@ -1577,13 +1577,20 @@ func (m Model) scrollMark() string {
 	if v.TotalLineCount() <= v.Height() {
 		return ""
 	}
+	return scrollPercent(v.AtTop(), v.AtBottom(), v.ScrollPercent())
+}
+
+// scrollPercent is how far down a scrolled pane is, as the percentage a border
+// shows: one spelling for the result pane and the overlay of keys (help.go). The
+// ends are told apart from everything between them, which is never read as one.
+func scrollPercent(atTop, atBottom bool, fraction float64) string {
 	switch {
-	case v.AtTop():
+	case atTop:
 		return "0%"
-	case v.AtBottom():
+	case atBottom:
 		return "100%"
 	}
-	return strconv.Itoa(min(max(int(v.ScrollPercent()*100), 1), 99)) + "%"
+	return strconv.Itoa(min(max(int(fraction*100), 1), 99)) + "%"
 }
 
 // resultView frames the result in a titled panel: identity in the top
