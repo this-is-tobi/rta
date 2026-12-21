@@ -92,6 +92,57 @@ func TestMarkdownRendersEveryViewType(t *testing.T) {
 	}
 }
 
+// A line chart's table says each series' first and last point, and a chart
+// that names its points says what they are named: where the range began and
+// where it ended is what a report of a week is read for. A chart that names
+// none has no such columns, and a bar is named by its series.
+func TestMarkdownNamesTheFirstAndLastPointOfALabelledChart(t *testing.T) {
+	line := view.Chart{Kind: view.ChartLine, Labels: []string{"Dec 19", "Dec 20", "Dec 21"},
+		Series: []view.Series{
+			{Name: "claude", Points: []float64{4.5, 9, 7}},
+			{Name: "codex", Points: []float64{1, 3}},
+			{Name: "gemini"},
+		}}
+	out := md(t, line)
+	for _, want := range []string{
+		"| Series | Min | Max | Last | Points | From   | To     |",
+		"| claude | 4.5 | 9 | 7 | 3 | Dec 19 | Dec 21 |",
+		"| codex | 1 | 3 | 3 | 2 | Dec 19 | Dec 20 |",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(out), " "), strings.Join(strings.Fields(want), " ")) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	// A series with no points names none, and a series with more points than
+	// labels leaves the last unnamed.
+	if got := strings.Fields(rowOf(out, "gemini")); got[len(got)-1] != "|" || strings.Contains(strings.Join(got, " "), "Dec") {
+		t.Errorf("a series with no points is named: %q", rowOf(out, "gemini"))
+	}
+	short := line
+	short.Labels = []string{"Dec 19"}
+	if row := rowOf(md(t, short), "claude"); !strings.Contains(row, "Dec 19") || strings.Contains(row, "Dec 21") {
+		t.Errorf("the last point of a series with one label is named: %q", row)
+	}
+
+	for name, v := range map[string]view.Chart{
+		"a line chart with no labels": {Kind: view.ChartLine, Series: line.Series},
+		"a bar chart with labels":     {Kind: view.ChartBar, Labels: line.Labels, Series: line.Series},
+	} {
+		if out := md(t, v); strings.Contains(out, "From") || strings.Contains(out, "Dec") {
+			t.Errorf("%s has columns for labels:\n%s", name, out)
+		}
+	}
+}
+
+func rowOf(out, name string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "| "+name) {
+			return line
+		}
+	}
+	return ""
+}
+
 // A pipe inside a cell ends the cell early, shifting every value after it one
 // column left — silently, and only for the rows that happen to contain one.
 // Commands, CSP policies and shell snippets all carry pipes routinely.

@@ -149,9 +149,10 @@ func mapStrings(v View, f, next func(string) string) (View, bool) {
 	case Chart:
 		series, sc := mapSeries(t.Series, f)
 		unit := f(t.Unit)
+		labels, lc := mapNames(t.Labels, f)
 		warns, wc := mapErrors(t.Warnings, f)
-		if sc || wc || unit != t.Unit {
-			t.Series, t.Unit, t.Warnings = series, unit, warns
+		if sc || lc || wc || unit != t.Unit {
+			t.Series, t.Unit, t.Labels, t.Warnings = series, unit, labels, warns
 			return t, true
 		}
 	case Tree:

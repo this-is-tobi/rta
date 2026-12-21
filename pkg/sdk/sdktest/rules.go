@@ -255,6 +255,21 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 			t.Errorf("sdktest: %s: %s has chart kind %q, want %q or %q",
 				RuleViews, c.ID, t2.Kind, view.ChartLine, view.ChartBar)
 		}
+		// Ignored, so a note and not an error, as a priority on a title is: the
+		// chart still draws. Labels no point has are what labels written for
+		// another chart look like, and a bar chart draws none.
+		longest := 0
+		for _, s := range t2.Series {
+			longest = max(longest, len(s.Points))
+		}
+		switch {
+		case t2.Kind == view.ChartBar && len(t2.Labels) > 0:
+			t.Logf("sdktest: %s: %s is a bar chart with labels, and a bar chart draws none: a bar is named by its series",
+				RuleViews, c.ID)
+		case t2.Kind == view.ChartLine && len(t2.Labels) > longest:
+			t.Logf("sdktest: %s: %s names %d positions along the x-axis for a series of at most %d points, so the labels past the last point are not drawn",
+				RuleViews, c.ID, len(t2.Labels), longest)
+		}
 	case view.Sections:
 		for _, sec := range t2.Items {
 			if sec.ID == "" {

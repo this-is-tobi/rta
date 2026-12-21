@@ -228,6 +228,11 @@ message Chart {
   // What the chart could not plot, or what a reader should know about one
   // that is whole — see Table.warnings.
   repeated Error warnings = 5;
+  // Names the positions of a line chart: labels[i] names points[i] of every
+  // series, and a chart with none has no axis along the bottom. It belongs to
+  // the chart and not to a series for the reason max does. A bar chart
+  // ignores it.
+  repeated string labels = 6;
 }
 
 message Node {

@@ -235,6 +235,7 @@ func everyViewType() map[string]view.View {
 			Series:   []view.Series{{Name: "cpu", Points: []float64{1, 2.5, 3}}},
 			Unit:     "%",
 			Max:      100,
+			Labels:   []string{"Dec 14", "Dec 15", "Dec 16"},
 			Warnings: []view.Error{{Code: "x.partial", Message: "one core did not answer", Hint: "h"}},
 		},
 		"sections": view.Sections{

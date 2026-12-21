@@ -297,7 +297,7 @@ func ViewToProto(v view.View) *rtav1.View {
 			Series: mapSlice(t.Series, func(s view.Series) *rtav1.Series {
 				return &rtav1.Series{Name: s.Name, Points: s.Points}
 			}),
-			Unit: t.Unit, Max: t.Max,
+			Unit: t.Unit, Max: t.Max, Labels: t.Labels,
 			Warnings: warningsToProto(t.Warnings),
 		}}}
 	case view.Sections:
@@ -373,6 +373,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 			}),
 			Unit:     k.Chart.GetUnit(),
 			Max:      k.Chart.GetMax(),
+			Labels:   k.Chart.GetLabels(),
 			Warnings: warningsFromProto(k.Chart.GetWarnings()),
 		}
 	case *rtav1.View_Sections:

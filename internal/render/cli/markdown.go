@@ -5,6 +5,7 @@ import (
 
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -263,11 +264,23 @@ func markdownChart(b *strings.Builder, c view.Chart) {
 		return
 	}
 	// A line series is a sequence, and a report wants its shape, not its
-	// every sample: the range it covered and where it ended up.
+	// every sample: the range it covered and where it ended up. A chart that
+	// names its points says where that was too, the labels of the first and
+	// the last, which are the two a report is read for ("Dec 15 to Dec 21")
+	// and which a table can hold where every label could not.
+	named := slices.ContainsFunc(c.Labels, func(l string) bool { return axisLabel(l) != "" })
+	header := []string{"Series", "Min", "Max", "Last", "Points"}
+	if named {
+		header = append(header, "From", "To")
+	}
 	rows := make([][]string, 0, len(c.Series))
 	for _, s := range c.Series {
 		if len(s.Points) == 0 {
-			rows = append(rows, []string{s.Name, "", "", "", "0"})
+			row := []string{s.Name, "", "", "", "0"}
+			if named {
+				row = append(row, "", "")
+			}
+			rows = append(rows, row)
 			continue
 		}
 		min, max := s.Points[0], s.Points[0]
@@ -279,12 +292,16 @@ func markdownChart(b *strings.Builder, c view.Chart) {
 				max = p
 			}
 		}
-		rows = append(rows, []string{
+		row := []string{
 			s.Name, unit(min), unit(max), unit(s.Points[len(s.Points)-1]),
 			strconv.Itoa(len(s.Points)),
-		})
+		}
+		if named {
+			row = append(row, pointLabel(c.Labels, 0), pointLabel(c.Labels, len(s.Points)-1))
+		}
+		rows = append(rows, row)
 	}
-	writeMarkdownGrid(b, []string{"Series", "Min", "Max", "Last", "Points"}, rows)
+	writeMarkdownGrid(b, header, rows)
 }
 
 func markdownSections(b *strings.Builder, s view.Sections, level int) {
