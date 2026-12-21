@@ -361,6 +361,17 @@ TIMELINE ───────────────────────�
 1 column hidden to fit: Touched
 ```
 
+## Telling before a call
+
+Four more rules tell and never ask: each says its sentence before the call and lets the call run. Each is `off` or `tell`, set as the rule of two is (`rta hook rules set secret tell`), and the hooks are the same whichever rules are on.
+
+- `secret` tells you, once a session for each file or command, that a call touches a secret: a file a credential is kept in, a masked credential, a credential variable, a command that prints one. What the agent read stays in its context for the rest of the session, which is what the sentence says. A call to rta's own server is never one: what rta reveals is its gates' decision, and its record keeps it.
+- `rta_commands` tells you and the agent, each time, that the agent ran an rta command that decides what agents may do. rta's guard still holds it — a grant takes your passphrase — and the sentence tells the agent the command is yours to run before it asks you for one.
+
+### The commands that are yours
+
+`rta_commands` tells of `rta grant allow`, `rta grant guard`, `rta grant issue`, `rta grant renew`, `rta grant revoke`, `rta agent approve`, `rta agent deny`, `rta lock add`, `rta lock rm`, `rta kv copy`, `rta kv edit`, `rta kv init`, `rta kv rekey`, `rta kv rename`, `rta kv restore`, `rta kv rm`, `rta kv set`, `rta plugin trust`, `rta plugin install`, `rta plugin upgrade`, `rta plugin access`, `rta pkg upgrade`, `rta operator init`, `rta hook uninstall`, `rta hook rules set`, `rta config set hooks.rules.<rule>` and `rta config unset hooks.rules.<rule>`, read through what only runs a command (`sudo`, `env`, `xargs`, `sh -c`) as the rules by program are. A command that only shows what was decided, such as `rta grant list`, decides nothing and is not told.
+
 ## On the overview
 
 `rta agent overview`, and its tile on the dashboard, carry four rows from this record, each only when it has something to say:

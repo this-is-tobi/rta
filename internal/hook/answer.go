@@ -180,11 +180,17 @@ type call struct {
 
 // decide is every rule's answer before the call c in the session s, the
 // rule of two first: its question leads the answer, and the rules that tell
-// follow it.
+// follow it, the person's own commands before what the call destroys or
+// touches.
 func decide(s *State, c call) Answer {
 	var a Answer
 	if said, ok := ruleOfTwo(s, c.reach); ok {
 		a.Says = append(a.Says, said)
+	}
+	for _, rule := range []func(*State, call) (Said, bool){rtaCommandSays, secretSays} {
+		if said, ok := rule(s, c); ok {
+			a.Says = append(a.Says, said)
+		}
 	}
 	return a
 }
