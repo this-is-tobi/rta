@@ -778,7 +778,12 @@ func ClassifyStatus(s string) StatusKind {
 		// hook status drew every one but "outdated" plain. Not "silent": a
 		// trace says it of a hop that did not answer, where nothing is wrong.
 		isWord(v, "edited") || strings.HasPrefix(v, "records elsewhere") ||
-		strings.HasPrefix(v, "not reporting"):
+		strings.HasPrefix(v, "not reporting") ||
+		// A call in a session's timeline that rta asked the person about
+		// before it ran: what they let through after a warning is what a
+		// person reading it back comes to find. One that failed grades as a
+		// failure (builtin/agent gives it that value).
+		isWord(v, "asked"):
 		return StatusWarn
 	case strings.HasPrefix(v, "error") || strings.HasPrefix(v, "expired") ||
 		strings.HasPrefix(v, "invalid") || strings.HasPrefix(v, "fail") ||

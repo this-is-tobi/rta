@@ -67,7 +67,8 @@ func sessionCapabilities() []plugin.Capability {
 				"directory is in, or the directory), its turns and tool calls, how many failed, the " +
 				"kinds of call it made most, the permission mode the CLI reported, what its calls " +
 				"touched (untrusted input, a secret, a reach outward; `rule of two` when a call reached " +
-				"outward after the other two — a heuristic, which blocks nothing), and when it last " +
+				"outward after the other two, and `rule of two · asked` when rta asked you before a send " +
+				"— a heuristic, which blocks nothing), and when it last " +
 				"spoke — `live` while it runs. Enter opens one. With `detail`: the whole id, the " +
 				"directory, the model and every kind of call, and how far back the record goes. What " +
 				"the CLIs reported, not rta's sealed record: anything running as you can write to it.",
@@ -104,11 +105,12 @@ func sessionCapabilities() []plugin.Capability {
 				"calls took in untrusted input, touched a secret or reached outward; when it touched " +
 				"all three, whether a call reached outward after the other two, and the calls that " +
 				"show it (Meta's Agents Rule of Two — a heuristic read from what the CLI reported, " +
-				"which blocks nothing); its calls to rta's own MCP server as rta's sealed record has " +
+				"which blocks nothing), and the sends rta asked or told you about before they ran, with " +
+				"what came of each; its calls to rta's own MCP server as rta's sealed record has " +
 				"them — how many the record holds, how rta decided each, the stored values they " +
 				"handed the agent, the server that answered; and the timeline, each prompt's title " +
-				"over the calls that answered it, with how each ended — refused or declined where " +
-				"rta's record says so — what it touched, and how long it took. The latest `limit` " +
+				"over the calls that answered it, with how each ended — asked first where rta asked, " +
+				"refused or declined where rta's record says so — what it touched, and how long it took. The latest `limit` " +
 				"entries; `detail` adds the tool each call named. The id " +
 				"may be cut short to any part that starts only one session, and left out it is the " +
 				"latest. What the CLI reported is not a sealed record: anything running as you can " +
@@ -458,6 +460,7 @@ func whatItDid(s activity.Session, marks touched) view.KeyValue {
 		}
 	}
 	kv.Pairs = append(kv.Pairs, view.Pair{Key: "calls", Value: calls, Figure: "calls"})
+	kv.Pairs = append(kv.Pairs, askedPairs(s, kv.Numbers)...)
 	edited, ran, reached := tally{}, tally{}, tally{}
 	for _, e := range s.Timeline {
 		if e.Event != activity.EventCall || e.Subject == "" {
@@ -492,6 +495,42 @@ func whatItDid(s activity.Session, marks touched) view.KeyValue {
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "touched", Value: words})
 	}
 	return kv
+}
+
+// askedPairs are the page's lines on the sends rta asked or told about, and
+// their counts into numbers: how many it asked about and what came of them,
+// each outcome under the word the timeline gives it, and how many it told of.
+// The numbers are there at 0 too, so that a program reads the same shape from
+// every session.
+func askedPairs(s activity.Session, numbers map[string]float64) []view.Pair {
+	asked, told := asksOf(s)
+	came := map[string]int{}
+	for _, i := range asked {
+		came[cameTo(s.Timeline[i].Outcome)]++
+	}
+	numbers["asked"], numbers["told"] = float64(len(asked)), float64(len(told))
+	numbers["asked_ran"], numbers["asked_failed"] = float64(came["ran"]), float64(came[activity.OutcomeFailed])
+	var out []view.Pair
+	if len(asked) > 0 {
+		words := []string{"ran", activity.OutcomeFailed, activity.OutcomeStopped}
+		for w := range came {
+			if !slices.Contains(words, w) && w != "no result" {
+				words = append(words, w)
+			}
+		}
+		slices.Sort(words[3:])
+		var parts []string
+		for _, w := range append(words, "no result") {
+			if n := came[w]; n > 0 {
+				parts = append(parts, strconv.Itoa(n)+" "+w)
+			}
+		}
+		out = append(out, view.Pair{Key: "asked", Value: strconv.Itoa(len(asked)) + " — " + strings.Join(parts, ", ")})
+	}
+	if len(told) > 0 {
+		out = append(out, view.Pair{Key: "told", Value: strconv.Itoa(len(told))})
+	}
+	return out
 }
 
 // tally counts how often each value came back.
@@ -577,7 +616,8 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 		{Name: "Outcome", Kind: view.KindStatus},
 		{Name: "Took", Kind: view.KindDuration},
 	}
-	marked := len(per) > 0
+	_, told := asksOf(s)
+	marked := len(per) > 0 || len(told) > 0
 	if marked {
 		columns = append(columns, view.Column{Name: "Touched", Priority: 1})
 	}
@@ -589,6 +629,7 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 	cells := make([][]view.Cell, 0, len(s.Timeline))
 	for i, e := range s.Timeline {
 		what, subject, outcome := e.Event, e.Subject, e.Outcome
+		var graded string
 		switch e.Event {
 		case activity.EventSessionStart:
 			what, subject = "start", inWords(cli.Starts, e.Reason)
@@ -605,6 +646,7 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			if r, ok := rows[i]; ok && refusalOf(r) != "" {
 				outcome = refusalOf(r)
 			}
+			outcome, graded = askedOutcome(e, outcome)
 		case activity.EventTurnEnd:
 			switch {
 			case e.Reason == activity.ReasonInterrupt:
@@ -630,15 +672,18 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			view.Time(e.At.Local().Format(layout), e.At),
 			view.Plain(what),
 			view.Plain(orDash(subject)),
-			view.Plain(outcome),
+			view.Status(outcome, graded),
 			took,
 		}
 		if marked {
-			reach := ""
+			var reach []string
 			if r := per[i]; r != 0 {
-				reach = r.String()
+				reach = append(reach, r.String())
 			}
-			row = append(row, view.Plain(reach))
+			if e.Event == activity.EventCall && e.Answer == activity.EventTell {
+				reach = append(reach, "told")
+			}
+			row = append(row, view.Plain(strings.Join(reach, " · ")))
 		}
 		if detail {
 			row = append(row, view.Plain(e.Tool))
@@ -655,6 +700,28 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			Hint:    moreHint(sf, len(cells))})
 	}
 	return t
+}
+
+// askedOutcome is the timeline's outcome for call e when a rule asked about it,
+// "asked → ran" and the like, and the word it is graded by: a failure first
+// where it failed, else the ask, which the renderer draws amber. Any other
+// call keeps outcome, graded as its own text is.
+func askedOutcome(e activity.Entry, outcome string) (text, graded string) {
+	if e.Answer != activity.EventAsk {
+		return outcome, ""
+	}
+	if e.Outcome == "" {
+		return "asked · no result", "asked"
+	}
+	if e.Outcome == activity.OutcomeFailed {
+		graded = activity.OutcomeFailed
+	} else {
+		graded = "asked"
+	}
+	if outcome == e.Outcome {
+		outcome = cameTo(e.Outcome)
+	}
+	return "asked → " + outcome, graded
 }
 
 // secondsLayout is how a page gives the time of one of session s's entries:
@@ -1031,17 +1098,27 @@ func sessionName(s activity.Session, projects projectNames, tile bool, now time.
 	return name
 }
 
-// ruleOfTwoRow is the overview's row on today's sessions that reached outward
-// after they took in untrusted input and touched a secret (touched.go): by
-// name on a tile, and on a page with when each started and where its calls
-// are. rta's record not reading leaves its reveals out of the count, and is
-// said by the rows of the overview that read the record for themselves.
+// ruleOfTwoRow is the overview's row on today's sessions in which rta asked
+// the person before a send, and those that reached outward after they took in
+// untrusted input and touched a secret (touched.go): by name on a tile, and on
+// a page with when each started and where its calls are. A session that asked
+// is said in those words, which say that a person was asked; it counts apart
+// from the order a view reads, as the page's section says why. rta's record
+// not reading leaves its reveals out of the count, and is said by the rows of
+// the overview that read the record for themselves.
 func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projects projectNames, now time.Time, found *verdict.Verdict) (activityRow, bool) {
 	marks, _ := touchedAll(today, placesOf(projects), now)
 	var names, ids []string
+	var asked []bool
+	nAsked := 0
 	for i, s := range today {
-		if marks[i].inOrder {
-			names, ids = append(names, sessionName(s, projects, tile, now)), append(ids, short(s.ID))
+		if marks[i].asked == 0 && !marks[i].inOrder {
+			continue
+		}
+		names, ids = append(names, sessionName(s, projects, tile, now)), append(ids, short(s.ID))
+		asked = append(asked, marks[i].asked > 0)
+		if marks[i].asked > 0 {
+			nAsked++
 		}
 	}
 	if len(names) == 0 {
@@ -1051,13 +1128,32 @@ func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projec
 		found.Warn("rule of two")
 		return activityRow{Pair: view.Pair{Key: "rule of two", Value: "warn — " + strings.Join(names, " · ")}}, true
 	}
+	nWarned := len(names) - nAsked
 	did := " reached outward after it took in untrusted input and touched a secret"
-	who := "a session"
-	if len(names) > 1 {
+	if nWarned > 1 {
 		did = " reached outward after they took in untrusted input and touched a secret"
-		who = strconv.Itoa(len(names)) + " sessions"
 	}
-	value := "warn — " + format.CountOf(len(names), "session") + " today" + did + ": " + strings.Join(names, " · ")
+	var parts, verdicts []string
+	if nAsked > 0 {
+		parts = append(parts, format.CountOf(nAsked, "session")+" today asked you before a send")
+		verdicts = append(verdicts, sessionsWho(nAsked)+" asked you before a send")
+	}
+	switch {
+	case nWarned > 0 && nAsked > 0:
+		parts = append(parts, strconv.Itoa(nWarned)+did)
+		verdicts = append(verdicts, sessionsWho(nWarned)+did)
+	case nWarned > 0:
+		parts = append(parts, format.CountOf(nWarned, "session")+" today"+did)
+		verdicts = append(verdicts, sessionsWho(nWarned)+did)
+	}
+	if nAsked > 0 && nWarned > 0 {
+		for i := range names {
+			if asked[i] {
+				names[i] += " (asked)"
+			}
+		}
+	}
+	value := "warn — " + strings.Join(parts, ", and ") + ": " + strings.Join(names, " · ")
 	switch {
 	case sf == plugin.SurfaceTUI && len(names) == 1:
 		value += " — press s, then enter on it"
@@ -1069,8 +1165,17 @@ func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projec
 	default:
 		value += " — `" + sf.Call("agent.session.list") + "` marks them"
 	}
-	found.Warn(who + did)
+	found.Warn(strings.Join(verdicts, ", and "))
 	return activityRow{Pair: view.Pair{Key: "rule of two", Value: value}}, true
+}
+
+// sessionsWho is n sessions as the subject of a sentence: "a session", "2
+// sessions".
+func sessionsWho(n int) string {
+	if n == 1 {
+		return "a session"
+	}
+	return strconv.Itoa(n) + " sessions"
 }
 
 // perCLICounts is how many sessions each CLI ran: "Claude Code 2 · GitHub

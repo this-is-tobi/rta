@@ -29,7 +29,10 @@ type Entry struct {
 	At                                         time.Time
 	Event, Tool, Kind, Subject, Title, Outcome string
 	Agent, Reason                              string
-	Millis                                     int64
+	// Rule, Answer and Said are a rule's answer before the call, when one
+	// answered: the rule's name, EventAsk or EventTell, and its words.
+	Rule, Answer, Said string
+	Millis             int64
 	// Ended is when a call's result came, zero while none has: the moment rta's
 	// own record of a call to it is written, which is what joins the two
 	// (builtin/agent). Millis says how long the CLI timed it, and not every CLI
@@ -49,15 +52,21 @@ func (s Session) Live(now time.Time) bool { return !s.Ended && now.Sub(s.Last) <
 // Sessions groups events by CLI and session, newest first. A call and the
 // result with its id are one entry, at the call's time; a result with no call
 // before it is an entry of its own (Copilot CLI reports no call id, and rta
-// hooks only its results); a call never answered is left without an outcome
-// unless an interrupt ended its turn. A prompt reported before each model call
-// (ReasonEachCall) that repeats the open turn's words is that turn's, neither
-// counted nor shown again. An event that names no session belongs to none and
-// is left out.
+// records only its results); a call never answered is left without an
+// outcome unless an interrupt ended its turn. A rule's answer before a call is
+// that call's: by its id, or, from Copilot CLI, which names none, it stands for
+// the call and the next result of the same tool and subject is its outcome.
+// One whose call never ran stays a call with no outcome. A prompt reported
+// before each model call (ReasonEachCall) that repeats the open turn's words is
+// that turn's, neither counted nor shown again. An event that names no session
+// belongs to none and is left out.
 func Sessions(events []Event) []Session {
 	type building struct {
 		s    *Session
 		open map[string]int // call id → index in the timeline
+		// asked are the calls a rule answered with no id to find them by, by
+		// tool and subject, until a result of the same is theirs.
+		asked map[string]int
 		// words are the open turn's prompt title, and inTurn whether a turn
 		// is open: a prompt seen and no turn end since.
 		words  string
@@ -73,7 +82,7 @@ func Sessions(events []Event) []Session {
 		b := byKey[key]
 		if b == nil {
 			b = &building{s: &Session{CLI: e.CLI, Via: e.Via, ID: e.Session, Started: e.At, Kinds: map[string]int{}},
-				open: map[string]int{}}
+				open: map[string]int{}, asked: map[string]int{}}
 			byKey[key] = b
 			order = append(order, b)
 		}
@@ -110,8 +119,25 @@ func Sessions(events []Event) []Session {
 			if e.Call != "" {
 				b.open[e.Call] = len(s.Timeline)
 			}
-		case EventResult:
+		case EventAsk, EventTell:
 			if i, ok := b.open[e.Call]; ok && e.Call != "" {
+				s.Timeline[i].Rule, s.Timeline[i].Answer, s.Timeline[i].Said = e.Reason, e.Event, e.Said
+				continue
+			}
+			entry.Event, entry.Outcome, entry.Reason = EventCall, "", ""
+			entry.Rule, entry.Answer, entry.Said = e.Reason, e.Event, e.Said
+			if e.Call != "" {
+				b.open[e.Call] = len(s.Timeline)
+			} else {
+				b.asked[e.Tool+"\x00"+e.Subject] = len(s.Timeline)
+			}
+		case EventResult:
+			i, ok := b.open[e.Call]
+			if e.Call == "" {
+				i, ok = b.asked[e.Tool+"\x00"+e.Subject]
+				delete(b.asked, e.Tool+"\x00"+e.Subject)
+			}
+			if ok {
 				s.Timeline[i].Outcome = e.Outcome
 				s.Timeline[i].Millis = e.Millis
 				s.Timeline[i].Ended = e.At

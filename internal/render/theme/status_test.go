@@ -99,6 +99,9 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		"failed":  StatusBad,
 		"stopped": StatusMuted,
 		"ended":   StatusMuted,
+		// agent: a call a rule asked the person about, and what came of it
+		"asked → ran":       StatusWarn,
+		"asked · no result": StatusWarn,
 		// hook status: hooks that are not what this rta wrote, or that do
 		// not report a CLI that ran — each one the doctor warns of
 		"edited":            StatusWarn,
