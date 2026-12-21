@@ -5,6 +5,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/this-is-tobi/rta/internal/jsonc"
 )
 
 // The lockfiles a working developer actually has.
@@ -334,7 +336,7 @@ func parseBunLock(data []byte, source string) ([]component, error) {
 	var lock bunLock
 	// bun writes JSONC: comments and trailing commas, which encoding/json
 	// rejects outright rather than tolerating.
-	if err := json.Unmarshal(stripJSONC(data), &lock); err != nil {
+	if err := json.Unmarshal(jsonc.Strip(data), &lock); err != nil {
 		return nil, err
 	}
 	var out []component
@@ -372,55 +374,6 @@ func bunSpec(spec string) (name, version string, ok bool) {
 		return real, v, true
 	}
 	return spec[:at], spec[at+1:], true
-}
-
-// stripJSONC removes what JSONC allows and JSON does not — line comments,
-// block comments, and a comma before a closing brace or bracket — without
-// touching anything inside a string, where "//" is a URL and not a comment.
-func stripJSONC(data []byte) []byte {
-	out := make([]byte, 0, len(data))
-	inStr, esc := false, false
-	for i := 0; i < len(data); i++ {
-		c := data[i]
-		if inStr {
-			out = append(out, c)
-			switch {
-			case esc:
-				esc = false
-			case c == '\\':
-				esc = true
-			case c == '"':
-				inStr = false
-			}
-			continue
-		}
-		switch {
-		case c == '"':
-			inStr = true
-			out = append(out, c)
-		case c == '/' && i+1 < len(data) && data[i+1] == '/':
-			for i < len(data) && data[i] != '\n' {
-				i++
-			}
-			out = append(out, '\n')
-		case c == '/' && i+1 < len(data) && data[i+1] == '*':
-			for i += 2; i+1 < len(data) && (data[i] != '*' || data[i+1] != '/'); i++ {
-			}
-			i++
-		case c == ',':
-			j := i + 1
-			for j < len(data) && (data[j] == ' ' || data[j] == '\t' || data[j] == '\n' || data[j] == '\r') {
-				j++
-			}
-			if j < len(data) && (data[j] == '}' || data[j] == ']') {
-				continue
-			}
-			out = append(out, c)
-		default:
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 // composerLock. Dev dependencies are included: a vulnerable test framework is

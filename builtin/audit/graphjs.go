@@ -3,6 +3,8 @@ package audit
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/this-is-tobi/rta/internal/jsonc"
 )
 
 // The JavaScript lockfiles: npm's package-lock, pnpm-lock, yarn.lock and
@@ -571,7 +573,7 @@ type bunLockGraphFile struct {
 
 func bunGraph(data []byte) graph {
 	var lock bunLockGraphFile
-	if err := json.Unmarshal(stripJSONC(data), &lock); err != nil {
+	if err := json.Unmarshal(jsonc.Strip(data), &lock); err != nil {
 		return graph{}
 	}
 	g := newGraph()

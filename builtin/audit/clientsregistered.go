@@ -10,6 +10,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/jsonc"
 )
 
 // Where rta is already registered, read from the files `audit clients` reads.
@@ -320,7 +321,7 @@ func configTree(path string, data []byte) (any, bool) {
 	if json.Unmarshal(data, &doc) == nil {
 		return doc, true
 	}
-	if json.Unmarshal(stripJSONC(data), &doc) == nil {
+	if json.Unmarshal(jsonc.Strip(data), &doc) == nil {
 		return doc, true
 	}
 	return nil, false

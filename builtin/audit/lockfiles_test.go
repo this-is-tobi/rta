@@ -236,15 +236,6 @@ func TestParseBunLockReadsJSONC(t *testing.T) {
 	want(t, got, "npm", "lodash@4.17.21", "@types/node@20.11.0")
 }
 
-// A "//" inside a string is a URL. Stripping it as a comment would truncate
-// the line and make the whole document unparseable.
-func TestStripJSONCLeavesStringsAlone(t *testing.T) {
-	src := `{"url": "https://example.com/x", "note": "a /* b */ c"}`
-	if got := string(stripJSONC([]byte(src))); got != src {
-		t.Errorf("rewrote a document that had no comments in it:\n%s", got)
-	}
-}
-
 // uv, Poetry and Cargo write the same three lines, and all three record the
 // project's own packages alongside its dependencies. Counting those inflates
 // the inventory with packages that exist on no registry.
