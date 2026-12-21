@@ -9,6 +9,13 @@ import (
 	"time"
 )
 
+// lineBound is the longest line a reader decodes. The longest line with a
+// call's usage measured in Claude Code's history was 344 KB, and the longest
+// of any kind 3.4 MB (a pasted image, a large tool output): a line past this
+// is skipped, and counted in File.Long when it could have held usage, so
+// that what was not counted is said rather than guessed at.
+const lineBound = 4 << 20
+
 // readSize is the reading buffer: most lines fit in it, and a longer one is
 // gathered across reads.
 const readSize = 64 << 10
