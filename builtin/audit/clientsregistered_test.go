@@ -45,6 +45,10 @@ func TestRegistrationsFindRtaInEveryClientsFile(t *testing.T) {
 		"{\n  // added by hand\n  \"servers\": {\n    \"rta\": "+strings.Replace(rta, "%s", "vscode", 1)+",\n  },\n}\n")
 	writeClientFile(t, filepath.Join(wd, ".mcp.json"),
 		`{"mcpServers": {"rta": `+strings.Replace(rta, "%s", "claude", 1)+`}}`)
+	writeClientFile(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"),
+		`{"mcpServers": {"rta": `+strings.Replace(rta, "%s", "antigravity", 1)+`}}`)
+	writeClientFile(t, filepath.Join(wd, ".agents", "mcp_config.json"),
+		`{"mcpServers": {"rta": `+strings.Replace(rta, "%s", "antigravity-here", 1)+`}}`)
 
 	found, unread := Registrations(home, wd)
 	if len(unread) != 0 {
@@ -56,7 +60,8 @@ func TestRegistrationsFindRtaInEveryClientsFile(t *testing.T) {
 	}
 	for as, label := range map[string]string{
 		"cursor": "Cursor", "gemini": "Gemini CLI", "codex": "Codex CLI", "vscode": "VS Code",
-		"claude": "Claude Code (this project)",
+		"claude": "Claude Code (this project)", "antigravity": "Antigravity",
+		"antigravity-here": "Antigravity (this project)",
 	} {
 		r, ok := byAs[as]
 		if !ok {
@@ -70,8 +75,8 @@ func TestRegistrationsFindRtaInEveryClientsFile(t *testing.T) {
 	if r := byAs["gemini"]; r.Name != "mine" {
 		t.Errorf("the name a declaration sits under is %q, want mine", r.Name)
 	}
-	if len(found) != 5 {
-		t.Errorf("found %d registrations, want 5 and not the unrelated npx server: %+v", len(found), found)
+	if len(found) != 7 {
+		t.Errorf("found %d registrations, want 7 and not the unrelated npx server: %+v", len(found), found)
 	}
 }
 

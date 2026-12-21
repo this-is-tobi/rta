@@ -103,6 +103,11 @@ func agentFiles(home, wd string) []agentFile {
 	add("Cursor", home, ".cursor", "mcp.json")
 	add("Cursor (this project)", wd, ".cursor", "mcp.json")
 	add("Gemini CLI", home, ".gemini", "settings.json")
+	// Antigravity's CLI, app and IDE read one user-level file, beside Gemini
+	// CLI's in ~/.gemini and not the same one, and a workspace can carry its
+	// own, which Antigravity reads once the workspace is trusted.
+	add(antigravityLabel, home, ".gemini", "config", "mcp_config.json")
+	add(antigravityLabel+" (this project)", wd, ".agents", "mcp_config.json")
 	add("GitHub Copilot CLI", home, ".copilot", "mcp-config.json")
 	add(codexLabel, CodexHome(home, os.Getenv), "config.toml")
 	if runtime.GOOS == "darwin" {
@@ -115,6 +120,10 @@ func agentFiles(home, wd string) []agentFile {
 
 // codexLabel is Codex's, the one client whose file is TOML.
 const codexLabel = "Codex CLI"
+
+// antigravityLabel is Antigravity's, whose fix for a header differs from
+// every other client's (clientRefs.referWith).
+const antigravityLabel = "Antigravity"
 
 // ClaudeHome is the directory Claude Code keeps what ~/.claude holds in: its
 // CLAUDE_CONFIG_DIR when that is set, and ~/.claude otherwise.
@@ -390,11 +399,14 @@ var remoteTransports = map[string]bool{
 // reads httpUrl when both are there. Read by url alone, a server declared
 // with httpUrl was never found — its headers ungraded, a token in them
 // included — and one declaring both was graded at the endpoint it does not
-// call.
+// call. Antigravity names its endpoint serverUrl, and reads url only in its
+// place, which went unfound the same way.
 func remoteServer(obj map[string]any) (string, bool) {
-	raw, _ := obj["httpUrl"].(string)
-	if raw == "" {
-		raw, _ = obj["url"].(string)
+	var raw string
+	for _, key := range []string{"httpUrl", "serverUrl", "url"} {
+		if raw, _ = obj[key].(string); raw != "" {
+			break
+		}
 	}
 	if raw == "" {
 		return "", false

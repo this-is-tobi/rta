@@ -46,6 +46,12 @@ import (
 //   - Codex CLI takes env and http_headers as static values, and reads a
 //     credential from the environment through keys that name the variable:
 //     env_vars, env_http_headers and bearer_token_env_var.
+//   - Antigravity shows env and headers only as literal values, names no
+//     form that reads a variable and no key that names one, and says nothing
+//     of whether a server it starts inherits its environment. It signs in to
+//     a remote server itself, through OAuth, and keeps that token out of the
+//     file, so that is the fix for a header; for env there is none of its
+//     own to name.
 //
 // A reference's default is text written in the file, so a default holding a
 // value is that value in plain text. And a reference beside other text is
@@ -288,6 +294,7 @@ func refsOf(f agentFile) clientRefs {
 		{"Gemini CLI", clientRefs{client: "Gemini CLI", forms: []*regexp.Regexp{refBraces, refBare}, spell: braces}},
 		{"GitHub Copilot CLI", clientRefs{client: "GitHub Copilot CLI", forms: []*regexp.Regexp{refBracesBar}, spell: braces}},
 		{"Codex CLI", clientRefs{client: "Codex CLI"}},
+		{antigravityLabel, clientRefs{client: antigravityLabel}},
 	} {
 		if strings.HasPrefix(f.label, c.prefix) {
 			return c.refs
@@ -396,6 +403,13 @@ func (c clientRefs) referWith(key, variable string, header bool) string {
 	case c.client == "Codex CLI":
 		return "drop it from env, which Codex CLI passes as written, and list it in `env_vars = [\"" +
 			variable + "\"]`, which forwards " + variable + " from the environment that launches Codex CLI"
+	case c.client == antigravityLabel && header:
+		return "drop it from headers, which Antigravity sends as written, and let Antigravity sign in " +
+			"to the server where it supports OAuth — `/mcp`, then Authenticate — which keeps the token " +
+			"out of this file"
+	case c.client == antigravityLabel:
+		return "drop it from env, which Antigravity passes as written and reads no variable into, " +
+			"and give the server its credential through its own configuration instead"
 	}
 	return "set it in the environment that launches the client"
 }

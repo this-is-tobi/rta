@@ -72,6 +72,36 @@ func TestAGeminiServerCalledAtAnHTTPURLIsGraded(t *testing.T) {
 	}
 }
 
+// Antigravity names a remote server's endpoint serverUrl, and reads url only
+// in its place. Read by url alone, such a server was never found, and a token
+// in its headers went ungraded, in a file a workspace can bring with it.
+func TestAnAntigravityServerCalledAtItsServerURLIsGraded(t *testing.T) {
+	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"svc": map[string]any{
+			"serverUrl": "http://mcp.example.com/",
+			"headers":   map[string]string{"Authorization": "Bearer " + tokenValue},
+		},
+	}})
+	fakeHome(t, map[string]struct {
+		body string
+		mode os.FileMode
+	}{".gemini/config/mcp_config.json": {string(b), 0o600}})
+	var failed []string
+	for _, row := range agentRowList(t) {
+		if row[0] == "svc" && row[1] == findings.Fail {
+			failed = append(failed, row[2])
+		}
+	}
+	svc := strings.Join(failed, "\n")
+	if !strings.Contains(svc, "Authorization in its headers block, in plain text") ||
+		!strings.Contains(svc, "plain http:// at mcp.example.com") {
+		t.Errorf("a server declared with serverUrl was not graded: %q", failed)
+	}
+	if _, fix := fixBodies(t); !strings.Contains(fix, "Authenticate") {
+		t.Errorf("the fix does not name Antigravity's own sign-in:\n%s", fix)
+	}
+}
+
 // A value that only names a variable of the environment launching the client
 // holds no credential, when the client expands that reference: it is the very
 // move the credential fix asks for, and `rta audit clients` failed it as a
@@ -108,6 +138,13 @@ func TestAReferenceToTheLaunchingEnvironmentIsGradedByWhatTheClientExpands(t *te
 			"http_headers = { Authorization = \"Bearer ${API_TOKEN}\" }\n", true, "bearer_token_env_var"},
 		{"codex env", ".codex/config.toml", "[mcp_servers.svc]\ncommand = \"/usr/local/bin/svc-server\"\n" +
 			"env = { API_TOKEN = \"${API_TOKEN}\" }\n", true, "env_vars"},
+		// Antigravity's documentation shows env and headers as literal values
+		// and names no form that reads a variable, so a reference there is
+		// sent as written.
+		{"antigravity env", ".gemini/config/mcp_config.json", launchedWithEnv("${API_TOKEN}"), true,
+			"which Antigravity passes as written"},
+		{"antigravity header", ".gemini/config/mcp_config.json", remoteWithHeader("Bearer ${API_TOKEN}"), true,
+			"`/mcp`, then Authenticate"},
 		// A header's name says nothing about which credential it carries, so
 		// the variable the fix suggests is named for the server.
 		{"a token", ".claude.json", remoteWithHeader("Bearer " + tokenValue), true, "${SVC_TOKEN}"},
