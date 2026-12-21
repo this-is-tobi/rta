@@ -101,9 +101,9 @@ type runRef struct {
 	cap    plugin.Capability
 	values map[string]any
 	// What the reader left the result in when another took the screen: its
-	// order and the row the cursor was on (rowHold), so that coming back
-	// from a drill-down shows it as it was left.
-	order  tableOrder
+	// lens, the order and the columns chosen, and the row the cursor was on
+	// (rowHold), so that coming back from a drill-down shows it as it was left.
+	lens   lens
 	cursor rowHold
 }
 
@@ -1062,15 +1062,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.said = ""
 		m.mode = modeResult
 		m.current = msg.cap
-		// The order the reader put the table in stays with it, as a web table
-		// keeps its sort when it reloads, and so does the row the cursor was
-		// on (heldState).
+		// The order the reader put the table in and the columns they chose
+		// stay with it, as a web table keeps its sort when it reloads, and so
+		// does the row the cursor was on (heldState).
 		again := m.result.cap.ID == msg.cap.ID
 		said, own := m.left, m.ownWrite
 		refresh := sameInputs(m.asked, m.lastValues)
 		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)
-		order, hold, back := m.heldState(msg.cap.ID)
-		msg = msg.inOrder(order)
+		held, hold, back := m.heldState(msg.cap.ID)
+		msg = msg.inLens(held)
 		m.result = msg
 		m.enterTrail(msg.cap, m.lastValues)
 		// A run with no form behind it — `r`, a refresh, a live tick — is
@@ -1099,7 +1099,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// somebody opened is the one they return to. A log that is the one
 		// list walked: on a page of several, its last row is the middle of
 		// the page, and the pane would open on that and not on the top.
-		if len(tables) == 1 && tables[0].table.Tail && order == (tableOrder{}) && !back {
+		if len(tables) == 1 && tables[0].table.Tail && held.order == (tableOrder{}) && !back {
 			m.row, tail = max(len(tables[0].table.Rows)-1, 0), true
 		}
 		// A row that left is said (leftNotice), and a notice already said is

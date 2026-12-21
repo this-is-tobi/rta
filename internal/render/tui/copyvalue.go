@@ -216,14 +216,21 @@ func copiedValue(err *view.Error) copiedMsg {
 	return copiedMsg{flash: "copied value"}
 }
 
-// copiedJSON is the outcome of `y`, which sends the view to the system
+// copiedJSONOf is the outcome of `y`, which sends the view to the system
 // clipboard and to the terminal at once. OSC 52 alone is silent when the
 // terminal does not take it, so the flash says which of the two is certain:
 // a failed system copy is a flash and not a refusal, because the terminal was
-// still sent the value and may have kept it.
-func copiedJSON(err *view.Error) copiedMsg {
-	if err != nil {
-		return copiedMsg{flash: "sent to the terminal as JSON — it pastes only where the terminal accepts that"}
+// still sent the value and may have kept it. what is how much of the answer
+// went where it is not all of it (copyInView), "" where it is: "copied 64
+// rows, 5 columns as JSON" against "copied as JSON".
+func copiedJSONOf(what string) func(*view.Error) copiedMsg {
+	if what != "" {
+		what = " " + what
 	}
-	return copiedMsg{flash: "copied as JSON"}
+	return func(err *view.Error) copiedMsg {
+		if err != nil {
+			return copiedMsg{flash: "sent" + what + " to the terminal as JSON — it pastes only where the terminal accepts that"}
+		}
+		return copiedMsg{flash: "copied" + what + " as JSON"}
+	}
 }

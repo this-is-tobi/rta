@@ -58,11 +58,19 @@ type resultMsg struct {
 	// moved off the update loop into the run (runCmd).
 	unfilled bool
 	// returned is raw as the capability returned it, before any sort, which
-	// every order the reader picks is made from again (sort.go); order is the
-	// one raw and view are in, and perm where each of their rows came from.
+	// every order the reader picks is made from again (sort.go); lens is how
+	// the reader has it in view, its order the one raw and view are in, and
+	// perm where each of their rows came from.
 	returned view.View
-	order    tableOrder
+	lens     lens
 	perm     []int
+	// columns are the columns lens leaves each table, as the pane is drawn
+	// with them (lens.columnsOf), nil for every column. Made once for each
+	// lens and kept, because the pane's drawing is kept by its options
+	// (drawnMarks): a choice made anew for each drawing would be a pointer
+	// unlike the last one, and every step of the cursor would draw the
+	// answer twice.
+	columns *cli.ColumnChoice
 	// drawn is where raw's rows are drawn, a fresh one for each raw (cleaned,
 	// inOrder): see drawnMarks.
 	drawn *drawnMarks
@@ -324,10 +332,18 @@ func (m Model) resultOptions() cli.Options {
 	if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
 	}
-	if o := m.result.order; o.column != "" {
+	if o := m.result.lens.order; o.column != "" {
 		// The column as the render's own copy names it: o.column is the name
 		// as returned, which an order is applied to the answer by (ordered).
 		opts.Sorted = cli.SortMark{Section: o.section, Column: textclean.Terminal(o.column), Desc: o.desc}
+	}
+	opts.Columns = m.result.columns
+	// Said under a table wherever C picks a table's columns, and not only
+	// while the cursor is in one it picks: the line is part of what is drawn,
+	// and a drawing that changed with the cursor's table would move the rows
+	// under it, which is where the cursor is told to go before it gets there.
+	if choosable(m.result.raw) {
+		opts.HiddenHint = "C picks columns"
 	}
 	return opts
 }
@@ -493,7 +509,10 @@ func (m Model) resultMeta() string {
 	if head := warningsHead(pageWarnings(m.result.view)); head != "" {
 		warn = theme.WarnText.Render(head)
 	}
-	if said := orderSaid(m.result.raw, m.result.order); said != "" {
+	if said := orderSaid(m.result.raw, m.result.lens.order); said != "" {
+		parts = append(parts, theme.Subtle.Render(said))
+	}
+	if said := columnsSaid(m.result.raw, m.result.lens); said != "" {
 		parts = append(parts, theme.Subtle.Render(said))
 	}
 	return " " + fitMeta(parts, warn, m.viewport.Width())
@@ -1427,6 +1446,9 @@ func (m Model) resultFooterItems() []hintItem {
 	// actionable view's does.
 	if m.sortable() {
 		keys = append(keys, item(bindSort))
+	}
+	if _, ok := m.columnsTable(); ok {
+		keys = append(keys, item(bindColumns))
 	}
 	if m.wrappable() {
 		wrap := item(bindWrap)

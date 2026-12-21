@@ -45,6 +45,26 @@ import (
 // masked column is not offered: sorting by it would say how the values nobody
 // may see compare.
 
+// lens is how the reader has a result's tables in view, which a re-run, a live
+// refresh and the way back from a drill-down keep (heldState): the order one of
+// them is read in (S), and the columns asked for and turned off (C,
+// columnpick.go). Anything else a reader narrows an answer by belongs here
+// beside them, held the same way. The zero lens is the answer as the capability
+// returned it.
+//
+// on and off hold the columns asked for and turned off, by the key of their
+// table's section (tablesOf), and not the ones shown: a column the answer grows
+// later — a toggle that asks for more, a plugin that adds one — is one nobody
+// turned off, and is drawn as the fit draws it. A name the answer no longer has
+// is passed over, and let go of the next time that table's columns are chosen.
+// Never written to in place: a lens is copied onto the trail, and a map shared
+// with it would change the columns of a list somebody left.
+type lens struct {
+	order tableOrder
+	on    map[string][]string
+	off   map[string][]string
+}
+
 // tableOrder is how a result's table is sorted: by the column named, either
 // way. On a page, section is the key (view.Section.Key) of the section whose
 // table it is, and "" for a table that is the whole result. The zero order is
@@ -273,7 +293,7 @@ func (m Model) sortOptions() []pickOption {
 
 // startSortPick opens the sort picker on the order the result is in.
 func (m Model) startSortPick() (tea.Model, tea.Cmd) {
-	return m.openPick(newPickForm(pickSort, "sort by", m.result.order.pickValue(), m.sortOptions(), m.current, modeResult))
+	return m.openPick(newPickForm(pickSort, "sort by", m.result.lens.order.pickValue(), m.sortOptions(), m.current, modeResult))
 }
 
 // sortResult puts the result's table in order o, the cursor staying on the row
@@ -286,12 +306,12 @@ func (m Model) startSortPick() (tea.Model, tea.Cmd) {
 func (m Model) sortResult(o tableOrder) Model {
 	cur, _ := m.cursorIn(m.result.view)
 	returned := cur.row
-	if cur.section == m.result.order.section && returned < len(m.result.perm) {
+	if cur.section == m.result.lens.order.section && returned < len(m.result.perm) {
 		returned = m.result.perm[returned]
 	}
 	m.result = m.result.inOrder(o)
 	shown := returned
-	if cur.section == m.result.order.section && m.result.perm != nil {
+	if cur.section == m.result.lens.order.section && m.result.perm != nil {
 		shown = max(slices.Index(m.result.perm, returned), 0)
 	}
 	if i := flatIndex(walkedTables(m.result.view), cur.section, shown); i >= 0 {
@@ -306,18 +326,33 @@ func (m Model) sortResult(o tableOrder) Model {
 // screen's copy cleaned again from that. An order the table cannot take — a
 // column a re-run no longer returns — leaves it as returned.
 func (r resultMsg) inOrder(o tableOrder) resultMsg {
-	if r.returned == nil || o == r.order {
+	if r.returned == nil || o == r.lens.order {
 		return r
 	}
-	r.raw, r.order, r.perm, r.drawn = r.returned, tableOrder{}, nil, &drawnMarks{}
+	r.raw, r.lens.order, r.perm, r.drawn = r.returned, tableOrder{}, nil, &drawnMarks{}
 	if v, perm, ok := ordered(r.returned, o); ok {
-		r.raw, r.order, r.perm = v, o, perm
+		r.raw, r.lens.order, r.perm = v, o, perm
 	}
 	r.view = view.MapStrings(r.raw, textclean.Terminal)
 	return r
 }
 
-// heldState is the order a result of capability id lands in and the row its
+// inLens is r as lens l has it: in l's order (inOrder), and drawn with the
+// columns l leaves (columnsOf). raw keeps every column: a row's action reads a
+// cell by its column's name, and a column nobody looks at is still the row's.
+// A failure, which returned nothing, keeps no columns, as it keeps no order
+// (inOrder).
+func (r resultMsg) inLens(l lens) resultMsg {
+	if r.returned == nil {
+		return r
+	}
+	r = r.inOrder(l.order)
+	r.lens.on, r.lens.off = l.on, l.off
+	r.columns = l.columnsOf(r.raw)
+	return r
+}
+
+// heldState is the lens a result of capability id lands in and the row its
 // cursor goes back to (rowHold), and whether that came from the trail: the
 // result on screen's when it is the same capability (a re-run, a refresh, a
 // live tick), and otherwise what the trail kept for id when it last left the
@@ -328,22 +363,22 @@ func (r resultMsg) inOrder(o tableOrder) resultMsg {
 // parked call above the cursor moved it to another call, and a list that came
 // back from a drill-down unsorted put it on another note, and the next key —
 // a deny, a done — acted on that one.
-func (m *Model) heldState(id string) (order tableOrder, hold rowHold, back bool) {
+func (m *Model) heldState(id string) (l lens, hold rowHold, back bool) {
 	hold = holdAt(walkedTables(m.result.view), m.row)
 	if m.result.cap.ID == id {
-		return m.result.order, hold, false
+		return m.result.lens, hold, false
 	}
 	for i := range m.trail {
 		if m.trail[i].cap.ID == m.result.cap.ID {
-			m.trail[i].order, m.trail[i].cursor = m.result.order, hold
+			m.trail[i].lens, m.trail[i].cursor = m.result.lens, hold
 		}
 	}
 	for _, t := range m.trail {
 		if t.cap.ID == id {
-			return t.order, t.cursor, t.cursor.held
+			return t.lens, t.cursor, t.cursor.held
 		}
 	}
-	return tableOrder{}, rowHold{}, false
+	return lens{}, rowHold{}, false
 }
 
 // rowHold is the walked row the cursor is on, as the next answer of its

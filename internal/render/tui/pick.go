@@ -11,7 +11,8 @@ import (
 // A picker: one choice between labelled values, asked over the screen it was
 // opened from — which of several values to copy (copypick.go), which
 // connection a tile being added is about (addpick.go), which order a result's
-// table is read in (sort.go). What is asked and what
+// table is read in (sort.go), which of a table's columns are shown
+// (columnpick.go). What is asked and what
 // the answer does belong to the kind. The rest is one screen: the form, its
 // keys, its frame, its bar and where cancelling goes back to. The two kinds
 // used to be two copies of it, alike line for line, and a third would have
@@ -27,6 +28,9 @@ const (
 	pickTile
 	// pickSort asks which order a result's table is read in (sort.go).
 	pickSort
+	// pickColumns asks which of a table's columns are shown (columnpick.go):
+	// the one picker of any number of its answers.
+	pickColumns
 )
 
 // verb is what enter does on the picker, as its bar says it.
@@ -36,6 +40,8 @@ func (k pickKind) verb() string {
 		return "add"
 	case pickSort:
 		return "sort"
+	case pickColumns:
+		return "show"
 	}
 	return "copy"
 }
@@ -47,6 +53,8 @@ func (k pickKind) noun() string {
 		return "add picker"
 	case pickSort:
 		return "sort picker"
+	case pickColumns:
+		return "column picker"
 	}
 	return "copy picker"
 }
@@ -60,6 +68,18 @@ type pickForm struct {
 	kind  pickKind
 	form  *huh.Form
 	value string
+	// values are the answers of a picker of any number of them
+	// (newPickManyForm), and section the key of the section whose table they
+	// are the columns of: a result's tables are told apart by it (tablesOf).
+	// drawn are the columns the pane drew when the picker opened, which is
+	// what a tick is read against (chooseColumns): kept, and not read again
+	// at the answer, since a pane resized under the picker draws others.
+	values  []string
+	section string
+	drawn   []string
+	// list is the picker of any number of answers, kept to be sized to the
+	// pane at every fit (wholeList).
+	list *wholeList
 	// cap is whose result or tile the choice is about, for the panel head —
 	// not read off m.current, which a picker opened over a tile never touched.
 	cap plugin.Capability
@@ -85,6 +105,24 @@ func newPickForm(kind pickKind, title, value string, options []pickOption, cap p
 	return p
 }
 
+// newPickManyForm is a picker asking title of options, any number of them,
+// ticked on values: what a person picks some of, where newPickForm's is one.
+func newPickManyForm(kind pickKind, title string, values []string, options []pickOption, cap plugin.Capability, returnTo mode) *pickForm {
+	p := &pickForm{kind: kind, values: values, cap: cap, returnTo: returnTo}
+	opts := make([]huh.Option[string], len(options))
+	for i, o := range options {
+		opts[i] = huh.NewOption(o.label, o.value)
+	}
+	field := huh.NewMultiSelect[string]().
+		Title(title).
+		Options(opts...).
+		Value(&p.values)
+	p.list = &wholeList{field: field, title: title, options: len(opts)}
+	p.form = huh.NewForm(huh.NewGroup(field)).
+		WithTheme(formTheme()).WithShowHelp(false).WithShowErrors(false)
+	return p
+}
+
 // openPick puts p on screen.
 func (m Model) openPick(p *pickForm) (tea.Model, tea.Cmd) {
 	m.pick = p
@@ -101,6 +139,10 @@ func (m *Model) fitPick() {
 	}
 	if m.width > 0 {
 		m.pick.form = m.pick.form.WithWidth(formWidth(m.width))
+		// Before the height, which cuts a list taller than the pane.
+		if m.pick.list != nil {
+			m.pick.list.fit(formWidth(m.width), formTheme())
+		}
 	}
 	if m.height > 0 {
 		m.pick.form = m.pick.form.WithHeight(max(m.height-5, 6))
@@ -158,6 +200,9 @@ func (m Model) confirmPick() (tea.Model, tea.Cmd) {
 	case pickSort:
 		next, cmd := m.closePick()
 		return next.(Model).sortResult(orderOfPick(p.value)), cmd
+	case pickColumns:
+		next, cmd := m.closePick()
+		return next.(Model).chooseColumns(p.section, p.values, p.drawn), cmd
 	}
 	next, cmd := m.closePick()
 	return next, tea.Batch(cmd, copyInBackground(p.value, copiedValue))
