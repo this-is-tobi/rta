@@ -91,8 +91,11 @@ func FromAntigravity(payload []byte) (Reading, bool) {
 			ID      string `json:"id"`
 			Display string `json:"display_name"`
 		} `json:"model"`
+		Cwd     string `json:"cwd"`
 		Context struct {
 			Used *float64 `json:"used_percentage"`
+			In   *int64   `json:"total_input_tokens"`
+			Out  *int64   `json:"total_output_tokens"`
 		} `json:"context_window"`
 		Quota map[string]struct {
 			Fraction *float64 `json:"remaining_fraction"`
@@ -112,7 +115,7 @@ func FromAntigravity(payload []byte) (Reading, bool) {
 		return Reading{}, false
 	}
 	r := Reading{Session: doc.Conversation, Context: doc.Context.Used, Cost: doc.Cost.Total,
-		Width: doc.Width, Plan: name(doc.Tier)}
+		Width: doc.Width, Plan: name(doc.Tier), In: doc.Context.In, Out: doc.Context.Out, Cwd: doc.Cwd}
 	if r.Session == "" {
 		r.Session = doc.Session
 	}
