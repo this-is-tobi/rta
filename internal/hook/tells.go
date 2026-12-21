@@ -7,6 +7,7 @@ package hook
 import (
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/pkg/format"
 )
 
 // secretSays is the secret rule's words before a call that touches a secret,
@@ -39,6 +40,25 @@ func rtaCommandSays(s *State, c call) (Said, bool) {
 		return Said{}, false
 	}
 	return Said{Rule: config.RuleRTACommands, Kind: AnswerTell, To: ToBoth, Text: rtaCommandSaid(command, c.subject)}, true
+}
+
+// destructiveSays is the destructive rule's words before a shell call that
+// destroys what cannot be given back (destructiveRules), said to the person
+// each time: the agent has already chosen to run it, and the person is who
+// can still stop it or knows to look.
+func destructiveSays(s *State, c call) (Said, bool) {
+	if s.Rules.Destructive != config.RuleTell || c.kind != activity.KindShell {
+		return Said{}, false
+	}
+	does := c.place.destructiveOf(c.subject)
+	if len(does) == 0 {
+		return Said{}, false
+	}
+	return Said{Rule: config.RuleDestructive, Kind: AnswerTell, To: ToPerson, Text: destructiveSaid(does, c.subject)}, true
+}
+
+func destructiveSaid(does []string, subject string) string {
+	return "rta · destructive: this " + format.And(does) + " (shell · " + clip(subject, saidSubject, false) + ")."
 }
 
 func rtaCommandSaid(command, subject string) string {

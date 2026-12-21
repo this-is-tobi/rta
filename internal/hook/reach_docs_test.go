@@ -81,6 +81,26 @@ func TestEveryRtaCommandIsDocumented(t *testing.T) {
 	}
 }
 
+// Every pattern destructive tells of is on the page, as the table writes it.
+func TestEveryDestructivePatternIsDocumented(t *testing.T) {
+	body, err := os.ReadFile(reachPage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	section := sectionOf(t, string(body), tellSection)
+	spans := codeSpans(section)
+	for program, rules := range destructiveRules() {
+		for _, r := range rules {
+			if !spans[r.Pattern] {
+				t.Errorf("%s never names `%s`, which destructive tells of (%s)", reachPage, r.Pattern, program)
+			}
+			if !strings.Contains(section, r.Does) {
+				t.Errorf("%s never says what `%s` does as the tell says it: %q", reachPage, r.Pattern, r.Does)
+			}
+		}
+	}
+}
+
 // sectionOf is the part of a page from the heading to the next heading of
 // its level or above.
 func sectionOf(t *testing.T, page, heading string) string {

@@ -2,6 +2,7 @@ package hook
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -543,6 +544,12 @@ func FuzzReachOf(f *testing.F) {
 		}
 		if n := len(commands(line)); n > shellCommands {
 			t.Fatalf("%q: %d commands, more than the bound", line, n)
+		}
+		for _, does := range place.destructiveOf(line) {
+			if !slices.ContainsFunc(slices.Concat(slices.Collect(maps.Values(destructiveRules()))...),
+				func(r destructiveRule) bool { return r.Does == does }) {
+				t.Fatalf("%q: destructive says %q, which no pattern does", line, does)
+			}
 		}
 	})
 }
