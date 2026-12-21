@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -20,6 +21,11 @@ func TestSchemaCoversEveryClaimedKey(t *testing.T) {
 		t.Fatal("schema has no $defs")
 	}
 	compare(t, "root", propNames(t, s), yamlTags(t, reflect.TypeOf(Config{})))
+	hooks := schemaHooks(t, s)
+	compare(t, "hooks", propNames(t, hooks), yamlTags(t, reflect.TypeOf(Hooks{})))
+	compare(t, "hooks.rules", propNames(t, hooksBlock(t, hooks, "rules")), yamlTags(t, reflect.TypeOf(HookRules{})))
+	compare(t, "hooks.plans", propNames(t, hooksBlock(t, hooks, "plans")), yamlTags(t, reflect.TypeOf(HookPlans{})))
+	compare(t, "hooks.prices", propNames(t, hooksPrice(t, hooks)), yamlTags(t, reflect.TypeOf(Price{})))
 	compare(t, "dashboard", propNames(t, s["properties"].(map[string]any)["dashboard"].(map[string]any)),
 		yamlTags(t, reflect.TypeOf(Dashboard{})))
 	compare(t, "tile", propNames(t, defs["tile"].(map[string]any)),
@@ -32,6 +38,63 @@ func TestSchemaCoversEveryClaimedKey(t *testing.T) {
 	compare(t, "connection", propNames(t, defs["connection"].(map[string]any)), sortedKeys(connectionKeys))
 }
 
+func schemaHooks(t *testing.T, s map[string]any) map[string]any {
+	t.Helper()
+	hooks, ok := s["properties"].(map[string]any)["hooks"].(map[string]any)
+	if !ok {
+		t.Fatal("schema has no hooks block")
+	}
+	return hooks
+}
+
+func hooksBlock(t *testing.T, hooks map[string]any, name string) map[string]any {
+	t.Helper()
+	block, ok := hooks["properties"].(map[string]any)[name].(map[string]any)
+	if !ok {
+		t.Fatalf("schema has no hooks.%s block", name)
+	}
+	return block
+}
+
+// hooksPrice is what each value of hooks.prices may say: the object the map's
+// additionalProperties holds, one price for one model.
+func hooksPrice(t *testing.T, hooks map[string]any) map[string]any {
+	t.Helper()
+	price, ok := hooksBlock(t, hooks, "prices")["additionalProperties"].(map[string]any)
+	if !ok {
+		t.Fatal("hooks.prices does not say what a model's price is")
+	}
+	return price
+}
+
+// The prices are a map keyed by whatever model name the operator writes, so
+// the schema describes them by what each value holds: five dollar figures,
+// none of them negative, and no other key.
+func TestSchemaDescribesAModelsPrice(t *testing.T) {
+	price := hooksPrice(t, schemaHooks(t, Schema()))
+	if price["type"] != "object" || price["additionalProperties"] != false {
+		t.Errorf("a price is %v, want a closed object", price)
+	}
+	for _, name := range []string{"input", "output", "cache_read", "cache_write", "cache_write_1h"} {
+		p, ok := price["properties"].(map[string]any)[name].(map[string]any)
+		if !ok || p["type"] != "number" || p["minimum"] != 0 {
+			t.Errorf("price.%s is %v, want a number from 0", name, p)
+		}
+	}
+	plans := hooksBlock(t, schemaHooks(t, Schema()), "plans")
+	copilot := plans["properties"].(map[string]any)["copilot"].(map[string]any)
+	pattern, _ := copilot["pattern"].(string)
+	re := regexp.MustCompile(pattern)
+	for text, want := range map[string]bool{
+		"1000 credits": true, "1 credit": true, "300 requests": true, "1 request": true,
+		"1,000 credits": false, "1000": false, "1000 tokens": false,
+	} {
+		if re.MatchString(text) != want {
+			t.Errorf("the copilot pattern %q matches %q = %v, want %v", pattern, text, !want, want)
+		}
+	}
+}
+
 // Every property carries a description — the hover text is the reason the
 // schema exists, so a bare type is a field the editor cannot explain.
 func TestEverySchemaPropertyIsDescribed(t *testing.T) {
@@ -41,6 +104,11 @@ func TestEverySchemaPropertyIsDescribed(t *testing.T) {
 		blocks[name] = def.(map[string]any)
 	}
 	blocks["dashboard"] = s["properties"].(map[string]any)["dashboard"].(map[string]any)
+	hooks := schemaHooks(t, s)
+	blocks["hooks"] = hooks
+	blocks["hooks.rules"] = hooksBlock(t, hooks, "rules")
+	blocks["hooks.plans"] = hooksBlock(t, hooks, "plans")
+	blocks["hooks.prices"] = hooksPrice(t, hooks)
 	for block, m := range blocks {
 		for name, raw := range m["properties"].(map[string]any) {
 			p, ok := raw.(map[string]any)

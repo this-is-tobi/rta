@@ -36,7 +36,10 @@ var (
 	// live in profiles.
 	schemaProfileKey = `^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)?(@[0-9a-f]+)?$`
 	schemaDuration   = `^([0-9]+(\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h|d|w))+$`
-	schemaColor      = `^#[0-9a-fA-F]{6}$`
+	// schemaAllowance is hooks.plans.<cli>: a whole number and what it counts,
+	// the grammar ParseAllowance reads, which also bounds the number.
+	schemaAllowance = `^[0-9]+ (credits?|requests?)$`
+	schemaColor     = `^#[0-9a-fA-F]{6}$`
 )
 
 // themeKeys are the palette slots a theme: block may name, in the order the
@@ -111,7 +114,8 @@ func Schema() map[string]any {
 			},
 			"hooks": map[string]any{
 				"description": "How much rta keeps of what the AI CLIs report to the hooks " +
-					"`rta hook install` puts into them, and what those hooks say before a call. " +
+					"`rta hook install` puts into them, what those hooks say before a call, and how " +
+					"the tokens those CLIs used are totalled and priced. " +
 					"Ignored in a working-directory .rta.yaml.",
 				"type":                 "object",
 				"additionalProperties": false,
@@ -151,6 +155,37 @@ func Schema() map[string]any {
 								"agents may do — rta grant allow, rta kv set, rta plugin trust: tells you and the "+
 								"agent that it is yours to run.", RuleRTACommands),
 						},
+					},
+					"usage_keep": map[string]any{
+						"description": "How long the totals of tokens the AI CLIs used are kept (400d; from 30d to " +
+							"3650d). Longer than the record by default, since the CLIs prune their own history " +
+							"and the totals are what outlives it. Left out, 400 days.",
+						"type":    "string",
+						"pattern": schemaDuration,
+					},
+					"plans": map[string]any{
+						"description": "What your plans include each month, so that what you used can be told " +
+							"as a share of it.",
+						"type":                 "object",
+						"additionalProperties": false,
+						"properties": map[string]any{
+							"copilot": map[string]any{
+								"description": "Your Copilot plan's monthly allowance: `1000 credits`, or " +
+									"`300 requests` on a plan that still counts premium requests. Left out, " +
+									"no allowance is shown.",
+								"type":    "string",
+								"pattern": schemaAllowance,
+							},
+						},
+					},
+					"prices": map[string]any{
+						"description": "What a model costs, in dollars per million tokens, by the name the AI CLI " +
+							"writes for it. Replaces, or completes, the list prices rta carries, for a model it " +
+							"has none for or a price that changed. A model you call with your own key is never " +
+							"priced from rta's table, only from here. Counts only in your own config file: a " +
+							"working-directory .rta.yaml may not state one.",
+						"type":                 "object",
+						"additionalProperties": priceSchema(),
 					},
 				},
 			},
@@ -510,6 +545,27 @@ func ruleSchema(description, name string) map[string]any {
 		answers = append(answers, a)
 	}
 	return map[string]any{"description": description, "type": "string", "enum": answers}
+}
+
+// priceSchema is one model's entry under hooks.prices: the five figures of
+// Price, each a number of dollars per million tokens from 0 up, and no other
+// key, so that a figure misspelled is said and not read as a price left out.
+func priceSchema() map[string]any {
+	figure := func(description string) map[string]any {
+		return map[string]any{"description": description, "type": "number", "minimum": 0}
+	}
+	return map[string]any{
+		"description":          "One model's price. An input or an output figure at least; one left out is not stated.",
+		"type":                 "object",
+		"additionalProperties": false,
+		"properties": map[string]any{
+			"input":          figure("Dollars per million input tokens that were neither read from nor written to the cache."),
+			"output":         figure("Dollars per million tokens the model wrote, thinking included."),
+			"cache_read":     figure("Dollars per million tokens read back from the cache."),
+			"cache_write":    figure("Dollars per million tokens written to the cache, for the five-minute lifetime."),
+			"cache_write_1h": figure("Dollars per million tokens written to the cache, for the one-hour lifetime."),
+		},
+	}
 }
 
 // refreshSchema is the one declaration of a `refresh:`, for a tile, a section and

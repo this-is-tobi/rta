@@ -179,6 +179,7 @@ func (c Config) clone() Config {
 	out := c
 	out.Kubeconfig = slices.Clone(c.Kubeconfig)
 	out.Dashboard = c.Dashboard.clone()
+	out.Hooks = c.Hooks.clone()
 	if c.Plugins != nil {
 		out.Plugins = make(map[string]map[string]any, len(c.Plugins))
 		for k, v := range c.Plugins {
@@ -200,6 +201,29 @@ func (c Config) clone() Config {
 		}
 	}
 	return out
+}
+
+func (h Hooks) clone() Hooks {
+	out := h
+	if h.Prices != nil {
+		out.Prices = make(map[string]Price, len(h.Prices))
+		for model, p := range h.Prices {
+			out.Prices[model] = p.clone()
+		}
+	}
+	return out
+}
+
+// clone copies each figure a price states, which is a pointer so that one left
+// out can be told from a price of 0.
+func (p Price) clone() Price {
+	for _, figure := range []**float64{&p.Input, &p.Output, &p.CacheRead, &p.CacheWrite, &p.CacheWrite1h} {
+		if *figure != nil {
+			value := **figure
+			*figure = &value
+		}
+	}
+	return p
 }
 
 func (d Dashboard) clone() Dashboard {

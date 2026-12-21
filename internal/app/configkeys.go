@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/near"
@@ -59,6 +60,7 @@ func settingKeys(reg *registry.Registry) []configKey {
 	for _, name := range config.HookRuleNames() {
 		keys = append(keys, hooksRuleKey(name))
 	}
+	keys = append(keys, hooksUsageKeepKey(), hooksCopilotKey())
 	keys = append(keys,
 		capabilityListKey(reg, "dashboard.hidden", "tiles to leave off the screen",
 			"nothing is hidden",
@@ -253,15 +255,30 @@ func refreshKey() configKey {
 // to their hooks is kept (config.Hooks). Written back the way a duration prints,
 // so `336h` and `14d` are one line in the file.
 func hooksKeepKey() configKey {
-	const name, example = "hooks.keep", "30d"
+	return keptForKey("hooks.keep", "30d", "30 days", "how long rta keeps what the AI CLIs reported to their hooks",
+		config.ParseHooksKeep, func(c *config.Config) *string { return &c.Hooks.Keep })
+}
+
+// hooksUsageKeepKey is `hooks.usage_keep`, how long the totals of tokens are
+// kept, which outlasts the record: the CLIs prune their own history, and the
+// totals are what is left of it.
+func hooksUsageKeepKey() configKey {
+	return keptForKey("hooks.usage_keep", "400d", "400 days", "how long rta keeps the totals of tokens the AI CLIs used",
+		config.ParseUsageKeep, func(c *config.Config) *string { return &c.Hooks.UsageKeep })
+}
+
+// keptForKey is a key that holds a length of time a record is kept, as
+// hooks.keep and hooks.usage_keep are: the same refusals in the same words,
+// against the bounds each one's parse names.
+func keptForKey(name, example, def, help string, parse func(string) (time.Duration, error),
+	field func(*config.Config) *string) configKey {
 	return configKey{
-		Name: name, Help: "how long rta keeps what the AI CLIs reported to their hooks", Example: example,
-		Default: "30 days",
+		Name: name, Help: help, Example: example, Default: def,
 		parse: func(values []string) (any, *view.Error) {
 			if verr := oneValue(name, example, values); verr != nil {
 				return nil, verr
 			}
-			d, err := config.ParseHooksKeep(values[0])
+			d, err := parse(values[0])
 			var outside *config.RangeError
 			switch {
 			case errors.As(err, &outside):
@@ -273,11 +290,47 @@ func hooksKeepKey() configKey {
 			}
 			return format.FormatDuration(d), nil
 		},
-		read:  func(c config.Config) (any, bool) { return c.Hooks.Keep, c.Hooks.Keep != "" },
-		write: func(c *config.Config, v any) { c.Hooks.Keep = v.(string) },
+		read: func(c config.Config) (any, bool) {
+			v := *field(&c)
+			return v, v != ""
+		},
+		write: func(c *config.Config, v any) { *field(c) = v.(string) },
 		drop: func(c *config.Config) bool {
-			had := c.Hooks.Keep != ""
-			c.Hooks.Keep = ""
+			had := *field(c) != ""
+			*field(c) = ""
+			return had
+		},
+	}
+}
+
+// hooksCopilotKey is `hooks.plans.copilot`, what the person's Copilot plan
+// includes each month. The value holds a space, so it is quoted as one word,
+// and it is written as it was given: `1 credit` stays that.
+func hooksCopilotKey() configKey {
+	const name, example = "hooks.plans.copilot", "1000 credits"
+	hint := "quote it: `rta config set " + name + " " + exampleArg(example) + "`"
+	return configKey{
+		Name: name, Example: example, Default: "none: no allowance is shown",
+		Help: "what your Copilot plan includes each month, as 1000 credits or 300 requests",
+		parse: func(values []string) (any, *view.Error) {
+			if verr := oneValue(name, example, values); verr != nil {
+				return nil, verr
+			}
+			_, err := config.ParseAllowance(values[0])
+			var outside *config.RangeError
+			switch {
+			case errors.As(err, &outside):
+				return nil, view.Errorf("core.config.set.range", "%s %s", name, err.Error()).WithHint(hint)
+			case err != nil:
+				return nil, view.Errorf("core.config.set.type", "%s %s", name, err.Error()).WithHint(hint)
+			}
+			return strings.TrimSpace(values[0]), nil
+		},
+		read:  func(c config.Config) (any, bool) { return c.Hooks.Plans.Copilot, c.Hooks.Plans.Copilot != "" },
+		write: func(c *config.Config, v any) { c.Hooks.Plans.Copilot = v.(string) },
+		drop: func(c *config.Config) bool {
+			had := c.Hooks.Plans.Copilot != ""
+			c.Hooks.Plans.Copilot = ""
 			return had
 		},
 	}
