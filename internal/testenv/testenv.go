@@ -53,11 +53,16 @@ import (
 // characters, so the tests holding them to rta's output failed from an editor's shell,
 // which sets TERM=dumb, and passed on CI, which sets neither. A test of either
 // behaviour sets the variable itself.
+//
+// **And where the AI CLIs keep their files.** Claude Code, Copilot CLI and Codex each
+// read a variable that moves their files out of HOME, and rta reads it where that CLI
+// does, so a test of the doctor, the audit or the hooks run where one is set read the
+// person's own configuration and not the fixture under the home the test made.
 func Isolate(dir string) error {
 	if err := pinGoToolchain(); err != nil {
 		return err
 	}
-	for _, name := range slices.Concat(gitRepositoryVariables, terminalVariables) {
+	for _, name := range slices.Concat(gitRepositoryVariables, terminalVariables, agentCLIVariables) {
 		if err := os.Unsetenv(name); err != nil {
 			return err
 		}
@@ -104,6 +109,9 @@ var gitRepositoryVariables = []string{
 
 // terminalVariables are the variables rta reads to decide what the terminal can draw.
 var terminalVariables = []string{"TERM", "LC_ALL", "LC_CTYPE", "LANG"}
+
+// agentCLIVariables are the variables that move an AI CLI's files out of HOME.
+var agentCLIVariables = []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"}
 
 func pinGoToolchain() error {
 	names := []string{"GOCACHE", "GOMODCACHE", "GOPATH", "GOENV"}

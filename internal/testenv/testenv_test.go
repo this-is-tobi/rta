@@ -138,6 +138,28 @@ func TestIsolateForgetsTheTerminalItIsRunFrom(t *testing.T) {
 	}
 }
 
+// An AI CLI's own home variable moves its files out of HOME, and rta reads it where
+// that CLI does: left set, a test of the doctor, the audit or the hooks reads the
+// person's Claude Code or Codex and not the fixture under the home it was given.
+func TestIsolateForgetsWhereTheAICLIsKeepTheirFiles(t *testing.T) {
+	for _, name := range []string{
+		"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "RTA_CONFIG", "RTA_DATA_DIR",
+	} {
+		t.Setenv(name, os.Getenv(name))
+	}
+	for _, name := range []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
+		t.Setenv(name, t.TempDir())
+	}
+	if err := Isolate(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
+		if got, set := os.LookupEnv(name); set {
+			t.Errorf("%s = %q survived Isolate", name, got)
+		}
+	}
+}
+
 // A toolchain variable the person already set is theirs, and is not replaced by the
 // value `go env` would have answered.
 func TestIsolateKeepsAToolchainVariableThatWasSet(t *testing.T) {

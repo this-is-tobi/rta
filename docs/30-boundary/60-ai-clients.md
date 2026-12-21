@@ -20,11 +20,11 @@ On a new machine, `rta init` does this for every client it finds: one question e
 
 | Client | `rta mcp install` | Configuration file | Verified |
 | --- | --- | --- | --- |
-| Claude Code | runs `claude mcp add` | `.mcp.json`, or `~/.claude.json` | ✅ against the real CLI |
+| Claude Code | runs `claude mcp add` | `.mcp.json`, or `~/.claude.json` (in `CLAUDE_CONFIG_DIR` when it is set) | ✅ against the real CLI |
 | VS Code | runs `code --add-mcp` | VS Code's user `mcp.json` | ✅ against the real CLI |
 | Cursor | prints the block | `~/.cursor/mcp.json`, or `.cursor/mcp.json` per project | block only — Cursor has no CLI for this |
 | GitHub Copilot CLI | prints the block | `~/.copilot/mcp-config.json` | block only — Copilot configures MCP from its own `/mcp` prompt |
-| OpenAI Codex CLI | runs `codex mcp add` | `~/.codex/config.toml` | ⚠ command declared, not verified |
+| OpenAI Codex CLI | runs `codex mcp add` | `~/.codex/config.toml` (in `CODEX_HOME` when it is set) | ⚠ command declared, not verified |
 | Gemini CLI | runs `gemini mcp add` | `~/.gemini/settings.json` | ⚠ command declared, not verified |
 
 The "verified" column is honest rather than reassuring. Two of these commands were written from their documented interface and have not been run against the tool itself, so if one has moved, rta falls back to printing the block instead of failing — which is the whole reason the fallback exists.
@@ -53,7 +53,7 @@ rta mcp install claude
 
 This runs `claude mcp add rta -- /path/to/rta mcp serve --as claude`. The `--` matters and rta always passes it: without the separator, `claude` reads `--as` as one of its own flags.
 
-Scope is Claude Code's decision, not rta's. `claude mcp add` registers a server for the current directory alone by default, under that directory's entry in `~/.claude.json`; `--scope user` puts it there for every project, and `--scope project` writes the project's `.mcp.json` instead. `rta mcp install claude --global` passes `--scope user` through, and takes out a directory-only registration of rta for the directory you ran it in, which would otherwise override the new one there (unless that entry sets environment variables of yours, in which case it stays and the answer says so):
+Scope is Claude Code's decision, not rta's. `claude mcp add` registers a server for the current directory alone by default, under that directory's entry in `~/.claude.json`; `--scope user` puts it there for every project, and `--scope project` writes the project's `.mcp.json` instead. With `CLAUDE_CONFIG_DIR` set, Claude Code keeps `.claude.json` in that directory, and `rta doctor` and `rta mcp install` read it there. `rta mcp install claude --global` passes `--scope user` through, and takes out a directory-only registration of rta for the directory you ran it in, which would otherwise override the new one there (unless that entry sets environment variables of yours, in which case it stays and the answer says so):
 
 ```bash
 rta mcp install claude --global
@@ -132,7 +132,7 @@ command = "/usr/local/bin/rta"
 args = ["mcp", "serve", "--as", "codex"]
 ```
 
-That goes in `~/.codex/config.toml`. rta will try `codex mcp add` first and print this if the command is missing or fails.
+That goes in `~/.codex/config.toml`, or in `config.toml` in `CODEX_HOME` when you set it, where rta reads it too. rta will try `codex mcp add` first and print this if the command is missing or fails.
 
 ## Gemini CLI
 

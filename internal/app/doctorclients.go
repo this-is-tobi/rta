@@ -26,6 +26,12 @@ import (
 // never writes these — the same rule mcpinstall.go states for every client's
 // file.
 
+// claudeRegistrationsAt is where Claude Code starts rta from, for the home
+// directory and the working directory, read where Claude Code keeps them.
+func claudeRegistrationsAt(home, wd string) []audit.ClaudeRegistration {
+	return audit.ClaudeRegistrations(audit.ClaudeJSONDir(home, os.Getenv), wd)
+}
+
 // scopeWhere is where a registration's scope reaches, as the operator reads it.
 func scopeWhere(s audit.ClaudeScope) string {
 	switch s {
@@ -98,7 +104,7 @@ func clientRows(claudeInstalled bool, version string, detail bool) [][3]string {
 
 	home, _ := os.UserHomeDir()
 	wd, _ := os.Getwd()
-	return append(rows, claudeRows(claudeInstalled, audit.ClaudeRegistrations(home, wd))...)
+	return append(rows, claudeRows(claudeInstalled, claudeRegistrationsAt(home, wd))...)
 }
 
 // claudeRows says where Claude Code starts rta from, and what a session opened

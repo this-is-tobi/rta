@@ -162,7 +162,7 @@ func (p *initPlan) setNote(key, value string) {
 // same reading `rta doctor` and `rta audit clients` do.
 func registeredWith(c mcpClient, home, wd string) bool {
 	if c.name == "claude" {
-		return len(audit.ClaudeRegistrations(home, wd)) > 0
+		return len(claudeRegistrationsAt(home, wd)) > 0
 	}
 	found, _ := audit.Registrations(home, wd)
 	for _, r := range found {

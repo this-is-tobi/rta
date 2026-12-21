@@ -93,9 +93,10 @@ func agentFiles(home, wd string) []agentFile {
 		seen[path] = true
 		out = append(out, agentFile{label: label, path: path})
 	}
-	add("Claude Code", home, ".claude", "settings.json")
-	add("Claude Code", home, ".claude", "settings.local.json")
-	add("Claude Code", home, ".claude.json")
+	claude := ClaudeHome(home, os.Getenv)
+	add("Claude Code", claude, "settings.json")
+	add("Claude Code", claude, "settings.local.json")
+	add("Claude Code", ClaudeJSONDir(home, os.Getenv), ".claude.json")
 	add("Claude Code (this project)", wd, ".mcp.json")
 	add("Claude Code (this project)", wd, ".claude", "settings.json")
 	add("Claude Code (this project)", wd, ".claude", "settings.local.json")
@@ -103,7 +104,7 @@ func agentFiles(home, wd string) []agentFile {
 	add("Cursor (this project)", wd, ".cursor", "mcp.json")
 	add("Gemini CLI", home, ".gemini", "settings.json")
 	add("GitHub Copilot CLI", home, ".copilot", "mcp-config.json")
-	add(codexLabel, home, ".codex", "config.toml")
+	add(codexLabel, CodexHome(home, os.Getenv), "config.toml")
 	if runtime.GOOS == "darwin" {
 		add("VS Code", home, "Library", "Application Support", "Code", "User", "mcp.json")
 	} else {
@@ -114,6 +115,37 @@ func agentFiles(home, wd string) []agentFile {
 
 // codexLabel is Codex's, the one client whose file is TOML.
 const codexLabel = "Codex CLI"
+
+// ClaudeHome is the directory Claude Code keeps what ~/.claude holds in: its
+// CLAUDE_CONFIG_DIR when that is set, and ~/.claude otherwise.
+func ClaudeHome(home string, getenv func(string) string) string {
+	return clientDir(getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude"))
+}
+
+// ClaudeJSONDir is the directory Claude Code keeps .claude.json in, where its
+// registrations for the user and for each directory are: CLAUDE_CONFIG_DIR as
+// well when that is set, and the home directory beside ~/.claude otherwise.
+func ClaudeJSONDir(home string, getenv func(string) string) string {
+	return clientDir(getenv("CLAUDE_CONFIG_DIR"), home)
+}
+
+// CodexHome is the directory Codex keeps config.toml in: its CODEX_HOME when
+// that is set, and ~/.codex otherwise.
+func CodexHome(home string, getenv func(string) string) string {
+	return clientDir(getenv("CODEX_HOME"), filepath.Join(home, ".codex"))
+}
+
+// clientDir is the directory a client's variable names, read from where rta
+// runs as the client reads it from where it runs, and otherwise when the
+// variable is not set.
+func clientDir(set, otherwise string) string {
+	if set != "" {
+		if abs, err := filepath.Abs(set); err == nil {
+			return abs
+		}
+	}
+	return otherwise
+}
 
 // Groups order the detail page.
 var (

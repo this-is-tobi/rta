@@ -185,13 +185,14 @@ func (r ClaudeRegistration) As() string { return asIn(r.Args) }
 func (r ClaudeRegistration) Managed() bool { return r.Name == "rta" && ServesMCP(r.Args) }
 
 // ClaudeRegistrations reads where Claude Code starts rta from, for the
-// working directory dir.
+// working directory dir, with jsonDir the directory .claude.json is in
+// (ClaudeJSONDir).
 //
 // The directory entry is looked up under the path as given and, when that
 // differs, under the same path with its links resolved: Claude Code keys a
 // directory by the path it was started in, and a shell's $PWD that goes
 // through a link (/tmp on macOS) is a different string for the same place.
-func ClaudeRegistrations(home, dir string) []ClaudeRegistration {
+func ClaudeRegistrations(jsonDir, dir string) []ClaudeRegistration {
 	var out []ClaudeRegistration
 	add := func(scope ClaudeScope, servers any) {
 		if r, ok := claudeEntry(servers); ok {
@@ -207,7 +208,7 @@ func ClaudeRegistrations(home, dir string) []ClaudeRegistration {
 			add(ScopeProject, doc.Servers)
 		}
 	}
-	body, err := atomicfile.ReadFile(filepath.Join(home, ".claude.json"))
+	body, err := atomicfile.ReadFile(filepath.Join(jsonDir, ".claude.json"))
 	if err != nil {
 		return out
 	}

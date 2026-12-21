@@ -24,6 +24,33 @@ func TestEachScopeIsSaidAsWhereItReaches(t *testing.T) {
 	}
 }
 
+// Claude Code with CLAUDE_CONFIG_DIR set keeps .claude.json there, and Codex
+// with CODEX_HOME set keeps its files there: the doctor and `rta mcp install`
+// read each where it does, and a file left at the default place is another
+// configuration's.
+func TestTheClientsAreReadWhereTheirVariablesPutThem(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	home, claude, codex, wd := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	t.Setenv("CODEX_HOME", codex)
+	server := func(as string) string {
+		return `{"mcpServers":{"rta":{"command":"/usr/local/bin/rta","args":["mcp","serve","--as","` + as + `"]}}}`
+	}
+	for dir, as := range map[string]string{claude: "claude-there", home: "claude-home"} {
+		if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(server(as)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := claudeRegistrationsAt(home, wd); len(got) != 1 || got[0].As() != "claude-there" {
+		t.Errorf("registrations = %+v, want the one in CLAUDE_CONFIG_DIR", got)
+	}
+	for _, seen := range seenClients(home) {
+		if seen.client.name == "codex" && !seen.dir {
+			t.Error("Codex is not seen, with its files in CODEX_HOME")
+		}
+	}
+}
+
 // A server keeps the build it started with. Claude Code holds one open for
 // days, so after an upgrade the process answering calls can be decidings by
 // rules this page no longer reads — and the failure that produces is silent:
