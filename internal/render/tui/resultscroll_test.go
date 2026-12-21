@@ -46,7 +46,7 @@ func longModel(t *testing.T, width, height, n int) Model {
 // send delivers one key by the name the rest of this package's tests use.
 func send(t *testing.T, m Model, key string) Model {
 	t.Helper()
-	out, _ := m.Update(keyMsg(key))
+	out, _ := m.Update(pressFor(key))
 	return out.(Model)
 }
 

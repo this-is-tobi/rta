@@ -155,9 +155,9 @@ func TestThePagerReachesAPageBeyondItsList(t *testing.T) {
 		name     string
 		down, up tea.Msg
 	}{
-		{"pgdown and pgup", keyMsg("pgdown"), keyMsg("pgup")},
-		{"space and b", keyMsg("space"), keyMsg("b")},
-		{"ctrl+d and ctrl+u", keyMsg("ctrl+d"), keyMsg("ctrl+u")},
+		{"pgdown and pgup", pressFor("pgdown"), pressFor("pgup")},
+		{"space and b", pressFor("space"), pressFor("b")},
+		{"ctrl+d and ctrl+u", pressFor("ctrl+d"), pressFor("ctrl+u")},
 		{"the wheel", tea.MouseWheelMsg{Button: tea.MouseWheelDown}, tea.MouseWheelMsg{Button: tea.MouseWheelUp}},
 	}
 	for _, w := range ways {

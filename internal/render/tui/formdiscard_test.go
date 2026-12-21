@@ -108,9 +108,9 @@ func TestTheAnswersToTheDiscardQuestion(t *testing.T) {
 	kept(press(t, ask(), "enter"), "enter on Keep editing")
 	kept(press(t, ask(), "esc"), "esc")
 	kept(press(t, ask(), "n"), "n")
-	kept(sent(t, ask(), keyMsg("N")), "N")
+	kept(sent(t, ask(), pressFor("N")), "N")
 	discarded(press(t, ask(), "y"), "y")
-	discarded(sent(t, ask(), keyMsg("Y")), "Y")
+	discarded(sent(t, ask(), pressFor("Y")), "Y")
 	discarded(press(t, press(t, ask(), "tab"), "enter"), "tab then enter on Discard")
 
 	// A stray key does not answer: the form's own keys are not the question's.

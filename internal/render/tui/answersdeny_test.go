@@ -18,7 +18,7 @@ func TestDenyingAParkedCallNamesTheCallItDenied(t *testing.T) {
 		t.Fatal("the fixture opened armed")
 	}
 
-	denied := pump(t, queue, keyMsg("d"))
+	denied := pump(t, queue, pressFor("d"))
 	if _, waiting := consent.Find(id); waiting {
 		t.Fatal("d did not deny the call")
 	}
@@ -38,7 +38,7 @@ func TestDenyingFromTheCallsOwnPageNamesTheCall(t *testing.T) {
 	if page.current.ID != "agent.show" {
 		t.Fatalf("opened %q, want the call's page", page.current.ID)
 	}
-	denied := pump(t, page, keyMsg("d"))
+	denied := pump(t, page, pressFor("d"))
 	if _, waiting := consent.Find(id); waiting {
 		t.Fatal("d did not deny the call")
 	}
@@ -53,7 +53,7 @@ func TestDenyingACallThatIsGoneStillRunsTheDeny(t *testing.T) {
 	_ = parkCall(t, "note.rm", "2", "would remove note 2")
 	queue := screenOf(t, "agent.pending", nil)
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
-	denied := pump(t, queue, keyMsg("d"))
+	denied := pump(t, queue, pressFor("d"))
 	if strings.HasPrefix(denied.flash, "denied claude's") {
 		t.Errorf("the receipt names a call that is not in the queue: %q", denied.flash)
 	}

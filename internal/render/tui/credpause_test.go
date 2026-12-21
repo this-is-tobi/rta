@@ -150,7 +150,7 @@ func TestRAsksAPausedTileAgain(t *testing.T) {
 	script := &scriptedRuns{errs: []*view.Error{refused(), refused(), nil}}
 	m := askedAgain(t, dbDashboard(t, script))
 	m.selected = 1
-	next, cmd, handled := m.dashboardKeys(keyMsg("r"))
+	next, cmd, handled := m.dashboardKeys(pressFor("r"))
 	if !handled || cmd == nil {
 		t.Fatalf("r on a paused tile handled=%v with a command %v", handled, cmd != nil)
 	}
@@ -170,7 +170,7 @@ func TestROnlyAsksATileThatIsPaused(t *testing.T) {
 	m := dbDashboard(t, &scriptedRuns{errs: []*view.Error{refused()}})
 	for name, at := range map[string]int{"the search tile": 0, "a tile that is not paused": 1} {
 		m.selected = at
-		next, cmd, handled := m.dashboardKeys(keyMsg("r"))
+		next, cmd, handled := m.dashboardKeys(pressFor("r"))
 		if !handled || cmd != nil {
 			t.Errorf("r on %s handled=%v with a command %v", name, handled, cmd != nil)
 		}

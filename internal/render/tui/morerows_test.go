@@ -57,8 +57,8 @@ func TestMShowsMoreRowsOfACutTable(t *testing.T) {
 	if bar := plain(m.footerFor(m.mode)); !strings.Contains(bar, "M more rows") {
 		t.Fatalf("a cut table's bar does not offer more rows:\n%s", bar)
 	}
-	m = pump(t, m, keyMsg("M"))
-	m = pump(t, m, keyMsg("M"))
+	m = pump(t, m, pressFor("M"))
+	m = pump(t, m, pressFor("M"))
 	if got := *asked; len(got) != 2 || got[0] != 4 || got[1] != 5 {
 		t.Errorf("M ran with limits %v, want 4 then the limit's most, 5", got)
 	}

@@ -60,7 +60,7 @@ func TestALetterOnTheSearchLineIsACommandAndNotAQuery(t *testing.T) {
 		}
 	}
 	base, _ := realModel(t, 120, 40)
-	if _, cmd := onSearchLine(base).Update(keyMsg("q")); cmd == nil {
+	if _, cmd := onSearchLine(base).Update(pressFor("q")); cmd == nil {
 		t.Error("q on the search line did not quit, as it does on every tile")
 	}
 }

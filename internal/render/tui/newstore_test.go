@@ -30,7 +30,7 @@ func keyNamed(t *testing.T, passphrase string) Model {
 		t.Fatalf("kv.set opened %v, want its first stage, the key", m.mode)
 	}
 	m.form.form = typeInto(m.form.form, "db")
-	return pump(t, m, keyMsg("ctrl+s"))
+	return pump(t, m, pressFor("ctrl+s"))
 }
 
 // The first write makes the store, so once its key is named the form asks
@@ -47,7 +47,7 @@ func TestTheFirstStoreIsAskedAboutOnceItsKeyIsNamed(t *testing.T) {
 		if m.dialog == nil || m.dialog.id != dialogNewStore || m.dialog.focus != focusCancel {
 			t.Fatalf("naming the key of a first store asked %+v, want the new-store question on its passphrase answer", m.dialog)
 		}
-		next, _, _ := m.dialogKeys(keyMsg(c.key))
+		next, _, _ := m.dialogKeys(pressFor(c.key))
 		m = next.(Model)
 		if m.dialog != nil || m.form == nil || !m.form.final {
 			t.Fatalf("%s left the dialog %v and the form %v, want the second stage", c.key, m.dialog != nil, m.form != nil)
@@ -64,7 +64,7 @@ func TestTheFirstStoreIsAskedAboutOnceItsKeyIsNamed(t *testing.T) {
 // is short. Sent with the two the same, it makes a store that passphrase opens.
 func TestANewStoresPassphraseIsAskedTwice(t *testing.T) {
 	m := keyNamed(t, "")
-	next, _, _ := m.dialogKeys(keyMsg("n"))
+	next, _, _ := m.dialogKeys(pressFor("n"))
 	m = next.(Model)
 	for _, gone := range []string{"generate", "identity"} {
 		if _, ok := m.form.bindings[gone]; ok {
@@ -80,7 +80,7 @@ func TestANewStoresPassphraseIsAskedTwice(t *testing.T) {
 	m = typeAt(t, m, "value", "s3cret")
 	m = typeAt(t, m, "passphrase", "correct horse battery")
 	m = typeAt(t, m, againInput, "correct horse batterY")
-	m = pump(t, m, keyMsg("ctrl+s"))
+	m = pump(t, m, pressFor("ctrl+s"))
 	if m.form == nil {
 		t.Fatal("the form was sent with two passphrases that differ")
 	}
@@ -88,9 +88,9 @@ func TestANewStoresPassphraseIsAskedTwice(t *testing.T) {
 		t.Fatal("a store was made from two passphrases that differ")
 	}
 
-	m.form.form = settleForm(m.form.form, keyMsg("backspace"))
+	m.form.form = settleForm(m.form.form, pressFor("backspace"))
 	m.form.form = typeInto(m.form.form, "y")
-	m = pump(t, m, keyMsg("ctrl+s"))
+	m = pump(t, m, pressFor("ctrl+s"))
 	if m.form != nil {
 		t.Fatalf("the form was not sent with the two passphrases the same: %v", m.form.form.Errors())
 	}
@@ -109,7 +109,7 @@ func typeAt(t *testing.T, m Model, name, text string) Model {
 			m.form.form = typeInto(m.form.form, text)
 			return m
 		}
-		m.form.form = settleForm(m.form.form, keyMsg("enter"))
+		m.form.form = settleForm(m.form.form, pressFor("enter"))
 	}
 	t.Fatalf("enter never reached the %s box", name)
 	return m
@@ -148,7 +148,7 @@ func TestEscOnTheNewStoreQuestionGoesBackToTheKey(t *testing.T) {
 	if view := plain(m.View().Content); !strings.Contains(view, "esc goes back") {
 		t.Errorf("the question's title does not say what esc does:\n%s", view)
 	}
-	next, _, _ := m.dialogKeys(keyMsg("esc"))
+	next, _, _ := m.dialogKeys(pressFor("esc"))
 	m = next.(Model)
 	if m.dialog != nil || m.form == nil || m.form.final {
 		t.Fatalf("esc left the dialog %v and the form %v, want the first stage", m.dialog != nil, m.form != nil)

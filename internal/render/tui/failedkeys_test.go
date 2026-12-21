@@ -41,7 +41,7 @@ func TestAnArrangementThatCouldNotBeSavedIsFlashedWithTheCross(t *testing.T) {
 		sm := sized.(Model)
 		sm.selected = 1
 
-		after, _ := sm.Update(keyMsg(key))
+		after, _ := sm.Update(pressFor(key))
 		am := after.(Model)
 		if !strings.HasPrefix(am.flash, "not saved") || !strings.Contains(am.flash, "session only") {
 			t.Errorf("%s (%s): flash = %q, want it to lead with what did not happen and say it holds for the session", key, name, am.flash)
@@ -64,7 +64,7 @@ func TestAKeyThatDidNothingIsNotFlashedWithTheCheck(t *testing.T) {
 		m := New(multiRegistry(t), config.Dashboard{}, nil)
 		m.plugins = m.pluginInventory()
 		m.mode = modePlugins
-		got := sent(t, m, keyMsg("space"))
+		got := sent(t, m, pressFor("space"))
 		if !flashedAsRefusal(got) || !strings.HasPrefix(got.flash, "not saved") {
 			t.Errorf("flash = %q (refusal %v)", got.flash, flashedAsRefusal(got))
 		}
@@ -73,7 +73,7 @@ func TestAKeyThatDidNothingIsNotFlashedWithTheCheck(t *testing.T) {
 		t.Setenv("RTA_DATA_DIR", t.TempDir())
 		m := paneWithUntrusted(t)
 		m.mode, m.pluginSel = modePlugins, 0
-		got := sent(t, m, keyMsg("t"))
+		got := sent(t, m, pressFor("t"))
 		if !flashedAsRefusal(got) || !strings.Contains(got.flash, "built into rta") {
 			t.Errorf("flash = %q (refusal %v)", got.flash, flashedAsRefusal(got))
 		}
@@ -82,7 +82,7 @@ func TestAKeyThatDidNothingIsNotFlashedWithTheCheck(t *testing.T) {
 		t.Setenv("RTA_DATA_DIR", t.TempDir())
 		m := paneWithUntrusted(t)
 		m.mode = modePlugins
-		got := sent(t, m, keyMsg("c"))
+		got := sent(t, m, pressFor("c"))
 		if !flashedAsRefusal(got) || !strings.Contains(got.flash, "has not been run") {
 			t.Errorf("flash = %q (refusal %v)", got.flash, flashedAsRefusal(got))
 		}
@@ -92,14 +92,14 @@ func TestAKeyThatDidNothingIsNotFlashedWithTheCheck(t *testing.T) {
 			"broken": {Plugins: map[string]config.Connection{"nosuchplugin": conn(map[string]any{"host": "x"})}},
 		}})
 		m.mode = modeProfiles
-		got := sent(t, m, keyMsg("u"))
+		got := sent(t, m, pressFor("u"))
 		if !flashedAsRefusal(got) || !strings.Contains(got.flash, "cannot be used") {
 			t.Errorf("flash = %q (refusal %v)", got.flash, flashedAsRefusal(got))
 		}
 	})
 	t.Run("unlocking a store that is not there", func(t *testing.T) {
 		m, _ := kvModel(t)
-		got := sent(t, m, keyMsg("U"))
+		got := sent(t, m, pressFor("U"))
 		if !flashedAsRefusal(got) || !strings.Contains(got.flash, "nothing to unlock") {
 			t.Errorf("flash = %q (refusal %v)", got.flash, flashedAsRefusal(got))
 		}
@@ -107,7 +107,7 @@ func TestAKeyThatDidNothingIsNotFlashedWithTheCheck(t *testing.T) {
 	t.Run("a key that is not the one the armed answer waits for", func(t *testing.T) {
 		m := dashboardModel(t)
 		m.armed = &armedAnswer{}
-		got := sent(t, m, keyMsg("x"))
+		got := sent(t, m, pressFor("x"))
 		if !flashedAsRefusal(got) || !strings.Contains(got.flash, "nothing approved") {
 			t.Errorf("flash = %q (refusal %v)", got.flash, flashedAsRefusal(got))
 		}

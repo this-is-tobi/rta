@@ -40,7 +40,7 @@ func unlockedModel(t *testing.T) Model {
 
 func pressU(t *testing.T, m Model) Model {
 	t.Helper()
-	next, _, _ := m.dashboardKeys(keyMsg("U"))
+	next, _, _ := m.dashboardKeys(pressFor("U"))
 	got := next.(Model)
 	if got.dialog == nil {
 		t.Fatal("U did not ask")
@@ -87,7 +87,7 @@ func TestOnlyAnAnswerChangesTheStoreAndNoAnswerBeforeItDoes(t *testing.T) {
 		t.Errorf("the question does not say how long the sitting has left: %q", m.dialog.body)
 	}
 
-	cancelled := sent(t, m, keyMsg("esc"))
+	cancelled := sent(t, m, pressFor("esc"))
 	if !stillHeld() || cancelled.dialog != nil || !strings.Contains(cancelled.flash, "still unlocked") {
 		t.Errorf("esc: held=%v dialog=%v flash=%q, want it cancelled", stillHeld(), cancelled.dialog != nil, cancelled.flash)
 	}
@@ -97,12 +97,12 @@ func TestOnlyAnAnswerChangesTheStoreAndNoAnswerBeforeItDoes(t *testing.T) {
 	if onCancel.dialog.focus != focusCancel {
 		t.Fatalf("tab left focus on %d, want Cancel", onCancel.dialog.focus)
 	}
-	declined := sent(t, onCancel, keyMsg("enter"))
+	declined := sent(t, onCancel, pressFor("enter"))
 	if !stillHeld() || declined.dialog != nil || !strings.Contains(declined.flash, "still unlocked") {
 		t.Errorf("enter on Cancel: held=%v dialog=%v flash=%q, want it left open", stillHeld(), declined.dialog != nil, declined.flash)
 	}
 
-	locked := sent(t, pressU(t, declined), keyMsg("enter"))
+	locked := sent(t, pressU(t, declined), pressFor("enter"))
 	if stillHeld() || locked.dialog != nil || !strings.Contains(locked.flash, "store locked") {
 		t.Errorf("enter on Lock store: held=%v dialog=%v flash=%q, want it locked", stillHeld(), locked.dialog != nil, locked.flash)
 	}
@@ -111,12 +111,12 @@ func TestOnlyAnAnswerChangesTheStoreAndNoAnswerBeforeItDoes(t *testing.T) {
 var space = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 
 func TestEnterSpaceAndYTakeTheLockAndEscAndNDoNot(t *testing.T) {
-	for name, msg := range map[string]tea.KeyPressMsg{"enter": keyMsg("enter"), "space": space, "y": keyMsg("y"), "Y": keyMsg("Y")} {
+	for name, msg := range map[string]tea.KeyPressMsg{"enter": pressFor("enter"), "space": space, "y": pressFor("y"), "Y": pressFor("Y")} {
 		if got := sent(t, questionOpen(t), msg); !saidYes(got) {
 			t.Errorf("%s: dialog=%v flash=%q, want it taken as a yes", name, got.dialog != nil, got.flash)
 		}
 	}
-	for name, msg := range map[string]tea.KeyPressMsg{"esc": keyMsg("esc"), "n": keyMsg("n"), "N": keyMsg("N")} {
+	for name, msg := range map[string]tea.KeyPressMsg{"esc": pressFor("esc"), "n": pressFor("n"), "N": pressFor("N")} {
 		if got := sent(t, questionOpen(t), msg); !saidNo(got) {
 			t.Errorf("%s: dialog=%v flash=%q, want it taken as a no", name, got.dialog != nil, got.flash)
 		}
@@ -125,12 +125,12 @@ func TestEnterSpaceAndYTakeTheLockAndEscAndNDoNot(t *testing.T) {
 
 func TestEnterAndSpaceFollowTheFocusAndYAndNDoNot(t *testing.T) {
 	onCancel := sent(t, questionOpen(t), tea.KeyPressMsg{Code: tea.KeyTab})
-	for name, msg := range map[string]tea.KeyPressMsg{"enter": keyMsg("enter"), "space": space} {
+	for name, msg := range map[string]tea.KeyPressMsg{"enter": pressFor("enter"), "space": space} {
 		if got := sent(t, onCancel, msg); !saidNo(got) {
 			t.Errorf("%s with the focus on Cancel: dialog=%v flash=%q, want a no", name, got.dialog != nil, got.flash)
 		}
 	}
-	if got := sent(t, onCancel, keyMsg("y")); !saidYes(got) {
+	if got := sent(t, onCancel, pressFor("y")); !saidYes(got) {
 		t.Errorf("y with the focus on Cancel: dialog=%v flash=%q, want the lock all the same", got.dialog != nil, got.flash)
 	}
 }
@@ -161,7 +161,7 @@ func TestAStrayKeyDoesNothingAndTheDialogStaysUp(t *testing.T) {
 	m := questionOpen(t)
 	before := m
 	for _, key := range []string{"q", "H", "?", "w", "U", "j", "p", "V", "x", "/"} {
-		m = sent(t, m, keyMsg(key))
+		m = sent(t, m, pressFor(key))
 		if m.dialog == nil || m.dialog.focus != before.dialog.focus || m.mode != before.mode || m.searchEditing || m.query != "" {
 			t.Fatalf("%q reached the screen under the dialog: dialog=%v mode=%v editing=%v query=%q", key, m.dialog, m.mode, m.searchEditing, m.query)
 		}
@@ -187,7 +187,7 @@ func TestAWheelTurnAndAPasteDoNothingUnderTheDialog(t *testing.T) {
 }
 
 func TestASittingThatEndsWhileTheQuestionIsOpenIsSaidAndIsNotAnError(t *testing.T) {
-	got := sent(t, questionOpen(t), keyMsg("enter"))
+	got := sent(t, questionOpen(t), pressFor("enter"))
 	if got.dialog != nil || !strings.Contains(got.flash, "already locked") {
 		t.Errorf("dialog=%v flash=%q, want the lapse said", got.dialog != nil, got.flash)
 	}
@@ -268,7 +268,7 @@ func TestTheBarWhileAskedOffersOnlyWhatTheDialogAnswers(t *testing.T) {
 func TestUWithNoSessionStillOpensTheUnlockFormAndNeverAsks(t *testing.T) {
 	m, _ := kvModel(t)
 	lockedStore(t, m)
-	next, _, _ := m.dashboardKeys(keyMsg("U"))
+	next, _, _ := m.dashboardKeys(pressFor("U"))
 	if got := next.(Model); got.dialog != nil || got.mode != modeForm {
 		t.Errorf("U on a locked store: dialog=%v mode=%v, want the form, which is the consent", got.dialog != nil, got.mode)
 	}
