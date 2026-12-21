@@ -683,7 +683,7 @@ var taskTable = view.Table{
 		{Name: "Age", Kind: view.KindDuration},
 		{Name: "Task"},
 	},
-	Rows: [][]string{{"3", "16h", "add users"}},
+	Rows: [][]string{{"3", "16h", "add the staging users to the audit group"}},
 }
 
 func TestFillUsesTheWholeWidth(t *testing.T) {
@@ -833,33 +833,59 @@ func TestFillLeavesATableWithNoProseAlone(t *testing.T) {
 	}
 }
 
-// Two prose columns share what is going spare.
-func TestFillSharesTheSlackBetweenTextColumns(t *testing.T) {
+// Of two prose columns, the widest takes what is going spare and the other
+// keeps its width: one column flexes, and the rest stay beside the row's name.
+func TestFillGivesTheSlackToTheWidestProseColumn(t *testing.T) {
 	two := view.Table{
 		Columns: []view.Column{{Name: "ID", Kind: view.KindNumber}, {Name: "Task"}, {Name: "Note"}},
-		Rows:    [][]string{{"3", "add users", "later"}},
+		Rows:    [][]string{{"3", "add the staging users to the audit group", "after the review"}},
 	}
-	out, got := renderWidth(t, two, Options{Width: 80, Fill: true})
-	if got != 80 {
-		t.Fatalf("table width = %d, want 80", got)
+	out, got := renderWidth(t, two, Options{Width: 100, Fill: true})
+	if got != 100 {
+		t.Fatalf("table width = %d, want 100", got)
 	}
-	// Equal shares of the slack, so each keeps the head start its own content
-	// gave it: "add users" is four cells longer than "later" and stays so.
 	w := columnWidths(out)
-	if diff := w[1] - w[2]; diff != 4 {
-		t.Errorf("prose columns differ by %d, want the 4 their content differs by (%v):\n%s", diff, w, out)
+	if w[2] != len("after the review")+2 {
+		t.Errorf("the narrower prose column grew to %d (%v):\n%s", w[2], w, out)
 	}
 }
 
-// A column of names is text too, and is given the slack as text is: a key
+// A column of names is text too, and is given the slack as text is: a path
 // beside its size stretched nothing, as if it were a table of figures.
 func TestFillGivesAColumnOfNamesTheSlack(t *testing.T) {
 	keys := view.Table{
 		Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}},
-		Rows:    [][]string{{"db-password", "16 B"}},
+		Rows:    [][]string{{"staging/app/db-password", "16 B"}},
 	}
 	if _, got := renderWidth(t, keys, Options{Width: 80, Fill: true}); got != 80 {
 		t.Errorf("table width = %d, want the names stretched to 80", got)
+	}
+}
+
+// A column of short labels is not prose, and room given to it is distance:
+// `sys overview` padded a mount of "/" to 65 cells and a file system of "apfs"
+// to 64 before the size they name, and `git log` drew a seven-character hash
+// 23 cells wide. A table with nothing that wraps keeps its natural width.
+func TestFillLeavesShortLabelsAtTheirWidth(t *testing.T) {
+	disks := view.Table{
+		Columns: []view.Column{{Name: "Mount"}, {Name: "FS"}, {Name: "Size", Kind: view.KindBytes}, {Name: "Use%", Kind: view.KindUsage}},
+		Rows:    [][]string{{"/", "apfs", "926.4 GiB", "45%"}, {"/boot", "ext4", "1.0 GiB", "12%"}},
+	}
+	_, natural := renderWidth(t, disks, Options{})
+	if out, got := renderWidth(t, disks, Options{Width: 200, Fill: true}); got != natural {
+		t.Errorf("a table of labels stretched to %d, natural %d:\n%s", got, natural, out)
+	}
+
+	log := view.Table{
+		Columns: []view.Column{{Name: "Hash"}, {Name: "Author"}, {Name: "Subject"}, {Name: "When", Kind: view.KindTimestamp}},
+		Rows:    [][]string{{"7ede492", "Ada", "docs: add a guide to the release", "22m"}},
+	}
+	out, got := renderWidth(t, log, Options{Width: 120, Fill: true})
+	if got != 120 {
+		t.Fatalf("table width = %d, want the subject stretched to 120:\n%s", got, out)
+	}
+	if w := columnWidths(out); w[0] != len("HASH")+5 || w[1] != len("AUTHOR")+2 {
+		t.Errorf("the hash and author columns grew (%v):\n%s", w, out)
 	}
 }
 
