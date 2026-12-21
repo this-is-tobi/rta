@@ -75,7 +75,7 @@ func TestBarsLineUpAndACellThatIsNotANumberIsLeftAsItIs(t *testing.T) {
 	if !strings.Contains(out, "▊░░░░░░░░░   7%") || !strings.Contains(out, "██████████ 100%") {
 		t.Errorf("the numbers are not padded to the widest:\n%s", out)
 	}
-	if !strings.Contains(out, " - ") {
+	if !strings.Contains(out, "\n/proc") || !strings.Contains(out, " -\n") {
 		t.Errorf("the dash lost its cell:\n%s", out)
 	}
 }
@@ -97,11 +97,11 @@ func TestABarIsClampedToItsScale(t *testing.T) {
 func TestABarIsGivenUpBeforeAColumn(t *testing.T) {
 	tbl := usageTable(view.KindUsage)
 	tbl.Columns[1].Priority = 1
-	out := renderOnScreen(t, tbl, Options{NoColor: true, Width: 26})
+	out := renderOnScreen(t, tbl, Options{NoColor: true, Width: 20})
 	if strings.Contains(out, "█") {
 		t.Errorf("a bar was drawn where it does not fit:\n%s", out)
 	}
-	if !strings.Contains(out, "96%") || !strings.Contains(out, "╭") {
+	if !strings.Contains(out, "96%") || !isGrid(out) {
 		t.Errorf("the column or the grid went instead of the bar:\n%s", out)
 	}
 }

@@ -84,21 +84,41 @@ func TestTheConfigPageQuotesWhatTheConfigCommandsPrint(t *testing.T) {
 	for _, row := range jsonRows(t, stdout) {
 		problems[squash(row[1]+" "+row[2])] = true
 	}
-	checked := 0
-	for _, line := range codeBlockAfter(t, page, "rta config check\n```") {
-		cells := strings.Split(line, "│")
-		if len(cells) < 5 || strings.TrimSpace(cells[2]) == "" || squash(cells[1]) == "LINE" {
-			continue
-		}
-		checked++
-		want := squash(cells[2] + " " + cells[3])
-		if !problems[want] && !hasProblemStarting(problems, want) {
+	quotedProblems := checkSample(codeBlockAfter(t, page, "rta config check\n```"))
+	for _, want := range quotedProblems {
+		if !problems[want] {
 			t.Errorf("%s quotes the problem %q, which `rta config check` did not report: %v", rel, want, problems)
 		}
 	}
-	if checked < 3 {
-		t.Fatalf("read %d problems out of the check sample; has its shape changed?", checked)
+	if len(quotedProblems) < 3 {
+		t.Fatalf("read %d problems out of the check sample; has its shape changed?", len(quotedProblems))
 	}
+}
+
+// checkSample is each problem a sample of `rta config check` quotes, as its key
+// and its sentence squashed onto one line. The columns are read by where the
+// heading puts them, so a sentence wrapped inside its column is joined back to
+// the row it continues: a line blank up to the column is the row above's.
+func checkSample(block []string) []string {
+	if len(block) == 0 {
+		return nil
+	}
+	key, problem := strings.Index(block[0], "KEY"), strings.Index(block[0], "PROBLEM")
+	if key < 0 || problem < key {
+		return nil
+	}
+	var rows []string
+	for _, line := range block[1:] {
+		if len(line) <= problem || strings.HasPrefix(line, "─") {
+			continue
+		}
+		if strings.TrimSpace(line[:problem]) == "" && len(rows) > 0 {
+			rows[len(rows)-1] = squash(rows[len(rows)-1] + " " + line[problem:])
+			continue
+		}
+		rows = append(rows, squash(line[key:problem]+" "+line[problem:]))
+	}
+	return rows
 }
 
 // jsonRows is the rows of a table answered under -o json.
@@ -125,18 +145,6 @@ func rowsMentioning(t *testing.T, out, text string) int {
 		}
 	}
 	return n
-}
-
-// hasProblemStarting is true when a quoted problem is the start of one printed:
-// the sample's table wraps a long sentence over two lines, and its second line
-// is what is read as a row of its own.
-func hasProblemStarting(problems map[string]bool, quoted string) bool {
-	for p := range problems {
-		if strings.HasPrefix(p, quoted) {
-			return true
-		}
-	}
-	return false
 }
 
 func TestTheHardeningPageQuotesWhatALockPrints(t *testing.T) {

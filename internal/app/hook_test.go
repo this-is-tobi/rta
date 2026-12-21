@@ -674,11 +674,7 @@ func TestHookStatusFitsANarrowTerminalByGivingUpTheTimesFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(out, "\n")
-	if len(lines) < 2 {
-		t.Fatalf("status at 90 columns = %q", out)
-	}
-	header := lines[1]
+	header, _, _ := strings.Cut(out, "\n")
 	for _, want := range []string{"CLI", "HOOK", "NEXT"} {
 		if !strings.Contains(header, want) {
 			t.Errorf("status at 90 columns:\n%s\nwant a table that keeps %s", out, want)

@@ -66,8 +66,10 @@ func tasksShown(m Model) map[int]bool {
 	return shown
 }
 
+// headed says the pane opens on the table's heading, which is one line: the
+// column names over the rows.
 func headed(lines []string) bool {
-	return len(lines) > 1 && strings.Contains(lines[0], "╭") && strings.Contains(lines[1], "ID") && strings.Contains(lines[1], "TASK")
+	return len(lines) > 1 && strings.Contains(lines[0], "ID") && strings.Contains(lines[0], "TASK")
 }
 
 func TestATallTableKeepsItsHeadingsOnThePaneWhileItsRowsScroll(t *testing.T) {

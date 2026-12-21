@@ -46,24 +46,22 @@ func TestAColumnEmptyInEveryRowIsLeftOffAScreenAndNamed(t *testing.T) {
 				t.Errorf("width %d: %q was lost:\n%s", width, kept, out)
 			}
 		}
-		if !strings.Contains(out, "3 empty columns: Profile, Section, With") {
+		if !strings.Contains(out, "3 columns hidden to fit: Profile (empty), Section (empty), With (empty)") {
 			t.Errorf("width %d: the empty columns are not named:\n%s", width, out)
 		}
 	}
 }
 
-// One note for each reason a column is not drawn, so that what was left out
-// for the width and what had nothing in it are not confused.
-func TestTheEmptyColumnsAreNamedApartFromTheOnesHiddenToFit(t *testing.T) {
+// One line names every column not drawn and marks the ones that had nothing in
+// them, so that what was left out for the width and what was empty are not
+// confused: the first is worth widening the terminal for, the second is not.
+func TestTheEmptyColumnsAreToldApartFromTheOnesHiddenForWidth(t *testing.T) {
 	tbl := tilesTable()
 	tbl.Columns[3].Priority = 1
 	tbl.Rows[0][3] = "automatic, one of several tiles named after the environment"
 	out := onScreen(t, tbl, Options{Width: 40})
-	if !strings.Contains(out, "1 column hidden to fit: Source") {
-		t.Errorf("the column hidden to fit is not named:\n%s", out)
-	}
-	if !strings.Contains(out, "3 empty columns: Profile, Section, With") {
-		t.Errorf("the empty columns are not named:\n%s", out)
+	if !strings.Contains(flat(out), "4 columns hidden to fit: Source, Profile (empty), Section (empty), With (empty)") {
+		t.Errorf("the hidden columns are not named, or the empty ones not marked:\n%s", out)
 	}
 }
 
@@ -79,13 +77,13 @@ func TestTheNameTheSortAndAnEmptyListKeepTheirColumns(t *testing.T) {
 	if !strings.Contains(out, "TILE") || !strings.Contains(out, "PROFILE") {
 		t.Errorf("the name column or the sorted one was left out:\n%s", out)
 	}
-	if !strings.Contains(out, "2 empty columns: Section, With") {
+	if !strings.Contains(out, "2 columns hidden to fit: Section (empty), With (empty)") {
 		t.Errorf("the note names the wrong columns:\n%s", out)
 	}
 
 	none := tilesTable()
 	none.Rows, none.Total = nil, 0
-	if out := onScreen(t, none, Options{Width: 120}); !strings.Contains(out, "PROFILE") || strings.Contains(out, "empty column") {
+	if out := onScreen(t, none, Options{Width: 120}); !strings.Contains(out, "PROFILE") || strings.Contains(out, "hidden to fit") {
 		t.Errorf("an empty list lost its headings:\n%s", out)
 	}
 }
@@ -94,7 +92,7 @@ func TestTheNameTheSortAndAnEmptyListKeepTheirColumns(t *testing.T) {
 func TestATableOnAPageLeavesItsEmptyColumnsOff(t *testing.T) {
 	page := view.Sections{Items: []view.Section{{Title: "Tiles", View: tilesTable()}}}
 	out := onScreen(t, page, Options{Width: 120, Fill: true})
-	if strings.Contains(out, "PROFILE") || !strings.Contains(out, "3 empty columns: Profile, Section, With") {
+	if strings.Contains(out, "PROFILE") || !strings.Contains(out, "3 columns hidden to fit: Profile (empty), Section (empty), With (empty)") {
 		t.Errorf("a page drew its table's empty columns:\n%s", out)
 	}
 }
@@ -103,7 +101,7 @@ func TestATableOnAPageLeavesItsEmptyColumnsOff(t *testing.T) {
 // reads columns by position was written against, and every machine format
 // carries every column whatever the width.
 func TestAPipeAndTheMachineFormatsKeepTheEmptyColumns(t *testing.T) {
-	if out, _ := renderWidth(t, tilesTable(), Options{Width: 120}); !strings.Contains(out, "PROFILE") || strings.Contains(out, "empty column") {
+	if out, _ := renderWidth(t, tilesTable(), Options{Width: 120}); !strings.Contains(out, "PROFILE") || strings.Contains(out, "hidden to fit") {
 		t.Errorf("a pipe lost an empty column:\n%s", out)
 	}
 	for _, f := range []Format{JSON, YAML, CSV, Markdown} {
@@ -146,7 +144,7 @@ func TestTheTitleColumnIsKeptWhenItIsEmpty(t *testing.T) {
 	if !strings.Contains(out, "NOTE") {
 		t.Errorf("the title column was left off:\n%s", out)
 	}
-	if !strings.Contains(out, "1 empty column: ID") {
+	if !strings.Contains(out, "1 column hidden to fit: ID (empty)") {
 		t.Errorf("the empty id column is not left off and named:\n%s", out)
 	}
 }

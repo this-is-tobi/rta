@@ -160,24 +160,27 @@ func (r resultMsg) cleaned() resultMsg {
 // current width; interactive lists get their selected row accented.
 func (m *Model) renderResult() {
 	var buf bytes.Buffer
+	var grids []cli.Grid
 	opts := m.resultOptions()
 	switch {
 	case m.result.err != nil:
 		_ = cli.RenderError(&buf, m.result.err, opts)
 	case m.result.raw != nil:
-		if err := cli.Render(&buf, m.result.raw, opts); err != nil {
+		drawn, err := cli.RenderGrids(&buf, m.result.raw, opts)
+		if err != nil {
 			_ = cli.RenderError(&buf, view.AsError(err, "core.render.failed"), opts)
 		}
+		grids = drawn
 	}
-	content := strings.TrimRight(buf.String(), "\n")
+	content, above := strings.TrimRight(buf.String(), "\n"), 0
 	if meta := m.resultMeta(); meta != "" {
-		content = meta + "\n\n" + content
+		content, above = meta+"\n\n"+content, 2
 	}
 	m.viewport.SetContent(content)
 	lines := strings.Split(content, "\n")
 	m.heads = nil
-	for _, g := range cli.Grids(lines, opts.ASCII) {
-		m.heads = append(m.heads, pinned{at: g.Top, body: g.Body, end: g.Bottom - 1})
+	for _, g := range grids {
+		m.heads = append(m.heads, pinned{at: g.Heading + above, body: g.Body + above, end: g.End + above})
 	}
 	if !m.interactive() {
 		return
@@ -306,11 +309,14 @@ func (m Model) turnPane(msg tea.KeyPressMsg) (Model, bool) {
 
 // resultOptions is how the pane draws the current result.
 func (m Model) resultOptions() cli.Options {
-	// Fill: this is a bordered pane of a fixed size, so a table narrower than
-	// the frame is not restraint, it is a gap where a title could have been.
-	// Height: the pane, less the meta line over the answer and the blank line
-	// under it, which is what a line chart is drawn to fill.
-	opts := cli.Options{Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0), Screen: true}
+	// Fill and Height: the pane, less the meta line over the answer and the
+	// blank line under it, which is what a line chart is drawn to fill.
+	// Cursor: a list the cursor walks keeps the cells its mark is drawn in
+	// before every row, so a row does not move when the cursor comes to it.
+	opts := cli.Options{
+		Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0),
+		Screen: true, Cursor: m.interactive(),
+	}
 	if cur, ok := m.cursorIn(m.result.view); ok && m.interactive() {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
 	}
@@ -331,7 +337,7 @@ func (m Model) resultOptions() cli.Options {
 // (cli's prettyRecords), and counted as one line a row, the cursor walked off
 // the bottom of the pane while the pane stayed where it was. Counted where the
 // mark changes nothing to find — a grid drawn without colour, whose rows are a
-// line each: table chrome (2) and the row, below whatever a page draws above
+// line each: the heading (1) and the row, below whatever a page draws above
 // its table.
 func (m Model) rowLine(opts cli.Options) int {
 	cur, _ := m.cursorIn(m.result.raw)
@@ -348,7 +354,7 @@ func (m Model) rowLineDrawn(opts cli.Options, marked string) int {
 		}
 	}
 	cur, _ := m.cursorIn(m.result.raw)
-	line := cur.row + 4
+	line := cur.row + 3
 	if page, isPage := m.result.raw.(view.Sections); isPage {
 		line += linesAbove(page, cur.at, opts)
 	}
@@ -372,10 +378,20 @@ func (m Model) rowSpanDrawn(opts cli.Options, marked string) lineSpan {
 // keeps it there by: below the headings pinned over the pane's top. A record
 // whose name is pinned there is not: a page key turns the pane back up to the
 // name before it walks to another record.
+//
+// And above the pane's last line, which the render keeps under the row, except
+// where the answer ends there: a grid has no border under its last row, so
+// with the pane at the bottom of a list the last row is on the last line, and
+// read as off the pane, the wheel and the page keys turned a pane that could
+// not move and never walked the cursor back up.
 func (m Model) rowShown() bool {
-	line, top := m.rowLine(m.resultOptions()), m.viewport.YOffset()
+	line, top, h := m.rowLine(m.resultOptions()), m.viewport.YOffset(), m.viewport.Height()
 	_, covered := m.pinnedAt(top)
-	return line >= top+covered && line < top+m.viewport.Height()-1
+	below := top + h - 1
+	if m.viewport.AtBottom() {
+		below = top + h
+	}
+	return line >= top+covered && line < below
 }
 
 // linesAbove is how many lines a page draws above its section at: the

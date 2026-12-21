@@ -15,7 +15,7 @@ import (
 )
 
 // An empty queue is a sentence on a screen, the way an empty lock list is —
-// not a bordered table with a header row and nothing under it — and a table
+// not a row of headings with nothing under it — and a table
 // to anything that parses it. The sentence in place of the table was what
 // every format got: `-o json | jq '.rows[]'` met a text view, and -o csv
 // refused one and exited 2.
@@ -31,7 +31,7 @@ func TestAnEmptyQueueIsASentence(t *testing.T) {
 	}
 	var out bytes.Buffer
 	if err := cli.Render(&out, v, cli.Options{Format: cli.Pretty, NoColor: true, Screen: true}); err != nil ||
-		!strings.Contains(out.String(), "nothing is waiting") || strings.Contains(out.String(), "╭") {
+		!strings.Contains(out.String(), "nothing is waiting") || strings.Contains(out.String(), "CAPABILITY") {
 		t.Errorf("pretty = %q (%v), want the sentence and no grid", out.String(), err)
 	}
 	out.Reset()

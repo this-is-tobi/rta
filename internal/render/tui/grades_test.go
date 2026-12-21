@@ -35,9 +35,10 @@ func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 			cells[i] = g.cell
 		}
 		t.Run("a grid in the box", func(t *testing.T) {
-			panel := renderTile(nodesTile(cells...), 60, 12, false, false)
-			if !strings.Contains(plain(panel), "┬") {
-				t.Fatalf("not drawn as a grid:\n%s", plain(panel))
+			box := nodesTile(cells...)
+			panel := renderTile(box, 60, 12, false, false)
+			if _, glanced := glanceTable(box.view, 56, everyLine); glanced || !strings.Contains(plain(panel), "NODE    STATUS") {
+				t.Fatalf("not drawn as the renderer's grid:\n%s", plain(panel))
 			}
 			for _, g := range tileGrades {
 				if got, want := themetest.ColourBefore(t, panel, g.cell), themetest.Drawn(mode, g.kind); got != want {
@@ -56,8 +57,8 @@ func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 					"a long sentence about why this node is the way it is, past any box"})
 			}
 			panel := renderTile(tile{cap: plugin.Capability{ID: "kube.node.list"}, view: wide}, 44, 12, false, false)
-			if strings.Contains(plain(panel), "┬") {
-				t.Fatalf("still a grid in a box that cannot hold one:\n%s", plain(panel))
+			if _, glanced := glanceTable(wide, 40, everyLine); !glanced {
+				t.Fatalf("still the renderer's grid in a box that cannot hold one:\n%s", plain(panel))
 			}
 			for _, g := range tileGrades {
 				if got, want := themetest.ColourBefore(t, panel, g.cell), themetest.Drawn(mode, g.kind); got != want {

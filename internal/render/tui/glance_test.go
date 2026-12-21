@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"unicode"
@@ -532,8 +533,8 @@ func TestATableTileOnTheDashboardIsOneLinePerRow(t *testing.T) {
 			t.Errorf("%q is not on the first screen:\n%s", want, frame)
 		}
 	}
-	if strings.Contains(frame, "status") || strings.Contains(frame, "┬") {
-		t.Errorf("the tile is drawn as cards or as a bordered grid:\n%s", frame)
+	if strings.Contains(frame, "status") || !regexp.MustCompile(`OVERDUE .*past due thing`).MatchString(frame) {
+		t.Errorf("the tile is drawn as cards, or a note is not one line:\n%s", frame)
 	}
 }
 

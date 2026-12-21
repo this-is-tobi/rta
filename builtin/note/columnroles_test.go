@@ -37,7 +37,7 @@ func TestEveryNoteListIsHeadedByTheNoteAndFollowedByItsNumber(t *testing.T) {
 		// A note with sub-notes says how many are done in the cell itself.
 		"list":       {table(t, runList, map[string]any{"detail": true, "all": true}), 44, "renew the registrar (0/1) · 1"},
 		"search":     {table(t, runSearch, map[string]any{"query": "registrar"}), 30, "renew the registrar · 1"},
-		"sub-notes":  {section(t, show(t, 1), "sub-notes"), 30, "pay the invoice · 2"},
+		"sub-notes":  {section(t, show(t, 1), "sub-notes"), 22, "pay the invoice · 2"},
 		"references": {section(t, show(t, 3), "references"), 30, "renew the registrar · 1"},
 	} {
 		out := narrow(t, c.v, c.width)

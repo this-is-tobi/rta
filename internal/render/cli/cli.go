@@ -11,10 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/table"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/goccy/go-yaml"
@@ -114,17 +112,37 @@ type Options struct {
 	// shrink, charts adapt, nothing wraps raggedly. 0 means natural width
 	// (the terminal wraps). TUI panes always set it.
 	Width int
-	// Fill turns Width from a ceiling into a target: a table narrower than
-	// the space it was given grows to use it, and a line chart's points are
-	// spread across all of it.
+	// Fill turns Width from a ceiling into a target for a line chart: its
+	// points are spread across all of it.
 	//
-	// It is a host's decision, not a table's. A command writing to a pipe or
-	// a scrollback wants its natural width — a four-column table stretched
-	// across a 200-column terminal is harder to read, not easier. A pane in
-	// a bordered box is the opposite: the box is drawn at a fixed size
-	// whatever the content does, so a table floating at half its width is
-	// just wasted room, and it is exactly the room a task title needs.
+	// It is a host's decision, not a chart's. A command writing to a pipe or
+	// a scrollback wants the chart's own width — a few points stretched across
+	// a 200-column terminal are harder to read, not easier. A pane in a
+	// bordered box is the opposite: the box is drawn at a fixed size whatever
+	// the content does, so a chart floating at half its width is just wasted
+	// room. A table is not filled: a borderless grid has no right edge for the
+	// room it does not use to show against, and stretched across it a row is
+	// harder to follow.
 	Fill bool
+	// Wide draws every table at its natural width whatever Width is: every
+	// column, the empty ones too, and every value whole, on as long a line as
+	// it takes. The terminal is then the one to wrap it, or `less -S` to
+	// scroll it: what `kubectl -o wide` and `ps -ww` give. Everything else is
+	// still drawn to Width, and the formats that are never fitted to a width
+	// (json, yaml, csv, md) are not changed by it.
+	Wide bool
+	// Cursor reserves a lead of two cells before every table a drawing holds,
+	// where the highlighted row (Highlight) carries a marker, and draws that
+	// row's band to the width. Every table and not only the one with the
+	// cursor in it, and on every row whether or not it is marked, so a column
+	// does not move as the cursor walks the rows or crosses from one table of
+	// a page to the next. A host that walks rows sets it; one that draws once
+	// does not, and has the two cells for its columns.
+	Cursor bool
+	// HiddenHint follows the line under a table that names the columns it left
+	// off, and says how to see them: the CLI's "--wide shows them". Empty says
+	// nothing, which is a host with no way to show them.
+	HiddenHint string
 	// Height, when > 0, is how many lines the host shows an answer in at
 	// once, and a line chart is drawn to fill them, the legend and the
 	// warnings under it included. The chart had eight rows of scale whatever
@@ -157,7 +175,7 @@ type Options struct {
 	// False unless a host says otherwise, so a host that forgets draws the
 	// headings on a screen rather than prose into somebody's file.
 	Screen bool
-	// ASCII draws the structure — borders, rules, bars, tree branches, the
+	// ASCII draws the structure — rules, bars, markers, tree branches, the
 	// separators between parts — with ASCII characters only. It is a host's
 	// decision, made once where the options are built from what the terminal
 	// can display (ASCIIOnly), and never a per-view one. The text a view carries
@@ -508,13 +526,27 @@ func csvUnit(t view.Table, col int) string {
 	return ""
 }
 
-func renderPretty(w io.Writer, v view.View, opts Options) error {
+// stylesFor is the styles one pretty render draws with under opts.
+func stylesFor(opts Options) styles {
 	st := newStyles(opts.NoColor)
 	st.width = opts.Width
 	st.fill = opts.Fill
 	st.height = opts.Height
 	st.screen = opts.Screen
+	st.ascii = opts.ASCII
 	st.glyphs = glyphsFor(opts.ASCII)
+	st.wide = opts.Wide
+	st.cursor = opts.Cursor
+	st.hint = opts.HiddenHint
+	// A value wraps inside its column, onto as many lines of its row as it
+	// takes, rather than being cut to one line by its shape: nothing is cut
+	// that a person has not asked to have cut.
+	st.wrap = true
+	return st
+}
+
+func renderPretty(w io.Writer, v view.View, opts Options) error {
+	st := stylesFor(opts)
 	v = view.Redact(v)
 	var err error
 	switch t := v.(type) {
@@ -832,61 +864,65 @@ func hangsUnderKey(val string, keyCol, width int) bool {
 }
 
 func prettyTable(w io.Writer, t view.Table, st styles, highlight int, sorted SortMark) error {
-	t, empty := withoutEmptyColumns(t, st, sorted)
-	if barred, ok := fittingBars(t, st, sorted); ok {
-		return drawTable(w, t, barred, st, highlight, leftOut{empty: empty}, sorted)
+	t.Rows = evenRows(t)
+	plan := fit(t, st, sorted)
+	// The sentence an empty table carries is drawn in its place on a screen:
+	// headings over nothing read as a listing that failed. See
+	// view.Table.Empty. The footer still follows, since an empty listing can
+	// still be a partial one.
+	if len(t.Rows) == 0 && t.Empty != "" && st.screen {
+		if err := drawEmpty(w, t.Empty, st); err != nil {
+			return err
+		}
+		return tableFooter(w, t, st, plan.Hidden)
 	}
-	t, hidden := fitColumns(t, st, sorted)
-	return drawTable(w, t, nil, st, highlight, leftOut{hidden: hidden, empty: empty}, sorted)
+	var err error
+	if plan.Layout == LayoutRecords {
+		err = drawRecords(w, t, plan, st, highlight, sorted)
+	} else {
+		err = drawGrid(w, t, plan, st, highlight, sorted)
+	}
+	if err != nil {
+		return err
+	}
+	return tableFooter(w, t, st, plan.Hidden)
 }
 
-// leftOut names the columns of a table that are not drawn, by why: hidden for
-// the width (fitColumns), and empty in every row (withoutEmptyColumns).
-type leftOut struct {
-	hidden, empty []string
-}
-
-// withoutEmptyColumns leaves out of a table drawn on a screen every column that
-// holds nothing in any row (EmptyColumn), and names them.
+// drawRecords draws t as records, the columns plan leaves off left out of them.
 //
-// A column that says nothing is noise, and it is width: `rta dashboard list`
-// drew Profile, Section and With empty down all eight of its rows, and at 80
-// columns that width is what tips a grid into records. Named under the table,
-// as a column hidden to fit is, so that the reader knows the column exists and
-// had nothing in it rather than wondering whether it was ever there.
-//
-// On a screen only, the rule Options.Screen gives the empty sentence: a pipe's
-// grid is the one a script that reads columns by position was written against,
-// and a column that came and went with what was in it would move every column
-// after it. Not the title column (Table.TitleColumn), which is what the row is
-// read by, nor the one the rows are sorted by (fitColumns), and not in a table
-// with no rows, where every column is empty and the headings are what says what
-// would be there.
-func withoutEmptyColumns(t view.Table, st styles, sorted SortMark) (view.Table, []string) {
-	if !st.screen || len(t.Rows) == 0 {
-		return t, nil
+// A grid needs room to be a grid, and below that room it is the wrong shape for
+// the same data. Five columns in sixty cells gave each one ten, so an audit
+// finding read "advisories : GHSA- qw6h-vgh9- j6wx" down a ten-cell gutter —
+// every value present, none of them legible. Records use the whole width for
+// one field at a time, which is what a narrow terminal has to give.
+func drawRecords(w io.Writer, t view.Table, plan Plan, st styles, highlight int, sorted SortMark) error {
+	drawn := map[int]bool{}
+	for _, c := range plan.Cols {
+		drawn[c.Index] = true
 	}
 	dropped := map[int]bool{}
-	var names []string
-	title := t.TitleColumn()
 	for i := range t.Columns {
-		if i == title || sorted.Column != "" && t.Columns[i].Name == sorted.Column {
-			continue
-		}
-		if EmptyColumn(t.Rows, i) {
+		if !drawn[i] {
 			dropped[i] = true
-			names = append(names, t.Columns[i].Name)
 		}
 	}
-	if len(dropped) == 0 {
-		return t, nil
+	t = withoutColumns(t, dropped)
+	headers := make([]string, len(t.Columns))
+	rs := recordStyle{highlight: highlight, status: map[int]bool{}, usage: map[int]bool{}}
+	for i, c := range t.Columns {
+		headers[i] = heading(c, sorted, st.glyphs)
+		rs.status[i] = c.Kind == view.KindStatus
+		rs.usage[i] = c.Kind == view.KindUsage
 	}
-	return withoutColumns(t, dropped), names
+	return prettyRecords(w, t, headers, t.Rows, st, rs)
 }
 
 // withoutColumns is t without the columns dropped names, its rows and their
 // values cut to match.
 func withoutColumns(t view.Table, dropped map[int]bool) view.Table {
+	if len(dropped) == 0 {
+		return t
+	}
 	keep := func(cells []string) []string {
 		out := make([]string, 0, len(t.Columns)-len(dropped))
 		for i := range t.Columns {
@@ -937,70 +973,6 @@ func heading(c view.Column, sorted SortMark, g glyphs) string {
 	return h + " " + g.ascending
 }
 
-// fitColumns gives up optional columns, as many as it takes for the grid to fit
-// the width at its natural size, and names the ones that held something.
-//
-// The order is view.Table.DropOrder's, after the optional columns that say
-// nothing in any row, which go first and are not named since nothing was lost.
-// A column once given up does not come back for a narrower table's sake or a
-// wider one's: the columns shown are always the front of the same ranking, so
-// widening the terminal only ever shows more. Width 0, which is a pipe, and every
-// machine format never reach this, and carry every column.
-//
-// The column the table is sorted by is never given up: the order of the rows
-// is the reader's, and a sorted table whose sorted column was cut read as one
-// in an order nobody could see.
-func fitColumns(t view.Table, st styles, sorted SortMark) (view.Table, []string) {
-	if st.width <= 0 || len(t.Columns) < 2 {
-		return t, nil
-	}
-	order := slices.DeleteFunc(t.DropOrder(), func(i int) bool {
-		return sorted.Column != "" && t.Columns[i].Name == sorted.Column
-	})
-	if len(order) == 0 {
-		return t, nil
-	}
-	headers := make([]string, len(t.Columns))
-	for i, c := range t.Columns {
-		headers[i] = heading(c, sorted, st.glyphs)
-	}
-	natural := naturalWidths(t, headers)
-	total := sum(natural)
-	kept := len(t.Columns)
-	dropped := map[int]bool{}
-	// An optional column with nothing in any row says nothing, and goes first.
-	empty := func(i int) bool { return EmptyColumn(t.Rows, i) }
-	var ranked []int
-	for _, i := range order {
-		if empty(i) {
-			ranked = append(ranked, i)
-		}
-	}
-	for _, i := range order {
-		if !empty(i) {
-			ranked = append(ranked, i)
-		}
-	}
-	for _, i := range ranked {
-		if total <= st.width-(kept+1) {
-			break
-		}
-		dropped[i] = true
-		total -= natural[i]
-		kept--
-	}
-	if len(dropped) == 0 {
-		return t, nil
-	}
-	var hidden []string
-	for i, c := range t.Columns {
-		if dropped[i] && !empty(i) {
-			hidden = append(hidden, c.Name)
-		}
-	}
-	return withoutColumns(t, dropped), hidden
-}
-
 // NoValue reports whether a cell holds nothing: empty, or the dash a table
 // draws for none.
 func NoValue(cell string) bool {
@@ -1018,220 +990,6 @@ func EmptyColumn(rows [][]string, col int) bool {
 	return true
 }
 
-// drawTable draws t, as a grid when it has the room and as records when it has
-// not. barred, when there is one, is t's rows with a bar beside every usage
-// number (fittingBars), which the grid draws in place of the rows: the grade,
-// and the records layout, still read the rows themselves.
-func drawTable(w io.Writer, t view.Table, barred [][]string, st styles, highlight int, left leftOut, sorted SortMark) error {
-	// The sentence an empty table carries is drawn in its place on a screen:
-	// headings over nothing read as a listing that failed. See
-	// view.Table.Empty. The footer still follows, since an empty listing can
-	// still be a partial one.
-	if len(t.Rows) == 0 && t.Empty != "" && st.screen {
-		if err := drawEmpty(w, t.Empty, st); err != nil {
-			return err
-		}
-		return tableFooter(w, t, st, left)
-	}
-	headers := make([]string, len(t.Columns))
-	rightAlign := map[int]bool{}
-	statusCol := map[int]bool{}
-	usageCol := map[int]bool{}
-	for i, c := range t.Columns {
-		headers[i] = heading(c, sorted, st.glyphs)
-		switch c.Kind {
-		case view.KindNumber, view.KindBytes, view.KindPercent, view.KindDuration:
-			rightAlign[i] = true
-		case view.KindUsage:
-			// Both, because it is a number as well as a grade — the one kind
-			// that is.
-			rightAlign[i] = true
-			usageCol[i] = true
-		case view.KindStatus:
-			statusCol[i] = true
-		}
-	}
-	// Exactly one cell per declared column. view.Redact now truncates a row
-	// longer than Columns itself (a cell past the last one has no name to
-	// mask it by, and used to reach every renderer in clear regardless), so
-	// row here is never longer than t.Columns — this copy's remaining job is
-	// padding a row that came back shorter, which view.Redact leaves alone
-	// since a missing cell is not a redaction question.
-	//
-	// Ahead of the layout decision below, so the record layout inherits it: the
-	// rule is about what may be drawn, not about how it is arranged.
-	rows := make([][]string, len(t.Rows))
-	for i, row := range t.Rows {
-		cells := make([]string, len(t.Columns))
-		copy(cells, row)
-		rows[i] = cells
-	}
-
-	// A grid needs room to be a grid, and below that room it is the wrong
-	// shape for the same data. Five columns in sixty cells gave each one ten,
-	// so an audit finding read "advisories : GHSA- qw6h-vgh9- j6wx" down a
-	// ten-cell gutter — every value present, none of them legible, and the
-	// borders spending a sixth of the line saying where the gutters were.
-	// Records use the whole width for one field at a time, which is what a
-	// narrow terminal has to give.
-	asRecords := func() error {
-		if err := prettyRecords(w, t, headers, rows, st, recordStyle{
-			highlight: highlight, status: statusCol, usage: usageCol,
-		}); err != nil {
-			return err
-		}
-		return tableFooter(w, t, st, left)
-	}
-	// laid is the table the grid measures and draws: the rows, or the rows
-	// with their bars.
-	laid := t
-	if barred != nil {
-		laid.Rows = barred
-	}
-	if !fitsAsGrid(laid, headers, st) {
-		return asRecords()
-	}
-
-	// Where the slack goes when there is room to spare. Computed once, from
-	// the same headers and rows lipgloss is about to measure.
-	grown := grownColumns(laid, headers, st)
-	// And how the columns are arranged when there is not. See squeezedWidths.
-	squeezed := squeezedWidths(laid, headers, st)
-
-	// A hyphen is not a place to break a line, inside a table cell either.
-	//
-	// wrap() has shielded them since `rta explain` broke `--endpoint` in half,
-	// but a lipgloss table does its own wrapping and never goes through it — so
-	// a grid narrow enough to wrap a cell was still producing "GHSA-qw6h-vgh9-"
-	// / "j6wx" and "https://osv.dev/vulnerability/" / "GHSA-29mw-wpgm-hmr9",
-	// which are an advisory ID and a URL that cannot be copied off the screen.
-	// The same substitution answers it: U+2011 is one cell wide, so every width
-	// lipgloss measures is the width the real string has, and the restore
-	// happens on the finished render.
-	//
-	// The status lookup below deliberately reads the *unshielded* rows: it
-	// classifies a cell by its text, and a vocabulary that ever grows a
-	// hyphenated word would silently stop matching.
-	shield, restore := hyphenShield(append(slices.Concat(laid.Rows...), headers...)...)
-	display := make([][]string, len(laid.Rows))
-	for i, row := range laid.Rows {
-		display[i] = make([]string, len(row))
-		for j, cell := range row {
-			display[i][j] = shield(cell)
-		}
-	}
-	shieldedHeaders := make([]string, len(headers))
-	for i, h := range headers {
-		shieldedHeaders[i] = shield(h)
-	}
-
-	// A rule between the rows when any cell has more than one line.
-	//
-	// A grid draws no line between rows, so the second line of a cell is the
-	// first line of nothing else only by the blank cells beside it, and in a
-	// listing of descriptions or notes a person reads "thing" under a row's
-	// blank key as a row of its own. Rules put the lines inside the row they
-	// belong to. The alternative, a mark in place of the break, would turn
-	// `rta grant roles`, which lists one grant per line of a role's cell on
-	// purpose ("every line of each"), into a run of text wrapped inside it.
-	// Left off for a table with none, which keeps the compact grid every
-	// listing has.
-	multiline := slices.ContainsFunc(rows, func(row []string) bool {
-		return slices.ContainsFunc(row, func(cell string) bool { return strings.Contains(cell, "\n") })
-	})
-
-	// Tables are rebuilt per attempt: lipgloss tables memoize layout, so a
-	// width change on a rendered instance is unreliable.
-	build := func(width int) string {
-		tbl := table.New().
-			Border(st.glyphs.border).
-			BorderStyle(st.border).
-			BorderRow(multiline).
-			Headers(shieldedHeaders...).
-			Rows(display...).
-			StyleFunc(func(row, col int) lipgloss.Style {
-				s := lipgloss.NewStyle().Padding(0, 1)
-				// A column told its width keeps it: lipgloss reads that as
-				// fixed and leaves the rest to natural measurement.
-				if w, ok := grown[col]; ok && width == 0 {
-					s = s.Width(w)
-				}
-				if width > 0 && squeezed != nil {
-					s = s.Width(squeezed[col])
-				}
-				// Before the header short-circuit, so a numeric column's
-				// heading sits over its own digits. It used to return first,
-				// which left "BYTES" flush left above a column of
-				// right-aligned numbers — the one place a heading has a
-				// column to line up with, and it did not.
-				if rightAlign[col] {
-					s = s.Align(lipgloss.Right)
-				}
-				if row == table.HeaderRow {
-					return s.Inherit(st.header)
-				}
-				// Semantic hint, not decoration: color state where it matters.
-				if st.color && row >= 0 && row < len(rows) && col < len(rows[row]) {
-					switch {
-					case statusCol[col]:
-						s = s.Inherit(theme.StatusStyle(rows[row][col]))
-					case usageCol[col]:
-						s = s.Inherit(theme.UsageStyle(rows[row][col]))
-					}
-				}
-				// Row selection in interactive hosts: a quiet background band.
-				if st.color && highlight > 0 && row == highlight-1 {
-					s = s.Background(theme.Faint)
-				}
-				return s
-			})
-		// Every column told its width is every column fixed, and a table asked
-		// for a width on top of that would be stretched to it by the one thing
-		// that is not.
-		if width > 0 && squeezed == nil {
-			tbl = tbl.Width(width)
-		}
-		return tbl.Render()
-	}
-	rendered := build(0)
-	if squeezed != nil {
-		// Made to measure: the widths add up to the terminal's, and there is
-		// no second attempt at a few cells less to look for.
-		rendered = build(st.width)
-		if !drawnWhole(rendered, st.width, st.glyphs.border) {
-			return asRecords()
-		}
-		if _, err := fmt.Fprintln(w, restore(rendered)); err != nil {
-			return err
-		}
-		return tableFooter(w, t, st, left)
-	}
-	// Constrain only when the natural width overflows: narrow tables keep
-	// their tight fit, wide ones shrink columns instead of wrapping raggedly.
-	// The shrink iterates because lipgloss tables can exceed the requested
-	// width by a border cell or two at their minimum.
-	//
-	// **And because a table asked for a width can come back cut rather than
-	// shrunk.** lipgloss decides whether to shrink by comparing the columns'
-	// natural widths *without* their borders to the width asked for, so a
-	// table less than its border count over the width is not shrunk at all:
-	// it is drawn at its natural width and cut at the edge, the last column's
-	// text stopping mid-word and the right border gone. The width check alone
-	// passed that, since a cut table is exactly as wide as it was asked to be.
-	// Asking for less until the render is whole finds the width where lipgloss
-	// shrinks, a few cells short of the terminal at worst.
-	for w := st.width; st.width > 0 && w >= 20 && !drawnWhole(rendered, st.width, st.glyphs.border); w -= 2 {
-		rendered = build(w)
-	}
-	if st.width > 0 && !drawnWhole(rendered, st.width, st.glyphs.border) {
-		return asRecords()
-	}
-	if _, err := fmt.Fprintln(w, restore(rendered)); err != nil {
-		return err
-	}
-	return tableFooter(w, t, st, left)
-}
-
 // drawEmpty writes an empty result's sentence, on a screen and nowhere else:
 // see Options.Screen. Every shape that carries one draws it here, so the rule
 // is one condition rather than one per shape.
@@ -1243,106 +1001,39 @@ func drawEmpty(w io.Writer, say string, st styles) error {
 	return err
 }
 
-// drawnWhole reports whether a rendered grid fits the width with nothing cut
-// off: every line ends in the table's right border. A line cut at the edge
-// ends in whatever cell or rule it was cut through — and the top rule, which
-// ends in a corner only when it is whole, gives even a cut that lands on a
-// column's border away.
-func drawnWhole(rendered string, width int, b lipgloss.Border) bool {
-	if lipgloss.Width(rendered) > width {
-		return false
-	}
-	edge := b.TopRight + b.Right + b.MiddleRight + b.BottomRight
-	for _, line := range strings.Split(ansi.Strip(rendered), "\n") {
-		r, _ := utf8.DecodeLastRuneInString(line)
-		if !strings.ContainsRune(edge, r) {
-			return false
-		}
-	}
-	return true
-}
-
-// Grid is where a grid sits in a pretty drawing, in lines of the drawing: its
-// top border, the first line of its body under the rule beneath its headings,
-// and its bottom border. Ruled says a rule parts its rows, which a grid draws
-// when a cell holds a line break.
-type Grid struct {
-	Top, Body, Bottom int
-	Ruled             bool
-}
-
-// Grids finds every grid a pretty drawing holds, by the border it is drawn
-// with (ascii is Options.ASCII), styled or not.
-//
-// For a host that scrolls a drawing and keeps a grid's headings on screen
-// while its rows go under them, as a TUI pane does. Read from the drawing
-// rather than reported by the render, because the host already holds the
-// drawing, and a render counting its own lines would have to count them
-// through every shape a table can sit in, pages of pages included. A run of
-// lines is a grid only when it is one whole: a top border, headings, the rule
-// under them, rows and a bottom border, each line opening and closing on the
-// border's own corners and edges — no line of a tree or of a record does.
-func Grids(lines []string, ascii bool) []Grid {
-	b := glyphsFor(ascii).border
-	plain := make([]string, len(lines))
-	for i, line := range lines {
-		plain[i] = strings.TrimRight(ansi.Strip(line), " ")
-	}
-	edged := func(i int, left, right string) bool {
-		return i < len(plain) && len(plain[i]) > len(left) &&
-			strings.HasPrefix(plain[i], left) && strings.HasSuffix(plain[i], right)
-	}
-	var grids []Grid
-	for i := 0; i < len(plain); i++ {
-		if !edged(i, b.TopLeft, b.TopRight) {
-			continue
-		}
-		j := i + 1
-		for edged(j, b.Left, b.Right) {
-			j++
-		}
-		if j == i+1 || !edged(j, b.MiddleLeft, b.MiddleRight) {
-			continue
-		}
-		g := Grid{Top: i, Body: j + 1, Bottom: -1}
-		// In ASCII a bottom border is drawn as a rule is, so the bottom is the
-		// one no row follows.
-		for j = g.Body; j < len(plain) && g.Bottom < 0; j++ {
-			switch {
-			case edged(j, b.BottomLeft, b.BottomRight) && !edged(j+1, b.Left, b.Right):
-				g.Bottom = j
-			case edged(j, b.MiddleLeft, b.MiddleRight):
-				g.Ruled = true
-			case !edged(j, b.Left, b.Right):
-				j = len(plain)
-			}
-		}
-		if g.Bottom < 0 {
-			continue
-		}
-		grids = append(grids, g)
-		i = g.Bottom
-	}
-	return grids
-}
-
-// tableFooter writes what is said under a table in either layout: how much of
-// the whole the rows are, where the listing continues, and what it could not
-// read.
+// tableFooter writes what is said under a table in either layout: the columns
+// it left off, how much of the whole the rows are, where the listing
+// continues, and what it could not read.
 //
 // Shared rather than written by each layout, because the record layout
 // returned before any of it and printed only the count. A partial listing
 // read as partial on a wide terminal and as complete on a narrow one — a
 // split pane, a phone over ssh — which is where it is hardest to notice.
-func tableFooter(w io.Writer, t view.Table, st styles, left leftOut) error {
-	if len(left.hidden) > 0 {
-		if _, err := fmt.Fprintln(w, st.muted.Render(format.CountOf(len(left.hidden), "column")+" hidden to fit: "+strings.Join(left.hidden, ", "))); err != nil {
-			return err
+//
+// The columns left off are one line, those given up for the width and those
+// empty in every row alike, since a reader wants to know of both that the
+// column exists and is not on the screen, and the host's word for how to see
+// them (Options.HiddenHint) is the same for both. A value cut to fit says so
+// itself, with its ellipsis, and gets no line here.
+func tableFooter(w io.Writer, t view.Table, st styles, hidden []HiddenColumn) error {
+	if len(hidden) > 0 {
+		names := make([]string, len(hidden))
+		for i, h := range hidden {
+			names[i] = h.Name
+			if h.Empty {
+				names[i] += " (empty)"
+			}
 		}
-	}
-	if len(left.empty) > 0 {
-		if _, err := fmt.Fprintln(w, st.muted.Render(format.CountOf(len(left.empty), "empty column")+": "+strings.Join(left.empty, ", "))); err != nil {
-			return err
+		line := format.CountOf(len(hidden), "column") + " hidden to fit: " + strings.Join(names, ", ")
+		if st.hint != "" {
+			line += st.glyphs.dash + st.hint
+		}
+		// Wrapped to the width, since a pane clips a line where a terminal
+		// would wrap it, and what a clip takes is the hint at the line's end.
+		for _, l := range strings.Split(wrap(line, st.width, ""), "\n") {
+			if _, err := fmt.Fprintln(w, st.muted.Render(l)); err != nil {
+				return err
+			}
 		}
 	}
 	var footer []string
@@ -1384,140 +1075,6 @@ func continues(t view.Table) string {
 		return ""
 	}
 	return "more rows after " + t.Page.Next
-}
-
-// grownColumns decides which column absorbs the space a table has been given
-// and does not need, keyed by column index and holding the full width to
-// render it at (padding included).
-//
-// The slack goes to the prose and nowhere else. lipgloss expands a table by
-// widening its *narrowest* column first, which for a list of tasks means a
-// fifteen-cell ID beside a truncated title — the wrong answer given with great
-// precision. A column's Kind already says which columns are text: numbers,
-// durations, timestamps and statuses are as wide as they will ever be.
-//
-// **And a text column is prose only when its widest cell is long**, as wide as
-// minWrap at least. A column of short labels — a mount of "/", a file system
-// of "apfs", a seven-character hash, a git status letter — is never broken by
-// wrap() and has no use for room; given its share, `sys overview` padded "/"
-// to 65 cells and "apfs" to 64 before the size they name, and a person read
-// across 130 empty cells to get from a row's name to its figures. A table with
-// no prose in it is left at its natural width, because stretching a row apart
-// makes it harder to follow, not easier.
-//
-// One column takes it all, the widest prose, the way a list of tasks has one
-// flexible title column and keeps the narrow ones beside the row's name.
-// Shared out, every prose column was stretched apart from its neighbours for
-// room none but the title had a use for.
-func grownColumns(t view.Table, headers []string, st styles) map[int]int {
-	if !st.fill || st.width <= 0 || len(t.Columns) == 0 {
-		return nil
-	}
-	// Natural width, measured the way it will be rendered: the widest cell
-	// in the column, plus the cell padding, plus one border cell per column
-	// and one to close the table.
-	natural := naturalWidths(t, headers)
-	slack := st.width - (sum(natural) + len(natural) + 1)
-	if slack <= 0 {
-		return nil // already at or over the width: the shrink path handles it
-	}
-	flex, widest := -1, 0
-	for i, c := range t.Columns {
-		if !c.Kind.Textual() {
-			continue
-		}
-		cells := 0
-		for _, row := range t.Rows {
-			if i < len(row) {
-				cells = max(cells, lipgloss.Width(row[i]))
-			}
-		}
-		if cells >= minWrap && cells > widest {
-			flex, widest = i, cells
-		}
-	}
-	if flex < 0 {
-		return nil
-	}
-	return map[int]int{flex: natural[flex] + slack}
-}
-
-// minSqueezed is the least a column is squeezed to when a table has to give
-// something up, content and heading both, before the columns that still want
-// room share what is left.
-const minSqueezed = 12
-
-// squeezedWidths decides the width of every column of a table drawn narrower
-// than it is, one per column and padding included, or nil when the table fits
-// or no arrangement keeps every column at its floor.
-//
-// lipgloss shrinks a table by the gap between each column's width and the
-// median of its cells. The first victim is a short column under a long
-// heading — LOCKED over "no" and "yes" is six cells wide with a median of two,
-// so `rta keys list` at a hundred cells drew "LO…" and "BA…" and cut
-// "ssh-ed25519" in two while the path beside them kept every cell — and a
-// column with one long outlier, a pseudo-version or a URL, ends up narrower
-// than its own heading and than the ordinary value beside the outlier:
-// `rta pkg outdated go` drew INSTALLED as "INSTA…" over "v2.18." and "0". So
-// the arrangement is made here and handed over finished.
-//
-// A column no wider than minSqueezed, than its heading or than its widest word
-// (up to maxProtectedToken) keeps its natural width. A wider one starts at
-// that floor, and the room left over is shared in equal cells among the columns
-// that still want more, until each has what it asked for or the room is gone.
-// Equal, not proportional: neither the column with a forty-character outlier
-// nor the one with a sentence has a better claim to the last cell.
-//
-// The widest word is in the floor because a word cut in half is a different
-// one: a position or a WAL file name drawn over two lines reads as two values,
-// and nothing on the screen says where the cut was. When the floors do not fit
-// there is no arrangement, and fitsAsGrid sends the table to records, where a
-// value has the whole line.
-func squeezedWidths(t view.Table, headers []string, st styles) []int {
-	if st.width <= 0 || len(t.Columns) == 0 {
-		return nil
-	}
-	natural := naturalWidths(t, headers)
-	// One border cell per column plus one to close the table.
-	budget := st.width - (len(natural) + 1)
-	if sum(natural) <= budget {
-		return nil
-	}
-	words := unbreakableWidths(t, headers)
-	widths := make([]int, len(natural))
-	for i, n := range natural {
-		heading := 0
-		if i < len(headers) {
-			heading = lipgloss.Width(headers[i])
-		}
-		widths[i] = min(n, max(heading, minSqueezed, words[i])+2)
-	}
-	left := budget - sum(widths)
-	if left < 0 {
-		return nil
-	}
-	for left > 0 {
-		grew := false
-		for i := range widths {
-			if left > 0 && widths[i] < natural[i] {
-				widths[i]++
-				left--
-				grew = true
-			}
-		}
-		if !grew {
-			break
-		}
-	}
-	return widths
-}
-
-func sum(ns []int) int {
-	total := 0
-	for _, n := range ns {
-		total += n
-	}
-	return total
 }
 
 func prettyTree(w io.Writer, t view.Tree, st styles) error {
@@ -1919,15 +1476,21 @@ var cellWidth = ansi.StringWidth
 // styles resolves the theme for one render call; color=false collapses
 // everything to plain text (pipes, --no-color).
 type styles struct {
-	color     bool
-	width     int  // 0 = natural
-	fill      bool // width is a target, not a ceiling
-	height    int  // see Options.Height
-	screen    bool // see Options.Screen
+	color  bool
+	width  int    // 0 = natural
+	fill   bool   // see Options.Fill
+	height int    // see Options.Height
+	screen bool   // see Options.Screen
+	ascii  bool   // see Options.ASCII
+	wide   bool   // see Options.Wide
+	cursor bool   // see Options.Cursor
+	hint   string // see Options.HiddenHint
+	// wrap says a value wider than its column wraps inside it, and does not
+	// cut it to one line (cellLines).
+	wrap      bool
 	glyphs    glyphs
 	key       lipgloss.Style
 	header    lipgloss.Style
-	border    lipgloss.Style
 	muted     lipgloss.Style
 	faint     lipgloss.Style
 	warn      lipgloss.Style
@@ -1939,7 +1502,7 @@ func newStyles(noColor bool) styles {
 	if noColor {
 		return styles{
 			glyphs: unicodeGlyphs,
-			key:    theme.Plain, header: theme.Plain, border: theme.Plain,
+			key:    theme.Plain, header: theme.Plain,
 			muted: theme.Plain, faint: theme.Plain, warn: theme.Plain,
 			errBadge: theme.Plain, hintBadge: theme.Plain,
 		}
@@ -1949,7 +1512,6 @@ func newStyles(noColor bool) styles {
 		glyphs:    unicodeGlyphs,
 		key:       theme.Key,
 		header:    theme.Header,
-		border:    theme.Border,
 		muted:     theme.Subtle,
 		faint:     theme.Faded,
 		warn:      theme.WarnText,

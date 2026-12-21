@@ -30,22 +30,26 @@ func TestRenderOptionsDrawInASCIIWhenTheLocaleCannotShowABox(t *testing.T) {
 	}
 }
 
-// And through a whole command, which is where the report came from: the grid of
-// `rta profile list` under LC_ALL=C is plus, dash and pipe.
+// And through a whole command, which is where the report came from: under
+// LC_ALL=C the rule `rta profile list` draws between its rows, once a note
+// takes a row more than one line, is dashes.
 func TestACommandUnderTheCLocaleDrawsItsTableInASCII(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("COLUMNS", "70")
+	const profiles = "profiles:\n  staging:\n    note: a note long enough to wrap inside its column at seventy cells\n" +
+		"    plugins:\n      db: {}\n  prod:\n    plugins:\n      db: {}\n"
 	t.Setenv("LC_ALL", "C")
-	out, errOut, err := runWith(t, setRegistry(t), "profiles:\n  staging:\n    plugins:\n      db: {}\n", "profile", "list")
+	out, errOut, err := runWith(t, setRegistry(t), profiles, "profile", "list")
 	if err != nil {
 		t.Fatalf("%v %s", err, errOut)
 	}
-	if !strings.Contains(out, "+--") || strings.ContainsAny(out, "╭─│") {
+	if !strings.Contains(out, "\n-----") || strings.Contains(out, "─") {
 		t.Errorf("not an ASCII grid:\n%s", out)
 	}
 
 	t.Setenv("LC_ALL", "C.UTF-8")
-	out, _, _ = runWith(t, setRegistry(t), "profiles:\n  staging:\n    plugins:\n      db: {}\n", "profile", "list")
-	if !strings.Contains(out, "╭") {
-		t.Errorf("a UTF-8 locale lost the box:\n%s", out)
+	out, _, _ = runWith(t, setRegistry(t), profiles, "profile", "list")
+	if !strings.Contains(out, "\n─────") {
+		t.Errorf("a UTF-8 locale lost the rule:\n%s", out)
 	}
 }
