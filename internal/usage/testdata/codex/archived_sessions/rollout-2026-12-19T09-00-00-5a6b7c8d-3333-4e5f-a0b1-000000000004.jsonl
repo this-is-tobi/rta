@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-19T09:00:00.000Z","type":"session_meta","payload":{"id":"5a6b7c8d-3333-4e5f-a0b1-000000000004","timestamp":"2026-12-19T09:00:00.000Z","cwd":"/work/old","originator":"codex_cli_rs","cli_version":"0.0.0"}}
+{"timestamp":"2026-12-19T09:00:01.000Z","type":"turn_context","payload":{"cwd":"/work/old","model":"gpt-6-luna"}}
+{"timestamp":"2026-12-19T09:00:05.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50,"cached_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0,"total_tokens":55},"last_token_usage":{"input_tokens":50,"cached_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0,"total_tokens":55},"model_context_window":128000},"rate_limits":null}}
