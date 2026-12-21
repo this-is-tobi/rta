@@ -21,6 +21,7 @@ package hook
 import (
 	"sync"
 
+	"github.com/this-is-tobi/rta/builtin/audit"
 	"github.com/this-is-tobi/rta/internal/activity"
 )
 
@@ -78,6 +79,11 @@ type CLI struct {
 	// Asks is how the CLI's hooks answer before a call when a rule is on; nil
 	// for one rta puts no hooks into.
 	Asks *Asking
+	// Servers are the argument lists of the rta servers the CLI starts for a
+	// session in one of dirs, read from its own configuration; nil for a CLI
+	// whose configuration rta does not read, which the nudge then never
+	// speaks in.
+	Servers func(env Env, dirs []string) [][]string
 }
 
 // Rule is what one of a CLI's events becomes.
@@ -202,6 +208,7 @@ var table = sync.OnceValue(func() []CLI {
 						"and `claude plugin list` shows rta-hooks@skills-dir, which has to be enabled"},
 				Render: renderClaude,
 			},
+			Servers: claudeServers,
 			Asks: &Asking{Event: "PreToolUse", Records: true, CanAsk: true, CanTell: true, Encode: encodeClaude,
 				Unattended: "a print-mode run (claude -p) has nobody to answer, and refuses the call"},
 		},
@@ -312,7 +319,8 @@ var table = sync.OnceValue(func() []CLI {
 			},
 			// Codex parses a hook's ask and runs the call, marking the hook
 			// failed: its asks are told.
-			Asks: &Asking{Event: "PreToolUse", Records: true, CanTell: true, Encode: encodeClaude},
+			Servers: codexServers,
+			Asks:    &Asking{Event: "PreToolUse", Records: true, CanTell: true, Encode: encodeClaude},
 		},
 		{
 			// One hooks file, ~/.gemini/config/hooks.json, serves Antigravity's
@@ -412,4 +420,26 @@ func toolTable() map[string]Tool {
 		"read_resource":   {Kind: activity.KindMCP, Keys: []string{"ServerName"}, Shape: asMCP, Max: idLength},
 		"invoke_subagent": {Kind: activity.KindAgent},
 	}
+}
+
+// claudeServers are the rta servers Claude Code starts for a session in one
+// of dirs: the user's, the project's .mcp.json, and the directory's own.
+func claudeServers(env Env, dirs []string) [][]string {
+	out := make([][]string, 0, len(dirs))
+	for _, dir := range dirs {
+		for _, r := range audit.ClaudeRegistrations(audit.ClaudeJSONDir(env.Home, env.Getenv), dir) {
+			out = append(out, r.Args)
+		}
+	}
+	return out
+}
+
+// codexServers are the rta servers Codex starts, from its config.toml.
+func codexServers(env Env, _ []string) [][]string {
+	found := audit.CodexRegistrations(audit.CodexHome(env.Home, env.Getenv))
+	out := make([][]string, 0, len(found))
+	for _, r := range found {
+		out = append(out, r.Args)
+	}
+	return out
 }

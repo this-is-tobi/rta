@@ -170,24 +170,27 @@ func (c CLI) RuleLine(rule string) string {
 }
 
 // call is what the rules judge before a call: what it is, where it ran, what
-// it reached for (JudgeCall), and whether it is to rta's own server.
+// it reached for (JudgeCall), whether it is to rta's own server, and whether
+// the session's rta server offers the tools of a program it runs (nil where
+// the agent cannot hear of them).
 type call struct {
 	kind, subject string
 	place         Place
 	reach         Reach
 	rtas          bool
+	offers        func(nudged) bool
 }
 
 // decide is every rule's answer before the call c in the session s, the
 // rule of two first: its question leads the answer, and the rules that tell
 // follow it, the person's own commands before what the call destroys or
-// touches.
+// touches, and the word to the agent last.
 func decide(s *State, c call) Answer {
 	var a Answer
 	if said, ok := ruleOfTwo(s, c.reach); ok {
 		a.Says = append(a.Says, said)
 	}
-	for _, rule := range []func(*State, call) (Said, bool){rtaCommandSays, destructiveSays, secretSays} {
+	for _, rule := range []func(*State, call) (Said, bool){rtaCommandSays, destructiveSays, secretSays, nudgeSays} {
 		if said, ok := rule(s, c); ok {
 			a.Says = append(a.Says, said)
 		}

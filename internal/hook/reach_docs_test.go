@@ -81,6 +81,20 @@ func TestEveryRtaCommandIsDocumented(t *testing.T) {
 	}
 }
 
+// Every program the nudge names is on the page, with the tools it names.
+func TestEveryNudgeIsDocumented(t *testing.T) {
+	body, err := os.ReadFile(reachPage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spans := codeSpans(sectionOf(t, string(body), tellSection))
+	for program, n := range nudges() {
+		if !spans[program] || !spans[n.Area+"_*"] {
+			t.Errorf("%s never names `%s` and `%s_*`, which the nudge does", reachPage, program, n.Area)
+		}
+	}
+}
+
 // Every pattern destructive tells of is on the page, as the table writes it.
 func TestEveryDestructivePatternIsDocumented(t *testing.T) {
 	body, err := os.ReadFile(reachPage)

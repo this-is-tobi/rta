@@ -201,7 +201,7 @@ func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
 	if got := ClaudeHome(home, os.Getenv); got != claude {
 		t.Errorf("ClaudeHome = %q, want CLAUDE_CONFIG_DIR, %q", got, claude)
 	}
-	if !CodexRegistered(CodexHome(home, os.Getenv)) {
+	if len(CodexRegistrations(CodexHome(home, os.Getenv))) == 0 {
 		t.Error("Codex is not registered in CODEX_HOME")
 	}
 }
@@ -210,7 +210,7 @@ func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
 // in the directory it keeps its files, start rta's server. Read by the walk
 // Registrations reads every client with, so a server is rta's by what it
 // starts, whatever it is named.
-func TestCodexRegisteredReadsTheServerItStarts(t *testing.T) {
+func TestCodexRegistrationsAreTheServersItStarts(t *testing.T) {
 	for name, body := range map[string]string{
 		"named rta":                        "[mcp_servers.rta]\ncommand = \"/opt/homebrew/bin/rta\"\nargs = [\"mcp\", \"serve\", \"--as\", \"codex\"]\n",
 		"rta's binary under another name":  "[mcp_servers.\"tools\"]\ncommand = \"/usr/local/bin/rta\"\n",
@@ -218,7 +218,7 @@ func TestCodexRegisteredReadsTheServerItStarts(t *testing.T) {
 	} {
 		codexHome := t.TempDir()
 		writeClientFile(t, filepath.Join(codexHome, "config.toml"), body)
-		if !CodexRegistered(codexHome) {
+		if len(CodexRegistrations(codexHome)) == 0 {
 			t.Errorf("%s: not registered, in\n%s", name, body)
 		}
 	}
@@ -229,11 +229,11 @@ func TestCodexRegisteredReadsTheServerItStarts(t *testing.T) {
 	} {
 		codexHome := t.TempDir()
 		writeClientFile(t, filepath.Join(codexHome, "config.toml"), body)
-		if CodexRegistered(codexHome) {
+		if len(CodexRegistrations(codexHome)) != 0 {
 			t.Errorf("%s: registered, in\n%s", name, body)
 		}
 	}
-	if CodexRegistered(t.TempDir()) {
+	if len(CodexRegistrations(t.TempDir())) != 0 {
 		t.Error("registered with no config.toml at all")
 	}
 }

@@ -90,12 +90,12 @@ func Registrations(home, wd string) (found []Registration, unread []Unread) {
 	return found, unread
 }
 
-// CodexRegistered reports whether Codex, whose directory is codexHome, starts
-// an rta server: what the hooks ask before they point an agent at rta's tools.
-// A file that is not there, or cannot be read, starts none.
-func CodexRegistered(codexHome string) bool {
+// CodexRegistrations are the rta servers Codex, whose directory is codexHome,
+// starts: what the hooks ask before they point an agent at rta's tools. A
+// file that is not there, or cannot be read, starts none.
+func CodexRegistrations(codexHome string) []Registration {
 	found, _ := registrationsIn(agentFile{label: codexLabel, path: filepath.Join(codexHome, "config.toml")})
-	return len(found) > 0
+	return found
 }
 
 // registrationsIn is the declarations one client file holds that start rta,

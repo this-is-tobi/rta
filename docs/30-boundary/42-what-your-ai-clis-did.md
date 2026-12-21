@@ -368,6 +368,7 @@ Four more rules tell and never ask: each says its sentence before the call and l
 - `secret` tells you, once a session for each file or command, that a call touches a secret: a file a credential is kept in, a masked credential, a credential variable, a command that prints one. What the agent read stays in its context for the rest of the session, which is what the sentence says. A call to rta's own server is never one: what rta reveals is its gates' decision, and its record keeps it.
 - `destructive` tells you, each time, that a shell command destroys what cannot be given back: files removed outside the project, or the project itself, a remote's history rewritten, uncommitted changes discarded, what a cluster, an infrastructure, a disk, a database or a bucket held. The agent has already chosen to run it, so the sentence is for you, before the call runs: where your CLI asks you to approve the command, you read it first, and where it does not, you know where to look. [The commands that destroy](#the-commands-that-destroy) lists what it tells of.
 - `rta_commands` tells you and the agent, each time, that the agent ran an rta command that decides what agents may do. rta's guard still holds it — a grant takes your passphrase — and the sentence tells the agent the command is yours to run before it asks you for one.
+- `nudge` tells the agent, once a session for each program, that rta has tools for what a shell command it runs does — `psql` and the `pg_*` tools, `kubectl` and the `kube_*` tools — which run under your grants, and which rta's sealed record keeps. It speaks only where the agent hears it, in Claude Code and Codex, and only where it is true: where the CLI starts rta's server, where that server lists the area (an `--area` it was registered with can leave one out), and where the area is built into rta or its plugin is installed. [The programs rta has tools for](#the-programs-rta-has-tools-for) lists them. With no rta server registered, `rta mcp install` registers one.
 
 ### The commands that destroy
 
@@ -394,6 +395,27 @@ A command is read as the rules by program read it — through `sudo`, `env`, `xa
 ### The commands that are yours
 
 `rta_commands` tells of `rta grant allow`, `rta grant guard`, `rta grant issue`, `rta grant renew`, `rta grant revoke`, `rta agent approve`, `rta agent deny`, `rta lock add`, `rta lock rm`, `rta kv copy`, `rta kv edit`, `rta kv init`, `rta kv rekey`, `rta kv rename`, `rta kv restore`, `rta kv rm`, `rta kv set`, `rta plugin trust`, `rta plugin install`, `rta plugin upgrade`, `rta plugin access`, `rta pkg upgrade`, `rta operator init`, `rta hook uninstall`, `rta hook rules set`, `rta config set hooks.rules.<rule>` and `rta config unset hooks.rules.<rule>`, read through what only runs a command (`sudo`, `env`, `xargs`, `sh -c`) as the rules by program are. A command that only shows what was decided, such as `rta grant list`, decides nothing and is not told.
+
+### The programs rta has tools for
+
+| The program | rta's tools |
+| --- | --- |
+| `psql` | `pg_*` |
+| `mysql` | `mysql_*` |
+| `mariadb` | `mariadb_*` |
+| `redis-cli` | `redis_*` |
+| `kubectl` | `kube_*` |
+| `etcdctl` | `etcd_*` |
+| `vault` | `vault_*` |
+| `aws` (its `s3` and `s3api` commands), `s3cmd` and `mc` (MinIO's client, by its commands) | `s3_*` |
+| `gh` | `github_*` |
+| `glab` | `gitlab_*` |
+| `docker` | `docker_*` |
+| `terraform` and `tofu` | `terraform_*` |
+| `openstack` | `openstack_*` |
+| `openssl` (its `s_client` command) | `cert_*`, built into rta |
+
+The others are plugins, told of only once `rta plugin install` has put them where rta finds them: on `PATH`, in the system root or in rta's own store. A plugin installed and not trusted is told of all the same, and its tools are not in the agent's list: the agent finds them missing there. The sentence reads `rta · rta's MCP server has pg_* tools for what psql does here: they run under the person's grants, and rta's sealed record keeps each call.`
 
 ## On the overview
 
