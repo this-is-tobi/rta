@@ -1141,6 +1141,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 	pf.BoolVar(&opts.noColor, "no-color", false, "disable styled output")
 	pf.Bool("wide", false, "draw tables at their natural width: every column, every value whole")
 	pf.Bool("no-trunc", false, "fit tables to the width, wrapping a long value rather than cutting it (--wide wins)")
+	pf.StringSlice("columns", nil, "narrow every table to these columns, in this order, in every format (id,status)")
 	pf.BoolVarP(&opts.yes, "yes", "y", false, "skip confirmation prompts")
 	pf.BoolVar(&opts.dryRun, "dry-run", false, "report what would happen without doing it")
 	// A closed set of five, inherited by every command in the tree — the same

@@ -283,6 +283,23 @@ func TestReservedInputNamesAreRejectedAtRegistration(t *testing.T) {
 	}
 }
 
+// The flags that shape a table are the host's on every capability command, so
+// an input may not take their names: one called columns would quietly become
+// --columns on its command, and the flag that narrows every table would
+// narrow nothing there.
+func TestTheTableFlagsAreRefusedAsInputNames(t *testing.T) {
+	for _, name := range []string{"columns", "wide", "no-trunc"} {
+		p := Plugin{Name: "acme", Summary: "acme things", Capabilities: []Capability{{
+			ID: "acme.rows", Summary: "rows", Safety: Read,
+			Run:    func(context.Context, Request) (view.View, error) { return view.Text{}, nil },
+			Inputs: []Field{{Name: name, Type: String, Help: "which"}},
+		}}}
+		if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("an input called %q: %v, want it refused as reserved", name, err)
+		}
+	}
+}
+
 // configurable is a capability whose inputs name config keys, including a
 // nested one.
 func configurable() Capability {

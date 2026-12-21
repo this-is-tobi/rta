@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"io"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -135,6 +139,55 @@ func (c *ColumnChoice) Project(v view.View) view.View {
 		return t
 	}
 	return v
+}
+
+// note writes to notes what of c's choice for every table no table of v has: a
+// line naming those names with the columns v's tables do have, marked "#" as
+// every note is (csvNote). Nothing where each name found a column, or where v
+// has no table, which a confirmation's card and a text answer are.
+//
+// A note and not a refusal: the call has run by the time its answer is drawn,
+// a write perhaps, and a failed exit would say it had not. The answer is drawn
+// with the names that were found.
+func (c *ColumnChoice) note(notes io.Writer, v view.View) {
+	if c == nil || len(c.Only[AllTables]) == 0 {
+		return
+	}
+	var tables []view.Table
+	var walk func(view.View)
+	walk = func(v view.View) {
+		switch t := v.(type) {
+		case view.Table:
+			tables = append(tables, t)
+		case view.Sections:
+			for _, it := range t.Items {
+				walk(it.View)
+			}
+		}
+	}
+	walk(v)
+	if len(tables) == 0 {
+		return
+	}
+	var columns []string
+	held := map[string]bool{}
+	for _, t := range tables {
+		for _, col := range t.Columns {
+			if name := textclean.Terminal(col.Name); !slices.Contains(columns, name) {
+				columns = append(columns, name)
+			}
+			held[columnKey(col.Name)] = true
+		}
+	}
+	var missing []string
+	for _, name := range c.Only[AllTables] {
+		if key := columnKey(name); key != "" && !held[key] {
+			missing = append(missing, strconv.Quote(strings.TrimSpace(name)))
+		}
+	}
+	if len(missing) > 0 {
+		csvNote(notes, "--columns: no column "+format.Or(missing)+" (columns: "+strings.Join(columns, ", ")+")")
+	}
 }
 
 // sectionKey is the key of it as a page is drawn (Mark.Section): cleaned of

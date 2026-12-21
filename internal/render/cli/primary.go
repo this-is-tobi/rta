@@ -14,8 +14,11 @@ import (
 // written as that value alone: pretty, going to a pipe or a file. The question
 // is asked before the call runs too, so that a handler can give the value whole
 // to the one place that will print it (plugin.Request.WithPipedPrimary).
+//
+// Not where columns were chosen (Options.Columns), which asks for a table of
+// them: the value alone would be the flag doing nothing.
 func PrimaryAlone(name string, opts Options) bool {
-	return name != "" && opts.Format == Pretty && !opts.Screen
+	return name != "" && opts.Format == Pretty && !opts.Screen && opts.Columns == nil
 }
 
 // PrintPrimary writes the one value a capability's answer is — its declared

@@ -1129,6 +1129,7 @@ var reservedInputs = map[string]string{
 	"no-color": "disables styling, which is what makes rta's output safe to pipe",
 	"wide":     "draws every column of a table whole, the one way to see what a narrow terminal hid",
 	"no-trunc": "wraps a table's long values where a narrow terminal cuts them, the one way to read them whole at its width",
+	"columns":  "narrows every table of an answer to the columns named, in every format, the one way to choose what a table shows",
 	"help":     "cobra's; shadowing it makes `rta <ns> <cap> --help` unreachable",
 }
 

@@ -225,6 +225,56 @@ func TestAChoiceNarrowsEveryFormat(t *testing.T) {
 	}
 }
 
+// A name no table of the answer has is said on the notes stream, all of them on
+// one line with the columns the answer's tables do have, and the answer is
+// written as it would have been without them: the call has run, a write
+// perhaps, and a refusal now would say it had not. Every name found, or an
+// answer with no table to narrow, says nothing.
+func TestANameNoTableHasIsSaidInTheNotes(t *testing.T) {
+	page := view.Sections{Items: []view.Section{
+		{ID: "hosts", Title: "hosts", View: view.Table{Columns: []view.Column{{Name: "Host"}, {Name: "Status"}}, Rows: [][]string{{"a", "ok"}}}},
+		{ID: "disks", Title: "disks", View: view.Table{Columns: []view.Column{{Name: "Host"}, {Name: "Disk\x1b[2J"}}, Rows: [][]string{{"a", "sda"}}}},
+	}}
+	for _, f := range []Format{Pretty, JSON, CSV} {
+		var out, notes bytes.Buffer
+		if err := Render(&out, page, Options{Format: f, Notes: &notes, Columns: choose("status", "Region", "owner")}); err != nil {
+			t.Fatal(err)
+		}
+		want := `# --columns: no column "Region" or "owner" (columns: Host, Status, Disk)` + "\n"
+		if notes.String() != want {
+			t.Errorf("%s notes %q, want %q", f, notes.String(), want)
+		}
+		var plain bytes.Buffer
+		if err := Render(&plain, page, Options{Format: f, Columns: choose("status")}); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != plain.String() {
+			t.Errorf("%s: the names nobody has changed the answer:\n%s\nwant\n%s", f, out.String(), plain.String())
+		}
+	}
+	for _, v := range []view.View{page, view.Text{Body: "no table here"}} {
+		var notes bytes.Buffer
+		if err := Render(&bytes.Buffer{}, v, Options{Format: Pretty, Notes: &notes, Columns: choose("host")}); err != nil {
+			t.Fatal(err)
+		}
+		if notes.Len() > 0 {
+			t.Errorf("%T notes %q, want none", v, notes.String())
+		}
+	}
+}
+
+// A choice asks for a table of the columns chosen, so an answer that declares a
+// Primary is drawn as that table, narrowed, where a pipe would have been
+// handed the one value alone: the flag would otherwise do nothing there.
+func TestAChoiceDrawsATableWhereAPipeTakesTheValueAlone(t *testing.T) {
+	if !PrimaryAlone("Token", Options{Format: Pretty}) {
+		t.Fatal("a pipe does not take a Primary alone, so there is nothing to test")
+	}
+	if PrimaryAlone("Token", Options{Format: Pretty, Columns: choose("Name", "Token")}) {
+		t.Error("with a choice of columns the pipe is still handed the value alone")
+	}
+}
+
 // A page's tables are named by their section's key: a choice for a key narrows
 // the first table under it, as a sort and the cursor reach that one, and a
 // choice for every table reaches every one, those of a page nested in the page

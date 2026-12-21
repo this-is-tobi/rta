@@ -137,7 +137,11 @@ func confirmCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capabil
 	opts *globalOpts, renderOpts cli.Options,
 ) error {
 	w := cmd.ErrOrStderr()
+	// Whole whatever --columns narrows: the flag asks how the answer reads,
+	// and a column it left out of the preview could be the one that says the
+	// call is about to remove the wrong thing.
 	preview := renderOptions(cmd, cli.Pretty, opts.noColor)
+	preview.Columns = nil
 	if opts.external != nil && opts.external(c) {
 		fmt.Fprintf(w, "%s comes from a plugin outside this binary, so rta does not run its preview before "+
 			"you have said yes. It will run with:\n", c.ID)
