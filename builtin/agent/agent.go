@@ -1270,7 +1270,7 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 		func(e agentlog.Entry, stamp string) string { return e.At.Local().Format(stamp) }}
 	atUTC := logColumn{view.Column{Name: "at", Kind: view.KindTimestamp},
 		func(e agentlog.Entry, _ string) string { return e.At.UTC().Format(time.RFC3339) }}
-	capability := logColumn{view.Column{Name: "capability"},
+	capability := logColumn{view.Column{Name: "capability", Role: view.RoleTitle},
 		func(e agentlog.Entry, _ string) string { return e.Cap }}
 	agent := logColumn{view.Column{Name: "agent"},
 		func(e agentlog.Entry, _ string) string { return whoCalled(e) }}
@@ -1304,7 +1304,7 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 	// shipping recipe's `jq '.records[]'` met "—" in two fields, "" in profile
 	// and "-" in revealed, and a seq of "1" it had to cast before comparing.
 	cols := []logColumn{
-		{view.Column{Name: "seq", Kind: view.KindNumber}, func(e agentlog.Entry, _ string) string { return strconv.FormatInt(e.Seq, 10) }},
+		{view.Column{Name: "seq", Kind: view.KindNumber, Role: view.RoleID}, func(e agentlog.Entry, _ string) string { return strconv.FormatInt(e.Seq, 10) }},
 		atUTC, capability, agent,
 	}
 	// What the client called itself, beside the name the operator gave it: the
@@ -1416,7 +1416,7 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		rows = append(rows, row)
 	}
 	cols := []view.Column{
-		{Name: "ID"}, {Name: "Capability"}, {Name: "Record"}, {Name: "Safety", Kind: view.KindStatus},
+		{Name: "ID", Role: view.RoleID}, {Name: "Capability", Role: view.RoleTitle}, {Name: "Record"}, {Name: "Safety", Kind: view.KindStatus},
 		{Name: "Profile"}, {Name: "Would Do"}, {Name: "Expires In", Kind: view.KindDuration},
 	}
 	if anyReveals {
