@@ -280,6 +280,65 @@ func TestByDayLeavesOutWhatTheTotalLeavesOut(t *testing.T) {
 	}
 }
 
+// A line a day says nothing of which day without an axis, so the chart names
+// each one it plots: the days from the window's start to today, in the time
+// zone the days are cut in, whether or not anything was spent on them.
+func TestByDayNamesEachDayItPlots(t *testing.T) {
+	one := 1.0
+	prices := usage.NewPrices(map[string]config.Price{"mirai/code": {Input: &one}})
+	own := usage.Key{CLI: "copilot", Model: "mirai/code", Provider: usage.ProviderOwnKey}
+	spent := func(at time.Time) usage.Row {
+		return usage.Row{Hour: at, Key: own, Counts: usage.Counts{Calls: 1, Input: 1_000_000}}
+	}
+	for _, c := range []struct {
+		name  string
+		now   time.Time
+		zone  *time.Location
+		since time.Time
+		rows  []time.Time
+		days  []string
+		spent []bool
+	}{
+		{"a day nothing was spent on", time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC), time.UTC,
+			time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC),
+			[]time.Time{time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), time.Date(2026, 12, 20, 22, 0, 0, 0, time.UTC)},
+			[]string{"Dec 18", "Dec 19", "Dec 20", "Dec 21"}, []bool{true, false, true, false}},
+		{"a zone ahead of UTC, where today began", time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC), time.FixedZone("ahead", 9*3600),
+			time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC),
+			[]time.Time{time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC)},
+			[]string{"Dec 21", "Dec 22"}, []bool{false, true}},
+		{"a window across the new year", time.Date(2027, 1, 2, 8, 0, 0, 0, time.UTC), time.UTC,
+			time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC),
+			[]time.Time{time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)},
+			[]string{"Dec 30", "Dec 31", "Jan 1", "Jan 2"}, []bool{false, true, true, false}},
+	} {
+		var rows []usage.Row
+		for _, at := range c.rows {
+			rows = append(rows, spent(at))
+		}
+		section, ok := byDaySection(spendFigures{prices: prices}, rows, c.since, false, c.now, c.zone)
+		if !ok {
+			t.Fatalf("%s: no chart", c.name)
+		}
+		chart := section.View.(view.Chart)
+		if !slices.Equal(chart.Labels, c.days) {
+			t.Errorf("%s: labels %q, want %q", c.name, chart.Labels, c.days)
+		}
+		points := chart.Series[0].Points
+		if len(points) != len(chart.Labels) {
+			t.Fatalf("%s: %d points for %d labels", c.name, len(points), len(chart.Labels))
+		}
+		for i, want := range c.spent {
+			if (points[i] > 0) != want {
+				t.Errorf("%s: %s holds %v, spent=%v", c.name, chart.Labels[i], points[i], want)
+			}
+		}
+		if want := "By day — " + c.days[0] + " to " + c.days[len(c.days)-1]; section.Title != want {
+			t.Errorf("%s: title %q, want %q", c.name, section.Title, want)
+		}
+	}
+}
+
 func TestCopilotCreditsResetOnTheFirstInUTC(t *testing.T) {
 	credit := func(at time.Time, credits float64) usage.Row {
 		return usage.Row{Hour: at.Truncate(time.Hour), Key: usage.Key{CLI: "copilot", Provider: usage.ProviderPlan},

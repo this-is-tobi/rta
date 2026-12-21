@@ -455,11 +455,16 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 		}
 		return cmp.Compare(ia, ib)
 	})
+	// Every series has a point for each day, a day with no spend a zero, so
+	// one name a day names the same position in all of them.
 	chart := view.Chart{Kind: view.ChartLine, Unit: "$"}
+	for _, d := range days {
+		chart.Labels = append(chart.Labels, d.Format("Jan 2"))
+	}
 	for _, name := range names {
 		chart.Series = append(chart.Series, view.Series{Name: cliLabel(name), Points: spent[name]})
 	}
-	title := fmt.Sprintf("By day — %s to %s", days[0].Format("Jan 2"), days[len(days)-1].Format("Jan 2"))
+	title := fmt.Sprintf("By day — %s to %s", chart.Labels[0], chart.Labels[len(chart.Labels)-1])
 	return view.Section{ID: "byday", Title: title, View: chart}, true
 }
 
