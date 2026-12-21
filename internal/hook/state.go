@@ -82,6 +82,9 @@ type State struct {
 	// Given are the words a rule says once a session that this session was
 	// told, by givenKey, and when.
 	Given map[string]time.Time `json:"given,omitempty"`
+	// Servers is what the rta servers the session's CLI starts offer, read
+	// the first time a nudge asks (serves); nil until then.
+	Servers *Served `json:"servers,omitempty"`
 }
 
 // givenKey is the mark of a rule's words on what — a file, a program — in a
