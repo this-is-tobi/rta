@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -84,5 +85,52 @@ func TestHooksMaxMBSaysItsDefaultInMegabytes(t *testing.T) {
 	var ve *view.Error
 	if !errors.As(err, &ve) || !strings.HasSuffix(ve.Hint, "goes back to 64 MB") {
 		t.Errorf("max_mb 0: %v, want a hint giving the default with its unit", err)
+	}
+}
+
+func TestTheRuleOfTwoIsASetting(t *testing.T) {
+	reg := configRegistry(t)
+	for _, answer := range []string{"ask", "tell", "off"} {
+		_, errOut, file, err := configRun(t, reg, "", "config", "set", "hooks.rules.rule_of_two", answer)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", answer, err, errOut)
+		}
+		cfg, perr := config.Parse([]byte(file))
+		if perr != nil || cfg.Hooks.Rules.RuleOfTwo != answer {
+			t.Errorf("%s: the file reads back as %+v, %v:\n%s", answer, cfg.Hooks, perr, file)
+		}
+	}
+	_, errOut, file, err := configRun(t, reg, "hooks:\n  keep: 14d\n  rules:\n    rule_of_two: ask\n",
+		"config", "unset", "hooks.rules.rule_of_two")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if strings.Contains(file, "rule_of_two") || !strings.Contains(file, "keep: 14d") {
+		t.Errorf("unset hooks.rules.rule_of_two left:\n%s", file)
+	}
+}
+
+func TestTheRuleOfTwoRefusesAWordItDoesNotKnow(t *testing.T) {
+	_, errOut, file, err := configRun(t, configRegistry(t), "", "config", "set", "hooks.rules.rule_of_two", "maybe")
+	if err == nil || codeOf(t, errOut) != "core.config.set.type" {
+		t.Fatalf("accepted, or refused as %q: %v", codeOf(t, errOut), err)
+	}
+	if !strings.Contains(errOut, "off, tell or ask") {
+		t.Errorf("the refusal does not name the words:\n%s", errOut)
+	}
+	if file != "" {
+		t.Errorf("a refused value was written:\n%s", file)
+	}
+}
+
+func TestConfigCheckSaysARuleItCannotRead(t *testing.T) {
+	out, _, _, err := configRun(t, configRegistry(t), "hooks:\n  rules:\n    rule_of_two: maybe\n", "config", "check", "-o", "pretty")
+	if err == nil || ExitCode(err) != 1 {
+		t.Fatalf("exit %d, %v", ExitCode(err), err)
+	}
+	for _, want := range []string{"hooks.rules.rule_of_two", "off, tell or ask", "so the rule is off"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("check does not say %q:\n%s", want, out)
+		}
 	}
 }

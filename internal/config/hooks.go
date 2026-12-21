@@ -9,14 +9,57 @@ import (
 )
 
 // Hooks is how much of the record of what the AI CLIs reported to their hooks
-// rta keeps (internal/activity, `rta hook install`). Unset, a field is the
-// record's default: 30 days, 64 MB.
+// rta keeps (internal/activity, `rta hook install`), and what those hooks say
+// before a call. Unset, a field is the default: 30 days, 64 MB, every rule off.
 type Hooks struct {
 	// Keep is how long a day of the record is kept: `14d`, `90d`.
 	Keep string `yaml:"keep,omitempty" json:"keep,omitempty"`
 	// MaxMB is the most the record takes on disk, in megabytes; the oldest day
 	// goes first.
 	MaxMB int `yaml:"max_mb,omitempty" json:"max_mb,omitempty"`
+	// Rules is what the hooks answer an AI CLI before a call.
+	Rules HookRules `yaml:"rules,omitempty" json:"rules,omitempty"`
+}
+
+// HookRules is each rule the hooks hold a call to, and what they do when it
+// fires: RuleOff, RuleTell or RuleAsk.
+type HookRules struct {
+	// RuleOfTwo fires before a call that would send outward after the session
+	// took in untrusted input, since the person last let such a send through,
+	// and touched a secret.
+	RuleOfTwo string `yaml:"rule_of_two,omitempty" json:"rule_of_two,omitempty"`
+}
+
+// What a rule does when it fires. A rule that tells says so to the person and
+// the agent and lets the call run; one that asks puts the question in the AI
+// CLI's own prompt, where a CLI that cannot ask is told instead.
+const (
+	RuleOff  = "off"
+	RuleTell = "tell"
+	RuleAsk  = "ask"
+)
+
+// ParseRuleOfTwo reads hooks.rules.rule_of_two wherever it is written. Nothing
+// written is RuleOff.
+func ParseRuleOfTwo(text string) (string, error) {
+	switch text = strings.TrimSpace(text); text {
+	case "":
+		return RuleOff, nil
+	case RuleOff, RuleTell, RuleAsk:
+		return text, nil
+	}
+	return "", fmt.Errorf("%q is not something the rule can do — write off, tell or ask", text)
+}
+
+// RuleOfTwo is what the rule of two does, as the field says it, and RuleOff
+// when it says nothing this can read: the hook answers before every call, and
+// a typo in this file must fail none of them. `rta config check` names it.
+func (h Hooks) RuleOfTwo() string {
+	rule, err := ParseRuleOfTwo(h.Rules.RuleOfTwo)
+	if err != nil {
+		return RuleOff
+	}
+	return rule
 }
 
 // The bounds of what hooks: can say. Less than a day would drop the day being
@@ -77,7 +120,9 @@ func (h Hooks) Retention() (keep time.Duration, maxBytes int64) {
 // the working-directory fallback. The record is pruned when an agent starts a
 // session, in whatever directory the agent was started in, so a repository
 // whose .rta.yaml said `keep: 1d` would delete the person's history of every
-// other project the moment an agent opened that one.
+// other project the moment an agent opened that one. Its rules are no more
+// the person's: one turned on would put a prompt in front of their calls in
+// that directory, and one turned off is no protection they chose.
 func (c Config) TrustedHooks() Hooks {
 	if !c.trusted {
 		return Hooks{}

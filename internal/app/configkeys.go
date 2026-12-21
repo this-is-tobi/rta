@@ -50,7 +50,7 @@ func settingKeys(reg *registry.Registry) []configKey {
 	slots := theme.Fields()
 	keys := make([]configKey, 0, 5+len(slots))
 	keys = append(keys, outputKey(), confineKey(), kubeconfigKey(), widthKey(), heightKey(), refreshKey(),
-		hooksKeepKey(), hooksMaxMBKey(),
+		hooksKeepKey(), hooksMaxMBKey(), hooksRuleOfTwoKey(),
 		capabilityListKey(reg, "dashboard.hidden", "tiles to leave off the screen",
 			"nothing is hidden",
 			func(c *config.Config) *[]string { return &c.Dashboard.Hidden }),
@@ -300,6 +300,36 @@ func hooksMaxMBKey() configKey {
 		drop: func(c *config.Config) bool {
 			had := c.Hooks.MaxMB != 0
 			c.Hooks.MaxMB = 0
+			return had
+		},
+	}
+}
+
+// hooksRuleOfTwoKey is `hooks.rules.rule_of_two`: what the AI CLIs' hooks do
+// before a call that would send outward after the session took in untrusted
+// input and touched a secret (config.HookRules).
+func hooksRuleOfTwoKey() configKey {
+	const name, example = "hooks.rules.rule_of_two", config.RuleAsk
+	return configKey{
+		Name: name, Example: example, Default: config.RuleOff,
+		Help:    "what the AI CLIs' hooks do before a send that would complete the rule of two: off, tell or ask",
+		Options: []string{config.RuleOff, config.RuleTell, config.RuleAsk},
+		parse: func(values []string) (any, *view.Error) {
+			if verr := oneValue(name, example, values); verr != nil {
+				return nil, verr
+			}
+			rule, err := config.ParseRuleOfTwo(values[0])
+			if err != nil {
+				return nil, view.Errorf("core.config.set.type", "%s: %s", name, err.Error()).
+					WithHint("write it as `rta config set " + name + " " + example + "`")
+			}
+			return rule, nil
+		},
+		read:  func(c config.Config) (any, bool) { return c.Hooks.Rules.RuleOfTwo, c.Hooks.Rules.RuleOfTwo != "" },
+		write: func(c *config.Config, v any) { c.Hooks.Rules.RuleOfTwo = v.(string) },
+		drop: func(c *config.Config) bool {
+			had := c.Hooks.Rules.RuleOfTwo != ""
+			c.Hooks.Rules.RuleOfTwo = ""
 			return had
 		},
 	}

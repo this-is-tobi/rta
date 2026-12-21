@@ -111,8 +111,8 @@ func Schema() map[string]any {
 			},
 			"hooks": map[string]any{
 				"description": "How much rta keeps of what the AI CLIs report to the hooks " +
-					"`rta hook install` puts into them. The oldest day goes first. Ignored in a " +
-					"working-directory .rta.yaml.",
+					"`rta hook install` puts into them, and what those hooks say before a call. " +
+					"Ignored in a working-directory .rta.yaml.",
 				"type":                 "object",
 				"additionalProperties": false,
 				"properties": map[string]any{
@@ -122,10 +122,25 @@ func Schema() map[string]any {
 						"pattern":     schemaDuration,
 					},
 					"max_mb": map[string]any{
-						"description": "The most the record takes on disk, in megabytes. Left out, 64.",
+						"description": "The most the record takes on disk, in megabytes; the oldest day goes first. Left out, 64.",
 						"type":        "integer",
 						"minimum":     1,
 						"maximum":     MaxHooksMB,
+					},
+					"rules": map[string]any{
+						"description": "What the hooks answer an AI CLI before a call. A rule that tells says so " +
+							"to you and the agent and lets the call run; one that asks puts the question in the " +
+							"CLI's own prompt. Every rule is off when left out.",
+						"type":                 "object",
+						"additionalProperties": false,
+						"properties": map[string]any{
+							"rule_of_two": map[string]any{
+								"description": "Before a call that would send outward after the session took in " +
+									"untrusted input, since you last let such a send through, and touched a secret.",
+								"type": "string",
+								"enum": []any{RuleOff, RuleTell, RuleAsk},
+							},
+						},
 					},
 				},
 			},

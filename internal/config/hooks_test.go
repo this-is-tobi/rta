@@ -1,6 +1,9 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,5 +40,93 @@ func TestTrustedHooksIgnoresAFileNobodyNamed(t *testing.T) {
 	c.trusted = true
 	if got := c.TrustedHooks(); got != c.Hooks {
 		t.Fatalf("the operator's own file's hooks: block was not honoured: %+v", got)
+	}
+}
+
+// A rule the receiver cannot read is off, never an error: the hook answers an
+// AI CLI before each call, and a typo in this file must not fail every one of
+// them. `rta config check` is where the typo is named.
+func TestRuleOfTwoReadsOffTellAsk(t *testing.T) {
+	for text, want := range map[string]string{
+		"": RuleOff, "off": RuleOff, "tell": RuleTell, "ask": RuleAsk, " ask ": RuleAsk,
+		"maybe": RuleOff, "ASK": RuleOff,
+	} {
+		if got := (Hooks{Rules: HookRules{RuleOfTwo: text}}).RuleOfTwo(); got != want {
+			t.Errorf("rule_of_two %q reads as %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestParseRuleOfTwoNamesTheWords(t *testing.T) {
+	if _, err := ParseRuleOfTwo("maybe"); err == nil || !strings.Contains(err.Error(), "off, tell or ask") {
+		t.Fatalf("maybe: %v, want an error naming the three words", err)
+	}
+	if got, err := ParseRuleOfTwo(""); err != nil || got != RuleOff {
+		t.Fatalf("nothing written: %q, %v, want off", got, err)
+	}
+}
+
+// A repository's .rta.yaml is a file somebody else filled. A rule it turned
+// on would put a prompt in front of the person's calls in that directory, and
+// one it turned off is no protection the person chose; neither is theirs.
+func TestAWorkingDirectoryConfigTurnsNoRuleOn(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{".rta.yaml": "hooks:\n  rules:\n    rule_of_two: ask\n"})
+	t.Setenv("RTA_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	t.Chdir(dir)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Hooks.Rules.RuleOfTwo != RuleAsk {
+		t.Fatalf("the file was not the one read: %+v", cfg.Hooks)
+	}
+	if got := cfg.TrustedHooks().RuleOfTwo(); got != RuleOff {
+		t.Fatalf("a working-directory file turned the rule %q", got)
+	}
+}
+
+// The receiver re-reads the rules only when this changes, so it has to change
+// with every byte the parse depends on, and with nothing else.
+func TestFingerprintFollowsTheBytes(t *testing.T) {
+	dir := layout(t, map[string]string{"config.yaml": "hooks:\n  rules:\n    rule_of_two: ask\n"})
+	first, ok := Fingerprint()
+	if !ok || len(first) != 64 {
+		t.Fatalf("fingerprint %q, %v", first, ok)
+	}
+	if again, _ := Fingerprint(); again != first {
+		t.Fatalf("the same bytes printed %q, then %q", first, again)
+	}
+
+	main := filepath.Join(dir, "config.yaml")
+	info, err := os.Stat(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, dir, map[string]string{"config.yaml": "hooks:\n  rules:\n    rule_of_two: off\n"})
+	if err := os.Chtimes(main, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	edited, _ := Fingerprint()
+	if edited == first {
+		t.Fatal("an edit of the same size at the same time left the print as it was")
+	}
+
+	writeFiles(t, dir, map[string]string{"config.d/10-more.yaml": "output: json\n"})
+	if added, _ := Fingerprint(); added == edited {
+		t.Fatal("a drop-in added left the print as it was")
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file whatever its mode")
+	}
+	if err := os.Chmod(main, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(main, 0o600) })
+	if fp, ok := Fingerprint(); ok {
+		t.Fatalf("a file that does not read printed %q", fp)
 	}
 }

@@ -2,6 +2,9 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"maps"
 	"os"
 	"path/filepath"
@@ -105,6 +108,44 @@ func gather() (files []source, read bool) {
 		files = append(files, source{path: file, exists: true, text: text})
 	}
 	return files, true
+}
+
+// Fingerprint is a digest of everything a parse of the configuration depends
+// on, as the Loader compares it — each file's path, whether it exists and its
+// exact bytes, in the loader's order, and whether the path is trusted — and
+// false when a file does not read.
+//
+// It is the Loader for a process that cannot keep one: the hook an AI CLI runs
+// before each call is a new process every time, and a parse of the file is
+// most of what it may spend. It keeps this beside what it read last, and reads
+// the configuration again only when this differs. Bytes and not a modification
+// time, for the reasons the Loader gives.
+func Fingerprint() (string, bool) {
+	files, read := gather()
+	if !read {
+		return "", false
+	}
+	h := sha256.New()
+	var size [8]byte
+	field := func(b []byte) {
+		binary.BigEndian.PutUint64(size[:], uint64(len(b)))
+		h.Write(size[:])
+		h.Write(b)
+	}
+	flag := func(on bool) {
+		if on {
+			field([]byte{1})
+		} else {
+			field([]byte{0})
+		}
+	}
+	flag(trustedPath())
+	for _, f := range files {
+		field([]byte(f.path))
+		flag(f.exists)
+		field(f.text)
+	}
+	return hex.EncodeToString(h.Sum(nil)), true
 }
 
 func (m *memo) same(files []source, trusted bool) bool {
