@@ -72,8 +72,8 @@ func TestEveryRtaCommandIsDocumented(t *testing.T) {
 	spans := codeSpans(sectionOf(t, string(body), tellSection))
 	for _, c := range rtaCommands() {
 		want := "rta " + c.Path
-		if c.Key != "" {
-			want += " " + c.Key + "<rule>"
+		if c.Arg != "" {
+			want += " " + c.Arg
 		}
 		if !spans[want] {
 			t.Errorf("%s never names `%s`, which rta_commands tells of", reachPage, want)
