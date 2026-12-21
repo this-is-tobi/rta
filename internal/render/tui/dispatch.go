@@ -690,6 +690,11 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			nm, cmd := m.startSortPick()
 			return nm, cmd, true
 		}
+	case "C":
+		if _, ok := m.columnsTable(); ok {
+			nm, cmd := m.startColumnPick()
+			return nm, cmd, true
+		}
 	case "W":
 		if m.wrappable() {
 			m.wrap = !m.wrap
@@ -769,8 +774,10 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			// so a field the screen was masking went to the system
 			// clipboard in full — and a clipboard is read by more
 			// things than a terminal is, and outlives the session.
-			raw, err := view.MarshalIndent(
-				view.Envelope{View: view.Redact(m.result.raw)}, "", "  ")
+			// copyInView does, before it narrows the copy to the
+			// columns shown.
+			inView, what := m.copyInView()
+			raw, err := view.MarshalIndent(view.Envelope{View: inView}, "", "  ")
 			if err == nil {
 				// Both ways at once. OSC 52 alone is silent when the
 				// terminal does not take it — Terminal.app never does, and
@@ -780,7 +787,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				// is the only one that reaches the local machine over ssh, so
 				// the value goes to both and the flash says which is certain.
 				text := string(raw)
-				return m, tea.Batch(copyInBackground(text, copiedJSON), tea.SetClipboard(text)), true
+				return m, tea.Batch(copyInBackground(text, copiedJSONOf(what)), tea.SetClipboard(text)), true
 			}
 		}
 	case "c":

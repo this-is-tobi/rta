@@ -189,7 +189,7 @@ func TestSSortsAResultAndTheOrderOutlivesARefresh(t *testing.T) {
 	other := sortCap()
 	other.ID = "store.other"
 	elsewhere, _ := sorted.Update(resultMsg{cap: other, view: storeListing()})
-	if order := elsewhere.(Model).result.order; order != (tableOrder{}) {
+	if order := elsewhere.(Model).result.lens.order; order != (tableOrder{}) {
 		t.Errorf("another capability's result came in order %+v", order)
 	}
 }
@@ -284,8 +284,8 @@ func TestBackFromARowsPageTheListIsAsItWasLeft(t *testing.T) {
 	opened, _ := sorted.Update(resultMsg{cap: show, view: view.KeyValue{Pairs: []view.Pair{{Key: "size", Value: "9.0 KiB"}}}})
 	back, _ := opened.(Model).Update(resultMsg{cap: list, view: storeListing()})
 	bm := back.(Model)
-	if bm.result.order != (tableOrder{column: "Size", desc: true}) {
-		t.Errorf("back from the page the list is in order %+v, want Size largest first", bm.result.order)
+	if bm.result.lens.order != (tableOrder{column: "Size", desc: true}) {
+		t.Errorf("back from the page the list is in order %+v, want Size largest first", bm.result.lens.order)
 	}
 	if got := cursorRow(bm); got != "mid" {
 		t.Errorf("back from the page the cursor is on %q, want mid", got)
