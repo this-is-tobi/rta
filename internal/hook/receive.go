@@ -211,7 +211,7 @@ func answerCall(c CLI, dir string, e activity.Event, home string, until time.Tim
 			rebuildState(s, dir, e.CLI, e.Session, home, e.At)
 		}
 		readRules(s)
-		a := decideRuleOfTwo(*s, JudgeCall(e.Kind, e.Subject, placeOf(e.Cwd, home), rtasCall(e), false))
+		a := decideRuleOfTwo(*s, JudgeCall(e.Kind, e.Subject, PlaceOf(e.Cwd, home), rtasCall(e), false))
 		if a.Kind == "" {
 			return nil
 		}
@@ -249,7 +249,7 @@ func observeResult(dir string, e activity.Event, home string, until time.Time) {
 			rows, _ := agentlog.RevealedBetween(e.At.Add(-revealLead), e.At.Add(revealLag))
 			revealed = revealFor(rows, map[int]bool{}, mcpTool(e.Subject), e.At)
 		}
-		s.Observe(e, JudgeCall(e.Kind, e.Subject, placeOf(e.Cwd, home), rtasCall(e), revealed))
+		s.Observe(e, JudgeCall(e.Kind, e.Subject, PlaceOf(e.Cwd, home), rtasCall(e), revealed))
 		return nil
 	})
 }
@@ -283,7 +283,7 @@ func rebuildState(s *State, dir, cli, session, home string, now time.Time) {
 		case activity.EventResult:
 			p, ok := places[e.Cwd]
 			if !ok {
-				p = placeOf(e.Cwd, home)
+				p = PlaceOf(e.Cwd, home)
 				places[e.Cwd] = p
 			}
 			revealed := rtasCall(e) && revealFor(rows, used, mcpTool(e.Subject), e.At)
@@ -312,8 +312,8 @@ func readRules(s *State) {
 	s.RuleOfTwo, s.Print = cfg.TrustedHooks().RuleOfTwo(), fp
 }
 
-// placeOf is where a call in cwd ran, which its paths are read against.
-func placeOf(cwd, home string) Place {
+// PlaceOf is where a call in cwd ran, which its paths are read against.
+func PlaceOf(cwd, home string) Place {
 	return Place{Cwd: cwd, Project: ProjectRoot(cwd), Home: home, Temp: TempDirs()}
 }
 

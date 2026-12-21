@@ -38,12 +38,38 @@ func runConfigSet(reg *registry.Registry, raw string, values []string, dryRun bo
 	if verr != nil {
 		return nil, verr
 	}
-	value, verr := key.parse(values)
+	w, verr := writeConfigKey(key, values, dryRun)
 	if verr != nil {
 		return nil, verr
 	}
+	var next []view.Pair
+	if w.changed && key.afterChange != nil {
+		if s := key.afterChange(w.before, w.after); s != "" {
+			next = []view.Pair{{Key: "next", Value: s}}
+		}
+	}
+	return view.KeyValue{Pairs: slices.Concat(w.receipt, next,
+		outputOutranked(key, strings.Join(configValueLines(w.after), "")))}, nil
+}
+
+// configWrite is what writing a key did: the receipt's lines, the key's value
+// before and after, and whether it changed.
+type configWrite struct {
+	receipt       []view.Pair
+	before, after any
+	changed       bool
+}
+
+// writeConfigKey is `rta config set` for one key, already resolved: the
+// write a command that sets a key of its own (`rta hook rules set`) makes
+// the same way, receipt and all.
+func writeConfigKey(key configKey, values []string, dryRun bool) (configWrite, *view.Error) {
+	value, verr := key.parse(values)
+	if verr != nil {
+		return configWrite{}, verr
+	}
 	if verr := refuseUnhonouredKey(key); verr != nil {
-		return nil, verr
+		return configWrite{}, verr
 	}
 
 	var before, after any
@@ -55,12 +81,13 @@ func runConfigSet(reg *registry.Registry, raw string, values []string, dryRun bo
 		changed := had != has || strings.Join(configValueLines(before), "\n") != strings.Join(configValueLines(after), "\n")
 		return cfg, changed && !dryRun
 	}); err != nil {
-		return nil, view.AsError(err, "core.config.write")
+		return configWrite{}, view.AsError(err, "core.config.write")
 	}
+	w := configWrite{before: before, after: after}
 	if had == has && strings.Join(configValueLines(before), "\n") == strings.Join(configValueLines(after), "\n") {
-		return view.KeyValue{Pairs: slices.Concat([]view.Pair{{Key: "unchanged",
-			Value: key.Name + " " + configStated(key, after, has) + " — nothing written to " + configFileOf(key.Name)}},
-			outputOutranked(key, strings.Join(configValueLines(after), "")))}, nil
+		w.receipt = []view.Pair{{Key: "unchanged",
+			Value: key.Name + " " + configStated(key, after, has) + " — nothing written to " + configFileOf(key.Name)}}
+		return w, nil
 	}
 
 	label, verb := "wrote", "set "+key.Name+" to "+strings.Join(configValueLines(after), ", ")
@@ -71,16 +98,12 @@ func runConfigSet(reg *registry.Registry, raw string, values []string, dryRun bo
 		label = "would write"
 		verb = "would " + verb
 	}
-	var next []view.Pair
-	if key.afterChange != nil {
-		if s := key.afterChange(before, after); s != "" {
-			next = []view.Pair{{Key: "next", Value: s}}
-		}
-	}
-	return view.KeyValue{Pairs: slices.Concat([]view.Pair{
+	w.changed = true
+	w.receipt = []view.Pair{
 		{Key: label, Value: verb + " in " + configFileOf(key.Name)},
 		{Key: "back", Value: configBack(key, before, had)},
-	}, next, outputOutranked(key, strings.Join(configValueLines(after), "")))}, nil
+	}
+	return w, nil
 }
 
 // outputOutranked says so when the key just written is the output format and

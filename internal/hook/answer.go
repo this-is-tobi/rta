@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/config"
 )
 
@@ -121,6 +122,20 @@ func decideRuleOfTwo(s State, r Reach) Answer {
 		kind = AnswerAsk
 	}
 	return Answer{Rule: RuleOfTwo, Kind: kind, Said: ruleOfTwoSaid(*s.Untrusted, s.Secret, time.Local)}
+}
+
+// TryRuleOfTwo is what the rule of two, set to rule, answers before a call
+// that reaches r: in a session that took in untrusted input and touched a
+// secret since the person last let a send through (primed), or in one that
+// did neither. The legs it names are stand-ins, said as such, for a person
+// trying a call: the hooks answer with the calls the session made.
+func TryRuleOfTwo(rule string, r Reach, primed bool, now time.Time) Answer {
+	s := State{RuleOfTwo: rule}
+	if primed {
+		s.Untrusted = &Leg{Kind: activity.KindWeb, Subject: "a page it read", At: now}
+		s.Secret = &Leg{Kind: activity.KindRead, Subject: "a secret it read", At: now}
+	}
+	return decideRuleOfTwo(s, r)
 }
 
 // saidSubject is how many characters of a call's subject the answer quotes,

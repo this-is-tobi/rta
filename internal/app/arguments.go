@@ -152,6 +152,12 @@ func documentArguments(root *cobra.Command) {
 			"AI CLI to put rta's hooks into: " + strings.Join(cliNames(installableCLIs()), ", ") +
 				" — omit for every one found here"}},
 		"rta hook uninstall": {{"cli...", "AI CLI to take rta's hooks out of — omit for every one"}},
+		"rta hook rules set": {
+			{"rule", "rule to set: " + strings.Join(hookRules, ", ")},
+			{"off|tell|ask", "off only records; tell tells you and the agent before a send the rule warns of; " +
+				"ask asks you, in the CLI's own prompt"},
+		},
+		"rta hook rules check": {{"command...", "command line to try, after -- (--mcp, --web or --read name another call)"}},
 		"rta plugin access add": {
 			{"name", "plugin to give access to"},
 			{"location...", "credential locations it may read, from the ones that plugin declares — " +

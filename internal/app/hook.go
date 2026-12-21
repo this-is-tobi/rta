@@ -45,12 +45,15 @@ func newHookCommand(opts *globalOpts) *cobra.Command {
 			"secrets masked. `rta hook install` puts rta's hooks into the CLIs found here, " +
 			"writing only files of its own; `rta hook status` says which report and when each " +
 			"was last heard; `rta hook uninstall` takes them out again. `rta agent session list` " +
-			"shows the sessions they reported.\n\n" +
-			"A hook runs inside the CLI and is the CLI's to run: it never blocks, changes or " +
-			"delays a call, and what it records is what the CLI said.",
+			"shows the sessions they reported; `rta hook rules` says what the rules do in each.\n\n" +
+			"A hook runs inside the CLI and is the CLI's to run: it never blocks or changes a call, " +
+			"and what it records is what the CLI said. Off, which is the default, every rule leaves " +
+			"the hooks in the background; on, the hook before a call waits for rta's answer, about " +
+			"ten milliseconds, and an ask is yours to answer in the CLI's own prompt.",
 		RunE: groupRunE,
 	}
-	cmd.AddCommand(newHookInstallCommand(opts), newHookUninstallCommand(opts), newHookStatusCommand(opts))
+	cmd.AddCommand(newHookInstallCommand(opts), newHookUninstallCommand(opts), newHookStatusCommand(opts),
+		newHookRulesCommand(opts))
 	return cmd
 }
 
