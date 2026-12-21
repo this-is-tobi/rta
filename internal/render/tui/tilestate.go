@@ -258,7 +258,7 @@ func viewGrade(v view.View) grade {
 	switch v := v.(type) {
 	case view.Table:
 		for col, c := range v.Columns {
-			if !isGraded(c.Kind) {
+			if c.Kind != view.KindStatus && c.Kind != view.KindUsage {
 				continue
 			}
 			for _, row := range v.Rows {

@@ -885,8 +885,8 @@ func (m Model) tileReturned(i int) view.View {
 
 // tileLines renders one tile's body at width — the natural content driving
 // both how tall its row needs to be (tileRowHeight) and what renderTile then
-// clamps to whatever height that row settled on — and no glanced row past most
-// lines, the most either of them reads (glanceTable).
+// clamps to whatever height that row settled on — and no table row past most,
+// the most either of them reads (tileRenderOptions).
 //
 // selected matters to one sentence (keyPromised). The row's height is sized
 // from the tile unselected, which is the longer of the two, so selecting a tile

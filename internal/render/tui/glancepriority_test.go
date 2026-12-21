@@ -25,11 +25,7 @@ func TestDeclaredPriorityBeatsTheShapeOfAColumnWhenATileGivesOneUp(t *testing.T)
 	}
 	var narrow string
 	for inner := 40; inner >= 12; inner-- {
-		lines, ok := glanceTable(tbl, inner, everyLine)
-		if !ok {
-			continue
-		}
-		joined := plain(strings.Join(lines, "\n"))
+		joined := strings.Join(glanced(t, tbl, inner), "\n")
 		if !strings.Contains(joined, "HEALTH") {
 			narrow = joined
 			break
@@ -43,16 +39,23 @@ func TestDeclaredPriorityBeatsTheShapeOfAColumnWhenATileGivesOneUp(t *testing.T)
 	}
 }
 
-// A column that may be given up never takes the tile's spare room for itself:
-// it is the first thing the tile no longer has room for, so it cannot be what
-// the remaining width is spent on.
-func TestAnOptionalColumnOfProseIsNotTheFlexColumn(t *testing.T) {
+// A column that may be given up never takes the tile's spare room from one that
+// may not: it is the first thing the tile no longer has room for, so it cannot
+// be what the remaining width is spent on.
+func TestAnOptionalColumnOfProseNeverSqueezesOutAColumnThatIsNeverGivenUp(t *testing.T) {
 	tbl := view.Table{
 		Columns: []view.Column{{Name: "pod"}, {Name: "message", Priority: 2}, {Name: "state"}},
-		Rows:    [][]string{{"api-0", strings.Repeat("a long sentence about the pod ", 3), "up"}},
+		Rows:    [][]string{{"api-0", strings.Repeat("a long sentence about the pod ", 3), "up"}, {"api-1", "fine", "down"}},
 	}
-	lines := glanced(t, tbl, 30)
-	if joined := strings.Join(lines, "\n"); strings.Contains(joined, "MESSAGE") && !strings.Contains(joined, "STATE") {
-		t.Errorf("the optional prose column squeezed out a column that is never given up:\n%s", joined)
+	shown := false
+	for inner := 12; inner <= 60; inner++ {
+		joined := strings.Join(glanced(t, tbl, inner), "\n")
+		shown = shown || strings.Contains(joined, "MESSAGE")
+		if strings.Contains(joined, "MESSAGE") && !strings.Contains(joined, "STATE") {
+			t.Errorf("%d cells: the optional prose column squeezed out a column that is never given up:\n%s", inner, joined)
+		}
+	}
+	if !shown {
+		t.Error("the optional column was never shown, so nothing was tested")
 	}
 }

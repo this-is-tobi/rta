@@ -36,20 +36,17 @@ func notebook() view.Table {
 	}
 }
 
+// glanced is a view drawn as a tile of inner cells, a line to an entry, with no
+// line wider than the tile.
 func glanced(t *testing.T, v view.View, inner int) []string {
 	t.Helper()
-	lines, ok := glanceTable(v, inner, everyLine)
-	if !ok {
-		t.Fatalf("a table of %v at %d cells was left to the renderer", v, inner)
-	}
-	out := make([]string, len(lines))
+	lines := strings.Split(strings.TrimRight(plain(tileBody(v, inner, everyLine, nil)), "\n"), "\n")
 	for i, l := range lines {
-		out[i] = plain(l)
-		if w := lipgloss.Width(out[i]); w > inner {
-			t.Errorf("line %d is %d cells in a %d-cell tile: %q", i, w, inner, out[i])
+		if w := lipgloss.Width(l); w > inner {
+			t.Errorf("line %d is %d cells in a %d-cell tile: %q", i, w, inner, l)
 		}
 	}
-	return out
+	return lines
 }
 
 // A notebook of three entries took five lines each in a tile at 80 columns, so
@@ -72,14 +69,6 @@ func TestATableTooWideForItsTileIsOneLinePerRow(t *testing.T) {
 	}
 	if !strings.Contains(lines[2], "…") {
 		t.Errorf("the long note is not cut to the room there is: %q", lines[2])
-	}
-}
-
-// A table that has the room is drawn by the renderer as the grid it has always
-// been; the reshaping is for the box that cannot hold one.
-func TestATableThatFitsIsLeftToTheRenderer(t *testing.T) {
-	if lines, ok := glanceTable(notebook(), 100, everyLine); ok {
-		t.Errorf("a table with room for its grid was reshaped:\n%s", strings.Join(lines, "\n"))
 	}
 }
 
@@ -146,17 +135,21 @@ func services() view.Table {
 // verdict.
 func TestWhenAColumnMustGoThePlainOnesGoBeforeTheOnesThatDateOrGrade(t *testing.T) {
 	header := glanced(t, services(), 38)[0]
-	if strings.Contains(header, "OWNER") {
-		t.Errorf("a plain column survived where a verdict had to go: %q", header)
+	if strings.Contains(header, "SUMMARY") {
+		t.Errorf("the plain column at the end of the table survived where another had to go: %q", header)
 	}
-	for _, want := range []string{"SERVICE", "STATE", "SINCE", "SUMMARY"} {
+	for _, want := range []string{"SERVICE", "OWNER", "STATE", "SINCE"} {
 		if !strings.Contains(header, want) {
-			t.Errorf("%s was dropped before the plain column: %q", want, header)
+			t.Errorf("%s was dropped before the plain column at the end: %q", want, header)
 		}
 	}
 	tight := glanced(t, services(), 28)[0]
-	if strings.Contains(tight, "SINCE") || !strings.Contains(tight, "STATE") {
-		t.Errorf("at 28 cells the date goes before the verdict: %q", tight)
+	if strings.Contains(tight, "OWNER") || !strings.Contains(tight, "SINCE") || !strings.Contains(tight, "STATE") {
+		t.Errorf("at 28 cells the plain column goes before the date and the verdict: %q", tight)
+	}
+	tightest := glanced(t, services(), 20)[0]
+	if strings.Contains(tightest, "SINCE") || !strings.Contains(tightest, "STATE") {
+		t.Errorf("at 20 cells the date goes before the verdict: %q", tightest)
 	}
 }
 
@@ -178,11 +171,11 @@ func TestAMostlyEmptyColumnGoesBeforeAFullOne(t *testing.T) {
 			{"kv.get", "db-password", "1h", "3 of 3 uses", ""},
 		},
 	}
-	header := glanced(t, grants, 45)[0]
+	header := glanced(t, grants, 50)[0]
 	if strings.Contains(header, "NOTE") {
 		t.Errorf("a column that is empty on two rows of three outlived a full one: %q", header)
 	}
-	for _, want := range []string{"CAPABILITY", "RECORD", "EXPIRES IN"} {
+	for _, want := range []string{"CAPABILITY", "RECORD", "EXPIRES IN", "BUDGET LEFT"} {
 		if !strings.Contains(header, want) {
 			t.Errorf("%s was dropped: %q", want, header)
 		}
@@ -192,9 +185,9 @@ func TestAMostlyEmptyColumnGoesBeforeAFullOne(t *testing.T) {
 	}
 }
 
-// The mask is the renderer's, and the lines are built from the cells, so the
-// reshaping masks first: the one place a secret column could be read raw would
-// be the layout that was meant to be a courtesy.
+// A column a capability marked secret is masked in a tile as on a page: the
+// one place it could be read raw would be the layout that was meant to be a
+// courtesy.
 func TestAGlancedTableStillMasksWhatItIsToldToMask(t *testing.T) {
 	tbl := view.Table{
 		Columns: []view.Column{{Name: "Name"}, {Name: "Kind"}, {Name: "Value"}},
@@ -212,15 +205,15 @@ func TestAGlancedTableStillMasksWhatItIsToldToMask(t *testing.T) {
 	// Masked, every cell reads the same, so beside other rows the column says
 	// nothing and goes; a lone row keeps it, and keeps it masked.
 	tbl.Rows = tbl.Rows[:1]
-	one := strings.Join(glanced(t, tbl, 30), "\n")
+	one := strings.Join(glanced(t, tbl, 32), "\n")
 	if strings.Contains(one, "marker-one") || !strings.Contains(one, view.Mask) {
 		t.Errorf("the one row shows its value or not its mask:\n%s", one)
 	}
 }
 
-// What the renderer says under a table it drew whole is owed under one it drew
-// as lines: rows missing, a cursor, and the warnings of a partial or flagged
-// answer. A reshaping must never be why somebody does not see them.
+// What the renderer says under a table on a page is owed under one in a tile:
+// rows missing, a cursor, and the warnings of a partial or flagged answer. A
+// tile must never be why somebody does not see them.
 func TestAGlancedTableKeepsWhatTheRendererPutsUnderATable(t *testing.T) {
 	tbl := notebook()
 	tbl.Total = 40
@@ -234,21 +227,32 @@ func TestAGlancedTableKeepsWhatTheRendererPutsUnderATable(t *testing.T) {
 	}
 }
 
-// Somebody has to be able to read the tile, so a box too narrow for the name
-// and a stub of text is left to the renderer's cards instead of drawn as a
-// column of ellipses.
-func TestATileTooNarrowForAGlanceIsLeftToTheRenderer(t *testing.T) {
-	if lines, ok := glanceTable(notebook(), 14, everyLine); ok {
-		t.Errorf("a 14-cell tile was reshaped:\n%s", strings.Join(lines, "\n"))
+// A box too narrow for the name and a stub of text is still a line a row: the
+// cards a table falls back to on a page are a block of lines each, and a tile
+// has a handful of lines to show its rows in.
+func TestATileTooNarrowForAColumnIsStillOneLinePerRow(t *testing.T) {
+	for _, inner := range []int{8, 14, 20} {
+		lines := glanced(t, notebook(), inner)
+		if len(lines) != 4 {
+			t.Errorf("%d cells: a header and three rows are %d lines:\n%s", inner, len(lines), strings.Join(lines, "\n"))
+		}
+		if !strings.HasPrefix(strings.TrimSpace(lines[0]), "ID") {
+			t.Errorf("%d cells: the table is not drawn as a grid under its headings:\n%s", inner, strings.Join(lines, "\n"))
+		}
 	}
-	if _, ok := glanceTable(view.Text{Body: "not a table"}, 35, everyLine); ok {
-		t.Error("a text view was reshaped as a table")
+}
+
+// What is not a table is left to the renderer as it was, and a table with no
+// rows says its sentence where its rows would be.
+func TestATileOfAnEmptyTableSaysItsSentence(t *testing.T) {
+	if body := plain(tileBody(view.Text{Body: "not a table"}, 35, everyLine, nil)); !strings.Contains(body, "not a table") {
+		t.Errorf("a text view is not drawn as it was: %q", body)
 	}
 	empty := notebook()
 	empty.Rows = nil
 	empty.Empty = "Nothing here yet"
-	if _, ok := glanceTable(empty, 35, everyLine); ok {
-		t.Error("an empty table was reshaped, and its sentence is the renderer's to draw")
+	if body := plain(tileBody(empty, 35, everyLine, nil)); !strings.Contains(body, "Nothing here yet") || strings.Contains(body, "NOTE") {
+		t.Errorf("an empty table does not say its sentence in place of its headings:\n%s", body)
 	}
 }
 
@@ -348,12 +352,9 @@ func TestProseInAGlancedCellIsCutAtAWord(t *testing.T) {
 	notes := []string{"call the dentist about the appointment", "write the release notes"}
 	cuts := 0
 	for inner := 30; inner <= 44; inner++ {
-		lines, ok := glanceTable(notebook(), inner, everyLine)
-		if !ok {
-			continue
-		}
+		lines := glanced(t, notebook(), inner)
 		for i, note := range notes {
-			line := strings.TrimRight(plain(lines[i+2]), " ")
+			line := strings.TrimRight(lines[i+2], " ")
 			kept, cut := strings.CutSuffix(line[strings.Index(line, note[:4]):], "…")
 			if !cut {
 				continue
@@ -539,9 +540,9 @@ func TestATableTileOnTheDashboardIsOneLinePerRow(t *testing.T) {
 }
 
 // A tile is handed what the capability returned, and the renderer cleans what it
-// draws. The lines of a glanced table are built here, so the cleaning is too: a
-// note's title is what an agent with a grant writes, and an OSC 52 in it would
-// put text on the reader's clipboard the moment the tile painted.
+// draws, the heading and the cells of a table in a tile as much as a key's
+// value: a note's title is what an agent with a grant writes, and an OSC 52 in
+// it would put text on the reader's clipboard the moment the tile painted.
 func TestAGlancedTableIsCleanedOfTerminalEscapes(t *testing.T) {
 	tbl := notebook()
 	tbl.Rows[0][4] = "past due\x1b]52;c;aGk=\x07 thing\x1b[2J"
@@ -567,7 +568,8 @@ func TestAGlancedTableIsCleanedOfTerminalEscapes(t *testing.T) {
 // A cell can hold a line break: a note's title is free text, and one with a
 // newline in it used to put its second half at the left edge of the tile as a
 // row of its own, under the name column, where it reads as a line the tile
-// said. A glanced table is one line per row, whatever the cells hold.
+// said. A table in a tile is one line per row, whatever the cells hold, the
+// parts of a cell that held a break parted by the mark a footer's are.
 func TestAGlancedCellWithALineBreakStaysOnItsRow(t *testing.T) {
 	tbl := notebook()
 	tbl.Rows[0][4] = "past due\nfake  3 waiting on you\r\nthing"
@@ -605,7 +607,7 @@ func TestATileCutsAColumnAskedToBeReadWhole(t *testing.T) {
 		t.Errorf("the tile drew the column whole:\n%s\nwhere it draws any column\n%s", got, want)
 	}
 	var page strings.Builder
-	if err := cli.Render(&page, asked, tileRenderOptions(inner)); err != nil {
+	if err := cli.Render(&page, asked, cli.Options{Format: cli.Pretty, Width: inner, Screen: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(page.String(), " note.add\n") {
@@ -683,12 +685,12 @@ func TestAGradedColumnTooWideIsCutBeforeItIsDropped(t *testing.T) {
 // from its first word, so a red ERROR stays red with its reason cut short.
 func TestACutVerdictKeepsItsColour(t *testing.T) {
 	tbl := certExpiry()
-	lines, ok := glanceTable(tbl, 34, everyLine)
-	if !ok {
-		t.Fatal("the table was left to the renderer")
-	}
+	lines := strings.Split(strings.TrimRight(tileBody(tbl, 34, everyLine, nil), "\n"), "\n")
 	dead := plain(lines[3])
-	cut := strings.TrimSpace(dead[strings.Index(dead, "localhost:18445")+len("localhost:18445"):])
+	cut := strings.TrimSpace(dead[strings.Index(dead, "ERROR"):])
+	if !strings.HasSuffix(cut, "…") {
+		t.Fatalf("the reason was not cut, so this proves nothing: %q", cut)
+	}
 	if want := theme.StatusStyle(tbl.Rows[2][3]).Render(cut); !strings.Contains(lines[3], want) {
 		t.Errorf("the cut reason %q is not drawn in the colour of its verdict:\n%q", cut, lines[3])
 	}
