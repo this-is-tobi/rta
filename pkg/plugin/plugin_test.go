@@ -90,6 +90,16 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 	if err := sectioned.Validate(); err != nil {
 		t.Fatalf("enter bound once in each of two sections was refused: %v", err)
 	}
+	// A list shown bare, as a tile refreshes it and a script reads it, and
+	// inside a detailed page beside other lists answers one verb on both: x
+	// plain reads the list that is the whole answer, x on the section the same
+	// list on the page.
+	both := actionable()
+	list(&both).Actions = append(list(&both).Actions,
+		Action{Key: "x", Label: "remove", Target: "demo.item.rm", Source: ActionRow, Section: "items"})
+	if err := both.Validate(); err != nil {
+		t.Fatalf("x bound on the list and on a section of the page was refused: %v", err)
+	}
 	tests := []struct {
 		name    string
 		mutate  func(*Plugin)
@@ -98,9 +108,17 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 		{"a section off a row", func(p *Plugin) { list(p).Actions[1].Section = "a" }, "only a row action"},
 		{"a section that is not an ID", func(p *Plugin) { list(p).Actions[2].Section = "Has Space" }, "section ID"},
 		{"a section longer than an ID", func(p *Plugin) { list(p).Actions[2].Section = strings.Repeat("a", 41) }, "section ID"},
-		{"one key on a section and off one", func(p *Plugin) {
-			list(p).Actions = append(list(p).Actions, Action{Key: "x", Label: "remove", Target: "demo.item.rm", Source: ActionRow, Section: "a"})
-		}, "both on a section and off one"},
+		{"one key on a section and on the whole view", func(p *Plugin) {
+			list(p).Actions = append(list(p).Actions, Action{Key: "a", Label: "add", Target: "demo.item.add", Source: ActionRow, Section: "a"})
+		}, "binds \"a\" on a section's rows and on the whole view"},
+		{"one key on a section and on a toggle", func(p *Plugin) {
+			list(p).Actions = append(list(p).Actions, Action{Key: "A", Label: "add", Target: "demo.item.add", Source: ActionRow, Section: "a"})
+		}, "binds \"A\" on a section's rows and to a toggle"},
+		{"one key twice in one section beside the list's own", func(p *Plugin) {
+			list(p).Actions = append(list(p).Actions,
+				Action{Key: "x", Label: "remove", Target: "demo.item.rm", Source: ActionRow, Section: "a"},
+				Action{Key: "x", Label: "drop", Target: "demo.item.rm", Source: ActionRow, Section: "a"})
+		}, "twice in section \"a\""},
 		{"enter twice in one section", func(p *Plugin) {
 			list(p).Actions[0].Section = "a"
 			list(p).Actions = append(list(p).Actions, Action{Key: "enter", Label: "open", Target: "demo.item.show", Source: ActionRow, Section: "a"})

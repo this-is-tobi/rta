@@ -102,16 +102,38 @@ func (m Model) cursorIn(v view.View) (rowCursor, bool) {
 // table in a page nested under it is as much a guess. Any action is kept while
 // no list is walked at all, so that its key says the page has no row to act on
 // (runAction) rather than nothing.
+//
+// A key bound both ways, plain and on a section, is answered by the most
+// specific binding, and by one (plugin.Action.Section): the section's on its
+// own rows, which is where the plain one would read too on a page whose only
+// table sits in that section; the plain one on a table that is the whole
+// result, which no section names. With no row to stand on, the one that could
+// read this answer says so.
 func (m Model) actionsHere() []capAction {
 	tables := walkedTables(m.result.raw)
 	cur, onRow := cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
 	all := capActions(m.reg, m.current.ID)
+	several := len(tables) > 0 && severalTables(m.result.raw)
+	// The list a row action naming no section reads, by the section it is in:
+	// a table that is the whole result is in none.
+	read := ""
+	if len(tables) == 1 {
+		read = tables[0].section
+	}
+	sectionBinds := func(key string) bool {
+		return read != "" && slices.ContainsFunc(all, func(b capAction) bool { return b.key == key && b.section == read })
+	}
+	plainReads := func(a capAction) bool { return !several && !sectionBinds(a.key) }
 	out := make([]capAction, 0, len(all))
 	for _, a := range all {
 		switch {
 		case a.section != "" && onRow && a.section != cur.section:
 			continue
-		case a.section == "" && a.src == srcRow && len(tables) > 0 && severalTables(m.result.raw):
+		case a.section == "" && a.src == srcRow && !plainReads(a):
+			continue
+		case a.section != "" && !onRow && slices.ContainsFunc(all, func(b capAction) bool {
+			return b.key == a.key && b.section == "" && b.src == srcRow && plainReads(b)
+		}):
 			continue
 		}
 		out = append(out, a)
@@ -167,15 +189,24 @@ func (m Model) noRowSaid(a capAction) string {
 	}
 }
 
-// boundTo are the actions of the view on screen that key runs somewhere.
+// boundTo are the actions of the view on screen that key runs somewhere: its
+// bindings on sections where it has any and the screen is a page, since a
+// binding naming none reads no list there that a section of the same key does
+// not (actionsHere), and every binding of it otherwise.
 func (m Model) boundTo(key string) []capAction {
-	var out []capAction
+	var all, sectioned []capAction
 	for _, a := range capActions(m.reg, m.current.ID) {
 		if a.key == key {
-			out = append(out, a)
+			all = append(all, a)
+			if a.section != "" {
+				sectioned = append(sectioned, a)
+			}
 		}
 	}
-	return out
+	if _, page := m.result.raw.(view.Sections); page && len(sectioned) > 0 {
+		return sectioned
+	}
+	return all
 }
 
 // listsOf are the titles, in page order, of the walked lists the actions bound

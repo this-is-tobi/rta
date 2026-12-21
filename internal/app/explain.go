@@ -387,6 +387,11 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 			// from each, so the key alone would name two rows of the card.
 			detail += ", from a row of section " + a.Section
 			key += " (" + a.Section + ")"
+		case a.Source == plugin.ActionRow && len(sectionsBinding(c, a.Key)) > 0:
+			// The same key bound on a section too: the card says which list each
+			// answers, and this one never answers the rows of those sections
+			// (plugin.Action.Section).
+			detail += ", from a row of the answer's only list, outside section " + strings.Join(sectionsBinding(c, a.Key), " or ")
 		case a.Source == plugin.ActionRow:
 			detail += ", from the row"
 		case a.Source == plugin.ActionSelf:
@@ -596,6 +601,18 @@ func toolName(c plugin.Capability) string {
 		return "none — for the person at the terminal, never an agent"
 	}
 	return plugin.ToolName(c.ID)
+}
+
+// sectionsBinding are the sections whose rows c binds key on, in declaration
+// order.
+func sectionsBinding(c plugin.Capability, key string) []string {
+	var out []string
+	for _, a := range c.Actions {
+		if a.Key == key && a.Section != "" {
+			out = append(out, a.Section)
+		}
+	}
+	return out
 }
 
 // configSection names the config block this capability's plugin reads,

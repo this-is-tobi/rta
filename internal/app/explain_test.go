@@ -573,6 +573,37 @@ func TestExplainCardNamesTheSectionAnActionReads(t *testing.T) {
 	}
 }
 
+// A list shown bare and inside a detailed page binds one key on both, and the
+// card says which list each binding answers: the plain one the answer's only
+// list, unless that list sits in the section the other names.
+func TestExplainCardNamesTheListEachBindingOfAKeyAnswers(t *testing.T) {
+	answer := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{
+		{ID: "demo.item.list", Summary: "items", Safety: plugin.Read, Run: answer,
+			Actions: []plugin.Action{
+				{Key: "x", Label: "remove", Target: "demo.item.rm", Source: plugin.ActionRow},
+				{Key: "x", Label: "remove", Target: "demo.item.rm", Source: plugin.ActionRow, Section: "items"},
+			}},
+		{ID: "demo.item.rm", Summary: "remove one", Safety: plugin.Write, Run: answer,
+			Inputs: []plugin.Field{{Name: "id", Type: plugin.String, Positional: true, Required: true, Help: "i"}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, reg, "explain", "demo.item.list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"remove → demo.item.rm, from a row of the answer's only list, outside section items",
+		"action:x (items)", "remove → demo.item.rm, from a row of section items",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the card does not say %q:\n%s", want, out)
+		}
+	}
+}
+
 // An action's seeds were listed in the order Go walks a map, which is a
 // different order on each run: the card, the reference an author checks a
 // declaration against, changed between two runs of the same binary.
