@@ -53,8 +53,12 @@ func doctorHooks(add func(check, status, detail string)) {
 		// A hooks file of the person's is theirs to change, whatever is wrong
 		// with rta's entries in it: the install says what to put there.
 		if yours := h.Yours(env); yours != "" && (health == hook.Elsewhere || health == hook.Outdated) {
-			problems = append(problems, fmt.Sprintf("%s's entries in %s are not what this rta writes — "+
-				"`rta hook install %s` says what to put in their place", label, yours, name))
+			what := "are not what this rta writes"
+			if h.OtherRules {
+				what = ruleNotCarried(p)
+			}
+			problems = append(problems, fmt.Sprintf("%s's entries in %s %s — "+
+				"`rta hook install %s` says what to put in their place", label, yours, what, name))
 			continue
 		}
 		switch health {
@@ -69,8 +73,12 @@ func doctorHooks(add func(check, status, detail string)) {
 			problems = append(problems, fmt.Sprintf("%s's %s was edited since rta wrote it, so rta leaves it — "+
 				"delete it, then `rta hook install %s`", label, format.And(h.Edited(env)), name))
 		case hook.Outdated:
-			problems = append(problems, fmt.Sprintf("%s's hooks are not what this rta writes — "+
-				"`rta hook install %s` updates them", label, name))
+			what := "are not what this rta writes"
+			if h.OtherRules {
+				what = ruleNotCarried(p)
+			}
+			problems = append(problems, fmt.Sprintf("%s's hooks %s — "+
+				"`rta hook install %s` updates them", label, what, name))
 		case hook.Installed:
 			if h.Unheard(h.used, h.heard.Last) {
 				problems = append(problems, h.UnheardLine(h.used, h.heard.Last)+" — "+h.CLI.Install.Unheard.Hint)
@@ -105,6 +113,16 @@ func doctorHooks(add func(check, status, detail string)) {
 			format.Bytes(ext.Bytes), format.Bytes(retention.MaxBytes))
 	}
 	add("hooks", "ok", detail)
+}
+
+// ruleNotCarried is what is wrong with hooks whose only difference from this
+// rta's is the rule: a rule set in the file and not carried does nothing, and
+// one turned off leaves every call waiting on a hook with nothing to answer.
+func ruleNotCarried(p hook.Params) string {
+	if p.Rules() {
+		return "do not carry hooks.rules.rule_of_two (" + p.RuleOfTwo + "), so it does nothing there"
+	}
+	return "still wait for a rule, and hooks.rules.rule_of_two is off"
 }
 
 func pronoun(n int) string {

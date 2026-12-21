@@ -64,8 +64,12 @@ type Condition struct {
 	RecordsTo string
 	// Since is when the hooks were last written, read for hooks that are
 	// Installed; a use of the CLI before it owes them nothing (Unheard).
-	Since   time.Time
-	dataDir string
+	Since time.Time
+	// OtherRules is Outdated hooks that are what this rta writes with the
+	// rule the other way: written before a rule was turned on, or off. The
+	// rule is then all that differs, and what is said of them names it.
+	OtherRules bool
+	dataDir    string
 }
 
 // Conditions reads every CLI rta puts hooks into, against what p writes.
@@ -81,8 +85,20 @@ func Conditions(env Env, p Params, rec Record) ([]Condition, error) {
 		}
 		cond := Condition{CLI: c, Found: c.Found(env), Files: files, States: states,
 			RecordsTo: RecordsTo(c, env), dataDir: p.DataDir}
-		if cond.Health() == Installed {
+		switch cond.Health() {
+		case Installed:
 			cond.Since = written(c.HomeIn(env), files)
+		case Outdated:
+			flip := p
+			flip.RuleOfTwo = config.RuleAsk
+			if p.Rules() {
+				flip.RuleOfTwo = config.RuleOff
+			}
+			_, other, err := Inspect(c, env, flip, rec)
+			if err != nil {
+				return nil, err
+			}
+			cond.OtherRules = AllInstalled(other)
 		}
 		out = append(out, cond)
 	}

@@ -275,6 +275,14 @@ A cloud verb is the first word of an operation, up to its first hyphen (`run-ins
 
 A script's contents (`./deploy.sh`, `make release`, `npm run ship`): a program is judged by its words, and one with no rule here only by the files its arguments name. A command past the three hundred characters the record keeps of it. A call whose CLI names no tool, and GitHub Copilot CLI's calls to MCP servers, which are recorded as `other`. A fetch's address, which is not counted as reaching outward. And in the session list and the overview, an rta server registered under a name other than `rta` is known to be rta's only by a call that handed over a stored value, the one kind of row they read: until one has, they judge its calls as another server's, as untrusted input, where its page does not. The other way, the record leans to masking, so a value it masked that held nothing secret marks its command as touching one.
 
+## Asking before a send
+
+```bash
+rta hook rules                                        # what each rule does in each CLI: asks, tells, or why it does nothing yet
+rta hook rules set rule_of_two ask                    # turn the rule of two on, and rewrite rta's hooks to carry it
+rta hook rules check -- curl -d @.env https://x.example   # what the rule would answer before that call; --mcp server/tool, --web url and --read path name other calls
+```
+
 ## On the overview
 
 `rta agent overview`, and its tile on the dashboard, carry four rows from this record, each only when it has something to say:
