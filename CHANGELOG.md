@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.72.0](https://github.com/this-is-tobi/rta/compare/v0.71.0...v0.72.0) (2026-12-21)
+
+
+### Features
+
+* **agent:** add the at API price row, a cost column and a session's usage ([4a86654](https://github.com/this-is-tobi/rta/commit/4a8665481452fb8f3831dee4859c15c13efd690d))
+* **agent:** carry Copilot's credits and limit refusals on the overview's plans row ([4829a30](https://github.com/this-is-tobi/rta/commit/4829a305e7805621b8ae0ace18ec8293c26a57c2))
+* **agent:** export token, cost and plan series ([a341479](https://github.com/this-is-tobi/rta/commit/a341479eb9db30188e163c817240aa1452e60e8f))
+* **agent:** keep By day to the Spend total, and say what the tally could not read or save ([a7dba61](https://github.com/this-is-tobi/rta/commit/a7dba61970642858246ea2c94f0d0ba09330e889))
+* **agent:** name each day on the usage page's by-day chart ([346228f](https://github.com/this-is-tobi/rta/commit/346228fc1c25461bd7ae539068c8948952915be2))
+* **agent:** plan headroom on the overview and the agent usage page ([d0e8ee4](https://github.com/this-is-tobi/rta/commit/d0e8ee4e04269bceb98d8e726b9da42611f6c944))
+* **agent:** show tokens and cost at API price on the usage page ([5145f4e](https://github.com/this-is-tobi/rta/commit/5145f4e695ea67f3240b2402bcb6a2ba6d9e40d8))
+* **agent:** show when the model calls were made on the usage page ([93c0927](https://github.com/this-is-tobi/rta/commit/93c0927d82bf7149d6ec52f7628f13ce2cc2bf66))
+* **agent:** titles and ids for the queue, the log and the sessions ([a7a5b1c](https://github.com/this-is-tobi/rta/commit/a7a5b1c573beae1a46027348091916016c44ee17))
+* **builtin:** titles and ids for the lists people read ([d9f4323](https://github.com/this-is-tobi/rta/commit/d9f4323fa2283c308adb7af8200cef4d093c0b2c))
+* **cli:** add --wide to draw every table whole ([6c9b5d1](https://github.com/this-is-tobi/rta/commit/6c9b5d19df1ccce81bd10fbf72119cecd8bc9c4c))
+* **config:** add hooks.usage_keep, hooks.plans.copilot and hooks.prices ([53825d4](https://github.com/this-is-tobi/rta/commit/53825d49d93840388b0d082ec04ae73c65327b26))
+* **grant:** revoke and renew from the detailed roster ([ab0ff15](https://github.com/this-is-tobi/rta/commit/ab0ff15ade3ece9c225683246b7b5b85a8decbdd))
+* **hook:** install, status and doctor say where the status line goes ([c8c9263](https://github.com/this-is-tobi/rta/commit/c8c9263765f94e4923ed2e3f3e4d46907e03ec14))
+* **hook:** rta as Claude Code's and Antigravity's status line ([b4b9067](https://github.com/this-is-tobi/rta/commit/b4b90679923e66a5158cf3b48758d5622e3a6c8f))
+* **plans:** read Codex's plan windows from its history ([cc1f01d](https://github.com/this-is-tobi/rta/commit/cc1f01dd10c54e3bb51ba7cc17a3f64b0da4c1ed))
+* **plans:** read the plan windows AI CLIs hand their status line ([b0735dc](https://github.com/this-is-tobi/rta/commit/b0735dcf31a9f730b42e250890f28536b240980f))
+* **plugin:** let a key answer a section's rows and the plain list both ([fe052ce](https://github.com/this-is-tobi/rta/commit/fe052cea761c5fbfbe6ddddbf84bdfc245b8a21d))
+* **render:** draw a table a row to a line, each value cut by its shape ([dc5a3e1](https://github.com/this-is-tobi/rta/commit/dc5a3e1e072b879279f4e27edb615313429d1534))
+* **render:** draw tables borderless, laid out by one fit ([d8c1a18](https://github.com/this-is-tobi/rta/commit/d8c1a18febe26c95109d904dfc8545726be0d9b7))
+* **tui:** find a row and its heading from the drawing's marks ([783b8f1](https://github.com/this-is-tobi/rta/commit/783b8f182f1175c184f3cff2169217c55b909747))
+* **tui:** give every key hint a group for the keys overlay ([1e6eb45](https://github.com/this-is-tobi/rta/commit/1e6eb456d7292fb0a48cf5e2a9bff37dbf567c8f))
+* **tui:** group the keys overlay, let it scroll and list the answer key ([36768e4](https://github.com/this-is-tobi/rta/commit/36768e4a1967eb68eb7d84c71b4199d3e633fcb1))
+* **tui:** hold the cursor's row by its id and say when it left ([a5cb319](https://github.com/this-is-tobi/rta/commit/a5cb3195db5e36c544965972c0f700348a7b6e14))
+* **tui:** put a cursor on every table ([9bee16e](https://github.com/this-is-tobi/rta/commit/9bee16e3ed32101b5f6ef9029e4236fe29487a33))
+* **usage:** add the dated API price table with aliases and hooks.prices overrides ([0f97625](https://github.com/this-is-tobi/rta/commit/0f97625021fdfe611df44879296e379c8e511002))
+* **usage:** catch up on the CLIs' history under a lock and a time budget, with Antigravity's totals ([38a80d9](https://github.com/this-is-tobi/rta/commit/38a80d9849209adbfbfa6967cc840d2dcd4961c1))
+* **usage:** keep hourly token totals per file, with cursors that survive moves and rewrites ([a2918f0](https://github.com/this-is-tobi/rta/commit/a2918f0cf732cf343310b32e0846fd3eb2fc09bf))
+* **usage:** read Claude Code's replies and limit refusals from its transcripts ([336a697](https://github.com/this-is-tobi/rta/commit/336a697cd2e243805c465b17c66d02086323d7c7))
+* **usage:** read Codex's token counts from its rollouts ([358164c](https://github.com/this-is-tobi/rta/commit/358164cc9a528b39275a6cb17055aa8eaa3948c8))
+* **usage:** read Copilot CLI's calls, credits and premium requests from its session events ([6b12046](https://github.com/this-is-tobi/rta/commit/6b120465ce46635fd298af529762960287cb8be4))
+* **view:** a column's role ([b80327e](https://github.com/this-is-tobi/rta/commit/b80327ea71c6bdcbaf0ecf463182170dd16f6e91))
+* **view:** add a heat chart, a grid of cells shaded by how large each is ([f5b1de2](https://github.com/this-is-tobi/rta/commit/f5b1de2c4cdd8cd33c898309424f93f46d783fe8))
+* **view:** let a column ask to be read whole ([0cc1bf4](https://github.com/this-is-tobi/rta/commit/0cc1bf4c3ae8d545f03d4cde3821762d1902ab26))
+* **view:** name a line chart's points so it has an axis along the bottom ([f2a4923](https://github.com/this-is-tobi/rta/commit/f2a4923c9c2aced24fc541946585f3be0099235c))
+* wrap a table's values with W in the TUI and --no-trunc on the CLI ([470344f](https://github.com/this-is-tobi/rta/commit/470344f0a454c06969e2d8087e43400798f44dff))
+
+
+### Bug Fixes
+
+* **agent:** grade the refusals and reveals in the log's result column ([82fe03d](https://github.com/this-is-tobi/rta/commit/82fe03d7a0711682e7f817fa361723bc761b0975))
+* **agent:** say in the queue which calls reveal a stored value ([c2a39c3](https://github.com/this-is-tobi/rta/commit/c2a39c386a1f4607b9cd4b48ecdfee81361878c9))
+* **render:** draw a line chart to its pane, a line per series, over a legend ([366dc4f](https://github.com/this-is-tobi/rta/commit/366dc4f70eb06c5fe0c985236c4ef6b56414e131))
+* **render:** grow only the widest prose column to fill a pane ([d4d017c](https://github.com/this-is-tobi/rta/commit/d4d017c466729da87804998803c60a6b9479db76))
+* **render:** leave a column empty in every row off a screen and name it ([4160ff3](https://github.com/this-is-tobi/rta/commit/4160ff3b83a8572a6be5421355ed787d0d2a13ea))
+* **render:** write a chart's unit in markdown where it is read ([e2dfe9c](https://github.com/this-is-tobi/rta/commit/e2dfe9c04ad55d098a3666cfcc84a2a7ddf513f7))
+* **sys:** read a Mac's disk from its Data volume, not the sealed system root ([97d5fe9](https://github.com/this-is-tobi/rta/commit/97d5fe90357655abf1703505d2f8309153d4ae88))
+* **tui:** keep a table's headings and the selected record's name on the pane ([294ef25](https://github.com/this-is-tobi/rta/commit/294ef2587e2d6ff8a8ae322068146fcdab2b76b5))
+* **tui:** keep each fact of a tile on one line ([160a7ae](https://github.com/this-is-tobi/rta/commit/160a7ae1af00c26ff2e32e32bd8e32d2975b2be5))
+* **tui:** open a detailed page with the verdict its tile showed ([d1f1230](https://github.com/this-is-tobi/rta/commit/d1f1230e8e7ca2a343983293de33680f0e12ff5d))
+* **tui:** run a kv read at once when its store opens with nothing typed ([8c1e027](https://github.com/this-is-tobi/rta/commit/8c1e027d6b8788c241387c21a812cb123bf38e7a))
+
+
+### Performance Improvements
+
+* **plans:** read Codex's recent days, and the end of a rollout in growing chunks ([69ea8bd](https://github.com/this-is-tobi/rta/commit/69ea8bd661cf634e1338e54f59f0f54af4fab87a))
+
+
+### Code Refactoring
+
+* **audit:** move the JSONC stripper to internal/jsonc ([4fc57a7](https://github.com/this-is-tobi/rta/commit/4fc57a78921d22d64a6134e78ff6417b35e9ad0d))
+* **render:** cut a value by its shape, shared by tiles ([b036151](https://github.com/this-is-tobi/rta/commit/b0361517885601a1fff4f73199d9c32a5cdad53b))
+
 ## [0.71.0](https://github.com/this-is-tobi/rta/compare/v0.70.0...v0.71.0) (2026-12-21)
 
 
