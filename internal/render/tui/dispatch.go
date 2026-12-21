@@ -681,7 +681,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// Edit inputs and run again: the boxes open on what this
 		// result was produced with, and the view toggles the form has
 		// no field for travel beside them.
-		if m.current.Run != nil && hasInputs(m.current) {
+		if m.editable(m.current) {
 			refused := m.result.err
 			nm, cmd := m.startForm(m.current, m.lastValues)
 			// The result stays held under the form, and esc comes back to it.

@@ -90,7 +90,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					{Key: "s", Label: "sessions", Target: "agent.session.list", Bare: true},
 					{Key: "L", Label: "lock", Target: "lock.add"},
 				},
-				Run: runOverview,
+				Run: runOverview(catalog),
 			},
 			{
 				ID:      "agent.log",
@@ -212,7 +212,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					{Key: "L", Label: "lock", Target: "lock.add", Source: plugin.ActionRow, Seed: map[string]string{"name": "agent"}},
 				},
 				Live: true,
-				Run:  runPending,
+				Run:  runPending(catalog),
 			},
 			{
 				ID:      "agent.show",
@@ -477,11 +477,11 @@ func connectedView(agent string) view.View {
 	return t
 }
 
-func waitingView(sf plugin.Surface, reqs []consent.Request, err error) view.View {
+func waitingView(sf plugin.Surface, reqs []consent.Request, err error, reveals func(string) bool) view.View {
 	if err != nil {
 		return view.Text{Body: view.CouldNotRead(err.Error())}
 	}
-	return pendingTable(sf, reqs)
+	return pendingTable(sf, reqs, reveals)
 }
 
 // activityRow is one line of the overview. quiet marks a line that says nothing
@@ -542,7 +542,13 @@ func isTile(req plugin.Request) bool {
 // asks something of them (a call waiting, a refusal only a grant would answer),
 // who is attached, and what happened in the last hour. A tile is cut from the
 // bottom, so the order is the order of what is worth acting on.
-func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
+func runOverview(catalog func() []plugin.Capability) plugin.Handler {
+	return func(_ context.Context, req plugin.Request) (view.View, error) {
+		return overview(req, catalog)
+	}
+}
+
+func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View, error) {
 	agent := strings.TrimSpace(req.String("agent"))
 	hour := time.Now().Add(-time.Hour)
 	// Bounded by time, not by a display-sized window: a busy hour has more
@@ -759,7 +765,7 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 		{ID: "activity", Title: "Activity", View: view.KeyValue{Pairs: all, Numbers: numbers}},
 		{ID: "connected", Title: "Connected now", View: connectedView(agent)},
 		{ID: "record", Title: "The record", View: view.KeyValue{Pairs: recordPairs(rep, verr)}},
-		{ID: "waiting", Title: "Waiting on you", View: waitingView(req.Surface(), waiting, pendingErr)},
+		{ID: "waiting", Title: "Waiting on you", View: waitingView(req.Surface(), waiting, pendingErr, revealer(catalog))},
 	}}, nil
 }
 
@@ -1301,18 +1307,31 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 	return cols
 }
 
-func runPending(ctx context.Context, req plugin.Request) (view.View, error) {
-	if server := strings.TrimSpace(req.String("server")); server != "" {
-		return remotePending(ctx, req, server)
+func runPending(catalog func() []plugin.Capability) plugin.Handler {
+	return func(ctx context.Context, req plugin.Request) (view.View, error) {
+		if server := strings.TrimSpace(req.String("server")); server != "" {
+			return remotePending(ctx, req, server)
+		}
+		reqs, err := consent.Pending()
+		if err != nil {
+			return nil, view.Errorf("agent.pending.unreadable", "%v", err)
+		}
+		return pendingTable(req.Surface(), reqs, revealer(catalog)), nil
 	}
-	reqs, err := consent.Pending()
-	if err != nil {
-		return nil, view.Errorf("agent.pending.unreadable", "%v", err)
-	}
-	return pendingTable(req.Surface(), reqs), nil
 }
 
-func pendingTable(sf plugin.Surface, reqs []consent.Request) view.Table {
+// pendingTable is the queue as a table. reveals says whether a capability
+// hands the agent a stored value, from this machine's catalogue (revealer); a
+// queue read from another server passes nil, since what this catalogue says of
+// a capability is not what that server runs.
+//
+// The safety class is the request's own, "write" for kv.get as every gate and
+// the consent digest have it, and what the call does is said beside it in a
+// column of its own: a Safety cell that read "reveal" would have been the
+// same word the catalogue uses, and a different value in every record a
+// script selects on. The column is there only when a call in the queue
+// reveals, as the agent column is only when one asks under a name.
+func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string) bool) view.Table {
 	// Shown only when something is asking under a name. The queue is the one
 	// screen where the answer is a decision, so "which of my agents is this"
 	// belongs beside the capability rather than one command away — and where
@@ -1324,25 +1343,37 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request) view.Table {
 			break
 		}
 	}
+	revealing := make([]bool, len(reqs))
+	anyReveals := false
+	for i, r := range reqs {
+		revealing[i] = reveals != nil && reveals(r.Cap)
+		anyReveals = anyReveals || revealing[i]
+	}
 	rows := make([][]view.Cell, 0, len(reqs))
-	for _, r := range reqs {
+	for i, r := range reqs {
 		left := time.Until(r.Deadline).Truncate(time.Second)
 		if left < 0 {
 			left = 0
 		}
-		// The preview itself is prose and belongs on `agent show`; what the
-		// list owes is the fact that there is one to read before answering.
-		what := argsLine(r.Args)
-		if r.Preview != "" {
-			what = r.Preview
-		}
+		// The dry run's answer and nothing else: a call with none listed its
+		// arguments here, which said again what the record column beside it
+		// had (`key=app/db-password` beside `app/db-password`), and read as
+		// a preview it was not. `agent show` has every argument.
+		//
 		// The record as the gate compares it, byte for byte: a padded or
 		// invisible character in it is shown quoted and named, or the
 		// operator reads the bare record while answering for another
 		// (textclean.Record).
 		row := []view.Cell{
 			view.Plain(r.ID), view.Plain(r.Cap), view.Plain(recordsCell(r.Scopes)), view.Plain(r.Safety),
-			view.Plain(r.Profile), view.Plain(clip(what)), view.Duration(format.Duration(left), left),
+			view.Plain(r.Profile), view.Plain(clip(r.Preview)), view.Duration(format.Duration(left), left),
+		}
+		if anyReveals {
+			said := ""
+			if revealing[i] {
+				said = revealsCell
+			}
+			row = slices.Insert(row, 4, view.Plain(said))
 		}
 		if asking {
 			row = slices.Insert(row, 1, view.Plain(r.Agent))
@@ -1352,6 +1383,9 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request) view.Table {
 	cols := []view.Column{
 		{Name: "ID"}, {Name: "Capability"}, {Name: "Record"}, {Name: "Safety", Kind: view.KindStatus},
 		{Name: "Profile"}, {Name: "Would Do"}, {Name: "Expires In", Kind: view.KindDuration},
+	}
+	if anyReveals {
+		cols = slices.Insert(cols, 4, view.Column{Name: "Reveals"})
 	}
 	if asking {
 		cols = slices.Insert(cols, 1, view.Column{Name: "Agent"})
@@ -1451,13 +1485,10 @@ func runShow(catalog func() []plugin.Capability) plugin.Handler {
 			return nil, unknownRequest(req.Surface(), id)
 		}
 		var local []view.Pair
-		if revealsValue(catalog, r.Cap) {
-			local = append(local, view.Pair{Key: "reveals", Value: revealsLine})
-		}
 		if w := kvWarning(r); w != "" {
 			local = append(local, view.Pair{Key: "warning", Value: w})
 		}
-		return showView(req.Surface(), r, local...), nil
+		return showView(req.Surface(), r, revealsValue(catalog, r.Cap), local...), nil
 	}
 }
 
@@ -1466,16 +1497,23 @@ func runShow(catalog func() []plugin.Capability) plugin.Handler {
 // renderings would drift apart exactly where an operator compares them. sf
 // is the surface showing it, for the calls the page names; extra is what only
 // the machine holding the queue can say about it, which a remote server's
-// answer has no way to carry.
-func showView(sf plugin.Surface, r consent.Request, extra ...view.Pair) view.View {
+// answer has no way to carry, and reveals is whether this machine's catalogue
+// says the capability hands over a stored value (revealsValue), false for a
+// remote server's call for the same reason.
+//
+// The reveals line is the one under the capability, the thing it says of it:
+// after when the call was asked and when it runs out, it was below the fold of
+// an 80x24 screen, on the page that exists to be read before answering.
+func showView(sf plugin.Surface, r consent.Request, reveals bool, extra ...view.Pair) view.View {
 	left := time.Until(r.Deadline).Truncate(time.Second)
 	if left < 0 {
 		left = 0
 	}
-	pairs := []view.Pair{
-		{Key: "capability", Value: r.Cap},
-		{Key: "safety", Value: r.Safety},
+	pairs := []view.Pair{{Key: "capability", Value: r.Cap}}
+	if reveals {
+		pairs = append(pairs, view.Pair{Key: "reveals", Value: revealsLine})
 	}
+	pairs = append(pairs, view.Pair{Key: "safety", Value: r.Safety})
 	if shown := textclean.CallRecords(r.Scopes); shown != "" {
 		pairs = append(pairs, view.Pair{Key: "record", Value: shown})
 	}

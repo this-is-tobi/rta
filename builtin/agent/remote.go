@@ -59,7 +59,7 @@ func remotePending(ctx context.Context, req plugin.Request, server string) (view
 		return nil, verr
 	}
 	sf := req.Surface()
-	table := pendingTable(sf, cl.Waiting)
+	table := pendingTable(sf, cl.Waiting, nil)
 	// The empty queue's sentence names the server twice, where the local
 	// one names neither: the command it offers is how somebody answers the
 	// next call parked here, and `rta agent approve <id>` without --server
@@ -108,7 +108,7 @@ func remoteShow(ctx context.Context, req plugin.Request, server, id string) (vie
 	if verr != nil {
 		return nil, verr
 	}
-	return showView(req.Surface(), r), nil
+	return showView(req.Surface(), r, false), nil
 }
 
 // remoteAnswer is `agent approve <id> --server` and `agent deny <id>

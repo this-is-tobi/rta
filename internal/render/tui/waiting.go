@@ -57,6 +57,10 @@ type waitingCall struct {
 	call string
 	// would is what the capability said it would do, first line only.
 	would string
+	// capID is the capability as the request names it, to look up in this
+	// machine's catalogue (told), and reveals is what the catalogue says.
+	capID   string
+	reveals bool
 }
 
 // waitingMsg is the queue as it was read.
@@ -76,12 +80,25 @@ func readWaiting() []waitingCall {
 }
 
 // waitingByID is the one parked call with that id, if it is still waiting.
-func waitingByID(id string) (waitingCall, bool) {
+func (m Model) waitingByID(id string) (waitingCall, bool) {
 	r, ok := consent.Find(id)
 	if !ok {
 		return waitingCall{}, false
 	}
-	return callOf(r), true
+	return m.told(callOf(r)), true
+}
+
+// told is w with what this machine's catalogue says of its capability: whether
+// it hands the agent a stored value, which kv.get does under the safety class
+// "write" that every gate reads. From the registry and never from the request,
+// a file the agent's server wrote, as agent.show's reveals line is; and here,
+// on the screen's own turn, rather than in the poll that read the queue, which
+// runs beside it.
+func (m Model) told(w waitingCall) waitingCall {
+	if c, ok := m.reg.Capability(w.capID); ok {
+		w.reveals = c.Reveals
+	}
+	return w
 }
 
 // callOf is a request as the screen says it. Everything in it came from an
@@ -93,7 +110,7 @@ func callOf(r consent.Request) waitingCall {
 		call += " " + records
 	}
 	would, _, _ := strings.Cut(strings.TrimSpace(r.Preview), "\n")
-	return waitingCall{agent: textclean.Name(r.Agent), call: call, would: textclean.Terminal(would)}
+	return waitingCall{agent: textclean.Name(r.Agent), call: call, would: textclean.Terminal(would), capID: r.Cap}
 }
 
 // pollWaiting reads the queue after delay and says what it found.
@@ -157,10 +174,26 @@ func (w waitingCall) describe() string {
 	if w.agent != "" {
 		s = w.agent + " asks " + s
 	}
+	return s + w.outcome()
+}
+
+// outcome is what answering yes does, after the call: its preview's first line,
+// and that it reveals the stored value when this machine's catalogue says so.
+// A call to kv.get has no preview, since rta previews destructive calls, and
+// it is a write to every gate, so nothing else on the line said that the
+// answer is the secret.
+func (w waitingCall) outcome() string {
+	var said []string
 	if w.would != "" {
-		s += " — " + w.would
+		said = append(said, w.would)
 	}
-	return s
+	if w.reveals {
+		said = append(said, "reveals the stored value")
+	}
+	if len(said) == 0 {
+		return ""
+	}
+	return " — " + strings.Join(said, " · ")
 }
 
 // approvedLine is approveLine once it has been done.
@@ -185,10 +218,7 @@ func (w waitingCall) approveLine() string {
 	if w.agent != "" {
 		s = "approve " + w.agent + "'s " + w.call + " once"
 	}
-	if w.would != "" {
-		s += " — " + w.would
-	}
-	return s
+	return s + w.outcome()
 }
 
 // onQueue is whether the screen already is the waiting calls, or the page of

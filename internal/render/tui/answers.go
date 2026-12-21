@@ -82,7 +82,7 @@ func (m Model) answer(a capAction, base map[string]any) (tea.Model, tea.Cmd, boo
 	switch a.cap.ID {
 	case approveCapability:
 		id, _ := base["id"].(string)
-		call, ok := waitingByID(id)
+		call, ok := m.waitingByID(id)
 		if !ok {
 			m.refuse("that call is not waiting any more — it was answered, or it ran out")
 			return m, nil, true
@@ -96,7 +96,7 @@ func (m Model) answer(a capAction, base map[string]any) (tea.Model, tea.Cmd, boo
 		// of which call it was. A call that is gone by now has nothing to name, and
 		// the deny is the same.
 		id, _ := base["id"].(string)
-		if call, ok := waitingByID(id); ok {
+		if call, ok := m.waitingByID(id); ok {
 			m.said = call.deniedLine()
 		}
 		nm, cmd := m.runSeeded(a, base)
@@ -147,7 +147,7 @@ func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// the call's digest and cannot authorize a different one (internal/
 		// consent), so this is about the operator's picture, not about what runs.
 		id, _ := armed.base["id"].(string)
-		call, ok := waitingByID(id)
+		call, ok := m.waitingByID(id)
 		switch {
 		case !ok:
 			m.refuse("that call is not waiting any more — it was answered, or it ran out")
@@ -235,12 +235,12 @@ func (m Model) revokeAll() (tea.Model, tea.Cmd) {
 // aboutCall is what the form for c says it is about when that is one parked
 // call: the allow form is reached from a queue that may hold several, and
 // its title used to be the capability's summary whichever call it was for.
-func aboutCall(c plugin.Capability, base map[string]any) string {
+func (m Model) aboutCall(c plugin.Capability, base map[string]any) string {
 	if c.ID != approveCapability {
 		return ""
 	}
 	id, _ := base["id"].(string)
-	if call, ok := waitingByID(id); ok {
+	if call, ok := m.waitingByID(id); ok {
 		return call.describe()
 	}
 	return ""

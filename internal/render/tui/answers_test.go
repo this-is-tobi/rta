@@ -34,6 +34,61 @@ func parkCall(t *testing.T, capID, record, preview string) string {
 	return reqs[len(reqs)-1].ID
 }
 
+// A call that hands the agent a stored value is a write to every gate and says
+// "write" in the queue, and what it does is reveal: the line above every screen
+// and the confirmation of `a` say so, from this machine's catalogue, where the
+// call has no preview to say what it would do.
+func TestTheQueueLinesSayACallRevealsAValue(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	parked, err := consent.Ask(consent.Call{
+		Cap: "kv.get", Safety: "write", Scopes: []string{"app/db-password"}, Agent: "claude",
+		Args: map[string]any{"key": "app/db-password"}, Why: "no active grant",
+	}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(parked.Close)
+
+	queue := screenOf(t, "agent.pending", nil)
+	told, _ := queue.Update(waitingMsg{calls: readWaiting()})
+	if line := plain(told.(Model).bannerLine()); !strings.Contains(line, "claude asks kv.get app/db-password — reveals the stored value") {
+		t.Errorf("the line above the screen does not say the call reveals: %q", line)
+	}
+	armed := press(t, queue, "a")
+	if armed.armed == nil {
+		t.Fatal("a armed nothing")
+	}
+	if line := armed.armed.line; !strings.Contains(line, "approve claude's kv.get app/db-password once — reveals the stored value") {
+		t.Fatalf("a armed %q, want a confirmation that says the call reveals", line)
+	}
+	if done := press(t, armed, "enter"); done.armed != nil || strings.Contains(done.said, "changed after it was shown") {
+		t.Errorf("enter did not answer the call it named: %q", done.said)
+	}
+}
+
+// `e` opened a form asking which other machine's queue to show instead: the
+// only inputs of the queue point it at another server, and the queue on screen
+// is this machine's. It is offered where there is something to edit, which on
+// a queue aimed at a server is the server.
+func TestTheQueueOffersNoEditOfInputsThatPointElsewhere(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	queue := screenOf(t, "agent.pending", nil)
+	if bar := barOf(queue); strings.Contains(bar, "edit inputs") {
+		t.Errorf("the local queue offers e:\n%s", bar)
+	}
+	if pressed := press(t, queue, "e"); pressed.form != nil {
+		t.Error("e on the local queue opened a form")
+	}
+	queue.lastValues = map[string]any{"server": "lab"}
+	if bar := barOf(queue); !strings.Contains(bar, "edit inputs") {
+		t.Errorf("a queue aimed at a server does not offer e to change it:\n%s", bar)
+	}
+	notes := screenOf(t, "note.list", nil)
+	if bar := barOf(notes); !strings.Contains(bar, "edit inputs") {
+		t.Errorf("a listing with inputs of its own lost e:\n%s", bar)
+	}
+}
+
 // screenOf runs a built-in read for real and shows its result as the screen,
 // the way a tile opening it would.
 func screenOf(t *testing.T, capID string, values map[string]any) Model {

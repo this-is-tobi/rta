@@ -99,7 +99,7 @@ func (m Model) startFormWith(c plugin.Capability, base, prev map[string]any) (te
 	}
 	m.current = c
 	m.form = m.runForm(c, fieldsAfter(c, base), defaults, base)
-	m.form.about = aboutCall(c, base)
+	m.form.about = m.aboutCall(c, base)
 	m.fitForm()
 	m.mode = modeForm
 	return m, m.firstFocus()
