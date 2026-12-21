@@ -319,8 +319,15 @@ func TestUsagePageWithNothingSaysWhatWouldFillIt(t *testing.T) {
 
 func TestUsagePageIsHumanOnly(t *testing.T) {
 	c := capability(t, "agent.usage")
-	if !c.HumanOnly || c.Safety != plugin.Read || !c.Live || !c.NoPreview || len(c.Inputs) != 0 {
-		t.Errorf("agent.usage: human only %v, safety %v, live %v, no preview %v, %d inputs",
-			c.HumanOnly, c.Safety, c.Live, c.NoPreview, len(c.Inputs))
+	if !c.HumanOnly || c.Safety != plugin.Read || !c.Live || !c.NoPreview || !c.Detailed {
+		t.Errorf("agent.usage: human only %v, safety %v, live %v, no preview %v, detailed %v",
+			c.HumanOnly, c.Safety, c.Live, c.NoPreview, c.Detailed)
+	}
+	var names []string
+	for _, f := range c.Inputs {
+		names = append(names, f.Name)
+	}
+	if !slices.Equal(names, []string{"since", "cli", "project"}) {
+		t.Errorf("inputs %v", names)
 	}
 }

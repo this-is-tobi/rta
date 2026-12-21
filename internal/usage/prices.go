@@ -365,6 +365,14 @@ func (p Prices) override(model string) (stated, bool) {
 	return s, ok
 }
 
+// Overrides says whether hooks.prices names model, as the CLI wrote it or by
+// Canonical: a call it cannot price then lacks a figure there, not a row in
+// rta's table.
+func (p Prices) Overrides(model string) bool {
+	_, ok := p.override(model)
+	return ok
+}
+
 // Where a cost's figures came from. Applied.Source is shown beside a dollar
 // figure, so it says what the figure is an estimate from.
 const (
