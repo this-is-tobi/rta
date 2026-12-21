@@ -202,7 +202,7 @@ func (m Model) cancelConfirm() (tea.Model, tea.Cmd) {
 
 // confirmFooterItems is what the confirmation screen advertises.
 func (m Model) confirmFooterItems() []hintItem {
-	items := []hintItem{labelled(bindOpen, "run")}
+	items := []hintItem{enterActs("run")}
 	if hasInputs(m.current) {
 		items = append(items, item(bindEdit))
 	}

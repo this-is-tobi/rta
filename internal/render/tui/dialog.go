@@ -166,29 +166,32 @@ func (m Model) dialogBack() (tea.Model, tea.Cmd) {
 func (m Model) dialogItems() []hintItem {
 	d := *m.dialog
 	no := strings.ToLower(d.cancel)
-	answers := []hintItem{{display: "n/esc", label: no, rank: rankPrimary, keys: []string{"n", "N", "esc"}}}
+	answers := []hintItem{{display: "n/esc", label: no, rank: rankPrimary, keys: []string{"n", "N", "esc"}, group: groupAct}}
 	if d.back {
 		answers = []hintItem{
-			{display: "n", label: no, rank: rankPrimary, keys: []string{"n", "N"}},
-			{display: "esc", label: "back", rank: rankPrimary, keys: []string{"esc"}},
+			{display: "n", label: no, rank: rankPrimary, keys: []string{"n", "N"}, group: groupAct},
+			{display: "esc", label: "back", rank: rankPrimary, keys: []string{"esc"}, group: groupNavigate},
 		}
 	}
 	rest := slices.Concat(answers, []hintItem{
-		{display: "tab", label: "switch", rank: rankExtra, keys: []string{"tab", "shift+tab", "left", "right", "h", "l"}},
-		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}},
+		{
+			display: "tab", label: "switch", rank: rankExtra, group: groupNavigate,
+			keys: []string{"tab", "shift+tab", "left", "right", "h", "l"},
+		},
+		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate},
 	})
 	// With the focus on Cancel, enter says no and y is the only way to the other
 	// button without moving, so it is named then and only then; on the confirming
 	// button enter and y are one answer and are named once.
 	if d.focus == focusCancel {
 		return append([]hintItem{
-			{display: "enter", label: strings.ToLower(d.cancel), rank: rankNotice, keys: []string{"enter", " ", "space"}},
-			{display: "y", label: strings.ToLower(d.confirm), rank: rankPrimary, keys: []string{"y", "Y"}},
+			{display: "enter", label: strings.ToLower(d.cancel), rank: rankNotice, keys: []string{"enter", " ", "space"}, group: groupAct},
+			{display: "y", label: strings.ToLower(d.confirm), rank: rankPrimary, keys: []string{"y", "Y"}, group: groupAct},
 		}, rest...)
 	}
 	return append([]hintItem{{
 		display: "enter", label: strings.ToLower(d.confirm), rank: rankNotice,
-		keys: []string{"enter", " ", "space", "y", "Y"},
+		keys: []string{"enter", " ", "space", "y", "Y"}, group: groupAct,
 	}}, rest...)
 }
 

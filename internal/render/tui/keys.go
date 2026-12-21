@@ -43,6 +43,8 @@ type binding struct {
 	// is where the eye expects it, and dropped late because being unable to
 	// leave is worse than being unable to reorder.
 	rank int
+	// group is where the `?` overlay lists the binding.
+	group group
 }
 
 // Ranks, lowest survives longest. They are ordered by what a person cannot do
@@ -62,41 +64,78 @@ const (
 	rankExtra              // everything else the screen can also do
 )
 
+// group is the part of the keyboard a hint belongs to, which is how the `?`
+// overlay sorts what it lists. They are declared in the order the overlay draws
+// them: what the screen's own act keys do differs from screen to screen and is
+// what somebody opens the overlay to find, so it comes first, and the keys that
+// move a cursor are the same everywhere and learned once.
+//
+// The zero value is no group, and a test fails on any hint that has it: a key
+// added to a screen without saying where it belongs would otherwise land in
+// whichever group a default picked, and the overlay would sort it wrongly with
+// nobody having decided it.
+type group int
+
+const (
+	groupNone     group = iota
+	groupAct            // what the selection or the screen does: declared actions, run, edit, copy, answer
+	groupNavigate       // cursor, scroll, page, ends, fields, and the way out
+	groupOpen           // somewhere else: details, search, the panes, the catalogue, help
+	groupArrange        // the shape of what is on screen: move, hide, fold, sort, view, add a tile, a view's toggles
+)
+
+// groups are the overlay's, in the order it draws them.
+var groups = []group{groupAct, groupNavigate, groupOpen, groupArrange}
+
+func (g group) String() string {
+	switch g {
+	case groupAct:
+		return "Act"
+	case groupNavigate:
+		return "Navigate"
+	case groupOpen:
+		return "Open"
+	case groupArrange:
+		return "Arrange"
+	}
+	return ""
+}
+
 // The vocabulary. One entry per idea, not per screen.
 var (
-	bindQuit = binding{display: "q", keys: []string{"q", "ctrl+c"}, label: "quit", rank: rankLeave}
+	bindQuit = binding{display: "q", keys: []string{"q", "ctrl+c"}, label: "quit", rank: rankLeave, group: groupNavigate}
 	// Last on the bar, so of the hints that share its rank it is the first
 	// to go when even those do not fit.
-	bindHelp  = binding{display: "?", keys: []string{"?"}, label: "help", rank: rankLeave}
-	bindBack  = binding{display: "esc", keys: []string{"esc"}, label: "back", rank: rankLeave}
-	bindOpen  = binding{display: "enter", keys: []string{"enter"}, label: "open", rank: rankPrimary}
-	bindRerun = binding{display: "r", keys: []string{"r"}, label: "re-run", rank: rankPrimary}
-	bindEdit  = binding{display: "e", keys: []string{"e"}, label: "edit inputs", rank: rankExtra}
-	bindCopy  = binding{display: "y", keys: []string{"y"}, label: "copy json", rank: rankExtra}
-	bindMove  = binding{display: "[ ]", keys: []string{"[", "]", "<", ">"}, label: "move", rank: rankExtra}
-	bindHide  = binding{display: "H", keys: []string{"H"}, label: "hide", rank: rankExtra}
+	bindHelp  = binding{display: "?", keys: []string{"?"}, label: "help", rank: rankLeave, group: groupOpen}
+	bindBack  = binding{display: "esc", keys: []string{"esc"}, label: "back", rank: rankLeave, group: groupNavigate}
+	bindOpen  = binding{display: "enter", keys: []string{"enter"}, label: "open", rank: rankPrimary, group: groupOpen}
+	bindRerun = binding{display: "r", keys: []string{"r"}, label: "re-run", rank: rankPrimary, group: groupAct}
+	bindEdit  = binding{display: "e", keys: []string{"e"}, label: "edit inputs", rank: rankExtra, group: groupAct}
+	bindCopy  = binding{display: "y", keys: []string{"y"}, label: "copy json", rank: rankExtra, group: groupAct}
+	bindMove  = binding{display: "[ ]", keys: []string{"[", "]", "<", ">"}, label: "move", rank: rankExtra, group: groupArrange}
+	bindHide  = binding{display: "H", keys: []string{"H"}, label: "hide", rank: rankExtra, group: groupArrange}
 	// The dashboard's screens: V walks them forward and v the other way round.
 	// One hint for the pair, as [ ] is for moving a tile either way, since the
 	// two answer in exactly the same situations and a bar that spent two
 	// entries on them would lose both sooner on a narrow terminal.
-	bindView = binding{display: "V/v", keys: []string{"V", "v"}, label: "view", rank: rankExtra}
+	bindView = binding{display: "V/v", keys: []string{"V", "v"}, label: "view", rank: rankExtra, group: groupArrange}
 	// Unlocks the encrypted store for this session, and locks it again.
-	bindUnlock = binding{display: "U", keys: []string{"U"}, label: "unlock store", rank: rankExtra}
-	bindPlugin = binding{display: "p", keys: []string{"p"}, label: "plugins", rank: rankExtra}
-	bindTheme  = binding{display: "t", keys: []string{"t"}, label: "theme", rank: rankExtra}
-	bindConfig = binding{display: "c", keys: []string{"c"}, label: "configure", rank: rankAction}
+	bindUnlock = binding{display: "U", keys: []string{"U"}, label: "unlock store", rank: rankExtra, group: groupAct}
+	bindPlugin = binding{display: "p", keys: []string{"p"}, label: "plugins", rank: rankExtra, group: groupOpen}
+	bindTheme  = binding{display: "t", keys: []string{"t"}, label: "theme", rank: rankExtra, group: groupOpen}
+	bindConfig = binding{display: "c", keys: []string{"c"}, label: "configure", rank: rankAction, group: groupAct}
 	// The profiles pane and its actions. `f` rather than `p`, which the
 	// plugins pane already holds — and a profile is a connection, not a
 	// plugin, so overloading one key for both would be a lie about what they
 	// are.
-	bindProfile = binding{display: "f", keys: []string{"f"}, label: "profiles", rank: rankExtra}
-	bindUse     = binding{display: "u", keys: []string{"u"}, label: "use", rank: rankPrimary}
-	bindNew     = binding{display: "n", keys: []string{"n"}, label: "new", rank: rankAction}
-	bindRemove  = binding{display: "d", keys: []string{"d"}, label: "delete", rank: rankAction}
-	bindSecret  = binding{display: "s", keys: []string{"s"}, label: "credential", rank: rankAction}
+	bindProfile = binding{display: "f", keys: []string{"f"}, label: "profiles", rank: rankExtra, group: groupOpen}
+	bindUse     = binding{display: "u", keys: []string{"u"}, label: "use", rank: rankPrimary, group: groupAct}
+	bindNew     = binding{display: "n", keys: []string{"n"}, label: "new", rank: rankAction, group: groupAct}
+	bindRemove  = binding{display: "d", keys: []string{"d"}, label: "delete", rank: rankAction, group: groupAct}
+	bindSecret  = binding{display: "s", keys: []string{"s"}, label: "credential", rank: rankAction, group: groupAct}
 	// The run form's environment picker sits above its first box, and the arrows
 	// belong to the box, so shift+tab is the way up to it.
-	bindEnvironment = binding{display: "⇧tab", keys: []string{"shift+tab"}, label: "environment", rank: rankAction}
+	bindEnvironment = binding{display: "⇧tab", keys: []string{"shift+tab"}, label: "environment", rank: rankAction, group: groupNavigate}
 	// shift+enter accepts whatever is currently bound across every
 	// remaining field, exactly as pressing enter on each in turn would —
 	// the shortcut for a form where the defaults are already fine and the
@@ -143,40 +182,41 @@ var (
 		display: "⇧enter/alt+enter/ctrl+s",
 		keys:    []string{"shift+enter", "alt+enter", "ctrl+s"},
 		label:   "submit", rank: rankExtra,
+		group: groupAct,
 	}
-	bindBrowse = binding{display: "b", keys: []string{"b", ":"}, label: "browse", rank: rankExtra}
+	bindBrowse = binding{display: "b", keys: []string{"b", ":"}, label: "browse", rank: rankExtra, group: groupOpen}
 	// The catalogue's and the search bar's way onto the dashboard: what
 	// `rta dashboard add` does from a shell; on the dashboard itself it
 	// opens the catalogue to pick from. `+` rather than `a`, which the
 	// plugin pane already spends on allow. rankExtra like H and [ ]: the
 	// arrangement keys give way to running things when the bar is short.
-	bindAdd = binding{display: "+", keys: []string{"+"}, label: "add tile", rank: rankExtra}
+	bindAdd = binding{display: "+", keys: []string{"+"}, label: "add tile", rank: rankExtra, group: groupArrange}
 	// The same key inside the open search box, where it adds the highlighted
 	// match and does not open the catalogue: two actions, so two words.
-	bindAddResult = binding{display: "+", keys: []string{"+"}, label: "add as tile", rank: rankExtra}
-	bindSearch    = binding{display: "/", keys: []string{"/"}, label: "search", rank: rankExtra}
-	bindToggle    = binding{display: "space", keys: []string{" ", "space", "x"}, label: "show/hide", rank: rankPrimary}
+	bindAddResult = binding{display: "+", keys: []string{"+"}, label: "add as tile", rank: rankExtra, group: groupArrange}
+	bindSearch    = binding{display: "/", keys: []string{"/"}, label: "search", rank: rankExtra, group: groupOpen}
+	bindToggle    = binding{display: "space", keys: []string{" ", "space", "x"}, label: "show/hide", rank: rankPrimary, group: groupArrange}
 	// bindSort opens the orders a result's table can be read in (sort.go).
-	bindSort = binding{display: "S", keys: []string{"S"}, label: "sort", rank: rankExtra}
-	bindMore = binding{display: "M", keys: []string{"M"}, label: "more rows", rank: rankPrimary}
+	bindSort = binding{display: "S", keys: []string{"S"}, label: "sort", rank: rankExtra, group: groupArrange}
+	bindMore = binding{display: "M", keys: []string{"M"}, label: "more rows", rank: rankPrimary, group: groupAct}
 	// "approve" rather than "trust", because the footer has to say what the
 	// key does and not what the subsystem is called: somebody looking at a
 	// row marked "not run" is deciding whether to allow it, and that is the
 	// word for it.
-	bindTrust = binding{display: "t", keys: []string{"t"}, label: "approve", rank: rankAction}
+	bindTrust = binding{display: "t", keys: []string{"t"}, label: "approve", rank: rankAction, group: groupAct}
 	// "access" and not "grant" or "allow": the command (`rta plugin access add`)
 	// and the row's own warning both say access, and a footer inventing another
 	// word for the thing two other surfaces already name is how somebody comes
 	// to look for a `grant` subcommand that does something else. Allow is the
 	// standing grant to an agent, which is another act.
-	bindAllow = binding{display: "a", keys: []string{"a"}, label: "access", rank: rankAction}
+	bindAllow = binding{display: "a", keys: []string{"a"}, label: "access", rank: rankAction, group: groupAct}
 
 	// z folds the section of the selected tile or header and Z every section, on a
 	// dashboard that has some. Letters rather than enter alone, which opens a
 	// tile, and rank extra like H and V: what the arrangement looks like gives way
 	// to running things when the bar is short.
-	bindFold    = binding{display: "z", keys: []string{"z"}, label: "fold", rank: rankExtra}
-	bindFoldAll = binding{display: "Z", keys: []string{"Z"}, label: "fold all", rank: rankExtra}
+	bindFold    = binding{display: "z", keys: []string{"z"}, label: "fold", rank: rankExtra, group: groupArrange}
+	bindFoldAll = binding{display: "Z", keys: []string{"Z"}, label: "fold all", rank: rankExtra, group: groupArrange}
 
 	// One notation for moving a cursor, everywhere. The dashboard is a grid
 	// and the others are columns, but "the arrow keys move the thing you are
@@ -185,16 +225,19 @@ var (
 		display: "↑↓←→",
 		keys:    []string{"up", "down", "left", "right", "k", "j", "h", "l", "tab", "shift+tab", "home", "end"},
 		label:   "select", rank: rankPrimary,
+		group: groupNavigate,
 	}
 	bindScroll = binding{
 		display: "↑↓",
 		keys:    []string{"up", "down", "k", "j"},
 		label:   "scroll", rank: rankPrimary,
+		group: groupNavigate,
 	}
 	bindColumn = binding{
 		display: "↑↓",
 		keys:    []string{"up", "down", "k", "j"},
 		label:   "select", rank: rankPrimary,
+		group: groupNavigate,
 	}
 	// The catalogue's way through a list that is longer than the screen. The
 	// bubbles list answers to these, vim's page and end keys among them, and rta
@@ -204,11 +247,13 @@ var (
 		display: "pgup/pgdn",
 		keys:    []string{"pgup", "pgdown", "left", "right", "h", "l", "b", "u", "f", "d"},
 		label:   "page", rank: rankExtra,
+		group: groupNavigate,
 	}
 	bindEnds = binding{
 		display: "home/end",
 		keys:    []string{"home", "end", "g", "G"},
 		label:   "first/last", rank: rankExtra,
+		group: groupNavigate,
 	}
 	// The result pane's way through an answer taller than it. The viewport under
 	// it is a pager and answers to a pager's keys (a page on pgup and pgdn, the
@@ -220,6 +265,7 @@ var (
 		display: "pgup/pgdn",
 		keys:    []string{"pgup", "pgdown", "space", " ", "f", "b", "u", "d", "ctrl+u", "ctrl+d"},
 		label:   "page", rank: rankExtra,
+		group: groupNavigate,
 	}
 )
 
@@ -235,6 +281,10 @@ type hintItem struct {
 	display, label string
 	rank           int
 	keys           []string
+	// group is where the `?` overlay lists the entry. Only a hint for a key has
+	// one: the bar's notices (a flash, a form's refusal) carry a style and are
+	// never listed there.
+	group group
 	// typed says the entry teaches typing: every printable key the screen has
 	// not claimed for something else is a letter of a text. No list of keys can
 	// say that, and a test that held a footer to its keys needs to be told.
@@ -251,20 +301,38 @@ type hintItem struct {
 }
 
 func item(b binding) hintItem {
-	return hintItem{display: b.display, label: b.label, rank: b.rank, keys: b.keys}
+	return hintItem{display: b.display, label: b.label, rank: b.rank, keys: b.keys, group: b.group}
 }
 
 // action is a per-capability shortcut — `a add` on the note tile. It outranks
 // everything: it is the one thing on the screen that cannot be guessed from
-// any other screen, so it is the last thing that should be dropped.
+// any other screen, so it is the last thing that should be dropped. It is an
+// act, which is what a declared action is, and a key of this shape that is
+// something else says so (inGroup).
 func action(key, label string) hintItem {
-	return hintItem{display: key, label: label, rank: rankAction, keys: []string{key}}
+	return hintItem{display: key, label: label, rank: rankAction, keys: []string{key}, group: groupAct}
 }
 
 // labelled overrides a binding's word for one screen, for the cases where the
 // same key genuinely does a more specific thing worth naming.
 func labelled(b binding, label string) hintItem {
-	return hintItem{display: b.display, label: label, rank: b.rank, keys: b.keys}
+	return hintItem{display: b.display, label: label, rank: b.rank, keys: b.keys, group: b.group}
+}
+
+// inGroup is the entry listed under another group than the one its binding
+// or its builder gives it: the same key does a different kind of thing on a
+// screen of its own, and the overlay sorts by what it does here.
+func inGroup(g group, it hintItem) hintItem {
+	it.group = g
+	return it
+}
+
+// enterActs is enter where it carries out what the screen has been asking for —
+// a form's next step, a confirmation's run, a picker's choice — and is an act,
+// where bindOpen is the enter that opens something. Both are one key; the
+// overlay sorts by what it does where it is pressed.
+func enterActs(label string) hintItem {
+	return inGroup(groupAct, labelled(bindOpen, label))
 }
 
 // alias records that an entry also answers to extra keys it does not have room
@@ -629,7 +697,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 			back = labelled(bindBack, "clear filter")
 		}
 		return []hintItem{
-			item(bindColumn), item(bindPage), item(bindEnds), labelled(bindOpen, "run"), item(bindAdd),
+			item(bindColumn), item(bindPage), item(bindEnds), enterActs("run"), item(bindAdd),
 			labelled(bindSearch, "filter"), back, item(bindQuit),
 		}
 	case modeForm:
@@ -650,7 +718,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 				fastWord = "next step"
 			}
 		}
-		enter := labelled(bindOpen, m.formEnterWord())
+		enter := enterActs(m.formEnterWord())
 		// Where enter and the fast keys do the same, one entry teaches both
 		// (alias): the last box of a first stage read "enter next ·
 		// ⇧enter/alt+enter/ctrl+s next".
@@ -662,7 +730,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 		var hints []hintItem
 		if m.themePick != nil {
 			return append(fieldHints(m.themePick.form, 1, nil),
-				labelled(bindOpen, "edit"), item(bindFastSubmit), labelled(bindBack, escLabel(m.themePick.form)),
+				enterActs("edit"), item(bindFastSubmit), labelled(bindBack, escLabel(m.themePick.form)),
 			)
 		}
 		if m.themeForm != nil {
@@ -676,7 +744,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 			word = "save"
 		}
 		return append(hints,
-			labelled(bindOpen, word), item(bindFastSubmit), labelled(bindBack, "cancel"),
+			enterActs(word), item(bindFastSubmit), labelled(bindBack, "cancel"),
 		)
 	case modePick:
 		var hints []hintItem
@@ -686,7 +754,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 			verb, esc = m.pick.kind.verb(), escLabel(m.pick.form)
 		}
 		return append(hints,
-			labelled(bindOpen, verb), item(bindFastSubmit), labelled(bindBack, esc),
+			enterActs(verb), item(bindFastSubmit), labelled(bindBack, esc),
 		)
 	case modeRunning:
 		// "stop it" over "cancel": cancel is already this binding's label
@@ -696,7 +764,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 		// that — runningKeys cancels the context and flashes "cancelled".
 		return []hintItem{
 			alias(labelled(bindBack, "stop it"), "q"),
-			action("ctrl+c", "quit"),
+			inGroup(groupNavigate, action("ctrl+c", "quit")),
 		}
 	case modeConfirm:
 		return m.confirmFooterItems()
@@ -711,9 +779,9 @@ func (m Model) screenItems(screen mode) []hintItem {
 // and "esc back" over a box that typed one and cancelled the other.
 func filteringItems() []hintItem {
 	return []hintItem{
-		{display: "↑↓", label: "select", rank: rankPrimary, keys: []string{"up", "down"}},
-		labelled(bindOpen, "apply"), labelled(bindBack, "clear"),
-		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}},
+		{display: "↑↓", label: "select", rank: rankPrimary, keys: []string{"up", "down"}, group: groupNavigate},
+		enterActs("apply"), labelled(bindBack, "clear"),
+		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate},
 	}
 }
 
@@ -753,7 +821,7 @@ func (m Model) footerFor(screen mode) string {
 		}
 		bad := theme.BadText
 		return fitHintBar(m.width, footerMaxLines,
-			hintItem{display: "y", label: label, rank: rankAction, keys: []string{"y"}},
+			hintItem{display: "y", label: label, rank: rankAction, keys: []string{"y"}, group: groupAct},
 			hintItem{display: "✗", label: "any other key cancels", rank: rankAction, style: &bad},
 		)
 	}
