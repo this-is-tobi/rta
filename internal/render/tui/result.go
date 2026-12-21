@@ -443,7 +443,12 @@ func (m Model) resultMeta() string {
 	case view.KeyValue:
 		parts = append(parts, theme.Subtle.Render(format.CountOf(len(v.Pairs), "field")))
 	case view.Chart:
-		parts = append(parts, theme.Subtle.Render(fmt.Sprintf("%d series", len(v.Series))))
+		// A heat chart's series are its rows: what a person counts in a grid.
+		count := fmt.Sprintf("%d series", len(v.Series))
+		if v.Kind == view.ChartHeat {
+			count = format.CountOf(len(v.Series), "row")
+		}
+		parts = append(parts, theme.Subtle.Render(count))
 	case view.Text:
 		if v.Markdown {
 			parts = append(parts, theme.Subtle.Render("markdown"))

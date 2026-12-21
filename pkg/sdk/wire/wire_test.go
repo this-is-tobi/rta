@@ -165,6 +165,19 @@ func TestEveryTunnelOnTheWireHasAMapping(t *testing.T) {
 	}
 }
 
+// A heat chart crosses as the kind the contract names for it, and not as the
+// unspecified one a kind the mapping does not know is sent as.
+func TestAHeatChartCrossesAsTheHeatKind(t *testing.T) {
+	grid := view.Chart{Kind: view.ChartHeat, Labels: []string{"0", "1"}, Series: []view.Series{{Name: "Mon", Points: []float64{1, 2}}}}
+	pb, ok := ViewToProto(grid).GetKind().(*rtav1.View_Chart)
+	if !ok || pb.Chart.GetKind() != rtav1.ChartKind_CHART_KIND_HEAT {
+		t.Fatalf("a heat chart is sent as %v", ViewToProto(grid))
+	}
+	if got := ViewFromProto(ViewToProto(grid)).(view.Chart); got.Kind != view.ChartHeat {
+		t.Errorf("a heat chart came back as kind %q", got.Kind)
+	}
+}
+
 func TestEveryChartAndColumnKindOnTheWireHasAMapping(t *testing.T) {
 	for v, name := range rtav1.ChartKind_name {
 		if rtav1.ChartKind(v) == rtav1.ChartKind_CHART_KIND_UNSPECIFIED {
@@ -237,6 +250,16 @@ func everyViewType() map[string]view.View {
 			Max:      100,
 			Labels:   []string{"Dec 14", "Dec 15", "Dec 16"},
 			Warnings: []view.Error{{Code: "x.partial", Message: "one core did not answer", Hint: "h"}},
+		},
+		// A grid of cells and not a line: the row names, the column labels and the
+		// scale are what a heat chart is drawn from, and each has to cross.
+		"heatmap": view.Chart{
+			Kind:     view.ChartHeat,
+			Series:   []view.Series{{Name: "Mon", Points: []float64{0, 3, 12}}, {Name: "Tue", Points: []float64{48, 0, 1}}},
+			Unit:     "calls",
+			Max:      60,
+			Labels:   []string{"0", "1", "2"},
+			Warnings: []view.Error{{Code: "x.partial", Message: "one day did not answer", Hint: "h"}},
 		},
 		"sections": view.Sections{
 			Items: []view.Section{

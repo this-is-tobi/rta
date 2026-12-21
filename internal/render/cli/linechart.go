@@ -264,6 +264,13 @@ func xAxis(labels []string, points, drawn, axis int, st styles) string {
 			break
 		}
 	}
+	return axisRow(placed, st)
+}
+
+// axisRow is a line of labels, each written where its span says, in the muted
+// style, and nothing where there is none. A line chart's axis and a heat chart's
+// columns choose which labels to write in their own ways, and write them alike.
+func axisRow(placed []axisSpan, st styles) string {
 	if len(placed) == 0 {
 		return ""
 	}

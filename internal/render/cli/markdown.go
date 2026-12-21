@@ -3,6 +3,7 @@ package cli
 import (
 	"charm.land/lipgloss/v2"
 
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
@@ -257,6 +258,10 @@ func markdownChart(b *strings.Builder, c view.Chart) {
 		writeMarkdownGrid(b, []string{"Series", "Value"}, rows)
 		return
 	}
+	if c.Kind == view.ChartHeat {
+		markdownHeat(b, c, unit)
+		return
+	}
 	// A line series is a sequence, and a report wants its shape, not its
 	// every sample: the range it covered and where it ended up. A chart that
 	// names its points says where that was too, the labels of the first and
@@ -292,6 +297,35 @@ func markdownChart(b *strings.Builder, c view.Chart) {
 		}
 		if named {
 			row = append(row, pointLabel(c.Labels, 0), pointLabel(c.Labels, len(s.Points)-1))
+		}
+		rows = append(rows, row)
+	}
+	writeMarkdownGrid(b, header, rows)
+}
+
+// markdownHeat is a heat chart as the grid it is: a row for each series, headed
+// by nothing, and a column for each position, headed by its label or, where it
+// has none, by its number, which is where a reader looks a cell up. Every
+// figure is in it and none is summarised, since a shade is what a report cannot
+// draw and the figures are what it can; a cell the row does not have, or that
+// is not a number, is empty.
+func markdownHeat(b *strings.Builder, c view.Chart, unit func(float64) string) {
+	columns := 0
+	for _, s := range c.Series {
+		columns = max(columns, len(s.Points))
+	}
+	header := make([]string, 1+columns)
+	for i := range columns {
+		header[1+i] = cmp.Or(pointLabel(c.Labels, i), strconv.Itoa(i+1))
+	}
+	rows := make([][]string, 0, len(c.Series))
+	for _, s := range c.Series {
+		row := make([]string, 1+columns)
+		row[0] = axisLabel(s.Name)
+		for i := range columns {
+			if v, ok := heatCell(s, i); ok {
+				row[1+i] = unit(v)
+			}
 		}
 		rows = append(rows, row)
 	}

@@ -251,9 +251,22 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 			}
 		}
 	case view.Chart:
-		if t2.Kind != view.ChartLine && t2.Kind != view.ChartBar {
-			t.Errorf("sdktest: %s: %s has chart kind %q, want %q or %q",
-				RuleViews, c.ID, t2.Kind, view.ChartLine, view.ChartBar)
+		if t2.Kind != view.ChartLine && t2.Kind != view.ChartBar && t2.Kind != view.ChartHeat {
+			t.Errorf("sdktest: %s: %s has chart kind %q, want %q, %q or %q",
+				RuleViews, c.ID, t2.Kind, view.ChartLine, view.ChartBar, view.ChartHeat)
+		}
+		// A heat chart's labels are its columns, and a column is a cell in every
+		// row: a row with more or fewer cells than there are labels is a grid
+		// that does not line up, so it is an error where a label no point has on
+		// a line chart is a note. The renderers draw what is there and never
+		// panic, so without this an author would not hear of it at all.
+		if t2.Kind == view.ChartHeat && len(t2.Labels) > 0 {
+			for i, s := range t2.Series {
+				if len(s.Points) != len(t2.Labels) {
+					t.Errorf("sdktest: %s: %s heat chart row %d (%q) has %d cells for %d column labels; the labels name the columns, so every row needs a cell under each",
+						RuleViews, c.ID, i, s.Name, len(s.Points), len(t2.Labels))
+				}
+			}
 		}
 		// Ignored, so a note and not an error, as a priority on a title is: the
 		// chart still draws. Labels no point has are what labels written for

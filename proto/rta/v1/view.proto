@@ -208,6 +208,9 @@ enum ChartKind {
   CHART_KIND_LINE = 1;
   // Each series is one labelled value.
   CHART_KIND_BAR = 2;
+  // Each series is a row of cells, named by its name, and the chart's labels
+  // name the columns.
+  CHART_KIND_HEAT = 3;
 }
 
 message Series {
