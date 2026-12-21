@@ -356,6 +356,11 @@ type Model struct {
 	goalCol        int  // dashboard column vertical movement aims for
 	refreshPending bool // a mutating action ran: reload the view it came from
 	subjectGone    bool // …and that action destroyed that view's subject
+
+	// heads are the lines of the result on the pane that the pane keeps over
+	// its top while what they head scrolls under them (pinned), found each
+	// time the result is drawn (renderResult).
+	heads []pinned
 }
 
 // Option adjusts a Model at construction. Variadic so that the many call

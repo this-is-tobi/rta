@@ -736,6 +736,9 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "ctrl+c":
 		return m.quit()
 	}
+	if nm, ok := m.turnPane(msg); ok {
+		return nm, nil, true
+	}
 	return m, nil, false
 }
 
