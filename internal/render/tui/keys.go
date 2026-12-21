@@ -785,6 +785,19 @@ func (m Model) footerFor(screen mode) string {
 		}
 		items = append(refusals, items...)
 	}
+	// A row that left on a refresh (leftNotice), said where the flash is and
+	// ranked with it, in the warning colour since it is not an answer to any
+	// key. After the flash, which answers the key just pressed: a write cancelled
+	// at its question says "nothing ran" first, and the row that went on the
+	// reload went by somebody else's hand.
+	if screen == modeResult && m.left.text != "" && m.left.row == m.row && m.walked() {
+		warn := theme.WarnText
+		said := m.left.text
+		if m.width > 0 {
+			said = ansi.Truncate(said, max(m.width-3, 8), "…")
+		}
+		items = append([]hintItem{{display: "⚠", label: said, rank: rankNotice, style: &warn}}, items...)
+	}
 	if m.flash != "" {
 		// Packed with everything else rather than appended after it, which is
 		// the whole fix: it used to be glued on past the width fitHintBar had
