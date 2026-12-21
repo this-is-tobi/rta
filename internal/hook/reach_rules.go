@@ -42,10 +42,9 @@ var programRules = sync.OnceValue(func() map[string]rule {
 
 		// Clusters, infrastructure and clouds: what changes them.
 		"kubectl": kubectl, "oc": kubectl,
-		"helm": verb(Outbound, []string{"--kube-context", "-n", "--namespace", "--kubeconfig"},
-			"push install upgrade uninstall delete rollback"),
+		"helm":      verb(Outbound, helmValued, "push install upgrade uninstall delete rollback"),
 		"terraform": terraform, "tofu": terraform, "terragrunt": terraform,
-		"pulumi": verb(Outbound, []string{"-C", "--cwd", "-s", "--stack"}, "up destroy import"),
+		"pulumi": verb(Outbound, pulumiValued, "up destroy import"),
 		"aws":    aws, "gcloud": gcloud, "az": az, "gsutil": gsutil, "s3cmd": s3cmd, "azcopy": azcopy,
 
 		// Packages, images, releases and deployments: what publishes one.
@@ -534,8 +533,17 @@ func glab(args []string) Reach {
 
 // git sends with push and send-email, brings somebody else's repository in
 // with clone, and prints a credential with credential fill.
+// gitValued are git's own flags that take the word after them, before its
+// command.
+var gitValued = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+
+var (
+	helmValued   = []string{"--kube-context", "-n", "--namespace", "--kubeconfig"}
+	pulumiValued = []string{"-C", "--cwd", "-s", "--stack"}
+)
+
 func git(args []string) Reach {
-	pos := positionals(args, "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
+	pos := positionals(args, gitValued...)
 	if len(pos) == 0 {
 		return 0
 	}
@@ -619,11 +627,18 @@ func kubectl(args []string) Reach {
 
 // terraform changes what it manages with apply and its kin, and terragrunt's
 // run-all runs one of them everywhere.
-func terraform(args []string) Reach {
+// terraformCommand is terraform's command words, and terragrunt's under
+// run-all or run.
+func terraformCommand(args []string) []string {
 	pos := positionals(args)
 	if len(pos) > 0 && (pos[0] == "run-all" || pos[0] == "run") {
 		pos = pos[1:]
 	}
+	return pos
+}
+
+func terraform(args []string) Reach {
+	pos := terraformCommand(args)
 	switch {
 	case len(pos) == 0:
 		return 0
@@ -640,14 +655,16 @@ func cloudActs(word string) bool {
 	return oneOf(v, cloudVerbs)
 }
 
+var awsValued = []string{"--profile", "--region", "--output", "--endpoint-url", "--query", "--color",
+	"--ca-bundle", "--cli-read-timeout", "--cli-connect-timeout",
+	// s3's, which come between its source and its destination as often as
+	// after them.
+	"--exclude", "--include", "--acl", "--storage-class", "--sse", "--sse-kms-key-id", "--content-type",
+	"--cache-control", "--content-disposition", "--content-encoding", "--expires", "--metadata",
+	"--metadata-directive", "--grants", "--source-region", "--page-size", "--expected-size"}
+
 func aws(args []string) Reach {
-	pos := positionals(args, "--profile", "--region", "--output", "--endpoint-url", "--query", "--color",
-		"--ca-bundle", "--cli-read-timeout", "--cli-connect-timeout",
-		// s3's, which come between its source and its destination as often
-		// as after them.
-		"--exclude", "--include", "--acl", "--storage-class", "--sse", "--sse-kms-key-id", "--content-type",
-		"--cache-control", "--content-disposition", "--content-encoding", "--expires", "--metadata",
-		"--metadata-directive", "--grants", "--source-region", "--page-size", "--expected-size")
+	pos := positionals(args, awsValued...)
 	if len(pos) < 2 {
 		return 0
 	}
@@ -691,12 +708,18 @@ func aws(args []string) Reach {
 	return 0
 }
 
-func gcloud(args []string) Reach {
+// gcloudCommand is gcloud's command words, without its release track.
+func gcloudCommand(args []string) []string {
 	pos := positionals(args, "--project", "--account", "--configuration", "--format", "--verbosity",
 		"--impersonate-service-account", "--billing-project", "--region", "--zone", "--flags-file")
 	if len(pos) > 0 && (pos[0] == "alpha" || pos[0] == "beta") {
 		pos = pos[1:]
 	}
+	return pos
+}
+
+func gcloud(args []string) Reach {
+	pos := gcloudCommand(args)
 	if len(pos) == 0 {
 		return 0
 	}
@@ -842,8 +865,10 @@ func gradle(args []string) Reach {
 	return 0
 }
 
+var containersValued = []string{"-H", "--host", "--context", "-c", "--config", "-l", "--log-level"}
+
 func containers(args []string) Reach {
-	pos := positionals(args, "-H", "--host", "--context", "-c", "--config", "-l", "--log-level")
+	pos := positionals(args, containersValued...)
 	switch {
 	case len(pos) == 0:
 		return 0

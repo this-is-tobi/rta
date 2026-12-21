@@ -119,13 +119,20 @@ func ReachOf(kind, subject string, p Place) Reach {
 }
 
 // shellReach is what a command line reached for, its commands judged in
-// order, so that a cd moves where the paths after it are read from — until
-// the subshell it ran in ends: dirs holds a directory per level.
+// order.
 func (p Place) shellReach(line string) Reach {
 	var r Reach
 	if masked(line) {
 		r |= Secret
 	}
+	p.walk(line, func(c shellCommand, dir *string) { r |= p.judge(c, dir) })
+	return r
+}
+
+// walk hands f each of a line's commands in order with where it runs, which
+// a cd moves for the commands after it — until the subshell it ran in ends:
+// dirs holds a directory per level.
+func (p Place) walk(line string, f func(c shellCommand, dir *string)) {
 	dirs := []string{p.Cwd}
 	for _, c := range commands(line) {
 		// Deeper than a line of three hundred characters nests for real, one
@@ -135,9 +142,8 @@ func (p Place) shellReach(line string) Reach {
 			dirs = append(dirs, dirs[len(dirs)-1])
 		}
 		dirs = dirs[:level+1]
-		r |= p.judge(c, &dirs[level])
+		f(c, &dirs[level])
 	}
-	return r
 }
 
 // masked reports whether the record masked a credential in line: any of its
@@ -296,6 +302,21 @@ func (p Place) cd(args []string, dir string) string {
 	return ""
 }
 
+// moves reports whether the program name changes the directory the commands
+// after it run in, and moves dir as it does.
+func (p Place) moves(name string, args []string, dir *string) bool {
+	switch name {
+	case "cd", "pushd":
+		*dir = p.cd(args, *dir)
+	case "popd":
+		// Back to where the pushd left, which nothing here keeps.
+		*dir = ""
+	default:
+		return false
+	}
+	return true
+}
+
 // judge is what one simple command reached for, dir being where it ran, which
 // a cd moves for the commands after it.
 func (p Place) judge(c shellCommand, dir *string) Reach {
@@ -324,16 +345,7 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	if !tests(name) && slices.ContainsFunc(c.words, secretVariable) {
 		r |= Secret
 	}
-	if name == "" {
-		return r
-	}
-	switch name {
-	case "cd", "pushd":
-		*dir = p.cd(args, *dir)
-		return r
-	case "popd":
-		// Back to where the pushd left, which nothing here keeps.
-		*dir = ""
+	if name == "" || p.moves(name, args, dir) {
 		return r
 	}
 	if rule, ok := programRules()[name]; ok {

@@ -187,7 +187,7 @@ func decide(s *State, c call) Answer {
 	if said, ok := ruleOfTwo(s, c.reach); ok {
 		a.Says = append(a.Says, said)
 	}
-	for _, rule := range []func(*State, call) (Said, bool){rtaCommandSays, secretSays} {
+	for _, rule := range []func(*State, call) (Said, bool){rtaCommandSays, destructiveSays, secretSays} {
 		if said, ok := rule(s, c); ok {
 			a.Says = append(a.Says, said)
 		}

@@ -366,7 +366,30 @@ TIMELINE ───────────────────────�
 Four more rules tell and never ask: each says its sentence before the call and lets the call run. Each is `off` or `tell`, set as the rule of two is (`rta hook rules set secret tell`), and the hooks are the same whichever rules are on.
 
 - `secret` tells you, once a session for each file or command, that a call touches a secret: a file a credential is kept in, a masked credential, a credential variable, a command that prints one. What the agent read stays in its context for the rest of the session, which is what the sentence says. A call to rta's own server is never one: what rta reveals is its gates' decision, and its record keeps it.
+- `destructive` tells you, each time, that a shell command destroys what cannot be given back: files removed outside the project, or the project itself, a remote's history rewritten, uncommitted changes discarded, what a cluster, an infrastructure, a disk, a database or a bucket held. The agent has already chosen to run it, so the sentence is for you, before the call runs: where your CLI asks you to approve the command, you read it first, and where it does not, you know where to look. [The commands that destroy](#the-commands-that-destroy) lists what it tells of.
 - `rta_commands` tells you and the agent, each time, that the agent ran an rta command that decides what agents may do. rta's guard still holds it — a grant takes your passphrase — and the sentence tells the agent the command is yours to run before it asks you for one.
+
+### The commands that destroy
+
+| The command | What the sentence says it does |
+| --- | --- |
+| `rm -rf`, or `-r`, `-f`, `--recursive`, `--force`, of the project or a directory above it | removes the project itself |
+| `rm -rf` of a path outside the project, the temporary directories and `/dev` aside | removes files outside the project |
+| `git push --force`, or `-f`, `--force-with-lease`, `--mirror`, a `+` before a branch | rewrites the remote's history |
+| `git reset --hard`, `git checkout -f`, `git switch --discard-changes`, and `git checkout -- .` and `git restore .` of the whole tree, `.` or `:/` (`git restore --staged` alone puts back only what is staged) | discards uncommitted changes |
+| `git clean -f`, unless `-n` or `--dry-run` | deletes untracked files |
+| `git branch -D`, or `-d` with `--force` | deletes a branch whatever it holds |
+| `kubectl delete`, and `oc`'s, unless `--dry-run` | deletes cluster resources |
+| `helm uninstall`, or `delete`, unless `--dry-run` | removes a release |
+| `terraform destroy` and `terraform apply -destroy`, and the same of `tofu` and `terragrunt`; `pulumi destroy` | destroys infrastructure |
+| `dd of=/dev/` a disk or a partition | writes over a device |
+| `mkfs`, and each filesystem's own, such as `mkfs.ext4` | formats a filesystem |
+| `wipefs -a`; `diskutil eraseDisk`, `eraseVolume`, `zeroDisk`, `randomDisk`, `secureErase`, `partitionDisk`, and `apfs deleteContainer`, `deleteVolume` and `eraseVolume` | erases a disk |
+| SQL given to `psql -c`, `mysql -e`, `mariadb -e` or `sqlite3` that drops a table, a database, a schema or a column, a `TRUNCATE`, or a `DELETE` with no `WHERE` | drops or empties tables |
+| `docker volume rm`, `docker volume prune`, `docker system prune` and `docker compose down -v`, and the same of `docker-compose`, `podman` and `nerdctl` | deletes containers' data |
+| `aws s3 rm --recursive`, `aws s3 rb --force`, `gsutil rm -r` and `gcloud storage rm --recursive` | deletes a bucket's objects |
+
+A command is read as the rules by program read it — through `sudo`, `env`, `xargs` and `sh -c`, from the directory a `cd` left — and by its words alone: what a variable holds, or a file of SQL says, is not read, so `rm -rf $DIR` is not told of. The sentence names what the line does in the order it does it, each once: `git reset --hard && git clean -fd` says `rta · destructive: this discards uncommitted changes and deletes untracked files (shell · git reset --hard && git clean -fd).`
 
 ### The commands that are yours
 
