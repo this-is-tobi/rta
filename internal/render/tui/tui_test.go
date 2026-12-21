@@ -167,7 +167,7 @@ func newTestModel(t *testing.T, m tea.Model, opts ...teatest.TestOption) *teates
 func newTest(t *testing.T) *teatest.TestModel {
 	t.Helper()
 	tm := newDashboard(t)
-	tm.Send(tea.KeyPressMsg{Code: ':', Text: ":"})
+	tm.Send(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	return tm
 }
 
@@ -239,9 +239,9 @@ func TestDashboardIsTheLanding(t *testing.T) {
 func TestDashboardBKeyOpensBrowse(t *testing.T) {
 	tm := newDashboard(t)
 	waitFor(t, tm, "dashboard")
-	// From a tile, where the letters are commands; `:` is browse's other key.
+	// From a tile, where the letters are commands.
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyRight})
-	tm.Send(tea.KeyPressMsg{Code: ':', Text: ":"})
+	tm.Send(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	waitFor(t, tm, "capabilities") // browse status bar
 	quit(t, tm)
 }
@@ -640,7 +640,7 @@ func TestPrefillTwoStageForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm := newTestModel(t, New(reg, config.Dashboard{}, nil), teatest.WithInitialTermSize(100, 40))
-	tm.Send(tea.KeyPressMsg{Code: ':', Text: ":"})
+	tm.Send(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	waitFor(t, tm, "rec.edit")
 	// Sorted: demo.boom, demo.hello, demo.needy, rec.edit.
 	for i := 0; i < 3; i++ {

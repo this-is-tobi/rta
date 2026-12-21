@@ -123,7 +123,14 @@ func pageAroundList(t *testing.T, width, height, n int) Model {
 		{Title: "tasks", View: tbl},
 		{Title: "below", View: text("below")},
 	}}
-	return sent(t, m, resultMsg{cap: m.current, view: page})
+	opened := sent(t, m, resultMsg{cap: m.current, view: page})
+	// A page arrives at its top. The render that keeps the cursor's row in
+	// view is what puts the pane on the list: this fixture once had it from
+	// the bar growing a line between the list and the page, which resized the
+	// pane and drew it again, and a bar of the same height on both no longer
+	// does.
+	opened.renderResult()
+	return opened
 }
 
 // A page whose list sits below a pane of text opens on the list's row, at any

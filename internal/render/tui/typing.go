@@ -36,24 +36,11 @@ const maxPastedQuery = 120
 // that no key handler sees, so a paste can never be mistaken for a run of
 // commands. Nothing else on the dashboard takes text, so there is no tile a
 // paste could have been meant for instead.
-//
-// Line breaks and runs of space collapse to one space and anything that does
-// not print is dropped, so a paste cannot put a control sequence in a query
-// that is drawn back on screen.
 func (m Model) pasteIntoSearch(msg tea.PasteMsg) (Model, bool) {
 	if m.mode != modeDashboard || m.help {
 		return m, false
 	}
-	clean := strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) || unicode.IsSpace(r) {
-			return r
-		}
-		return -1
-	}, msg.Content)
-	text := strings.Join(strings.Fields(clean), " ")
-	if r := []rune(text); len(r) > maxPastedQuery {
-		text = string(r[:maxPastedQuery])
-	}
+	text := pastedQuery(msg.Content)
 	if text == "" {
 		return m, true
 	}
@@ -61,4 +48,21 @@ func (m Model) pasteIntoSearch(msg tea.PasteMsg) (Model, bool) {
 	m.query += text
 	m.clampScroll()
 	return m, true
+}
+
+// pastedQuery is a paste as a query takes it: line breaks and runs of space
+// collapse to one space and anything that does not print is dropped, so a paste
+// cannot put a control sequence in a query that is drawn back on screen.
+func pastedQuery(content string) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) || unicode.IsSpace(r) {
+			return r
+		}
+		return -1
+	}, content)
+	text := strings.Join(strings.Fields(clean), " ")
+	if r := []rune(text); len(r) > maxPastedQuery {
+		text = string(r[:maxPastedQuery])
+	}
+	return text
 }

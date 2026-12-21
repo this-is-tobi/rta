@@ -198,8 +198,13 @@ type Model struct {
 	// backQuery and backSel are the search the flow on screen was launched
 	// from, the box esc opens again on the way back (closeToOrigin), with its
 	// match still selected. Empty for a flow the search did not start.
-	backQuery  string
-	backSel    int
+	backQuery string
+	backSel   int
+	// commands is the command list while it is open over the screen. It is
+	// drawn over the mode rather than being one, so the screen under it keeps
+	// every state its entries were read from, and the stamp taken on opening
+	// can be checked against it on enter (commands.go).
+	commands   *commandList
 	mode       mode
 	current    plugin.Capability // capability being viewed/run
 	lastValues map[string]any    // inputs of the last run, reused by re-run
@@ -742,6 +747,21 @@ func (m Model) fitCatalogue() Model {
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// The open list takes the mouse and a paste before the screen under it,
+	// whose clicks open tiles and whose paste starts a search: neither was
+	// aimed at it.
+	if m.commands != nil {
+		switch msg := msg.(type) {
+		case tea.MouseClickMsg:
+			return m.commandsClick(msg)
+		case tea.MouseWheelMsg:
+			return m.commandsWheel(msg)
+		case tea.MouseMsg:
+			return m, nil
+		case tea.PasteMsg:
+			return m.commandsPaste(msg), nil
+		}
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height, m.banner = msg.Width, msg.Height, 0
@@ -1340,6 +1360,10 @@ func (m Model) screen() tea.View {
 	default:
 		v = tea.NewView(m.list.View())
 		v.MouseMode = tea.MouseModeCellMotion
+	}
+	if m.commands != nil {
+		v.SetContent(m.commandsView(v.Content))
+		v.MouseMode = tea.MouseModeCellMotion // an entry can be clicked
 	}
 	if m.dialog != nil {
 		v.SetContent(m.overlayDialog(v.Content))

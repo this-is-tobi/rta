@@ -223,7 +223,7 @@ func TestPressingCThenEnterCopiesTheDefaultChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm := newTestModel(t, New(reg, config.Dashboard{}, nil), teatest.WithInitialTermSize(100, 40))
-	tm.Send(tea.KeyPressMsg{Code: ':', Text: ":"})
+	tm.Send(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	waitFor(t, tm, "gen.password")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	waitFor(t, tm, "first-pw")

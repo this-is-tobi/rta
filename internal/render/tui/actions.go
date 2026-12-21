@@ -89,7 +89,16 @@ type viewToggle struct {
 // whatever words the plugin gave it. The group is derived here, from what the
 // declaration is, and nothing about it is on the wire: a plugin written before
 // groups existed is sorted the same as one written after.
-func (a capAction) hint() hintItem { return action(a.key, a.label) }
+func (a capAction) hint() hintItem { return a.hintAs(a.key, a.label) }
+
+// hintAs is the action under another key and word, the capital that answers it
+// without a form (answers.go), and still the action's: the command list says
+// what it opens, and whether on the row.
+func (a capAction) hintAs(key, label string) hintItem {
+	it := action(key, label)
+	it.target, it.safety, it.onRow = a.cap.ID, a.cap.Safety, a.src == srcRow
+	return it
+}
 
 // hint is a toggle's entry, in the words the view gives it (which say which way it
 // is pointing). It arranges what the view shows, so it is listed with the

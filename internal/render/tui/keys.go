@@ -14,6 +14,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // The app's key vocabulary, declared once.
@@ -48,6 +49,25 @@ type binding struct {
 	rank int
 	// group is where the `?` overlay lists the binding.
 	group group
+	// detail is what the command list says beside a label that names a place
+	// and not what is in it: "profiles" is a pane, and "environments, and which
+	// is on" is why somebody would open it.
+	detail string
+	// words are what else somebody types for the verb in the command list,
+	// matched as a capability's keywords are: "yank" is how a vim hand says copy.
+	words []string
+	// verbs are the acts of a binding whose keys do two different things, each
+	// with its own keys and word. The bar shows `[ ]` as one hint, having no room
+	// for two that answer in the same places; the command list replays one key,
+	// and has to say which way it goes. Aliases of one act (q and ctrl+c) are
+	// not two verbs.
+	verbs []verb
+}
+
+// verb is one of a binding's two acts.
+type verb struct {
+	keys  []string
+	label string
 }
 
 // Ranks, lowest survives longest. They are ordered by what a person cannot do
@@ -109,33 +129,57 @@ var (
 	bindQuit = binding{display: "q", keys: []string{"q", "ctrl+c"}, label: "quit", rank: rankLeave, group: groupNavigate}
 	// Last on the bar, so of the hints that share its rank it is the first
 	// to go when even those do not fit.
-	bindHelp  = binding{display: "?", keys: []string{"?"}, label: "help", rank: rankLeave, group: groupOpen}
-	bindBack  = binding{display: "esc", keys: []string{"esc"}, label: "back", rank: rankLeave, group: groupNavigate}
+	bindHelp = binding{display: "?", keys: []string{"?"}, label: "help", rank: rankLeave, group: groupOpen}
+	bindBack = binding{
+		display: "esc", keys: []string{"esc"}, label: "back", rank: rankLeave, group: groupNavigate,
+		words: []string{"close", "leave"},
+	}
 	bindOpen  = binding{display: "enter", keys: []string{"enter"}, label: "open", rank: rankPrimary, group: groupOpen}
 	bindRerun = binding{display: "r", keys: []string{"r"}, label: "re-run", rank: rankPrimary, group: groupAct}
 	bindEdit  = binding{display: "e", keys: []string{"e"}, label: "edit inputs", rank: rankExtra, group: groupAct}
-	bindCopy  = binding{display: "y", keys: []string{"y"}, label: "copy json", rank: rankExtra, group: groupAct}
-	bindMove  = binding{display: "[ ]", keys: []string{"[", "]", "<", ">"}, label: "move", rank: rankExtra, group: groupArrange}
-	bindHide  = binding{display: "H", keys: []string{"H"}, label: "hide", rank: rankExtra, group: groupArrange}
+	bindCopy  = binding{
+		display: "y", keys: []string{"y"}, label: "copy json", rank: rankExtra, group: groupAct,
+		words: []string{"yank", "clipboard"},
+	}
+	bindMove = binding{
+		display: "[ ]", keys: []string{"[", "]", "<", ">"}, label: "move", rank: rankExtra, group: groupArrange,
+		verbs: []verb{{keys: []string{"[", "<"}, label: "move tile back"}, {keys: []string{"]", ">"}, label: "move tile forward"}},
+	}
+	bindHide = binding{display: "H", keys: []string{"H"}, label: "hide", rank: rankExtra, group: groupArrange}
 	// The dashboard's screens: V walks them forward and v the other way round.
 	// One hint for the pair, as [ ] is for moving a tile either way, since the
 	// two answer in exactly the same situations and a bar that spent two
 	// entries on them would lose both sooner on a narrow terminal.
-	bindView = binding{display: "V/v", keys: []string{"V", "v"}, label: "view", rank: rankExtra, group: groupArrange}
+	bindView = binding{
+		display: "V/v", keys: []string{"V", "v"}, label: "view", rank: rankExtra, group: groupArrange,
+		verbs: []verb{{keys: []string{"V"}, label: "next view"}, {keys: []string{"v"}, label: "previous view"}},
+	}
 	// Unlocks the encrypted store for this session, and locks it again.
-	bindUnlock = binding{display: "U", keys: []string{"U"}, label: "unlock store", rank: rankExtra, group: groupAct}
-	bindPlugin = binding{display: "p", keys: []string{"p"}, label: "plugins", rank: rankExtra, group: groupOpen}
-	bindTheme  = binding{display: "t", keys: []string{"t"}, label: "theme", rank: rankExtra, group: groupOpen}
+	bindUnlock = binding{
+		display: "U", keys: []string{"U"}, label: "unlock store", rank: rankExtra, group: groupAct,
+		detail: "open the encrypted store for this session",
+	}
+	bindPlugin = binding{
+		display: "p", keys: []string{"p"}, label: "plugins", rank: rankExtra, group: groupOpen,
+		detail: "installed, and what they show",
+	}
+	bindTheme = binding{
+		display: "t", keys: []string{"t"}, label: "theme", rank: rankExtra, group: groupOpen,
+		detail: "the colours of the screen",
+	}
 	bindConfig = binding{display: "c", keys: []string{"c"}, label: "configure", rank: rankAction, group: groupAct}
 	// The profiles pane and its actions. `f` rather than `p`, which the
 	// plugins pane already holds — and a profile is a connection, not a
 	// plugin, so overloading one key for both would be a lie about what they
 	// are.
-	bindProfile = binding{display: "f", keys: []string{"f"}, label: "profiles", rank: rankExtra, group: groupOpen}
-	bindUse     = binding{display: "u", keys: []string{"u"}, label: "use", rank: rankPrimary, group: groupAct}
-	bindNew     = binding{display: "n", keys: []string{"n"}, label: "new", rank: rankAction, group: groupAct}
-	bindRemove  = binding{display: "d", keys: []string{"d"}, label: "delete", rank: rankAction, group: groupAct}
-	bindSecret  = binding{display: "s", keys: []string{"s"}, label: "credential", rank: rankAction, group: groupAct}
+	bindProfile = binding{
+		display: "f", keys: []string{"f"}, label: "profiles", rank: rankExtra, group: groupOpen,
+		detail: "environments, and which is on",
+	}
+	bindUse    = binding{display: "u", keys: []string{"u"}, label: "use", rank: rankPrimary, group: groupAct}
+	bindNew    = binding{display: "n", keys: []string{"n"}, label: "new", rank: rankAction, group: groupAct}
+	bindRemove = binding{display: "d", keys: []string{"d"}, label: "delete", rank: rankAction, group: groupAct}
+	bindSecret = binding{display: "s", keys: []string{"s"}, label: "credential", rank: rankAction, group: groupAct}
 	// The run form's environment picker sits above its first box, and the arrows
 	// belong to the box, so shift+tab is the way up to it.
 	bindEnvironment = binding{display: "⇧tab", keys: []string{"shift+tab"}, label: "environment", rank: rankAction, group: groupNavigate}
@@ -191,7 +235,20 @@ var (
 		label:   "submit", rank: rankExtra,
 		group: groupAct,
 	}
-	bindBrowse = binding{display: "b", keys: []string{"b", ":"}, label: "browse", rank: rankExtra, group: groupOpen}
+	bindBrowse = binding{
+		display: "b", keys: []string{"b"}, label: "browse", rank: rankExtra, group: groupOpen,
+		detail: "every capability, by plugin",
+	}
+	// The command list (commands.go): every verb of the screen, the panes and
+	// every capability in one box that typing narrows. ctrl+k is the key
+	// Raycast, Linear and VS Code taught, as a control byte every terminal sends
+	// in raw mode, which is ctrl+s's reasoning above; it costs the boxes their
+	// kill to the end of the line, which boxes this short rarely need. `:` is
+	// the way in wherever letters are commands — where k9s and vim put theirs —
+	// and the only one where a multiplexer or an editor's terminal keeps ctrl+k
+	// for itself. Ranked with the ways out: on a bar that had to drop something,
+	// it is where the dropped keys still are, by name.
+	bindCommands = binding{display: "ctrl+k", keys: []string{"ctrl+k", ":"}, label: "commands", rank: rankLeave, group: groupOpen}
 	// The catalogue's and the search bar's way onto the dashboard: what
 	// `rta dashboard add` does from a shell; on the dashboard itself it
 	// opens the catalogue to pick from. `+` rather than `a`, which the
@@ -201,8 +258,11 @@ var (
 	// The same key inside the open search box, where it adds the highlighted
 	// match and does not open the catalogue: two actions, so two words.
 	bindAddResult = binding{display: "+", keys: []string{"+"}, label: "add as tile", rank: rankExtra, group: groupArrange}
-	bindSearch    = binding{display: "/", keys: []string{"/"}, label: "search", rank: rankExtra, group: groupOpen}
-	bindToggle    = binding{display: "space", keys: []string{" ", "space", "x"}, label: "show/hide", rank: rankPrimary, group: groupArrange}
+	bindSearch    = binding{
+		display: "/", keys: []string{"/"}, label: "search", rank: rankExtra, group: groupOpen,
+		detail: "find a capability by name",
+	}
+	bindToggle = binding{display: "space", keys: []string{" ", "space", "x"}, label: "show/hide", rank: rankPrimary, group: groupArrange}
 	// bindSort opens the orders a result's table can be read in (sort.go).
 	bindSort = binding{display: "S", keys: []string{"S"}, label: "sort", rank: rankExtra, group: groupArrange}
 	// bindWrap lets the values of a result's tables wrap inside their columns
@@ -310,10 +370,22 @@ type hintItem struct {
 	// the bar has, in place of being cut at the width, and is never the entry
 	// dropped to make room.
 	wrap bool
+	// detail, words and verbs are the binding's, for the command list.
+	detail string
+	words  []string
+	verbs  []verb
+	// target is the capability a declared action opens, safety its class and
+	// onRow whether it acts on the row under the cursor: what the command list
+	// says of the entry, and the answer's own key where a call waits.
+	target string
+	safety plugin.Safety
+	onRow  bool
 }
 
 func item(b binding) hintItem {
-	return hintItem{display: b.display, label: b.label, rank: b.rank, keys: b.keys, group: b.group}
+	it := labelled(b, b.label)
+	it.detail = b.detail
+	return it
 }
 
 // action is a per-capability shortcut — `a add` on the note tile. It outranks
@@ -326,9 +398,13 @@ func action(key, label string) hintItem {
 }
 
 // labelled overrides a binding's word for one screen, for the cases where the
-// same key genuinely does a more specific thing worth naming.
+// same key genuinely does a more specific thing worth naming. The binding's
+// detail is about the thing it names in general, and is left with it.
 func labelled(b binding, label string) hintItem {
-	return hintItem{display: b.display, label: label, rank: b.rank, keys: b.keys, group: b.group}
+	return hintItem{
+		display: b.display, label: label, rank: b.rank, keys: b.keys, group: b.group,
+		words: b.words, verbs: b.verbs,
+	}
 }
 
 // inGroup is the entry listed under another group than the one its binding
@@ -451,10 +527,13 @@ func layout(items []hintItem, keep []bool, width, maxLines int, balance bool) (s
 	sep := theme.Subtle.Render(" · ")
 	sepW := lipgloss.Width(sep)
 	// What a sentence leaves the end of its last row free for: the hints that
-	// say how to leave, which are the last of the rest to be dropped.
+	// say how to leave, which are the last of the rest to be dropped. Not the
+	// command list's key ranked beside them, which a refusal outranks: the list
+	// is where whatever the bar dropped is still found, and the refusal is the
+	// answer to the key just pressed, whose remedy is at its end.
 	reserve := 0
 	for i, it := range items {
-		if keep[i] && !it.wrap && it.rank <= rankLeave {
+		if keep[i] && !it.wrap && it.rank <= rankLeave && !slices.Contains(it.keys, bindCommands.keys[0]) {
 			reserve += sepW + lipgloss.Width(it.display+" "+it.label)
 		}
 	}
@@ -653,7 +732,19 @@ func (m Model) footerItems(screen mode) []hintItem {
 	// with: the line above says it, and this is the key that answers. The agent
 	// tile's own `w waiting` already is that, and says it once.
 	if screen == m.mode && m.answersWaiting() && !teachesKey(items, "w") {
-		items = append([]hintItem{action("w", "answer")}, items...)
+		answer := action("w", "answer")
+		answer.target = queueCapability
+		items = append([]hintItem{answer}, items...)
+	}
+	// The list's key at the end the ways out are at, before `?`: both are where
+	// a key the bar had no room for is found, the one by name and the other by
+	// group. `:` is one of its keys only where letters are commands.
+	if m.commandsOffered(screen) {
+		commands := item(bindCommands)
+		if !m.helpOffered(screen) {
+			commands = without(commands, []string{":"})
+		}
+		items = append(items, commands)
 	}
 	// The overlay's key is advertised on exactly the screens that answer it
 	// (help.go), last so the bar drops it first: it is the fallback for a
@@ -976,36 +1067,43 @@ func (m Model) footerFor(screen mode) string {
 		// bar was three lines, and fitHintBar dropped how to leave to get
 		// back to two. Ahead of the hints, the rest of the bar and its "…"
 		// share the second line.
-		mark, style := "✓", theme.GoodText
-		switch m.flash {
-		case m.flashBad:
-			mark, style = "✗", theme.BadText
-		case m.flashGuide:
-			mark, style = "→", theme.Subtle
-		}
-		// Truncated as well as packed. Every other entry is two words and is
-		// never split — "a half-rendered key is worse than a missing one" —
-		// but a confirmation is a sentence, so the one that does not fit has
-		// to give ground rather than run off the edge.
 		//
-		// And cleaned first, as every pane cleans the data it draws. A flash
-		// is often somebody else's words: an error's message, kubectl's
-		// first line of stderr, which can be an API server's own text, the
-		// names a listing found. It was drawn as it came, so an override in
-		// a server's error reordered the footer. Display only, so a
-		// character that reorders text is spelled out rather than dropped.
-		flash := textclean.Terminal(m.flash)
 		// A refusal on a form is the one flash with a remedy at its end, the
 		// connection editor's most of all (`rta plugin install pg installs it`),
 		// and is wrapped like the form's own errors. Any other is a sentence
 		// of confirmation, and is cut.
-		refusal := m.flash == m.flashBad && formScreen(screen)
-		if m.width > 0 && !refusal {
-			flash = ansi.Truncate(flash, max(m.width-3, 8), "…")
-		}
-		items = append([]hintItem{{display: mark, label: flash, rank: rankNotice, style: &style, wrap: refusal}}, items...)
+		items = append([]hintItem{m.flashItem(m.flash == m.flashBad && formScreen(screen))}, items...)
 	}
 	return fitBar(m.width, footerMaxLines, formScreen(screen), items...)
+}
+
+// flashItem is the flash as an entry of a bar, wrapped across the bar's rows
+// when wrap says it is a refusal whose end is its remedy, and cut to one line
+// otherwise.
+func (m Model) flashItem(wrap bool) hintItem {
+	mark, style := "✓", theme.GoodText
+	switch m.flash {
+	case m.flashBad:
+		mark, style = "✗", theme.BadText
+	case m.flashGuide:
+		mark, style = "→", theme.Subtle
+	}
+	// Truncated as well as packed. Every other entry is two words and is never
+	// split — "a half-rendered key is worse than a missing one" — but a
+	// confirmation is a sentence, so the one that does not fit has to give
+	// ground rather than run off the edge.
+	//
+	// And cleaned first, as every pane cleans the data it draws. A flash is
+	// often somebody else's words: an error's message, kubectl's first line of
+	// stderr, which can be an API server's own text, the names a listing found.
+	// It was drawn as it came, so an override in a server's error reordered the
+	// footer. Display only, so a character that reorders text is spelled out
+	// rather than dropped.
+	flash := textclean.Terminal(m.flash)
+	if m.width > 0 && !wrap {
+		flash = ansi.Truncate(flash, max(m.width-3, 8), "…")
+	}
+	return hintItem{display: mark, label: flash, rank: rankNotice, style: &style, wrap: wrap}
 }
 
 // formScreen is whether the screen is a form, whose bar speaks of the boxes and

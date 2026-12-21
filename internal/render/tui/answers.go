@@ -209,7 +209,7 @@ func (m Model) answerKeys(key string, at rowCursor) (tea.Model, tea.Cmd, bool) {
 // to them: beside the key they extend, so the pair reads as one idea.
 func (m Model) answerHints(a capAction) []hintItem {
 	if a.cap.ID == approveCapability && a.key == "a" {
-		return []hintItem{action("A", "approve for a while")}
+		return []hintItem{a.hintAs("A", "approve for a while")}
 	}
 	return nil
 }

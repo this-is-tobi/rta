@@ -32,6 +32,13 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.help {
 		return m.helpKeys(msg)
 	}
+	// The open list holds the keyboard as the overlay does. It is never open
+	// over the gates below it in this order, which is what keeps them gates:
+	// commandsOffered refuses to open it over an armed answer or an armed
+	// delete, so ctrl+k there is any other key.
+	if m.commands != nil {
+		return m.commandKeys(msg)
+	}
 	// Before the pane's own handler, and after the delete gate's claim on
 	// every key: while a removal is armed any key but `y` disarms it, and
 	// `?` is any key. helpOffered is the same predicate the footer asks.
@@ -41,6 +48,11 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if msg.String() == "?" && m.armedDelete == "" && m.helpOffered(m.mode) {
 		m.help, m.helpScroll = true, 0
 		return m, nil, true
+	}
+	// Before the screen's own handler, which in a form or a filter would take
+	// ctrl+k as a box's key: the list is the way to the keys a box hides.
+	if m.opensCommands(msg) {
+		return m.openCommands(m.carriedQuery()), nil, true
 	}
 	if msg.String() == "w" && m.answersWaiting() {
 		return m.openQueue()
@@ -84,7 +96,7 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	switch msg.String() {
 	case "q", "ctrl+c":
 		return m.quit()
-	case "b", ":":
+	case "b":
 		nm, cmd := m.openCatalogue()
 		return nm, cmd, true
 	case "/":
@@ -220,6 +232,16 @@ func (m Model) openProfilesPane() (tea.Model, tea.Cmd) {
 	m.profileSel, m.profileScroll = 0, 0
 	m.mode = modeProfiles
 	return m, nil
+}
+
+// openDashboard is the dashboard from wherever the command list was opened. The
+// way back from the page left is spent, as the queue's key spends it
+// (openQueue): esc from the dashboard goes nowhere, and a trail kept for a page
+// nobody is on would aim the next one's actions with it.
+func (m Model) openDashboard() (tea.Model, tea.Cmd) {
+	m.origin = modeDashboard
+	m.trail, m.backQuery, m.formBehind = nil, "", false
+	return m.backToDashboard()
 }
 
 // tileAction runs the selected tile's action on key: one key opens a sibling

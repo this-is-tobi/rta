@@ -461,7 +461,7 @@ func everyKey() []string {
 	}
 	out = append(out,
 		"[", "]", "<", ">", "/", ":", ".", ",", "-", "=", "?", "!", "@", "#", "$", "%",
-		"up", "down", "left", "right", "enter", "esc", "tab", "home", "end", " ", "ctrl+c",
+		"up", "down", "left", "right", "enter", "esc", "tab", "home", "end", " ", "ctrl+c", "ctrl+k",
 	)
 	return out
 }
@@ -483,7 +483,7 @@ func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
 		bindUnlock, bindPlugin, bindTheme, bindConfig, bindProfile, bindUse, bindNew, bindRemove, bindSecret,
 		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
 		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
-		bindEnds, bindPageView,
+		bindEnds, bindPageView, bindCommands,
 	} {
 		for _, k := range b.keys {
 			keys[k] = true
@@ -531,11 +531,11 @@ func fingerprint(m Model) string {
 	if m.dialog != nil {
 		asked = fmt.Sprintf("%d:%d", m.dialog.id, m.dialog.focus)
 	}
-	return fmt.Sprintf("%v|%d|%d|%d|%d|%d|%d|%q|%v|%v|%v|%v|%d|%q|%d|%q|%v|%v|%q|%v|%s|%d|%v|%d",
+	return fmt.Sprintf("%v|%d|%d|%d|%d|%d|%d|%q|%v|%v|%v|%v|%d|%q|%d|%q|%v|%v|%q|%v|%s|%d|%v|%d|%v",
 		m.mode, m.selected, m.pluginSel, m.pluginScroll, m.profileSel, m.profileScroll,
 		m.row, m.query, m.searchEditing, m.form != nil, m.themeForm != nil,
 		m.pick != nil, len(m.trail), m.flash, m.tickGen, m.armedDelete, m.armed != nil, m.previewing,
-		m.header, m.folds, asked, m.list.Index(), m.list.FilterState(), m.viewport.YOffset())
+		m.header, m.folds, asked, m.list.Index(), m.list.FilterState(), m.viewport.YOffset(), m.commands != nil)
 }
 
 // One idea, one word, one notation — everywhere. Three spellings of "the
@@ -570,7 +570,7 @@ func TestNoTwoBindingsClaimTheSameKeyWithDifferentWords(t *testing.T) {
 		"quit": bindQuit, "back": bindBack, "open": bindOpen, "rerun": bindRerun,
 		"edit": bindEdit, "copy": bindCopy, "move": bindMove, "hide": bindHide,
 		"plugins": bindPlugin, "browse": bindBrowse, "search": bindSearch,
-		"toggle": bindToggle,
+		"toggle": bindToggle, "commands": bindCommands,
 	}
 	owner := map[string]string{}
 	for name, b := range all {
@@ -607,8 +607,8 @@ func TestDeclaredAliasesActuallyDoTheSameThing(t *testing.T) {
 			observe: func(m Model) any { return m.selected },
 		},
 		{
-			name: "open the catalogue", primary: "b", aliases: []string{":"},
-			observe: func(m Model) any { return m.mode },
+			name: "open the command list", primary: "ctrl+k", aliases: []string{":"},
+			observe: func(m Model) any { return m.commands != nil },
 		},
 	}
 	for _, tc := range cases {

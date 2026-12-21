@@ -14,7 +14,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H hide · q quit · ? help · …
+ t theme · [ ] move · q quit · ctrl+k commands · ? help · …
 === automatic 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -31,7 +31,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details
- f profiles · p plugins · t theme · q quit · ? help · …
+ f profiles · q quit · ctrl+k commands · ? help · …
 === automatic 60x20 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -48,7 +48,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H hide · q quit · ? help · …
+ t theme · [ ] move · q quit · ctrl+k commands · ? help · …
 === automatic 60x20 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ─────── 1/5 · ↑↓ pick · enter run · esc clear ─╮
@@ -65,7 +65,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear
- ctrl+c quit
+ ctrl+c quit · ctrl+k commands
 === stated 60x20 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -84,7 +84,7 @@
 │ line                                                     │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H remove · q quit · ? help · …
+ t theme · [ ] move · q quit · ctrl+k commands · ? help · …
 === stated 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -103,7 +103,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details
- f profiles · p plugins · t theme · q quit · ? help · …
+ f profiles · q quit · ctrl+k commands · ? help · …
 === stated 60x20 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -122,7 +122,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H remove · q quit · ? help · …
+ t theme · [ ] move · q quit · ctrl+k commands · ? help · …
 === stated 60x20 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
@@ -139,7 +139,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear
- ctrl+c quit
+ ctrl+c quit · ctrl+k commands
 === spanned 60x20 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -158,7 +158,7 @@
 │ line                                                     │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H remove · q quit · ? help · …
+ t theme · [ ] move · q quit · ctrl+k commands · ? help · …
 === spanned 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -177,7 +177,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details
- f profiles · p plugins · t theme · q quit · ? help · …
+ f profiles · q quit · ctrl+k commands · ? help · …
 === spanned 60x20 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -196,7 +196,7 @@
 │ … enter for details                                      │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H remove · q quit · ? help · …
+ t theme · [ ] move · q quit · ctrl+k commands · ? help · …
 === spanned 60x20 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
@@ -213,7 +213,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear
- ctrl+c quit
+ ctrl+c quit · ctrl+k commands
 === hidden-ordered-added 60x20 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -232,7 +232,7 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H hide · q quit · ? help · …
+ t theme · [ ] move · q quit · ctrl+k commands · ? help · …
 === hidden-ordered-added 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -251,7 +251,7 @@
 │ line                                                     │
 ╰──────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details
- f profiles · p plugins · t theme · q quit · ? help · …
+ f profiles · q quit · ctrl+k commands · ? help · …
 === hidden-ordered-added 60x20 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -272,7 +272,7 @@
 │ … enter for details                                      │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H remove · q quit · ? help · …
+ t theme · [ ] move · q quit · ctrl+k commands · ? help · …
 === hidden-ordered-added 60x20 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
@@ -289,7 +289,7 @@
 │ … enter for details                                      │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear
- ctrl+c quit
+ ctrl+c quit · ctrl+k commands
 === automatic 80x24 initial ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -312,7 +312,7 @@
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H hide · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H hide · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 === automatic 80x24 third-tile-and-a-flash ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -335,7 +335,7 @@
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H hide · V/v view · + add tile · q quit · ? help · …
+ t theme · [ ] move · H hide · V/v view · q quit · ctrl+k commands · ? help · …
 === automatic 80x24 last-tile ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -358,7 +358,7 @@
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H hide · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H hide · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 === automatic 80x24 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ─────────────────────────── 1/5 · ↑↓ pick · enter run · esc clear ─╮
@@ -380,7 +380,7 @@
 │                                     │ │                                      │
 │                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === stated 80x24 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -403,7 +403,7 @@
 │                                     │ │ … enter for details                  │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H remove · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 === stated 80x24 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -426,7 +426,7 @@
 │                                     │ │ … enter for details                  │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H remove · V/v view · + add tile · q quit · ? help · …
+ t theme · [ ] move · H remove · q quit · ctrl+k commands · ? help · …
 === stated 80x24 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -447,7 +447,7 @@
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H remove · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 === stated 80x24 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -471,7 +471,7 @@
 │                                     │ │ line                                 │
 │                                     │ │ … enter for details                  │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === spanned 80x24 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -490,7 +490,7 @@
 │ line                                │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H remove · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 === spanned 80x24 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -509,7 +509,7 @@
 │ line                                │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H remove · V/v view · + add tile · q quit · ? help · …
+ t theme · [ ] move · H remove · q quit · ctrl+k commands · ? help · …
 === spanned 80x24 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -530,7 +530,7 @@
 │ … enter for details                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H remove · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 === spanned 80x24 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -553,7 +553,7 @@
 │ line                                │ │                                      │
 │ … enter for details                 │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === hidden-ordered-added 80x24 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -576,7 +576,7 @@
 │ line                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H hide · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H hide · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 === hidden-ordered-added 80x24 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -599,7 +599,7 @@
 │ line                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins
- t theme · [ ] move · H remove · V/v view · + add tile · q quit · ? help · …
+ t theme · [ ] move · H remove · q quit · ctrl+k commands · ? help · …
 === hidden-ordered-added 80x24 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -622,7 +622,7 @@
 │ … enter for details                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H remove · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 === hidden-ordered-added 80x24 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -646,7 +646,7 @@
 │ line                                                                         │
 │ … enter for details                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === automatic 100x30 initial ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -669,7 +669,7 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === automatic 100x30 third-tile-and-a-flash ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -692,7 +692,7 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H hide · V/v view · + add tile · U unlock store · b browse · / search · q quit · ? help
+ H hide · V/v view · + add tile · U unlock store · b browse · q quit · ctrl+k commands · ? help · …
 === automatic 100x30 last-tile ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -715,7 +715,7 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === automatic 100x30 search-open ===
  rta  dashboard
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -745,7 +745,7 @@
 │                                                                                                  │
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === stated 100x30 initial ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -776,7 +776,7 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === stated 100x30 third-tile-and-a-flash ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -807,7 +807,7 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H remove · V/v view · + add tile · U unlock store · b browse · / search · q quit · ? help
+ H remove · V/v view · + add tile · U unlock store · q quit · ctrl+k commands · ? help · …
 === stated 100x30 last-tile ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -838,7 +838,7 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === stated 100x30 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -867,7 +867,7 @@
 │                                               │ │ line                                           │
 │                                               │ │ … enter for details                            │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === spanned 100x30 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -897,7 +897,7 @@
 │ … enter for details                           │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === spanned 100x30 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -927,7 +927,7 @@
 │ … enter for details                           │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H remove · V/v view · + add tile · U unlock store · b browse · / search · q quit · ? help
+ H remove · V/v view · + add tile · U unlock store · q quit · ctrl+k commands · ? help · …
 === spanned 100x30 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -949,7 +949,7 @@
 │ … enter for details                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === spanned 100x30 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -975,7 +975,7 @@
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === hidden-ordered-added 100x30 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -999,7 +999,7 @@
 │ line                                                                                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 100x30 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1023,7 +1023,7 @@
 │ line                                                                                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H remove · V/v view · + add tile · U unlock store · b browse · / search · q quit · ? help
+ H remove · V/v view · + add tile · U unlock store · q quit · ctrl+k commands · ? help · …
 === hidden-ordered-added 100x30 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1047,7 +1047,7 @@
 │ … enter for details                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 100x30 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -1076,7 +1076,7 @@
 │ line                                                                                             │
 │ line                                                                                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === automatic 132x45 initial ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -1093,7 +1093,7 @@
 │                                                               │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile · U unlock store
- b browse · / search · q quit · ? help
+ b browse · / search · q quit · ctrl+k commands · ? help
 === automatic 132x45 third-tile-and-a-flash ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -1110,7 +1110,7 @@
 │                                                               │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile
- U unlock store · b browse · / search · q quit · ? help
+ U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === automatic 132x45 last-tile ===
  rta  dashboard
  ⌕ 5 plugins · 5 capabilities — press / to search
@@ -1127,7 +1127,7 @@
 │                                                               │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile · U unlock store
- b browse · / search · q quit · ? help
+ b browse · / search · q quit · ctrl+k commands · ? help
 === automatic 132x45 search-open ===
  rta  dashboard
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -1154,7 +1154,7 @@
 │                                                               │ │                                                                │
 │                                                               │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === stated 132x45 initial ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1199,7 +1199,7 @@
 │ line                                                          │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store
- b browse · / search · q quit · ? help
+ b browse · / search · q quit · ctrl+k commands · ? help
 === stated 132x45 third-tile-and-a-flash ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1244,7 +1244,7 @@
 │ line                                                          │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === stated 132x45 last-tile ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1289,7 +1289,7 @@
 │ line                                                          │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store
- b browse · / search · q quit · ? help
+ b browse · / search · q quit · ctrl+k commands · ? help
 === stated 132x45 search-open ===
  rta  dashboard
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -1335,7 +1335,7 @@
 │ line                                                          │ │                                                                │
 │ … enter for details                                           │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === spanned 132x45 initial ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1371,7 +1371,7 @@
 │                                                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store
- b browse · / search · q quit · ? help
+ b browse · / search · q quit · ctrl+k commands · ? help
 === spanned 132x45 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1407,7 +1407,7 @@
 │                                                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === spanned 132x45 last-tile ===
  rta  dashboard  ↑ more
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1448,7 +1448,7 @@
 │ … enter for details                                                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store
- b browse · / search · q quit · ? help
+ b browse · / search · q quit · ctrl+k commands · ? help
 === spanned 132x45 search-open ===
  rta  dashboard  ↓ more
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -1494,7 +1494,7 @@
 │                                                                                                                                  │
 │                                                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === hidden-ordered-added 132x45 initial ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1540,7 +1540,7 @@
 │ … enter for details                                                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile · U unlock store
- b browse · / search · q quit · ? help
+ b browse · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 132x45 third-tile-and-a-flash ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1586,7 +1586,7 @@
 │ … enter for details                                                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
- + add tile · U unlock store · b browse · / search · q quit · ? help
+ + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 132x45 last-tile ===
  rta  dashboard
  ⌕ 3 plugins · 3 capabilities — press / to search
@@ -1632,7 +1632,7 @@
 │ … enter for details                                                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store
- b browse · / search · q quit · ? help
+ b browse · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 132x45 search-open ===
  rta  dashboard
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
@@ -1678,4 +1678,4 @@
 │ line                                                                                                                             │
 │ … enter for details                                                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit
+ ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands

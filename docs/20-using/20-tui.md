@@ -36,7 +36,7 @@ A search line across the top, and one tile per plugin that has something to show
 │ target=<capability> ttl=15m         │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
- H hide · V/v view · + add tile · U unlock store · q quit · ? help · …
+ H hide · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
 ```
 
 The first tile holds the selection when the TUI opens, not the search line, which a selection would draw with the prompt glyph of a box that takes typing. Every key below is a command from there, as it is from any tile and from the line.
@@ -60,7 +60,8 @@ The first tile holds the selection when the TUI opens, not the search line, whic
 | `p` | Plugin inventory — where a hidden automatic tile comes back |
 | `t` | Theme — a choice of whose palette (yours, or one profile's; the environment that is on is already chosen), then one box per colour with the palette it produces drawn above, and in yours a last box for `status`, how much of the green, amber and red that grades is drawn |
 | `f` | Profiles — your configured environments, which one is on |
-| `b` or `:` | Browse the whole catalogue |
+| `b` | Browse the whole catalogue |
+| `ctrl+k` or `:` | The [command list](#the-command-list): every key the screen answers, the panes and every capability, in one box that typing narrows |
 | `w` | The queue of calls parked for you, while one waits |
 | `c` | Copy the selected tile's value, on a tile that offers one |
 | `r` | Ask a tile that has stopped on a refused credential again, or run one that was left for its first pace (`not run yet`) — offered only on those |
@@ -112,6 +113,39 @@ What a key did is said in the footer, beside the keys: a green `✓` for somethi
 **The colours follow the environment that is on.** A profile can have a colour and a `theme:` of its own ([a palette per environment](./25-dashboard-and-theme.md#a-palette-per-environment)), and the TUI draws in them: `u` on the profiles pane repaints everything, a result on screen included, and `rta use` from another terminal, a deadline lapsing and an edit of the profile in force reach it on the next refresh. Switching off puts your own colours back.
 
 The config file the dashboard and the colours are stated in is [Your config file](./22-your-config-file.md), and stating the whole dashboard there, with the colours it draws in, is on [Dashboard and theme](./25-dashboard-and-theme.md).
+
+## The command list
+
+`ctrl+k` opens one box over the screen holding everything you can do from it: what the row or the tile under the cursor can do, what the screen's own keys do, the panes — profiles, plugins, the theme, the catalogue, the store's lock and the dashboard itself — and every capability. `:` opens it too wherever letters are commands, and it is the way in where a terminal keeps `ctrl+k` for itself: a tmux binding on `C-k`, which vim-tmux-navigator installs, or VS Code's integrated terminal, whose own chords start on it. In a box `:` is a letter of what you type, and `ctrl+k` no longer deletes to the end of the line there; `ctrl+u` and `ctrl+w` still delete backwards.
+
+```
+╭─ commands ─────────────────── row 3 · notifications-dispatcher · 1 of 6 ─╮
+│ › roll▏                                                                  │
+│                                                                          │
+│ ▸ roll back ⚠             → relay.deploy.rollback, th…      x  row       │
+│   relay.deploy.rollback ⚠ Put the previous release of…         catalogue │
+│   relay.rollout.pause ✎   Hold a rollout at the step …         catalogue │
+│   relay.rollout.status    Where a rollout is, step by…         catalogue │
+│   pause ✎                 → relay.rollout.pause, this…      p  row       │
+│   status                  → relay.rollout.status, thi…      s  row       │
+╰──────────────────────────────────────────────────────────────────────────╯
+```
+
+Typing narrows it by words, the rule the search uses, so `roll` finds a capability with a segment that starts with it, and a query of four letters or more that finds nothing is answered with what it most likely misspells, under a line that says so. Each entry shows the key that does the same from the screen, so the list teaches the screen rather than standing in for it, and typing a key's own character puts its entry first: `ctrl+k`, `x`, `enter` is `x`. A pane's key drawn muted is the dashboard's, where it works. A call typed the way the search's hints write one, `note.add title=standup`, finds the capability and opens its form with those boxes filled, and a secret is never taken from the line.
+
+`enter` runs the highlighted entry exactly as its key would, through the same form, confirmation, armed answer and guard. Nothing runs on opening the list, on a click, which only moves the highlight, or on the wheel, and a click outside the box closes it. A capability picked from the list opens fresh, with every input, wherever the page under the list was aimed, and `esc` from it goes to the dashboard, or to the catalogue when the list was opened there. The list is what the screen was when it opened: if the screen changed under it — a refresh took the row away, the selection moved, a plugin's digest changed — `enter` runs nothing and says `the screen changed under the list — nothing ran`.
+
+Over a form, the theme editor, a picker or a confirmation it holds that screen's own keys, the ones the bar has no room for included, so leaving still goes through `esc` and its question. It is not offered over a question, an armed answer or an armed delete, or while a call runs, where any other key cancels or waits and `ctrl+k` is one of them.
+
+| Key | What it does |
+| --- | --- |
+| typing | Narrows the list; a paste goes onto the query as one line |
+| `↑` `↓`, `ctrl+p` `ctrl+n`, `tab` `shift+tab` | Move the highlight |
+| `pgup` `pgdn`, `home` `end` | A page, the first entry or the last |
+| `enter` | Run the highlighted entry |
+| `esc` or `ctrl+k` | Close it and run nothing — `backspace` on an empty query does the same |
+| `ctrl+w`, `ctrl+u` | Delete a word, clear the query |
+| `ctrl+c` | Quit, asking first over a form with something typed in it |
 
 ## Asking first
 
@@ -247,6 +281,7 @@ A destructive capability never runs from its form. What opens instead is its own
 | `home` or `end` | The top of the answer and the bottom — on a list, the first row and the last, with the cursor |
 | `esc` | Stop a run that is still going; on a result, go back |
 | `q` or `ctrl+c` | Quit |
+| `ctrl+k` or `:` | The [command list](#the-command-list): every key this result answers, the row's actions with the row they act on, the panes and every capability |
 | `?` | Every key the screen answers, in its groups and scrolling where the terminal is short — on any screen where a key is a command rather than text |
 
 An answer taller than the pane says how far down it is in the top border, beside the time: `0%` at the top, `100%` at the bottom, and nothing at all when it fits. The footer teaches `pgup/pgdn page` only then, and `?` lists the rest.
