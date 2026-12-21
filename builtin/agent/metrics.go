@@ -1,8 +1,13 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"math"
+	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -10,6 +15,10 @@ import (
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/internal/usage"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -28,6 +37,22 @@ import (
 // ledger is the only state — so a number here is a number somebody could
 // recompute from the record, which is the property that makes a security
 // metric worth alerting on.
+//
+// **The last five families, the rta_cli_ ones, are the exception to "from
+// the record", and they are not the record's kind of number.** They count
+// what the AI CLIs spent and how much of their plans is used, and those
+// figures are not in the sealed record: the hooks see a turn start and end
+// but never what a model call cost, so they are read from the CLIs' own
+// history files through the token tally (internal/usage). Nothing there is
+// sealed — a person can delete a transcript, and the CLIs prune their own —
+// so an alert on one is an alert on what this machine's CLIs wrote, and the
+// HELP of each says so. What they keep of the rule is the part that makes it
+// worth keeping: each is derived and recomputable, from files that are still
+// there or from the totals rta kept of them, and a scrape keeps nothing of
+// its own beyond what the usage page keeps when it is opened (the tally).
+// `mcp serve --observe` exposes them only where those files exist: a pod has
+// no CLI history, so there these families are declared and empty, and nothing
+// is read from a home that holds nothing.
 
 // runMetrics renders the exposition format.
 //
@@ -141,7 +166,232 @@ func Exposition(artifact func(string) (string, bool)) (string, error) {
 		"How many files the record is spread over.",
 		[]sample{{value: float64(rep.Files)}})
 
+	cliMetrics(&b, time.Now())
+
 	return b.String(), nil
+}
+
+// A scrape reads the CLIs' history under a budget of its own, not the page's.
+//
+// The usage page waits up to 20 seconds the first time it counts a year of
+// transcripts, because a person opened it and is looking at it; the TUI reads
+// for a second at a time because it redraws every few seconds. A scrape is
+// neither: Prometheus gives it a scrape_timeout of ten seconds by default, in
+// which the record is counted and verified before this runs, and a scrape
+// that times out is a gap in every family, the record's included. Three
+// seconds leaves that room, and a first reading that does not finish in it is
+// not lost: files are read newest first and the cursor of each is kept, so
+// the next scrape carries on, and the counters rise as the history is counted
+// (a counter that is still being counted is what a counter that has not seen
+// a month yet looks like).
+//
+// A complete catch-up stands for the next ones in this process for half a
+// minute, which is longer than the shortest interval anybody scrapes at, so
+// that a scrape every 15 seconds lists the history's files every other time
+// and not each time. What the CLIs spent in those 30 seconds is in the
+// totals at the scrape after.
+const (
+	scrapeBudget = 3 * time.Second
+	scrapeEvery  = 30 * time.Second
+)
+
+// cliMetrics writes the rta_cli_ families: what the AI CLIs spent, and how
+// much of their plans is used.
+//
+// **A catch-up that fails leaves the families empty and never fails the
+// scrape.** The record's families are the ones an alert exists for; a home
+// rta cannot list, or a tally it cannot lock (a read-only data directory in
+// a pod), is a reason for these to be empty and for the usage page to say
+// why, and it is no reason for the file to be refused.
+func cliMetrics(b *strings.Builder, now time.Time) {
+	fig, _ := catchUp(now, scrapeBudget, scrapeEvery)
+
+	// Whether a CLI is on PATH changes nothing here: a CLI with no figures
+	// is a note, and notes are the page's.
+	env := hook.HostEnv()
+	env.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	planned, _ := planWindows(paths.Data(), env, now)
+	var spent []usage.Row
+	if fig.tally != nil {
+		planned = withTallyRows(planned, fig, fig.tally.Rows(time.Time{}), "", env, now)
+		spent = countedRows(fig.tally)
+	}
+	used, resets, observed := planSamples(planned)
+
+	metric(b, "rta_cli_tokens_total", "counter",
+		"Tokens the AI CLIs spent, by CLI, model, provider and kind of token (reasoning is a part of output), "+
+			"as the CLIs' own history files recorded it on this machine, not sealed.",
+		tokenSamples(spent))
+	metric(b, "rta_cli_cost_dollars_total", "counter",
+		"What the tokens above cost at API list price, rta's dated table or hooks.prices, for the calls that have a price, "+
+			"as the CLIs' own history files recorded it on this machine, not sealed. An estimate, not a bill.",
+		costSamples(spent, fig.prices))
+	metric(b, "rta_cli_plan_used_ratio", "gauge",
+		"Share of an AI CLI's plan window used, 0 to 1, as the CLIs' own history files recorded it on this machine, "+
+			"not sealed (Claude Code's and Antigravity's reach rta through its status line). "+
+			"Absent for a window that has reset since its figure was seen.",
+		used)
+	metric(b, "rta_cli_plan_resets_timestamp_seconds", "gauge",
+		"When an AI CLI's plan window resets, in Unix seconds, as the CLIs' own history files recorded it on this machine, not sealed.",
+		resets)
+	metric(b, "rta_cli_plan_observed_timestamp_seconds", "gauge",
+		"When rta last saw the figure of an AI CLI's plan window, in Unix seconds, "+
+			"as the CLIs' own history files recorded it on this machine, not sealed.",
+		observed)
+}
+
+// countedRows is every row the counters sum: the hours the tally holds and
+// the days it let go of (Gone), so that a sum never falls for the tally's
+// keeping less.
+func countedRows(t *usage.Tally) []usage.Row {
+	return append(t.Gone(), t.Rows(time.Time{})...)
+}
+
+// tokenSamples is the tokens every CLI, model and provider spent, a series
+// for each kind of token.
+//
+// **Project, tier and session are summed away.** They are what the usage page
+// splits by, and as labels they would make a series for every working
+// directory and every session id: the cardinality a metrics store charges
+// for, and none a dashboard of what a person spent asks for. All five kinds
+// are written for each key that holds a token, zeros included, so that a kind
+// first used later is a series that rose from zero and not one that appeared
+// already counted, which a rate() would not see.
+//
+// Rows that hold no tokens (Copilot's credit rows, which carry credits and
+// no model) are the plans' and make no series.
+//
+// **The sums are over every day the tally ever counted (countedRows), not
+// only the hours it keeps.** It lets the hours older than hooks.usage_keep
+// go, and a sum of what is left would fall each hour it does, which
+// Prometheus reads as a restart and a rate() as the whole sum spent again;
+// the days it let go of are kept as a total a day for these sums. A sum can
+// still fall, rarely: a history file written again from the start, or found
+// at its path on another device or inode (a home restored from a backup or
+// moved to another disk), has its hours dropped and read again, and until
+// that reading is done the sum is lower, which is the counter reset it looks
+// like.
+func tokenSamples(rows []usage.Row) []sample {
+	type key struct{ cli, model, provider string }
+	sums := map[key]usage.Counts{}
+	for _, r := range rows {
+		if r.Tokens() == 0 {
+			continue
+		}
+		k := key{r.CLI, r.Model, r.Provider}
+		sum := sums[k]
+		sum.Add(r.Counts)
+		sums[k] = sum
+	}
+	keys := slices.SortedFunc(maps.Keys(sums), func(a, b key) int {
+		return cmp.Or(cmp.Compare(a.cli, b.cli), cmp.Compare(a.model, b.model), cmp.Compare(a.provider, b.provider))
+	})
+	var out []sample
+	for _, k := range keys {
+		c := sums[k]
+		for _, kind := range []struct {
+			name string
+			n    int64
+		}{
+			{"input", c.Input}, {"cache_write_5m", c.Write5m}, {"cache_write_1h", c.Write1h},
+			{"cache_read", c.Read}, {"output", c.Output},
+		} {
+			out = append(out, sample{
+				labels: []label{{"cli", k.cli}, {"model", k.model}, {"provider", k.provider}, {"kind", kind.name}},
+				value:  float64(kind.n),
+			})
+		}
+	}
+	return out
+}
+
+// costSamples is what the calls that have a price cost, by CLI and model,
+// priced row by row as the usage page prices them: a call's price depends on
+// its hour, its tier and whether it went on the person's own key, none of
+// which is a label here.
+//
+// A call with no price (a model not in the table, an own-key call with no
+// hooks.prices entry) is left out of the dollars and stays in the tokens:
+// counting it as free would read as a saving, and the page says the same.
+// The figure is as rta's table and hooks.prices make it now, so a table that
+// moves, or a price a person adds, moves the whole history's sum with it, and
+// Prometheus reads the step as the counter reset it is.
+//
+// A sum is rounded to the micro-dollar: thousands of hourly products added
+// as floats end in digits no price has (0.1 written as 0.09999999999999999),
+// and the step is far below the smallest rate in the table. Rounding never
+// makes a larger sum smaller, so the counter stays a counter.
+func costSamples(rows []usage.Row, prices usage.Prices) []sample {
+	type key struct{ cli, model string }
+	sums := map[key]float64{}
+	for _, r := range rows {
+		if !holdsSpend(r.Counts) {
+			continue
+		}
+		if usd, _, priced := prices.Cost(r.Key, r.Hour, r.Counts); priced {
+			sums[key{r.CLI, r.Model}] += usd
+		}
+	}
+	keys := slices.SortedFunc(maps.Keys(sums), func(a, b key) int {
+		return cmp.Or(cmp.Compare(a.cli, b.cli), cmp.Compare(a.model, b.model))
+	})
+	out := make([]sample, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, sample{labels: []label{{"cli", k.cli}, {"model", k.model}}, value: math.Round(sums[k]*1e6) / 1e6})
+	}
+	return out
+}
+
+// planSamples is the three gauges of each plan window the usage page lists.
+//
+// A window is one series by CLI and window. Two Claude Code accounts keep
+// two plans, and two series by one name in a file make it unparseable, so
+// the account rta reads for the CLI, which planWindows lists first, is the
+// one that is shown.
+//
+// **The used share is left out of a window that has reset since its figure
+// was seen.** What is used of it now is not known, and an alert on 0.95
+// would go on firing on a figure from before the reset until the CLI is next
+// used. When it resets and when it was seen stand either way, so that a
+// dashboard can say how old a figure is. A window with no share to draw
+// ("12 left", Copilot's credits with no allowance stated) has no used
+// share and the two timestamps it has. Copilot's can pass 1: credits used
+// beyond the allowance a person stated.
+func planSamples(rows []planRow) (used, resets, observed []sample) {
+	shown := map[[2]string]bool{}
+	for _, r := range rows {
+		if r.Note != "" {
+			continue
+		}
+		labels := []label{{"cli", cliKey(r.CLI)}, {"window", r.Window}}
+		id := [2]string{labels[0].value, r.Window}
+		if shown[id] {
+			continue
+		}
+		shown[id] = true
+		if r.Used != nil && r.State == plans.StateCurrent {
+			used = append(used, sample{labels: labels, value: *r.Used / 100})
+		}
+		if !r.Resets.IsZero() {
+			resets = append(resets, sample{labels: labels, value: float64(r.Resets.Unix())})
+		}
+		if !r.Seen.IsZero() {
+			observed = append(observed, sample{labels: labels, value: float64(r.Seen.Unix())})
+		}
+	}
+	return used, resets, observed
+}
+
+// cliKey is a CLI as the tally and the record name it ("claude"), from the
+// name a plan row shows ("Claude Code (~/.claude-work)").
+func cliKey(shown string) string {
+	base, _, _ := strings.Cut(shown, " (")
+	for _, c := range hook.CLIs() {
+		if c.Label == base {
+			return c.Name
+		}
+	}
+	return base
 }
 
 // sample is one series: its labels and its value.

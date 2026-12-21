@@ -67,6 +67,15 @@ type spendFigures struct {
 // for the dashboard's second. The error is the catch-up's; the figures hold
 // what it got.
 func tallyFor(req plugin.Request, now time.Time, wait time.Duration) (spendFigures, error) {
+	if req.Surface() == plugin.SurfaceTUI {
+		return catchUp(now, liveBudget, liveEvery)
+	}
+	return catchUp(now, wait, 0)
+}
+
+// catchUp catches the tally up for budget at most, with rta's configuration
+// and the CLIs' homes as this machine has them; every is usage.Options'.
+func catchUp(now time.Time, budget, every time.Duration) (spendFigures, error) {
 	keep := activity.DefaultRetention().Keep
 	var h config.Hooks
 	if cfg, err := config.Load(); err == nil {
@@ -81,10 +90,7 @@ func tallyFor(req plugin.Request, now time.Time, wait time.Duration) (spendFigur
 		}
 		return ""
 	}
-	o := usage.Options{Budget: wait, Keep: keep, UsageKeep: usageKeep, Now: now}
-	if req.Surface() == plugin.SurfaceTUI {
-		o.Budget, o.Every = liveBudget, liveEvery
-	}
+	o := usage.Options{Budget: budget, Every: every, Keep: keep, UsageKeep: usageKeep, Now: now}
 	t, p, err := usage.CatchUp(paths.Data(),
 		usage.Roots{Claude: home("claude"), Codex: home("codex"), Copilot: home("copilot")}, o)
 	return spendFigures{tally: t, progress: p, prices: usage.NewPrices(over), allowance: allowance}, err
@@ -109,7 +115,7 @@ func spendRows(rows []usage.Row, prices usage.Prices, group func(usage.Key) usag
 	at := map[usage.Key]int{}
 	var out []spendRow
 	for _, r := range rows {
-		if r.Tokens() == 0 && r.Searches == 0 && r.OwnUSD <= 0 {
+		if !holdsSpend(r.Counts) {
 			continue
 		}
 		k := group(r.Key)
@@ -140,6 +146,12 @@ func spendRows(rows []usage.Row, prices usage.Prices, group func(usage.Key) usag
 		)
 	})
 	return out
+}
+
+// holdsSpend says c is something to price: tokens, searches or a figure of
+// the CLI's own. Copilot's credit rows hold none, and are the plans'.
+func holdsSpend(c usage.Counts) bool {
+	return c.Tokens() > 0 || c.Searches > 0 || c.OwnUSD > 0
 }
 
 func (s spendRow) cost() float64 {
@@ -372,7 +384,7 @@ func byDaySection(fig spendFigures, rows []usage.Row, since, now time.Time, zone
 	}
 	spent := map[string][]float64{}
 	for _, r := range rows {
-		if r.Tokens() == 0 && r.Searches == 0 && r.OwnUSD <= 0 {
+		if !holdsSpend(r.Counts) {
 			continue
 		}
 		i, ok := index[day(r.Hour)]
@@ -501,6 +513,23 @@ func refusalRows(refusals []usage.Refusal, snaps []plans.Snapshot, root, label s
 			Source: "history: a limit refused a request at " + when(r.At, now)})
 	}
 	return out
+}
+
+// planCallSince says a call went through on Copilot's plan after its quota
+// refused one: credits bought since, or an allowance raised, end the refusal
+// before the month does. The tally counts by the hour, so only a call in a
+// later hour than the refusal's says so.
+//
+// Claude Code's refusals are not ended this way: extra usage lets calls
+// through a window that is still used up, and the window says so until it
+// resets or a status line hands over a newer figure.
+func planCallSince(t *usage.Tally, r usage.Refusal) bool {
+	if r.CLI != "copilot" {
+		return false
+	}
+	return slices.ContainsFunc(t.Rows(r.At.Truncate(time.Hour).Add(time.Hour)), func(row usage.Row) bool {
+		return row.CLI == r.CLI && row.Provider == usage.ProviderPlan && row.Calls > 0
+	})
 }
 
 // refusedWindow names a refused window as the status line's figures do, so

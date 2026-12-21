@@ -202,21 +202,14 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 		if since.Before(from) {
 			from = since
 		}
-		all := slices.DeleteFunc(fig.tally.Rows(from), func(r usage.Row) bool { return !filter.keeps(r.Key) })
-		if only.Name == "" || only.Name == "copilot" {
-			if credits, ok := creditsRow(all, fig.allowance, now); ok {
-				rows = mergeRows(rows, []planRow{credits})
-			}
-		}
-		snaps, _ := plans.Load(paths.Data()) // planWindows said if they could not be read
-		for _, c := range hook.CLIs() {
-			if only.Name != "" && c.Name != only.Name {
-				continue
-			}
-			refused := slices.DeleteFunc(slices.Clone(fig.tally.Refusals), func(r usage.Refusal) bool { return r.CLI != c.Name })
-			rows = mergeRows(rows, refusalRows(refused, snaps, c.HomeIn(env), c.Label, now))
-		}
-		spent = slices.DeleteFunc(all, func(r usage.Row) bool { return r.Hour.Add(time.Hour).Before(since) })
+		all := fig.tally.Rows(from)
+		// A plan is the account's, not a project's: the credits are counted
+		// before --project narrows the rows, or one project's share would
+		// read as the room left.
+		rows = withTallyRows(rows, fig, all, only.Name, env, now)
+		spent = slices.DeleteFunc(all, func(r usage.Row) bool {
+			return !filter.keeps(r.Key) || r.Hour.Add(time.Hour).Before(since)
+		})
 	}
 	if only.Name != "" {
 		rows = slices.DeleteFunc(rows, func(r planRow) bool { return cliOrder(r.CLI) != cliOrder(only.Label) })
@@ -267,6 +260,29 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 		page.Items = append(page.Items, view.Section{ID: "without", Title: "Without figures", View: without})
 	}
 	return page, nil
+}
+
+// withTallyRows lays over rows what only the tally knows of a plan: Copilot's
+// credits this month, from spent, and the limits that refused a request since
+// a status line's last figures. only is the one CLI whose rows are wanted, ""
+// for all of them.
+func withTallyRows(rows []planRow, fig spendFigures, spent []usage.Row, only string, env hook.Env, now time.Time) []planRow {
+	if only == "" || only == "copilot" {
+		if credits, ok := creditsRow(spent, fig.allowance, now); ok {
+			rows = mergeRows(rows, []planRow{credits})
+		}
+	}
+	snaps, _ := plans.Load(paths.Data()) // planWindows said if they could not be read
+	for _, c := range hook.CLIs() {
+		if only != "" && c.Name != only {
+			continue
+		}
+		refused := slices.DeleteFunc(slices.Clone(fig.tally.Refusals), func(r usage.Refusal) bool {
+			return r.CLI != c.Name || planCallSince(fig.tally, r)
+		})
+		rows = mergeRows(rows, refusalRows(refused, snaps, c.HomeIn(env), c.Label, now))
+	}
+	return rows
 }
 
 // plansRow is the overview's row on the AI CLIs' plans: each CLI's window
