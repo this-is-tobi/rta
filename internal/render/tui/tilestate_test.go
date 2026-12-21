@@ -58,7 +58,7 @@ func TestAKeyValueTileThatSaysItsBackendIsDownGradesBad(t *testing.T) {
 		"unreadable":    {[]view.Pair{{Key: "state", Value: "unreadable — profile prod refused"}}, gradeWarn},
 		"a sealed name": {[]view.Pair{{Key: "engine", Value: "sealed-secrets — controller"}}, gradeNone},
 	} {
-		if got := viewGrade(view.KeyValue{Pairs: tc.pairs}); got != tc.want {
+		if got := gradedFacts(view.KeyValue{Pairs: tc.pairs}).grade; got != tc.want {
 			t.Errorf("%s: graded %v, want %v", name, got, tc.want)
 		}
 	}

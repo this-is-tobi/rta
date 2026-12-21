@@ -134,6 +134,9 @@ type tile struct {
 	// trend is the readings of the tile's figures (returned.trend), set the
 	// same way and for the same use.
 	trend map[string][]float64
+	// read is what the answer it is drawn from says of itself (returned.read), set
+	// the same way: nil for a tile whose answer has not been read (tile.reading).
+	read *reading
 }
 
 // credentialRefusals is how many answers in a row that refuse a tile's
@@ -1325,6 +1328,9 @@ func (m *Model) connectionChanged(profile string) {
 	for _, t := range m.tiles {
 		if r, ok := raw[rawKey(t)]; ok && t.profile == profile {
 			r.good, r.goodAt = nil, time.Time{}
+			if r.err != nil {
+				r.read = nil // the reading of the answer let go of
+			}
 			raw[rawKey(t)] = r
 		}
 	}

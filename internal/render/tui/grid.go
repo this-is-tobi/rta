@@ -783,16 +783,19 @@ type returned struct {
 	// first, the last trendKeep of them (trendWith): what the panel draws
 	// beside the line that names the figure.
 	trend map[string][]float64
+	// read is what the last good answer says of itself (gradedFacts), read as it
+	// arrives and never again.
+	read *reading
 }
 
 // answeredWith is what a tile holds once an answer arrives, given what it held
 // before: the answer itself, and the last good one, which an error leaves alone
 // with the readings that led to it.
 func answeredWith(prev returned, v view.View, err *view.Error, now time.Time) returned {
-	r := returned{view: v, err: err, at: now, good: prev.good, goodAt: prev.goodAt, trend: prev.trend}
+	r := returned{view: v, err: err, at: now, good: prev.good, goodAt: prev.goodAt, trend: prev.trend, read: prev.read}
 	if err == nil && v != nil {
 		r.good, r.goodAt = v, now
-		r.trend = trendWith(prev.trend, v)
+		r.trend, r.read = trendWith(prev.trend, v), gradedFacts(v)
 	}
 	return r
 }
@@ -862,7 +865,7 @@ func (m Model) asReturned(i int) tile {
 	if r, ok := m.tileRaw[rawKey(t)]; ok {
 		t.view, t.err = r.view, r.err
 		t.kept = keepAnswer(t, r, time.Now())
-		t.trend = r.trend
+		t.trend, t.read = r.trend, r.read
 	}
 	return t
 }
