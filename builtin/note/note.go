@@ -460,11 +460,11 @@ func runList(_ context.Context, req plugin.Request) (view.View, error) {
 	parent := req.Int("parent")
 
 	cols := []view.Column{
-		{Name: "ID", Kind: view.KindNumber},
+		{Name: "ID", Kind: view.KindNumber, Role: view.RoleID},
 		{Name: "Status", Kind: view.KindStatus},
 		{Name: "Due", Kind: view.KindStatus},
 		{Name: "Age", Kind: view.KindDuration},
-		{Name: "Note"},
+		{Name: "Note", Role: view.RoleTitle},
 	}
 	if detail {
 		cols = append(cols,
@@ -528,9 +528,9 @@ func runSearch(_ context.Context, req plugin.Request) (view.View, error) {
 	}
 	query := req.String("query")
 	t := view.Table{Columns: []view.Column{
-		{Name: "ID", Kind: view.KindNumber},
+		{Name: "ID", Kind: view.KindNumber, Role: view.RoleID},
 		{Name: "Status", Kind: view.KindStatus},
-		{Name: "Note"},
+		{Name: "Note", Role: view.RoleTitle},
 		{Name: "Tags"},
 	}}
 	for _, it := range s.Items {
@@ -591,9 +591,9 @@ func showSections(sf plugin.Surface, s itemstore.Store, it itemstore.Item) view.
 	}}
 	if children := itemstore.Children(s, it.ID); len(children) > 0 {
 		t := view.Table{Columns: []view.Column{
-			{Name: "ID", Kind: view.KindNumber},
+			{Name: "ID", Kind: view.KindNumber, Role: view.RoleID},
 			{Name: "Status", Kind: view.KindStatus},
-			{Name: "Sub-note"},
+			{Name: "Sub-note", Role: view.RoleTitle},
 		}}
 		for _, c := range children {
 			t.Add(view.Count(c.ID), view.Plain(statusOf(c)), view.Plain(c.Title))
@@ -667,8 +667,8 @@ func contentView(sf plugin.Surface, it itemstore.Item) view.Text {
 func crossRefs(s itemstore.Store, it itemstore.Item) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "Link"},
-		{Name: "ID", Kind: view.KindNumber},
-		{Name: "Note"},
+		{Name: "ID", Kind: view.KindNumber, Role: view.RoleID},
+		{Name: "Note", Role: view.RoleTitle},
 	}}
 	for _, id := range itemstore.References(it.Body) {
 		if id == it.ID {
