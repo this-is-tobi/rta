@@ -57,6 +57,9 @@ type resultMsg struct {
 	// as refreshInPlace does a resolve failure, which this was until the fetch
 	// moved off the update loop into the run (runCmd).
 	unfilled bool
+	// preview marks a dry run's answer, on screen under the question of whether
+	// to run it (showConfirm): the run's own is not it read again (again).
+	preview bool
 	// returned is raw as the capability returned it, before any sort, which
 	// every order the reader picks is made from again (sort.go); lens is how
 	// the reader has it in view, its order the one raw and view are in, and
@@ -75,6 +78,11 @@ type resultMsg struct {
 	// inOrder): see drawnMarks.
 	drawn *drawnMarks
 }
+
+// again reports whether an answer of capability id is r read again: a re-run, a
+// refresh or a live tick, which keep the order, the columns and the row r was
+// left in.
+func (r resultMsg) again(id string) bool { return r.cap.ID == id && !r.preview }
 
 // drawnMarks is where a result's tables and rows are in its drawing at the
 // pane's options, kept with the result so that the pane does not draw the

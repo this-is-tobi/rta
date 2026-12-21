@@ -79,6 +79,7 @@ func (m *Model) startConfirm(c plugin.Capability, values map[string]any) tea.Cmd
 	if verr != nil {
 		m.runSeq++
 		m.mode = modeResult
+		m.keepOnTrail()
 		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq}
 		m.renderResult()
 		m.viewport.GotoTop()
@@ -102,7 +103,9 @@ func (m *Model) startConfirm(c plugin.Capability, values map[string]any) tea.Cmd
 func (m *Model) showConfirm(r resultMsg) {
 	// Cleaned on the way in, the way a result is (resultMsg.cleaned).
 	m.previewing = false
+	m.keepOnTrail()
 	m.result = r.cleaned()
+	m.result.preview = true
 	m.mode = modeConfirm
 	m.renderResult()
 	m.viewport.GotoTop()
