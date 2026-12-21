@@ -52,3 +52,23 @@ func TestProjectRootIsTheRepositoryTop(t *testing.T) {
 		t.Errorf("no directory is %q", got)
 	}
 }
+
+// A call is rta's by its CLI's name for it only when it is an MCP call to the
+// server rta registers itself under: a server whose name starts with rta's, a
+// tool named rta, or a command line that starts with it are not.
+func TestCallsRTAIsTheServerRtaRegistersUnder(t *testing.T) {
+	for _, c := range []struct {
+		kind, subject string
+		want          bool
+	}{
+		{activity.KindMCP, "rta/kv_get", true},
+		{activity.KindMCP, "rta", true},
+		{activity.KindMCP, "rtax/kv_get", false},
+		{activity.KindMCP, "github/rta", false},
+		{activity.KindShell, "rta/kv_get", false},
+	} {
+		if got := CallsRTA(c.kind, c.subject); got != c.want {
+			t.Errorf("CallsRTA(%s, %s) = %v, want %v", c.kind, c.subject, got, c.want)
+		}
+	}
+}

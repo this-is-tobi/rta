@@ -224,8 +224,7 @@ func newHookRulesCheckCommand(opts *globalOpts) *cobra.Command {
 			}
 			cwd, _ := os.Getwd()
 			home, _ := os.UserHomeDir()
-			server, _, _ := strings.Cut(subject, "/")
-			reach := hook.JudgeCall(kind, subject, hook.PlaceOf(cwd, home), kind == activity.KindMCP && server == hook.RTAServer, false)
+			reach := hook.JudgeCall(kind, subject, hook.PlaceOf(cwd, home), hook.CallsRTA(kind, subject), false)
 			return renderView(cmd, opts, checkView(kind, subject, reach, hook.RuleOfTwoIn(config.Load), time.Now()))
 		},
 	}
