@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strconv"
+
 	tea "charm.land/bubbletea/v2"
 	huh "charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -77,6 +79,11 @@ type pickForm struct {
 	values  []string
 	section string
 	drawn   []string
+	// copies are what the rows of a record's copy picker copy (startRecordPick),
+	// each answer being the index of one: two fields can hold the same text, and
+	// the footer says which was copied. nil on a picker whose answers are the
+	// values themselves.
+	copies []recordCopy
 	// list is the picker of any number of answers, kept to be sized to the
 	// pane at every fit (wholeList).
 	list *wholeList
@@ -205,6 +212,13 @@ func (m Model) confirmPick() (tea.Model, tea.Cmd) {
 		return next.(Model).chooseColumns(p.section, p.values, p.drawn), cmd
 	}
 	next, cmd := m.closePick()
+	if p.copies != nil {
+		i, err := strconv.Atoi(p.value)
+		if err != nil || i < 0 || i >= len(p.copies) {
+			return next, cmd
+		}
+		return next, tea.Batch(cmd, p.copies[i].send)
+	}
 	return next, tea.Batch(cmd, copyInBackground(p.value, copiedValue))
 }
 

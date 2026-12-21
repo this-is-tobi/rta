@@ -295,6 +295,13 @@ var (
 		display: "←→", keys: []string{"left", "right", "h", "l"}, label: "row", rank: rankPrimary, group: groupNavigate,
 		verbs: []verb{{keys: []string{"left", "h"}, label: "previous row"}, {keys: []string{"right", "l"}, label: "next row"}},
 	}
+	// bindCopyField and bindCopyRecord are the two copies of a record. c is no key
+	// of every screen, and stays a plugin's to bind (plugin.Action): where one
+	// does, it is the row's (copiesField).
+	bindCopyField = binding{display: "c", keys: []string{"c"}, label: "copy", rank: rankAction, group: groupAct,
+		detail: "the field under the cursor, whole", words: []string{"yank", "clipboard", "field"}}
+	bindCopyRecord = binding{display: "y", keys: []string{"y"}, label: "copy…", rank: rankExtra, group: groupAct,
+		detail: "the record as JSON, or any one field of it", words: []string{"yank", "clipboard", "json"}}
 	bindMore = binding{display: "M", keys: []string{"M"}, label: "more rows", rank: rankPrimary, group: groupAct}
 	// "approve" rather than "trust", because the footer has to say what the
 	// key does and not what the subsystem is called: somebody looking at a
