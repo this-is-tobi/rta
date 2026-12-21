@@ -926,7 +926,7 @@ func connectionGiven(c plugin.Capability, onScreen, base map[string]any) (map[st
 // on one opened grant.renew, which takes no server, on this machine's
 // grants of the same name — an extension, on a machine the row was never
 // about. Such an action is not offered on a view aimed elsewhere
-// (resultFooterItems), and pressed anyway it says why and opens nothing.
+// (offeredActions), and pressed anyway it says why and opens nothing.
 func (m Model) follows(a capAction) (string, bool) {
 	carried := m.aimedElsewhere(a.cap)
 	for name, v := range m.aimedElsewhere(m.current) {
@@ -1407,16 +1407,7 @@ func (m Model) resultFooterItems() []hintItem {
 		case scrolls:
 			keys = append(keys, alias(item(bindScroll), "home", "end"))
 		}
-		for _, a := range m.actionsHere() {
-			if a.src == srcRow && !m.walked() {
-				continue
-			}
-			if _, ok := m.follows(a); !ok {
-				continue
-			}
-			keys = append(keys, a.hint())
-			keys = append(keys, m.answerHints(a)...)
-		}
+		keys = append(keys, m.offeredActions()...)
 		if m.current.ID == rosterCapability && len(m.aimedElsewhere(m.current)) == 0 {
 			keys = append(keys, action("X", "revoke all"))
 		}
@@ -1478,6 +1469,34 @@ func (m Model) resultFooterItems() []hintItem {
 		keys = append(keys, m.pagingHint(keys))
 	}
 	return append(keys, item(bindBack), item(bindQuit))
+}
+
+// offeredActions are the view's declared actions that a key runs where the
+// cursor is, as hints: the ones its place answers (actionsHere), less a row's
+// where there is no row, and less one that would run on this machine from a view
+// aimed at another (follows), each followed by the capitals that answer beside it
+// (answerHints).
+//
+// One list, for everything on the screen that says what can be done with a row.
+// A second one would be free to offer a key the first leaves off, and the one
+// left off on a view of another machine's rows is left off because pressing it
+// would act here.
+func (m Model) offeredActions() []hintItem {
+	if !m.atTop() {
+		return nil
+	}
+	var offered []hintItem
+	for _, a := range m.actionsHere() {
+		if a.src == srcRow && !m.walked() {
+			continue
+		}
+		if _, ok := m.follows(a); !ok {
+			continue
+		}
+		offered = append(offered, a.hint())
+		offered = append(offered, m.answerHints(a)...)
+	}
+	return offered
 }
 
 // toEnd is home and end on a result: the pane to its top or its bottom, and on

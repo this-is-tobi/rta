@@ -46,5 +46,11 @@ func (m Model) startCopyPick(spec copySpec, cap plugin.Capability, v view.View, 
 		// clipboard gets the value; the label is drawn, so it is cleaned.
 		options[i] = pickOption{label: fmt.Sprintf("%d: %s", i+1, textclean.Terminal(value)), value: value}
 	}
-	return m.openPick(newPickForm(pickCopy, "copy which value?", "", options, cap, returnTo))
+	return m.openCopyPick("copy which value?", options, cap, returnTo)
+}
+
+// openCopyPick opens the copy picker asking title of options, which are ready:
+// each its row as it is drawn and the exact value it copies.
+func (m Model) openCopyPick(title string, options []pickOption, cap plugin.Capability, returnTo mode) (tea.Model, tea.Cmd) {
+	return m.openPick(newPickForm(pickCopy, title, "", options, cap, returnTo))
 }
