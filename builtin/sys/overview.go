@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/shirou/gopsutil/v4/cpu"
-	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
@@ -157,7 +156,7 @@ func fullestDisk(ctx context.Context) diskFact {
 	}
 	best := diskFact{percent: -1}
 	for _, p := range parts {
-		u, err := disk.UsageWithContext(ctx, p.Mountpoint)
+		u, err := usage(ctx, p.Mountpoint)
 		if err != nil || u.Total == 0 {
 			continue
 		}

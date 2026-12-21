@@ -12,6 +12,7 @@ import (
 	stdnet "net"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -190,6 +191,14 @@ func detailedOverview(ctx context.Context, req plugin.Request) (view.View, error
 // useful, short enough to stay one screen.
 const detailTopN = 5
 
+// partitions and usage are how sys reads the mount table and a filesystem's
+// figures, vars so a test can hand it the table of a platform it is not
+// running on, and the readings that go with it.
+var (
+	partitions = disk.PartitionsWithContext
+	usage      = disk.UsageWithContext
+)
+
 // realPartitions lists the filesystems worth reporting: what the platform
 // calls real storage, minus rta's own noise filter, plus the root filesystem
 // whenever the first two lost it.
@@ -213,22 +222,25 @@ const detailTopN = 5
 // of it — that a missing root is recovered — cannot be provoked on a developer
 // machine or on either CI runner, all of which have an ordinary root. Testing
 // it through the live call would mean testing it nowhere.
+//
+// Last, on a Mac, the Data volume takes the place of the root: the root is
+// not where a Mac counts your files (dataForRoot).
 func realPartitions(ctx context.Context) ([]disk.PartitionStat, error) {
-	parts, err := disk.PartitionsWithContext(ctx, false)
+	parts, err := partitions(ctx, false)
 	if err != nil {
 		return nil, view.Errorf("sys.disk.partitions", "listing partitions: %v", err)
 	}
 	kept := keepReal(parts)
-	if hasRoot(kept) {
-		return kept, nil
+	if !hasRoot(kept) {
+		// Only reached when the root went missing, so the second, unfiltered
+		// read is paid for exactly where it buys something. When that read
+		// fails the filtered list stands: a partial answer, and better than
+		// none for a root that vanished mid-read.
+		if all, err := partitions(ctx, true); err == nil {
+			kept = withRoot(kept, all)
+		}
 	}
-	// Only reached when the root went missing, so the second, unfiltered read
-	// is paid for exactly where it buys something.
-	all, err := disk.PartitionsWithContext(ctx, true)
-	if err != nil {
-		return kept, nil //nolint:nilerr // the filtered list is a partial answer, and better than none for a root that vanished mid-read
-	}
-	return withRoot(kept, all), nil
+	return dataForRoot(kept), nil
 }
 
 // keepReal drops the mounts rta considers noise.
@@ -495,7 +507,7 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 	var parts []disk.PartitionStat
 	var err error
 	if all {
-		parts, err = disk.PartitionsWithContext(ctx, true)
+		parts, err = partitions(ctx, true)
 		if err != nil {
 			return nil, view.Errorf("sys.disk.partitions", "listing partitions: %v", err)
 		}
@@ -514,7 +526,7 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 	// realPartitions has already dropped the noise; --all keeps the raw list.
 	var unread []string
 	for _, p := range parts {
-		u, err := disk.UsageWithContext(ctx, p.Mountpoint)
+		u, err := usage(ctx, p.Mountpoint)
 		if err != nil {
 			// **A mount that could not be statted is not a mount with no
 			// size.** These two conditions shared one `continue`, so a
@@ -560,11 +572,62 @@ var pseudoFS = map[string]bool{
 	"securityfs": true, "fusectl": true, "ramfs": true,
 }
 
-// systemVolume hides the macOS APFS system mounts that mirror the same
-// container ("/System/Volumes/…"); user data lives under Data, which shares
-// its numbers with "/", so nothing is lost.
+// dataVolume is where macOS mounts the Data volume: the writable half of the
+// root, holding /Users, /Applications, /private and everything else a person
+// or a program ever writes, firmlinked into the tree under "/".
+const dataVolume = "/System/Volumes/Data"
+
+// systemVolume hides the volumes macOS keeps under /System/Volumes for itself
+// — VM's swap files, Preboot, Update, xarts, iSCPreboot, Hardware and what is
+// mounted beneath them. None holds anything a person put there, and the ones
+// in the root's container share its free space with Data, so what they grow
+// by already shows in Data's row as space no longer free. Data is not one of
+// them: it is the disk people mean, and it is listed in the place of "/"
+// (dataForRoot).
 func systemVolume(mountpoint string) bool {
-	return strings.HasPrefix(mountpoint, "/System/Volumes/")
+	return strings.HasPrefix(mountpoint, "/System/Volumes/") && mountpoint != dataVolume
+}
+
+// dataForRoot puts the Data volume where "/" stood when the two are the
+// halves of a Mac's root, and returns any other list as it came.
+//
+// **On a Mac, "/" is not the disk your files are on.** Since Catalina the root
+// is a read-only system volume, since Big Sur a sealed snapshot of one, and
+// everything writable lives on the Data volume. The volumes of an APFS
+// container share its size and its free space, so statfs reads the same total
+// and the same available bytes for both; what it does not share is the used
+// figure, which each volume counts for itself: "/" is credited with the
+// operating system, a dozen GiB, and Data with everything else. This list used
+// to hide Data on the belief that its numbers were those of "/", so `sys disk`,
+// `sys overview` and the dashboard read a disk df showed nearly full as under
+// half used — and the row for "/" had a used and a free that added up to a
+// small part of its size.
+//
+// Data is listed under its own name rather than its figures under "/": that is
+// the row df prints for it, and "/" carrying Data's figures would be a reading
+// of a mount that does not have them. It takes the place of "/" rather than
+// standing beside it: the sealed snapshot does not fill up from anything a
+// person does, and a row for "/" kept beside it would still read green over
+// the free space Data's row reads red. `--all` still lists both, as df does.
+//
+// Recognised by the mount point Apple fixes for Data and its being APFS, a
+// pair only a Mac has: a Linux table is returned untouched.
+func dataForRoot(parts []disk.PartitionStat) []disk.PartitionStat {
+	root, data := -1, -1
+	for i, p := range parts {
+		switch {
+		case p.Mountpoint == "/":
+			root = i
+		case p.Mountpoint == dataVolume && p.Fstype == "apfs":
+			data = i
+		}
+	}
+	if root < 0 || data < 0 {
+		return parts
+	}
+	out := slices.Clone(parts)
+	out[root] = parts[data]
+	return slices.Delete(out, data, data+1)
 }
 
 // loadVerdict grades a per-core load average in the shared vocabulary.
