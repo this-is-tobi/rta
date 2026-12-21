@@ -273,10 +273,10 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 		marked = 1
 	}
 	columns := []view.Column{
-		{Name: "Session"},
+		{Name: "Session", Role: view.RoleID},
 		{Name: "Started", Kind: view.KindTimestamp, Priority: 4},
 		{Name: "CLI"},
-		{Name: "Project"},
+		{Name: "Project", Role: view.RoleTitle},
 		{Name: "Turns", Kind: view.KindNumber, Priority: 4},
 		{Name: "Calls", Kind: view.KindNumber, Priority: 5},
 	}
@@ -649,7 +649,7 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 	columns := []view.Column{
 		{Name: "Time", Kind: view.KindTimestamp},
 		{Name: "What"},
-		{Name: "Subject"},
+		{Name: "Subject", Role: view.RoleTitle},
 		{Name: "Outcome", Kind: view.KindStatus},
 		{Name: "Took", Kind: view.KindDuration},
 	}
