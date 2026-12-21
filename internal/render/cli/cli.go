@@ -813,11 +813,96 @@ func hangsUnderKey(val string, keyCol, width int) bool {
 }
 
 func prettyTable(w io.Writer, t view.Table, st styles, highlight int, sorted SortMark) error {
+	t, empty := withoutEmptyColumns(t, st, sorted)
 	if barred, ok := fittingBars(t, st, sorted); ok {
-		return drawTable(w, t, barred, st, highlight, nil, sorted)
+		return drawTable(w, t, barred, st, highlight, leftOut{empty: empty}, sorted)
 	}
 	t, hidden := fitColumns(t, st, sorted)
-	return drawTable(w, t, nil, st, highlight, hidden, sorted)
+	return drawTable(w, t, nil, st, highlight, leftOut{hidden: hidden, empty: empty}, sorted)
+}
+
+// leftOut names the columns of a table that are not drawn, by why: hidden for
+// the width (fitColumns), and empty in every row (withoutEmptyColumns).
+type leftOut struct {
+	hidden, empty []string
+}
+
+// withoutEmptyColumns leaves out of a table drawn on a screen every column that
+// holds nothing in any row (EmptyColumn), and names them.
+//
+// A column that says nothing is noise, and it is width: `rta dashboard list`
+// drew Profile, Section and With empty down all eight of its rows, and at 80
+// columns that width is what tips a grid into records. Named under the table,
+// as a column hidden to fit is, so that the reader knows the column exists and
+// had nothing in it rather than wondering whether it was ever there.
+//
+// On a screen only, the rule Options.Screen gives the empty sentence: a pipe's
+// grid is the one a script that reads columns by position was written against,
+// and a column that came and went with what was in it would move every column
+// after it. Not the title column (Table.TitleColumn), which is what the row is
+// read by, nor the one the rows are sorted by (fitColumns), and not in a table
+// with no rows, where every column is empty and the headings are what says what
+// would be there.
+func withoutEmptyColumns(t view.Table, st styles, sorted SortMark) (view.Table, []string) {
+	if !st.screen || len(t.Rows) == 0 {
+		return t, nil
+	}
+	dropped := map[int]bool{}
+	var names []string
+	title := t.TitleColumn()
+	for i := range t.Columns {
+		if i == title || sorted.Column != "" && t.Columns[i].Name == sorted.Column {
+			continue
+		}
+		if EmptyColumn(t.Rows, i) {
+			dropped[i] = true
+			names = append(names, t.Columns[i].Name)
+		}
+	}
+	if len(dropped) == 0 {
+		return t, nil
+	}
+	return withoutColumns(t, dropped), names
+}
+
+// withoutColumns is t without the columns dropped names, its rows and their
+// values cut to match.
+func withoutColumns(t view.Table, dropped map[int]bool) view.Table {
+	keep := func(cells []string) []string {
+		out := make([]string, 0, len(t.Columns)-len(dropped))
+		for i := range t.Columns {
+			if dropped[i] {
+				continue
+			}
+			if i < len(cells) {
+				out = append(out, cells[i])
+			} else {
+				out = append(out, "")
+			}
+		}
+		return out
+	}
+	cols := make([]view.Column, 0, len(t.Columns)-len(dropped))
+	for i, c := range t.Columns {
+		if !dropped[i] {
+			cols = append(cols, c)
+		}
+	}
+	rows := make([][]string, len(t.Rows))
+	for r, row := range t.Rows {
+		rows[r] = keep(row)
+	}
+	var values [][]string
+	if t.Values != nil {
+		values = make([][]string, len(t.Values))
+		for r, row := range t.Values {
+			if row != nil {
+				values[r] = keep(row)
+			}
+		}
+	}
+	t.Columns, t.Rows, t.Values = cols, rows, values
+	return t
 }
 
 // heading is a column's heading: its name in capitals, and the arrow of the
@@ -865,14 +950,7 @@ func fitColumns(t view.Table, st styles, sorted SortMark) (view.Table, []string)
 	kept := len(t.Columns)
 	dropped := map[int]bool{}
 	// An optional column with nothing in any row says nothing, and goes first.
-	empty := func(i int) bool {
-		for _, row := range t.Rows {
-			if i < len(row) && row[i] != "" {
-				return false
-			}
-		}
-		return true
-	}
+	empty := func(i int) bool { return EmptyColumn(t.Rows, i) }
 	var ranked []int
 	for _, i := range order {
 		if empty(i) {
@@ -896,40 +974,36 @@ func fitColumns(t view.Table, st styles, sorted SortMark) (view.Table, []string)
 		return t, nil
 	}
 	var hidden []string
-	cols := make([]view.Column, 0, kept)
 	for i, c := range t.Columns {
-		if dropped[i] {
-			if !empty(i) {
-				hidden = append(hidden, c.Name)
-			}
-			continue
+		if dropped[i] && !empty(i) {
+			hidden = append(hidden, c.Name)
 		}
-		cols = append(cols, c)
 	}
-	rows := make([][]string, len(t.Rows))
-	for r, row := range t.Rows {
-		cells := make([]string, 0, kept)
-		for i := range t.Columns {
-			if dropped[i] {
-				continue
-			}
-			if i < len(row) {
-				cells = append(cells, row[i])
-			} else {
-				cells = append(cells, "")
-			}
+	return withoutColumns(t, dropped), hidden
+}
+
+// NoValue reports whether a cell holds nothing: empty, or the dash a table
+// draws for none.
+func NoValue(cell string) bool {
+	cell = strings.TrimSpace(cell)
+	return cell == "" || cell == "—"
+}
+
+// EmptyColumn reports whether no row of rows holds anything in column col.
+func EmptyColumn(rows [][]string, col int) bool {
+	for _, row := range rows {
+		if col < len(row) && !NoValue(row[col]) {
+			return false
 		}
-		rows[r] = cells
 	}
-	t.Columns, t.Rows = cols, rows
-	return t, hidden
+	return true
 }
 
 // drawTable draws t, as a grid when it has the room and as records when it has
 // not. barred, when there is one, is t's rows with a bar beside every usage
 // number (fittingBars), which the grid draws in place of the rows: the grade,
 // and the records layout, still read the rows themselves.
-func drawTable(w io.Writer, t view.Table, barred [][]string, st styles, highlight int, hidden []string, sorted SortMark) error {
+func drawTable(w io.Writer, t view.Table, barred [][]string, st styles, highlight int, left leftOut, sorted SortMark) error {
 	// The sentence an empty table carries is drawn in its place on a screen:
 	// headings over nothing read as a listing that failed. See
 	// view.Table.Empty. The footer still follows, since an empty listing can
@@ -938,7 +1012,7 @@ func drawTable(w io.Writer, t view.Table, barred [][]string, st styles, highligh
 		if err := drawEmpty(w, t.Empty, st); err != nil {
 			return err
 		}
-		return tableFooter(w, t, st, hidden)
+		return tableFooter(w, t, st, left)
 	}
 	headers := make([]string, len(t.Columns))
 	rightAlign := map[int]bool{}
@@ -987,7 +1061,7 @@ func drawTable(w io.Writer, t view.Table, barred [][]string, st styles, highligh
 		}); err != nil {
 			return err
 		}
-		return tableFooter(w, t, st, hidden)
+		return tableFooter(w, t, st, left)
 	}
 	// laid is the table the grid measures and draws: the rows, or the rows
 	// with their bars.
@@ -1111,7 +1185,7 @@ func drawTable(w io.Writer, t view.Table, barred [][]string, st styles, highligh
 		if _, err := fmt.Fprintln(w, restore(rendered)); err != nil {
 			return err
 		}
-		return tableFooter(w, t, st, hidden)
+		return tableFooter(w, t, st, left)
 	}
 	// Constrain only when the natural width overflows: narrow tables keep
 	// their tight fit, wide ones shrink columns instead of wrapping raggedly.
@@ -1136,7 +1210,7 @@ func drawTable(w io.Writer, t view.Table, barred [][]string, st styles, highligh
 	if _, err := fmt.Fprintln(w, restore(rendered)); err != nil {
 		return err
 	}
-	return tableFooter(w, t, st, hidden)
+	return tableFooter(w, t, st, left)
 }
 
 // drawEmpty writes an empty result's sentence, on a screen and nowhere else:
@@ -1177,9 +1251,14 @@ func drawnWhole(rendered string, width int, b lipgloss.Border) bool {
 // returned before any of it and printed only the count. A partial listing
 // read as partial on a wide terminal and as complete on a narrow one — a
 // split pane, a phone over ssh — which is where it is hardest to notice.
-func tableFooter(w io.Writer, t view.Table, st styles, hidden []string) error {
-	if len(hidden) > 0 {
-		if _, err := fmt.Fprintln(w, st.muted.Render(format.CountOf(len(hidden), "column")+" hidden to fit: "+strings.Join(hidden, ", "))); err != nil {
+func tableFooter(w io.Writer, t view.Table, st styles, left leftOut) error {
+	if len(left.hidden) > 0 {
+		if _, err := fmt.Fprintln(w, st.muted.Render(format.CountOf(len(left.hidden), "column")+" hidden to fit: "+strings.Join(left.hidden, ", "))); err != nil {
+			return err
+		}
+	}
+	if len(left.empty) > 0 {
+		if _, err := fmt.Fprintln(w, st.muted.Render(format.CountOf(len(left.empty), "empty column")+": "+strings.Join(left.empty, ", "))); err != nil {
 			return err
 		}
 	}

@@ -296,19 +296,17 @@ func sparse(t view.Table, rows [][]string, col int) bool {
 }
 
 // saysNothing reports whether a column tells a glance nothing: empty in every
-// row, or the same in every one of several. A single row is never "the same as
-// the others", so a lone grant keeps its columns.
+// row, by the rule a page leaves such a column off by (cli.EmptyColumn), or the
+// same in every one of several. A single row is never "the same as the others",
+// so a lone grant keeps its columns.
 func saysNothing(rows [][]string, col int) bool {
-	empty, same := true, true
+	same := true
 	for _, r := range rows {
-		if r[col] != "" {
-			empty = false
-		}
 		if r[col] != rows[0][col] {
 			same = false
 		}
 	}
-	return empty || (same && len(rows) > 1)
+	return cli.EmptyColumn(rows, col) || (same && len(rows) > 1)
 }
 
 func isGraded(k view.ColumnKind) bool { return k == view.KindStatus || k == view.KindUsage }

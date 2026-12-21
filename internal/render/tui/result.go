@@ -838,7 +838,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			}
 			column = columnSpelled(tbl, column)
 			raw, escaped := seedCell(tbl, r, col)
-			if col < 0 || escaped || noValue(raw) {
+			if col < 0 || escaped || cli.NoValue(raw) {
 				if a.bare {
 					return nil, seedGap{column: column, escaped: escaped}, false
 				}
@@ -899,7 +899,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				unread = true
 				continue
 			}
-			if noValue(raw) {
+			if cli.NoValue(raw) {
 				continue
 			}
 			if v, err := rowKey(f, raw); err == nil {
@@ -988,13 +988,6 @@ type seedGap struct {
 	// rest is a row lacking a cell. Without it a key on the page that could
 	// not say what it acts on did nothing at all, and said nothing either.
 	page bool
-}
-
-// noValue is a cell that holds nothing: empty, or the dash a table draws for
-// none.
-func noValue(raw string) bool {
-	raw = strings.TrimSpace(raw)
-	return raw == "" || raw == "—"
 }
 
 // columnSpelled is name as tbl spells its column — cellNamed matches without
@@ -1121,7 +1114,7 @@ func seedCell(tbl view.Table, i, col int) (cell string, escaped bool) {
 	if v := tbl.Value(i, col); v != "" {
 		return v, false
 	}
-	if noValue(text) || textclean.Name(text) == text {
+	if cli.NoValue(text) || textclean.Name(text) == text {
 		return text, false
 	}
 	return "", true
