@@ -90,6 +90,31 @@ func withoutSessionUnlock(c plugin.Capability, fields []plugin.Field, base map[s
 	return out
 }
 
+// storeOpensUnasked is whether a kv capability's passphrase box has nothing to
+// ask, because the store opens from what this process already holds: a key
+// file that needs no passphrase, or RTA_KV_PASSPHRASE in rta's own
+// environment. That is the store the dashboard's tile says `unlocks here  yes`
+// about, and the one `rta kv list` opens at a terminal without a question.
+//
+// kv.Unlockable answers it, and not anything the form holds, because what
+// opens such a store is not in any box: the key beside the config and the
+// variable are read by the run itself, exactly as the CLI's run reads them. It
+// is the question asked in advance, from the files and the environment,
+// without a decrypt, and an environment that names a wrong passphrase fails
+// the run the way it fails the CLI's. A store that needs something typed — a
+// passphrase nobody exported, a key with a passphrase of its own — answers
+// no, and its read keeps the form.
+//
+// Never for a disclosing capability, for withStoreSession's reason: the unlock
+// form in front of a reveal is part of what makes it deliberate.
+func storeOpensUnasked(c plugin.Capability, f plugin.Field) bool {
+	if !strings.HasPrefix(c.ID, "kv.") || discloses[c.ID] || f.Name != "passphrase" {
+		return false
+	}
+	opens, _ := kv.Unlockable()
+	return opens
+}
+
 func hasInput(c plugin.Capability, name string) bool {
 	for _, f := range c.Inputs {
 		if f.Name == name {
