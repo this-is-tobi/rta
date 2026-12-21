@@ -39,6 +39,10 @@ type Install struct {
 	Writes string
 	// Never is what the hooks never do to a call; Takes, when they take effect.
 	Never, Takes string
+	// NeverRules is Never when a rule is on and the hooks before a call and on
+	// its result are waited for; Waits says that wait, which is the rule's
+	// cost, so the person deciding sees it under its own name.
+	NeverRules, Waits string
 	// Needs is the oldest release of the CLI known to read these files, when
 	// not every release does. An older one ignores them without a word: the
 	// install succeeds and nothing ever reports, so the plan says it where the
@@ -67,7 +71,16 @@ type Params struct {
 	// PromptTitles keeps a prompt's first line; without it the record keeps
 	// only that a prompt was sent.
 	PromptTitles bool
+	// RuleOfTwo is the rule's setting (config.HookRules), as the install plan
+	// names it. With the rule on (Rules), every command carries --rules, and
+	// the hooks before a call and on its result are waited for, so that rta's
+	// answer reaches the CLI and the next call sees the last result. Off, the
+	// files are byte for byte those of an rta that has no rules.
+	RuleOfTwo string
 }
+
+// Rules says whether the hooks are written for a rule that answers.
+func (p Params) Rules() bool { return RulesOn(p.RuleOfTwo) }
 
 // File is one file rta writes into a CLI's home.
 type File struct {
@@ -98,6 +111,9 @@ func command(p Params, cli, event string) string {
 	cmd := shellquote.Arg(p.Binary) + " hook " + cli + " " + event + " --data " + shellquote.Arg(p.DataDir)
 	if !p.PromptTitles {
 		cmd += " --no-prompt-titles"
+	}
+	if p.Rules() {
+		cmd += " --rules"
 	}
 	return cmd
 }
@@ -600,7 +616,8 @@ func dataDirIn(doc any, cli string) string {
 		if !ok {
 			return ""
 		}
-		dir, _ := unquote(strings.TrimSuffix(word, " --no-prompt-titles"))
+		// The flags after the directory, in the order command writes them.
+		dir, _ := unquote(strings.TrimSuffix(strings.TrimSuffix(word, " --rules"), " --no-prompt-titles"))
 		return dir
 	case map[string]any:
 		keys := make([]string, 0, len(v))

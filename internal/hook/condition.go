@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/paths"
 )
 
@@ -140,8 +141,13 @@ func (c Condition) Yours(env Env) string {
 }
 
 // HostParams is what this rta writes into the CLIs: the path another program
-// starts it by (paths.Executable), and its data directory made absolute, since
-// a hook runs in whatever directory its CLI is in.
+// starts it by (paths.Executable), its data directory made absolute, since a
+// hook runs in whatever directory its CLI is in, and whether a rule is on.
+//
+// The rule is read here, from the configuration as this rta reads it, so that
+// an install, status, the doctor and the session pages agree on what the
+// hooks should carry. A configuration that does not read turns no rule on:
+// `rta config check` is where it is named.
 func HostParams(titles bool) (Params, error) {
 	binary, err := paths.Executable()
 	if err != nil {
@@ -151,5 +157,18 @@ func HostParams(titles bool) (Params, error) {
 	if err != nil {
 		return Params{}, fmt.Errorf("the data directory %s: %w", paths.Data(), err)
 	}
-	return Params{Binary: binary, DataDir: dir, PromptTitles: titles}, nil
+	return Params{Binary: binary, DataDir: dir, PromptTitles: titles, RuleOfTwo: RuleOfTwoIn(config.Load)}, nil
 }
+
+// RuleOfTwoIn is what the configuration load reads says of the rule of two,
+// and off when it does not read.
+func RuleOfTwoIn(load func() (config.Config, error)) string {
+	cfg, err := load()
+	if err != nil {
+		return config.RuleOff
+	}
+	return cfg.TrustedHooks().RuleOfTwo()
+}
+
+// RulesOn says whether a rule set to rule answers before a call.
+func RulesOn(rule string) bool { return rule == config.RuleAsk || rule == config.RuleTell }

@@ -110,6 +110,32 @@ func TestTheRuleOfTwoIsASetting(t *testing.T) {
 	}
 }
 
+// Hooks written without a rule never read it, so turning one on takes an
+// install, and turning it off leaves hooks that a call still waits for; between
+// tell and ask, the hooks read the setting at their next call and there is
+// nothing to do. The receipt says which, since nothing else would.
+func TestTheRuleOfTwoSaysWhenTheHooksNeedAnInstall(t *testing.T) {
+	reg := configRegistry(t)
+	for _, c := range []struct {
+		file, set string
+		want      bool
+	}{
+		{"", "ask", true},
+		{"hooks:\n  rules:\n    rule_of_two: off\n", "tell", true},
+		{"hooks:\n  rules:\n    rule_of_two: tell\n", "ask", false},
+		{"hooks:\n  rules:\n    rule_of_two: ask\n", "off", true},
+		{"", "off", false},
+	} {
+		out, errOut, _, err := configRun(t, reg, c.file, "config", "set", "hooks.rules.rule_of_two", c.set, "-o", "pretty")
+		if err != nil {
+			t.Fatalf("%q then %s: %v\n%s", c.file, c.set, err, errOut)
+		}
+		if got := strings.Contains(out, "rta hook install"); got != c.want {
+			t.Errorf("%q then %s: names rta hook install = %v, want %v:\n%s", c.file, c.set, got, c.want, out)
+		}
+	}
+}
+
 func TestTheRuleOfTwoRefusesAWordItDoesNotKnow(t *testing.T) {
 	_, errOut, file, err := configRun(t, configRegistry(t), "", "config", "set", "hooks.rules.rule_of_two", "maybe")
 	if err == nil || codeOf(t, errOut) != "core.config.set.type" {

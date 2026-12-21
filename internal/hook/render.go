@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"path"
+
+	"github.com/this-is-tobi/rta/internal/activity"
 )
 
 // pluginDir is the Claude Code plugin rta owns, under Claude Code's directory:
@@ -42,7 +44,41 @@ const backgroundTimeout = 10
 // hook.
 const copilotTimeout = 5
 
+// rulesTimeout is the backstop of a hook that is waited for because a rule is
+// on: the one before a call, whose answer the CLI reads, and the one on its
+// result, which the next call's answer reads. The receiver answers within its
+// own deadline.
+const rulesTimeout = 5
+
+// waited says whether a rule on makes the CLI wait for its hook on event: the
+// one before a call, and the ones on a call's result.
+func waited(c CLI, p Params, event string) bool {
+	if !p.Rules() || c.Asks == nil {
+		return false
+	}
+	return event == c.Asks.Event || c.Events[event].Event == activity.EventResult
+}
+
+// withRules is c with the events its hooks are written for: Copilot CLI's
+// pre-call joins them when a rule is on (Asks says why it is not otherwise).
+func withRules(c CLI, p Params) CLI {
+	if !p.Rules() || c.Asks == nil {
+		return c
+	}
+	return withCallRule(c)
+}
+
+// recordsAndAsks is how a file's description ends: what the hooks never do,
+// and with a rule on, what they may.
+func recordsAndAsks(p Params) string {
+	if p.Rules() {
+		return "before a send that would complete the rule of two, rta may ask you or tell you; it never refuses or changes a call itself."
+	}
+	return "no call is blocked, changed or delayed."
+}
+
 func renderClaude(c CLI, p Params) ([]File, error) {
+	c = withRules(c, p)
 	records := "sessions, prompt titles, tool calls and how they ended"
 	if !p.PromptTitles {
 		records = "sessions, that a prompt was sent, tool calls and how they ended"
@@ -59,8 +95,8 @@ func renderClaude(c CLI, p Params) ([]File, error) {
 		Name:    "rta-hooks",
 		Version: pluginVersion,
 		Description: "Records what Claude Code reports through its hooks — " + records +
-			", secrets masked — in rta's record on this machine. It never blocks, changes or delays a call. " +
-			"Written by `rta hook install`; `rta hook uninstall claude` removes it.",
+			", secrets masked — in rta's record on this machine. " + claudeNever(p) +
+			" Written by `rta hook install`; `rta hook uninstall claude` removes it.",
 		Homepage: "https://github.com/this-is-tobi/rta",
 	}
 	manifest.Author.Name = "rta"
@@ -77,16 +113,23 @@ func renderClaude(c CLI, p Params) ([]File, error) {
 	hooks := map[string][]group{}
 	for event := range c.Events {
 		h := handler{Type: "command", Command: command(p, c.Name, event), Async: true, Timeout: backgroundTimeout}
-		if foreground(event) {
+		switch {
+		case foreground(event):
 			h.Async, h.Timeout = false, 0
+		case waited(c, p, event):
+			h.Async, h.Timeout = false, rulesTimeout
 		}
 		hooks[event] = []group{{Hooks: []handler{h}}}
+	}
+	description := "rta's hooks: each event is recorded on this machine, and no call is blocked, changed or delayed."
+	if p.Rules() {
+		description = "rta's hooks: each event is recorded on this machine; " + recordsAndAsks(p)
 	}
 	doc := struct {
 		Description string             `json:"description"`
 		Hooks       map[string][]group `json:"hooks"`
 	}{
-		Description: "rta's hooks: each event is recorded on this machine, and no call is blocked, changed or delayed.",
+		Description: description,
 		Hooks:       hooks,
 	}
 	manifestFile, err := encodeFile(path.Join(pluginDir, ".claude-plugin", "plugin.json"), manifest)
@@ -100,7 +143,16 @@ func renderClaude(c CLI, p Params) ([]File, error) {
 	return []File{manifestFile, hooksFile}, nil
 }
 
+// claudeNever is the plugin's own sentence on what it never does.
+func claudeNever(p Params) string {
+	if p.Rules() {
+		return "Before a send that would complete the rule of two it may ask you; it never refuses or changes a call itself."
+	}
+	return "It never blocks, changes or delays a call."
+}
+
 func renderCopilot(c CLI, p Params) ([]File, error) {
+	c = withRules(c, p)
 	type entry struct {
 		Type       string `json:"type"`
 		Bash       string `json:"bash"`
@@ -132,6 +184,7 @@ const (
 )
 
 func renderCodex(c CLI, p Params) ([]File, error) {
+	c = withRules(c, p)
 	type handler struct {
 		Type    string `json:"type"`
 		Command string `json:"command"`
@@ -144,21 +197,28 @@ func renderCodex(c CLI, p Params) ([]File, error) {
 	hooks := map[string][]group{}
 	for event := range c.Events {
 		h := handler{Type: "command", Command: command(p, c.Name, event), Async: true, Timeout: codexTimeout}
-		switch event {
-		case "SessionEnd":
+		switch {
+		case event == "SessionEnd":
 			h.Async, h.Timeout = false, codexEndTimeout
-		case "Interrupt":
+		case event == "Interrupt":
 			h.Timeout = codexEndTimeout
+		case waited(c, p, event):
+			h.Async, h.Timeout = false, rulesTimeout
 		}
 		hooks[event] = []group{{Hooks: []handler{h}}}
+	}
+	description := "rta's hooks, from `rta hook install codex`: each event is recorded on this machine, " +
+		"and no call is blocked, changed or delayed."
+	if p.Rules() {
+		description = "rta's hooks, from `rta hook install codex`: each event is recorded on this machine; " +
+			recordsAndAsks(p)
 	}
 	f, err := encodeFile("hooks.json", struct {
 		Description string             `json:"description"`
 		Hooks       map[string][]group `json:"hooks"`
 	}{
-		Description: "rta's hooks, from `rta hook install codex`: each event is recorded on this machine, " +
-			"and no call is blocked, changed or delayed.",
-		Hooks: hooks,
+		Description: description,
+		Hooks:       hooks,
 	})
 	if err != nil {
 		return nil, err
@@ -173,6 +233,7 @@ const antigravityTimeout = 5
 // renderAntigravity is one hook named rta. A tool's events list matcher
 // groups, and "*" matches every tool; the others list handlers.
 func renderAntigravity(c CLI, p Params) ([]File, error) {
+	c = withRules(c, p)
 	type handler struct {
 		Type    string `json:"type"`
 		Command string `json:"command"`

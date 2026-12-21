@@ -50,8 +50,60 @@ type Asking struct {
 	// CanAsk is false for a CLI that cannot put a hook's question in its
 	// prompt (Codex parses an ask and runs the call): its asks are told.
 	CanAsk bool
+	// CanTell is a CLI that shows the person and the agent what a hook says
+	// before a call; elsewhere a tell is in rta's views alone.
+	CanTell bool
+	// Unattended is what becomes of an ask where nobody can answer it, when
+	// the CLI says.
+	Unattended string
 	// Encode is the reply that carries an answer, in the CLI's shape.
 	Encode func(Answer) string
+}
+
+// What a rule does in a CLI, as `rta hook rules` and the install's plan say
+// it.
+const (
+	DoesAsk     = "asks"
+	DoesTell    = "tells"
+	DoesNote    = "tells in rta's views only"
+	DoesNothing = "off"
+)
+
+// RuleDoes is what rule, a rule's setting, does in c.
+func (c CLI) RuleDoes(rule string) string {
+	switch {
+	case c.Asks == nil || (rule != config.RuleAsk && rule != config.RuleTell):
+		return DoesNothing
+	case rule == config.RuleAsk && c.Asks.CanAsk:
+		return DoesAsk
+	case c.Asks.CanTell:
+		return DoesTell
+	}
+	return DoesNote
+}
+
+// RuleLine is the install plan's sentence on what the rule of two, set to
+// rule, does in c; "" when nothing.
+func (c CLI) RuleLine(rule string) string {
+	const send = "before a send that would complete the rule of two"
+	switch c.RuleDoes(rule) {
+	case DoesAsk:
+		line := "asks you in its own prompt " + send
+		if c.Asks.Unattended != "" {
+			line += "; " + c.Asks.Unattended
+		}
+		return line
+	case DoesTell:
+		line := "tells you and the agent " + send
+		if rule == config.RuleAsk {
+			line += "; " + c.Label + " cannot ask a hook's question yet"
+		}
+		return line
+	case DoesNote:
+		return "marks a send that would complete the rule of two in rta's views; " + c.Label +
+			" shows nothing a hook says before a call"
+	}
+	return ""
 }
 
 // decideRuleOfTwo is the rule of two's answer before a call that reached for

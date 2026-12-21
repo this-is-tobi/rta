@@ -191,16 +191,19 @@ var table = sync.OnceValue(func() []CLI {
 			Ends: map[string]string{"prompt_input_exit": "exited", "clear": "/clear", "resume": "/resume",
 				"logout": "logged out", "other": ""},
 			Install: &Install{
-				Kind:   "plugin",
-				Writes: "a Claude Code plugin that rta owns; settings.json is not touched",
-				Never:  "blocks, changes or delays a call: every hook but the session's end runs in the background",
-				Takes:  "new sessions report from now on, and a running one after /reload-plugins",
+				Kind:       "plugin",
+				Writes:     "a Claude Code plugin that rta owns; settings.json is not touched",
+				Never:      "blocks, changes or delays a call: every hook but the session's end runs in the background",
+				NeverRules: "refuses or changes a call itself: an ask is yours to answer",
+				Waits:      "before a call and on its result, for rta's answer: about ten milliseconds, nearly all of it rta starting",
+				Takes:      "new sessions report from now on, and a running one after /reload-plugins",
 				Unheard: Unheard{Next: "/reload-plugins in the session",
 					Hint: "a session started before the install reports once /reload-plugins runs in it, " +
 						"and `claude plugin list` shows rta-hooks@skills-dir, which has to be enabled"},
 				Render: renderClaude,
 			},
-			Asks: &Asking{Event: "PreToolUse", Records: true, CanAsk: true, Encode: encodeClaude},
+			Asks: &Asking{Event: "PreToolUse", Records: true, CanAsk: true, CanTell: true, Encode: encodeClaude,
+				Unattended: "a print-mode run (claude -p) has nobody to answer, and refuses the call"},
 		},
 		{
 			// The PascalCase event names, which select Copilot CLI's
@@ -238,9 +241,11 @@ var table = sync.OnceValue(func() []CLI {
 				Kind: "drop-in",
 				// config.json held a person's hooks once and settings.json holds
 				// them now; neither is written.
-				Writes: "a hooks file rta owns, beside any of yours; config.json and settings.json are not touched",
-				Never:  "blocks or changes a call: it hears of each one after it ran",
-				Takes:  "new sessions report from now on",
+				Writes:     "a hooks file rta owns, beside any of yours; config.json and settings.json are not touched",
+				Never:      "blocks or changes a call: it hears of each one after it ran",
+				NeverRules: "refuses or changes a call itself: an ask is yours to answer, and the hook exits 0 whatever happens",
+				Waits:      "before a call and on its result, for rta's answer: about ten milliseconds, nearly all of it rta starting",
+				Takes:      "new sessions report from now on",
 				// 0.0.414 reads hooks from a repository's .github/hooks, from its
 				// session and from its plugins, and from nothing under
 				// COPILOT_HOME: installed there, the file is never read. 1.0.115
@@ -253,7 +258,8 @@ var table = sync.OnceValue(func() []CLI {
 						"`copilot version` says which one runs here"},
 				Render: renderCopilot,
 			},
-			Asks: &Asking{Event: "PreToolUse", CanAsk: true, Encode: encodeCopilot},
+			Asks: &Asking{Event: "PreToolUse", CanAsk: true, Encode: encodeCopilot,
+				Unattended: "in autopilot nobody is asked, and Copilot CLI refuses the call"},
 		},
 		{
 			// Claude Code's field names and event names, from Codex's own hooks
@@ -291,8 +297,10 @@ var table = sync.OnceValue(func() []CLI {
 				// settings besides; it is not read, and not written.
 				Writes: "Codex's hooks file, which is not there yet: rta's until you add hooks of your own to it; " +
 					"config.toml is not touched",
-				Never: "blocks, changes or delays a call: every hook but the session's end runs in the background",
-				Takes: "trust them in /hooks (Settings > Hooks in the app): Codex runs a new or changed hook once it is trusted",
+				Never:      "blocks, changes or delays a call: every hook but the session's end runs in the background",
+				NeverRules: "blocks or changes a call: Codex cannot put a hook's question in its prompt, so rta only tells",
+				Waits:      "before a call and on its result, for rta's answer: about ten milliseconds, nearly all of it rta starting",
+				Takes:      "trust them in /hooks (Settings > Hooks in the app): Codex runs a new or changed hook once it is trusted",
 				Unheard: Unheard{Next: "trust rta's hooks in /hooks",
 					Hint: "Codex runs a new or changed hook only once it is trusted: " +
 						"open /hooks (Settings > Hooks in the app) and trust rta's"},
@@ -304,7 +312,7 @@ var table = sync.OnceValue(func() []CLI {
 			},
 			// Codex parses a hook's ask and runs the call, marking the hook
 			// failed: its asks are told.
-			Asks: &Asking{Event: "PreToolUse", Records: true, Encode: encodeClaude},
+			Asks: &Asking{Event: "PreToolUse", Records: true, CanTell: true, Encode: encodeClaude},
 		},
 		{
 			// One hooks file, ~/.gemini/config/hooks.json, serves Antigravity's
@@ -346,8 +354,10 @@ var table = sync.OnceValue(func() []CLI {
 					"rta's until you add hooks of your own to it",
 				// Antigravity waits for every hook, so a call waits the few
 				// milliseconds the receiver takes: never "delays" here.
-				Never: "blocks or changes a call: each hook answers that it has no opinion, within a second at most",
-				Takes: "new conversations report from now on; /hooks in the CLI lists the hooks it loaded",
+				Never:      "blocks or changes a call: each hook answers that it has no opinion, within a second at most",
+				NeverRules: "refuses or changes a call itself: an ask is yours to answer",
+				Waits:      "on each hook, as it did without the rule: a second at most",
+				Takes:      "new conversations report from now on; /hooks in the CLI lists the hooks it loaded",
 				Unheard: Unheard{Next: "/hooks in agy",
 					Hint: "/hooks in Antigravity's CLI, or … > Customizations > Hooks in its IDE, lists the hooks it loaded: " +
 						"rta's should be among them, and on"},

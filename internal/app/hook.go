@@ -248,9 +248,14 @@ func planView(env hook.Env, plans []hookPlan, installed, notHere []hook.CLI, p h
 		// Entries a person adds by hand are theirs to take out again, so an
 		// undo is said only for what rta writes; what they record and never do
 		// is the same however they got there, and is what they decide on.
-		kv.Pairs = append(kv.Pairs,
-			view.Pair{Key: "records", Value: recordsLine(env, p)},
-			view.Pair{Key: "never", Value: h.cli.Install.Never})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "records", Value: recordsLine(env, p)})
+		never := h.cli.Install.Never
+		if rule := h.cli.RuleLine(p.RuleOfTwo); rule != "" {
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: "rule of two", Value: rule},
+				view.Pair{Key: "waits", Value: h.cli.Install.Waits})
+			never = h.cli.Install.NeverRules
+		}
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "never", Value: never})
 		if h.pending() {
 			kv.Pairs = append(kv.Pairs, view.Pair{Key: "undo", Value: "rta hook uninstall " + h.cli.Name})
 		}

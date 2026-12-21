@@ -71,10 +71,16 @@ func runConfigSet(reg *registry.Registry, raw string, values []string, dryRun bo
 		label = "would write"
 		verb = "would " + verb
 	}
+	var next []view.Pair
+	if key.afterChange != nil {
+		if s := key.afterChange(before, after); s != "" {
+			next = []view.Pair{{Key: "next", Value: s}}
+		}
+	}
 	return view.KeyValue{Pairs: slices.Concat([]view.Pair{
 		{Key: label, Value: verb + " in " + configFileOf(key.Name)},
 		{Key: "back", Value: configBack(key, before, had)},
-	}, outputOutranked(key, strings.Join(configValueLines(after), "")))}, nil
+	}, next, outputOutranked(key, strings.Join(configValueLines(after), "")))}, nil
 }
 
 // outputOutranked says so when the key just written is the output format and
@@ -107,8 +113,9 @@ func configStated(key configKey, v any, has bool) string {
 	return "is " + def
 }
 
-// configBack is the command that undoes a write, which is the receipt's last
-// word: the old value if there was one, and a removal if there was none.
+// configBack is the command that undoes a write, which the receipt gives right
+// after the write: the old value if there was one, and a removal if there was
+// none.
 func configBack(key configKey, before any, had bool) string {
 	if !had {
 		return "`rta config unset " + key.Name + "` returns it to " + defaultWords(key)
