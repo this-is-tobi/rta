@@ -149,7 +149,10 @@ const (
 	// stop being told apart.
 	minTitle = 20
 	// minCut is the least any other column of text is cut to: below it a cut
-	// value is its ellipsis and a few cells that say nothing.
+	// value is its ellipsis and a few cells that say nothing, a stub nobody can
+	// read, which is no better than the column gone. A tile gives such a column
+	// up (tileRanking) rather than draw it narrower, and cuts its title and a
+	// grade's reason to no less.
 	minCut = 10
 	// minID is the least an id is cut to: both its ends and the ellipsis
 	// between them (ShapeMiddle), which is what tells one id from the next.
@@ -220,6 +223,11 @@ const (
 //     text, to the rest of the title, and last to the optional columns, each up
 //     to its natural width. Nothing is spread past that: a borderless grid has
 //     no right edge for a gap to show against.
+//
+// For a tile (Options.Tile) the same steps run with the changes of tileRanking:
+// only the title is required, a column that says the same in every row is left
+// off, the floors may cut a heading, a table is never records, and no note names
+// what was left off.
 func Fit(t view.Table, o Options) Plan {
 	st := stylesFor(o)
 	t, _ = view.Redact(sanitize(t)).(view.Table)
@@ -260,13 +268,26 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	// is read by, nor the one the rows are sorted by, and not in a table with
 	// no rows, where every column is empty and the headings are what says
 	// what would be there. Nor with --wide, which asked for every column.
-	empty := make([]bool, len(t.Columns))
+	//
+	// A tile leaves the same off, and one more: a column that holds the same in
+	// every one of several rows (sameInEveryRow). "open" down a list of open notes
+	// is not a thing to glance at, and a column of "ok" is no more of one: what
+	// a box that is a third of a screen has room for is what tells the rows
+	// apart. Neither is named, since a tile has nowhere to say it.
+	left := make([]bool, len(t.Columns))
 	var shown []int
 	var blank []HiddenColumn
 	for i, c := range t.Columns {
-		if st.screen && !st.wide && len(t.Rows) > 0 && i != title && !isSorted(i) && EmptyColumn(t.Rows, i) {
-			empty[i] = true
-			blank = append(blank, HiddenColumn{Name: c.Name, Empty: true})
+		movable := i != title && !isSorted(i)
+		switch {
+		case st.screen && !st.wide && len(t.Rows) > 0 && movable && EmptyColumn(t.Rows, i):
+			left[i] = true
+			if !st.tile {
+				blank = append(blank, HiddenColumn{Name: c.Name, Empty: true})
+			}
+			continue
+		case st.tile && !st.wide && movable && sameInEveryRow(t.Rows, i):
+			left[i] = true
 			continue
 		}
 		shown = append(shown, i)
@@ -321,7 +342,12 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	}
 
 	floor := floors(t, headers, natural, st, title)
-	optional := dropRanking(t, empty, isSorted, title)
+	var optional, tileRanks []int
+	if st.tile {
+		optional, tileRanks = tileRanking(t, left, title)
+	} else {
+		optional = dropRanking(t, left, isSorted, title)
+	}
 	isOptional := make([]bool, len(t.Columns))
 	for _, i := range optional {
 		isOptional[i] = true
@@ -334,6 +360,15 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	}
 
 	if spanOf(required, floor, plan.Lead) > st.width {
+		if st.tile {
+			// Every other column goes and the title is cut to what is left of the
+			// line: the box is what it is, and a block a row would be the whole
+			// of it for one row.
+			widths := slices.Clone(natural)
+			widths[title] = max(st.width-plan.Lead, 1)
+			plan.Cols = place([]int{title}, widths)
+			return done()
+		}
 		plan.Layout = LayoutRecords
 		plan.Cols = place(shown, natural)
 		return done()
@@ -349,12 +384,26 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	need := make([]int, len(t.Columns))
 	copy(need, natural)
 	need[title] = min(natural[title], max(floor[title], st.width/2))
+	// A tile lets a grading column take the title's half of the line down to the
+	// title's floor, which nothing else is let: a glance is for a verdict, and a
+	// verdict kept beside a title cut shorter says more than a title kept whole
+	// beside none. That is also what "squeezed to its floor before it goes" asks:
+	// the floor is the verdict's own, and a column the title's share keeps out is
+	// dropped without ever having been squeezed.
+	give := 0
+	if st.tile {
+		give = need[title] - floor[title]
+	}
 	admitted := map[int]bool{}
 	kept := append([]int(nil), required...)
 	used := spanOf(required, need, plan.Lead)
 	for n := len(optional) - 1; n >= 0; n-- {
 		i := optional[n]
-		if used+columnGap+floor[i] > st.width {
+		room := st.width - used - columnGap - floor[i]
+		if st.tile && tileRanks[i] == tileGraded {
+			room += give
+		}
+		if room < 0 {
 			break
 		}
 		used += columnGap + floor[i]
@@ -367,8 +416,9 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	slices.Sort(kept)
 	for _, i := range shown {
 		// An optional column with nothing in any row, off a screen, is given up
-		// first and is not named: nothing was lost with it.
-		if isOptional[i] && !admitted[i] && !EmptyColumn(t.Rows, i) {
+		// first and is not named: nothing was lost with it. Nor is any a tile
+		// gives up, whatever is in it.
+		if isOptional[i] && !admitted[i] && !st.tile && !EmptyColumn(t.Rows, i) {
 			plan.Hidden = append(plan.Hidden, HiddenColumn{Name: t.Columns[i].Name})
 		}
 	}
@@ -529,6 +579,12 @@ func apartAt(rows [][]string, col int, c view.Column, from, to int, ascii bool) 
 // word and the ellipsis after it, and any other text minCut; and a column whose
 // floor would save fewer than leastSaved cells of its natural width is not cut
 // at all.
+//
+// On a tile the title keeps minCut like any other text, since a box a third of
+// a screen wide has no room to hold a name at twenty, and the heading is no
+// floor: a column kept at its floor is kept for what is in it, and its heading
+// is cut with it. A figure's floor is its natural width, heading included, so
+// that a column of figures is never the one that is cut.
 func floors(t view.Table, headers []string, natural []int, st styles, title int) []int {
 	var words, verdicts []int
 	if slices.ContainsFunc(t.Columns, st.wraps) {
@@ -552,6 +608,8 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 			f = max(minWrapped, words[i])
 		case graded:
 			f = max(minCut, verdicts[i]+ell)
+		case i == title && st.tile:
+			f = minCut
 		case i == title:
 			f = minTitle
 		case c.Role == view.RoleID:
@@ -559,7 +617,10 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 		default:
 			f = minCut
 		}
-		out[i] = min(natural[i], max(f, lipgloss.Width(headers[i])))
+		if !st.tile {
+			f = max(f, lipgloss.Width(headers[i]))
+		}
+		out[i] = min(natural[i], f)
 		if !wraps && natural[i]-out[i] < leastSaved {
 			out[i] = natural[i]
 		}
@@ -570,13 +631,13 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 // dropRanking is the columns a page may give up for its width, first to go
 // first: an optional column off a screen that holds nothing in any row, then
 // view.Table.DropOrder's, then the declared ids from the right. Never the
-// title, the sorted column, or a column already left off as empty.
+// title, the sorted column, or a column already left off (left).
 //
 // A page gives up nothing else. A column that declares no priority is one its
 // table says it cannot do without (view.Column.Priority), and a page that
 // cannot fit those is drawn as records, which keep every one of them.
-func dropRanking(t view.Table, empty []bool, isSorted func(int) bool, title int) []int {
-	droppable := func(i int) bool { return i != title && !empty[i] && !isSorted(i) }
+func dropRanking(t view.Table, left []bool, isSorted func(int) bool, title int) []int {
+	droppable := func(i int) bool { return i != title && !left[i] && !isSorted(i) }
 	var said, silent []int
 	for _, i := range t.DropOrder() {
 		switch {
@@ -594,6 +655,115 @@ func dropRanking(t view.Table, empty []bool, isSorted func(int) bool, title int)
 		}
 	}
 	return order
+}
+
+// How reluctantly a tile gives a column up, the least first.
+const (
+	tileDeclared = iota // the table says it can do without it (view.Column.Priority)
+	tileID              // what a program keys a row on, beside the title a person reads it by
+	tileSparse          // mostly empty: an annotation on a row, not the row
+	tilePlain           // says something of every row, and is neither a figure, a time nor a verdict
+	tileMetric          // a figure
+	tileTimed           // says when
+	tileGraded          // grades itself
+)
+
+// tileRanking is every column a tile may give up for its width, first to go
+// first. Only the title is kept whatever the room: a tile is a glance, and the
+// one thing it cannot do without is which row is which.
+//
+// Which columns survive when there is not room for all of them is decided from
+// the table alone, by rules a reader can predict. A column that says nothing
+// is already off (fit): empty in every row, or the same in every row of several.
+// Then the ones the table said it can do without, by their priority
+// (view.Table.DropOrder). Then the ids, which a program keys a row on and the
+// title is what a person reads the row by. Then the mostly empty ones, which
+// are an annotation on a row and not the row (sparse). Then the plain ones,
+// last to first, because the columns at the end of a table are the secondary
+// facts: the rightmost of them is the first to go, whatever is in it, and each
+// is cut to its floor before it is given up at all. Then the figures, then the
+// ones that say when (a duration, a timestamp), and last of all the ones that
+// grade themselves (a status, a usage): a glance is for a verdict.
+//
+// A column that grades is cut the same way before it goes, to its floor. Its
+// first word is the verdict and the rest is its reason, and one host that did
+// not answer put eighty-five cells of reason in the column of every row of a
+// tile, which took the verdict of the hosts that did off the screen with it.
+// So the reason is cut to ten cells, the cell keeping the colour its first word
+// gave it, and the text goes before the verdict does: a path is what a box
+// gives up when it cannot hold the path and the grade.
+//
+// Within a rank the rightmost goes first, and the order a table's priorities
+// give is view.Table.DropOrder's: the highest first, and the rightmost of those.
+//
+// ranks is each column's rank, for the ones that are in the order.
+func tileRanking(t view.Table, left []bool, title int) (order, ranks []int) {
+	ranks = make([]int, len(t.Columns))
+	for i := len(t.Columns) - 1; i >= 0; i-- {
+		if i != title && !left[i] {
+			order = append(order, i)
+			ranks[i] = tileRank(t, i)
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		if ranks[a] != ranks[b] {
+			return ranks[a] - ranks[b]
+		}
+		return t.Columns[b].Priority - t.Columns[a].Priority
+	})
+	return order, ranks
+}
+
+// tileRank is how reluctantly a tile gives column i of t up: one of the tile
+// constants above, the least first.
+func tileRank(t view.Table, i int) int {
+	switch c := t.Columns[i]; {
+	case c.Priority > 0:
+		return tileDeclared
+	case c.Role == view.RoleID:
+		return tileID
+	case c.Kind == view.KindStatus || c.Kind == view.KindUsage:
+		return tileGraded
+	case c.Kind == view.KindDuration || c.Kind == view.KindTimestamp:
+		return tileTimed
+	case sparse(t.Rows, i):
+		return tileSparse
+	case fixedWidth(c.Kind):
+		return tileMetric
+	}
+	return tilePlain
+}
+
+// sparse reports whether fewer than half the rows have anything in column col:
+// a grant's note, which most grants do not have, is on the screen for the one
+// that does and costs the other rows a column of nothing, while the text of a
+// notebook is on every row and is what the notebook is for.
+func sparse(rows [][]string, col int) bool {
+	full := 0
+	for _, row := range rows {
+		if !NoValue(row[col]) {
+			full++
+			if 2*full >= len(rows) {
+				return false
+			}
+		}
+	}
+	return 2*full < len(rows)
+}
+
+// sameInEveryRow reports whether column col holds the same in every one of
+// several rows. A single row is never "the same as the others", so a lone grant
+// keeps its columns: there is nothing for it to be like.
+func sameInEveryRow(rows [][]string, col int) bool {
+	if len(rows) < 2 {
+		return false
+	}
+	for _, row := range rows[1:] {
+		if row[col] != rows[0][col] {
+			return false
+		}
+	}
+	return true
 }
 
 // spanOf is the cells the columns cols take side by side at widths, with the
