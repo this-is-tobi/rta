@@ -124,6 +124,11 @@ const dayLayout = "2006-01-02"
 // Dir is where the day files are.
 func Dir(dataDir string) string { return filepath.Join(dataDir, "activity") }
 
+// StateDir is where the hooks keep what each session has touched since the
+// person last let a send through (internal/hook), one small file a session:
+// beside the record it is drawn from, and pruned with it.
+func StateDir(dataDir string) string { return filepath.Join(Dir(dataDir), "state") }
+
 func dayFile(dataDir string, day time.Time) string {
 	return filepath.Join(Dir(dataDir), day.In(time.Local).Format(dayLayout)+".jsonl")
 }
@@ -329,8 +334,13 @@ func days(dataDir string) ([]dayOnDisk, error) {
 
 // Prune drops the days that ended more than Keep ago, then the oldest while
 // the record is over MaxBytes. Today's file is never dropped: it is the one
-// being written, and a cap smaller than one day's events keeps that day.
+// being written, and a cap smaller than one day's events keeps that day. A
+// session's state goes when it was last written more than Keep ago, as
+// the days it was drawn from do.
 func Prune(dataDir string, r Retention, now time.Time) error {
+	if err := pruneStates(dataDir, now.Add(-r.Keep)); err != nil {
+		return err
+	}
 	all, err := days(dataDir)
 	if err != nil {
 		return err
@@ -357,6 +367,33 @@ func Prune(dataDir string, r Retention, now time.Time) error {
 			return err
 		}
 		total -= d.size
+	}
+	return nil
+}
+
+// pruneStates removes the state files, and the locks beside them, last
+// written before cutoff. Only regular files: a link or a directory here is
+// nothing the hooks wrote, and is left as it is.
+func pruneStates(dataDir string, cutoff time.Time) error {
+	entries, err := os.ReadDir(StateDir(dataDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		path := filepath.Join(StateDir(dataDir), entry.Name())
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }
