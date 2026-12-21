@@ -3,6 +3,7 @@ package sys
 import (
 	"context"
 	"errors"
+	"math"
 	"regexp"
 	"runtime"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/process"
 
@@ -558,6 +560,161 @@ func TestTheProcessNoteCountsOutOfEveryProcessSeen(t *testing.T) {
 	w := unreadProcesses(135, 456)
 	if w.Message != "135 of 456 processes not shown: owned by other users, or gone during the scan" || !w.Advisory {
 		t.Errorf("note = %+v", w)
+	}
+}
+
+// statfsReading is what gopsutil makes of one statfs call, from figures in KiB
+// as df -k prints them: used is what the volume itself holds (blocks less
+// bfree), free is what may still be written (bavail), and the share is of the
+// two. On APFS bfree and bavail are not the same number, which is the whole of
+// how two volumes of one container can share a size and a free figure and
+// differ in what they hold.
+func statfsReading(totalKiB, usedKiB, availKiB uint64) *disk.UsageStat {
+	u := &disk.UsageStat{Total: totalKiB << 10, Used: usedKiB << 10, Free: availKiB << 10}
+	if u.Used+u.Free > 0 {
+		u.UsedPercent = float64(u.Used) / float64(u.Used+u.Free) * 100
+	}
+	return u
+}
+
+// aMac is the mount table of a Mac on macOS 26 as getfsstat lists it, with
+// each mount's reading taken from what df -k printed on the machine whose disk
+// rta called 42% full while df called it 99% — plus an external drive, to show
+// an ordinary volume is listed as it was.
+func aMac() ([]disk.PartitionStat, map[string]*disk.UsageStat) {
+	// One APFS container: every volume in it reads its size and its free space.
+	const container, free = 971350180, 14709920
+	return []disk.PartitionStat{
+		{Device: "/dev/disk3s1s1", Mountpoint: "/", Fstype: "apfs"},
+		{Device: "devfs", Mountpoint: "/dev", Fstype: "devfs"},
+		{Device: "/dev/disk3s6", Mountpoint: "/System/Volumes/VM", Fstype: "apfs"},
+		{Device: "/dev/disk3s2", Mountpoint: "/System/Volumes/Preboot", Fstype: "apfs"},
+		{Device: "/dev/disk3s4", Mountpoint: "/System/Volumes/Update", Fstype: "apfs"},
+		{Device: "/dev/disk1s2", Mountpoint: "/System/Volumes/xarts", Fstype: "apfs"},
+		{Device: "/dev/disk1s1", Mountpoint: "/System/Volumes/iSCPreboot", Fstype: "apfs"},
+		{Device: "/dev/disk1s3", Mountpoint: "/System/Volumes/Hardware", Fstype: "apfs"},
+		{Device: "/dev/disk3s5", Mountpoint: "/System/Volumes/Data", Fstype: "apfs"},
+		{Device: "map auto_home", Mountpoint: "/System/Volumes/Data/home", Fstype: "autofs"},
+		{Device: "/dev/disk2s1", Mountpoint: "/System/Volumes/Update/SFR/mnt1", Fstype: "apfs"},
+		{Device: "/dev/disk4s1", Mountpoint: "/Volumes/Backup", Fstype: "exfat"},
+	}, map[string]*disk.UsageStat{
+		"/":                               statfsReading(container, 12277244, free),
+		"/dev":                            statfsReading(202, 202, 0),
+		"/System/Volumes/VM":              statfsReading(container, 25166120, free),
+		"/System/Volumes/Preboot":         statfsReading(container, 8908392, free),
+		"/System/Volumes/Update":          statfsReading(container, 2232, free),
+		"/System/Volumes/xarts":           statfsReading(512000, 6164, 492576),
+		"/System/Volumes/iSCPreboot":      statfsReading(512000, 5740, 492576),
+		"/System/Volumes/Hardware":        statfsReading(512000, 2660, 492576),
+		"/System/Volumes/Data":            statfsReading(container, 907544608, free),
+		"/System/Volumes/Data/home":       statfsReading(0, 0, 0),
+		"/System/Volumes/Update/SFR/mnt1": statfsReading(5242836, 2495224, 2727220),
+		"/Volumes/Backup":                 statfsReading(1000000000, 300000000, 700000000),
+	}
+}
+
+// readingDisks points the package's disk reads at a mount table and its
+// readings for the length of a test. A mount with no reading fails to stat, as
+// one that went away between the listing and the read does.
+func readingDisks(t *testing.T, machine func() ([]disk.PartitionStat, map[string]*disk.UsageStat)) {
+	t.Helper()
+	parts, readings := machine()
+	oldPartitions, oldUsage := partitions, usage
+	partitions = func(context.Context, bool) ([]disk.PartitionStat, error) { return slices.Clone(parts), nil }
+	usage = func(_ context.Context, mount string) (*disk.UsageStat, error) {
+		u, ok := readings[mount]
+		if !ok {
+			return nil, errors.New("no such file or directory")
+		}
+		reading := *u
+		return &reading, nil
+	}
+	t.Cleanup(func() { partitions, usage = oldPartitions, oldUsage })
+}
+
+func mountsOf(tbl view.Table) []string {
+	var mounts []string
+	for _, row := range tbl.Rows {
+		mounts = append(mounts, row[0])
+	}
+	return mounts
+}
+
+// **On a Mac, "/" is not the disk your files are on.** It is the sealed system
+// snapshot, which statfs credits with the operating system alone, and the Data
+// volume holding everything else was hidden on the belief that it shared "/"'s
+// numbers. It shares the size and the free space and not the used, so
+// `sys disk`, `sys overview` and the dashboard said "ok — 45% of /" of a disk
+// df showed at 99%. The Data volume stands where "/" stood, under its own
+// name, the figure df prints for it, everywhere the disk is read; the rest of
+// /System/Volumes stays out of the way.
+func TestOnAMacTheDiskIsTheDataVolumeNotTheSealedSystem(t *testing.T) {
+	readingDisks(t, aMac)
+	v, err := runDisk(context.Background(), plugin.NewRequest(nil, false, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	if got, want := mountsOf(tbl), []string{"/System/Volumes/Data", "/Volumes/Backup"}; !slices.Equal(got, want) {
+		t.Fatalf("sys disk lists %v, want %v", got, want)
+	}
+	if got, want := tbl.Rows[0][2:], []string{"926.4 GiB", "865.5 GiB", "14.0 GiB", "98%", "ERROR >90%"}; !slices.Equal(got, want) {
+		t.Errorf("the Data volume reads %v, want %v: what df says of it", got, want)
+	}
+	if len(tbl.Warnings) != 0 {
+		t.Errorf("warnings %+v for a table that read every mount", tbl.Warnings)
+	}
+
+	f := calm()
+	f.disk = fullestDisk(context.Background())
+	_, rows := rowsOf(t, f)
+	if want := "fail — 98% of /System/Volumes/Data (865.5 of 926.4 GiB)"; rows["disk"] != want {
+		t.Errorf("the overview's disk = %q, want %q", rows["disk"], want)
+	}
+	if want := "fail — 98% of /System/Volumes/Data"; rows["status"] != want {
+		t.Errorf("the overview's status = %q, want %q", rows["status"], want)
+	}
+}
+
+// --all is the raw table, as df prints it: the sealed root beside the Data
+// volume, each with the figures statfs gives it.
+func TestOnAMacAllStillListsTheSealedRootWithItsOwnFigures(t *testing.T) {
+	readingDisks(t, aMac)
+	v, err := runDisk(context.Background(), plugin.NewRequest(map[string]any{"all": true}, false, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	use := map[string]string{}
+	for _, row := range v.(view.Table).Rows {
+		use[row[0]] = row[5]
+	}
+	if use["/"] != "45%" || use["/System/Volumes/Data"] != "98%" {
+		t.Errorf("--all reads / at %q and Data at %q, want 45%% and 98%%", use["/"], use["/System/Volumes/Data"])
+	}
+}
+
+// A Linux table has no Data volume, and is listed and graded as it was.
+func TestALinuxDiskTableIsListedAsItWas(t *testing.T) {
+	readingDisks(t, func() ([]disk.PartitionStat, map[string]*disk.UsageStat) {
+		return []disk.PartitionStat{
+			{Device: "/dev/nvme0n1p2", Mountpoint: "/", Fstype: "ext4"},
+			{Device: "proc", Mountpoint: "/proc", Fstype: "proc"},
+			{Device: "/dev/nvme0n1p3", Mountpoint: "/home", Fstype: "xfs"},
+		}, map[string]*disk.UsageStat{
+			"/":     statfsReading(100000000, 85000000, 15000000),
+			"/proc": statfsReading(0, 0, 0),
+			"/home": statfsReading(400000000, 100000000, 300000000),
+		}
+	})
+	v, err := runDisk(context.Background(), plugin.NewRequest(nil, false, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := mountsOf(v.(view.Table)), []string{"/", "/home"}; !slices.Equal(got, want) {
+		t.Errorf("sys disk lists %v, want %v", got, want)
+	}
+	if d := fullestDisk(context.Background()); d.err != nil || d.mount != "/" || math.Round(d.percent) != 85 {
+		t.Errorf("fullest disk = %+v, want / at 85%%", d)
 	}
 }
 
