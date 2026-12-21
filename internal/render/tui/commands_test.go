@@ -602,3 +602,31 @@ func TestACallTypedIntoTheListOpensItsFormFilled(t *testing.T) {
 		t.Errorf("a secret typed into the line was taken: mode %v, flash %q", refused.mode, refused.flash)
 	}
 }
+
+// The keys that change how a table is read are found by what they do, in the
+// words somebody would type for it, and say what they do beside their name:
+// "sort", "wrap" and "columns" are each one word, and the list is searched
+// for what a person wants done.
+func TestTheTableKeysAreFoundByWhatTheyDo(t *testing.T) {
+	var drained []string
+	m := hostsOn(t, &drained, 120, 30)
+	for _, c := range []struct{ query, label string }{
+		{"order", "sort"}, {"descending", "sort"},
+		{"truncate", "wrap"}, {"long values", "wrap"},
+		{"hide", "columns"}, {"fields", "columns"},
+	} {
+		open := typed(t, openList(t, m), c.query)
+		if !slices.ContainsFunc(open.commands.shown, func(i int) bool {
+			e := open.commands.entries[i]
+			return e.kind == commandKey && e.label == c.label
+		}) {
+			t.Errorf("%q does not find %s", c.query, c.label)
+		}
+	}
+	open := openList(t, m)
+	for _, label := range []string{"sort", "wrap", "columns"} {
+		if e := open.commands.entries[entryNamed(t, open, label, sourceScreen)]; e.detail == "" {
+			t.Errorf("%s says nothing of what it does", label)
+		}
+	}
+}
