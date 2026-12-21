@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -79,15 +80,23 @@ type Unread struct {
 // Registrations lists every place the clients rta knows keep their MCP
 // servers declare an rta server, for this home directory and this working
 // directory, and the files that could not be read.
+//
+// A Codex project's are those Codex loads, from every layer down to wd and
+// for a trusted project alone, rather than the file the audit grades in wd:
+// one in a project Codex ignores registers nothing, and `rta doctor` said it
+// did.
 func Registrations(home, wd string) (found []Registration, unread []Unread) {
 	for _, f := range agentFiles(home, wd) {
+		if f.label == codexProjectLabel {
+			continue
+		}
 		in, ok := registrationsIn(f)
 		if !ok {
 			unread = append(unread, Unread{Label: f.label, File: f.path})
 		}
 		found = append(found, in...)
 	}
-	return found, unread
+	return append(found, CodexProjectRegistrations(CodexHome(home, os.Getenv), wd)...), unread
 }
 
 // CodexRegistrations are the rta servers Codex, whose directory is codexHome,
@@ -96,6 +105,183 @@ func Registrations(home, wd string) (found []Registration, unread []Unread) {
 func CodexRegistrations(codexHome string) []Registration {
 	found, _ := registrationsIn(agentFile{label: codexLabel, path: filepath.Join(codexHome, "config.toml")})
 	return found
+}
+
+// CodexProjectRegistrations are the rta servers a project's own config has
+// Codex, whose directory is codexHome, start in cwd: those of the
+// .codex/config.toml in every directory from the project's root down to cwd.
+// Codex reads them only for a project the user's config.toml trusts, and
+// ignores all of them otherwise.
+func CodexProjectRegistrations(codexHome, cwd string) []Registration {
+	if cwd == "" {
+		return nil
+	}
+	user := tomlFile(filepath.Join(codexHome, "config.toml"))
+	if !codexTrusts(user, cwd) {
+		return nil
+	}
+	var found []Registration
+	for _, dir := range dirsDown(codexProjectRoot(user, cwd), cwd) {
+		in, _ := registrationsIn(agentFile{label: codexProjectLabel,
+			path: filepath.Join(dir, ".codex", "config.toml")})
+		found = append(found, in...)
+	}
+	return found
+}
+
+// tomlFile is the tree of a TOML file, nil when it is not there or not read.
+func tomlFile(path string) map[string]any {
+	data, err := pathin.ReadFile(path, maxAgentConfigBytes)
+	if err != nil {
+		return nil
+	}
+	doc, err := tomlTree(string(data))
+	if err != nil {
+		return nil
+	}
+	return doc
+}
+
+// codexTrusts reports whether Codex, configured by user, trusts the project
+// it runs in at cwd, read as Codex reads projects.<path>.trust_level: the
+// entry for cwd first, which decides even with no trust level in it, then
+// the entry for the repository cwd is in, each key spelled with its links
+// resolved first and as given second.
+func codexTrusts(user map[string]any, cwd string) bool {
+	projects, _ := user["projects"].(map[string]any)
+	for _, dir := range []string{cwd, repositoryForTrust(cwd)} {
+		if dir == "" {
+			continue
+		}
+		for _, key := range spellings(dir) {
+			if entry, ok := projects[key].(map[string]any); ok {
+				level, _ := entry["trust_level"].(string)
+				return level == "trusted"
+			}
+		}
+	}
+	return false
+}
+
+// repositoryForTrust is the repository Codex checks a project's trust
+// against: the nearest directory at or above cwd holding a .git, and for a
+// linked worktree the checkout it belongs to, which is where trust is
+// recorded once for all its worktrees; "" outside a repository, or for a
+// .git file that does not name a worktree that names it back.
+//
+// .git, and never project_root_markers: Codex's trust lookup reads that
+// marker alone, whatever the markers its config layers start from.
+func repositoryForTrust(cwd string) string {
+	for dir := cwd; ; {
+		dot := filepath.Join(dir, ".git")
+		if info, err := os.Stat(dot); err == nil {
+			if info.IsDir() {
+				return dir
+			}
+			return worktreeOwner(dot)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// worktreeOwner is the checkout a linked worktree's .git file at dot belongs
+// to: it reads `gitdir: <checkout>/.git/worktrees/<name>`, and that
+// directory's own gitdir file names dot back. Without the second half, any
+// directory could claim a trusted repository's worktree with a line of text,
+// which is why Codex checks it too.
+func worktreeOwner(dot string) string {
+	data, err := pathin.ReadFile(dot, 4096)
+	if err != nil {
+		return ""
+	}
+	line, _, _ := strings.Cut(string(data), "\n")
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir: ")
+	if !ok {
+		return ""
+	}
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(filepath.Dir(dot), gitdir)
+	}
+	gitdir = filepath.Clean(gitdir)
+	common := filepath.Dir(filepath.Dir(gitdir))
+	if filepath.Base(filepath.Dir(gitdir)) != "worktrees" || filepath.Base(common) != ".git" {
+		return ""
+	}
+	back, err := pathin.ReadFile(filepath.Join(gitdir, "gitdir"), 4096)
+	if err != nil || !sameFile(strings.TrimSpace(string(back)), dot) {
+		return ""
+	}
+	return filepath.Dir(common)
+}
+
+// sameFile reports whether a and b name one file, however each is spelled.
+func sameFile(a, b string) bool {
+	ia, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	ib, err := os.Stat(b)
+	return err == nil && os.SameFile(ia, ib)
+}
+
+// spellings are the keys a directory may be recorded under: with its links
+// resolved, as Codex writes the path it trusts, and as given.
+func spellings(dir string) []string {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != dir {
+		return []string{resolved, dir}
+	}
+	return []string{dir}
+}
+
+// codexProjectRoot is where Codex's project layers start for cwd: the
+// nearest directory at or above it holding one of the user config's
+// project_root_markers, .git when it names none, and cwd itself when it sets
+// an empty list or no directory holds one.
+func codexProjectRoot(user map[string]any, cwd string) string {
+	markers := []string{".git"}
+	if set, ok := user["project_root_markers"].([]any); ok {
+		markers = nil
+		for _, m := range set {
+			if name, ok := m.(string); ok && name != "" {
+				markers = append(markers, name)
+			}
+		}
+	}
+	if len(markers) == 0 {
+		return cwd
+	}
+	for dir := cwd; ; {
+		for _, name := range markers {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				return dir
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return cwd
+		}
+		dir = parent
+	}
+}
+
+// dirsDown are the directories from root down to dir, which is at or under
+// root.
+func dirsDown(root, dir string) []string {
+	var up []string
+	for {
+		up = append(up, dir)
+		parent := filepath.Dir(dir)
+		if dir == root || parent == dir {
+			break
+		}
+		dir = parent
+	}
+	slices.Reverse(up)
+	return up
 }
 
 // registrationsIn is the declarations one client file holds that start rta,

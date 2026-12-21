@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -33,6 +34,7 @@ func vscodeMCPPath(home string) string {
 // sits, in the JSON clients and in Codex's TOML, and in the JSONC that VS Code
 // lets an operator annotate.
 func TestRegistrationsFindRtaInEveryClientsFile(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	home, wd := t.TempDir(), t.TempDir()
 	rta := `{"command": "/opt/homebrew/bin/rta", "args": ["mcp", "serve", "--as", "%s"]}`
 	writeClientFile(t, filepath.Join(home, ".cursor", "mcp.json"),
@@ -40,7 +42,8 @@ func TestRegistrationsFindRtaInEveryClientsFile(t *testing.T) {
 	writeClientFile(t, filepath.Join(home, ".gemini", "settings.json"),
 		`{"mcpServers": {"mine": `+strings.Replace(rta, "%s", "gemini", 1)+`}}`)
 	writeClientFile(t, filepath.Join(home, ".codex", "config.toml"),
-		"[mcp_servers.rta]\ncommand = \"/opt/homebrew/bin/rta\"\nargs = [\"mcp\", \"serve\", \"--as\", \"codex\"]\n")
+		"[mcp_servers.rta]\ncommand = \"/opt/homebrew/bin/rta\"\nargs = [\"mcp\", \"serve\", \"--as\", \"codex\"]\n\n"+
+			trustedProject(wd, "trusted"))
 	writeClientFile(t, vscodeMCPPath(home),
 		"{\n  // added by hand\n  \"servers\": {\n    \"rta\": "+strings.Replace(rta, "%s", "vscode", 1)+",\n  },\n}\n")
 	writeClientFile(t, filepath.Join(wd, ".mcp.json"),
@@ -79,6 +82,34 @@ func TestRegistrationsFindRtaInEveryClientsFile(t *testing.T) {
 	}
 	if len(found) != 8 {
 		t.Errorf("found %d registrations, want 8 and not the unrelated npx server: %+v", len(found), found)
+	}
+}
+
+// A Codex project's registration is one Codex loads. In a project the user's
+// config does not trust, Codex ignores the project's .codex/config.toml, and
+// `rta doctor` said rta was registered there all the same.
+func TestACodexProjectRegistersRtaOnlyOnceTrusted(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
+	home, wd := t.TempDir(), t.TempDir()
+	writeClientFile(t, filepath.Join(wd, ".codex", "config.toml"), codexServerAs("codex-here"))
+	as := func() []string {
+		t.Helper()
+		found, unread := Registrations(home, wd)
+		if len(unread) != 0 {
+			t.Errorf("unread = %v", unread)
+		}
+		var out []string
+		for _, r := range found {
+			out = append(out, r.As())
+		}
+		return out
+	}
+	if got := as(); len(got) != 0 {
+		t.Errorf("in an untrusted project, rta is registered as %v", got)
+	}
+	writeClientFile(t, filepath.Join(home, ".codex", "config.toml"), trustedProject(wd, "trusted"))
+	if got := as(); !slices.Equal(got, []string{"codex-here"}) {
+		t.Errorf("in a trusted project, rta is registered as %v, want codex-here", got)
 	}
 }
 
@@ -242,5 +273,107 @@ func TestCodexRegistrationsAreTheServersItStarts(t *testing.T) {
 	}
 	if len(CodexRegistrations(t.TempDir())) != 0 {
 		t.Error("registered with no config.toml at all")
+	}
+}
+
+// codexProjectAs is the agent name of each rta server a project's layers have
+// Codex start in cwd, in order.
+func codexProjectAs(codexHome, cwd string) []string {
+	var as []string
+	for _, r := range CodexProjectRegistrations(codexHome, cwd) {
+		as = append(as, r.As())
+	}
+	slices.Sort(as)
+	return as
+}
+
+func codexServerAs(as string) string {
+	return "[mcp_servers.rta]\ncommand = \"/opt/rta\"\nargs = [\"mcp\", \"serve\", \"--as\", \"" + as + "\"]\n"
+}
+
+func trustedProject(path, level string) string {
+	return "[projects." + strconv.Quote(path) + "]\ntrust_level = " + strconv.Quote(level) + "\n"
+}
+
+// Codex reads a project's .codex/config.toml in every directory from the
+// project's root down to where it runs, and only for a project the user's
+// config.toml trusts: an untrusted project's layers are ignored whole. Trust
+// is read as Codex reads it, the working directory's entry first, one with no
+// trust level included, then the repository's.
+func TestCodexProjectRegistrationsAreATrustedProjectsLayers(t *testing.T) {
+	outer := t.TempDir()
+	repo := filepath.Join(outer, "repo")
+	cwd := filepath.Join(repo, "web", "app")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeClientFile(t, filepath.Join(outer, ".codex", "config.toml"), codexServerAs("above"))
+	writeClientFile(t, filepath.Join(repo, ".codex", "config.toml"), codexServerAs("root"))
+	writeClientFile(t, filepath.Join(repo, "web", ".codex", "config.toml"), codexServerAs("web"))
+	codexHome := t.TempDir()
+	user := func(body string) {
+		t.Helper()
+		writeClientFile(t, filepath.Join(codexHome, "config.toml"), body)
+	}
+
+	if got := codexProjectAs(codexHome, cwd); len(got) != 0 {
+		t.Errorf("with no user config, the project's layers were read: %v", got)
+	}
+	for name, tc := range map[string]struct {
+		user string
+		want []string
+	}{
+		"the repository trusted":      {trustedProject(repo, "trusted"), []string{"root", "web"}},
+		"the directory trusted":       {trustedProject(cwd, "trusted"), []string{"root", "web"}},
+		"as a dotted key":             {"projects." + strconv.Quote(repo) + ".trust_level = \"trusted\"\n", []string{"root", "web"}},
+		"the repository untrusted":    {trustedProject(repo, "untrusted"), nil},
+		"another project trusted":     {trustedProject(outer, "trusted"), nil},
+		"the directory's entry first": {trustedProject(repo, "trusted") + "\n" + trustedProject(cwd, "untrusted"), nil},
+		"an entry with no level":      {trustedProject(repo, "trusted") + "\n[projects." + strconv.Quote(cwd) + "]\n", nil},
+	} {
+		user(tc.user)
+		if got := codexProjectAs(codexHome, cwd); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: the project's servers are %v, want %v", name, got, tc.want)
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Join(repo, "web", ".hg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	user("project_root_markers = [\".hg\"]\n" + trustedProject(repo, "trusted"))
+	if got := codexProjectAs(codexHome, cwd); !slices.Equal(got, []string{"web"}) {
+		t.Errorf("with .hg the root marker, the project's servers are %v, want web's alone", got)
+	}
+
+	user("project_root_markers = []\n" + trustedProject(repo, "trusted"))
+	writeClientFile(t, filepath.Join(cwd, ".codex", "config.toml"), codexServerAs("here"))
+	if got := codexProjectAs(codexHome, cwd); !slices.Equal(got, []string{"here"}) {
+		t.Errorf("with no root markers, the project's servers are %v, want cwd's alone", got)
+	}
+}
+
+// A linked worktree is trusted as Codex trusts it, by the repository it
+// belongs to, once its gitdir names the worktree back; its own layers are the
+// ones read. A .git file naming a trusted repository's worktree it is not is
+// not trusted for that.
+func TestCodexTrustsALinkedWorktreeByItsRepository(t *testing.T) {
+	main, wt, codexHome := t.TempDir(), t.TempDir(), t.TempDir()
+	gitdir := filepath.Join(main, ".git", "worktrees", "wt")
+	writeClientFile(t, filepath.Join(gitdir, "gitdir"), filepath.Join(wt, ".git")+"\n")
+	writeClientFile(t, filepath.Join(wt, ".git"), "gitdir: "+gitdir+"\n")
+	writeClientFile(t, filepath.Join(wt, ".codex", "config.toml"), codexServerAs("worktree"))
+	writeClientFile(t, filepath.Join(codexHome, "config.toml"), trustedProject(main, "trusted"))
+	if got := codexProjectAs(codexHome, wt); !slices.Equal(got, []string{"worktree"}) {
+		t.Errorf("in a worktree of a trusted repository, the servers are %v, want the worktree's", got)
+	}
+
+	spoof := t.TempDir()
+	writeClientFile(t, filepath.Join(spoof, ".git"), "gitdir: "+gitdir+"\n")
+	writeClientFile(t, filepath.Join(spoof, ".codex", "config.toml"), codexServerAs("spoof"))
+	if got := codexProjectAs(codexHome, spoof); len(got) != 0 {
+		t.Errorf("a .git naming another checkout's worktree was trusted for it: %v", got)
 	}
 }

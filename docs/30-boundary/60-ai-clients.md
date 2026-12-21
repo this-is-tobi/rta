@@ -133,7 +133,7 @@ command = "/usr/local/bin/rta"
 args = ["mcp", "serve", "--as", "codex"]
 ```
 
-That goes in `~/.codex/config.toml`, or in `config.toml` in `CODEX_HOME` when you set it, where rta reads it too. rta will try `codex mcp add` first and print this if the command is missing or fails. A project can scope servers to itself in its own `.codex/config.toml`, which Codex reads once you trust the project; `rta audit clients` grades that file too, since it is made to be committed, and `rta mcp install` counts only the user-level file as the registration `codex mcp add` makes.
+That goes in `~/.codex/config.toml`, or in `config.toml` in `CODEX_HOME` when you set it, where rta reads it too. rta will try `codex mcp add` first and print this if the command is missing or fails. A project can scope servers to itself in its own `.codex/config.toml`, which Codex reads once you trust the project; `rta audit clients` grades that file too, since it is made to be committed; `rta doctor` and `rta init` count it as a registration only once the project is trusted, as Codex loads it; and `rta mcp install` counts only the user-level file as the registration `codex mcp add` makes.
 
 ## Gemini CLI
 

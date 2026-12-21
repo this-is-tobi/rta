@@ -139,6 +139,31 @@ func TestCodexIsNudgedWhereItsConfigStartsRta(t *testing.T) {
 	}
 }
 
+// A project's own .codex/config.toml starts rta for Codex once the user's
+// config trusts the project, and not before: Codex ignores an untrusted
+// project's layers, so naming rta's tools there names tools the agent lacks.
+func TestCodexIsNudgedWhereATrustedProjectStartsRta(t *testing.T) {
+	for _, trusted := range []bool{false, true} {
+		s := nudgeSession(t, "codex", nil, "pg")
+		root := s.cwd
+		writeFile(t, filepath.Join(root, ".git", "HEAD"), []byte("ref: refs/heads/main\n"))
+		writeFile(t, filepath.Join(root, ".codex", "config.toml"),
+			[]byte("[mcp_servers.rta]\ncommand = \"rta\"\nargs = [\"mcp\", \"serve\", \"--as\", \"codex\"]\n"))
+		if trusted {
+			writeFile(t, filepath.Join(os.Getenv("HOME"), ".codex", "config.toml"),
+				[]byte("[projects."+strconv.Quote(root)+"]\ntrust_level = \"trusted\"\n"))
+		}
+		s.cwd = filepath.Join(root, "web")
+		if err := os.Mkdir(s.cwd, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		said := agent(t, s.call("Bash", shell("psql -l")))
+		if got := strings.Contains(said, "pg_*"); got != trusted {
+			t.Errorf("in a project trusted %v, psql was told %q", trusted, said)
+		}
+	}
+}
+
 // Copilot CLI and Antigravity show the agent nothing a hook says before a
 // call, so the nudge is neither said nor recorded there.
 func TestNoNudgeWhereTheAgentCannotHearIt(t *testing.T) {
