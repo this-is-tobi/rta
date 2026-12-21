@@ -380,6 +380,69 @@ func (t Table) Value(row, col int) string {
 	return ""
 }
 
+// ValueBeside is the value of the cell at row and col written to stand beside
+// its text, with its kind's unit, and whether it says more than the text does:
+// `48.2 MiB` over `50541363 bytes`, `4m 12s` over `252 s`, `1h ago` over the
+// instant in RFC 3339, in UTC as every instant is valued. "" and false for a
+// cell with no value, one the text already gives, and a kind that never shows
+// one.
+//
+// For a reader that draws a row whole, where the second line of a cell is the
+// exact figure behind the rounded one. A status is left out because its value
+// is the word its text leads with, which the text already shows and a drawing
+// of both would only repeat; a name because its text is how a list draws it and
+// its value what a row's action takes, and a quoted spelling beside the raw one
+// is two names where there is one.
+//
+// A text already gives its value where textValue reads it back, and where the
+// figure it begins with is the value: `512 B` over 512, `72.4% of the limit`
+// over 72.4. `72%` over 72.4 does not, since the text rounds what the value
+// keeps, and neither does `1.2k` over 1234.
+func (t Table) ValueBeside(row, col int) (string, bool) {
+	value := t.Value(row, col)
+	if value == "" {
+		return "", false
+	}
+	kind := t.Columns[col].Kind
+	text := ""
+	if col < len(t.Rows[row]) {
+		text = strings.TrimSpace(t.Rows[row][col])
+	}
+	if text == value || textValue(kind, text) == value {
+		return "", false
+	}
+	var unit string
+	switch kind {
+	case KindTimestamp, KindNumber:
+	case KindBytes:
+		unit = " bytes"
+	case KindDuration:
+		unit = " s"
+	case KindPercent, KindUsage:
+		unit = "%"
+	default:
+		return "", false
+	}
+	if kind != KindTimestamp && beginsWithFigure(text, value) {
+		return "", false
+	}
+	return value + unit, true
+}
+
+// openingFigure is the number a text begins with, as a person writes one: its
+// digits, a point and the digits after it, and a sign in front.
+var openingFigure = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?`)
+
+// beginsWithFigure reports whether text begins with the number value is.
+func beginsWithFigure(text, value string) bool {
+	figure, err := strconv.ParseFloat(openingFigure.FindString(text), 64)
+	if err != nil {
+		return false
+	}
+	n, err := strconv.ParseFloat(value, 64)
+	return err == nil && figure == n
+}
+
 // textValue is the value a cell's text already is, for a cell whose producer
 // gave it none: a status's leading word, a count written as a number, a
 // moment written in RFC 3339, in UTC as every instant is valued, and a time
