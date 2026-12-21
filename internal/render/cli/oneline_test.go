@@ -402,6 +402,49 @@ review  yours                          codex   30m  git
 	}
 }
 
+// A pipe with no width joins a cell's lines unless the person asked for them:
+// asked to wrap, it has no width to wrap to, and keeps each line of a cell under
+// the one before, ruled apart, as a pipe drew every table before a row was a
+// line. --wide joins them as it does at a width.
+func TestAPipeKeepsACellsLinesOnlyWhereTheyWereAskedFor(t *testing.T) {
+	const kept = `ROLE    FROM                                           AGENT   TTL  GRANTS
+dev     yours (~/.config/rta/config.yaml)              claude  8h   kv.get app/db-password
+                                                                    pg.query --profile staging
+                                                                    note.add
+──────────────────────────────────────────────────────────────────────────────────────────────────────────
+oncall  the team's (~/work/platform/.rta-policy.yaml)  —       2h   sys
+                                                                    kube.pod.list --profile prod-eu-west-1
+                                                                    kv.get ops/pagerduty-routing-key
+                                                                    git.log
+──────────────────────────────────────────────────────────────────────────────────────────────────────────
+review  yours (~/.config/rta/config.yaml)              codex   30m  git
+`
+	for _, tc := range []struct {
+		name   string
+		opts   Options
+		joined bool
+	}{
+		{"plain", Options{}, true},
+		{"wrapped", Options{Wrap: true}, false},
+		{"wide", Options{Wide: true}, true},
+		{"wide and wrapped", Options{Wide: true, Wrap: true}, true},
+	} {
+		var buf bytes.Buffer
+		o := tc.opts
+		o.Format, o.NoColor, o.Screen = Pretty, true, true
+		if err := Render(&buf, rolesTable(), o); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		switch {
+		case tc.joined && (strings.Count(got, "\n") != 4 || !strings.Contains(got, "kv.get app/db-password · pg.query --profile staging · note.add")):
+			t.Errorf("%s: not a row a line:\n%s", tc.name, got)
+		case !tc.joined && got != kept:
+			t.Errorf("%s: drawn\n%s\nwant\n%s", tc.name, got, kept)
+		}
+	}
+}
+
 // wholeRoles is rolesTable as `rta grant roles` declares it: its grants a list
 // whose every line is the point, asked to be read whole, and where each role
 // is defined the column a narrow terminal gives up first.

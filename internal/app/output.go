@@ -80,6 +80,9 @@ func renderOptions(cmd *cobra.Command, format cli.Format, noColor bool) cli.Opti
 		if wide := cmd.Flag("wide"); wide != nil {
 			o.Wide = wide.Value.String() == "true"
 		}
+		if wrap := cmd.Flag("no-trunc"); wrap != nil {
+			o.Wrap = wrap.Value.String() == "true"
+		}
 	}
 	return o
 }

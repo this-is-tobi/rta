@@ -126,6 +126,19 @@ func pageAroundList(t *testing.T, width, height, n int) Model {
 	return sent(t, m, resultMsg{cap: m.current, view: page})
 }
 
+// A page whose list sits below a pane of text opens on the list's row, at any
+// width: it did only where the keys under the page took a line more than the
+// ones under what was on screen before it, which drew the answer again.
+func TestALongPageOpensOnItsListAtAnyWidth(t *testing.T) {
+	for _, width := range []int{100, 200} {
+		opened := pageAroundList(t, width, 20, 3)
+		if opened.viewport.AtTop() || !strings.Contains(strings.Join(paneLines(opened), "\n"), "▸") {
+			t.Errorf("at %d cells the page opened on line %d, its list's row out of sight:\n%s",
+				width, opened.viewport.YOffset(), strings.Join(paneLines(opened), "\n"))
+		}
+	}
+}
+
 // A list can be one part of a page: the grant roster draws the guard and the
 // roles in force above its table and a note below it. Walked to the list's
 // last or first row, the cursor stayed there and the render pulled the pane
