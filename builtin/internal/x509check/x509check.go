@@ -31,7 +31,11 @@ const DefaultWarnWithin = 30 * 24 * time.Hour
 // under, and deriving one from the file's path would fail every one of them
 // for a reason that has nothing to do with the certificate.
 func Chain(certs []*x509.Certificate, host string) string {
-	if len(certs) == 0 {
+	// < 1 and not == 0: gosec's slice bounds check (G602) follows the tests'
+	// nil and empty chains in here, and it reads a minimum length from an
+	// inequality but nothing from the other branch of an equality, so == 0
+	// would have it report certs[0] and certs[1:] below as out of range.
+	if len(certs) < 1 {
 		return "no certificate presented"
 	}
 	intermediates := x509.NewCertPool()
