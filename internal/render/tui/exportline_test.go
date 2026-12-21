@@ -99,7 +99,7 @@ func TestTheExportHintAppearsExactlyWhenThereIsSomethingToCopy(t *testing.T) {
 		t.Error("an environment with nothing to copy still advertises the copy")
 	}
 	before := fingerprint(without)
-	after, cmd := without.Update(keyMsg("y"))
+	after, cmd := without.Update(pressFor("y"))
 	if fingerprint(after.(Model)) != before || cmd != nil {
 		t.Error("`y` answered on a pane that does not advertise it — the two must not disagree")
 	}

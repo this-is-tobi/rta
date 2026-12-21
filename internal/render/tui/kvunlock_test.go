@@ -33,7 +33,7 @@ func lockedStore(t *testing.T, m Model) {
 
 func TestUWithNoStoreSaysThereIsNothingToUnlock(t *testing.T) {
 	m, _ := kvModel(t)
-	next, _, handled := m.dashboardKeys(keyMsg("U"))
+	next, _, handled := m.dashboardKeys(pressFor("U"))
 	if !handled {
 		t.Fatal("U was not taken by the dashboard")
 	}
@@ -47,7 +47,7 @@ func TestUOnALockedStoreOpensAMaskedFormForThePassphraseAndTheLength(t *testing.
 	m, _ := kvModel(t)
 	lockedStore(t, m)
 
-	next, _, _ := m.dashboardKeys(keyMsg("U"))
+	next, _, _ := m.dashboardKeys(pressFor("U"))
 	got := next.(Model)
 	if got.mode != modeForm || got.form == nil || got.form.cap.ID != unlockID {
 		t.Fatalf("mode = %v, form = %+v", got.mode, got.form)
@@ -128,7 +128,7 @@ func TestUWhileUnlockedLocksTheStoreAgain(t *testing.T) {
 	if item := m.unlockItem(); item.label != "lock store" {
 		t.Errorf("the footer says %q while the store is open", item.label)
 	}
-	next, _, _ := m.dashboardKeys(keyMsg("U"))
+	next, _, _ := m.dashboardKeys(pressFor("U"))
 	asked := next.(Model)
 	if asked.dialog == nil {
 		t.Fatal("U locked the store without asking")
@@ -199,7 +199,7 @@ func TestUReachesTheUnlockWhileTheSearchLineHoldsTheSelection(t *testing.T) {
 	lockedStore(t, m)
 	m = filled(t, New(m.reg, m.dash, nil), 100, 30)
 	m.selected = 0
-	next, _, _ := m.dashboardKeys(keyMsg("U"))
+	next, _, _ := m.dashboardKeys(pressFor("U"))
 	got := next.(Model)
 	if got.searchEditing || got.query != "" {
 		t.Errorf("U started a search: editing=%v query %q", got.searchEditing, got.query)
@@ -245,7 +245,7 @@ func TestLeavingTheUnlockFormGoesBackToTheDashboard(t *testing.T) {
 		t.Fatalf("mode = %v, form = %+v", form.mode, form.form)
 	}
 	gen := form.tickGen
-	back, cmd := form.Update(keyMsg("esc"))
+	back, cmd := form.Update(pressFor("esc"))
 	if got := back.(Model); got.mode != modeDashboard || got.tickGen == gen || cmd == nil {
 		t.Errorf("esc on the unlock form went to %v (refresh restarted %v), want the dashboard", got.mode, got.tickGen != gen)
 	}

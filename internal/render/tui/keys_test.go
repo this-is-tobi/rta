@@ -402,7 +402,7 @@ func TestEveryKeyAScreenAnswersToIsAdvertised(t *testing.T) {
 				// be testing something else by the third letter.
 				fresh, _ := build(t)
 				before := fingerprint(fresh)
-				after, cmd := fresh.Update(keyMsg(key))
+				after, cmd := fresh.Update(pressFor(key))
 				// A refusal is a key that did nothing and said why — H on a section's
 				// header, where it would take several entries down at once — so it is
 				// not an action that has to be taught in the footer.
@@ -466,15 +466,60 @@ func everyKey() []string {
 	return out
 }
 
-// keyMsg builds the press bubbletea would deliver for a key name.
-func keyMsg(key string) tea.KeyPressMsg {
-	if code := keyCodeFor(key); code != 0 {
-		return tea.KeyPressMsg{Code: code}
+// A key a screen advertises is replayed through Update by the press built for
+// it, so the press has to be the one the keyboard sends: the same name back from
+// String, which is what every handler switches on, and no text for a key that is
+// not a character. A press of shift+tab carrying "shift+tab" as its text reads as
+// the key to rta's own switches and as nine typed letters to the box under them,
+// which is where a replayed key goes when the screen hands it on.
+//
+// Every key a binding names, every key a built-in's actions and toggles take, and
+// every key a screen's bar teaches. The space bar is left out: the vocabulary
+// spells it " " beside "space", and the keyboard reports it as "space" alone.
+func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
+	keys := map[string]bool{}
+	for _, b := range []binding{
+		bindQuit, bindHelp, bindBack, bindOpen, bindRerun, bindEdit, bindCopy, bindMove, bindHide, bindView,
+		bindUnlock, bindPlugin, bindTheme, bindConfig, bindProfile, bindUse, bindNew, bindRemove, bindSecret,
+		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
+		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
+		bindEnds, bindPageView,
+	} {
+		for _, k := range b.keys {
+			keys[k] = true
+		}
 	}
-	if letter, ok := strings.CutPrefix(key, "ctrl+"); ok && len(letter) == 1 {
-		return tea.KeyPressMsg{Code: rune(letter[0]), Mod: tea.ModCtrl}
+	for _, c := range realRegistry(t).Capabilities() {
+		for _, a := range c.Actions {
+			keys[a.Key] = true
+		}
+		for _, tg := range c.Toggles {
+			keys[tg.Key] = true
+		}
 	}
-	return tea.KeyPressMsg{Code: rune(key[0]), Text: key}
+	for _, build := range advertisedScreens() {
+		m, screen := build(t)
+		for _, it := range m.footerItems(screen) {
+			for _, k := range it.keys {
+				keys[k] = true
+			}
+		}
+	}
+	for k := range keys {
+		if strings.TrimSpace(k) == "" {
+			continue
+		}
+		p := pressFor(k)
+		if p.String() != k {
+			t.Errorf("the press for %q reads back as %q", k, p.String())
+		}
+		switch {
+		case len([]rune(k)) == 1 && p.Text != k:
+			t.Errorf("the press for %q carries the text %q", k, p.Text)
+		case len([]rune(k)) > 1 && k != "space" && p.Text != "":
+			t.Errorf("the press for %q carries the text %q, which a box would type", k, p.Text)
+		}
+	}
 }
 
 // fingerprint is everything a key press could visibly move. Compared rather
@@ -747,41 +792,6 @@ func TestHomeAndEndRestOnTheHeadersOfSectionsAtTheEdges(t *testing.T) {
 
 func press(t *testing.T, m Model, key string) Model {
 	t.Helper()
-	var msg tea.KeyPressMsg
-	switch key {
-	case "up", "down", "left", "right", "enter", "esc", "tab":
-		msg = tea.KeyPressMsg{Code: keyCodeFor(key)}
-	default:
-		msg = tea.KeyPressMsg{Code: rune(key[0]), Text: key}
-	}
-	out, _ := m.Update(msg)
+	out, _ := m.Update(pressFor(key))
 	return out.(Model)
-}
-
-func keyCodeFor(name string) rune {
-	switch name {
-	case "up":
-		return tea.KeyUp
-	case "down":
-		return tea.KeyDown
-	case "left":
-		return tea.KeyLeft
-	case "right":
-		return tea.KeyRight
-	case "enter":
-		return tea.KeyEnter
-	case "esc":
-		return tea.KeyEscape
-	case "tab":
-		return tea.KeyTab
-	case "home":
-		return tea.KeyHome
-	case "end":
-		return tea.KeyEnd
-	case "pgup":
-		return tea.KeyPgUp
-	case "pgdown":
-		return tea.KeyPgDown
-	}
-	return 0
 }

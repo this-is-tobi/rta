@@ -3,8 +3,11 @@ package tui
 import (
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 	huh "charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -659,6 +662,84 @@ func (m Model) footerItems(screen mode) []hintItem {
 		items = append(items, item(bindHelp))
 	}
 	return items
+}
+
+// pressFor is the press the keyboard sends for a key named as a handler names
+// it (msg.String()), which is how a key is replayed on a screen that did not see
+// it pressed.
+//
+// As the terminal's decoder builds it, and not as a name with the name for its
+// text: a modifier is a flag on the key, a named key carries no text, and a
+// capital is its letter with shift. A press of shift+tab whose text was
+// "shift+tab" read as the key to rta's own switches and as nine letters to the
+// box a screen hands a key on to. A name no key has is the empty press.
+func pressFor(key string) tea.KeyPressMsg {
+	var mod tea.KeyMod
+	name := key
+	// In the order String writes them, so one press can carry several.
+	for _, m := range []struct {
+		prefix string
+		mod    tea.KeyMod
+	}{{"ctrl+", tea.ModCtrl}, {"alt+", tea.ModAlt}, {"shift+", tea.ModShift}} {
+		if rest, ok := strings.CutPrefix(name, m.prefix); ok && rest != "" {
+			mod, name = mod|m.mod, rest
+		}
+	}
+	if code := keyCode(name); code != 0 {
+		p := tea.KeyPressMsg{Code: code, Mod: mod}
+		if code == tea.KeySpace && mod == 0 {
+			p.Text = " "
+		}
+		return p
+	}
+	r, size := utf8.DecodeRuneInString(name)
+	if size == 0 || size != len(name) {
+		return tea.KeyPressMsg{}
+	}
+	if mod != 0 {
+		return tea.KeyPressMsg{Code: r, Mod: mod}
+	}
+	p := tea.KeyPressMsg{Code: r, Text: name}
+	if unicode.IsUpper(r) {
+		p.Code, p.ShiftedCode, p.Mod = unicode.ToLower(r), r, tea.ModShift
+	}
+	return p
+}
+
+// keyCode is the code of a key that has a name rather than a character, and 0
+// for any other.
+func keyCode(name string) rune {
+	switch name {
+	case "up":
+		return tea.KeyUp
+	case "down":
+		return tea.KeyDown
+	case "left":
+		return tea.KeyLeft
+	case "right":
+		return tea.KeyRight
+	case "enter":
+		return tea.KeyEnter
+	case "esc":
+		return tea.KeyEscape
+	case "tab":
+		return tea.KeyTab
+	case "home":
+		return tea.KeyHome
+	case "end":
+		return tea.KeyEnd
+	case "pgup":
+		return tea.KeyPgUp
+	case "pgdown":
+		return tea.KeyPgDown
+	case "backspace":
+		return tea.KeyBackspace
+	case "delete":
+		return tea.KeyDelete
+	case " ", "space":
+		return tea.KeySpace
+	}
+	return 0
 }
 
 // teachesKey is whether some entry teaches key.

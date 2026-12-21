@@ -26,14 +26,14 @@ func TestEveryWayOffTheThemeScreenRestartsTheDashboardRefresh(t *testing.T) {
 		leave func(t *testing.T, m Model) (tea.Model, tea.Cmd)
 	}{
 		{"esc on the picker", func(t *testing.T, m Model) (tea.Model, tea.Cmd) {
-			return m.Update(keyMsg("esc"))
+			return m.Update(pressFor("esc"))
 		}},
 		{"the picker aborted", func(t *testing.T, m Model) (tea.Model, tea.Cmd) {
 			m.themePick.form.State = huh.StateAborted
 			return m.afterThemePickUpdate(nil)
 		}},
 		{"esc on an untouched editor", func(t *testing.T, m Model) (tea.Model, tea.Cmd) {
-			return onEditor(t, m).Update(keyMsg("esc"))
+			return onEditor(t, m).Update(pressFor("esc"))
 		}},
 		{"the editor aborted", func(t *testing.T, m Model) (tea.Model, tea.Cmd) {
 			m = onEditor(t, m)
@@ -45,7 +45,7 @@ func TestEveryWayOffTheThemeScreenRestartsTheDashboardRefresh(t *testing.T) {
 			if asked.dialog == nil {
 				t.Fatal("esc with a colour typed did not ask")
 			}
-			return asked.Update(keyMsg("y"))
+			return asked.Update(pressFor("y"))
 		}},
 		{"a save refused for a profile that went", func(t *testing.T, m Model) (tea.Model, tea.Cmd) {
 			m = editorOn(t, m, "prod")

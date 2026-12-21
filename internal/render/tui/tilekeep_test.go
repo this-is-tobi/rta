@@ -321,7 +321,7 @@ func TestRRunsATileThatWasNotRunAtLaunch(t *testing.T) {
 	script := &scriptedRuns{errs: []*view.Error{nil}}
 	m := launched(t, script, 2*time.Hour)
 	m.selected = 1
-	next, cmd, handled := m.dashboardKeys(keyMsg("r"))
+	next, cmd, handled := m.dashboardKeys(pressFor("r"))
 	if !handled || cmd == nil {
 		t.Fatalf("r on a deferred tile handled=%v with a command %v", handled, cmd != nil)
 	}

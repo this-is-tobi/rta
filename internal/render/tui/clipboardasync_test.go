@@ -67,7 +67,7 @@ func settleCopy(t *testing.T, m Model, cmd tea.Cmd) Model {
 // has reported back.
 func pressAndCopy(t *testing.T, m Model, key string) Model {
 	t.Helper()
-	next, cmd := m.Update(keyMsg(key))
+	next, cmd := m.Update(pressFor(key))
 	return settleCopy(t, next.(Model), cmd)
 }
 

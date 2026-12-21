@@ -85,8 +85,8 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "q", "ctrl+c":
 		return m.quit()
 	case "b", ":":
-		m.mode = modeBrowse
-		return m, nil, true
+		nm, cmd := m.openCatalogue()
+		return nm, cmd, true
 	case "/":
 		// Focus the live search bar.
 		m.selected = 0
@@ -139,27 +139,11 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.guide("pick a capability — + on its row puts it on the dashboard")
 		return m, nil, true
 	case "p":
-		// What is installed, and what it puts on the dashboard —
-		// including the way back for anything H took off.
-		m.plugins = m.pluginInventory()
-		m.pluginSel, m.pluginScroll = 0, 0
-		m.mode = modePlugins
-		return m, nil, true
+		nm, cmd := m.openPluginsPane()
+		return nm, cmd, true
 	case "f":
-		// The environments, and which one this machine is in. `f`
-		// because `p` is the plugin inventory: a profile is a place,
-		// not a plugin, and one key for both would be a lie about what
-		// they are.
-		m.profiles = m.profileRows()
-		// The inventory too, though this pane never shows it: the
-		// plugin editor one level in is built from it — its `plugin:`
-		// completions and every config field it offers. Opening the
-		// profiles pane without passing through `p` first used to reach
-		// an editor with no fields and nothing to complete.
-		m.plugins = m.pluginInventory()
-		m.profileSel, m.profileScroll = 0, 0
-		m.mode = modeProfiles
-		return m, nil, true
+		nm, cmd := m.openProfilesPane()
+		return nm, cmd, true
 	case "t":
 		nm, cmd := m.startThemeForm()
 		return nm, cmd, true
@@ -202,6 +186,40 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m.tileAction(msg.String())
 	}
 	return m, nil, true
+}
+
+// The places the dashboard's own keys open, each one method that the key calls
+// and that anything else opening the same place calls as well, so the two
+// cannot come to differ in what they set up.
+
+// openCatalogue is every capability, by plugin.
+func (m Model) openCatalogue() (tea.Model, tea.Cmd) {
+	m.mode = modeBrowse
+	return m, nil
+}
+
+// openPluginsPane is what is installed, and what it puts on the dashboard —
+// including the way back for anything H took off.
+func (m Model) openPluginsPane() (tea.Model, tea.Cmd) {
+	m.plugins = m.pluginInventory()
+	m.pluginSel, m.pluginScroll = 0, 0
+	m.mode = modePlugins
+	return m, nil
+}
+
+// openProfilesPane is the environments, and which one this machine is in. `f`
+// opens it because `p` is the plugin inventory: a profile is a place, not a
+// plugin, and one key for both would be a lie about what they are.
+func (m Model) openProfilesPane() (tea.Model, tea.Cmd) {
+	m.profiles = m.profileRows()
+	// The inventory too, though this pane never shows it: the plugin editor one
+	// level in is built from it — its `plugin:` completions and every config
+	// field it offers. Opening the profiles pane without passing through `p`
+	// first used to reach an editor with no fields and nothing to complete.
+	m.plugins = m.pluginInventory()
+	m.profileSel, m.profileScroll = 0, 0
+	m.mode = modeProfiles
+	return m, nil
 }
 
 // tileAction runs the selected tile's action on key: one key opens a sibling

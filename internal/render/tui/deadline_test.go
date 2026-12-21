@@ -228,7 +228,7 @@ func TestTheRunningFooterOffersToStopTheRunRatherThanLeaveIt(t *testing.T) {
 	c.Inputs = nil
 	started, _ := m.open(c)
 	sm := started.(Model)
-	after, _ := sm.Update(keyMsg("esc"))
+	after, _ := sm.Update(pressFor("esc"))
 	if after.(Model).mode == modeRunning || after.(Model).flash != "cancelled" {
 		t.Errorf("esc on the running screen: mode %v, flash %q — want the run cancelled", after.(Model).mode, after.(Model).flash)
 	}

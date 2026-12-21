@@ -36,7 +36,7 @@ func walkModel(t *testing.T, dash config.Dashboard) Model {
 // search types query into the search box, opened with /.
 func search(t *testing.T, m Model, query string) Model {
 	t.Helper()
-	m = pump(t, m, keyMsg("/"))
+	m = pump(t, m, pressFor("/"))
 	for _, r := range query {
 		m = pump(t, m, tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
@@ -52,21 +52,21 @@ func search(t *testing.T, m Model, query string) Model {
 func TestEscWalksBackOneScreenAtATime(t *testing.T) {
 	m := search(t, walkModel(t, config.Dashboard{}), "walk.find")
 	sel := m.searchSel
-	m = pump(t, m, keyMsg("enter"))
+	m = pump(t, m, pressFor("enter"))
 	if m.mode != modeForm || m.form == nil {
 		t.Fatalf("enter on the match opened mode %v, want its form", m.mode)
 	}
 	m.form.form = typeInto(m.form.form, "mine")
-	m = pump(t, m, keyMsg("ctrl+s"))
+	m = pump(t, m, pressFor("ctrl+s"))
 	if m.mode != modeResult {
 		t.Fatalf("the form sent its run and the screen is mode %v, want the result", m.mode)
 	}
-	m = pump(t, m, keyMsg("r"))
+	m = pump(t, m, pressFor("r"))
 	if m.mode != modeResult {
 		t.Fatalf("r on the result left mode %v", m.mode)
 	}
 
-	m = pump(t, m, keyMsg("esc"))
+	m = pump(t, m, pressFor("esc"))
 	if m.mode != modeForm || m.form == nil {
 		t.Fatalf("esc on the result went to mode %v, want the form that sent it", m.mode)
 	}
@@ -74,13 +74,13 @@ func TestEscWalksBackOneScreenAtATime(t *testing.T) {
 		t.Errorf("the form came back with name %q, want what was typed", got)
 	}
 
-	m = pump(t, m, keyMsg("esc"))
+	m = pump(t, m, pressFor("esc"))
 	if m.mode != modeDashboard || !m.searchEditing || m.query != "walk.find" || m.searchSel != sel {
 		t.Fatalf("esc on the form left mode %v, the search open %v on %q at match %d; want the search it was opened from",
 			m.mode, m.searchEditing, m.query, m.searchSel)
 	}
 
-	m = pump(t, m, keyMsg("esc"))
+	m = pump(t, m, pressFor("esc"))
 	if m.searchEditing || m.query != "" {
 		t.Errorf("esc on the search left it open on %q, want the dashboard", m.query)
 	}
@@ -90,11 +90,11 @@ func TestEscWalksBackOneScreenAtATime(t *testing.T) {
 // search again: there is no form between them to walk back to.
 func TestEscOnAQuickRunIsTheSearchAgain(t *testing.T) {
 	m := search(t, walkModel(t, config.Dashboard{}), "walk.all")
-	m = pump(t, m, keyMsg("enter"))
+	m = pump(t, m, pressFor("enter"))
 	if m.mode != modeResult {
 		t.Fatalf("enter on a match with nothing to ask opened mode %v, want its result", m.mode)
 	}
-	m = pump(t, m, keyMsg("esc"))
+	m = pump(t, m, pressFor("esc"))
 	if m.mode != modeDashboard || !m.searchEditing || m.query != "walk.all" || m.form != nil {
 		t.Errorf("esc on the answer left mode %v, the search open %v on %q, a form %v; want the search",
 			m.mode, m.searchEditing, m.query, m.form != nil)
@@ -106,11 +106,11 @@ func TestEscOnAQuickRunIsTheSearchAgain(t *testing.T) {
 func TestATilesResultWalksBackToTheDashboard(t *testing.T) {
 	m := walkModel(t, config.Dashboard{Tiles: []config.Tile{{ID: "walk.all"}}})
 	m.selected = 1
-	m = pump(t, m, keyMsg("enter"))
+	m = pump(t, m, pressFor("enter"))
 	if m.mode != modeResult {
 		t.Fatalf("enter on the tile opened mode %v, want its result", m.mode)
 	}
-	m = pump(t, m, keyMsg("esc"))
+	m = pump(t, m, pressFor("esc"))
 	if m.mode != modeDashboard || m.searchEditing || m.query != "" || m.form != nil {
 		t.Errorf("esc on a tile's result left mode %v, the search open %v on %q, a form %v; want the dashboard",
 			m.mode, m.searchEditing, m.query, m.form != nil)

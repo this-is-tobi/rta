@@ -181,7 +181,7 @@ func TestARowTheirOwnWriteTookAwayIsNotSaidToHaveLeft(t *testing.T) {
 	m := leafOn(t, rolledBack(t, &ids), "demo.deploys", 100, 20)
 	m = pressAll(t, m, keyDown)
 	standsOn(t, m, "", 1, "dep_02")
-	m = pump(t, m, keyMsg("x"))
+	m = pump(t, m, pressFor("x"))
 	standsOn(t, m, "", 1, "dep_01")
 	if bar := barOf(m); !strings.Contains(bar, "rolled back dep_02") || strings.Contains(bar, leftSaid) {
 		t.Errorf("the reload after the write does not say what the write did, or says the row it took away left:\n%s", bar)
@@ -195,12 +195,12 @@ func TestARowThatLeftWhileItsPageWasOpenIsSaidOnTheWayBack(t *testing.T) {
 	ids := []string{"dep_03", "dep_02", "dep_01"}
 	m := leafOn(t, rolledBack(t, &ids), "demo.deploys", 100, 20)
 	m = pressAll(t, m, keyDown)
-	m = pump(t, m, keyMsg("enter"))
+	m = pump(t, m, pressFor("enter"))
 	if m.current.ID != "demo.show" {
 		t.Fatalf("enter opened %q, want the row's page", m.current.ID)
 	}
 	ids = []string{"dep_03", "dep_01"}
-	m = pump(t, m, keyMsg("esc"))
+	m = pump(t, m, pressFor("esc"))
 	standsOn(t, m, "", 1, "dep_01")
 	if bar := barOf(m); !strings.Contains(bar, "dep_02 "+leftSaid) {
 		t.Errorf("the way back does not say the row opened left:\n%s", bar)
@@ -251,7 +251,7 @@ func TestAToggleSaysNoRowLeft(t *testing.T) {
 	m := leafOn(t, toggledDeploys(t), "demo.deploys", 100, 20)
 	m = pressAll(t, m, keyDown, keyDown)
 	standsOn(t, m, "", 1, "dep_03")
-	m = pump(t, m, keyMsg("O"))
+	m = pump(t, m, pressFor("O"))
 	standsOn(t, m, "", 1, "dep_02")
 	if bar := barOf(m); strings.Contains(bar, leftSaid) {
 		t.Errorf("a toggle said a row left:\n%s", bar)
@@ -265,11 +265,11 @@ func TestAToggleSaysNoRowLeft(t *testing.T) {
 func TestAToggleToAnotherShapeOpensOnItsFirstRow(t *testing.T) {
 	m := leafOn(t, toggledDeploys(t), "demo.deploys", 100, 30)
 	m = pressAll(t, m, keyDown, keyDown)
-	m = pump(t, m, keyMsg("P"))
+	m = pump(t, m, pressFor("P"))
 	standsOn(t, m, "deploys", 1, "dep_03")
 	if bar := barOf(m); strings.Contains(bar, leftSaid) {
 		t.Errorf("a toggle said a row left:\n%s", bar)
 	}
-	m = pump(t, m, keyMsg("P"))
+	m = pump(t, m, pressFor("P"))
 	standsOn(t, m, "", 1, "dep_05")
 }
