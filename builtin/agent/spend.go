@@ -205,10 +205,10 @@ func cliLabel(name string) string {
 	return name
 }
 
-// spendPage is the Spend table and the By day chart below it, with what the
-// figures are short of: a catch-up not done yet, lines too long to read,
-// history this account could not read, a tally that could not be read and was
-// counted again, or one that could not be saved.
+// spendPage is the Spend table, the By day chart below it and the When grid
+// under that, with what the figures are short of: a catch-up not done yet,
+// lines too long to read, history this account could not read, a tally that
+// could not be read and was counted again, or one that could not be saved.
 func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Time, sinceNote string, detail bool, now time.Time) []view.Section {
 	var warnings []view.Error
 	if fig.tally == nil {
@@ -251,8 +251,12 @@ func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Ti
 	tbl.Warnings = append(warnings, tbl.Warnings...)
 	sec.View = tbl
 	out := []view.Section{sec}
-	if day, ok := byDaySection(fig, rows, since, detail, now, timefmt.Zone()); ok {
+	zone := timefmt.Zone()
+	if day, ok := byDaySection(fig, rows, since, detail, now, zone); ok {
 		out = append(out, day)
+	}
+	if when, ok := whenSection(rows, zone); ok {
+		out = append(out, when)
 	}
 	return out
 }
@@ -466,6 +470,46 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 	}
 	title := fmt.Sprintf("By day — %s to %s", chart.Labels[0], chart.Labels[len(chart.Labels)-1])
 	return view.Section{ID: "byday", Title: title, View: chart}, true
+}
+
+// whenSection is when the work happened: a grid of the model calls made, a row
+// for each weekday, Monday first, and a column for each hour of the day, in the
+// zone the page cuts its days in. Every call in the window counts, whatever CLI
+// made it and whether or not a price is known for it, since the grid says when
+// and not what it cost. With no call there is no grid.
+//
+// It counts calls and not tokens: cache reads are so much larger than anything
+// else a call holds that a grid of tokens would be drawn by what was read back,
+// and a call is the same thing in every CLI, which tokens are not, so the CLIs
+// add up in one cell.
+//
+// The tally keeps hours of UTC. In a zone that is not a whole number of hours
+// from it, half of each hour of the zone is in one of the tally's and half in
+// the next, and a bucket is counted in the hour of the zone it starts in, as
+// By day's lines start on the half hour nearest a midnight.
+func whenSection(rows []usage.Row, zone *time.Location) (view.Section, bool) {
+	var grid [7][24]float64
+	var total int64
+	for _, r := range rows {
+		if r.Calls <= 0 {
+			continue
+		}
+		at := r.Hour.In(zone)
+		grid[(int(at.Weekday())+6)%7][at.Hour()] += float64(r.Calls)
+		total += r.Calls
+	}
+	if total == 0 {
+		return view.Section{}, false
+	}
+	chart := view.Chart{Kind: view.ChartHeat, Unit: "calls"}
+	for hour := range 24 {
+		chart.Labels = append(chart.Labels, strconv.Itoa(hour))
+	}
+	for day, cells := range grid {
+		name := time.Weekday((day + 1) % 7).String()[:3]
+		chart.Series = append(chart.Series, view.Series{Name: name, Points: cells[:]})
+	}
+	return view.Section{ID: "when", Title: "When — model calls by weekday and hour", View: chart}, true
 }
 
 // creditsRow is Copilot's month as the plans section shows it: the credits
