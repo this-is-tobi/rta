@@ -22,8 +22,8 @@ func TestAnOverviewThatSaysItsBackendIsDownIsDrawnAsAFailure(t *testing.T) {
 	}}
 	out := renderColoured(t, page, 100)
 	for _, want := range []struct{ text, style string }{
-		{"did not answer — connection refused", theme.BadText.Render("did not answer — connection refused")},
-		{"could not be read — forbidden", theme.WarnText.Render("could not be read — forbidden")},
+		{"did not answer — connection refused", theme.BadText.Render("did not answer") + " — connection refused"},
+		{"could not be read — forbidden", theme.WarnText.Render("could not be read") + " — forbidden"},
 	} {
 		if !strings.Contains(out, want.style) {
 			t.Errorf("%q is not drawn in its status colour:\n%s", want.text, out)

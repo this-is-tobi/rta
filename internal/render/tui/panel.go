@@ -14,7 +14,7 @@ import (
 //
 // Plain text, not styled strings, and that is the point. Every caller used to
 // render its own title, and every caller independently reached for theme.Key
-// or theme.Title — the same Primary the content inside the panel uses for its
+// or theme.Title — the same Primary the content inside the panel used for its
 // keys — so a tile announced itself in exactly the colour of its own contents.
 // A convention that four places have to remember is a convention that gets
 // broken by the fifth; panel decides now, and there is nowhere left to decide

@@ -98,9 +98,9 @@ func (rs recordStyle) lead(col int, st styles) string {
 	if col < len(rs.fates) {
 		switch rs.fates[col] {
 		case FateHidden:
-			mark = st.key.Render(st.glyphs.notShown)
+			mark = st.muted.Render(st.glyphs.notShown)
 		case FateCut:
-			mark = st.key.Render(st.glyphs.cutMark)
+			mark = st.muted.Render(st.glyphs.cutMark)
 		}
 	}
 	return cursor + mark + " "
@@ -226,7 +226,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 	// The selected record is marked as well as accented: a background band
 	// on a heading is easy to miss on a terminal with a busy theme, and the
 	// marker survives --no-color, where the accent is nothing at all.
-	marker, style, idStyle := "  ", st.header, st.muted
+	marker, style, idStyle := "  ", st.paneName(), st.muted
 	nameIndent := hanging("    ", st.width)
 	if rs.alone {
 		marker, nameIndent = "", hanging("  ", st.width)
@@ -260,8 +260,8 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 	for i, line := range nameLines {
 		// The id follows the title on the line the title ends on when it fits
 		// there, and takes the line below otherwise. Appended to the styled line
-		// rather than wrapped in with the name, so that the title keeps the
-		// accent and the id keeps its own.
+		// rather than wrapped in with the name, so that the title keeps its
+		// colour and the id keeps its own.
 		tail := ""
 		if idText != "" && i == len(nameLines)-1 &&
 			(st.width <= 0 || lipgloss.Width(line)+lipgloss.Width(st.glyphs.join+idText) <= st.width) {
@@ -316,14 +316,15 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		if strings.TrimSpace(row[i]) == "" {
 			continue // an empty field is not a fact worth a line
 		}
-		// Coloured by the whole value and after it is cut: a grade is read
-		// off its first word, which a cut never reaches, and a cut measures
-		// text, not the escape sequences around it.
+		// Graded by the whole value and coloured after it is cut: a grade is
+		// read off its first word, which a cut never reaches, and a cut measures
+		// text, not the escape sequences around it. A status is coloured on its
+		// verdict alone (paintVerdict), a usage whole.
 		raw := row[i]
 		paint := func(s string) string {
 			switch {
-			case st.color && rs.status[i]:
-				return theme.StatusStyle(raw).Render(s)
+			case st.color && rs.status[i] && gradedBesideItsName(raw):
+				return st.paintVerdict(st.verdictOf(raw), s, theme.StatusStyle(raw))
 			case st.color && rs.usage[i]:
 				return theme.UsageStyle(raw).Render(s)
 			}
@@ -371,7 +372,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 			}
 			block, under = labelLine(label(i), lead, st)+"\n"+drawn, own
 		case cut(i):
-			block = lead + st.key.Render(pad(label(i), keyW)) + "  " + paint(shorten(i, raw, st.width-lipgloss.Width(gutter)))
+			block = lead + st.fieldName().Render(pad(label(i), keyW)) + "  " + paint(shorten(i, raw, st.width-lipgloss.Width(gutter)))
 			under = gutter
 		// A value of several lines goes under its label where moving it keeps
 		// every line whole, as a key/value page's does (hangsUnderKey): the lines
@@ -396,7 +397,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		case st.width > 0 && unbreakable(value) && lipgloss.Width(value) > st.width-lipgloss.Width(gutter):
 			block, under = labelLine(label(i), lead, st)+"\n"+own+wrap(value, st.width, own), own
 		default:
-			block = lead + st.key.Render(pad(label(i), keyW)) + "  " + wrap(value, st.width, gutter)
+			block = lead + st.fieldName().Render(pad(label(i), keyW)) + "  " + wrap(value, st.width, gutter)
 			under = gutter
 		}
 		if rs.beside != nil {
@@ -460,7 +461,7 @@ func labelLine(label, lead string, st styles) string {
 	hang := indent(lead)
 	budget := st.width - len(hang)
 	if st.width <= 0 || budget < 1 || lipgloss.Width(label) <= budget {
-		return lead + st.key.Render(label)
+		return lead + st.fieldName().Render(label)
 	}
 	shield, restore := hyphenShield(label)
 	lines := hardBreakOverlong(ansi.Wordwrap(shield(label), budget, ""), budget)
@@ -469,7 +470,7 @@ func labelLine(label, lead string, st styles) string {
 		if i == 0 {
 			begin = lead
 		}
-		lines[i] = begin + st.key.Render(restore(strings.TrimRight(line, " ")))
+		lines[i] = begin + st.fieldName().Render(restore(strings.TrimRight(line, " ")))
 	}
 	return strings.Join(lines, "\n")
 }

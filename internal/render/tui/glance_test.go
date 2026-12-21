@@ -681,8 +681,8 @@ func TestAGradedColumnTooWideIsCutBeforeItIsDropped(t *testing.T) {
 	}
 }
 
-// The cut cell is still the verdict's colour: the style is the whole cell's, read
-// from its first word, so a red ERROR stays red with its reason cut short.
+// The cut cell is still the verdict's colour: the grade is read from the whole
+// cell, so a red ERROR stays red, and its reason, cut short, is plain.
 func TestACutVerdictKeepsItsColour(t *testing.T) {
 	tbl := certExpiry()
 	lines := strings.Split(strings.TrimRight(tileBody(tbl, 34, everyLine, nil), "\n"), "\n")
@@ -691,7 +691,7 @@ func TestACutVerdictKeepsItsColour(t *testing.T) {
 	if !strings.HasSuffix(cut, "…") {
 		t.Fatalf("the reason was not cut, so this proves nothing: %q", cut)
 	}
-	if want := theme.StatusStyle(tbl.Rows[2][3]).Render(cut); !strings.Contains(lines[3], want) {
+	if want := theme.StatusStyle(tbl.Rows[2][3]).Render("ERROR") + strings.TrimPrefix(cut, "ERROR"); !strings.Contains(lines[3], want) {
 		t.Errorf("the cut reason %q is not drawn in the colour of its verdict:\n%q", cut, lines[3])
 	}
 	if theme.StatusStyle(tbl.Rows[2][3]).Render("x") == theme.Plain.Render("x") {

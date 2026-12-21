@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"maps"
 	"strings"
 	"testing"
 
@@ -72,7 +73,10 @@ func TestTheCommandLineDrawsEveryGradeAsTheSettingSays(t *testing.T) {
 			if isGrid(ansi.Strip(out)) {
 				t.Fatalf("still a grid at 30 cells:\n%s", out)
 			}
-			assertGraded(t, out, mode, gradedWords)
+			// Beside its label a muted word is drawn as any other value.
+			beside := maps.Clone(gradedWords)
+			beside["disabled"] = theme.StatusNeutral
+			assertGraded(t, out, mode, beside)
 			assertGraded(t, out, mode, gradedUsage)
 		})
 		t.Run("a key/value page", func(t *testing.T) {
@@ -85,11 +89,11 @@ func TestTheCommandLineDrawsEveryGradeAsTheSettingSays(t *testing.T) {
 			}}
 			out := renderColoured(t, page, 100)
 			for value, kind := range map[string]theme.StatusKind{
-				"did not answer — connection refused": theme.StatusBad,
-				"could not be read — forbidden":       theme.StatusWarn,
-				"ready":                               theme.StatusGood,
-				"disabled":                            theme.StatusMuted,
-				"lab":                                 theme.StatusNeutral,
+				"did not answer":    theme.StatusBad,
+				"could not be read": theme.StatusWarn,
+				"ready":             theme.StatusGood,
+				"disabled":          theme.StatusNeutral,
+				"lab":               theme.StatusNeutral,
 			} {
 				if got, want := themetest.ColourBefore(t, out, value), themetest.Drawn(mode, kind); got != want {
 					t.Errorf("%q is drawn in %q under status: %s, want %q", value, got, mode, want)

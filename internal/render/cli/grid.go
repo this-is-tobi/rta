@@ -58,6 +58,8 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 	gap := segment{text: strings.Repeat(" ", columnGap)}
 	blank := strings.Repeat(" ", plan.Lead)
 	segs := make([]segment, 0, 1+3*len(plan.Cols))
+	// What is left to colour of each status cell's verdict, line by line.
+	verdicts := verdictSlots(t, plan, st)
 	head := append(segs, segment{text: blank})
 	for n, c := range plan.Cols {
 		if n > 0 {
@@ -66,7 +68,11 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 		// Cut to the column where a tile gave it less than the heading says: a
 		// page's floors are never under one, so there it is the heading whole.
 		name := Shorten(heading(t.Columns[c.Index], sorted, st.glyphs), c.Width, ShapeEnd, st.ascii)
-		head = aligned(head, name, c, st.header)
+		style := st.header
+		if sorted.Column != "" && t.Columns[c.Index].Name == sorted.Column {
+			style = st.key
+		}
+		head = aligned(head, name, c, style, len(name))
 	}
 	if _, err := fmt.Fprintln(w, st.line(head, false, band)); err != nil {
 		return err
@@ -108,6 +114,11 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 		for _, lines := range drawn[r] {
 			height = max(height, len(lines))
 		}
+		for n, c := range plan.Cols {
+			if verdicts != nil && t.Columns[c.Index].Kind == view.KindStatus {
+				verdicts[n] = st.verdictOf(t.Rows[r][c.Index])
+			}
+		}
 		first := st.rec.line()
 		for l := range height {
 			lead := blank
@@ -127,7 +138,13 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 				if l < len(drawn[r][n]) {
 					text = drawn[r][n][l]
 				}
-				segs = aligned(segs, text, c, st.cellStyle(t.Columns[c.Index], t.Rows[r][c.Index]))
+				styled := len(text)
+				if st.color && t.Columns[c.Index].Kind == view.KindStatus {
+					var painted string
+					painted, verdicts[n] = st.verdictOnLine(text, verdicts[n])
+					styled = len(painted)
+				}
+				segs = aligned(segs, text, c, st.cellStyle(t.Columns[c.Index], t.Rows[r][c.Index]), styled)
 			}
 			if _, err := fmt.Fprintln(w, st.line(segs, marked && st.color, band)); err != nil {
 				return err
@@ -140,14 +157,24 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 
 // aligned is segs with text in a column of c's width added to them, set flush
 // right for a figure and flush left for the rest, as the segments it is drawn
-// in: the text in its style and the padding in none, so that a coloured cell
-// does not colour the space beside it.
-func aligned(segs []segment, text string, c PlacedColumn, style lipgloss.Style) []segment {
+// in: the first styled bytes of the text in style, the rest of it and the
+// padding in none, so that a coloured cell does not colour the space beside it.
+//
+// The text is split here and not handed over as segments, which would be copied
+// on the way for every cell of every grid, coloured or not (drawGrid).
+func aligned(segs []segment, text string, c PlacedColumn, style lipgloss.Style, styled int) []segment {
 	fill := segment{text: strings.Repeat(" ", max(c.Width-lipgloss.Width(text), 0))}
 	if c.Right {
-		return append(segs, fill, segment{text: text, style: style})
+		segs = append(segs, fill)
 	}
-	return append(segs, segment{text: text, style: style}, fill)
+	segs = append(segs, segment{text: text[:styled], style: style})
+	if styled < len(text) {
+		segs = append(segs, segment{text: text[styled:]})
+	}
+	if c.Right {
+		return segs
+	}
+	return append(segs, fill)
 }
 
 // line joins segs into one line of the grid. A line in the band is padded to
@@ -182,10 +209,10 @@ func (st styles) line(segs []segment, banded bool, band int) string {
 	return b.String()
 }
 
-// cellStyle is how a cell of column c is coloured: a grade by its word, a
-// usage by its figure, and an id muted, since it is what a program keys the
-// row on and the words beside it are what a person reads. Nothing without
-// colour.
+// cellStyle is how a cell of column c is coloured: a grade by its word, on
+// the verdict alone (styles.verdictOnLine), a usage by its figure, and an id muted,
+// since it is what a program keys the row on and the words beside it are what a
+// person reads. Nothing without colour.
 func (st styles) cellStyle(c view.Column, cell string) lipgloss.Style {
 	if !st.color {
 		return theme.Plain

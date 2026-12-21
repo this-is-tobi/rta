@@ -41,13 +41,13 @@ var themeFieldOrder = []string{
 // palette comments — not exported from theme, because it is presentation for
 // this one screen rather than a fact about the color itself.
 var themeFieldHelp = map[string]string{
-	"primary": "identity: keys, selection, panel titles for content",
+	"primary": "identity: keys, selection, bars",
 	"accent":  "sparing highlights — filter matches",
-	"label":   "pane names, in the panel border",
+	"label":   "names of panes and page sections",
 	"good":    "status: healthy, active, ok",
 	"warn":    "status: needs attention",
 	"bad":     "status: failed, destructive",
-	"muted":   "secondary text",
+	"muted":   "labels, headings, secondary text",
 	"faint":   "structure: borders, chart fills",
 	"inverse": "text on a Bad background (the ERROR badge)",
 	"ink":     "text on a Warn background (the HINT badge)",
