@@ -35,6 +35,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -184,7 +185,9 @@ func runSessionList(_ context.Context, req plugin.Request) (view.View, error) {
 	detail := req.Bool("detail")
 	shown := matching[:min(limit, len(matching))]
 	marks, markErr := touchedAll(shown, placesOf(projects), now)
-	table := sessionTable(shown, projects, marks, now, detail)
+	costs, costWarnings := listCosts(req, shown, now)
+	table := sessionTable(shown, projects, marks, costs, now, detail)
+	table.Warnings = append(table.Warnings, costWarnings...)
 	table.Total = len(matching)
 	if hidden := len(matching) - len(table.Rows); hidden > 0 {
 		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionOlder, Advisory: true,
@@ -233,8 +236,11 @@ func emptySessions(ext activity.Extent, cli hook.CLI, project string, from time.
 	return "no " + what + " since " + when(from, time.Now())
 }
 
-// sessionTable is the list of sessions, marks[i] being what the i-th touched.
-func sessionTable(sessions []activity.Session, projects projectNames, marks []touched, now time.Time, detail bool) view.Table {
+// sessionTable is the list of sessions, marks[i] being what the i-th touched,
+// and costs what each spent, by CLI and session id: with none for any of
+// them, there is no Cost column.
+func sessionTable(sessions []activity.Session, projects projectNames, marks []touched,
+	costs map[[2]string]sessionSpend, now time.Time, detail bool) view.Table {
 	// Eleven columns are wider than most terminals. What a list of sessions is
 	// scanned for stays: which one, which CLI, where, what it did and whether
 	// it is still going. What another column says too goes first: the calls,
@@ -252,6 +258,11 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 	// the mark, since a mode is what the CLI said and the mark a judgement of
 	// what it reported.
 	//
+	// What a session cost is said by nothing else in its row, so it outlasts
+	// the columns another says and a mode or a mark that does not warn; the
+	// failures and a warning outlast it, since they are what the list is
+	// scanned for when they are there.
+	//
 	// Touched is plain and not a status: drawn by its words, every session
 	// that read a web page would be amber.
 	mode, marked := 3, 3
@@ -268,12 +279,18 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 		{Name: "Project"},
 		{Name: "Turns", Kind: view.KindNumber, Priority: 4},
 		{Name: "Calls", Kind: view.KindNumber, Priority: 5},
+	}
+	withCost := slices.ContainsFunc(sessions, func(s activity.Session) bool { return costs[[2]string{s.CLI, s.ID}].counted })
+	if withCost {
+		columns = append(columns, view.Column{Name: "Cost", Kind: view.KindNumber, Priority: 3})
+	}
+	columns = append(columns, []view.Column{
 		{Name: "Failed", Kind: view.KindNumber, Priority: 2},
 		{Name: "Did"},
 		{Name: "Mode", Priority: mode},
 		{Name: "Touched", Priority: marked},
 		{Name: "Last", Kind: view.KindTimestamp},
-	}
+	}...)
 	if detail {
 		columns = append(columns, view.Column{Name: "Directory", Priority: 4}, view.Column{Name: "Model", Priority: 4})
 	}
@@ -297,12 +314,17 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 			view.Plain(orDash(projects.of(s.Cwd))),
 			view.Count(s.Turns),
 			view.Count(s.Calls),
+		}
+		if withCost {
+			cells = append(cells, costCell(costs[[2]string{s.CLI, s.ID}]))
+		}
+		cells = append(cells, []view.Cell{
 			failedCell(s),
 			view.Plain(orDash(did)),
 			view.Plain(orDash(modesOf(s))),
 			view.Plain(marks[i].cell()),
 			view.Time(last, s.Last),
-		}
+		}...)
 		if detail {
 			cwd := ""
 			if s.Cwd != "" {
@@ -337,6 +359,10 @@ func runSessionShow(_ context.Context, req plugin.Request) (view.View, error) {
 	}
 	if section != nil {
 		sections = append(sections, *section)
+	}
+	if fig, _ := tallyFor(req, now, pageBudget); fig.tally != nil {
+		snaps, _ := plans.Load(paths.Data()) // the plan line is left out when they cannot be read
+		sections = append(sections, usageSections(s, fig.tally.Rows(time.Time{}), fig.prices, snaps, now)...)
 	}
 	sections = append(sections, view.Section{ID: "timeline", Title: "Timeline",
 		View: timeline(req.Surface(), s, limit, detail, part.Rows, marks.per)})
