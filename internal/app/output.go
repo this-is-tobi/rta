@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -83,8 +84,23 @@ func renderOptions(cmd *cobra.Command, format cli.Format, noColor bool) cli.Opti
 		if wrap := cmd.Flag("no-trunc"); wrap != nil {
 			o.Wrap = wrap.Value.String() == "true"
 		}
+		o.Columns = columnsAsked(cmd)
 	}
 	return o
+}
+
+// columnsAsked is the choice --columns makes, for every table of an answer,
+// or nil where it names nothing.
+func columnsAsked(cmd *cobra.Command) *cli.ColumnChoice {
+	f := cmd.Flag("columns")
+	if f == nil {
+		return nil
+	}
+	list, ok := f.Value.(pflag.SliceValue)
+	if !ok || len(list.GetSlice()) == 0 {
+		return nil
+	}
+	return &cli.ColumnChoice{Only: map[string][]string{cli.AllTables: list.GetSlice()}}
 }
 
 // HonourNoColor makes NO_COLOR mean what no-color.org says it means: set to

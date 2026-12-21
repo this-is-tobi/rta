@@ -290,6 +290,9 @@ func writeJSON(w io.Writer, env view.Envelope) error {
 
 // Render writes v to w in the requested format.
 func Render(w io.Writer, v view.View, opts Options) error {
+	if opts.Notes != nil {
+		opts.Columns.note(opts.Notes, v)
+	}
 	switch opts.Format {
 	case JSON, YAML, CSV, Markdown:
 		return renderData(w, v, opts)
