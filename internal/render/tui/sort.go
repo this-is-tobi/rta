@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -38,8 +39,9 @@ import (
 // and a live refresh of the same capability come back in it, as a web table
 // keeps its sort when it reloads, and a result held behind a drill-down is
 // restored in the order it was left in. In both the cursor is put back on the
-// row it was on, found by its first cell, since a sorted refresh can put a
-// new row above it and the next key acts on whatever row the cursor is on. A
+// row it was on, found by what names it in the data (rowHold), since a sorted
+// refresh can put a new row above it and the next key acts on whatever row the
+// cursor is on. A
 // masked column is not offered: sorting by it would say how the values nobody
 // may see compare.
 
@@ -345,18 +347,34 @@ func (m *Model) heldState(id string) (order tableOrder, hold rowHold, back bool)
 }
 
 // rowHold is the walked row the cursor is on, as the next answer of its
-// capability finds it again (rowNamedIn): the key of its list, its first cell,
-// which names the row on every screen (it is never given up), its index in its
-// list, and the keys of the lists walked after it. The list, because on a page
-// of several the same first cell can name a row of two of them — a pull
-// request and an issue are both #412; the index in it, for the row that took
-// its place when it went, wherever the lists above it moved; the lists after
-// it, for where the cursor goes when its own list went.
+// capability finds it again (rowNamedIn): the key of its list, the cell that
+// names the row and the column it is in, its index in its list, and the keys of
+// the lists walked after it.
+//
+// The cell is the row's identity in the data, and not whatever is drawn first:
+// its id where the table declares one (view.RoleID), which is what a program
+// keys the row on, else its title (view.Table.TitleColumn), which is what a
+// person reads it by. It was the first cell, which is neither on a list of
+// deploys led by the service each shipped: every deploy of one service shares
+// it, a refresh that sorted a new deploy above the cursor's put the cursor on
+// that one, and the next key acted on it. A row with a blank title and no id is
+// held by its place, with no column: nothing names it to be found by, or to say
+// it went.
+//
+// The list, because on a page of several the same cell can name a row of two
+// of them — a pull request and an issue are both #412; the index in it, for the
+// row that took its place when it went, wherever the lists above it moved; the
+// lists after it, for where the cursor goes when its own list went; and whether
+// the list was the whole result, for an answer of the other shape, which has
+// none of the lists the cursor knew.
 type rowHold struct {
-	held          bool
-	section, cell string
-	row           int
-	after         []string
+	held    bool
+	whole   bool
+	section string
+	column  view.Column
+	cell    string
+	row     int
+	after   []string
 }
 
 // holdAt is the hold of the walked row at the cursor's index i, and holds
@@ -365,10 +383,8 @@ func holdAt(tables []rowCursor, i int) rowHold {
 	offset := 0
 	for k, t := range tables {
 		if j := i - offset; j >= 0 && j < len(t.table.Rows) {
-			h := rowHold{held: true, section: t.section, row: j}
-			if cells := t.table.Rows[j]; len(cells) > 0 {
-				h.cell = cells[0]
-			}
+			h := rowHold{held: true, whole: t.at < 0, section: t.section, row: j}
+			h.column, h.cell = rowName(t.table, j)
 			for _, next := range tables[k+1:] {
 				h.after = append(h.after, next.section)
 			}
@@ -379,44 +395,103 @@ func holdAt(tables []rowCursor, i int) rowHold {
 	return rowHold{}
 }
 
-// rowNamedIn is the cursor's index, over the walked tables, of the row h
-// holds: in its list, the row whose first cell is h's, the one nearest its old
-// place where several are. A row that went is replaced by the one that took its
-// place in its list; a list that emptied, by the first row of the next one,
-// which is where a person walking down the page would have gone next; a list
-// that went, by the first row of the first list after it still walked, or the
-// last row where none is. Holding nothing, i kept inside the rows.
-func rowNamedIn(tables []rowCursor, h rowHold, i int) int {
-	last := max(walkedRowCount(tables)-1, 0)
-	if !h.held {
-		return min(max(i, 0), last)
+// rowName is the column that names row j of t and its cell there: the id, else
+// the title, and none where both are blank.
+func rowName(t view.Table, j int) (view.Column, string) {
+	cells := t.Rows[j]
+	id := slices.IndexFunc(t.Columns, func(c view.Column) bool { return c.Role == view.RoleID })
+	for _, c := range []int{id, t.TitleColumn()} {
+		if c >= 0 && c < len(t.Columns) && c < len(cells) && cells[c] != "" {
+			return t.Columns[c], cells[c]
+		}
 	}
+	return view.Column{}, ""
+}
+
+// rowNamedIn is the cursor's index, over the walked tables, of the row h
+// holds, and whether that row left. In its list, the row whose cell in h's
+// column is h's, the one nearest its old place where several are, or the row at
+// its place where h names none. A row that went is replaced by the one that
+// took its place in its list; a list that emptied, by the first row of the next
+// one, which is where a person walking down the page would have gone next; a
+// list that went, by the first row of the first list after it still walked, or
+// the last row where none is. An answer of the other shape, a page of tables
+// where the list was the whole result or one table where it was a page, as a
+// toggle for detail turns one into the other, has no list the cursor was in nor
+// any around it, and is entered at i, the cursor's index, which a toggle puts
+// at the first row. Holding nothing, i kept inside the rows.
+//
+// A row left when h named it and the answer has no row of that name where it
+// was, and there is a row for the cursor to stand on instead. Not when the
+// list no longer has h's column: no row could be matched to it, which says the
+// answer changed shape and not that the row went, and it is held by its place.
+func rowNamedIn(tables []rowCursor, h rowHold, i int) (int, bool) {
+	rows := walkedRowCount(tables)
+	last := max(rows-1, 0)
+	if !h.held {
+		return min(max(i, 0), last), false
+	}
+	gone := h.cell != "" && rows > 0
 	offset := 0
 	for _, t := range tables {
 		if t.section != h.section {
 			offset += len(t.table.Rows)
 			continue
 		}
+		col := -1
+		if h.cell != "" {
+			col = slices.IndexFunc(t.table.Columns, func(c view.Column) bool { return c.Name == h.column.Name })
+		}
 		found := -1
 		for j, row := range t.table.Rows {
-			if len(row) > 0 && row[0] == h.cell && (found < 0 || abs(j-h.row) < abs(found-h.row)) {
+			if col >= 0 && col < len(row) && row[col] == h.cell && (found < 0 || abs(j-h.row) < abs(found-h.row)) {
 				found = j
 			}
 		}
 		switch {
 		case found >= 0:
-			return offset + found
+			return offset + found, false
 		case len(t.table.Rows) == 0:
-			return min(offset, last)
+			return min(offset, last), gone
 		}
-		return offset + min(h.row, len(t.table.Rows)-1)
+		return offset + min(h.row, len(t.table.Rows)-1), gone && col >= 0
+	}
+	if len(tables) > 0 && h.whole != (tables[0].at < 0) {
+		return min(max(i, 0), last), false
 	}
 	for _, section := range h.after {
 		if at := flatIndex(tables, section, 0); at >= 0 {
-			return min(at, last)
+			return min(at, last), gone
 		}
 	}
-	return last
+	return last, gone
+}
+
+// leftNotice is what the footer says when a refresh no longer lists the row
+// the cursor was held on (rowNamedIn): which row went, and that the cursor is
+// on the one now in its place. It is about that row, at index row, and is kept
+// while the cursor stays on it, through a live list's next tick, which finds
+// it; it goes once the cursor moves or the result leaves the screen
+// (forgetLeft).
+//
+// Said because the move was silent: a refresh that took the cursor's row away
+// put the band on its neighbour, which looks like the row it replaced, and the
+// next key — a deny, a delete — acted on a row nobody had chosen. Kept until
+// the cursor moves, and not only until the next key as the flash is, because a
+// live list's tick is no key, and a key that moves nothing leaves the cursor on
+// the row the notice is about.
+type leftNotice struct {
+	text string
+	row  int
+}
+
+// leftSaid is the notice for the row h held, named by its cell cut as its
+// column cuts it (cli.ShapeOf) to what the footer's line leaves: an id keeps
+// both its ends, so the one named is told from the ids minted beside it.
+func (m Model) leftSaid(h rowHold) string {
+	const rest = " left the list on refresh; this is the row now in its place"
+	room := max(m.width-3-len(rest), 12)
+	return cli.Shorten(h.cell, room, cli.ShapeOf(h.column, h.cell), false) + rest
 }
 
 func abs(n int) int { return max(n, -n) }

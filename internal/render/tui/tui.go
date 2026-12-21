@@ -14,6 +14,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -356,6 +357,15 @@ type Model struct {
 	goalCol        int  // dashboard column vertical movement aims for
 	refreshPending bool // a mutating action ran: reload the view it came from
 	subjectGone    bool // …and that action destroyed that view's subject
+	// left is what the footer says of the cursor's row when a refresh no
+	// longer lists it (leftNotice); asked is the inputs the result on screen
+	// was run with, which tell a refresh from the same list asked something
+	// else; and ownWrite says the run on its way is the reload after the
+	// person's own write: a row that went with it went by their hand, and the
+	// footer already says what the write did.
+	left     leftNotice
+	asked    map[string]any
+	ownWrite bool
 
 	// heads are the lines of the result on the pane that the pane keeps over
 	// its top while what they head scrolls under them (pinned), found each
@@ -646,9 +656,22 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
-		return nm.fitCatalogue().fitResult(), cmd
+		return nm.forgetLeft().fitCatalogue().fitResult(), cmd
 	}
 	return next, cmd
+}
+
+// forgetLeft drops the notice of a row that left (leftNotice) once the cursor
+// is off the row it was about or the result is off the screen. After every
+// message, and not in each of the ways the cursor moves: the arrows, a page,
+// home and end, the wheel, a sort all move it, and a notice one of them forgot
+// would name the row beside the one the cursor is on. Before fitResult, which
+// measures the bar with the notice in it.
+func (m Model) forgetLeft() Model {
+	if m.left.text != "" && (m.mode != modeResult || m.left.row != m.row) {
+		m.left = leftNotice{}
+	}
+	return m
 }
 
 // fitResult sizes the pane that shows a result, or a confirmation's preview, to
@@ -1000,6 +1023,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.said = ""
 				if len(m.trail) > 0 {
+					m.ownWrite = true
 					return m.reopenTop()
 				}
 				return m.closeToOrigin()
@@ -1013,6 +1037,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// keeps its sort when it reloads, and so does the row the cursor was
 		// on (heldState).
 		again := m.result.cap.ID == msg.cap.ID
+		said, own := m.left, m.ownWrite
+		refresh := sameInputs(m.asked, m.lastValues)
+		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)
 		order, hold, back := m.heldState(msg.cap.ID)
 		msg = msg.inOrder(order)
 		m.result = msg
@@ -1032,9 +1059,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !again && !back {
 			m.row = 0
 		}
-		tail := false
+		tail, left := false, false
 		tables := walkedTables(msg.view)
-		m.row = rowNamedIn(tables, hold, m.row)
+		m.row, left = rowNamedIn(tables, hold, m.row)
 		// A log opens where things are now — its last row — and is walked
 		// back from there. On a refresh too: the newest row is the one that
 		// changed, so the cursor goes to it rather than staying on whatever
@@ -1045,6 +1072,22 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the page, and the pane would open on that and not on the top.
 		if len(tables) == 1 && tables[0].table.Tail && order == (tableOrder{}) && !back {
 			m.row, tail = max(len(tables[0].table.Rows)-1, 0), true
+		}
+		// A row that left is said (leftNotice), and a notice already said is
+		// kept on the row it was about where this refresh found that row. On
+		// the same list asked the same thing, a refresh, a live tick or the way
+		// back, and not where its inputs changed: a toggle, more rows or an
+		// edited form ask for other rows, and a row missing from them went
+		// nowhere. Not on a log, whose cursor goes to its newest row whatever
+		// went, and not after the person's own write, whose going is the
+		// write's.
+		m.left = leftNotice{}
+		switch {
+		case tail || own || !back && !refresh:
+		case left:
+			m.left = leftNotice{text: m.leftSaid(hold), row: m.row}
+		case again && said.text != "" && walkedRowCount(tables) > 0:
+			m.left = leftNotice{text: said.text, row: m.row}
 		}
 		m.renderResult()
 		if tail {
