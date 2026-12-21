@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // `?` is the key a k9s or lazygit hand reaches for first, and the footer,
@@ -45,6 +47,38 @@ func TestQuestionMarkListsEveryKeyTheScreenAnswers(t *testing.T) {
 	}
 	if m = press(t, press(t, m, "?"), "?"); m.help {
 		t.Fatal("? did not close the overlay it opened")
+	}
+}
+
+// The overlay over a record names it, not the list it stands beside or over, and
+// lists what the record's bar leaves to the record's own first lines and what a
+// narrow bar had no room for.
+func TestQuestionMarkListsEveryKeyOfTheRecord(t *testing.T) {
+	screens := advertisedScreens()
+	for name, title := range map[string]string{
+		"a list beside a record":   "keys on the result",
+		"a record beside its list": "keys on the record",
+		"a record over its list":   "keys on the record",
+	} {
+		m, _ := screens[name](t)
+		m = quietly(t, m, tea.WindowSizeMsg{Width: m.width, Height: 50})
+		items := m.footerItems(modeResult)
+		got := plain(press(t, m, "?").View().Content)
+		if !strings.Contains(got, title) {
+			t.Errorf("over %s the overlay is not titled %q:\n%s", name, title, got)
+		}
+		taught := 0
+		for _, it := range items {
+			if it.inPane {
+				taught++
+			}
+			if !strings.Contains(got, it.display) || !strings.Contains(got, plain(it.label)) {
+				t.Errorf("over %s the overlay is missing %q %q:\n%s", name, it.display, plain(it.label), got)
+			}
+		}
+		if taught != 3 {
+			t.Errorf("over %s %d of the list's three actions are the record's to teach", name, taught)
+		}
 	}
 }
 

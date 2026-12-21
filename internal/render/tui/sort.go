@@ -352,33 +352,33 @@ func (r resultMsg) inLens(l lens) resultMsg {
 	return r
 }
 
-// heldState is the lens a result of capability id lands in and the row its
-// cursor goes back to (rowHold), and whether that came from the trail: the
-// result on screen's when it is the same capability (a re-run, a refresh, a
-// live tick), and otherwise what the trail kept for id when it last left the
-// screen. The result on screen is kept on its own trail entry first, so that
+// heldState is the lens a result of capability id lands in, the row its cursor
+// goes back to (rowHold) and the place in that row's record, and whether they
+// came from the trail: the result on screen's when it is the same capability (a
+// re-run, a refresh, a live tick), and otherwise what the trail kept for id
+// when it last left the screen. The result on screen is kept on its own trail entry first, so that
 // coming back to it, after the drill-down this result may be, finds it.
 //
 // By the row and not its index. Kept by index, a refresh that sorted a newly
 // parked call above the cursor moved it to another call, and a list that came
 // back from a drill-down unsorted put it on another note, and the next key —
 // a deny, a done — acted on that one.
-func (m *Model) heldState(id string) (l lens, hold rowHold, back bool) {
-	hold = holdAt(walkedTables(m.result.view), m.row)
+func (m *Model) heldState(id string) (was runRef, back bool) {
+	was = runRef{lens: m.result.lens, cursor: holdAt(walkedTables(m.result.view), m.row), inspect: m.inspect}
 	if m.result.cap.ID == id {
-		return m.result.lens, hold, false
+		return was, false
 	}
 	for i := range m.trail {
 		if m.trail[i].cap.ID == m.result.cap.ID {
-			m.trail[i].lens, m.trail[i].cursor = m.result.lens, hold
+			m.trail[i].lens, m.trail[i].cursor, m.trail[i].inspect = was.lens, was.cursor, was.inspect
 		}
 	}
 	for _, t := range m.trail {
 		if t.cap.ID == id {
-			return t.lens, t.cursor, t.cursor.held
+			return t, t.cursor.held
 		}
 	}
-	return lens{}, rowHold{}, false
+	return runRef{}, false
 }
 
 // rowHold is the walked row the cursor is on, as the next answer of its
@@ -408,6 +408,7 @@ type rowHold struct {
 	section string
 	column  view.Column
 	cell    string
+	masked  bool // the table masks column: cell finds the row and is never shown
 	row     int
 	after   []string
 }
@@ -420,6 +421,7 @@ func holdAt(tables []rowCursor, i int) rowHold {
 		if j := i - offset; j >= 0 && j < len(t.table.Rows) {
 			h := rowHold{held: true, whole: t.at < 0, section: t.section, row: j}
 			h.column, h.cell = rowName(t.table, j)
+			h.masked = t.table.IsRedacted(h.column.Name)
 			for _, next := range tables[k+1:] {
 				h.after = append(h.after, next.section)
 			}
@@ -522,9 +524,15 @@ type leftNotice struct {
 
 // leftSaid is the notice for the row h held, named by its cell cut as its
 // column cuts it (cli.ShapeOf) to what the footer's line leaves: an id keeps
-// both its ends, so the one named is told from the ids minted beside it.
+// both its ends, so the one named is told from the ids minted beside it. A
+// column the table masks names it by its mask, as the list did: the notice is
+// drawn like any other cell, and this one was read from the answer unmasked, to
+// find the row by.
 func (m Model) leftSaid(h rowHold) string {
 	const rest = " left the list on refresh; this is the row now in its place"
+	if h.masked {
+		return view.Mask + rest
+	}
 	room := max(m.width-3-len(rest), 12)
 	return cli.Shorten(h.cell, room, cli.ShapeOf(h.column, h.cell), false) + rest
 }

@@ -139,6 +139,9 @@ type screenStamp struct {
 	searchSel           int
 	held                bool
 	section, cell       string
+	inspected           inspectShape
+	keyed               bool
+	field               fieldRef
 	item                string
 	filter              list.FilterState
 	plugin, digest      string
@@ -159,6 +162,8 @@ func (m Model) stampNow() screenStamp {
 		tables := walkedTables(m.result.raw)
 		h := holdAt(tables, min(m.row, walkedRowCount(tables)-1))
 		s.held, s.section, s.cell = h.held, h.section, h.cell
+		s.inspected, _, _ = m.inspectLayout()
+		s.keyed, s.field = m.inspect.focus, m.inspect.field
 	case modeBrowse:
 		if it, ok := m.list.SelectedItem().(capItem); ok {
 			s.item = it.c.ID
@@ -247,9 +252,10 @@ func (m Model) openCommands(query string) Model {
 
 // commandEntries are the list's entries: what the screen's bar, its `?` overlay
 // and the drift tests read (footerItems), without the keys that only move a
-// cursor, which an entry replayed after the list closes would make mean nothing;
-// the answer, where a call waits and no key of the screen says so; the panes, off
-// the dashboard; and every capability.
+// cursor, which an entry replayed after the list closes would make mean nothing,
+// unless the key names each way it goes (verb), as a record's next row does; the
+// answer, where a call waits and no key of the screen says so; the panes, off the
+// dashboard; and every capability.
 func (m Model) commandEntries() []command {
 	gate := commandGate(m.mode)
 	items := m.footerItems(m.mode)
@@ -258,7 +264,7 @@ func (m Model) commandEntries() []command {
 		if len(it.keys) == 0 || slices.Contains(it.keys, bindCommands.keys[0]) {
 			continue
 		}
-		if !gate && it.group == groupNavigate && it.rank > rankLeave {
+		if !gate && it.group == groupNavigate && it.rank > rankLeave && len(it.verbs) == 0 {
 			continue
 		}
 		out = append(out, m.keyCommands(it)...)
@@ -280,7 +286,7 @@ func (m Model) keyCommands(it hintItem) []command {
 	}
 	out := make([]command, 0, len(it.verbs))
 	for _, v := range it.verbs {
-		out = append(out, m.keyCommand(it, v.keys[0], v.keys, v.label))
+		out = append(out, m.keyCommand(it, cmp.Or(glyphOfKey[v.keys[0]], v.keys[0]), v.keys, v.label))
 	}
 	return out
 }
@@ -605,12 +611,8 @@ func (m Model) commandsSubject() string {
 		}
 		return m.header
 	case modeResult:
-		if cur, ok := m.cursorIn(view.Redact(m.result.view)); ok && m.walked() {
-			name := ""
-			if cells := cur.table.Rows[cur.row]; len(cells) > 0 {
-				name = cells[min(cur.table.TitleColumn(), len(cells)-1)]
-			}
-			return fmt.Sprintf("row %d · %s", m.row+1, oneLine(textclean.Terminal(name)))
+		if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
+			return fmt.Sprintf("row %d · %s", m.row+1, rowTitle(cur.table, cur.row))
 		}
 		return m.current.ID
 	case modeBrowse:

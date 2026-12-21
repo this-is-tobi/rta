@@ -101,10 +101,12 @@ type runRef struct {
 	cap    plugin.Capability
 	values map[string]any
 	// What the reader left the result in when another took the screen: its
-	// lens, the order and the columns chosen, and the row the cursor was on
-	// (rowHold), so that coming back from a drill-down shows it as it was left.
-	lens   lens
-	cursor rowHold
+	// lens, the order and the columns chosen, the row the cursor was on
+	// (rowHold) and the place in that row's record, so that coming back from a
+	// drill-down shows it as it was left.
+	lens    lens
+	cursor  rowHold
+	inspect inspector
 }
 
 // PluginConfig is the operator's per-plugin configuration as the shell reads
@@ -380,11 +382,17 @@ type Model struct {
 	left     leftNotice
 	asked    map[string]any
 	ownWrite bool
+	// inspect is the record of the cursor's row, beside the list or over it
+	// (inspect.go). Open for the session and never written, as wrap is.
+	inspect inspector
 
 	// heads are the lines of the result on the pane that the pane keeps over
 	// its top while what they head scrolls under them (pinned), found each
 	// time the result is drawn (renderResult).
 	heads []pinned
+	// drawnW is the width the result on the pane was last drawn at, which a
+	// resize while another screen is up leaves behind (fitResult).
+	drawnW int
 }
 
 // Option adjusts a Model at construction. Variadic so that the many call
@@ -670,7 +678,7 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
-		return nm.forgetLeft().fitCatalogue().fitResult(), cmd
+		return nm.forgetLeft().fitCatalogue().fitResult().fitInspect(), cmd
 	}
 	return next, cmd
 }
@@ -701,6 +709,10 @@ func (m Model) forgetLeft() Model {
 // it would move what the reader was looking at each time. The size is only set
 // when it changed, which leaves the scroll position alone on the many messages
 // that change nothing, and a pane at the bottom stays there.
+//
+// And drawn again when its width did: a record opened or closed beside a list
+// (inspectLayout) refits it, and a window resized under a picker or a form left
+// the answer drawn for the width it had before.
 func (m Model) fitResult() Model {
 	if m.height <= 0 || (m.mode != modeResult && m.mode != modeConfirm) {
 		return m
@@ -708,7 +720,8 @@ func (m Model) fitResult() Model {
 	quiet := m
 	quiet.flash = ""
 	room := max(m.height-2-lipgloss.Height(quiet.footerFor(m.mode)), 1)
-	if m.viewport.Height() == room {
+	_, listW, _ := m.inspectLayout()
+	if m.viewport.Height() == room && m.drawnW == listW-4 {
 		return m
 	}
 	atBottom := m.viewport.AtBottom()
@@ -716,9 +729,7 @@ func (m Model) fitResult() Model {
 	if atBottom {
 		m.viewport.GotoBottom()
 	}
-	if m.mode == modeResult {
-		m.renderResult()
-	}
+	m.renderResult()
 	return m
 }
 
@@ -1069,8 +1080,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		said, own := m.left, m.ownWrite
 		refresh := sameInputs(m.asked, m.lastValues)
 		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)
-		held, hold, back := m.heldState(msg.cap.ID)
-		msg = msg.inLens(held)
+		was, back := m.heldState(msg.cap.ID)
+		msg = msg.inLens(was.lens)
 		m.result = msg
 		m.enterTrail(msg.cap, m.lastValues)
 		// A run with no form behind it — `r`, a refresh, a live tick — is
@@ -1090,7 +1101,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		tail, left := false, false
 		tables := walkedTables(msg.view)
-		m.row, left = rowNamedIn(tables, hold, m.row)
+		m.row, left = rowNamedIn(tables, was.cursor, m.row)
 		// A log opens where things are now — its last row — and is walked
 		// back from there. On a refresh too: the newest row is the one that
 		// changed, so the cursor goes to it rather than staying on whatever
@@ -1099,7 +1110,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// somebody opened is the one they return to. A log that is the one
 		// list walked: on a page of several, its last row is the middle of
 		// the page, and the pane would open on that and not on the top.
-		if len(tables) == 1 && tables[0].table.Tail && held.order == (tableOrder{}) && !back {
+		if len(tables) == 1 && tables[0].table.Tail && was.lens.order == (tableOrder{}) && !back {
 			m.row, tail = max(len(tables[0].table.Rows)-1, 0), true
 		}
 		// A row that left is said (leftNotice), and a notice already said is
@@ -1114,10 +1125,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case tail || own || !back && !refresh:
 		case left:
-			m.left = leftNotice{text: m.leftSaid(hold), row: m.row}
+			m.left = leftNotice{text: m.leftSaid(was.cursor), row: m.row}
 		case again && said.text != "" && walkedRowCount(tables) > 0:
 			m.left = leftNotice{text: said.text, row: m.row}
 		}
+		m.inspect = m.inspect.landed(was.inspect, walkedRowCount(tables) > 0)
 		// An answer opens at its top, and on the cursor's row where that row is
 		// further down: renderResult keeps it in view from wherever the pane
 		// is. Sent to the top after the drawing, a page whose list sat below a
@@ -1188,7 +1200,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // fitToWindow sizes every pane to the room the screen has, which is the
 // window less the row a waiting call's line takes.
 func (m Model) fitToWindow() Model {
-	m.viewport.SetWidth(m.width - 4)   // result panel: borders + padding
+	_, listW, _ := m.inspectLayout()
+	m.viewport.SetWidth(listW - 4)     // result panel: borders + padding
 	m.viewport.SetHeight(m.height - 3) // panel top/bottom + footer
 	m.clampScroll()                    // dashboard rows per screen changed
 	if m.mode == modeResult {

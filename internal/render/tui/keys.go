@@ -279,6 +279,22 @@ var (
 	// table is read and not what it holds.
 	bindWrap = binding{display: "W", keys: []string{"W"}, label: "wrap", rank: rankExtra, group: groupArrange,
 		detail: "wrap long values inside their columns, or cut them to a line", words: []string{"truncate", "no-trunc", "lines"}}
+	// bindInspect opens the record of the cursor's row, and closes it
+	// (inspect.go). A key no plugin can bind, so that it is the same one on
+	// every list: a letter is some plugin's already. Of its own, though
+	// bindToggle holds space too, whose other key is a row action's on a result.
+	bindInspect = binding{display: "space", keys: []string{" ", "space"}, label: "inspect", rank: rankPrimary, group: groupOpen,
+		detail: "the row whole, every field of it", words: []string{"record", "details", "preview", "peek", "whole"}}
+	// bindFields hands the keys from a list to the record beside it and back.
+	bindFields = binding{display: "tab", keys: []string{"tab", "shift+tab"}, label: "fields", rank: rankPrimary, group: groupOpen,
+		detail: "step into the record beside the list"}
+	// bindStep is the row before and after, from the record. A notation of its
+	// own beside the arrows that move a cursor, because it is another verb: up
+	// and down walk the fields there, and this swaps the record they are of.
+	bindStep = binding{
+		display: "←→", keys: []string{"left", "right", "h", "l"}, label: "row", rank: rankPrimary, group: groupNavigate,
+		verbs: []verb{{keys: []string{"left", "h"}, label: "previous row"}, {keys: []string{"right", "l"}, label: "next row"}},
+	}
 	bindMore = binding{display: "M", keys: []string{"M"}, label: "more rows", rank: rankPrimary, group: groupAct}
 	// "approve" rather than "trust", because the footer has to say what the
 	// key does and not what the subsystem is called: somebody looking at a
@@ -341,7 +357,9 @@ var (
 	// space bar, f and b; half a page on u and d and their ctrl forms), which rta
 	// never wrote down, so they were on no bar and in no overlay. Not bindPage:
 	// that one is the catalogue's list, which turns its pages on the arrows and
-	// on h and l as well, and a result's arrows scroll a line.
+	// on h and l as well, and a result's arrows scroll a line. The space bar is
+	// among them on an answer with no row, a text or a tree, as in any pager; on
+	// one with rows it opens the row (bindInspect), and pagingHint leaves it out.
 	bindPageView = binding{
 		display: "pgup/pgdn",
 		keys:    []string{"pgup", "pgdown", "space", " ", "f", "b", "u", "d", "ctrl+u", "ctrl+d"},
@@ -389,6 +407,11 @@ type hintItem struct {
 	target string
 	safety plugin.Safety
 	onRow  bool
+	// inPane says the record beside the bar already teaches the entry
+	// (actionLines): the bar does not draw it, nor count it among what it had no
+	// room for, and everything else that reads the entries, the `?` overlay
+	// and the command list, still has it.
+	inPane bool
 }
 
 func item(b binding) hintItem {
@@ -475,6 +498,7 @@ func fitHintBar(width, maxLines int, items ...hintItem) string {
 // fitBar is fitHintBar, and for the bars of the forms, whose rows are shared
 // out: see layout.
 func fitBar(width, maxLines int, balance bool, items ...hintItem) string {
+	items = slices.DeleteFunc(slices.Clone(items), func(it hintItem) bool { return it.inPane })
 	if len(items) == 0 {
 		return ""
 	}
@@ -1047,8 +1071,9 @@ func (m Model) footerFor(screen mode) string {
 	// ranked with it, in the warning colour since it is not an answer to any
 	// key. After the flash, which answers the key just pressed: a write cancelled
 	// at its question says "nothing ran" first, and the row that went on the
-	// reload went by somebody else's hand.
-	if screen == modeResult && m.left.text != "" && m.left.row == m.row && m.walked() {
+	// reload went by somebody else's hand. Not beside a record, which says it over
+	// the row that took the place (recordHead).
+	if screen == modeResult && m.leftHere() && !m.inspecting() {
 		warn := theme.WarnText
 		said := m.left.text
 		if m.width > 0 {

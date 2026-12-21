@@ -1,0 +1,132 @@
+=== 160x40 beside the list, which has the keys ===
+┏━ relay.deploys  Deployments, newest first ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓╭─ notifications-dispatcher ───────────────────────────────────╮
+┃  read · idempotent · 30 of 30 rows · row 3/30                                                ┃│ enter show · p promote ✎ · x roll back ⚠                     │
+┃                                                                                              ┃│                                                              │
+┃   SERVICE                   STATUS                                                   STARTED ┃│ notifications-dispatcher · dep_01JG4T8M2X9K7P88WQC           │
+┃   orbit-api                 ok                                                       12m ago ┃│                                                              │
+┃   billing-gateway           ok                                                       41m ago ┃│   … status    failed · health check timed out after 90s on 3 │
+┃ ▸ notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│               of 6 pods                                      │
+┃   orbit-worker              ok                                                       2h ago  ┃│   + env       staging-eu                                     │
+┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│   + image                                                    │
+┃   search-indexer            ok                                                       3h ago  ┃│       registry.example.invalid/relay/                        │
+┃   auth-edge                 ok                                                       3h ago  ┃│       notifications-dispatcher@sha256:4f0c9e1d7a02           │
+┃   media-transcoder          halted · canary at 10%                                   4h ago  ┃│   + commit    9c41e702                                       │
+┃   orbit-api                 ok                                                       12m ago ┃│   + message   feat(dispatch): batch outbound webhooks per    │
+┃   billing-gateway           ok                                                       41m ago ┃│               tenant and retry 429s with backoff             │
+┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│   + pipeline                                                 │
+┃   orbit-worker              ok                                                       2h ago  ┃│       https://ci.example.invalid/relay/                      │
+┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│       notifications-dispatcher/-/pipelines/48211             │
+┃   search-indexer            ok                                                       3h ago  ┃│   + config                                                   │
+┃   auth-edge                 ok                                                       3h ago  ┃│       /srv/relay/releases/2026-12-21/                        │
+┃   media-transcoder          halted · canary at 10%                                   4h ago  ┃│       notifications-dispatcher/values.staging-eu.yaml        │
+┃   orbit-api                 ok                                                       12m ago ┃│   + size      48.2 MiB · 50541363 bytes                      │
+┃   billing-gateway           ok                                                       41m ago ┃│     started   1h ago · 2026-12-21T13:02:05Z                  │
+┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│   + took      4m 12s · 252 s                                 │
+┃   orbit-worker              ok                                                       2h ago  ┃│   + rollout   canary 10%   ok                                │
+┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│               canary 50%   failed: 3 of 6 pods not ready     │
+┃   search-indexer            ok                                                       3h ago  ┃│               halted       at 50%, previous release serving  │
+┃   auth-edge                 ok                                                       3h ago  ┃│     empty: approver                                          │
+┃   media-transcoder          halted · canary at 10%                                   4h ago  ┃│                                                              │
+┃   orbit-api                 ok                                                       12m ago ┃│   + not in the list · … cut there                            │
+┃   billing-gateway           ok                                                       41m ago ┃│                                                              │
+┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│                                                              │
+┃   orbit-worker              ok                                                       2h ago  ┃│                                                              │
+┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│                                                              │
+┃   search-indexer            ok                                                       3h ago  ┃│                                                              │
+┃ 11 columns hidden to fit: ID, Env, Image, Commit, Message, Pipeline, Config, Size, Took,     ┃│                                                              │
+┃ Rollout, Approver (empty) — C picks columns                                                  ┃│                                                              │
+┃                                                                                              ┃│                                                              │
+┃                                                                                              ┃│                                                              │
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛╰──────────────────────────────────────────────────────────────╯
+ ↑↓ row · tab fields · r refresh · S sort · C columns · W wrap · y copy json · space close · q quit · ctrl+k commands · ? help
+=== 160x40 beside the list, with the keys ===
+╭─ relay.deploys  Deployments, newest first ───────────────────────────────────────────────────╮┏━ notifications-dispatcher ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+│  read · idempotent · 30 of 30 rows · row 3/30                                                │┃ enter show · p promote ✎ · x roll back ⚠                     ┃
+│                                                                                              │┃                                                              ┃
+│   SERVICE                   STATUS                                                   STARTED │┃ notifications-dispatcher · dep_01JG4T8M2X9K7P88WQC           ┃
+│   orbit-api                 ok                                                       12m ago │┃                                                              ┃
+│   billing-gateway           ok                                                       41m ago │┃ ▸ … status    failed · health check timed out after 90s on 3 ┃
+│ ▸ notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃               of 6 pods                                      ┃
+│   orbit-worker              ok                                                       2h ago  │┃   + env       staging-eu                                     ┃
+│   stock-sync                running · 4 of 9 shards                                  2h ago  │┃   + image                                                    ┃
+│   search-indexer            ok                                                       3h ago  │┃       registry.example.invalid/relay/                        ┃
+│   auth-edge                 ok                                                       3h ago  │┃       notifications-dispatcher@sha256:4f0c9e1d7a02           ┃
+│   media-transcoder          halted · canary at 10%                                   4h ago  │┃   + commit    9c41e702                                       ┃
+│   orbit-api                 ok                                                       12m ago │┃   + message   feat(dispatch): batch outbound webhooks per    ┃
+│   billing-gateway           ok                                                       41m ago │┃               tenant and retry 429s with backoff             ┃
+│   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃   + pipeline                                                 ┃
+│   orbit-worker              ok                                                       2h ago  │┃       https://ci.example.invalid/relay/                      ┃
+│   stock-sync                running · 4 of 9 shards                                  2h ago  │┃       notifications-dispatcher/-/pipelines/48211             ┃
+│   search-indexer            ok                                                       3h ago  │┃   + config                                                   ┃
+│   auth-edge                 ok                                                       3h ago  │┃       /srv/relay/releases/2026-12-21/                        ┃
+│   media-transcoder          halted · canary at 10%                                   4h ago  │┃       notifications-dispatcher/values.staging-eu.yaml        ┃
+│   orbit-api                 ok                                                       12m ago │┃   + size      48.2 MiB · 50541363 bytes                      ┃
+│   billing-gateway           ok                                                       41m ago │┃     started   1h ago · 2026-12-21T13:02:05Z                  ┃
+│   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃   + took      4m 12s · 252 s                                 ┃
+│   orbit-worker              ok                                                       2h ago  │┃   + rollout   canary 10%   ok                                ┃
+│   stock-sync                running · 4 of 9 shards                                  2h ago  │┃               canary 50%   failed: 3 of 6 pods not ready     ┃
+│   search-indexer            ok                                                       3h ago  │┃               halted       at 50%, previous release serving  ┃
+│   auth-edge                 ok                                                       3h ago  │┃     empty: approver                                          ┃
+│   media-transcoder          halted · canary at 10%                                   4h ago  │┃                                                              ┃
+│   orbit-api                 ok                                                       12m ago │┃   + not in the list · … cut there                            ┃
+│   billing-gateway           ok                                                       41m ago │┃                                                              ┃
+│   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃                                                              ┃
+│   orbit-worker              ok                                                       2h ago  │┃                                                              ┃
+│   stock-sync                running · 4 of 9 shards                                  2h ago  │┃                                                              ┃
+│   search-indexer            ok                                                       3h ago  │┃                                                              ┃
+│ 11 columns hidden to fit: ID, Env, Image, Commit, Message, Pipeline, Config, Size, Took,     │┃                                                              ┃
+│ Rollout, Approver (empty) — C picks columns                                                  │┃                                                              ┃
+│                                                                                              │┃                                                              ┃
+│                                                                                              │┃                                                              ┃
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ ↑↓ field · ←→ row · r refresh · S sort · C columns · W wrap · y copy json · tab list · esc close · q quit · ctrl+k commands · ? help
+=== 80x24 over the list ===
+┏━ notifications-dispatcher  relay.deploys ━━━━━━━━━━━━━━━━━━━━━━━━ 3/30 · 0% ━┓
+┃ enter show · p promote ✎ · x roll back ⚠                                     ┃
+┃                                                                              ┃
+┃ notifications-dispatcher · dep_01JG4T8M2X9K7P88WQC                           ┃
+┃                                                                              ┃
+┃ ▸ … status    failed · health check timed out after 90s on 3 of 6 pods       ┃
+┃   + env       staging-eu                                                     ┃
+┃   + image                                                                    ┃
+┃       registry.example.invalid/relay/                                        ┃
+┃       notifications-dispatcher@sha256:4f0c9e1d7a02                           ┃
+┃   + commit    9c41e702                                                       ┃
+┃   + message   feat(dispatch): batch outbound webhooks per tenant and retry   ┃
+┃               429s with backoff                                              ┃
+┃   + pipeline                                                                 ┃
+┃       https://ci.example.invalid/relay/notifications-dispatcher/-/pipelines/ ┃
+┃       48211                                                                  ┃
+┃   + config                                                                   ┃
+┃       /srv/relay/releases/2026-12-21/notifications-dispatcher/               ┃
+┃       values.staging-eu.yaml                                                 ┃
+┃   + size      48.2 MiB · 50541363 bytes                                      ┃
+┃   ↓ started, took, rollout below                                             ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ ↑↓ field · ←→ row · r refresh · S sort · C columns · W wrap · y copy json
+ pgup/pgdn page · esc close · q quit · ctrl+k commands · ? help
+=== 80x24 over the list, at its end ===
+┏━ notifications-dispatcher  relay.deploys ━━━━━━━━━━━━━━━━━━━━━━ 3/30 · 100% ━┓
+┃ enter show · p promote ✎ · x roll back ⚠                                     ┃
+┃                                                                              ┃
+┃   + commit    9c41e702                                                       ┃
+┃   + message   feat(dispatch): batch outbound webhooks per tenant and retry   ┃
+┃               429s with backoff                                              ┃
+┃   + pipeline                                                                 ┃
+┃       https://ci.example.invalid/relay/notifications-dispatcher/-/pipelines/ ┃
+┃       48211                                                                  ┃
+┃   + config                                                                   ┃
+┃       /srv/relay/releases/2026-12-21/notifications-dispatcher/               ┃
+┃       values.staging-eu.yaml                                                 ┃
+┃   + size      48.2 MiB · 50541363 bytes                                      ┃
+┃     started   1h ago · 2026-12-21T13:02:05Z                                  ┃
+┃   + took      4m 12s · 252 s                                                 ┃
+┃ ▸ + rollout   canary 10%   ok                                                ┃
+┃               canary 50%   failed: 3 of 6 pods not ready                     ┃
+┃               halted       at 50%, previous release serving                  ┃
+┃     empty: approver                                                          ┃
+┃                                                                              ┃
+┃   + not in the list · … cut there                                            ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ ↑↓ field · ←→ row · r refresh · S sort · C columns · W wrap · y copy json
+ pgup/pgdn page · esc close · q quit · ctrl+k commands · ? help

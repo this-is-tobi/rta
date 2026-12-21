@@ -322,6 +322,19 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 		"a leaf table": func(t *testing.T) (Model, mode) {
 			return psOn(t, func() view.View { return withNotes(procs(30), 10) }, 100, 14), modeResult
 		},
+		// The record of a row, in its three states: beside the list with the list
+		// keeping the keys, beside it with the keys in the record, and over it
+		// where the terminal has no room for both. Short enough for the list and
+		// the record both to be paged.
+		"a list beside a record": func(t *testing.T) (Model, mode) {
+			return keysOn(t, deploysOn(t, 30, 120, 16), "space"), modeResult
+		},
+		"a record beside its list": func(t *testing.T) (Model, mode) {
+			return keysOn(t, deploysOn(t, 30, 120, 16), "down", "space", "tab"), modeResult
+		},
+		"a record over its list": func(t *testing.T) (Model, mode) {
+			return keysOn(t, deploysOn(t, 30, 80, 16), "down", "space"), modeResult
+		},
 		// The two screens where something is answered, against the real
 		// catalogue: the capitals beside their lower-case keys, and what each
 		// does without a form.
@@ -461,7 +474,8 @@ func everyKey() []string {
 	}
 	out = append(out,
 		"[", "]", "<", ">", "/", ":", ".", ",", "-", "=", "?", "!", "@", "#", "$", "%",
-		"up", "down", "left", "right", "enter", "esc", "tab", "home", "end", " ", "ctrl+c", "ctrl+k",
+		"up", "down", "left", "right", "enter", "esc", "tab", "shift+tab", "home", "end", "pgup", "pgdown", " ",
+		"ctrl+c", "ctrl+k", "ctrl+u", "ctrl+d",
 	)
 	return out
 }
@@ -482,6 +496,7 @@ func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
 		bindQuit, bindHelp, bindBack, bindOpen, bindRerun, bindEdit, bindCopy, bindMove, bindHide, bindView,
 		bindUnlock, bindPlugin, bindTheme, bindConfig, bindProfile, bindUse, bindNew, bindRemove, bindSecret,
 		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
+		bindColumns, bindWrap, bindInspect, bindFields, bindStep,
 		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
 		bindEnds, bindPageView, bindCommands,
 	} {
@@ -531,17 +546,22 @@ func fingerprint(m Model) string {
 	if m.dialog != nil {
 		asked = fmt.Sprintf("%d:%d", m.dialog.id, m.dialog.focus)
 	}
-	return fmt.Sprintf("%v|%d|%d|%d|%d|%d|%d|%q|%v|%v|%v|%v|%d|%q|%d|%q|%v|%v|%q|%v|%s|%d|%v|%d|%v",
+	return fmt.Sprintf("%v|%d|%d|%d|%d|%d|%d|%q|%v|%v|%v|%v|%d|%q|%d|%q|%v|%v|%q|%v|%s|%d|%v|%d|%v|%v|%v|%v|%d",
 		m.mode, m.selected, m.pluginSel, m.pluginScroll, m.profileSel, m.profileScroll,
 		m.row, m.query, m.searchEditing, m.form != nil, m.themeForm != nil,
 		m.pick != nil, len(m.trail), m.flash, m.tickGen, m.armedDelete, m.armed != nil, m.previewing,
-		m.header, m.folds, asked, m.list.Index(), m.list.FilterState(), m.viewport.YOffset(), m.commands != nil)
+		m.header, m.folds, asked, m.list.Index(), m.list.FilterState(), m.viewport.YOffset(), m.commands != nil,
+		m.inspect.open, m.inspect.focus, m.inspect.field, m.inspect.top)
 }
 
 // One idea, one word, one notation — everywhere. Three spellings of "the
 // arrow keys move the cursor" (↑↓←→, ↑↓, ↑/↓) is the kind of small
 // incoherence that makes a person check the documentation for something they
 // already knew.
+//
+// The record of a row adds the one that is another idea: its up and down move the
+// field cursor, and its left and right swap the row it is of. Drawn as the
+// dashboard's four arrows, they would promise a cursor that moves four ways.
 func TestOneNotationForMovingACursor(t *testing.T) {
 	m, _ := realModel(t, 120, 40)
 	seen := map[string]bool{}
@@ -554,10 +574,16 @@ func TestOneNotationForMovingACursor(t *testing.T) {
 	}
 	collect(footerOf(m.dashboardView(), footerMaxLines))
 	collect(footerOf(m.pluginsView(), footerMaxLines))
+	record := keysOn(t, deploysOn(t, 12, 160, 40), "space")
+	collect(barOf(record))
+	if seen[bindStep.display] {
+		t.Errorf("a list beside its record, whose rows the arrows walk, has %q", bindStep.display)
+	}
+	collect(barOf(keysOn(t, record, "tab")))
 	for glyph := range seen {
-		if glyph != bindSelect.display && glyph != bindScroll.display {
-			t.Errorf("a third arrow notation appeared: %q (vocabulary has %q and %q)",
-				glyph, bindSelect.display, bindScroll.display)
+		if glyph != bindSelect.display && glyph != bindScroll.display && glyph != bindStep.display {
+			t.Errorf("another arrow notation appeared: %q (vocabulary has %q, %q and %q)",
+				glyph, bindSelect.display, bindScroll.display, bindStep.display)
 		}
 	}
 }

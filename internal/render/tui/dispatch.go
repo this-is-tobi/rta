@@ -627,6 +627,11 @@ func (m Model) themeKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 }
 
 func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	// The record of the cursor's row first: with the keys, it has the arrows
+	// the list would walk by (inspect.go).
+	if nm, ok := m.inspectKeys(msg.String()); ok {
+		return nm, nil, true
+	}
 	// The rows of any list are walked, whether or not its capability acts on
 	// them. At the first row up, and at the last row down, are the pane's, which
 	// scrolls a line as it did before a list without actions had a cursor: a
@@ -662,6 +667,15 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				return nm, cmd, true
 			}
 		}
+	}
+	if msg.String() == "enter" && m.entersRecord() {
+		if m.recordKeyed() {
+			return m, nil, true
+		}
+		return m.takeKeys(), nil, true
+	}
+	if m.atTop() {
+		cur, _ := m.cursorIn(m.result.raw)
 		if said, ok := m.keyElsewhere(msg.String()); ok {
 			m.refuse(said)
 			return m, nil, true
@@ -672,6 +686,11 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if t, ok := m.toggleFor(msg.String()); ok {
 			nm, cmd := m.toggleView(t)
 			return nm, cmd, true
+		}
+	}
+	if m.recordKeyed() {
+		if nm, ok := m.turnRecord(msg); ok {
+			return nm, nil, true
 		}
 	}
 	// After the view's own keys, which win a letter the pager also has (d on a
@@ -801,6 +820,11 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "ctrl+c":
 		return m.quit()
 	}
+	// Nothing left over goes to the pager of the list, which a record with the
+	// keys stands beside or over.
+	if m.recordKeyed() {
+		return m, nil, true
+	}
 	if nm, ok := m.turnPane(msg); ok {
 		return nm, nil, true
 	}
@@ -873,6 +897,9 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		m.keepSelectionDrawn()
 		return m, nil
 	case modeResult, modeConfirm:
+		if nm, ok := m.wheelRecord(msg); ok {
+			return nm, nil
+		}
 		// A list's wheel walks its cursor with the pane, as its page keys
 		// do (walkRows), on the same condition.
 		step := 0
