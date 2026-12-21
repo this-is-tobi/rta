@@ -25,9 +25,9 @@ var tileGrades = []struct {
 	{"zzz", theme.StatusNeutral},
 }
 
-// A tile draws its status cells through the table the command line draws, and the
-// ones too wide to be a grid in the box through its own lines, and both are held
-// to the setting through the real render function, border and all.
+// A tile draws its status cells through the table the command line draws, whether
+// the box has room for every column or has to give some up, and both are held to
+// the setting through the real render function, border and all.
 func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		cells := make([]string, len(tileGrades))
@@ -37,8 +37,8 @@ func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 		t.Run("a grid in the box", func(t *testing.T) {
 			box := nodesTile(cells...)
 			panel := renderTile(box, 60, 12, false, false)
-			if _, glanced := glanceTable(box.view, 56, everyLine); glanced || !strings.Contains(plain(panel), "NODE    STATUS") {
-				t.Fatalf("not drawn as the renderer's grid:\n%s", plain(panel))
+			if !strings.Contains(plain(panel), "NODE    STATUS") {
+				t.Fatalf("not drawn as a grid of every column:\n%s", plain(panel))
 			}
 			for _, g := range tileGrades {
 				if got, want := themetest.ColourBefore(t, panel, g.cell), themetest.Drawn(mode, g.kind); got != want {
@@ -46,7 +46,7 @@ func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 				}
 			}
 		})
-		t.Run("lines, for a table too wide for the box", func(t *testing.T) {
+		t.Run("a table too wide for the box", func(t *testing.T) {
 			wide := view.Table{Columns: []view.Column{
 				{Name: "node"}, {Name: "state", Kind: view.KindStatus}, {Name: "disk", Kind: view.KindUsage},
 				{Name: "detail"},
@@ -54,11 +54,11 @@ func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 			usage := []string{"31%", "84%", "96%", "17%", "42%"}
 			for i, g := range tileGrades {
 				wide.Rows = append(wide.Rows, []string{fmt.Sprintf("node-%d", i), g.cell, usage[i],
-					"a long sentence about why this node is the way it is, past any box"})
+					fmt.Sprintf("a long sentence about why node-%d is the way it is, past any box", i)})
 			}
 			panel := renderTile(tile{cap: plugin.Capability{ID: "kube.node.list"}, view: wide}, 44, 12, false, false)
-			if _, glanced := glanceTable(wide, 40, everyLine); !glanced {
-				t.Fatalf("still the renderer's grid in a box that cannot hold one:\n%s", plain(panel))
+			if !strings.Contains(plain(panel), "…") {
+				t.Fatalf("the box holds every column whole, so nothing was cut:\n%s", plain(panel))
 			}
 			for _, g := range tileGrades {
 				if got, want := themetest.ColourBefore(t, panel, g.cell), themetest.Drawn(mode, g.kind); got != want {

@@ -6,6 +6,7 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -82,13 +83,14 @@ func largeDashboard(tb testing.TB) Model {
 func TestALongListDrawsTheSameTileWhenOnlyWhatItShowsIsDrawn(t *testing.T) {
 	pods := podList(500)
 	pods.Rows[400][0] = "a-pod-whose-name-is-much-longer-than-any-other-pod"
-	all, ok := glanceTable(pods, 60, everyLine)
-	if !ok {
-		t.Fatal("the fixture is not glanced")
+	all := strings.Split(strings.TrimRight(tileBody(pods, 60, everyLine, nil), "\n"), "\n")
+	cut := strings.Split(strings.TrimRight(tileBody(pods, 60, 9, nil), "\n"), "\n")
+	if len(all) != 501 || len(cut) != 10 || !slices.Equal(cut, all[:10]) {
+		t.Errorf("bounded at 9 the tile is %d lines of the whole one's %d, and its lines are those of the whole one %v", len(cut), len(all), slices.Equal(cut, all[:min(len(cut), len(all))]))
 	}
-	cut, _ := glanceTable(pods, 60, 9)
-	if len(cut) != 10 || !slices.Equal(cut, all[:10]) {
-		t.Errorf("bounded at 9 the glance is %d lines, and its lines are those of the whole one %v", len(cut), slices.Equal(cut, all[:min(len(cut), len(all))]))
+	// The long name is past the cut and still sizes the columns of the rows above it.
+	if tileBody(podList(500), 60, 9, nil) == tileBody(pods, 60, 9, nil) {
+		t.Error("the fixture is not one whose measure reaches past the cut, so this proves nothing")
 	}
 	// What renderTile reads of them: more than the box shows, so that it says
 	// there is more, and the first of them as the whole list draws them.
