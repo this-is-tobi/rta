@@ -21,6 +21,9 @@ package agent
 // have taken in untrusted input.
 
 import (
+	"cmp"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -221,6 +224,65 @@ func asksOf(s activity.Session) (asked, told []int) {
 		}
 	}
 	return asked, told
+}
+
+// tellsOf counts the calls of s that a rule told of before they ran, and the
+// calls each rule told of: a call two rules told of is one call, and one for
+// each rule.
+func tellsOf(s activity.Session) (calls int, by map[string]int) {
+	by = map[string]int{}
+	for _, e := range s.Timeline {
+		if e.Event != activity.EventCall {
+			continue
+		}
+		rules := e.ToldBy()
+		if len(rules) > 0 {
+			calls++
+		}
+		for _, rule := range rules {
+			by[rule]++
+		}
+	}
+	return calls, by
+}
+
+// toldCell is the timeline's word on the rules that told of a call, in the
+// order they told — "told: destructive, secret" — and "" when none did.
+func toldCell(e activity.Entry) string {
+	rules := e.ToldBy()
+	if e.Event != activity.EventCall || len(rules) == 0 {
+		return ""
+	}
+	labels := make([]string, len(rules))
+	for i, rule := range rules {
+		labels[i] = config.HookRuleLabel(rule)
+	}
+	return "told: " + strings.Join(labels, ", ")
+}
+
+// toldByRule is each rule's count of the calls it told of, the most first and
+// then by name: "3 rta commands, 2 destructive, 1 secret".
+func toldByRule(by map[string]int) string {
+	rules := slices.SortedFunc(maps.Keys(by), func(a, b string) int {
+		return cmp.Or(cmp.Compare(by[b], by[a]), cmp.Compare(config.HookRuleLabel(a), config.HookRuleLabel(b)))
+	})
+	parts := make([]string, len(rules))
+	for i, rule := range rules {
+		parts[i] = toldCount(rule, by[rule])
+	}
+	return strings.Join(parts, ", ")
+}
+
+// toldCount is n calls a rule told of. A rule named by a noun counts in the
+// plural, "2 secrets", since a call it tells of is one; one named by what the
+// call does reads the same at any count: "2 destructive".
+func toldCount(rule string, n int) string {
+	label := config.HookRuleLabel(rule)
+	switch rule {
+	case config.RuleSecret, config.RuleRTACommands, config.RuleNudge:
+		return format.Count(n, label, label+"s")
+	}
+	return strconv.Itoa(n) + " " + label
 }
 
 // cameTo is what came of a call a rule answered, as the page says it: it

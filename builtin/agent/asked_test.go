@@ -79,8 +79,8 @@ func TestTheTimelineSaysWhatEachAskCameTo(t *testing.T) {
 			t.Errorf("%s: outcome %q, want %q", subject, got, want)
 		}
 	}
-	if got := cell(t, tbl, rowOf(t, tbl, "curl https://y.example"), "Touched"); !strings.HasSuffix(got, "told") {
-		t.Errorf("the told call's Touched cell is %q, want it to end in told", got)
+	if got := cell(t, tbl, rowOf(t, tbl, "curl https://y.example"), "Touched"); !strings.HasSuffix(got, "told: rule of two") {
+		t.Errorf("the told call's Touched cell is %q, want it to end in told: rule of two", got)
 	}
 	if got := tbl.Value(rowOf(t, tbl, "git push origin main"), 3); got != "failed" {
 		t.Errorf("an asked call that failed is valued %q, want failed: it is a failure first", got)
@@ -101,8 +101,8 @@ func TestTheSessionPageCountsAndCitesTheAsks(t *testing.T) {
 	if got := pairValue(did, "asked"); got != "3 — 1 ran, 1 failed, 1 no result" {
 		t.Errorf("asked %q, want each outcome counted", got)
 	}
-	if got := pairValue(did, "told"); got != "1" {
-		t.Errorf("told %q, want 1", got)
+	if got := pairValue(did, "told"); got != "1 — 1 rule of two" {
+		t.Errorf("told %q, want 1 — 1 rule of two", got)
 	}
 	for key, want := range map[string]float64{"asked": 3, "asked_ran": 1, "asked_failed": 1, "told": 1} {
 		if got, ok := did.Numbers[key]; !ok || got != want {
