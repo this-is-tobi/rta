@@ -1127,6 +1127,7 @@ var reservedInputs = map[string]string{
 	"yes":      "the host's record that a human confirmed a destructive operation",
 	"output":   "chooses the renderer, so shadowing it means a caller cannot ask for JSON",
 	"no-color": "disables styling, which is what makes rta's output safe to pipe",
+	"wide":     "draws every column of a table whole, the one way to see what a narrow terminal hid",
 	"help":     "cobra's; shadowing it makes `rta <ns> <cap> --help` unreachable",
 }
 

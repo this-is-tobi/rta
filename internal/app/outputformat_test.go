@@ -270,3 +270,34 @@ func TestDoctorSaysNothingAboutAWorkingOutputDefault(t *testing.T) {
 		t.Errorf("a working default earned a row:\n%s", out)
 	}
 }
+
+// --wide draws a table at its natural width whatever the terminal is: every
+// column, every value whole, a row a line. A format a script reads is never
+// fitted to a width, so the flag changes nothing in one.
+func TestWideDrawsTheWholeTableAndLeavesTheMachineFormatsAlone(t *testing.T) {
+	t.Setenv("COLUMNS", "40")
+	const note = "a note long enough that forty cells cannot hold it beside the rest"
+	const profiles = "profiles:\n  staging:\n    note: " + note + "\n    plugins:\n      db: {}\n"
+	const heading = "PROFILE  PLUGINS  STATUS  SCREEN  THEME  NOTE"
+	narrow, errOut, err := runWith(t, setRegistry(t), profiles, "profile", "list")
+	if err != nil {
+		t.Fatalf("%v %s", err, errOut)
+	}
+	if strings.HasPrefix(narrow, heading) {
+		t.Fatalf("forty cells drew the whole grid, so --wide shows nothing here:\n%s", narrow)
+	}
+	wide, errOut, err := runWith(t, setRegistry(t), profiles, "profile", "list", "--wide")
+	if err != nil {
+		t.Fatalf("%v %s", err, errOut)
+	}
+	if !strings.HasPrefix(wide, heading) || !strings.Contains(wide, note) {
+		t.Errorf("--wide did not draw every column with every value whole:\n%s", wide)
+	}
+	for _, format := range []string{"json", "yaml", "csv", "md"} {
+		plain, _, _ := runWith(t, setRegistry(t), profiles, "profile", "list", "-o", format)
+		widened, _, _ := runWith(t, setRegistry(t), profiles, "profile", "list", "-o", format, "--wide")
+		if plain != widened {
+			t.Errorf("--wide changed -o %s:\n%s\nwant\n%s", format, widened, plain)
+		}
+	}
+}
