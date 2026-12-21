@@ -59,6 +59,25 @@ func (w Window) StateAt(now time.Time) WindowState {
 	return StateCurrent
 }
 
+// Clock is when a window resets, as a person reads it at now, in now's zone:
+// the time alone today, the weekday and the time within the week, and the
+// date beyond. A bare time for another day would read as today's, and a
+// weekday a week out as today's weekday. The status line and the views say
+// it alike, so that the reset a person reads in their CLI is the one rta's
+// pages show.
+func Clock(at, now time.Time) string {
+	at = at.In(now.Location())
+	y, m, d := at.Date()
+	ny, nm, nd := now.Date()
+	switch {
+	case y == ny && m == nm && d == nd:
+		return at.Format("15:04")
+	case at.Sub(now) < 7*24*time.Hour && at.Weekday() != now.Weekday():
+		return at.Format("Mon 15:04")
+	}
+	return at.Format("Jan 2")
+}
+
 // Where a snapshot's figures came from.
 const (
 	SourceStatusLine = "status line"

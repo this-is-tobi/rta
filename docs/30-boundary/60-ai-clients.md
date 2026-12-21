@@ -71,7 +71,7 @@ claude mcp list
 
 ### Your plan in the status line
 
-On a Claude subscription, Claude Code hands its status line command how much of the plan is used and when each part resets: the five-hour and weekly windows, and a spend limit where there is one. It hands those figures to nothing else. Set rta as that command, and the line shows them beside the model, the context used and the session's cost so far, graded like every usage bar in rta. rta also keeps the figures for the dashboard ([what your AI CLIs did](42-what-your-ai-clis-did.md)).
+On a Claude subscription, Claude Code hands its status line command how much of the plan is used and when each part resets: the five-hour and weekly windows, and a spend limit where there is one. It hands those figures to nothing else. Set rta as that command, and the line shows them beside the model, the context used and the session's cost so far, graded like every usage bar in rta. rta also keeps the figures for the dashboard and `rta agent usage` ([plan headroom](42-what-your-ai-clis-did.md#plan-headroom)).
 
 `rta hook install claude` shows the setting to add to `~/.claude/settings.json` (or to the file in `CLAUDE_CONFIG_DIR` when that is set), and `--dry-run` shows it without installing anything. rta does not write that file, for the reasons above. A status line of your own stays: the setting runs it first, with `--also`, and rta's line follows it. For a line already set, the plan shows only its `command` to change, so that the rest of your setting stays as it is. Your command gets up to three seconds, which a slow one adding up usage or asking git needs; a run that takes longer shows rta's part alone, and a run Claude Code cancels for the next one takes your command with it.
 
@@ -165,7 +165,7 @@ Tries `agy mcp add`, which writes `~/.gemini/config/mcp_config.json`, the one fi
 
 ### Your plan in the status line
 
-Antigravity's CLI hands its status line command what is left of each quota bucket and when it resets. Set rta as that command in `~/.gemini/antigravity-cli/settings.json`, and the line shows the buckets beside the model, the context used and the cost so far. rta also keeps them for the dashboard. `rta hook install antigravity` shows the setting, which has the same shape as Claude Code's; rta does not write that file. A command of your own stays, and runs first with `--also`.
+Antigravity's CLI hands its status line command what is left of each quota bucket and when it resets. Set rta as that command in `~/.gemini/antigravity-cli/settings.json`, and the line shows the buckets beside the model, the context used and the cost so far. rta also keeps them for the dashboard and `rta agent usage`. `rta hook install antigravity` shows the setting, which has the same shape as Claude Code's; rta does not write that file. A command of your own stays, and runs first with `--also`, within the same three seconds as for Claude Code.
 
 A status line of your own replaces Antigravity's built-in one, including its quota indicators. To keep both, add `"stack_with_default": true` beside `command`: the built-in line stays, with rta's below it.
 
