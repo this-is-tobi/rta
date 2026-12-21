@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,6 +148,61 @@ func TestANamedPipeWhereAClientsConfigGoesDoesNotHoldDoctor(t *testing.T) {
 			pipetest.Plant(t, pipe)
 			pipetest.Returns(t, pipe, "reading "+name, func() { _ = ClaudeRegistrations(home, dir) })
 		})
+	}
+}
+
+// Claude Code and Codex each read a variable that moves their files out of the
+// home directory, and a registration is read where the client keeps it: the
+// files at their default places are then another configuration's, not this
+// client's.
+func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
+	home, wd, claude, codex := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	unset := func(string) string { return "" }
+	if got := ClaudeJSONDir(home, unset); got != home {
+		t.Errorf("ClaudeJSONDir with nothing set = %q, want the home directory", got)
+	}
+	if got := ClaudeHome(home, unset); got != filepath.Join(home, ".claude") {
+		t.Errorf("ClaudeHome with nothing set = %q, want ~/.claude", got)
+	}
+	if got := CodexHome(home, unset); got != filepath.Join(home, ".codex") {
+		t.Errorf("CodexHome with nothing set = %q, want ~/.codex", got)
+	}
+	t.Chdir(wd)
+	relative := func(string) string { return "elsewhere" }
+	if got, want := CodexHome(home, relative), filepath.Join(wd, "elsewhere"); got != want {
+		t.Errorf("CodexHome with a relative CODEX_HOME = %q, want it read from where rta runs, %q", got, want)
+	}
+
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	t.Setenv("CODEX_HOME", codex)
+	server := func(as string) string {
+		return `{"mcpServers":{"rta":{"command":"/usr/local/bin/rta","args":["mcp","serve","--as","` + as + `"]}}}`
+	}
+	toml := func(as string) string {
+		return "[mcp_servers.rta]\ncommand = \"/usr/local/bin/rta\"\nargs = [\"mcp\", \"serve\", \"--as\", \"" + as + "\"]\n"
+	}
+	writeClientFile(t, filepath.Join(claude, ".claude.json"), server("claude-there"))
+	writeClientFile(t, filepath.Join(home, ".claude.json"), server("claude-home"))
+	writeClientFile(t, filepath.Join(codex, "config.toml"), toml("codex-there"))
+	writeClientFile(t, filepath.Join(home, ".codex", "config.toml"), toml("codex-home"))
+
+	found, _ := Registrations(home, wd)
+	var as []string
+	for _, r := range found {
+		as = append(as, r.As())
+	}
+	slices.Sort(as)
+	if want := []string{"claude-there", "codex-there"}; !slices.Equal(as, want) {
+		t.Errorf("registrations start rta as %q, want %q", as, want)
+	}
+	if got := ClaudeRegistrations(ClaudeJSONDir(home, os.Getenv), wd); len(got) != 1 || got[0].As() != "claude-there" {
+		t.Errorf("ClaudeRegistrations = %+v, want the one in CLAUDE_CONFIG_DIR", got)
+	}
+	if got := ClaudeHome(home, os.Getenv); got != claude {
+		t.Errorf("ClaudeHome = %q, want CLAUDE_CONFIG_DIR, %q", got, claude)
+	}
+	if !CodexRegistered(CodexHome(home, os.Getenv)) {
+		t.Error("Codex is not registered in CODEX_HOME")
 	}
 }
 

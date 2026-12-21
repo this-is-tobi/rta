@@ -366,7 +366,7 @@ func mcpClients() []mcpClient {
 			file:       ".mcp.json (or ~/.claude.json)",
 			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
 			auditLabel: "Claude Code",
-			dir:        func(home string) string { return filepath.Join(home, ".claude") },
+			dir:        func(home string) string { return audit.ClaudeHome(home, os.Getenv) },
 		},
 		{
 			name: "vscode", label: "VS Code",
@@ -408,7 +408,7 @@ func mcpClients() []mcpClient {
 			args: func(self string, serve []string) []string {
 				return append([]string{"mcp", "add", "rta", "--", self}, serve...)
 			},
-			file: "~/.codex/config.toml",
+			file: "~/.codex/config.toml, or config.toml in $CODEX_HOME when it is set",
 			// TOML, alone among these. Rendered by hand because it is four
 			// lines and pulling in an encoder to write four lines is worse.
 			block: func(self string, serve []string) string {
@@ -420,7 +420,7 @@ func mcpClients() []mcpClient {
 					strconv.Quote(self), strings.Join(quoted, ", "))
 			},
 			auditLabel: "Codex CLI",
-			dir:        func(home string) string { return filepath.Join(home, ".codex") },
+			dir:        func(home string) string { return audit.CodexHome(home, os.Getenv) },
 		},
 		{
 			name: "gemini", label: "Gemini CLI",
@@ -930,7 +930,7 @@ func planInstall(c mcpClient, req installRequest, self string, serve []string,
 		target = audit.ScopeUser
 	}
 	var here, local *audit.ClaudeRegistration
-	for _, r := range audit.ClaudeRegistrations(home, wd) {
+	for _, r := range claudeRegistrationsAt(home, wd) {
 		switch {
 		case r.Scope == target && r.Managed():
 			here = &r
