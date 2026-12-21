@@ -232,7 +232,7 @@ func TestMetricsAreNotServedOverMCP(t *testing.T) {
 func claudeReply(t *testing.T, home, project, session string, at time.Time, id, model string, usageFields map[string]any) {
 	t.Helper()
 	appendJSONL(t, filepath.Join(home, ".claude", "projects", "-work-"+project, session+".jsonl"), map[string]any{
-		"type": "assistant", "sessionId": session, "cwd": "/work/" + project, "timestamp": stamp(at), "requestId": "req_" + id,
+		"type": "assistant", "sessionId": session, "cwd": projectIn(t, home, project), "timestamp": stamp(at), "requestId": "req_" + id,
 		"message": map[string]any{"id": "msg_" + id, "model": model, "content": []any{}, "usage": usageFields},
 	})
 }

@@ -7,6 +7,7 @@ package agent
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -33,6 +34,7 @@ const (
 	codeUsageCounting = "agent.usage.counting"
 	codeUsageLong     = "agent.usage.long"
 	codeUsageTally    = "agent.usage.tally"
+	codeUsageHistory  = "agent.usage.history"
 )
 
 // Budgets of a catch-up. A page drawn once can wait for a first reading of a
@@ -148,6 +150,18 @@ func spendRows(rows []usage.Row, prices usage.Prices, group func(usage.Key) usag
 	return out
 }
 
+// spendGroup is how the Spend table groups rows: by CLI, model and
+// provider, and under detail by project and tier too.
+func spendGroup(detail bool) func(usage.Key) usage.Key {
+	return func(k usage.Key) usage.Key {
+		k.Session = ""
+		if !detail {
+			k.Project, k.Tier = "", ""
+		}
+		return k
+	}
+}
+
 // holdsSpend says c is something to price: tokens, searches or a figure of
 // the CLI's own. Copilot's credit rows hold none, and are the plans'.
 func holdsSpend(c usage.Counts) bool {
@@ -192,16 +206,20 @@ func cliLabel(name string) string {
 }
 
 // spendPage is the Spend table and the By day chart below it, with what the
-// figures are short of: a catch-up not done yet, lines too long to read, a
-// tally that could not be read and was counted again.
+// figures are short of: a catch-up not done yet, lines too long to read,
+// history this account could not read, a tally that could not be read and was
+// counted again, or one that could not be saved.
 func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Time, sinceNote string, detail bool, now time.Time) []view.Section {
 	var warnings []view.Error
 	if fig.tally == nil {
 		fig.tally = usage.New()
 		warnings = append(warnings, *view.Errorf(codeUsageTally, "the tokens in the CLIs' history could not be counted: %v", tallyErr))
+	} else if errors.Is(tallyErr, usage.ErrUnreadable) {
+		warnings = append(warnings, *view.Errorf(codeUsageTally,
+			"the token totals rta keeps could not be read, and were counted again from the history still on this machine; the one that could not be read is kept as usage.json.unreadable: %v", tallyErr))
 	} else if tallyErr != nil {
 		warnings = append(warnings, *view.Errorf(codeUsageTally,
-			"the token totals rta keeps could not be read, and were counted again from the history still on this machine: %v", tallyErr))
+			"what was read of the history could not be saved, and is read again next time: %v", tallyErr))
 	}
 	if sinceNote != "" {
 		warnings = append(warnings, view.Error{Code: codeUsageSince, Advisory: true, Message: sinceNote})
@@ -219,12 +237,21 @@ func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Ti
 			Message: fmt.Sprintf("%s of the CLIs' history too long to read %s skipped: what %s spent is not counted",
 				amount(float64(n), "line"), plural(n, "was", "were"), plural(n, "its call", "their calls"))})
 	}
+	// A file that is gone is not one of them: a transcript the CLI pruned was
+	// counted while it was there. These are the ones there and not readable,
+	// a mode set by hand or a volume that failed, whose calls are missing from
+	// every figure with nothing else on the page to say so.
+	if n := fig.progress.Unreadable; n > 0 {
+		warnings = append(warnings, view.Error{Code: codeUsageHistory, Advisory: true,
+			Message: fmt.Sprintf("%d %s of the CLIs' history could not be read: what %s not counted",
+				n, plural(n, "file or directory", "files or directories"), plural(n, "it holds is", "they hold is"))})
+	}
 	sec := spendSection(fig, rows, since, detail, now)
 	tbl, _ := sec.View.(view.Table)
 	tbl.Warnings = append(warnings, tbl.Warnings...)
 	sec.View = tbl
 	out := []view.Section{sec}
-	if day, ok := byDaySection(fig, rows, since, now, timefmt.Zone()); ok {
+	if day, ok := byDaySection(fig, rows, since, detail, now, timefmt.Zone()); ok {
 		out = append(out, day)
 	}
 	return out
@@ -240,13 +267,7 @@ func plural(n int, one, many string) string {
 // spendSection is the Spend table: by CLI and model, and under detail by
 // project and tier too, with the prices each row was worked out from.
 func spendSection(fig spendFigures, rows []usage.Row, since time.Time, detail bool, now time.Time) view.Section {
-	group := func(k usage.Key) usage.Key {
-		k.Session = ""
-		if !detail {
-			k.Project, k.Tier = "", ""
-		}
-		return k
-	}
+	group := spendGroup(detail)
 	cols := []view.Column{{Name: "CLI"}, {Name: "Model"}}
 	if detail {
 		cols = append(cols, view.Column{Name: "Project"})
@@ -362,7 +383,7 @@ func rate(v float64) string {
 // byDaySection is a line per CLI of what it spent each day, priced calls
 // only, from since's day to today's. Nothing priced, or a single day, is no
 // chart: a line needs two points to say anything.
-func byDaySection(fig spendFigures, rows []usage.Row, since, now time.Time, zone *time.Location) (view.Section, bool) {
+func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bool, now time.Time, zone *time.Location) (view.Section, bool) {
 	start := since
 	if start.IsZero() && len(rows) > 0 {
 		start = rows[0].Hour
@@ -382,9 +403,19 @@ func byDaySection(fig spendFigures, rows []usage.Row, since, now time.Time, zone
 	for i, d := range days {
 		index[d] = i
 	}
+	// A group the table shows "—" for is out of its total, and out of the
+	// lines too: a chart that summed above "at least $X" beside it would
+	// say two things.
+	group := spendGroup(detail)
+	unpriced := map[usage.Key]bool{}
+	for _, s := range spendRows(rows, fig.prices, group) {
+		if !s.Priced {
+			unpriced[s.Key] = true
+		}
+	}
 	spent := map[string][]float64{}
 	for _, r := range rows {
-		if !holdsSpend(r.Counts) {
+		if !holdsSpend(r.Counts) || unpriced[group(r.Key)] {
 			continue
 		}
 		i, ok := index[day(r.Hour)]
