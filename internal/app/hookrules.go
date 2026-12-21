@@ -56,9 +56,13 @@ func newHookRulesCommand(opts *globalOpts) *cobra.Command {
 				return view.AsError(err, "core.hook.status")
 			}
 			place := herePlace(env)
+			// A CLI's cell is read whole (view.Column.Whole): it is a sentence
+			// whose last words turn it, "tells in rta's views only" cut to "tells
+			// in rta's…" reads as a rule the CLI shows, and "not on this machine"
+			// cut to "not on…" says nothing at all.
 			t := view.Table{Columns: []view.Column{{Name: "Rule"}, {Name: "Answer"}}}
 			for _, h := range conds {
-				t.Columns = append(t.Columns, view.Column{Name: h.CLI.Label})
+				t.Columns = append(t.Columns, view.Column{Name: h.CLI.Label, Whole: true})
 			}
 			for _, rule := range config.HookRuleNames() {
 				value := p.Rules.Get(rule)
@@ -348,9 +352,11 @@ func checkView(kind, subject string, place hook.Place, rules config.HookRules, n
 	for _, s := range said {
 		call.Pairs = append(call.Pairs, view.Pair{Key: "says", Value: s.Text})
 	}
+	// Read whole, as the cells of `rta hook rules` are: what a rule does in a CLI is a
+	// sentence whose last word can turn it.
 	answers := view.Table{Columns: []view.Column{{Name: "Rule"}}}
 	for _, c := range clis {
-		answers.Columns = append(answers.Columns, view.Column{Name: c.Label})
+		answers.Columns = append(answers.Columns, view.Column{Name: c.Label, Whole: true})
 	}
 	for _, row := range rows {
 		cells := make([]view.Cell, 0, 1+len(clis))

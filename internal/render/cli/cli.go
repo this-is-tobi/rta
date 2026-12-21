@@ -131,6 +131,24 @@ type Options struct {
 	// still drawn to Width, and the formats that are never fitted to a width
 	// (json, yaml, csv, md) are not changed by it.
 	Wide bool
+	// Wrap lets a value wider than its column wrap inside it, onto as many
+	// lines of its row as it takes, a cell's own line breaks kept: the CLI's
+	// --no-trunc and the TUI's W. Without it a row is one line, a value too
+	// wide for its column is cut by its shape (Shorten), and the lines of a
+	// cell are joined on it (glyphs.join); all but a column's that asks to be
+	// read whole (view.Column.Whole), which is drawn as Wrap draws every one.
+	//
+	// One line a row is the default because a listing is read down its rows:
+	// a row that wraps pushes the next one down the screen by however many
+	// lines its longest value takes, and twelve files at eighty columns took
+	// thirty-six lines, a path's second half on a line of its own under each
+	// and a rule between them to say it was not a row. A cut value says it
+	// was cut with its ellipsis, and the whole of it is a flag or a key away.
+	//
+	// Wide wins: at its natural width a value has nothing to wrap, and a row
+	// is one line. So does a pipe with no width, which is drawn at its natural
+	// width and read by position, a row a line.
+	Wrap bool
 	// Cursor reserves a lead of two cells before every table a drawing holds,
 	// where the highlighted row (Highlight) carries a marker, and draws that
 	// row's band to the width. Every table and not only the one with the
@@ -564,11 +582,16 @@ func stylesFor(opts Options) styles {
 	st.wide = opts.Wide
 	st.cursor = opts.Cursor
 	st.hint = opts.HiddenHint
-	// A value wraps inside its column, onto as many lines of its row as it
-	// takes, rather than being cut to one line by its shape: nothing is cut
-	// that a person has not asked to have cut.
-	st.wrap = true
+	st.wrap = opts.Wrap && !opts.Wide && opts.Width > 0
 	return st
+}
+
+// wraps reports whether a value of column c wider than its column wraps inside
+// it rather than being cut to it: every column under Options.Wrap, and a column
+// that asks to be read whole (view.Column.Whole) wherever a value would be cut
+// otherwise, which is at a width and short of Options.Wide.
+func (st styles) wraps(c view.Column) bool {
+	return st.wrap || c.Whole && st.width > 0 && !st.wide
 }
 
 // renderPretty draws v with st, which is opts as stylesFor makes it and the
@@ -891,7 +914,7 @@ func hangsUnderKey(val string, keyCol, width int) bool {
 }
 
 func prettyTable(w io.Writer, t view.Table, st styles, highlight int, sorted SortMark) error {
-	t.Rows = evenRows(t)
+	t.Rows = rowsAsDrawn(t, st)
 	plan := fit(t, st, sorted)
 	// The sentence an empty table carries is drawn in its place on a screen:
 	// headings over nothing read as a listing that failed. See
@@ -1520,7 +1543,8 @@ type styles struct {
 	rec     *recorder
 	section string
 	// wrap says a value wider than its column wraps inside it, and does not
-	// cut it to one line (cellLines).
+	// cut it to one line (cellLines). Options.Wrap, which also says where it is
+	// asked for and not done.
 	wrap      bool
 	glyphs    glyphs
 	key       lipgloss.Style

@@ -112,7 +112,7 @@ func TestDrawKeysATableInANestedPageByItsPath(t *testing.T) {
 
 func TestDrawMarksAWrappedRowByAllItsLines(t *testing.T) {
 	tbl := view.Table{Columns: []view.Column{{Name: "id"}, {Name: "note"}}, Rows: [][]string{{"1", "a\nb"}, {"2", "c"}, {"3", "d\ne\nf"}}}
-	d, err := Draw(tbl, Options{Format: Pretty, Width: 60, Screen: true, NoColor: true, Cursor: true})
+	d, err := Draw(tbl, Options{Format: Pretty, Width: 60, Screen: true, NoColor: true, Cursor: true, Wrap: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,12 +133,34 @@ func TestDrawMarksAWrappedRowByAllItsLines(t *testing.T) {
 	}
 }
 
+// The same rows drawn a row to a line are marked by that one line: a cursor
+// that stepped over a wrapped row's lines would now land between rows.
+func TestDrawMarksARowJoinedToALineByThatLine(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{{Name: "id"}, {Name: "note"}}, Rows: [][]string{{"1", "a\nb"}, {"2", "c"}, {"3", "d\ne\nf"}}}
+	d, err := Draw(tbl, Options{Format: Pretty, Width: 60, Screen: true, NoColor: true, Cursor: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Mark{
+		{Row: -1, Line: 0, Lines: 1},
+		{Row: 0, Line: 1, Lines: 1},
+		{Row: 1, Line: 2, Lines: 1},
+		{Row: 2, Line: 3, Lines: 1},
+	}
+	if !reflect.DeepEqual(d.Marks, want) {
+		t.Fatalf("marks %+v, want %+v\n%s", d.Marks, want, d.Text)
+	}
+	if got := drawnLine(d, 3); !strings.HasSuffix(got, "d · e · f") {
+		t.Errorf("the last row reads %q\n%s", got, d.Text)
+	}
+}
+
 // A list too narrow for its grid is a block of lines a row, and each block is
 // a row's mark: its first line is the record's name, which is what a host
-// keeps over the pane while the block's fields scroll under it.
+// keeps over the pane while the block's fields, wrapped here, scroll under it.
 func TestDrawMarksEachRecordOfATableDrawnAsRecords(t *testing.T) {
 	for _, color := range []bool{false, true} {
-		d, err := Draw(findingsTable(), Options{Format: Pretty, Width: 60, Screen: true, NoColor: !color, Cursor: true})
+		d, err := Draw(findingsTable(), Options{Format: Pretty, Width: 60, Screen: true, NoColor: !color, Cursor: true, Wrap: true})
 		if err != nil {
 			t.Fatal(err)
 		}

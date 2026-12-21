@@ -127,10 +127,16 @@ func widthOf(t view.Table, p Plan, name string) int {
 }
 
 // The title keeps half the line, pinned on the deploys and the paths at the
-// three widths a terminal is most often: the title is what a row is read by,
-// and the optional columns are let in only while it keeps that half.
+// three widths a terminal is most often, values wrapped and values cut: the
+// title is what a row is read by, and the optional columns are let in only
+// while it keeps that half. Cut, a column's floor is lower, so more of them
+// are let in at a width.
 func TestTheTitleKeepsHalfTheLine(t *testing.T) {
+	everyDeploy := []string{"ID", "Service", "Status", "Image", "Config", "Pipeline", "Command", "Message", "Size", "CPU", "Age"}
+	everyCommit := []string{"Hash", "Subject", "Author", "When"}
+	every := []string{"Path", "Size", "Use%", "Modified"}
 	for _, tc := range []struct {
+		wrap   bool
 		name   string
 		table  view.Table
 		width  int
@@ -139,39 +145,54 @@ func TestTheTitleKeepsHalfTheLine(t *testing.T) {
 		title  string
 		titleW int
 	}{
-		{"deploys", deploysTable(12), 80, LayoutRecords, nil, "", 0},
-		{"deploys", deploysTable(12), 120, LayoutRecords, nil, "", 0},
-		{"deploys", deploysTable(12), 200, LayoutGrid,
-			[]string{"ID", "Service", "Status", "Image", "Config", "Pipeline", "Command", "Message", "Size", "CPU", "Age"}, "ID", 31},
-		{"ranked deploys", rankedDeploys(), 80, LayoutGrid,
+		{true, "deploys", deploysTable(12), 80, LayoutRecords, nil, "", 0},
+		{true, "deploys", deploysTable(12), 120, LayoutRecords, nil, "", 0},
+		{true, "deploys", deploysTable(12), 200, LayoutGrid, everyDeploy, "ID", 31},
+		{true, "ranked deploys", rankedDeploys(), 80, LayoutGrid,
 			[]string{"ID", "Service", "Status", "CPU", "Age"}, "ID", 32},
-		{"ranked deploys", rankedDeploys(), 120, LayoutGrid,
+		{true, "ranked deploys", rankedDeploys(), 120, LayoutGrid,
 			[]string{"ID", "Service", "Status", "Message", "Size", "CPU", "Age"}, "ID", 32},
-		{"ranked deploys", rankedDeploys(), 200, LayoutGrid,
+		{true, "ranked deploys", rankedDeploys(), 200, LayoutGrid,
 			[]string{"ID", "Service", "Status", "Config", "Pipeline", "Command", "Message", "Size", "CPU", "Age"}, "ID", 32},
-		{"paths", pathsTable(12), 80, LayoutGrid, []string{"Path", "Size", "Use%", "Modified"}, "Path", 54},
-		{"paths", pathsTable(12), 120, LayoutGrid, []string{"Path", "Size", "Use%", "Modified"}, "Path", 94},
-		{"paths", pathsTable(12), 200, LayoutGrid, []string{"Path", "Size", "Use%", "Modified"}, "Path", 106},
-		{"commits", commitsTable(), 80, LayoutGrid, []string{"Hash", "Subject", "Author"}, "Subject", 52},
-		{"commits", commitsTable(), 120, LayoutGrid, []string{"Hash", "Subject", "Author", "When"}, "Subject", 74},
-		{"commits", commitsTable(), 200, LayoutGrid, []string{"Hash", "Subject", "Author", "When"}, "Subject", 104},
+		{true, "paths", pathsTable(12), 80, LayoutGrid, every, "Path", 54},
+		{true, "paths", pathsTable(12), 120, LayoutGrid, every, "Path", 94},
+		{true, "paths", pathsTable(12), 200, LayoutGrid, every, "Path", 106},
+		{true, "commits", commitsTable(), 80, LayoutGrid, []string{"Hash", "Subject", "Author"}, "Subject", 52},
+		{true, "commits", commitsTable(), 120, LayoutGrid, everyCommit, "Subject", 74},
+		{true, "commits", commitsTable(), 200, LayoutGrid, everyCommit, "Subject", 104},
+
+		{false, "deploys", deploysTable(12), 80, LayoutRecords, nil, "", 0},
+		{false, "deploys", deploysTable(12), 120, LayoutRecords, nil, "", 0},
+		{false, "deploys", deploysTable(12), 200, LayoutGrid, everyDeploy, "ID", 32},
+		{false, "ranked deploys", rankedDeploys(), 80, LayoutGrid,
+			[]string{"ID", "Service", "Status", "CPU", "Age"}, "ID", 32},
+		{false, "ranked deploys", rankedDeploys(), 120, LayoutGrid,
+			[]string{"ID", "Service", "Status", "Config", "Message", "Size", "CPU", "Age"}, "ID", 32},
+		{false, "ranked deploys", rankedDeploys(), 200, LayoutGrid,
+			[]string{"ID", "Service", "Status", "Image", "Config", "Pipeline", "Command", "Message", "Size", "CPU", "Age"}, "ID", 32},
+		{false, "paths", pathsTable(12), 80, LayoutGrid, every, "Path", 54},
+		{false, "paths", pathsTable(12), 120, LayoutGrid, every, "Path", 94},
+		{false, "paths", pathsTable(12), 200, LayoutGrid, every, "Path", 106},
+		{false, "commits", commitsTable(), 80, LayoutGrid, everyCommit, "Subject", 41},
+		{false, "commits", commitsTable(), 120, LayoutGrid, everyCommit, "Subject", 81},
+		{false, "commits", commitsTable(), 200, LayoutGrid, everyCommit, "Subject", 104},
 	} {
-		p := Fit(tc.table, Options{Format: Pretty, Width: tc.width})
+		p := Fit(tc.table, Options{Format: Pretty, Width: tc.width, Wrap: tc.wrap})
 		if p.Layout != tc.layout {
-			t.Errorf("%s at %d: layout %v, want %v", tc.name, tc.width, p.Layout, tc.layout)
+			t.Errorf("%s at %d, wrap %v: layout %v, want %v", tc.name, tc.width, tc.wrap, p.Layout, tc.layout)
 			continue
 		}
 		if tc.layout == LayoutRecords {
 			continue
 		}
 		if got := shownNames(tc.table, p); !slices.Equal(got, tc.shown) {
-			t.Errorf("%s at %d: shows %v, want %v", tc.name, tc.width, got, tc.shown)
+			t.Errorf("%s at %d, wrap %v: shows %v, want %v", tc.name, tc.width, tc.wrap, got, tc.shown)
 		}
 		if got := widthOf(tc.table, p, tc.title); got != tc.titleW {
-			t.Errorf("%s at %d: the title %s is %d wide, want %d", tc.name, tc.width, tc.title, got, tc.titleW)
+			t.Errorf("%s at %d, wrap %v: the title %s is %d wide, want %d", tc.name, tc.width, tc.wrap, tc.title, got, tc.titleW)
 		}
 		if got := widthOf(tc.table, p, tc.title); got < min(tc.titleW, tc.width/2) {
-			t.Errorf("%s at %d: the title has %d cells, less than half the line", tc.name, tc.width, got)
+			t.Errorf("%s at %d, wrap %v: the title has %d cells, less than half the line", tc.name, tc.width, tc.wrap, got)
 		}
 	}
 }
@@ -198,34 +219,51 @@ func TestAGridIsNeverWiderThanItsWidth(t *testing.T) {
 }
 
 // An optional column is let in only beside the required ones at their whole
-// width, and beside a title of half the line: it never squeezes either.
+// width, and beside a title of half the line: it never squeezes either. Where
+// values are cut a name or an id whose values a cut would make alike is given
+// room before anything else (allocate), so there what the others fall short
+// by is never more than the room those columns were given past their floor,
+// or the title past its half.
 func TestAnOptionalColumnNeverSqueezesARequiredOne(t *testing.T) {
-	for _, tbl := range []view.Table{rankedDeploys(), commitsTable(), podTable()} {
-		title := tbl.TitleColumn()
-		optional := map[int]bool{}
-		for _, i := range tbl.DropOrder() {
-			optional[i] = true
-		}
-		for i, c := range tbl.Columns {
-			if c.Role == view.RoleID && i != title {
+	for _, wrap := range []bool{true, false} {
+		for _, tbl := range []view.Table{rankedDeploys(), commitsTable(), podTable()} {
+			title := tbl.TitleColumn()
+			optional := map[int]bool{}
+			for _, i := range tbl.DropOrder() {
 				optional[i] = true
 			}
-		}
-		natural := naturalWidths(evenRows(tbl), headingsOf(tbl))
-		for width := 30; width <= 260; width++ {
-			p := Fit(tbl, Options{Format: Pretty, Width: width})
-			if p.Layout != LayoutGrid || !slices.ContainsFunc(p.Cols, func(c PlacedColumn) bool { return optional[c.Index] }) {
-				continue
+			for i, c := range tbl.Columns {
+				if c.Role == view.RoleID && i != title {
+					optional[i] = true
+				}
 			}
-			for _, c := range p.Cols {
-				switch {
-				case c.Index == title:
-					if want := min(natural[c.Index], width/2); c.Width < want {
-						t.Errorf("%v at %d: an optional column left the title %d cells, under %d", shownNames(tbl, p), width, c.Width, want)
+			natural := naturalWidths(evenRows(tbl), headingsOf(tbl))
+			for width := 30; width <= 260; width++ {
+				o := Options{Format: Pretty, Width: width, Wrap: wrap}
+				p := Fit(tbl, o)
+				if p.Layout != LayoutGrid || !slices.ContainsFunc(p.Cols, func(c PlacedColumn) bool { return optional[c.Index] }) {
+					continue
+				}
+				floor := floors(tbl, headingsOf(tbl), natural, stylesFor(o), title)
+				short, apart := 0, 0
+				for _, c := range p.Cols {
+					half := min(natural[c.Index], width/2)
+					switch {
+					case c.Index == title:
+						short += max(0, half-c.Width)
+						apart += max(0, c.Width-half)
+					case !optional[c.Index]:
+						short += max(0, natural[c.Index]-c.Width)
+					case names(tbl.Columns[c.Index], false):
+						apart += c.Width - floor[c.Index]
 					}
-				case !optional[c.Index] && c.Width < natural[c.Index]:
-					t.Errorf("%v at %d: an optional column squeezed %s to %d of its %d", shownNames(tbl, p), width,
-						tbl.Columns[c.Index].Name, c.Width, natural[c.Index])
+				}
+				if wrap {
+					apart = 0
+				}
+				if short > apart {
+					t.Errorf("%v at %d, wrap %v: an optional column took %d cells from the required ones and the title, more than the %d given to tell names apart",
+						shownNames(tbl, p), width, wrap, short, apart)
 				}
 			}
 		}

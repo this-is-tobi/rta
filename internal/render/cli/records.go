@@ -28,10 +28,11 @@ import (
 // narrow terminal, or a split pane, or a phone over ssh, was being shown the
 // data in the one arrangement that hides it.
 //
-// Records give the whole width to one field at a time. Nothing is dropped,
-// nothing is truncated, and the prose wraps through the same wrap() every
-// other value in this renderer goes through — so the hyphen rule holds and a
-// package name or a flag does not break in half.
+// Records give the whole width to one field at a time. Nothing is dropped. A
+// value is cut to its one line beside its label by its shape, as a grid's cell
+// is (Options.Wrap); wrapped, nothing is truncated, and the prose wraps through
+// the same wrap() every other value in this renderer goes through — so the
+// hyphen rule holds and a package name or a flag does not break in half.
 //
 // It is a *rendering* choice and only ever applies where there is a width: one
 // measured from a real terminal, or COLUMNS, which shapes a pipe exactly as a
@@ -95,6 +96,21 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 		}
 		return strings.ToLower(headers[i])
 	}
+	// Outside Wrap a record is a line its heading and a line each field, every
+	// value cut by its shape where the line cannot hold it, as a grid's cell
+	// is: the layout a narrow terminal falls back to is the one that most
+	// needs a block to be as tall as its fields, and no taller, for the next
+	// record to be on the screen at all. A column that asks to be read whole
+	// wraps here as it does in a grid (styles.wraps).
+	cut := func(i int) bool {
+		return st.width > 0 && (i >= len(t.Columns) || !st.wraps(t.Columns[i]))
+	}
+	shorten := func(i int, s string, room int) string {
+		if i >= len(t.Columns) {
+			return Shorten(s, room, ShapeEnd, st.ascii)
+		}
+		return Shorten(s, room, ShapeOf(t.Columns[i], s), st.ascii)
+	}
 
 	// A block is marked once it is drawn, and the fields below it have several
 	// ways of ending it early (continue), so it is the next block, or the end of
@@ -151,6 +167,16 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 			idText = strings.TrimSpace(row[id])
 		}
 		nameLines := strings.Split(wrap(marker+name, st.width, nameIndent), "\n")
+		if cut(title) {
+			// The id stays beside the title, the title cut to leave it the
+			// room, while the title keeps minTitle; a longer id takes the line
+			// below, where it is cut by its middle as any id is.
+			room := st.width - lipgloss.Width(marker)
+			if beside := room - lipgloss.Width(st.glyphs.join+idText); idText != "" && beside >= minTitle {
+				room = beside
+			}
+			nameLines = []string{marker + shorten(title, name, room)}
+		}
 		for i, line := range nameLines {
 			// The id follows the title on the line the title ends on when it fits
 			// there, and takes the line below otherwise. Appended to the styled line
@@ -179,7 +205,12 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 				return err
 			}
 		}
-		if idText != "" {
+		if idText != "" && cut(id) {
+			line := nameIndent + idStyle.Render(Shorten(idText, st.width-lipgloss.Width(nameIndent), ShapeMiddle, st.ascii))
+			if _, err := fmt.Fprintln(w, line); err != nil {
+				return err
+			}
+		} else if idText != "" {
 			for _, line := range strings.Split(wrap(idText, st.width, nameIndent), "\n") {
 				if _, err := fmt.Fprintln(w, nameIndent+idStyle.Render(strings.TrimPrefix(line, nameIndent))); err != nil {
 					return err
@@ -190,13 +221,20 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 			if !isField(i) || strings.TrimSpace(row[i]) == "" {
 				continue // an empty field is not a fact worth a line
 			}
-			value := row[i]
-			switch {
-			case st.color && rs.status[i]:
-				value = theme.StatusStyle(value).Render(value)
-			case st.color && rs.usage[i]:
-				value = theme.UsageStyle(value).Render(value)
+			// Coloured by the whole value and after it is cut: a grade is read
+			// off its first word, which a cut never reaches, and a cut measures
+			// text, not the escape sequences around it.
+			raw := row[i]
+			paint := func(s string) string {
+				switch {
+				case st.color && rs.status[i]:
+					return theme.StatusStyle(raw).Render(s)
+				case st.color && rs.usage[i]:
+					return theme.UsageStyle(raw).Render(s)
+				}
+				return s
 			}
+			value := paint(raw)
 			// Four cells of indent: two for the marker gutter, two so the
 			// fields sit visibly inside their heading.
 			//
@@ -223,7 +261,18 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 				if _, err := fmt.Fprintln(w, labelLine(label(i), st)); err != nil {
 					return err
 				}
-				if _, err := fmt.Fprintln(w, own+wrap(value, st.width, own)); err != nil {
+				drawn := own + wrap(value, st.width, own)
+				if cut(i) {
+					drawn = own + paint(shorten(i, raw, st.width-lipgloss.Width(own)))
+				}
+				if _, err := fmt.Fprintln(w, drawn); err != nil {
+					return err
+				}
+				continue
+			}
+			if cut(i) {
+				line := "    " + st.key.Render(pad(label(i), keyW)) + "  " + paint(shorten(i, raw, st.width-lipgloss.Width(gutter)))
+				if _, err := fmt.Fprintln(w, line); err != nil {
 					return err
 				}
 				continue
@@ -236,7 +285,9 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 			// can copy, which is the defect that started all of this. Giving up
 			// the label gutter buys back nine or ten cells, and for the one
 			// shape that cannot spend them any other way that is often the
-			// difference between one line and two.
+			// difference between one line and two. Where values are cut it
+			// stays beside its label, cut by its shape, which keeps a URL's
+			// host and the end of its path on the line the label names.
 			if unbreakable(value) && lipgloss.Width(value) > st.width-lipgloss.Width(gutter) {
 				if _, err := fmt.Fprintln(w, labelLine(label(i), st)); err != nil {
 					return err

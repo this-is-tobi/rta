@@ -366,7 +366,8 @@ func detailTables(t *testing.T) map[string]view.Table {
 // a key you can use, and one shortened with an ellipsis is worse than
 // useless because it still looks like a key. Wrapping inside a cell is fine
 // — every character is still on screen and selectable — but nothing may be
-// dropped, at any width.
+// dropped, at any width. The renderer cuts a long value to its row's line
+// elsewhere, and never these: their column asks to be read whole.
 func TestNoGeneratedValueIsEverShortened(t *testing.T) {
 	for _, tbl := range detailTables(t) {
 		for _, row := range tbl.Rows {
@@ -390,6 +391,22 @@ func TestNoGeneratedValueIsEverShortened(t *testing.T) {
 		if strings.Contains(buf.String(), "…") {
 			t.Errorf("width %d: the renderer had to shorten something", w)
 		}
+	}
+}
+
+// A password longer than the line is never cut on it either: copied off a row
+// cut with an ellipsis, it is a different password.
+func TestALongPasswordIsNeverShortened(t *testing.T) {
+	v, err := runPassword(context.Background(), req(map[string]any{"length": 200, "count": 2}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := cli.Render(&buf, v, cli.Options{Format: cli.Pretty, NoColor: true, Width: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "…") {
+		t.Errorf("the renderer cut a password:\n%s", buf.String())
 	}
 }
 

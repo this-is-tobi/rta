@@ -681,8 +681,12 @@ func runRoles(_ context.Context, req plugin.Request, catalog func() []plugin.Cap
 		}
 		all = hits
 	}
+	// A role's grants are read whole, one to a line of their cell: they are
+	// what the role lets an agent do, and cut after the first they read as a
+	// role that does less. Where a role is defined is the column a narrow
+	// screen gives up for them, and says it did.
 	t := view.Table{Columns: []view.Column{
-		{Name: "Role"}, {Name: "From"}, {Name: "Agent"}, {Name: "TTL"}, {Name: "Grants"},
+		{Name: "Role"}, {Name: "From", Priority: 1}, {Name: "Agent"}, {Name: "TTL"}, {Name: "Grants", Whole: true},
 	}}
 	for _, s := range all {
 		t.Rows = append(t.Rows, []string{s.Name, sourceWord(s), dash(s.Role.Agent), windowWords(s), strings.Join(s.Role.Grants, "\n")})

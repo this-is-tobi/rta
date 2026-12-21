@@ -69,9 +69,9 @@ func TestAColumnZeroThatIsTheFirstTitleIsStillNeverGivenUp(t *testing.T) {
 // A table that declares no role is headed by its first column and listed
 // exactly as it was.
 func TestATableThatDeclaresNoRoleIsHeadedByItsFirstColumn(t *testing.T) {
-	out := prettyAt(t, eventsTable(false), 40)
+	out := prettyAt(t, eventsTable(false), 30)
 	if isGrid(out) {
-		t.Fatalf("still a grid at 40 cells:\n%s", out)
+		t.Fatalf("still a grid at 30 cells:\n%s", out)
 	}
 	if !strings.Contains(out, "2026-03-14 10:21:44") || strings.Index(out, "2026-03-14 10:21:44") > strings.Index(out, "restart") {
 		t.Errorf("the first column no longer heads the block:\n%s", out)
@@ -98,9 +98,9 @@ func notesTable() view.Table {
 // is first: the number comes after the words a person read the note by, and is
 // not repeated as a field of its own beneath them.
 func TestARecordIsHeadedByItsTitleAndFollowedByItsID(t *testing.T) {
-	out := prettyAt(t, notesTable(), 44)
+	out := prettyAt(t, notesTable(), 40)
 	if isGrid(out) {
-		t.Fatalf("still a grid at 44 cells:\n%s", out)
+		t.Fatalf("still a grid at 40 cells:\n%s", out)
 	}
 	var heads []string
 	for _, line := range strings.Split(out, "\n") {
@@ -131,7 +131,7 @@ func TestARecordIsHeadedByItsTitleAndFollowedByItsID(t *testing.T) {
 func TestADeclaredIDNeverHeadsABlockEvenWithNoTitle(t *testing.T) {
 	tbl := notesTable()
 	tbl.Columns[1].Role = view.RoleNone
-	out := prettyAt(t, tbl, 44)
+	out := prettyAt(t, tbl, 40)
 	if !strings.Contains(out, "  buy oat milk for the week · 7") {
 		t.Errorf("the block was not headed by the first column that is not an id:\n%s", out)
 	}
@@ -139,7 +139,7 @@ func TestADeclaredIDNeverHeadsABlockEvenWithNoTitle(t *testing.T) {
 
 func TestARecordsIDIsDrawnMutedAndItsTitleIsNot(t *testing.T) {
 	var buf bytes.Buffer
-	if err := Render(&buf, notesTable(), Options{Format: Pretty, Width: 44}); err != nil {
+	if err := Render(&buf, notesTable(), Options{Format: Pretty, Width: 40}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), theme.Subtle.Render(" · 12")) {
@@ -153,7 +153,7 @@ func TestARecordsIDIsDrawnMutedAndItsTitleIsNot(t *testing.T) {
 // The selected block is marked on the title's line, id and all, and the id
 // keeps the band the title has: a heading half in a highlight reads as two.
 func TestTheSelectedRecordKeepsItsMarkerAndItsIDOnTheTitlesLine(t *testing.T) {
-	out, _ := renderWidth(t, notesTable(), Options{Width: 44, Highlight: RowMark{Row: 2}})
+	out, _ := renderWidth(t, notesTable(), Options{Width: 40, Highlight: RowMark{Row: 2}})
 	if !strings.Contains(out, "▸ renew the domain · 12") {
 		t.Errorf("the selected block's heading lost its marker or its id:\n%s", out)
 	}
@@ -162,7 +162,7 @@ func TestTheSelectedRecordKeepsItsMarkerAndItsIDOnTheTitlesLine(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := Render(&buf, notesTable(), Options{Format: Pretty, Width: 44, Highlight: RowMark{Row: 2}}); err != nil {
+	if err := Render(&buf, notesTable(), Options{Format: Pretty, Width: 40, Highlight: RowMark{Row: 2}}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), theme.Subtle.Background(theme.Faint).Render(" · 12")) {
@@ -171,20 +171,33 @@ func TestTheSelectedRecordKeepsItsMarkerAndItsIDOnTheTitlesLine(t *testing.T) {
 }
 
 // An id that does not fit beside its title goes on the line below it, rather
-// than pushing the title's wrapped lines about.
+// than pushing the title's wrapped lines about, or cutting the title to less
+// than tells it apart; where values are cut, it is cut by its middle there.
 func TestAnIDTooWideForTheTitlesLineIsDrawnBelowIt(t *testing.T) {
 	tbl := notesTable()
 	tbl.Rows[0][0] = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"
-	out, widest := renderWidth(t, tbl, Options{Width: 44})
-	if widest > 44 {
-		t.Errorf("a line ran to %d cells:\n%s", widest, out)
-	}
-	lines := strings.Split(out, "\n")
-	for i, line := range lines {
-		if strings.Contains(line, "buy oat milk for the week") {
-			if !strings.Contains(lines[i+1], "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b") {
-				t.Errorf("the id is not on the line below its title:\n%s", out)
+	for wrap, width := range map[bool]int{true: 44, false: 40} {
+		out, widest := renderWidth(t, tbl, Options{Width: width, Wrap: wrap})
+		if isGrid(out) {
+			t.Fatalf("wrap %v: a grid at %d:\n%s", wrap, width, out)
+		}
+		if widest > width {
+			t.Errorf("wrap %v: a line ran to %d cells:\n%s", wrap, widest, out)
+		}
+		lines := strings.Split(out, "\n")
+		below := -1
+		for i, line := range lines {
+			if strings.TrimSpace(line) == "buy oat milk for the week" {
+				below = i + 1
 			}
+		}
+		switch {
+		case below < 0:
+			t.Errorf("wrap %v: the title is not on a line of its own:\n%s", wrap, out)
+		case wrap && !strings.Contains(lines[below], "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"):
+			t.Errorf("wrap %v: the id is not on the line below its title:\n%s", wrap, out)
+		case !wrap && (!strings.HasPrefix(strings.TrimSpace(lines[below]), "9f86d08") || !strings.Contains(lines[below], "…") || !strings.HasSuffix(lines[below], "4f1b")):
+			t.Errorf("wrap %v: the id is not on the line below its title, cut by its middle:\n%s", wrap, out)
 		}
 	}
 }

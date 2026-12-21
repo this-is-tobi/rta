@@ -304,9 +304,9 @@ func TestPrettyTable(t *testing.T) {
 	}
 }
 
-// A cell with a line break in it is one cell. The grid draws nothing between
-// rows, so "thing" under a blank key read as a row of its own: a rule between the
-// rows puts the second line in the row it belongs to. A table with no line break
+// A cell with a line break in it is one cell. Where values wrap, the grid
+// draws nothing between rows, so "thing" under a blank key read as a row of its
+// own: a rule between the rows puts the second line in the row it belongs to. A table with no line break
 // in any cell keeps the compact grid, which is every listing there is, and none
 // is drawn under the heading, whose capitals already part it from the rows.
 func TestAMultiLineCellIsBoundedByRowRules(t *testing.T) {
@@ -321,7 +321,7 @@ func TestAMultiLineCellIsBoundedByRowRules(t *testing.T) {
 		}
 		return n
 	}
-	out := render(t, cells, Pretty)
+	out := renderWrapped(t, cells, 40, false)
 	if got := rule(out); got != 1 {
 		t.Errorf("a table with a multi-line cell has %d rules, want one between its rows:\n%s", got, out)
 	}
@@ -332,7 +332,7 @@ func TestAMultiLineCellIsBoundedByRowRules(t *testing.T) {
 	}
 
 	cells.Rows[0][1] = "does a thing"
-	if out := render(t, cells, Pretty); rule(out) != 0 {
+	if out := renderWrapped(t, cells, 40, false); rule(out) != 0 {
 		t.Errorf("a table with no line break in a cell gained rules between its rows:\n%s", out)
 	}
 }

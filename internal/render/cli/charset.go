@@ -61,7 +61,8 @@ func utf8Locale(locale string) bool {
 type glyphs struct {
 	// rule is the heading band a section draws to the width of the terminal.
 	rule string
-	// join separates the parts of a footer; dash a message from the hint that
+	// join separates the parts of a footer, and the lines of a cell drawn on
+	// its row's one line (rowsAsDrawn); dash a message from the hint that
 	// follows it.
 	join, dash string
 	// branch, last, trunk and gap are a tree's connectors, each four cells.

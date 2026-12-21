@@ -42,10 +42,10 @@ func isGrid(out string) bool {
 	return first != "" && !strings.HasPrefix(first, " ") && first == strings.ToUpper(first)
 }
 
-// Below the width a grid needs, the same rows are drawn as records — and
-// everything that was in them is still there, whole.
+// Below the width a grid needs, the same rows are drawn as records — and,
+// wrapped, everything that was in them is still there, whole.
 func TestANarrowTableBecomesRecords(t *testing.T) {
-	out, widest := renderWidth(t, findingsTable(), Options{Width: 60, Fill: true})
+	out, widest := renderWidth(t, findingsTable(), Options{Width: 60, Fill: true, Wrap: true})
 	if isGrid(out) {
 		t.Fatalf("still a grid at 60 cells:\n%s", out)
 	}
@@ -73,7 +73,7 @@ func TestANarrowTableBecomesRecords(t *testing.T) {
 // The label column names every field, and the first column is the record's
 // name rather than a field of it.
 func TestARecordIsNamedAndLabelled(t *testing.T) {
-	out, _ := renderWidth(t, findingsTable(), Options{Width: 60, Fill: true})
+	out, _ := renderWidth(t, findingsTable(), Options{Width: 50, Fill: true})
 	for _, want := range []string{"lodash", "status", "detail", "reference", "link"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("record layout has no %q:\n%s", want, out)
@@ -135,7 +135,7 @@ func TestOrdinaryTablesStayGrids(t *testing.T) {
 // background band, because --no-color leaves the band as nothing at all and
 // the TUI's row cursor is the one thing on that screen a person is steering.
 func TestTheSelectedRecordIsMarked(t *testing.T) {
-	out, _ := renderWidth(t, findingsTable(), Options{Width: 60, Fill: true, Highlight: RowMark{Row: 2}})
+	out, _ := renderWidth(t, findingsTable(), Options{Width: 50, Fill: true, Highlight: RowMark{Row: 2}})
 	var marked []string
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "▸ ") {
@@ -155,7 +155,7 @@ func TestARowMarkReachesOnlyItsSection(t *testing.T) {
 		{ID: "first", Title: "First", View: findingsTable()},
 		{ID: "second", Title: "Second", View: findingsTable()},
 	}}
-	out, _ := renderWidth(t, page, Options{Width: 60, Fill: true, Highlight: RowMark{Section: "second", Row: 2}})
+	out, _ := renderWidth(t, page, Options{Width: 50, Fill: true, Highlight: RowMark{Section: "second", Row: 2}})
 	second := -1
 	var marked []int
 	for i, line := range strings.Split(out, "\n") {
@@ -180,7 +180,7 @@ func TestAMarkReachesTheFirstSectionOfItsKeyOnly(t *testing.T) {
 		{ID: "dup", Title: "First", View: findingsTable()},
 		{ID: "dup", Title: "Second", View: findingsTable()},
 	}}
-	out, _ := renderWidth(t, page, Options{Width: 60, Fill: true,
+	out, _ := renderWidth(t, page, Options{Width: 50, Fill: true,
 		Highlight: RowMark{Section: "dup", Row: 2}})
 	second := strings.Index(out, "SECOND")
 	if marks := strings.Count(out, "▸ "); marks != 1 || second < 0 || strings.Index(out, "▸ ") > second {
@@ -199,7 +199,7 @@ func TestAMarkReachesTheFirstSectionOfItsKeyOnly(t *testing.T) {
 func TestAnEmptyFieldGetsNoLine(t *testing.T) {
 	tbl := findingsTable()
 	tbl.Rows[0][4] = ""
-	out, _ := renderWidth(t, tbl, Options{Width: 60, Fill: true})
+	out, _ := renderWidth(t, tbl, Options{Width: 50, Fill: true})
 	records := strings.Split(out, "\n\n")
 	if len(records) != 2 {
 		t.Fatalf("want two records, got %d:\n%s", len(records), out)
@@ -238,7 +238,8 @@ func TestRecordsObeyRedaction(t *testing.T) {
 	}
 }
 
-// A hyphen is not a place to break a line — inside a table cell either.
+// A hyphen is not a place to break a line — inside a table cell that wraps
+// either.
 //
 // wrap() has shielded them since `rta explain` broke `--endpoint` in half, and
 // a lipgloss table does its own wrapping and never went through it. So a grid
@@ -251,7 +252,7 @@ func TestAGridCellDoesNotBreakOnAHyphen(t *testing.T) {
 		Rows: [][]string{{"lodash",
 			"named in 3 advisories: GHSA-29mw-wpgm-hmr9, GHSA-35jh-r3h4-6jhm, GHSA-f23m-r3pf-42rh"}},
 	}
-	out, _ := renderWidth(t, tbl, Options{Width: 60, Fill: true})
+	out, _ := renderWidth(t, tbl, Options{Width: 60, Fill: true, Wrap: true})
 	if !isGrid(out) {
 		t.Fatalf("this test is about the grid, and it drew records:\n%s", out)
 	}
@@ -396,7 +397,7 @@ func TestAnEmptyTextTreeOrPageIsASentenceOnlyToAPerson(t *testing.T) {
 	}
 }
 
-// A grid is drawn whole or not at all.
+// A grid that wraps is drawn whole or not at all.
 //
 // A table a few cells wider than the terminal was once handed back at its
 // natural width and cut at the edge: the last column's text stopped mid-word
@@ -419,7 +420,7 @@ func TestAGridIsNeverCutAtTheEdge(t *testing.T) {
 		},
 	}
 	for width := 120; width <= 190; width++ {
-		out, widest := renderWidth(t, tbl, Options{Width: width})
+		out, widest := renderWidth(t, tbl, Options{Width: width, Wrap: true})
 		if widest > width {
 			t.Errorf("width %d: drawn %d wide", width, widest)
 		}
@@ -502,16 +503,16 @@ func TestAKindedNameKeepsItsLabel(t *testing.T) {
 		},
 		Rows: [][]string{{"2", "open", "5d", "polish the TUI forms and every screen they open from"}},
 	}
-	out, _ := renderWidth(t, tbl, Options{Width: 34, Fill: true})
+	out, _ := renderWidth(t, tbl, Options{Width: 26, Fill: true})
 	if isGrid(out) {
-		t.Fatalf("expected records at 34 cells:\n%s", out)
+		t.Fatalf("expected records at 26 cells:\n%s", out)
 	}
 	if !strings.Contains(out, "id 2") {
 		t.Errorf("a numeric record name lost its label:\n%s", out)
 	}
 
 	// And a text one does not get told, because it already says what it is.
-	out, _ = renderWidth(t, findingsTable(), Options{Width: 60, Fill: true})
+	out, _ = renderWidth(t, findingsTable(), Options{Width: 50, Fill: true})
 	if strings.Contains(out, "check lodash") {
 		t.Errorf("a named record was labelled anyway:\n%s", out)
 	}
@@ -521,9 +522,9 @@ func TestAKindedNameKeepsItsLabel(t *testing.T) {
 		Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Description"}},
 		Rows:    [][]string{{"db-password", "the password the billing service connects to its database with"}},
 	}
-	out, _ = renderWidth(t, keys, Options{Width: 30, Fill: true})
+	out, _ = renderWidth(t, keys, Options{Width: 22, Fill: true})
 	if isGrid(out) {
-		t.Fatalf("expected records at 30 cells:\n%s", out)
+		t.Fatalf("expected records at 22 cells:\n%s", out)
 	}
 	if strings.Contains(out, "key db-password") {
 		t.Errorf("a record named by its key was labelled anyway:\n%s", out)
@@ -531,10 +532,11 @@ func TestAKindedNameKeepsItsLabel(t *testing.T) {
 }
 
 // A URL that cannot fit beside its label takes the line to itself rather than
-// being split in half. An advisory link broken across two lines is a link
-// nobody can copy, which is the defect this whole layout came from.
+// being split in half, where values wrap. An advisory link broken across two
+// lines is a link nobody can copy, which is the defect this whole layout came
+// from.
 func TestAnUnbreakableValueGetsItsOwnLine(t *testing.T) {
-	out, _ := renderWidth(t, findingsTable(), Options{Width: 60, Fill: true})
+	out, _ := renderWidth(t, findingsTable(), Options{Width: 60, Fill: true, Wrap: true})
 	if !strings.Contains(out, "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm") {
 		t.Errorf("the link was split:\n%s", out)
 	}
@@ -589,14 +591,14 @@ func TestALongColumnHeadingDoesNotPushValuesOffTheEdge(t *testing.T) {
 
 // A record's name is a value too, and a single token longer than the budget
 // left the title line holding nothing but the marker, with the name hanging
-// underneath a blank heading.
+// underneath a blank heading, where values wrap.
 func TestALongNameDoesNotLeaveABlankTitle(t *testing.T) {
 	tbl := view.Table{
 		Columns: []view.Column{{Name: "Package"}, {Name: "Detail"}},
 		Rows: [][]string{{"@babel/plugin-transform-runtime-and-then-some",
 			"a detail long enough to force the record layout at this width"}},
 	}
-	out, _ := renderWidth(t, tbl, Options{Width: 30, Fill: true})
+	out, _ := renderWidth(t, tbl, Options{Width: 30, Fill: true, Wrap: true})
 	if isGrid(out) {
 		t.Fatalf("expected records at 30 cells:\n%s", out)
 	}

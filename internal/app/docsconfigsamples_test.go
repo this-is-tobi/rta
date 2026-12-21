@@ -86,7 +86,13 @@ func TestTheConfigPageQuotesWhatTheConfigCommandsPrint(t *testing.T) {
 	}
 	quotedProblems := checkSample(codeBlockAfter(t, page, "rta config check\n```"))
 	for _, want := range quotedProblems {
-		if !problems[want] {
+		reported := problems[want]
+		if start, cut := strings.CutSuffix(want, "…"); cut {
+			for problem := range problems {
+				reported = reported || strings.HasPrefix(problem, start)
+			}
+		}
+		if !reported {
 			t.Errorf("%s quotes the problem %q, which `rta config check` did not report: %v", rel, want, problems)
 		}
 	}
@@ -98,7 +104,9 @@ func TestTheConfigPageQuotesWhatTheConfigCommandsPrint(t *testing.T) {
 // checkSample is each problem a sample of `rta config check` quotes, as its key
 // and its sentence squashed onto one line. The columns are read by where the
 // heading puts them, so a sentence wrapped inside its column is joined back to
-// the row it continues: a line blank up to the column is the row above's.
+// the row it continues: a line blank up to the column is the row above's. A
+// sentence cut at the end of its row's line keeps its ellipsis, and is read as
+// the start of the one reported.
 func checkSample(block []string) []string {
 	if len(block) == 0 {
 		return nil

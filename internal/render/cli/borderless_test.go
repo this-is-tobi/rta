@@ -110,22 +110,22 @@ func hiddenTable() view.Table {
 // One line under the table names every column it left off, for the width or
 // for being empty, and says what brings them back.
 func TestTheFooterNamesWhatIsHiddenAndWhatShowsIt(t *testing.T) {
-	out, widest := renderWidth(t, hiddenTable(), Options{Width: 40, Screen: true, HiddenHint: "--wide shows them"})
+	out, widest := renderWidth(t, hiddenTable(), Options{Width: 34, Screen: true, HiddenHint: "--wide shows them"})
 	want := "3 columns hidden to fit: Image, Config, Profile (empty) — --wide shows them"
 	if !strings.Contains(flat(out), want) {
 		t.Errorf("no %q under:\n%s", want, out)
 	}
-	if widest > 40 {
+	if widest > 34 {
 		t.Errorf("the footer runs past the width, where a pane clips its hint:\n%s", out)
 	}
 	if strings.Count(out, "hidden") != 1 {
 		t.Errorf("the hidden columns are said more than once:\n%s", out)
 	}
-	ascii, _ := renderWidth(t, hiddenTable(), Options{Width: 40, Screen: true, ASCII: true, HiddenHint: "--wide shows them"})
+	ascii, _ := renderWidth(t, hiddenTable(), Options{Width: 34, Screen: true, ASCII: true, HiddenHint: "--wide shows them"})
 	if !strings.Contains(flat(ascii), "Profile (empty) - --wide shows them") {
 		t.Errorf("the ASCII footer does not part the hint with a dash:\n%s", ascii)
 	}
-	bare, _ := renderWidth(t, hiddenTable(), Options{Width: 40, Screen: true})
+	bare, _ := renderWidth(t, hiddenTable(), Options{Width: 34, Screen: true})
 	if !strings.HasSuffix(flat(bare), "3 columns hidden to fit: Image, Config, Profile (empty)") {
 		t.Errorf("with no hint the footer says one:\n%s", bare)
 	}
@@ -249,7 +249,7 @@ func TestAnAgentLogIsAGridAtEightyColumns(t *testing.T) {
 
 // A row that wraps is parted from the next by a faint rule, so that its
 // second line is not read as a row of its own; a grid whose rows are a line
-// each draws none.
+// each draws none, and neither does one whose values are cut to a line.
 func TestAHairlinePartsTheRowsOnlyWhenOneWraps(t *testing.T) {
 	wraps := view.Table{
 		Columns: []view.Column{{Name: "ID", Kind: view.KindNumber}, {Name: "Task"}},
@@ -258,7 +258,7 @@ func TestAHairlinePartsTheRowsOnlyWhenOneWraps(t *testing.T) {
 			{"4", "rotate the token"},
 		},
 	}
-	out, _ := renderWidth(t, wraps, Options{Width: 40})
+	out, _ := renderWidth(t, wraps, Options{Width: 40, Wrap: true})
 	lines := strings.Split(out, "\n")
 	ruled := 0
 	for i, line := range lines {
@@ -272,9 +272,10 @@ func TestAHairlinePartsTheRowsOnlyWhenOneWraps(t *testing.T) {
 	if ruled != 1 {
 		t.Errorf("%d rules between two rows, want 1:\n%s", ruled, out)
 	}
-	flat, _ := renderWidth(t, wraps, Options{Width: 120})
-	if strings.Contains(flat, "─") {
-		t.Errorf("a rule in a grid of one line a row:\n%s", flat)
+	for _, opts := range []Options{{Width: 120, Wrap: true}, {Width: 40}} {
+		if flat, _ := renderWidth(t, wraps, opts); strings.Contains(flat, "─") {
+			t.Errorf("a rule in a grid of one line a row:\n%s", flat)
+		}
 	}
 }
 
@@ -282,7 +283,6 @@ func TestAHairlinePartsTheRowsOnlyWhenOneWraps(t *testing.T) {
 // shape: a path keeps its root and its name.
 func TestACutGridIsOneLineARow(t *testing.T) {
 	st := stylesFor(Options{Width: 80, NoColor: true})
-	st.wrap = false
 	tbl := pathsTable(6)
 	tbl.Rows = evenRows(tbl)
 	var buf bytes.Buffer

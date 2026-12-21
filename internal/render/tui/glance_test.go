@@ -585,6 +585,37 @@ func TestAGlancedCellWithALineBreakStaysOnItsRow(t *testing.T) {
 	}
 }
 
+// A tile ignores a column's ask to be read whole: it is a glance, and the page
+// it opens on draws the column whole. A page in a tile draws its table as the
+// renderer does, which would have wrapped a role's every grant down the box.
+func TestATileCutsAColumnAskedToBeReadWhole(t *testing.T) {
+	roles := view.Table{
+		Columns: []view.Column{{Name: "Role"}, {Name: "TTL"}, {Name: "Grants", Whole: true}},
+		Rows: [][]string{
+			{"dev", "8h", "kv.get app/db-password\npg.query --profile staging\nnote.add"},
+			{"oncall", "2h", "sys\nkube.pod.list --profile prod-eu-west-1\ngit.log"},
+		},
+	}
+	asked := view.Sections{Items: []view.Section{{ID: "roles", Title: "Roles", View: roles}}}
+	cut := roles
+	cut.Columns = []view.Column{{Name: "Role"}, {Name: "TTL"}, {Name: "Grants"}}
+	plainly := view.Sections{Items: []view.Section{{ID: "roles", Title: "Roles", View: cut}}}
+	const inner = 40
+	if got, want := plain(tileBody(asked, inner, everyLine, nil)), plain(tileBody(plainly, inner, everyLine, nil)); got != want {
+		t.Errorf("the tile drew the column whole:\n%s\nwhere it draws any column\n%s", got, want)
+	}
+	var page strings.Builder
+	if err := cli.Render(&page, asked, tileRenderOptions(inner)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), " note.add\n") {
+		t.Errorf("drawn at the tile's width outside a tile, the column was not whole, so this proves nothing:\n%s", page.String())
+	}
+	if !roles.Columns[2].Whole {
+		t.Error("the tile changed the table it was handed")
+	}
+}
+
 // certExpiry is cert.expiry's table with one host that did not answer: the
 // reason is the dead host's status cell, and it is eighty-odd cells.
 func certExpiry() view.Table {

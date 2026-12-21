@@ -249,12 +249,28 @@ func TestWhatACellHoldsDecidesHowItIsCut(t *testing.T) {
 		{"a word that holds a URL in the middle", text, "next=https://example.invalid/x", ShapePath},
 		{"a token", text, "9f86d081884c7d659a2feaa0c55ad015", ShapeMiddle},
 		{"a log position, which is not a path", text, "16/B374D848", ShapeMiddle},
+		{"base64 with a slash in it", text, "esvdO9xq3Lm7Rk2TzW0pQaSL/6XFgDVglY=", ShapeMiddle},
+		{"base64 with a plus and a slash, unpadded", text, "Qm9+Lm7Rk2T/zW0pQaSLxq3", ShapeMiddle},
+		{"a URL with padding in its query is still a URL", text, "https://ci.example.invalid/x?t=YQ==", ShapeURL},
 		{"prose", text, "call the dentist about the appointment", ShapeEnd},
 		{"nothing", text, "", ShapeEnd},
 	} {
 		if got := ShapeOf(tc.col, tc.cell); got != tc.want {
 			t.Errorf("%s: ShapeOf(%q) = %d, want %d", tc.name, tc.cell, got, tc.want)
 		}
+	}
+}
+
+// A generated key in base64 is cut in the middle, as any token is, and keeps
+// both its ends: cut as a path, it was drawn `…/6XFgDVglY=`, its start gone
+// and a slash out of its alphabet read as a directory.
+func TestBase64IsCutAsATokenAndNotAsAPath(t *testing.T) {
+	// Put together at run time: written out whole beside the word key, a
+	// made-up value is what a secret scanner looks for.
+	encoded := strings.Repeat("esvd", 6) + "/6XFgDVglY="
+	got := Shorten(encoded, 16, ShapeOf(view.Column{Name: "Value"}, encoded), false)
+	if want := "esvdesvde…DVglY="; got != want {
+		t.Errorf("cut to %q, want %q", got, want)
 	}
 }
 
