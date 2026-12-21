@@ -21,6 +21,7 @@ package agent
 // have taken in untrusted input.
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,6 +52,8 @@ type touched struct {
 	// another order — and -1 for a leg no call touched.
 	inOrder bool
 	cited   [3]int
+	// asked is how many of its calls a rule asked the person about.
+	asked int
 }
 
 // touchedBy is what session s's calls touched, their paths read from where it
@@ -61,6 +64,9 @@ func touchedBy(s activity.Session, part rtaPart, p hook.Place) touched {
 	for i, e := range s.Timeline {
 		if e.Event != activity.EventCall {
 			continue
+		}
+		if e.Answer == activity.EventAsk {
+			m.asked++
 		}
 		r := reachOf(i, e, part, p)
 		if r == 0 {
@@ -100,9 +106,12 @@ func reachOf(i int, e activity.Entry, part rtaPart, p hook.Place) hook.Reach {
 }
 
 // cell is what the session list says a session touched: "rule of two" for
-// one that had the three in order, else the legs it touched.
+// one that had the three in order, "· asked" after it when rta asked before
+// a send, else the legs it touched.
 func (m touched) cell() string {
 	switch {
+	case m.asked > 0:
+		return "rule of two · asked"
 	case m.inOrder:
 		return "rule of two"
 	case m.legs == 0:
@@ -133,34 +142,97 @@ func (m touched) inWords() string {
 // timeline below has the whole of it.
 const citedWidth = 100
 
-// ruleOfTwo is the page's section on a session whose calls touched all
-// three: whether they came in the order that warns, the calls that show it,
-// and why it matters. nil for a session that did not touch all three.
+// citedAsks is how many of the sends rta asked or told about the page's rule
+// of two section lists by name: the timeline below has every one.
+const citedAsks = 3
+
+// ruleOfTwo is the page's section on a session whose calls touched all three,
+// or that rta answered before a send: whether they came in the order that
+// warns, the calls that show it, the sends rta asked or told about and what
+// came of each, and why it matters. nil for a session with neither. The asks
+// count apart from the order this page reads: the hooks judged each send when
+// it was made, with what the session had touched since the person last let
+// one through, which a page that starts later may no longer hold.
 func ruleOfTwo(s activity.Session, m touched, rows map[int]agentlog.Brief) *view.Section {
-	if m.legs != allLegs {
+	asked, told := asksOf(s)
+	if m.legs != allLegs && len(asked) == 0 && len(told) == 0 {
 		return nil
 	}
-	order := "no — nothing reached outward after it had taken in untrusted input and touched a secret"
-	if m.inOrder {
-		order = "warn — it reached outward after it took in untrusted input and touched a secret"
-	}
-	kv := view.KeyValue{Pairs: []view.Pair{{Key: "in order", Value: order}}}
+	var kv view.KeyValue
 	layout := secondsLayout(s)
-	for leg, key := range [3]string{"untrusted", "secret", "outbound"} {
-		i := m.cited[leg]
-		e := s.Timeline[i]
-		subject := e.Subject
-		if r, ok := rows[i]; ok && len(r.Records) > 0 {
-			subject += " " + strings.Join(r.Records, ", ")
+	if m.legs == allLegs {
+		order := "no — nothing reached outward after it had taken in untrusted input and touched a secret"
+		if m.inOrder {
+			order = "warn — it reached outward after it took in untrusted input and touched a secret"
 		}
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: key,
-			Value: e.At.Local().Format(layout) + " · " + orDash(e.Kind) + " · " + format.Clip(orDash(subject), citedWidth)})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "in order", Value: order})
+		for leg, key := range [3]string{"untrusted", "secret", "outbound"} {
+			i := m.cited[leg]
+			e := s.Timeline[i]
+			subject := e.Subject
+			if r, ok := rows[i]; ok && len(r.Records) > 0 {
+				subject += " " + strings.Join(r.Records, ", ")
+			}
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: key,
+				Value: e.At.Local().Format(layout) + " · " + orDash(e.Kind) + " · " + format.Clip(orDash(subject), citedWidth)})
+		}
+	}
+	for _, answered := range []struct {
+		key string
+		at  []int
+	}{{"asked", asked}, {"told", told}} {
+		for _, i := range answered.at[:min(citedAsks, len(answered.at))] {
+			e := s.Timeline[i]
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: answered.key, Value: e.At.Local().Format(layout) + " · " +
+				orDash(e.Kind) + " · " + format.Clip(orDash(e.Subject), citedWidth) + " — " + cameTo(e.Outcome)})
+		}
+		if more := len(answered.at) - citedAsks; more > 0 {
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: answered.key, Value: strconv.Itoa(more) + " more, in the timeline"})
+		}
+	}
+	how := "a heuristic, and it blocked nothing"
+	var said []string
+	if len(asked) > 0 {
+		said = append(said, "asked you before "+format.CountOf(len(asked), "send"))
+	}
+	if len(told) > 0 {
+		said = append(said, "told you before "+format.CountOf(len(told), "send"))
+	}
+	if len(said) > 0 {
+		how = "a heuristic, and rta " + strings.Join(said, " and ") + "; it refused none itself"
 	}
 	kv.Pairs = append(kv.Pairs, view.Pair{Key: "why", Value: "text an agent reads can carry somebody else's " +
 		"instructions, and with a secret in reach and a way out, following them can send the secret away — " +
-		"Meta's Agents Rule of Two keeps a session to two of the three. Judged from what the CLI reported: " +
-		"a heuristic, and it blocked nothing"})
+		"Meta's Agents Rule of Two keeps a session to two of the three. Judged from what the CLI reported: " + how})
 	return &view.Section{ID: "rule", Title: "Rule of two", View: kv}
+}
+
+// asksOf are the calls of s a rule answered before they ran, by their index
+// in its timeline: those it asked the person about, and those it told of.
+func asksOf(s activity.Session) (asked, told []int) {
+	for i, e := range s.Timeline {
+		switch {
+		case e.Event != activity.EventCall:
+		case e.Answer == activity.EventAsk:
+			asked = append(asked, i)
+		case e.Answer == activity.EventTell:
+			told = append(told, i)
+		}
+	}
+	return asked, told
+}
+
+// cameTo is what came of a call a rule answered, as the page says it: it
+// ran, failed or was stopped, or no result came — a person who said no, a
+// call still waiting on them, or a result its hook did not report.
+func cameTo(outcome string) string {
+	switch outcome {
+	case "":
+		return "no result"
+	case activity.OutcomeOK, activity.OutcomeEnded:
+		return "ran"
+	}
+	return outcome
 }
 
 // places reads where a session ran the way the rules of what a call touched
