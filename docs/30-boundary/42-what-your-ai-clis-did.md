@@ -473,7 +473,7 @@ rta agent usage        # every window of every plan, and where each figure came 
 | --- | --- |
 | Claude Code | its status line, for Pro, Max and Ultra subscribers only, once a session's first answer is in |
 | Antigravity | its status line: its quota buckets |
-| Codex | its history: the newest token count in `$CODEX_HOME/sessions`, else `~/.codex/sessions`, when it runs on a ChatGPT plan's sign-in |
+| Codex | its history: the newest token count in the last month of `$CODEX_HOME/sessions`, else `~/.codex/sessions`, when it runs on a ChatGPT plan's sign-in |
 | GitHub Copilot CLI | nowhere on this machine: it keeps no figure of its plan's allowance there |
 
 A figure is the CLI's own, as its plan's server reported it: rta knows no plan's allowance and works none out. A window that has reset since its figure was seen reads `reset since 14:00`, never its old figure, since what is used of it now is unknown until the CLI says again, and it counts for nothing in the overview's status. A reset today is said as its time, one within the week with its weekday (`Fri 09:00`), and one further off with its date. Every session of an account draws its status line with the figures of its own last answer, so a session left open an hour has hour-old ones: rta keeps the newer of two figures for a window, the later period's or the higher share of the same one, and a window one session lacks is dropped only when the session that reported it stops sending it. The latest figures from each CLI are kept beside the record (see [Where rta keeps things](../95-reference/50-where-rta-keeps-things.md)), one file for each configuration directory, so two Claude Code accounts keep two plans.

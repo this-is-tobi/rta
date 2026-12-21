@@ -15,14 +15,16 @@ import (
 )
 
 // codexFiles is how many of the most recently written rollouts are read, and
-// codexTail how much of the end of each. The figures ride on every
-// token_count event, so the newest file's last few events hold them; a few
-// files cover a session that ended without one, and the tail keeps a long
-// session from being read whole on every look.
-const (
-	codexFiles = 3
-	codexTail  = 4 << 20
-)
+// codexTails how much of the end of each, in turn, until one holds figures.
+// The figures ride on every token_count event, which each answer writes, so
+// the newest file's last few kilobytes nearly always hold them: the
+// dashboard reads them on every refresh, and a session runs to tens of
+// megabytes. A longer tail is read only when an answer was followed by that
+// much output, and none past 4 MiB, so that a long session is never read
+// whole. A few files cover a session that ended without figures.
+const codexFiles = 3
+
+var codexTails = [...]int64{64 << 10, 1 << 20, 4 << 20}
 
 // Codex is the plan's latest figures as Codex recorded them in its session
 // history: the rate_limits of the newest token_count event, which carries
@@ -36,35 +38,19 @@ const (
 // sessions are older by definition and are not read. No history at all is
 // no plan, not an error.
 func Codex(codexHome string) (Snapshot, bool, error) {
-	root := filepath.Join(codexHome, "sessions")
-	type candidate struct {
-		path     string
-		modified time.Time
+	// An empty home is none: joined, it would read the working directory's
+	// sessions, which are nobody's plan.
+	if codexHome == "" {
+		return Snapshot{}, false, nil
 	}
-	var files []candidate
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if path == root {
-				return err
-			}
-			return nil // one unreadable day hides no other
-		}
-		name := d.Name()
-		if d.IsDir() || !d.Type().IsRegular() || !strings.HasPrefix(name, "rollout-") || filepath.Ext(name) != ".jsonl" {
-			return nil
-		}
-		if info, err := d.Info(); err == nil {
-			files = append(files, candidate{path, info.ModTime()})
-		}
-		return nil
-	})
+	files, err := codexRecent(filepath.Join(codexHome, "sessions"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Snapshot{}, false, nil
 	}
 	if err != nil {
 		return Snapshot{}, false, err
 	}
-	slices.SortFunc(files, func(a, b candidate) int { return b.modified.Compare(a.modified) })
+	slices.SortFunc(files, func(a, b codexFile) int { return b.modified.Compare(a.modified) })
 	var best Snapshot
 	found := false
 	for _, f := range files[:min(len(files), codexFiles)] {
@@ -76,15 +62,117 @@ func Codex(codexHome string) (Snapshot, bool, error) {
 	return best, found, nil
 }
 
+// codexDays is how many days back from the newest day of history every
+// rollout is looked at. A rollout stays under the day its session began, and
+// `codex resume` appends to it there, so the most recently written is not
+// always under the newest day. But a heavy user's year is thousands of
+// rollouts, each one a stat, and the dashboard reads the figures on every
+// refresh: past the span, days are read only until codexFiles rollouts are
+// found. A session resumed more than a month after it began shows the
+// figures before it, with their age, until another writes newer ones.
+const codexDays = 31
+
+type codexFile struct {
+	path     string
+	modified time.Time
+}
+
+// codexRecent is the rollouts under root's YYYY/MM/DD directories, newest day
+// first, within codexDays of the newest and then until there are
+// codexFiles of them. A directory that does not read hides no other, but a
+// root that does not read is an error.
+func codexRecent(root string) ([]codexFile, error) {
+	years, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	var files []codexFile
+	var newest time.Time
+	for _, y := range newestFirst(years) {
+		months, _ := os.ReadDir(filepath.Join(root, y))
+		for _, m := range newestFirst(months) {
+			days, _ := os.ReadDir(filepath.Join(root, y, m))
+			for _, d := range newestFirst(days) {
+				day, err := time.Parse("2006/01/02", y+"/"+m+"/"+d)
+				if err != nil {
+					continue
+				}
+				if newest.IsZero() {
+					newest = day
+				}
+				if len(files) >= codexFiles && newest.Sub(day) >= codexDays*24*time.Hour {
+					return files, nil
+				}
+				files = append(files, rollouts(filepath.Join(root, y, m, d))...)
+			}
+		}
+	}
+	return files, nil
+}
+
+// newestFirst is the names of the directories among entries, in reverse
+// order: Codex pads its years, months and days, so that is newest first.
+func newestFirst(entries []os.DirEntry) []string {
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	slices.Sort(names)
+	slices.Reverse(names)
+	return names
+}
+
+// rollouts is the rollout files of one day's directory, with when each was
+// last written.
+func rollouts(dir string) []codexFile {
+	entries, _ := os.ReadDir(dir)
+	var out []codexFile
+	for _, e := range entries {
+		name := e.Name()
+		if !e.Type().IsRegular() || !strings.HasPrefix(name, "rollout-") || filepath.Ext(name) != ".jsonl" {
+			continue
+		}
+		if info, err := e.Info(); err == nil {
+			out = append(out, codexFile{filepath.Join(dir, name), info.ModTime()})
+		}
+	}
+	return out
+}
+
 // codexLatest is the figures of the last token_count in the tail of one
 // rollout that carries any. A line that does not read — the one Codex is
 // writing as this reads, or the first of a tail cut mid-line — is passed
 // over for the one before it.
 func codexLatest(path string) (Snapshot, bool) {
-	tail, err := readTail(path, codexTail)
+	f, err := os.Open(path)
 	if err != nil {
 		return Snapshot{}, false
 	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return Snapshot{}, false
+	}
+	for _, n := range codexTails {
+		n = min(n, info.Size())
+		tail := make([]byte, n)
+		if _, err := f.ReadAt(tail, info.Size()-n); err != nil && !errors.Is(err, io.EOF) {
+			return Snapshot{}, false
+		}
+		if s, ok := latestIn(tail); ok {
+			return s, true
+		}
+		if n == info.Size() {
+			break
+		}
+	}
+	return Snapshot{}, false
+}
+
+// latestIn is the figures of the last token_count in tail that carries any.
+func latestIn(tail []byte) (Snapshot, bool) {
 	lines := bytes.Split(tail, []byte("\n"))
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := lines[i]
@@ -162,24 +250,4 @@ func codexLabel(name string, minutes int) string {
 		return strconv.Itoa(minutes/60) + "h"
 	}
 	return strconv.Itoa(minutes) + "m"
-}
-
-// readTail is the last n bytes of the file at path, or all of it when it is
-// shorter.
-func readTail(path string, n int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if info.Size() > n {
-		if _, err := f.Seek(info.Size()-n, io.SeekStart); err != nil {
-			return nil, err
-		}
-	}
-	return io.ReadAll(io.LimitReader(f, n))
 }
