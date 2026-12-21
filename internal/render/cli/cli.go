@@ -1141,6 +1141,8 @@ func prettyChart(w io.Writer, c view.Chart, st styles) error {
 	switch c.Kind {
 	case view.ChartBar:
 		return prettyBars(w, c, st)
+	case view.ChartHeat:
+		return prettyHeat(w, c, st)
 	default:
 		return prettyLines(w, c, st)
 	}

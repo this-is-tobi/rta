@@ -74,6 +74,11 @@ type glyphs struct {
 	// levels are a trend's eight heights, lowest first (sparkline). None in
 	// ASCII, which draws no trend: no eight of its characters read as heights.
 	levels []string
+	// shades are a heat chart's four levels of a cell above zero, lightest
+	// first, and zero the cell of nothing. The glyph is what says the level
+	// where there is no colour, so no two are alike in either charset.
+	shades []string
+	zero   string
 	// marker points at the selected record, and is as wide as its absence.
 	marker string
 	// ellipsis ends a name cut to fit, as a line chart's legend cuts one.
@@ -107,6 +112,8 @@ var unicodeGlyphs = glyphs{
 	full: "█", empty: "░",
 	eighths:   []string{"▏", "▎", "▍", "▌", "▋", "▊", "▉"},
 	levels:    []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"},
+	shades:    []string{"░", "▒", "▓", "█"},
+	zero:      "·",
 	marker:    "▸ ",
 	ellipsis:  "…",
 	ascending: "↑", descending: "↓",
@@ -125,6 +132,8 @@ var asciiGlyphs = glyphs{
 	dash:   " - ",
 	branch: "|-- ", last: "`-- ", trunk: "|   ", gap: "    ",
 	full: "#", empty: ".",
+	shades:    []string{"-", "+", "*", "#"},
+	zero:      ".",
 	marker:    "> ",
 	ellipsis:  "...",
 	ascending: "^", descending: "v",

@@ -292,6 +292,8 @@ rta net ping example.com --graph
 
 A line chart is drawn to the pane: its points spread across the width, its scale down the height, and each series in a line of its own, light, double, heavy or dashed, which tells them apart without colour, and in a colour of its own with it. Under the plot a legend names each series beside its line, with its lowest, highest and last point. A chart whose points are named, as the usage page's by-day chart names its days, has them written under the plot, each under its point; one whose points are not has no axis along the bottom, since a series is points in order and nothing in it says when each was taken. On the command line the chart keeps its own size, since its output is read in the scrollback.
 
+A heat chart, a grid of shaded cells such as the usage page's model calls by weekday and hour, is drawn to the pane's width and not its height: a row is a row whatever the room, so the grid keeps its size, with the names of its columns over it and a legend under it that says what the shades mean and where the peak is. The legend is the last line of the chart, and a pane too short for the grid scrolls it like any other answer. A cell is two columns wide where the whole grid fits the pane and one where only that does, and a pane too narrow for even that says so.
+
 Markdown bodies — notes, `audit` findings, anything returning prose — are rendered rather than dumped.
 
 ## Related

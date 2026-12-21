@@ -191,6 +191,7 @@ var chartKinds = []struct {
 }{
 	{view.ChartLine, rtav1.ChartKind_CHART_KIND_LINE},
 	{view.ChartBar, rtav1.ChartKind_CHART_KIND_BAR},
+	{view.ChartHeat, rtav1.ChartKind_CHART_KIND_HEAT},
 }
 
 func chartKindToProto(k view.ChartKind) rtav1.ChartKind {

@@ -344,12 +344,14 @@ type Table struct {
 	Empty string `json:"-"`
 }
 
-// ChartKind selects how series are drawn.
+// ChartKind selects how series are drawn: as lines over a shared axis, as one
+// bar each, or as the rows of a grid of shaded cells.
 type ChartKind string
 
 const (
 	ChartLine ChartKind = "line" // each series is a sequence of points
 	ChartBar  ChartKind = "bar"  // each series is one labelled value
+	ChartHeat ChartKind = "heat" // each series is a row of cells, shaded by how large each is
 )
 
 // Series is one named data series.
@@ -357,6 +359,11 @@ const (
 // For ChartBar, Points holds the single value the bar's length encodes; a
 // bar is one labelled quantity by definition, so any further points are
 // ignored rather than silently averaged or summed.
+//
+// For ChartHeat a series is a row: Name is the row's label and Points are its
+// cells, left to right, each one shaded by how large it is beside the rest of
+// the chart's. A cell at zero or below is a cell of nothing, and one that is not a
+// number is blank, as a cell the row does not have is.
 type Series struct {
 	Name   string    `json:"name"`
 	Points []float64 `json:"points"`
@@ -371,7 +378,9 @@ type Chart struct {
 	Unit string `json:"unit,omitempty"`
 	// Max, when > 0, fixes the top of the scale — 100 for percentages — so
 	// that four idle cores are not drawn at full height, and so two renders
-	// of the same metric can be compared to each other.
+	// of the same metric can be compared to each other. A ChartHeat without
+	// one is shaded to its largest cell, so its darkest cell is always the
+	// peak, and the same grid of counts looks the same however large they are.
 	//
 	// It belongs to the chart rather than to each series because that is the
 	// only place it can mean anything: the series share one axis. Declared
@@ -394,6 +403,13 @@ type Chart struct {
 	// renderer could draw. Fewer labels than points leaves the points past the
 	// last label unnamed, and a label with no point is ignored. A ChartBar
 	// ignores them all, since a bar is named by its series.
+	//
+	// On a ChartHeat they name the columns, since a cell is at a row and a
+	// column: Labels[i] heads Points[i] of every series, and each is written
+	// over its column. Labels are the only thing that says which hour or which
+	// weekday a cell is, so a heat chart without them is a shade with no
+	// address. A row shorter than the longest leaves the rest of its cells
+	// blank, and a label past the longest row names nothing and is not drawn.
 	Labels []string `json:"labels,omitempty"`
 	// Warnings is what the chart could not plot — a series whose source did
 	// not answer — or, marked Advisory, what a reader should know about one

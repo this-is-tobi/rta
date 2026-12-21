@@ -1367,6 +1367,38 @@ func TestALabelNoPointHasIsNotedAndNotAnError(t *testing.T) {
 	}
 }
 
+// The labels of a heat chart are its columns, so a row with a cell more or less
+// than there are labels is a grid that does not line up, and the author is told
+// in a failure and not a note: nothing draws it as meant. With no labels the
+// columns are unnamed and any row length is a grid the renderer can draw.
+func TestAHeatChartsRowsHaveAsManyCellsAsItHasLabels(t *testing.T) {
+	week := func(labels []string, rows ...[]float64) view.Chart {
+		c := view.Chart{Kind: view.ChartHeat, Labels: labels, Unit: "calls"}
+		for i, points := range rows {
+			c.Series = append(c.Series, view.Series{Name: fmt.Sprintf("row %d", i), Points: points})
+		}
+		return c
+	}
+	for _, c := range []struct {
+		name  string
+		chart view.Chart
+		fails string
+	}{
+		{"a well-formed grid", week([]string{"0", "1", "2"}, []float64{1, 0, 2}, []float64{0, 4, 1}), ""},
+		{"no labels at all", week(nil, []float64{1, 0, 2}, []float64{4}), ""},
+		{"a row with a cell too few", week([]string{"0", "1", "2"}, []float64{1, 0, 2}, []float64{4, 1}), "(\"row 1\") has 2 cells for 3 column labels"},
+		{"a row with a cell too many", week([]string{"0", "1"}, []float64{1, 0, 2}), "(\"row 0\") has 3 cells for 2 column labels"},
+	} {
+		rec := viewRulesOver(t, chartOf(c.chart))
+		switch {
+		case c.fails == "" && len(rec.errs) != 0:
+			t.Errorf("%s: failed the rules: %s", c.name, rec.errText())
+		case c.fails != "" && !strings.Contains(rec.errText(), c.fails):
+			t.Errorf("%s: errors %q, want one saying %q", c.name, rec.errText(), c.fails)
+		}
+	}
+}
+
 // A NoPreview capability is not run unasked, and that costs it every rule a
 // run holds: an overview page is where most sections, actions and warnings
 // are, and none of them was read. Preview runs one, for a test that points its
