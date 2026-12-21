@@ -301,3 +301,49 @@ func TestWideDrawsTheWholeTableAndLeavesTheMachineFormatsAlone(t *testing.T) {
 		}
 	}
 }
+
+// --no-trunc fits a table to the width as a plain run does, and lets a value
+// too long for its column wrap inside it where a plain run cuts it to the
+// row's one line. Beside --wide, --wide wins: at its natural width a value has
+// nothing to wrap. A format a script reads is changed by neither.
+func TestNoTruncWrapsWhatTheWidthWouldCut(t *testing.T) {
+	t.Setenv("COLUMNS", "60")
+	const note = "a note long enough that sixty cells cannot hold it beside the rest of its row"
+	const profiles = "profiles:\n  staging:\n    note: " + note + "\n    plugins:\n      db: {}\n"
+	run := func(args ...string) string {
+		t.Helper()
+		out, errOut, err := runWith(t, setRegistry(t), profiles, append([]string{"profile", "list"}, args...)...)
+		if err != nil {
+			t.Fatalf("%v %s", err, errOut)
+		}
+		return out
+	}
+	widest := func(out string) int {
+		n := 0
+		for _, line := range strings.Split(out, "\n") {
+			n = max(n, len([]rune(line)))
+		}
+		return n
+	}
+	cut := run()
+	if strings.Contains(cut, note) || !strings.Contains(cut, "…") || widest(cut) > 60 {
+		t.Fatalf("a plain run did not cut the note to the width:\n%s", cut)
+	}
+	wrapped := run("--no-trunc")
+	if strings.Contains(wrapped, "…") || widest(wrapped) > 60 {
+		t.Errorf("--no-trunc cut a value or ran past the width:\n%s", wrapped)
+	}
+	for _, word := range strings.Fields(note) {
+		if !strings.Contains(wrapped, word) {
+			t.Errorf("--no-trunc lost %q:\n%s", word, wrapped)
+		}
+	}
+	if both, wide := run("--no-trunc", "--wide"), run("--wide"); both != wide {
+		t.Errorf("--wide did not win over --no-trunc:\n%s\nwant\n%s", both, wide)
+	}
+	for _, format := range []string{"json", "yaml", "csv", "md"} {
+		if plain, untrunc := run("-o", format), run("-o", format, "--no-trunc"); plain != untrunc {
+			t.Errorf("--no-trunc changed -o %s:\n%s\nwant\n%s", format, untrunc, plain)
+		}
+	}
+}

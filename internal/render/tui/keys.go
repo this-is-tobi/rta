@@ -202,6 +202,11 @@ var (
 	bindToggle    = binding{display: "space", keys: []string{" ", "space", "x"}, label: "show/hide", rank: rankPrimary, group: groupArrange}
 	// bindSort opens the orders a result's table can be read in (sort.go).
 	bindSort = binding{display: "S", keys: []string{"S"}, label: "sort", rank: rankExtra, group: groupArrange}
+	// bindWrap lets the values of a result's tables wrap inside their columns
+	// rather than be cut to a line a row (cli.Options.Wrap), and back: the
+	// CLI's --no-trunc. Shift like S, beside which it sits: both change how a
+	// table is read and not what it holds.
+	bindWrap = binding{display: "W", keys: []string{"W"}, label: "wrap", rank: rankExtra, group: groupArrange}
 	bindMore = binding{display: "M", keys: []string{"M"}, label: "more rows", rank: rankPrimary, group: groupAct}
 	// "approve" rather than "trust", because the footer has to say what the
 	// key does and not what the subsystem is called: somebody looking at a

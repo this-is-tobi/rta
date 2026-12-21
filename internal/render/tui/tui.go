@@ -182,7 +182,13 @@ type Model struct {
 	// folds is what this session folded or unfolded, by screen and section name,
 	// on top of how the file starts each one (sections.go says why it is not
 	// written).
-	folds  map[foldKey]fold
+	folds map[foldKey]fold
+	// wrap is W: the values of a result's tables wrap inside their columns
+	// rather than being cut to a line a row. The session's and never written,
+	// as the folds are: it is how this person reads tables for now, and a
+	// file that kept it would draw tomorrow's lists in a shape nobody chose
+	// for them.
+	wrap   bool
 	scroll int  // first visible dashboard tile row
 	origin mode // where the current result/form was opened from
 	// formBehind says the first screen of this flow was answered by a form,
@@ -1092,11 +1098,19 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case again && said.text != "" && walkedRowCount(tables) > 0:
 			m.left = leftNotice{text: said.text, row: m.row}
 		}
-		m.renderResult()
+		// An answer opens at its top, and on the cursor's row where that row is
+		// further down: renderResult keeps it in view from wherever the pane
+		// is. Sent to the top after the drawing, a page whose list sat below a
+		// pane of text opened on the text with the selected row out of sight,
+		// and came onto the list only when something drew the answer again —
+		// a footer a line taller than the last one did, so whether it opened
+		// on its list hung on the width of the keys under it.
 		if tail {
+			m.renderResult()
 			m.viewport.GotoBottom()
 		} else {
 			m.viewport.GotoTop()
+			m.renderResult()
 		}
 		if msg.cap.Live {
 			return m, m.liveTick()

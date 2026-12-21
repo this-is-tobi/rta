@@ -53,3 +53,26 @@ func TestACommandUnderTheCLocaleDrawsItsTableInASCII(t *testing.T) {
 		t.Errorf("a UTF-8 locale lost the ellipsis:\n%s", out)
 	}
 }
+
+// Under --no-trunc the note wraps instead, and the rule drawn between the rows
+// once it takes its row more than one line is dashes under LC_ALL=C.
+func TestAWrappedTableUnderTheCLocaleIsRuledInASCII(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("COLUMNS", "70")
+	const profiles = "profiles:\n  staging:\n    note: a note long enough to wrap inside its column at seventy cells\n" +
+		"    plugins:\n      db: {}\n  prod:\n    plugins:\n      db: {}\n"
+	t.Setenv("LC_ALL", "C")
+	out, errOut, err := runWith(t, setRegistry(t), profiles, "profile", "list", "--no-trunc")
+	if err != nil {
+		t.Fatalf("%v %s", err, errOut)
+	}
+	if !strings.Contains(out, "\n-----") || strings.Contains(out, "─") {
+		t.Errorf("not an ASCII grid:\n%s", out)
+	}
+
+	t.Setenv("LC_ALL", "C.UTF-8")
+	out, _, _ = runWith(t, setRegistry(t), profiles, "profile", "list", "--no-trunc")
+	if !strings.Contains(out, "\n─────") {
+		t.Errorf("a UTF-8 locale lost the rule:\n%s", out)
+	}
+}

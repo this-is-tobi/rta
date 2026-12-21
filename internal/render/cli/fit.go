@@ -555,7 +555,8 @@ func evenRows(t view.Table) [][]string {
 // rowsAsDrawn is every row of t at one cell per column (evenRows), and each
 // cell on one line where a row is drawn on one: its lines joined by
 // glyphs.join, the mark a footer parts its parts with. A column that wraps
-// keeps its lines (styles.wraps), a role's grants one to a line of the cell.
+// keeps its lines (styles.wraps), a role's grants one to a line of the cell,
+// and so does every column where Options.Wrap asked for them (styles.lines).
 //
 // Joined before the table is measured and not as a cell is drawn, so that a
 // column is as wide as the text it shows: measured by its widest line, a cell
@@ -568,7 +569,7 @@ func evenRows(t view.Table) [][]string {
 func rowsAsDrawn(t view.Table, st styles) [][]string {
 	rows := evenRows(t)
 	for i, c := range t.Columns {
-		if st.wraps(c) {
+		if st.lines || st.wraps(c) {
 			continue
 		}
 		for _, row := range rows {

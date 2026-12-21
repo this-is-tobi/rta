@@ -319,7 +319,7 @@ func (m Model) resultOptions() cli.Options {
 	// before every row, so a row does not move when the cursor comes to it.
 	opts := cli.Options{
 		Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0),
-		Screen: true, Cursor: m.walked(),
+		Screen: true, Cursor: m.walked(), Wrap: m.wrap,
 	}
 	if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
@@ -330,6 +330,12 @@ func (m Model) resultOptions() cli.Options {
 		opts.Sorted = cli.SortMark{Section: o.section, Column: textclean.Terminal(o.column), Desc: o.desc}
 	}
 	return opts
+}
+
+// wrappable reports whether the result on screen holds a table for W to wrap:
+// a table's values are the only ones the pane cuts to a line.
+func (m Model) wrappable() bool {
+	return m.result.raw != nil && len(tablesOf(m.result.raw)) > 0
 }
 
 // cursorMark is the mark, in marks, of the row the cursor is on: the first one
@@ -1421,6 +1427,13 @@ func (m Model) resultFooterItems() []hintItem {
 	// actionable view's does.
 	if m.sortable() {
 		keys = append(keys, item(bindSort))
+	}
+	if m.wrappable() {
+		wrap := item(bindWrap)
+		if m.wrap {
+			wrap.label = theme.GoodText.Render("✓") + " " + wrap.label
+		}
+		keys = append(keys, wrap)
 	}
 	if _, ok := m.moreRows(); ok {
 		keys = append(keys, item(bindMore))

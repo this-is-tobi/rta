@@ -188,10 +188,11 @@ func (st styles) cellStyle(c view.Column, cell string) lipgloss.Style {
 }
 
 // cellLines is a cell drawn in width cells: wrapped onto as many lines as it
-// takes where its column wraps (styles.wraps), or cut to one by its shape
-// (Shorten), its line breaks already joined (rowsAsDrawn).
+// takes where its column wraps (styles.wraps), its own lines kept where they
+// were asked for (styles.lines), or cut to one by its shape (Shorten), its
+// line breaks already joined (rowsAsDrawn).
 func (st styles) cellLines(cell string, width int, c view.Column) []string {
-	if !st.wraps(c) {
+	if !st.lines && !st.wraps(c) {
 		return []string{Shorten(cell, width, ShapeOf(c, cell), st.ascii)}
 	}
 	return wrapCell(cell, width)

@@ -650,6 +650,12 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			nm, cmd := m.startSortPick()
 			return nm, cmd, true
 		}
+	case "W":
+		if m.wrappable() {
+			m.wrap = !m.wrap
+			m.renderResult()
+			return m, nil, true
+		}
 	case "M":
 		if limit, ok := m.moreRows(); ok {
 			values := maps.Clone(m.lastValues)

@@ -146,8 +146,11 @@ type Options struct {
 	// was cut with its ellipsis, and the whole of it is a flag or a key away.
 	//
 	// Wide wins: at its natural width a value has nothing to wrap, and a row
-	// is one line. So does a pipe with no width, which is drawn at its natural
-	// width and read by position, a row a line.
+	// is one line. A pipe with no width has nothing to wrap to either, and is
+	// drawn at its natural width; there Wrap keeps a cell's own lines, one
+	// under the other as every pipe drew them before a row was a line, since
+	// that is what the person asked for, and without it a pipe joins them, a
+	// row a line for whatever reads it by position.
 	Wrap bool
 	// Cursor reserves a lead of two cells before every table a drawing holds,
 	// where the highlighted row (Highlight) carries a marker, and draws that
@@ -582,7 +585,8 @@ func stylesFor(opts Options) styles {
 	st.wide = opts.Wide
 	st.cursor = opts.Cursor
 	st.hint = opts.HiddenHint
-	st.wrap = opts.Wrap && !opts.Wide && opts.Width > 0
+	st.lines = opts.Wrap && !opts.Wide
+	st.wrap = st.lines && opts.Width > 0
 	return st
 }
 
@@ -1545,7 +1549,11 @@ type styles struct {
 	// wrap says a value wider than its column wraps inside it, and does not
 	// cut it to one line (cellLines). Options.Wrap, which also says where it is
 	// asked for and not done.
-	wrap      bool
+	wrap bool
+	// lines says a cell keeps its own line breaks rather than having them
+	// joined on its row's line (rowsAsDrawn): Options.Wrap short of Wide, at
+	// any width, a pipe's too.
+	lines     bool
 	glyphs    glyphs
 	key       lipgloss.Style
 	header    lipgloss.Style
