@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -549,5 +550,30 @@ func TestATileDrawsUsageBarsOnlyWhereTheyFit(t *testing.T) {
 	}
 	if p := Fit(tbl, tileOpts(20)); p.Bars {
 		t.Error("bars at 20 cells, where they would take the room a column has")
+	}
+}
+
+// The shortcut past lipgloss for printable ASCII measures what lipgloss does,
+// and leaves what is not that to it.
+func TestTextWidthIsWhatTheTerminalDraws(t *testing.T) {
+	for _, s := range []string{
+		"", " ", "pod-0001-abcdef", "a  b", "~/dev/rta", "naïve", "日本語", "ok ✓", "\x1b[31mred\x1b[0m", "a\tb", "a\nbb", "\x7f",
+	} {
+		if got, want := textWidth(s), lipgloss.Width(s); got != want {
+			t.Errorf("textWidth(%q) = %d, lipgloss.Width = %d", s, got, want)
+		}
+	}
+}
+
+// What a tile of a long list costs: every row measured and nine of them drawn,
+// as a dashboard draws it several times a frame.
+func BenchmarkATileOfAListOfFiveHundred(b *testing.B) {
+	list := pods(500)
+	o := tileOpts(60)
+	o.MaxRows = 9
+	for b.Loop() {
+		if err := Render(io.Discard, list, o); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

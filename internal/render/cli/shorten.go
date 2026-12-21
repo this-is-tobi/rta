@@ -104,7 +104,7 @@ func ShapeOf(c view.Column, cell string) Shape {
 // wide to the measure and are not otherwise looked after, so what is cut has
 // been cleaned first, as every cell a renderer draws is.
 func Shorten(s string, n int, shape Shape, ascii bool) string {
-	if lipgloss.Width(s) <= n {
+	if textWidth(s) <= n {
 		return s
 	}
 	ell := glyphsFor(ascii).ellipsis

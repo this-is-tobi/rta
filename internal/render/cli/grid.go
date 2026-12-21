@@ -52,15 +52,21 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 	band := max(st.width, span)
 	top := st.rec.line()
 
-	head := []segment{{text: strings.Repeat(" ", plan.Lead)}}
+	// A segment carries a whole style, which is a good deal to copy, so a line
+	// is built in one slice that every line of the grid reuses and the cells of
+	// a row are not each given a slice of their own to be thrown away.
+	gap := segment{text: strings.Repeat(" ", columnGap)}
+	blank := strings.Repeat(" ", plan.Lead)
+	segs := make([]segment, 0, 1+3*len(plan.Cols))
+	head := append(segs, segment{text: blank})
 	for n, c := range plan.Cols {
 		if n > 0 {
-			head = append(head, segment{text: strings.Repeat(" ", columnGap)})
+			head = append(head, gap)
 		}
 		// Cut to the column where a tile gave it less than the heading says: a
 		// page's floors are never under one, so there it is the heading whole.
 		name := Shorten(heading(t.Columns[c.Index], sorted, st.glyphs), c.Width, ShapeEnd, st.ascii)
-		head = append(head, aligned(name, c, st.header)...)
+		head = aligned(head, name, c, st.header)
 	}
 	if _, err := fmt.Fprintln(w, st.line(head, false, band)); err != nil {
 		return err
@@ -104,7 +110,7 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 		}
 		first := st.rec.line()
 		for l := range height {
-			lead := strings.Repeat(" ", plan.Lead)
+			lead := blank
 			// The marker as well as the band: a band is colour, which NO_COLOR
 			// and --no-color leave as nothing at all, and the cursor is the one
 			// thing on the screen a person is steering. On the row's first line
@@ -112,16 +118,16 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 			if marked && l == 0 && plan.Lead > 0 {
 				lead = pad(st.glyphs.marker, plan.Lead)
 			}
-			segs := []segment{{text: lead}}
+			segs = append(segs[:0], segment{text: lead})
 			for n, c := range plan.Cols {
 				if n > 0 {
-					segs = append(segs, segment{text: strings.Repeat(" ", columnGap)})
+					segs = append(segs, gap)
 				}
 				text := ""
 				if l < len(drawn[r][n]) {
 					text = drawn[r][n][l]
 				}
-				segs = append(segs, aligned(text, c, st.cellStyle(t.Columns[c.Index], t.Rows[r][c.Index]))...)
+				segs = aligned(segs, text, c, st.cellStyle(t.Columns[c.Index], t.Rows[r][c.Index]))
 			}
 			if _, err := fmt.Fprintln(w, st.line(segs, marked && st.color, band)); err != nil {
 				return err
@@ -132,16 +138,16 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 	return nil
 }
 
-// aligned is text in a column of c's width, set flush right for a figure and
-// flush left for the rest, as the segments it is drawn in: the text in its
-// style and the padding in none, so that a coloured cell does not colour the
-// space beside it.
-func aligned(text string, c PlacedColumn, style lipgloss.Style) []segment {
+// aligned is segs with text in a column of c's width added to them, set flush
+// right for a figure and flush left for the rest, as the segments it is drawn
+// in: the text in its style and the padding in none, so that a coloured cell
+// does not colour the space beside it.
+func aligned(segs []segment, text string, c PlacedColumn, style lipgloss.Style) []segment {
 	fill := segment{text: strings.Repeat(" ", max(c.Width-lipgloss.Width(text), 0))}
 	if c.Right {
-		return []segment{fill, {text: text, style: style}}
+		return append(segs, fill, segment{text: text, style: style})
 	}
-	return []segment{{text: text, style: style}, fill}
+	return append(segs, segment{text: text, style: style}, fill)
 }
 
 // line joins segs into one line of the grid. A line in the band is padded to

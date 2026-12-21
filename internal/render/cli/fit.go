@@ -3,6 +3,7 @@ package cli
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 
@@ -528,18 +529,31 @@ func names(c view.Column, title bool) bool {
 // can cut at the same word), what halving finds is still a width at which the
 // values are told apart, if not always the least one.
 func apartAt(rows [][]string, col int, c view.Column, from, to int, ascii bool) int {
-	seen := map[string]bool{}
-	var values []string
+	seen := make(map[string]bool, len(rows))
+	values := make([]string, 0, len(rows))
 	for _, row := range rows {
 		if v := row[col]; !seen[v] && !NoValue(v) {
 			seen[v] = true
 			values = append(values, v)
 		}
 	}
+	// What does not depend on the width is worked out once, and the cuts of
+	// every pass are told apart in the map that told the values apart, emptied
+	// between passes and not made again: a tile does this for every one of a long
+	// list's rows each time it is drawn.
+	widths := make([]int, len(values))
+	shapes := make([]Shape, len(values))
+	for i, v := range values {
+		widths[i], shapes[i] = textWidth(v), ShapeOf(c, v)
+	}
+	drawn := seen
 	apart := func(width int) bool {
-		drawn := make(map[string]bool, len(values))
-		for _, v := range values {
-			cut := Shorten(v, width, ShapeOf(c, v), ascii)
+		clear(drawn)
+		for i, v := range values {
+			cut := v
+			if widths[i] > width {
+				cut = Shorten(v, width, shapes[i], ascii)
+			}
 			if drawn[cut] {
 				return false
 			}
@@ -591,7 +605,7 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 		words = unbreakableWidths(t.Rows, headers)
 	}
 	if !st.wrap {
-		verdicts = verdictWidths(t.Rows, len(t.Columns))
+		verdicts = verdictWidths(t.Rows, t.Columns)
 	}
 	ell := lipgloss.Width(st.glyphs.ellipsis)
 	out := make([]int, len(t.Columns))
@@ -859,15 +873,29 @@ func oneLine(cell, join string) string {
 	return strings.Join(parts, join)
 }
 
+// textWidth is lipgloss.Width with a way past it for what nearly every cell
+// is: printable ASCII is as wide as it is long, and anything else, an escape
+// sequence or a wide character, is left to lipgloss to measure. A layout asks
+// for the width of every cell of a table each time it is drawn, and measuring
+// a character at a time is most of what a long list's tile costs.
+func textWidth(s string) int {
+	for i := range len(s) {
+		if c := s[i]; c < ' ' || c >= 0x7f {
+			return lipgloss.Width(s)
+		}
+	}
+	return len(s)
+}
+
 // naturalWidths is each column's width with nothing cut or wrapped: the
 // widest of its heading and its cells, a cell of several lines by its widest.
 func naturalWidths(rows [][]string, headers []string) []int {
 	out := make([]int, len(headers))
 	for i, h := range headers {
-		out[i] = lipgloss.Width(h)
+		out[i] = textWidth(h)
 		for _, row := range rows {
 			if i < len(row) {
-				out[i] = max(out[i], lipgloss.Width(row[i]))
+				out[i] = max(out[i], textWidth(row[i]))
 			}
 		}
 	}
@@ -898,14 +926,25 @@ func unbreakableWidths(rows [][]string, headers []string) []int {
 	return out
 }
 
-// verdictWidths is, per column, the widest first word of a cell: a graded
-// cell's verdict, which a cut never reaches into (ShapeVerdict).
-func verdictWidths(rows [][]string, columns int) []int {
-	out := make([]int, columns)
-	for _, row := range rows {
-		for i := range min(columns, len(row)) {
-			if words := strings.Fields(row[i]); len(words) > 0 {
-				out[i] = max(out[i], lipgloss.Width(words[0]))
+// verdictWidths is, per graded column, the widest first word of a cell: its
+// verdict, which a cut never reaches into (ShapeVerdict). The others are left
+// at nothing, since nothing reads a verdict there.
+func verdictWidths(rows [][]string, columns []view.Column) []int {
+	out := make([]int, len(columns))
+	for i, c := range columns {
+		if c.Kind != view.KindStatus && c.Kind != view.KindUsage {
+			continue
+		}
+		for _, row := range rows {
+			if i >= len(row) {
+				continue
+			}
+			word := strings.TrimLeftFunc(row[i], unicode.IsSpace)
+			if end := strings.IndexFunc(word, unicode.IsSpace); end >= 0 {
+				word = word[:end]
+			}
+			if word != "" {
+				out[i] = max(out[i], textWidth(word))
 			}
 		}
 	}
