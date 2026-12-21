@@ -18,11 +18,23 @@ import (
 // rows.
 var shortSizes = [][2]int{{44, 14}, {60, 14}, {80, 12}, {80, 14}}
 
+// overlayPages is every frame of the overlay, as it scrolls from the top of its
+// list to the bottom a line at a time: what a person reading it all sees.
+func overlayPages(m Model) string {
+	lines, visible := m.helpList()
+	var pages []string
+	for top := 0; top <= max(len(lines)-visible, 0); top++ {
+		m.helpScroll = top
+		pages = append(pages, ansi.Strip(m.helpView()))
+	}
+	return strings.Join(pages, "\n")
+}
+
 // missingFromTheOverlay is the keys the screen under the overlay answers, with the
-// label each carries, that are not on it: every one has to be, or the overlay is a
-// list of some of them.
+// label each carries, that are not on it, wherever in its list: every one has to
+// be, or the overlay is a list of some of them.
 func missingFromTheOverlay(m Model) []string {
-	out := ansi.Strip(m.helpView())
+	out := overlayPages(m)
 	var missing []string
 	for _, it := range m.footerItems(m.mode) {
 		row := regexp.MustCompile(regexp.QuoteMeta(it.display) + `\s+` + regexp.QuoteMeta(it.label))
@@ -36,8 +48,9 @@ func missingFromTheOverlay(m Model) []string {
 // The overlay clamped its panel to the screen and could not scroll, so on a short
 // terminal it listed the first dozen keys and cut the rest: at 44x14 the real
 // note.list lost esc, q and ?, the keys that say how to leave. A list taller than
-// the screen takes two columns.
-func TestTheKeyOverlayHoldsEveryKeyOnAShortTerminal(t *testing.T) {
+// the screen takes two columns, and one taller than those scrolls, so every key
+// is on a page of it.
+func TestTheKeyOverlayReachesEveryKeyOnAShortTerminal(t *testing.T) {
 	t.Setenv("RTA_CONFIG", t.TempDir()+"/config.yaml")
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	screens := map[string]func(w, h int) Model{
@@ -62,13 +75,17 @@ func TestTheKeyOverlayHoldsEveryKeyOnAShortTerminal(t *testing.T) {
 			if missing := missingFromTheOverlay(m); len(missing) > 0 {
 				t.Errorf("%s: the overlay does not list %v:\n%s", label, missing, ansi.Strip(m.helpView()))
 			}
-			frame := strings.Split(ansi.Strip(m.View().Content), "\n")
-			if len(frame) > size[1] {
-				t.Errorf("%s: the frame is %d lines", label, len(frame))
-			}
-			for i, line := range frame {
-				if w := ansi.StringWidth(line); w > size[0] {
-					t.Errorf("%s: line %d is %d cells wide", label, i, w)
+			lines, visible := m.helpList()
+			for top := 0; top <= max(len(lines)-visible, 0); top++ {
+				m.helpScroll = top
+				frame := strings.Split(ansi.Strip(m.View().Content), "\n")
+				if len(frame) > size[1] {
+					t.Errorf("%s at line %d: the frame is %d lines", label, top, len(frame))
+				}
+				for i, line := range frame {
+					if w := ansi.StringWidth(line); w > size[0] {
+						t.Errorf("%s at line %d: line %d is %d cells wide", label, top, i, w)
+					}
 				}
 			}
 		}

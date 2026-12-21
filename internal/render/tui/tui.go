@@ -229,6 +229,9 @@ type Model struct {
 	said string
 	// help is the key overlay (help.go), open over whatever m.mode is.
 	help bool
+	// helpScroll is how many lines of the overlay are above its window, for a
+	// terminal too short to hold the whole list (help.go); 0 whenever it opens.
+	helpScroll int
 	// width and height are the room a screen has, not the terminal's: the
 	// height is less the row the waiting line takes (banner), and the rows of
 	// the terminal are height+banner.

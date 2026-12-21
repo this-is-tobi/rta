@@ -49,7 +49,7 @@ The first tile holds the selection when the TUI opens, not the search line, whic
 | `enter` | Open — on the search line, start the search — or fold and unfold a [section](./25-dashboard-and-theme.md#sections-group-tiles-and-fold-the-group), on its header (`space` does the same there) |
 | `esc` | Back one screen: from a result to the form that sent it, open on what you typed but a credential, from a form to the search it was opened from, with its query, and from the search to the dashboard |
 | `q` or `ctrl+c` | Quit |
-| `?` | Every key the screen answers, aliases included — what the footer had no room for. On a terminal with fewer rows than the list has lines it takes two columns, so none is cut |
+| `?` | Every key the screen answers, aliases included — what the footer had no room for — in four groups: Act, Navigate, Open and Arrange. A group is never split across columns, so on a terminal with fewer rows than the list has lines it takes two, and where those are still too short it scrolls on `↑` `↓` or `j` `k`, `pgup` `pgdn` and `home` `end`, with how far down it is in the bottom border. While a call waits it lists `w`, which the line above the screen points at |
 | `[` `]` | Move a tile — or the whole section, with its header selected |
 | `H` | Hide a tile — or remove it, when it is one you added |
 | `z` | Fold or unfold the section of the selected tile or header. For this session only — nothing is written |
@@ -180,7 +180,7 @@ A capability with a required input, or a write, opens a form built from its decl
 - A refusal leads the footer and is wrapped across its two rows, the hints giving way to it lowest first and how to leave last. One too long for the width loses its middle, marked `…`, and keeps its end, which is where it says what to do about it; a message short enough to fit in half the room, the words before the first dash, is kept whole, and the cut falls in the hint after it.
 - A call the form sent that is refused over one of its boxes — a number outside its range, a record that is not there, a passphrase the store does not take, a value outside what the environment reaches — opens the form again on that box with the reason on the bar, rather than a page: every answer is back in its box but a credential's, which is asked again, so a credential typed for one call is never sent with one edited to go elsewhere. On a form that asks in two, it is the step that holds the box. `esc` asks `Discard what you typed?` when something is back in the boxes. A refusal that is about no one box, a connection that failed or two boxes that conflict, is a page as before.
 - `esc` cancels the form and `ctrl+c` quits, and where something differs from what the form opened with, typed or chosen and not put back, each asks `Discard what you typed?` first; from the question `ctrl+c` quits. A form nobody touched closes at once, and so does one whose only change is the environment picker, which is a choice of where the call goes and not something typed. A form `e` opened from a result goes back to the result when discarded. On the second step of a form that asks in two — the record first, then what it holds, as `note.edit` and `kv.set` ask — `esc` goes back to the first step with its answer in its box, asking `Discard what you typed?` first when something was typed on the second; a secret answered on the first step is asked again.
-- `ctrl+s` accepts every remaining field at its current value, for a form whose defaults are already right. It is the one every terminal can send; `shift+enter` does the same where the terminal reports it, and `alt+enter` where Option is set to act as Meta.
+- `ctrl+s` accepts every remaining field at its current value, for a form whose defaults are already right, and is the one the footer names: it is the one every terminal can send. `shift+enter` does the same where the terminal reports it, and `alt+enter` where Option is set to act as Meta.
 
 ### Which environment the run goes to
 
@@ -246,7 +246,7 @@ A destructive capability never runs from its form. What opens instead is its own
 | `home` or `end` | The top of the answer and the bottom — on a list, the first row and the last, with the cursor |
 | `esc` | Stop a run that is still going; on a result, go back |
 | `q` or `ctrl+c` | Quit |
-| `?` | Every key the screen answers — on any screen where a key is a command rather than text |
+| `?` | Every key the screen answers, in its groups and scrolling where the terminal is short — on any screen where a key is a command rather than text |
 
 An answer taller than the pane says how far down it is in the top border, beside the time: `0%` at the top, `100%` at the bottom, and nothing at all when it fits. The footer teaches `pgup/pgdn page` only then, and `?` lists the rest.
 
