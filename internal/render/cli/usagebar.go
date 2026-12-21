@@ -50,16 +50,24 @@ func usageBars(t view.Table, g glyphs) ([][]string, bool) {
 			}
 		}
 		for _, row := range rows {
-			pct, ok := theme.UsagePercent(row[col])
-			if !ok {
-				continue
+			if cell, ok := barred(row[col], widest, g); ok {
+				row[col] = cell
+				drew = true
 			}
-			number := strings.TrimSpace(row[col])
-			row[col] = usageBar(pct, g) + " " + strings.Repeat(" ", widest-lipgloss.Width(number)) + number
-			drew = true
 		}
 	}
 	return rows, drew
+}
+
+// barred is a usage cell that holds a number drawn as its bar and the number,
+// the number padded to widest cells, and false for one that holds none.
+func barred(cell string, widest int, g glyphs) (string, bool) {
+	pct, ok := theme.UsagePercent(cell)
+	if !ok {
+		return "", false
+	}
+	number := strings.TrimSpace(cell)
+	return usageBar(pct, g) + " " + strings.Repeat(" ", max(widest-lipgloss.Width(number), 0)) + number, true
 }
 
 // usageBar is pct of usageBarWidth cells, full to the nearest eighth of a cell
