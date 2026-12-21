@@ -1,0 +1,366 @@
+// Plan headroom: how much of each AI CLI's plan is used, and when it comes
+// back, from the figures the CLIs hand out themselves — Claude Code's and
+// Antigravity's to the status line rta can be (internal/hook), Codex's in its
+// session history (internal/plans). The overview's `plans` row is the glance;
+// agent.usage is the page, with where each figure came from and how old it is.
+//
+// A figure is the CLI's own, as its plan's server reported it, never one rta
+// worked out: rta does not know a plan's allowance, and a guess at one would
+// be read as the truth exactly when it matters, near the limit.
+package agent
+
+import (
+	"context"
+	"math"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/this-is-tobi/rta/builtin/internal/verdict"
+	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+const codeUsageUnreadable = "agent.usage.unreadable"
+
+// figureFresh is how old a figure can be and still pass for the plan's state
+// now. A status line in use rewrites its snapshot at least once a minute, so an
+// older figure is from a CLI not in use right now, and what was used since is
+// not known: the overview's row says when it was seen.
+const figureFresh = 15 * time.Minute
+
+func usageCapabilities() []plugin.Capability {
+	return []plugin.Capability{{
+		ID:      "agent.usage",
+		Summary: "How much of each AI CLI's plan is used, and when it comes back",
+		Description: "One row per window of each AI CLI's plan — Claude Code's five hours and week, " +
+			"Antigravity's quota buckets, Codex's five hours and week — with how much of it is used, " +
+			"when it resets, when the figure was seen and where it came from: the status line, for " +
+			"Claude Code and Antigravity, which hand their plan's figures only to the command that " +
+			"draws it (`rta hook install` says how to make rta that command), or the history Codex " +
+			"keeps of its sessions. A window that has reset since its figure was seen says so, and " +
+			"not the old figure. A CLI on this machine without figures says why. The figures are the " +
+			"CLI's own, as its plan's server reported them: rta knows no plan's allowance and works " +
+			"none out.",
+		Safety:     plugin.Read,
+		Idempotent: true,
+		Live:       true,
+		NoPreview:  true, // agent.overview's plans row is the tile; this is the page
+		HumanOnly:  true,
+		Run:        runUsage,
+	}}
+}
+
+// planRow is one window of one CLI's plan, or, with a Note, a CLI on this
+// machine that has no figures to show and why.
+type planRow struct {
+	// CLI is how a page names the CLI, with the configuration root its
+	// figures came from when that is not the one rta reads for it: two
+	// Claude Code accounts keep two plans.
+	CLI    string
+	Window string
+	Used   *float64
+	Left   *float64
+	Resets time.Time
+	State  plans.WindowState
+	Seen   time.Time
+	Source string
+	Note   string
+}
+
+// planWindows is every window of every CLI's plan rta has figures for, in the
+// order of the CLI table, and a note for each CLI found on env's machine with
+// none. The error is the first source that could not be read; the rows are
+// what the others gave.
+func planWindows(dataDir string, env hook.Env, now time.Time) ([]planRow, error) {
+	snaps, err := plans.Load(dataDir)
+	var out []planRow
+	for _, c := range hook.CLIs() {
+		if c.Install == nil {
+			continue
+		}
+		mine := slices.DeleteFunc(slices.Clone(snaps), func(s plans.Snapshot) bool { return s.CLI != c.Name })
+		if c.Name == "codex" {
+			s, ok, cerr := plans.Codex(c.HomeIn(env))
+			if cerr != nil && err == nil {
+				err = cerr
+			}
+			if ok {
+				s.Root = c.HomeIn(env)
+				mine = append(mine, s)
+			}
+		}
+		// The root rta reads for the CLI first, then the others by path.
+		home := c.HomeIn(env)
+		slices.SortStableFunc(mine, func(a, b plans.Snapshot) int {
+			if (a.Root == home) != (b.Root == home) {
+				if a.Root == home {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.Root, b.Root)
+		})
+		for _, s := range mine {
+			name := c.Label
+			if s.Root != "" && s.Root != home {
+				name += " (" + env.Shown(s.Root) + ")"
+			}
+			if len(s.Windows) == 0 {
+				out = append(out, planRow{CLI: name, Seen: s.At, Source: s.Source, Note: noFigures(c)})
+				continue
+			}
+			for _, w := range s.Windows {
+				label := w.Label
+				if label == "" {
+					label = w.Name
+				}
+				out = append(out, planRow{CLI: name, Window: label, Used: w.Used, Left: w.Left, Resets: w.Resets,
+					State: w.StateAt(now), Seen: s.At, Source: s.Source})
+			}
+		}
+		if len(mine) == 0 && c.Found(env) {
+			if note := notYet(c); note != "" {
+				out = append(out, planRow{CLI: c.Label, Note: note})
+			}
+		}
+	}
+	return out, err
+}
+
+// notYet is why a CLI on this machine has no figures rta has read.
+func notYet(c hook.CLI) string {
+	switch c.Name {
+	case "claude":
+		return "none yet — Claude Code hands its plan's figures to its status line, which `rta hook install claude` " +
+			"says how to make rta's; it sends them to Pro, Max and Ultra subscribers only, once a session's first answer is in"
+	case "antigravity":
+		return "none yet — Antigravity hands its quota to its status line, which `rta hook install antigravity` says how to make rta's"
+	case "codex":
+		return "none in its history — Codex writes them with each answer when it is signed in with a ChatGPT plan"
+	case "copilot":
+		return "Copilot CLI keeps no figure of its plan's allowance on this machine"
+	}
+	return ""
+}
+
+// noFigures is why a CLI's status line ran and carried no plan.
+func noFigures(c hook.CLI) string {
+	if c.Name == "claude" {
+		return "Claude Code sent no plan figures — it sends them to Pro, Max and Ultra subscribers only, and not for an API key"
+	}
+	return c.Label + " sent no plan figures"
+}
+
+// emptyPlans is the page when no CLI has handed rta a plan's figures.
+const emptyPlans = "No AI CLI has handed rta its plan's figures yet. Claude Code and Antigravity hand theirs " +
+	"to their status line, which `rta hook install` says how to make rta's; Codex's are read from its history."
+
+func runUsage(_ context.Context, _ plugin.Request) (view.View, error) {
+	now := time.Now()
+	rows, err := planWindows(paths.Data(), hook.HostEnv(), now)
+	tbl := view.Table{
+		Columns: []view.Column{
+			{Name: "CLI"},
+			{Name: "Window"},
+			{Name: "Used", Kind: view.KindUsage},
+			{Name: "Resets", Kind: view.KindTimestamp},
+			{Name: "Seen", Kind: view.KindTimestamp, Priority: 1},
+			{Name: "From", Priority: 2},
+		},
+		Empty: emptyPlans,
+	}
+	var without view.KeyValue
+	for _, r := range rows {
+		if r.Note != "" {
+			without.Pairs = append(without.Pairs, view.Pair{Key: r.CLI, Value: r.Note})
+			continue
+		}
+		used, resets := view.Plain("—"), view.Plain("—")
+		switch {
+		case r.State == plans.StateResetSince:
+			resets = view.Time("reset since "+when(r.Resets, now), r.Resets)
+		case r.Used != nil:
+			used = view.Number(percent(*r.Used), *r.Used)
+		case r.Left != nil:
+			used = view.Plain(left(*r.Left))
+		}
+		if r.State == plans.StateCurrent && !r.Resets.IsZero() {
+			resets = view.Time(plans.Clock(r.Resets, now), r.Resets)
+		}
+		tbl.Add(view.Plain(r.CLI), view.Plain(r.Window), used, resets, view.Time(format.Ago(r.Seen), r.Seen), view.Plain(r.Source))
+	}
+	tbl.Total = len(tbl.Rows)
+	if err != nil {
+		tbl.Warnings = append(tbl.Warnings, *view.Errorf(codeUsageUnreadable, "a plan's figures could not be read: %v", err))
+	}
+	page := view.Sections{Items: []view.Section{{ID: "plans", Title: "Plans", View: tbl}}}
+	if len(without.Pairs) > 0 {
+		page.Items = append(page.Items, view.Section{ID: "without", Title: "Without figures", View: without})
+	}
+	return page, nil
+}
+
+// plansRow is the overview's row on the AI CLIs' plans: each CLI's window
+// nearest its limit, and on the page every window; a warning at the band
+// every usage bar in rta warns at, and a failure once a window is used up.
+// A window that reset since its figure was seen counts for nothing: what is
+// used of it now is not known, and it is at most what was used since. With
+// no figure at all there is no row, which says nothing that is not so.
+//
+// The number is the most used of the windows that still hold, for a tile's
+// trend.
+func plansRow(tile, detail bool, now time.Time, found *verdict.Verdict) (activityRow, float64, bool, bool) {
+	// The notes on CLIs without figures are the page's, so whether a CLI is on
+	// PATH changes nothing here, and a tile refreshed every few seconds need
+	// not look.
+	env := hook.HostEnv()
+	env.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	rows, err := planWindows(paths.Data(), env, now)
+	var groups [][]planRow
+	for _, r := range rows {
+		if r.Note != "" {
+			continue
+		}
+		if n := len(groups); n > 0 && groups[n-1][0].CLI == r.CLI {
+			groups[n-1] = append(groups[n-1], r)
+			continue
+		}
+		groups = append(groups, []planRow{r})
+	}
+	if len(groups) == 0 {
+		if err != nil {
+			found.Warn("plans could not be read")
+			return activityRow{Pair: view.Pair{Key: "plans", Value: view.CouldNotRead(err.Error())}}, 0, false, true
+		}
+		return activityRow{}, 0, false, false
+	}
+	var parts []string
+	worst, worstOK := planRow{}, false
+	for _, g := range groups {
+		name := g[0].CLI
+		if tile {
+			name = shortName(name)
+		}
+		part := name + " " + windowLine(nearest(g), tile, now)
+		if detail && !tile {
+			var ws []string
+			for _, r := range g {
+				ws = append(ws, windowLine(r, false, now))
+			}
+			part = name + " " + strings.Join(ws, " · ")
+		}
+		if seen := g[0].Seen; !tile && now.Sub(seen) > figureFresh {
+			part += ", as of " + when(seen, now)
+		}
+		parts = append(parts, part)
+		for _, r := range g {
+			if r.State == plans.StateCurrent && r.Used != nil && (!worstOK || *r.Used > *worst.Used) {
+				worst, worstOK = r, true
+			}
+		}
+	}
+	sep := " · "
+	if detail && !tile {
+		sep = " — "
+	}
+	value := strings.Join(parts, sep)
+	// Graded as printed: 79.6 reads "80%" and 99.6 reads "100%", and a verdict
+	// that disagrees with the figure beside it is the one a reader stops trusting.
+	printed := 0.0
+	if worstOK {
+		printed = math.Round(*worst.Used)
+	}
+	switch {
+	case worstOK && printed >= 100:
+		value = "fail — " + value
+		if tile {
+			found.Fail("plan used up")
+		} else {
+			found.Fail(worst.CLI + "'s " + worst.Window + " window is used up")
+		}
+	case worstOK && printed >= view.UsageWarn:
+		value = "warn — " + value
+		if tile {
+			found.Warn("plan at " + percent(*worst.Used))
+		} else {
+			found.Warn(worst.CLI + "'s " + worst.Window + " window is " + percent(*worst.Used) + " used")
+		}
+	}
+	row := activityRow{Pair: view.Pair{Key: "plans", Value: value}}
+	if !worstOK {
+		return row, 0, false, true
+	}
+	row.Figure = "plan_used"
+	return row, *worst.Used, true, true
+}
+
+// nearest is the window of one CLI's plan nearest its limit: the most used of
+// those that still hold, else one that still holds, else the first.
+func nearest(g []planRow) planRow {
+	best, ok := g[0], false
+	for _, r := range g {
+		if r.State != plans.StateCurrent {
+			continue
+		}
+		switch {
+		case !ok:
+			best, ok = r, true
+		case r.Used != nil && (best.Used == nil || *r.Used > *best.Used):
+			best = r
+		}
+	}
+	return best
+}
+
+// windowLine is one window as the overview says it: "5h 62%, back 15:51", or
+// "5h reset since 09:00"; on a tile the share alone.
+func windowLine(r planRow, tile bool, now time.Time) string {
+	if r.State == plans.StateResetSince {
+		if tile {
+			return r.Window + " reset"
+		}
+		return r.Window + " reset since " + when(r.Resets, now)
+	}
+	share := ""
+	switch {
+	case r.Used != nil:
+		share = percent(*r.Used)
+	case r.Left != nil:
+		share = left(*r.Left)
+	}
+	if tile {
+		return share
+	}
+	line := r.Window + " " + share
+	if !r.Resets.IsZero() {
+		line += ", back " + plans.Clock(r.Resets, now)
+	}
+	return line
+}
+
+// shortName is a CLI's name as a tile has room for: Copilot CLI's short
+// label, and no configuration root.
+func shortName(name string) string {
+	base, _, _ := strings.Cut(name, " (")
+	for _, c := range hook.CLIs() {
+		if c.Label == base {
+			return c.ShortLabel()
+		}
+	}
+	return base
+}
+
+func percent(v float64) string {
+	return strconv.Itoa(int(math.Round(v))) + "%"
+}
+
+func left(n float64) string {
+	return strconv.FormatFloat(n, 'f', -1, 64) + " left"
+}

@@ -301,7 +301,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				HumanOnly: true,
 				Run:       runDeny,
 			},
-		}, sessionCapabilities()...),
+		}, append(sessionCapabilities(), usageCapabilities()...)...),
 	}
 }
 
@@ -691,6 +691,18 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 	if clis.activity != nil {
 		rows = append(rows, *clis.activity)
 	}
+	numbers := clis.numbers
+	if agent == "" {
+		if row, used, counted, ok := plansRow(tile, req.Bool("detail"), time.Now(), &found); ok {
+			rows = append(rows, row)
+			if counted {
+				if numbers == nil {
+					numbers = map[string]float64{}
+				}
+				numbers["plan_used"] = used
+			}
+		}
+	}
 	if clis.told != nil {
 		rows = append(rows, *clis.told)
 	}
@@ -733,12 +745,12 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 		compact = append(compact, r.Pair)
 	}
 	if !req.Bool("detail") {
-		return view.KeyValue{Pairs: compact, Numbers: clis.numbers}, nil
+		return view.KeyValue{Pairs: compact, Numbers: numbers}, nil
 	}
 
 	rep, verr := agentlog.Verify()
 	return view.Sections{Items: []view.Section{
-		{ID: "activity", Title: "Activity", View: view.KeyValue{Pairs: all, Numbers: clis.numbers}},
+		{ID: "activity", Title: "Activity", View: view.KeyValue{Pairs: all, Numbers: numbers}},
 		{ID: "connected", Title: "Connected now", View: connectedView(agent)},
 		{ID: "record", Title: "The record", View: view.KeyValue{Pairs: recordPairs(rep, verr)}},
 		{ID: "waiting", Title: "Waiting on you", View: waitingView(req.Surface(), waiting, pendingErr)},

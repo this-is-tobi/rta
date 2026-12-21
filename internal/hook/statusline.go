@@ -374,7 +374,7 @@ func windowSegment(w plans.Window, s shape, now time.Time) (segment, bool) {
 		return nil, false
 	}
 	if s.resets && !w.Resets.IsZero() {
-		seg = append(seg, piece{text: " ↻" + resetAt(w.Resets, now)})
+		seg = append(seg, piece{text: " ↻" + plans.Clock(w.Resets, now)})
 	}
 	return seg, true
 }
@@ -408,23 +408,6 @@ func band(used float64) string {
 		return sgrWarn
 	}
 	return sgrGood
-}
-
-// resetAt is when a window resets, as a person reads it at now: the time
-// alone today, the weekday and time within the week, and the date beyond.
-// A bare time for another day would read as today's, and a weekday a week
-// out as today's weekday.
-func resetAt(at, now time.Time) string {
-	at = at.In(now.Location())
-	y, m, d := at.Date()
-	ny, nm, nd := now.Date()
-	switch {
-	case y == ny && m == nm && d == nd:
-		return at.Format("15:04")
-	case at.Sub(now) < 7*24*time.Hour && at.Weekday() != now.Weekday():
-		return at.Format("Mon 15:04")
-	}
-	return at.Format("Jan 2")
 }
 
 func segsWidth(segs []segment) int {

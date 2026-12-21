@@ -457,15 +457,37 @@ Each is read through what only runs a command (`sudo`, `env`, `xargs`, `sh -c`) 
 
 The others are plugins, told of only once `rta plugin install` has put them where rta finds them: on `PATH`, in the system root or in rta's own store. A plugin installed and not trusted is told of all the same, and its tools are not in the agent's list: the agent finds them missing there. The sentence reads `rta · rta's MCP server has pg_* tools for what psql does here: they run under the person's grants, and rta's sealed record keeps each call.`
 
+## Plan headroom
+
+Claude Code, Antigravity and Codex know how much of your plan is used and when it comes back. rta shows it in three places:
+
+- **In the CLI's own status line.** Claude Code and Antigravity hand their plan's figures only to the command that draws their status line, so rta can be that command: `rta hook install` prints the setting to put in the CLI's settings file, which rta does not write. The line shows the model, each window of the plan as a bar and a percentage with when it resets, the share of the context used, `rule of two` when the session has both its legs, and what the session has cost so far at list price. The percentages turn amber at 80% and red at 90%, the bands of every usage bar in rta. A status line you already had stays: rta runs it first and prints its line ahead of its own.
+- **On the overview**, as its `plans` row (see [On the overview](#on-the-overview)).
+- **On a page of its own**, `rta agent usage`: every window of every plan, when it resets, when its figure was seen and where it came from, and, for a CLI on this machine that has handed rta none, why.
+
+```sh
+rta agent usage        # every window of every plan, and where each figure came from
+```
+
+| CLI | Where its figures come from |
+| --- | --- |
+| Claude Code | its status line, for Pro, Max and Ultra subscribers only, once a session's first answer is in |
+| Antigravity | its status line: its quota buckets |
+| Codex | its history: the newest token count in `$CODEX_HOME/sessions`, else `~/.codex/sessions`, when it runs on a ChatGPT plan's sign-in |
+| GitHub Copilot CLI | nowhere on this machine: it keeps no figure of its plan's allowance there |
+
+A figure is the CLI's own, as its plan's server reported it: rta knows no plan's allowance and works none out. A window that has reset since its figure was seen reads `reset since 14:00`, never its old figure, since what is used of it now is unknown until the CLI says again, and it counts for nothing in the overview's status. A reset today is said as its time, one within the week with its weekday (`Fri 09:00`), and one further off with its date. Every session of an account draws its status line with the figures of its own last answer, so a session left open an hour has hour-old ones: rta keeps the newer of two figures for a window, the later period's or the higher share of the same one, and a window one session lacks is dropped only when the session that reported it stops sending it. The latest figures from each CLI are kept beside the record (see [Where rta keeps things](../95-reference/50-where-rta-keeps-things.md)), one file for each configuration directory, so two Claude Code accounts keep two plans.
+
 ## On the overview
 
-`rta agent overview`, and its tile on the dashboard, carry five rows from this record, each only when it has something to say:
+`rta agent overview`, and its tile on the dashboard, carry five rows from this record and one from your plans, each only when it has something to say:
 
 - `rule of two` — today's sessions in which rta asked you before a send, then those that reached outward after they took in untrusted input and touched a secret, newest first, by their CLI and project and when each started, with what shows their calls: `rta agent session show` for one, the session list for several, `s` on the dashboard. It comes first of these rows and turns the overview's status to `warn`. It reads today's record, so a session that ran across midnight is judged there by what it did since, and on its page by all of it.
 - `in your CLIs` — today's sessions, per CLI, the calls they made and how many in the last hour, and when one was last heard from. On the dashboard the calls of the last hour are drawn as a trend, and `s` opens the list of sessions.
 - `told` — the calls today that a rule in [Telling before a call](#telling-before-a-call) told you of, counted by rule (`3 rta commands, 1 secret today`), with the session they were in and what shows its calls, or how many sessions when there were several and what lists them; the tile shows the counts alone. It is where Copilot CLI and Antigravity, which show nothing a hook says before a call, let you hear of one. It asks nothing of you and leaves the status as it was. The nudge is not counted, since it was said to the agent, and the rule of two keeps its own row.
 - `permission checks off` — a session today that ran with its CLI's own permission checks turned off, such as Claude Code's `bypassPermissions`, named by its CLI, its project and the time it started. It turns the overview's status to `warn`.
 - `hooks` — a hook file edited since rta wrote it, one an older install left, or hooks that write into another data directory, with what to run to put it right; and hooks that did not report a CLI used since, with where to look in it.
+- `plans` — each CLI's plan window nearest its limit and when it comes back (`Claude Code 5h 62%, back 15:40 · Codex week 41%, back Fri 09:00`), every window with `--detail`; see [Plan headroom](#plan-headroom). A CLI's figures seen more than 15 minutes ago say when (`as of Dec 17 10:00`): they are from a CLI not in use, and blind to what the plan was used for since. It turns the overview's status to `warn` once a window reads 80% and to `fail` once one reads 100%, and on the dashboard the most used window is drawn as a trend.
 
 `rta agent overview --detail` shows `in your CLIs` even on a quiet day, and until anything is recorded it says to run `rta hook install`. The rows are left out when the overview is narrowed to one agent with `--agent`: an agent there is a client of rta's own server, and a CLI's session is not one.
 
