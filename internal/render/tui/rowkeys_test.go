@@ -57,7 +57,7 @@ func TestRowActionSeedsEveryKeyAColumnIsNamedFor(t *testing.T) {
 	}
 	withRes, _ := sized.(Model).Update(resultMsg{cap: c, view: v})
 	rm := withRes.(Model)
-	if !rm.interactive() {
+	if !rm.walked() {
 		t.Fatal("lock.list result did not become an interactive list")
 	}
 

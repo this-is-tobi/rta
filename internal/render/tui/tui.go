@@ -535,27 +535,36 @@ func (m Model) isTop(c plugin.Capability) bool {
 // trail currently points at — as opposed to a leaf result opened from it.
 func (m Model) atTop() bool { return m.isTop(m.current) }
 
-// interactive reports whether the current result is a row-navigable list.
-// An actionable view with no rows is still actionable (you can add to an
-// empty list) — it just has no row to select.
-func (m Model) interactive() bool {
-	return m.atTop() && walkedRowCount(m.walkedIn(m.result.view)) > 0
+// walked reports whether the result on screen has a row for the cursor to
+// stand on: what draws the cursor, counts its row in the line above the
+// answer and answers the keys that walk it. Whether a key acts on that row is
+// atTop's to say, and the two are apart because a capability with no actions
+// answers lists too: sys ps and git log had rows nobody could stand on, while
+// an actionable view with no rows is still one to act from (you can add to an
+// empty list).
+//
+// Never on the confirmation, which draws a dry run's answer in the same pane
+// (showConfirm): a table there is what a call would do, read before it is
+// allowed, and no key of that screen walks it. atTop kept the cursor off it
+// while the cursor came with an action, and is no longer asked.
+func (m Model) walked() bool {
+	return m.mode != modeConfirm && walkedRowCount(walkedTables(m.result.view)) > 0
 }
 
-// rowTable is the table whose rows v is walked and acted on by: v itself, or
-// the one table on a page (view.Sections) whose other sections are what is
-// said around it. at is the table's place among the page's sections, -1 for
-// v itself, which is what the pane scrolls a row into view by.
+// rowTable is the table a row action naming no list reads (actionsHere): v
+// itself, or the one table on a page (view.Sections) whose other sections are
+// what is said around it. at is the table's place among the page's sections,
+// -1 for v itself.
 //
 // **A page, because grant list answers one whenever a role stands.** The
 // roles in force lead the roster, and a note follows it when the team's
-// policy holds grants back; only a bare table was a list to walk, so the
+// policy holds grants back; only a bare table was a list to act on, so the
 // roster lost x and n on its rows the moment somebody issued a role — on the
 // one screen the docs send people to before they walk away from a machine.
 //
-// One table and no other anywhere on the page, nested pages included: the
-// row under the cursor has to be a row of one table, which the highlight a
-// render draws names by its section (cli.RowMark).
+// One table and no other anywhere on the page, nested pages included: which
+// table an action's columns are is otherwise a guess, and a wrong guess seeds
+// one list's record from another's row.
 func rowTable(v view.View) (tbl view.Table, at int, ok bool) {
 	switch t := v.(type) {
 	case view.Table:
@@ -1003,6 +1012,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The order the reader put the table in stays with it, as a web table
 		// keeps its sort when it reloads, and so does the row the cursor was
 		// on (heldState).
+		again := m.result.cap.ID == msg.cap.ID
 		order, hold, back := m.heldState(msg.cap.ID)
 		msg = msg.inOrder(order)
 		m.result = msg
@@ -1012,8 +1022,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if sub != nil && (len(m.trail) == 0 || len(m.trail) == 1 && m.isTop(msg.cap)) {
 			m.formBehind = true
 		}
+		// Another capability's answer that no trail holds a row of is a list
+		// nobody has stood in, and it opens on its first row (its last for a
+		// log, below). Here and not on each way a capability is opened,
+		// because the row of the list being left is put away above, from m.row
+		// as it stands: a row action's drill-down leaves m.row alone for that,
+		// and the page it opened stood on the row its list had been on, which
+		// nothing showed while a capability with no actions had no cursor.
+		if !again && !back {
+			m.row = 0
+		}
 		tail := false
-		tables := m.walkedIn(msg.view)
+		tables := walkedTables(msg.view)
 		m.row = rowNamedIn(tables, hold, m.row)
 		// A log opens where things are now — its last row — and is walked
 		// back from there. On a refresh too: the newest row is the one that

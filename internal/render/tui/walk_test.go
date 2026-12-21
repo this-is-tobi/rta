@@ -34,46 +34,42 @@ func sectionKeys(tables []rowCursor) []string {
 }
 
 func TestAResultTableIsWalkedAsToday(t *testing.T) {
-	got := walkedTables(rowsOf(2), nil)
+	got := walkedTables(rowsOf(2))
 	if len(got) != 1 || got[0].at != -1 || got[0].section != "" || len(got[0].table.Rows) != 2 {
 		t.Fatalf("a table result walked as %+v, want itself at -1", got)
 	}
 }
 
-// A page with one table is the grant roster's shape, walked before any action
-// named a section, and it stays walked whatever its actions name.
-func TestAPageWithOneTableIsWalkedWhateverIsNamed(t *testing.T) {
+// A page with one table is the grant roster's shape: its list is walked, and
+// what is said around it is not.
+func TestAPageWithOneTableIsWalked(t *testing.T) {
 	page := view.Sections{Items: []view.Section{
 		{ID: "summary", Title: "Summary", View: view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "ok"}}}},
 		{ID: "list", Title: "List", View: rowsOf(2)},
 	}}
-	got := walkedTables(page, nil)
+	got := walkedTables(page)
 	if len(got) != 1 || got[0].section != "list" || got[0].title != "List" || got[0].at != 1 {
 		t.Fatalf("a page of one table walked as %+v, want its list at 1", got)
 	}
 }
 
-func TestAPageOfSeveralTablesWalksOnlyTheNamedOnesInPageOrder(t *testing.T) {
+// Every table a page holds as its own section is walked, in page order: the
+// first of each key, which is the one a render marks under it, and never one
+// of a page nested in it, which another capability's own page walks.
+func TestAPageWalksEachOfItsOwnTablesInPageOrder(t *testing.T) {
 	page := view.Sections{Items: []view.Section{
 		{ID: "a", Title: "A", View: rowsOf(1)},
 		{ID: "b", Title: "B", View: rowsOf(1)},
+		{ID: "a", Title: "A again", View: rowsOf(3)},
+		{ID: "nested", Title: "Nested", View: view.Sections{Items: []view.Section{{ID: "c", Title: "C", View: rowsOf(2)}}}},
 		{ID: "c", Title: "C", View: rowsOf(1)},
 	}}
-	got := sectionKeys(walkedTables(page, map[string]bool{"c": true, "a": true}))
-	if len(got) != 2 || got[0] != "a" || got[1] != "c" {
-		t.Fatalf("walked %v, want [a c]", got)
+	got := walkedTables(page)
+	if keys := sectionKeys(got); !slices.Equal(keys, []string{"a", "b", "c"}) {
+		t.Fatalf("walked %v, want [a b c]", keys)
 	}
-}
-
-// fs.usage's detail page is two tables and names neither: it was not walked
-// before a section could be named, and it is not now.
-func TestAPageOfSeveralTablesNamingNoneIsNotWalked(t *testing.T) {
-	page := view.Sections{Items: []view.Section{
-		{ID: "a", Title: "A", View: rowsOf(1)},
-		{ID: "b", Title: "B", View: rowsOf(1)},
-	}}
-	if got := walkedTables(page, nil); len(got) != 0 {
-		t.Fatalf("walked %v, want none", sectionKeys(got))
+	if got[0].at != 0 || len(got[0].table.Rows) != 1 || got[2].at != 4 {
+		t.Errorf("walked %+v, want a's first table at 0 and c at 4", got)
 	}
 }
 
@@ -83,7 +79,7 @@ func TestTheFlatIndexCrossesTables(t *testing.T) {
 		{ID: "gap", Title: "Gap", View: rowsOf(0)},
 		{ID: "c", Title: "C", View: rowsOf(3)},
 	}}
-	tables := walkedTables(page, map[string]bool{"a": true, "gap": true, "c": true})
+	tables := walkedTables(page)
 	if n := walkedRowCount(tables); n != 5 {
 		t.Fatalf("walkedRowCount = %d, want 5", n)
 	}
@@ -193,26 +189,32 @@ var (
 	keyEnd  = tea.KeyPressMsg{Code: tea.KeyEnd}
 )
 
-func TestAPageOfSeveralListsIsWalkedThroughTheNamedOnes(t *testing.T) {
+// Every list of the page is walked, the one no action names among them: a
+// cursor is the way into a row as well as the way to act on one.
+func TestAPageOfSeveralListsIsWalkedInPageOrder(t *testing.T) {
 	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
-	if !m.interactive() {
-		t.Fatal("a page of several named lists is not walked")
+	if !m.walked() {
+		t.Fatal("a page of several lists is not walked")
+	}
+	m = pressAll(t, m, keyDown, keyDown)
+	if at, ok := m.cursorIn(m.result.view); !ok || at.section != "skip" || at.row != 0 {
+		t.Fatalf("two steps down stand on %+v, want the unnamed list's first row past the empty one", at)
 	}
 	m = pressAll(t, m, keyDown, keyDown)
 	if at, ok := m.cursorIn(m.result.view); !ok || at.section != "b" || at.row != 0 {
-		t.Fatalf("two steps down stand on %+v, want b's first row past the empty list and the unnamed one", at)
+		t.Fatalf("four steps down stand on %+v, want b's first row", at)
 	}
 	if at, _ := m.cursorIn(pressAll(t, m, keyDown).result.view); at.section != "b" {
 		t.Errorf("a step past the last row left b for %q", at.section)
 	}
-	if at, _ := pressAll(t, m, keyUp).cursorIn(m.result.view); at.section != "a" || at.row != 1 {
-		t.Errorf("a step up from b stands on %+v, want a's second row", at)
+	if at, _ := pressAll(t, m, keyUp).cursorIn(m.result.view); at.section != "skip" || at.row != 1 {
+		t.Errorf("a step up from b stands on %+v, want the unnamed list's second row", at)
 	}
 }
 
 func TestOnlyTheCursorsListIsHighlighted(t *testing.T) {
 	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
-	m = pressAll(t, m, keyDown, keyDown)
+	m = pressAll(t, m, keyEnd)
 	if got := m.resultOptions().Highlight; got != (cli.RowMark{Section: "b", Row: 1}) {
 		t.Errorf("the highlight is %+v, want b's first row", got)
 	}
@@ -220,7 +222,7 @@ func TestOnlyTheCursorsListIsHighlighted(t *testing.T) {
 
 func TestTheMetaLineNamesTheListTheCursorIsIn(t *testing.T) {
 	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
-	m = pressAll(t, m, keyDown, keyDown)
+	m = pressAll(t, m, keyEnd)
 	if meta := m.resultMeta(); !strings.Contains(meta, "B 1/1") || strings.Contains(meta, "row ") {
 		t.Errorf("the meta line says %q, want the list the cursor is in counted", meta)
 	}
@@ -275,11 +277,14 @@ func TestAListIsWalkedUnderTheKeyItIsDrawnWith(t *testing.T) {
 	}
 }
 
-func TestAPageOfSeveralTablesNoActionNamesStaysUnwalked(t *testing.T) {
+// A page whose actions name none of its lists is walked through all of them
+// as one whose actions name some is.
+func TestAPageOfSeveralTablesNoActionNamesIsWalked(t *testing.T) {
 	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.plain", homePage())
-	if m.interactive() {
-		t.Error("a page of several tables that no action names became a list to walk")
+	if !m.walked() {
+		t.Fatal("a page of several tables that no action names has no cursor")
 	}
+	standsOn(t, pressAll(t, m, keyEnd), "b", 0, "7")
 }
 
 func TestAPageWithOneListMarksTheRowOfThatList(t *testing.T) {
@@ -336,7 +341,7 @@ func standsOn(t *testing.T, m Model, section string, col int, cell string) {
 
 func TestARefreshKeepsTheCursorOnItsRowInItsSection(t *testing.T) {
 	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
-	m = pressAll(t, m, keyDown, keyDown)
+	m = pressAll(t, m, keyEnd)
 	standsOn(t, m, "b", 0, "7")
 	grown := pageWith(homePage(), "a", view.Table{Columns: []view.Column{{Name: "Repo"}, {Name: "#"}, {Name: "Title"}},
 		Rows: [][]string{{"acme/api", "413", "new"}, {"acme/api", "412", "bump"}, {"acme/web", "9", "fix"}}, Total: 3})
@@ -349,10 +354,10 @@ func TestARefreshThatEmptiedTheCursorsListMovesToTheNextRow(t *testing.T) {
 	standsOn(t, m, "a", 1, "9")
 	emptied := pageWith(homePage(), "a", view.Table{Columns: []view.Column{{Name: "Repo"}, {Name: "#"}, {Name: "Title"}}, Empty: "none"})
 	m = answer(t, m, "demo.home", emptied)
-	standsOn(t, m, "b", 0, "7")
+	standsOn(t, m, "skip", 0, "1")
 	bare := view.Sections{Items: homePage().Items[:1]}
 	m = answer(t, m, "demo.home", bare)
-	if m.interactive() {
+	if m.walked() {
 		t.Error("a page with no list left is still walked")
 	}
 	if got := m.resultOptions().Highlight; got != (cli.RowMark{}) {
@@ -370,7 +375,7 @@ func threeRuns() view.Table {
 // the next list still on the page. Kept at its index over every list, the
 // cursor went to the second run, a row of the next list nobody had reached.
 func TestARefreshThatDroppedTheCursorsListGoesToTheNextList(t *testing.T) {
-	page := pageWith(homePage(), "b", threeRuns())
+	page := pageWith(pageWith(homePage(), "b", threeRuns()), "skip", nil)
 	m := homeResult(t, homeRegistry(t, func() view.View { return page }, &ran{}), "demo.home", page)
 	m = pressAll(t, m, keyDown)
 	standsOn(t, m, "a", 1, "9")
@@ -383,7 +388,7 @@ func TestARefreshThatDroppedTheCursorsListGoesToTheNextList(t *testing.T) {
 func TestARowThatWentIsReplacedByTheOneThatTookItsPlaceInItsList(t *testing.T) {
 	page := pageWith(homePage(), "b", threeRuns())
 	m := homeResult(t, homeRegistry(t, func() view.View { return page }, &ran{}), "demo.home", page)
-	m = pressAll(t, m, keyDown, keyDown, keyDown)
+	m = pressAll(t, m, keyDown, keyDown, keyDown, keyDown, keyDown)
 	standsOn(t, m, "b", 0, "8")
 	runs := threeRuns()
 	runs.Rows = slices.Delete(runs.Rows, 1, 2)
@@ -405,7 +410,7 @@ func TestSortingTheCursorsListKeepsItOnItsRow(t *testing.T) {
 
 func TestSortingAnotherListLeavesTheCursorWhereItIs(t *testing.T) {
 	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
-	m = pressAll(t, m, keyDown, keyDown)
+	m = pressAll(t, m, keyEnd)
 	m = m.sortResult(tableOrder{section: "a", column: "Title", desc: true})
 	standsOn(t, m, "b", 0, "7")
 	standsOn(t, m.sortResult(tableOrder{}), "b", 0, "7")
@@ -432,7 +437,7 @@ func TestSOnAPageOfListsSortsTheListTheCursorIsIn(t *testing.T) {
 
 func TestBackFromARowOfAPageOfListsTheCursorIsOnThatRow(t *testing.T) {
 	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{}), "demo.home", homePage())
-	m = pressAll(t, m, keyDown, keyDown)
+	m = pressAll(t, m, keyEnd)
 	m = answer(t, m, "demo.run.show", view.Text{Body: "run"})
 	standsOn(t, answer(t, m, "demo.home", homePage()), "b", 0, "7")
 }
@@ -474,7 +479,7 @@ func TestTheKeysOfARowAreItsOwnLists(t *testing.T) {
 		t.Errorf("enter on a's first row ran item %v and run %v, want item 412", got.item, got.run)
 	}
 	*got = ran{}
-	m = pressAll(t, m, keyDown, keyDown)
+	m = pressAll(t, m, keyEnd)
 	if labels := footerLabels(m); labels["open"] != 1 || labels["show"] != 0 {
 		t.Errorf("on list b the footer offers %v, want open once and no show", labels)
 	}
@@ -577,14 +582,14 @@ func TestATileOffersAKeySeveralListsBindOnce(t *testing.T) {
 
 func TestAListKeyOnAPageOfEmptyListsSaysThereIsNoRow(t *testing.T) {
 	empty := view.Table{Columns: []view.Column{{Name: "#"}}, Empty: "none"}
-	page := pageWith(pageWith(homePage(), "a", empty), "b", empty)
+	page := pageWith(pageWith(pageWith(homePage(), "a", empty), "b", empty), "skip", nil)
 	got := &ran{}
 	m := homeResult(t, homeRegistry(t, func() view.View { return page }, got), "demo.home", page)
 	m = pressRun(t, m, keyEnter)
 	if got.item != nil || got.run != nil || !strings.Contains(m.flashBad, "enter acts on a row of A, Gap or B, and none of them has one") {
 		t.Errorf("enter on a page of empty lists ran %v %v and said %q, want it to say its lists have no row", got.item, got.run, m.flashBad)
 	}
-	one := pageWith(pageWith(pageWith(homePage(), "a", empty), "b", nil), "gap", nil)
+	one := pageWith(pageWith(pageWith(pageWith(homePage(), "a", empty), "b", nil), "gap", nil), "skip", nil)
 	m = pressRun(t, homeResult(t, homeRegistry(t, func() view.View { return one }, got), "demo.home", one), keyEnter)
 	if !strings.Contains(m.flashBad, "enter acts on a row of A, which has none") {
 		t.Errorf("enter on a page whose one list is empty said %q, want it to name that list", m.flashBad)

@@ -18,7 +18,7 @@ func TestAStepOfTheCursorDrawsTheAnswerOnce(t *testing.T) {
 		"a page":        listPage(t, 80, 16, 30, 60),
 		"a narrow page": listPage(t, 44, 16, 30, 60),
 	} {
-		if !m.interactive() {
+		if !m.walked() {
 			t.Fatalf("%s: the list is not walked", name)
 		}
 		m = send(t, m, "down")

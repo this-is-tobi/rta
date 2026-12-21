@@ -22,7 +22,7 @@ import (
 // above the pane with its fields still on it.
 
 // tallTable is a model on a result that is one table of n rows from a
-// capability with no actions, so the pane is turned rather than walked.
+// capability with no actions, whose rows the cursor walks as any list's.
 func tallTable(t *testing.T, width, height, n int) Model {
 	t.Helper()
 	t.Setenv("RTA_CONFIG", t.TempDir()+"/config.yaml")

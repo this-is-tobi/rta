@@ -261,7 +261,7 @@ func (m Model) sortable() bool {
 func (m Model) sortOptions() []pickOption {
 	options := orderOptions(m.result.raw)
 	cur, onRow := m.cursorIn(m.result.raw)
-	if !onRow || len(m.walkedIn(m.result.raw)) < 2 {
+	if !onRow || len(walkedTables(m.result.raw)) < 2 {
 		return options
 	}
 	return slices.DeleteFunc(options, func(o pickOption) bool {
@@ -292,7 +292,7 @@ func (m Model) sortResult(o tableOrder) Model {
 	if cur.section == m.result.order.section && m.result.perm != nil {
 		shown = max(slices.Index(m.result.perm, returned), 0)
 	}
-	if i := flatIndex(m.walkedIn(m.result.view), cur.section, shown); i >= 0 {
+	if i := flatIndex(walkedTables(m.result.view), cur.section, shown); i >= 0 {
 		m.row = i
 	}
 	m.renderResult()
@@ -327,7 +327,7 @@ func (r resultMsg) inOrder(o tableOrder) resultMsg {
 // back from a drill-down unsorted put it on another note, and the next key —
 // a deny, a done — acted on that one.
 func (m *Model) heldState(id string) (order tableOrder, hold rowHold, back bool) {
-	hold = holdAt(m.walkedIn(m.result.view), m.row)
+	hold = holdAt(walkedTables(m.result.view), m.row)
 	if m.result.cap.ID == id {
 		return m.result.order, hold, false
 	}

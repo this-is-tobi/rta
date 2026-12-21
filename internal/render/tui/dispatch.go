@@ -587,23 +587,35 @@ func (m Model) themeKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 }
 
 func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
-	// An actionable view: rows navigable when there are rows, and
-	// its actions one key away either way — adding to an empty list
-	// must not require finding a non-empty one first.
+	// The rows of any list are walked, whether or not its capability acts on
+	// them. At the first row up, and at the last row down, are the pane's, which
+	// scrolls a line as it did before a list without actions had a cursor: a
+	// page with prose around a short list reads as it always has, and the
+	// cursor stays on its row. Handed on unchanged, by the contract above.
+	if m.walked() {
+		switch msg.String() {
+		case "up", "k":
+			if m.row <= 0 {
+				return m, nil, false
+			}
+			m.row--
+			m.renderResult()
+			return m, nil, true
+		case "down", "j":
+			last := m.lastWalkedRow(m.result.raw)
+			if m.row >= last {
+				return m, nil, false
+			}
+			m.row++
+			m.renderResult()
+			return m, nil, true
+		}
+	}
+	// An actionable view: its actions one key away whether or not it has a
+	// row — adding to an empty list must not require finding a non-empty one
+	// first.
 	if m.atTop() {
 		cur, _ := m.cursorIn(m.result.raw)
-		if m.interactive() {
-			switch msg.String() {
-			case "up", "k":
-				m.row = max(m.row-1, 0)
-				m.renderResult()
-				return m, nil, true
-			case "down", "j":
-				m.row = min(m.row+1, m.lastWalkedRow(m.result.raw))
-				m.renderResult()
-				return m, nil, true
-			}
-		}
 		for _, a := range m.actionsHere() {
 			if a.key == msg.String() {
 				nm, cmd := m.runAction(a, cur)
@@ -621,12 +633,12 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			nm, cmd := m.toggleView(t)
 			return nm, cmd, true
 		}
-		// After the view's own keys, which win a letter the pager also has
-		// (d on a list of notes), and before the pane's pager gets them, on
-		// walks' conditions; otherwise the pager has them as before.
-		if step, ok := m.pageStep(msg); ok && m.walks(step) {
-			return m.walkRows(step), nil, true
-		}
+	}
+	// After the view's own keys, which win a letter the pager also has (d on a
+	// list of notes), and before the pane's pager gets them, on walks'
+	// conditions; otherwise the pager has them as before.
+	if step, ok := m.pageStep(msg); ok && m.walks(step) {
+		return m.walkRows(step), nil, true
 	}
 	switch msg.String() {
 	case "home", "end":

@@ -317,6 +317,11 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 		"a long list": func(t *testing.T) (Model, mode) {
 			return longList(t, 100, 14, 30), modeResult
 		},
+		// A table whose capability has no actions: a cursor walks it all the
+		// same, and the arrows scroll the pane past its ends.
+		"a leaf table": func(t *testing.T) (Model, mode) {
+			return psOn(t, func() view.View { return withNotes(procs(30), 10) }, 100, 14), modeResult
+		},
 		// The two screens where something is answered, against the real
 		// catalogue: the capitals beside their lower-case keys, and what each
 		// does without a form.
