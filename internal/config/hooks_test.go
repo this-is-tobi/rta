@@ -51,18 +51,62 @@ func TestRuleOfTwoReadsOffTellAsk(t *testing.T) {
 		"": RuleOff, "off": RuleOff, "tell": RuleTell, "ask": RuleAsk, " ask ": RuleAsk,
 		"maybe": RuleOff, "ASK": RuleOff,
 	} {
-		if got := (Hooks{Rules: HookRules{RuleOfTwo: text}}).RuleOfTwo(); got != want {
+		if got := (HookRules{RuleOfTwo: text}).Resolved().RuleOfTwo; got != want {
 			t.Errorf("rule_of_two %q reads as %q, want %q", text, got, want)
 		}
 	}
 }
 
-func TestParseRuleOfTwoNamesTheWords(t *testing.T) {
-	if _, err := ParseRuleOfTwo("maybe"); err == nil || !strings.Contains(err.Error(), "off, tell or ask") {
-		t.Fatalf("maybe: %v, want an error naming the three words", err)
+// The rules that tell take off or tell; only the rule of two asks, since a
+// question in the CLI's prompt is for the one call that completes it.
+func TestEveryRuleParses(t *testing.T) {
+	for _, name := range HookRuleNames() {
+		for text, want := range map[string]string{"": RuleOff, "off": RuleOff, " tell ": RuleTell} {
+			if got, err := ParseRule(name, text); err != nil || got != want {
+				t.Errorf("%s %q: %q, %v, want %q", name, text, got, err, want)
+			}
+		}
 	}
-	if got, err := ParseRuleOfTwo(""); err != nil || got != RuleOff {
-		t.Fatalf("nothing written: %q, %v, want off", got, err)
+	if got, err := ParseRule(RuleOfTwo, "ask"); err != nil || got != RuleAsk {
+		t.Fatalf("rule_of_two ask: %q, %v", got, err)
+	}
+	if _, err := ParseRule(RuleOfTwo, "maybe"); err == nil || !strings.Contains(err.Error(), "off, tell or ask") {
+		t.Fatalf("rule_of_two maybe: %v, want an error naming the three words", err)
+	}
+	if _, err := ParseRule(RuleSecret, "ask"); err == nil || !strings.Contains(err.Error(), "write off or tell") {
+		t.Fatalf("secret ask: %v, want an error saying the rule only tells", err)
+	}
+	if _, err := ParseRule("nope", "tell"); err == nil || !strings.Contains(err.Error(), "rule_of_two") {
+		t.Fatalf("an unknown rule: %v, want an error naming the rules", err)
+	}
+	if got := HookRuleNames(); strings.Join(got, " ") != "rule_of_two secret destructive nudge rta_commands" {
+		t.Fatalf("the rules, in the order they are listed: %v", got)
+	}
+}
+
+// A rule the hooks cannot read is off, each on its own: one typo turns off
+// the rule it is in and no other.
+func TestResolvedReadsEveryRuleAndTurnsAnUnreadableOneOff(t *testing.T) {
+	got := HookRules{Secret: "ask", Destructive: "tell", Nudge: " tell"}.Resolved()
+	want := HookRules{RuleOfTwo: RuleOff, Secret: RuleOff, Destructive: RuleTell, Nudge: RuleTell, RTACommands: RuleOff}
+	if got != want {
+		t.Fatalf("resolved %+v, want %+v", got, want)
+	}
+	if !got.AnyOn() || (HookRules{}).AnyOn() || (HookRules{Secret: "ask"}).AnyOn() {
+		t.Fatalf("AnyOn: %v for %+v, %v for none, %v for an unreadable one", got.AnyOn(), got,
+			(HookRules{}).AnyOn(), (HookRules{Secret: "ask"}).AnyOn())
+	}
+	var r HookRules
+	for i, name := range HookRuleNames() {
+		r.Set(name, []string{"a", "b", "c", "d", "e"}[i])
+	}
+	if r != (HookRules{RuleOfTwo: "a", Secret: "b", Destructive: "c", Nudge: "d", RTACommands: "e"}) {
+		t.Fatalf("Set put the values in the wrong fields: %+v", r)
+	}
+	for i, name := range HookRuleNames() {
+		if r.Get(name) != []string{"a", "b", "c", "d", "e"}[i] {
+			t.Fatalf("Get(%s) = %q", name, r.Get(name))
+		}
 	}
 }
 
@@ -83,7 +127,7 @@ func TestAWorkingDirectoryConfigTurnsNoRuleOn(t *testing.T) {
 	if cfg.Hooks.Rules.RuleOfTwo != RuleAsk {
 		t.Fatalf("the file was not the one read: %+v", cfg.Hooks)
 	}
-	if got := cfg.TrustedHooks().RuleOfTwo(); got != RuleOff {
+	if got := cfg.TrustedHooks().Rules.Resolved().RuleOfTwo; got != RuleOff {
 		t.Fatalf("a working-directory file turned the rule %q", got)
 	}
 }

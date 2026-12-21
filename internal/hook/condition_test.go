@@ -114,14 +114,15 @@ func TestHostParamsCarryTheRuleFromTheConfig(t *testing.T) {
 	for text, want := range map[string]bool{
 		"": false, "hooks:\n  rules:\n    rule_of_two: ask\n": true,
 		"hooks:\n  rules:\n    rule_of_two: tell\n": true, "hooks:\n  rules:\n    rule_of_two: off\n": false,
-		"hooks: [not, a, block\n": false,
+		"hooks: [not, a, block\n": false, "hooks:\n  rules:\n    nudge: tell\n": true,
+		"hooks:\n  rules:\n    secret: ask\n": false,
 	} {
 		if err := os.WriteFile(cfg, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		p, err := HostParams(true)
-		if err != nil || p.Rules() != want {
-			t.Errorf("config %q: rules %v (%q), %v; want %v", text, p.Rules(), p.RuleOfTwo, err, want)
+		if err != nil || p.Answering() != want {
+			t.Errorf("config %q: answering %v (%+v), %v; want %v", text, p.Answering(), p.Rules, err, want)
 		}
 	}
 }

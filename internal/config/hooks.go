@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,44 +23,140 @@ type Hooks struct {
 }
 
 // HookRules is each rule the hooks hold a call to, and what they do when it
-// fires: RuleOff, RuleTell or RuleAsk.
+// fires: RuleOff or RuleTell, and RuleAsk for the rule of two.
 type HookRules struct {
 	// RuleOfTwo fires before a call that would send outward after the session
 	// took in untrusted input, since the person last let such a send through,
 	// and touched a secret.
 	RuleOfTwo string `yaml:"rule_of_two,omitempty" json:"rule_of_two,omitempty"`
+	// Secret fires before a call, not to rta's server, that touches a secret,
+	// once a session for each file or command.
+	Secret string `yaml:"secret,omitempty" json:"secret,omitempty"`
+	// Destructive fires before a shell command that destroys what it cannot
+	// give back: a forced push, a hard reset, a dropped table.
+	Destructive string `yaml:"destructive,omitempty" json:"destructive,omitempty"`
+	// Nudge fires before a program rta has tools for, run directly, where
+	// those tools are offered to the CLI, once a session for each program.
+	Nudge string `yaml:"nudge,omitempty" json:"nudge,omitempty"`
+	// RTACommands fires before a shell call to an rta command that decides
+	// what agents may do: those are the person's to run.
+	RTACommands string `yaml:"rta_commands,omitempty" json:"rta_commands,omitempty"`
 }
 
-// What a rule does when it fires. A rule that tells says so to the person and
-// the agent and lets the call run; one that asks puts the question in the AI
-// CLI's own prompt, where a CLI that cannot ask is told instead.
+// The rules, as the config, the command line and the record name each.
+const (
+	RuleOfTwo       = "rule_of_two"
+	RuleSecret      = "secret"
+	RuleDestructive = "destructive"
+	RuleNudge       = "nudge"
+	RuleRTACommands = "rta_commands"
+)
+
+// HookRuleNames is every rule, in the order the config's reference, `rta hook
+// rules` and the docs list them.
+func HookRuleNames() []string {
+	return []string{RuleOfTwo, RuleSecret, RuleDestructive, RuleNudge, RuleRTACommands}
+}
+
+// What a rule does when it fires. A rule that tells says so and lets the call
+// run; one that asks puts the question in the AI CLI's own prompt, where a
+// CLI that cannot ask is told instead. Only the rule of two asks: it is the
+// one whose call can complete what nobody meant, and a prompt before every
+// secret read would teach a person to answer yes without reading.
 const (
 	RuleOff  = "off"
 	RuleTell = "tell"
 	RuleAsk  = "ask"
 )
 
-// ParseRuleOfTwo reads hooks.rules.rule_of_two wherever it is written. Nothing
-// written is RuleOff.
-func ParseRuleOfTwo(text string) (string, error) {
-	switch text = strings.TrimSpace(text); text {
-	case "":
+// RuleAnswers is what the rule name can be set to, nil for no such rule.
+func RuleAnswers(name string) []string {
+	switch name {
+	case RuleOfTwo:
+		return []string{RuleOff, RuleTell, RuleAsk}
+	case RuleSecret, RuleDestructive, RuleNudge, RuleRTACommands:
+		return []string{RuleOff, RuleTell}
+	}
+	return nil
+}
+
+// ParseRule reads hooks.rules.<name> wherever it is written. Nothing written
+// is RuleOff.
+func ParseRule(name, text string) (string, error) {
+	answers := RuleAnswers(name)
+	if answers == nil {
+		return "", fmt.Errorf("rta has no rule %q — its rules are %s", name, strings.Join(HookRuleNames(), ", "))
+	}
+	text = strings.TrimSpace(text)
+	switch {
+	case text == "":
 		return RuleOff, nil
-	case RuleOff, RuleTell, RuleAsk:
+	case slices.Contains(answers, text):
 		return text, nil
+	case len(answers) == 2 && text == RuleAsk:
+		return "", fmt.Errorf("%s tells and never asks — write off or tell", name)
+	case len(answers) == 2:
+		return "", fmt.Errorf("%q is not something the rule can do — write off or tell", text)
 	}
 	return "", fmt.Errorf("%q is not something the rule can do — write off, tell or ask", text)
 }
 
-// RuleOfTwo is what the rule of two does, as the field says it, and RuleOff
-// when it says nothing this can read: the hook answers before every call, and
-// a typo in this file must fail none of them. `rta config check` names it.
-func (h Hooks) RuleOfTwo() string {
-	rule, err := ParseRuleOfTwo(h.Rules.RuleOfTwo)
-	if err != nil {
-		return RuleOff
+// Get is the rule name as the field says it, "" for no such rule.
+func (r HookRules) Get(name string) string {
+	if f := r.field(name); f != nil {
+		return *f
 	}
-	return rule
+	return ""
+}
+
+// Set states the rule name; a name rta has no rule for changes nothing.
+func (r *HookRules) Set(name, value string) {
+	if f := r.field(name); f != nil {
+		*f = value
+	}
+}
+
+func (r *HookRules) field(name string) *string {
+	switch name {
+	case RuleOfTwo:
+		return &r.RuleOfTwo
+	case RuleSecret:
+		return &r.Secret
+	case RuleDestructive:
+		return &r.Destructive
+	case RuleNudge:
+		return &r.Nudge
+	case RuleRTACommands:
+		return &r.RTACommands
+	}
+	return nil
+}
+
+// Resolved is every rule as its field says it, and RuleOff for one that says
+// nothing this can read: the hook answers before every call, and a typo in
+// this file must fail none of them. `rta config check` names it.
+func (r HookRules) Resolved() HookRules {
+	var out HookRules
+	for _, name := range HookRuleNames() {
+		rule, err := ParseRule(name, r.Get(name))
+		if err != nil {
+			rule = RuleOff
+		}
+		out.Set(name, rule)
+	}
+	return out
+}
+
+// AnyOn says whether any rule, read as the hooks read it, answers before a
+// call: the hooks are then written to wait for rta's answer.
+func (r HookRules) AnyOn() bool {
+	r = r.Resolved()
+	for _, name := range HookRuleNames() {
+		if r.Get(name) != RuleOff {
+			return true
+		}
+	}
+	return false
 }
 
 // The bounds of what hooks: can say. Less than a day would drop the day being

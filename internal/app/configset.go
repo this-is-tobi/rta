@@ -44,7 +44,7 @@ func runConfigSet(reg *registry.Registry, raw string, values []string, dryRun bo
 	}
 	var next []view.Pair
 	if w.changed && key.afterChange != nil {
-		if s := key.afterChange(w.before, w.after); s != "" {
+		if s := key.afterChange(w.was, w.now); s != "" {
 			next = []view.Pair{{Key: "next", Value: s}}
 		}
 	}
@@ -53,10 +53,12 @@ func runConfigSet(reg *registry.Registry, raw string, values []string, dryRun bo
 }
 
 // configWrite is what writing a key did: the receipt's lines, the key's value
-// before and after, and whether it changed.
+// before and after, the whole configuration before and after as the files
+// state it, and whether it changed.
 type configWrite struct {
 	receipt       []view.Pair
 	before, after any
+	was, now      config.Config
 	changed       bool
 }
 
@@ -74,16 +76,19 @@ func writeConfigKey(key configKey, values []string, dryRun bool) (configWrite, *
 
 	var before, after any
 	var had, has bool
+	var was, now config.Config
 	if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
+		was = cfg
 		before, had = key.read(cfg)
 		key.write(&cfg, value)
 		after, has = key.read(cfg)
+		now = cfg
 		changed := had != has || strings.Join(configValueLines(before), "\n") != strings.Join(configValueLines(after), "\n")
 		return cfg, changed && !dryRun
 	}); err != nil {
 		return configWrite{}, view.AsError(err, "core.config.write")
 	}
-	w := configWrite{before: before, after: after}
+	w := configWrite{before: before, after: after, was: was, now: now}
 	if had == has && strings.Join(configValueLines(before), "\n") == strings.Join(configValueLines(after), "\n") {
 		w.receipt = []view.Pair{{Key: "unchanged",
 			Value: key.Name + " " + configStated(key, after, has) + " — nothing written to " + configFileOf(key.Name)}}
@@ -168,9 +173,12 @@ func runConfigUnset(reg *registry.Registry, raw string, dryRun bool) (view.View,
 	}
 	var before any
 	var had, removed bool
+	var was, now config.Config
 	if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
+		was = cfg
 		before, had = key.read(cfg)
 		removed = key.drop(&cfg)
+		now = cfg
 		return cfg, removed && !dryRun
 	}); err != nil {
 		return nil, view.AsError(err, "core.config.write")
@@ -186,6 +194,11 @@ func runConfigUnset(reg *registry.Registry, raw string, dryRun bool) (view.View,
 	pairs := []view.Pair{{Key: label, Value: verb + ", so it is back to " + defaultWords(key)}}
 	if had {
 		pairs = append(pairs, view.Pair{Key: "back", Value: configBack(key, before, true)})
+	}
+	if key.afterChange != nil {
+		if s := key.afterChange(was, now); s != "" {
+			pairs = append(pairs, view.Pair{Key: "next", Value: s})
+		}
 	}
 	return view.KeyValue{Pairs: append(pairs, outputOutranked(key, "")...)}, nil
 }

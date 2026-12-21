@@ -253,7 +253,7 @@ func planView(env hook.Env, plans []hookPlan, installed, notHere []hook.CLI, p h
 		// is the same however they got there, and is what they decide on.
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "records", Value: recordsLine(env, p)})
 		never := h.cli.Install.Never
-		if rule := h.cli.RuleLine(p.RuleOfTwo); rule != "" {
+		if rule := h.cli.RuleLine(p.Rules.RuleOfTwo); rule != "" {
 			kv.Pairs = append(kv.Pairs, view.Pair{Key: "rule of two", Value: rule},
 				view.Pair{Key: "waits", Value: h.cli.Install.Waits})
 			never = h.cli.Install.NeverRules

@@ -140,3 +140,19 @@ func TestAndListsWordsAsASentenceDoes(t *testing.T) {
 		}
 	}
 }
+
+func TestOrListsChoicesAsASentenceDoes(t *testing.T) {
+	for _, c := range []struct {
+		words []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"off"}, "off"},
+		{[]string{"off", "tell"}, "off or tell"},
+		{[]string{"off", "tell", "ask"}, "off, tell or ask"},
+	} {
+		if got := Or(c.words); got != c.want {
+			t.Errorf("Or(%q) = %q, want %q", c.words, got, c.want)
+		}
+	}
+}

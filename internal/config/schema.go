@@ -129,17 +129,27 @@ func Schema() map[string]any {
 					},
 					"rules": map[string]any{
 						"description": "What the hooks answer an AI CLI before a call. A rule that tells says so " +
-							"to you and the agent and lets the call run; one that asks puts the question in the " +
-							"CLI's own prompt. Every rule is off when left out.",
+							"— to you, the agent or both, as each rule says — and lets the call run; one that asks " +
+							"puts the question in the CLI's own prompt. Every rule is off when left out.",
 						"type":                 "object",
 						"additionalProperties": false,
 						"properties": map[string]any{
-							"rule_of_two": map[string]any{
-								"description": "Before a call that would send outward after the session took in " +
-									"untrusted input, since you last let such a send through, and touched a secret.",
-								"type": "string",
-								"enum": []any{RuleOff, RuleTell, RuleAsk},
-							},
+							RuleOfTwo: ruleSchema("Before a call that would send outward after the session took in "+
+								"untrusted input, since you last let such a send through, and touched a secret. Asks "+
+								"you, or tells you and the agent.", RuleOfTwo),
+							RuleSecret: ruleSchema("Before a call, not to rta's server, that touches a secret: a "+
+								"credential's file, a masked credential, a credential variable, a command that prints "+
+								"one. Tells you, once a session for each.", RuleSecret),
+							RuleDestructive: ruleSchema("Before a shell command that destroys what it cannot give "+
+								"back: a forced push, a hard reset, a delete outside the project, a dropped table. "+
+								"Tells you, each time.", RuleDestructive),
+							RuleNudge: ruleSchema("Before a program rta has tools for, run directly — psql, "+
+								"kubectl, gh: tells the agent which of rta's tools do it under your grants, once a "+
+								"session for each program, where those tools are installed and rta's MCP server is "+
+								"added to that CLI.", RuleNudge),
+							RuleRTACommands: ruleSchema("Before a shell call to an rta command that decides what "+
+								"agents may do — rta grant allow, rta kv set, rta plugin trust: tells you and the "+
+								"agent that it is yours to run.", RuleRTACommands),
 						},
 					},
 				},
@@ -490,6 +500,16 @@ func withViews(fields map[string]any) map[string]any {
 		"additionalProperties": map[string]any{"$ref": "#/$defs/view"},
 	}
 	return fields
+}
+
+// ruleSchema is one rule under hooks.rules: what fires it, and the answers it
+// takes (RuleAnswers).
+func ruleSchema(description, name string) map[string]any {
+	answers := make([]any, 0, 3)
+	for _, a := range RuleAnswers(name) {
+		answers = append(answers, a)
+	}
+	return map[string]any{"description": description, "type": "string", "enum": answers}
 }
 
 // refreshSchema is the one declaration of a `refresh:`, for a tile, a section and

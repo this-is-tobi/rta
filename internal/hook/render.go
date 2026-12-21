@@ -53,7 +53,7 @@ const rulesTimeout = 5
 // waited says whether a rule on makes the CLI wait for its hook on event: the
 // one before a call, and the ones on a call's result.
 func waited(c CLI, p Params, event string) bool {
-	if !p.Rules() || c.Asks == nil {
+	if !p.Answering() || c.Asks == nil {
 		return false
 	}
 	return event == c.Asks.Event || c.Events[event].Event == activity.EventResult
@@ -62,7 +62,7 @@ func waited(c CLI, p Params, event string) bool {
 // withRules is c with the events its hooks are written for: Copilot CLI's
 // pre-call joins them when a rule is on (Asks says why it is not otherwise).
 func withRules(c CLI, p Params) CLI {
-	if !p.Rules() || c.Asks == nil {
+	if !p.Answering() || c.Asks == nil {
 		return c
 	}
 	return withCallRule(c)
@@ -71,7 +71,7 @@ func withRules(c CLI, p Params) CLI {
 // recordsAndAsks is how a file's description ends: what the hooks never do,
 // and with a rule on, what they may.
 func recordsAndAsks(p Params) string {
-	if p.Rules() {
+	if p.Answering() {
 		return "before a send that would complete the rule of two, rta may ask you or tell you; it never refuses or changes a call itself."
 	}
 	return "no call is blocked, changed or delayed."
@@ -122,7 +122,7 @@ func renderClaude(c CLI, p Params) ([]File, error) {
 		hooks[event] = []group{{Hooks: []handler{h}}}
 	}
 	description := "rta's hooks: each event is recorded on this machine, and no call is blocked, changed or delayed."
-	if p.Rules() {
+	if p.Answering() {
 		description = "rta's hooks: each event is recorded on this machine; " + recordsAndAsks(p)
 	}
 	doc := struct {
@@ -145,7 +145,7 @@ func renderClaude(c CLI, p Params) ([]File, error) {
 
 // claudeNever is the plugin's own sentence on what it never does.
 func claudeNever(p Params) string {
-	if p.Rules() {
+	if p.Answering() {
 		return "Before a send that would complete the rule of two it may ask you; it never refuses or changes a call itself."
 	}
 	return "It never blocks, changes or delays a call."
@@ -209,7 +209,7 @@ func renderCodex(c CLI, p Params) ([]File, error) {
 	}
 	description := "rta's hooks, from `rta hook install codex`: each event is recorded on this machine, " +
 		"and no call is blocked, changed or delayed."
-	if p.Rules() {
+	if p.Answering() {
 		description = "rta's hooks, from `rta hook install codex`: each event is recorded on this machine; " +
 			recordsAndAsks(p)
 	}

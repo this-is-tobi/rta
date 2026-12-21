@@ -309,7 +309,7 @@ func readRules(s *State) {
 	if err != nil {
 		return
 	}
-	s.RuleOfTwo, s.Print = cfg.TrustedHooks().RuleOfTwo(), fp
+	s.Rules, s.Print = cfg.TrustedHooks().Rules.Resolved(), fp
 }
 
 // PlaceOf is where a call in cwd ran, which its paths are read against.

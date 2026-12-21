@@ -22,7 +22,7 @@ import (
 
 // hookRules are the rules the hooks answer with, by the name the config, the
 // command line and the record give each.
-var hookRules = []string{hook.RuleOfTwo}
+var hookRules = []string{config.RuleOfTwo}
 
 func newHookRulesCommand(opts *globalOpts) *cobra.Command {
 	cmd := &cobra.Command{
@@ -59,9 +59,9 @@ func newHookRulesCommand(opts *globalOpts) *cobra.Command {
 			for _, h := range conds {
 				t.Columns = append(t.Columns, view.Column{Name: h.CLI.Label})
 			}
-			row := []view.Cell{view.Plain(hook.RuleOfTwo), view.Plain(p.RuleOfTwo)}
+			row := []view.Cell{view.Plain(config.RuleOfTwo), view.Plain(p.Rules.RuleOfTwo)}
 			for _, h := range conds {
-				row = append(row, view.Plain(ruleCell(h, p.RuleOfTwo)))
+				row = append(row, view.Plain(ruleCell(h, p.Rules.RuleOfTwo)))
 			}
 			t.Add(row...)
 			t.Total = len(t.Rows)
@@ -140,11 +140,11 @@ func newHookRulesSetCommand(opts *globalOpts) *cobra.Command {
 			if err != nil {
 				return view.AsError(err, "core.hook.status")
 			}
-			w, verr := writeConfigKey(hooksRuleOfTwoKey(), args[1:], opts.dryRun)
+			w, verr := writeConfigKey(hooksRuleKey(args[0]), args[1:], opts.dryRun)
 			if verr != nil {
 				return verr
 			}
-			now := ruleWord(w.after)
+			now := w.now.Hooks.Rules.Resolved()
 			answer := view.KeyValue{Pairs: w.receipt}
 			var failed *view.Error
 			for _, h := range conds {
@@ -169,11 +169,11 @@ func newHookRulesSetCommand(opts *globalOpts) *cobra.Command {
 	}
 }
 
-// carryRule makes the hooks h, read under was, carry the rule set to now, and
-// says what came of it: the files rewritten where the rule turned on or off,
+// carryRule makes the hooks h, read under was, carry the rules now, and says
+// what came of it: the files rewritten where the rules turned on or off,
 // what the rule now does, and when it takes. Hooks that are not what this rta
 // writes are left as they are, and the line says where to look.
-func carryRule(env hook.Env, h hook.Condition, was hook.Params, now string, rec *hook.Record, dryRun bool) ([]view.Pair, *view.Error) {
+func carryRule(env hook.Env, h hook.Condition, was hook.Params, now config.HookRules, rec *hook.Record, dryRun bool) ([]view.Pair, *view.Error) {
 	c := h.CLI
 	switch h.Health() {
 	case hook.NotHere, hook.NotInstalled:
@@ -182,12 +182,12 @@ func carryRule(env hook.Env, h hook.Condition, was hook.Params, now string, rec 
 		return []view.Pair{{Key: c.Label, Value: h.Health().String() + " — `rta hook status` says what fixes it; " +
 			"until then the rule does nothing there"}}, nil
 	}
-	does := c.RuleDoes(now)
-	if hook.RulesOn(now) == was.Rules() {
+	does := c.RuleDoes(now.RuleOfTwo)
+	if now.AnyOn() == was.Answering() {
 		return []view.Pair{{Key: c.Label, Value: does + " — its hooks read the rule at their next call"}}, nil
 	}
 	p := was
-	p.RuleOfTwo = now
+	p.Rules = now
 	// Installed is with titles or without (hook.Inspect): the files are
 	// rewritten as they were installed.
 	if files, states, err := hook.Check(c, env, was, *rec); err != nil || !hook.AllInstalled(states) || len(files) == 0 {
@@ -225,7 +225,7 @@ func newHookRulesCheckCommand(opts *globalOpts) *cobra.Command {
 			cwd, _ := os.Getwd()
 			home, _ := os.UserHomeDir()
 			reach := hook.JudgeCall(kind, subject, hook.PlaceOf(cwd, home), hook.CallsRTA(kind, subject), false)
-			return renderView(cmd, opts, checkView(kind, subject, reach, hook.RuleOfTwoIn(config.Load), time.Now()))
+			return renderView(cmd, opts, checkView(kind, subject, reach, hook.RulesIn(config.Load).RuleOfTwo, time.Now()))
 		},
 	}
 	cmd.Flags().StringVar(&mcp, "mcp", "", "a tool of an MCP server, as server/tool")
@@ -266,7 +266,7 @@ func checkView(kind, subject string, reach hook.Reach, rule string, now time.Tim
 		reaches = reach.String()
 	}
 	call.Pairs = append(call.Pairs, view.Pair{Key: "reaches", Value: reaches})
-	if !hook.RulesOn(rule) {
+	if rule == config.RuleOff {
 		tried = config.RuleAsk
 		call.Pairs = append(call.Pairs, view.Pair{Key: "note", Value: "hooks.rules.rule_of_two is off: this is what " +
 			"ask would answer — `rta hook rules set rule_of_two ask` turns it on"})
