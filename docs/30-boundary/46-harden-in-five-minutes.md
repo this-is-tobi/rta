@@ -29,7 +29,7 @@ rta lock rm claude
 
 ```
 locked         agent claude
-effect         refused on its next call — running servers need no restart
+effect         its next call is refused — running servers need no restart
 shown to them  checking the brake
 lifts itself   2026-10-05 23:08
 ```
