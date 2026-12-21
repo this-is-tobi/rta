@@ -1332,6 +1332,28 @@ func TestAPriorityOnTheTitleIsNotedAndNotAnError(t *testing.T) {
 	}
 }
 
+// Asking for every column to be read whole decides for the person that the
+// table is drawn wrapped, which is theirs to ask for. Noted, as a hint that
+// costs more than it buys; one column asking it, or a table of one column,
+// is what the hint is for.
+func TestEveryColumnAskingToBeReadWholeIsNoted(t *testing.T) {
+	every := viewRulesOver(t, roleTable(view.Column{Name: "for", Whole: true}, view.Column{Name: "value", Whole: true}))
+	if !strings.Contains(every.logText(), "asks for every column to be read whole") {
+		t.Errorf("every column whole was not noted: %q", every.logText())
+	}
+	if len(every.errs) != 0 {
+		t.Errorf("every column whole was made an error: %s", every.errText())
+	}
+	for name, cols := range map[string][]view.Column{
+		"one column of two": {{Name: "for"}, {Name: "value", Whole: true}},
+		"a single column":   {{Name: "sentence", Whole: true}},
+	} {
+		if rec := viewRulesOver(t, roleTable(cols...)); strings.Contains(rec.logText(), "read whole") || len(rec.errs) != 0 {
+			t.Errorf("%s was noted: %q %q", name, rec.logText(), rec.errText())
+		}
+	}
+}
+
 func chartOf(c view.Chart) func(context.Context, plugin.Request) (view.View, error) {
 	return func(context.Context, plugin.Request) (view.View, error) { return c, nil }
 }

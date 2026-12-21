@@ -229,6 +229,14 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 					RuleViews, c.ID, col.Name)
 			}
 		}
+		// Whole is for the column whose cut would change what the row says.
+		// On every column it is a table drawn wrapped on every screen, which a
+		// person can ask for and a plugin should not decide for them. A note
+		// and not an error: the table still draws, taller than it needed to.
+		if len(t2.Columns) > 1 && !slices.ContainsFunc(t2.Columns, func(col view.Column) bool { return !col.Whole }) {
+			t.Logf("sdktest: %s: %s asks for every column to be read whole, so no value is ever cut and a short screen draws each row on as many lines as its longest value; ask it of the columns whose cut changes what the row says",
+				RuleViews, c.ID)
+		}
 		for i, row := range t2.Rows {
 			if len(row) > len(t2.Columns) {
 				// A cell past the last column has no column name, and a cell

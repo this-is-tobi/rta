@@ -275,7 +275,7 @@ func ViewToProto(v view.View) *rtav1.View {
 	case view.Table:
 		tbl := &rtav1.Table{
 			Columns: mapSlice(t.Columns, func(c view.Column) *rtav1.Column {
-				return &rtav1.Column{Name: c.Name, Kind: columnKindToProto(c.Kind), Priority: uint32Of(c.Priority), Role: columnRoleToProto(c.Role)}
+				return &rtav1.Column{Name: c.Name, Kind: columnKindToProto(c.Kind), Priority: uint32Of(c.Priority), Role: columnRoleToProto(c.Role), Whole: c.Whole}
 			}),
 			Rows:     rowsToProto(t),
 			Total:    int32Of(t.Total),
@@ -347,7 +347,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 	case *rtav1.View_Table:
 		t := view.Table{
 			Columns: mapSlice(k.Table.GetColumns(), func(c *rtav1.Column) view.Column {
-				return view.Column{Name: c.GetName(), Kind: columnKindFromProto(c.GetKind()), Priority: int(c.GetPriority()), Role: columnRoleFromProto(c.GetRole())}
+				return view.Column{Name: c.GetName(), Kind: columnKindFromProto(c.GetKind()), Priority: int(c.GetPriority()), Role: columnRoleFromProto(c.GetRole()), Whole: c.GetWhole()}
 			}),
 			Rows: mapSlice(k.Table.GetRows(), func(r *rtav1.Row) []string {
 				return r.GetCells()

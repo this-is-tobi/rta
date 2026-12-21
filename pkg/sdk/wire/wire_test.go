@@ -222,7 +222,7 @@ func everyViewType() map[string]view.View {
 			Warnings: []view.Error{{Code: "x.partial", Message: "one field could not be read", Input: "key"}},
 		},
 		"table": view.Table{
-			Columns:  []view.Column{{Name: "A", Kind: view.KindBytes}, {Name: "B", Kind: view.KindStatus, Priority: 2}},
+			Columns:  []view.Column{{Name: "A", Kind: view.KindBytes, Role: view.RoleID}, {Name: "B", Kind: view.KindStatus, Priority: 2, Role: view.RoleTitle, Whole: true}},
 			Rows:     [][]string{{"1", "ok"}, {"2", "bad"}},
 			Values:   [][]string{{"1024", "ok"}, {"2048", "bad"}},
 			Total:    99,
@@ -323,6 +323,9 @@ func TestEveryViewFieldIsCarried(t *testing.T) {
 			}
 		}
 	}
+	// A column's fields are the hints a host draws by, and the check above
+	// stops at the table: Role crossed only because its own test said so.
+	checkAcross("Column", everyViewType()["table"].(view.Table).Columns, nil, t)
 }
 
 // A number that is not finite cannot be written in JSON, and one such number

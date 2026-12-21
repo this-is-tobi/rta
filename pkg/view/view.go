@@ -195,6 +195,33 @@ type Column struct {
 	// Priority out of the encodings. It crosses the plugin wire, where a
 	// renderer on this side of it uses it.
 	Role ColumnRole `json:"-"`
+	// Whole asks a renderer never to cut this column's values. Where a table
+	// is drawn a row to a line and a value is longer than the width leaves it,
+	// the value takes more lines inside its cell, as every value does when a
+	// person asks for a table wrapped; the rest of the row stays on its line.
+	// Wrapped, or drawn wide, the column is drawn as every other column is.
+	//
+	// It exists because a value cut with an ellipsis still looks like a value.
+	// A generated key with its middle gone reads as a key and copies as a
+	// wrong one. A list whose every line is the point, a role's grants, reads
+	// as its first item, and the rest are not missing to whoever reads it, they
+	// were never there. A sentence whose last word turns its meaning, "tells in
+	// rta's views only", reads cut as a rule that tells. Most long values lose
+	// detail to a cut while the row still says what it said; these lose what
+	// the row says. Declare it there and nowhere else: each Whole column makes
+	// a row taller wherever the width is short, which is the cost a row to a
+	// line was drawn to avoid.
+	//
+	// Not a Kind, because a Kind is encoded and says what a value is, and a
+	// key, a list and a sentence are all text that sorts and copies as text;
+	// not a Role, because a Role is what a column is to its row, a column has
+	// one, and the column a row is read by can as well be a sentence that has
+	// to be read to its end. A tile ignores it: a tile is a glance, the page it
+	// stands for is one key away, and there the column is drawn whole. Never
+	// encoded, as Priority and Role are not: json, yaml, csv and MCP never cut
+	// a value. It crosses the plugin wire, where a renderer on this side of it
+	// uses it.
+	Whole bool `json:"-"`
 }
 
 // ColumnRole is what a column is to its row. See Column.Role.
