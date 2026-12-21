@@ -87,6 +87,12 @@ type glyphs struct {
 	// ascending and descending follow the heading of the column a table is
 	// sorted by (Options.Sorted).
 	ascending, descending string
+	// notShown and cutMark stand before a field of a row drawn whole (Inspect),
+	// for what the list beside it did with it: left its column off, or cut its
+	// value. The cut mark is not what ends a value that was cut (ellipsis): it
+	// stands before one that is whole, and says only that the list's was not.
+	// ASCII has a character for it where its ellipsis is three.
+	notShown, cutMark string
 	// bullet heads an item of a markdown list, and quote the lines of a quoted
 	// block, as a note's body draws them (prettyMarkdown).
 	bullet, quote string
@@ -118,6 +124,7 @@ var unicodeGlyphs = glyphs{
 	marker:    "▸ ",
 	ellipsis:  "…",
 	ascending: "↑", descending: "↓",
+	notShown: "+", cutMark: "…",
 	bullet: "•", quote: "│ ",
 	plots: []asciigraph.CharSet{
 		asciigraph.DefaultCharSet,
@@ -138,6 +145,7 @@ var asciiGlyphs = glyphs{
 	marker:    "> ",
 	ellipsis:  "...",
 	ascending: "^", descending: "v",
+	notShown: "+", cutMark: "~",
 	bullet: "*", quote: "| ",
 	plots: []asciigraph.CharSet{
 		{

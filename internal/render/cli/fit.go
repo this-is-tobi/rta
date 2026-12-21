@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -45,6 +46,94 @@ type Plan struct {
 	Hidden []HiddenColumn
 	Bars   bool
 	Lead   int
+	// wrapped and join are what Fate needs of the options the plan was made
+	// under: whether a cell keeps its lines and so is never cut to one, and the
+	// mark the lines of a cell are joined with where it is not.
+	wrapped bool
+	join    string
+}
+
+// Fate is what a list did with one field of a row it drew.
+type Fate int
+
+const (
+	// FateWhole is a value drawn as the row has it, in a column the list drew.
+	FateWhole Fate = iota
+	// FateCut is a value the list cut to its column's width: the one line it
+	// draws a row on, with an ellipsis where something was left out.
+	FateCut
+	// FateHidden is a value whose column the list did not draw: given up for
+	// the width, or empty in every row.
+	FateHidden
+)
+
+// Fate is what the list drawn with p did with the cell of t at row and col, for
+// a reader that says so beside the cell when it shows the row whole.
+//
+// t is the table PlanFor handed back, cleaned and masked as the list measured
+// it: a masked cell is as wide as its mask, not as the secret behind it. A cell
+// is cut when it is wider than its column once its lines are joined, which is
+// how a row of one line draws it, and never when the list let it wrap
+// (Options.Wrap), nor when its column asks to be read whole (view.Column.Whole),
+// since a value there takes the lines it needs. With no width, and with
+// Options.Wide, the list draws every cell at its natural width, and none is cut.
+//
+// A plan that is records names no width to cut a value to, since a block lays
+// a value out by its own room, so none of its fields is cut. The list a host
+// draws beside a record is a grid.
+func (p Plan) Fate(t view.Table, row, col int) Fate {
+	at := slices.IndexFunc(p.Cols, func(c PlacedColumn) bool { return c.Index == col })
+	if at < 0 {
+		return FateHidden
+	}
+	if p.wrapped || p.Layout == LayoutRecords || col >= len(t.Columns) || t.Columns[col].Whole ||
+		row < 0 || row >= len(t.Rows) || col >= len(t.Rows[row]) {
+		return FateWhole
+	}
+	if lipgloss.Width(oneLine(t.Rows[row][col], p.join)) > p.Cols[at].Width {
+		return FateCut
+	}
+	return FateWhole
+}
+
+// PlanFor is the plan the list of the table under section is drawn with, and
+// that table, cleaned and masked as the plan measured it (Plan.Fate). False when
+// v holds no such table.
+//
+// The table is found the way a page marks one (prettySections): by the key of
+// its section as it is drawn, the first table under it, and none nested in
+// another page; or, for a view that is one table, under no key at all. The plan
+// is Fit's under the options narrowed for that section, which is what makes it
+// the list's own: a sort mark of the section widens its column's heading, and
+// the mark of another section does not.
+func PlanFor(v view.View, section string, o Options) (Plan, view.Table, bool) {
+	var t view.Table
+	switch v := v.(type) {
+	case view.Table:
+		if section != "" {
+			return Plan{}, view.Table{}, false
+		}
+		t = v
+	case view.Sections:
+		found := false
+		for _, item := range v.Items {
+			tbl, isTable := item.View.(view.Table)
+			key := view.Section{ID: textclean.Terminal(item.ID), Title: textclean.Terminal(item.Title)}.Key()
+			if isTable && key == section {
+				t, found = tbl, true
+				o = o.inSection(key, true)
+				break
+			}
+		}
+		if !found {
+			return Plan{}, view.Table{}, false
+		}
+	default:
+		return Plan{}, view.Table{}, false
+	}
+	st := stylesFor(o)
+	t, _ = view.Redact(sanitize(t)).(view.Table)
+	return fitCleaned(t, st, o.Sorted.at("")), t, true
 }
 
 const (
@@ -134,14 +223,20 @@ const (
 func Fit(t view.Table, o Options) Plan {
 	st := stylesFor(o)
 	t, _ = view.Redact(sanitize(t)).(view.Table)
+	return fitCleaned(t, st, o.Sorted.at(""))
+}
+
+// fitCleaned is Fit for a table already cleaned and redacted, which it evens
+// and puts on the lines a row is drawn on before it is measured.
+func fitCleaned(t view.Table, st styles, sorted SortMark) Plan {
 	t.Rows = rowsAsDrawn(t, st)
-	return fit(t, st, o.Sorted.at(""))
+	return fit(t, st, sorted)
 }
 
 // fit is Fit for a table already cleaned, redacted and evened, under the
 // styles of the render drawing it.
 func fit(t view.Table, st styles, sorted SortMark) Plan {
-	plan := Plan{Layout: LayoutGrid}
+	plan := Plan{Layout: LayoutGrid, wrapped: st.lines, join: st.glyphs.join}
 	if st.cursor {
 		plan.Lead = cursorLead
 	}

@@ -104,6 +104,28 @@ func (r RowMark) at(key string) RowMark {
 	return r
 }
 
+// inSection is the options the table of the section keyed key is drawn with on
+// a page. first says it is the first table of its key, the one a host walks and
+// sorts by it, and so the one whose marks (Sorted, Highlight) are its own: they
+// name no section then, as those of a table that is the whole view name none.
+// Any other table is drawn with no mark. The page's lines are not a section's
+// to fill (Height).
+func (o Options) inSection(key string, first bool) Options {
+	inner := o
+	inner.Sorted, inner.Highlight = SortMark{}, RowMark{}
+	inner.Height = 0
+	if !first {
+		return inner
+	}
+	if inner.Sorted = o.Sorted.at(key); inner.Sorted.Column != "" {
+		inner.Sorted.Section = ""
+	}
+	if inner.Highlight = o.Highlight.at(key); inner.Highlight.Row > 0 {
+		inner.Highlight.Section = ""
+	}
+	return inner
+}
+
 // Options configures rendering.
 type Options struct {
 	Format  Format
@@ -736,18 +758,12 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		// walks and sorts by that key. A second table under the same key was
 		// lit as well, a highlighted row and a sorted heading on a table
 		// nothing pointed at.
-		inner := opts
-		inner.Sorted, inner.Highlight = SortMark{}, RowMark{}
-		inner.Height = 0
-		if _, isTable := item.View.(view.Table); isTable && !marked[item.Key()] {
+		_, isTable := item.View.(view.Table)
+		first := isTable && !marked[item.Key()]
+		if first {
 			marked[item.Key()] = true
-			if inner.Sorted = opts.Sorted.at(item.Key()); inner.Sorted.Column != "" {
-				inner.Sorted.Section = ""
-			}
-			if inner.Highlight = opts.Highlight.at(item.Key()); inner.Highlight.Row > 0 {
-				inner.Highlight.Section = ""
-			}
 		}
+		inner := opts.inSection(item.Key(), first)
 		if err := renderPretty(w, item.View, inner, st.within(inner, item.Key())); err != nil {
 			return err
 		}
@@ -905,7 +921,13 @@ func hangsUnderKey(val string, keyCol, width int) bool {
 	if width < minWrap || !strings.Contains(val, "\n") {
 		return false
 	}
-	beside, under := max(minWrap, width-keyCol), width-len(hangIndent)
+	return hangsUnder(val, max(minWrap, width-keyCol), width-len(hangIndent))
+}
+
+// hangsUnder reports whether some line of val is wider than the beside cells a
+// value has beside its key, and every one of them fits in the under cells it has
+// on the lines under it.
+func hangsUnder(val string, beside, under int) bool {
 	broken := false
 	for _, line := range strings.Split(val, "\n") {
 		n := lipgloss.Width(line)
