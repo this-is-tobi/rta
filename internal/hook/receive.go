@@ -203,34 +203,41 @@ func withCallRule(c CLI) CLI {
 	return c
 }
 
-// answerCall is a rule's answer before the call e, kept in the record and the
-// session's state only once the verdict says it will be printed.
+// answerCall is the rules' answer before the call e, kept in the record and
+// the session's state only once the verdict says it will be printed.
 func answerCall(c CLI, dir string, e activity.Event, home string, until time.Time, v *verdict) {
 	_ = updateState(dir, e.CLI, e.Session, time.Until(until), func(s *State, found bool) error {
 		if !found {
 			rebuildState(s, dir, e.CLI, e.Session, home, e.At)
 		}
 		readRules(s)
-		a := decideRuleOfTwo(*s, JudgeCall(e.Kind, e.Subject, PlaceOf(e.Cwd, home), CallsRTA(e.Kind, e.Subject), false))
-		if a.Kind == "" {
+		place, rtas := PlaceOf(e.Cwd, home), CallsRTA(e.Kind, e.Subject)
+		a := decide(s, call{kind: e.Kind, subject: e.Subject, place: place, rtas: rtas,
+			reach: JudgeCall(e.Kind, e.Subject, place, rtas, false)})
+		if len(a.Says) == 0 {
 			return nil
 		}
-		if a.Kind == AnswerAsk && !c.Asks.CanAsk {
-			a.Kind = AnswerTell
+		if !c.Asks.CanAsk {
+			a = a.told()
 		}
 		a.ChecksOff = slices.Contains(c.ModesOff, e.Mode)
 		if !v.answer(c.Asks.Encode(a)) {
 			return errAbandoned
 		}
-		said := activity.Event{V: e.V, At: e.At, CLI: e.CLI, Via: e.Via, Session: e.Session, Event: a.Kind,
-			Tool: e.Tool, Kind: e.Kind, Subject: e.Subject, Call: e.Call, Cwd: e.Cwd, Agent: e.Agent,
-			Reason: a.Rule, Said: a.Said}
-		_ = activity.Append(dir, said)
-		if a.Kind == AnswerAsk {
-			if s.Asked == nil {
-				s.Asked = map[string]Leg{}
+		// One event per rule, so that the record says which rule said what.
+		for _, said := range a.Says {
+			_ = activity.Append(dir, activity.Event{V: e.V, At: e.At, CLI: e.CLI, Via: e.Via, Session: e.Session,
+				Event: said.Kind, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject, Call: e.Call, Cwd: e.Cwd,
+				Agent: e.Agent, Reason: said.Rule, Said: said.Text})
+			if said.once != "" {
+				s.give(said.once, e.At)
 			}
-			s.Asked[askKey(e.Call, e.Tool, e.Subject)] = Leg{Kind: e.Kind, Subject: e.Subject, At: e.At}
+			if said.Kind == AnswerAsk {
+				if s.Asked == nil {
+					s.Asked = map[string]Leg{}
+				}
+				s.Asked[askKey(e.Call, e.Tool, e.Subject)] = Leg{Kind: e.Kind, Subject: e.Subject, At: e.At}
+			}
 		}
 		return nil
 	})

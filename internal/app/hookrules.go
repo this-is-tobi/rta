@@ -286,14 +286,14 @@ func checkView(kind, subject string, reach hook.Reach, rule string, now time.Tim
 		row = append(row, view.Plain(label))
 		for _, c := range clis {
 			does := "nothing"
-			if a.Kind != "" {
+			if len(a.Says) > 0 {
 				does = c.RuleDoes(tried)
 			}
 			row = append(row, view.Plain(does))
 		}
 		answers.Add(row...)
-		if primed && a.Said != "" {
-			call.Pairs = append(call.Pairs, view.Pair{Key: "says", Value: a.Said})
+		if primed && len(a.Says) > 0 {
+			call.Pairs = append(call.Pairs, view.Pair{Key: "says", Value: a.Says[0].Text})
 		}
 	}
 	answers.Total = len(answers.Rows)

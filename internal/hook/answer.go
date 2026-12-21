@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -26,14 +27,79 @@ const (
 	AnswerTell = "tell"
 )
 
-// Answer is a rule's answer before a call; the zero Answer is no opinion.
+// Audience is who a rule's words before a call are for.
+type Audience uint8
+
+const (
+	// ToPerson is the person, in the message the CLI shows them.
+	ToPerson Audience = 1 << iota
+	// ToAgent is the agent, in the context the CLI hands it.
+	ToAgent
+	ToBoth = ToPerson | ToAgent
+)
+
+// Said is one rule's words before a call: the rule, AnswerAsk or AnswerTell,
+// the words, and who they are for.
+type Said struct {
+	Rule, Kind, Text string
+	To               Audience
+	// once is the mark (givenKey) of words a rule says once a session, kept
+	// only once the answer carrying them is printed: words the CLI never
+	// received are said again at the next call. "" for words said each time.
+	once string
+}
+
+// Answer is what the rules say before a call, in the order they decided it;
+// the zero Answer is no opinion.
 type Answer struct {
-	Rule, Kind, Said string
+	Says []Said
 	// ChecksOff is a call the CLI runs with its own checks off (CLI.ModesOff).
 	// Whether a CLI shows a hook's question in that mode is not documented
 	// anywhere, so an ask then tells as well: the person and the agent hear
 	// of it whichever way the CLI reads it.
 	ChecksOff bool
+}
+
+// Ask is the question in a, when a rule asks one.
+func (a Answer) Ask() (Said, bool) {
+	for _, s := range a.Says {
+		if s.Kind == AnswerAsk {
+			return s, true
+		}
+	}
+	return Said{}, false
+}
+
+// told is a for a CLI that cannot ask: its question told to the person and
+// the agent instead.
+func (a Answer) told() Answer {
+	says := slices.Clone(a.Says)
+	for i := range says {
+		if says[i].Kind == AnswerAsk {
+			says[i].Kind, says[i].To = AnswerTell, ToBoth
+		}
+	}
+	a.Says = says
+	return a
+}
+
+// channels are a's words for the person and for the agent, a line each, in
+// the order the rules said them. An ask is in neither — the prompt shows it —
+// unless the CLI runs with its checks off.
+func (a Answer) channels() (person, agent string) {
+	var p, g []string
+	for _, s := range a.Says {
+		if s.Kind == AnswerAsk && !a.ChecksOff {
+			continue
+		}
+		if s.To&ToPerson != 0 {
+			p = append(p, s.Text)
+		}
+		if s.To&ToAgent != 0 {
+			g = append(g, s.Text)
+		}
+	}
+	return strings.Join(p, "\n"), strings.Join(g, "\n")
 }
 
 // Asking is how a CLI's hooks answer before a call.
@@ -103,22 +169,42 @@ func (c CLI) RuleLine(rule string) string {
 	return ""
 }
 
-// decideRuleOfTwo is the rule of two's answer before a call that reached for
-// r: a send outward, after untrusted input since the last yes, with a secret
+// call is what the rules judge before a call: what it is, where it ran, what
+// it reached for (JudgeCall), and whether it is to rta's own server.
+type call struct {
+	kind, subject string
+	place         Place
+	reach         Reach
+	rtas          bool
+}
+
+// decide is every rule's answer before the call c in the session s, the
+// rule of two first: its question leads the answer, and the rules that tell
+// follow it.
+func decide(s *State, c call) Answer {
+	var a Answer
+	if said, ok := ruleOfTwo(s, c.reach); ok {
+		a.Says = append(a.Says, said)
+	}
+	return a
+}
+
+// ruleOfTwo is the rule of two's words before a call that reached for r: a
+// send outward, after untrusted input since the last yes, with a secret
 // touched before or carried in the send itself.
-func decideRuleOfTwo(s State, r Reach) Answer {
+func ruleOfTwo(s *State, r Reach) (Said, bool) {
 	rule := s.Rules.RuleOfTwo
 	if (rule != config.RuleAsk && rule != config.RuleTell) || r&Outbound == 0 || s.Untrusted == nil {
-		return Answer{}
+		return Said{}, false
 	}
 	if s.Secret == nil && r&Secret == 0 {
-		return Answer{}
+		return Said{}, false
 	}
 	kind := AnswerTell
 	if rule == config.RuleAsk {
 		kind = AnswerAsk
 	}
-	return Answer{Rule: config.RuleOfTwo, Kind: kind, Said: ruleOfTwoSaid(*s.Untrusted, s.Secret, time.Local)}
+	return Said{Rule: config.RuleOfTwo, Kind: kind, Text: ruleOfTwoSaid(*s.Untrusted, s.Secret, time.Local), To: ToBoth}, true
 }
 
 // TryRuleOfTwo is what the rule of two, set to rule, answers before a call
@@ -132,7 +218,7 @@ func TryRuleOfTwo(rule string, r Reach, primed bool, now time.Time) Answer {
 		s.Untrusted = &Leg{Kind: activity.KindWeb, Subject: "a page it read", At: now}
 		s.Secret = &Leg{Kind: activity.KindRead, Subject: "a secret it read", At: now}
 	}
-	return decideRuleOfTwo(s, r)
+	return decide(&s, call{reach: r})
 }
 
 // saidSubject is how many characters of a call's subject the answer quotes,
@@ -163,29 +249,26 @@ type claudeSpecific struct {
 	AdditionalContext        string `json:"additionalContext,omitempty"`
 }
 
-func claudeAnswer(a Answer) claudeSpecific {
-	out := claudeSpecific{HookEventName: "PreToolUse"}
-	if a.Kind == AnswerAsk {
-		out.PermissionDecision, out.PermissionDecisionReason = AnswerAsk, a.Said
-	}
-	if a.Kind == AnswerTell || a.ChecksOff {
-		out.AdditionalContext = a.Said
+// claudeAnswer is the hookSpecificOutput of a: its question as the
+// permission decision, and agent as the agent's context.
+func claudeAnswer(a Answer, agent string) claudeSpecific {
+	out := claudeSpecific{HookEventName: "PreToolUse", AdditionalContext: agent}
+	if ask, ok := a.Ask(); ok {
+		out.PermissionDecision, out.PermissionDecisionReason = AnswerAsk, ask.Text
 	}
 	return out
 }
 
 // encodeClaude is Claude Code's and Codex's reply: an ask is the permission
-// decision, whose reason the prompt shows; a tell is a systemMessage to the
-// person and additionalContext to the agent.
+// decision, whose reason the prompt shows; what the rules tell is a
+// systemMessage to the person and additionalContext to the agent, each rule's
+// words on a line of their own.
 func encodeClaude(a Answer) string {
-	out := struct {
+	person, agent := a.channels()
+	return jsonText(struct {
 		SystemMessage      string         `json:"systemMessage,omitempty"`
 		HookSpecificOutput claudeSpecific `json:"hookSpecificOutput"`
-	}{HookSpecificOutput: claudeAnswer(a)}
-	if a.Kind == AnswerTell || a.ChecksOff {
-		out.SystemMessage = a.Said
-	}
-	return jsonText(out)
+	}{person, claudeAnswer(a, agent)})
 }
 
 // encodeCopilot is Copilot CLI's reply. Its hooks reference documents the
@@ -193,26 +276,28 @@ func encodeClaude(a Answer) string {
 // whose payloads are Claude Code's; the decision is given both ways, the same
 // in each. A tell has nowhere to go before a call there: no reply.
 func encodeCopilot(a Answer) string {
-	if a.Kind != AnswerAsk {
+	ask, ok := a.Ask()
+	if !ok {
 		return ""
 	}
 	return jsonText(struct {
 		PermissionDecision       string         `json:"permissionDecision"`
 		PermissionDecisionReason string         `json:"permissionDecisionReason"`
 		HookSpecificOutput       claudeSpecific `json:"hookSpecificOutput"`
-	}{AnswerAsk, a.Said, claudeAnswer(Answer{Kind: AnswerAsk, Said: a.Said})})
+	}{AnswerAsk, ask.Text, claudeAnswer(Answer{Says: []Said{ask}}, "")})
 }
 
 // encodeAntigravity is Antigravity's reply: a decision and its reason, and the
 // empty object that is no opinion for a tell, which has nowhere to go there.
 func encodeAntigravity(a Answer) string {
-	if a.Kind != AnswerAsk {
+	ask, ok := a.Ask()
+	if !ok {
 		return "{}"
 	}
 	return jsonText(struct {
 		Decision string `json:"decision"`
 		Reason   string `json:"reason"`
-	}{AnswerAsk, a.Said})
+	}{AnswerAsk, ask.Text})
 }
 
 func jsonText(v any) string {

@@ -40,6 +40,10 @@ const (
 	// close it.
 	maxAsked = 64
 	askedFor = 24 * time.Hour
+	// maxGiven is how many once-a-session words a state remembers saying:
+	// more files and programs than a session touches. Past it the oldest
+	// is forgotten, and said again if it comes up again.
+	maxGiven = 256
 	// stateLease is how long a lock nobody renews holds the state. Its
 	// holder renews it while it lives, so this is only how long a hook the
 	// CLI killed while it held the lock keeps every later one waiting —
@@ -75,6 +79,39 @@ type State struct {
 	// Asked are the calls asked about whose result has not come back, by
 	// askKey.
 	Asked map[string]Leg `json:"asked,omitempty"`
+	// Given are the words a rule says once a session that this session was
+	// told, by givenKey, and when.
+	Given map[string]time.Time `json:"given,omitempty"`
+}
+
+// givenKey is the mark of a rule's words on what — a file, a program — in a
+// state: a digest, since what is a call's subject and may be long.
+func givenKey(rule, what string) string {
+	sum := sha256.Sum256([]byte(what))
+	return rule + ":" + hex.EncodeToString(sum[:8])
+}
+
+// wasGiven says whether the session was told rule's words on what.
+func (s *State) wasGiven(rule, what string) bool {
+	_, ok := s.Given[givenKey(rule, what)]
+	return ok
+}
+
+// give keeps the mark key as said at at, forgetting the oldest past maxGiven.
+func (s *State) give(key string, at time.Time) {
+	if s.Given == nil {
+		s.Given = map[string]time.Time{}
+	}
+	s.Given[key] = at
+	for len(s.Given) > maxGiven {
+		oldest := ""
+		for k, t := range s.Given {
+			if oldest == "" || t.Before(s.Given[oldest]) || (t.Equal(s.Given[oldest]) && k < oldest) {
+				oldest = k
+			}
+		}
+		delete(s.Given, oldest)
+	}
 }
 
 // askKey is how an ask is paired with the result of its call: the call's id,
