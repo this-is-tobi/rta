@@ -235,7 +235,7 @@ func helpBlocks(items []hintItem, keyW, avail int) [][]string {
 		}
 		block := helpLines(helpEntries(members, keyW, avail))
 		if g != groupNone {
-			block = append([]string{theme.Header.Render(g.String())}, block...)
+			block = append([]string{theme.PanelTitle.Render(g.String())}, block...)
 		}
 		blocks = append(blocks, block)
 	}

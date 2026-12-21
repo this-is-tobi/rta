@@ -4,10 +4,11 @@
 // recede and content pop — two distinct grays: Faint for chrome (borders,
 // fills) and Muted for secondary text. No other renderer defines colors.
 //
-// One counterweight to the identity: Label, for the name of a pane. It
-// exists because a panel title and the keys inside that panel were both
-// Primary, so a tile announced itself in exactly the colour of its own
-// contents and the eye had nothing to separate them by.
+// One counterweight to the identity: Label, for the name of a pane or of a
+// section of a page. It exists because a panel title and the keys inside that
+// panel were both Primary, so a tile announced itself in exactly the colour of
+// its own contents and the eye had nothing to separate them by. Those keys, the
+// labels of an answer, are Muted now, as a table's headings are.
 //
 // Colors are truecolor and degrade automatically: bubbletea v2 downsamples
 // TUI output to the terminal's profile, and the CLI wraps stdout/stderr in a
@@ -33,6 +34,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 
@@ -47,7 +49,10 @@ import (
 // it is named here and the color is built from it, once.
 const (
 	// primaryHex is the colour that says "you are here": the selection's border,
-	// the keys, the titles. So the palette is drawn around what it must never be
+	// the keys a person presses, rta's own name. Beside those it draws what has
+	// to stand out in an answer and grades nothing: a bar, a tree's root, a code
+	// span, a link and the heading a table is sorted by. A label is not among
+	// them (FieldName). So the palette is drawn around what it must never be
 	// taken for. The statuses are red, amber and green, and the clay orange this
 	// replaced sat in the middle of the first two. Every figure below is ΔE
 	// (CIEDE2000, where about 20 is the least that reads as another colour and not
@@ -89,7 +94,7 @@ const (
 	// 10. The accent marks a prompt and a cursor glyph, which sit beside text and
 	// are told by where they are, and not a state.
 	accentHex = "#108CFE" // azure — sparing highlights (filter matches)
-	mutedHex  = "#8B8B96" // secondary text
+	mutedHex  = "#8B8B96" // labels, table headings, secondary text
 	faintHex  = "#4A4A56" // structure: borders, chart fills
 	// labelHex is Label's colour, found by search and not by eye among the colours
 	// near the slate blue it replaces, for the most room on the tightest of
@@ -116,7 +121,7 @@ const (
 	// better than 5.2 for a protanope, so this is the corner and not the pick; a
 	// pane's name is bold and sits in the border, and muted text is the body, told
 	// by where it is.
-	labelHex   = "#5D8A9C" // steel teal — pane names
+	labelHex   = "#5D8A9C" // steel teal — names of panes and sections
 	goodHex    = "#229F6C"
 	warnHex    = "#BF7E00"
 	badHex     = "#FF4357"
@@ -151,6 +156,7 @@ var (
 // PanelTitle, because nothing would have forced the two to agree.
 var (
 	Key        lipgloss.Style
+	FieldName  lipgloss.Style
 	Header     lipgloss.Style
 	Border     lipgloss.Style
 	Subtle     lipgloss.Style
@@ -170,7 +176,13 @@ var (
 // disagree about what a style means.
 func rebuildStyles() {
 	Key = lipgloss.NewStyle().Foreground(Primary).Bold(true)
-	Header = lipgloss.NewStyle().Foreground(Primary).Bold(true)
+	// The names of facts recede and the facts stand out: a label and a heading
+	// say what is beside or under them, and are told by where they are, so they
+	// take the secondary colour and leave the primary to what a person acts on.
+	// A label is not bold either: bold on every line is the same flatness in
+	// another weight.
+	FieldName = lipgloss.NewStyle().Foreground(Muted)
+	Header = lipgloss.NewStyle().Foreground(Muted).Bold(true)
 	Border = lipgloss.NewStyle().Foreground(Faint)
 	Subtle = lipgloss.NewStyle().Foreground(Muted)
 	Faded = lipgloss.NewStyle().Foreground(Faint)
@@ -826,7 +838,7 @@ func ClassifyStatus(s string) StatusKind {
 		// what the configuration knows. They were drawn plainest, on a dashboard
 		// of green ones.
 		strings.HasPrefix(v, "did not answer") || strings.HasPrefix(v, "was never contacted") ||
-		strings.HasPrefix(v, "answered, and refused") || strings.HasPrefix(v, "answered, and did not accept") ||
+		strings.HasPrefix(v, answeredAndRefused) || strings.HasPrefix(v, answeredAndDidNotAccept) ||
 		// A store that is up and answers nothing until somebody opens it: Vault's
 		// seal state, the one thing its overview exists to report.
 		strings.HasPrefix(v, "sealed") ||
@@ -850,6 +862,44 @@ func ClassifyStatus(s string) StatusKind {
 	default:
 		return StatusNeutral
 	}
+}
+
+// The verdicts that hold a comma of their own, which ClassifyStatus reads as
+// phrases and SplitVerdict must not cut at it.
+const (
+	answeredAndRefused      = "answered, and refused"
+	answeredAndDidNotAccept = "answered, and did not accept"
+)
+
+var verdictPhrases = [...]string{answeredAndRefused, answeredAndDidNotAccept}
+
+// verdictEnds are what a status line writes after its verdict word.
+var verdictEnds = [...]string{" — ", " · ", ", ", ": ", " (", "\n"}
+
+// SplitVerdict cuts a graded value into the verdict it leads with and the rest
+// of what it says, at the first of verdictEnds, so that a renderer colours the
+// word that grades and leaves the figures and reasons after it to be read. A
+// value with none of them is all verdict. verdict+rest is s.
+//
+// The search begins after the blank a value opens with, which ClassifyStatus
+// trims to find the word, and after the whole of a phrase of verdictPhrases.
+//
+// The one place the cut is decided, for every renderer.
+func SplitVerdict(s string) (verdict, rest string) {
+	from := len(s) - len(strings.TrimLeftFunc(s, unicode.IsSpace))
+	for _, phrase := range verdictPhrases {
+		if len(s)-from >= len(phrase) && strings.EqualFold(s[from:from+len(phrase)], phrase) {
+			from += len(phrase)
+			break
+		}
+	}
+	end := len(s)
+	for _, sep := range verdictEnds {
+		if i := strings.Index(s[from:], sep); i >= 0 && from+i < end {
+			end = from + i
+		}
+	}
+	return s[:end], s[end:]
 }
 
 // initStageOf is v without the `Init:` kubectl puts in front of the word for a

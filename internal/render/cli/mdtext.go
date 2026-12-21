@@ -146,7 +146,7 @@ func headingLine(hashes, text string, st styles) string {
 	if !st.color {
 		return hashes + " " + drawInline(text, st)
 	}
-	return st.header.Render(drawInline(text, st))
+	return st.paneName().Render(drawInline(text, st))
 }
 
 // drawInline draws a line's inline forms. Code spans first and left as they

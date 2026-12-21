@@ -82,7 +82,7 @@ func TestATilesCellsAreDrawnAsTheSettingSays(t *testing.T) {
 			}}}
 			panel := renderTile(page, 60, 10, false, false)
 			for value, kind := range map[string]theme.StatusKind{
-				"did not answer — refused": theme.StatusBad, "could not be read — forbidden": theme.StatusWarn,
+				"did not answer": theme.StatusBad, "could not be read": theme.StatusWarn,
 				"ready": theme.StatusGood, "lab": theme.StatusNeutral,
 			} {
 				if got, want := themetest.ColourBefore(t, panel, value), themetest.Drawn(mode, kind); got != want {

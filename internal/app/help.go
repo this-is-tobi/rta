@@ -112,7 +112,7 @@ type helper struct {
 func newHelper(width int) *helper {
 	return &helper{
 		width:   width,
-		heading: lipgloss.NewStyle().Foreground(theme.Primary).Bold(true),
+		heading: theme.PanelTitle,
 		name:    lipgloss.NewStyle().Bold(true),
 		muted:   lipgloss.NewStyle().Foreground(theme.Muted),
 	}

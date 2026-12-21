@@ -798,7 +798,7 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 				rule = " " + strings.Repeat(st.glyphs.rule, pad)
 			}
 		}
-		if _, err := fmt.Fprintln(w, st.header.Render(title)+st.faint.Render(rule)); err != nil {
+		if _, err := fmt.Fprintln(w, st.paneName().Render(title)+st.faint.Render(rule)); err != nil {
 			return err
 		}
 		if item.View == nil {
@@ -874,24 +874,25 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 	trendAt, sparks := trendsOf(kv, width+2, st, trends)
 	for i, p := range kv.Pairs {
 		val := p.Value
-		if st.color && theme.ClassifyStatus(val) != theme.StatusNeutral {
-			val = theme.StatusStyle(val).Render(val)
+		if st.color && gradedBesideItsName(val) {
+			verdict, _ := theme.SplitVerdict(val)
+			val = st.paintVerdict(verdict, val, theme.StatusStyle(val))
 		}
 		if hangsUnderKey(val, width+2, st.width) {
 			hung := hangIndent + strings.ReplaceAll(val, "\n", "\n"+hangIndent)
-			if _, err := fmt.Fprintf(w, "%s\n%s\n", st.key.Render(p.Key), hung); err != nil {
+			if _, err := fmt.Fprintf(w, "%s\n%s\n", st.fieldName().Render(p.Key), hung); err != nil {
 				return err
 			}
 			continue
 		}
 		if hasNoRoomBesideKey(val, width+2, st.width) {
 			hung := hangIndent + strings.ReplaceAll(wrap(val, st.width-len(hangIndent), ""), "\n", "\n"+hangIndent)
-			if _, err := fmt.Fprintf(w, "%s\n%s\n", st.key.Render(p.Key), hung); err != nil {
+			if _, err := fmt.Fprintf(w, "%s\n%s\n", st.fieldName().Render(p.Key), hung); err != nil {
 				return err
 			}
 			continue
 		}
-		key := st.key.Render(pad(p.Key, width))
+		key := st.fieldName().Render(pad(p.Key, width))
 		if spark, ok := sparks[i]; ok {
 			// One line that fits with its trend after it, so nothing to wrap:
 			// trendsOf measured it.
@@ -904,6 +905,16 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 		}
 	}
 	return nil
+}
+
+// gradedBesideItsName is whether a value drawn beside its name, on a page's
+// line or in a record's field, takes a colour for its grade. A muted word does
+// not: the name is muted, and grey beside grey reads as two names. A table's
+// cell keeps its grey (cellStyle), where a finished row must not be louder than
+// its neighbours.
+func gradedBesideItsName(val string) bool {
+	k := theme.ClassifyStatus(val)
+	return k != theme.StatusNeutral && k != theme.StatusMuted
 }
 
 // hasNoRoomBesideKey reports whether val is prose that has to wrap and has
@@ -1639,8 +1650,12 @@ type styles struct {
 	// lines says a cell keeps its own line breaks rather than having them
 	// joined on its row's line (rowsAsDrawn): Options.Wrap short of Wide, at
 	// any width, a pipe's too.
-	lines     bool
-	glyphs    glyphs
+	lines  bool
+	glyphs glyphs
+	// key is the primary colour, for what stands out in a body: a bar, a tree's
+	// root, a code span, a link and the heading a table is sorted by. header is
+	// any other heading. The names of a fact and of a section are not held here
+	// (fieldName, paneName).
 	key       lipgloss.Style
 	header    lipgloss.Style
 	muted     lipgloss.Style
@@ -1670,6 +1685,27 @@ func newStyles(noColor bool) styles {
 		errBadge:  theme.ErrBadge,
 		hintBadge: theme.HintBadge,
 	}
+}
+
+// fieldName is the style of a fact's name, a label of a page or of a record,
+// and paneName of the name of a section, a record or a markdown heading; none
+// without colour.
+//
+// Asked for and not held in styles, which every cell of a grid copies on its
+// way to being drawn: each style it holds is paid for by every table, whether
+// or not the table draws one.
+func (st *styles) fieldName() lipgloss.Style {
+	if !st.color {
+		return theme.Plain
+	}
+	return theme.FieldName
+}
+
+func (st *styles) paneName() lipgloss.Style {
+	if !st.color {
+		return theme.Plain
+	}
+	return theme.PanelTitle
 }
 
 // series is the colour a chart's i-th series is drawn in, and none without

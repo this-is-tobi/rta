@@ -104,12 +104,14 @@ func TestSwitchingEnvironmentRepaintsTheScreenAndSwitchingOffPutsItBack(t *testi
 	// A result on screen holds text rendered when it landed.
 	c := plugin.Capability{ID: "demo.hello"}
 	m.current, m.mode = c, modeResult
-	shown := view.KeyValue{Pairs: []view.Pair{{Key: "used", Value: "4.2 GB"}}}
+	// A tree's root is drawn in the primary in a result's body, where a label is
+	// muted and follows nothing a profile states.
+	shown := view.Tree{Roots: []view.Node{{Label: "used"}}}
 	m.result = resultMsg{cap: c, view: shown, raw: shown}
 	m = m.fitToWindow()
 	m.renderResult()
 	if got := fgBefore(t, m.viewport.View(), "used"); got != sgrOf(builtin("primary")) {
-		t.Fatalf("a key on the result is %s before the switch, want the built-in primary", got)
+		t.Fatalf("the root on the result is %s before the switch, want the built-in primary", got)
 	}
 
 	switchOn(t, &m, "staging")
@@ -122,7 +124,7 @@ func TestSwitchingEnvironmentRepaintsTheScreenAndSwitchingOffPutsItBack(t *testi
 	// The text rendered before the switch was drawn again, not left in the
 	// colours of where it came from.
 	if got := fgBefore(t, m.viewport.View(), "used"); got != "38;2;221;51;51" {
-		t.Errorf("a key on the result is %s after the switch, want staging's primary", got)
+		t.Errorf("the root on the result is %s after the switch, want staging's primary", got)
 	}
 	// And what is drawn each time, the footer's keys, follows by itself.
 	if got := fgBefore(t, m.View().Content, "esc"); got != "38;2;221;51;51" {
@@ -141,7 +143,7 @@ func TestSwitchingEnvironmentRepaintsTheScreenAndSwitchingOffPutsItBack(t *testi
 		t.Errorf("the spinner is %s after switching off", got)
 	}
 	if got := fgBefore(t, m.viewport.View(), "used"); got != sgrOf(builtin("primary")) {
-		t.Errorf("a key on the result is %s after switching off, want the built-in primary", got)
+		t.Errorf("the root on the result is %s after switching off, want the built-in primary", got)
 	}
 }
 
