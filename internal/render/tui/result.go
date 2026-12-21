@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -77,41 +78,57 @@ type resultMsg struct {
 type drawnRows struct {
 	opts  cli.Options
 	plain []string
-	at    map[cli.RowMark]int
+	at    map[cli.RowMark]lineSpan
 }
+
+// lineSpan is a run of lines of a drawing, first to last.
+type lineSpan struct{ first, last int }
 
 // lineOf is the first line of raw's drawing under opts that the mark in opts
 // changes, and false where it changes none; marked is that drawing where the
 // caller has it, and "" to draw it here.
 func (d *drawnRows) lineOf(raw view.View, opts cli.Options, marked string) (int, bool) {
+	span, ok := d.spanOf(raw, opts, marked)
+	return span.first, ok
+}
+
+// spanOf is lineOf's line and the last of the lines after it that the mark
+// changes too: the whole of a row in a grid, whose every line the mark bands,
+// and the name of a record, whose name alone it marks.
+func (d *drawnRows) spanOf(raw view.View, opts cli.Options, marked string) (lineSpan, bool) {
 	plain := opts
 	plain.Highlight = cli.RowMark{}
 	if d.plain == nil || d.opts != plain {
 		var buf bytes.Buffer
 		if cli.Render(&buf, raw, plain) != nil {
-			return 0, false
+			return lineSpan{}, false
 		}
-		*d = drawnRows{opts: plain, plain: strings.Split(buf.String(), "\n"), at: map[cli.RowMark]int{}}
+		*d = drawnRows{opts: plain, plain: strings.Split(buf.String(), "\n"), at: map[cli.RowMark]lineSpan{}}
 	}
-	line, seen := d.at[opts.Highlight]
+	span, seen := d.at[opts.Highlight]
 	if !seen {
 		if marked == "" {
 			var buf bytes.Buffer
 			if cli.Render(&buf, raw, opts) != nil {
-				return 0, false
+				return lineSpan{}, false
 			}
 			marked = buf.String()
 		}
-		line = -1
+		span = lineSpan{-1, -1}
 		for i, drawn := range strings.Split(marked, "\n") {
-			if i >= len(d.plain) || drawn != d.plain[i] {
-				line = i
-				break
+			changed := i >= len(d.plain) || drawn != d.plain[i]
+			if span.first < 0 && changed {
+				span = lineSpan{i, i}
+			} else if span.first >= 0 {
+				if !changed {
+					break
+				}
+				span.last = i
 			}
 		}
-		d.at[opts.Highlight] = line
+		d.at[opts.Highlight] = span
 	}
-	return line, line >= 0
+	return span, span.first >= 0
 }
 
 // cleaned is r as it arrives on screen: view cleaned once, for everything the
@@ -157,15 +174,134 @@ func (m *Model) renderResult() {
 		content = meta + "\n\n" + content
 	}
 	m.viewport.SetContent(content)
-	if m.interactive() {
-		// Keep the selected row in view.
-		line, top, h := m.rowLineDrawn(opts, buf.String()), m.viewport.YOffset(), m.viewport.Height()
-		if line < top {
-			m.viewport.SetYOffset(line)
-		} else if line >= top+h-1 {
-			m.viewport.SetYOffset(line - h + 2)
+	lines := strings.Split(content, "\n")
+	m.heads = nil
+	for _, g := range cli.Grids(lines, opts.ASCII) {
+		m.heads = append(m.heads, pinned{at: g.Top, body: g.Body, end: g.Bottom - 1})
+	}
+	if !m.interactive() {
+		return
+	}
+	// Keep the selected row in view: the whole of it where it fits, and its
+	// first line, below the headings pinned over it, always. A record is its
+	// name and every field under it, and the pane stopped as soon as the name
+	// reached its last line, which showed the record above with the selected
+	// one's fields under the fold.
+	row := m.rowSpanDrawn(opts, buf.String())
+	cover := 0
+	for _, p := range m.heads {
+		if p.body <= row.first && row.first <= p.end {
+			cover = p.body - p.at
 		}
 	}
+	if cover == 0 && row.first < len(lines) {
+		end := recordEnd(lines, row.last)
+		m.heads = append(m.heads, pinned{at: row.first, body: row.last + 1, end: end, record: true})
+		row.last = end
+	}
+	top, h := m.viewport.YOffset(), m.viewport.Height()
+	_, covered := m.pinnedAt(top)
+	if row.first < top+covered {
+		m.viewport.SetYOffset(row.first - cover)
+	} else if row.last >= top+h-1 {
+		m.viewport.SetYOffset(min(row.last-h+2, row.first-cover))
+	}
+}
+
+// pinned is a run of an answer's lines that the pane draws over its top while
+// what it heads is scrolled under it: the lines from at up to body are the
+// heading, and body to end, end counted, are what it heads. A grid's headings
+// head its rows; the selected record's name heads its fields (record).
+//
+// **Drawn over the pane, not beside it.** A pane that set the headings above a
+// shorter pane would move every line of the answer by their height whenever
+// they came and went, and the pane's height is what its pager turns it by
+// (turnPane), what a step keeps the cursor in view by, and what the bar is
+// measured against (fitResult). Over the pane, the lines they cover are the
+// ones scrolled under them, and turnPane and pageStep count only the lines
+// under them as the room a page has.
+type pinned struct {
+	at, body, end int
+	record        bool
+}
+
+// pinnedAt is the heading the pane draws over its first lines when it is
+// scrolled to top, and how many lines it covers, 0 for none: the heading of
+// what the pane's top is in, once its own first line is above the pane and
+// while a line of what it heads is still under it.
+func (m Model) pinnedAt(top int) (pinned, int) {
+	for _, p := range m.heads {
+		if k := p.body - p.at; p.at < top && top+k <= p.end {
+			return p, k
+		}
+	}
+	return pinned{}, 0
+}
+
+// recordEnd is the last line of the record whose name ends on line from: the
+// line before the blank one that parts it from the next record, or the
+// answer's last.
+func recordEnd(lines []string, from int) int {
+	for i := from + 1; i < len(lines); i++ {
+		if strings.TrimSpace(ansi.Strip(lines[i])) == "" {
+			return i - 1
+		}
+	}
+	return len(lines) - 1
+}
+
+// paneView is the pane as it is drawn: the answer from where it is scrolled
+// to, with the heading of what is scrolled under its top drawn over its first
+// lines (pinned). The heading is the pane's own drawing of those lines, so it
+// is padded and styled as it is where the answer holds it.
+func (m Model) paneView() string {
+	body := m.viewport.View()
+	p, k := m.pinnedAt(m.viewport.YOffset())
+	if k == 0 {
+		return body
+	}
+	head := m.viewport
+	head.SetYOffset(p.at)
+	heading := strings.SplitN(head.View(), "\n", k+1)
+	lines := strings.Split(body, "\n")
+	copy(lines[:min(k, len(lines))], heading[:min(k, len(heading))])
+	return strings.Join(lines, "\n")
+}
+
+// turnPane turns the pane for a pager key on an answer with a heading the pane
+// keeps over its top, and says false for any other key or answer, which the
+// pane turns by its own bindings as it always has.
+//
+// By the lines under the heading and not by the pane's height. The pane turns
+// a page by its height, and a page turned under a heading three lines tall put
+// the three lines after the last one on screen under the heading, where nobody
+// saw them: a row in every page of a long list. So a page down opens on the
+// line after the last one shown, below the heading, and a page up ends on the
+// line before the first.
+func (m Model) turnPane(msg tea.KeyPressMsg) (Model, bool) {
+	if len(m.heads) == 0 {
+		return m, false
+	}
+	keys, top, h := m.viewport.KeyMap, m.viewport.YOffset(), m.viewport.Height()
+	_, covered := m.pinnedAt(top)
+	half := max((h-covered)/2, 1)
+	showing := func(line int) int {
+		_, k := m.pinnedAt(line)
+		return line - k
+	}
+	switch {
+	case key.Matches(msg, keys.PageDown):
+		m.viewport.SetYOffset(showing(top + h))
+	case key.Matches(msg, keys.PageUp):
+		m.viewport.SetYOffset(top + covered - h)
+	case key.Matches(msg, keys.HalfPageDown):
+		m.viewport.SetYOffset(showing(top + covered + half))
+	case key.Matches(msg, keys.HalfPageUp):
+		m.viewport.SetYOffset(top - half)
+	default:
+		return m, false
+	}
+	return m, true
 }
 
 // resultOptions is how the pane draws the current result.
@@ -217,11 +353,27 @@ func (m Model) rowLineDrawn(opts cli.Options, marked string) int {
 	return line
 }
 
+// rowSpanDrawn is the lines of the answer the cursor's row is drawn on, as
+// rowLineDrawn finds its first: the whole of a row of a grid, and the name of a
+// record.
+func (m Model) rowSpanDrawn(opts cli.Options, marked string) lineSpan {
+	if m.result.drawn != nil {
+		if span, ok := m.result.drawn.spanOf(m.result.raw, opts, marked); ok {
+			return lineSpan{span.first + 2, span.last + 2}
+		}
+	}
+	line := m.rowLineDrawn(opts, marked)
+	return lineSpan{line, line}
+}
+
 // rowShown says whether the cursor's row is on the pane, by the rule the render
-// keeps it there by.
+// keeps it there by: below the headings pinned over the pane's top. A record
+// whose name is pinned there is not: a page key turns the pane back up to the
+// name before it walks to another record.
 func (m Model) rowShown() bool {
 	line, top := m.rowLine(m.resultOptions()), m.viewport.YOffset()
-	return line >= top && line < top+m.viewport.Height()-1
+	_, covered := m.pinnedAt(top)
+	return line >= top+covered && line < top+m.viewport.Height()-1
 }
 
 // linesAbove is how many lines a page draws above its section at: the
@@ -1304,7 +1456,8 @@ func (m Model) toEnd(last bool) Model {
 // one of them. The pane's own bindings say which keys those are, so a list
 // answers to exactly the keys a long answer pages on.
 func (m Model) pageStep(msg tea.KeyPressMsg) (int, bool) {
-	keys, page := m.viewport.KeyMap, max(m.viewport.Height(), 1)
+	_, covered := m.pinnedAt(m.viewport.YOffset())
+	keys, page := m.viewport.KeyMap, max(m.viewport.Height()-covered, 1)
 	switch {
 	case key.Matches(msg, keys.PageDown):
 		return page, true
@@ -1437,7 +1590,7 @@ func (m Model) resultView() string {
 	}
 
 	footer := m.footerFor(modeResult)
-	return panel(head, m.viewport.View(), m.width, m.height-lipgloss.Height(footer), false) + "\n" + footer
+	return panel(head, m.paneView(), m.width, m.height-lipgloss.Height(footer), false) + "\n" + footer
 }
 
 // capTitle renders a capability identity for a panel top border, with the

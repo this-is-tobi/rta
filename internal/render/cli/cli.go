@@ -1243,6 +1243,70 @@ func drawnWhole(rendered string, width int, b lipgloss.Border) bool {
 	return true
 }
 
+// Grid is where a grid sits in a pretty drawing, in lines of the drawing: its
+// top border, the first line of its body under the rule beneath its headings,
+// and its bottom border. Ruled says a rule parts its rows, which a grid draws
+// when a cell holds a line break.
+type Grid struct {
+	Top, Body, Bottom int
+	Ruled             bool
+}
+
+// Grids finds every grid a pretty drawing holds, by the border it is drawn
+// with (ascii is Options.ASCII), styled or not.
+//
+// For a host that scrolls a drawing and keeps a grid's headings on screen
+// while its rows go under them, as a TUI pane does. Read from the drawing
+// rather than reported by the render, because the host already holds the
+// drawing, and a render counting its own lines would have to count them
+// through every shape a table can sit in, pages of pages included. A run of
+// lines is a grid only when it is one whole: a top border, headings, the rule
+// under them, rows and a bottom border, each line opening and closing on the
+// border's own corners and edges — no line of a tree or of a record does.
+func Grids(lines []string, ascii bool) []Grid {
+	b := glyphsFor(ascii).border
+	plain := make([]string, len(lines))
+	for i, line := range lines {
+		plain[i] = strings.TrimRight(ansi.Strip(line), " ")
+	}
+	edged := func(i int, left, right string) bool {
+		return i < len(plain) && len(plain[i]) > len(left) &&
+			strings.HasPrefix(plain[i], left) && strings.HasSuffix(plain[i], right)
+	}
+	var grids []Grid
+	for i := 0; i < len(plain); i++ {
+		if !edged(i, b.TopLeft, b.TopRight) {
+			continue
+		}
+		j := i + 1
+		for edged(j, b.Left, b.Right) {
+			j++
+		}
+		if j == i+1 || !edged(j, b.MiddleLeft, b.MiddleRight) {
+			continue
+		}
+		g := Grid{Top: i, Body: j + 1, Bottom: -1}
+		// In ASCII a bottom border is drawn as a rule is, so the bottom is the
+		// one no row follows.
+		for j = g.Body; j < len(plain) && g.Bottom < 0; j++ {
+			switch {
+			case edged(j, b.BottomLeft, b.BottomRight) && !edged(j+1, b.Left, b.Right):
+				g.Bottom = j
+			case edged(j, b.MiddleLeft, b.MiddleRight):
+				g.Ruled = true
+			case !edged(j, b.Left, b.Right):
+				j = len(plain)
+			}
+		}
+		if g.Bottom < 0 {
+			continue
+		}
+		grids = append(grids, g)
+		i = g.Bottom
+	}
+	return grids
+}
+
 // tableFooter writes what is said under a table in either layout: how much of
 // the whole the rows are, where the listing continues, and what it could not
 // read.
