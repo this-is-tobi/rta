@@ -27,6 +27,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -65,7 +66,7 @@ func touchedBy(s activity.Session, part rtaPart, p hook.Place) touched {
 		if e.Event != activity.EventCall {
 			continue
 		}
-		if e.Answer == activity.EventAsk {
+		if e.Asked() {
 			m.asked++
 		}
 		r := reachOf(i, e, part, p)
@@ -206,15 +207,16 @@ func ruleOfTwo(s activity.Session, m touched, rows map[int]agentlog.Brief) *view
 	return &view.Section{ID: "rule", Title: "Rule of two", View: kv}
 }
 
-// asksOf are the calls of s a rule answered before they ran, by their index
-// in its timeline: those it asked the person about, and those it told of.
+// asksOf are the calls of s the rule of two answered before they ran, by
+// their index in its timeline: those it asked the person about, and those it
+// told of.
 func asksOf(s activity.Session) (asked, told []int) {
 	for i, e := range s.Timeline {
 		switch {
 		case e.Event != activity.EventCall:
-		case e.Answer == activity.EventAsk:
+		case e.Asked():
 			asked = append(asked, i)
-		case e.Answer == activity.EventTell:
+		case e.Told(config.RuleOfTwo):
 			told = append(told, i)
 		}
 	}

@@ -680,7 +680,7 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			if r := per[i]; r != 0 {
 				reach = append(reach, r.String())
 			}
-			if e.Event == activity.EventCall && e.Answer == activity.EventTell {
+			if e.Event == activity.EventCall && len(e.ToldBy()) > 0 {
 				reach = append(reach, "told")
 			}
 			row = append(row, view.Plain(strings.Join(reach, " · ")))
@@ -707,7 +707,7 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 // where it failed, else the ask, which the renderer draws amber. Any other
 // call keeps outcome, graded as its own text is.
 func askedOutcome(e activity.Entry, outcome string) (text, graded string) {
-	if e.Answer != activity.EventAsk {
+	if !e.Asked() {
 		return outcome, ""
 	}
 	if e.Outcome == "" {
