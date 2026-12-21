@@ -91,6 +91,7 @@ func TestHostParamsNameAnAbsoluteBinaryAndDataDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("RTA_DATA_DIR", "data")
+	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	p, err := HostParams(false)
 	if err != nil {
 		t.Fatal(err)
@@ -101,5 +102,26 @@ func TestHostParamsNameAnAbsoluteBinaryAndDataDirectory(t *testing.T) {
 	}
 	if !filepath.IsAbs(p.Binary) || p.PromptTitles {
 		t.Errorf("params = %+v, want an absolute binary and no prompt titles", p)
+	}
+}
+
+// The hooks carry the rules when the person's own config turns one on, and
+// only then.
+func TestHostParamsCarryTheRuleFromTheConfig(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("RTA_CONFIG", cfg)
+	for text, want := range map[string]bool{
+		"": false, "hooks:\n  rules:\n    rule_of_two: ask\n": true,
+		"hooks:\n  rules:\n    rule_of_two: tell\n": true, "hooks:\n  rules:\n    rule_of_two: off\n": false,
+		"hooks: [not, a, block\n": false,
+	} {
+		if err := os.WriteFile(cfg, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := HostParams(true)
+		if err != nil || p.Rules() != want {
+			t.Errorf("config %q: rules %v (%q), %v; want %v", text, p.Rules(), p.RuleOfTwo, err, want)
+		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -166,6 +167,41 @@ func TestHookInstallSaysWhichCopilotCLIReadsTheFile(t *testing.T) {
 		if !strings.Contains(out, "Copilot CLI 1.0.115 or later") {
 			t.Errorf("%s does not say which Copilot CLI reads the hooks file:\n%s", name, out)
 		}
+	}
+}
+
+// The plan is where a person decides, so with the rule of two on it says what
+// the rule does in each CLI, what that CLI makes of an ask nobody is there to
+// answer, and that the hooks now make a call wait; off, it is the plan it was.
+func TestHookInstallPlanSaysWhatTheRuleOfTwoDoes(t *testing.T) {
+	hookMachine(t, "claude")
+	claude, _ := hook.Find("claude")
+	off, _, err := hookRun(t, "hook", "install", "--dry-run", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(off, "rule of two") || !strings.Contains(off, claude.Install.Never) {
+		t.Errorf("with the rule off, the plan is not the one it was:\n%s", off)
+	}
+
+	if err := os.WriteFile(os.Getenv("RTA_CONFIG"), []byte("hooks:\n  rules:\n    rule_of_two: ask\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	on, _, err := hookRun(t, "hook", "install", "--dry-run", "--no-color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"rule of two", "asks you in its own prompt", "claude -p", claude.Install.NeverRules, claude.Install.Waits} {
+		if !strings.Contains(on, want) {
+			t.Errorf("with the rule on, the plan does not say %q:\n%s", want, on)
+		}
+	}
+	if strings.Contains(on, claude.Install.Never) {
+		t.Errorf("with the rule on, the plan still promises %q:\n%s", claude.Install.Never, on)
+	}
+	shown, _, err := hookRun(t, "hook", "install", "claude", "--show")
+	if err != nil || !strings.Contains(shown, " --rules") {
+		t.Errorf("with the rule on, the hooks do not carry --rules (%v):\n%s", err, shown)
 	}
 }
 

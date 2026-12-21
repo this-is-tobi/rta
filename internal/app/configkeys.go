@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -37,6 +38,9 @@ type configKey struct {
 	// included (theme.Resolve), is ignored from a file nobody named, so a write
 	// there would change nothing.
 	Honoured bool
+	// afterChange is what a write that changed the key leaves to do, for a
+	// key whose change reaches past the next command; "" when nothing.
+	afterChange func(before, after any) string
 
 	parse func(values []string) (any, *view.Error)
 	read  func(config.Config) (any, bool)
@@ -305,6 +309,13 @@ func hooksMaxMBKey() configKey {
 	}
 }
 
+// ruleWord is a setting the key read as the hooks read it: a word they cannot
+// read is off to them, and so is a file that says nothing.
+func ruleWord(v any) string {
+	s, _ := v.(string)
+	return config.Hooks{Rules: config.HookRules{RuleOfTwo: s}}.RuleOfTwo()
+}
+
 // hooksRuleOfTwoKey is `hooks.rules.rule_of_two`: what the AI CLIs' hooks do
 // before a call that would send outward after the session took in untrusted
 // input and touched a secret (config.HookRules).
@@ -324,6 +335,19 @@ func hooksRuleOfTwoKey() configKey {
 					WithHint("write it as `rta config set " + name + " " + example + "`")
 			}
 			return rule, nil
+		},
+		// Hooks written without a rule never read the file, and hooks written
+		// with one make each call wait for them; between tell and ask, the
+		// hooks read the setting again at their next call.
+		afterChange: func(before, after any) string {
+			was, now := hook.RulesOn(ruleWord(before)), hook.RulesOn(ruleWord(after))
+			switch {
+			case now && !was:
+				return "the AI CLIs' hooks answer before a call once `rta hook install` rewrites them; until then they only record"
+			case was && !now:
+				return "the hooks stop answering at their next call; `rta hook install` rewrites them so that no call waits for them"
+			}
+			return ""
 		},
 		read:  func(c config.Config) (any, bool) { return c.Hooks.Rules.RuleOfTwo, c.Hooks.Rules.RuleOfTwo != "" },
 		write: func(c *config.Config, v any) { c.Hooks.Rules.RuleOfTwo = v.(string) },
