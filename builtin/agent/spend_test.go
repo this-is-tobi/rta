@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,9 +52,22 @@ func claudeSpent(t *testing.T, home string, at time.Time, id, model string, in, 
 func claudeReplyIn(t *testing.T, home, session string, at time.Time, id, model string, u map[string]any) {
 	t.Helper()
 	appendJSONL(t, filepath.Join(home, ".claude", "projects", "-work-app", session+".jsonl"), map[string]any{
-		"type": "assistant", "sessionId": session, "cwd": "/work/app", "timestamp": stamp(at), "requestId": "req_" + id,
+		"type": "assistant", "sessionId": session, "cwd": projectIn(t, home, "app"), "timestamp": stamp(at), "requestId": "req_" + id,
 		"message": map[string]any{"id": "msg_" + id, "model": model, "content": []any{}, "usage": u},
 	})
+}
+
+// projectIn makes a repository named name under home and answers its path,
+// for a transcript's cwd: a project's root is found by looking for .git up
+// from the cwd, and a cwd outside the test's own directory would be looked
+// for on the machine running the test.
+func projectIn(t *testing.T, home, name string) string {
+	t.Helper()
+	dir := filepath.Join(home, "work", name)
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // copilotSpent writes one Copilot CLI call, on its plan or on an own key.
@@ -241,6 +255,31 @@ func TestByDayDrawsALinePerCLI(t *testing.T) {
 	}
 }
 
+// By day draws what the Spend total adds up and nothing more: a model the
+// table shows "—" for, because some of its calls have no price, is left out
+// of the lines as it is out of "at least $X", or the chart would sum above
+// the total beside it.
+func TestByDayLeavesOutWhatTheTotalLeavesOut(t *testing.T) {
+	one := 1.0
+	prices := usage.NewPrices(map[string]config.Price{"mirai/code": {Input: &one}})
+	now := time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
+	own := usage.Key{CLI: "copilot", Model: "mirai/code", Provider: usage.ProviderOwnKey}
+	rows := []usage.Row{
+		{Hour: now.Add(-48 * time.Hour), Key: own, Counts: usage.Counts{Calls: 1, Input: 1_000_000}},
+		{Hour: now.Add(-24 * time.Hour), Key: own, Counts: usage.Counts{Calls: 1, Input: 1_000_000, Output: 500}},
+		{Hour: now.Add(-24 * time.Hour), Key: usage.Key{CLI: "claude", Model: "claude-opus-5-5"}, Counts: usage.Counts{Calls: 1, Input: 1_000_000}},
+	}
+	section, ok := byDaySection(spendFigures{prices: prices}, rows, now.Add(-72*time.Hour), false, now, time.UTC)
+	if !ok {
+		t.Fatal("no chart")
+	}
+	for _, s := range section.View.(view.Chart).Series {
+		if s.Name == cliLabel("copilot") {
+			t.Errorf("a model whose cost the total leaves out has a line: %v", s.Points)
+		}
+	}
+}
+
 func TestCopilotCreditsResetOnTheFirstInUTC(t *testing.T) {
 	credit := func(at time.Time, credits float64) usage.Row {
 		return usage.Row{Hour: at.Truncate(time.Hour), Key: usage.Key{CLI: "copilot", Provider: usage.ProviderPlan},
@@ -285,6 +324,71 @@ func TestCreditsHeadroomIsTheAccountsUnderAProjectFilter(t *testing.T) {
 	plansTable := usagePageSections(t, map[string]any{"project": "rta"})["plans"].(view.Table)
 	if used := rowWith(t, plansTable, "Window", "credits")["Used"]; used != "80%" {
 		t.Errorf("credits used %q under --project rta, want the account's 80%%", used)
+	}
+}
+
+// A tally that read fine and could not be saved says so, not that it was
+// counted again: the fix for a full disk is not the fix for a damaged file.
+func TestATallyThatCouldNotBeSavedSaysSo(t *testing.T) {
+	now := time.Now()
+	fig := spendFigures{tally: usage.New(), prices: usage.NewPrices(nil)}
+	var said []string
+	for _, s := range spendPage(fig, errors.New("no space left on device"), nil, now.Add(-time.Hour), "", false, now) {
+		if tbl, ok := s.View.(view.Table); ok {
+			for _, w := range tbl.Warnings {
+				said = append(said, w.Message)
+			}
+		}
+	}
+	all := strings.Join(said, "\n")
+	if !strings.Contains(all, "could not be saved") || strings.Contains(all, "counted again") {
+		t.Errorf("warnings %q, want the save named and no recount", all)
+	}
+}
+
+// A history file this account may not read is not counted, and nothing else
+// would say so: its calls are simply missing from Spend.
+func TestTheUsagePageSaysWhatInTheHistoryCouldNotBeRead(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{
+		{1, "1 file or directory of the CLIs' history could not be read: what it holds is not counted"},
+		{3, "3 files or directories of the CLIs' history could not be read: what they hold is not counted"},
+	} {
+		fig := spendFigures{tally: usage.New(), prices: usage.NewPrices(nil), progress: usage.Progress{Unreadable: tc.n}}
+		var said []view.Error
+		for _, s := range spendPage(fig, nil, nil, now.Add(-time.Hour), "", false, now) {
+			if tbl, ok := s.View.(view.Table); ok {
+				said = append(said, tbl.Warnings...)
+			}
+		}
+		if !slices.ContainsFunc(said, func(w view.Error) bool {
+			return w.Code == codeUsageHistory && w.Advisory && w.Message == tc.want
+		}) {
+			t.Errorf("%d unreadable: warnings %+v, want an advisory %q", tc.n, said, tc.want)
+		}
+	}
+}
+
+// The tally that could not be read is kept aside rather than written over, and
+// the page says where, since what only it held can be got out of it by hand.
+func TestAnUnreadableTallySaysWhereItWasKept(t *testing.T) {
+	now := time.Now()
+	fig := spendFigures{tally: usage.New(), prices: usage.NewPrices(nil)}
+	err := fmt.Errorf("usage.json: %w", usage.ErrUnreadable)
+	var said []string
+	for _, s := range spendPage(fig, err, nil, now.Add(-time.Hour), "", false, now) {
+		if tbl, ok := s.View.(view.Table); ok {
+			for _, w := range tbl.Warnings {
+				said = append(said, w.Message)
+			}
+		}
+	}
+	all := strings.Join(said, "\n")
+	if !strings.Contains(all, "counted again") || !strings.Contains(all, "kept as usage.json.unreadable") {
+		t.Errorf("warnings %q, want the recount and where the unreadable one was kept", all)
 	}
 }
 
