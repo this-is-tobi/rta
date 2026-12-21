@@ -213,9 +213,11 @@ func recordsLine(env hook.Env, p hook.Params) string {
 }
 
 // planView is what an install would do, CLI by CLI: what it writes, what it
-// records, what it never does, and how to undo it.
+// records, what each rule that is on does there, what it never does, and how
+// to undo it.
 func planView(env hook.Env, plans []hookPlan, installed, notHere []hook.CLI, p hook.Params) view.Sections {
 	var page view.Sections
+	place := herePlace(env)
 	for _, h := range plans {
 		var kv view.KeyValue
 		if every(h.states, hook.StateAbsent) {
@@ -253,9 +255,21 @@ func planView(env hook.Env, plans []hookPlan, installed, notHere []hook.CLI, p h
 		// is the same however they got there, and is what they decide on.
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "records", Value: recordsLine(env, p)})
 		never := h.cli.Install.Never
-		if rule := h.cli.RuleLine(p.Rules.RuleOfTwo); rule != "" {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: "rule of two", Value: rule},
-				view.Pair{Key: "waits", Value: h.cli.Install.Waits})
+		ruled := false
+		for _, rule := range config.HookRuleNames() {
+			value := p.Rules.Get(rule)
+			line := h.cli.RuleLine(rule, value)
+			if line == "" {
+				continue
+			}
+			if unserved(env, place, h.cli, rule, value) {
+				line += " — once `rta mcp install " + h.cli.Name + "` adds rta's MCP server there"
+			}
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: config.HookRuleLabel(rule), Value: line})
+			ruled = true
+		}
+		if ruled {
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: "waits", Value: h.cli.Install.Waits})
 			never = h.cli.Install.NeverRules
 		}
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "never", Value: never})

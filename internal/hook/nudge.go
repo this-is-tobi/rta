@@ -178,6 +178,28 @@ func servedBy(servers [][]string) *Served {
 
 func (s *Served) offers(area string) bool { return s.Every || slices.Contains(s.Areas, area) }
 
+// sessionDirs are the directories a CLI's registrations for a session in p
+// are read for: Claude Code keys a directory's by where the session started,
+// which is the project's root as often as where the call runs.
+func (p Place) sessionDirs() []string {
+	dirs := []string{p.Cwd}
+	if p.Project != "" && p.Project != p.Cwd {
+		dirs = append(dirs, p.Project)
+	}
+	return dirs
+}
+
+// ServesRTA reports whether c starts rta's MCP server, for any area, in a
+// session in place: where it does not, the nudge has no tool to name, and
+// `rta hook rules` says what adds it.
+func (c CLI) ServesRTA(env Env, place Place) bool {
+	if c.Servers == nil {
+		return false
+	}
+	s := servedBy(c.Servers(env, place.sessionDirs()))
+	return s.Every || len(s.Areas) > 0
+}
+
 // serves reports whether the rta servers the session's CLI starts offer
 // area's tools. They are read from the CLI's configuration the first time a
 // nudge asks and kept for the session: a CLI starts its servers when a

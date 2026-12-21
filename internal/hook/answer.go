@@ -132,12 +132,21 @@ const (
 	DoesNothing = "off"
 )
 
-// RuleDoes is what rule, a rule's setting, does in c.
-func (c CLI) RuleDoes(rule string) string {
+// DoesUnheard is the nudge in a CLI that shows the agent nothing a hook says
+// before a call. The table it is a cell of names the CLI in its column, and
+// the cell is short enough to keep the table a grid on a 100-column screen.
+const DoesUnheard = "nothing: the agent cannot hear it"
+
+// RuleDoes is what rule, set to value, does in c. The nudge is said to the
+// agent alone, and is not kept for rta's views where the agent cannot hear
+// it: it is the one rule that does nothing at all in such a CLI.
+func (c CLI) RuleDoes(rule, value string) string {
 	switch {
-	case c.Asks == nil || (rule != config.RuleAsk && rule != config.RuleTell):
+	case c.Asks == nil || (value != config.RuleAsk && value != config.RuleTell):
 		return DoesNothing
-	case rule == config.RuleAsk && c.Asks.CanAsk:
+	case rule == config.RuleNudge && !c.Asks.CanTell:
+		return DoesUnheard
+	case rule == config.RuleOfTwo && value == config.RuleAsk && c.Asks.CanAsk:
 		return DoesAsk
 	case c.Asks.CanTell:
 		return DoesTell
@@ -145,11 +154,36 @@ func (c CLI) RuleDoes(rule string) string {
 	return DoesNote
 }
 
-// RuleLine is the install plan's sentence on what the rule of two, set to
-// rule, does in c; "" when nothing.
-func (c CLI) RuleLine(rule string) string {
+// tellLines are the install plan's words on a rule that tells: what it tells
+// and to whom where the CLI shows it, and what rta's views keep where it does
+// not. The nudge has no second: it is not kept where it cannot be heard.
+var tellLines = map[string]struct{ tells, marks string }{
+	config.RuleSecret: {"tells you before a call that touches a secret, once a session for each",
+		"marks a call that touches a secret in rta's views"},
+	config.RuleDestructive: {"tells you before a shell command that destroys what it cannot give back",
+		"marks a command that destroys what it cannot give back in rta's views"},
+	config.RuleRTACommands: {"tells you and the agent before an rta command that decides what agents may do, " +
+		"which is yours to run", "marks an rta command that decides what agents may do in rta's views"},
+	config.RuleNudge: {"tells the agent which of rta's tools do what a program it runs does, once a session " +
+		"for each program", ""},
+}
+
+// RuleLine is the install plan's sentence on what rule, set to value, does in
+// c; "" when nothing.
+func (c CLI) RuleLine(rule, value string) string {
+	does := c.RuleDoes(rule, value)
+	if rule != config.RuleOfTwo {
+		line := tellLines[rule]
+		switch {
+		case does == DoesTell:
+			return line.tells
+		case does == DoesNote && line.marks != "":
+			return line.marks + "; " + c.Label + " shows nothing a hook says before a call"
+		}
+		return ""
+	}
 	const send = "before a send that would complete the rule of two"
-	switch c.RuleDoes(rule) {
+	switch does {
 	case DoesAsk:
 		line := "asks you in its own prompt " + send
 		if c.Asks.Unattended != "" {
@@ -158,7 +192,7 @@ func (c CLI) RuleLine(rule string) string {
 		return line
 	case DoesTell:
 		line := "tells you and the agent " + send
-		if rule == config.RuleAsk {
+		if value == config.RuleAsk {
 			line += "; " + c.Label + " cannot ask a hook's question yet"
 		}
 		return line
@@ -216,18 +250,22 @@ func ruleOfTwo(s *State, r Reach) (Said, bool) {
 	return Said{Rule: config.RuleOfTwo, Kind: kind, Text: ruleOfTwoSaid(*s.Untrusted, s.Secret, time.Local), To: ToBoth}, true
 }
 
-// TryRuleOfTwo is what the rule of two, set to rule, answers before a call
-// that reaches r: in a session that took in untrusted input and touched a
-// secret since the person last let a send through (primed), or in one that
-// did neither. The legs it names are stand-ins, said as such, for a person
-// trying a call: the hooks answer with the calls the session made.
-func TryRuleOfTwo(rule string, r Reach, primed bool, now time.Time) Answer {
-	s := State{Rules: config.HookRules{RuleOfTwo: rule}}
+// TryRules is what rules answer in c before a call of kind to subject, made
+// in place, as the hooks would answer it at the session's first call: in a
+// session that took in untrusted input and touched a secret since the person
+// last let a send through (primed), or in one that did neither. The legs it
+// names are stand-ins, said as such, for a person trying a call: the hooks
+// answer with the calls the session made. The nudge reads c's servers and
+// the plugins here, as the hook does.
+func TryRules(c CLI, rules config.HookRules, kind, subject string, place Place, primed bool, now time.Time) Answer {
+	s := State{Rules: rules}
 	if primed {
 		s.Untrusted = &Leg{Kind: activity.KindWeb, Subject: "a page it read", At: now}
 		s.Secret = &Leg{Kind: activity.KindRead, Subject: "a secret it read", At: now}
 	}
-	return decide(&s, call{reach: r})
+	rtas := CallsRTA(kind, subject)
+	return decide(&s, call{kind: kind, subject: subject, place: place, rtas: rtas,
+		reach: JudgeCall(kind, subject, place, rtas, false), offers: offered(c, &s, place)})
 }
 
 // saidSubject is how many characters of a call's subject the answer quotes,

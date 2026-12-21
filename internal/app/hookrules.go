@@ -20,25 +20,25 @@ import (
 // itself lives in internal/hook, which the hooks run: this file only says it,
 // so that what the table and the check say is what a hook would answer.
 
-// hookRules are the rules the hooks answer with, by the name the config, the
-// command line and the record give each.
-var hookRules = []string{config.RuleOfTwo}
-
 func newHookRulesCommand(opts *globalOpts) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rules",
 		Short: "Say what each rule does in each AI CLI: ask you, tell you, or nothing",
-		Long: "A rule is an answer rta's hooks give before a call, in the CLI's own prompt. The one " +
-			"rule is rule_of_two: before a call that would send outward after the session took in " +
-			"untrusted input and touched a secret, rta asks you (ask) or tells you and the agent " +
-			"(tell); off, the hooks only record. A yes holds until the session takes in untrusted " +
-			"input again. rta never refuses a call itself: where nobody can answer — a print-mode " +
-			"or autopilot run — the CLI refuses it, so a machine that runs agents unattended on " +
-			"purpose sets tell.\n\n" +
-			"The table says, CLI by CLI, what the rule does there: asks, tells, tells in rta's views " +
-			"only (a CLI that shows nothing a hook says), or why it does nothing yet. " +
-			"`rta hook rules set` sets a rule and rewrites rta's own hooks to carry it; " +
-			"`rta hook rules check` tries a call against it.",
+		Long: "A rule is an answer rta's hooks give before a call, in the CLI's own prompt; off, the " +
+			"hooks only record. rule_of_two, before a call that would send outward after the session " +
+			"took in untrusted input and touched a secret, asks you (ask) or tells you and the agent " +
+			"(tell), and a yes holds until the session takes in untrusted input again. The others " +
+			"only tell: secret, you, before a call that touches a secret, once a session for each; " +
+			"destructive, you, before a shell command that destroys what it cannot give back; " +
+			"rta_commands, you and the agent, before an rta command that decides what agents may " +
+			"do, which is yours to run; nudge, the agent, once a session for each program, which " +
+			"of rta's tools do what a program it runs does. rta never refuses a call itself: where " +
+			"nobody can answer — a print-mode or autopilot run — the CLI refuses an ask, so a " +
+			"machine that runs agents unattended on purpose sets rule_of_two to tell.\n\n" +
+			"The table says, rule by rule and CLI by CLI, what each does there: asks, tells, tells " +
+			"in rta's views only (a CLI that shows nothing a hook says), or why it does nothing " +
+			"yet. `rta hook rules set` sets a rule and rewrites rta's own hooks to carry it; " +
+			"`rta hook rules check` tries a call against them.",
 		Args:        cobra.NoArgs,
 		Annotations: readOnly(),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,15 +55,19 @@ func newHookRulesCommand(opts *globalOpts) *cobra.Command {
 			if err != nil {
 				return view.AsError(err, "core.hook.status")
 			}
+			place := herePlace(env)
 			t := view.Table{Columns: []view.Column{{Name: "Rule"}, {Name: "Answer"}}}
 			for _, h := range conds {
 				t.Columns = append(t.Columns, view.Column{Name: h.CLI.Label})
 			}
-			row := []view.Cell{view.Plain(config.RuleOfTwo), view.Plain(p.Rules.RuleOfTwo)}
-			for _, h := range conds {
-				row = append(row, view.Plain(ruleCell(h, p.Rules.RuleOfTwo)))
+			for _, rule := range config.HookRuleNames() {
+				value := p.Rules.Get(rule)
+				row := []view.Cell{view.Plain(rule), view.Plain(value)}
+				for _, h := range conds {
+					row = append(row, view.Plain(ruleCell(env, place, h, rule, value)))
+				}
+				t.Add(row...)
 			}
-			t.Add(row...)
 			t.Total = len(t.Rows)
 			return renderView(cmd, opts, t)
 		},
@@ -72,9 +76,32 @@ func newHookRulesCommand(opts *globalOpts) *cobra.Command {
 	return cmd
 }
 
-// ruleCell is what rule does in the CLI whose hooks h are: what the rule
-// does there once its hooks carry it, else why it does nothing yet.
-func ruleCell(h hook.Condition, rule string) string {
+// herePlace is where a session started in the working directory would be,
+// for what the nudge reads of a CLI's registrations.
+func herePlace(env hook.Env) hook.Place {
+	cwd, _ := os.Getwd()
+	return hook.PlaceOf(cwd, env.Home)
+}
+
+// unserved reports whether rule, set to value, is the nudge where the agent
+// would hear it and c does not start rta's MCP server for a session in
+// place: there it has no tool to name.
+func unserved(env hook.Env, place hook.Place, c hook.CLI, rule, value string) bool {
+	return rule == config.RuleNudge && c.RuleDoes(rule, value) == hook.DoesTell && !c.ServesRTA(env, place)
+}
+
+// ruleDoes is what rule, set to value, does in c for a session in place.
+func ruleDoes(env hook.Env, place hook.Place, c hook.CLI, rule, value string) string {
+	if unserved(env, place, c, rule, value) {
+		return "needs rta mcp install " + c.Name
+	}
+	return c.RuleDoes(rule, value)
+}
+
+// ruleCell is what rule, set to value, does in the CLI whose hooks h are:
+// what the rule does there once its hooks carry it, else why it does nothing
+// yet.
+func ruleCell(env hook.Env, place hook.Place, h hook.Condition, rule, value string) string {
 	switch h.Health() {
 	case hook.NotHere:
 		return "not on this machine"
@@ -87,16 +114,16 @@ func ruleCell(h hook.Condition, rule string) string {
 	case hook.Elsewhere:
 		return "records elsewhere — rta hook status"
 	}
-	return h.CLI.RuleDoes(rule)
+	return ruleDoes(env, place, h.CLI, rule, value)
 }
 
 // knownRule refuses a rule rta does not have.
 func knownRule(name string) *view.Error {
-	if slices.Contains(hookRules, name) {
+	if slices.Contains(config.HookRuleNames(), name) {
 		return nil
 	}
 	return &view.Error{Code: CodeUsage, Message: "rta has no rule " + strings.TrimSpace(name),
-		Hint: "its rules are " + format.And(hookRules)}
+		Hint: "its rules are " + format.And(config.HookRuleNames())}
 }
 
 func newHookRulesSetCommand(opts *globalOpts) *cobra.Command {
@@ -104,19 +131,19 @@ func newHookRulesSetCommand(opts *globalOpts) *cobra.Command {
 		Use:   "set <rule> <off|tell|ask>",
 		Short: "Set a rule, and rewrite rta's own hooks to carry it",
 		Long: "Writes the rule into the config file as `rta config set hooks.rules.<rule>` does, and " +
-			"rewrites the hooks rta wrote into each AI CLI where the rule is all that changed: " +
-			"turning a rule on makes the hooks before a call and on its result wait for rta's " +
-			"answer, and turning every rule off makes them background hooks again. Between tell " +
-			"and ask nothing is rewritten: the hooks read the setting at their next call. A hooks " +
-			"file of yours is never written; the answer says what to change in it. --dry-run " +
-			"says what it would do.",
+			"rewrites the hooks rta wrote into each AI CLI where the rules are all that changed: " +
+			"turning the first rule on makes the hooks before a call and on its result wait for " +
+			"rta's answer, and turning the last one off makes them background hooks again. " +
+			"Otherwise nothing is rewritten: the hooks read the rules at their next call. Only " +
+			"rule_of_two asks; the others are off or tell. A hooks file of yours is never written; " +
+			"the answer says what to change in it. --dry-run says what it would do.",
 		Args: cobra.ExactArgs(2),
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
 			switch len(args) {
 			case 0:
-				return hookRules, cobra.ShellCompDirectiveNoFileComp
+				return config.HookRuleNames(), cobra.ShellCompDirectiveNoFileComp
 			case 1:
-				return []string{config.RuleOff, config.RuleTell, config.RuleAsk}, cobra.ShellCompDirectiveNoFileComp
+				return config.RuleAnswers(args[0]), cobra.ShellCompDirectiveNoFileComp
 			}
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
@@ -145,10 +172,11 @@ func newHookRulesSetCommand(opts *globalOpts) *cobra.Command {
 				return verr
 			}
 			now := w.now.Hooks.Rules.Resolved()
+			place := herePlace(env)
 			answer := view.KeyValue{Pairs: w.receipt}
 			var failed *view.Error
 			for _, h := range conds {
-				pairs, ferr := carryRule(env, h, was, now, &rec, opts.dryRun)
+				pairs, ferr := carryRule(env, place, h, args[0], was, now, &rec, opts.dryRun)
 				answer.Pairs = append(answer.Pairs, pairs...)
 				if ferr != nil {
 					failed = ferr
@@ -171,9 +199,9 @@ func newHookRulesSetCommand(opts *globalOpts) *cobra.Command {
 
 // carryRule makes the hooks h, read under was, carry the rules now, and says
 // what came of it: the files rewritten where the rules turned on or off,
-// what the rule now does, and when it takes. Hooks that are not what this rta
-// writes are left as they are, and the line says where to look.
-func carryRule(env hook.Env, h hook.Condition, was hook.Params, now config.HookRules, rec *hook.Record, dryRun bool) ([]view.Pair, *view.Error) {
+// what rule, the one set, now does, and when it takes. Hooks that are not
+// what this rta writes are left as they are, and the line says where to look.
+func carryRule(env hook.Env, place hook.Place, h hook.Condition, rule string, was hook.Params, now config.HookRules, rec *hook.Record, dryRun bool) ([]view.Pair, *view.Error) {
 	c := h.CLI
 	switch h.Health() {
 	case hook.NotHere, hook.NotInstalled:
@@ -182,7 +210,7 @@ func carryRule(env hook.Env, h hook.Condition, was hook.Params, now config.HookR
 		return []view.Pair{{Key: c.Label, Value: h.Health().String() + " — `rta hook status` says what fixes it; " +
 			"until then the rule does nothing there"}}, nil
 	}
-	does := c.RuleDoes(now.RuleOfTwo)
+	does := ruleDoes(env, place, c, rule, now.Get(rule))
 	if now.AnyOn() == was.Answering() {
 		return []view.Pair{{Key: c.Label, Value: does + " — its hooks read the rule at their next call"}}, nil
 	}
@@ -213,19 +241,18 @@ func newHookRulesCheckCommand(opts *globalOpts) *cobra.Command {
 		Short: "Try a call against the rules: what each would answer before it, CLI by CLI",
 		Long: "Judges one call as the hooks would before it ran — a command line after --, a tool " +
 			"of an MCP server, a web page, a file read — from the directory you run it in, and says " +
-			"what the rules answer in a session that took in untrusted input and touched a secret " +
-			"since you last let a send through, and in a fresh one, in each AI CLI. With a rule off " +
-			"it says what ask would answer. Nothing runs, and nothing is recorded.",
+			"what each rule answers before it in each AI CLI, a rule a row: the rule of two in a " +
+			"session that took in untrusted input and touched a secret since you last let a send " +
+			"through, and in a fresh one; then each rule that tells, at a session's first such " +
+			"call, with its words. A rule that is off is tried as it would answer on, and the page " +
+			"says so. Nothing runs, and nothing is recorded.",
 		Annotations: readOnly(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind, subject, verr := checkedCall(args, mcp, web, read)
 			if verr != nil {
 				return verr
 			}
-			cwd, _ := os.Getwd()
-			home, _ := os.UserHomeDir()
-			reach := hook.JudgeCall(kind, subject, hook.PlaceOf(cwd, home), hook.CallsRTA(kind, subject), false)
-			return renderView(cmd, opts, checkView(kind, subject, reach, hook.RulesIn(config.Load).RuleOfTwo, time.Now()))
+			return renderView(cmd, opts, checkView(kind, subject, herePlace(hook.HostEnv()), hook.RulesIn(config.Load), time.Now()))
 		},
 	}
 	cmd.Flags().StringVar(&mcp, "mcp", "", "a tool of an MCP server, as server/tool")
@@ -256,49 +283,90 @@ func checkedCall(args []string, mcp, web, read string) (kind, subject string, ve
 	return kind, subject, nil
 }
 
-// checkView is a check's page: the call and what it reaches, then what the
-// rule answers before it in each CLI, primed and fresh.
-func checkView(kind, subject string, reach hook.Reach, rule string, now time.Time) view.Sections {
-	tried := rule
+// The check's rows for the rule of two: it asks of a send by what the session
+// did before it, so the check tries it in both sessions.
+const (
+	checkPrimed = "rule of two, after untrusted input and a secret"
+	checkFresh  = "rule of two, in a fresh session"
+)
+
+// checkView is a check's page: the call and what it reaches, then what each
+// rule answers before it in each CLI — the rule of two primed and fresh, then
+// each rule that tells, where it does in any CLI — and each rule's words. A
+// rule that is off is tried at its last answer, ask for the rule of two and
+// tell for the others, and a note says so: a person tries a call before
+// turning a rule on as often as after. The rules that tell answer alike in
+// both sessions, and are read from the fresh one.
+func checkView(kind, subject string, place hook.Place, rules config.HookRules, now time.Time) view.Sections {
 	call := view.KeyValue{Pairs: []view.Pair{{Key: "call", Value: kind + " · " + subject}}}
-	reaches := "nothing the rule counts"
-	if reach != 0 {
-		reaches = reach.String()
+	reaches := "nothing the rules count"
+	if r := hook.JudgeCall(kind, subject, place, hook.CallsRTA(kind, subject), false); r != 0 {
+		reaches = r.String()
 	}
 	call.Pairs = append(call.Pairs, view.Pair{Key: "reaches", Value: reaches})
-	if rule == config.RuleOff {
-		tried = config.RuleAsk
-		call.Pairs = append(call.Pairs, view.Pair{Key: "note", Value: "hooks.rules.rule_of_two is off: this is what " +
-			"ask would answer — `rta hook rules set rule_of_two ask` turns it on"})
+	tried := rules
+	for _, name := range config.HookRuleNames() {
+		if rules.Get(name) == config.RuleOff {
+			answers := config.RuleAnswers(name)
+			tried.Set(name, answers[len(answers)-1])
+		}
 	}
-	answers := view.Table{Columns: []view.Column{{Name: "Session"}}}
 	clis := installableCLIs()
+	rows := []string{checkPrimed, checkFresh}
+	ruleOf := map[string]string{checkPrimed: config.RuleOfTwo, checkFresh: config.RuleOfTwo}
+	fired := map[string][]bool{checkPrimed: make([]bool, len(clis)), checkFresh: make([]bool, len(clis))}
+	var said []hook.Said
+	for i, c := range clis {
+		for _, primed := range []bool{true, false} {
+			for _, s := range hook.TryRules(c, tried, kind, subject, place, primed, now).Says {
+				row := config.HookRuleLabel(s.Rule)
+				switch {
+				case s.Rule == config.RuleOfTwo && primed:
+					row = checkPrimed
+				case s.Rule == config.RuleOfTwo:
+					row = checkFresh
+				case primed:
+					continue
+				}
+				if fired[row] == nil {
+					rows, ruleOf[row], fired[row] = append(rows, row), s.Rule, make([]bool, len(clis))
+				}
+				if !slices.ContainsFunc(said, func(d hook.Said) bool { return d.Rule == s.Rule }) {
+					said = append(said, s)
+				}
+				fired[row][i] = true
+			}
+		}
+	}
+	for _, row := range rows {
+		rule := ruleOf[row]
+		if value := tried.Get(rule); rules.Get(rule) == config.RuleOff && row != checkFresh {
+			call.Pairs = append(call.Pairs, view.Pair{Key: "note", Value: "hooks.rules." + rule + " is off: this is " +
+				"what " + value + " would answer — `rta hook rules set " + rule + " " + value + "` turns it on"})
+		}
+	}
+	for _, s := range said {
+		call.Pairs = append(call.Pairs, view.Pair{Key: "says", Value: s.Text})
+	}
+	answers := view.Table{Columns: []view.Column{{Name: "Rule"}}}
 	for _, c := range clis {
 		answers.Columns = append(answers.Columns, view.Column{Name: c.Label})
 	}
-	for _, primed := range []bool{true, false} {
-		label := "in a fresh session"
-		if primed {
-			label = "after untrusted input and a secret"
-		}
-		a := hook.TryRuleOfTwo(tried, reach, primed, now)
-		row := make([]view.Cell, 0, 1+len(clis))
-		row = append(row, view.Plain(label))
-		for _, c := range clis {
+	for _, row := range rows {
+		cells := make([]view.Cell, 0, 1+len(clis))
+		cells = append(cells, view.Plain(row))
+		for i, c := range clis {
 			does := "nothing"
-			if len(a.Says) > 0 {
-				does = c.RuleDoes(tried)
+			if fired[row][i] {
+				does = c.RuleDoes(ruleOf[row], tried.Get(ruleOf[row]))
 			}
-			row = append(row, view.Plain(does))
+			cells = append(cells, view.Plain(does))
 		}
-		answers.Add(row...)
-		if primed && len(a.Says) > 0 {
-			call.Pairs = append(call.Pairs, view.Pair{Key: "says", Value: a.Says[0].Text})
-		}
+		answers.Add(cells...)
 	}
 	answers.Total = len(answers.Rows)
 	return view.Sections{Items: []view.Section{
 		{ID: "call", Title: "The call", View: call},
-		{ID: "answers", Title: "What the rule answers", View: answers},
+		{ID: "answers", Title: "What the rules answer", View: answers},
 	}}
 }
