@@ -109,11 +109,13 @@ func (r RowMark) at(key string) RowMark {
 // sorts by it, and so the one whose marks (Sorted, Highlight) are its own: they
 // name no section then, as those of a table that is the whole view name none.
 // Any other table is drawn with no mark. The page's lines are not a section's
-// to fill (Height).
+// to fill (Height). The columns chosen are narrowed to the key the same way
+// (ColumnChoice.inSection).
 func (o Options) inSection(key string, first bool) Options {
 	inner := o
 	inner.Sorted, inner.Highlight = SortMark{}, RowMark{}
 	inner.Height = 0
+	inner.Columns = o.Columns.inSection(key, first)
 	if !first {
 		return inner
 	}
@@ -208,6 +210,12 @@ type Options struct {
 	// written. What follows the rows, the count and the warnings, is past the cut
 	// with them, as it is for a reader who stopped there.
 	MaxRows int
+	// Columns narrows tables to the columns a person chose, in the order they
+	// chose them (ColumnChoice): the CLI's --columns and the TUI's C. nil draws
+	// every table as it came.
+	//
+	// A pointer for Trends' reason: Options stays comparable.
+	Columns *ColumnChoice
 	// Height, when > 0, is how many lines the host shows an answer in at
 	// once, and a line chart is drawn to fill them, the legend and the
 	// warnings under it included. The chart had eight rows of scale whatever
@@ -301,6 +309,12 @@ func renderData(w io.Writer, v view.View, opts Options) error {
 	// json is the one byte-exact channel; see sanitize.
 	if opts.Format != JSON {
 		v = sanitize(v)
+	}
+	// Narrowed once it is masked, so that what is narrowed is the mask
+	// (ColumnChoice): each format masks again on its way out, which changes
+	// nothing in a view already masked.
+	if opts.Columns != nil {
+		v = opts.Columns.Project(view.Redact(v))
 	}
 	// Records are the two formats a script reads a table in, and no other
 	// consumer of the encoding is given them: csv flattens the same map for a
@@ -631,6 +645,7 @@ func stylesFor(opts Options) styles {
 	st.hint = opts.HiddenHint
 	st.tile = opts.Tile
 	st.maxRows = opts.MaxRows
+	st.columns = opts.Columns
 	st.lines = opts.Wrap && !opts.Wide
 	st.wrap = st.lines && opts.Width > 0
 	return st
@@ -1003,7 +1018,9 @@ func prettyTable(w io.Writer, t view.Table, st styles, highlight int, sorted Sor
 	return tableFooter(w, t, st, plan.Hidden)
 }
 
-// drawRecords draws t as records, the columns plan leaves off left out of them.
+// drawRecords draws t as records, of the columns plan places in the order it
+// places them: the columns it leaves off left out, and the ones a person chose
+// in the order they chose them (ColumnChoice).
 //
 // A grid needs room to be a grid, and below that room it is the wrong shape for
 // the same data. Five columns in sixty cells gave each one ten, so an audit
@@ -1011,17 +1028,11 @@ func prettyTable(w io.Writer, t view.Table, st styles, highlight int, sorted Sor
 // every value present, none of them legible. Records use the whole width for
 // one field at a time, which is what a narrow terminal has to give.
 func drawRecords(w io.Writer, t view.Table, plan Plan, st styles, highlight int, sorted SortMark) error {
-	drawn := map[int]bool{}
-	for _, c := range plan.Cols {
-		drawn[c.Index] = true
+	placed := make([]int, len(plan.Cols))
+	for n, c := range plan.Cols {
+		placed[n] = c.Index
 	}
-	dropped := map[int]bool{}
-	for i := range t.Columns {
-		if !drawn[i] {
-			dropped[i] = true
-		}
-	}
-	t = withoutColumns(t, dropped)
+	t = pick(t, placed)
 	headers := make([]string, len(t.Columns))
 	rs := recordStyle{highlight: highlight, status: map[int]bool{}, usage: map[int]bool{}}
 	for i, c := range t.Columns {
@@ -1030,49 +1041,6 @@ func drawRecords(w io.Writer, t view.Table, plan Plan, st styles, highlight int,
 		rs.usage[i] = c.Kind == view.KindUsage
 	}
 	return prettyRecords(w, t, headers, t.Rows, st, rs)
-}
-
-// withoutColumns is t without the columns dropped names, its rows and their
-// values cut to match.
-func withoutColumns(t view.Table, dropped map[int]bool) view.Table {
-	if len(dropped) == 0 {
-		return t
-	}
-	keep := func(cells []string) []string {
-		out := make([]string, 0, len(t.Columns)-len(dropped))
-		for i := range t.Columns {
-			if dropped[i] {
-				continue
-			}
-			if i < len(cells) {
-				out = append(out, cells[i])
-			} else {
-				out = append(out, "")
-			}
-		}
-		return out
-	}
-	cols := make([]view.Column, 0, len(t.Columns)-len(dropped))
-	for i, c := range t.Columns {
-		if !dropped[i] {
-			cols = append(cols, c)
-		}
-	}
-	rows := make([][]string, len(t.Rows))
-	for r, row := range t.Rows {
-		rows[r] = keep(row)
-	}
-	var values [][]string
-	if t.Values != nil {
-		values = make([][]string, len(t.Values))
-		for r, row := range t.Values {
-			if row != nil {
-				values[r] = keep(row)
-			}
-		}
-	}
-	t.Columns, t.Rows, t.Values = cols, rows, values
-	return t
 }
 
 // heading is a column's heading: its name in capitals, and the arrow of the
@@ -1650,6 +1618,12 @@ type styles struct {
 	tile   bool   // see Options.Tile
 	// maxRows is Options.MaxRows, and 0 where no bound was asked for.
 	maxRows int
+	// columns is Options.Columns as it reaches the table drawn, keyed for it
+	// (ColumnChoice.inSection); asked says, by column of the table drawn once
+	// it narrowed it, which ones somebody asked for, each of them drawn
+	// whatever the width and even empty (fitChosen).
+	columns *ColumnChoice
+	asked   []bool
 	// rec and section are what a table says where it is by (Draw): the writer
 	// that counts lines, nil where nobody asked, and the key of the section the
 	// table is drawn in, "" for a table that is the whole view.

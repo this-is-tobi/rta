@@ -200,6 +200,11 @@ const (
 //
 // The rules, in the order they are applied:
 //
+//   - A choice of columns (Options.Columns) narrows the table to them, in the
+//     order chosen, each one it requires kept whatever the width and drawn
+//     even empty, and the rest fitted by the rules below. The plan's columns
+//     still index t, and a column the choice left out is not named in
+//     Hidden: nothing hid it.
 //   - On a screen, a column that holds nothing in any row is left off and named,
 //     unless it is the title or the column the rows are sorted by.
 //   - At no width (a pipe) or with Options.Wide, every other column is drawn at
@@ -245,6 +250,9 @@ func fitCleaned(t view.Table, st styles, sorted SortMark) Plan {
 // fit is Fit for a table already cleaned, redacted and evened, under the
 // styles of the render drawing it.
 func fit(t view.Table, st styles, sorted SortMark) Plan {
+	if idx := chosen(t, st.columns.names("")); idx != nil {
+		return fitChosen(t, idx, st, sorted)
+	}
 	plan := Plan{Layout: LayoutGrid, wrapped: st.lines, join: st.glyphs.join}
 	if st.cursor {
 		plan.Lead = cursorLead
@@ -254,6 +262,7 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	}
 	title := t.TitleColumn()
 	isSorted := func(i int) bool { return sorted.Column != "" && t.Columns[i].Name == sorted.Column }
+	asked := func(i int) bool { return i < len(st.asked) && st.asked[i] }
 
 	// A column that says nothing is noise, and it is width: `rta dashboard
 	// list` drew Profile, Section and With empty down all eight of its rows,
@@ -268,7 +277,8 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	// would move every column after it. Not the title, which is what the row
 	// is read by, nor the one the rows are sorted by, and not in a table with
 	// no rows, where every column is empty and the headings are what says
-	// what would be there. Nor with --wide, which asked for every column.
+	// what would be there. Nor with --wide, which asked for every column, nor
+	// for a column somebody asked for (ColumnChoice).
 	//
 	// A tile leaves the same off, and one more: a column that holds the same in
 	// every one of several rows (sameInEveryRow). "open" down a list of open notes
@@ -279,7 +289,7 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	var shown []int
 	var blank []HiddenColumn
 	for i, c := range t.Columns {
-		movable := i != title && !isSorted(i)
+		movable := i != title && !isSorted(i) && !asked(i)
 		switch {
 		case st.screen && !st.wide && len(t.Rows) > 0 && movable && EmptyColumn(t.Rows, i):
 			left[i] = true
@@ -349,6 +359,7 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	} else {
 		optional = dropRanking(t, left, isSorted, title)
 	}
+	optional = slices.DeleteFunc(optional, asked)
 	isOptional := make([]bool, len(t.Columns))
 	for _, i := range optional {
 		isOptional[i] = true
@@ -433,6 +444,30 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	}
 	plan.Cols = place(kept, allocate(t, kept, admitted, floor, need, natural, title, st.width-spanOf(kept, floor, plan.Lead), st))
 	return done()
+}
+
+// fitChosen is fit for a table narrowed to the columns idx a person chose, in
+// their order: laid out as the narrowed table is, the columns of it the choice
+// requires (ColumnChoice.Require) kept whatever the width and the others
+// fitted as any column is, and its columns placed by their index in t.
+//
+// In t and not in the narrowed copy, so that a plan says the same thing about
+// the table it was asked about whatever was chosen: a reader of it maps a
+// column back to the table it holds by index, and the copy is gone once the
+// plan is made.
+func fitChosen(t view.Table, idx []int, st styles, sorted SortMark) Plan {
+	names, all := st.columns.required("")
+	required := chosen(t, names)
+	st.asked = make([]bool, len(idx))
+	for n, i := range idx {
+		st.asked[n] = all || slices.Contains(required, i)
+	}
+	st.columns = nil
+	plan := fit(pick(t, idx), st, sorted)
+	for n, c := range plan.Cols {
+		plan.Cols[n].Index = idx[c.Index]
+	}
+	return plan
 }
 
 // allocate hands the slack a grid has over its floors to the columns kept,
