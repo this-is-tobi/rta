@@ -193,6 +193,7 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 			t.Errorf("sdktest: %s: %s reports Total %d with %d rows", RuleViews, c.ID, t2.Total, len(t2.Rows))
 		}
 		checkCursor(t, c, t2)
+		title, titled := t2.TitleColumn(), false
 		for i, col := range t2.Columns {
 			// Zero is never given up and a higher number goes sooner, so a negative
 			// one means nothing, and the wire sends it as zero: a plugin that wrote
@@ -201,8 +202,30 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 				t.Errorf("sdktest: %s: %s column %q has priority %d; zero is never given up and a higher number is given up sooner",
 					RuleViews, c.ID, col.Name, col.Priority)
 			}
-			if i == 0 && col.Priority > 0 {
-				t.Logf("sdktest: %s: %s gives its first column %q a priority, which is not honoured: the first column names the row",
+			switch col.Role {
+			case view.RoleNone, view.RoleID:
+			case view.RoleTitle:
+				// A row has one name. The wire would carry both, and a renderer
+				// would take the first and read the second as any other column.
+				if titled {
+					t.Errorf("sdktest: %s: %s column %q is a second title; a row has one name, and %q already is it",
+						RuleViews, c.ID, col.Name, t2.Columns[title].Name)
+				}
+				titled = true
+			default:
+				// The wire has a name for each role and sends any other as none, so
+				// a plugin that wrote one meant something the host will not draw.
+				t.Errorf("sdktest: %s: %s column %q has role %q; the roles are %q and %q",
+					RuleViews, c.ID, col.Name, col.Role, view.RoleTitle, view.RoleID)
+			}
+			if i != title || col.Priority <= 0 {
+				continue
+			}
+			if col.Role == view.RoleTitle {
+				t.Logf("sdktest: %s: %s gives its title %q a priority, which is not honoured: a title is never given up",
+					RuleViews, c.ID, col.Name)
+			} else {
+				t.Logf("sdktest: %s: %s gives its title column %q a priority, which is not honoured: the title column names the row, and with no role declared it is the first column that is not an id",
 					RuleViews, c.ID, col.Name)
 			}
 		}

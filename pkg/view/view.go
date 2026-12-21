@@ -172,15 +172,67 @@ type Column struct {
 	// and every agent read `"priority":2` beside a column's name and kind. It
 	// crosses the plugin wire, where a renderer on this side of it uses it.
 	Priority int `json:"-"`
+	// Role is what this column is to its row, where Kind is what it holds: the
+	// one a person reads the row by, or the one a program keys it on. Zero,
+	// which is every table written before the field existed, is neither, and
+	// the first column names the row exactly as it always did.
+	//
+	// RoleTitle is the column a row is read by. A renderer fitting a width
+	// never gives it up and cuts it last among the long ones, and a row drawn
+	// as a block is headed by it. At most one column carries it.
+	//
+	// RoleID is the cell a program keys a row on, a number, a hash, a ULID. It
+	// is drawn muted, shortened in the middle where it must be cut, and it never
+	// heads a block: the name is what a person came for and the id follows it.
+	// It is given up only by a Priority of its own, so declaring one never makes
+	// a column disappear that was there before.
+	//
+	// Not a Kind, because a Kind is encoded and a note's id has to stay a
+	// number to sort and align as one; not a negative Priority, because that is
+	// a uint32 on the wire and cannot say "id". Never encoded, as Priority is
+	// not: json, yaml, csv and MCP have no width to fit and no heading to give,
+	// and a role beside every column's name and kind is the clutter that took
+	// Priority out of the encodings. It crosses the plugin wire, where a
+	// renderer on this side of it uses it.
+	Role ColumnRole `json:"-"`
+}
+
+// ColumnRole is what a column is to its row. See Column.Role.
+type ColumnRole string
+
+const (
+	RoleNone  ColumnRole = ""
+	RoleTitle ColumnRole = "title"
+	RoleID    ColumnRole = "id"
+)
+
+// TitleColumn is the column that names a row: the one declared RoleTitle, else
+// the first not declared RoleID, else the first. For a table that declares no
+// role it is column 0, which is what the row's name has always been.
+func (t Table) TitleColumn() int {
+	for i, c := range t.Columns {
+		if c.Role == RoleTitle {
+			return i
+		}
+	}
+	for i, c := range t.Columns {
+		if c.Role != RoleID {
+			return i
+		}
+	}
+	return 0
 }
 
 // DropOrder is the columns a renderer may give up for width, in the order it
 // gives them up: the highest Priority first, and among equals the rightmost.
-// The first column is never in it, since it is the row's name.
+// The title column is never in it, since it is the row's name: column 0 for a
+// table that declares no role, and a column 0 that is not the title is as
+// droppable as any other.
 func (t Table) DropOrder() []int {
+	title := t.TitleColumn()
 	var order []int
-	for i := len(t.Columns) - 1; i > 0; i-- {
-		if t.Columns[i].Priority > 0 {
+	for i := len(t.Columns) - 1; i >= 0; i-- {
+		if i != title && t.Columns[i].Priority > 0 {
 			order = append(order, i)
 		}
 	}

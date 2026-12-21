@@ -200,14 +200,22 @@ func unbreakableWidths(t view.Table, headers []string) []int {
 	return out
 }
 
-// prettyRecords draws one block per row: the first column as the block's name,
+// prettyRecords draws one block per row: the title column as the block's name,
 // then every other column as a labelled line beneath it.
 //
-// The first column is the name because that is what tables in this tool put
+// The title column is the name because that is what tables in this tool put
 // there — a check, a capability, a key, an entry — and a record needs a title
-// more than it needs its title repeated as a field.
+// more than it needs its title repeated as a field. A table says which column
+// that is when it is not the first (view.Table.TitleColumn), and a declared id
+// follows it on the heading, muted, instead of being a field of its own: the
+// words are what a person came for and the number is what they act on.
 func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 	st styles, rs recordStyle) error {
+
+	title := t.TitleColumn()
+	id := idColumn(t, title)
+	// A column the heading already says is not a field of the block.
+	isField := func(i int) bool { return i != title && i != id }
 
 	// The label gutter, sized to the widest label that is actually used — and
 	// capped, because a heading is data too. A thirty-three-cell column name
@@ -216,8 +224,8 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 	// quarters for the value, which is the right way round when the label is
 	// the part the reader already knows.
 	keyW := minRecordKey
-	for i := 1; i < len(headers); i++ {
-		if usedColumn(rows, i) {
+	for i := range headers {
+		if isField(i) && usedColumn(rows, i) {
 			keyW = max(keyW, lipgloss.Width(headers[i]))
 		}
 	}
@@ -241,8 +249,8 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 			}
 		}
 		name := ""
-		if len(row) > 0 {
-			name = row[0]
+		if title < len(row) {
+			name = row[title]
 		}
 		if name == "" {
 			name = fmt.Sprintf("(%d)", n+1)
@@ -254,17 +262,18 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 		// noise. A *kinded* first column is not that: `note list` leads with a
 		// number, and a bare "2" heading a block reads as a stray figure where
 		// "ID │ 2" under a heading never could.
-		if len(t.Columns) > 0 && !t.Columns[0].Kind.Textual() {
-			name = strings.TrimSpace(label(0)) + " " + strings.TrimSpace(name)
+		if title < len(t.Columns) && !t.Columns[title].Kind.Textual() {
+			name = strings.TrimSpace(label(title)) + " " + strings.TrimSpace(name)
 		}
 		// The selected record is marked as well as accented: a background band
 		// on a heading is easy to miss on a terminal with a busy theme, and the
 		// marker survives --no-color, where the accent is nothing at all.
-		marker, style := "  ", st.header
+		marker, style, idStyle := "  ", st.header, st.muted
 		if rs.highlight > 0 && n == rs.highlight-1 {
 			marker = st.glyphs.marker
 			if st.color {
 				style = style.Background(theme.Faint)
+				idStyle = idStyle.Background(theme.Faint)
 			}
 		}
 		// Wrapped before it is styled, and wrapped at all: a record's name is a
@@ -272,9 +281,23 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 		// first would hand the wrapper a string whose width it has to unpick,
 		// and would stretch a highlight band across the padding of every line.
 		nameIndent := hanging("    ", st.width)
-		for i, line := range strings.Split(wrap(marker+name, st.width, nameIndent), "\n") {
+		idText := ""
+		if id >= 0 && id < len(row) {
+			idText = strings.TrimSpace(row[id])
+		}
+		nameLines := strings.Split(wrap(marker+name, st.width, nameIndent), "\n")
+		for i, line := range nameLines {
+			// The id follows the title on the line the title ends on when it fits
+			// there, and takes the line below otherwise. Appended to the styled line
+			// rather than wrapped in with the name, so that the title keeps the
+			// accent and the id keeps its own.
+			tail := ""
+			if idText != "" && i == len(nameLines)-1 &&
+				(st.width <= 0 || lipgloss.Width(line)+lipgloss.Width(st.glyphs.join+idText) <= st.width) {
+				tail, idText = idStyle.Render(st.glyphs.join+idText), ""
+			}
 			if i > 0 {
-				line = nameIndent + style.Render(strings.TrimPrefix(line, nameIndent))
+				line = nameIndent + style.Render(strings.TrimPrefix(line, nameIndent)) + tail
 			} else {
 				// A single token longer than the budget is broken by wrap()
 				// after the marker, which left the first line holding nothing
@@ -285,14 +308,21 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 				if strings.TrimSpace(line) == "" {
 					continue
 				}
-				line = marker + style.Render(line)
+				line = marker + style.Render(line) + tail
 			}
 			if _, err := fmt.Fprintln(w, line); err != nil {
 				return err
 			}
 		}
-		for i := 1; i < len(row); i++ {
-			if strings.TrimSpace(row[i]) == "" {
+		if idText != "" {
+			for _, line := range strings.Split(wrap(idText, st.width, nameIndent), "\n") {
+				if _, err := fmt.Fprintln(w, nameIndent+idStyle.Render(strings.TrimPrefix(line, nameIndent))); err != nil {
+					return err
+				}
+			}
+		}
+		for i := range row {
+			if !isField(i) || strings.TrimSpace(row[i]) == "" {
 				continue // an empty field is not a fact worth a line
 			}
 			value := row[i]
@@ -414,6 +444,18 @@ func hanging(indent string, width int) string {
 // when one sits late enough in the budget, mid-token when none does — so it
 // is still worth giving the whole width to.
 func unbreakable(s string) bool { return !strings.ContainsAny(s, " \t") }
+
+// idColumn is the column a block's heading says after its title: the first one
+// declared view.RoleID, or -1. A second id stays a field, since a heading that
+// listed every key a program has for the row would be longer than the name.
+func idColumn(t view.Table, title int) int {
+	for i, c := range t.Columns {
+		if c.Role == view.RoleID && i != title {
+			return i
+		}
+	}
+	return -1
+}
 
 // usedColumn reports whether any row has something to say in this column. A
 // column that is empty for every row would otherwise widen the label gutter
