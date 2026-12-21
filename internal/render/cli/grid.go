@@ -35,6 +35,11 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 	if plan.Bars {
 		cells, _ = usageBars(t, st.glyphs)
 	}
+	// Every row was measured to size the columns, and a bar's number is padded
+	// to the widest of them, so the cells above are every row's; what is drawn,
+	// styled and cut is the first of them only, which is the whole of what a
+	// bound is for (Options.MaxRows).
+	cells = cells[:st.drawnRows(len(cells))]
 	widths := make([]int, len(t.Columns))
 	cols := make([]int, len(plan.Cols))
 	for n, c := range plan.Cols {
@@ -52,7 +57,10 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 		if n > 0 {
 			head = append(head, segment{text: strings.Repeat(" ", columnGap)})
 		}
-		head = append(head, aligned(heading(t.Columns[c.Index], sorted, st.glyphs), c, st.header)...)
+		// Cut to the column where a tile gave it less than the heading says: a
+		// page's floors are never under one, so there it is the heading whole.
+		name := Shorten(heading(t.Columns[c.Index], sorted, st.glyphs), c.Width, ShapeEnd, st.ascii)
+		head = append(head, aligned(name, c, st.header)...)
 	}
 	if _, err := fmt.Fprintln(w, st.line(head, false, band)); err != nil {
 		return err

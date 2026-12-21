@@ -186,6 +186,28 @@ type Options struct {
 	// off, and says how to see them: the CLI's "--wide shows them". Empty says
 	// nothing, which is a host with no way to show them.
 	HiddenHint string
+	// Tile fits every table for a tile of a dashboard: a box a third of a screen
+	// wide that is read at a glance, where a page is read. It is the same grid
+	// under the same rules (Fit) with the changes a glance needs: a table is
+	// never drawn as records, which is a block of lines a row in a box that has
+	// a handful of lines; only its title is held on to, and the other columns
+	// are kept while they fit, the secondary facts going first; a column that
+	// says the same in every row of several is left off; a heading may be cut;
+	// and nothing names what was left off, since a tile has no key to show it
+	// with. Fill, which a line chart tile asks for, never reaches a table.
+	//
+	// A tile's height is counted in rows, so its host asks for no Wrap and clears
+	// view.Column.Whole from what it hands over: the page a tile opens on is where
+	// a column that asks to be read whole is drawn whole.
+	Tile bool
+	// MaxRows is the most rows of a table a drawing writes, and 0 writes them
+	// all: for a host that shows the first of a long list and draws it more than
+	// once a frame. Every row is still measured, so that a column is kept and
+	// sized as it would be with the whole table drawn, and the first MaxRows
+	// are drawn as they would be in it, but none past them is styled, cut or
+	// written. What follows the rows, the count and the warnings, is past the cut
+	// with them, as it is for a reader who stopped there.
+	MaxRows int
 	// Height, when > 0, is how many lines the host shows an answer in at
 	// once, and a line chart is drawn to fill them, the legend and the
 	// warnings under it included. The chart had eight rows of scale whatever
@@ -607,6 +629,8 @@ func stylesFor(opts Options) styles {
 	st.wide = opts.Wide
 	st.cursor = opts.Cursor
 	st.hint = opts.HiddenHint
+	st.tile = opts.Tile
+	st.maxRows = opts.MaxRows
 	st.lines = opts.Wrap && !opts.Wide
 	st.wrap = st.lines && opts.Width > 0
 	return st
@@ -618,6 +642,15 @@ func stylesFor(opts Options) styles {
 // otherwise, which is at a width and short of Options.Wide.
 func (st styles) wraps(c view.Column) bool {
 	return st.wrap || c.Whole && st.width > 0 && !st.wide
+}
+
+// drawnRows is how many of n rows a grid writes: every one, or the bound the
+// host asked for (Options.MaxRows).
+func (st styles) drawnRows(n int) int {
+	if st.maxRows > 0 {
+		return min(n, st.maxRows)
+	}
+	return n
 }
 
 // renderPretty draws v with st, which is opts as stylesFor makes it and the
@@ -960,6 +993,12 @@ func prettyTable(w io.Writer, t view.Table, st styles, highlight int, sorted Sor
 	}
 	if err != nil {
 		return err
+	}
+	// What follows the rows is past a cut made in them (Options.MaxRows): the
+	// count and the warnings are what a reader sees at the end of a list, and
+	// one who stopped at its ninth row has not got there.
+	if plan.Layout == LayoutGrid && st.drawnRows(len(t.Rows)) < len(t.Rows) {
+		return nil
 	}
 	return tableFooter(w, t, st, plan.Hidden)
 }
@@ -1608,6 +1647,9 @@ type styles struct {
 	wide   bool   // see Options.Wide
 	cursor bool   // see Options.Cursor
 	hint   string // see Options.HiddenHint
+	tile   bool   // see Options.Tile
+	// maxRows is Options.MaxRows, and 0 where no bound was asked for.
+	maxRows int
 	// rec and section are what a table says where it is by (Draw): the writer
 	// that counts lines, nil where nobody asked, and the key of the section the
 	// table is drawn in, "" for a table that is the whole view.
