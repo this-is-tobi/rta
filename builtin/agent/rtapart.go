@@ -33,6 +33,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -48,9 +49,6 @@ const (
 	// joinOpen is how long a call that never reported a result may have run.
 	joinOpen = 10 * time.Minute
 )
-
-// rtaServerName is what `rta mcp install` registers rta under in every CLI.
-const rtaServerName = "rta"
 
 // rtaPart is a CLI session's calls to rta's server, beside rta's own record of
 // them.
@@ -143,7 +141,7 @@ func joinLedger(sessions []activity.Session, rows []agentlog.Brief, now time.Tim
 
 	used := make([]bool, len(rows))
 	tied := make([]map[string]bool, len(sessions))
-	rta := map[string]bool{rtaServerName: true}
+	rta := map[string]bool{hook.RTAServer: true}
 	matched := make([]bool, len(targets))
 	for n, t := range targets {
 		from, to := t.at.Add(-joinLead), t.end.Add(joinLag)
@@ -228,7 +226,7 @@ func rtasPart(sf plugin.Surface, s activity.Session, now time.Time) (*view.Secti
 		// A server registered under another name is known to be rta by its
 		// rows: with none read, only a call to the name rta installs itself
 		// under is.
-		if !slices.ContainsFunc(targetsOf(0, s), func(t mcpTarget) bool { return t.server == rtaServerName }) {
+		if !slices.ContainsFunc(targetsOf(0, s), func(t mcpTarget) bool { return t.server == hook.RTAServer }) {
 			return nil, rtaPart{}
 		}
 		section.View = view.KeyValue{Pairs: []view.Pair{{Key: "calls to rta", Value: view.CouldNotRead(err.Error())}}}

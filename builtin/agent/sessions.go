@@ -21,7 +21,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -791,18 +790,8 @@ func (p projectNames) find(cwd string) project {
 	if found, ok := p[cwd]; ok {
 		return found
 	}
-	found := project{name: filepath.Base(cwd), root: cwd}
-	for dir := cwd; ; {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			found = project{name: filepath.Base(dir), root: dir}
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
+	root := hook.ProjectRoot(cwd)
+	found := project{name: filepath.Base(root), root: root}
 	p[cwd] = found
 	return found
 }

@@ -15,10 +15,10 @@ package hook
 // whose CLI names no tool. A mark on a page, never a gate: nothing is allowed
 // or refused by it.
 //
-// **rta's own calls are not judged here.** Its gates decide them and its
-// sealed record says what they did, which the caller reads instead
-// (builtin/agent): a call to rta's server named by the tool alone would mark
-// every session that used rta.
+// **rta's own calls are not judged by ReachOf.** Its gates decide them and
+// its sealed record says what they did, which JudgeCall is handed instead: a
+// call to rta's server named by the tool alone would mark every session that
+// used rta.
 
 import (
 	"os"
