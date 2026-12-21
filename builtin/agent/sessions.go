@@ -106,11 +106,13 @@ func sessionCapabilities() []plugin.Capability {
 				"all three, whether a call reached outward after the other two, and the calls that " +
 				"show it (Meta's Agents Rule of Two — a heuristic read from what the CLI reported, " +
 				"which blocks nothing), and the sends rta asked or told you about before they ran, with " +
-				"what came of each; its calls to rta's own MCP server as rta's sealed record has " +
+				"what came of each, and how many calls each of `rta hook rules` told of; its calls to " +
+				"rta's own MCP server as rta's sealed record has " +
 				"them — how many the record holds, how rta decided each, the stored values they " +
 				"handed the agent, the server that answered; and the timeline, each prompt's title " +
 				"over the calls that answered it, with how each ended — asked first where rta asked, " +
-				"refused or declined where rta's record says so — what it touched, and how long it took. The latest `limit` " +
+				"refused or declined where rta's record says so — what it touched and the rules that told of " +
+				"it, and how long it took. The latest `limit` " +
 				"entries; `detail` adds the tool each call named. The id " +
 				"may be cut short to any part that starts only one session, and left out it is the " +
 				"latest. What the CLI reported is not a sealed record: anything running as you can " +
@@ -497,18 +499,25 @@ func whatItDid(s activity.Session, marks touched) view.KeyValue {
 	return kv
 }
 
-// askedPairs are the page's lines on the sends rta asked or told about, and
-// their counts into numbers: how many it asked about and what came of them,
-// each outcome under the word the timeline gives it, and how many it told of.
-// The numbers are there at 0 too, so that a program reads the same shape from
-// every session.
+// askedPairs are the page's lines on the calls rta asked or told about, and
+// their counts into numbers: how many sends it asked about and what came of
+// them, each outcome under the word the timeline gives it, and how many calls
+// a rule told of, with each rule's count. The numbers are there at 0 too, for
+// every rule, so that a program reads the same shape from every session.
 func askedPairs(s activity.Session, numbers map[string]float64) []view.Pair {
-	asked, told := asksOf(s)
+	asked, _ := asksOf(s)
+	told, by := tellsOf(s)
 	came := map[string]int{}
 	for _, i := range asked {
 		came[cameTo(s.Timeline[i].Outcome)]++
 	}
-	numbers["asked"], numbers["told"] = float64(len(asked)), float64(len(told))
+	numbers["asked"], numbers["told"] = float64(len(asked)), float64(told)
+	for _, rule := range config.HookRuleNames() {
+		numbers["told_"+rule] = 0
+	}
+	for rule, n := range by {
+		numbers["told_"+rule] = float64(n)
+	}
 	numbers["asked_ran"], numbers["asked_failed"] = float64(came["ran"]), float64(came[activity.OutcomeFailed])
 	var out []view.Pair
 	if len(asked) > 0 {
@@ -527,8 +536,8 @@ func askedPairs(s activity.Session, numbers map[string]float64) []view.Pair {
 		}
 		out = append(out, view.Pair{Key: "asked", Value: strconv.Itoa(len(asked)) + " — " + strings.Join(parts, ", ")})
 	}
-	if len(told) > 0 {
-		out = append(out, view.Pair{Key: "told", Value: strconv.Itoa(len(told))})
+	if told > 0 {
+		out = append(out, view.Pair{Key: "told", Value: strconv.Itoa(told) + " — " + toldByRule(by)})
 	}
 	return out
 }
@@ -606,8 +615,10 @@ func subcommand(word string) bool {
 // refused says so, which its CLI saw only as an error: rows are rta's record
 // of the calls, by their index in the timeline. In a session that touched any
 // of untrusted input, a secret or a reach outward, each call says which, from
-// per by the same index: the first column a narrow screen gives up, since the
-// page's rule of two section cites the calls that matter.
+// per by the same index, then the rules that told of it before it ran; a
+// session no call of which touched anything has the column for a tell alone.
+// It is the first column a narrow screen gives up, since the page's rule of
+// two section cites the calls that matter and What it did counts the tells.
 func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, rows map[int]agentlog.Brief, per map[int]hook.Reach) view.Table {
 	columns := []view.Column{
 		{Name: "Time", Kind: view.KindTimestamp},
@@ -616,8 +627,8 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 		{Name: "Outcome", Kind: view.KindStatus},
 		{Name: "Took", Kind: view.KindDuration},
 	}
-	_, told := asksOf(s)
-	marked := len(per) > 0 || len(told) > 0
+	told, _ := tellsOf(s)
+	marked := len(per) > 0 || told > 0
 	if marked {
 		columns = append(columns, view.Column{Name: "Touched", Priority: 1})
 	}
@@ -680,8 +691,8 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			if r := per[i]; r != 0 {
 				reach = append(reach, r.String())
 			}
-			if e.Event == activity.EventCall && len(e.ToldBy()) > 0 {
-				reach = append(reach, "told")
+			if words := toldCell(e); words != "" {
+				reach = append(reach, words)
 			}
 			row = append(row, view.Plain(strings.Join(reach, " · ")))
 		}

@@ -58,6 +58,21 @@ func HookRuleNames() []string {
 	return []string{RuleOfTwo, RuleSecret, RuleDestructive, RuleNudge, RuleRTACommands}
 }
 
+// HookRuleLabel is how a view names a rule: the words its tell starts with
+// ("rta · destructive: …"), so that what a person read before a call is what
+// the session's page says told it. The nudge's sentence names no rule, and
+// keeps its name. A name that is no rule, from a record a later rta wrote, is
+// shown as it came.
+func HookRuleLabel(name string) string {
+	switch name {
+	case RuleOfTwo:
+		return "rule of two"
+	case RuleRTACommands:
+		return "rta command"
+	}
+	return name
+}
+
 // What a rule does when it fires. A rule that tells says so and lets the call
 // run; one that asks puts the question in the AI CLI's own prompt, where a
 // CLI that cannot ask is told instead. Only the rule of two asks: it is the

@@ -84,6 +84,23 @@ func TestEveryRuleParses(t *testing.T) {
 	}
 }
 
+// Each rule is named in a view by the words its tell starts with, and a name
+// that is no rule is shown as it came.
+func TestEveryRuleHasALabel(t *testing.T) {
+	want := map[string]string{
+		RuleOfTwo: "rule of two", RuleSecret: "secret", RuleDestructive: "destructive",
+		RuleNudge: "nudge", RuleRTACommands: "rta command",
+	}
+	for _, name := range HookRuleNames() {
+		if got := HookRuleLabel(name); got != want[name] {
+			t.Errorf("%s: label %q, want %q", name, got, want[name])
+		}
+	}
+	if got := HookRuleLabel("someday_rule"); got != "someday_rule" {
+		t.Errorf("a name that is no rule: %q", got)
+	}
+}
+
 // A rule the hooks cannot read is off, each on its own: one typo turns off
 // the rule it is in and no other.
 func TestResolvedReadsEveryRuleAndTurnsAnUnreadableOneOff(t *testing.T) {
