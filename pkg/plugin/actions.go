@@ -111,6 +111,13 @@ type Action struct {
 	// a run. A section names the list, so each list opens its own detail:
 	// the key is unique per section, not per capability.
 	//
+	// **A key may be bound both on a section and plain**, as a row action,
+	// for a list shown bare and inside a detailed page: the section's binding
+	// answers that section's rows, and the plain one the table that is the
+	// whole result, or a page's only table unless it sits in that section.
+	// The most specific binding answers, and no row answers a key twice
+	// (checkActions).
+	//
 	// **An ID and never a title**, because a title is wording, free to change
 	// in the next release, and a renamed heading would quietly cut every key
 	// on its rows. A page whose rows are acted on sets its sections' IDs.
@@ -168,10 +175,21 @@ func (p Plugin) checkActions() error {
 	}
 	for _, c := range p.Capabilities {
 		taken := map[string]bool{}
-		// One key, one meaning: a key a section's rows answer is not also the
-		// whole view's, or a list walked through one table would answer it
-		// twice, by whichever the surface checked first.
-		plain, sectioned := map[string]bool{}, map[string]bool{}
+		// One key, one meaning on any row, and the most specific binding is
+		// the one that answers. A key bound on a section answers that section's
+		// rows. A row action bound plain answers the table that is the whole
+		// result, or a page's only table, unless that table sits in a section
+		// binding the same key, where the section's answers and the plain one
+		// is not offered. So a key may be bound both ways, because a list is
+		// often shown twice: bare, as a tile refreshes it and a script reads
+		// it, and inside a detailed page beside other lists, where a plain
+		// binding reads no list, since which it read would be a guess. The
+		// pair is how one verb keeps working on both.
+		//
+		// Not a binding of the whole view, an action off any row or a toggle:
+		// it answers on every row, a section's included, and the section's
+		// binding of its key would answer the same row a second time.
+		viewPlain, sectioned := map[string]bool{}, map[string]bool{}
 		for _, a := range c.Actions {
 			where := fmt.Sprintf("capability %q: action %q", c.ID, a.Key)
 			if a.Section != "" {
@@ -186,13 +204,15 @@ func (p Plugin) checkActions() error {
 			if err := checkActionKey(c.ID, a.Key, a.Section, a.Source == ActionRow, taken); err != nil {
 				return err
 			}
-			if a.Section == "" {
-				plain[a.Key] = true
-			} else {
+			switch {
+			case a.Section != "":
 				sectioned[a.Key] = true
+			case a.Source != ActionRow:
+				viewPlain[a.Key] = true
 			}
-			if plain[a.Key] && sectioned[a.Key] {
-				return fmt.Errorf("capability %q binds %q both on a section and off one", c.ID, a.Key)
+			if viewPlain[a.Key] && sectioned[a.Key] {
+				return fmt.Errorf("capability %q binds %q on a section's rows and on the whole view; "+
+					"a key a section binds may also be bound plain only to a row", c.ID, a.Key)
 			}
 			if a.Label == "" {
 				return fmt.Errorf("%s: label is required", where)
@@ -277,7 +297,7 @@ func (p Plugin) checkActions() error {
 				return err
 			}
 			if sectioned[tg.Key] {
-				return fmt.Errorf("capability %q binds %q both on a section and off one", c.ID, tg.Key)
+				return fmt.Errorf("capability %q binds %q on a section's rows and to a toggle", c.ID, tg.Key)
 			}
 			if tg.Label == "" {
 				return fmt.Errorf("%s: label is required", where)
