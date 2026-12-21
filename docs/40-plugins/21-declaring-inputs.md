@@ -84,7 +84,6 @@ A dotted key is one key however it is written: as one key, the way `rta explain`
 | `-c` | `client` | `keycloak` |
 | `-c` | `cluster` | `cnpg` |
 | `-c` | `collection` | `qdrant` |
-| `-c` | `columns` | `pg` |
 | `-D` | `database` | `mariadb`, `mysql` |
 | `-d` | `database` | `pg` |
 | `-d` | `depth` | `etcd`, `redis`, `s3`, `vault` |
