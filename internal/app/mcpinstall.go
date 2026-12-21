@@ -1012,24 +1012,23 @@ func restoreArgs(c mcpClient, was audit.ClaudeRegistration) []string {
 	return append(append(args, "--", was.Command), was.Args...)
 }
 
-// alreadyDeclared reports whether the file a client keeps already launches
-// exactly this server under the name rta gives it.
+// alreadyDeclared reports whether the file a client's command writes, its
+// user-level one, already launches exactly this server under the name rta
+// gives it. Claude Code, the one client whose command takes a scope, is
+// compared scope by scope in planInstall instead.
 //
-// For a client whose command writes only its user-level file, that file
-// alone: a declaration in one workspace's file is not what the command would
-// make, and read as one, an install run from that workspace said there was
-// nothing to do and left every other workspace without rta.
+// The user-level file alone: a declaration a project keeps for itself —
+// Codex's .codex/config.toml, Antigravity's .agents/mcp_config.json — is not
+// what the command would make, and read as one, an install run from that
+// project said there was nothing to do and left every other project without
+// rta.
 func alreadyDeclared(c mcpClient, self string, serve []string, home, wd string) bool {
 	if c.auditLabel == "" || home == "" {
 		return false
 	}
 	found, _ := audit.Registrations(home, wd)
 	for _, r := range found {
-		ours := strings.HasPrefix(r.Label, c.auditLabel)
-		if c.alwaysGlobal {
-			ours = r.Label == c.auditLabel
-		}
-		if ours && r.Name == "rta" && r.Command == self && slices.Equal(r.Args, serve) {
+		if r.Label == c.auditLabel && r.Name == "rta" && r.Command == self && slices.Equal(r.Args, serve) {
 			return true
 		}
 	}
