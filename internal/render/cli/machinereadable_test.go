@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -264,6 +265,31 @@ func TestNumbersHaveTheSameTypeInJSONAndYAML(t *testing.T) {
 	}
 	if fromJSON["total"] != float64(3) {
 		t.Errorf("json total = %#v", fromJSON["total"])
+	}
+}
+
+// A chart's csv is every value under the path -o json gives it, and a label
+// is a value like another: labels.2 names series.0.points.2 and series.1.points.2
+// by the index both paths end in, which is how a list is told apart from
+// another everywhere else in it. json and yaml carry the labels as they are.
+func TestAChartsLabelsAreInEveryFormatBesideItsPoints(t *testing.T) {
+	v := view.Chart{Kind: view.ChartLine, Labels: []string{"Dec 20", "Dec 21"},
+		Series: []view.Series{{Name: "claude", Points: []float64{3, 4}}, {Name: "codex", Points: []float64{1, 2}}}}
+	csv := strings.Split(strings.TrimSpace(render(t, v, CSV)), "\n")
+	for _, want := range []string{"labels.0,Dec 20", "labels.1,Dec 21", "series.0.points.1,4", "series.1.points.1,2"} {
+		if !slices.Contains(csv, want) {
+			t.Errorf("csv has no row %q:\n%s", want, strings.Join(csv, "\n"))
+		}
+	}
+	var fromJSON struct{ Labels []string }
+	if err := json.Unmarshal([]byte(render(t, v, JSON)), &fromJSON); err != nil || !slices.Equal(fromJSON.Labels, v.Labels) {
+		t.Errorf("json labels = %v (%v)", fromJSON.Labels, err)
+	}
+	if out := render(t, v, YAML); !strings.Contains(out, "labels:\n- Dec 20\n- Dec 21\n") {
+		t.Errorf("yaml has no labels:\n%s", out)
+	}
+	if out := render(t, view.Chart{Kind: view.ChartLine, Series: v.Series}, JSON); strings.Contains(out, "labels") {
+		t.Errorf("a chart with no labels writes a field for them:\n%s", out)
 	}
 }
 

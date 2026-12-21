@@ -2,9 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -33,9 +35,12 @@ const chartMinHeight = 2
 // last point, which are the figures a markdown report of the same chart writes
 // (markdownChart).
 //
-// There is no axis along the bottom. view.Chart carries a series as points and
-// no position for them, so an axis there could only count the points, which
-// says nothing a reader can use and looks like time.
+// The axis along the bottom is the chart's own Labels, and nothing else. A
+// series is points and no position for them, so an axis made up here could
+// only count the points, which says nothing a reader can use and looks like
+// time. A chart that names its points gets the names under the plot, each under
+// the column its point is drawn in (xAxis), so the curve can be placed in time;
+// one that does not has no axis, as it never had.
 func prettyLines(w io.Writer, c view.Chart, st styles) error {
 	var series []view.Series
 	for _, s := range c.Series {
@@ -49,10 +54,12 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 	}
 	data := make([][]float64, len(series))
 	low, high := math.Inf(1), math.Inf(-1)
+	longest := 0
 	for i, s := range series {
 		data[i] = s.Points
 		lo, hi, _ := extent(s.Points)
 		low, high = min(low, lo), max(high, hi)
+		longest = max(longest, len(s.Points))
 	}
 	// A declared scale is a promise the chart is comparable to the next one
 	// drawn of the same metric. The line path used to ignore it and autoscale,
@@ -104,13 +111,21 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 	case st.width > 0:
 		columns = min(columns, st.width-axis)
 	}
-	lines := draw(max(columns+1, barMinWidth), height)
+	drawn := max(columns+1, barMinWidth)
+	// The line of labels is one of the lines a pane gives the chart, so it is
+	// taken from the scale and not from under the legend, which is the last
+	// line of the pane.
+	ticks := xAxis(c.Labels, longest, drawn, axis, st)
+	if ticks != "" && st.height > 0 {
+		height = max(height-1, chartMinHeight)
+	}
+	lines := draw(drawn, height)
 	// asciigraph rounds both ends of the scale to a row, which can land the
 	// two a row closer or further apart than the height asked for. A chart
 	// filling a pane is drawn again with the difference, so the legend ends on
 	// the pane's last line and not a line short of it or under it.
 	if want := height + 1; st.height > 0 && len(lines) != want && height+want-len(lines) >= chartMinHeight {
-		lines = draw(max(columns+1, barMinWidth), height+want-len(lines))
+		lines = draw(drawn, height+want-len(lines))
 	}
 
 	owner := st.glyphs.seriesRunes()
@@ -128,8 +143,138 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 	for i := range legend {
 		legend[i] = indent + legend[i]
 	}
+	if ticks != "" {
+		lines = append(lines, ticks)
+	}
 	_, err := fmt.Fprintln(w, strings.Join(append(lines, legend...), "\n"))
 	return err
+}
+
+// pointLabel is the label of point i, and nothing where the chart did not name
+// it.
+func pointLabel(labels []string, i int) string {
+	if i < 0 || i >= len(labels) {
+		return ""
+	}
+	return axisLabel(labels[i])
+}
+
+// axisLabel is a label on one line, which is what a cell of the axis or of a
+// report's table is: a line break in it would draw a row of its own.
+func axisLabel(label string) string { return strings.Join(strings.Fields(label), " ") }
+
+// axisGap is the cells kept clear between two labels on the axis: with one, two
+// dates read as a single one.
+const axisGap = 2
+
+// axisSpan is a label and the cells it takes, from the first to the one before
+// to.
+type axisSpan struct {
+	from, to int
+	text     string
+}
+
+// xAxis is the line of labels under a line chart's plot, each under the column
+// its point is drawn in, or nothing where there is no label to write or none
+// that fits. labels name the points in order; points is how many the longest
+// series has, drawn is how many asciigraph is asked to draw, and axis is the
+// cells of a plot line up to and including its axis.
+//
+// asciigraph resamples every series to as many points as it is asked to draw,
+// the first and the last staying where they were: point k of the drawing reads
+// the series at k*(n-1)/(drawn-1) (interpolateArray). The first is drawn at the
+// axis and each next one a column to the right, so point i of n is drawn
+// i*(drawn-1)/(n-1) columns right of the axis, in the nearest column where that
+// is not a whole number, and the last is in the plot's last column. That holds
+// for a series with fewer points than columns, which is stretched, as for one
+// with more, which loses the points between two columns.
+//
+// The first label starts in the column of its point and the last ends in the
+// column of its, which keeps both inside the plot, and the labels between are
+// centred on theirs. A label that would not fit is left out whole and never
+// cut, and so is one that would come within axisGap of its neighbour. Where
+// all cannot be written the last is the one kept, because it is the most
+// recent, then the first, then as many between as fit, evenly spaced among the
+// labels there are, so that what is left reads as a scale and not as the dates
+// nearest one end.
+func xAxis(labels []string, points, drawn, axis int, st styles) string {
+	var named []int
+	for i := range min(len(labels), points) {
+		if pointLabel(labels, i) != "" {
+			named = append(named, i)
+		}
+	}
+	if len(named) == 0 {
+		return ""
+	}
+	from := axis - 1
+	to := from + drawn
+	span := func(i int) axisSpan {
+		name := pointLabel(labels, i)
+		width := lipgloss.Width(name)
+		column := from
+		if points > 1 {
+			column += int(math.Round(float64(i*(drawn-1)) / float64(points-1)))
+		}
+		start := column - width/2
+		switch i {
+		case 0:
+			start = column
+		case points - 1:
+			start = column - width + 1
+		}
+		return axisSpan{start, start + width, name}
+	}
+
+	var placed []axisSpan
+	fits := func(add ...axisSpan) bool {
+		all := append(slices.Clone(placed), add...)
+		slices.SortFunc(all, func(a, b axisSpan) int { return cmp.Compare(a.from, b.from) })
+		for k, s := range all {
+			if s.from < from || s.to > to || k > 0 && s.from-all[k-1].to < axisGap {
+				return false
+			}
+		}
+		return true
+	}
+	ranks := []int{len(named) - 1}
+	if len(named) > 1 {
+		ranks = append(ranks, 0)
+	}
+	for _, rank := range ranks {
+		if s := span(named[rank]); fits(s) {
+			placed = append(placed, s)
+		}
+	}
+	// A label takes a cell at least, and the gap beside it, which bounds how
+	// many can be between however many labels a chart has.
+	for k := min(len(named)-2, (to-from)/(1+axisGap)); k >= 1; k-- {
+		// Labels are on whole points, so a stride under two rounds to steps of
+		// one and of two, which draws two names side by side and a wide gap
+		// after them. Every label, or a point between any two.
+		if k < len(named)-2 && 2*(k+1) > len(named)-1 {
+			continue
+		}
+		var between []axisSpan
+		for j := 1; j <= k; j++ {
+			between = append(between, span(named[int(math.Round(float64(j*(len(named)-1))/float64(k+1)))]))
+		}
+		if fits(between...) {
+			placed = append(placed, between...)
+			break
+		}
+	}
+	if len(placed) == 0 {
+		return ""
+	}
+	slices.SortFunc(placed, func(a, b axisSpan) int { return cmp.Compare(a.from, b.from) })
+	var row strings.Builder
+	end := 0
+	for _, s := range placed {
+		row.WriteString(strings.Repeat(" ", s.from-end) + st.muted.Render(s.text))
+		end = s.to
+	}
+	return row.String()
 }
 
 // paintSeries colours each run of a line of plot in the colour of the series

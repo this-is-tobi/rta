@@ -65,6 +65,11 @@ func withPayload(p string) map[string]view.View {
 			Series: []view.Series{{Name: p, Points: []float64{1}}},
 			Unit:   p,
 		},
+		"line chart": view.Chart{
+			Kind:   view.ChartLine,
+			Series: []view.Series{{Name: "x", Points: []float64{1, 2, 3}}},
+			Labels: []string{p, p, p},
+		},
 		"sections": view.Sections{
 			Items:    []view.Section{{Title: p, View: view.Text{Body: p}}},
 			Warnings: []view.Error{{Code: "x.y.z", Message: p, Hint: p}},

@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -288,6 +290,337 @@ func TestACurrencyIsSaidBeforeItsFigure(t *testing.T) {
 	bar := view.Chart{Kind: view.ChartBar, Unit: "$", Series: []view.Series{{Name: "claude", Points: []float64{9.47}}}}
 	if out := strings.Join(drawChart(t, bar, Options{NoColor: true}), "\n"); !strings.Contains(out, "$9.5") || strings.Contains(out, "9.5$") {
 		t.Errorf("a bar of dollars reads %q", out)
+	}
+}
+
+// week is what the usage page's by-day chart is: a point a day, named by the
+// day, which is what gives the chart an axis along its bottom.
+var week = view.Chart{Kind: view.ChartLine, Unit: "$",
+	Labels: []string{"Dec 15", "Dec 16", "Dec 17", "Dec 18", "Dec 19", "Dec 20", "Dec 21"},
+	Series: []view.Series{
+		{Name: "claude", Points: []float64{4.12, 6.80, 3.05, 9.47, 7.20, 5.50, 8.10}},
+		{Name: "codex", Points: []float64{1.10, 0.85, 2.40, 1.95, 3.10, 0, 2.25}},
+	}}
+
+// underPlot is the line a chart draws between its plot and its legend, and
+// the cell its axis is drawn in. The legend is a heading and a line a series.
+func underPlot(t *testing.T, lines []string, series int) (row string, axisAt int) {
+	t.Helper()
+	at := len(lines) - (1 + series) - 1
+	return lines[at], lipgloss.Width(lines[0][:strings.IndexAny(lines[0], "┤┼|+")])
+}
+
+// at is the cell a label starts in, and -1 where the row does not hold it
+// whole.
+func at(row, label string) int {
+	if i := strings.Index(row, label); i >= 0 {
+		return lipgloss.Width(row[:i])
+	}
+	return -1
+}
+
+// A line chart had no axis along the bottom, because its points had no
+// position and an axis could only count them. A chart that names its points
+// says where each is: every label is written under the column its point is
+// drawn in, the first from the plot's left edge and the last ending at its
+// right edge, so a reader can place the curve in time.
+func TestALineChartNamesItsPointsUnderThePlot(t *testing.T) {
+	lines := drawChart(t, week, Options{NoColor: true, Width: 100, Screen: true})
+	row, axisAt := underPlot(t, lines, len(week.Series))
+	reach := widest(plotted(lines))
+	drawn := reach - axisAt
+	for i, label := range week.Labels {
+		start := at(row, label)
+		if start < 0 {
+			t.Errorf("%q is not on the axis whole:\n%s", label, strings.Join(lines, "\n"))
+			continue
+		}
+		// asciigraph resamples a series to the columns it is given, the first
+		// and the last point staying where they are.
+		column := axisAt + int(math.Round(float64(i*(drawn-1))/float64(len(week.Labels)-1)))
+		if column < start || column >= start+lipgloss.Width(label) {
+			t.Errorf("%q is in cells %d-%d, and its point is drawn in cell %d:\n%s",
+				label, start, start+lipgloss.Width(label)-1, column, strings.Join(lines, "\n"))
+		}
+	}
+	if got := at(row, "Dec 15"); got != axisAt {
+		t.Errorf("the first label starts in cell %d, and the first point is drawn in cell %d", got, axisAt)
+	}
+	if got := at(row, "Dec 21") + lipgloss.Width("Dec 21"); got != reach {
+		t.Errorf("the last label ends before cell %d, and the plot ends before cell %d", got, reach)
+	}
+	if got := lipgloss.Width(row); got > reach {
+		t.Errorf("the axis is %d cells wide, and the plot %d", got, reach)
+	}
+}
+
+// Under asciigraph's own drawing: with as many columns as points, each point
+// is drawn in its own column and the bottom of a V is where the line turns
+// up, so the label of the lowest point has to be under that cell, and no
+// other is.
+func TestALabelIsUnderTheCellItsPointIsDrawnIn(t *testing.T) {
+	const points, lowest = 20, 9
+	v := view.Chart{Kind: view.ChartLine}
+	var series view.Series
+	series.Name = "load"
+	for i := range points {
+		series.Points = append(series.Points, math.Abs(float64(i-lowest)))
+		v.Labels = append(v.Labels, "p"+strconv.Itoa(i))
+	}
+	v.Series = []view.Series{series}
+	// The plot has a column less than the points it draws, and the axis is as
+	// wide as its figures make it: a first drawing says where it ends.
+	_, axisAt := underPlot(t, drawChart(t, v, Options{NoColor: true, Width: 100, Screen: true}), 1)
+	lines := drawChart(t, v, Options{NoColor: true, Width: axisAt + points, Screen: true})
+	row, axisAt := underPlot(t, lines, 1)
+	bottom := plotted(lines)
+	floor := bottom[len(bottom)-1]
+	if turn := lipgloss.Width(floor[:strings.Index(floor, "╰")]); turn != axisAt+lowest {
+		t.Fatalf("the line turns up in cell %d, want %d, one for each point after the axis:\n%s", turn, axisAt+lowest, strings.Join(lines, "\n"))
+	}
+	if len(strings.Fields(row)) < 2 {
+		t.Fatalf("no labels:\n%s", strings.Join(lines, "\n"))
+	}
+	for _, field := range strings.Fields(row) {
+		i, err := strconv.Atoi(strings.TrimPrefix(field, "p"))
+		if err != nil {
+			t.Fatalf("%q is not a label:\n%s", field, strings.Join(lines, "\n"))
+		}
+		start := at(row, field)
+		if column := axisAt + i; column < start || column >= start+len(field) {
+			t.Errorf("%s is in cells %d-%d, and point %d is drawn in cell %d:\n%s",
+				field, start, start+len(field)-1, i, column, strings.Join(lines, "\n"))
+		}
+	}
+}
+
+// What does not fit is left out whole, and what is left out first is what
+// is least needed: the labels between the first and the last. Where two
+// cannot both be written, the last is, because it is now.
+func TestTheMiddleLabelsGoFirstAndTheLastStays(t *testing.T) {
+	for _, c := range []struct {
+		width int
+		want  []string
+	}{
+		{100, week.Labels},
+		{40, []string{"Dec 15", "Dec 17", "Dec 19", "Dec 21"}},
+		{24, []string{"Dec 15", "Dec 21"}},
+		{19, []string{"Dec 21"}},
+		{12, []string{"Dec 21"}},
+	} {
+		lines := drawChart(t, week, Options{NoColor: true, Width: c.width, Screen: true})
+		row, axisAt := underPlot(t, lines, len(week.Series))
+		// Whole labels and nothing else: a piece of one would be a field of
+		// its own.
+		var got []string
+		for _, f := range strings.Fields(strings.ReplaceAll(row, "Dec ", "Dec_")) {
+			got = append(got, strings.ReplaceAll(f, "_", " "))
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("width %d: the axis holds %q, want %q:\n%s", c.width, got, c.want, strings.Join(lines, "\n"))
+		}
+		if first := strings.TrimLeft(row, " "); at(row, first[:6]) < axisAt {
+			t.Errorf("width %d: the axis starts left of the plot:\n%s", c.width, strings.Join(lines, "\n"))
+		}
+		if got := widest(plotted(lines)); lipgloss.Width(row) > got {
+			t.Errorf("width %d: the axis is %d cells wide, and the plot %d", c.width, lipgloss.Width(row), got)
+		}
+	}
+}
+
+// The labels between are spread evenly over the points, which whole points
+// allow only so far: a stride under two rounds to steps of one and two, and
+// two dates side by side with a wide gap after them read as a mistake. So a
+// chart names every point, or leaves a point between any two names, and the
+// steps between the names it keeps differ by one at most.
+func TestTheLabelsBetweenAreSpreadEvenly(t *testing.T) {
+	for _, points := range []int{8, 9, 14, 30, 60} {
+		v := view.Chart{Kind: view.ChartLine}
+		series := view.Series{Name: "load"}
+		for i := range points {
+			series.Points = append(series.Points, float64(i%7))
+			v.Labels = append(v.Labels, "day-"+strconv.Itoa(i))
+		}
+		v.Series = []view.Series{series}
+		row, _ := underPlot(t, drawChart(t, v, Options{NoColor: true, Width: 80, Screen: true}), 1)
+		var kept []int
+		for _, f := range strings.Fields(row) {
+			i, err := strconv.Atoi(strings.TrimPrefix(f, "day-"))
+			if err != nil {
+				t.Fatalf("%d points: %q is not a label in %q", points, f, row)
+			}
+			kept = append(kept, i)
+		}
+		if len(kept) < 3 || kept[0] != 0 || kept[len(kept)-1] != points-1 {
+			t.Errorf("%d points: kept %v, want the first, the last and some between", points, kept)
+			continue
+		}
+		if len(kept) == points {
+			continue
+		}
+		low, high := points, 0
+		for k := 1; k < len(kept); k++ {
+			step := kept[k] - kept[k-1]
+			low, high = min(low, step), max(high, step)
+		}
+		if low < 2 || high-low > 1 {
+			t.Errorf("%d points: kept %v, with steps from %d to %d points", points, kept, low, high)
+		}
+	}
+}
+
+// A label wider than the plot is not cut to fit it, and not written over the
+// ones beside it: it is not there.
+func TestALabelTooWideForThePlotIsLeftOutWhole(t *testing.T) {
+	long := "the week the migration finished"
+	v := view.Chart{Kind: view.ChartLine, Labels: []string{long, "Dec 16", "Dec 17"},
+		Series: []view.Series{{Name: "load", Points: []float64{1, 3, 2}}}}
+	lines := drawChart(t, v, Options{NoColor: true, Width: 30, Screen: true})
+	row, axisAt := underPlot(t, lines, 1)
+	if strings.Contains(row, "the week") || at(row, "Dec 17") < axisAt {
+		t.Errorf("the axis is %q:\n%s", row, strings.Join(lines, "\n"))
+	}
+}
+
+// A single point is drawn from the axis across the plot, and its one label
+// is under it, from where it starts.
+func TestASinglePointIsNamedFromWhereItStarts(t *testing.T) {
+	v := view.Chart{Kind: view.ChartLine, Labels: []string{"Dec 21"},
+		Series: []view.Series{{Name: "load", Points: []float64{3}}}}
+	lines := drawChart(t, v, Options{NoColor: true, Width: 60, Screen: true})
+	row, axisAt := underPlot(t, lines, 1)
+	if got := at(row, "Dec 21"); got != axisAt {
+		t.Errorf("the label starts in cell %d, and the point in cell %d:\n%s", got, axisAt, strings.Join(lines, "\n"))
+	}
+}
+
+// Fewer labels than points names the first ones and leaves the rest as they
+// were, and a label no point has is not drawn.
+func TestLabelsAreMatchedToPointsByPosition(t *testing.T) {
+	fewer := week
+	fewer.Labels = week.Labels[:3]
+	row, _ := underPlot(t, drawChart(t, fewer, Options{NoColor: true, Width: 100, Screen: true}), 2)
+	for _, want := range []string{"Dec 15", "Dec 17"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("the axis is %q, and has no %q", row, want)
+		}
+	}
+	for _, not := range []string{"Dec 18", "Dec 21"} {
+		if strings.Contains(row, not) {
+			t.Errorf("the axis is %q, and names %q, which no label was given for", row, not)
+		}
+	}
+
+	more := week
+	more.Labels = append(slices.Clone(week.Labels), "Dec 22", "Dec 23")
+	lines := drawChart(t, more, Options{NoColor: true, Width: 100, Screen: true})
+	row, axisAt := underPlot(t, lines, 2)
+	if strings.Contains(row, "Dec 22") || strings.Contains(row, "Dec 23") || at(row, "Dec 21")+6 != widest(plotted(lines)) {
+		t.Errorf("a label no point has moved the last one, or was drawn:\n%s", strings.Join(lines, "\n"))
+	}
+	if at(row, "Dec 15") != axisAt {
+		t.Errorf("the first label is not under the first point:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// A chart in a pane is still the pane's size, the axis taking its line from
+// the scale and not from under the legend.
+func TestALabelledLineChartStillFillsThePaneItIsGiven(t *testing.T) {
+	sixty := sixtySamples()
+	for i := range 60 {
+		sixty.Labels = append(sixty.Labels, "d"+strconv.Itoa(i+1))
+	}
+	five := spend
+	five.Labels = []string{"Mon", "Tue", "Wed", "Thu", "Fri"}
+	for _, c := range []struct {
+		chart view.Chart
+		w, h  int
+	}{{five, 120, 30}, {five, 44, 12}, {week, 80, 24}, {sixty, 200, 45}, {sixty, 50, 14}} {
+		lines := drawChart(t, c.chart, Options{NoColor: true, Width: c.w, Fill: true, Height: c.h, Screen: true})
+		if len(lines) != c.h || widest(lines) != c.w {
+			t.Errorf("a labelled chart in a %dx%d pane is drawn %dx%d:\n%s", c.w, c.h, widest(lines), len(lines), strings.Join(lines, "\n"))
+		}
+		if row, _ := underPlot(t, lines, len(c.chart.Series)); !strings.Contains(row, c.chart.Labels[len(c.chart.Labels)-1]) {
+			t.Errorf("%dx%d: the last label is not under the plot:\n%s", c.w, c.h, strings.Join(lines, "\n"))
+		}
+	}
+}
+
+// The labels are text, written the same with or without colour and with
+// glyphs that are not ASCII or with those that are: only the style of the
+// line is the terminal's.
+func TestTheAxisIsTheSameInEveryStyle(t *testing.T) {
+	want, _ := underPlot(t, drawChart(t, week, Options{NoColor: true, Width: 100, Screen: true}), 2)
+	if strings.TrimSpace(want) == "" {
+		t.Fatal("no axis")
+	}
+	for name, opts := range map[string]Options{
+		"ascii":  {NoColor: true, ASCII: true, Width: 100, Screen: true},
+		"colour": {Width: 100, Screen: true},
+	} {
+		if got, _ := underPlot(t, drawChart(t, week, opts), 2); got != want {
+			t.Errorf("%s: the axis is %q, want %q", name, got, want)
+		}
+	}
+	var buf bytes.Buffer
+	if err := Render(&buf, week, Options{Format: Pretty, Width: 100, Screen: true}); err != nil {
+		t.Fatal(err)
+	}
+	if muted := opening(theme.Subtle); muted == "" || !strings.Contains(buf.String(), muted+"Dec 21") {
+		t.Errorf("the labels are not in the muted style:\n%q", buf.String())
+	}
+}
+
+// With no labels a chart has no axis, as it never had: the lines it was drawn
+// in are the lines it is drawn in.
+func TestAChartWithNoLabelsIsDrawnAsItWas(t *testing.T) {
+	const tall = ` $9.47 ┤                                              ╭──╮
+ $8.39 ┤                                           ╭──╯  ╰──────╮
+ $7.32 ┤                                         ╭─╯            ╰──────
+ $6.24 ┤          ╭────────╮                  ╭──╯
+ $5.16 ┤    ╭─────╯        ╰───╮           ╭──╯
+ $4.08 ┼────╯                  ╰────╮    ╭─╯
+ $3.00 ┤                            ╰────╯                       ╔═════
+ $1.93 ┤                       ╔═════════════════════════════════╝
+ $0.85 ┼═══════════════════════╝
+                    min    max   last
+       ── claude  $3.05  $9.47  $7.20
+       ══ codex   $0.85  $3.10  $3.10`
+	const pane = ` $9.47 ┤                                      ╭──╮
+ $8.75 ┤                                    ╭─╯  ╰───╮
+ $8.03 ┤                                   ╭╯        ╰────╮
+ $7.32 ┤                                 ╭─╯              ╰─
+ $6.60 ┤         ╭─────╮                ╭╯
+ $5.88 ┤      ╭──╯     ╰─╮            ╭─╯
+ $5.16 ┤  ╭───╯          ╰──╮        ╭╯
+ $4.44 ┼──╯                 ╰─╮    ╭─╯
+ $3.72 ┤                      ╰──╮╭╯
+ $3.00 ┤                         ╰╯                  ╔══════
+ $2.29 ┤                    ╔════════════════════════╝
+ $1.57 ┼═╗            ╔═════╝
+ $0.85 ┤ ╚════════════╝
+                    min    max   last
+       ── claude  $3.05  $9.47  $7.20
+       ══ codex   $0.85  $3.10  $3.10`
+	if got := strings.Join(drawChart(t, spend, Options{NoColor: true, Width: 80, Screen: true}), "\n"); got != tall {
+		t.Errorf("a chart with no labels is drawn\n%s\nwant\n%s", got, tall)
+	}
+	if got := strings.Join(drawChart(t, spend, Options{NoColor: true, Width: 60, Fill: true, Height: 16, Screen: true}), "\n"); got != pane {
+		t.Errorf("a chart with no labels is drawn\n%s\nwant\n%s", got, pane)
+	}
+	blank := spend
+	blank.Labels = []string{"", " ", "\t"}
+	if got := strings.Join(drawChart(t, blank, Options{NoColor: true, Width: 80, Screen: true}), "\n"); got != tall {
+		t.Errorf("labels with nothing in them draw an axis:\n%s", got)
+	}
+}
+
+// A bar is named by its series, so a bar chart draws no axis whatever it holds.
+func TestABarChartDrawsNoAxis(t *testing.T) {
+	bars := view.Chart{Kind: view.ChartBar, Labels: []string{"Dec 15", "Dec 16"},
+		Series: []view.Series{{Name: "claude", Points: []float64{3}}, {Name: "codex", Points: []float64{2}}}}
+	if out := strings.Join(drawChart(t, bars, Options{NoColor: true, Width: 80}), "\n"); strings.Contains(out, "Dec") {
+		t.Errorf("a bar chart drew its labels:\n%s", out)
 	}
 }
 

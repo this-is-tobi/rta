@@ -351,6 +351,12 @@ func csvNote(w io.Writer, note string) {
 // every value it holds under the path `-o json` gives it, sorted: complete,
 // and saying what each value is, which no column layout invented for one of
 // those shapes would do for all of them.
+//
+// A line chart's labels are among them: labels.2 names series.0.points.2 and
+// the same point of every other series, by the index their paths end in. A
+// table with a row for each label and a column for each series would read
+// better, and would leave out the chart's unit, its scale and its warnings,
+// which are values of it too.
 func csvTable(v view.View) (view.Table, error) {
 	switch t := v.(type) {
 	case view.Table:

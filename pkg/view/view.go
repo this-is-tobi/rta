@@ -382,6 +382,19 @@ type Chart struct {
 	// it outright, making the documented guarantee false for half of
 	// ChartKind.
 	Max float64 `json:"max,omitempty"`
+	// Labels names the positions of a ChartLine along its x-axis: Labels[i]
+	// names Points[i] of every series, and a line chart with none has no axis
+	// along the bottom, because a series is points in order and a count of
+	// them looks like time and is not. A day, an hour, a revision: whatever the
+	// points were taken at, written the way a person reads it.
+	//
+	// It belongs to the chart rather than to each series for the reason Max
+	// does: the series share one axis, so a name per series would be a promise
+	// two of them could break by naming the same column differently, which no
+	// renderer could draw. Fewer labels than points leaves the points past the
+	// last label unnamed, and a label with no point is ignored. A ChartBar
+	// ignores them all, since a bar is named by its series.
+	Labels []string `json:"labels,omitempty"`
 	// Warnings is what the chart could not plot — a series whose source did
 	// not answer — or, marked Advisory, what a reader should know about one
 	// that is whole (Table.Warnings).

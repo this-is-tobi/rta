@@ -1332,6 +1332,41 @@ func TestAPriorityOnTheTitleIsNotedAndNotAnError(t *testing.T) {
 	}
 }
 
+func chartOf(c view.Chart) func(context.Context, plugin.Request) (view.View, error) {
+	return func(context.Context, plugin.Request) (view.View, error) { return c, nil }
+}
+
+// A label no point has, and a label on a chart that draws none, are ignored,
+// which is why they are a note and not an error: the chart still draws. But
+// they are the mark of labels written for another chart's points, and a
+// plugin author is told while the mistake is one line.
+func TestALabelNoPointHasIsNotedAndNotAnError(t *testing.T) {
+	line := view.Chart{Kind: view.ChartLine, Series: []view.Series{
+		{Name: "a", Points: []float64{1, 2, 3}}, {Name: "b", Points: []float64{3, 2}},
+	}}
+	for _, c := range []struct {
+		name   string
+		chart  view.Chart
+		labels []string
+		noted  string
+	}{
+		{"more labels than the longest series has points", line, []string{"x", "y", "z", "w"}, "names 4 positions"},
+		{"labels on a bar chart", view.Chart{Kind: view.ChartBar, Series: line.Series[:1]}, []string{"x"}, "draws none"},
+		{"as many labels as points", line, []string{"x", "y", "z"}, ""},
+		{"fewer labels than points", line, []string{"x"}, ""},
+	} {
+		c.chart.Labels = c.labels
+		rec := viewRulesOver(t, chartOf(c.chart))
+		if len(rec.errs) != 0 {
+			t.Errorf("%s: failed the rules: %s", c.name, rec.errText())
+		}
+		if got := strings.Contains(rec.logText(), "labels"); got != (c.noted != "") ||
+			c.noted != "" && !strings.Contains(rec.logText(), c.noted) {
+			t.Errorf("%s: noted %q, want %q", c.name, rec.logText(), c.noted)
+		}
+	}
+}
+
 // A NoPreview capability is not run unasked, and that costs it every rule a
 // run holds: an overview page is where most sections, actions and warnings
 // are, and none of them was read. Preview runs one, for a test that points its
