@@ -95,7 +95,7 @@ func TestAPagePastTheEndOfAListRestsOnItsLastRow(t *testing.T) {
 // always left its pane.
 func TestTheKeysOfAPagerLeaveAListThatFitsAlone(t *testing.T) {
 	m := longList(t, 100, 40, 5)
-	for _, key := range []string{"pgdown", "space", "f", "ctrl+d"} {
+	for _, key := range []string{"pgdown", "f", "ctrl+d"} {
 		if got := send(t, m, key).row; got != 0 {
 			t.Errorf("%q on a list that fits moved the cursor to row %d", key, got)
 		}
@@ -163,7 +163,7 @@ func TestThePagerReachesAPageBeyondItsList(t *testing.T) {
 		down, up tea.Msg
 	}{
 		{"pgdown and pgup", pressFor("pgdown"), pressFor("pgup")},
-		{"space and b", pressFor("space"), pressFor("b")},
+		{"f and b", pressFor("f"), pressFor("b")},
 		{"ctrl+d and ctrl+u", pressFor("ctrl+d"), pressFor("ctrl+u")},
 		{"the wheel", tea.MouseWheelMsg{Button: tea.MouseWheelDown}, tea.MouseWheelMsg{Button: tea.MouseWheelUp}},
 	}

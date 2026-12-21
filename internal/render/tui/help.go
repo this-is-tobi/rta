@@ -366,7 +366,11 @@ func (m Model) helpView() string {
 		lines = lines[top : top+visible]
 	}
 	body := strings.Join(lines, "\n")
-	name := "keys on the " + screenName(m.mode)
+	on := screenName(m.mode)
+	if m.mode == modeResult && m.recordKeyed() {
+		on = "record"
+	}
+	name := "keys on the " + on
 	if m.mode == modePick && m.pick != nil {
 		name = "keys on the " + m.pick.kind.noun()
 	}

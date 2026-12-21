@@ -77,6 +77,22 @@ func TestARefreshHoldsTheCursorsRowByItsTitleWhereItHasNoID(t *testing.T) {
 	}
 }
 
+// The row is found by what names it as the answer sent it, and the notice is
+// drawn: a list that masks the column says the row went without its name.
+func TestTheNoticeOfARowThatLeftIsMaskedAsItsListIs(t *testing.T) {
+	masked := func(ids ...string) view.Table {
+		t := deploysOf(ids...)
+		t.Redacted = []string{"ID"}
+		return t
+	}
+	m := psOn(t, func() view.View { return masked("dep_03", "dep_02", "dep_01") }, 120, 20)
+	m = answer(t, pressAll(t, m, keyDown), "demo.ps", masked("dep_03", "dep_01"))
+	standsOn(t, m, "", 1, "dep_01")
+	if bar := barOf(m); !strings.Contains(bar, view.Mask+" "+leftSaid) || strings.Contains(bar, "dep_02") {
+		t.Errorf("the notice of a row whose id its list masks reads:\n%s", bar)
+	}
+}
+
 // A row nothing names is held by its place, and its going is not said: there
 // is no telling it went rather than moved, nor anything to call it by.
 func TestARefreshHoldsARowNothingNamesByItsPlace(t *testing.T) {

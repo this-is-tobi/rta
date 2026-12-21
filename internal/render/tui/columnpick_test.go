@@ -345,9 +345,10 @@ func TestYSaysHowMuchWentToTheTerminalAlone(t *testing.T) {
 	}
 }
 
-// The line under a table that names the columns it left off for the width
-// says C picks the ones shown, where C is offered.
-func TestTheHiddenNoteSaysCPicksColumns(t *testing.T) {
+// The line under a table that names the columns it left off for the width says
+// how to see them, and never a key that is not offered: C is not on a table
+// whose columns left off hold nothing.
+func TestTheHiddenNoteSaysHowToSeeTheColumns(t *testing.T) {
 	wide := func() view.View {
 		t := view.Table{Columns: []view.Column{
 			{Name: "Host", Role: view.RoleID}, {Name: "Region"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Note"},
@@ -361,8 +362,8 @@ func TestTheHiddenNoteSaysCPicksColumns(t *testing.T) {
 	}
 	m := psOn(t, wide, 80, 30)
 	pane := plain(m.viewport.GetContent())
-	if !strings.Contains(pane, "hidden to fit") || !strings.Contains(pane, "C picks columns") {
-		t.Errorf("the hidden note does not say C picks columns:\n%s", pane)
+	if !strings.Contains(pane, "hidden to fit") || !strings.Contains(pane, "space shows the row whole") {
+		t.Errorf("the hidden note does not say space shows the row whole:\n%s", pane)
 	}
 	empty := func() view.View {
 		return view.Table{Columns: []view.Column{{Name: "Name"}, {Name: "Size"}}, Rows: [][]string{{"a", ""}, {"b", ""}}}
@@ -451,7 +452,7 @@ func TestTurningOneColumnOffKeepsAGrid(t *testing.T) {
 	if slices.Contains(drawn, "Note") || slices.Contains(hidden, "Note") {
 		t.Errorf("Note, turned off, is drawn %v or said hidden %v", drawn, hidden)
 	}
-	if len(hidden) == 0 || !strings.Contains(plain(m.viewport.GetContent()), "C picks columns") {
+	if len(hidden) == 0 || !strings.Contains(plain(m.viewport.GetContent()), "hidden to fit") {
 		t.Errorf("nothing is said hidden to fit at 80: drawn %v", drawn)
 	}
 }

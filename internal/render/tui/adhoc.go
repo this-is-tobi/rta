@@ -187,15 +187,15 @@ func (m Model) adHocNote() string {
 // marker is the segment's reason to exist: a result that went through somebody's
 // cluster and one that did not would look the same on any terminal narrower than
 // the coordinate. "ad hoc" always fits, and is what is left when nothing longer
-// does.
-func (m Model) markedRight(head panelHead, where, elapsed string) string {
+// does. width is the panel's.
+func markedRight(head panelHead, width int, where, elapsed string) string {
 	join := func(parts ...string) string {
 		return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
 	}
 	// The same arithmetic panel() makes: two cells of padding around the
 	// segment, seven of chrome, and the capability's id kept whole.
 	fits := func(s string) bool {
-		return m.width-lipgloss.Width(s)-2-7 >= lipgloss.Width(head.Title)
+		return width-lipgloss.Width(s)-2-7 >= lipgloss.Width(head.Title)
 	}
 	for _, candidate := range []string{
 		join(where, elapsed), where, join(profile.AdHocName, elapsed),

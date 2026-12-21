@@ -268,7 +268,11 @@ func TestTheLastLineOfALongConfirmationIsOnScreen(t *testing.T) {
 func TestTheDocsTableOfAResultsKeysHasEveryKeyTheFooterOffers(t *testing.T) {
 	documented := documentedKeys(t, "## Working with results")
 	leaf := psOn(t, func() view.View { return procs(80) }, 200, 20)
-	for _, m := range []Model{longModel(t, 200, 20, 80), longList(t, 200, 20, 80), leaf} {
+	// The inspector over the leaf, whose bar holds no plugin's keys: beside it
+	// with either side having the keys, and over it.
+	beside := keysOn(t, leaf, "space")
+	over := keysOn(t, psOn(t, func() view.View { return procs(80) }, 80, 12), "space")
+	for _, m := range []Model{longModel(t, 200, 20, 80), longList(t, 200, 20, 80), leaf, beside, keysOn(t, beside, "tab"), over} {
 		for _, it := range m.footerItems(modeResult) {
 			for _, key := range strings.Fields(it.display) {
 				if strings.ContainsAny(key, "↑↓") || documented[key] {

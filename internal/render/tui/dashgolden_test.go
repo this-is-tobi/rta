@@ -35,7 +35,7 @@ import (
 //
 // A failure that is not a change somebody meant is the test doing its job. The
 // flag is not -update, which teatest registers for its own golden files.
-var updateFrames = flag.Bool("update-frames", false, "rewrite the golden dashboard frames")
+var updateFrames = flag.Bool("update-frames", false, "rewrite the golden frames")
 
 const dashboardFramesFile = "testdata/dashboard-frames.txt"
 

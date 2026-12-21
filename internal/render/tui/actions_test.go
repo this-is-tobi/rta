@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -16,8 +17,12 @@ func TestTheShellsOwnKeysAreReservedToPlugins(t *testing.T) {
 	for _, b := range []binding{
 		bindQuit, bindHelp, bindBack, bindOpen, bindRerun, bindEdit, bindCopy,
 		bindBrowse, bindSearch, bindSelect, bindScroll, bindColumn, bindSort, bindColumns, bindWrap, bindCommands,
+		bindInspect, bindFields, bindStep,
 	} {
 		for _, k := range b.keys {
+			if strings.TrimSpace(k) == "" {
+				continue // the space bar, which is no printable character and refused before the list is asked
+			}
 			if len([]rune(k)) != 1 && k != "enter" && k != "esc" && k != "tab" {
 				continue // ctrl+c, the arrows: nothing an action could bind anyway
 			}

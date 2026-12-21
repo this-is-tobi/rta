@@ -93,6 +93,35 @@ type drawnMarks struct {
 	// draws is how many drawings were made, which is what a test counts a
 	// step's cost by.
 	draws int
+	// plan is the plan of one of the answer's tables, kept as the marks are: the
+	// record beside the list is marked by it at every step (planFor), and a plan
+	// measures every cell of the table.
+	plan keptPlan
+}
+
+// keptPlan is the plan the table of a section is drawn with under opts, and that
+// table as the plan measured it (cli.PlanFor).
+type keptPlan struct {
+	opts    cli.Options
+	section string
+	plan    cli.Plan
+	table   view.Table
+	ok      bool
+}
+
+// planFor is cli.PlanFor for the table of raw under section, kept for the next
+// step of the cursor. The highlight is no part of a plan, as it is none of the
+// marks.
+func (d *drawnMarks) planFor(raw view.View, section string, opts cli.Options) (cli.Plan, view.Table, bool) {
+	opts.Highlight = cli.RowMark{}
+	if d == nil {
+		return cli.PlanFor(raw, section, opts)
+	}
+	if !d.plan.ok || d.plan.section != section || d.plan.opts != opts {
+		plan, table, ok := cli.PlanFor(raw, section, opts)
+		d.plan = keptPlan{opts: opts, section: section, plan: plan, table: table, ok: ok}
+	}
+	return d.plan.plan, d.plan.table, d.plan.ok
 }
 
 // draw is raw drawn under opts, with where its tables and rows are kept.
@@ -181,6 +210,12 @@ func (r resultMsg) cleaned() resultMsg {
 // renderResult produces the viewport content for the current result at the
 // current width; a walked list gets its selected row accented.
 func (m *Model) renderResult() {
+	// The panel's inside, which a record beside the list narrows.
+	if m.width > 0 {
+		_, listW, _ := m.inspectLayout()
+		m.viewport.SetWidth(listW - 4)
+	}
+	m.drawnW = m.viewport.Width()
 	var buf bytes.Buffer
 	var marks []cli.Mark
 	opts := m.resultOptions()
@@ -325,8 +360,9 @@ func (m Model) resultOptions() cli.Options {
 	// blank line under it, which is what a line chart is drawn to fill.
 	// Cursor: a list the cursor walks keeps the cells its mark is drawn in
 	// before every row, so a row does not move when the cursor comes to it.
+	_, listW, _ := m.inspectLayout()
 	opts := cli.Options{
-		Format: cli.Pretty, Width: max(m.width-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0),
+		Format: cli.Pretty, Width: max(listW-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0),
 		Screen: true, Cursor: m.walked(), Wrap: m.wrap,
 	}
 	if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
@@ -338,13 +374,11 @@ func (m Model) resultOptions() cli.Options {
 		opts.Sorted = cli.SortMark{Section: o.section, Column: textclean.Terminal(o.column), Desc: o.desc}
 	}
 	opts.Columns = m.result.columns
-	// Said under a table wherever C picks a table's columns, and not only
-	// while the cursor is in one it picks: the line is part of what is drawn,
-	// and a drawing that changed with the cursor's table would move the rows
-	// under it, which is where the cursor is told to go before it gets there.
-	if choosable(m.result.raw) {
-		opts.HiddenHint = "C picks columns"
-	}
+	// Said under a table by what the answer holds and not by which of its tables
+	// the cursor is in: the line is part of what is drawn, and a drawing that
+	// changed with the cursor's table would move the rows under it, which is
+	// where the cursor is told to go before it gets there.
+	opts.HiddenHint = m.hiddenHint()
 	return opts
 }
 
@@ -701,7 +735,9 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	// and the cursor's row off it; an action pressed there acted on a row
 	// nobody could see, which on the grant roster is x revoking a grant at
 	// once. So the press brings the row back, and the next one acts on it.
-	if a.src == srcRow && m.mode == modeResult && m.walked() && !m.rowShown() {
+	// The record beside the list, or over it, shows the row wherever the list
+	// is scrolled to.
+	if a.src == srcRow && m.mode == modeResult && m.walked() && !m.rowShown() && !m.inspecting() {
 		m.renderResult()
 		m.guide(fmt.Sprintf("%s %s acts on the highlighted row, back on screen now — press %s again", a.key, a.label, a.key))
 		return m, nil
@@ -1394,6 +1430,9 @@ func (m Model) moreRows() (int, bool) {
 // operator most wants to change an input and run it again, nothing said they
 // could.
 func (m Model) resultFooterItems() []hintItem {
+	if m.inspecting() {
+		return m.inspectFooterItems()
+	}
 	var keys []hintItem
 	rerunnable := m.canRerun()
 	scrolls := m.scrolls()
@@ -1420,6 +1459,9 @@ func (m Model) resultFooterItems() []hintItem {
 			}
 			keys = append(keys, t.hint(label))
 		}
+		if m.walked() {
+			keys = append(keys, m.inspectHint())
+		}
 		if rerunnable {
 			keys = append(keys, labelled(bindRerun, "refresh"))
 		}
@@ -1428,7 +1470,7 @@ func (m Model) resultFooterItems() []hintItem {
 			keys = append(keys, item(bindRerun))
 		}
 		if m.walked() {
-			keys = append(keys, alias(labelled(bindColumn, "row"), "home", "end"))
+			keys = append(keys, alias(labelled(bindColumn, "row"), "home", "end"), m.inspectHint())
 		} else {
 			keys = append(keys, alias(item(bindScroll), "home", "end"))
 		}
@@ -1674,12 +1716,25 @@ func (m Model) resultView() string {
 		right = append(right, m.result.elapsed.Round(time.Millisecond).String())
 	}
 	head.Right = strings.Join(right, " · ")
+	shape, listW, recordW := m.inspectLayout()
 	if where := m.adHocNote(); where != "" {
-		head.Right = m.markedRight(head, where, head.Right)
+		head.Right = markedRight(head, listW, where, head.Right)
 	}
 
 	footer := m.footerFor(modeResult)
-	return panel(head, m.paneView(), m.width, m.height-lipgloss.Height(footer), false) + "\n" + footer
+	h := m.height - lipgloss.Height(footer)
+	switch shape {
+	case inspectSheet:
+		return m.recordView(shape, recordW, h) + "\n" + footer
+	case inspectSplit:
+		// Two panels of exactly their widths, so that which one a pointer is
+		// over is told by its column, and the one with the keys framed as the
+		// dashboard frames its selected tile.
+		head.Heavy = m.noColor
+		list := panel(head, m.paneView(), listW, h, !m.inspect.focus)
+		return lipgloss.JoinHorizontal(lipgloss.Top, list, m.recordView(shape, recordW, h)) + "\n" + footer
+	}
+	return panel(head, m.paneView(), listW, h, false) + "\n" + footer
 }
 
 // capTitle renders a capability identity for a panel top border, with the
