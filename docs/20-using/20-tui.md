@@ -17,21 +17,21 @@ A search line across the top, and one tile per plugin that has something to show
  ⌕ 21 plugins · 138 capabilities — press / to search
 ╭─ sys.overview ──────────────────────╮ ╭─ agent.overview ─────────────────────╮
 │ status  ok                          │ │ status          ok                   │
-│ disk    ok — 41% of / (380.1 of     │ │ waiting on you  0                    │
-│         926.4 GiB)                  │ │ needs grant     0                    │
-│ mem     ok — 25.7 of 36.0 GiB       │ │ connected now   none                 │
-│ load    ok — 22%/core (5 min)       │ │ last hour       0                    │
-│ cpu     10.9% of 14 cores           │ │ last call       nothing recorded     │
-│ swap    20.9 of 22.0 GiB (95%)      │ │                 yet                  │
-│ host    laptop.home · up 4d 19h     │ │ … enter for details                  │
+│ disk    ok — 41% of 926.4 GiB       │ │ waiting on you  0                    │
+│ mem     ok — 25.7/36.0 GiB          │ │ needs grant     0                    │
+│ load    ok — 22%/core               │ │ connected now   none                 │
+│ cpu     10.9% of 14 cores           │ │ last hour       0                    │
+│ swap    20.9/22.0 GiB (95%)         │ │ last call       none yet             │
+│ host    laptop.home · up 4d 19h     │ │                                      │
+│                                     │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ grant.list ────────────────────────╮ ╭─ net.overview ───────────────────────╮
-│ guard  off — any process running as │ │ status   ok                          │
-│ you can issue a grant               │ │ route    via 192.168.1.254 on en0    │
-│ (grant.guard.on)                    │ │ traffic  rx 8.8 · tx 25.5 KiB/s      │
-│                                     │ │ dns      192.168.1.99 (+5 fallback)  │
-│ No grant is standing — agents reach │ │ hosts    5 custom                    │
-│ only what needs none.               │ │ ip       192.168.1.20                │
+│ guard  off — any process running as │ │ status  ok                           │
+│ you can issue a grant               │ │ route   via 192.168.1.254 on en0     │
+│ (grant.guard.on)                    │ │ rx/tx   8.8 · 25.5 KiB/s             │
+│                                     │ │ dns     192.168.1.99 (+5)            │
+│ No grant is standing — agents reach │ │ hosts   5 custom                     │
+│ only what needs none.               │ │ ip      192.168.1.20                 │
 │ Allow one with: grant.allow         │ │                                      │
 │ target=<capability> ttl=15m         │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
@@ -89,7 +89,8 @@ A tile is a glance, so it is drawn smaller than the page `enter` opens.
 - **A slow tile waits for its pace.** A tile whose capability declares a pace of an hour or more (`eol.watch`, `pkg.overview`, `audit.deps`) is not run when the TUI opens, because each launch would run an [OSV](../95-reference/10-glossary.md#acronyms) lookup per dependency, a handshake per host and a kubectl audit at once. It is run when its first pace has elapsed or when you press `r` on it, which the footer offers, and until then it says `not run yet — r runs it` in the muted colour. A tile with a shorter pace runs at launch.
 - **A refusal names where the tile's settings are stated.** A tile has no form, so where a run would say "the ca-file box", a tile names the place its value comes from: profile ohmlab's `ca-file` for the profile it runs against, the config's `plugins.pg.port` for the plugin's own section, the tile's `limit` for its entry's `with:`, and `RTA_PG_PASSWORD` for a credential nothing else states. A value a profile or the config states that the tile refuses is not offered a run of one to override it, since a tile has none; the refusal says where it is set.
 - **A refused credential pauses the tile.** A tile whose credential is refused twice in a row stops running: `pg.auth.failed` or `pg.denied`, a cluster login that has expired (`tunnel.auth.failed`), any code ending in `.auth.failed` or `.denied` — and never a credential that is not there, a timeout or a refused connection, which a tile has to keep asking to say the service is back. Asked every few seconds, a wrong password is an account locked on a database that locks. The tile says `paused — credentials refused` with the refusal beside it, over a kept answer too, still counts as a bad tile in a folded section's header, and runs again when you press `r` on it or when the environment or profile it reads changes.
-- **The agent and store tiles say a word where a page says a sentence.** `agent.overview` and `kv.overview` open with a `status` row, `ok`, `warn — …` or `fail — …`, and where the terminal and the page `enter` opens say a sentence, the tile says a word: `connected now` is `none` and `unlocks here` is `yes`. The `kv.overview` tile counts what the store holds when the environment can open it, and otherwise says `ok — locked` and `locked — U unlocks it here`, without the colour of trouble, and does not ask for what opens it: `U` unlocks the store for this session, and `enter` opens the page, whose sentences name the other ways. While the store is unlocked in this TUI the tile says so, without using the unlock, and `enter` shows the counts; the tile is re-run the moment the unlock starts or ends rather than at its own thirty-second pace, so it never disagrees with the header's `store unlocked` badge.
+- **A tile says one fact per line.** A key/value tile keeps each value on the line of its key, or on the one line under it where the key leaves too little room beside it: a value wider than that is cut where a word ends, with an ellipsis, and a long path in the middle. A value laid out over several lines, a masked one and a log position are drawn as they are.
+- **The built-in tiles say a word where a page says a sentence.** `sys.overview`, `net.overview`, `agent.overview` and `kv.overview` open with a `status` row, `ok`, `warn — …` or `fail — …`, and where the terminal and the page `enter` opens say a sentence, the tile says a word: `disk` is `ok — 42% of 926.4 GiB` without the mount, `mem` is `warn — 28.1/36.0 GiB`, `load` drops its `(5 min)`, `net`'s throughput is keyed `rx/tx`, its resolvers and addresses are the first with `(+N)`, a row that could not be read says `could not be read` and leaves why to the page, `connected now` is `none`, `waiting on you` is `2 — w to answer` and `unlocks here` is `yes`. The `kv.overview` tile counts what the store holds when the environment can open it, and otherwise says `ok — locked` and `locked — U unlocks it here`, without the colour of trouble, and does not ask for what opens it: `U` unlocks the store for this session, and `enter` opens the page, whose sentences name the other ways. While the store is unlocked in this TUI the tile says so, without using the unlock, and `enter` shows the counts; the tile is re-run the moment the unlock starts or ends rather than at its own thirty-second pace, so it never disagrees with the header's `store unlocked` badge.
 - **Two tiles are left off on purpose.** `gen.overview` and `fs.tree` qualify as tiles, but a table of freshly generated secrets is not a status and the working directory says nothing about the machine; each is one `rta dashboard add` away. An added `gen.overview` tile rolls its secrets when the TUI starts and when you press `r`, not on a timer, since a value that changes every few seconds cannot be read or copied before it is gone.
 
 ### Arranging tiles

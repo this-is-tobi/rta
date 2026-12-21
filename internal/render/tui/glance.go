@@ -452,10 +452,17 @@ func middleEllipsis(s string, n int) string {
 	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, lipgloss.Width(s)-tail, "")
 }
 
-// glanceKeyValue shortens, in a key/value tile, the values that are one long
-// path: the box would wrap them at an arbitrary cell over several lines, and
-// the page that enter opens has the whole of it. Prose is left to wrap, and so
-// is a secret, which the renderer masks whatever its length.
+// glanceKeyValue keeps each value of a key/value tile to one line: a path cut in
+// the middle, and anything else at the end of its last whole word, with an
+// ellipsis. The box wrapped a value wider than itself over the lines under it,
+// and a tile is cut at the lines its box holds, so a wrapped sentence cost the
+// rows after it and could end on the tile's last line in the middle of a
+// figure: `warn — pressure, 28.1 of`, with no denominator. The page that enter
+// opens has the whole of it.
+//
+// Left as they are: a secret, which the renderer masks whatever its length; a
+// value of several lines, which whoever wrote it laid out; and a log position,
+// whose end is digits that would read as another position.
 func glanceKeyValue(v view.View, inner int) view.View {
 	kv, ok := v.(view.KeyValue)
 	if !ok {
@@ -465,15 +472,22 @@ func glanceKeyValue(v view.View, inner int) view.View {
 	for _, p := range kv.Pairs {
 		key = max(key, lipgloss.Width(p.Key))
 	}
-	room := inner - key - 2
-	if room < glanceFlexMin {
-		return v
-	}
+	beside, room := inner-key-2, cli.ValueRoom(key+2, inner)
 	pairs := slices.Clone(kv.Pairs)
 	changed := false
 	for i, p := range pairs {
-		if pathLike(p.Value) && lipgloss.Width(p.Value) > room {
-			pairs[i].Value, changed = middleEllipsis(p.Value, room), true
+		if slices.Contains(kv.Redacted, p.Key) || strings.Contains(p.Value, "\n") || logPosition(p.Value) {
+			continue
+		}
+		switch {
+		// Beside its key whatever the room, as it always was: a path's end
+		// is what names it, and that end is on the key's own line.
+		case pathLike(p.Value):
+			if beside >= glanceFlexMin && lipgloss.Width(p.Value) > beside {
+				pairs[i].Value, changed = middleEllipsis(p.Value, beside), true
+			}
+		case room >= glanceFlexMin && lipgloss.Width(p.Value) > room:
+			pairs[i].Value, changed = cutAtWord(p.Value, room), true
 		}
 	}
 	if !changed {
@@ -481,4 +495,35 @@ func glanceKeyValue(v view.View, inner int) view.View {
 	}
 	kv.Pairs = pairs
 	return kv
+}
+
+// cutAtWord cuts prose to n cells, ellipsis included, after the last whole word
+// that keeps at least half of them, and with no separator left before the
+// ellipsis. A cut inside a word leaves a fragment that reads as something: the
+// "3" of "36.0 GiB" is a figure. So does a whole figure cut from its unit, "1…"
+// of "1 hour ago", which is the word before it that the cut goes back to. A
+// value of one long word is cut where it has to be.
+func cutAtWord(s string, n int) string {
+	if lipgloss.Width(s) <= n {
+		return s
+	}
+	head := ansi.Truncate(s, n-1, "")
+	kept := func(at int) bool { return at > 0 && lipgloss.Width(head[:at]) >= (n-1)/2 }
+	if !strings.HasPrefix(s[len(head):], " ") && !strings.HasSuffix(head, " ") {
+		if at := strings.LastIndexByte(head, ' '); kept(at) {
+			head = head[:at]
+		}
+	}
+	for {
+		head = strings.TrimRight(head, " ·,;:—–-(")
+		at := strings.LastIndexByte(head, ' ')
+		if !kept(at) || strings.Trim(head[at+1:], "0123456789.,") != "" {
+			break
+		}
+		head = head[:at]
+	}
+	if head == "" {
+		return ansi.Truncate(s, n, "…")
+	}
+	return head + "…"
 }

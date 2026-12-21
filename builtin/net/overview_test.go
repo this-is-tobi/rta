@@ -26,7 +26,7 @@ func calm() netFacts {
 }
 
 func rowsOf(f netFacts) ([]string, map[string]string) {
-	kv := f.page()
+	kv := f.page(false)
 	keys := make([]string, 0, len(kv.Pairs))
 	values := map[string]string{}
 	for _, p := range kv.Pairs {
@@ -241,7 +241,7 @@ func TestTheCompactOverviewIsOneLinePerRowAtEightyColumns(t *testing.T) {
 	broken := calm()
 	broken.route, broken.dns = routeFact{}, dnsFact{}
 	for name, f := range map[string]netFacts{"calm": calm(), "proxied": proxied, "broken": broken} {
-		kv := f.page()
+		kv := f.page(false)
 		var out bytes.Buffer
 		if err := cli.Render(&out, kv, cli.Options{Format: cli.Pretty, NoColor: true, Width: 80}); err != nil {
 			t.Fatal(err)
@@ -253,8 +253,78 @@ func TestTheCompactOverviewIsOneLinePerRowAtEightyColumns(t *testing.T) {
 	}
 }
 
+// A tile is about thirty-five cells wide, and `traffic  rx 1.0 MiB/s · tx 21.4`
+// went on to `KiB/s` on a line of its own, out of the eight a tile has. A tile
+// says each row in a few words, one line each however busy or broken the
+// machine is; the page keeps the sentences, and the detailed page every
+// resolver, address and proxy variable.
+func TestTheTileSaysEachRowInAFewWords(t *testing.T) {
+	busy := calm()
+	busy.traffic = trafficFact{rx: 1024 * 1024, tx: 21914}
+	busy.addrs = addrFact{v4: []string{"192.168.1.79", "10.8.0.2", "172.16.0.9"}}
+	busy.proxy = "https_proxy=http://***@proxy.corp.example:3128 · no_proxy=localhost,.corp.example"
+	broken := calm()
+	broken.route, broken.dns = routeFact{}, dnsFact{}
+	denied := errors.New("permission denied while reading the interface counters")
+	unread := calm()
+	unread.traffic, unread.hosts = trafficFact{err: denied}, hostsFact{err: denied}
+
+	for _, tc := range []struct {
+		name  string
+		facts netFacts
+		want  map[string]string
+	}{
+		{"calm", calm(), map[string]string{
+			"status": "ok",
+			"route":  "via 192.168.1.254 on en0",
+			"rx/tx":  "35.0 · 30.7 KiB/s",
+			"dns":    "192.168.1.99 (+5)",
+			"hosts":  "5 custom, 1 parked",
+			"ip":     "192.168.1.79",
+		}},
+		{"busy", busy, map[string]string{
+			"rx/tx": "1.0 MiB/s · 21.4 KiB/s",
+			"ip":    "192.168.1.79 (+2)",
+			"proxy": "https_proxy (+1)",
+		}},
+		{"broken", broken, map[string]string{
+			"status": "fail — no route, no dns",
+			"route":  "fail — no default route",
+			"dns":    "fail — none configured",
+		}},
+		{"unreadable", unread, map[string]string{
+			"status": "warn — rx/tx unreadable",
+			"rx/tx":  "could not be read",
+			"hosts":  "could not be read",
+		}},
+	} {
+		kv := tc.facts.page(true)
+		got := map[string]string{}
+		for _, p := range kv.Pairs {
+			got[p.Key] = p.Value
+		}
+		for key, want := range tc.want {
+			if got[key] != want {
+				t.Errorf("%s: %s = %q, want %q", tc.name, key, got[key], want)
+			}
+		}
+		var out bytes.Buffer
+		if err := cli.Render(&out, kv, cli.Options{Format: cli.Pretty, NoColor: true, Width: 35}); err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n"); len(lines) != len(kv.Pairs) {
+			t.Errorf("%s: %d rows drew %d lines in a 35-cell tile:\n%s", tc.name, len(kv.Pairs), len(lines), out.String())
+		}
+	}
+
+	_, v := rowsOf(busy)
+	if v["traffic"] != "rx 1.0 MiB/s · tx 21.4 KiB/s" || v["dns"] != "192.168.1.99 (+5 fallback)" {
+		t.Errorf("the page lost its sentences: %v", v)
+	}
+}
+
 func TestTheOverviewCarriesItsFiguresAsNumbers(t *testing.T) {
-	kv := calm().page()
+	kv := calm().page(false)
 	for name, want := range map[string]float64{
 		"default_route":       1,
 		"nameservers":         6,
@@ -270,7 +340,7 @@ func TestTheOverviewCarriesItsFiguresAsNumbers(t *testing.T) {
 
 	f := calm()
 	f.route = routeFact{}
-	if kv := f.page(); kv.Numbers["default_route"] != 0 {
+	if kv := f.page(false); kv.Numbers["default_route"] != 0 {
 		t.Errorf("default_route = %v for a host with none", kv.Numbers["default_route"])
 	}
 
@@ -279,7 +349,7 @@ func TestTheOverviewCarriesItsFiguresAsNumbers(t *testing.T) {
 	f.dns = dnsFact{err: errors.New("denied")}
 	f.hosts = hostsFact{err: errors.New("denied")}
 	f.traffic = trafficFact{err: errors.New("denied")}
-	kv = f.page()
+	kv = f.page(false)
 	for _, name := range []string{"default_route", "nameservers", "hosts_custom", "hosts_parked", "rx_bytes_per_second", "tx_bytes_per_second"} {
 		if _, there := kv.Numbers[name]; there {
 			t.Errorf("numbers[%s] is present for a reading the page does not show", name)

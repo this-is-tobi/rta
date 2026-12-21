@@ -72,7 +72,7 @@ func TestTheHostLinesNameOnlyWhatWasRead(t *testing.T) {
 
 	row := func(h hostFact) string {
 		f := overviewFacts{host: h}
-		return f.hostRow().value
+		return f.hostRow(false).value
 	}
 	if got := row(hostFact{name: "build-1", uptime: time.Hour}); got != "build-1 · up 1h 0m" {
 		t.Errorf("host row = %q", got)

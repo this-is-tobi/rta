@@ -128,8 +128,10 @@ func TestACallWaitingOnYouIsTheVerdictAndTheRowsBelowIt(t *testing.T) {
 	if got := keysOf(pairs)[:3]; !slices.Equal(got, []string{"status", "waiting on you", "needs grant"}) {
 		t.Errorf("the first rows are %v, want what asks something of the operator right under the verdict", got)
 	}
-	// The dashboard reads the number off this line, and the key it promises.
-	if got := valueOf(t, pairs, "waiting on you"); got != "2 — press w to answer" {
+	// The dashboard reads the number off this line, and the key it promises, in
+	// the words of the line above every screen: "press w to answer" was a
+	// cell too wide beside its key and went on to a line of its own.
+	if got := valueOf(t, pairs, "waiting on you"); got != "2 — w to answer" {
 		t.Errorf("waiting on you = %q", got)
 	}
 }

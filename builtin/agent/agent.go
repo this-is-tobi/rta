@@ -77,8 +77,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				HumanOnly:  true,
 				// The tile says how many calls are waiting; these are the places to go
 				// from there. `g` because l is navigation and every other letter in "log"
-				// is spoken for. `w` is bare for the tile's own promise — "press w to
-				// answer" has to land on the queue, not on a form asking which remote
+				// is spoken for. `w` is bare for the tile's own promise — "w to answer"
+				// has to land on the queue, not on a form asking which remote
 				// server this machine's own waiting calls are on. `L` opens the lock form
 				// from the same screen you notice you need it on: another plugin's
 				// capability, which is why it is never bare — what another plugin runs is
@@ -594,7 +594,10 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 		nowWaiting = view.CouldNotRead(pendingErr.Error())
 		found.Warn("waiting queue could not be read")
 	case len(waiting) > 0 && sf == plugin.SurfaceTUI:
-		nowWaiting += " — press w to answer"
+		// The words of the line the TUI draws above every screen while a
+		// call waits. "press w to answer" was a cell wider than a tile has
+		// beside this key, and went on to a line of its own.
+		nowWaiting += " — w to answer"
 	case len(waiting) > 0:
 		// A key is the TUI's, and a terminal command line has none: the same
 		// line printed there told somebody to press a key their shell does not
@@ -626,7 +629,10 @@ func runOverview(_ context.Context, req plugin.Request) (view.View, error) {
 		needs = "warn — " + refusedLine(needsGrant, listed, listing)
 		found.Warn(needsGrantVerdict(len(needsGrant), tile))
 	}
-	if answered > 0 {
+	// Not on a tile beside a warning: that is two lines in a tile, and the
+	// refusals still to answer are the part to act on. With none left, the
+	// count is what says the zero is not a refusal forgotten.
+	if answered > 0 && (!tile || len(needsGrant) == 0) {
 		needs += fmt.Sprintf(" · %d answered", answered)
 	}
 	rows := []activityRow{
@@ -1356,7 +1362,7 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request) view.Table {
 	}
 	t.Total = len(t.Rows)
 	// A sentence on a screen, not an empty bordered table: the queue is the
-	// screen `press w to answer` lands on. The table under it all the same,
+	// screen `w to answer` lands on. The table under it all the same,
 	// for everything that parses it — see view.Table.Empty.
 	if len(rows) == 0 {
 		t.Empty = nothingWaiting(sf)

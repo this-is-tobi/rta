@@ -761,6 +761,18 @@ func hasNoRoomBesideKey(val string, keyCol, width int) bool {
 	return false
 }
 
+// ValueRoom is the cells a value of one line has when a key/value view is drawn
+// at width with keys keyCol cells wide, the gap after them included: beside its
+// key, or the line under it where hasNoRoomBesideKey moves it. A caller that
+// cuts a value to fit (the TUI's tiles) cuts it to this, so the cut and the
+// layout agree on where the value goes.
+func ValueRoom(keyCol, width int) int {
+	if beside := width - keyCol; width < minWrap || beside >= minWrap {
+		return beside
+	}
+	return width - len(hangIndent)
+}
+
 // hangIndent is how far a value drawn under its key sits in from it: enough
 // to read as the key's, no more, since the room it leaves is the reason the
 // value moved.

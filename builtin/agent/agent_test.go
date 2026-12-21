@@ -1302,7 +1302,7 @@ func TestOverviewCountsWhatMatters(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range tui.(view.KeyValue).Pairs {
-		if p.Key == "waiting on you" && p.Value != "1 — press w to answer" {
+		if p.Key == "waiting on you" && p.Value != "1 — w to answer" {
 			t.Fatalf("in the TUI, waiting = %q", p.Value)
 		}
 	}

@@ -177,11 +177,16 @@ func fullestDisk(ctx context.Context) diskFact {
 //
 // ok is false when nothing at all could be read, which is a host with nothing
 // to say; anything less is a page whose unreadable rows say so.
-func (f overviewFacts) page() (view.KeyValue, bool) {
+//
+// A tile says each row in a few words (isTile): the figure and what it is out
+// of, and not the mount it was read on, the window an average is over or why a
+// reading failed. A tile is about thirty-five cells wide, and the sentences
+// wrapped there, two lines a row, out of the eight a tile has.
+func (f overviewFacts) page(tile bool) (view.KeyValue, bool) {
 	if f.host.err != nil && f.cpu.err != nil && f.mem.err != nil && f.load.err != nil && f.disk.err != nil {
 		return view.KeyValue{}, false
 	}
-	rows := []row{f.diskRow(), f.memRow(), f.loadRow(), f.cpuRow(), f.swapRow(), f.hostRow()}
+	rows := []row{f.diskRow(tile), f.memRow(tile), f.loadRow(tile), f.cpuRow(tile), f.swapRow(tile), f.hostRow(tile)}
 	kv := view.KeyValue{Numbers: f.numbers()}
 	kv.Pairs = append(kv.Pairs, statusRow(rows))
 	for _, r := range rows {
@@ -241,8 +246,12 @@ func led(word, fact string) string { return word + " — " + fact }
 
 // unreadable is a row whose reading failed: said in the row, in the vocabulary
 // the theme draws amber, and carried to the verdict. A missing row reads as a
-// healthy one, which is what this replaced.
-func unreadable(key string, err error) row {
+// healthy one, which is what this replaced. A tile leaves the reason to the
+// page: it is the operating system's sentence, and as long as it likes.
+func unreadable(key string, err error, tile bool) row {
+	if tile {
+		return row{key: key, value: "could not be read", grade: gradeWarn, headline: key + " unreadable"}
+	}
 	return row{
 		key:      key,
 		value:    led("could not be read", err.Error()),
@@ -261,14 +270,26 @@ func sizes(used, total uint64) string {
 	return u + " of " + t
 }
 
-func (f overviewFacts) diskRow() row {
+// held is sizes as a tile says it: "28.1/36.0 GiB", three cells shorter.
+func held(used, total uint64) string {
+	return strings.Replace(sizes(used, total), " of ", "/", 1)
+}
+
+// diskRow names the mount on the page only. A tile has no room for one: the
+// fullest filesystem on a Mac is the data volume, /System/Volumes/Data, twenty
+// cells of a value that has twenty-seven.
+func (f overviewFacts) diskRow(tile bool) row {
 	d := f.disk
 	if d.err != nil {
-		return unreadable("disk", d.err)
+		return unreadable("disk", d.err, tile)
 	}
 	fact := fmt.Sprintf("%.0f%% of %s", d.percent, d.mount)
 	r := row{key: "disk", headline: fact}
 	detail := fact + " (" + sizes(d.used, d.total) + ")"
+	if tile {
+		r.headline = fmt.Sprintf("disk %.0f%%", d.percent)
+		detail = fmt.Sprintf("%.0f%% of %s", d.percent, format.Bytes(d.total))
+	}
 	// Graded on the whole percent that is printed: diskUsage says why.
 	switch shown := math.Round(d.percent); {
 	case shown >= view.UsageBad:
@@ -281,29 +302,38 @@ func (f overviewFacts) diskRow() row {
 	return r
 }
 
-func (f overviewFacts) memRow() row {
+// memRow says "pressure" on the page only: on a tile the word that leads the
+// row is the pressure's, and the status row names it. A tile's critical
+// headline drops the word too, since "fail" before it already says so.
+func (f overviewFacts) memRow(tile bool) row {
 	m := f.mem
 	if m.err != nil {
-		return unreadable("mem", m.err)
+		return unreadable("mem", m.err, tile)
 	}
 	if m.pressureErr != nil {
+		if tile {
+			return row{key: "mem", value: fmt.Sprintf("%s (%.0f%%)", held(m.used, m.total), m.percent)}
+		}
 		return row{key: "mem", value: fmt.Sprintf("%s / %s (%.1f%%) · pressure not available",
 			format.Bytes(m.used), format.Bytes(m.total), m.percent)}
 	}
-	held := sizes(m.used, m.total)
+	amount, why, critical := sizes(m.used, m.total), "pressure, ", "memory pressure critical"
+	if tile {
+		amount, why, critical = held(m.used, m.total), "", "memory pressure"
+	}
 	switch m.pressure {
 	case pressureCritical:
-		return row{key: "mem", value: led("critical", "pressure, "+held), grade: gradeFail, headline: "memory pressure critical"}
+		return row{key: "mem", value: led("critical", why+amount), grade: gradeFail, headline: critical}
 	case pressureWarn:
-		return row{key: "mem", value: led("warn", "pressure, "+held), grade: gradeWarn, headline: "memory pressure"}
+		return row{key: "mem", value: led("warn", why+amount), grade: gradeWarn, headline: "memory pressure"}
 	}
-	return row{key: "mem", value: led("ok", held), grade: gradeOK}
+	return row{key: "mem", value: led("ok", amount), grade: gradeOK}
 }
 
-func (f overviewFacts) loadRow() row {
+func (f overviewFacts) loadRow(tile bool) row {
 	l := f.load
 	if l.err != nil {
-		return unreadable("load", l.err)
+		return unreadable("load", l.err, tile)
 	}
 	if f.cores <= 0 {
 		return row{key: "load", value: fmt.Sprintf("%.2f · %.2f · %.2f", l.load1, l.load5, l.load15)}
@@ -316,6 +346,11 @@ func (f overviewFacts) loadRow() row {
 	// it is the row of sys.load that grades the same way.
 	shown := math.Round(l.load5 / float64(f.cores) * 100)
 	fact := fmt.Sprintf("%.0f%%/core (5 min)", shown)
+	if tile {
+		// The window is the page's to say, and sys.load's: on a tile it is
+		// what pushed an overloaded host's row onto a second line.
+		fact = fmt.Sprintf("%.0f%%/core", shown)
+	}
 	r := row{key: "load", headline: "load " + fact}
 	switch {
 	case shown >= loadOverloaded*100:
@@ -328,9 +363,9 @@ func (f overviewFacts) loadRow() row {
 	return r
 }
 
-func (f overviewFacts) cpuRow() row {
+func (f overviewFacts) cpuRow(tile bool) row {
 	if f.cpu.err != nil {
-		return unreadable("cpu", f.cpu.err)
+		return unreadable("cpu", f.cpu.err, tile)
 	}
 	value := fmt.Sprintf("%.1f%%", f.cpu.percent)
 	if f.cores > 0 {
@@ -343,15 +378,19 @@ func (f overviewFacts) cpuRow() row {
 // short. Swap in use alone is what every Mac has — 31 of 32 GiB beside a normal
 // pressure — and a line on it would paint a healthy machine red; high swap
 // beside pressure is a machine paging.
-func (f overviewFacts) swapRow() row {
+func (f overviewFacts) swapRow(tile bool) row {
 	s := f.swap
 	if s.err != nil {
-		return unreadable("swap", s.err)
+		return unreadable("swap", s.err, tile)
 	}
 	if s.total == 0 {
 		return row{}
 	}
-	fact := fmt.Sprintf("%s (%.0f%%)", sizes(s.used, s.total), s.percent)
+	amount := sizes(s.used, s.total)
+	if tile {
+		amount = held(s.used, s.total)
+	}
+	fact := fmt.Sprintf("%s (%.0f%%)", amount, s.percent)
 	underPressure := f.mem.err == nil && f.mem.pressureErr == nil && f.mem.pressure != pressureNormal
 	if math.Round(s.percent) >= view.UsageWarn && underPressure {
 		return row{key: "swap", value: led("warn", fact), grade: gradeWarn, headline: fmt.Sprintf("swap %.0f%% used", s.percent)}
@@ -359,10 +398,10 @@ func (f overviewFacts) swapRow() row {
 	return row{key: "swap", value: fact}
 }
 
-func (f overviewFacts) hostRow() row {
+func (f overviewFacts) hostRow(tile bool) row {
 	h := f.host
 	if h.err != nil {
-		return unreadable("host", h.err)
+		return unreadable("host", h.err, tile)
 	}
 	var parts []string
 	if h.name != "" {
@@ -372,7 +411,7 @@ func (f overviewFacts) hostRow() row {
 		parts = append(parts, "up "+format.Uptime(h.uptime))
 	}
 	if len(parts) == 0 {
-		return unreadable("host", errors.New("no hostname or uptime"))
+		return unreadable("host", errors.New("no hostname or uptime"), tile)
 	}
 	return row{key: "host", value: strings.Join(parts, " · ")}
 }
