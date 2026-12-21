@@ -51,7 +51,8 @@ func usageCapabilities() []plugin.Capability {
 			"server reported them: rta knows no plan's allowance and works none out, except Copilot's, " +
 			"which a person states under hooks.plans.copilot. Below the plans, what the calls in the " +
 			"CLIs' own histories spent, by CLI and model — tokens, and dollars at API list price from " +
-			"rta's dated table or hooks.prices — and a line per CLI of its dollars by day.",
+			"rta's dated table or hooks.prices — a line per CLI of its dollars by day, and a grid of " +
+			"when the model calls were made, by weekday and hour.",
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Live:       true,

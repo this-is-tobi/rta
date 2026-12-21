@@ -517,6 +517,9 @@ func TestUsageWithNothingSaysWhatWouldFillIt(t *testing.T) {
 	if _, ok := page["byday"]; ok {
 		t.Error("a by-day chart with nothing priced")
 	}
+	if _, ok := page["when"]; ok {
+		t.Error("a When grid with no calls")
+	}
 }
 
 func TestSpendUnderDetailSplitsByProjectAndSaysItsPrices(t *testing.T) {
