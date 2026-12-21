@@ -1,0 +1,595 @@
+// Spend: what the AI CLIs' calls would have cost at API list price, from the
+// tokens their own histories hold (internal/usage), and how much of a Copilot
+// allowance this month's credits took. The figures are the histories'; the
+// dollars are rta's table's, or a person's own hooks.prices, and the page
+// says which.
+package agent
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
+	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/internal/usage"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+const (
+	codeUsageSince    = "agent.usage.since"
+	codeUsageCLI      = "agent.usage.cli"
+	codeUsageNoPrice  = "agent.usage.no_price"
+	codeUsageCounting = "agent.usage.counting"
+	codeUsageLong     = "agent.usage.long"
+	codeUsageTally    = "agent.usage.tally"
+)
+
+// Budgets of a catch-up. A page drawn once can wait for a first reading of a
+// year of history, which takes seconds; one the dashboard redraws every few
+// seconds reads for a second at a time, newest first, says how far it got,
+// and lets a catch-up that finished stand for a while before listing every
+// history file again.
+const (
+	pageBudget = 20 * time.Second
+	liveBudget = time.Second
+	liveEvery  = 15 * time.Second
+)
+
+// refusalShown is how long after its window reset a refusal is still shown:
+// the evening of the afternoon a limit was hit, not the weeks after.
+const refusalShown = 24 * time.Hour
+
+// spendFigures is what the page is drawn from: the tally once caught up, how
+// far it got, the prices to apply and the allowances a person stated.
+type spendFigures struct {
+	tally     *usage.Tally
+	progress  usage.Progress
+	prices    usage.Prices
+	allowance map[string]config.Allowance
+}
+
+// tallyFor catches the tally up on the CLIs' history, as far as the surface
+// can wait. The error is the catch-up's; the figures hold what it got.
+func tallyFor(req plugin.Request, now time.Time) (spendFigures, error) {
+	keep := activity.DefaultRetention().Keep
+	var h config.Hooks
+	if cfg, err := config.Load(); err == nil {
+		keep = hook.Retention(cfg).Keep
+		h = cfg.TrustedHooks()
+	}
+	usageKeep, allowance, over := h.Usage()
+	env := hook.HostEnv()
+	home := func(name string) string {
+		if c, ok := hook.Find(name); ok {
+			return c.HomeIn(env)
+		}
+		return ""
+	}
+	o := usage.Options{Budget: pageBudget, Keep: keep, UsageKeep: usageKeep, Now: now}
+	if req.Surface() == plugin.SurfaceTUI {
+		o.Budget, o.Every = liveBudget, liveEvery
+	}
+	t, p, err := usage.CatchUp(paths.Data(),
+		usage.Roots{Claude: home("claude"), Codex: home("codex"), Copilot: home("copilot")}, o)
+	return spendFigures{tally: t, progress: p, prices: usage.NewPrices(over), allowance: allowance}, err
+}
+
+// spendRow is what the calls of one group spent, and what that cost.
+type spendRow struct {
+	usage.Key
+	usage.Counts
+	USD float64
+	// Priced is every call of the group priced: a group with one call
+	// without a price has no total, since one priced at nothing would read
+	// as a saving.
+	Priced  bool
+	Applied usage.Applied
+}
+
+// spendRows sums rows by what group keeps of their keys, prices each, and
+// sorts the costliest first. Rows that hold nothing to price, Copilot's
+// credit rows, are left out: they are the plans section's.
+func spendRows(rows []usage.Row, prices usage.Prices, group func(usage.Key) usage.Key) []spendRow {
+	at := map[usage.Key]int{}
+	var out []spendRow
+	for _, r := range rows {
+		if r.Tokens() == 0 && r.Searches == 0 && r.OwnUSD <= 0 {
+			continue
+		}
+		k := group(r.Key)
+		i, ok := at[k]
+		if !ok {
+			i = len(out)
+			at[k] = i
+			out = append(out, spendRow{Key: k, Priced: true})
+		}
+		s := &out[i]
+		s.Add(r.Counts)
+		usd, applied, priced := prices.Cost(r.Key, r.Hour, r.Counts)
+		if !priced {
+			s.Priced = false
+			continue
+		}
+		s.USD += usd
+		s.Applied = applied
+	}
+	slices.SortStableFunc(out, func(a, b spendRow) int {
+		return cmp.Or(
+			cmp.Compare(b.cost(), a.cost()),
+			cmp.Compare(b.Tokens(), a.Tokens()),
+			cmp.Compare(a.CLI, b.CLI),
+			cmp.Compare(a.Model, b.Model),
+			cmp.Compare(a.Provider, b.Provider),
+			cmp.Compare(a.Project, b.Project),
+		)
+	})
+	return out
+}
+
+func (s spendRow) cost() float64 {
+	if !s.Priced {
+		return -1
+	}
+	return s.USD
+}
+
+// spendFilter is the page's cli and project inputs as a test on a key.
+type spendFilter struct {
+	cli     string
+	project string
+}
+
+func (f spendFilter) keeps(k usage.Key) bool {
+	if f.cli != "" && k.CLI != f.cli {
+		return false
+	}
+	return f.project == "" || strings.EqualFold(projectName(k.Project), f.project)
+}
+
+// projectName is a project as the page names it: the last element of its
+// root, as the session list does.
+func projectName(root string) string {
+	if root == "" {
+		return ""
+	}
+	return filepath.Base(root)
+}
+
+// cliLabel is how the page names a CLI the tally keeps by its short name.
+func cliLabel(name string) string {
+	if c, ok := hook.Find(name); ok {
+		return c.Label
+	}
+	return name
+}
+
+// spendPage is the Spend table and the By day chart below it, with what the
+// figures are short of: a catch-up not done yet, lines too long to read, a
+// tally that could not be read and was counted again.
+func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Time, sinceNote string, detail bool, now time.Time) []view.Section {
+	var warnings []view.Error
+	if fig.tally == nil {
+		fig.tally = usage.New()
+		warnings = append(warnings, *view.Errorf(codeUsageTally, "the tokens in the CLIs' history could not be counted: %v", tallyErr))
+	} else if tallyErr != nil {
+		warnings = append(warnings, *view.Errorf(codeUsageTally,
+			"the token totals rta keeps could not be read, and were counted again from the history still on this machine: %v", tallyErr))
+	}
+	if sinceNote != "" {
+		warnings = append(warnings, view.Error{Code: codeUsageSince, Advisory: true, Message: sinceNote})
+	}
+	switch p := fig.progress; {
+	case p.Busy:
+		warnings = append(warnings, view.Error{Code: codeUsageCounting, Advisory: true,
+			Message: p.Note() + ": the figures are what it last saved"})
+	case !p.Done():
+		warnings = append(warnings, view.Error{Code: codeUsageCounting, Advisory: true,
+			Message: p.Note() + ": the figures are what is read so far"})
+	}
+	if n := fig.progress.Long; n > 0 {
+		warnings = append(warnings, view.Error{Code: codeUsageLong, Advisory: true,
+			Message: fmt.Sprintf("%s of the CLIs' history too long to read %s skipped: what %s spent is not counted",
+				amount(float64(n), "line"), plural(n, "was", "were"), plural(n, "its call", "their calls"))})
+	}
+	sec := spendSection(fig, rows, since, detail, now)
+	tbl, _ := sec.View.(view.Table)
+	tbl.Warnings = append(warnings, tbl.Warnings...)
+	sec.View = tbl
+	out := []view.Section{sec}
+	if day, ok := byDaySection(fig, rows, since, now, timefmt.Zone()); ok {
+		out = append(out, day)
+	}
+	return out
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// spendSection is the Spend table: by CLI and model, and under detail by
+// project and tier too, with the prices each row was worked out from.
+func spendSection(fig spendFigures, rows []usage.Row, since time.Time, detail bool, now time.Time) view.Section {
+	group := func(k usage.Key) usage.Key {
+		k.Session = ""
+		if !detail {
+			k.Project, k.Tier = "", ""
+		}
+		return k
+	}
+	cols := []view.Column{{Name: "CLI"}, {Name: "Model"}}
+	if detail {
+		cols = append(cols, view.Column{Name: "Project"})
+	}
+	cols = append(cols,
+		view.Column{Name: "Input", Kind: view.KindNumber},
+		view.Column{Name: "Cache Write", Kind: view.KindNumber, Priority: 2},
+		view.Column{Name: "Cache Read", Kind: view.KindNumber, Priority: 1},
+		view.Column{Name: "Output", Kind: view.KindNumber},
+		view.Column{Name: "Cost", Kind: view.KindNumber},
+	)
+	if detail {
+		cols = append(cols, view.Column{Name: "Prices", Priority: 3})
+	}
+	tbl := view.Table{Columns: cols}
+	var total float64
+	var priced, fromTable, unpriced bool
+	warned := map[[2]string]bool{}
+	for _, s := range spendRows(rows, fig.prices, group) {
+		model := s.Model
+		if s.Provider == usage.ProviderOwnKey {
+			model += " (own key)"
+		}
+		if detail && s.Tier != "" {
+			model += " (" + s.Tier + ")"
+		}
+		cells := []view.Cell{view.Plain(cliLabel(s.CLI)), view.Plain(model)}
+		if detail {
+			cells = append(cells, view.Plain(cmp.Or(projectName(s.Project), "—")))
+		}
+		cells = append(cells,
+			tokenCell(s.Input), tokenCell(s.Write5m+s.Write1h), tokenCell(s.Read), tokenCell(s.Output))
+		if s.Priced {
+			cells = append(cells, view.Number(dollars(s.USD), s.USD))
+			total += s.USD
+			priced = true
+			fromTable = fromTable || strings.HasPrefix(s.Applied.Source, "rta's table")
+		} else {
+			cells = append(cells, view.Plain("—"))
+			unpriced = true
+			if w := [2]string{s.Model, s.Provider}; !warned[w] {
+				warned[w] = true
+				tbl.Warnings = append(tbl.Warnings, noPrice(fig.prices, s.Key))
+			}
+		}
+		if detail {
+			cells = append(cells, view.Plain(pricesNote(s)))
+		}
+		tbl.Add(cells...)
+	}
+	tbl.Total = len(tbl.Rows)
+	if len(tbl.Rows) == 0 {
+		tbl.Empty = emptySpend
+		if !since.IsZero() && len(fig.tally.Rows(time.Time{})) > 0 {
+			tbl.Empty = "No tokens spent since " + when(since, now) + "."
+		}
+	}
+	title := "Spend"
+	if priced {
+		title += " — "
+		if unpriced {
+			title += "at least "
+		}
+		title += dollars(total) + " at API list price"
+		if fromTable {
+			title += ", prices as of " + usage.PricesChecked
+		}
+	}
+	return view.Section{ID: "spend", Title: title, View: tbl}
+}
+
+// emptySpend is the Spend table with no history at all.
+const emptySpend = "No history from Claude Code, Codex or Copilot CLI on this machine. Antigravity reports " +
+	"through its status line: `rta hook install antigravity` prints it."
+
+func tokenCell(n int64) view.Cell { return view.Number(tokens(n), float64(n)) }
+
+// noPrice is the warning for a model the page could not price, addressed to
+// what the person can do about it.
+func noPrice(prices usage.Prices, k usage.Key) view.Error {
+	w := view.Error{Code: codeUsageNoPrice, Advisory: true}
+	switch {
+	case prices.Overrides(k.Model):
+		w.Message = fmt.Sprintf("your `hooks.prices` entry for %s leaves out a price its calls need: "+
+			"every kind of token they hold needs one", k.Model)
+	case k.Provider == usage.ProviderOwnKey:
+		w.Message = fmt.Sprintf("%s runs on your own key, whose price rta cannot know: "+
+			"add it under `hooks.prices` in rta's config file", k.Model)
+	default:
+		w.Message = fmt.Sprintf("no price for %s: add one under `hooks.prices` in rta's config file", k.Model)
+	}
+	return w
+}
+
+// pricesNote is where a row's cost came from, with the prices per million
+// tokens it was worked out at.
+func pricesNote(s spendRow) string {
+	if !s.Priced {
+		return "—"
+	}
+	r := s.Applied.Rates
+	if r == (usage.Rates{}) {
+		return s.Applied.Source
+	}
+	return fmt.Sprintf("%s in · %s write · %s read · %s out per million — %s",
+		rate(r.Input), rate(r.Write5m), rate(r.Read), rate(r.Output), s.Applied.Source)
+}
+
+func rate(v float64) string {
+	return "$" + strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// byDaySection is a line per CLI of what it spent each day, priced calls
+// only, from since's day to today's. Nothing priced, or a single day, is no
+// chart: a line needs two points to say anything.
+func byDaySection(fig spendFigures, rows []usage.Row, since, now time.Time, zone *time.Location) (view.Section, bool) {
+	start := since
+	if start.IsZero() && len(rows) > 0 {
+		start = rows[0].Hour
+	}
+	day := func(t time.Time) time.Time {
+		y, m, d := t.In(zone).Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, zone)
+	}
+	var days []time.Time
+	for d := day(start); !d.After(day(now)); d = d.AddDate(0, 0, 1) {
+		days = append(days, d)
+	}
+	if len(days) < 2 {
+		return view.Section{}, false
+	}
+	index := make(map[time.Time]int, len(days))
+	for i, d := range days {
+		index[d] = i
+	}
+	spent := map[string][]float64{}
+	for _, r := range rows {
+		if r.Tokens() == 0 && r.Searches == 0 && r.OwnUSD <= 0 {
+			continue
+		}
+		i, ok := index[day(r.Hour)]
+		if !ok {
+			continue
+		}
+		usd, _, priced := fig.prices.Cost(r.Key, r.Hour, r.Counts)
+		if !priced || usd <= 0 {
+			continue
+		}
+		if spent[r.CLI] == nil {
+			spent[r.CLI] = make([]float64, len(days))
+		}
+		spent[r.CLI][i] += usd
+	}
+	if len(spent) == 0 {
+		return view.Section{}, false
+	}
+	var order []string
+	for _, c := range hook.CLIs() {
+		order = append(order, c.Name)
+	}
+	names := slices.Sorted(func(yield func(string) bool) {
+		for name := range spent {
+			if !yield(name) {
+				return
+			}
+		}
+	})
+	slices.SortStableFunc(names, func(a, b string) int {
+		ia, ib := slices.Index(order, a), slices.Index(order, b)
+		if ia < 0 {
+			ia = len(order)
+		}
+		if ib < 0 {
+			ib = len(order)
+		}
+		return cmp.Compare(ia, ib)
+	})
+	chart := view.Chart{Kind: view.ChartLine, Unit: "$"}
+	for _, name := range names {
+		chart.Series = append(chart.Series, view.Series{Name: cliLabel(name), Points: spent[name]})
+	}
+	title := fmt.Sprintf("By day — %s to %s", days[0].Format("Jan 2"), days[len(days)-1].Format("Jan 2"))
+	return view.Section{ID: "byday", Title: title, View: chart}, true
+}
+
+// creditsRow is Copilot's month as the plans section shows it: the credits
+// (or premium requests) this machine's Copilot CLI spent since the 1st at
+// 00:00 UTC, when every Copilot allowance resets, against the allowance a
+// person stated under hooks.plans.copilot. Copilot keeps no figure of the
+// allowance itself, so without one the row says what was spent and where to
+// say the rest. Nothing spent and no allowance is no row.
+func creditsRow(rows []usage.Row, allowance map[string]config.Allowance, now time.Time) (planRow, bool) {
+	utc := now.UTC()
+	month := time.Date(utc.Year(), utc.Month(), 1, 0, 0, 0, 0, time.UTC)
+	var credits, premium float64
+	for _, r := range rows {
+		if r.CLI != "copilot" || r.Hour.Before(month) {
+			continue
+		}
+		credits += float64(r.NanoAIU) / 1e9
+		premium += r.Premium
+	}
+	label := cliLabel("copilot")
+	row := planRow{CLI: label, Window: "credits", Resets: month.AddDate(0, 1, 0), State: plans.StateCurrent,
+		Source: "this machine's Copilot CLI history"}
+	a, stated := allowance["copilot"]
+	if !stated {
+		switch {
+		case credits > 0:
+			row.Text = amount(credits, "credit") + " this month"
+		case premium > 0:
+			row.Window = "premium requests"
+			row.Text = amount(premium, "premium request") + " this month"
+		default:
+			return planRow{}, false
+		}
+		row.Source += " — set hooks.plans.copilot to see the allowance"
+		return row, true
+	}
+	used := credits
+	if a.Unit == config.AllowanceRequests {
+		row.Window, used = "premium requests", premium
+	}
+	share := used / a.N * 100
+	row.Used = &share
+	return row, true
+}
+
+// amount is "1 credit", "12.5 credits", "6,049 credits": a tenth while it
+// tells, whole from a hundred.
+func amount(n float64, unit string) string {
+	n = math.Round(n*10) / 10
+	text := strconv.FormatFloat(n, 'f', -1, 64)
+	if n >= 100 {
+		n = math.Round(n)
+		text = thousands(int64(n))
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return text + " " + unit
+}
+
+// refusalRows is a window row for each limit refusal in the history of the
+// CLI configured at root, newer than the figures its status line last saw:
+// Claude Code says a limit refused a call only in its transcript, and the
+// status line's figure from before it is then out of date. A refusal is shown
+// until a day after its window reset.
+func refusalRows(refusals []usage.Refusal, snaps []plans.Snapshot, root, label string, now time.Time) []planRow {
+	var out []planRow
+	for _, r := range refusals {
+		if r.Root != root || now.Sub(r.Resets) > refusalShown {
+			continue
+		}
+		newer := slices.ContainsFunc(snaps, func(s plans.Snapshot) bool {
+			return s.CLI == r.CLI && s.Root == r.Root && s.At.After(r.At)
+		})
+		if newer {
+			continue
+		}
+		full := 100.0
+		out = append(out, planRow{CLI: label, Window: refusedWindow(r.Window), Used: &full, Resets: r.Resets,
+			State: plans.Window{Resets: r.Resets}.StateAt(now), Seen: r.At,
+			Source: "history: a limit refused a request at " + when(r.At, now)})
+	}
+	return out
+}
+
+// refusedWindow names a refused window as the status line's figures do, so
+// that a refusal stands in the place of the figure it outdates.
+func refusedWindow(name string) string {
+	switch name {
+	case "five_hour":
+		return "5h"
+	case "seven_day":
+		return "week"
+	case "quota":
+		return "credits"
+	}
+	return strings.ReplaceAll(name, "_", " ")
+}
+
+// mergeRows lays add over rows: a row for a window rows already has takes its
+// place, any other goes after its CLI's last row, or where its CLI falls in
+// the CLI table, and a CLI with a row has no note saying it has none.
+func mergeRows(rows, add []planRow) []planRow {
+	for _, a := range add {
+		rows = slices.DeleteFunc(rows, func(r planRow) bool { return r.Note != "" && r.CLI == a.CLI })
+		if i := slices.IndexFunc(rows, func(r planRow) bool { return r.CLI == a.CLI && r.Window == a.Window }); i >= 0 {
+			rows[i] = a
+			continue
+		}
+		at := len(rows)
+		if last := lastIndex(rows, func(r planRow) bool { return r.CLI == a.CLI }); last >= 0 {
+			at = last + 1
+		} else if i := slices.IndexFunc(rows, func(r planRow) bool { return cliOrder(r.CLI) > cliOrder(a.CLI) }); i >= 0 {
+			at = i
+		}
+		rows = slices.Insert(rows, at, a)
+	}
+	return rows
+}
+
+func lastIndex(rows []planRow, f func(planRow) bool) int {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if f(rows[i]) {
+			return i
+		}
+	}
+	return -1
+}
+
+// cliOrder is where a CLI, by the name a page gives it, falls in the CLI table.
+func cliOrder(name string) int {
+	base, _, _ := strings.Cut(name, " (")
+	for i, c := range hook.CLIs() {
+		if c.Label == base {
+			return i
+		}
+	}
+	return len(hook.CLIs())
+}
+
+// dollars is a cost as the page prints it: cents under $100, whole dollars
+// from there, and "<$0.01" for something that rounds to nothing but is not.
+func dollars(v float64) string {
+	switch {
+	case v == 0:
+		return "$0.00"
+	case v < 0.005:
+		return "<$0.01"
+	case math.Round(v*100) < 10000:
+		return fmt.Sprintf("$%.2f", v)
+	}
+	return "$" + thousands(int64(math.Round(v)))
+}
+
+func thousands(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+// tokens is a count of tokens as a glance takes it in: "950", "1.2K", "41K",
+// "1.2M". One decimal while the figure is under ten of its unit, none after.
+func tokens(n int64) string {
+	if n < 1000 {
+		return strconv.FormatInt(n, 10)
+	}
+	const units = "KMBT"
+	v, unit := float64(n), -1
+	for unit < len(units)-1 && v >= 999.5 {
+		v /= 1000
+		unit++
+	}
+	text := strconv.FormatFloat(math.Round(v), 'f', 0, 64)
+	if v < 9.95 {
+		text = strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0")
+	}
+	return text + units[unit:unit+1]
+}

@@ -1,0 +1,307 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/internal/usage"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// appendJSONL adds one JSON line to path, making its directory.
+func appendJSONL(t *testing.T, path string, v any) {
+	t.Helper()
+	line, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func stamp(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z") }
+
+// claudeSpent writes one Claude Code reply, with invented values, to a
+// transcript under home.
+func claudeSpent(t *testing.T, home string, at time.Time, id, model string, in, out int64) {
+	t.Helper()
+	appendJSONL(t, filepath.Join(home, ".claude", "projects", "-work-app", "s-claude.jsonl"), map[string]any{
+		"type": "assistant", "sessionId": "s-claude", "cwd": "/work/app", "timestamp": stamp(at), "requestId": "req_" + id,
+		"message": map[string]any{"id": "msg_" + id, "model": model, "content": []any{},
+			"usage": map[string]any{"input_tokens": in, "output_tokens": out}},
+	})
+}
+
+// copilotSpent writes one Copilot CLI call, on its plan or on an own key.
+func copilotSpent(t *testing.T, home string, at time.Time, id, model string, in, out int64, ownKey bool) {
+	t.Helper()
+	u := map[string]any{"model": model, "inputTokens": in, "cacheReadTokens": 0, "cacheWriteTokens": 0,
+		"outputTokens": out, "reasoningTokens": 0, "accounting": map[string]any{"usageId": id}}
+	if ownKey {
+		u["isByok"] = true
+	}
+	copilotEvent(t, home, at, "session.usage_record", map[string]any{"usage": u})
+}
+
+func copilotEvent(t *testing.T, home string, at time.Time, kind string, data map[string]any) {
+	t.Helper()
+	appendJSONL(t, filepath.Join(home, ".copilot", "session-state", "s-copilot", "events.jsonl"),
+		map[string]any{"type": kind, "data": data, "id": "ev-" + kind + at.String(), "timestamp": stamp(at)})
+}
+
+func usageSections(t *testing.T, values map[string]any) map[string]view.View {
+	t.Helper()
+	v, err := run(t, "agent.usage", values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]view.View{}
+	for _, s := range v.(view.Sections).Items {
+		out[s.ID] = s.View
+	}
+	return out
+}
+
+func spendTitle(t *testing.T, values map[string]any) string {
+	t.Helper()
+	v, err := run(t, "agent.usage", values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range v.(view.Sections).Items {
+		if s.ID == "spend" {
+			return s.Title
+		}
+	}
+	t.Fatal("no spend section")
+	return ""
+}
+
+// rowWith is the row of tbl whose column col reads text.
+func rowWith(t *testing.T, tbl view.Table, col, text string) map[string]string {
+	t.Helper()
+	at := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == col })
+	for _, r := range tbl.Rows {
+		if at >= 0 && r[at] == text {
+			out := map[string]string{}
+			for i, c := range tbl.Columns {
+				out[c.Name] = r[i]
+			}
+			return out
+		}
+	}
+	t.Fatalf("no row with %s %q in %v", col, text, tbl.Rows)
+	return nil
+}
+
+func TestUsagePageSpendsByCLIAndModel(t *testing.T) {
+	home := planHome(t)
+	now := time.Now()
+	claudeSpent(t, home, now.Add(-time.Hour), "a", "claude-opus-5-5", 200_000, 20_000)
+	copilotSpent(t, home, now.Add(-2*time.Hour), "use-1", "gpt-6.1-sol", 200_000, 20_000, false)
+
+	page := usageSections(t, nil)
+	tbl := page["spend"].(view.Table)
+	claude := rowWith(t, tbl, "Model", "claude-opus-5-5")
+	if claude["CLI"] != "Claude Code" || claude["Input"] != "200K" || claude["Output"] != "20K" || claude["Cost"] != "$1.20" {
+		t.Errorf("Claude Code's row %v", claude)
+	}
+	copilot := rowWith(t, tbl, "Model", "gpt-6.1-sol")
+	if copilot["CLI"] != "GitHub Copilot CLI" || copilot["Cost"] != "$0.60" {
+		t.Errorf("Copilot CLI's row %v", copilot)
+	}
+	if tbl.Rows[0][1] != "claude-opus-5-5" {
+		t.Errorf("rows %v, want the costliest first", tbl.Rows)
+	}
+	title := spendTitle(t, nil)
+	if !strings.Contains(title, "$1.80") || !strings.Contains(title, usage.PricesChecked) {
+		t.Errorf("title %q, want the total and the day the prices were checked", title)
+	}
+}
+
+func TestSpendSaysWhichModelsHaveNoPrice(t *testing.T) {
+	home := planHome(t)
+	now := time.Now()
+	claudeSpent(t, home, now.Add(-time.Hour), "a", "claude-unreleased-9", 1000, 100)
+	copilotSpent(t, home, now.Add(-time.Hour), "use-1", "mirai/code", 1000, 100, true)
+
+	tbl := usageSections(t, nil)["spend"].(view.Table)
+	for model, shown := range map[string]string{"claude-unreleased-9": "claude-unreleased-9", "mirai/code": "mirai/code (own key)"} {
+		if row := rowWith(t, tbl, "Model", shown); row["Cost"] != "—" {
+			t.Errorf("%s costs %q, want —", model, row["Cost"])
+		}
+		var said []string
+		for _, w := range tbl.Warnings {
+			if strings.Contains(w.Message, model) {
+				said = append(said, w.Message)
+				if !w.Advisory || !strings.Contains(w.Message, "hooks.prices") {
+					t.Errorf("warning %+v", w)
+				}
+			}
+		}
+		if len(said) != 1 {
+			t.Errorf("%s: %d warnings %q, want one", model, len(said), said)
+		}
+	}
+	if title := spendTitle(t, nil); strings.Contains(title, "$") {
+		t.Errorf("title %q counts a model with no price", title)
+	}
+}
+
+func TestUsageSinceKeepsTheWindow(t *testing.T) {
+	home := planHome(t)
+	now := time.Now()
+	claudeSpent(t, home, now.Add(-49*time.Hour), "old", "claude-opus-5-5", 9_000, 1)
+	claudeSpent(t, home, now.Add(-time.Hour), "new", "claude-opus-5-5", 1_000, 1)
+
+	tbl := usageSections(t, map[string]any{"since": "1d"})["spend"].(view.Table)
+	if row := rowWith(t, tbl, "Model", "claude-opus-5-5"); row["Input"] != "1K" {
+		t.Errorf("input %q, want only the reply within the day", row["Input"])
+	}
+	tbl = usageSections(t, map[string]any{"since": "3d"})["spend"].(view.Table)
+	if row := rowWith(t, tbl, "Model", "claude-opus-5-5"); row["Input"] != "10K" {
+		t.Errorf("input %q over three days, want both replies", row["Input"])
+	}
+}
+
+func TestByDayDrawsALinePerCLI(t *testing.T) {
+	home := planHome(t)
+	now := time.Now()
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := midnight.Add(now.Sub(midnight) / 2)
+	noon := func(back int) time.Time { return midnight.AddDate(0, 0, -back).Add(12 * time.Hour) }
+	claudeSpent(t, home, noon(2), "a", "claude-opus-5-5", 100_000, 0)
+	claudeSpent(t, home, noon(1), "b", "claude-opus-5-5", 100_000, 0)
+	claudeSpent(t, home, today, "c", "claude-opus-5-5", 100_000, 0)
+	copilotSpent(t, home, noon(2), "use-1", "gpt-6.1-sol", 100_000, 0, false)
+	copilotSpent(t, home, today, "use-2", "gpt-6.1-sol", 100_000, 0, false)
+
+	since := midnight.AddDate(0, 0, -2).Format("2006-01-02")
+	chart, ok := usageSections(t, map[string]any{"since": since})["byday"].(view.Chart)
+	if !ok {
+		t.Fatal("no by-day chart")
+	}
+	if chart.Kind != view.ChartLine || chart.Unit != "$" || len(chart.Series) != 2 {
+		t.Fatalf("chart %+v", chart)
+	}
+	byName := map[string][]float64{}
+	for _, s := range chart.Series {
+		byName[s.Name] = s.Points
+	}
+	if c := byName["Claude Code"]; len(c) != 3 || c[0] <= 0 || c[1] <= 0 || c[2] <= 0 {
+		t.Errorf("Claude Code %v, want three days spent", c)
+	}
+	if c := byName["GitHub Copilot CLI"]; len(c) != 3 || c[0] <= 0 || c[1] != 0 || c[2] <= 0 {
+		t.Errorf("GitHub Copilot CLI %v, want the first and the last day", c)
+	}
+}
+
+func TestCopilotCreditsResetOnTheFirstInUTC(t *testing.T) {
+	credit := func(at time.Time, credits float64) usage.Row {
+		return usage.Row{Hour: at.Truncate(time.Hour), Key: usage.Key{CLI: "copilot", Provider: usage.ProviderPlan},
+			Counts: usage.Counts{NanoAIU: int64(credits * 1e9)}}
+	}
+	rows := []usage.Row{
+		credit(time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC), 400),
+		credit(time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC), 250),
+	}
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+
+	row, ok := creditsRow(rows, nil, now)
+	if !ok || row.Used != nil || !strings.Contains(row.Text, "250 credits") || !strings.Contains(row.Source, "hooks.plans.copilot") {
+		t.Errorf("without an allowance: %+v", row)
+	}
+	row, _ = creditsRow(rows, map[string]config.Allowance{"copilot": {N: 1000, Unit: config.AllowanceCredits}}, now)
+	if row.Used == nil || *row.Used != 25 {
+		t.Errorf("used %v of a 1000-credit allowance, want 25%%", row.Used)
+	}
+	if want := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC); !row.Resets.Equal(want) || row.Window != "credits" {
+		t.Errorf("row %+v, want credits resetting %v", row, want)
+	}
+	row, _ = creditsRow([]usage.Row{{Hour: now.Add(-time.Hour), Key: usage.Key{CLI: "copilot"}, Counts: usage.Counts{Premium: 7}}},
+		map[string]config.Allowance{"copilot": {N: 300, Unit: config.AllowanceRequests}}, now)
+	if row.Window != "premium requests" || row.Used == nil || fmt.Sprintf("%.2f", *row.Used) != "2.33" {
+		t.Errorf("premium requests %+v", row)
+	}
+}
+
+func TestAClaudeLimitRefusalShowsUntilItsReset(t *testing.T) {
+	day := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
+	refused := usage.Refusal{CLI: "claude", Root: "/home/x/.claude", Window: "five_hour",
+		At: day.Add(14*time.Hour + 2*time.Minute), Resets: day.Add(16*time.Hour + 40*time.Minute)}
+
+	rows := refusalRows([]usage.Refusal{refused}, nil, "/home/x/.claude", "Claude Code", day.Add(15*time.Hour))
+	if len(rows) != 1 {
+		t.Fatalf("rows %+v", rows)
+	}
+	r := rows[0]
+	if r.Window != "5h" || r.Used == nil || *r.Used != 100 || !r.Resets.Equal(refused.Resets) || r.State != plans.StateCurrent ||
+		!strings.Contains(r.Source, "refused a request at 14:02") {
+		t.Errorf("at 15:00: %+v", r)
+	}
+	if r := refusalRows([]usage.Refusal{refused}, nil, "/home/x/.claude", "Claude Code", day.Add(17*time.Hour)); r[0].State != plans.StateResetSince {
+		t.Errorf("at 17:00: %+v, want reset since", r[0])
+	}
+	newer := []plans.Snapshot{{CLI: "claude", Root: "/home/x/.claude", At: day.Add(14*time.Hour + 30*time.Minute)}}
+	if r := refusalRows([]usage.Refusal{refused}, newer, "/home/x/.claude", "Claude Code", day.Add(15*time.Hour)); len(r) != 0 {
+		t.Errorf("a refusal older than the status line's figures still shows: %+v", r)
+	}
+}
+
+func TestUsageWithNothingSaysWhatWouldFillIt(t *testing.T) {
+	planHome(t)
+	page := usageSections(t, nil)
+	tbl := page["spend"].(view.Table)
+	if len(tbl.Rows) != 0 || !strings.Contains(tbl.Empty, "No history from Claude Code, Codex or Copilot CLI") ||
+		!strings.Contains(tbl.Empty, "rta hook install antigravity") {
+		t.Errorf("empty spend: %q", tbl.Empty)
+	}
+	if _, ok := page["byday"]; ok {
+		t.Error("a by-day chart with nothing priced")
+	}
+}
+
+func TestSpendUnderDetailSplitsByProjectAndSaysItsPrices(t *testing.T) {
+	home := planHome(t)
+	claudeSpent(t, home, time.Now().Add(-time.Hour), "a", "claude-opus-5-5", 1000, 10)
+	tbl := usageSections(t, map[string]any{"detail": true})["spend"].(view.Table)
+	row := rowWith(t, tbl, "Model", "claude-opus-5-5")
+	if row["Project"] != "app" || !strings.Contains(row["Prices"], "rta's table") || !strings.Contains(row["Prices"], "$4") {
+		t.Errorf("detail row %v", row)
+	}
+}
+
+func TestMoneyAndTokensReadAtAGlance(t *testing.T) {
+	for v, want := range map[float64]string{0: "$0.00", 0.004: "<$0.01", 3.2: "$3.20", 99.996: "$100", 180.4: "$180", 1234.5: "$1,235"} {
+		if got := dollars(v); got != want {
+			t.Errorf("dollars(%v) = %q, want %q", v, got, want)
+		}
+	}
+	for n, want := range map[float64]string{1: "1 credit", 12.54: "12.5 credits", 6049.4: "6,049 credits"} {
+		if got := amount(n, "credit"); got != want {
+			t.Errorf("amount(%v) = %q, want %q", n, got, want)
+		}
+	}
+	for n, want := range map[int64]string{0: "0", 950: "950", 1_000: "1K", 1_234: "1.2K", 41_000: "41K", 1_200_000: "1.2M", 3_400_000_000: "3.4B"} {
+		if got := tokens(n); got != want {
+			t.Errorf("tokens(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/internal/usage"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -45,15 +46,27 @@ func usageCapabilities() []plugin.Capability {
 			"Claude Code and Antigravity, which hand their plan's figures only to the command that " +
 			"draws it (`rta hook install` says how to make rta that command), or the history Codex " +
 			"keeps of its sessions. A window that has reset since its figure was seen says so, and " +
-			"not the old figure. A CLI on this machine without figures says why. The figures are the " +
-			"CLI's own, as its plan's server reported them: rta knows no plan's allowance and works " +
-			"none out.",
+			"not the old figure; a limit that refused a request since is shown in its place. A CLI on " +
+			"this machine without figures says why. The figures are the CLI's own, as its plan's " +
+			"server reported them: rta knows no plan's allowance and works none out, except Copilot's, " +
+			"which a person states under hooks.plans.copilot. Below the plans, what the calls in the " +
+			"CLIs' own histories spent, by CLI and model — tokens, and dollars at API list price from " +
+			"rta's dated table or hooks.prices — and a line per CLI of its dollars by day.",
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Live:       true,
+		Detailed:   true,
 		NoPreview:  true, // agent.overview's plans row is the tile; this is the page
 		HumanOnly:  true,
-		Run:        runUsage,
+		Inputs: []plugin.Field{
+			{Name: "since", Type: plugin.String, Default: "7d", Suggest: suggestSince,
+				Help: "the spend since this: `today`, a span like `2h` or `3d`, or a date like 2026-08-30"},
+			{Name: "cli", Type: plugin.String, Suggest: suggestCLIs,
+				Help: "only this CLI's plan and spend"},
+			{Name: "project", Type: plugin.String,
+				Help: "only the spend in this project, by the name the session list's Project column shows"},
+		},
+		Run: runUsage,
 	}}
 }
 
@@ -67,6 +80,8 @@ type planRow struct {
 	Window string
 	Used   *float64
 	Left   *float64
+	// Text is a figure with no share to draw, "250 credits this month".
+	Text   string
 	Resets time.Time
 	State  plans.WindowState
 	Seen   time.Time
@@ -162,9 +177,50 @@ func noFigures(c hook.CLI) string {
 const emptyPlans = "No AI CLI has handed rta its plan's figures yet. Claude Code and Antigravity hand theirs " +
 	"to their status line, which `rta hook install` says how to make rta's; Codex's are read from its history."
 
-func runUsage(_ context.Context, _ plugin.Request) (view.View, error) {
+func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 	now := time.Now()
-	rows, err := planWindows(paths.Data(), hook.HostEnv(), now)
+	since, sinceNote, sinceErr := parseSince(req.String("since"), codeUsageSince)
+	if sinceErr != nil {
+		return nil, sinceErr.WithInput("since")
+	}
+	only, cliErr := cliFilter(req.String("cli"))
+	if cliErr != nil {
+		cliErr.Code = codeUsageCLI
+		return nil, cliErr.WithInput("cli")
+	}
+	filter := spendFilter{cli: only.Name, project: strings.TrimSpace(req.String("project"))}
+	env := hook.HostEnv()
+	rows, err := planWindows(paths.Data(), env, now)
+
+	fig, tallyErr := tallyFor(req, now)
+	var spent []usage.Row
+	if fig.tally != nil {
+		// The month's rows too when the window starts later: Copilot's
+		// credits are counted from the 1st whatever the page's since.
+		utc := now.UTC()
+		from := time.Date(utc.Year(), utc.Month(), 1, 0, 0, 0, 0, time.UTC)
+		if since.Before(from) {
+			from = since
+		}
+		all := slices.DeleteFunc(fig.tally.Rows(from), func(r usage.Row) bool { return !filter.keeps(r.Key) })
+		if only.Name == "" || only.Name == "copilot" {
+			if credits, ok := creditsRow(all, fig.allowance, now); ok {
+				rows = mergeRows(rows, []planRow{credits})
+			}
+		}
+		snaps, _ := plans.Load(paths.Data()) // planWindows said if they could not be read
+		for _, c := range hook.CLIs() {
+			if only.Name != "" && c.Name != only.Name {
+				continue
+			}
+			refused := slices.DeleteFunc(slices.Clone(fig.tally.Refusals), func(r usage.Refusal) bool { return r.CLI != c.Name })
+			rows = mergeRows(rows, refusalRows(refused, snaps, c.HomeIn(env), c.Label, now))
+		}
+		spent = slices.DeleteFunc(all, func(r usage.Row) bool { return r.Hour.Add(time.Hour).Before(since) })
+	}
+	if only.Name != "" {
+		rows = slices.DeleteFunc(rows, func(r planRow) bool { return cliOrder(r.CLI) != cliOrder(only.Label) })
+	}
 	tbl := view.Table{
 		Columns: []view.Column{
 			{Name: "CLI"},
@@ -182,7 +238,7 @@ func runUsage(_ context.Context, _ plugin.Request) (view.View, error) {
 			without.Pairs = append(without.Pairs, view.Pair{Key: r.CLI, Value: r.Note})
 			continue
 		}
-		used, resets := view.Plain("—"), view.Plain("—")
+		used, resets, seen := view.Plain("—"), view.Plain("—"), view.Plain("—")
 		switch {
 		case r.State == plans.StateResetSince:
 			resets = view.Time("reset since "+when(r.Resets, now), r.Resets)
@@ -190,17 +246,23 @@ func runUsage(_ context.Context, _ plugin.Request) (view.View, error) {
 			used = view.Number(percent(*r.Used), *r.Used)
 		case r.Left != nil:
 			used = view.Plain(left(*r.Left))
+		case r.Text != "":
+			used = view.Plain(r.Text)
 		}
 		if r.State == plans.StateCurrent && !r.Resets.IsZero() {
 			resets = view.Time(plans.Clock(r.Resets, now), r.Resets)
 		}
-		tbl.Add(view.Plain(r.CLI), view.Plain(r.Window), used, resets, view.Time(format.Ago(r.Seen), r.Seen), view.Plain(r.Source))
+		if !r.Seen.IsZero() {
+			seen = view.Time(format.Ago(r.Seen), r.Seen)
+		}
+		tbl.Add(view.Plain(r.CLI), view.Plain(r.Window), used, resets, seen, view.Plain(r.Source))
 	}
 	tbl.Total = len(tbl.Rows)
 	if err != nil {
 		tbl.Warnings = append(tbl.Warnings, *view.Errorf(codeUsageUnreadable, "a plan's figures could not be read: %v", err))
 	}
 	page := view.Sections{Items: []view.Section{{ID: "plans", Title: "Plans", View: tbl}}}
+	page.Items = append(page.Items, spendPage(fig, tallyErr, spent, since, sinceNote, req.Bool("detail"), now)...)
 	if len(without.Pairs) > 0 {
 		page.Items = append(page.Items, view.Section{ID: "without", Title: "Without figures", View: without})
 	}
