@@ -920,10 +920,11 @@ func initStageOf(v string) string {
 // identifier — `open-webui-pg-cluster-2`, `upstream.example.com`, `down/a` — and
 // the words above are stems, so reading it by its first letters graded a
 // cluster called open-webui green on the page that names it. The token ends at
-// a space or at the punctuation a status line puts after its word, so
-// "ERROR: connection refused" and "ok — 3 pods" still lead with their word.
+// a space, at a line break or at the punctuation a status line puts after its
+// word, so "ERROR: connection refused" and "ok — 3 pods" still lead with their
+// word.
 func isName(v string) bool {
-	end := strings.IndexAny(v, " \t,;:()—·")
+	end := strings.IndexAny(v, " \t\r\n,;:()—·")
 	if end < 0 {
 		end = len(v)
 	}
