@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,18 +107,35 @@ func TestADisclosingActionStillAsksForTheUnlockOnAWarmSession(t *testing.T) {
 	}
 }
 
-// The three capabilities that hand the value to whoever is at the keyboard —
-// on screen, on the clipboard, as shell exports — and nothing else. Pinned
-// so a new kv capability that discloses is a conscious addition here.
-func TestTheDisclosingCapabilitiesAreExactlyTheOnesThatHandOutTheValue(t *testing.T) {
-	want := map[string]bool{"kv.get": true, "kv.copy": true, "kv.env": true}
-	if len(discloses) != len(want) {
-		t.Fatalf("discloses = %v, want exactly %v", discloses, want)
-	}
-	for id := range want {
-		if !discloses[id] {
-			t.Errorf("%s is missing from discloses", id)
+// A warm session answers the unlock for every kv capability that takes one,
+// save those whose answer is the value: asked of the catalogue and not of a
+// list, so that a reveal added tomorrow is held to it too.
+func TestAWarmSessionNeverUnlocksACapabilityThatRevealsAValue(t *testing.T) {
+	m, _ := kvModel(t)
+	warmStore(t, m)
+	filled, asked := 0, 0
+	for _, c := range m.reg.Capabilities() {
+		if !strings.HasPrefix(c.ID, "kv.") || !hasInput(c, "passphrase") {
+			continue
 		}
+		_, given := withStoreSession(c, nil)["passphrase"]
+		if given == c.Reveals {
+			t.Errorf("%s: Reveals is %v and the session filled its passphrase: %v", c.ID, c.Reveals, given)
+		}
+		left := withoutSessionUnlock(c, c.Inputs, map[string]any{"passphrase": "held"})
+		stillAsks := slices.ContainsFunc(left, func(f plugin.Field) bool { return f.Name == "passphrase" })
+		if stillAsks != c.Reveals {
+			t.Errorf("%s: Reveals is %v and its form still asks for the passphrase: %v", c.ID, c.Reveals, stillAsks)
+		}
+		if given {
+			filled++
+		} else {
+			asked++
+		}
+	}
+	if filled == 0 || asked < 3 {
+		t.Errorf("the session answered for %d and left %d to ask, want some of the first and at least "+
+			"get, copy and env among the second", filled, asked)
 	}
 }
 
