@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -856,5 +857,42 @@ func TestTheHeadDatesAnEndOnAnotherDay(t *testing.T) {
 	s.Started = time.Date(2026, 12, 22, 9, 5, 0, 0, time.Local)
 	if got := sessionHead(s, now, false); !strings.Contains(got, " to 15:57 (") {
 		t.Errorf("the head is %q, want the time alone within a day", got)
+	}
+}
+
+// reported is one call of a session and its result, as a CLI's hooks report them:
+// touched is what the hook wrote it touched, and cwd where it ran.
+func reported(at time.Time, session, id, kind, subject, touched, cwd string) []activity.Event {
+	c := hookEvent(at, "claude", session, activity.EventCall, func(e *activity.Event) {
+		e.Kind, e.Subject, e.Touched, e.Call, e.Cwd = kind, subject, touched, id, cwd
+	})
+	r := c
+	r.Event, r.At, r.Outcome = activity.EventResult, at.Add(400*time.Millisecond), activity.OutcomeOK
+	return []activity.Event{c, r}
+}
+
+// The latest session is read from its first call however long it has run, as it is
+// when it is named: what it did before last week is in it.
+func TestTheLatestSessionIsReadWhole(t *testing.T) {
+	isolate(t)
+	now, day := time.Now(), 24*time.Hour
+	var events []activity.Event
+	for n, c := range []struct {
+		ago                    time.Duration
+		kind, subject, touched string
+	}{
+		{9 * day, activity.KindWeb, "https://example.com/issues/7", "untrusted"},
+		{8 * day, activity.KindRead, ".env", "secret"},
+		{20 * time.Minute, activity.KindShell, "git status", "none"},
+		{10 * time.Minute, activity.KindShell, "git push", "outbound"},
+	} {
+		events = append(events, reported(now.Add(-c.ago), "l0ng-run", "t"+strconv.Itoa(n), c.kind, c.subject, c.touched, "")...)
+	}
+	recordActivity(t, events...)
+	for name, values := range map[string]map[string]any{"the latest": nil, "by its id": {"session": "l0ng"}} {
+		table := showSections(t, values)["timeline"].(view.Table)
+		if len(table.Rows) != 4 {
+			t.Errorf("%s: %d rows, want all four", name, len(table.Rows))
+		}
 	}
 }

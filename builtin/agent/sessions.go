@@ -371,7 +371,8 @@ func runSessionShow(_ context.Context, req plugin.Request) (view.View, error) {
 }
 
 // findSession is the session an id names: the one whose id it is, else the
-// one whose id it starts, and the latest when it is empty.
+// one whose id it starts, and the latest when it is empty. Whole, however it was
+// named: its calls are numbered from its first, and what it touched then counts.
 func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Session, *view.Error) {
 	dir, from := paths.Data(), now.Add(-kept())
 	var events []activity.Event
@@ -390,7 +391,7 @@ func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Sess
 		events, _, err = activity.ReadSession(dir, prefix, from, now)
 	}
 	if err != nil {
-		return activity.Session{}, view.Errorf(codeSessionUnreadable, "the record of what the AI CLIs reported: %v", err)
+		return activity.Session{}, unreadableSession(err)
 	}
 	sessions := activity.Sessions(events)
 	list := sf.CapabilityName("agent.session.list")
@@ -403,6 +404,15 @@ func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Sess
 		for _, s := range sessions[1:] {
 			if s.Last.After(latest.Last) {
 				latest = s
+			}
+		}
+		// The week it was found in may have only the end of it.
+		if events, _, err = activity.ReadSession(dir, latest.ID, from, now); err != nil {
+			return activity.Session{}, unreadableSession(err)
+		}
+		for _, s := range activity.Sessions(events) {
+			if s.ID == latest.ID && s.CLI == latest.CLI {
+				return s, nil
 			}
 		}
 		return latest, nil
@@ -430,6 +440,10 @@ func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Sess
 	return activity.Session{}, view.Errorf(codeSessionAmbiguous,
 		"%q starts %d sessions: %s", prefix, len(matches), format.And(names)).
 		WithHint("give more of the id")
+}
+
+func unreadableSession(err error) *view.Error {
+	return view.Errorf(codeSessionUnreadable, "the record of what the AI CLIs reported: %v", err)
 }
 
 // sessionHead is the page's first section: the session in a line, then whose
