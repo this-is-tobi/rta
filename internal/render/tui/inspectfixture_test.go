@@ -52,7 +52,7 @@ func relayDeploys(n int) view.Table {
 		{Name: "Rollout", Priority: 4},
 		{Name: "Approver", Priority: 4},
 	}}
-	started := time.Date(2026, 12, 21, 13, 2, 5, 0, time.UTC)
+	started := deployStarted
 	for i := range n {
 		s := relayServices[i%len(relayServices)]
 		t.Add(view.Plain(relayID(i)), view.Plain(s.name), view.Status(s.status, s.word), view.Plain(s.env),
@@ -155,6 +155,10 @@ func relayOn(t *testing.T, id string, ran *[]string, list func() view.View, w, h
 	*ran = nil
 	return m
 }
+
+// deployStarted is a time of day on this machine's clock, whatever its zone is:
+// the record says it that way, and its golden frames are read in every zone.
+var deployStarted = time.Date(2026, 12, 21, 14, 2, 5, 0, time.Local)
 
 // deploysOn is relay.deploys over n deploys at w by h.
 func deploysOn(t *testing.T, n, w, h int) Model {

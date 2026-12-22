@@ -20,7 +20,7 @@
 ┃   auth-edge                 ok                                                       3h ago  ┃│       /srv/relay/releases/2026-12-21/                        │
 ┃   media-transcoder          halted · canary at 10%                                   4h ago  ┃│       notifications-dispatcher/values.staging-eu.yaml        │
 ┃   orbit-api                 ok                                                       12m ago ┃│   + size      48.2 MiB · 50541363 bytes                      │
-┃   billing-gateway           ok                                                       41m ago ┃│     started   1h ago · 2026-12-21T13:02:05Z                  │
+┃   billing-gateway           ok                                                       41m ago ┃│     started   1h ago · 2026-12-21 14:02:05                   │
 ┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│   + took      4m 12s · 252 s                                 │
 ┃   orbit-worker              ok                                                       2h ago  ┃│   + rollout   canary 10%   ok                                │
 ┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│               canary 50%   failed: 3 of 6 pods not ready     │
@@ -61,7 +61,7 @@
 │   auth-edge                 ok                                                       3h ago  │┃       /srv/relay/releases/2026-12-21/                        ┃
 │   media-transcoder          halted · canary at 10%                                   4h ago  │┃       notifications-dispatcher/values.staging-eu.yaml        ┃
 │   orbit-api                 ok                                                       12m ago │┃   + size      48.2 MiB · 50541363 bytes                      ┃
-│   billing-gateway           ok                                                       41m ago │┃     started   1h ago · 2026-12-21T13:02:05Z                  ┃
+│   billing-gateway           ok                                                       41m ago │┃     started   1h ago · 2026-12-21 14:02:05                   ┃
 │   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃   + took      4m 12s · 252 s                                 ┃
 │   orbit-worker              ok                                                       2h ago  │┃   + rollout   canary 10%   ok                                ┃
 │   stock-sync                running · 4 of 9 shards                                  2h ago  │┃               canary 50%   failed: 3 of 6 pods not ready     ┃
@@ -101,7 +101,7 @@
 ┃       /srv/relay/releases/2026-12-21/notifications-dispatcher/               ┃
 ┃       values.staging-eu.yaml                                                 ┃
 ┃   + size      48.2 MiB · 50541363 bytes                                      ┃
-┃     started   1h ago · 2026-12-21T13:02:05Z                                  ┃
+┃     started   1h ago · 2026-12-21 14:02:05                                   ┃
 ┃   ↓ took, rollout below                                                      ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
  ←→ row · c copy · esc close · ctrl+k commands · ? help
@@ -120,7 +120,7 @@
 ┃       /srv/relay/releases/2026-12-21/notifications-dispatcher/               ┃
 ┃       values.staging-eu.yaml                                                 ┃
 ┃   + size      48.2 MiB · 50541363 bytes                                      ┃
-┃     started   1h ago · 2026-12-21T13:02:05Z                                  ┃
+┃     started   1h ago · 2026-12-21 14:02:05                                   ┃
 ┃   + took      4m 12s · 252 s                                                 ┃
 ┃ ▸ + rollout   canary 10%   ok                                                ┃
 ┃               canary 50%   failed: 3 of 6 pods not ready                     ┃

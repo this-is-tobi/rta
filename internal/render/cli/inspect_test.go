@@ -267,26 +267,23 @@ func TestInspectSaysWhatEachMarkMeansOnlyWhereItIsDrawn(t *testing.T) {
 }
 
 // A typed value follows its text, muted, where it says more than the text:
-// the bytes behind a size, the seconds behind a duration, the instant behind
-// `1h ago`, a figure the text rounds. Not where the text already says it, and
-// never beside a status or a name, whose values are not what a person reads.
+// the bytes behind a size, the seconds behind a duration, a figure the text
+// rounds. Not where the text already says it, and never beside a status or a
+// name, whose values are not what a person reads.
 func TestInspectShowsATypedValueOnlyWhereItSaysMore(t *testing.T) {
-	started := time.Date(2026, 12, 21, 13, 2, 5, 0, time.UTC)
 	tbl := view.Table{Columns: []view.Column{
 		{Name: "Job"},
 		{Name: "Size", Kind: view.KindBytes},
 		{Name: "Took", Kind: view.KindDuration},
 		{Name: "Load", Kind: view.KindPercent},
-		{Name: "When", Kind: view.KindTimestamp},
 		{Name: "Count", Kind: view.KindNumber},
 		{Name: "Tiny", Kind: view.KindBytes},
-		{Name: "Exact", Kind: view.KindTimestamp},
 		{Name: "State", Kind: view.KindStatus},
 		{Name: "Key", Kind: view.KindName},
 	}}
 	tbl.Add(view.Plain("build"), view.Size("48.2 MiB", int64(50541363)), view.Duration("4m 12s", 252*time.Second),
-		view.Number("72%", 72.4), view.Time("1h ago", started), view.Count(1234), view.Bytes(int64(512)),
-		view.Time("2026-12-21T13:02:05Z", started), view.Status("did not answer", "unreachable"), view.Name("a\nb"))
+		view.Number("72%", 72.4), view.Count(1234), view.Bytes(int64(512)),
+		view.Status("did not answer", "unreachable"), view.Name("a\nb"))
 
 	eachInspection(t, func(t *testing.T, o InspectOptions) {
 		got := inspect(t, tbl, 0, o)
@@ -298,14 +295,13 @@ func TestInspectShowsATypedValueOnlyWhereItSaysMore(t *testing.T) {
 			"Size": "48.2 MiB" + join + "50541363 bytes",
 			"Took": "4m 12s" + join + "252 s",
 			"Load": "72%" + join + "72.4%",
-			"When": "1h ago" + join + "2026-12-21T13:02:05Z",
 		} {
 			lines := fieldLines(t, got, column(tbl, col))
 			if !strings.Contains(strings.Join(lines, " "), want) {
 				t.Errorf("%s reads %q, want it to say %q", col, lines, want)
 			}
 		}
-		for _, col := range []string{"Count", "Tiny", "Exact", "State", "Key"} {
+		for _, col := range []string{"Count", "Tiny", "State", "Key"} {
 			lines := fieldLines(t, got, column(tbl, col))
 			if len(lines) != 1 || strings.Contains(lines[0], join) {
 				t.Errorf("%s reads %q, want its text alone", col, lines)
@@ -313,6 +309,55 @@ func TestInspectShowsATypedValueOnlyWhereItSaysMore(t *testing.T) {
 		}
 		if strings.Contains(ansi.Strip(got.Text), "unreachable") {
 			t.Errorf("the value of a status is drawn:\n%s", got.Text)
+		}
+	})
+}
+
+// A time is said both ways in the record, whichever way its list says it: when
+// it was on this machine's clock beside a distance, and how far it is beside a
+// moment. A list has room for one of the two, and the record is where a person
+// comes for the other.
+func TestInspectSaysWhenAndHowLongAgo(t *testing.T) {
+	at := time.Now().Add(-3 * time.Hour).Truncate(time.Second)
+	wall := time.Date(2026, 12, 21, 13, 2, 5, 0, time.UTC)
+	tbl := view.Table{Columns: []view.Column{
+		{Name: "Job"},
+		{Name: "Distance", Kind: view.KindTimestamp},
+		{Name: "Clock", Kind: view.KindTimestamp},
+		{Name: "Moment", Kind: view.KindTimestamp},
+		{Name: "Exact", Kind: view.KindTimestamp},
+		{Name: "Wall", Kind: view.KindTimestamp},
+		{Name: "Day", Kind: view.KindTimestamp},
+		{Name: "Unset", Kind: view.KindTimestamp},
+	}}
+	tbl.Add(view.Plain("build"), view.Time("3h ago", at), view.Time("14:02", at),
+		view.Time(at.Local().Format("2006-01-02 15:04"), at), view.Time(at.UTC().Format(time.RFC3339), at),
+		view.Zoneless("13:02", wall), view.Date("2026-12-21", wall), view.Time("never", time.Time{}))
+
+	eachInspection(t, func(t *testing.T, o InspectOptions) {
+		got := inspect(t, tbl, 0, o)
+		join := " · "
+		if o.ASCII {
+			join = " - "
+		}
+		local := at.Local().Format("2006-01-02 15:04:05")
+		for col, want := range map[string]string{
+			"Distance": "3h ago" + join + local,
+			"Clock":    "14:02" + join + local,
+			"Moment":   at.Local().Format("2006-01-02 15:04") + join + "3h ago",
+			"Exact":    at.UTC().Format(time.RFC3339) + join + "3h ago",
+			// No zone, no distance: nobody said where that clock was.
+			"Wall": "13:02" + join + "2026-12-21T13:02:05",
+		} {
+			lines := fieldLines(t, got, column(tbl, col))
+			if !strings.Contains(strings.Join(lines, " "), want) {
+				t.Errorf("%s reads %q, want it to say %q", col, lines, want)
+			}
+		}
+		for _, col := range []string{"Day", "Unset"} {
+			if lines := fieldLines(t, got, column(tbl, col)); len(lines) != 1 || strings.Contains(lines[0], join) {
+				t.Errorf("%s reads %q, want its text alone", col, lines)
+			}
 		}
 	})
 }

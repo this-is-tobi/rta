@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -304,11 +305,12 @@ func TestYAsksWhatOfTheRecordToCopy(t *testing.T) {
 		t.Errorf("the picker shows a masked value:\n%s", screen)
 	}
 	choose := func(row string) (Model, string, string) { return copiedAs(t, m, stdin, row) }
+	started := deployStarted.UTC().Format(time.RFC3339)
 	for row, want := range map[string][2]string{
-		"size (bytes): 50541363":        {"50541363", "copied size"},
-		"took (s): 252":                 {"252", "copied took"},
-		"started: 2026-12-21T13:02:05Z": {"2026-12-21T13:02:05Z", "copied started"},
-		"env: staging-eu":               {"staging-eu", "copied env"},
+		"size (bytes): 50541363": {"50541363", "copied size"},
+		"took (s): 252":          {"252", "copied took"},
+		"started: " + started:    {started, "copied started"},
+		"env: staging-eu":        {"staging-eu", "copied env"},
 	} {
 		after, program, terminal := choose(row)
 		if program != want[0] || terminal != want[0] || after.flash != want[1] {

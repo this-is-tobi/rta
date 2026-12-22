@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -105,6 +106,11 @@ func Inspect(t view.Table, row int, o InspectOptions) (Inspection, error) {
 		if one.IsRedacted(one.Columns[col].Name) {
 			return "masked"
 		}
+		if one.Columns[col].Kind == view.KindTimestamp {
+			if said, ok := momentBeside(one.Rows[0][col], one.Value(0, col)); ok {
+				return said
+			}
+		}
 		value, _ := one.ValueBeside(0, col)
 		return value
 	}
@@ -119,6 +125,24 @@ func Inspect(t view.Table, row int, o InspectOptions) (Inspection, error) {
 		text += "\n\n" + key
 	}
 	return Inspection{Text: text, Fields: spans}, nil
+}
+
+// momentBeside is what a time's cell leaves unsaid of the instant value names:
+// when that was on this machine's clock where the text says how long ago it was,
+// or an hour with no day, and how long ago where the text is the moment.
+//
+// False for a time whose source gave no zone, or a day: it is a reading of some
+// clock and no distance from now, and what stands beside it is its value, as for
+// every other kind (view.Table.ValueBeside).
+func momentBeside(text, value string) (string, bool) {
+	at, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return "", false
+	}
+	if view.NamesItsDay(text) {
+		return format.Relative(at), true
+	}
+	return at.Local().Format(time.DateTime), true
 }
 
 // legend says what the marks drawn before the fields mean, the ones that were
