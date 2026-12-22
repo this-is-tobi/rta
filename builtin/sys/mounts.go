@@ -288,3 +288,13 @@ func (l lostMounts) reason(within time.Duration) error {
 	}
 	return errors.New(strings.Join(each, "; "))
 }
+
+// mountedOnUse reports whether p is an autofs mount point: a place where a
+// filesystem is mounted when somebody first asks for it.
+//
+// Never asked for its figures, even by a listing of everything, because on Linux
+// asking for them is that first use: statfs follows an automount, so reading a
+// table mounted every share on it and waited for each server. No row is lost.
+// With nothing mounted the point has no size, which no listing shows, and with a
+// filesystem mounted the figures are that filesystem's, which has a row.
+func mountedOnUse(p disk.PartitionStat) bool { return p.Fstype == "autofs" }
