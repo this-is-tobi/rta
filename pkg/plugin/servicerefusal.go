@@ -198,7 +198,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	}
 	if TLSExpected(err) && s.plain(req) {
 		return view.Errorf(s.Namespace+".tls.expected", "this call reached %s in the clear, and it speaks only TLS",
-			req.Reached(endpoint)).WithHint(s.toTLS(req))
+			req.Reached(endpoint)).WithHint(s.toTLS(req) + through(proxy, target))
 	}
 	return nil
 }

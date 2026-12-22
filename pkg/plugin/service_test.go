@@ -612,6 +612,8 @@ func TestARefusalWordsEachFailureUnderItsCode(t *testing.T) {
 		{"a timeout", asked(https), &url.Error{Op: "Get", URL: "https://vault.internal:8200", Err: stalled{}}, "vault.timeout", "in time"},
 		{"plain HTTP to a TLS port", asked(plain), errors.New("400: Client sent an HTTP request to an HTTPS server"),
 			"vault.tls.expected", "speaks only TLS"},
+		{"plain HTTP to a TLS port behind nginx", asked(plain), errors.New("<center>The plain HTTP request was sent to HTTPS port</center>"),
+			"vault.tls.expected", "speaks only TLS"},
 		{"the same words over TLS", asked(https), errors.New("400: Client sent an HTTP request to an HTTPS server"), "", ""},
 		{"anything else", asked(https), errors.New("unexpected EOF"), "", ""},
 		{"a refusal already worded", asked(https), view.Errorf("vault.denied", "no"), "vault.denied", "no"},
@@ -635,6 +637,11 @@ func TestARefusalNamesTheProxyTheCallWentThrough(t *testing.T) {
 		verr.Message != "the proxy HTTPS_PROXY names, proxy.corp:3128, did not take the call: connect: connection refused" ||
 		!strings.Contains(verr.Hint, "NO_PROXY naming vault.internal") {
 		t.Errorf("a proxy that refused: %+v", verr)
+	}
+	inTheClear := asked(map[string]any{"url": "http://vault.internal:8200"})
+	if verr := vaultService.Refusal(inTheClear, errors.New("Client sent an HTTP request to an HTTPS server")); codeOf(verr) != "vault.tls.expected" ||
+		!strings.Contains(verr.Hint, "the proxy at proxy.corp:3128 that HTTP_PROXY names") {
+		t.Errorf("TLS wanted, by the server or by the proxy: %+v", verr)
 	}
 	for name, err := range map[string]error{
 		"untrusted": &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}},
