@@ -263,7 +263,7 @@ func TestAnEmptyColumnIsLeftOffATileWithoutANote(t *testing.T) {
 		}
 	}
 	o := tileOpts(24)
-	o.HiddenHint = "--wide shows them"
+	o.HiddenHint = "--wide shows all"
 	if out := strings.Join(drawTile(t, ranked(), o), "\n"); strings.Contains(out, "hidden") || strings.Contains(out, "--wide") {
 		t.Errorf("a tile names the columns it left off:\n%s", out)
 	}
