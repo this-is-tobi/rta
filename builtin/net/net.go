@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	probing "github.com/prometheus-community/pro-bing"
 	gnet "github.com/shirou/gopsutil/v4/net"
 
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -116,8 +115,9 @@ func Plugin() plugin.Plugin {
 					{Name: "host", Type: plugin.String, Positional: true, Required: true,
 						Suggest: suggestHostnames, Help: "host to ping"},
 					{Name: "count", Type: plugin.Int, Config: "ping.count", Default: 4, Min: 1, Max: 100, Help: "number of probes"},
-					{Name: "timeout", Type: plugin.Duration, Config: "ping.timeout", Default: "10s", Min: "1s", Max: "5m", Help: "overall timeout"},
-					{Name: "graph", Type: plugin.Bool, Help: "plot per-probe latency instead of summary stats"},
+					{Name: "timeout", Type: plugin.Duration, Config: "ping.timeout", Min: "1s", Max: "5m",
+						Help: "overall timeout; unset, fits all probes"},
+					{Name: "graph", Type: plugin.Bool, Help: "plot per-probe latency, not the summary"},
 				},
 				Run: runPing,
 			},
@@ -423,51 +423,6 @@ func Plugin() plugin.Plugin {
 			},
 		},
 	}
-}
-
-func runPing(ctx context.Context, req plugin.Request) (view.View, error) {
-	host := req.String("host")
-	if verr := dottedNumber(host); verr != nil {
-		return nil, verr
-	}
-	pinger, err := probing.NewPinger(host)
-	if err != nil {
-		return nil, namingHost(resolveFailed("net.ping.resolve", req.Surface(), host, err), err)
-	}
-	pinger.Count = req.Int("count")
-	pinger.Timeout = req.Duration("timeout")
-	// Unprivileged UDP ping works without root on macOS and (with sysctl
-	// ping_group_range) on Linux.
-	pinger.SetPrivileged(false)
-
-	if err := pinger.RunWithContext(ctx); err != nil {
-		return nil, view.Errorf("net.ping.failed", "pinging %s: %v", host, err).
-			WithHint("on Linux, unprivileged ping may need: sysctl -w net.ipv4.ping_group_range=\"0 2147483647\"")
-	}
-	stats := pinger.Statistics()
-	if stats.PacketsRecv == 0 {
-		return nil, view.Errorf("net.ping.unreachable", "%s: no reply to %d probes", host, stats.PacketsSent).
-			WithHint("host may be down, or ICMP may be filtered")
-	}
-	if req.Bool("graph") {
-		points := make([]float64, 0, len(stats.Rtts))
-		for _, rtt := range stats.Rtts {
-			points = append(points, float64(rtt.Microseconds())/1000)
-		}
-		return view.Chart{
-			Kind:   view.ChartLine,
-			Unit:   "ms",
-			Series: []view.Series{{Name: "rtt " + host, Points: points}},
-		}, nil
-	}
-	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "host", Value: fmt.Sprintf("%s (%s)", host, stats.IPAddr)},
-		{Key: "sent/recv", Value: fmt.Sprintf("%d/%d (%.0f%% loss)", stats.PacketsSent, stats.PacketsRecv, stats.PacketLoss)},
-		{Key: "min", Value: stats.MinRtt.Round(time.Microsecond).String()},
-		{Key: "avg", Value: stats.AvgRtt.Round(time.Microsecond).String()},
-		{Key: "max", Value: stats.MaxRtt.Round(time.Microsecond).String()},
-		{Key: "stddev", Value: stats.StdDevRtt.Round(time.Microsecond).String()},
-	}}, nil
 }
 
 // dnsTypes are the record types net.dns knows how to ask for. "auto" is not

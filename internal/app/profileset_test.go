@@ -502,7 +502,7 @@ func TestSetHintsAValueTheKeyTakesAndNamesTheKeyTyped(t *testing.T) {
 	for _, tc := range []struct{ pair, code, want string }{
 		{"ping.count=101", "core.profile.set.range", "ping.count takes a value from 1 to 100"},
 		{"ping.timeout=abc", "core.profile.set.type", "ping.timeout is declared duration, and takes a duration from 1s to 5m"},
-		{"ping.timeout=30", "core.profile.set.type", "write it as `--set ping.timeout=10s`"},
+		{"ping.timeout=30", "core.profile.set.type", "write it as `--set ping.timeout=1s`"},
 		{"ping.count=9223372036854775808", "core.profile.set.type", "from 1 to 100"},
 	} {
 		_, errOut, err := runWith(t, reg, "", "profile", "set", "p", "--plugin", "net", "--set", tc.pair)
