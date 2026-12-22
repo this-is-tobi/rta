@@ -56,8 +56,13 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 				// in this command: what is under it. It was "unknown
 				// capability" over three suggestions out of however many there
 				// were, in no order a reader could use.
-				if under, refused := capabilitiesUnder(reg, args[0]); len(under)+len(refused) > 0 {
-					return cli.Render(cmd.OutOrStdout(), listingView(under, refused), renderOpts)
+				//
+				// Not for the ID of a capability rta refuses, whatever is under it:
+				// the question was about that one, and the refusal is its answer.
+				if _, waits := reg.RefusedCapability(args[0]); !waits {
+					if under, refused := capabilitiesUnder(reg, args[0]); len(under)+len(refused) > 0 {
+						return cli.Render(cmd.OutOrStdout(), listingView(under, refused), renderOpts)
+					}
 				}
 				ve := capabilityNotFound(reg, args[0])
 				_ = cli.RenderError(cmd.ErrOrStderr(), ve, renderOpts)
