@@ -571,7 +571,7 @@ func (p *pieces) String() string {
 }
 
 // cuts is how the cells of a table are cut to the widths they are drawn in: one by
-// one, but for the columns a row is read by (names), which are cut as a whole
+// one, but for the columns rows are told apart by (tellsRows), which are cut as a whole
 // (distinct.at).
 type cuts struct {
 	columns []view.Column
@@ -590,7 +590,7 @@ func (c *cuts) cell(col int, text string, width int) string {
 	if textWidth(text) <= width {
 		return text
 	}
-	if names(c.columns[col], col == c.title) {
+	if tellsRows(c.columns, col, c.title) {
 		if c.read[col] == nil {
 			c.read[col] = distinctOf(valuesOf(c.rows, col), c.columns[col], c.ascii)
 		}

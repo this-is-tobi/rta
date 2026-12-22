@@ -100,9 +100,7 @@ func TestACutKeepsWhatTellsTwoValuesApart(t *testing.T) {
 		for _, titled := range []bool{true, false} {
 			tbl := listOf(tc.column, tc.values)
 			if !titled {
-				if tbl.Columns[1].Role = view.RoleTitle; !names(tc.column, false) {
-					continue // it is not a column a row is read by any more
-				}
+				tbl.Columns[1].Role = view.RoleTitle
 			}
 			for _, o := range []Options{
 				{Width: 80, Screen: true}, {Width: 70, Screen: true}, {Width: 66, Screen: true, ASCII: true},
