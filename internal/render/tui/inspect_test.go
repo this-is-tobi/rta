@@ -1020,18 +1020,21 @@ func TestThePageOfARowComesBackToItsRecord(t *testing.T) {
 	}
 }
 
-// Whatever is pressed and however the terminal is sized meanwhile, the answer is
-// drawn at the width its panel has and nothing is drawn past the terminal.
+// Whatever is pressed, typed and pasted and however the terminal is sized
+// meanwhile, the answer is drawn at the width its panel has and nothing is drawn
+// past the terminal, and the row the cursor is on is the row of the answer it is
+// said to be, with the filter finding it.
 func TestAStormOfKeysOverTheRecord(t *testing.T) {
 	keys := []string{"space", "tab", "shift+tab", "enter", "esc", "up", "down", "left", "right", "home", "end", "pgup", "pgdown",
-		"f", "b", "u", "d", "h", "j", "k", "l", "W", "ctrl+d", "ctrl+u", "?", "z"}
-	sizes := [][2]int{{40, 12}, {80, 24}, {119, 9}, {120, 10}, {121, 30}, {200, 50}, {44, 60}}
+		"f", "b", "u", "d", "h", "j", "k", "l", "W", "ctrl+d", "ctrl+u", "?", "z", "/", "/", "/", "o", "r", "i", "t", "-", "backspace", "ctrl+w"}
+	sizes := [][2]int{{40, 12}, {80, 24}, {119, 9}, {120, 10}, {121, 30}, {200, 50}, {44, 60}, {80, 5}, {30, 6}}
 	start := func() Model { return deploysOn(t, 30, 120, 20) }
+	filtered, none, typing := 0, 0, 0
 	m, said := start(), []string{}
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 1500 {
 		var msg tea.Msg
-		switch n := rng.IntN(len(keys) + 11); {
+		switch n := rng.IntN(len(keys) + 14); {
 		case n < len(keys):
 			msg = pressFor(keys[n])
 		case n < len(keys)+3:
@@ -1041,6 +1044,11 @@ func TestAStormOfKeysOverTheRecord(t *testing.T) {
 			msg = tea.MouseWheelMsg{X: rng.IntN(max(m.width, 1)), Y: 4, Button: []tea.MouseButton{tea.MouseWheelUp, tea.MouseWheelDown}[rng.IntN(2)]}
 		case n < len(keys)+8:
 			msg = tea.MouseClickMsg{X: rng.IntN(max(m.width, 1)), Y: rng.IntN(max(m.height, 1)), Button: tea.MouseLeft}
+		case n < len(keys)+10:
+			msg = tea.PasteMsg{Content: []string{"prod", " media\n", "\x1b[2J", "nothing like it"}[rng.IntN(4)]}
+		case n < len(keys)+11:
+			m = m.sortResult([]tableOrder{{}, {column: "ID"}, {column: "Service", desc: true}}[rng.IntN(3)])
+			continue
 		default:
 			msg = resultMsg{cap: m.current, view: relayDeploys(rng.IntN(31)), live: true}
 		}
@@ -1058,5 +1066,31 @@ func TestAStormOfKeysOverTheRecord(t *testing.T) {
 			t.Fatalf("after %v the list is drawn in %d cells of %d (%d lines on %d, one too wide: %v):\n%s",
 				said[max(len(said)-12, 0):], m.drawnW, listW-4, len(lines), m.height, wide, plain(m.View().Content))
 		}
+		text := m.result.lens.filters[""]
+		if m.filter.open {
+			typing++
+			if got := strings.Join(strings.Fields(m.filter.text), " "); got != text || strings.ContainsRune(m.filter.text, 0x1b) {
+				t.Fatalf("after %v the box holds %q and the rows are filtered by %q", said[max(len(said)-12, 0):], m.filter.text, text)
+			}
+		}
+		if text != "" {
+			filtered++
+		}
+		shown, all := m.result.raw.(view.Table), m.result.returned.(view.Table)
+		if want := matching(all, text); len(shown.Rows) != len(want) {
+			t.Fatalf("after %v %d rows are shown of the %d that %q finds", said[max(len(said)-12, 0):], len(shown.Rows), len(want), text)
+		}
+		cur, ok := m.cursorIn(m.result.raw)
+		if !ok {
+			none++
+			continue
+		}
+		if at := m.result.returnedRow("", cur.row); m.row != cur.row || !slices.Equal(shown.Rows[cur.row], all.Rows[at]) {
+			t.Fatalf("after %v the cursor is on row %d, %q, and the answer's row %d is %q",
+				said[max(len(said)-12, 0):], m.row, shown.Rows[cur.row][0], at, all.Rows[at][0])
+		}
+	}
+	if filtered < 100 || none < 10 || typing < 100 {
+		t.Errorf("the storm filtered %d times, to nothing %d times, and typed %d times: too few to say anything of a filter", filtered, none, typing)
 	}
 }

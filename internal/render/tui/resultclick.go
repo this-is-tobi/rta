@@ -42,12 +42,18 @@ func (m Model) resultClick(msg tea.MouseClickMsg) Model {
 	if line < -1 || line > room {
 		return m
 	}
+	// Read before the box closes, which it does on a click as on enter: an empty
+	// one gives its line back to the pane, and the line clicked is the one drawn.
+	row, onRow := m.rowAt(line, room)
+	if m.filter.open {
+		m = m.closeFilter()
+	}
 	shape, listW, recordW := m.inspectLayout()
 	if shape == inspectSheet || shape == inspectSplit && msg.X >= listW {
 		return m.clickRecord(line, recordW, room)
 	}
 	m.inspect.focus = false
-	if row, ok := m.rowAt(line, room); ok {
+	if onRow {
 		return m.clickRow(row)
 	}
 	return m

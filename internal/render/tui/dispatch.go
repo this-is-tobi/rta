@@ -627,6 +627,10 @@ func (m Model) themeKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 }
 
 func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	// The box a filter is typed into has every key while it is open (filter.go).
+	if m.filter.open {
+		return m.filterKeys(msg)
+	}
 	// The record of the cursor's row first: with the keys, it has the arrows
 	// the list would walk by (inspect.go).
 	if nm, ok := m.inspectKeys(msg.String()); ok {
@@ -699,6 +703,10 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	switch msg.String() {
 	case "home", "end":
 		return m.toEnd(msg.String() == "end"), nil, true
+	case "/":
+		if _, ok := m.filterTable(); ok {
+			return m.openFilter(), nil, true
+		}
 	case "S":
 		// Any table, not only a list with actions: a leaf result's rows are
 		// read in an order as much as an actionable view's are.
@@ -730,6 +738,9 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "q":
 		return m.quit()
 	case "esc":
+		if m.filtered() {
+			return m.clearFilters(), nil, true
+		}
 		if leaf := !m.atTop() && len(m.trail) > 0; leaf || len(m.trail) > 1 {
 			// A leaf result: back to the view it was opened from. A level of the
 			// trail: up to the one above it. The page left is let go of first,

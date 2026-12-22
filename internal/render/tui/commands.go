@@ -147,6 +147,8 @@ type screenStamp struct {
 	searchSel           int
 	held                bool
 	section, cell       string
+	filters             string
+	filtering           filterBox
 	inspected           inspectShape
 	keyed               bool
 	field               fieldRef
@@ -170,6 +172,7 @@ func (m Model) stampNow() screenStamp {
 		tables := walkedTables(m.result.raw)
 		h := holdAt(tables, min(m.row, walkedRowCount(tables)-1))
 		s.held, s.section, s.cell = h.held, h.section, h.cell
+		s.filters, s.filtering = fmt.Sprint(m.result.lens.filters), m.filter
 		s.inspected, _, _ = m.inspectLayout()
 		s.keyed, s.field = m.inspect.focus, m.inspect.field
 	case modeBrowse:

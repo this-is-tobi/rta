@@ -79,6 +79,9 @@ func hintStates() map[string]func(*testing.T) (Model, mode) {
 	states["the catalogue while a filter is typed"] = func(t *testing.T) (Model, mode) {
 		return filterFor(t, browsing(t), "demo"), modeBrowse
 	}
+	states["a list while a filter is typed"] = func(t *testing.T) (Model, mode) {
+		return filterRows(t, deploysOn(t, 60, 100, 14), "orbit"), modeResult
+	}
 	states["note.list with its toggle"] = func(t *testing.T) (Model, mode) {
 		return screenOf(t, "note.list", nil), modeResult
 	}

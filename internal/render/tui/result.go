@@ -63,13 +63,16 @@ type resultMsg struct {
 	// preview marks a dry run's answer, on screen under the question of whether
 	// to run it (showConfirm): the run's own is not it read again (again).
 	preview bool
-	// returned is raw as the capability returned it, before any sort, which
-	// every order the reader picks is made from again (sort.go); lens is how
-	// the reader has it in view, its order the one raw and view are in, and
-	// perm where each of their rows came from.
+	// returned is raw as the capability returned it, before any sort or filter,
+	// which every order and filter is made from again (arranged); lens is how the
+	// reader has it in view, its order and filters the ones raw and view are in;
+	// rows, by the section of each table that is in one or under the other, is
+	// where each of its rows came from; and hidden is the row the cursor was on
+	// when a filter hid every row of its table.
 	returned view.View
 	lens     lens
-	perm     []int
+	rows     map[string]arrangement
+	hidden   hiddenRow
 	// columns are the columns lens leaves each table, as the pane is drawn
 	// with them (lens.columnsOf), nil for every column. Made once for each
 	// lens and kept, because the pane's drawing is kept by its options
@@ -78,7 +81,7 @@ type resultMsg struct {
 	// answer twice.
 	columns *cli.ColumnChoice
 	// drawn is where raw's rows are drawn, a fresh one for each raw (cleaned,
-	// inOrder): see drawnMarks.
+	// arranged): see drawnMarks.
 	drawn *drawnMarks
 }
 
@@ -167,7 +170,7 @@ func (d *drawnMarks) marksFor(raw view.View, opts cli.Options) []cli.Mark {
 type lineSpan struct{ first, last int }
 
 // metaLines is what the pane holds above the answer's drawing: the meta line
-// and the blank line under it.
+// and the line under it, blank or the filter's (filterLine).
 const metaLines = 2
 
 // headingsOf are the headings the pane keeps over its top, one for each grid
@@ -245,8 +248,13 @@ func (m *Model) renderResult() {
 		marks = drawing.Marks
 	}
 	content, above := strings.TrimRight(buf.String(), "\n"), 0
+	m.held = nil
 	if meta := m.resultMeta(); meta != "" {
-		content, above = meta+"\n\n"+content, metaLines
+		filter := m.filterLine()
+		if filter != "" {
+			m.held = m.heldLines()
+		}
+		content, above = meta+"\n"+filter+"\n"+content, metaLines
 	}
 	m.viewport.SetContent(content)
 	m.heads = headingsOf(marks, above)
@@ -292,16 +300,22 @@ type pinned struct {
 }
 
 // pinnedAt is the lines of the answer the pane draws over its first ones when
-// it is scrolled to top, one for each line covered and none where nothing is:
-// the heading of what the pane's top is in, once its own first line is above the
-// pane and while a line of what it heads is still under it.
+// it is scrolled to top, one for each line covered and none where nothing is: the
+// lines that say a filter is on (heldLines), then the heading of what is under
+// them, once its own first line is above that and while a line of what it heads is
+// still under it.
 //
-// None that would cover the pane whole: a pane of one line under a heading of
-// one showed the heading alone, and the row the cursor was on was nowhere.
+// No heading that would leave no line of the pane: a pane of one line under a
+// heading of one showed the heading alone, and the row the cursor was on was
+// nowhere.
 func (m Model) pinnedAt(top int) []int {
 	var over []int
+	if len(m.held) > 0 && top >= m.held[0] {
+		over = slices.Clone(m.held)
+	}
+	from := top + len(over)
 	for _, p := range m.heads {
-		if k := p.body - p.at; p.at < top && top+k <= p.end && k < m.viewport.Height() {
+		if k := p.body - p.at; p.at < from && from+k <= p.end && len(over)+k < m.viewport.Height() {
 			for at := p.at; at < p.body; at++ {
 				over = append(over, at)
 			}
@@ -353,7 +367,7 @@ func (m Model) paneView() string {
 // line after the last one shown, below the heading, and a page up ends on the
 // line before the first.
 func (m Model) turnPane(msg tea.KeyPressMsg) (Model, bool) {
-	if len(m.heads) == 0 {
+	if len(m.heads) == 0 && len(m.held) == 0 {
 		return m, false
 	}
 	keys, top, h := m.viewport.KeyMap, m.viewport.YOffset(), m.viewport.Height()
@@ -377,7 +391,7 @@ func (m Model) turnPane(msg tea.KeyPressMsg) (Model, bool) {
 // resultOptions is how the pane draws the current result.
 func (m Model) resultOptions() cli.Options {
 	// Fill and Height: the pane, less the meta line over the answer and the
-	// blank line under it, which is what a line chart is drawn to fill.
+	// line under it, which is what a line chart is drawn to fill.
 	// Cursor: a list the cursor walks keeps the cells its mark is drawn in
 	// before every row, so a row does not move when the cursor comes to it.
 	// KeepGrid: and its rows stay a line each however narrow the pane, since
@@ -438,7 +452,7 @@ func spanOf(mark cli.Mark, above int) lineSpan {
 }
 
 // rowSpan is the lines of the answer the cursor's row is drawn on, as the pane
-// holds it: below the meta line and the blank under it, the lines its mark
+// holds it: below the meta line and the one under it, the lines its mark
 // says.
 //
 // Found in the drawing and not counted, because a row is not always a line: with
@@ -508,16 +522,21 @@ func (m Model) resultMeta() string {
 	}
 	switch v := m.result.view.(type) {
 	case view.Table:
-		n := len(v.Rows)
+		// Of the answer as it came, which a filter leaves as it is: the line
+		// under this one says how many of its rows are shown (filterLine).
+		all := v
+		if t, ok := m.result.returned.(view.Table); ok {
+			all = t
+		}
 		// Not over an empty listing's sentence, which the pane draws in
 		// place of the grid: "0 of 0 rows" above "nothing is locked" says
 		// the same thing twice, the second time as a figure. The count stays
 		// over an empty grid, where it is what says nothing came back.
-		if n > 0 || v.Empty == "" {
-			parts = append(parts, theme.Subtle.Render(rowCount(v)))
+		if len(all.Rows) > 0 || all.Empty == "" {
+			parts = append(parts, theme.Subtle.Render(rowCount(all)))
 		}
-		if m.walked() && n > 0 {
-			parts = append(parts, theme.Subtle.Render(fmt.Sprintf("row %d/%d", m.row+1, n)))
+		if m.walked() {
+			parts = append(parts, theme.Subtle.Render(fmt.Sprintf("row %d/%d", m.row+1, len(v.Rows))))
 		}
 	case view.KeyValue:
 		parts = append(parts, theme.Subtle.Render(format.CountOf(len(v.Pairs), "field")))
@@ -574,7 +593,7 @@ func (m Model) resultMeta() string {
 	if head := warningsHead(pageWarnings(m.result.view)); head != "" {
 		warn = theme.WarnText.Render(head)
 	}
-	if said := orderSaid(m.result.raw, m.result.lens.order); said != "" {
+	if said := orderSaid(m.result.returned, m.result.lens.order); said != "" {
 		parts = append(parts, theme.Subtle.Render(said))
 	}
 	if said := columnsSaid(m.result.raw, m.result.lens); said != "" {
@@ -786,6 +805,8 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 			m.refuse(fmt.Sprintf("this page shows no %s to %s", missing.column, a.label))
 		case missing.column != "":
 			m.refuse(fmt.Sprintf("this row has no %s to %s", missing.column, a.label))
+		case a.src == srcRow && len(at.table.Rows) == 0 && m.filtered():
+			m.refuse(fmt.Sprintf("%s %s acts on a highlighted row, and the filter shows none — esc clears the filter", a.key, a.label))
 		case a.section != "" && len(at.table.Rows) == 0:
 			m.refuse(m.noRowSaid(a))
 		case a.src == srcRow && len(at.table.Rows) == 0:
@@ -1428,8 +1449,10 @@ func (m Model) canRerun() bool {
 // e, find the limit box, type a number. A web table answers the same thing
 // with a "load more" under its last row; this is that, on one key, reusing the
 // re-run.
+//
+// Of the rows returned, however few a filter shows.
 func (m Model) moreRows() (int, bool) {
-	t, ok := m.result.view.(view.Table)
+	t, ok := m.result.returned.(view.Table)
 	if !ok || t.Total <= len(t.Rows) || len(t.Rows) == 0 || !m.canRerun() {
 		return 0, false
 	}
@@ -1461,9 +1484,9 @@ func (m Model) moreRows() (int, bool) {
 //
 // The bar leads with the first of those a person could not guess (leads), which
 // is why they are in this order: the actions, the toggles, the value a
-// capability declares there is to copy, the record, the re-run, the sort, the
-// answer as JSON. It is the order of every answer, one that has actions of its
-// own and one that has none.
+// capability declares there is to copy, the record, the filter, the re-run, the
+// sort, the answer as JSON. It is the order of every answer, one that has actions
+// of its own and one that has none.
 //
 // The conditions here mirror the switch in Update exactly, and that is the
 // whole job. `e` used to be advertised only on a scrolled-past-the-top result
@@ -1471,6 +1494,9 @@ func (m Model) moreRows() (int, bool) {
 // operator most wants to change an input and run it again, nothing said they
 // could.
 func (m Model) resultFooterItems() []hintItem {
+	if m.filter.open {
+		return m.filterItems()
+	}
 	if m.inspecting() {
 		return m.inspectFooterItems()
 	}
@@ -1508,6 +1534,9 @@ func (m Model) resultFooterItems() []hintItem {
 	if m.walked() {
 		keys = append(keys, m.inspectHint())
 	}
+	if _, ok := m.filterTable(); ok {
+		keys = append(keys, leads(item(bindFilter)))
+	}
 	if m.canRerun() {
 		keys = append(keys, leads(again))
 	}
@@ -1541,7 +1570,13 @@ func (m Model) resultFooterItems() []hintItem {
 	if scrolls {
 		keys = append(keys, m.pagingHint(keys))
 	}
-	return append(keys, item(bindBack), item(bindQuit))
+	// The first esc clears a filter that is on and a second one leaves, as in the
+	// catalogue.
+	back := item(bindBack)
+	if m.filtered() {
+		back = labelled(bindBack, "clear filter")
+	}
+	return append(keys, back, item(bindQuit))
 }
 
 // offeredActions are the view's declared actions that a key runs where the
