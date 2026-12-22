@@ -161,6 +161,29 @@ func TestTheWordsUnderABoxBreakBetweenWords(t *testing.T) {
 	}
 }
 
+// A message takes a row of the bar for one key. A form that leaves the panel rows to
+// spare gives one of those, and one that fills it gives the blank row over it.
+func TestAMessageInTheBarMovesNoBoxOfAFormWithRowsToSpare(t *testing.T) {
+	for _, h := range []int{14, 16, 17, 18, 24, 40} {
+		m := rowsForm(t, 100, h)
+		quiet := formLines(m)
+		_, was := rowNamed(quiet, "target")
+		spare := quiet[len(quiet)-1] == ""
+		m.flash = strings.Repeat("a message as long as the bar ", 4)
+		told := formLines(m)
+		if len(told) != len(quiet)-1 {
+			t.Fatalf("%d rows: the message took %d rows, want 1", h, len(quiet)-len(told))
+		}
+		_, is := rowNamed(told, "target")
+		if (is == was) != spare || (!spare && is != was-1) {
+			t.Errorf("%d rows, some to spare %v: the first box went from row %d to %d", h, spare, was, is)
+		}
+		if at := m.boxClicked(m.form.layout, m.banner+1+is); at != 0 {
+			t.Errorf("%d rows: a click on the first box is for box %d", h, at)
+		}
+	}
+}
+
 func TestARequiredBoxIsMarkedAndTheMarkIsExplained(t *testing.T) {
 	m := rowsForm(t, 80, 24)
 	rows := formLines(m)

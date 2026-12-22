@@ -35,7 +35,8 @@ func (m Model) boxClicked(l *formLayout, y int) int {
 		}
 	}
 	border := 1
-	line := y - m.banner - border - m.formLead(over+len(l.over), lipgloss.Height(m.footerFor(m.mode))) - over
+	spare := len(l.over) > 0 && l.over[len(l.over)-1] < 0
+	line := y - m.banner - border - m.formLead(over+len(l.over), lipgloss.Height(m.footerFor(m.mode)), spare) - over
 	if line < 0 || line >= len(l.over) {
 		return -1
 	}
