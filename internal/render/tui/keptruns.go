@@ -1,8 +1,14 @@
 package tui
 
 import (
-	tea "charm.land/bubbletea/v2"
+	"maps"
+	"slices"
+	"strings"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -24,6 +30,9 @@ import (
 // form that page's `e` opens (capForm.byName, Model.byName). Everything else
 // that starts a run clears it (startRun, startConfirm, formError), so a way of
 // opening one that is added later is not kept until somebody says it is.
+//
+// They come back in the command list, each as its capability's form filled in
+// (recentCommands).
 
 // openByName opens c for somebody who chose it by name: as the catalogue opens
 // it, or on its form when given states some of its inputs, nil when nothing
@@ -103,4 +112,118 @@ func (cf *capForm) answered(values map[string]any) map[string]any {
 		}
 	}
 	return out
+}
+
+// recentShown is how many runs the command list shows before anything is typed:
+// the ones somebody is likely back for, in a list that is mostly other things.
+const recentShown = 5
+
+// recentCommands are the runs kept that a call could repeat now, newest first.
+// Read from the file each time the list opens, so a run forgotten there is gone
+// from here, and one made in another terminal is here.
+func (m Model) recentCommands() []command {
+	var out []command
+	for _, r := range recent.Runs(m.reg.Capability) {
+		c, ok := m.reg.Capability(r.Capability)
+		if !ok || !m.offersRun(c, r.Profile, r.Values) {
+			continue
+		}
+		detail := runText(c, r.Values) + runWhere(r.Profile)
+		// Found by what it was given as well as by what finds its capability.
+		found := itemOf(c)
+		found.Summary = detail + " " + found.Summary
+		out = append(out, command{
+			kind: commandRecent, label: c.ID, detail: detail, source: sourceRecent, safety: c.Safety,
+			place: placeRecent, cap: c, values: r.Values, profile: r.Profile, item: found,
+		})
+	}
+	return out
+}
+
+// runText is what a run was given, each as its box holds it and in the order
+// the form asks: the call's own inputs, and the connection's after them, where a
+// line cut short loses the port and not what was asked for.
+func runText(c plugin.Capability, values map[string]any) string {
+	fields, _ := blocked(c, c.Inputs)
+	var given [][2]string
+	for _, f := range fields {
+		if v, ok := values[f.Name]; ok {
+			given = append(given, [2]string{f.Name, seedString(v)})
+		}
+	}
+	return givenText(c, given)
+}
+
+// runWhere is the end of a run's detail, the connection it went to, and nothing
+// for the base configuration.
+func runWhere(profileName string) string {
+	if profileName == "" {
+		return ""
+	}
+	return " · on " + profileName
+}
+
+// runDetail is a run's detail in room cells: what it was given is cut, and
+// where it went is not, unless there is room for little else.
+func runDetail(run command, room int) string {
+	where := runWhere(run.profile)
+	given := strings.TrimSuffix(run.detail, where)
+	if left := room - ansi.StringWidth(where); left >= minGiven {
+		return ansi.Truncate(given, left, "…") + where
+	}
+	return run.detail
+}
+
+// minGiven is the fewest cells of what a run was given that say anything.
+const minGiven = 8
+
+// offersRun reports whether a run of c with values, made on profileName, is one
+// to offer now: its connection is the one in force, and its form would still
+// ask for something it was given. An open kv store answers the boxes that open
+// it, and a run given nothing else would be a form with no box.
+func (m Model) offersRun(c plugin.Capability, profileName string, values map[string]any) bool {
+	asked := withoutSessionUnlock(c, c.Inputs, withStoreSession(c, nil))
+	return slices.ContainsFunc(asked, func(f plugin.Field) bool { return values[f.Name] != nil }) &&
+		m.inForce(c, profileName)
+}
+
+// inForce reports whether profileName is the connection a call of c would go to
+// with none named: "" for the base configuration, which is it while nothing is
+// switched on and wherever what is on says nothing about the plugin.
+//
+// **A run is a statement about the connection it was made on.** A schema typed
+// under staging, offered while production is on, is one key from being asked of
+// production, on a form that looks right because somebody filled it in. So it
+// is held to the name, and to the live selection rather than to the one the
+// last refresh saw.
+//
+// An instance is in force with its environment, since the switch names no
+// instance and a run through one could otherwise never come back; the form
+// opens on that instance and says so. What cannot be read or cannot be used is
+// in force for nothing.
+func (m Model) inForce(c plugin.Capability, profileName string) bool {
+	active := profile.Active()
+	if active == "" || !plugin.Profilable(c) {
+		return profileName == ""
+	}
+	cfg, err := config.LoadFile()
+	if err != nil {
+		return false
+	}
+	if profileName != "" {
+		_, here, _ := m.environmentRefs(cfg, c)
+		return slices.Contains(here, profileName)
+	}
+	covers, _, verr := profile.Ambient(cfg, c, active, m.installed())
+	return verr == nil && covers == ""
+}
+
+// formOf is what the form of a run opens on: what it was given, on the
+// connection it went to.
+func formOf(run command) map[string]any {
+	values := maps.Clone(run.values)
+	if run.profile != "" {
+		values[profileInput] = run.profile
+	}
+	return values
 }

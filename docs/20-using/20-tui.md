@@ -121,7 +121,7 @@ The config file the dashboard and the colours are stated in is [Your config file
 
 ## The command list
 
-`ctrl+k` opens one box over the screen holding everything you can do from it: what the row or the tile under the cursor can do, what the screen's own keys do, the panes — profiles, plugins, the theme, the catalogue, the store's lock and the dashboard itself — and every capability. `:` opens it too wherever letters are commands, and it is the way in where a terminal keeps `ctrl+k` for itself: a tmux binding on `C-k`, which vim-tmux-navigator installs, or VS Code's integrated terminal, whose own chords start on it. In a box `:` is a letter of what you type, and `ctrl+k` no longer deletes to the end of the line there; `ctrl+u` and `ctrl+w` still delete backwards.
+`ctrl+k` opens one box over the screen holding everything you can do from it: what the row or the tile under the cursor can do, what the screen's own keys do, the runs you made lately, the panes — profiles, plugins, the theme, the catalogue, the store's lock and the dashboard itself — and every capability. `:` opens it too wherever letters are commands, and it is the way in where a terminal keeps `ctrl+k` for itself: a tmux binding on `C-k`, which vim-tmux-navigator installs, or VS Code's integrated terminal, whose own chords start on it. In a box `:` is a letter of what you type, and `ctrl+k` no longer deletes to the end of the line there; `ctrl+u` and `ctrl+w` still delete backwards.
 
 ```
 ╭─ commands ─────────────────── row 3 · notifications-dispatcher · 1 of 6 ─╮
@@ -140,6 +140,12 @@ Typing narrows it by words, the rule the search uses, so `roll` finds a capabili
 
 `enter` runs the highlighted entry exactly as its key would, through the same form, confirmation, armed answer and guard. Nothing runs on opening the list, on a click, which only moves the highlight, or on the wheel, and a click outside the box closes it. A capability picked from the list opens fresh, with every input, wherever the page under the list was aimed, and `esc` from it goes to the dashboard, or to the catalogue when the list was opened there. The list is what the screen was when it opened: if the screen changed under it — a refresh took the row away, the selection moved, a plugin's digest changed — `enter` runs nothing and says `the screen changed under the list — nothing ran`.
 
+**A run you made lately opens again as its form, filled in.** Those entries are marked `recent`: the last five before you type anything, and any of the last 30 by a word of the capability or of what you gave it. A line is the capability, what you answered and the profile it went to, `db.list  schema=public · port=6432 · on prod`, and `enter` opens the form with those answers in its boxes. It never runs anything, not even a read the catalogue would run at once, and a capability that asks before it acts asks again after the form is sent. A form in two steps opens on the first, and the second shows what the record holds now rather than what you once changed it to.
+
+A run is kept when it worked and you filled in its form, for a capability you chose by name: in the catalogue, the search or this list, or with `e` on the page one of those led to. A row's action, a tile, a refresh, a run with nothing to fill in, a command typed in a shell and a call an agent made are not. A secret, a text written in an editor, an input named for a credential and [the rest that is left out](../95-reference/50-where-rta-keeps-things.md) come back as boxes nobody has filled in, and nothing says there was a value; a run that has nothing else to keep is not kept, and the same answers under the same profile are one entry.
+
+A run is listed only while the profile it went to is the one a call would use now, so one made under `staging` is not there while `prod` is on or while nothing is, and one made through an instance, `staging/analytics`, is there with its environment. If the profile changes while the list is open, `enter` opens nothing and says `the environment changed under the list — nothing opened`. The runs are in `recent.json`, in the data directory `rta doctor` prints: delete the file to forget them, and with them the values completion offers back.
+
 Over a form, the theme editor, a picker or a confirmation it holds that screen's own keys, the ones that are not in the footer included, so leaving still goes through `esc` and its question. It is not offered over a question, an armed answer or an armed delete, or while a call runs, where any other key cancels or waits and `ctrl+k` is one of them.
 
 | Key | What it does |
@@ -147,7 +153,7 @@ Over a form, the theme editor, a picker or a confirmation it holds that screen's
 | typing | Narrows the list; a paste goes onto the query as one line |
 | `↑` `↓`, `ctrl+p` `ctrl+n`, `tab` `shift+tab` | Move the highlight |
 | `pgup` `pgdn`, `home` `end` | A page, the first entry or the last |
-| `enter` | Run the highlighted entry |
+| `enter` | Run the highlighted entry, or open the form of a recent run |
 | `esc` or `ctrl+k` | Close it and run nothing — `backspace` on an empty query does the same |
 | `ctrl+w`, `ctrl+u` | Delete a word, clear the query |
 | `ctrl+c` | Quit, asking first over a form with something typed in it |
