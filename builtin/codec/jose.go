@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -58,6 +59,34 @@ const maxPiped = 1 << 20
 // encrypted one is opaque anyway — and the bound is what stops a hostile chain
 // of wrappers from being followed as far as it likes.
 const maxNesting = 3
+
+// maxListed bounds the entries codec.jwt and codec.jwk read of one list: a
+// JWS's signatures, a JWE's recipients, a set's keys. An entry of two
+// characters makes a section of the page or a row of it, and a sentence for
+// each thing it leaves out, so the size of the text they came in bounds
+// nothing. No issuer serves a set, and nothing signs or seals a token, that
+// comes near it.
+const maxListed = 1000
+
+// overListed refuses a list of more than maxListed entries.
+func overListed(code, holder string, n int, noun, by string) *view.Error {
+	return view.Errorf(code, "%s %s, and %s reads at most %d in one call", holder, format.CountOf(n, noun), by, maxListed)
+}
+
+// maxNamed is how many of the keys given a refusal names before it counts the
+// rest. Each key is a reason of its own when none of them fits, said again for
+// every signature checked. Of a name out of a token or a key it repeats the
+// start (brief): a kid is as long as whoever wrote it liked, and the page that
+// shows the member shows it whole.
+const maxNamed = 8
+
+// few joins what a refusal lists, the first of them by name.
+func few(what []string, sep string) string {
+	if len(what) <= maxNamed {
+		return strings.Join(what, sep)
+	}
+	return strings.Join(what[:maxNamed], sep) + sep + strconv.Itoa(len(what)-maxNamed) + " more"
+}
 
 func runJWT(ctx context.Context, req plugin.Request) (view.View, error) {
 	raw, verr := joseInput(req, "token", "codec.jwt", "token",
@@ -831,13 +860,13 @@ func (p *page) part(kv *view.KeyValue, name, seg string) *view.Error {
 // and a missing key for everything else. The two used to be worded alike, as
 // agreeing the key, which dir does not. name is how a note refers to the
 // part, which for a JSON JWE says whose key it is.
-func (p *page) encryptedKey(kv *view.KeyValue, header object, seg, name string) *view.Error {
+func (p *page) encryptedKey(kv *view.KeyValue, header members, seg, name string) *view.Error {
 	raw, dialect, err := decodeSegment(seg)
 	if err != nil {
 		return notBase64URL(name, err)
 	}
 	p.dialect(name, dialect)
-	alg := visible(header.str("alg"))
+	alg := visible(brief(header.str("alg")))
 	value := format.CountOf(len(raw), "byte")
 	if len(raw) == 0 {
 		value = "none"
@@ -854,7 +883,7 @@ func (p *page) encryptedKey(kv *view.KeyValue, header object, seg, name string) 
 	return nil
 }
 
-func (p *page) compression(kv *view.KeyValue, header object) {
+func (p *page) compression(kv *view.KeyValue, header members) {
 	if zip := header.str("zip"); zip != "" {
 		value := visible(zip)
 		if zip == "DEF" {
@@ -866,7 +895,7 @@ func (p *page) compression(kv *view.KeyValue, header object) {
 
 // sealed is a JWE's verification section. Nothing was checked here either, but
 // the useful sentence is a different one: what is hidden, and from whom.
-func sealed(p *page, header object, recipients int) string {
+func sealed(p *page, header members, recipients int) string {
 	key, noun := keyHeld(header.str("alg"))
 	who := "whoever holds " + key
 	if recipients > 1 {
@@ -1001,6 +1030,25 @@ func (p *page) flattenedBeside(doc object, list, rfc string, members ...string) 
 	}
 }
 
+// members is a header as its members are asked for: one object, or the levels
+// that make it together.
+type members interface{ str(name string) string }
+
+// layered is a header split across levels, the first of them that has a member
+// deciding it. Looked up rather than merged into one: a JWE's shared headers
+// belong to every recipient, and a copy of them for each cost their size times
+// the recipients.
+type layered []object
+
+func (l layered) str(name string) string {
+	for _, o := range l {
+		if o.has(name) {
+			return o.str(name)
+		}
+	}
+	return ""
+}
+
 // headerLevel is one of the headers the JSON serialization splits a signer's
 // or a recipient's header across, and how a sentence names it.
 type headerLevel struct {
@@ -1011,25 +1059,31 @@ type headerLevel struct {
 // disjoint notes the names more than one level of one header carries. RFC
 // 7515 §7.2.1 and RFC 7516 §7.2.1 require the levels disjoint, because
 // nothing says which a reader takes when two disagree: protected over shared
-// over per-recipient is what headerOf does, and another library may do the
+// over per-recipient is what layered does, and another library may do the
 // reverse. reader is who has to choose.
-func (p *page) disjoint(rfc, reader string, levels ...headerLevel) {
-	count := map[string]int{}
-	for _, l := range levels {
-		for name := range l.o.values {
-			count[name]++
-		}
-	}
+//
+// Only the names in of are looked for, so that a level every recipient shares
+// is compared with the other shared one once, and not once a recipient.
+func (p *page) disjoint(rfc, reader string, of []object, levels ...headerLevel) {
 	var both []string
-	for name, n := range count {
-		if n > 1 {
-			both = append(both, name)
+	for _, o := range of {
+		for name := range o.values {
+			n := 0
+			for _, l := range levels {
+				if l.o.has(name) {
+					n++
+				}
+			}
+			if n > 1 {
+				both = append(both, name)
+			}
 		}
 	}
 	if len(both) == 0 {
 		return
 	}
 	sort.Strings(both)
+	both = slices.Compact(both)
 	var where []string
 	for _, l := range levels {
 		for _, name := range both {
@@ -1060,6 +1114,10 @@ func (p *page) jsonJWS(doc object, check *verifier) (view.View, *view.Error) {
 	}
 	var signers []signer
 	if list, general := doc.values["signatures"].([]any); general {
+		if len(list) > maxListed {
+			return nil, overListed("codec.jwt.invalid", "the JWS carries", len(list), "signature", "codec.jwt").
+				WithHint("give it with the signatures in question alone").WithInput("token")
+		}
 		for i, item := range list {
 			m, ok := asObject(item)
 			if !ok {
@@ -1123,7 +1181,7 @@ func (p *page) jsonJWS(doc object, check *verifier) (view.View, *view.Error) {
 		if len(signers) > 1 {
 			of = fmt.Sprintf(" of signature %d", i+1)
 		}
-		p.disjoint("RFC 7515 §7.2.1", "a verifier",
+		p.disjoint("RFC 7515 §7.2.1", "a verifier", []object{s.protected},
 			headerLevel{"the protected header" + of, s.protected}, headerLevel{"its unprotected header", s.unprotected})
 		p.critical(s.protected, s.unprotected, of)
 		p.signatureSegment(s.value)
@@ -1258,6 +1316,10 @@ func (p *page) jsonJWE(doc object) (view.View, *view.Error) {
 
 	var recipients []signer
 	if list, general := doc.values["recipients"].([]any); general {
+		if len(list) > maxListed {
+			return nil, overListed("codec.jwt.invalid", "the JWE is sealed for", len(list), "recipient", "codec.jwt").
+				WithHint("give it with the recipients in question alone").WithInput("token")
+		}
 		for i, item := range list {
 			m, ok := asObject(item)
 			if !ok {
@@ -1284,34 +1346,31 @@ func (p *page) jsonJWE(doc object) (view.View, *view.Error) {
 	// Every header that applies to one recipient, which is what decides the
 	// algorithm its key is wrapped with: each recipient may use a different
 	// one, and RFC 7516 §7.2.1 makes the three levels disjoint.
-	headerOf := func(r signer) object {
-		merged := r.merged()
-		for k, v := range shared.values {
-			merged.values[k] = v
-		}
-		for k, v := range top.protected.values {
-			merged.values[k] = v
-		}
-		return merged
+	headerOf := func(r signer) members {
+		return layered{top.protected, shared, r.protected, r.unprotected}
+	}
+	protectedLevel := headerLevel{"the protected header", top.protected}
+	sharedLevel := headerLevel{"the shared unprotected header", shared}
+	if len(recipients) > 1 {
+		p.disjoint("RFC 7516 §7.2.1", "a recipient", []object{shared}, protectedLevel, sharedLevel)
 	}
 	unprotected := hasShared
 	for i, r := range recipients {
 		kv := p.render(r.unprotected, "recipient header", "RFC 7516 §4")
 		id, title := "recipient", "recipient"
-		own := "the recipient's header"
+		own, of := "the recipient's header", []object{r.unprotected, shared}
 		if len(recipients) > 1 {
 			id, title = fmt.Sprintf("recipient-%d", i+1), fmt.Sprintf("recipient %d", i+1)
-			own = "the header of " + title
+			own, of = "the header of "+title, of[:1]
 		}
-		p.disjoint("RFC 7516 §7.2.1", "a recipient", headerLevel{"the protected header", top.protected},
-			headerLevel{"the shared unprotected header", shared}, headerLevel{own, r.unprotected})
+		p.disjoint("RFC 7516 §7.2.1", "a recipient", of, protectedLevel, sharedLevel, headerLevel{own, r.unprotected})
 		unprotected = unprotected || r.shared
 		if verr := p.encryptedKey(&kv, headerOf(r), r.value, "encrypted key of the "+title); verr != nil {
 			return nil, verr
 		}
 		p.add(id, title, kv)
 	}
-	merged := headerOf(recipients[0])
+	first := headerOf(recipients[0])
 
 	content := view.KeyValue{}
 	for _, m := range []struct{ member, name string }{
@@ -1325,12 +1384,12 @@ func (p *page) jsonJWE(doc object) (view.View, *view.Error) {
 			return nil, verr
 		}
 	}
-	p.compression(&content, merged)
+	p.compression(&content, first)
 	p.add("content", "content", content)
 	// Any recipient's, not the first's: the second one's header was as
 	// unprotected when the first had none.
 	if unprotected {
 		p.note("Unprotected headers are not covered by the authentication tag: anything in them could have been changed on the way.")
 	}
-	return p.finish(sealed(p, merged, len(recipients))), nil
+	return p.finish(sealed(p, first, len(recipients))), nil
 }

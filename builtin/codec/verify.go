@@ -372,6 +372,10 @@ func jwkCandidates(raw string, s plugin.Surface) ([]candidate, []string, *view.E
 	}
 	var keys []object
 	if list, set := doc.values["keys"].([]any); set {
+		if len(list) > maxListed {
+			return nil, nil, overListed("codec.jwt.key", "the key set holds", len(list), "key", "codec.jwt").
+				WithHint("give the key the token was signed with: its kid is in the header")
+		}
 		for _, item := range list {
 			if o, ok := asObject(item); ok {
 				keys = append(keys, o)
@@ -386,7 +390,7 @@ func jwkCandidates(raw string, s plugin.Surface) ([]candidate, []string, *view.E
 		k := readJWK(o)
 		label := k.describe()
 		if k.kid != "" {
-			label += ", kid " + quote(k.kid)
+			label += ", kid " + quote(brief(k.kid))
 		} else if len(keys) > 1 {
 			label += fmt.Sprintf(", key %d of the set", i+1)
 		}
@@ -425,7 +429,7 @@ func jwkCandidates(raw string, s plugin.Surface) ([]candidate, []string, *view.E
 		return nil, nil, view.Errorf("codec.jwt.key", "the key set holds no keys")
 	}
 	unusable = append(unusable, secrets...)
-	return nil, nil, view.Errorf("codec.jwt.key", "no usable key in what was given: %s", strings.Join(unusable, "; ")).
+	return nil, nil, view.Errorf("codec.jwt.key", "no usable key in what was given: %s", few(unusable, "; ")).
 		WithHint(s.CapabilityName("codec.jwk") + " says what is wrong with each one")
 }
 
@@ -480,7 +484,7 @@ func pemCandidates(raw string) ([]candidate, *view.Error) {
 		}
 	}
 	if len(out) == 0 && len(sealed) > 0 {
-		return nil, view.Errorf("codec.jwt.key", "%s", strings.Join(sealed, "; "))
+		return nil, view.Errorf("codec.jwt.key", "%s", few(sealed, "; "))
 	}
 	if len(out) == 0 {
 		return nil, view.Errorf("codec.jwt.key", "no public key, private key or certificate in the PEM given").
@@ -797,9 +801,9 @@ func (c candidate) declaration(alg string) string {
 	case c.use == "enc":
 		return c.label + " is for encryption (use enc)"
 	case !c.opsAllowVerify():
-		return c.label + " is limited by key_ops to " + visible(strings.Join(c.ops, ", "))
+		return c.label + " is limited by key_ops to " + visible(brief(few(c.ops, ", ")))
 	case c.alg != "" && c.alg != alg:
-		return c.label + " is declared for " + visible(c.alg)
+		return c.label + " is declared for " + visible(brief(c.alg))
 	}
 	return ""
 }
@@ -927,7 +931,7 @@ func (v *verifier) check(header object, input string, sigSeg string) (string, *v
 	}
 	a, known := jwsAlgs[alg]
 	if !known {
-		return "", view.Errorf("codec.jwt.alg", "rta cannot check a %s signature", quote(alg)).
+		return "", view.Errorf("codec.jwt.alg", "rta cannot check a %s signature", quote(brief(alg))).
 			WithHint("it checks HS, RS, PS and ES at 256, 384 and 512, and EdDSA with Ed25519")
 	}
 	sig, _, err := decodeSegment(sigSeg)
@@ -1010,7 +1014,7 @@ func (v *verifier) check(header object, input string, sigSeg string) (string, *v
 			msg += ": " + strings.Join(reasons, "; ")
 		}
 		if len(skipped) > 0 {
-			msg += " (not tried: " + strings.Join(skipped, "; ") + ")"
+			msg += " (not tried: " + few(skipped, "; ") + ")"
 		}
 		// Worded from what was tried: a secret has no kid, and an HMAC
 		// token rarely names one, so the key's hint sent somebody looking
@@ -1030,17 +1034,17 @@ func (v *verifier) check(header object, input string, sigSeg string) (string, *v
 			}
 		}
 		return "", view.Errorf("codec.jwt.key", "the key given under kid %s, the one the header names, cannot check "+
-			"anything: %s", quote(kid), strings.Join(why, "; ")).
+			"anything: %s", quote(brief(kid)), few(why, "; ")).
 			WithHint("the key is in the set and its producer wrote it wrongly; " + v.surface.CapabilityName("codec.jwk") +
 				" says the same of it").WithInput("key")
 	// Only keys that carry kids can be missing the right one: a PEM key or a
 	// secret has none, and blaming a kid for them hides the real mismatch.
 	case kid != "" && anyKid(candidates, "") && !anyKid(candidates, kid):
-		return "", view.Errorf("codec.jwt.nokey", "no key given has kid %s, the one the header names", quote(kid)).
+		return "", view.Errorf("codec.jwt.nokey", "no key given has kid %s, the one the header names", quote(brief(kid))).
 			WithHint("the issuer may have rotated its keys — fetch its current key set; " +
 				v.surface.CapabilityName("codec.jwk") + " lists the kids in one").WithInput("key")
 	}
-	return "", view.Errorf("codec.jwt.nokey", "no key given can check %s signature: %s", withArticle(alg), strings.Join(skipped, "; ")).
+	return "", view.Errorf("codec.jwt.nokey", "no key given can check %s signature: %s", withArticle(alg), few(skipped, "; ")).
 		WithHint(skippedHint(alg, skips))
 }
 
