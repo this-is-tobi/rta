@@ -196,3 +196,14 @@ func TestDataReadsPastAnEmptyDocument(t *testing.T) {
 		t.Errorf("got %s, %v", got, err)
 	}
 }
+
+// Bytes have no form of their own in any of the formats, and base64 is how YAML
+// itself writes them: as numbers in brackets they were text that nothing reads.
+func TestDataWritesYAMLBinaryAsTheBase64ItIs(t *testing.T) {
+	for _, value := range []string{"a: !!binary aGVsbG8=\n", "a: !!binary |\n  aGVs\n  bG8=\n"} {
+		got, err := convert(t, value, map[string]any{"from": "yaml", "compact": true})
+		if err != nil || got != `{"a":"aGVsbG8="}` {
+			t.Errorf("%q = %s, %v", value, got, err)
+		}
+	}
+}
