@@ -132,6 +132,13 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 			return err
 		}
 	}
+	if st.steered {
+		st.rec.keep(part{section: st.section, rows: len(cells), draw: func(rec *recorder, r int) error {
+			alone := *g
+			alone.st.rec = rec
+			return alone.row(rec, r, g.lines(r), true)
+		}})
+	}
 	return nil
 }
 

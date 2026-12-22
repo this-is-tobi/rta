@@ -650,10 +650,11 @@ func csvUnit(t view.Table, col int) string {
 }
 
 // within is the styles for drawing a section of a page, keyed key, under opts:
-// the page's recorder, and the section the tables in it are marked as.
-func (st styles) within(opts Options, key string) styles {
+// the page's recorder, and the section the tables in it are marked as. first says it is
+// the first table of its key (Options.inSection).
+func (st styles) within(opts Options, key string, first bool) styles {
 	in := stylesFor(opts)
-	in.rec = st.rec
+	in.rec, in.steered = st.rec, st.steered && first
 	in.section = key
 	if st.section != "" {
 		in.section = st.section + "/" + key
@@ -817,12 +818,20 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		// Title, not Key: the id exists so a script can address a section
 		// whose wording is free to change, and printing it here would show
 		// the reader "cpu_temp" where the page says "Temperature".
-		title, folded, from := strings.ToUpper(item.Title), opts.Folds.at(i), st.rec.line()
-		if _, err := fmt.Fprintln(w, st.sectionHeading(title, folded, opts.Highlight.Item == i+1)); err != nil {
+		title, folded := strings.ToUpper(item.Title), opts.Folds.at(i)
+		heading := func(w io.Writer, rec *recorder, here bool) error {
+			from := rec.line()
+			_, err := fmt.Fprintln(w, st.sectionHeading(title, folded, here))
+			if opts.Folds != nil {
+				rec.mark(item.Key(), TitleRow, from)
+			}
+			return err
+		}
+		if err := heading(w, st.rec, opts.Highlight.Item == i+1); err != nil {
 			return err
 		}
 		if opts.Folds != nil {
-			st.rec.mark(item.Key(), TitleRow, from)
+			st.rec.keep(part{item: i + 1, rows: 1, draw: func(rec *recorder, _ int) error { return heading(rec, rec, true) }})
 		}
 		if item.View == nil || folded != nil {
 			continue
@@ -838,7 +847,7 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 			marked[item.Key()] = true
 		}
 		inner := opts.inSection(item.Key(), first)
-		if err := renderPretty(w, item.View, inner, st.within(inner, item.Key())); err != nil {
+		if err := renderPretty(w, item.View, inner, st.within(inner, item.Key(), first)); err != nil {
 			return err
 		}
 	}
@@ -1671,6 +1680,9 @@ type styles struct {
 	tile   bool   // see Options.Tile
 	// keepGrid is Options.KeepGrid as it reaches the table drawn.
 	keepGrid bool
+	// steered says a highlight can be on a row of the table drawn: it is the whole
+	// view, or the first of its key on the page a host draws (Options.inSection).
+	steered bool
 	// maxRows is Options.MaxRows, and 0 where no bound was asked for.
 	maxRows int
 	// columns is Options.Columns as it reaches the table drawn, keyed for it
