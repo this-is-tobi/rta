@@ -127,8 +127,13 @@ type Request struct {
 	// of their agents is asking before they answer, and answering with --ttl
 	// must issue a grant that names that agent — an agent-less grant would
 	// authorize the *unnamed* server and not the one that asked.
-	Agent string         `json:"agent,omitempty"`
-	Args  map[string]any `json:"args,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	// Credential is the bearer credential the call came with, and empty where a
+	// server has one client. A hosted server answers several under one agent name,
+	// and the same call from two of them is two questions: without it they were two
+	// rows with nothing to tell them apart.
+	Credential string         `json:"credential,omitempty"`
+	Args       map[string]any `json:"args,omitempty"`
 	// Preview is what the capability said it would do, from its own
 	// --dry-run, so the operator approves an outcome rather than an
 	// intention. Display like everything else here: it is the most
@@ -164,21 +169,30 @@ func (r Request) Identical() string {
 	return strconv.Itoa(r.Calls)
 }
 
+// Who is the client that asked, as a sentence names it: the agent, with the
+// credential it came with where there is one.
+func (r Request) Who() string {
+	switch {
+	case r.Credential == "":
+		return r.Agent
+	case r.Agent == "":
+		return r.Credential
+	}
+	return r.Agent + " (" + r.Credential + ")"
+}
+
 // Call is what the asking side knows about the call it wants to make.
 type Call struct {
-	Cap     string
-	Safety  string
-	Scopes  []string
-	Profile string
-	Pin     string
-	Agent   string
-	Args    map[string]any
-	Why     string
-	Preview string
-	// Caller tells apart the clients that one server answers, by the credential each
-	// came with, and is empty where a server has one. It says who joins a question
-	// and nothing about the call, so it is neither on disk nor in the digest.
-	Caller string
+	Cap        string
+	Safety     string
+	Scopes     []string
+	Profile    string
+	Pin        string
+	Agent      string
+	Credential string
+	Args       map[string]any
+	Why        string
+	Preview    string
 }
 
 // Call reconstructs the call this request displays, so that the digest can be
@@ -200,7 +214,7 @@ type Call struct {
 func (r Request) Call() Call {
 	return Call{
 		Cap: r.Cap, Safety: r.Safety, Scopes: r.Scopes,
-		Profile: r.Profile, Pin: r.Pin, Agent: r.Agent, Args: r.Args,
+		Profile: r.Profile, Pin: r.Pin, Agent: r.Agent, Credential: r.Credential, Args: r.Args,
 	}
 }
 
@@ -259,6 +273,9 @@ func (c Call) Digest() string {
 	// one agent's name and bind another's request. That is exactly the rewrite
 	// this digest exists to make harmless.
 	field("agent", c.Agent)
+	// The credential for the same reason, and because an answer is to the client the
+	// person was shown: the same call with another credential is another question.
+	field("credential", c.Credential)
 	scopes := append([]string(nil), c.Scopes...)
 	sort.Strings(scopes)
 	for _, s := range scopes {
@@ -371,10 +388,11 @@ func park(req Request, slot string) *Parked {
 // names live under one data directory, and a process that changes it —
 // every test does — must not hand back a request from the other one.
 //
-// And to the caller. Two clients of a hosted server that send the same call are not
-// one that sent it again: an approval goes to one of the calls on a question, and
-// the client of the other cannot read the result it is told to use instead.
-func sharedKey(caller, digest string) string { return Dir() + "\x00" + caller + "\x00" + digest }
+// The digest already tells two clients of a hosted server apart, by the credential in it,
+// and it has to: two of them sending the same call are not one that sent it again. An
+// approval goes to one of the calls on a question, and the client of the other could not
+// read the result it is told to use instead.
+func sharedKey(digest string) string { return Dir() + "\x00" + digest }
 
 // wait adds a call to the ones waiting on q.
 func (q *question) wait(joined bool) *Parked {
@@ -429,7 +447,7 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 		wait = MaxWait
 	}
 	digest := c.Digest()
-	slot := sharedKey(c.Caller, digest)
+	slot := sharedKey(digest)
 	if p := join(slot); p != nil {
 		return p, nil
 	}
@@ -481,7 +499,7 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	now := time.Now()
 	req := Request{
 		ID: id, Digest: digest, Cap: c.Cap, Safety: c.Safety,
-		Scopes: c.Scopes, Profile: c.Profile, Pin: c.Pin, Agent: c.Agent, Args: c.Args, Why: c.Why,
+		Scopes: c.Scopes, Profile: c.Profile, Pin: c.Pin, Agent: c.Agent, Credential: c.Credential, Args: c.Args, Why: c.Why,
 		Preview: c.Preview,
 		AskedAt: now.UTC().Truncate(time.Second),
 		// Truncated too, so the deadline an operator reads and the one this

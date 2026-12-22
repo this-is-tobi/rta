@@ -63,31 +63,31 @@ func TestARetryOfAParkedCallJoinsTheSameQuestion(t *testing.T) {
 
 // One server can answer several clients, and the same call from two of them is not
 // one client's retry: each is asked about, and answered, on its own.
-func TestTheSameCallOfAnotherCallerIsAnotherQuestion(t *testing.T) {
+func TestTheSameCallWithAnotherCredentialIsAnotherQuestion(t *testing.T) {
 	isolate(t)
-	from := func(caller string) Call {
+	from := func(credential string) Call {
 		c := aCall()
-		c.Caller = caller
+		c.Credential = credential
 		return c
 	}
 	alice, bob, retried := ask(t, from("alice"), time.Minute), ask(t, from("bob"), time.Minute), ask(t, from("alice"), time.Minute)
 	if bob.Joined || bob.Request.ID == alice.Request.ID {
-		t.Fatal("the call of one caller joined the question of another")
+		t.Fatal("the call of one credential joined the question of another")
 	}
 	if !retried.Joined || retried.Request.ID != alice.Request.ID {
-		t.Fatal("a caller's retry did not join its own question")
+		t.Fatal("a credential's retry did not join its own question")
 	}
-	if alice.Request.Digest != bob.Request.Digest {
-		t.Error("who sent the call changed what a person is asked to approve")
+	if alice.Request.Credential != "alice" || bob.Request.Credential != "bob" {
+		t.Errorf("the questions say %q and %q asked", alice.Request.Credential, bob.Request.Credential)
 	}
 	if err := Decide(bob.Request.ID, true, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if a := bob.Wait(t.Context()); !a.Allowed || a.Among != 1 {
-		t.Fatalf("the approved caller got %+v", a)
+		t.Fatalf("the approved credential got %+v", a)
 	}
 	if _, waiting := Find(alice.Request.ID); !waiting {
-		t.Fatal("an answer to one caller took the question of the other off the queue")
+		t.Fatal("an answer to one credential took the question of the other off the queue")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -123,8 +124,13 @@ func TestEveryDisplayedFieldIsPartOfTheBinding(t *testing.T) {
 		"no record":  func(r *Request) { r.Scopes = nil },
 		"connection": func(r *Request) { r.Profile = "staging" },
 		"pin":        func(r *Request) { r.Pin = "0000" },
-		"argument":   func(r *Request) { r.Args = map[string]any{"key": "something-harmless"} },
-		"no args":    func(r *Request) { r.Args = nil },
+		"agent":      func(r *Request) { r.Agent = "somebody-else" },
+		"credential": func(r *Request) { r.Credential = "somebody-else" },
+		// A name is one field and not the other, whatever it says.
+		"credential for agent": func(r *Request) { r.Agent, r.Credential = r.Credential, r.Agent },
+		"no credential":        func(r *Request) { r.Credential = "" },
+		"argument":             func(r *Request) { r.Args = map[string]any{"key": "something-harmless"} },
+		"no args":              func(r *Request) { r.Args = nil },
 		// The cheapest thing a blind writer produces: a file with no binding
 		// in it at all. An absent digest has to fail the check rather than
 		// skip it, or the whole mechanism is opt-in for anybody willing to
@@ -134,11 +140,16 @@ func TestEveryDisplayedFieldIsPartOfTheBinding(t *testing.T) {
 	for name, edit := range edits {
 		t.Run(name, func(t *testing.T) {
 			isolate(t)
-			parked, err := Ask(aCall(), 5*time.Second)
+			call := aCall()
+			call.Agent, call.Credential = "gateway", "ci-bot"
+			parked, err := Ask(call, 5*time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer parked.Close()
+			if _, ok := Find(parked.Request.ID); !ok {
+				t.Fatal("the request as it was written is not answerable, so this proves nothing")
+			}
 			doctor(t, parked.Request.ID, edit)
 			if _, ok := Find(parked.Request.ID); ok {
 				t.Fatalf("rewriting the %s left the request answerable", name)
@@ -170,6 +181,21 @@ func TestAFieldCannotSayWhereItEnds(t *testing.T) {
 		"the pin in the connection": {
 			func(c *Call) { c.Profile, c.Pin = "prod", "ab12\npin:" },
 			func(r *Request) { r.Profile, r.Pin = "prod\npin:ab12", "" },
+		},
+		"the credential in the agent": {
+			func(c *Call) { c.Agent, c.Credential = "gateway", "ci-bot" },
+			func(r *Request) { r.Agent, r.Credential = "gateway\ncredential:6:ci-bot", "" },
+		},
+		// The record was worded by the client, to end in the name of another one.
+		"the credential in the agent, and another in its place": {
+			func(c *Call) {
+				c.Agent, c.Credential = "gateway", "ci-bot"
+				c.Scopes, c.Args = []string{"3\ncredential:5:alice\nscope:1:3"}, nil
+			},
+			func(r *Request) {
+				r.Agent = fmt.Sprintf("gateway\ncredential:6:ci-bot\nscope:%d:3", len(r.Scopes[0]))
+				r.Credential, r.Scopes = "alice", []string{"3"}
+			},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

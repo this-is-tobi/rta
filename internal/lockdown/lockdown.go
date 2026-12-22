@@ -186,6 +186,16 @@ func (l Lock) MachineWide() bool {
 	return (l.Kind == KindAgent && l.Name == Everyone) || l.Kind == KindCredential
 }
 
+// Said is the principal after its kind, as a sentence names it: "agent claude", and
+// "every agent" for the row on all of them, which a bare "*" would leave a person to
+// decode. Label is the same for a list, where most rows are agents.
+func (l Lock) Said() string {
+	if l.Kind == KindAgent && l.Name == Everyone {
+		return "every agent"
+	}
+	return string(l.Kind) + " " + l.Name
+}
+
 // now is overridable in tests, which move it past a lock's window rather than
 // wait for it. A window short enough to wait out is one a loaded runner can
 // spend writing the lock and reading it back: a sealed Add and a pin's first
@@ -635,17 +645,31 @@ func (p *Pin) Frozen(kind Kind, name string) (*Lock, string) {
 // agent name the server runs --as, and the credential the bearer wall or
 // OIDC verifier proved for this caller.
 func (p *Pin) Check(agent, credential string) (*Lock, string) {
+	locks, alarm := p.Covering(agent, credential)
+	if len(locks) == 0 {
+		return nil, alarm
+	}
+	return &locks[0], alarm
+}
+
+// Covering is every lock that holds a call agent's server was sent with credential,
+// the one its refusal reads first (Check). The call runs once none of them stands, so
+// whoever is told how to let it through is told of each: lifting the first alone ends at
+// the next.
+func (p *Pin) Covering(agent, credential string) ([]Lock, string) {
 	locks, alarm, holding := p.snapshot()
-	if l := match(locks, KindAgent, agent); l != nil {
-		return l, alarm
+	var covering []Lock
+	for _, l := range []*Lock{
+		named(locks, KindAgent, agent), named(locks, KindAgent, Everyone), named(locks, KindCredential, credential),
+	} {
+		if l != nil {
+			covering = append(covering, *l)
+		}
 	}
-	if l := match(locks, KindCredential, credential); l != nil {
-		return l, alarm
+	if len(covering) == 0 && holding {
+		covering = append(covering, *heldFor(KindAgent, agent))
 	}
-	if holding {
-		return heldFor(KindAgent, agent), alarm
-	}
-	return nil, alarm
+	return covering, alarm
 }
 
 // match is the lock covering (kind, name). A lock on the name itself wins over
@@ -655,21 +679,21 @@ func (p *Pin) Check(agent, credential string) (*Lock, string) {
 // `mcp serve` will not start without one, and a lock whose purpose is to stop
 // everything has no reason to let that one through.
 func match(locks []Lock, kind Kind, name string) *Lock {
+	if l := named(locks, kind, name); l != nil || kind != KindAgent {
+		return l
+	}
+	return named(locks, KindAgent, Everyone)
+}
+
+// named is the live lock on name itself, and none for a principal with no name.
+func named(locks []Lock, kind Kind, name string) *Lock {
 	at := now()
-	var everyone *Lock
 	for i := range locks {
-		l := &locks[i]
-		if l.Kind != kind || l.expired(at) {
-			continue
-		}
-		if name != "" && l.Name == name {
+		if l := &locks[i]; name != "" && l.Kind == kind && l.Name == name && !l.expired(at) {
 			return l
 		}
-		if kind == KindAgent && l.Name == Everyone && everyone == nil {
-			everyone = l
-		}
 	}
-	return everyone
+	return nil
 }
 
 // Refusal is the sentence a frozen principal reads, with the note the

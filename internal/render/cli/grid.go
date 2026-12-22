@@ -240,10 +240,10 @@ func (st styles) cellLines(cell string, width, column int, cut *cuts) []string {
 	if !st.lines && !st.wraps(cut.columns[column]) {
 		return []string{cut.cell(column, cell, width)}
 	}
-	return wrapCell(cell, width)
+	return WrapCell(cell, width)
 }
 
-// wrapCell breaks a cell into lines of at most width cells: at its own line
+// WrapCell breaks a cell into lines of at most width cells: at its own line
 // breaks, then at spaces, then, for a word longer than the line, after a
 // separator late in it or at the edge (breakToken).
 //
@@ -251,7 +251,7 @@ func (st styles) cellLines(cell string, width, column int, cut *cuts) []string {
 // as its floor says, and a value that ran past its column ran into the next.
 // A hyphen is not a place to break, for wrap's reason: an advisory ID and a URL
 // broken at one are a line nobody can copy.
-func wrapCell(cell string, width int) []string {
+func WrapCell(cell string, width int) []string {
 	if width <= 0 {
 		return strings.Split(cell, "\n")
 	}

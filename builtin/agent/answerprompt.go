@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/consent"
+	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -78,8 +79,8 @@ func requestNamed(req plugin.Request, target string) (string, *view.Error) {
 	lines := make([]string, 0, len(waiting))
 	for _, r := range waiting {
 		line := "  " + r.ID + "  " + callNamed(r.Cap, r.Scopes)
-		if r.Agent != "" {
-			line += "  (" + r.Agent + ", " + format.Ago(r.AskedAt) + ")"
+		if who := r.Who(); who != "" {
+			line += "  (" + who + ", " + format.Ago(r.AskedAt) + ")"
 		}
 		lines = append(lines, line)
 	}
@@ -157,13 +158,24 @@ func confirmApprove(r consent.Request, role, ttl string, reveals bool, server st
 // "keep allowing it", was a grant of net.send to that host on any port and with
 // any data: the question has to say that, beside the card that shows only the
 // one call.
+//
+// A grant names an agent, and every credential a server answers is that one agent, so
+// where the card names a credential the question says that the yes goes beyond it.
 func approveQuestion(r consent.Request, role, ttl string) string {
 	switch {
 	case role != "":
-		return "Approve this call, and issue the role " + role + " to " + agentOr(r.Agent) + "?"
+		whoever := ""
+		if r.Credential != "" {
+			whoever = ", whichever credential it is called with"
+		}
+		return "Approve this call, and issue the role " + role + " to " + agentOr(r.Agent) + whoever + "?"
 	case ttl != "":
+		whoever := ""
+		if r.Credential != "" {
+			whoever = " and whichever credential " + agentOr(r.Agent) + " is called with"
+		}
 		return "Approve this call, and keep allowing " + callNamed(r.Cap, r.Scopes) +
-			", whatever else it is called with, for " + ttl + "?"
+			", whatever else it is called with" + whoever + ", for " + ttl + "?"
 	}
 	return "Approve once?"
 }
@@ -186,8 +198,8 @@ func agentOr(agent string) string {
 func allowCard(r consent.Request, reveals, granting bool, server string) string {
 	var b strings.Builder
 	head := callNamed(r.Cap, r.Scopes)
-	if r.Agent != "" {
-		head += " — " + r.Agent + " asked " + format.Ago(r.AskedAt)
+	if who := r.Who(); who != "" {
+		head += " — " + who + " asked " + format.Ago(r.AskedAt)
 	}
 	fmt.Fprintln(&b, head)
 	row := func(label, value string) { fmt.Fprintf(&b, "  %-10s  %s\n", label, value) }
@@ -438,4 +450,25 @@ func notPreviewedBrief(r consent.Request, cut, reveals bool, server string) stri
 	default:
 		return "no preview — the plugin's own dry run is not something rta can check, or it did not finish"
 	}
+}
+
+// lockedNote says that locks hold the call just approved, and how to lift each, "" with
+// none. The bridge refuses a frozen agent or credential before any other gate, so the
+// answer releases nothing while one stands — said here, because "approved" on the
+// operator's screen and "refused" on the agent's is the one disagreement between the two
+// that nothing else explains.
+func lockedNote(sf plugin.Surface, locks []lockdown.Lock) string {
+	if len(locks) == 0 {
+		return ""
+	}
+	if locks[0].Held() {
+		return fmt.Sprintf("the locks rta keeps cannot be read or do not verify, so the call is refused anyway until `%s` "+
+			"has been looked at", sf.Call("lock.list"))
+	}
+	who, lift := make([]string, len(locks)), make([]string, len(locks))
+	for i, l := range locks {
+		who[i], lift[i] = l.Said(), "`"+l.LiftCall(sf)+"`"
+	}
+	return fmt.Sprintf("%s %s locked, so the call is refused anyway until %s",
+		format.And(who), format.Plural(len(locks), "is", "are"), format.And(lift))
 }

@@ -55,6 +55,8 @@ const queueCapability = "agent.pending"
 // waitingCall is one parked call as the line shows it.
 type waitingCall struct {
 	agent string
+	// credential is the one the call came with, "" where the server has one client.
+	credential string
 	// call is the capability and the records it names, as the queue spells them.
 	call string
 	// would is what the capability said it would do, first line only.
@@ -115,7 +117,10 @@ func callOf(r consent.Request) waitingCall {
 		call += " " + records
 	}
 	would, _, _ := strings.Cut(strings.TrimSpace(r.Preview), "\n")
-	return waitingCall{agent: nameOrNone(r.Agent), call: call, would: textclean.Terminal(would), capID: r.Cap, identical: r.Identical()}
+	return waitingCall{
+		agent: nameOrNone(r.Agent), credential: nameOrNone(r.Credential),
+		call: call, would: textclean.Terminal(would), capID: r.Cap, identical: r.Identical(),
+	}
 }
 
 // nameOrNone is a name as a line says it, and nothing for the name of a server that was
@@ -229,11 +234,39 @@ func (m Model) leaveHint() string {
 
 // describe is the call in one phrase: who asks for what, and what it would do.
 func (w waitingCall) describe() string {
-	s := w.call
-	if w.agent != "" {
-		s = w.agent + " asks " + s
+	if who := asker(w.agent, w.shortCredential()); who != "" {
+		return who + " asks " + w.call + w.outcome()
 	}
-	return s + w.outcome()
+	return w.call + w.outcome()
+}
+
+// asker is who asks, as the queue and the question of the command line say it.
+func asker(agent, credential string) string {
+	return consent.Request{Agent: agent, Credential: credential}.Who()
+}
+
+// shortCredential leaves the line to the call: a token has a label somebody chose, and the
+// subject an identity provider gives can be sixty characters of it. The middle goes and more
+// of the end stays than of the start, since the end is the account or the branch, and the
+// hash a credential too long for the record ends in.
+func (w waitingCall) shortCredential() string {
+	const most, end = 24, 15
+	cells := ansi.StringWidth(w.credential)
+	if cells <= most {
+		return w.credential
+	}
+	return ansi.Truncate(w.credential, most-end-1, "") + "…" + ansi.TruncateLeft(w.credential, cells-end, "")
+}
+
+// whose is the call as the question and its receipt name it, with both the names a call can
+// come with: two servers can answer credentials of one name, and a credential can have the
+// name of an agent. Neither is cut, since this is what enter answers and the proof of what
+// was answered.
+func (w waitingCall) whose() string {
+	if who := asker(w.agent, w.credential); who != "" {
+		return who + "'s " + w.call
+	}
+	return w.call
 }
 
 // outcome is what answering yes does, after the call: its preview's first line,
@@ -271,29 +304,16 @@ func (w waitingCall) among() string {
 }
 
 // approvedLine is approveLine once it has been done.
-func (w waitingCall) approvedLine() string {
-	if w.agent != "" {
-		return "approved " + w.agent + "'s " + w.call + " once"
-	}
-	return "approved " + w.call + " once"
-}
+func (w waitingCall) approvedLine() string { return "approved " + w.whose() + " once" }
 
 // deniedLine is the receipt for a call that was turned down.
-func (w waitingCall) deniedLine() string {
-	if w.agent != "" {
-		return "denied " + w.agent + "'s " + w.call
-	}
-	return "denied " + w.call
-}
+func (w waitingCall) deniedLine() string { return "denied " + w.whose() }
 
 // approveLine is what pressing a would do, said as the question it answers.
-func (w waitingCall) approveLine() string {
-	s := "approve " + w.call + " once"
-	if w.agent != "" {
-		s = "approve " + w.agent + "'s " + w.call + " once"
-	}
-	return s + w.outcome()
-}
+func (w waitingCall) approveLine() string { return w.approves() + w.outcome() }
+
+// approves is as much of approveLine as says which call it is, and is never cut.
+func (w waitingCall) approves() string { return "approve " + w.whose() + " once" }
 
 // onQueue is whether the screen already is the waiting calls, or the page of
 // one of them: the line has nothing to point at there.

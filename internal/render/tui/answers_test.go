@@ -58,7 +58,7 @@ func TestTheQueueLinesSayACallRevealsAValue(t *testing.T) {
 	if armed.armed == nil {
 		t.Fatal("a armed nothing")
 	}
-	if line := armed.armed.line; !strings.Contains(line, "approve claude's kv.get app/db-password once — reveals the stored value") {
+	if line := armed.armed.call.approveLine(); !strings.Contains(line, "approve claude's kv.get app/db-password once — reveals the stored value") {
 		t.Fatalf("a armed %q, want a confirmation that says the call reveals", line)
 	}
 	if done := press(t, armed, "enter"); done.armed != nil || strings.Contains(done.said, "changed after it was shown") {
@@ -244,7 +244,7 @@ func TestEnterRefusesACallThatIsGoneOrIsNotTheOneShown(t *testing.T) {
 	armed := press(t, screenOf(t, "agent.pending", nil), "a")
 
 	changed := armed
-	changed.armed = &armedAnswer{act: armed.armed.act, base: armed.armed.base, line: "approve claude's kv.get once", done: "x"}
+	changed.armed = &armedAnswer{act: armed.armed.act, base: armed.armed.base, call: waitingCall{agent: "claude", call: "kv.get"}}
 	if got := press(t, changed, "enter"); got.mode != modeResult || !strings.Contains(got.flash, "changed after it was shown") {
 		t.Errorf("a call that is not the one named ran: mode %v flash %q", got.mode, got.flash)
 	}

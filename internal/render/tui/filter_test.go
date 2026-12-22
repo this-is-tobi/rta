@@ -594,7 +594,7 @@ func TestAFilterNothingMatchesSaysSoAndOffersNoRowAction(t *testing.T) {
 // cursor does: what enter would approve is a call the list no longer shows.
 func TestAFilterLetsGoOfAnArmedAnswer(t *testing.T) {
 	m := send(t, deploysOn(t, 12, 100, 24), "/")
-	m.armed = &armedAnswer{line: "approve note.rm 2 once"}
+	m.armed = &armedAnswer{call: waitingCall{call: "note.rm 2"}}
 	m = sent(t, m, tea.PasteMsg{Content: "orbit"})
 	if m.armed != nil {
 		t.Error("the answer is still armed over another set of rows")
