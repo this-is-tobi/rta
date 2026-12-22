@@ -31,9 +31,9 @@ import (
 
 // helpOffered says whether `?` opens the overlay on this screen right now:
 // where a bare key is a command, and not while a field holds the keyboard —
-// a form types `?` into a box, and so do the dashboard's search bar and the
-// catalogue's filter while they are being edited. The footer and keyPress
-// both ask this, which is what keeps a screen from advertising `?` and
+// a form types `?` into a box, and so do the dashboard's search bar, the
+// catalogue's filter and a result's while they are being edited. The footer and
+// keyPress both ask this, which is what keeps a screen from advertising `?` and
 // swallowing it, or answering it unannounced.
 func (m Model) helpOffered(screen mode) bool {
 	switch screen {
@@ -43,6 +43,8 @@ func (m Model) helpOffered(screen mode) bool {
 		return !m.searchEditing
 	case modeBrowse:
 		return m.list.FilterState() != list.Filtering
+	case modeResult:
+		return !m.filter.open
 	}
 	return true
 }

@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,10 +48,13 @@ import (
 
 // lens is how the reader has a result's tables in view, which a re-run, a live
 // refresh and the way back from a drill-down keep (heldState): the order one of
-// them is read in (S), and the columns asked for and turned off (C,
-// columnpick.go). Anything else a reader narrows an answer by belongs here
-// beside them, held the same way. The zero lens is the answer as the capability
-// returned it.
+// them is read in (S), the words the rows are filtered by (/, filter.go), and the
+// columns asked for and turned off (C, columnpick.go). Anything else a reader
+// narrows an answer by belongs here beside them, held the same way. The zero lens
+// is the answer as the capability returned it.
+//
+// filters holds a table's filter by the key of its section too, its words with a
+// space between them.
 //
 // on and off hold the columns asked for and turned off, by the key of their
 // table's section (tablesOf), and not the ones shown: a column the answer grows
@@ -60,9 +64,10 @@ import (
 // Never written to in place: a lens is copied onto the trail, and a map shared
 // with it would change the columns of a list somebody left.
 type lens struct {
-	order tableOrder
-	on    map[string][]string
-	off   map[string][]string
+	order   tableOrder
+	filters map[string]string
+	on      map[string][]string
+	off     map[string][]string
 }
 
 // tableOrder is how a result's table is sorted: by the column named, either
@@ -280,8 +285,11 @@ func (m Model) sortable() bool {
 // That list's rows are the ones the highlight, the keys and the count are
 // about, an order is one list's, and the menu of every list's columns asked
 // which list S was for on a screen that had already said it.
+//
+// Of the answer as returned: a table whose filter leaves one row, or none, has
+// its order to keep for the rows it hides.
 func (m Model) sortOptions() []pickOption {
-	options := orderOptions(m.result.raw)
+	options := orderOptions(m.result.returned)
 	cur, onRow := m.cursorIn(m.result.raw)
 	if !onRow || len(walkedTables(m.result.raw)) < 2 {
 		return options
@@ -298,55 +306,25 @@ func (m Model) startSortPick() (tea.Model, tea.Cmd) {
 
 // sortResult puts the result's table in order o, the cursor staying on the row
 // it was on rather than on whatever row moved under it: the row an action acts
-// on is the one the cursor shows.
-//
-// Mapped through the order only when the cursor is in the list being ordered:
-// an order is one table's (tableOrder.section), its perm that table's rows,
-// and a cursor in another list of the page has a row the order never moved.
+// on is the one the cursor shows (viewedIn).
 func (m Model) sortResult(o tableOrder) Model {
-	cur, _ := m.cursorIn(m.result.view)
-	returned := cur.row
-	if cur.section == m.result.lens.order.section && returned < len(m.result.perm) {
-		returned = m.result.perm[returned]
-	}
-	m.result = m.result.inOrder(o)
-	shown := returned
-	if cur.section == m.result.lens.order.section && m.result.perm != nil {
-		shown = max(slices.Index(m.result.perm, returned), 0)
-	}
-	if i := flatIndex(walkedTables(m.result.view), cur.section, shown); i >= 0 {
-		m.row = i
-	}
-	m.renderResult()
-	return m
+	l := m.result.lens
+	l.order = o
+	return m.viewedIn(l)
 }
 
-// inOrder is r with its table in order o: the rows, and their values with
-// them, rearranged from the order the capability returned them in, and the
-// screen's copy cleaned again from that. An order the table cannot take — a
-// column a re-run no longer returns — leaves it as returned.
-func (r resultMsg) inOrder(o tableOrder) resultMsg {
-	if r.returned == nil || o == r.lens.order {
-		return r
-	}
-	r.raw, r.lens.order, r.perm, r.drawn = r.returned, tableOrder{}, nil, &drawnMarks{}
-	if v, perm, ok := ordered(r.returned, o); ok {
-		r.raw, r.lens.order, r.perm = v, o, perm
-	}
-	r.view = view.MapStrings(r.raw, textclean.Terminal)
-	return r
-}
-
-// inLens is r as lens l has it: in l's order (inOrder), and drawn with the
-// columns l leaves (columnsOf). raw keeps every column: a row's action reads a
-// cell by its column's name, and a column nobody looks at is still the row's.
-// A failure, which returned nothing, keeps no columns, as it keeps no order
-// (inOrder).
+// inLens is r as lens l has it: its rows in l's order and under its filters, their
+// values with them (arranged), and drawn with the columns l leaves (columnsOf).
+// raw keeps every column: a row's action reads a cell by its column's name, and a
+// column nobody looks at is still the row's. A failure, which returned nothing,
+// keeps none of it.
 func (r resultMsg) inLens(l lens) resultMsg {
 	if r.returned == nil {
 		return r
 	}
-	r = r.inOrder(l.order)
+	if l.order != r.lens.order || !maps.Equal(l.filters, r.lens.filters) {
+		r = r.arranged(l)
+	}
 	r.lens.on, r.lens.off = l.on, l.off
 	r.columns = l.columnsOf(r.raw)
 	return r
@@ -381,7 +359,7 @@ func (m *Model) heldState(id string) (was runRef, back bool) {
 func (m Model) asLeft() runRef {
 	tables, in := walkedTables(m.result.view), m.inspect
 	in.focus = in.focus && walkedRowCount(tables) > 0
-	return runRef{lens: m.result.lens, cursor: holdAt(tables, m.row), inspect: in}
+	return runRef{lens: m.result.lens, cursor: holdAt(tables, m.row), hidden: m.hiddenHold(), inspect: in}
 }
 
 // keepOnTrail keeps that on the result's own trail entry, for the way back to
@@ -546,8 +524,15 @@ type leftNotice struct {
 // column the table masks names it by its mask, as the list did: the notice is
 // drawn like any other cell, and this one was read from the answer unmasked, to
 // find the row by.
-func (m Model) leftSaid(h rowHold) string {
-	const rest = " left the list on refresh; this is the row now in its place"
+//
+// hides says the row is still in the answer and the filter no longer finds it: a
+// deploy that finished under a filter of the ones that run has left the screen
+// and not the list.
+func (m Model) leftSaid(h rowHold, hides bool) string {
+	rest := " left the list on refresh; this is the row now in its place"
+	if hides {
+		rest = " no longer matches the filter; this is the row now in its place"
+	}
 	if h.masked {
 		return view.Mask + rest
 	}
@@ -560,30 +545,34 @@ func abs(n int) int { return max(n, -n) }
 // ordered is v with the table o names (tablesOf) sorted by o, and where each
 // of that table's rows now shown came from.
 func ordered(v view.View, o tableOrder) (view.View, []int, bool) {
-	switch t := v.(type) {
-	case view.Table:
-		if col := orderColumn(t, o.column); o.section == "" && col >= 0 {
-			sorted, perm := sortTable(t, col, o.desc)
-			return sorted, perm, true
-		}
-	case view.Sections:
-		for i, it := range t.Items {
-			tbl, ok := it.View.(view.Table)
-			if !ok || drawnKey(it) != o.section {
-				continue
-			}
-			col := orderColumn(tbl, o.column)
-			if col < 0 {
-				return v, nil, false
-			}
-			sorted, perm := sortTable(tbl, col, o.desc)
-			page := t
-			page.Items = slices.Clone(t.Items)
-			page.Items[i].View = sorted
-			return page, perm, true
+	p, ok := tableAt(v, o.section)
+	if !ok {
+		return v, nil, false
+	}
+	col := orderColumn(p.table, o.column)
+	if col < 0 {
+		return v, nil, false
+	}
+	sorted, perm := sortTable(p.table, col, o.desc)
+	return withTable(v, o.section, sorted), perm, true
+}
+
+// withTable is v with t in the place of the table of section (tableAt). A page is
+// copied and not written to: the answer as returned is what every order and every
+// filter is made from again.
+func withTable(v view.View, section string, t view.Table) view.View {
+	page, ok := v.(view.Sections)
+	if !ok {
+		return t
+	}
+	page.Items = slices.Clone(page.Items)
+	for i, it := range page.Items {
+		if _, isTable := it.View.(view.Table); isTable && drawnKey(it) == section {
+			page.Items[i].View = t
+			break
 		}
 	}
-	return v, nil, false
+	return page
 }
 
 // sortTable is t with its rows in order by column col, its values moved with
@@ -594,23 +583,26 @@ func sortTable(t view.Table, col int, desc bool) (view.Table, []int) {
 	for i := range t.Rows {
 		keys[i] = keyOf(t, i, col)
 	}
-	perm := make([]int, len(t.Rows))
-	for i := range perm {
-		perm[i] = i
-	}
+	perm := everyRow(t)
 	slices.SortStableFunc(perm, func(a, b int) int { return keys[a].compare(keys[b], desc) })
+	return takeRows(t, perm), perm
+}
+
+// takeRows is t with the rows at the indexes at, in that order, each with its own
+// values.
+func takeRows(t view.Table, at []int) view.Table {
 	out := t
-	out.Rows = make([][]string, len(perm))
+	out.Rows = make([][]string, len(at))
 	if t.Values != nil {
-		out.Values = make([][]string, len(perm))
+		out.Values = make([][]string, len(at))
 	}
-	for i, p := range perm {
-		out.Rows[i] = t.Rows[p]
-		if p < len(t.Values) {
-			out.Values[i] = t.Values[p]
+	for i, row := range at {
+		out.Rows[i] = t.Rows[row]
+		if row < len(t.Values) {
+			out.Values[i] = t.Values[row]
 		}
 	}
-	return out, perm
+	return out
 }
 
 // sortKey is what one cell is sorted by.

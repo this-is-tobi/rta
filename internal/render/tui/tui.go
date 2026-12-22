@@ -103,9 +103,11 @@ type runRef struct {
 	// What the reader left the result in when another took the screen: its
 	// lens, the order and the columns chosen, the row the cursor was on
 	// (rowHold) and the place in that row's record, so that coming back from a
-	// drill-down shows it as it was left.
+	// drill-down shows it as it was left. hidden is the row it was on when a
+	// filter hid them all (hiddenRow).
 	lens    lens
 	cursor  rowHold
+	hidden  rowHold
 	inspect inspector
 }
 
@@ -395,6 +397,11 @@ type Model struct {
 	// its top while what they head scrolls under them (pinned), found each
 	// time the result is drawn (renderResult).
 	heads []pinned
+	// held are the lines of it that say a filter is on, kept over the pane's top
+	// at every scroll (heldLines) and found with the headings; filter is the box
+	// one is typed into while it is open (filter.go).
+	held   []int
+	filter filterBox
 	// drawnW is the width the result on the pane was last drawn at, which a
 	// resize while another screen is up leaves behind (fitResult).
 	drawnW int
@@ -709,7 +716,7 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
-		fitted, fit := nm.forgetLeft().fitCatalogue().fitResult().fitInspect().fitForms()
+		fitted, fit := nm.forgetLeft().forgetFilterBox().fitCatalogue().fitResult().fitInspect().fitForms()
 		return fitted, tea.Batch(cmd, fit)
 	}
 	return next, cmd
@@ -1138,6 +1145,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tail, left := false, false
 		tables := walkedTables(msg.view)
 		m.row, left = rowNamedIn(tables, was.cursor, m.row)
+		m = m.backOnHidden(was.hidden)
 		// A log opens where things are now — its last row — and is walked
 		// back from there. On a refresh too: the newest row is the one that
 		// changed, so the cursor goes to it rather than staying on whatever
@@ -1161,7 +1169,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case tail || own || !back && !refresh:
 		case left:
-			m.left = leftNotice{text: m.leftSaid(was.cursor), row: m.row}
+			// Gone from the rows shown, and still in the answer where a filter
+			// is what no longer finds it.
+			_, gone := rowNamedIn(walkedTables(msg.returned), was.cursor, 0)
+			m.left = leftNotice{text: m.leftSaid(was.cursor, !gone), row: m.row}
 		case again && said.text != "" && walkedRowCount(tables) > 0:
 			m.left = leftNotice{text: said.text, row: m.row}
 		}
@@ -1190,6 +1201,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if nm, ok := m.pasteIntoSearch(msg); ok {
+			return nm, nil
+		}
+		if nm, ok := m.pasteIntoFilter(msg); ok {
 			return nm, nil
 		}
 

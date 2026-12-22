@@ -268,6 +268,11 @@ var (
 		detail: "find a capability by name",
 	}
 	bindToggle = binding{display: "space", keys: []string{" ", "space", "x"}, label: "show/hide", rank: rankPrimary, group: groupArrange}
+	// bindFilter filters the rows of a result's table by what is typed
+	// (filter.go). The key and the word the catalogue's filter has, for the same
+	// thing done to the rows of an answer.
+	bindFilter = binding{display: "/", keys: []string{"/"}, label: "filter", rank: rankExtra, group: groupArrange,
+		detail: "show only the rows that hold the words typed", words: []string{"search", "find", "grep", "match"}}
 	// bindSort opens the orders a result's table can be read in (sort.go).
 	bindSort = binding{display: "S", keys: []string{"S"}, label: "sort", rank: rankExtra, group: groupArrange,
 		detail: "put the table's rows in order by one of its columns", words: []string{"order", "ascending", "descending"}}

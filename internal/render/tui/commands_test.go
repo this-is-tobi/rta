@@ -614,6 +614,7 @@ func TestTheTableKeysAreFoundByWhatTheyDo(t *testing.T) {
 		{"order", "sort"}, {"descending", "sort"},
 		{"truncate", "wrap"}, {"long values", "wrap"},
 		{"hide", "columns"}, {"fields", "columns"},
+		{"search", "filter"}, {"only the rows", "filter"},
 	} {
 		open := typed(t, openList(t, m), c.query)
 		if !slices.ContainsFunc(open.commands.shown, func(i int) bool {
@@ -624,7 +625,7 @@ func TestTheTableKeysAreFoundByWhatTheyDo(t *testing.T) {
 		}
 	}
 	open := openList(t, m)
-	for _, label := range []string{"sort", "wrap", "columns"} {
+	for _, label := range []string{"filter", "sort", "wrap", "columns"} {
 		if e := open.commands.entries[entryNamed(t, open, label, sourceScreen)]; e.detail == "" {
 			t.Errorf("%s says nothing of what it does", label)
 		}

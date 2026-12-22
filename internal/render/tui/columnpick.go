@@ -242,35 +242,50 @@ func columnsSaid(v view.View, l lens) string {
 }
 
 // copyInView is what `y` copies of the result on screen, and how the flash
-// names it: the answer masked (view.Redact), in the order its rows are shown,
-// with the columns not turned off, every value whole. The name is "" for the
-// whole answer, and otherwise how much of it went: "64 rows, 5 of 8 columns".
+// names it: the answer masked (view.Redact), the rows a filter leaves in the
+// order they are shown, with the columns not turned off, every value whole. The
+// name is "" for the whole answer, and otherwise how much of it went: "8 of 64
+// rows, 5 of 8 columns".
 //
 // What is in view and not the whole answer, as a grid on the web exports the
-// rows and columns it shows: the columns were turned off to be left out, and the
-// whole answer is one C away. A column hidden only for the pane's width is
-// copied, since the width is the pane's and not a choice. Said in the flash
-// because the copy is no longer the answer, and a paste a column short would
-// otherwise be found out later.
+// rows and columns it shows: the rows were filtered and the columns turned off to
+// be left out, and the whole answer is one esc or one C away. A column hidden
+// only for the pane's width is copied, since the width is the pane's and not a
+// choice. Said in the flash because the copy is no longer the answer, and a paste
+// a column short would otherwise be found out later.
 func (m Model) copyInView() (view.View, string) {
-	v := view.Redact(m.result.raw)
-	if m.result.columns == nil {
-		return v, ""
+	v := m.filteredCopy(view.Redact(m.result.raw))
+	if m.result.columns != nil {
+		v = m.result.columns.Project(v)
 	}
-	v = m.result.columns.Project(v)
-	var narrowed []placedTable
-	for _, p := range tablesOf(m.result.raw) {
-		if len(m.result.lens.offColumns(p)) > 0 {
-			narrowed = append(narrowed, p)
+	filters := m.tableFilters()
+	var names []string
+	rows, columns := false, false
+	for _, p := range tablesOf(m.result.returned) {
+		i := slices.IndexFunc(filters, func(f tableFilter) bool { return f.section == p.section })
+		off := len(m.result.lens.offColumns(p)) > 0
+		if i < 0 && !off {
+			continue
 		}
+		name := format.CountOf(len(p.table.Rows), "row")
+		if i >= 0 {
+			name, rows = filters[i].count(), true
+		}
+		if off {
+			columns = true
+			name += fmt.Sprintf(", %d of %s", len(m.result.lens.keptColumns(p)), format.CountOf(len(p.table.Columns), "column"))
+		}
+		names = append(names, name)
 	}
-	switch len(narrowed) {
-	case 0:
-		return v, ""
-	case 1:
-		p := narrowed[0]
-		return v, fmt.Sprintf("%s, %d of %s", format.CountOf(len(p.table.Rows), "row"),
-			len(m.result.lens.keptColumns(p)), format.CountOf(len(p.table.Columns), "column"))
+	if len(names) < 2 {
+		return v, strings.Join(names, "")
 	}
-	return v, "the columns shown of " + format.CountOf(len(narrowed), "table")
+	shown := "the rows and columns shown of "
+	switch {
+	case !columns:
+		shown = "the rows shown of "
+	case !rows:
+		shown = "the columns shown of "
+	}
+	return v, shown + format.CountOf(len(names), "table")
 }

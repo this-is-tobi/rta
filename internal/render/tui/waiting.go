@@ -250,7 +250,7 @@ func (m Model) answersWaiting() bool {
 		}
 		return !m.searchEditing
 	case modeResult, modeConfirm:
-		return !m.wTakenHere()
+		return !m.filter.open && !m.wTakenHere()
 	case modePlugins, modeProfiles, modeProfilePlugins:
 		return m.armedDelete == ""
 	case modeBrowse:
