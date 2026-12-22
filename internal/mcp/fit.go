@@ -112,8 +112,12 @@ func joinWith(items []string, sep, last string) string {
 // encoded is v as the one JSON text a result is sent as: the envelope -o json
 // writes, each table without its values (withoutValues) and with its cursor
 // spelled out (quotedCursor).
+//
+// Its times are the moments they name (view.Dated). The values that hold them
+// are not sent, and a model that was told "6m ago" still believes it an hour
+// into the conversation.
 func encoded(v view.View) ([]byte, error) {
-	m, err := view.ToMap(v)
+	m, err := view.ToMap(view.Dated(v))
 	if err != nil {
 		return nil, err
 	}

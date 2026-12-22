@@ -29,10 +29,11 @@ import (
 // shape a capability can return has an obvious markdown equivalent, which is
 // a decent sign the view contract is carrying its weight.
 
-// renderMarkdown writes v as a self-contained markdown document.
+// renderMarkdown writes v as a self-contained markdown document, its times the
+// moments they name and not how far they are (view.Dated): a report is kept.
 func renderMarkdown(w io.Writer, v view.View) error {
 	var b strings.Builder
-	markdownView(&b, view.Redact(v), 2)
+	markdownView(&b, view.Dated(view.Redact(v)), 2)
 	_, err := io.WriteString(w, strings.TrimLeft(b.String(), "\n"))
 	return err
 }

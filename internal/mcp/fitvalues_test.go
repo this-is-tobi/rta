@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -92,5 +93,19 @@ func TestATableIsCutForItsCellsAlone(t *testing.T) {
 	}
 	if len(got.Rows) != 4000 || len(got.Warnings) != 0 {
 		t.Errorf("%d of 4000 rows sent, warnings %+v: want the whole table", len(got.Rows), got.Warnings)
+	}
+}
+
+// A model keeps what it is told, and "6m ago" is wrong a minute after it was
+// written: it is sent the moment, which is also what an input takes back.
+func TestAModelIsSentTheMomentAndNotHowLongAgoItWas(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{{Name: "Key"}, {Name: "Updated", Kind: view.KindTimestamp}}}
+	tbl.Add(view.Plain("web"), view.Time("6m ago", time.Date(2026, 12, 21, 13, 20, 5, 0, time.UTC)))
+	page := view.Sections{Items: []view.Section{{ID: "keys", Title: "keys", View: tbl}}}
+	for _, v := range []view.View{tbl, page} {
+		text, isErr := sent(t, v)
+		if isErr || strings.Contains(text, "ago") || !strings.Contains(text, "2026-12-21T13:20:05Z") {
+			t.Errorf("a %s answer, error %v: %s", view.TypeOf(v), isErr, text)
+		}
 	}
 }
