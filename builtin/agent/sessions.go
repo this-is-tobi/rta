@@ -212,7 +212,7 @@ func runSessionList(_ context.Context, req plugin.Request) (view.View, error) {
 	if detail && ext.Files > 0 {
 		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionReported, Advisory: true,
 			Message: fmt.Sprintf("what the AI CLIs' hooks reported, not a sealed record — it goes back to %s, "+
-				"and keeps %s", ext.Oldest.Format("Jan 2"), daysOf(keep))})
+				"and keeps %s", ext.Oldest.Format(time.DateOnly), daysOf(keep))})
 	}
 	if len(table.Rows) == 0 {
 		table.Empty = emptySessions(ext, cli, project, from)
@@ -234,7 +234,7 @@ func emptySessions(ext activity.Extent, cli hook.CLI, project string, from time.
 	if project != "" {
 		what += " in " + project
 	}
-	return "no " + what + " since " + when(from, time.Now())
+	return "no " + what + " since " + format.ClockAt(from, time.Now())
 }
 
 // sessionTable is the list of sessions, marks[i] being what the i-th touched,
@@ -310,7 +310,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 		}
 		cells := []view.Cell{
 			view.Plain(id),
-			view.Time(when(s.Started, now), s.Started),
+			view.Time(format.RelativeAt(s.Started, now), s.Started),
 			view.Plain(shortLabelOf(s.CLI)),
 			view.Plain(orDash(projects.of(s.Cwd))),
 			view.Count(s.Turns),
@@ -422,7 +422,7 @@ func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Sess
 	names := make([]string, 0, min(len(matches), 5))
 	projects := projectNames{}
 	for _, s := range matches[:min(len(matches), 5)] {
-		names = append(names, fmt.Sprintf("%s (%s in %s, %s)", s.ID, labelOf(s.CLI), orDash(projects.of(s.Cwd)), when(s.Started, now)))
+		names = append(names, fmt.Sprintf("%s (%s in %s, %s)", s.ID, labelOf(s.CLI), orDash(projects.of(s.Cwd)), format.ClockAt(s.Started, now)))
 	}
 	if more := len(matches) - len(names); more > 0 {
 		names = append(names, format.Count(more, "other", "others"))
@@ -443,13 +443,13 @@ func sessionHead(s activity.Session, now time.Time, detail bool) string {
 	if s.Model != "" {
 		line += " · " + s.Model
 	}
-	end, until := when(s.Last, now), s.Last
+	end, until := format.ClockAt(s.Last, now), s.Last
 	if s.Live(now) {
 		end, until = "now", now
 	} else if sameDay(s.Started, s.Last) {
 		end = s.Last.Local().Format("15:04")
 	}
-	line += " · " + when(s.Started, now) + " to " + end + " (" + format.Duration(until.Sub(s.Started)) + ")"
+	line += " · " + format.ClockAt(s.Started, now) + " to " + end + " (" + format.Duration(until.Sub(s.Started)) + ")"
 	if modes := modesOf(s); modes != "" {
 		line += " · mode " + modes
 	}
@@ -968,25 +968,12 @@ func suggestSessions(context.Context, plugin.Request) []string {
 	projects := projectNames{}
 	var out []string
 	for _, s := range activity.Sessions(events) {
-		out = append(out, fmt.Sprintf("%s\t%s in %s, %s", s.ID, labelOf(s.CLI), orDash(projects.of(s.Cwd)), when(s.Started, now)))
+		out = append(out, fmt.Sprintf("%s\t%s in %s, %s", s.ID, labelOf(s.CLI), orDash(projects.of(s.Cwd)), format.ClockAt(s.Started, now)))
 		if len(out) == 20 {
 			break
 		}
 	}
 	return out
-}
-
-// when is a moment of the record as a row shows it: the time alone on the
-// day it is read, the date in front of it on another.
-func when(t, now time.Time) string {
-	t = t.Local()
-	switch {
-	case sameDay(t, now):
-		return t.Format("15:04")
-	case t.Year() == now.Local().Year():
-		return t.Format("Jan 2 15:04")
-	}
-	return t.Format("2006-01-02 15:04")
 }
 
 func sameDay(a, b time.Time) bool {
@@ -1139,7 +1126,7 @@ func sessionName(s activity.Session, projects projectNames, tile bool, now time.
 		name += " in " + p
 	}
 	if !tile {
-		name += ", " + when(s.Started, now)
+		name += ", " + format.ClockAt(s.Started, now)
 	}
 	return name
 }

@@ -247,7 +247,7 @@ func guardLine(sf plugin.Surface, held []core.Grant, verr *view.Error) string {
 	if !guard.Enabled() {
 		return "off — any process running as you can issue a grant (" + sf.Call("grant.guard.on") + ")"
 	}
-	since := guard.Created().Local().Format("2006-01-02 15:04")
+	since := format.Clock(guard.Created())
 	if guard.Remote() {
 		return fmt.Sprintf("remote since %s, key %s — a grant is honoured only when one of %s signed it",
 			since, guard.Fingerprint(), strings.Join(guard.OperatorLabels(), ", "))
@@ -275,7 +275,7 @@ func runGuardStatus(_ context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	pairs = append(pairs,
-		view.Pair{Key: "since", Value: guard.Created().Local().Format("2006-01-02 15:04")},
+		view.Pair{Key: "since", Value: format.When(guard.Created())},
 		view.Pair{Key: "key", Value: guard.Fingerprint()})
 	if guard.Remote() {
 		pairs = append(pairs, view.Pair{Key: "operators", Value: strings.Join(guard.OperatorLabels(), ", ")})

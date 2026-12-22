@@ -1004,7 +1004,7 @@ func profileState(row profileRow) string {
 	if left <= 0 {
 		return theme.Subtle.Render("—")
 	}
-	return theme.GoodText.Render("[on · " + profile.ShortDuration(left) + " left]")
+	return theme.GoodText.Render("[on · " + format.Left(left) + " left]")
 }
 
 // profileStatus is the word `rta profile list` gives the same environment:

@@ -82,17 +82,14 @@ func TestHumanUntilFormatsAFutureDateInDays(t *testing.T) {
 	}
 }
 
-// Status already carries the word EOL, so the "In" column for a past date
-// must not repeat it — this is the one behavior that deliberately differs
-// from builtin/cert's humanUntil ("expired %dd ago").
-func TestHumanUntilFormatsAPastDateWithoutTheWordExpired(t *testing.T) {
+// Status already carries the word EOL, so the "In" column for a past date says
+// how long ago and does not repeat it.
+func TestHumanUntilSaysHowLongAgoAPastDateWas(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	got := humanUntil(now.AddDate(0, 0, -10), now)
-	if got != "10d ago" {
-		t.Errorf("got %q, want %q", got, "10d ago")
-	}
-	if strings.Contains(got, "expired") {
-		t.Errorf("got %q, redundant with the Status column", got)
+	for days, want := range map[int]string{3: "3d ago", 10: "1w ago", 800: "2y ago"} {
+		if got := humanUntil(now.AddDate(0, 0, -days), now); got != want {
+			t.Errorf("%d days ago reads %q, want %q", days, got, want)
+		}
 	}
 }
 

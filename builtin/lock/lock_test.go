@@ -10,6 +10,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -199,7 +200,7 @@ func TestATTLdLockSaysWhenItLifts(t *testing.T) {
 	if verr != nil || len(locks) != 1 || locks[0].Expires.IsZero() {
 		t.Fatalf("the stored lock: %+v, %v", locks, verr)
 	}
-	when := locks[0].Expires.Local().Format("2006-01-02 15:04")
+	when := locks[0].Expires.Local().Format("2006-01-02 15:04") + " (in 1h30m)"
 	if lifts := pairValue(t, v, "lifts itself"); lifts != when {
 		t.Errorf("the confirmation says it lifts at %q, want %q", lifts, when)
 	}
@@ -207,7 +208,7 @@ func TestATTLdLockSaysWhenItLifts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if table, ok := v.(view.Table); !ok || len(table.Rows) != 1 || table.Rows[0][4] != "until "+when {
+	if table, ok := v.(view.Table); !ok || len(table.Rows) != 1 || table.Rows[0][4] != "until "+format.Clock(locks[0].Expires) {
 		t.Errorf("the listing's stands cell: %+v", v)
 	}
 }

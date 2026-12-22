@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
-	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -135,7 +135,7 @@ func (m Model) storeBadge() string {
 	if left <= 0 {
 		return ""
 	}
-	return theme.WarnText.Render(" ◐ store unlocked · " + profile.ShortDuration(left))
+	return theme.WarnText.Render(" ◐ store unlocked · " + format.Left(left))
 }
 
 // storeUnlocked is whether the store session is open, which is a look and not a

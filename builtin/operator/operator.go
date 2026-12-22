@@ -16,6 +16,7 @@ import (
 	"fmt"
 
 	id "github.com/this-is-tobi/rta/internal/operator"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -139,7 +140,7 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "operator key", Value: id.Path()},
 		{Key: "fingerprint", Value: signer.Fingerprint()},
-		{Key: "since", Value: id.Created().Local().Format("2006-01-02 15:04")},
+		{Key: "since", Value: format.When(id.Created())},
 		{Key: "enroll", Value: enrollLine + signer.RosterLine(label)},
 	}}, nil
 }

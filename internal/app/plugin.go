@@ -634,7 +634,7 @@ func newPluginTrustCommand(opts *globalOpts) *cobra.Command {
 			if info, err := os.Stat(found.Path); err == nil {
 				pairs = append(pairs,
 					view.Pair{Key: "size", Value: humanBytes(info.Size())},
-					view.Pair{Key: "modified", Value: info.ModTime().Format(time.RFC3339)})
+					view.Pair{Key: "modified", Value: whenSaid(info.ModTime())})
 			}
 			// Conditional, because trust never runs the artifact and so cannot
 			// know what it declares: the namespace has to be the one its file
@@ -829,6 +829,10 @@ const stillLoading = "it keeps loading: the system root trusts it as well, so wh
 // shared formatter, under a name that cannot be shadowed by the output format
 // the commands here carry in a variable of their own.
 func humanBytes(n int64) string { return format.Bytes(n) }
+
+// whenSaid is a moment as a page about one thing says it, under a name of its
+// own for humanBytes' reason.
+func whenSaid(t time.Time) string { return format.When(t) }
 
 // discovered finds one plugin by the name it is installed under, and hashes
 // it. It refuses a name that is not on $PATH rather than trusting a digest

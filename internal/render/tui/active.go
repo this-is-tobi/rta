@@ -16,6 +16,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -787,7 +788,7 @@ func (m Model) activeBadge() string {
 	badge := m.active
 	if m.activeUntil != nil {
 		if left := time.Until(*m.activeUntil); left > 0 {
-			badge += " · " + profile.ShortDuration(left) + " left"
+			badge += " · " + format.Left(left) + " left"
 		}
 	}
 	return badge

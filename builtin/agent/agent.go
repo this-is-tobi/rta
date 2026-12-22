@@ -456,7 +456,7 @@ func connectedTable(agent string) (view.Table, error) {
 		if s.Consent {
 			missing = "asks"
 		}
-		t.Add(view.Plain(agentOf(s)), view.Plain(s.Client), view.Time(format.Ago(s.Since), s.Since),
+		t.Add(view.Plain(agentOf(s)), view.Plain(s.Client), view.Ago(s.Since),
 			view.Plain(strconv.Itoa(calls[s.ID])), view.Plain(missing), view.Plain(strings.Join(s.Roots, ", ")),
 			view.Plain(s.ID), view.Plain(s.Dir), view.Plain(s.Ledger))
 	}
@@ -943,7 +943,7 @@ func recordPairs(rep agentlog.Report, verr error) []view.Pair {
 	if rep.Retired > 0 {
 		pairs = append(pairs, view.Pair{Key: "retired",
 			Value: fmt.Sprintf("the first %s, dropped %s — the chain still verifies across the gap",
-				format.CountOf(int(rep.Retired), "call"), rep.RetiredAt.Local().Format("2006-01-02 15:04"))})
+				format.CountOf(int(rep.Retired), "call"), format.Clock(rep.RetiredAt))})
 	}
 	switch {
 	case verr != nil:
@@ -1417,7 +1417,7 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		// (textclean.Record).
 		row := []view.Cell{
 			view.Plain(r.ID), view.Plain(r.Cap), view.Plain(recordsCell(r.Scopes)), view.Plain(r.Safety),
-			view.Plain(r.Profile), view.Plain(clip(r.Preview)), view.Duration(format.Duration(left), left),
+			view.Plain(r.Profile), view.Plain(clip(r.Preview)), view.Duration(format.Left(left), left),
 		}
 		if anyReveals {
 			said := ""
@@ -1621,7 +1621,7 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, extra ...view.
 	pairs = append(pairs,
 		view.Pair{Key: "why you are being asked", Value: why},
 		view.Pair{Key: "asked", Value: format.Ago(r.AskedAt)},
-		view.Pair{Key: "expires in", Value: format.Duration(left)},
+		view.Pair{Key: "expires in", Value: format.Left(left)},
 	)
 	pairs = append(pairs, extra...)
 	sections := []view.Section{

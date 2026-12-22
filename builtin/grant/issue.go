@@ -247,7 +247,7 @@ func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact f
 			until = g.Expires
 		}
 	}
-	ends := view.Pair{Key: "until", Value: format.Clock(until) + " (" + format.Duration(time.Until(until)) + ")"}
+	ends := view.Pair{Key: "until", Value: format.Clock(until) + " (" + format.Left(time.Until(until)) + ")"}
 	if iss.env != nil {
 		// The bundle is named by what it is, so it has no "refreshed, not
 		// doubled" to claim: a grant it replaces may be a hand-issued one as
@@ -618,7 +618,7 @@ func equivalentOf(standing []core.Grant, g core.Grant) *core.Grant {
 // needs to decide whether the replacement is the one they meant: a grant
 // issued by hand with time left is the one a role line silently widened.
 func replacedWords(old core.Grant) string {
-	left := format.Duration(time.Until(old.Expires))
+	left := format.Left(time.Until(old.Expires))
 	if old.Role != "" {
 		return "role " + old.Role + ", issued " + format.Ago(old.Issued) + ", " + left + " left"
 	}

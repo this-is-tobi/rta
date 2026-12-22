@@ -170,32 +170,6 @@ func (s Selection) Left(now time.Time) (time.Duration, bool) {
 // Active is the profile switched on right now, or "".
 func Active() string { return LoadSelection().Name(time.Now()) }
 
-// ShortDuration renders a window the way somebody reads a clock.
-//
-// Written out rather than handed to time.Duration.String, which always carries
-// the smaller units along: 47 minutes prints as "47m0s" and an hour and a half
-// as "1h30m0s". The trailing zero is noise on a badge somebody glances at, and
-// the badge is the whole point — a number that has to be parsed is one that
-// gets read after the command instead of before it.
-//
-// Here rather than in the TUI that first needed it, because the CLI needs the
-// same answer: the durations `rta use --for` offers have to be both readable
-// and re-typeable, and "1h30m0s" is neither.
-func ShortDuration(d time.Duration) string {
-	switch {
-	case d >= time.Hour:
-		d = d.Round(time.Minute)
-		if m := int(d.Minutes()) % 60; m > 0 {
-			return fmt.Sprintf("%dh%dm", int(d.Hours()), m)
-		}
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	case d >= time.Minute:
-		return fmt.Sprintf("%dm", int(d.Round(time.Minute).Minutes()))
-	default:
-		return fmt.Sprintf("%ds", max(int(d.Round(time.Second).Seconds()), 1))
-	}
-}
-
 // SaveSelection persists the selection.
 func SaveSelection(s Selection) *view.Error {
 	if dir, err := paths.EnsureData(); err != nil {

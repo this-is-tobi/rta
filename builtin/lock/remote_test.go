@@ -15,6 +15,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/mcp"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -221,7 +222,7 @@ func TestTheRemoteReadPathRendersTheServersTable(t *testing.T) {
 			}
 			want := "until removed"
 			if !l.Expires.IsZero() {
-				want = "until " + l.Expires.Local().Format("2006-01-02 15:04")
+				want = "until " + format.Clock(l.Expires)
 			}
 			if row[4] != want {
 				t.Errorf("%s stands %q, want %q", l.Name, row[4], want)

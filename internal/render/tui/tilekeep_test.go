@@ -175,7 +175,7 @@ func TestAnAnswerFromAnotherDayNamesTheDay(t *testing.T) {
 	m := answered(t, &scriptedRuns{errs: []*view.Error{nil}}, time.Minute)
 	ageAnswer(m, 50*time.Hour)
 	at := rawOf(m).at
-	if want := "as of " + at.Format("Jan 2 15:04"); !strings.Contains(plain(drawn(m, 60)), want) {
+	if want := "as of " + at.Format("2006-01-02 15:04"); !strings.Contains(plain(drawn(m, 60)), want) {
 		t.Errorf("the panel does not say %q:\n%s", want, plain(drawn(m, 60)))
 	}
 }

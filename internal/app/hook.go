@@ -852,7 +852,7 @@ func statusTable(env hook.Env, conds []hookCondition, p hook.Params) view.Table 
 		last := view.Plain("—")
 		switch {
 		case !h.heard.Last.IsZero():
-			last = view.Time(format.Ago(h.heard.Last), h.heard.Last)
+			last = view.Ago(h.heard.Last)
 		case present:
 			last = view.Plain("not yet")
 		}
@@ -862,7 +862,7 @@ func statusTable(env hook.Env, conds []hookCondition, p hook.Params) view.Table 
 		}
 		used := view.Plain("—")
 		if !h.used.IsZero() {
-			used = view.Time(format.Ago(h.used), h.used)
+			used = view.Ago(h.used)
 		}
 		if next == "" {
 			next = "—"

@@ -463,13 +463,12 @@ func runList(_ context.Context, req plugin.Request) (view.View, error) {
 		{Name: "ID", Kind: view.KindNumber, Role: view.RoleID},
 		{Name: "Status", Kind: view.KindStatus},
 		{Name: "Due", Kind: view.KindStatus},
-		{Name: "Age", Kind: view.KindDuration},
+		{Name: "Created", Kind: view.KindTimestamp},
 		{Name: "Note", Role: view.RoleTitle},
 	}
 	if detail {
 		cols = append(cols,
 			view.Column{Name: "Tags"},
-			view.Column{Name: "Created", Kind: view.KindTimestamp},
 			view.Column{Name: "Content"})
 	}
 	t := view.Table{Columns: cols}
@@ -489,11 +488,10 @@ func runList(_ context.Context, req plugin.Request) (view.View, error) {
 	for _, it := range shown {
 		row := []view.Cell{
 			view.Count(it.ID), view.Plain(statusOf(it)), view.Plain(dueCell(it.Due, it.Done, now)),
-			itemstore.AgeCell(it.Created), view.Plain(titleCell(it, tr.progress[it.ID], detail)),
+			view.Ago(it.Created), view.Plain(titleCell(it, tr.progress[it.ID], detail)),
 		}
 		if detail {
-			row = append(row, view.Plain(strings.Join(itemstore.CleanTags(it.Tags), ", ")),
-				view.Time(it.Created.Format("2006-01-02 15:04"), it.Created), view.Plain(itemstore.Preview(it.Body)))
+			row = append(row, view.Plain(strings.Join(itemstore.CleanTags(it.Tags), ", ")), view.Plain(itemstore.Preview(it.Body)))
 		}
 		t.Add(row...)
 	}
@@ -637,11 +635,9 @@ func metaPairs(s itemstore.Store, it itemstore.Item) view.KeyValue {
 	}
 	kv.Pairs = append(kv.Pairs,
 		view.Pair{Key: "words", Value: strconv.Itoa(len(strings.Fields(it.Body)))},
-		view.Pair{Key: "created", Value: fmt.Sprintf("%s (%s)",
-			it.Created.Format("2006-01-02 15:04"), itemstore.Age(it.Created))})
+		view.Pair{Key: "created", Value: format.When(it.Created)})
 	if it.DoneAt != nil {
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: "completed",
-			Value: fmt.Sprintf("%s (%s)", it.DoneAt.Format("2006-01-02 15:04"), itemstore.Age(*it.DoneAt))})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "completed", Value: format.When(*it.DoneAt)})
 	}
 	return kv
 }

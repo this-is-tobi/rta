@@ -356,24 +356,22 @@ func eolStatus(r eolapi.Release, within time.Duration, now time.Time) string {
 	return "ok"
 }
 
-// humanUntil mirrors builtin/cert's helper of the same job, parameterized on
-// now instead of calling time.Now() itself so a boundary (exactly the window
-// out, exactly today) is a fixed input a test can hit instead of a race
-// against the clock. Status already says EOL, so unlike cert's version this
-// never prefixes the past case with the word "expired".
+// humanUntil is how far an end-of-life date is, from a now the caller passes so
+// that a boundary (exactly the window out, exactly today) is an input a test can
+// give rather than a race against the clock.
 //
-// An end-of-life date is a date, which this reads as midnight UTC: the whole
-// of the day it falls on is "today" rather than "0d ago", beside a status that
-// already says EOL, and the last hour before it counts in minutes rather than
+// Not format.Left, which counts the hours of the last week: an end-of-life date
+// is a date, read as midnight UTC, and those hours are nobody's. For the same
+// reason the whole of the day it falls on is "today", beside a status that
+// already says EOL. The last hour before it counts in minutes rather than
 // reading "0h".
 func humanUntil(t, now time.Time) string {
 	d := t.Sub(now)
+	if d <= -24*time.Hour {
+		return format.RelativeAt(t, now)
+	}
 	if d < 0 {
-		days := int(-d.Hours()) / 24
-		if days == 0 {
-			return "today"
-		}
-		return fmt.Sprintf("%dd ago", days)
+		return "today"
 	}
 	if days := int(d.Hours()) / 24; days > 0 {
 		return fmt.Sprintf("%dd", days)

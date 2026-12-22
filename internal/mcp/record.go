@@ -385,7 +385,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, values m
 	// one held up here behind the notifier.
 	if !parked.Joined {
 		fmt.Fprintf(os.Stderr, "rta: %s is waiting for you — `rta agent approve %s` (or deny), %s\n",
-			c.ID, parked.Request.ID, parked.Request.Deadline.Local().Format("15:04:05"))
+			c.ID, parked.Request.ID, format.Clock(parked.Request.Deadline))
 		if opts.ConsentNotify {
 			ringDoorbell(ctx, c.ID, parked.Request)
 		}

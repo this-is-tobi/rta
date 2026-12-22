@@ -11,6 +11,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -377,7 +378,7 @@ func TestOverviewWarnsOfTheRuleOfTwo(t *testing.T) {
 	kv := overviewKV(t, nil)
 	row, ok := pairOf(kv, "rule of two")
 	want := "warn — 1 session today reached outward after it took in untrusted input and touched a secret: " +
-		"Claude Code in rta, " + when(at, time.Now()) + " — `rta agent session show rule-in-` shows its calls"
+		"Claude Code in rta, " + format.ClockAt(at, time.Now()) + " — `rta agent session show rule-in-` shows its calls"
 	if !ok || row.Value != want {
 		t.Errorf("rule of two = %q (%v), want %q", row.Value, ok, want)
 	}

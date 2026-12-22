@@ -351,7 +351,7 @@ func lockedView(sf plugin.Surface, l lockdown.Lock, where, unknown string) view.
 		pairs = append(pairs, view.Pair{Key: "shown to them", Value: l.Note})
 	}
 	if !l.Expires.IsZero() {
-		pairs = append(pairs, view.Pair{Key: "lifts itself", Value: l.Expires.Local().Format("2006-01-02 15:04")})
+		pairs = append(pairs, view.Pair{Key: "lifts itself", Value: format.When(l.Expires)})
 	} else {
 		pairs = append(pairs, view.Pair{Key: "until", Value: "somebody runs `" + liftCall(sf, l) + "`"})
 	}
@@ -416,7 +416,7 @@ func lockTable(sf plugin.Surface, locks []lockdown.Lock) view.View {
 		}
 		until := "until removed"
 		if !l.Expires.IsZero() {
-			until = "until " + l.Expires.Local().Format("2006-01-02 15:04")
+			until = "until " + format.Clock(l.Expires)
 		}
 		rows = append(rows, []string{string(l.Kind), l.Name, l.Note, l.By, until})
 	}
@@ -440,7 +440,7 @@ func windowText(l lockdown.Lock) string {
 	if l.Expires.IsZero() {
 		return ""
 	}
-	return ", lifting itself at " + l.Expires.Local().Format("15:04")
+	return ", lifting itself at " + format.Clock(l.Expires)
 }
 
 // remoteClient unlocks the operator key and aims it at one server — the

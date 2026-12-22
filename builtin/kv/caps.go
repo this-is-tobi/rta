@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/this-is-tobi/rta/builtin/internal/itemstore"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/config"
@@ -93,7 +92,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Name: "Kind"},
 		{Name: "Size", Kind: view.KindBytes},
 		{Name: "Description"},
-		{Name: "Updated", Kind: view.KindDuration},
+		{Name: "Updated", Kind: view.KindTimestamp},
 	}
 	// How many earlier values each entry still keeps — the column that tells
 	// a rotated key from one only ever set, without `kv show` on each. On the
@@ -109,13 +108,13 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		cols = append(cols, view.Column{Name: "Used By"})
 	}
 	if detail {
-		cols = append(cols, view.Column{Name: "Source"}, view.Column{Name: "Created", Kind: view.KindDuration})
+		cols = append(cols, view.Column{Name: "Source"}, view.Column{Name: "Created", Kind: view.KindTimestamp})
 	}
 	t := view.Table{Columns: cols}
 	for _, k := range names {
 		e := s.Entries[k]
 		row := []view.Cell{view.Name(k), view.Plain(e.Kind), view.Bytes(len(e.Value)),
-			view.Plain(e.Description), itemstore.AgeCell(e.Updated)}
+			view.Plain(e.Description), view.Ago(e.Updated)}
 		if withHistory {
 			row = append(row, view.Plain(historyCell(len(e.Previous))))
 		}
@@ -123,7 +122,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			row = append(row, view.Plain(strings.Join(usedBy[k], ", ")))
 		}
 		if detail {
-			row = append(row, view.Plain(e.origin()), itemstore.AgeCell(e.Created))
+			row = append(row, view.Plain(e.origin()), view.Ago(e.Created))
 		}
 		t.Add(row...)
 	}
@@ -184,8 +183,8 @@ func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 	}
 	pairs = append(pairs,
-		view.Pair{Key: "updated", Value: itemstore.Age(e.Updated)},
-		view.Pair{Key: "created", Value: itemstore.Age(e.Created)},
+		view.Pair{Key: "updated", Value: format.When(e.Updated)},
+		view.Pair{Key: "created", Value: format.When(e.Created)},
 	)
 	// Both ways out, with the one that shows nothing first: the page you are
 	// on exists because you did not want the value on screen, and offering
@@ -953,7 +952,7 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 				return nil, verr
 			}
 			return view.Text{Body: fmt.Sprintf("purged %s — it was removed %s, and is gone now", textclean.Record(key),
-				itemstore.Age(r.RemovedAt))}, nil
+				format.Ago(r.RemovedAt))}, nil
 		}
 		return nil, notFound(req.Surface(), s, key, removeRetry(req.Surface(), purge))
 	}
@@ -1306,7 +1305,7 @@ func (f storeFacts) whereOn(tile bool) []view.Pair {
 	if f.mode == "" {
 		return []view.Pair{{Key: "state", Value: plugin.SurfaceTUI.CapabilityName("kv.set") + " creates one"}}
 	}
-	return []view.Pair{{Key: "store", Value: format.Bytes(f.size) + ", changed " + itemstore.Age(f.changed)}}
+	return []view.Pair{{Key: "store", Value: format.Bytes(f.size) + ", changed " + format.Ago(f.changed)}}
 }
 
 func readStoreFacts(req plugin.Request) (storeFacts, *view.Error) {
@@ -1324,7 +1323,7 @@ func readStoreFacts(req plugin.Request) (storeFacts, *view.Error) {
 	}
 	where = append(where,
 		view.Pair{Key: "size", Value: format.Bytes(info.Size())},
-		view.Pair{Key: "changed", Value: itemstore.Age(info.ModTime())},
+		view.Pair{Key: "changed", Value: format.When(info.ModTime())},
 	)
 
 	mode, specs, verr := currentMode()

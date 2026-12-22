@@ -229,7 +229,7 @@ func TestUseAndDoctorSayTheTimeLeftTheWayTheBadgeDoes(t *testing.T) {
 		if verr := profile.SaveSelection(profile.Selection{Active: "staging", Until: &until}); verr != nil {
 			t.Fatal(verr)
 		}
-		if out, _, err := run("use"); err != nil || !strings.Contains(out, "("+c.want+" left)") {
+		if out, _, err := run("use"); err != nil || !strings.Contains(out, "(in "+c.want+")") {
 			t.Errorf("use = %q, %v; want %q left", out, err, c.want)
 		}
 		var said string

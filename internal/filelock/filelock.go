@@ -27,6 +27,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/shutdown"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -360,7 +361,7 @@ func breakStale(dir, path string, judged os.FileInfo) error {
 		// another waiter is ahead of us, both the ordinary retry case.
 		if os.IsPermission(err) {
 			return fmt.Errorf("lock %s has been stale since %s and cannot be broken: %w",
-				path, judged.ModTime().Format(time.RFC3339), err)
+				path, format.When(judged.ModTime()), err)
 		}
 		return nil
 	}
@@ -370,7 +371,7 @@ func breakStale(dir, path string, judged os.FileInfo) error {
 	}
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("lock %s has been stale since %s and cannot be removed: %w",
-			path, judged.ModTime().Format(time.RFC3339), err)
+			path, format.When(judged.ModTime()), err)
 	}
 	return nil
 }
