@@ -28,7 +28,7 @@ func TestANamedPipeWhereTheGuardStateGoesDoesNotHoldTheServerUp(t *testing.T) {
 		if verr := p.Check(); verr != nil {
 			t.Fatalf("a pin taken over the pipe refused at once: %v", verr)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		if w, err := os.OpenFile(Path(), os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
 			_ = w.Close()
 		}

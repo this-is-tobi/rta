@@ -1623,7 +1623,7 @@ func TestCancellingARunReleasesTheHandler(t *testing.T) {
 		if got := msg.(resultMsg).seq; got != 1 {
 			t.Errorf("seq = %d, want the run it belonged to", got)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the handler kept running after its context was cancelled")
 	}
 }

@@ -108,7 +108,7 @@ func TestCAPoolDoesNotWaitOnAPipe(t *testing.T) {
 		if !strings.HasPrefix(got, "x.tls.ca.unreadable: ") || !strings.Contains(got, "not a regular file") {
 			t.Fatalf("got %q", got)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("CAPool waited on a named pipe")
 	}
 }

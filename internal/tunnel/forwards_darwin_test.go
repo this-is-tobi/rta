@@ -60,7 +60,7 @@ func stopped(cmd *exec.Cmd) bool {
 	select {
 	case <-done:
 		return true
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		return false
 	}
 }

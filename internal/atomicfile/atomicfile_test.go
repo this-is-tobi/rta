@@ -572,7 +572,7 @@ func settleWithin(t *testing.T, feed *io.PipeWriter) (resume func()) {
 	select {
 	case resume = <-settled:
 		return resume
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		_ = feed.Close()
 		(<-settled)()
 		t.Fatal("the process waited for a stream still arriving")

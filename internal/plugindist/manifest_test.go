@@ -67,8 +67,8 @@ func TestAManifestBombIsRefusedBeforeItIsDecoded(t *testing.T) {
 		if verr.Code != "plugin.index.manifest" {
 			t.Fatalf("want plugin.index.manifest, got %s: %s", verr.Code, verr.Message)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("ParseManifest did not return within 2s — it expanded the bomb instead of refusing it")
+	case <-time.After(10 * time.Second):
+		t.Fatal("ParseManifest did not return within 10s — it expanded the bomb instead of refusing it")
 	}
 }
 

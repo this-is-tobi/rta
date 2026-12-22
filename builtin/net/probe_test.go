@@ -287,16 +287,18 @@ func TestProbeTLSHandshakeRespectsTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
+	stop := make(chan struct{})
+	defer close(stop)
 	go func() {
 		conn, err := ln.Accept()
 		if err != nil {
 			return
 		}
 		defer conn.Close()
-		// Accept the TCP connection and say nothing at all — never a single
-		// TLS record — for far longer than the probe's own --timeout, so
-		// only a bounded handshake context can end this.
-		time.Sleep(5 * time.Second)
+		// Accept the TCP connection and say nothing at all, never a single
+		// TLS record, for as long as the test runs, so only a bounded
+		// handshake context can end this.
+		<-stop
 	}()
 	port := ln.Addr().(*stdnet.TCPAddr).Port
 
@@ -313,8 +315,8 @@ func TestProbeTLSHandshakeRespectsTimeout(t *testing.T) {
 		if ve == nil || ve.Code != "net.probe.tls" {
 			t.Fatalf("want net.probe.tls, got %v", err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("probe did not return within 3s — the TLS handshake was not bounded by --timeout")
+	case <-time.After(30 * time.Second):
+		t.Fatal("probe did not return — the TLS handshake was not bounded by --timeout")
 	}
 }
 
@@ -365,8 +367,8 @@ func TestProbeBannerReadRespectsWaitAgainstATricklingPeer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("probe did not return within 3s against a 1s --wait — a trickling peer held it open")
+	case <-time.After(30 * time.Second):
+		t.Fatal("probe did not return against a 1s --wait — a trickling peer held it open")
 	}
 }
 

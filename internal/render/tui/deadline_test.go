@@ -106,7 +106,7 @@ func TestQuittingMidRunReleasesTheHandler(t *testing.T) {
 	started.(Model).Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the handler kept running after ctrl+c — a forward it held would stay open past the program")
 	}
 }

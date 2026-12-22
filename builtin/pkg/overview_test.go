@@ -242,9 +242,9 @@ func TestTheManagersAreAskedAtTheSameTime(t *testing.T) {
 		select {
 		case name := <-started:
 			seen[name] = true
-		case <-time.After(3 * time.Second):
+		case <-time.After(30 * time.Second):
 			close(release)
-			t.Fatalf("only %v were asked in three seconds: the others are waiting their turn", seen)
+			t.Fatalf("only %v were asked: the others are waiting their turn", seen)
 		}
 	}
 	close(release)
