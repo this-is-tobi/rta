@@ -482,7 +482,7 @@ func inlineMarkdown(s string) string {
 // nothing a reader sees and keeps the span on its line — the blockquote a
 // warning sits in ends at a line that does not open with ">".
 func codeSpan(s string) string {
-	s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
+	s = lineEndings.Replace(s)
 	longest, run := 0, 0
 	for _, r := range s {
 		if r != '`' {
@@ -502,6 +502,9 @@ func codeSpan(s string) string {
 	}
 	return fence + s + fence
 }
+
+// lineEndings are written as the spaces a code span shows them as.
+var lineEndings = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
 
 // markdownError writes an error as markdown, so that a redirected report
 // carries its failure instead of an empty file.

@@ -129,8 +129,10 @@ func (r rule) mask(s string) string {
 // to hold one as a header is, and the cost of masking one that did not is a
 // value nobody needed.
 func credentialFlag(name string) bool {
-	return credname.Field(strings.NewReplacer("-", "", "_", "").Replace(strings.TrimLeft(name, "-")))
+	return credname.Field(flagSeparators.Replace(strings.TrimLeft(name, "-")))
 }
+
+var flagSeparators = strings.NewReplacer("-", "", "_", "")
 
 // nextFlag is a value that is itself a flag: the next option, not this one's
 // value — `docker login --password-stdin -u me` names no password.

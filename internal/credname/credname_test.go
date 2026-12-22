@@ -87,3 +87,13 @@ func TestAFieldIsACredentialByItsName(t *testing.T) {
 		}
 	}
 }
+
+// The hook asks this of every word of a command an agent writes, and the
+// masking of every name in a text: what it costs is the name's own length.
+func TestAskingAboutANameBuildsNothing(t *testing.T) {
+	for what, ask := range map[string]func(string) bool{"a field": Field, "a header": Header} {
+		if n := testing.AllocsPerRun(100, func() { ask("x-session_reference") }); n > 2 {
+			t.Errorf("asking whether %s is a secret allocates %v times, want the folded name alone", what, n)
+		}
+	}
+}
