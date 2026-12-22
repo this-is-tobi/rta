@@ -189,6 +189,54 @@ func TestReadSessionReadsTheLinesOfTheSessionsItNames(t *testing.T) {
 	}
 }
 
+// A line cut before it named its session may have been any session's, so whoever
+// reads one session is told of it. One that names another is that one's, and one
+// that says it belongs to none is not lost.
+func TestReadSessionCountsALineThatMayHaveBeenItsOwn(t *testing.T) {
+	day := func(dir string, d int) string {
+		return filepath.Join(Dir(dir), at(d, 0, 0).Format(dayLayout)+".jsonl")
+	}
+	for name, c := range map[string]struct {
+		line string
+		lost int
+	}{
+		"cut before another's line":            {`{"v":1,"at":"2026-12-20T00:05{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","session":"s2-bbbb","event":"call"}`, 1},
+		"cut before the session":               {`{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","ev`, 1},
+		"cut inside its name":                  {`{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","session":"s1-a`, 1},
+		"cut inside a name with a quote":       {`{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","session":"s1\"`, 1},
+		"cut after its name":                   {`{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","session":"s1-aaaa","ev`, 1},
+		"cut after another's":                  {`{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","session":"s2-bbbb","ev`, 0},
+		"no record of rta's":                   {`somebody wrote this`, 1},
+		"longer than any of rta's":             {strings.Repeat("x", 2*longestRead), 1},
+		"whole, of no session":                 {`{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","event":"call"}`, 0},
+		"whole, of another":                    {`{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","session":"s2-bbbb","event":"call"}`, 0},
+		"whole, of another with a quote in it": {`{"v":1,"at":"2026-12-20T00:05:00Z","cli":"claude","session":"s2\"b","event":"call"}`, 0},
+	} {
+		dir := t.TempDir()
+		if err := Append(dir, call(at(20, 0, 10), "s1-aaaa", "a call")); err != nil {
+			t.Fatal(err)
+		}
+		// The day before is another session's, and what it lost no line of this one.
+		if err := os.WriteFile(day(dir, 19), []byte("somebody wrote this\n"+strings.Repeat("x", 2*longestRead)+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(day(dir, 20), os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString(c.line + "\n"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		events, lost, err := ReadSession(dir, "s1-aaaa", at(19, 0, 0), at(20, 1, 0))
+		if err != nil || len(events) != 1 || lost != c.lost {
+			t.Errorf("%s: %d events, %d lost (%v), want 1 and %d", name, len(events), lost, err, c.lost)
+		}
+	}
+}
+
 func TestReadOfNoRecordIsNoEvents(t *testing.T) {
 	events, skipped, err := Read(t.TempDir(), at(19, 0, 0), at(20, 0, 0))
 	if err != nil || len(events) != 0 || skipped != 0 {

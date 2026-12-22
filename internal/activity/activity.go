@@ -239,6 +239,10 @@ func Read(dataDir string, from, now time.Time) (events []Event, skipped int, err
 // passed over at the speed of a byte search. The needle cannot match inside
 // another field: a quote in a string is escaped, so `"session":"` occurs once
 // in a line rta wrote, as that key.
+//
+// A line cut before it named its session may have been any session's: it is
+// counted with the lines this one lost on a day this one has a line in, and on
+// no other, where it would say of every session kept that something was lost.
 func ReadSession(dataDir, prefix string, from, now time.Time) (events []Event, skipped int, err error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -247,7 +251,32 @@ func ReadSession(dataDir, prefix string, from, now time.Time) (events []Event, s
 		return nil, 0, err
 	}
 	quoted := bytes.TrimSuffix(bytes.TrimSuffix(b.Bytes(), []byte("\n")), []byte(`"`))
-	return read(dataDir, from, now, append([]byte(`"session":`), quoted...), prefix)
+	return read(dataDir, from, now, append([]byte(sessionKey), quoted...), prefix)
+}
+
+// sessionKey is how the session's name begins in a line rta wrote.
+const sessionKey = `"session":`
+
+// lineStart is how every line rta wrote begins, which no string in one holds.
+const lineStart = `{"v":`
+
+// mayBeAnyones is whether a line, or a part of it, may have been any session's: a
+// line cut before the quote that ends its session's name, alone or with the next
+// one written behind it.
+func mayBeAnyones(line []byte) bool {
+	if bytes.Contains(line[1:], []byte(lineStart)) {
+		return true
+	}
+	_, name, found := bytes.Cut(line, []byte(sessionKey+`"`))
+	for i := 0; found && i < len(name); i++ {
+		switch name[i] {
+		case '\\':
+			i++
+		case '"':
+			return false
+		}
+	}
+	return true
 }
 
 // read is Read of the lines that hold needle, all of them when it is nil, kept
@@ -274,20 +303,35 @@ func readDay(path string, from time.Time, needle []byte, prefix string, events *
 		return 0, err
 	}
 	defer func() { _ = f.Close() }()
+	// The lines that may have been any session's count once the day is known to
+	// have one of those asked for.
+	had, anyones := len(*events), 0
+	lost := func(own bool) {
+		if own {
+			skipped++
+		} else {
+			anyones++
+		}
+	}
+	defer func() {
+		if len(*events) > had {
+			skipped += anyones
+		}
+	}()
 	r := bufio.NewReaderSize(f, longestRead)
 	for {
 		line, err := r.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
-			skipped++
+			lost(needle == nil)
 			if err := skipLine(r); err != nil {
 				return skipped, nil
 			}
 			continue
 		}
-		if len(bytes.TrimSpace(line)) > 0 && (needle == nil || bytes.Contains(line, needle)) {
+		if own := needle == nil || bytes.Contains(line, needle); len(bytes.TrimSpace(line)) > 0 && (own || mayBeAnyones(line)) {
 			var e Event
 			if json.Unmarshal(line, &e) != nil || e.V < 1 || e.At.IsZero() {
-				skipped++
+				lost(own)
 			} else if !e.At.Before(from) && strings.HasPrefix(e.Session, prefix) {
 				*events = append(*events, e)
 			}
