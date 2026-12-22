@@ -12,7 +12,7 @@ import (
 
 // split is a declaration as this rta can use it, and the capabilities of it
 // that this rta will not run: those unknown names something of, by ID
-// (wire.PluginFromProto).
+// (wire.PluginFromProto). The programs are the ones only those name.
 //
 // **One capability at a time, and not the plugin.** A plugin is built once and
 // run by whichever rta its operator has, so refusing all of it for the newest
@@ -24,10 +24,11 @@ import (
 // keys that opened it from another's result, and a program named only by a
 // setting that it alone reads. Both are checked against the capabilities that
 // are there, and would have the plugin refused whole for pointing at one that is
-// not.
-func split(decl plugin.Plugin, unknown map[string][]string) (plugin.Plugin, []registry.Refused) {
+// not. The program is handed back all the same: the plugin declares it, so an
+// upgrade that compared what is left would say it stopped.
+func split(decl plugin.Plugin, unknown map[string][]string) (plugin.Plugin, []registry.Refused, []plugin.Program) {
 	if len(unknown) == 0 {
-		return decl, nil
+		return decl, nil, nil
 	}
 	var refused []registry.Refused
 	kept := make([]plugin.Capability, 0, len(decl.Capabilities))
@@ -44,12 +45,18 @@ func split(decl plugin.Plugin, unknown map[string][]string) (plugin.Plugin, []re
 		})
 	}
 	decl.Capabilities = kept
-	decl.Runs = slices.DeleteFunc(decl.Runs, func(r plugin.Program) bool {
-		return r.Setting != "" && !slices.ContainsFunc(kept, func(c plugin.Capability) bool {
+	var runs, refusedRuns []plugin.Program
+	for _, r := range decl.Runs {
+		if r.Setting == "" || slices.ContainsFunc(kept, func(c plugin.Capability) bool {
 			return slices.ContainsFunc(c.Inputs, func(f plugin.Field) bool { return f.Config == r.Setting })
-		})
-	})
-	return decl, refused
+		}) {
+			runs = append(runs, r)
+		} else {
+			refusedRuns = append(refusedRuns, r)
+		}
+	}
+	decl.Runs = runs
+	return decl, refused, refusedRuns
 }
 
 // checked is the validation of a declaration in both halves.
@@ -57,9 +64,14 @@ func split(decl plugin.Plugin, unknown map[string][]string) (plugin.Plugin, []re
 // What runs is held to every rule. What does not is held to the ones about what
 // a surface still does with it, look it up by its ID and print its summary, as a
 // capability with nothing else to it: the rest of it was written to rules this
-// rta may be too old to have.
-func checked(decl plugin.Plugin, refused []registry.Refused) error {
+// rta may be too old to have. A program of one is held to its name, which an
+// upgrade prints, and not to its setting, which is among that rest.
+func checked(decl plugin.Plugin, refused []registry.Refused, refusedRuns []plugin.Program) error {
 	whole := decl
+	whole.Runs = slices.Clone(decl.Runs)
+	for _, r := range refusedRuns {
+		whole.Runs = append(whole.Runs, plugin.Program{Name: r.Name})
+	}
 	whole.Capabilities = slices.Clone(decl.Capabilities)
 	for _, f := range refused {
 		whole.Capabilities = append(whole.Capabilities, plugin.Capability{

@@ -171,11 +171,11 @@ func declarationChanges(old, next declaration) []declChange {
 	}
 
 	ran := map[string]bool{}
-	for _, r := range old.Runs {
+	for _, r := range old.whole().Runs {
 		ran[r.Name] = true
 	}
 	var runs []declChange
-	for _, r := range next.Runs {
+	for _, r := range next.whole().Runs {
 		if ran[r.Name] {
 			delete(ran, r.Name)
 			continue

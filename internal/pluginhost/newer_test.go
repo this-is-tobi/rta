@@ -245,4 +245,24 @@ func TestWhatPointsAtARefusedCapabilityGoesWithIt(t *testing.T) {
 	if got := c.Declared.Runs; len(got) != 1 || got[0].Name != "ls" {
 		t.Errorf("the plugin runs %+v", got)
 	}
+	// Kept beside it, for whoever compares what two builds declare.
+	if got := c.RefusedRuns; len(got) != 1 || got[0].Name != "shred" {
+		t.Errorf("what its refused capability runs is %+v", got)
+	}
+}
+
+// And is held to what a program's name is, since a diff prints it.
+func TestAProgramOfARefusedCapabilityIsStillAWellFormedOne(t *testing.T) {
+	wipe := plugin.Capability{ID: "demo.wipe", Summary: "wipe it", Safety: plugin.Destructive, Inputs: []plugin.Field{
+		{Name: "tool", Type: plugin.String, Help: "the program", Local: true, Config: "tool"}}}
+	for name, runs := range map[string][]plugin.Program{
+		"an escape in its name": {{Name: "\x1b[31mshred", Setting: "tool"}},
+		"said twice":            {{Name: "shred", Setting: "tool"}, {Name: "shred"}},
+	} {
+		p := demo(wipe)
+		p.Runs = runs
+		if _, err := adopted(p, func(p *rtav1.Plugin) { p.Capabilities[1].Requires = []string{"two_person"} }); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
 }

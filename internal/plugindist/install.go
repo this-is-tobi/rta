@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -53,6 +54,9 @@ type Report struct {
 type declaration struct {
 	plugin.Plugin
 	refused []registry.Refused
+	// refusedRuns is the programs that go with what is refused
+	// (pluginhost.Client.RefusedRuns).
+	refusedRuns []plugin.Program
 	// later is what each refused capability says that this rta has no name for, by
 	// ID (pluginhost.Client.Later).
 	later map[string]map[string][]string
@@ -60,7 +64,7 @@ type declaration struct {
 
 // declarationOf is what the plugin behind client declares.
 func declarationOf(client *pluginhost.Client) declaration {
-	return declaration{Plugin: client.Declared, refused: client.Refused, later: client.Later()}
+	return declaration{Plugin: client.Declared, refused: client.Refused, refusedRuns: client.RefusedRuns, later: client.Later()}
 }
 
 // whole is all of it, for what is decided about the artifact and not about this
@@ -70,6 +74,7 @@ func declarationOf(client *pluginhost.Client) declaration {
 func (d declaration) whole() plugin.Plugin {
 	p := d.Plugin
 	p.Capabilities = registry.Declared(p.Capabilities, d.refused)
+	p.Runs = slices.Concat(p.Runs, d.refusedRuns)
 	return p
 }
 

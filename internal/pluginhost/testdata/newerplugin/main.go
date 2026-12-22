@@ -41,14 +41,20 @@ func declared() plugin.Plugin {
 			{ID: "newer.item.map", Summary: "answer with a map", Safety: plugin.Read, Idempotent: true},
 			{ID: "newer.item.page", Summary: "answer with a map among sections", Safety: plugin.Read, Idempotent: true},
 			{ID: "newer.item.wipe", Summary: "wipe an item, with two people", Safety: plugin.Destructive,
-				Inputs: []plugin.Field{{Name: "key", Type: plugin.String, Help: "which item", Positional: true, Required: true}}},
+				Inputs: []plugin.Field{
+					{Name: "key", Type: plugin.String, Help: "which item", Positional: true, Required: true},
+					{Name: "tool", Type: plugin.String, Help: "the program that wipes", Local: true, Config: "tool"},
+				}},
 		},
+		// In every release, and in this one behind a setting only newer.item.wipe reads.
+		Runs: []plugin.Program{{Name: "shredder", Setting: "tool"}},
 	}
 	switch release {
 	case "before":
 		p.Version = "8.0.0"
 		p.Capabilities = p.Capabilities[:3]
 		p.Capabilities[0].Actions = nil
+		p.Runs[0].Setting = ""
 	case "after", "looser":
 		p.Version = "10.0.0"
 	}
