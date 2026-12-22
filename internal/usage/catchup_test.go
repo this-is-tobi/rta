@@ -348,13 +348,13 @@ func TestAnOversizedTallyIsKeptAside(t *testing.T) {
 	if err := os.WriteFile(Path(data), []byte(`{"v":1,"keys":[`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Truncate(Path(data), largestTally+1); err != nil {
+	if err := os.Truncate(Path(data), int64(largestTally)+1); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := CatchUp(data, roots, catchUpOptions(time.Minute)); !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("err = %v, want one wrapping ErrUnreadable", err)
 	}
-	if info, err := os.Stat(asidePath(data)); err != nil || info.Size() != largestTally+1 {
+	if info, err := os.Stat(asidePath(data)); err != nil || info.Size() != int64(largestTally)+1 {
 		t.Errorf("kept aside: %v; want the oversized tally whole", err)
 	}
 	if _, _, err := CatchUp(data, roots, catchUpOptions(time.Minute)); err != nil {

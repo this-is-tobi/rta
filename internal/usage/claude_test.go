@@ -182,7 +182,7 @@ func TestThirtyThousandTranscriptsKeepTheTallyWellUnderItsCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.Size() > largestTally/3 {
+	if saved.Size() > int64(largestTally)/3 {
 		t.Fatalf("%d transcripts make a tally of %d bytes, past a third of the %d Load reads", transcripts, saved.Size(), largestTally)
 	}
 	loaded, err := loadFresh(dir)

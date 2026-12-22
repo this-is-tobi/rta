@@ -34,9 +34,9 @@ type reader interface {
 type listing struct {
 	deadline time.Time
 	cut      bool
-	// unreadable is how many directories and files the listing could not
-	// look at for a reason other than their not being there.
-	unreadable int
+	// unseen is the directories and files the listing could not look at for
+	// a reason other than their not being there.
+	unseen []string
 }
 
 // over says the deadline passed, and from then on that the listing was cut.
@@ -47,11 +47,11 @@ func (l *listing) over() bool {
 	return l.cut
 }
 
-// failed counts err as something the listing could not look at, unless it
-// says the thing is not there: a session deleted as rta lists is no failure.
-func (l *listing) failed(err error) {
+// failed takes path for one the listing could not look at for err, unless that
+// says it is not there: a session deleted as rta lists is no failure.
+func (l *listing) failed(path string, err error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		l.unreadable++
+		l.unseen = append(l.unseen, path)
 	}
 }
 

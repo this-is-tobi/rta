@@ -68,7 +68,7 @@ func (claudeReader) files(root string, l *listing) ([]string, error) {
 		dir := filepath.Join(projects, d.Name())
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			l.failed(err)
+			l.failed(dir, err)
 			continue
 		}
 		for _, e := range entries {
@@ -91,7 +91,7 @@ func (claudeReader) files(root string, l *listing) ([]string, error) {
 func jsonlIn(dir string, l *listing) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		l.failed(err)
+		l.failed(dir, err)
 		return nil
 	}
 	var out []string

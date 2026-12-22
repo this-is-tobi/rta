@@ -1,9 +1,11 @@
 package usage
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,12 +114,14 @@ func markCaught(dataDir string) {
 	caught.at[dataDir] = time.Now()
 }
 
-// found is a history file this catch-up resolved, to be read.
+// found is a history file this catch-up resolved, to be read. mod and size are
+// what it was when it was resolved: it can be written to before it is read.
 type found struct {
 	rd   reader
 	root string
 	file *File
 	mod  time.Time
+	size int64
 }
 
 // pending is what a reader gave from one file, kept until the read of that
@@ -212,7 +216,7 @@ func CatchUp(dataDir string, r Roots, o Options) (*Tally, Progress, error) {
 
 	read := map[*File]bool{}
 	names := projectNames{}
-	unreadable := l.unreadable
+	unreadable := len(l.unseen)
 	for _, f := range todo {
 		if f.file.Offset >= f.file.Size {
 			read[f.file] = true
@@ -251,7 +255,12 @@ func CatchUp(dataDir string, r Roots, o Options) (*Tally, Progress, error) {
 				return t, p, err
 			}
 		}
-		if err := Save(dataDir, t); err != nil {
+		err := Save(dataDir, t)
+		var over *tooLarge
+		if errors.As(err, &over) && settleOldest(t, todo, unlisted, l.unseen, over.size-largestTally/4*3, o.Now) {
+			err = Save(dataDir, t)
+		}
+		if err != nil {
 			return t, p, err
 		}
 	}
@@ -268,6 +277,64 @@ func CatchUp(dataDir string, r Roots, o Options) (*Tally, Progress, error) {
 type source struct {
 	rd   reader
 	root string
+}
+
+// openFor is how long after its last write a transcript is taken for one of a
+// session that may be open, whose cursor is never let go of: a line its CLI
+// writes next can be of a call made before that.
+const openFor = 24 * time.Hour
+
+// settleOldest makes t some bytes smaller by letting go of the cursors of the
+// transcripts not written to for longest (Tally.LetGo), and says it let go of
+// any.
+//
+// **The cursors go and not the oldest days.** They are what a tally grows with,
+// one for every transcript on disk, and all one holds is where to go on
+// reading: the totals a person sees are the same without it, where a day let go
+// of is missing from every view that reaches back to it. A transcript written
+// to again costs a reading from its start.
+//
+// Down to three quarters of what fits, so that this is not the work of every
+// catch-up from here on. Only among the files this catch-up found, in the roots
+// it listed whole, and read to the end they had when they were listed and no
+// further: what is not known to be counted keeps its cursor, and so does one
+// written to since, whose last calls are later than the time it would be let go
+// of at. What it could not look at, unseen, has no cursor to keep, and LetGo is
+// told of it.
+func settleOldest(t *Tally, todo []found, unlisted, unseen []string, bytes int, now time.Time) bool {
+	var read []found
+	roots := map[string]bool{}
+	for _, f := range todo {
+		if slices.Contains(unlisted, f.root) {
+			continue
+		}
+		roots[f.root] = true
+		if f.file.Offset == f.size && f.mod.Before(now.Add(-openFor)) {
+			read = append(read, f)
+		}
+	}
+	slices.SortStableFunc(read, func(a, b found) int { return a.mod.Compare(b.mod) })
+	var files []*File
+	var before time.Time
+	for _, f := range read {
+		// Those written in the same second go together: before is kept in
+		// seconds, and one left behind would be taken for counted by it.
+		if bytes <= 0 && f.mod.Unix() >= before.Unix() {
+			break
+		}
+		cursor, err := json.Marshal(f.file)
+		if err != nil {
+			break
+		}
+		bytes -= len(cursor) + 1
+		before = time.Unix(f.mod.Unix()+1, 0)
+		files = append(files, f.file)
+	}
+	if len(files) == 0 {
+		return false
+	}
+	t.LetGo(files, before, slices.Collect(maps.Keys(roots)), unseen)
+	return true
 }
 
 // asidePath is where setAside keeps the last tally Load could not read.
@@ -305,12 +372,12 @@ func resolveAll(t *Tally, sources []source, l *listing) (todo []found, unlisted 
 			continue
 		}
 		if _, err := os.Stat(x.root); err != nil {
-			l.failed(err)
+			l.failed(x.root, err)
 			unlisted = append(unlisted, x.root)
 			continue
 		}
 		paths, err := x.rd.files(x.root, l)
-		l.failed(err)
+		l.failed(x.root, err)
 		if err != nil || l.over() {
 			unlisted = append(unlisted, x.root)
 			continue
@@ -322,15 +389,18 @@ func resolveAll(t *Tally, sources []source, l *listing) (todo []found, unlisted 
 			}
 			info, err := os.Stat(path)
 			if err != nil || !info.Mode().IsRegular() {
-				l.failed(err)
+				l.failed(path, err)
 				continue
 			}
 			f, _, err := t.Resolve(x.rd.cli(), path, info, headOfPath(path))
 			if err != nil {
-				l.failed(err)
+				l.failed(path, err)
 				continue
 			}
-			todo = append(todo, found{rd: x.rd, root: x.root, file: f, mod: info.ModTime()})
+			if f == nil {
+				continue
+			}
+			todo = append(todo, found{rd: x.rd, root: x.root, file: f, mod: info.ModTime(), size: info.Size()})
 		}
 	}
 	slices.SortStableFunc(todo, func(a, b found) int { return b.mod.Compare(a.mod) })
@@ -379,6 +449,9 @@ func readOne(t *Tally, f found, project func(string) string, deadline time.Time)
 		return false, err
 	}
 	for _, a := range adds {
+		if a.at.Unix() < f.file.From {
+			continue
+		}
 		t.Add(f.file.ID, a.at, a.k, a.c)
 	}
 	for _, r := range refusals {
