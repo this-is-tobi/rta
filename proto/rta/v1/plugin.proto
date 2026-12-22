@@ -392,6 +392,22 @@ message Capability {
   // needs_grant and scope, so the grant that lets a caller see the value is
   // issued for it by name and, where it can be, for one record.
   bool reveals = 22;
+  // The restrictions this declaration makes, by name, which a host has to
+  // understand to run it: every field set here that narrows who may call the
+  // capability, what a caller may hand it, or what a host runs unasked, written
+  // as the field's own name, and an input's after "inputs." (inputs.local).
+  //
+  // A host drops a field it was built without, which is right for a heading and
+  // wrong for a restriction: the call the field forbids is made, and the
+  // plugin's author believes it cannot be. So a restriction is named here as
+  // well, where a host that does not know the name can see that it does not, and
+  // it refuses to run the capability rather than run it unrestricted.
+  //
+  // The SDK fills it from the declaration and an author writes nothing. A field
+  // added to this message or to Field joins the list when it restricts
+  // (restrictions, in pkg/sdk/wire), and a test there asks of every field which
+  // of the two it is.
+  repeated string requires = 28;
 }
 
 // Example is one call of a capability, as the values it is given.

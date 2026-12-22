@@ -87,6 +87,9 @@ func shapeOnly(c *rtav1.Capability) {
 	c.Examples, c.Keywords, c.Actions, c.Toggles = nil, nil, nil, nil
 	c.Idempotent, c.NoPreview, c.Reveals, c.Live, c.Flash, c.HasPrefill = false, false, false, false, false, false
 	c.MinWidth, c.RefreshSeconds = 0, 0
+	// The SDK reads it off the fields above and below, so it says nothing they do
+	// not.
+	c.Requires = nil
 	for _, f := range c.Inputs {
 		f.Help, f.HasSuggest, f.Live, f.Widens = "", false, false, ""
 		f.Default = nil

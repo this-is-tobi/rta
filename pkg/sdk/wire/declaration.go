@@ -1,9 +1,15 @@
 package wire
 
 import (
+	"fmt"
 	"maps"
+	"slices"
+	"strings"
 	"time"
 
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
@@ -61,17 +67,11 @@ func EndpointRoleToProto(r plugin.EndpointRole) rtav1.EndpointRole {
 }
 
 // EndpointRoleFromProto decodes it, and an unrecognised role decodes to
-// EndpointNone.
-//
-// **Unspecified is the safe default here, unlike FieldType's.** A type this
-// host does not know had to be reported, because the branch meaning "string"
-// is the default one and a plugin's secret would quietly become a string flag.
-// A *role* this host does not know means only that the host will not fill that
-// input from a tunnel — the input keeps its declared default and the call goes
-// where it would have gone with no tunnel at all. Failing to fill is visible
-// (the call reaches the plugin's default rather than the cluster) and failing
-// closed here would mean refusing to load a plugin over one input the host
-// merely cannot point at a forward.
+// EndpointNone, which is not an answer to run a capability on: a role says that
+// the input is a part of the address the call goes to, and a host that does not
+// see that cannot tell a call somebody aimed from one they did not
+// (plugin.Capability.NamesEndpoint), which is what decides the credential that
+// goes with it. CapabilityFromProto reports it (unreadable).
 func EndpointRoleFromProto(r rtav1.EndpointRole) plugin.EndpointRole {
 	for _, m := range endpointRoles {
 		if m.pb == r {
@@ -426,12 +426,78 @@ func ExampleFromProto(e *rtav1.Example) plugin.Example {
 	return plugin.Example{Title: e.GetTitle(), Inputs: inputs}
 }
 
-// CapabilityToProto encodes one capability declaration.
+// restrictions are the fields of a declaration a host must not pass over: each
+// narrows who may call the capability, what a caller may hand it, or what a host
+// runs unasked, so a host that dropped one would let through a call the
+// declaration says cannot be made. An input's are written after "inputs.".
+//
+// **One list, read on both sides.** The SDK names those a declaration sets
+// (restrictionsOf), and a host refuses to run a capability naming one that is not
+// here, which is how it learns of a restriction added after it was built: the
+// field itself arrives as bytes under a number it has no name for, exactly as a
+// new drawing hint does. Every other field is in the test beside this file, with
+// what a host without it does instead, and a field in neither fails there.
+var restrictions = []string{
+	"needs_grant", "human_only", "scope", "scope_also", "reveals",
+	// Kept off a server other machines reach, and off a dashboard that runs what
+	// it shows with nobody asking.
+	"host_specific", "no_preview",
+	// Never taken from a remote caller, checked before the handler sees it, or
+	// fenced by the profile that fences another input.
+	"inputs.local", "inputs.required", "inputs.options", "inputs.min", "inputs.max", "inputs.widens",
+	// The address a call goes to, which decides whether the credential
+	// configured for another one goes with it.
+	"inputs.endpoint",
+	// A listing that reads the service, and a value read from a pipe only the
+	// host's own process has.
+	"inputs.live", "inputs.piped",
+}
+
+// restrictionsOf is the restrictions c makes, by name, in the order of the list.
+func restrictionsOf(c *rtav1.Capability) []string {
+	var out []string
+	for _, name := range restrictions {
+		if sets(c.ProtoReflect(), name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// sets reports whether m has the field at path, or whether any message of the
+// list it opens with has the rest of it.
+func sets(m protoreflect.Message, path string) bool {
+	name, rest, nested := strings.Cut(path, ".")
+	field := m.Descriptor().Fields().ByName(protoreflect.Name(name))
+	if field == nil || !m.Has(field) {
+		return false
+	}
+	if !nested {
+		return true
+	}
+	items := m.Get(field).List()
+	for i := range items.Len() {
+		if sets(items.Get(i).Message(), rest) {
+			return true
+		}
+	}
+	return false
+}
+
+// CapabilityToProto encodes one capability declaration, naming the restrictions
+// it makes (restrictions).
 //
 // Run, Prefill and Suggest do not cross — they are what the service's methods
 // are for. What crosses is whether the optional two exist, so a host knows
 // whether calling them would mean anything.
 func CapabilityToProto(c plugin.Capability) *rtav1.Capability {
+	pb := declared(c)
+	pb.Requires = restrictionsOf(pb)
+	return pb
+}
+
+// declared is c field by field, before what it requires is read off it.
+func declared(c plugin.Capability) *rtav1.Capability {
 	return &rtav1.Capability{
 		Id:           c.ID,
 		Summary:      c.Summary,
@@ -474,22 +540,34 @@ func CapabilityToProto(c plugin.Capability) *rtav1.Capability {
 // Returning something already runnable would mean this package holding a gRPC
 // client, which is the wrong thing for a package a plugin author also links.
 //
-// unknown lists what this host could not interpret, by field name, with the
-// capability's own safety under the empty string. It is not an error here
-// because deciding what to do about it is a policy question — refuse the
-// capability, refuse the whole plugin, warn — and policy belongs to the host.
-// It is not silence either, which is the option that ends with a secret in a
-// string flag.
+// unknown lists what c declares and this host does not know, each as a sentence
+// names it after "it declares": a restriction, a safety class, the type of one
+// input or a value of one of its restrictions (unreadable). Every one is a thing
+// added to the contract after this host was built, and a capability with any must
+// not run here. It is not an error because what becomes of the plugin's other
+// capabilities is the host's to decide. It is not silence either, which is the
+// option that ends with a secret in a string flag.
+//
+// A class or a type that was not given at all is not one of them. No newer rta
+// reads that either, so it is left empty for Validate to refuse.
 func CapabilityFromProto(c *rtav1.Capability) (plugin.Capability, []string) {
 	var unknown []string
+	for _, name := range c.GetRequires() {
+		if !slices.Contains(restrictions, name) {
+			unknown = append(unknown, "the restriction "+printable(name))
+		}
+	}
 	safety, ok := SafetyFromProto(c.GetSafety())
-	if !ok {
-		unknown = append(unknown, "")
+	if !ok && c.GetSafety() != rtav1.Safety_SAFETY_UNSPECIFIED {
+		unknown = append(unknown, "a safety class")
 	}
 	inputs := mapSlice(c.GetInputs(), func(f *rtav1.Field) plugin.Field {
 		field, ok := FieldFromProto(f)
-		if !ok {
-			unknown = append(unknown, f.GetName())
+		if !ok && f.GetType() != rtav1.FieldType_FIELD_TYPE_UNSPECIFIED {
+			unknown = append(unknown, "a type for its input "+printable(f.GetName()))
+		}
+		for _, what := range unreadable(f, field) {
+			unknown = append(unknown, what+" for its input "+printable(f.GetName()))
 		}
 		return field
 	})
@@ -522,6 +600,29 @@ func CapabilityFromProto(c *rtav1.Capability) (plugin.Capability, []string) {
 		Refresh:      time.Duration(c.GetRefreshSeconds()) * time.Second,
 	}, unknown
 }
+
+// unreadable is the restrictions f makes in a value this host cannot read, as
+// read decoded them: a bound of a kind of value added since, a part of the
+// address added since. Each decodes to the restriction not being there. The host
+// knows it by name, so requires stops nothing, and without this the call the
+// bound forbids is let through by a host that was told of the bound.
+func unreadable(f *rtav1.Field, read plugin.Field) []string {
+	var out []string
+	if f.GetMin() != nil && read.Min == nil {
+		out = append(out, "a min")
+	}
+	if f.GetMax() != nil && read.Max == nil {
+		out = append(out, "a max")
+	}
+	if f.GetEndpoint() != rtav1.EndpointRole_ENDPOINT_ROLE_UNSPECIFIED && read.Endpoint == plugin.EndpointNone {
+		out = append(out, "an endpoint")
+	}
+	return out
+}
+
+// printable is a name out of a declaration no rule here has checked, quoted and
+// kept to the length of a name: it goes into a sentence on a terminal.
+func printable(name string) string { return fmt.Sprintf("%q", format.Clip(name, 48)) }
 
 // PluginToProto encodes a whole declaration.
 func PluginToProto(p plugin.Plugin) *rtav1.Plugin {
