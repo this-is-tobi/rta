@@ -81,6 +81,10 @@ type tile struct {
 	// height is the height of the tile's box in lines, resolved the same way; 0
 	// leaves it to what the tile has to say.
 	height int
+	// box is the lines the tile's box has been given for what it says, which it does not
+	// go under while the screen stays as it is, but for the ones it was lent (keepBoxes);
+	// 0 for a tile whose next answer sets them, up or down.
+	box int
 	// refresh is the pace the tile's own entry states, 0 when it states none.
 	refresh time.Duration
 	// every is the pace the tile runs at once everything that can state one has:

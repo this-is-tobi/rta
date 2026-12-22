@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"iter"
+	"maps"
 	"slices"
 	"strings"
 
@@ -171,7 +172,7 @@ func (m Model) rowSpans(cells []int, ending bool) []int {
 
 // boxHeight is how many lines p is, what it has to say with its borders from tileMinHeight
 // to heightCap, and how many it has something for, up to most: the ones it would be lent
-// (lend).
+// (lend). Neither goes under what the box has been given before (keepBoxes).
 //
 // A height that is stated is not held to that cap, which is a guess, and a person who
 // wrote `height: 20` has said how much room the tile gets: it is held to the screen, so
@@ -186,9 +187,9 @@ func (m Model) boxHeight(p place, most int) (h, want int) {
 		h = min(t.height, max(m.restingRoom(), tileMinHeight))
 		return h, h
 	}
-	want = tileWaitHeight
+	want = cmp.Or(t.box, tileWaitHeight)
 	if t.answered() {
-		want = min(wholeHeight(m.asReturned(p.stop.tile), p.w), most)
+		want = max(t.box, min(wholeHeight(m.asReturned(p.stop.tile), p.w), most))
 	}
 	return min(want, m.heightCap()), want
 }
@@ -202,6 +203,79 @@ func (m Model) mostLines(places []place) int {
 		return m.heightCap()
 	}
 	return tileMostHeight
+}
+
+// keepBoxes writes down how tall the box of each tile that keep names is, and it is no
+// shorter from then on: a list that has a line more at one refresh and a line less at the
+// next moved everything under it up and down for as long as the screen was open, under
+// the eyes of whoever was reading there. A line that comes and goes now moves it once.
+// What it costs is that a list which empties leaves its lines blank, until something
+// lets the heights go (settleBoxes).
+//
+// The lines past heightCap are written down too, and are still a loan: a tile that comes
+// to need some for itself has them back, or one that failed as the dashboard opened would
+// push the end of it off the screen the moment it recovered.
+func (m *Model) keepBoxes(keep func(i int) bool) {
+	for _, p := range m.places() {
+		if i := p.stop.tile; p.stop.header == "" && keep(i) {
+			m.tiles[i].box = p.h
+		}
+	}
+}
+
+// settleAnswer is the layout after tile idx has answered: its box, that of any tile the
+// answer let grow (lend), and the window, which nobody pressed a key to move and
+// which goes with what is being read.
+func (m *Model) settleAnswer(idx int, reading grip) {
+	defer m.holdLayout()()
+	m.keepBoxes(func(i int) bool { return i == idx || m.tiles[i].box > 0 })
+	m.letGo(reading)
+}
+
+// settleBoxes lets go of the heights the boxes have kept, once the screen has changed for
+// a reason that is not an answer (sameBoxes), when what is on it moves anyway and a
+// blank line that an old answer left is only a blank line.
+//
+// **They are kept again at once, from what each tile holds**, or the next refresh would
+// close the screen up a line at a time under a person who has only made the terminal
+// wider. What a tile holds is not always current, though, and then it is the answer it
+// is waiting for that sets its box, up or down as its first one did: that of a tile
+// being run as the dashboard opens, and of every tile that follows the environment once
+// that is another one.
+func (m *Model) settleBoxes(was Model) {
+	if m.sameBoxes(was) {
+		return
+	}
+	reading := m.hold()
+	defer m.holdLayout()()
+	for i := range m.tiles {
+		m.tiles[i].box = 0
+	}
+	moved := m.boundStamp != was.boundStamp
+	m.keepBoxes(func(i int) bool {
+		t := m.tiles[i]
+		return t.answered() && !t.inFlight && (t.profile != "" || !moved)
+	})
+	m.letGo(reading)
+}
+
+// sameBoxes says the boxes are still those of was, the model as it was before a message:
+// on a dashboard that was on the screen already, of the same size, with the same
+// sections folded and the same tiles in the same order.
+//
+// Asked after every message and not in each of the ways one of those changes, since a
+// way that forgot would keep the lines of another screen. The tiles are the same when
+// they are the same slice: everything that moves, adds or drops one makes another or a
+// shorter one, and so does drawing a view or an environment (rebuildTiles). The size is
+// the terminal's, so the line for a call that waits is not another size.
+func (m Model) sameBoxes(was Model) bool {
+	if m.mode != modeDashboard {
+		return true
+	}
+	return was.mode == modeDashboard &&
+		m.width == was.width && m.height+m.banner == was.height+was.banner &&
+		len(m.tiles) == len(was.tiles) && (len(m.tiles) == 0 || &m.tiles[0] == &was.tiles[0]) &&
+		maps.Equal(m.folds, was.folds)
 }
 
 // wholeHeight is how many lines t takes to say all it has to at width, its borders with

@@ -178,17 +178,21 @@ func TestAnAnswerAboveDoesNotMoveWhatIsBeingRead(t *testing.T) {
 	for i := range 8 {
 		tiles = append(tiles, config.Tile{ID: "short.info", Profile: fmt.Sprintf("p%d", i)})
 	}
-	base := sizedModel(t, New(heightRegistry(t), config.Dashboard{Tiles: tiles}, nil), 60, 30)
 	answer := func(m Model, i, lines int) Model { return answeredBy(t, m, i, linesOf(lines)) }
-	for i := range tiles {
-		base = answer(base, i+1, 4)
+	// A dashboard each time, since the lines a box has been given stay with its tile.
+	base := func() Model {
+		m := sizedModel(t, New(heightRegistry(t), config.Dashboard{Tiles: tiles}, nil), 60, 30)
+		for i := range tiles {
+			m = answer(m, i+1, 4)
+		}
+		return m
 	}
 	line := func(m Model, s stop) int {
 		p, _ := m.placeOf(s)
 		return p.y - m.windowTop()
 	}
 
-	m := base
+	m := base()
 	m.selected = 5
 	m.clampScroll()
 	reading := stop{tile: 5}
@@ -205,7 +209,7 @@ func TestAnAnswerAboveDoesNotMoveWhatIsBeingRead(t *testing.T) {
 	}
 
 	// On the search bar, what is read is what the window starts with.
-	m = onSearchLine(base)
+	m = onSearchLine(base())
 	m.scroll = 4
 	top := inWindow(m)[1].stop
 	before = line(m, top)
@@ -215,7 +219,7 @@ func TestAnAnswerAboveDoesNotMoveWhatIsBeingRead(t *testing.T) {
 
 	// A window the wheel left on part of the selected tile is not pulled back to all of
 	// it by a tile that merely answers.
-	m = answer(base, 1, 7)
+	m = answer(base(), 1, 7)
 	m.selected = 1
 	m.clampScroll()
 	m = wheeled(t, m, tea.MouseWheelDown)
@@ -227,13 +231,13 @@ func TestAnAnswerAboveDoesNotMoveWhatIsBeingRead(t *testing.T) {
 	}
 
 	// At the top it stays at the top, and a selected tile that was whole is whole.
-	m = base
+	m = base()
 	m.selected = 2
 	m.clampScroll()
 	if m = answer(m, 1, 7); m.windowTop() != 0 || !selectionIsWhole(m) {
 		t.Errorf("the first tile grew, and the window at the top: %s", canvasOf(m))
 	}
-	m = base
+	m = base()
 	m.selected = 4
 	m.clampScroll()
 	m.scroll = 0

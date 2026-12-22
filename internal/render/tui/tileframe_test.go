@@ -147,14 +147,15 @@ func onATile(tb testing.TB, m Model) tea.MouseClickMsg {
 	return click
 }
 
-// A tile that answers again with a shorter list is a shorter tile on the next
-// paint: nothing of the paint before is kept.
+// A tile that answers again with a longer list is a taller tile on the next paint:
+// nothing of the layout before is kept, only the lines each box has been given.
 func TestABoxFollowsItsTileFromOnePaintToTheNext(t *testing.T) {
 	m := largeDashboard(t)
-	before := placed(t, m, 1).h
-	next, _ := m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: view.KeyValue{Pairs: []view.Pair{{Key: "pods", Value: "0"}}}})
-	if after := placed(t, next.(Model), 1).h; after >= before {
-		t.Errorf("the first tile is %d lines before and %d after its list emptied", before, after)
+	_ = m.View()
+	before := placed(t, m, 2).h
+	next, _ := m.Update(tileMsg{key: m.tiles[2].key(), idx: 2, v: podList(500)})
+	if after := placed(t, next.(Model), 2).h; after <= before {
+		t.Errorf("the second tile is %d lines before and %d after its list filled", before, after)
 	}
 }
 
