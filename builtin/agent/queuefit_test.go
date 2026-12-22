@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,43 @@ func TestTheQueueKeepsWhatAnAnswerNeedsAtEightyColumns(t *testing.T) {
 	for _, want := range []string{r.ID, "remove note", "app/db-password", "Expires In"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the queue does not say %q:\n%s", want, out)
+		}
+	}
+}
+
+var minutesLeft = regexp.MustCompile(`(?m) +\d+m(\d+s)? *$`)
+
+// How long a question has left is short, and what the call would do is a sentence
+// that reads as well cut: from a hundred columns up the sentence gives the time its
+// room, however long it or the record is, and not the other way round.
+func TestTheQueueSaysHowLongIsLeftFromAHundredColumnsUp(t *testing.T) {
+	isolate(t)
+	parkFrom(t, "note.rm", "destructive", "3", "would remove note 3: postgres 17 upgrade runbook lives in the wiki, and what is linked to it stays where it is")
+	parkFrom(t, "http.post", "write", "https://ci.example.invalid/platform/orbit-api/-/settings/repository/protected-branches-and-tags", "")
+	reqs, err := consent.Pending()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, h := range map[string]struct {
+		o    cli.Options
+		sf   plugin.Surface
+		left bool
+	}{
+		"a terminal of 120":            {cli.Options{Width: 120}, plugin.SurfaceCLI, true},
+		"a terminal of 100":            {cli.Options{Width: 100}, plugin.SurfaceCLI, true},
+		"a terminal of 80":             {cli.Options{Width: 80}, plugin.SurfaceCLI, false},
+		"the TUI in a terminal of 100": {cli.Options{Width: 96, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI, true},
+		"the TUI in a terminal of 80":  {cli.Options{Width: 76, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI, false},
+	} {
+		head, out := drawnQueue(t, pendingTable(h.sf, reqs, nil, true), h.o)
+		if got := strings.HasSuffix(head, "WOULD DO EXPIRES IN"); got != h.left {
+			t.Errorf("in %s the queue is headed %q, want the time left on it: %v\n%s", name, head, h.left, out)
+		}
+		if !strings.Contains(out, " remove") {
+			t.Errorf("in %s the queue does not say what the call would do:\n%s", name, out)
+		}
+		if left := len(minutesLeft.FindAllString(out, -1)); h.left && left != 2 {
+			t.Errorf("in %s the queue says how long is left on %d rows of 2:\n%s", name, left, out)
 		}
 	}
 }

@@ -192,7 +192,7 @@ The commands you type every day — `grant allow`, `lock add`, `agent log`, `kv 
 
 ## `--wide`
 
-Draws every table at its natural width, whatever the terminal is: every column, the empty ones included, and every value whole on its row's line. Without it a table is fitted to the terminal: a row is one line and a value too long for its column is cut by its shape, the columns a plugin marked as optional go first, the least wanted first, and a terminal too narrow for the rest draws each row as a block of its own. The line under the table names what was left out:
+Draws every table at its natural width, whatever the terminal is: every column, the empty ones included, and every value whole on its row's line. Without it a table is fitted to the terminal: a row is one line and a value too long for its column is cut by its shape, the columns a plugin marked as optional go first, the least wanted first (in a terminal of a hundred columns or more a short figure that would go last, such as how long is left, stays and long sentences are cut for it), and a terminal too narrow for the rest draws each row as a block of its own. The line under the table names what was left out:
 
 ```
 3 columns hidden to fit: Image, Config, Profile (empty) — --wide shows all

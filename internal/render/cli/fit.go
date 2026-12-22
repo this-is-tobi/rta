@@ -159,6 +159,11 @@ const (
 	// minID is the least an id is cut to: both its ends and the ellipsis
 	// between them (ShapeMiddle), which is what tells one id from the next.
 	minID = 12
+	// wideLine is the line from which a short figure is kept beside text that is cut
+	// for it: a terminal of a hundred columns, less what a pane takes of it for its
+	// frame. On a narrower one the ten cells and the gap are most of what a sentence
+	// has.
+	wideLine = 96
 	// leastSaved is the fewest cells a cut is made to save. A cut of one or two
 	// spends the ellipsis and the cells it stands for on room no other column
 	// notices, and draws a value that is not the one in the row: an eleven-cell
@@ -227,7 +232,11 @@ const (
 //     and the title half the line: an optional column never squeezes a required
 //     one, a digest or a UUID aside (idNeed). The first that does not fit stops
 //     the admission, so what is shown is always the front of one ranking, and a
-//     wider terminal never shows fewer.
+//     wider terminal never shows fewer. On a wide line (wideLine) the first of
+//     them is kept where it is a short figure, one no wider than text is ever cut
+//     to (minCut), and the sentences and the values that wrap have the room for it
+//     (besideFigure): a sentence cut a word shorter still says what it is about,
+//     and how long is left says nothing once it is off.
 //   - What is left over goes first to a column of names or ids whose values a
 //     cut would make alike, until they are told apart. Then to an id somebody
 //     types, to the title up to half the line, to a status's reason, to any
@@ -452,6 +461,13 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 		admitted[i] = true
 		kept = append(kept, i)
 	}
+	if len(admitted) == 0 && len(optional) > 0 && !short && st.width >= wideLine {
+		figure := optional[len(optional)-1]
+		if held := besideFigure(t, required, figure, floor, need, natural, title, plan.Lead, st); held != nil {
+			admitted[figure], floor = true, held
+			kept = append(kept, figure)
+		}
+	}
 	// In the order the table declares them, which is the order a grid draws
 	// them in: a column given up and let back in comes back to its place,
 	// not to the end of the line.
@@ -603,6 +619,43 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 // name, and an id.
 func names(c view.Column, title bool) bool {
 	return title || c.Kind == view.KindName || c.Role == view.RoleID
+}
+
+// besideFigure is the least each column is drawn at with the short figure of column i
+// kept beside the required ones on a wide line, or nil where i is no such figure or
+// there is no room for it. What it takes is taken from the columns that still say what
+// they say with less (givesWords); every other one is held at the width it would have
+// had without the figure, whole or cut.
+func besideFigure(t view.Table, required []int, i int, floor, need, natural []int, title, lead int, st styles) []int {
+	if !fixedWidth(t.Columns[i].Kind) || floor[i] > minCut {
+		return nil
+	}
+	without := allocate(t, required, nil, floor, need, natural, title, st.width-spanOf(required, floor, lead), st)
+	held := slices.Clone(floor)
+	for _, c := range required {
+		if !givesWords(t, c, floor[c], c == title, st) {
+			held[c] = without[c]
+		}
+	}
+	if spanOf(required, held, lead)+columnGap+held[i] > st.width {
+		return nil
+	}
+	return held
+}
+
+// givesWords reports whether column i of t, drawn at its floor, still says what its
+// values say. A sentence does, being read from its first word, and so does a value
+// that wraps in its cell. A path, a URL or an id that has to be cut does not, declared
+// as a name or not: which environment a key is in is as often in the middle of it. Nor
+// does what a row is told by, a figure or a grade.
+func givesWords(t view.Table, i, floor int, title bool, st styles) bool {
+	c := t.Columns[i]
+	if names(c, title) || fixedWidth(c.Kind) || c.Kind == view.KindStatus || c.Kind == view.KindUsage {
+		return false
+	}
+	return st.wraps(c) || !slices.ContainsFunc(t.Rows, func(row []string) bool {
+		return i < len(row) && textWidth(row[i]) > floor && ShapeOf(c, row[i]) != ShapeEnd
+	})
 }
 
 // apartAt is the width from from to to at which no two different values of
