@@ -11,7 +11,8 @@ import (
 // the colour a person sees cannot disagree. A status with no word is graded
 // as nothing.
 func TestAStatusIsValuedByTheWordItIsGradedBy(t *testing.T) {
-	for _, s := range []string{"Init:CrashLoopBackOff", "Init:Error", "Init:OOMKilled", "Init:0/1", "CrashLoopBackOff", "ok — 3 pods", "WARN soon · Oct 31"} {
+	for _, s := range []string{"Init:CrashLoopBackOff", "Init:Error", "Init:OOMKilled", "Init:0/1", "CrashLoopBackOff", "ok — 3 pods", "WARN soon · Oct 31",
+		"failed\n3/3 pods", "warn\r\nvalues.yaml"} {
 		tbl := view.Table{Columns: []view.Column{{Name: "Status", Kind: view.KindStatus}}, Rows: [][]string{{s}}}
 		word := tbl.Value(0, 0)
 		if word == "" {

@@ -199,8 +199,9 @@ func CouldNotRead(why string) string {
 // in, which is the shape the renderer reads its grade from
 // (theme.ClassifyStatus).
 //
-// The word ends where the renderer ends it, at a space or at the punctuation
-// a status line puts after its word, and the whole of it has to be a word.
+// The word ends where the renderer ends it, at a space, at a line break or at
+// the punctuation a status line puts after its word, and the whole of it has to
+// be a word.
 // Cut at the first character that is not a letter, n/a would be valued "n"
 // and upstream.example.com "upstream": a value made of a fragment, where the
 // renderer reads a name and grades nothing.
@@ -215,7 +216,7 @@ func leadingWord(text string) string {
 		text = text[len("init:"):]
 	}
 	word := text
-	if i := strings.IndexAny(text, " \t,;:()—·"); i >= 0 {
+	if i := strings.IndexAny(text, " \t\r\n,;:()—·"); i >= 0 {
 		word = text[:i]
 	}
 	if word = strings.ToLower(word); !statusWord.MatchString(word) {
