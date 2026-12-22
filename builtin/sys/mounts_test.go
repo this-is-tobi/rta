@@ -722,3 +722,28 @@ func TestTheTileOfAHostWithASilentMountSaysSoInAFewWords(t *testing.T) {
 		t.Errorf("a full disk beside it reads %q and %q", kv.Pairs[0].Value, kv.Pairs[1].Value)
 	}
 }
+
+// An autofs mount point is a place where something is mounted when it is first
+// asked for, and asking its size is asking: on Linux a listing of every
+// filesystem would mount each of them, and wait for each server.
+func TestListingEveryDiskDoesNotMountWhatIsMountedOnUse(t *testing.T) {
+	readingDisks(t, func() ([]disk.PartitionStat, map[string]*disk.UsageStat) {
+		parts, readings := aServerWithANAS()
+		return append(parts, disk.PartitionStat{Device: "systemd-1", Mountpoint: "/mnt/films", Fstype: "autofs"}), readings
+	})
+	read := usage
+	var asked []string
+	usage = func(ctx context.Context, mount string) (*disk.UsageStat, error) {
+		if mount == "/mnt/films" {
+			asked = append(asked, mount)
+		}
+		return read(ctx, mount)
+	}
+	tbl := diskTable(t, map[string]any{"all": true})(context.Background())
+	if len(asked) != 0 {
+		t.Errorf("asked %v for its size, which mounts it", asked)
+	}
+	if len(tbl.Warnings) != 0 {
+		t.Errorf("warnings %+v, want none for a mount point nothing is mounted on", tbl.Warnings)
+	}
+}

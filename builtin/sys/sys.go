@@ -519,6 +519,7 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 		if err != nil {
 			return nil, view.Errorf("sys.disk.partitions", "listing partitions: %v", err)
 		}
+		parts = slices.DeleteFunc(parts, mountedOnUse)
 	} else if parts, err = realPartitions(ctx); err != nil {
 		return nil, err
 	}
