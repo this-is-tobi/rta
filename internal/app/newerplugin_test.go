@@ -196,6 +196,77 @@ func TestWhatIsRefusedIsListedWhereverThePluginIs(t *testing.T) {
 	}
 }
 
+// The plugin is who says how many of its capabilities are refused, and one new
+// restriction on each of them is all of them. A page about more than that names a few
+// and counts the rest, with the command that names every one.
+func TestAPageNamesAFewOfWhatAPluginHasRefusedAndCountsTheRest(t *testing.T) {
+	_, c := partly(t)
+	c.Refused = nil
+	for i := range 40 {
+		c.Refused = append(c.Refused, registry.Refused{Capability: plugin.Capability{
+			ID: fmt.Sprintf("demo.thing.n%02d", i), Summary: "one of them"}, Unknown: []string{`the restriction "two_person"`}})
+	}
+	reg := registry.New()
+	if err := reg.RegisterFrom(c.Declared, c.Origin(), c.Refused...); err != nil {
+		t.Fatal(err)
+	}
+	prev := loadedPlugins
+	t.Cleanup(func() { SetLoadedPlugins(prev) })
+	SetLoadedPlugins([]*pluginhost.Client{c})
+	var row string
+	doctorLoadedPlugins(func(_, _, detail string) { row += detail })
+
+	list, _, err := run(t, reg, "plugin", "list", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := plugindist.Report{Name: "demo", Version: "2.0.0", Index: "lab", URL: "file:///x",
+		Digest: c.Identity.Digest, Path: "/store/demo", Declared: c.Declared, Refused: c.Refused}
+	up := plugindist.Upgraded{Report: rep, FromVersion: "1.0.0", FromDigest: strings.Repeat("a", 64)}
+	sweep, verr := upgradeAllView([]plugindist.UpgradeOutcome{{Upgraded: up}}, nil, false)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	for page, said := range map[string]string{
+		"doctor":                   row,
+		"plugin list":              list,
+		"the sweep":                fmt.Sprint(view.WarningsOf(sweep)),
+		"the receipt of install":   pairText(installView(rep, false).(view.KeyValue).Pairs),
+		"the receipt of upgrade":   pairText(upgradeAnswer(up, false).Pairs),
+		"the preview of an update": pairText(upgradeAnswer(up, true).Pairs),
+	} {
+		if n := strings.Count(said, "demo.thing.n"); n != 3 || !strings.Contains(said, "37 more") || !strings.Contains(said, "rta explain demo") {
+			t.Errorf("%s names %d of them:\n%s", page, n, said)
+		}
+	}
+
+	// And that command does.
+	if out, _, err := run(t, reg, "explain", "demo", "-o", "json"); err != nil || strings.Count(out, "demo.thing.n") < 40 {
+		t.Errorf("explain demo names %d of them (%v)", strings.Count(out, "demo.thing.n"), err)
+	}
+}
+
+// What a build widens is the plugin's to say as well, one line for each capability,
+// and a sweep prints it for every plugin it holds.
+func TestASweepNamesAFewOfTheChangesItHoldsAPluginFor(t *testing.T) {
+	outcome := func(n int) plugindist.UpgradeOutcome {
+		o := plugindist.UpgradeOutcome{Upgraded: plugindist.Upgraded{Report: plugindist.Report{Name: "demo", Version: "2.0.0"}, FromVersion: "1.0.0"}}
+		for i := range n {
+			o.Widenings = append(o.Widenings, fmt.Sprintf("+ demo.thing.n%02d  destructive", i))
+		}
+		return o
+	}
+	for n, more := range map[int]string{1: "", 8: "", 9: "1 more change", 40: "32 more changes"} {
+		v, _ := upgradeAllView([]plugindist.UpgradeOutcome{outcome(n)}, nil, false)
+		warnings := view.WarningsOf(v)
+		if len(warnings) != 1 || strings.Count(warnings[0].Message, "demo.thing.n") != min(n, 8) ||
+			strings.Contains(warnings[0].Message, "more") != (more != "") || !strings.Contains(warnings[0].Message, more) ||
+			!strings.Contains(warnings[0].Hint, "--dry-run` shows the whole declaration diff") {
+			t.Errorf("held for %d changes, the sweep says %+v", n, warnings)
+		}
+	}
+}
+
 // partlyConfigured is a registry holding demo with settings: demo.show, which
 // reads `host`, runs, and demo.wipe is refused. It reads `host`, `window`, `addr`,
 // which a forward fills, and `keep`, whose type was added since, and takes a

@@ -134,7 +134,9 @@ func pluginsView(reg *registry.Registry) view.View {
 		t.Add(row...)
 	}
 	t.Total = len(t.Rows)
-	t.Warnings = refusedWarnings(reg.Refused())
+	for _, p := range reg.Plugins() {
+		t.Warnings = append(t.Warnings, fewRefusedWarnings(p.Name, reg.RefusedBy(p.Name))...)
+	}
 	return t
 }
 

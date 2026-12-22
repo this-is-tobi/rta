@@ -106,7 +106,7 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 				o.FromVersion + " → " + o.Version,
 				registry.ShortDigest(o.FromDigest) + " (kept)", held})
 			warnings = append(warnings, *view.Errorf("plugin.upgrade.authority",
-				"%s was not upgraded: %s", o.Name, strings.Join(o.Widenings, "; ")).
+				"%s was not upgraded: %s", o.Name, fewWidenings(o.Widenings)).
 				WithHint("`rta plugin upgrade " + o.Name + " --dry-run` shows the whole declaration " +
 					"diff; the same command without it upgrades once you have read the change"))
 		case o.UpToDate:
@@ -119,7 +119,7 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 			// What the build it moved to declares and this rta will not run, which
 			// the receipt of `upgrade <name>` says: a capability somebody used
 			// yesterday may be one of them, and the row reads as done.
-			warnings = append(warnings, refusedWarnings(o.Refused)...)
+			warnings = append(warnings, fewRefusedWarnings(o.Name, o.Refused)...)
 		}
 	}
 
@@ -157,6 +157,18 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 			format.Count(len(failedNames), "plugin", "plugins"), strings.Join(failedNames, ", ")))
 	}
 	return v, view.Errorf("plugin.upgrade.incomplete", "%s", strings.Join(parts, ", ")).WithHint(hint)
+}
+
+// fewWidenings is the changes a sweep holds one plugin back for, the first few and
+// then how many more. The plugin is who says how many there are, and the page is about
+// every plugin; the hint beside it has the command that shows them all.
+func fewWidenings(widenings []string) string {
+	const most = 8
+	if len(widenings) <= most {
+		return strings.Join(widenings, "; ")
+	}
+	return strings.Join(widenings[:most], "; ") + "; and " +
+		format.Count(len(widenings)-most, "more change", "more changes")
 }
 
 // sweepLeftBehind is leftBehind for every plugin the sweep moved, each line
