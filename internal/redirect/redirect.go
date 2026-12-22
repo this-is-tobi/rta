@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"slices"
 	"strings"
@@ -76,8 +77,11 @@ func Cause(asked string, err error) error {
 		return err
 	}
 	cause := failed.Err
-	if Unread(err) {
+	switch {
+	case Unread(err):
 		cause = errUnread
+	case Garbled(err):
+		cause = errGarbled
 	}
 	var refused refusal
 	if at := elsewhere(asked, failed.URL); at != "" && !errors.As(cause, &refused) {
@@ -96,7 +100,10 @@ func elsewhere(asked, last string) string {
 	return origin(to)
 }
 
-var errUnread = errors.New("the answer is a redirect to an address that does not parse")
+var (
+	errUnread  = errors.New("the answer is a redirect to an address that does not parse")
+	errGarbled = errors.New("the answer holds a header that does not parse")
+)
 
 // Unread reports whether err is net/http's for a redirect to an address it
 // could not parse, which no CheckRedirect is asked about. It has no type, and
@@ -106,6 +113,15 @@ func Unread(err error) bool {
 	var failed *url.Error
 	return errors.As(err, &failed) && failed.Err != nil &&
 		strings.HasPrefix(failed.Err.Error(), "failed to parse Location header ")
+}
+
+// Garbled reports whether err is net/http's for an answer with a header that
+// does not parse, which it quotes whole: a Location with a control character in
+// it is one, refused before it is read as an address (Unread), and a cookie is
+// another.
+func Garbled(err error) bool {
+	var said textproto.ProtocolError
+	return errors.As(err, &said) && strings.HasPrefix(string(said), "malformed MIME header")
 }
 
 // origin is a URL as a refusal names it: scheme and host, never the path or

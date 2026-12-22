@@ -110,6 +110,7 @@ func TestARequestThatStoppedAtTheProxyIsNotTheHostsToAnswerFor(t *testing.T) {
 func TestAnAnswerThatDoesNotParseIsNotRepeated(t *testing.T) {
 	for answer, says := range map[string]string{
 		"302 Found\r\nLocation: https://ops:SECRET@login.example:port/": "the answer is a redirect to an address that does not parse",
+		"200 OK\r\nSet-Cookie: session=SECRET\x01":                      "the answer holds a header that does not parse",
 	} {
 		srv := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
 			conn, _, err := stdhttp.NewResponseController(w).Hijack()

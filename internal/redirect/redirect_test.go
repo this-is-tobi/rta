@@ -102,15 +102,25 @@ func TestTheCauseOfAFailureNamesTheHostItWasSentToAndNoMore(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		case "/unread":
 			to = "http://blobs.example:SECRET/"
+		case "/garbled":
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = io.WriteString(conn, "HTTP/1.1 302 Found\r\nLocation: "+to+"\x01\r\n\r\n")
+			_ = conn.Close()
+			return
 		}
 		w.Header().Set("Location", to)
 		w.WriteHeader(http.StatusFound)
 	}))
 	t.Cleanup(srv.Close)
 	for path, says := range map[string]string{
-		"/gone":   "redirected to " + gone.URL + ": dial tcp",
-		"/within": "EOF",
-		"/unread": "the answer is a redirect to an address that does not parse",
+		"/gone":    "redirected to " + gone.URL + ": dial tcp",
+		"/within":  "EOF",
+		"/unread":  "the answer is a redirect to an address that does not parse",
+		"/garbled": "the answer holds a header that does not parse",
 	} {
 		resp, err := Client().Get(srv.URL + path)
 		if err == nil {
