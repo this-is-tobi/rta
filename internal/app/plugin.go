@@ -964,6 +964,9 @@ func newPluginNewCommand(version string, opts *globalOpts) *cobra.Command {
 			if s.Module == "" {
 				s.Module = s.Binary
 			}
+			if verr := checkModule(s.Module); verr != nil {
+				return verr
+			}
 			if dir == "" {
 				dir = s.Binary
 			}

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -288,6 +289,123 @@ func TestPluginNamesAreCheckedAgainstWhatTheyBecome(t *testing.T) {
 	} {
 		if verr := checkName(bad); verr == nil {
 			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+// A checkout under a directory with a space in its name is an ordinary one, and
+// go.mod reads a bare path up to that space: the scaffold's did not parse, and no
+// build of it could.
+func TestAScaffoldsGoModParsesWhateverTheCheckoutIsCalled(t *testing.T) {
+	for _, checkout := range []string{"/src/my rta", "/src/rta (old)", `/src/r"t"a`, "/src/rta's", "/src/a,b", "/src/rta//x", "/src/plain"} {
+		dir := t.TempDir()
+		s := scaffold{Name: "x", Binary: "rta-plugin-x", Module: "rta-plugin-x", RtaMod: rtaModule, RtaPath: checkout}
+		if _, err := s.write(dir, false); err != nil {
+			t.Fatal(err)
+		}
+		edit := exec.Command("go", "mod", "edit", "-json")
+		edit.Dir = dir
+		out, err := edit.CombinedOutput()
+		if err != nil {
+			t.Errorf("%s: go.mod does not parse: %s", checkout, out)
+			continue
+		}
+		var mod struct {
+			Replace []struct{ New struct{ Path string } }
+		}
+		if err := json.Unmarshal(out, &mod); err != nil {
+			t.Fatal(err)
+		}
+		if len(mod.Replace) != 1 || mod.Replace[0].New.Path != checkout {
+			t.Errorf("%s: go.mod builds against %+v", checkout, mod.Replace)
+		}
+	}
+}
+
+// modulePaths says of a path whether the go command takes it as the module of a
+// plugin, which is a main package at the module's root.
+var modulePaths = map[string]bool{
+	"rta-plugin-probe": true, "github.com/you/rta-plugin-probe": true, "EXAMPLE.com/X": true, "127.0.0.1/x": true,
+	"example.com/a_b.c": true, "example.com/a+b": true, "example.com/x-": true, "example.com/x..y": true, "example.com/foo~": true,
+	".hidden/x": true, "example.com/.x": true, "_x/y": true, "git.sr.ht/~you/probe": true, "example.com/-x/y": true,
+	"a b": false, "a\"b": false, "a\tb": false, "\u00e9": false, "a@v1": false, "https://example.com/x": false, "a//b": false,
+	"m\nreplace x => /tmp/x": false, "m\n": false, "m\r": false, "m // x": false,
+	"/abs": false, "a/": false, "./a": false, "a/../b": false, "example.com/a.": false, "example.com/...": false,
+	"-x": false, "~x/y": false, "+x/y": false, "example.com/-x": false, "example.com/~x": false, "example.com/+x": false,
+
+	"example.com/con-x": true, "example.com/com0": true, "example.com/foo~x1": true,
+	"example.com/con": false, "example.com/CON.x": false, "aux/x": false, "example.com/com1": false, "example.com/foo~1": false, "a~1.b/x": false,
+
+	"example.com/x/v2": true, "example.com/x/v10": true, "example.com/x/v": true, "example.com/xv1": true, "example.com/v1/x": true, "v1": true,
+	"example.com/x/v0": false, "example.com/x/v1": false, "example.com/x/v02": false, "example.com/x/v2.1": false,
+	"gopkg.in/x.v0": true, "gopkg.in/x.v1": true, "gopkg.in/you/x.v2-unstable": true,
+	"gopkg.in/x": false, "gopkg.in/x/v2": false, "gopkg.in/x.v01": false, "gopkg.in/x.v1/y": false,
+
+	"go/x": true, "test": true, "main": true,
+	"go": false, "toolchain": false, "std": false, "cmd": false, "all": false, "tool": false, "work": false, "C": false,
+}
+
+// --module goes into go.mod as it is given, where a line break starts another
+// directive and a space leaves a file no go command reads.
+func TestPluginNewTakesTheModulePathsTheGoCommandTakes(t *testing.T) {
+	run := session(t, registry.New())
+	for module, takes := range modulePaths {
+		_, _, err := run("plugin", "new", "probe", "--dir", filepath.Join(t.TempDir(), "p"), "--module="+module, "--dry-run")
+		var ve *view.Error
+		if takes && err != nil {
+			t.Errorf("--module %q was refused: %v", module, err)
+		}
+		if !takes && (!errors.As(err, &ve) || ve.Code != "plugin.badmodule") {
+			t.Errorf("--module %q = %v, want plugin.badmodule", module, err)
+		}
+	}
+}
+
+// The table is held to the go command itself, since the rules are Go's and are
+// written out here a second time.
+func TestTheGoCommandAgreesOnTheModulePaths(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command for every path")
+	}
+	for module, takes := range modulePaths {
+		t.Run(module, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			out, err := goFromCache(dir, "mod", "init", "--", module).CombinedOutput()
+			if err == nil {
+				if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				out, err = goFromCache(dir, "list", ".").CombinedOutput()
+			}
+			if (err == nil) != takes {
+				t.Errorf("the table says %v of %q, and the go command: %v\n%s", takes, module, err, out)
+			}
+		})
+	}
+}
+
+// The answer's steps are pasted into a shell, so a directory in one is a word of
+// that shell: `cd my plugin` goes to another directory, and a name holding $(…)
+// runs what it holds.
+func TestTheScaffoldsNextStepsQuoteTheDirectoryForAShell(t *testing.T) {
+	t.Setenv("HOME", "/home/a b")
+	s := scaffold{Name: "x", Binary: "rta-plugin-x", Module: "rta-plugin-x", RtaMod: rtaModule}
+	for dir, want := range map[string]string{
+		"plain":       "`cd plain`",
+		"my plugin":   "`cd 'my plugin'`",
+		"$(touch it)": "`cd '$(touch it)'`",
+		"-x":          "`cd ./-x`",
+	} {
+		steps := map[string]string{}
+		for _, pair := range scaffoldAnswer(s, dir, nil, false).Pairs {
+			steps[pair.Key] = pair.Value
+		}
+		if !strings.HasPrefix(steps["next"], want) {
+			t.Errorf("next = %q, want it to open with %s", steps["next"], want)
+		}
+		if want := "`go build -o '/home/a b/.local/bin/rta-plugin-x' .`"; !strings.HasPrefix(steps["to install it"], want) {
+			t.Errorf("to install it = %q, want it to open with %s", steps["to install it"], want)
 		}
 	}
 }
