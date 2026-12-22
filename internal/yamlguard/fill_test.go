@@ -154,24 +154,33 @@ func anyText(r *rand.Rand) string {
 	return b.String()
 }
 
-// And of text nobody would write, but that a name on its own in braces may not
-// be there twice, like any other key.
+// unlike is how what the parser makes of what it is handed for a text differs
+// from what it makes of the text, and whether it makes anything of the text. Two
+// refusals are alike, and so is the one of a name that is on its own in braces
+// twice, which is refused like any other key.
+func unlike(text string) (how string, parsed bool) {
+	given, got := asGiven(text), asFilled(text)
+	refused := strings.HasPrefix(got, "refused")
+	parsed = !strings.HasPrefix(given, "refused")
+	if got == given || refused && (!parsed || strings.Contains(got, "already defined")) {
+		return "", parsed
+	}
+	return fmt.Sprintf("%q\nis    %s\nwas   %s", text, got, given), parsed
+}
+
+// And of text nobody would write.
 func TestAnyTextFilledInIsTheText(t *testing.T) {
 	parsed, found := 0, map[what]int{}
 	for seed := range uint64(60_000) {
 		text := anyText(rand.New(rand.NewPCG(seed, 13)))
-		given, got := asGiven(text), asFilled(text)
-		refused := strings.HasPrefix(got, "refused")
-		if strings.HasPrefix(given, "refused") {
-			if !refused {
-				t.Errorf("seed %d: %q\nis    %s\nwas   %s", seed, text, got, given)
-			}
+		how, read := unlike(text)
+		if how != "" {
+			t.Errorf("seed %d: %s", seed, how)
+		}
+		if !read {
 			continue
 		}
 		parsed++
-		if got != given && (!refused || !strings.Contains(got, "already defined")) {
-			t.Errorf("seed %d: %q\nis    %s\nwas   %s", seed, text, got, given)
-		}
 		for _, m := range weighed(text).missing {
 			found[m.what]++
 		}

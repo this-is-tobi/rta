@@ -245,13 +245,16 @@ func TestAPolicyBombIsRefusedBeforeItIsDecoded(t *testing.T) {
 	}
 }
 
-// A tagged single value where Ceiling declares a list panics the decoder, and a
-// policy is a file a cloned repository can ship: every gated call made in it
+// A tagged single value where Ceiling declares a list panics the decoder, and one
+// that is missing where the tag was given another meaning the parser before it.
+// A policy is a file a cloned repository can ship: every gated call made in it
 // would end in a stack trace. The crash is the file's refusal instead.
 func TestAPolicyThatCrashesTheDecoderIsRefused(t *testing.T) {
-	_, verr := Parse("p.yaml", []byte("never: !x pg.dump\n"))
-	if verr == nil || verr.Code != "policy.malformed" || !strings.Contains(verr.Message, "crashes the YAML decoder") {
-		t.Fatalf("a tagged policy: %v, want policy.malformed saying the decoder crashed", verr)
+	for _, policy := range []string{"never: !x pg.dump\n", "%TAG !! !x\n---\nnever: !!str\n"} {
+		_, verr := Parse("p.yaml", []byte(policy))
+		if verr == nil || verr.Code != "policy.malformed" || !strings.Contains(verr.Message, "crashes the YAML decoder") {
+			t.Errorf("%q: %v, want policy.malformed saying the decoder crashed", policy, verr)
+		}
 	}
 }
 

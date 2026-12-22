@@ -336,7 +336,12 @@ func (n *nesting) redefinesTags(i int) bool {
 // of them, and stops at an empty one, dropping every document after it without
 // a word. A document ends where the next begins, so the parser is given each
 // between its own markers. A directive belongs to the document it precedes.
-func parseDocuments(tokens token.Tokens) (*ast.File, error) {
+//
+// The parser panics too: on a tag that has no value, at the end of a line, where
+// a %TAG directive has given `!!` another meaning, it reads the token that is not
+// there. It is answered as the decoder's panics are (NodeToValue).
+func parseDocuments(tokens token.Tokens) (_ *ast.File, err error) {
+	defer answerPanic(&err)
 	// What the lexer could not read is refused before anything is built, and
 	// wherever it stands: it is what is wrong with the text, and not what the
 	// document before it lacks.

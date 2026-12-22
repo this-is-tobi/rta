@@ -12,8 +12,8 @@ import (
 	"github.com/goccy/go-yaml/token"
 )
 
-// ErrDecoder is what Unmarshal and NodeToValue wrap when the decoder itself
-// failed on a document instead of answering it.
+// ErrDecoder is what every read of this package wraps when the library itself,
+// its parser or its decoder, failed on a document instead of answering it.
 var ErrDecoder = errors.New("crashes the YAML decoder")
 
 // Unmarshal decodes a document that Parse does not refuse: the check and the
@@ -87,8 +87,8 @@ func NodeToValue(node ast.Node, v any, opts ...yaml.DecodeOption) (err error) {
 
 func answerPanic(err *error) {
 	if r := recover(); r != nil {
-		*err = fmt.Errorf("%w (%v); a tag (!name / !!type) on a single value where a list belongs "+
-			"is one known cause", ErrDecoder, r)
+		*err = fmt.Errorf("%w (%v); a tag (!name / !!type) is the known cause, on a single value where a list belongs, "+
+			"or on none in a file that has a %%TAG line", ErrDecoder, r)
 	}
 }
 
