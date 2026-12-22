@@ -32,6 +32,40 @@ func TestTerminalStripsAnANSISequence(t *testing.T) {
 	}
 }
 
+// A string sequence, a window title say, is dropped with what it carries only when
+// it is closed on its line. One cut in the middle has no end, and read to the end
+// of the value it took every later line of a log with it, with nothing on the
+// screen to say so.
+func TestASequenceThatIsNeverClosedKeepsTheTextAfterIt(t *testing.T) {
+	const esc = "\x1b"
+	for s, want := range map[string]string{
+		"a " + esc + "]0;title\a b":                            "a  b",
+		"a " + esc + "]0;title" + esc + "\\ b":                 "a  b",
+		"a " + esc + "P1;2q" + esc + "\\ b":                    "a  b",
+		"a " + esc + "_apc" + esc + "\\ b":                     "a  b",
+		"a " + esc + "]0;tit\nline two\nline three":            "a 0;tit\nline two\nline three",
+		"a " + esc + "]0;tit\nb " + esc + "]0;whole\a c":       "a 0;tit\nb  c",
+		"a " + esc + "]0;one " + esc + "[31mtwo" + esc + "[0m": "a 0;one two",
+		"a " + esc + "]0;one\x18two":                           "a 0;onetwo",
+		"a " + esc + "Pq#0\n#1" + esc + "\\ b":                 "a q#0\n#1 b",
+		"a " + esc + "Xsos b":                                  "a sos b",
+		"a " + esc + "^pm b":                                   "a pm b",
+		"a " + esc + "_apc\a b":                                "a apc b",
+		"a " + esc + "[31\nnext":                               "a \nnext",
+		"a " + esc + "[31;1":                                   "a ",
+		"a " + esc + esc + "]]0;b c":                           "a ]0;b c",
+		"a " + esc + "]" + esc + "]" + esc + "]b c":            "a b c",
+		"a " + esc + "]0;" + string(rune(0x201c)) + "quoted" + string(rune(0x201d)) + "\a b": "a  b",
+		"a " + esc + "]": "a ",
+	} {
+		for name, clean := range map[string]func(string) string{"Terminal": Terminal, "Model": Model} {
+			if got := clean(s); got != want {
+				t.Errorf("%s(%q) = %q, want %q", name, s, got, want)
+			}
+		}
+	}
+}
+
 func TestTerminalStripsC0ControlBytesButKeepsNewlineAndTab(t *testing.T) {
 	s := "a\x07b\x1bc\x7fd\ne\tf"
 	got := Terminal(s)

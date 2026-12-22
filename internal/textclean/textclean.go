@@ -31,9 +31,10 @@ import (
 
 // Terminal removes what a terminal would act on.
 //
-// ansi.Strip runs first so a sequence goes as a unit — OSC 52's terminating
-// BEL belongs to the sequence, and dropping stray control bytes first would
-// leave the introducer behind for the terminal to resynchronise on.
+// Sequences go first and each as a unit — OSC 52's terminating BEL belongs to
+// the sequence, and dropping stray control bytes first would leave the
+// introducer behind for the terminal to resynchronise on. One that its line
+// never closes loses only its opening: the text after it is kept (strip).
 //
 // Newline and tab survive: both are content a value may legitimately carry,
 // both are handled by the layout, and neither moves the cursor anywhere a
@@ -301,10 +302,77 @@ func readsAsItself(s string) bool {
 }
 
 // strip is the part of Terminal that removes, without the part that spells
-// out: every byte that is not UTF-8 replaced, then ansi.Strip so a sequence
-// goes as a unit, then whatever control characters it left.
+// out: every byte that is not UTF-8 replaced, then each escape sequence taken
+// out as a unit, then whatever control characters that left.
+//
+// A sequence is looked for within one line. A terminal reads on until something
+// ends it, which is right of a stream and wrong of a value: a log cut in the
+// middle of a window title lost every line after it, with nothing on the screen
+// to say there had been any, and one cut inside a color lost the first letter of
+// the next.
 func strip(s string) string {
-	return filter(ansi.Strip(validUTF8(s)), isTerminalControl)
+	s = validUTF8(s)
+	if strings.IndexByte(s, esc) >= 0 {
+		var b strings.Builder
+		b.Grow(len(s))
+		for line := range strings.SplitAfterSeq(s, "\n") {
+			writeStripped(&b, line)
+		}
+		s = b.String()
+	}
+	return filter(s, isTerminalControl)
+}
+
+// esc is the byte every sequence opens with, and stringOpeners what follows it in
+// the ones that carry a string rather than numbers: OSC, DCS, SOS, PM and APC.
+const (
+	esc           = 0x1b
+	stringOpeners = "]PX^_"
+)
+
+// writeStripped writes one line without its sequences. The strings are read here
+// and not by ansi.Strip, which drops all that follows one that is never closed,
+// and takes the last byte of a curly quote for the end of one that is.
+func writeStripped(b *strings.Builder, line string) {
+	for from := 0; ; {
+		at := strings.IndexByte(line[from:], esc)
+		if at < 0 {
+			break
+		}
+		at += from
+		from = at + 1
+		if from == len(line) || strings.IndexByte(stringOpeners, line[from]) < 0 {
+			continue
+		}
+		b.WriteString(ansi.Strip(line[:at]))
+		line, from = afterString(line[at:]), 0
+	}
+	if strings.IndexByte(line, esc) >= 0 {
+		line = ansi.Strip(line)
+	}
+	b.WriteString(line)
+}
+
+// afterString is what follows the string sequence s opens with, or everything after
+// its two opening bytes when nothing closes it: its text is then text, and dropping
+// it would hide it. The bytes that call a string off (another sequence, CAN, SUB) do
+// not close it, and BEL closes an OSC alone.
+func afterString(s string) string {
+	opener, rest := s[1], s[2:]
+	ends := "\x1b\x18\x1a"
+	if opener == ']' {
+		ends += "\a"
+	}
+	end := strings.IndexAny(rest, ends)
+	switch {
+	case end < 0:
+		return rest
+	case rest[end] == '\a':
+		return rest[end+1:]
+	case strings.HasPrefix(rest[end:], "\x1b\\"):
+		return rest[end+2:]
+	}
+	return rest
 }
 
 // validUTF8 replaces each byte that does not begin a whole UTF-8 character
