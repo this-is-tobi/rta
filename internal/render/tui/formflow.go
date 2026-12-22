@@ -586,17 +586,21 @@ func (m Model) formView() string {
 }
 
 // formPanel frames a form over its bar, under a blank line where there is room for
-// one: a flash that takes the bar to a second line takes that row and not the
-// form's last, which is where the box it is about can be.
+// one. A flash that takes the bar to a second line takes a blank row at the form's
+// foot, so that no box moves for it, and the one over the form where there is none:
+// never the form's last box, which is the one it can be about.
 func (m Model) formPanel(head panelHead, form, footer string) string {
 	bar := lipgloss.Height(footer)
-	form = strings.Repeat("\n", m.formLead(lipgloss.Height(form), bar)) + form
+	rows := lipgloss.Height(form)
+	form = strings.Repeat("\n", m.formLead(rows, bar, strings.HasSuffix(form, "\n"))) + form
 	return panel(head, form, m.width, m.height-bar, true) + "\n" + footer
 }
 
 // formLead is how many blank rows formPanel puts over a form of rows on a bar of bar.
-func (m Model) formLead(rows, bar int) int {
-	if m.height <= 0 || rows+3 <= m.height-bar {
+// spare says that the form's last row is a blank one, which the panel leaves out when
+// it is a row too many.
+func (m Model) formLead(rows, bar int, spare bool) int {
+	if m.height <= 0 || spare || rows+3 <= m.height-bar {
 		return 1
 	}
 	return 0

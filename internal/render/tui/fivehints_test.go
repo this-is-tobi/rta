@@ -499,7 +499,7 @@ func footOf(t *testing.T, m Model, form *huh.Form, when string) {
 func TestAFormIsAsTallAsTheRoomItsBarLeaves(t *testing.T) {
 	noHistory(t)
 	resetTheme(t)
-	const h = 18
+	const h = 17
 	bars := map[int]bool{}
 	sized := func(m Model, w int) Model {
 		next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
@@ -528,7 +528,7 @@ func TestAFormIsAsTallAsTheRoomItsBarLeaves(t *testing.T) {
 		}
 
 		// What a key was refused for, which is gone with the next one, takes the
-		// blank row over the form and leaves the form where it was.
+		// blank row over a form that fills its panel and leaves the form where it was.
 		m = press(t, m, "backspace")
 		before := m.form.layout.rows
 		m.refuse(installRefusal)
