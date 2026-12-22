@@ -346,7 +346,7 @@ func redraw(f *huh.Form) tea.Cmd {
 // again, where the values of the screen before it, which c was never given,
 // named another record.
 func (m Model) formError(c plugin.Capability, values map[string]any, err error) (tea.Model, tea.Cmd) {
-	m.form = nil
+	m.form, m.byName = nil, false
 	m.current = c
 	m.refusedInPlace(c, values)
 	m.lastValues, m.lastYes = values, false
@@ -421,7 +421,9 @@ func (m Model) afterFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 				if nm, cmd, ok := m.refusedAtStageOne(err, base); ok {
 					return nm, cmd
 				}
-				return m.formError(m.current, base, err)
+				byName := m.form.byName
+				nm, cmd := m.formError(m.current, base, err)
+				return reached(nm, byName), cmd
 			}
 			// The first write makes the store, and when nothing has chosen its
 			// lock it is asked here, after the key and before the value, where
@@ -445,10 +447,11 @@ func (m Model) afterFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 			// submit lands there too — racing through a form is a way to
 			// accept its defaults, never a way past the gate.
 			cmd := m.startConfirm(m.current, values)
+			m.byName = sub.form.byName
 			return m.sent(sub, cmd)
 		}
 		m.lastValues, m.lastYes = values, false
-		cmd := m.startRun(m.current, values, false)
+		cmd := m.startSent(sub.form, values, false)
 		return m.sent(sub, cmd)
 	case huh.StateAborted:
 		return m.closeForm()
@@ -493,19 +496,20 @@ func (m Model) stageTwo(base, defaults map[string]any) (tea.Model, tea.Cmd) {
 // A secret answered on the first stage is not put back: it is the one value
 // that never reseeds a form (startForm), and it is asked again.
 func (m Model) backToStageOne() (tea.Model, tea.Cmd) {
-	m.form = m.stageOne(m.current, m.form.firstStage, m.form.fromResult)
+	m.form = m.stageOne(m.form, m.form.firstStage)
 	m.fitForm()
 	return m, m.firstFocus()
 }
 
-// stageOne is the first stage of c's two, built again from back: its answer in
+// stageOne is the first stage of was's two, built again from back: its answer in
 // its box, and the screen it was on.
-func (m Model) stageOne(c plugin.Capability, back *firstStage, fromResult bool) *capForm {
+func (m Model) stageOne(was *capForm, back *firstStage) *capForm {
+	c := was.cap
 	keys, _ := keyFields(c)
 	answered := withoutSecrets(c, asked(c, back.answers))
 	seed, _, _ := m.formSeed(c, answered, m.pickedProfile(c, back.carry))
 	first := newCapForm(c, keys, seed, false, back.carry)
-	first.fromResult = fromResult
+	first.fromResult, first.byName = was.fromResult, was.byName
 	first.about = back.about
 	first.edited = back.touched
 	return first

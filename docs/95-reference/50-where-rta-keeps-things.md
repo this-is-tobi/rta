@@ -30,7 +30,8 @@ Nothing in the config grants anything. It holds connection profiles, dashboard p
 | Locks | `lockdown.json`, with `lockdown.key` | Sealed like the grants; [Locks](../30-boundary/45-stop-an-agent-now.md) |
 | Switched-on profile | `profile.json`, with its seal key `profile.key` | Which profile `rta use` switched on, and until when. Sealed like the grants: a file that was edited, truncated or removed holds every profile shut to agents until `rta use` writes it again; [Profiles](../20-using/40-profiles.md#switching-authorizes-nothing) |
 | Plugins | `trusted.json` (what you approved), `plugins/store/` and `plugins/bin/` (what an index installed, and the links that find it), `plugin-cache/` with `plugin-cache.key` (what each plugin build declared, sealed, so a run does not start every plugin to ask), `indexes/` (the clones) | [Using plugins](../40-plugins/10-plugins.md) |
-| Notebook and shortlists | `notes.json`, `recent.json` | [The CLI](../20-using/10-cli.md) |
+| Notebook | `notes.json` | [The CLI](../20-using/10-cli.md) |
+| What you used before | `recent.json` | The values you gave, by input and profile, which [completion](../20-using/10-cli.md#completion) offers back, and the last 30 runs you sent from a form of the TUI: the capability, the profile, what you answered and when. Never what a call returned, and never written by an agent. A secret, a text written in an editor, an input or a header named for a credential, a URL that carries one and a value over 128 characters are left out. Nothing expires; delete the file to forget all of it, and a TUI that is open forgets with it |
 | Team policy | `.rta-policy.yaml`, walking up from the working directory | [Team policy](../30-boundary/50-team-policy.md) |
 
 Exact paths differ per platform. `rta doctor` prints the real ones rather than the documented ones, which is the answer to use when they disagree.

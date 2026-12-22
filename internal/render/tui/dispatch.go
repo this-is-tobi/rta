@@ -506,7 +506,7 @@ func (m Model) browseKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "enter":
 		if item, ok := m.list.SelectedItem().(capItem); ok {
 			m.origin = modeBrowse
-			nm, cmd := m.open(item.c)
+			nm, cmd := m.openByName(item.c, nil)
 			return nm, cmd, true
 		}
 	case "+":
@@ -725,7 +725,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			}
 			values["limit"] = limit
 			m.lastValues = values
-			return m, m.startRun(m.current, values, m.lastYes), true
+			return m, m.runAgain(values), true
 		}
 	case "q":
 		return m.quit()
@@ -748,7 +748,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if m.formBehind && m.current.Run != nil && hasInputs(m.current) {
 			m.formBehind = false
 			nm, cmd := m.startForm(m.current, m.lastValues)
-			return nm, cmd, true
+			return reached(nm, m.byName), cmd, true
 		}
 		nm, cmd := m.closeToOrigin()
 		return nm, cmd, true
@@ -756,7 +756,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if m.canRerun() {
 			// Re-run with the same inputs; destructive confirmation
 			// carries over from the original explicit approval.
-			return m, m.startRun(m.current, m.lastValues, m.lastYes), true
+			return m, m.runAgain(m.lastValues), true
 		}
 	case "e":
 		// Edit inputs and run again: the boxes open on what this
@@ -765,6 +765,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if m.editable(m.current) {
 			refused := m.result.err
 			nm, cmd := m.startForm(m.current, m.lastValues)
+			nm = reached(nm, m.byName)
 			// The result stays held under the form, and esc comes back to it.
 			if opened, ok := nm.(Model); ok && opened.form != nil {
 				opened.form.fromResult = true
@@ -998,7 +999,7 @@ func (m Model) updateSearch(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// stated, for the person to read and send: nothing runs from the bar
 		// that would not have run before, it only arrives filled in.
 		_, given := searchCall(m.query)
-		prev, refused := givenValues(c, given)
+		stated, refused := givenValues(c, given)
 		if refused != "" {
 			m.searchEditing = true
 			m.refuse(refused)
@@ -1008,11 +1009,10 @@ func (m Model) updateSearch(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.query, m.searchSel = "", 0
 		m.origin = modeDashboard
 		m.trail = nil
-		if len(given) > 0 {
-			m.current, m.formBehind, m.row, m.refreshPending = c, false, 0, false
-			return m.startForm(c, prev)
+		if len(given) == 0 {
+			stated = nil
 		}
-		return m.open(c)
+		return m.openByName(c, stated)
 	case "+":
 		// The match onto the dashboard rather than opened: the one key a
 		// query never needs, since no capability ID carries it.

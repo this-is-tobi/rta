@@ -727,7 +727,7 @@ func (m Model) toggleView(t viewToggle) (tea.Model, tea.Cmd) {
 		m.trail[len(m.trail)-1].values = values
 	}
 	m.row = 0
-	return m, m.startRun(m.current, values, m.lastYes)
+	return m, m.runAgain(values)
 }
 
 // selectedAction finds a tile action of the selected tile bound to key.

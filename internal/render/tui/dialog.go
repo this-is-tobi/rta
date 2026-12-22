@@ -149,9 +149,9 @@ func (m Model) dialogBack() (tea.Model, tea.Cmd) {
 	if d.id == dialogNewStore && m.newStore != nil && m.mode == modeForm && m.form != nil {
 		ask := m.newStore
 		m.newStore = nil
-		m.form = m.stageOne(m.current, &firstStage{
+		m.form = m.stageOne(m.form, &firstStage{
 			carry: m.form.base, answers: ask.base, about: m.form.about, touched: m.form.touched(),
-		}, m.form.fromResult)
+		})
 		m.fitForm()
 		return m, m.firstFocus()
 	}
