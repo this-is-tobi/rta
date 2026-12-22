@@ -914,6 +914,31 @@ func rewrite(t *testing.T, id string, edit func(map[string]any)) {
 	}
 }
 
+// A server keeps the code it started with, so after an upgrade that changed how a call is
+// bound to its request, a call parked by a server that was not restarted reads as rewritten.
+// The alarm says so while such a server is open, and only then.
+func TestARequestOfAServerOnAnotherBuildIsSaidToBeMaybeThat(t *testing.T) {
+	isolate(t)
+	session.SetSelf("v0.2.0")
+	t.Cleanup(func() { session.SetSelf("") })
+	r := park(t, "kv.get", "db-password")
+	rewrite(t, r.ID, func(doc map[string]any) { doc["digest"] = "worked out in another way" })
+	const said = "a server open on another build of rta"
+	for _, version := range []string{"v0.2.0", "v0.1.0"} {
+		if err := session.Start(session.Record{ID: session.NewID(), Agent: "claude", Since: time.Now(), PID: os.Getpid(), Version: version}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := run(t, "agent.approve", map[string]any{"id": r.ID})
+		var ve *view.Error
+		if !errors.As(err, &ve) || ve.Code != "agent.request.tampered" || !strings.Contains(ve.Hint, "rewrote it") {
+			t.Fatalf("a request that does not describe its call was answered with %v", err)
+		}
+		if got, want := strings.Contains(ve.Hint, said), version != session.Self(); got != want {
+			t.Errorf("with a server open on %s the refusal says it may be another build's: %v, want %v: %s", version, got, want, ve.Hint)
+		}
+	}
+}
+
 func TestARewrittenRequestIsRefusedAsOneRatherThanAsAStaleID(t *testing.T) {
 	// consent.Scan keeps it off every queue, so all three of these refuse it
 	// whatever they do next. What is being pinned here is the *sentence*: an

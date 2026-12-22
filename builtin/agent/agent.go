@@ -2247,7 +2247,7 @@ func unknownRequest(sf plugin.Surface, id string) *view.Error {
 				"request %q does not describe the call it is bound to, so it cannot be answered", id).
 				WithHint("something rewrote it after rta parked it — the call it really names was " +
 					"never released, and " + sf.CapabilityName("audit.doctor") + " reports this; whatever can write " +
-					"rta's data directory is the thing to look at")
+					"rta's data directory is the thing to look at" + OtherBuildParks())
 		}
 	}
 	e := view.Errorf("agent.request.unknown", "no request %q is waiting", id).WithInput("id")
@@ -2260,6 +2260,21 @@ func unknownRequest(sf plugin.Surface, id string) *view.Error {
 	}
 	sort.Strings(ids)
 	return e.WithHint("waiting right now: " + strings.Join(ids, ", "))
+}
+
+// OtherBuildParks is what a request that does not describe its call can be besides
+// rewritten, "" unless a server open now runs another build of rta. A server keeps the
+// code it started with, and how a call is bound to its request is that code's: after an
+// upgrade that changed it, a call the old server parks reads here as one that something
+// rewrote. Said only then, so that the alarm is the alarm alone where it can be nothing else.
+//
+// Shared with `rta doctor`, which reports the same requests.
+func OtherBuildParks() string {
+	if len(session.OtherBuilds(session.Self())) == 0 {
+		return ""
+	}
+	return "; a call parked by a server open on another build of rta can read this way too — " +
+		"reconnect its client, and have the agent ask again"
 }
 
 // whyLine is the last column: the refusal or error, and — where there was
