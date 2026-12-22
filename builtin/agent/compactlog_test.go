@@ -59,25 +59,26 @@ func seed(t *testing.T) {
 }
 
 // What a person at a terminal scans for is when, what, which record and what
-// became of it. Twelve columns at eighty cells are drawn as a card of nine
-// lines for every call, and thirty calls are a screen of scrolling.
-func TestOnATerminalTheLogIsFourColumnsAndOneLinePerCall(t *testing.T) {
+// became of it, and the number that opens the one they stop at. Twelve columns at
+// eighty cells are drawn as a card of nine lines for every call, and thirty calls
+// are a screen of scrolling.
+func TestOnATerminalTheLogIsFiveColumnsAndOneLinePerCall(t *testing.T) {
 	defer compact.Pretend(true)()
 	seed(t)
 	tbl := logTable(t, nil)
-	if got, want := columnNames(tbl), []string{"at", "capability", "record", "result"}; !slices.Equal(got, want) {
+	if got, want := columnNames(tbl), []string{"seq", "at", "capability", "record", "result"}; !slices.Equal(got, want) {
 		t.Fatalf("columns = %v, want %v", got, want)
 	}
 	var results []string
 	for _, r := range tbl.Rows {
-		results = append(results, r[3])
+		results = append(results, r[4])
 	}
 	want := []string{"ran", "refused · no grant", "refused · bad argument", "ran · you approved", "ran · by grant", "failed · sys.host.read"}
 	if !slices.Equal(results, want) {
 		t.Errorf("results = %q\nwant      %q", results, want)
 	}
-	if tbl.Rows[1][2] != "db-password" || tbl.Rows[0][2] != "—" {
-		t.Errorf("the record column is %q and %q, want the record named and a dash for none", tbl.Rows[1][2], tbl.Rows[0][2])
+	if tbl.Rows[1][3] != "db-password" || tbl.Rows[0][3] != "—" {
+		t.Errorf("the record column is %q and %q, want the record named and a dash for none", tbl.Rows[1][3], tbl.Rows[0][3])
 	}
 	for i, r := range tbl.Rows {
 		if w := len(strings.Join(r, "  ")); w > 70 {

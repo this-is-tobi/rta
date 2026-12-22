@@ -22,10 +22,34 @@ rta agent log --refused        # only the calls rta would not make
 rta agent log --since today    # a day, a span like 3d, or a date
 rta agent log --agent claude   # one agent's calls
 rta agent log --revealed       # only the calls that handed an agent a stored value
+rta agent log 323              # one call: what it was asked with, what became of it and why
 rta agent log --detail         # the full view, and the chain's integrity
 ```
 
-At a terminal each call is one line: when, which capability, the record it named once any call named one, and what became of it in a few words: `ran`, `ran · by grant`, `ran · you approved`, `refused · no grant`, `refused · nobody answered`, `failed · <code>`, and the like. A refusal says which gate refused (`refused · path outside the roots`, `refused · connection unusable`, `refused · bad argument`, `refused · unknown tool`), and a call that handed an agent a stored value says so first, `revealed · by grant` or `revealed · you approved`. On a screen the column is graded by its first word: a refusal and a reveal in the warning colour, since they are the rows a person reads the record for, a failure in the error colour, and a call that ran in none, so the exceptions stand out from it. The agent joins the line when more than one agent is in what is shown, and the session when one agent's servers were calling in turn. The line leaves the arguments, the profile and the sentence for `--detail`, a pipe or `-o json`, which carry every field of every call. Past what the limit shows, a line under the table says how many older calls are not shown and what shows them.
+At a terminal each call is one line: its number, when, which capability, the record it named once any call named one, and what became of it in a few words: `ran`, `ran · by grant`, `ran · you approved`, `refused · no grant`, `refused · nobody answered`, `failed · <code>`, and the like. A refusal says which gate refused (`refused · path outside the roots`, `refused · connection unusable`, `refused · bad argument`, `refused · unknown tool`), and a call that handed an agent a stored value says so first, `revealed · by grant` or `revealed · you approved`. On a screen the column is graded by its first word: a refusal and a reveal in the warning colour, since they are the rows a person reads the record for, a failure in the error colour, and a call that ran in none, so the exceptions stand out from it. The agent joins the line when more than one agent is in what is shown, and the session when one agent's servers were calling in turn. Past what the limit shows, a line under the table says how many older calls are not shown and what shows them.
+
+The line leaves the rest for the call's own page: `rta agent log` with the call's number, or `enter` on its row in the TUI.
+
+```bash
+rta agent log 323
+```
+
+```
+result      refused · no grant
+seq         323
+at          2026-08-30 14:02:11 (3 minutes ago)
+capability  kv.get
+agent       claude
+client      claude-code 2.1.0
+session     7c1e09ab
+record      db-password
+arguments   key=db-password
+authorized  blocked
+code        core.grant.required
+why         no active grant for kv_get db-password
+```
+
+`--detail`, a pipe or `-o json` carry every field of every call instead, with the arguments clipped to a cell's width; the call's page has them whole, in every format. The number is the entry's own, the one a broken chain is reported by.
 
 `--refused` is the one to reach for first when something is not working. A refusal is a normal, designed outcome here, not an error condition — an agent asking for something it does not have is the system behaving correctly, and the log is where you find out what it wanted.
 
