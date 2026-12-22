@@ -79,6 +79,30 @@ func TestTheLineNamesTheCallWhenThereIsOneAndCountsWhenThereAreMore(t *testing.T
 	}
 }
 
+// The words of the line are the same wherever they are said: how many calls wait,
+// the key that answers them or how to get to a screen where it does, and the call
+// when it is the only one.
+func TestTheLineSaysTheKeyAsTheScreenAnswersIt(t *testing.T) {
+	quiet, _ := realModel(t, 120, 30)
+	call := " · claude asks note.rm 2 — would remove note 2: third note"
+	for name, tc := range map[string]struct {
+		m    Model
+		want string
+	}{
+		"letters are commands":   {learn(t, press(t, quiet, "p"), oneCall()), "● 1 call waiting — w to answer" + call},
+		"several calls":          {learn(t, press(t, quiet, "p"), append(oneCall(), oneCall()...)), "● 2 calls waiting — w to answer"},
+		"letters are text":       {learn(t, press(t, quiet, "t"), oneCall()), "● 1 call waiting — esc, then w" + call},
+		"under the command list": {press(t, learn(t, press(t, quiet, "p"), oneCall()), "ctrl+k"), "● 1 call waiting — esc, then w" + call},
+		"a call is running": {learn(t, func() Model { m := quiet; m.mode = modeRunning; return m }(), oneCall()),
+			"● 1 call waiting — esc to stop it, then w" + call},
+		"the queue itself": {learn(t, screenOf(t, queueCapability, nil), oneCall()), "● 1 call waiting" + call},
+	} {
+		if got := plain(tc.m.bannerLine()); got != tc.want {
+			t.Errorf("%s: the line is\n\t%s\nwant\n\t%s", name, got, tc.want)
+		}
+	}
+}
+
 func TestTheLineIsOneRowWhateverTheCallSays(t *testing.T) {
 	m, _ := realModel(t, 60, 24)
 	long := waitingCall{agent: "claude", call: "kv.set " + strings.Repeat("x", 200), would: strings.Repeat("y", 300)}
