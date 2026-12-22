@@ -142,11 +142,20 @@ func (m Model) settleBanner() Model {
 	return m
 }
 
-// bannerLine is the line itself: how many calls wait, the key that answers
-// them where it is one, and the call when it is the only one.
-func (m Model) bannerLine() string {
-	n := len(m.waiting)
-	line := theme.WarnText.Render("● " + format.CountOf(n, "call") + " waiting")
+// waitingWords is what is said of the calls that wait, in its parts.
+type waitingWords struct {
+	// count is how many there are, and key the key that answers them, or how to get
+	// to a screen where it does; "" on the queue, which has nowhere to point.
+	count, key string
+	// call is who asks for what, when one waits.
+	call string
+}
+
+// waitingSaid is the words for the calls that wait on the screen on show. What is
+// said, and whether the key is offered as one that works here, is decided in this
+// one place, so that no screen can say less of a call than another.
+func (m Model) waitingSaid() waitingWords {
+	said := waitingWords{count: theme.WarnText.Render("● " + format.CountOf(len(m.waiting), "call") + " waiting")}
 	switch {
 	case m.onQueue():
 	// Not while the command list holds the keyboard, where `w` is a letter of
@@ -155,12 +164,23 @@ func (m Model) bannerLine() string {
 	// when the list opened and found it again when it closed would scroll under
 	// the reader each time.
 	case m.answersWaiting() && m.commands == nil:
-		line += theme.Subtle.Render(" — ") + theme.Key.Render("w") + theme.Subtle.Render(" to answer")
+		said.key = theme.Subtle.Render(" — ") + theme.Key.Render("w") + theme.Subtle.Render(" to answer")
 	default:
-		line += theme.Subtle.Render(" — "+leaveHint(m.mode)+", then ") + theme.Key.Render("w")
+		said.key = theme.Subtle.Render(" — "+leaveHint(m.mode)+", then ") + theme.Key.Render("w")
 	}
-	if n == 1 {
-		line += theme.Subtle.Render(" · " + m.waiting[0].describe())
+	if len(m.waiting) == 1 {
+		said.call = m.waiting[0].describe()
+	}
+	return said
+}
+
+// bannerLine is the line itself: how many calls wait, the key that answers
+// them where it is one, and the call when it is the only one.
+func (m Model) bannerLine() string {
+	said := m.waitingSaid()
+	line := said.count + said.key
+	if said.call != "" {
+		line += theme.Subtle.Render(" · " + said.call)
 	}
 	return ansi.Truncate(line, max(m.width, 1), "…")
 }
