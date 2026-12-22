@@ -52,11 +52,9 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 		_, err := fmt.Fprintln(w, st.muted.Render("(no data)"))
 		return err
 	}
-	data := make([][]float64, len(series))
 	low, high := math.Inf(1), math.Inf(-1)
 	longest := 0
-	for i, s := range series {
-		data[i] = s.Points
+	for _, s := range series {
 		lo, hi, _ := extent(s.Points)
 		low, high = min(low, lo), max(high, hi)
 		longest = max(longest, len(s.Points))
@@ -67,6 +65,14 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 	// full-height sawtooth as one that swung from 0 to 100.
 	if c.Max > 0 {
 		low, high = min(low, 0), max(high, c.Max)
+	}
+	scale := plotScale{low, high}
+	data := make([][]float64, len(series))
+	for i, s := range series {
+		data[i] = make([]float64, len(s.Points))
+		for j, p := range s.Points {
+			data[i][j] = scale.at(p)
+		}
 	}
 	precision := scalePrecision(low, high, max(st.height, chartHeight))
 	legend := chartLegend(series, c.Unit, precision, st)
@@ -88,9 +94,9 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 		return strings.Split(asciigraph.PlotMany(data,
 			asciigraph.Height(height),
 			asciigraph.Width(points),
-			asciigraph.LowerBound(low),
-			asciigraph.UpperBound(high),
-			asciigraph.YAxisValueFormatter(func(v float64) string { return withUnit(figure(v, precision), axisUnit) }),
+			asciigraph.LowerBound(0),
+			asciigraph.UpperBound(scale.at(high)),
+			asciigraph.YAxisValueFormatter(func(at float64) string { return withUnit(figure(scale.value(at), precision), axisUnit) }),
 			asciigraph.SeriesChars(sets...),
 		), "\n")
 	}
@@ -120,13 +126,6 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 		height = max(height-1, chartMinHeight)
 	}
 	lines := draw(drawn, height)
-	// asciigraph rounds both ends of the scale to a row, which can land the
-	// two a row closer or further apart than the height asked for. A chart
-	// filling a pane is drawn again with the difference, so the legend ends on
-	// the pane's last line and not a line short of it or under it.
-	if want := height + 1; st.height > 0 && len(lines) != want && height+want-len(lines) >= chartMinHeight {
-		lines = draw(drawn, height+want-len(lines))
-	}
 
 	owner := st.glyphs.seriesRunes()
 	for i, line := range lines {
@@ -311,6 +310,35 @@ func paintSeries(body string, owner map[rune]int, st styles) string {
 	return b.String()
 }
 
+// plotScale places a figure between the lowest and the highest of a chart, 0 to
+// 1, which is what is handed to asciigraph and turned back for its axis.
+//
+// The library works on the figures as they are and converts them to integers on
+// the way, so a line that stays at 18446744073709551615 indexed outside its own
+// plot and took the program with it. On a scale of 0 to 1 no figure is out of
+// its reach, and the top and the bottom of the axis are the chart's own, where
+// it rounded both to the nearest line.
+type plotScale struct{ low, high float64 }
+
+// half is half the distance between the two ends, which a float holds where
+// it cannot always hold the whole.
+func (s plotScale) half() float64 { return s.high/2 - s.low/2 }
+
+// at is where v is on the scale, and NaN, which is drawn as a gap, for what is
+// not a number.
+func (s plotScale) at(v float64) float64 {
+	switch {
+	case math.IsNaN(v) || math.IsInf(v, 0):
+		return math.NaN()
+	case s.half() == 0:
+		return 0
+	}
+	return (v/2 - s.low/2) / s.half()
+}
+
+// value is the figure at a place on the scale.
+func (s plotScale) value(at float64) float64 { return 2 * (s.low/2 + at*s.half()) }
+
 // extent is the lowest and the highest of the points that are numbers, and
 // false when none is.
 func extent(points []float64) (low, high float64, ok bool) {
@@ -358,16 +386,26 @@ func chartPrecision(top float64) int {
 // and its last digits are its arithmetic's.
 func scalePrecision(low, high float64, rows int) int {
 	precision := chartPrecision(max(math.Abs(low), math.Abs(high)))
-	step := (high - low) / float64(rows)
+	step := (high/2 - low/2) / (float64(rows) / 2)
 	if step <= 0 {
 		return precision
 	}
 	return min(max(precision, int(math.Ceil(-math.Log10(step)))), precision+2)
 }
 
+// maxDecimals is the most decimals a figure is written with before it is written
+// by its size.
+const maxDecimals = 12
+
 // figure writes v with precision decimals, and a value that rounds to zero
-// without its sign: "-0.00" is a figure nobody wrote.
+// without its sign: "-0.00" is a figure nobody wrote. Past the digits a float
+// holds, on either side of the point, it is written by its size, 1.84e+19, since
+// the rest of them are made up and three hundred of them leave no room for a
+// plot.
 func figure(v float64, precision int) string {
+	if math.Abs(v) >= 1e15 || precision > maxDecimals {
+		return strconv.FormatFloat(v, 'g', 3, 64)
+	}
 	s := strconv.FormatFloat(v, 'f', precision, 64)
 	if rest, negative := strings.CutPrefix(s, "-"); negative && strings.Trim(rest, "0.") == "" {
 		return rest

@@ -119,6 +119,16 @@ func wellFormedNumbers(in map[string]float64) map[string]float64 {
 	return out
 }
 
+// scaleTop is the top a chart declares for its scale, and 0, which declares none,
+// for one that is no place on a scale. Its points need no such care: one that is
+// not a number is a gap (view.Series).
+func scaleTop(top float64) float64 {
+	if math.IsNaN(top) || math.IsInf(top, 0) {
+		return 0
+	}
+	return top
+}
+
 // figureName is a line's figure as it may cross: the name of a number, or ""
 // for one outside a number's grammar (view.Pair.Figure).
 func figureName(s string) string {
@@ -373,7 +383,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 				return view.Series{Name: s.GetName(), Points: s.GetPoints()}
 			}),
 			Unit:     k.Chart.GetUnit(),
-			Max:      k.Chart.GetMax(),
+			Max:      scaleTop(k.Chart.GetMax()),
 			Labels:   k.Chart.GetLabels(),
 			Warnings: warningsFromProto(k.Chart.GetWarnings()),
 		}
