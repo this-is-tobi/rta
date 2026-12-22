@@ -637,20 +637,12 @@ func writeAnchor(key []byte, a anchor) error {
 	if err != nil {
 		return err
 	}
-	f, err := atomicfile.OpenAppend(retiredPath(), 0o600)
-	if err != nil {
-		return err
-	}
-	// Closed where its error can be read, the way Append's own write does it.
-	// An anchor is the whole difference between a segment rta retired and a
-	// segment somebody deleted, so one that failed to reach the disk while
-	// reporting success turns the next verification into the accusation this
-	// record exists to prevent.
-	_, werr := f.Write(append(line, '\n'))
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	return werr
+	// On a line of its own whatever the one before it came to, and with the
+	// error of its close read, as Append writes an entry. An anchor is the
+	// whole difference between a segment rta retired and a segment somebody
+	// deleted, so one that was lost while reporting success turns the next
+	// verification into the accusation this record exists to prevent.
+	return atomicfile.AppendLine(retiredPath(), line, 0o600)
 }
 
 // head marks where the record is supposed to end.
@@ -771,12 +763,15 @@ func Append(e Entry) (err error) {
 	// entries were removed from the end (Entry.Cut). Missing or unverifiable
 	// beside a record, nothing vouched for the end (Entry.MarkLost); and a
 	// mark file that is there and does not verify is that too when nothing
-	// else is left, since a record that never had a mark has no mark file.
+	// else is left, since a record that never had a mark has no mark file. So
+	// is a file that holds something and no entry (lastEntry): a record whose
+	// first line was cut short, or one emptied of its entries and its mark,
+	// and the first entry says that nothing tells which.
 	h, marked := readHead(key)
 	switch {
 	case marked && h.Seq > last.Seq:
 		e.Cut = h.Seq
-	case !marked && (last.Seq > 0 || headPresent()):
+	case !marked && (last.Seq > 0 || headPresent() || activeHoldsBytes()):
 		e.MarkLost = true
 	}
 	if e.At.IsZero() {
@@ -830,15 +825,18 @@ func Append(e Entry) (err error) {
 		return fmt.Errorf("sealing the entry")
 	}
 	e.Seal = mac
-	f, err := atomicfile.OpenAppend(Path(), 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
+	// On a line of its own, whatever a full disk or a killed process left of
+	// the one before. The lock is held, so the end AppendLine looks at is the
+	// end it writes to.
+	//
+	// Written on the end of a cut line, this entry was lost with it while the
+	// mark below moved on to it, and the call after that found the mark ahead
+	// of the record and sealed the difference into the chain (Entry.Cut): a
+	// full disk, reported for good as entries somebody removed. Nothing is
+	// passed over by keeping the cut line on its own instead: an entry that
+	// was sealed and then cut is still one the mark counted, and Cut is read
+	// from that before anything is written here.
+	if err := atomicfile.AppendLine(Path(), line, 0o600); err != nil {
 		return err
 	}
 	// After the entry, not before. A mark written first and never followed
@@ -848,13 +846,20 @@ func Append(e Entry) (err error) {
 	return writeHead(key, e)
 }
 
+// activeHoldsBytes reports whether the active file is there with anything in
+// it, an entry or not.
+func activeHoldsBytes() bool {
+	info, err := os.Stat(Path())
+	return err == nil && info.Size() > 0
+}
+
 // recordOnDisk reports whether any part of a record is in the data directory:
 // the active file with anything in it, the end mark, the retirement anchors,
 // or a file named like a rolled segment. A directory that cannot be listed
 // counts as holding one, so that not being able to look is never the reason
 // a key is minted.
 func recordOnDisk() bool {
-	if info, err := os.Stat(Path()); err == nil && info.Size() > 0 {
+	if activeHoldsBytes() {
 		return true
 	}
 	for _, p := range []string{headPath(), retiredPath()} {
@@ -1152,20 +1157,48 @@ func verifies(key []byte, line []byte, e Entry) bool {
 // line, or — in the moment after a roll, when the active file does not yet
 // exist — the last line of the newest segment. Getting that fallback wrong
 // would start a second chain at every rotation.
+//
+// An active file that holds something and no entry is one of two things. Its
+// first line was cut short, and then the record ends where the newest segment
+// does, or has not begun: refused, that file took no entry ever again, and
+// every call that spends authority was refused with it (Writable) until a
+// person moved it. Or its entries were there and cannot be read any more, and
+// going on would close over them. The mark tells the two apart: it counts
+// every entry written whole, but for the last when rta was stopped before it
+// moved.
 func lastEntry(key []byte) (Entry, error) {
-	e, err := lastEntryIn(Path())
-	if err != nil {
-		return Entry{}, err
+	e, unreadable := lastEntryIn(Path())
+	if unreadable != nil && !errors.Is(unreadable, errNoEntry) {
+		return Entry{}, unreadable
 	}
 	if e.Seq > 0 {
 		return e, nil
 	}
 	nums, ends, _, err := rolled(key)
-	if err != nil || len(nums) == 0 {
+	if err != nil {
 		return Entry{}, err
 	}
-	return ends[nums[len(nums)-1]], nil
+	var last Entry
+	if len(nums) > 0 {
+		last = ends[nums[len(nums)-1]]
+	}
+	if unreadable != nil && !endsAt(key, last) {
+		return Entry{}, unreadable
+	}
+	return last, nil
 }
+
+// endsAt reports whether the mark has the record end at last and no further:
+// at no entry, where there has never been a mark.
+func endsAt(key []byte, last Entry) bool {
+	if h, ok := readHead(key); ok {
+		return h.Seq <= last.Seq
+	}
+	return last.Seq == 0 && !headPresent()
+}
+
+// errNoEntry is a file that holds something and no entry that can be read.
+var errNoEntry = errors.New("holds no readable entry")
 
 // lastEntryIn reads one file's final entry without reading the whole file.
 func lastEntryIn(path string) (Entry, error) {
@@ -1216,8 +1249,9 @@ func lastLineIn(path string) ([]byte, Entry, error) {
 		}
 	}
 	// A file that holds no parseable entry at all: appending with a zero
-	// predecessor would silently start a second chain, so say so instead.
-	return nil, Entry{}, fmt.Errorf("%s holds no readable entry", path)
+	// predecessor could silently start a second chain, so say so instead and
+	// let lastEntry decide.
+	return nil, Entry{}, fmt.Errorf("%s %w", path, errNoEntry)
 }
 
 // Read returns the most recent entries, newest last, at most limit of them.
