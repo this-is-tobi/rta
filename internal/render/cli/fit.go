@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -648,8 +649,8 @@ func apartAt(rows [][]string, col int, c view.Column, from, to int, ascii bool) 
 // broken in half is a different one: a position or a WAL file name drawn over
 // two lines reads as two values, and nothing on the screen says where the
 // break was. A status keeps the same words whole and wraps its reason down to
-// minSqueezed. Cut, the title keeps minTitle, an id minID, a status its first
-// word and the ellipsis after it, and any other text minCut; and a column whose
+// minSqueezed. Cut, the title keeps minTitle, an id minID, a status its verdict
+// (verdictWidths) and the ellipsis after it, and any other text minCut; and a column whose
 // floor would save fewer than leastSaved cells of its natural width is not cut
 // at all.
 //
@@ -990,8 +991,9 @@ func unbreakableWidths(rows [][]string, headers []string) []int {
 	return out
 }
 
-// verdictWidths is, per graded column, the widest first word of a cell: its
-// verdict, which a cut never reaches into (ShapeVerdict). The others are left
+// verdictWidths is, per graded column, the widest verdict of a cell, which a cut
+// never reaches into (ShapeVerdict): the phrase it opens with, "WARN today", or
+// its first word where that phrase is a sentence (maxPhrase). The others are left
 // at nothing, since nothing reads a verdict there.
 func verdictWidths(rows [][]string, columns []view.Column) []int {
 	out := make([]int, len(columns))
@@ -1003,12 +1005,10 @@ func verdictWidths(rows [][]string, columns []view.Column) []int {
 			if i >= len(row) {
 				continue
 			}
-			word := strings.TrimLeftFunc(row[i], unicode.IsSpace)
-			if end := strings.IndexFunc(word, unicode.IsSpace); end >= 0 {
-				word = word[:end]
-			}
-			if word != "" {
-				out[i] = max(out[i], textWidth(word))
+			cell := strings.TrimLeftFunc(row[i], unicode.IsSpace)
+			out[i] = max(out[i], textWidth(cell[:firstWord(cell)]))
+			if verdict, _ := theme.SplitVerdict(cell); textWidth(verdict) <= maxPhrase {
+				out[i] = max(out[i], textWidth(verdict))
 			}
 		}
 	}

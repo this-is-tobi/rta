@@ -43,6 +43,11 @@ func TestAVerdictEndsAtTheFirstSeparator(t *testing.T) {
 			t.Errorf("SplitVerdict(%q) = %q, %q, want the verdict %q", c.value, verdict, rest, c.verdict)
 		}
 	}
+	for _, sep := range verdictEnds {
+		if verdict, _ := SplitVerdict("ok" + sep + "then more"); verdict != "ok" {
+			t.Errorf("%q ends no verdict, and %q is all of one", sep, verdict)
+		}
+	}
 }
 
 // Nothing is lost or added, whatever the value is, and the verdict holds no
