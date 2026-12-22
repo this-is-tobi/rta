@@ -116,7 +116,9 @@ func runAt(_ context.Context, req plugin.Request) (view.View, error) {
 		{Key: "local", Value: withZone(t.In(timefmt.Zone()))},
 	}
 
-	if name := strings.TrimSpace(req.String("zone")); name != "" {
+	// Cut before it is looked up, since the refusal of a name says it twice: no
+	// zone's is as long, and the ellipsis keeps a cut one from being another's.
+	if name := format.Clip(strings.TrimSpace(req.String("zone")), maxQuoted); name != "" {
 		loc, zoneErr := stdtime.LoadLocation(name)
 		if zoneErr != nil {
 			return nil, view.Errorf("time.at.zone", "%q is not a timezone rta could load: %v", name, zoneErr).
@@ -142,6 +144,10 @@ func runAt(_ context.Context, req plugin.Request) (view.View, error) {
 	}
 	return view.KeyValue{Pairs: pairs}, nil
 }
+
+// maxQuoted is how many characters of a value a refusal quotes. It is there to
+// show the person what they gave, and its start does.
+const maxQuoted = 64
 
 // isNow is whether what somebody typed means the present: nothing, or the word.
 func isNow(raw string) bool { return raw == "" || strings.EqualFold(raw, "now") }
@@ -171,21 +177,22 @@ func resolve(raw string, now stdtime.Time) (stdtime.Time, timefmt.Unit, *view.Er
 		}
 		return t, "", nil
 	}
+	shown := format.Clip(raw, maxQuoted)
 	// A length of time is not an instant, and guessing which end of now it
 	// hangs off would be wrong half the time. This is separate from the
 	// message below because "I do not understand that" is unhelpful when the
 	// value is understood perfectly and only the direction is missing.
 	if _, parseErr := format.ParseDuration(raw); parseErr == nil {
 		return stdtime.Time{}, "", view.Errorf("time.at.unsigned",
-			"%q is a length of time, not an instant — in which direction?", raw).
-			WithHint("say which: `" + raw + " ago`, or `in " + raw + "`")
+			"%q is a length of time, not an instant — in which direction?", shown).
+			WithHint("say which: `" + shown + " ago`, or `in " + shown + "`")
 	}
 	if field := timefmt.OutOfRange(raw, zone); field != "" {
 		return stdtime.Time{}, "", view.Errorf("time.at.unreadable",
-			"%q is written as a date, but its %s is out of range", raw, field).WithHint(timefmt.RangeHint)
+			"%q is written as a date, but its %s is out of range", shown, field).WithHint(timefmt.RangeHint)
 	}
 	return stdtime.Time{}, "", view.Errorf("time.at.unreadable",
-		"%q is not an instant this understands", raw).
+		"%q is not an instant this understands", shown).
 		WithHint("`now`, an epoch number (1516242622), a relative duration (`90m ago`, `in 2h`), " +
 			"or an exact time (" + strings.Join(timefmt.Examples(now), ", ") + ")")
 }
@@ -197,7 +204,7 @@ func resolve(raw string, now stdtime.Time) (stdtime.Time, timefmt.Unit, *view.Er
 func skippedClock(raw string, wall, moved stdtime.Time) *view.Error {
 	example := timefmt.SkippedExample(wall, moved)
 	return view.Errorf("time.at.skipped",
-		"%q never showed on this machine's clock — the clocks went forward over it", raw).
+		"%q never showed on this machine's clock — the clocks went forward over it", format.Clip(raw, maxQuoted)).
 		WithHint("name the instant with an offset (" + example + "), or write a time the clock did show")
 }
 
