@@ -628,7 +628,18 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 		if err := json.Unmarshal(env.Payload, &spec); err != nil {
 			return nil, badPayload(env.Verb, err)
 		}
-		return h.cfg.Answer(spec, label)
+		out, verr := h.cfg.Answer(spec, label)
+		if verr != nil || !spec.Allow {
+			return out, verr
+		}
+		// From this process's own pin, which is what the released call meets next, and
+		// not from the file: a pin remembers locks whose file is gone (lockdown.Pin).
+		locks, alarm := h.locks.Covering(h.cfg.Agent, out.Credential)
+		if alarm != "" {
+			h.logf("%s", alarm)
+		}
+		out.Locks = locks
+		return out, nil
 	case operator.VerbLockList:
 		locks, verr := lockdown.Load()
 		if verr != nil {

@@ -85,6 +85,6 @@ func AnswerRemote(agent string) func(spec operatorid.AnswerSpec, label string) (
 		if err := consent.DecideBound(spec.ID, spec.Digest, spec.Allow, grant.FromOperatorPrefix+label); err != nil {
 			return operatorid.AnswerOutcome{}, view.Errorf("agent.answer.failed", "%v", err)
 		}
-		return operatorid.AnswerOutcome{Cap: r.Cap, Scopes: r.Scopes}, nil
+		return operatorid.AnswerOutcome{Cap: r.Cap, Scopes: r.Scopes, Credential: r.Credential}, nil
 	}
 }

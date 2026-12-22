@@ -452,12 +452,12 @@ func notPreviewedBrief(r consent.Request, cut, reveals bool, server string) stri
 	}
 }
 
-// lockedNote says that locks hold the call just approved, and how to lift each, "" with
-// none. The bridge refuses a frozen agent or credential before any other gate, so the
+// lockedNote says that locks hold the call just approved, and how to lift each, as how
+// words it, "" with none. The bridge refuses a frozen agent or credential before any other gate, so the
 // answer releases nothing while one stands — said here, because "approved" on the
 // operator's screen and "refused" on the agent's is the one disagreement between the two
 // that nothing else explains.
-func lockedNote(sf plugin.Surface, locks []lockdown.Lock) string {
+func lockedNote(sf plugin.Surface, locks []lockdown.Lock, how func(lockdown.Lock) string) string {
 	if len(locks) == 0 {
 		return ""
 	}
@@ -467,7 +467,7 @@ func lockedNote(sf plugin.Surface, locks []lockdown.Lock) string {
 	}
 	who, lift := make([]string, len(locks)), make([]string, len(locks))
 	for i, l := range locks {
-		who[i], lift[i] = l.Said(), "`"+l.LiftCall(sf)+"`"
+		who[i], lift[i] = l.Said(), how(l)
 	}
 	return fmt.Sprintf("%s %s locked, so the call is refused anyway until %s",
 		format.And(who), format.Plural(len(locks), "is", "are"), format.And(lift))

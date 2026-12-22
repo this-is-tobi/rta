@@ -68,6 +68,7 @@ func consentServer(t *testing.T) {
 	srv := httptest.NewUnstartedServer(mcp.NewOperatorHandler(mcp.OperatorConfig{
 		Roster:  roster,
 		URL:     base,
+		Agent:   "lab",
 		Pending: PendingRemote("lab"),
 		Answer:  AnswerRemote("lab"),
 		Consent: true,
