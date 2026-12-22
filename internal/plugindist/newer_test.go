@@ -36,14 +36,17 @@ var (
 	buildNewer       = newerBuild("")
 	buildNewerBefore = newerBuild("-X main.release=before")
 	buildNewerAfter  = newerBuild("-X main.release=after")
+	buildNewerLooser = newerBuild("-X main.release=looser")
 )
 
 // newer is 9.0.0, whose newer.item.wipe declares a restriction this rta does not
-// know, newerBefore the 8.0.0 that had no such capability, and newerAfter the
-// 10.0.0 that has it and no longer restricts it.
+// know, newerBefore the 8.0.0 that had no such capability, newerAfter the 10.0.0
+// that has it and no longer restricts it, and newerLooser the 10.0.0 that restricts
+// it by the same name and to something else.
 func newer(t *testing.T) string       { return builtNewer(t, buildNewer) }
 func newerBefore(t *testing.T) string { return builtNewer(t, buildNewerBefore) }
 func newerAfter(t *testing.T) string  { return builtNewer(t, buildNewerAfter) }
+func newerLooser(t *testing.T) string { return builtNewer(t, buildNewerLooser) }
 
 func builtNewer(t *testing.T, build func() (string, error)) string {
 	t.Helper()
@@ -210,33 +213,89 @@ func TestAnUnknownRestrictionThatGoesAwayIsGrowth(t *testing.T) {
 	}
 }
 
-// The sweep is where nobody is reading, so it is where that has to stop.
-func TestASweepHoldsBackABuildThatDropsAnUnknownRestriction(t *testing.T) {
-	testData(t)
-	claims := []string{"newer.item.list read", "newer.item.map read", "newer.item.page read", "newer.item.wipe destructive"}
-	attachNewer(t, newerManifest(t, claims...))
-	first, verr := Install(context.Background(), "newer")
-	if verr != nil {
-		t.Fatalf("install: %v (hint: %s)", verr, verr.Hint)
+// A restriction keeps its name and changes what it asks: three people, then one. This
+// rta refuses the capability in both builds and cannot read either value, so it cannot
+// say which is the looser, and on the day it is upgraded it runs the one it was given.
+// What it can say is that the two are not the same, and that is a decision.
+func TestAnUnknownRestrictionThatSaysSomethingElseIsGrowth(t *testing.T) {
+	const approvers, night = `the restriction "approvers"`, `the restriction "not_at_night"`
+	asking := func(said map[string][]string, unknown ...string) declaration {
+		return declaration{Plugin: plugin.Plugin{Name: "demo"},
+			refused: []registry.Refused{{Capability: plugin.Capability{ID: "demo.wipe", Safety: plugin.Read}, Unknown: unknown}},
+			later:   map[string]map[string][]string{"demo.wipe": said}}
 	}
-	writeManifests(t, labRepo(t), map[string]string{"newer": newerManifestOf(t, "10.0.0", newerAfter(t), claims...)})
-	commitAll(t, labRepo(t), "10.0.0")
-	if verr := UpdateIndex(context.Background(), "lab"); verr != nil {
-		t.Fatal(verr)
+	three, one := map[string][]string{"#29": {"3"}}, map[string][]string{"#29": {"1"}}
+	const changed = `! demo.wipe  still declares the restriction "approvers", which this rta does not know; ` +
+		"what this rta cannot read of it has changed, so it may restrict less"
+	for _, tc := range []struct {
+		name      string
+		old, next declaration
+		diff      []string
+		widens    int
+	}{
+		{"it says something else", asking(three, approvers), asking(one, approvers), []string{changed}, 1},
+		{"it says the same", asking(three, approvers), asking(three, approvers), nil, 0},
+		// One of two inputs loses it, and the name stays for the other.
+		{"it is gone from one of the places it was in",
+			asking(map[string][]string{".inputs[a]#29": {"3"}, ".inputs[b]#29": {"3"}}, approvers),
+			asking(map[string][]string{".inputs[b]#29": {"3"}}, approvers), []string{changed}, 1},
+		// What only the new build says is what the new name is for, or restricts
+		// nothing, since a restriction is named.
+		{"another is added", asking(three, approvers), asking(map[string][]string{"#29": {"3"}, "#30": {"22:00"}}, approvers, night),
+			[]string{`! demo.wipe  now declares the restriction "not_at_night", which this rta does not know`}, 0},
+		// And what only the old one said is what the lost name was for.
+		{"another is dropped", asking(map[string][]string{"#29": {"3"}, "#30": {"22:00"}}, approvers, night), asking(three, approvers),
+			[]string{`! demo.wipe  no longer declares the restriction "not_at_night", which this rta does not know`}, 1},
+		{"another is added and it says something else", asking(three, approvers),
+			asking(map[string][]string{"#29": {"1"}, "#30": {"22:00"}}, approvers, night),
+			[]string{`! demo.wipe  now declares the restriction "not_at_night", which this rta does not know`, changed}, 1},
+	} {
+		if diff := declarationDiff(tc.old, tc.next); !slices.Equal(diff, tc.diff) {
+			t.Errorf("%s: the diff is %q, want %q", tc.name, diff, tc.diff)
+		}
+		if grew := widenings(tc.old, tc.next); len(grew) != tc.widens {
+			t.Errorf("%s: a sweep is held by %q, want %d lines", tc.name, grew, tc.widens)
+		}
 	}
+}
 
-	outcomes := UpgradeAll(context.Background(), "")
-	if len(outcomes) != 1 || !outcomes[0].Skipped() || outcomes[0].Problem != nil || len(outcomes[0].Widenings) != 1 ||
-		!strings.Contains(outcomes[0].Widenings[0], `newer.item.wipe  no longer declares the restriction "two_person"`) {
-		t.Errorf("the sweep answered %+v", outcomes)
-	}
-	if e, held := LockedFor("newer"); !held || e.Digest != first.Digest {
-		t.Errorf("a held-back upgrade moved the pin to %+v", e)
-	}
-	// Named, it is upgraded, and the receipt says what changed.
-	up, verr := Upgrade(context.Background(), "newer")
-	if verr != nil || len(up.Diff) != 1 || !strings.Contains(up.Diff[0], "runs, where it was refused") {
-		t.Errorf("the upgrade somebody asked for says %q (%v)", up.Diff, verr)
+// The sweep is where nobody is reading, so it is where both have to stop.
+func TestASweepHoldsBackABuildThatLoosensAnUnknownRestriction(t *testing.T) {
+	claims := []string{"newer.item.list read", "newer.item.map read", "newer.item.page read", "newer.item.wipe destructive"}
+	for name, tc := range map[string]struct {
+		next              func(*testing.T) string
+		held, onceUpgrade string
+	}{
+		"dropped": {newerAfter, `newer.item.wipe  no longer declares the restriction "two_person"`, "runs, where it was refused"},
+		"changed": {newerLooser, `newer.item.wipe  still declares the restriction "two_person"`, "it may restrict less"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testData(t)
+			attachNewer(t, newerManifest(t, claims...))
+			first, verr := Install(context.Background(), "newer")
+			if verr != nil {
+				t.Fatalf("install: %v (hint: %s)", verr, verr.Hint)
+			}
+			writeManifests(t, labRepo(t), map[string]string{"newer": newerManifestOf(t, "10.0.0", tc.next(t), claims...)})
+			commitAll(t, labRepo(t), "10.0.0")
+			if verr := UpdateIndex(context.Background(), "lab"); verr != nil {
+				t.Fatal(verr)
+			}
+
+			outcomes := UpgradeAll(context.Background(), "")
+			if len(outcomes) != 1 || !outcomes[0].Skipped() || outcomes[0].Problem != nil || len(outcomes[0].Widenings) != 1 ||
+				!strings.Contains(outcomes[0].Widenings[0], tc.held) {
+				t.Errorf("the sweep answered %+v", outcomes)
+			}
+			if e, held := LockedFor("newer"); !held || e.Digest != first.Digest {
+				t.Errorf("a held-back upgrade moved the pin to %+v", e)
+			}
+			// Named, it is upgraded, and the receipt says what changed.
+			up, verr := Upgrade(context.Background(), "newer")
+			if verr != nil || len(up.Diff) != 1 || !strings.Contains(up.Diff[0], tc.onceUpgrade) {
+				t.Errorf("the upgrade somebody asked for says %q (%v)", up.Diff, verr)
+			}
+		})
 	}
 }
 

@@ -62,7 +62,7 @@ func declarationChanges(old, next declaration) []declChange {
 	for _, c := range old.whole().Capabilities {
 		was[c.ID] = c
 	}
-	wasRefused, isRefused := old.unknown(), next.unknown()
+	wasUnknown, isUnknown := old.unknowns(), next.unknowns()
 	var caps []declChange
 	for _, c := range next.whole().Capabilities {
 		prev, existed := was[c.ID]
@@ -88,7 +88,7 @@ func declarationChanges(old, next declaration) []declChange {
 				line:   "! " + c.ID + "  " + classText(prev.Safety) + " → " + classText(c.Safety),
 				widens: harmRank(c.Safety) > harmRank(prev.Safety)})
 		}
-		caps = append(caps, unknownChanges(c.ID, wasRefused[c.ID], isRefused[c.ID])...)
+		caps = append(caps, unknownChanges(c.ID, wasUnknown[c.ID], isUnknown[c.ID])...)
 		if !prev.NeedsGrant && c.NeedsGrant {
 			caps = append(caps, declChange{line: "! " + c.ID + "  now needs a grant"})
 		}
@@ -213,28 +213,55 @@ func declarationChanges(old, next declaration) []declChange {
 // capability refused, since the rta that reads the rest will run it under one
 // restriction less, and nobody is asked again on that day.
 //
+// **And so is what it says differently under a name it keeps.** One person where it
+// asked for three is a looser restriction of the same name, and this rta can read
+// neither, so it cannot tell that from the reverse. It can tell that they differ
+// (differs), and the two are weighed by whoever can read the plugin's own notes.
+//
 // What it says now and did not is a restriction gained. Listed, since a capability
 // somebody ran stops running, and nothing to agree to.
-func unknownChanges(id string, was, is []string) []declChange {
+func unknownChanges(id string, was, is unknown) []declChange {
 	without := func(from, other []string) []string {
 		return slices.DeleteFunc(slices.Clone(from), func(name string) bool { return slices.Contains(other, name) })
 	}
 	var out []declChange
-	if lost := without(was, is); len(lost) > 0 {
+	lost := without(was.names, is.names)
+	if len(lost) > 0 {
 		line := "! " + id + "  no longer " + registry.Refused{Unknown: lost}.Declares()
-		if len(is) == 0 {
+		if len(is.names) == 0 {
 			line += "; runs, where it was refused"
 		}
 		out = append(out, declChange{line, true})
 	}
-	if gained := without(is, was); len(gained) > 0 {
+	if kept := without(was.names, lost); len(kept) > 0 && differs(was.later, is.later, len(lost) > 0) {
+		out = append(out, declChange{"! " + id + "  still " + registry.Refused{Unknown: kept}.Declares() +
+			"; what this rta cannot read of it has changed, so it may restrict less", true})
+	}
+	if gained := without(is.names, was.names); len(gained) > 0 {
 		line := "! " + id + "  now " + registry.Refused{Unknown: gained}.Declares()
-		if len(was) == 0 {
+		if len(was.names) == 0 {
 			line += "; refused, where it ran"
 		}
 		out = append(out, declChange{line: line})
 	}
 	return out
+}
+
+// differs reports whether something said in was is not said the same way in is.
+//
+// What only is says is not asked about. It belongs to a restriction the new build
+// names and the old did not, which has a line of its own, or it is a thing no name
+// was given for, which restricts nothing. What only was said is the same the other
+// way round when some name was lost with it; with none lost, it is a restriction that
+// is still there and no longer everywhere it was.
+func differs(was, is map[string][]string, someLost bool) bool {
+	for at, said := range was {
+		now, still := is[at]
+		if still && !slices.Equal(said, now) || !still && !someLost {
+			return true
+		}
+	}
+	return false
 }
 
 // classText is a safety class as the diff prints it. A blank one is a class added

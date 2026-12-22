@@ -1,6 +1,8 @@
 package wire
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -61,5 +63,59 @@ func TestAFieldTheContractRetiredIsNotANewerOne(t *testing.T) {
 	carrying(field, retired)
 	if Unread(crossed(t, p)) {
 		t.Error("a retired field reads as one this rta is too old for")
+	}
+}
+
+// What a refused capability says that this host has no name for is all there is to
+// compare two builds of it by, so it is kept as it arrived, and the same declaration
+// says the same whatever order it is sent in.
+func TestWhatThisHostCannotReadOfACapabilityIsKeptAsItArrived(t *testing.T) {
+	const later, other = 98, 99
+	saying := func(m proto.Message, number protowire.Number, values ...string) {
+		raw := m.ProtoReflect().GetUnknown()
+		for _, v := range values {
+			raw = protowire.AppendString(protowire.AppendTag(raw, number, protowire.BytesType), v)
+		}
+		m.ProtoReflect().SetUnknown(raw)
+	}
+	of := func(change func(*rtav1.Capability)) map[string][]string {
+		c := CapabilityToProto(plugin.Capability{ID: "demo.wipe", Summary: "wipe it", Safety: plugin.Read, Inputs: []plugin.Field{
+			{Name: "key", Type: plugin.String}, {Name: "limit", Type: plugin.Int, Min: 1, Max: 9}}})
+		change(c)
+		return Later(crossed(t, c))
+	}
+	same := func(a, b map[string][]string) bool { return maps.EqualFunc(a, b, slices.Equal) }
+
+	if got := of(func(*rtav1.Capability) {}); len(got) != 0 {
+		t.Errorf("of a capability this host reads whole it keeps %q", got)
+	}
+	was := of(func(c *rtav1.Capability) { saying(c, later, "a", "b"); saying(c, other, "x") })
+	if got := of(func(c *rtav1.Capability) { saying(c, other, "x"); saying(c, later, "b", "a") }); !same(got, was) {
+		t.Errorf("the same declaration in another order is %q, and was %q", got, was)
+	}
+	for where, changes := range map[string][2]func(*rtav1.Capability){
+		"the capability": {
+			func(c *rtav1.Capability) { saying(c, later, "a") }, func(c *rtav1.Capability) { saying(c, later, "b") }},
+		"an input": {
+			func(c *rtav1.Capability) { saying(c.Inputs[0], later, "a") }, func(c *rtav1.Capability) { saying(c.Inputs[1], later, "a") }},
+		"a bound": {
+			func(c *rtav1.Capability) { saying(c.Inputs[1].Max, later, "100") },
+			func(c *rtav1.Capability) { saying(c.Inputs[1].Max, later, "100000000") }},
+		"a role of an input": {
+			func(c *rtav1.Capability) { c.Inputs[0].Endpoint = later }, func(c *rtav1.Capability) { c.Inputs[0].Endpoint = other }},
+		"the class": {
+			func(c *rtav1.Capability) { c.Safety = later }, func(c *rtav1.Capability) { c.Safety = other }},
+	} {
+		if one, two := of(changes[0]), of(changes[1]); len(one) == 0 || same(one, two) {
+			t.Errorf("%s says something else and is kept as %q both times", where, one)
+		}
+	}
+	// An input added above another does not move what the other one says.
+	first := of(func(c *rtav1.Capability) { saying(c.Inputs[1], later, "a") })
+	if got := of(func(c *rtav1.Capability) {
+		saying(c.Inputs[1], later, "a")
+		c.Inputs = append([]*rtav1.Field{{Name: "new"}}, c.Inputs...)
+	}); !same(got, first) {
+		t.Errorf("with an input added above it, it is kept as %q, and was %q", got, first)
 	}
 }

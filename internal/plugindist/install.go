@@ -53,6 +53,14 @@ type Report struct {
 type declaration struct {
 	plugin.Plugin
 	refused []registry.Refused
+	// later is what each refused capability says that this rta has no name for, by
+	// ID (pluginhost.Client.Later).
+	later map[string]map[string][]string
+}
+
+// declarationOf is what the plugin behind client declares.
+func declarationOf(client *pluginhost.Client) declaration {
+	return declaration{Plugin: client.Declared, refused: client.Refused, later: client.Later()}
 }
 
 // whole is all of it, for what is decided about the artifact and not about this
@@ -65,12 +73,19 @@ func (d declaration) whole() plugin.Plugin {
 	return p
 }
 
-// unknown is what this rta does not know of each capability it refuses, by ID: the
+// unknown is what this rta does not know of one capability it refuses: the names it
+// is refused for, and what it says that has no name here (declaration.later).
+type unknown struct {
+	names []string
+	later map[string][]string
+}
+
+// unknowns is what this rta does not know of each capability it refuses, by ID: the
 // one thing about them that whole does not say.
-func (d declaration) unknown() map[string][]string {
-	out := make(map[string][]string, len(d.refused))
+func (d declaration) unknowns() map[string]unknown {
+	out := make(map[string]unknown, len(d.refused))
 	for _, f := range d.refused {
-		out[f.Capability.ID] = f.Unknown
+		out[f.Capability.ID] = unknown{names: f.Unknown, later: d.later[f.Capability.ID]}
 	}
 	return out
 }
@@ -336,7 +351,7 @@ func describe(ctx context.Context, path string) (declaration, *view.Error) {
 			"how an index's claims get checked and how a manifest gets written; " +
 			"a binary that cannot answer is not one rta will use")
 	}
-	return declaration{Plugin: client.Declared, refused: client.Refused}, nil
+	return declarationOf(client), nil
 }
 
 // launchRefusal is the refusal a failed launch already carries, coded by the
@@ -429,7 +444,7 @@ func describeStored(ctx context.Context, name, want string) (declaration, *view.
 			"the installed %s cannot describe itself: %v", name, err).
 			WithHint("`rta plugin rm " + name + "` and a fresh install replace it")
 	}
-	return declaration{Plugin: client.Declared, refused: client.Refused}, nil
+	return declarationOf(client), nil
 }
 
 // verifyClaims is the check no opaque-executable manager can perform:
@@ -719,18 +734,19 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 	}
 
 	var grew []string
-	var gate func(declaration) *view.Error
-	if guard {
-		gate = func(declared declaration) *view.Error {
-			grew = widenings(oldDecl, declared)
-			if len(grew) == 0 {
-				return nil
-			}
-			return view.Errorf("plugin.upgrade.authority",
-				"%s would gain what your last approval did not cover", name).
-				WithHint("`rta plugin upgrade " + name + "` upgrades it once you have read the change; " +
-					"`--dry-run` shows the whole declaration diff first")
+	var newDecl declaration
+	gate := func(declared declaration) *view.Error {
+		newDecl = declared
+		if !guard {
+			return nil
 		}
+		if grew = widenings(oldDecl, declared); len(grew) == 0 {
+			return nil
+		}
+		return view.Errorf("plugin.upgrade.authority",
+			"%s would gain what your last approval did not cover", name).
+			WithHint("`rta plugin upgrade " + name + "` upgrades it once you have read the change; " +
+				"`--dry-run` shows the whole declaration diff first")
 	}
 
 	report, verr := installFrom(ctx, listed, dryRun, gate)
@@ -756,7 +772,7 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 	}
 	return Upgraded{
 		Report: report, FromDigest: locked.Digest, FromVersion: locked.Version,
-		Diff:  declarationDiff(oldDecl, declaration{report.Declared, report.Refused}),
+		Diff:  declarationDiff(oldDecl, newDecl),
 		Older: older, FromDeclared: oldDecl.Plugin,
 	}, nil
 }

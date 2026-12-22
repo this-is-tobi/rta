@@ -26,7 +26,7 @@ const later = 98
 
 // release is set by the linker (-X main.release=before) to build the release before
 // this one, which had no newer.item.wipe, or the one after, which has it without
-// the restriction.
+// the restriction (after), or with the restriction set to something else (looser).
 var release string
 
 func declared() plugin.Plugin {
@@ -49,16 +49,18 @@ func declared() plugin.Plugin {
 		p.Version = "8.0.0"
 		p.Capabilities = p.Capabilities[:3]
 		p.Capabilities[0].Actions = nil
-	case "after":
+	case "after", "looser":
 		p.Version = "10.0.0"
 	}
 	return p
 }
 
 // with is m as a later SDK sends it: with a field this contract does not have.
-func with[M proto.Message](m M) M {
+func with[M proto.Message](m M) M { return saying(m, "said later") }
+
+func saying[M proto.Message](m M, what string) M {
 	raw := protowire.AppendTag(nil, later, protowire.BytesType)
-	m.ProtoReflect().SetUnknown(protowire.AppendString(raw, "said later"))
+	m.ProtoReflect().SetUnknown(protowire.AppendString(raw, what))
 	return m
 }
 
@@ -70,8 +72,12 @@ func (server) Describe(context.Context, *rtav1.DescribeRequest) (*rtav1.Describe
 	p := wire.PluginToProto(declared())
 	with(p.Capabilities[0])
 	for _, wipe := range p.Capabilities[3:] {
+		people := "two"
+		if release == "looser" {
+			people = "one will do"
+		}
 		if release != "after" {
-			with(wipe).Requires = append(wipe.Requires, "two_person")
+			saying(wipe, people).Requires = append(wipe.Requires, "two_person")
 		}
 	}
 	return &rtav1.DescribeResponse{Plugin: p}, nil
