@@ -659,7 +659,7 @@ func TestAClickOnTheStripSelectsATileAndRunsNothing(t *testing.T) {
 	}
 	selects := func(m Model, text, id string) Model {
 		got := clicked(t, m, text)
-		if got.selected < 1 || got.tiles[got.selected].cap.ID != id || !selectionIsDrawn(got) {
+		if got.selected < 1 || got.tiles[got.selected].cap.ID != id || !selectionIsWhole(got) {
 			t.Errorf("a click on %q selected tile %d", text, got.selected)
 		}
 		return got

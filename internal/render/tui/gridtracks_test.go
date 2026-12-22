@@ -195,7 +195,7 @@ func TestHeightFollowsTheSameCascadeAsWidth(t *testing.T) {
 // A stated height is held to the screen it is drawn on: a row never outgrows it.
 func TestAStatedHeightNeverOutgrowsTheScreen(t *testing.T) {
 	m := sectioned(t, config.Dashboard{Tiles: []config.Tile{{ID: "alpha.status", Height: config.MaxHeight}}}, 100, 24)
-	if got, room := m.rowHeights()[0], m.dashRowBudget(); got > room {
+	if got, room := m.rowHeights()[0], m.tilesRoom(); got > room {
 		t.Errorf("a row of %d lines on a screen with room for %d", got, room)
 	}
 }

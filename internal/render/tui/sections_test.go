@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -234,8 +233,8 @@ func TestAFoldedSectionIsOneHeaderRow(t *testing.T) {
 		t.Errorf("the other section is not drawn open:\n%s", frame)
 	}
 	for i := 1; i <= 2; i++ {
-		if r, _ := m.rowAndCol(i); r != -1 {
-			t.Errorf("tile %d of the folded section is on row %d", i, r)
+		if p, ok := m.placeOf(stop{tile: i}); ok {
+			t.Errorf("tile %d of the folded section is on the canvas: %+v", i, p)
 		}
 	}
 }
@@ -443,8 +442,8 @@ func TestASectionCanStateItsOwnWidth(t *testing.T) {
 	}
 }
 
-// Every frame of a sectioned dashboard is the shape the model says it is: a line
-// for the header, the strip, the search bar, each row at its own height, the footer.
+// Every frame of a sectioned dashboard is the shape the model says it is: the search
+// bar, a line for each header, each tile where it is, the footer.
 func TestASectionedFrameIsWholeAtEverySize(t *testing.T) {
 	for _, size := range layoutSizes {
 		for _, collapsed := range []bool{false, true} {
@@ -452,35 +451,7 @@ func TestASectionedFrameIsWholeAtEverySize(t *testing.T) {
 			dash.Sections = map[string]config.DashboardSection{"databases": {Collapsed: collapsed}, "edge": {Width: 6}}
 			m := sectioned(t, dash, size.w, size.h)
 			name := fmt.Sprintf("%dx%d collapsed=%v", size.w, size.h, collapsed)
-			content := m.View().Content
-			assertFits(t, name, content, size.w)
-			lines := strings.Split(plain(content), "\n")
-			if len(lines) > size.h {
-				t.Errorf("%s: %d lines on a %d-line terminal", name, len(lines), size.h)
-			}
-			rows := m.tileRows()
-			first, last := m.rowWindow(len(rows))
-			heights := m.drawnHeights(first, last)
-			want := m.gridTop() + lipgloss.Height(m.dashFooter())
-			for _, h := range heights {
-				want += h
-			}
-			if len(lines) != want {
-				t.Fatalf("%s: frame is %d lines, the geometry says %d:\n%s", name, len(lines), want, strings.Join(lines, "\n"))
-			}
-			y := m.gridTop()
-			for r := first; r < last; r++ {
-				row := lines[y]
-				switch {
-				case rows[r].isHeader():
-					if heights[r-first] != 1 || !strings.Contains(row, rows[r].header.name) {
-						t.Errorf("%s: row %d is a header drawn %d lines tall as %q", name, r, heights[r-first], row)
-					}
-				case strings.Count(row, "╭") != len(rows[r].cells):
-					t.Errorf("%s: row %d opens %d panels, holds %d tiles: %q", name, r, strings.Count(row, "╭"), len(rows[r].cells), row)
-				}
-				y += heights[r-first]
-			}
+			assertWholeFrame(t, name, m, size.w, size.h)
 		}
 	}
 }
@@ -489,27 +460,27 @@ func TestASectionedFrameIsWholeAtEverySize(t *testing.T) {
 // would have been counted as.
 func TestAClickLandsOnTheTileUnderItAndNeverOnAHeader(t *testing.T) {
 	m := sectioned(t, grouped(), 120, 60)
-	heights := m.rowHeights()
-	rows := m.tileRows()
-	y := m.gridTop()
-	for r, row := range rows {
+	lines := strings.Split(plain(m.View().Content), "\n")
+	headers, heads := 0, 0
+	for y, line := range lines[:len(lines)-lipgloss.Height(m.dashFooter())] {
 		for x := 0; x < m.width; x += 7 {
-			got := m.tileAt(x, y)
+			got, ok := m.stopAt(x, y)
 			switch {
-			case row.isHeader() && got != -1:
-				t.Errorf("a click at (%d, %d) on the header of %s hit tile %d", x, y, row.header.name, got)
-			case !row.isHeader() && got != -1 && !slices.Contains(row.cells, got):
-				t.Errorf("a click at (%d, %d) on row %d %v hit tile %d", x, y, r, row.cells, got)
+			case strings.Contains(line, "▾"):
+				if _, named, _ := strings.Cut(line, "▾ "); !ok || got.header == "" || !strings.HasPrefix(named, got.header) {
+					t.Errorf("a click at (%d, %d) on the header %q hit %+v", x, y, line, got)
+				}
+				headers++
+			case strings.HasPrefix(line, "╭") && x == 0:
+				if !strings.Contains(line, m.tiles[max(got.tile, 0)].cap.ID) || got.tile < 1 {
+					t.Errorf("a click at the left of %q hit %+v", line, got)
+				}
+				heads++
 			}
 		}
-		if row.isHeader() {
-			if gr, ok := m.gridRowAt(y); !ok || gr.header.name != row.header.name {
-				t.Errorf("line %d is the header of %s, gridRowAt says %+v, %v", y, row.header.name, gr, ok)
-			}
-		} else if got := m.tileAt(1, y); got != row.cells[0] {
-			t.Errorf("a click at the left of row %d hit tile %d, want %d", r, got, row.cells[0])
-		}
-		y += heights[r]
+	}
+	if headers == 0 || heads == 0 {
+		t.Errorf("the frame has %d cells of headers and %d boxes at its left, so this proves nothing:\n%s", headers, heads, strings.Join(lines, "\n"))
 	}
 }
 
@@ -574,7 +545,6 @@ func TestPassingThroughAHeaderKeepsTheColumn(t *testing.T) {
 		t.Fatalf("rows = %s", got)
 	}
 	m.selected = 2
-	m.goalCol = 1
 	m.moveSelection(0, 1)
 	if m.selected != -1 || m.header != "two" {
 		t.Fatalf("down from beta: selected %d, header %q, want the header of two", m.selected, m.header)
@@ -593,8 +563,7 @@ func TestScrollingToATileBringsItsHeader(t *testing.T) {
 		tiles = append(tiles, config.Tile{ID: "alpha.status", Profile: fmt.Sprintf("p%d", i), Section: fmt.Sprintf("s%d", i/2)})
 	}
 	m := sectioned(t, config.Dashboard{Tiles: tiles}, 40, 14)
-	rows := m.tileRows()
-	if len(rows) != 9 {
+	if got := len(m.tileRows()); got != 9 {
 		t.Fatalf("rows = %s", shape(m))
 	}
 	// From the bottom of the screen, up to the first tile of the last section: the
@@ -602,12 +571,11 @@ func TestScrollingToATileBringsItsHeader(t *testing.T) {
 	m.scroll = m.maxScroll()
 	m.selected = 5
 	m.clampScroll()
-	row, _ := m.rowAndCol(5)
-	if !rows[row-1].isHeader() || m.scroll != row-1 {
-		t.Errorf("scroll = %d with the selection on row %d: the window does not open on its section's header", m.scroll, row)
+	if header, _ := m.placeOf(stop{header: "s2"}); m.windowTop() != header.y {
+		t.Errorf("the window does not open on the header of the selected tile's section: %s", canvasOf(m))
 	}
-	if first, last := m.rowWindow(len(rows)); row < first || row >= last {
-		t.Errorf("the selected row %d is outside the window [%d, %d)", row, first, last)
+	if !selectionIsWhole(m) {
+		t.Errorf("the selected tile is outside the window: %s", canvasOf(m))
 	}
 	// And a selection on a header is as visible as one on a tile.
 	m.selectStop(stop{header: "s0"})
@@ -617,37 +585,22 @@ func TestScrollingToATileBringsItsHeader(t *testing.T) {
 	}
 }
 
-// The scroll arithmetic counts headers as the rows they are: the last row can be
-// reached, and the screen is filled when it is.
-func TestTheWindowReachesTheLastRowOfASectionedDashboard(t *testing.T) {
+// The headers are lines of the canvas as the tiles are: its end can be reached, and
+// the screen is filled when it is.
+func TestTheWindowReachesTheEndOfASectionedDashboard(t *testing.T) {
 	var tiles []config.Tile
 	for i := range 8 {
 		tiles = append(tiles, config.Tile{ID: "alpha.status", Profile: fmt.Sprintf("p%d", i), Section: fmt.Sprintf("s%d", i/2)})
 	}
 	m := sectioned(t, config.Dashboard{Tiles: tiles}, 40, 16)
 	m = onSearchLine(m)
-	last := len(m.tileRows()) - 1
 	m.scroll = 1 << 10
 	m.clampScroll()
-	if m.scroll != m.maxScroll() || m.scroll >= last+1 {
-		t.Fatalf("scroll = %d, max %d", m.scroll, m.maxScroll())
+	if m.scroll == 0 || m.scroll+m.tilesRoom() != m.canvasHeight() {
+		t.Errorf("scrolled past the end the window does not end where the canvas does: %s", canvasOf(m))
 	}
-	_, to := m.rowWindow(last + 1)
-	if to != last+1 {
-		t.Errorf("scrolled to the end, the window ends at row %d of %d", to, last+1)
-	}
-	heights := m.rowHeights()
-	used := 0
-	for _, h := range heights[m.scroll:] {
-		used += h
-	}
-	if used > m.dashRowBudget() {
-		t.Errorf("the rows from the last scroll position take %d lines, the budget is %d", used, m.dashRowBudget())
-	}
-	if m.scroll > 0 {
-		if used+heights[m.scroll-1] <= m.dashRowBudget() {
-			t.Errorf("the window could start a row earlier and still fit: the screen is not filled")
-		}
+	if last := len(m.tiles) - 1; !m.isShown(stop{tile: last}) {
+		t.Errorf("scrolled to the end, the last tile is not drawn: %s", canvasOf(m))
 	}
 }
 

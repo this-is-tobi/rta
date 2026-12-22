@@ -408,8 +408,8 @@ func TestAddingATileUnfoldsTheGroupItLandsIn(t *testing.T) {
 	if got.selected < 1 || got.tiles[got.selected].section != "db · prod" {
 		t.Errorf("selected %d, not on a panel of the group", got.selected)
 	}
-	if row, _ := got.rowAndCol(got.selected); row == -1 {
-		t.Error("the selected tile is on no row")
+	if !selectionIsShown(got) {
+		t.Error("the selected tile is not on the screen")
 	}
 }
 

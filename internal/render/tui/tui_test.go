@@ -622,13 +622,12 @@ func TestDashboardScrollFollowsSelection(t *testing.T) {
 	reg := noteRegistry(t)
 	tiles := []config.Tile{{ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}}
 	m := New(reg, config.Dashboard{Tiles: tiles}, nil)
-	// 60 cols -> 1 column grid. note.list's content here is one line ("ok"),
-	// so each row shrinks to tileMinHeight; height 14 -> one visible tile row
-	// at that floor (one 6-row band fits and a second does not).
+	// 60 cols -> 1 column grid, and height 14 has the room for one tile of
+	// tileMinHeight and not for a second.
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
 	sm := onSearchLine(sized.(Model))
-	if sm.dashRowsVisible() != 1 {
-		t.Fatalf("visible rows = %d, want 1", sm.dashRowsVisible())
+	if room := sm.tilesRoom(); room < tileMinHeight || room >= 2*tileMinHeight {
+		t.Fatalf("there is room for %d lines of tiles, want one tile's and not two", room)
 	}
 	if sm.scroll != 0 {
 		t.Fatalf("initial scroll = %d", sm.scroll)
@@ -639,9 +638,9 @@ func TestDashboardScrollFollowsSelection(t *testing.T) {
 		next, _ := cur.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 		cur = next.(Model)
 	}
-	// Tile 3 sits on grid row 2 (the search bar above never scrolls).
-	if cur.selected != 3 || cur.scroll != 2 {
-		t.Fatalf("selected=%d scroll=%d, want 3/2", cur.selected, cur.scroll)
+	// The third tile at the end of the window (the search bar above never scrolls).
+	if third, _ := cur.placeOf(stop{tile: 3}); cur.selected != 3 || cur.windowTop()+cur.tilesRoom() != third.bottom() {
+		t.Fatalf("selected=%d, and the window does not end with the third tile: %s", cur.selected, canvasOf(cur))
 	}
 	if frame := cur.dashboardView(); !strings.Contains(frame, "more") {
 		t.Error("scrolled dashboard missing the more marker")

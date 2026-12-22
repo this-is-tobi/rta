@@ -22,7 +22,7 @@ import (
 // this is the first frame of every run. It has to be nothing: a dashboard laid
 // out at width zero is unframed (panel gives the body back below ten cells),
 // unwrapped (cli.Render reads a non-positive width as no limit) and taller than
-// any screen (dashRowsVisible renders every row when the height is unknown) —
+// any screen (the window is the whole canvas when the height is unknown) —
 // and the renderer diffs the next frame against whatever this one left behind.
 //
 // The tiles are filled first. With every tile still on "loading…" the unsized
@@ -40,11 +40,9 @@ func TestUnsizedFrameIsEmpty(t *testing.T) {
 	}
 }
 
-// visibleRowCount admits one row even when it does not fit — a dashboard that
-// draws nothing is worse than one whose tallest row is clipped — and the frame
-// handed the renderer that row at its full height, so on a short terminal the
-// footer was what fell off the bottom. The row is drawn at the room there is,
-// with its hint and its bottom border.
+// A tile taller than the room there is was handed to the renderer at its full
+// height, so on a short terminal the footer was what fell off the bottom. It is
+// drawn at the room there is, with its last line and its bottom border.
 func TestARowTallerThanTheScreenIsDrawnAtTheHeightThatFits(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	m := New(heightRegistry(t), config.Dashboard{Tiles: []config.Tile{{ID: "tall.info"}}}, nil)
@@ -63,11 +61,10 @@ func TestARowTallerThanTheScreenIsDrawnAtTheHeightThatFits(t *testing.T) {
 	}
 }
 
-// A tile's answer sets its row's height, which sets how many rows fit — and
-// the refresh was the one mutation of that arithmetic that never re-windowed.
-// Scrolled to the end of six tall rows, six short answers left the window on
-// the last row alone above dead space, the header still saying there was
-// more above, when three rows fit.
+// A tile's answer sets its height, and so where the canvas ends. Scrolled to the
+// end of six tall rows, six short answers left the window on the last row alone
+// above dead space, the header still saying there was more above, when three rows
+// fit.
 func TestATileThatShrinksPullsTheWindowBackToFillTheScreen(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	tiles := make([]config.Tile, 6)
@@ -82,15 +79,15 @@ func TestATileThatShrinksPullsTheWindowBackToFillTheScreen(t *testing.T) {
 	m = filled(t, m, 60, m.gridTop()+lipgloss.Height(m.dashFooter())+18)
 	m.selected = 6
 	m.clampScroll()
-	if m.scroll != 4 {
-		t.Fatalf("scroll = %d before the answers, want the last two rows", m.scroll)
+	if m.windowTop() != 4*9 || m.windowTop() != m.maxScroll() {
+		t.Fatalf("the window is not on the last two rows before the answers: %s", canvasOf(m))
 	}
 	for i := 1; i <= 6; i++ {
 		next, _ := m.Update(tileMsg{key: "tall.info", idx: i, v: view.Text{Body: "one line"}})
 		m = next.(Model)
 	}
-	if m.scroll != 3 {
-		t.Errorf("scroll = %d after every row shrank, want 3 so all three rows that fit are on screen", m.scroll)
+	if m.windowTop() != 3*6 {
+		t.Errorf("after every row shrank the three rows that fit are not all on the screen: %s", canvasOf(m))
 	}
 	if got := plain(m.View().Content); strings.Count(got, "╭") != 3 {
 		t.Errorf("the frame does not show the three rows that fit:\n%s", got)
@@ -104,7 +101,7 @@ func TestATileThatShrinksPullsTheWindowBackToFillTheScreen(t *testing.T) {
 // tile without its border, a frame taller than the terminal — is therefore
 // not a cosmetic problem: it is what makes the renderer move the wrong lines.
 // So each frame, from the first sized one through every arrival in every
-// order, has to agree with the geometry tileAt hit-tests with.
+// order, has to agree with the places a click is looked up in.
 //
 // Not a golden of the frames: the same picture would rewrite itself on every
 // header, footer or theme change and prove nothing more than this does.
@@ -137,12 +134,11 @@ func dashFixture() config.Dashboard {
 	}}
 }
 
-// assertWholeFrame checks a frame against the geometry the model says it drew:
-// header, strip, search bar, each visible row at its drawn height, footer, inside
-// the terminal in both directions. The row heights are the ones tileAt walks,
-// so a frame that disagrees with them is a frame whose clicks land on the
-// wrong tile — and a frame whose rows the renderer is entitled to shift
-// instead of repaint.
+// assertWholeFrame checks a frame against the places the model says it drew:
+// header, strip, search bar, each box of the window, footer, inside the terminal in
+// both directions. The places are the ones a click is looked up in, so a frame that
+// disagrees with them is a frame whose clicks land on the wrong tile — and a frame
+// whose lines the renderer is entitled to shift instead of repaint.
 func assertWholeFrame(t *testing.T, name string, m Model, w, h int) {
 	t.Helper()
 	content := m.View().Content
@@ -151,34 +147,44 @@ func assertWholeFrame(t *testing.T, name string, m Model, w, h int) {
 		t.Errorf("%s: %d lines tall, terminal is %d", name, got, h)
 	}
 	lines := strings.Split(plain(content), "\n")
-	rows := cellRows(m)
-	first, last := m.rowWindow(len(rows))
-	heights := m.drawnHeights(first, last)
-	want := m.gridTop() + lipgloss.Height(m.dashFooter())
-	for _, rh := range heights {
-		want += rh
-	}
+	want := m.gridTop() + min(m.canvasHeight()-m.windowTop(), m.tilesRoom()) + lipgloss.Height(m.dashFooter())
 	if len(lines) != want {
 		t.Fatalf("%s: frame is %d lines, the geometry says %d:\n%s", name, len(lines), want, strings.Join(lines, "\n"))
 	}
-	y := m.gridTop()
-	for r := first; r < last; r++ {
-		top, bottom := lines[y], lines[y+heights[r-first]-1]
-		if n := strings.Count(top, "╭"); n != len(rows[r]) {
-			t.Errorf("%s: row %d opens %d panels, holds %d tiles: %q", name, r, n, len(rows[r]), top)
+	// The cells of p on the frame's line y, a box being drawn in characters one cell
+	// wide.
+	cells := func(p place, y int) string {
+		line := []rune(lines[m.gridTop()+y])
+		return string(line[min(p.x, len(line)):min(p.x+p.w, len(line))])
+	}
+	opened := 0
+	for _, p := range inWindow(m) {
+		top, bottom := cells(p, p.y), cells(p, p.bottom()-1)
+		if p.stop.header != "" {
+			if p.h != 1 || !strings.Contains(top, p.stop.header) {
+				t.Errorf("%s: the header of %s is drawn %d lines tall as %q", name, p.stop.header, p.h, top)
+			}
+			continue
 		}
-		if n := strings.Count(bottom, "╰"); n != len(rows[r]) {
-			t.Errorf("%s: row %d closes %d panels, holds %d tiles: %q", name, r, n, len(rows[r]), bottom)
-		}
+		opened++
 		// The title on the border is what says whose frame this is. A tile's
 		// body inside a neighbour's box is exactly this assertion failing.
-		for _, i := range rows[r] {
-			if !strings.Contains(top, m.tiles[i].cap.ID) {
-				t.Errorf("%s: row %d's border does not name %s: %q", name, r, m.tiles[i].cap.ID, top)
-			}
+		if id := m.tiles[p.stop.tile].cap.ID; !boxed(top, "╭", "╮") && !boxed(top, "┏", "┓") || !strings.Contains(top, id) {
+			t.Errorf("%s: the box of %s does not open where it is: %q", name, id, top)
 		}
-		y += heights[r-first]
+		if !boxed(bottom, "╰", "╯") && !boxed(bottom, "┗", "┛") {
+			t.Errorf("%s: the box of tile %d does not close where it does: %q", name, p.stop.tile, bottom)
+		}
 	}
+	if drawn := strings.Count(strings.Join(lines[m.gridTop():], ""), "╭"); drawn != opened {
+		t.Errorf("%s: %d boxes are drawn and the window holds %d:\n%s", name, drawn, opened, strings.Join(lines, "\n"))
+	}
+}
+
+// boxed is whether a border starts and ends as one box's does.
+func boxed(border, left, right string) bool {
+	return strings.HasPrefix(border, left) && strings.HasSuffix(border, right) &&
+		strings.Count(border, left) == 1 && strings.Count(border, right) == 1
 }
 
 // sentinel is wider than a tile's inner width in a three-column grid and

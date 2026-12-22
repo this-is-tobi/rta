@@ -30,8 +30,8 @@ import (
 // reasoning about a different order.
 //
 // **A header is a row of the grid and a stop of the selection**, not decoration
-// above it. It has to be a row because the scroll window, the row budget and the
-// click that lands on it are all counted in rows (tileRows); and a stop because
+// above it. It has to be a row because it ends the one before it and starts the tiles
+// under it afresh (tileRows), and is scrolled and clicked as they are; and a stop because
 // a folded section has no tile to select, so the only way to unfold it from the
 // keyboard is for the header itself to be somewhere the arrows go.
 //
@@ -195,15 +195,6 @@ func (m *Model) setCollapsed(name string, collapsed bool) {
 // onHeader is whether the header row of the section called name holds the selection.
 func (m Model) onHeader(name string) bool { return m.selected < 0 && m.header == name }
 
-// headerAt is the section whose header is drawn on the terminal line y, for the
-// click that folds it.
-func (m Model) headerAt(y int) (string, bool) {
-	if row, ok := m.gridRowAt(y); ok && row.isHeader() {
-		return row.header.name, true
-	}
-	return "", false
-}
-
 // foldVerb is what folding the section would be called now: the word on the key
 // that does it, and in the answer it gives.
 func (m Model) foldVerb(name string) string {
@@ -291,9 +282,9 @@ func (m *Model) keepSelection() {
 	if m.selected < 0 {
 		if !slices.ContainsFunc(m.sectionRuns(), func(r sectionRun) bool { return r.name == m.header }) {
 			m.selected, m.header = 0, ""
-			if stops := m.stops(); len(stops) > 0 {
-				m.selectStop(stops[0])
-				m.goalCol = stops[0].col
+			if places := m.withLayout().places(); len(places) > 0 {
+				m.selectStop(places[0].stop)
+				m.goalCol = 0
 			}
 		}
 		return
