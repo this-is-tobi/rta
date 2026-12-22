@@ -15,6 +15,7 @@ package format
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 )
 
@@ -73,17 +74,30 @@ func binaryUnits(b uint64) string {
 }
 
 // Ago renders how long ago something happened, in the one unit that answers
-// the question: "12 seconds ago", "3 hours ago", "2 weeks ago".
+// the question: "12s ago", "3h ago", "2w ago".
+//
+// The units are the letters a duration is typed with, so a column of them is
+// half as wide as one of words, `rta time at "3h ago"` reads one back, and a
+// moment is written alike in a list, a sentence and a tile. Always with its
+// direction: a bare "6m" under a heading is an age to one reader and a
+// countdown to the next.
 //
 // One unit, not two. A timestamp on a dashboard is read to answer "is this
-// recent?", and "2 weeks, 3 days, 4 hours and 11 seconds ago" answers it worse
-// than "2 weeks ago" while taking four times the width. Rounded within that
-// unit rather than truncated, for the same reason: 90 seconds is "2 minutes
-// ago" to a person and "1 minute ago" only to a computer.
+// recent?", and "2w 3d 4h 11s ago" answers it worse than "2w ago" while taking
+// three times the width. Rounded within that unit rather than truncated, for
+// the same reason: 90 seconds is "2m ago" to a person and "1m ago" only to a
+// computer.
 //
 // A time in the future says so rather than reading as a very old one, because
 // clock skew between a machine and whatever stamped the record is ordinary and
-// "in 3 minutes" is a fact worth seeing.
+// "in 3m" is a fact worth seeing. Where it is a deadline it is planned by, so it
+// is what a countdown says of it (Left): "in 1h30m", and not the "in 1h" that
+// one unit makes of it half an hour early.
+//
+// It is true on a screen that is being read, and nowhere it is kept: a table's
+// cell says the moment itself beside it (view.Time), which is what a pipe, a
+// file and an agent are given (view.Dated). A page about one thing says both
+// (When).
 //
 // The zero time reads "never": this is for a record's own timestamp, where
 // zero is what a field holds before anything has happened. An instant
@@ -98,25 +112,31 @@ func Ago(t time.Time) string {
 // Relative is Ago for an instant that is a value in its own right, where the
 // zero time is 1 January of year 1 like any other date and not "unset": a
 // token may carry it, and codec.jwt showed a token's year-1 iat as "never".
-func Relative(t time.Time) string { return relativeTo(t, time.Now()) }
+func Relative(t time.Time) string { return RelativeAt(t, time.Now()) }
 
 // farSpan is where a distance is counted in calendar years rather than as a
 // Duration, a little inside the 292 years a Duration can hold. Past that,
 // time.Since saturates: an exp of 9999-12-31 — the usual way to write "does
 // not expire" — came back as the most negative Duration, negated into itself,
-// and read "in -9223372036 seconds", and anything older than 1734 read "292
-// years ago".
-const farSpan = 290 * 365 * 24 * time.Hour
+// and read "in -9223372036s", and anything older than 1734 read "292y ago".
+const farSpan = 290 * year
 
-func relativeTo(t, now time.Time) string {
+// year is one as a distance is counted in: 365 days, no calendar's.
+const year = 365 * 24 * time.Hour
+
+// RelativeAt is Relative as it reads at now, for a page whose parts are all said
+// as of one reading of the clock.
+func RelativeAt(t, now time.Time) string {
 	d := now.Sub(t) // saturates rather than wraps, so the comparison holds
 	switch {
 	case d >= farSpan:
-		return count(yearsBetween(t, now), "year") + " ago"
+		return strconv.Itoa(yearsBetween(t, now)) + "y ago"
 	case d <= -farSpan:
-		return "in " + count(yearsBetween(now, t), "year")
-	case d < 0:
+		return "in " + strconv.Itoa(yearsBetween(now, t)) + "y"
+	case d <= -year:
 		return "in " + span(-d)
+	case d < 0:
+		return "in " + Left(-d)
 	case d < time.Second:
 		return "just now"
 	}
@@ -131,7 +151,7 @@ func yearsBetween(from, to time.Time) int {
 	if from.AddDate(n, 0, 0).After(to) {
 		n--
 	}
-	if to.Sub(from.AddDate(n, 0, 0)) >= 365*24*time.Hour/2 {
+	if to.Sub(from.AddDate(n, 0, 0)) >= year/2 {
 		n++
 	}
 	return n
@@ -140,34 +160,29 @@ func yearsBetween(from, to time.Time) int {
 // spanUnits are the units span counts in, each with the distance at which the
 // next one takes over.
 var spanUnits = []spanUnit{
-	{"second", time.Second, time.Minute},
-	{"minute", time.Minute, time.Hour},
-	{"hour", time.Hour, 24 * time.Hour},
-	{"day", 24 * time.Hour, 7 * 24 * time.Hour},
-	{"week", 7 * 24 * time.Hour, 365 * 24 * time.Hour},
-	{"year", 365 * 24 * time.Hour, 0},
+	{"s", time.Second, time.Minute},
+	{"m", time.Minute, time.Hour},
+	{"h", time.Hour, 24 * time.Hour},
+	{"d", 24 * time.Hour, 7 * 24 * time.Hour},
+	{"w", 7 * 24 * time.Hour, year},
+	{"y", year, 0},
 }
 
 // span is Ago's magnitude half, without the direction.
 //
 // **The count is rounded before the unit is judged.** 59.7 minutes is under
-// an hour, so it was counted in minutes, and rounded to "60 minutes": the
-// next unit's whole, the one number a count in its own unit never reaches. A
-// token minted for an hour read "in 60 minutes" for the first half minute
-// and "in 59 minutes" after, and the same hour behind read "1 hour ago". The
-// same at every step: "60 seconds", "24 hours", "7 days". A count that
-// rounds up to the next unit is handed on to it.
-//
-// And never zero: a distance under half a second is not no distance, and
-// "in 0 seconds" said a thing that had not happened was happening.
+// an hour, so it was counted in minutes, and rounded to "60m": the next unit's
+// whole, the one number a count in its own unit never reaches. The same at every
+// step: "60s", "24h", "7d". A count that rounds up to the next unit is handed on
+// to it.
 func span(d time.Duration) string {
 	last := spanUnits[len(spanUnits)-1]
 	for _, u := range spanUnits[:len(spanUnits)-1] {
 		if n := u.in(d); d < u.until && time.Duration(n)*u.size < u.until {
-			return count(n, u.name)
+			return strconv.Itoa(n) + u.name
 		}
 	}
-	return count(last.in(d), last.name)
+	return strconv.Itoa(last.in(d)) + last.name
 }
 
 type spanUnit struct {
@@ -178,11 +193,4 @@ type spanUnit struct {
 // in is d in whole units of u, rounded, and at least one.
 func (u spanUnit) in(d time.Duration) int {
 	return max(1, int(d.Round(u.size)/u.size))
-}
-
-func count(n int, unit string) string {
-	if n == 1 {
-		return "1 " + unit
-	}
-	return fmt.Sprintf("%d %ss", n, unit)
 }

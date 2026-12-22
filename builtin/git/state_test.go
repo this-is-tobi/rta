@@ -189,7 +189,7 @@ func TestTheLastCommitCarriesItsAge(t *testing.T) {
 	dir, repo := testRepo(t)
 	commitFileAt(t, repo, dir, "a.txt", "v1\n", "initial commit",
 		time.Now().Add(-3*time.Hour))
-	if got := overviewValue(t, dir, "last commit"); !strings.Contains(got, "3 hours ago") {
+	if got := overviewValue(t, dir, "last commit"); !strings.Contains(got, "3h ago") {
 		t.Errorf("last commit = %q, want it to say how long ago", got)
 	}
 }

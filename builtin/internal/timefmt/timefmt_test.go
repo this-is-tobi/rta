@@ -220,7 +220,7 @@ func TestStampCarriesBothTheExactTimeAndTheDistance(t *testing.T) {
 	if !strings.Contains(got, "T") || !strings.HasSuffix(got, ")") {
 		t.Errorf("Stamp = %q, want an RFC3339 stamp and a parenthesised distance", got)
 	}
-	if !strings.Contains(got, "2 hours ago") {
+	if !strings.Contains(got, "2h ago") {
 		t.Errorf("Stamp = %q, want it to say how long ago", got)
 	}
 }

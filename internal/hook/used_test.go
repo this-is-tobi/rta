@@ -282,12 +282,12 @@ func TestUnheardLineSaysWhenItRanAndWhenItWasHeard(t *testing.T) {
 	c := conditionOf(t, env, p, rec, "codex")
 	used := time.Now().Add(-20 * time.Minute)
 	never := c.UnheardLine(used, time.Time{})
-	if !strings.HasPrefix(never, "Codex was used 20 minutes ago") || !strings.Contains(never, "not reported once") ||
-		!strings.Contains(never, "2 days ago") {
+	if !strings.HasPrefix(never, "Codex was used 20m ago") || !strings.Contains(never, "not reported once") ||
+		!strings.Contains(never, "2d ago") {
 		t.Errorf("never heard: %q, want when it was used, and that its hooks written 2 days ago never reported", never)
 	}
 	last := c.UnheardLine(used, time.Now().Add(-26*time.Hour))
-	if !strings.Contains(last, "last reported 1 day ago") {
+	if !strings.Contains(last, "last reported 1d ago") {
 		t.Errorf("heard yesterday: %q, want when its hooks last reported", last)
 	}
 }

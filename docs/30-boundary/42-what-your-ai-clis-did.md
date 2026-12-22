@@ -57,15 +57,13 @@ Each CLI takes the hooks up on its own terms, and the answer to the install says
 `rta hook status` is a row per CLI: whether its hooks are installed, when the CLI was last used, when it last reported and how many events it reported today, and what puts right a hook that is missing, outdated, edited or writing into another data directory. `rta doctor` says the same in its `hooks` row, and `rta agent overview` warns when a hook needs it.
 
 ```
-CLI                 HOOK                 LAST USED       LAST HEARD      STATUS LINE  NEXT
-Claude Code         installed (plugin)   2 minutes ago   51 seconds ago  not set      —
-GitHub Copilot CLI  not on this machine  —               —               —            —
-Codex               not reporting        21 minutes ago  not yet         —            trust rta's hooks in /hooks
-Antigravity         not installed        2 days ago      —               not set      rta hook install antigravity
-1 column hidden to fit: Today — --wide shows all
-! core.hook.unheard  Codex was used 21 minutes ago, and its hooks have not reported once since they were written 2
-  days ago — Codex runs a new or changed hook only once it is trusted: open /hooks (Settings > Hooks in the app) and
-  trust rta's
+CLI                 HOOK                 LAST USED  LAST HEARD  TODAY  STATUS LINE  NEXT
+Claude Code         installed (plugin)   2m ago     51s ago       214  not set      —
+GitHub Copilot CLI  not on this machine  —          —               —  —            —
+Codex               not reporting        21m ago    not yet         0  —            trust rta's hooks in /hooks
+Antigravity         not installed        2d ago     —               —  not set      rta hook install antigravity
+! core.hook.unheard  Codex was used 21m ago, and its hooks have not reported once since they were written 2d ago —
+  Codex runs a new or changed hook only once it is trusted: open /hooks (Settings > Hooks in the app) and trust rta's
 ```
 
 When a CLI was last used is read from the sessions it keeps — Claude Code's `projects/`, Copilot CLI's `session-state/`, Codex's `sessions/` and Antigravity's `brain/` — whether its hooks ran or not. Hooks that are installed, in a CLI used more than ten minutes past both their install and their last report, are `not reporting`: the install succeeded and the CLI did not run them, which only the CLI can change, so the row says where to look in it — a Codex hook nobody trusted yet, a Copilot CLI older than 1.0.115, a Claude Code session that began before the install — and the warning below the table says when it ran and when it was last heard. A terminal too narrow for every column gives up today's count first, then the times, and keeps what each hook is and what to do.
@@ -99,8 +97,8 @@ rta agent session show                 # the latest one
 SESSION   CLI          PROJECT  FAILED  DID                         TOUCHED      LAST
 c0p1-8e2  Copilot CLI  homelab       0  1 read · 1 shell            —            live
 e19b04d7  Claude Code  scratch       0  1 shell                     —            live
-7f3a9c21  Claude Code  rta           1  4 shell · 1 edit · 1 read…  untrusted    3 minutes ago
-a1b2c3d4  Claude Code  widget        0  2 shell · 1 edit · 1 mcp…   rule of two  46 minutes ago
+7f3a9c21  Claude Code  rta           1  4 shell · 1 edit · 1 read…  untrusted    3m ago
+a1b2c3d4  Claude Code  widget        0  2 shell · 1 edit · 1 mcp…   rule of two  46m ago
 4 columns hidden to fit: Started, Turns, Calls, Mode — --wide shows all
 ```
 

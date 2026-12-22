@@ -605,8 +605,8 @@ func TestHookStatusSaysWhenEachCLIWasLastUsed(t *testing.T) {
 	home, _ := hookMachine(t, "claude")
 	sessionAt(t, filepath.Join(home, ".claude/projects/-Users-me-src-app/0b1c.jsonl"), time.Now().Add(-3*time.Hour))
 	rows := statusRows(t)
-	if r := rows["Claude Code"]; r["Hook"] != "not installed" || r["Last Used"] != "3 hours ago" {
-		t.Errorf("Claude Code = %q, want not installed, used 3 hours ago", r)
+	if r := rows["Claude Code"]; r["Hook"] != "not installed" || r["Last Used"] != "3h ago" {
+		t.Errorf("Claude Code = %q, want not installed, used 3h ago", r)
 	}
 	if r := rows["Codex"]; r["Last Used"] != "—" {
 		t.Errorf("Codex = %q, want it never used", r)
@@ -629,12 +629,12 @@ func TestHookStatusSaysACLIThatRanUnheard(t *testing.T) {
 	sessionAt(t, session, time.Now().Add(-20*time.Minute))
 
 	r := statusRows(t)["Codex"]
-	if r["Hook"] != "not reporting" || r["Last Used"] != "20 minutes ago" || r["Last Heard"] != "not yet" ||
+	if r["Hook"] != "not reporting" || r["Last Used"] != "20m ago" || r["Last Heard"] != "not yet" ||
 		r["Next"] != "trust rta's hooks in /hooks" {
-		t.Errorf("Codex = %q, want not reporting, used 20 minutes ago, not heard yet, and where to look", r)
+		t.Errorf("Codex = %q, want not reporting, used 20m ago, not heard yet, and where to look", r)
 	}
 	out, _, err := hookRun(t, "hook", "status", "--no-color")
-	if err != nil || !strings.Contains(out, "Codex was used 20 minutes ago") || !strings.Contains(out, "2 days ago") ||
+	if err != nil || !strings.Contains(out, "Codex was used 20m ago") || !strings.Contains(out, "2d ago") ||
 		!strings.Contains(out, "trust rta's") {
 		t.Errorf("status = %q (%v), want when Codex was used, since when its hooks were not heard, and why", out, err)
 	}

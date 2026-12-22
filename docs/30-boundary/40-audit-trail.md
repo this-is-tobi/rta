@@ -37,7 +37,7 @@ rta agent log 323
 ```
 result      refused · no grant
 seq         323
-at          2026-08-30 14:02:11 (3 minutes ago)
+at          2026-08-30 14:02:11 (3m ago)
 capability  kv.get
 agent       claude
 client      claude-code 2.1.0
