@@ -202,11 +202,11 @@ func WithInputs(f func(dir string) map[string]map[string]any) Option {
 // Skip opts one capability out of one rule, or the whole plugin, named by its
 // own name, out of a rule that says it takes one (RuleSpelling, RuleService).
 //
-// The reason is required and is printed on every run. An opt-out nobody can
-// read is how a rule quietly stops applying to a plugin — the suite would go
-// green for years while the thing it was checking rotted — so the cost of
-// silencing a rule is a line of test output saying which rule, which
-// capability, and why.
+// The reason is required, a Skip without one fails, and it is printed on every
+// run. An opt-out nobody can read is how a rule quietly stops applying to a
+// plugin — the suite would go green for years while the thing it was checking
+// rotted — so the cost of silencing a rule is a line of test output saying which
+// rule, which capability, and why.
 func Skip(rule Rule, capabilityID, why string) Option {
 	return func(c *config) {
 		if c.skips[rule] == nil {
@@ -225,7 +225,7 @@ func Skip(rule Rule, capabilityID, why string) Option {
 // sections, actions and warnings are. A test that points the capability's
 // connection inputs at a fake has taken the cost away, and says so here.
 //
-// The reason is required and is printed on every run, as Skip's is: a
+// The reason is required, and printed on every run, as Skip's is: a
 // capability its declaration says not to run unasked was run, and the record
 // says why that was all right.
 func Preview(capabilityID, why string) Option {
@@ -402,10 +402,17 @@ func checkSkips(t reporter, p plugin.Plugin, cfg config) {
 			case !declared[id] && (id != p.Name || !slices.Contains(byPlugin, rule)):
 				t.Errorf("sdktest: %s: Skip names %q, which is no capability of %s, so it waives nothing",
 					rule, id, p.Name)
+			case unexplained(cfg.skips[rule][id]):
+				t.Errorf("sdktest: %s: Skip exempts %s and gives no reason: say why the rule does not hold there, "+
+					"since the line is all anybody has to tell whether it still does", rule, id)
 			}
 		}
 	}
 }
+
+// unexplained reports whether why, the reason an exemption was given for, says
+// nothing.
+func unexplained(why string) bool { return strings.TrimSpace(why) == "" }
 
 // checkPreviews holds each Preview to a capability it makes the suite run. One
 // naming no capability of p runs nothing, and one naming a capability the
@@ -429,6 +436,8 @@ func checkPreviews(t reporter, p plugin.Plugin, cfg config) {
 			t.Errorf("sdktest: Preview names %q, which is no capability of %s, so it runs nothing", id, p.Name)
 		case !c.NoPreview || c.Safety == plugin.Write || c.Safety == plugin.Destructive:
 			t.Errorf("sdktest: Preview names %s, which the suite runs without it, so it says nothing", id)
+		case unexplained(cfg.previews[id]):
+			t.Errorf("sdktest: Preview runs %s and gives no reason: say why running it unasked is all right here", id)
 		}
 	}
 }
