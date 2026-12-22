@@ -280,14 +280,22 @@ func (m *Model) renderResult() {
 		m.heads = append(m.heads, pinned{at: row.first, body: row.first + 1, end: row.last, record: true})
 	}
 	if m.rests() {
-		return // on a page nobody has moved in
+		return // on a page nobody has moved in, or turned past the row
 	}
-	top, h := m.viewport.YOffset(), m.viewport.Height()
-	if row.first < top+len(m.pinnedAt(top)) {
-		m.viewport.SetYOffset(m.showing(row.first))
-	} else if row.last >= top+h-1 {
-		m.viewport.SetYOffset(min(row.last-h+2, m.showing(row.first)))
+	m.viewport.SetYOffset(m.keeping(row, m.viewport.YOffset()))
+}
+
+// keeping is where the pane goes, from top, for row to be in view.
+func (m Model) keeping(row lineSpan, top int) int {
+	h := m.viewport.Height()
+	switch {
+	case row.first < top+len(m.pinnedAt(top)):
+		return m.showing(row.first)
+	case row.last >= top+h-1:
+		to := min(row.last-h+2, m.showing(row.first))
+		return max(min(to, m.viewport.TotalLineCount()-h), 0)
 	}
+	return top
 }
 
 // pinned is a run of an answer's lines that the pane draws over its top while
@@ -298,10 +306,10 @@ func (m *Model) renderResult() {
 // **Drawn over the pane, not beside it.** A pane that set the headings above a
 // shorter pane would move every line of the answer by their height whenever
 // they came and went, and the pane's height is what its pager turns it by
-// (turnPane), what a step keeps the cursor in view by, and what the bar is
+// (pageStep), what a step keeps the cursor in view by, and what the bar is
 // measured against (fitResult). Over the pane, the lines they cover are the
-// ones scrolled under them, and turnPane and pageStep count only the lines
-// under them as the room a page has.
+// ones scrolled under them, and pageStep counts only the lines under them as the
+// room a page has.
 type pinned struct {
 	at, body, end int
 	record        bool
@@ -362,38 +370,6 @@ func (m Model) paneView() string {
 		lines[i] = one.View()
 	}
 	return strings.Join(lines, "\n")
-}
-
-// turnPane turns the pane for a pager key on an answer with a heading the pane
-// keeps over its top, and says false for any other key or answer, which the
-// pane turns by its own bindings as it always has.
-//
-// By the lines under the heading and not by the pane's height. The pane turns
-// a page by its height, and a page turned under a heading three lines tall put
-// the three lines after the last one on screen under the heading, where nobody
-// saw them: a row in every page of a long list. So a page down opens on the
-// line after the last one shown, below the heading, and a page up ends on the
-// line before the first.
-func (m Model) turnPane(msg tea.KeyPressMsg) (Model, bool) {
-	if len(m.heads) == 0 && len(m.held) == 0 {
-		return m, false
-	}
-	keys, top, h := m.viewport.KeyMap, m.viewport.YOffset(), m.viewport.Height()
-	covered := len(m.pinnedAt(top))
-	half := max((h-covered)/2, 1)
-	switch {
-	case key.Matches(msg, keys.PageDown):
-		m.viewport.SetYOffset(m.showing(top + h))
-	case key.Matches(msg, keys.PageUp):
-		m.viewport.SetYOffset(top + covered - h)
-	case key.Matches(msg, keys.HalfPageDown):
-		m.viewport.SetYOffset(m.showing(top + covered + half))
-	case key.Matches(msg, keys.HalfPageUp):
-		m.viewport.SetYOffset(top - half)
-	default:
-		return m, false
-	}
-	return m, true
 }
 
 // resultOptions is how the pane draws the current result.
@@ -482,12 +458,6 @@ func (m Model) rowSpan(opts cli.Options) (lineSpan, bool) {
 	return spanOf(mark, metaLines), found
 }
 
-// rowLine is the first line of rowSpan.
-func (m Model) rowLine(opts cli.Options) int {
-	span, _ := m.rowSpan(opts)
-	return span.first
-}
-
 // rowShown says whether the cursor's row is on the pane, by the rule the render
 // keeps it there by: below the headings pinned over the pane's top. A record
 // whose name is pinned there is not: a page key turns the pane back up to the
@@ -505,9 +475,11 @@ func (m Model) rowLine(opts cli.Options) int {
 // back onto the pane.
 func (m Model) rowShown() bool {
 	span, found := m.rowSpan(m.resultOptions())
-	if !found {
-		return true
-	}
+	return !found || m.shows(span)
+}
+
+// shows is rowShown for a row drawn on span.
+func (m Model) shows(span lineSpan) bool {
 	line, top, h := span.first, m.viewport.YOffset(), m.viewport.Height()
 	covered := len(m.pinnedAt(top))
 	below := top + h - 1
@@ -808,14 +780,14 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	// The row an action acts on is one on screen. On a page with more than a
-	// pane beyond its list the pager carries the pane past the list (walks),
+	// pane beyond its list the pager carries the pane past the list (turn),
 	// and the cursor's row off it; an action pressed there acted on a row
 	// nobody could see, which on the grant roster is x revoking a grant at
 	// once. So the press brings the row back, and the next one acts on it.
 	// The record beside the list, or over it, shows the row wherever the list
 	// is scrolled to.
 	if a.src == srcRow && m.mode == modeResult && m.walked() && !m.rowShown() && !m.inspecting() {
-		m.resting = false
+		m.attend()
 		m.renderResult()
 		m.guide(fmt.Sprintf("%s %s acts on the highlighted row, back on screen now — press %s again", a.key, a.label, a.key))
 		return m, nil
@@ -1677,22 +1649,20 @@ func (m Model) toEnd(last bool) Model {
 	return m
 }
 
-// pageStep is how many rows a pager's key moves the cursor of a list: a page
-// or half of one, as the pane under it turns, and false for a key that is not
-// one of them. The pane's own bindings say which keys those are, so a list
-// answers to exactly the keys a long answer pages on.
+// pageStep is how many lines a pager's key turns the pane by: a page or half of
+// one, and false for a key that is not one of them. The pane's own bindings say
+// which keys those are.
+//
+// By the lines under the heading kept over the pane's top and not by the pane's
+// height: turned by its height, a page put the lines after the last one on screen
+// under a heading three lines tall, where nobody saw them, a row in every page of
+// a long list. So a page down opens on the line after the last one shown, below
+// the heading there, and a page up ends on the line before the first.
 func (m Model) pageStep(msg tea.KeyPressMsg) (int, bool) {
 	top, h := m.viewport.YOffset(), m.viewport.Height()
 	keys, page := m.viewport.KeyMap, max(h-len(m.pinnedAt(top)), 1)
 	switch {
 	case key.Matches(msg, keys.PageDown):
-		// The line after the last one shown opens the next page, below the
-		// heading the pane keeps over it there, as turnPane turns it. Counted
-		// by the heading over the pane now, the first page down from the top of
-		// a table, whose heading is drawn in its place there and not kept over
-		// the pane, went a line further than the pane had shown, and the row
-		// on that line was under the heading when the pane arrived: paged
-		// down from its top, a list skipped a row nobody ever saw.
 		return max(m.showing(top+h)-top, 1), true
 	case key.Matches(msg, keys.PageUp):
 		return -page, true
@@ -1704,51 +1674,104 @@ func (m Model) pageStep(msg tea.KeyPressMsg) (int, bool) {
 	return 0, false
 }
 
-// walks says whether a page key or the wheel moves the cursor of a list by step
-// (walkRows), where it otherwise moves the pane alone, as on any long answer.
+// turn moves the pane by step lines, for a pager's key and for the wheel, and takes
+// the cursor of its lists along: to the row at the height on the pane the cursor's
+// row was at.
 //
-// On a list in an answer taller than the pane, which is where the keys are
-// offered: one that fits has every row on screen and its pane does not move.
-// And only while the cursor's row is on the pane and has rows left that way,
-// because a list can be one part of a page — the grant roster draws the guard
-// and the roles in force above its table and a note below it, and a page can
-// hold more than a pane of text on either side of one. Walked at its first or
-// last row, the cursor stayed put and the render pulled the pane back onto it,
-// so nothing beyond the table could be paged or wheeled to. Walked from off the
-// pane, a step would jump the pane to the row from wherever the person had read
-// to. So at either end of the list the keys turn the pane, as they always did,
-// and the walk starts again once the cursor's row comes back on screen.
-func (m Model) walks(step int) bool {
-	if !m.walked() || !m.scrolls() || !m.rowShown() {
-		return false
+// **The pane is what is turned, and the cursor goes with it.** It was the other way
+// round: the cursor went a page of rows on, and the pane by as many lines as that
+// row turned out to be away. Between two lists of a page that is all of what stands
+// between them, and under W, where a row is as many lines as its values wrap to, a
+// page of rows is many pages: whatever was between was never on screen. The pager
+// had moved the pane alone before that, and left the cursor above it, where the
+// next key acted on a row nobody could see.
+//
+// Past the rows, in the text between two lists or after the last, the cursor stays
+// on the row it passed last, and is on the next one as soon as the pane is
+// (rowAlong). The pane is not brought back to it there by an answer read again
+// (adrift).
+//
+// A list in an answer that fits its pane keeps its cursor where it is: every row
+// is on screen, and nothing turns.
+func (m Model) turn(step int) Model {
+	top, shown := m.viewport.YOffset(), m.rowShown()
+	to := top + step
+	if step > 0 {
+		to = max(min(to, m.showing(top+m.viewport.Height())), top+1)
 	}
-	if step < 0 {
-		return m.row > 0
+	m.viewport.SetYOffset(to)
+	if !m.walked() {
+		return m
 	}
-	return m.row < m.lastWalkedRow(m.result.raw)
+	at := min(m.row, m.lastWalkedRow(m.result.raw))
+	next := at
+	if m.scrolls() {
+		next = m.rowAlong(at, step, shown, m.viewport.YOffset() != top)
+	}
+	if next != at {
+		m.goTo(next)
+	}
+	span, found := m.rowSpan(m.resultOptions())
+	m.adrift = found && m.keeping(span, m.viewport.YOffset()) != m.viewport.YOffset()
+	if next != at {
+		m.renderResult()
+	}
+	return m
 }
 
-// walkRows moves the cursor of a list by step rows and the pane by as many
-// lines as the cursor moved, so a page turned keeps the cursor where it was on
-// the screen, on the row that is there now. Both, for toEnd's reason: the pager
-// under the pane moved only the pane, and a cursor left above it was the row the
-// next action acted on, out of sight (x on the grant roster revoked it) — and
-// the next j pulled the pane back to it, so a page could not be turned at all.
-// A step cut short by the end of the list moves the pane no further than the
-// cursor, which leaves the last row where the cursor was and the next step to
-// the pager (walks). The render keeps the row in view where the pane could not
-// move as far.
+// rowAlong is the row the cursor goes to from row at when the pane has turned by
+// step lines: the furthest one that way on the pane, and no further down the answer
+// than those lines take it, or, from a row that was not shown, than the edge of the
+// pane the row was past.
 //
-// By the lines the cursor's row moved down the answer, and not by the rows: on
-// a page of several lists a step can cross from one list to the next, and the
-// blank line and heading between them are lines the row moved too.
-func (m Model) walkRows(step int) Model {
-	opts := m.resultOptions()
-	from := m.rowLine(opts)
-	m.goTo(min(max(m.row+step, 0), m.lastWalkedRow(m.result.raw)))
-	m.viewport.SetYOffset(m.viewport.YOffset() + m.rowLine(opts) - from)
-	m.renderResult()
-	return m
+// Where none of those is on the pane, the first one after them that is, as a page
+// turned to a list opens on its first row, and the last of them if none is. And where the
+// pane was at its end and did not turn, the next row whatever its distance: all that
+// is left is on screen.
+func (m Model) rowAlong(at, step int, shown, turned bool) int {
+	marks, stops := m.result.drawn.marksFor(m.result.raw, m.resultOptions()), m.result.stopsIn(m.result.raw)
+	spanAt := func(i int) (lineSpan, bool) {
+		cur, _ := cursorAt(stops, i)
+		mark, found := rowMark(marks, cur)
+		return spanOf(mark, metaLines), found
+	}
+	from, found := spanAt(at)
+	if !found {
+		return at
+	}
+	way, reach := 1, from.first+step
+	if step < 0 {
+		way = -1
+	}
+	if top := m.viewport.YOffset(); !shown && step > 0 {
+		reach = top + len(m.pinnedAt(top)) - 1
+	} else if !shown {
+		reach = top + m.viewport.Height()
+	}
+	passed, on, onPane := at, at, m.shows(from)
+	for i := at + way; i >= 0 && i < walkedRowCount(stops); i += way {
+		span, found := spanAt(i)
+		if !found {
+			break
+		}
+		if way*(span.first-reach) > 0 {
+			if passed == at && !turned || !onPane && m.shows(span) {
+				return i
+			}
+			if top := m.viewport.YOffset(); onPane || span.first < top || span.first >= top+m.viewport.Height() {
+				break
+			}
+			continue // on a line of the pane that is kept clear of the cursor's row
+		}
+		passed = i
+		if m.shows(span) {
+			on, onPane = i, true
+		}
+	}
+	if onPane {
+		return on
+	}
+	return passed
 }
 
 // scrolls says whether the answer is taller than the pane at its tallest, which

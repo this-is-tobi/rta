@@ -68,8 +68,10 @@ func TestTheWheelOnAListMovesTheCursorWithThePane(t *testing.T) {
 		t.Errorf("the wheel to the end put the cursor on row %d (on screen %v), want the last", far.row, rowOnScreen(far))
 	}
 	up := sent(t, far, tea.MouseWheelMsg{Button: tea.MouseWheelUp})
-	if up.row != 79-wheelStep || !rowOnScreen(up) {
-		t.Errorf("the wheel up put the cursor on row %d (on screen %v), want %d", up.row, rowOnScreen(up), 79-wheelStep)
+	// One row more than the notch: the last row is on the pane's last line, which is
+	// kept clear of the cursor's row anywhere but at the end of the answer.
+	if want := 79 - wheelStep - 1; up.row != want || !rowOnScreen(up) {
+		t.Errorf("the wheel up put the cursor on row %d (on screen %v), want %d", up.row, rowOnScreen(up), want)
 	}
 }
 
