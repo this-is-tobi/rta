@@ -256,7 +256,7 @@ func spendPage(fig spendFigures, tallyErr error, rows []usage.Row, since time.Ti
 	if day, ok := byDaySection(fig, rows, since, detail, now, zone); ok {
 		out = append(out, day)
 	}
-	if when, ok := whenSection(rows, zone); ok {
+	if when, ok := whenSection(rows, now, zone); ok {
 		out = append(out, when)
 	}
 	return out
@@ -488,21 +488,27 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 // from it, half of each hour of the zone is in one of the tally's and half in
 // the next, and a bucket is counted in the hour of the zone it starts in, as
 // By day's lines start on the half hour nearest a midnight.
-func whenSection(rows []usage.Row, zone *time.Location) (view.Section, bool) {
+//
+// It points at the hour it is now, which is what a person reads the grid
+// against: whether this is an hour they work, and what the next ones hold.
+func whenSection(rows []usage.Row, now time.Time, zone *time.Location) (view.Section, bool) {
 	var grid [7][24]float64
 	var total int64
+	weekday := func(t time.Time) int { return (int(t.Weekday()) + 6) % 7 }
 	for _, r := range rows {
 		if r.Calls <= 0 {
 			continue
 		}
 		at := r.Hour.In(zone)
-		grid[(int(at.Weekday())+6)%7][at.Hour()] += float64(r.Calls)
+		grid[weekday(at)][at.Hour()] += float64(r.Calls)
 		total += r.Calls
 	}
 	if total == 0 {
 		return view.Section{}, false
 	}
-	chart := view.Chart{Kind: view.ChartHeat, Unit: "calls"}
+	here := now.In(zone)
+	chart := view.Chart{Kind: view.ChartHeat, Unit: "calls",
+		Mark: &view.Mark{Series: weekday(here), Point: here.Hour(), Label: "now"}}
 	for hour := range 24 {
 		chart.Labels = append(chart.Labels, strconv.Itoa(hour))
 	}

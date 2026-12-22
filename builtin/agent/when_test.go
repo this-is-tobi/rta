@@ -19,10 +19,13 @@ func callsIn(cli string, at time.Time, n int64) usage.Row {
 	return usage.Row{Hour: at, Key: usage.Key{CLI: cli, Model: "demo-model"}, Counts: usage.Counts{Calls: n, Input: 100}}
 }
 
+// whenNow is the moment the grids here are drawn at, a Wednesday.
+var whenNow = time.Date(2026, 12, 23, 15, 40, 0, 0, time.UTC)
+
 // whenGrid is the grid of a When section, by weekday and hour.
 func whenGrid(t *testing.T, rows []usage.Row, zone *time.Location) view.Chart {
 	t.Helper()
-	section, ok := whenSection(rows, zone)
+	section, ok := whenSection(rows, whenNow, zone)
 	if !ok {
 		t.Fatal("no When section")
 	}
@@ -51,7 +54,7 @@ func whenCell(t *testing.T, grid view.Chart, day string, hour int) float64 {
 // night still has the night.
 func TestWhenIsAGridOfSevenWeekdaysAndTwentyFourHours(t *testing.T) {
 	rows := []usage.Row{callsIn("claude", time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC), 2)}
-	section, ok := whenSection(rows, time.UTC)
+	section, ok := whenSection(rows, whenNow, time.UTC)
 	if !ok {
 		t.Fatal("no When section")
 	}
@@ -117,6 +120,37 @@ func TestWhenCountsCallsInTheZoneTheDaysAreCutIn(t *testing.T) {
 	}
 }
 
+// The grid points at the cell of the hour it is, in the zone the calls are
+// counted in, so that a reader sees where in the week they are and does not count
+// to it: at a quarter to midnight on a Sunday in UTC, it is already Monday for
+// somebody an hour east of it.
+func TestWhenPointsAtTheHourItIsNow(t *testing.T) {
+	rows := []usage.Row{callsIn("claude", time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC), 2)}
+	for _, c := range []struct {
+		now  time.Time
+		zone *time.Location
+		day  string
+		hour string
+	}{
+		{whenNow, time.UTC, "Wed", "15"},
+		{time.Date(2026, 12, 20, 23, 45, 0, 0, time.UTC), time.UTC, "Sun", "23"},
+		{time.Date(2026, 12, 20, 23, 45, 0, 0, time.UTC), time.FixedZone("east", 3600), "Mon", "0"},
+		{time.Date(2026, 12, 21, 0, 10, 0, 0, time.UTC), time.UTC, "Mon", "0"},
+	} {
+		section, ok := whenSection(rows, c.now, c.zone)
+		if !ok {
+			t.Fatal("no When section")
+		}
+		grid := section.View.(view.Chart)
+		if grid.Mark == nil || grid.Mark.Label != "now" {
+			t.Fatalf("at %s the mark is %+v", c.now, grid.Mark)
+		}
+		if day, hour := grid.Series[grid.Mark.Series].Name, grid.Labels[grid.Mark.Point]; day != c.day || hour != c.hour {
+			t.Errorf("at %s in %s the grid points at %s %s, want %s %s", c.now, c.zone, day, hour, c.day, c.hour)
+		}
+	}
+}
+
 // A tally holds hours, and a zone that is not a whole number of hours from UTC
 // has half of each of two of its hours in one of the tally's. The call is put
 // in the hour its bucket starts in there: 18:00 UTC is 23:30 in India, and its
@@ -147,7 +181,7 @@ func TestWhenIsLeftOutWhenThereAreNoCalls(t *testing.T) {
 			Counts: usage.Counts{NanoAIU: 1_000_000_000}}},
 		"rows that count nothing": {{Hour: hour, Key: usage.Key{CLI: "claude"}}},
 	} {
-		if _, ok := whenSection(rows, time.UTC); ok {
+		if _, ok := whenSection(rows, whenNow, time.UTC); ok {
 			t.Errorf("%s: a When section", name)
 		}
 	}
@@ -173,10 +207,11 @@ func workingWeek() []usage.Row {
 
 // The section as it is read on an 80-column terminal, and in one that draws
 // ASCII only: the weekday and the hour of each cell are written where it is
-// looked up, the peak is said in calls, and a Sunday nobody worked is dots. The
+// looked up, the peak is said in calls, the hour it is now is marked and named,
+// and a Sunday nobody worked is dots. The
 // title is text the page was given, which ASCII does not rewrite.
 func TestWhenIsDrawnAsAGridOverTheHoursOfTheWeek(t *testing.T) {
-	section, ok := whenSection(workingWeek(), time.UTC)
+	section, ok := whenSection(workingWeek(), whenNow, time.UTC)
 	if !ok {
 		t.Fatal("no When section")
 	}
@@ -188,23 +223,23 @@ func TestWhenIsDrawnAsAGridOverTheHoursOfTheWeek(t *testing.T) {
     0   2   4   6   8   10  12  14  16  18  20  22
 Mon ··················▒▒▒▒▓▓▒▒▒▒▒▒▓▓▒▒▒▒············
 Tue ··················▒▒▓▓▒▒▒▒▒▒██▓▓██▒▒············
-Wed ··················▓▓▒▒▒▒▒▒▓▓▒▒▒▒▒▒▓▓············
+Wed ··················▓▓▒▒▒▒▒▒▓▓▒▒▒◆▒▒▓▓············
 Thu ··················▒▒▒▒▒▒▓▓▒▒▓▓▓▓▓▓▒▒············
 Fri ··················▒▒▒▒▓▓▒▒▒▒▒▒▓▓▒▒▒▒············
 Sat ······················░░························
 Sun ················································
-    less · ░ ▒ ▓ █ more · peak 11 calls (Tue 14)
+    less · ░ ▒ ▓ █ more · peak 11 calls (Tue 14) · ◆ now (Wed 15)
 `},
 		"ascii": {cli.Options{Format: cli.Pretty, NoColor: true, ASCII: true, Width: 80, Screen: true}, `WHEN — MODEL CALLS BY WEEKDAY AND HOUR -----------------------------------------
     0   2   4   6   8   10  12  14  16  18  20  22
 Mon ..................++++**++++++**++++............
 Tue ..................++**++++++##**##++............
-Wed ..................**++++++**++++++**............
+Wed ..................**++++++**+++@++**............
 Thu ..................++++++**++******++............
 Fri ..................++++**++++++**++++............
 Sat ......................--........................
 Sun ................................................
-    less . - + * # more - peak 11 calls (Tue 14)
+    less . - + * # more - peak 11 calls (Tue 14) - @ now (Wed 15)
 `},
 	} {
 		var out bytes.Buffer
