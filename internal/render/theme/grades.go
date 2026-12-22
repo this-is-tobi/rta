@@ -133,9 +133,11 @@ func statusText(k StatusKind) lipgloss.Style {
 // cues are the words drawn in a status colour that say what a call may do or
 // whether code can be relied on, and the kind of colour each has: the safety class
 // of a capability, and the two states of a plugin that is installed and not
-// running, as `rta plugin list` and the plugin inventory say them.
+// running, as `rta plugin list` and the plugin inventory say them. "reveal" is the
+// class of a write that hands over a stored value, as a screen says it, and has the
+// colour of the class it is gated as.
 var cues = map[string]StatusKind{
-	"read": StatusGood, "write": StatusWarn, "destructive": StatusBad,
+	"read": StatusGood, "reveal": StatusWarn, "write": StatusWarn, "destructive": StatusBad,
 	"untrusted": StatusWarn, "failed to start": StatusBad,
 }
 

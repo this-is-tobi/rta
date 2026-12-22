@@ -238,6 +238,22 @@ func TestTheSafetyClassInAResultHeaderKeepsItsColourUnderEverySetting(t *testing
 	})
 }
 
+// The answer of a capability that reveals is headed by the word the catalogue has for
+// it, in the colour of the class it is gated as: "write" over the value `kv get` read
+// back said that asking for it had changed the store.
+func TestAnAnswerThatRevealsIsHeadedByThatAndNotByAWrite(t *testing.T) {
+	m := New(registry.New(), config.Dashboard{}, nil)
+	m.current = plugin.Capability{ID: "x.y", Safety: plugin.Write, Reveals: true}
+	m.result = resultMsg{cap: m.current, view: view.Text{Body: "done"}}
+	meta := m.resultMeta()
+	if got := strings.TrimSpace(plain(meta)); !strings.HasPrefix(got, "reveal") || strings.Contains(got, "write") {
+		t.Errorf("the header reads %q, want it to open with reveal", got)
+	}
+	if got, want := themetest.ColourBefore(t, meta, "reveal"), themetest.Drawn(theme.GradesAll, theme.StatusWarn); got != want {
+		t.Errorf("reveal is drawn in %q, want the colour of a write, %q", got, want)
+	}
+}
+
 // The catalogue's and the search tile's permission column and the plugin inventory's
 // reach label name the same three classes as the header does, and keep their colour
 // under every setting for the same reason. Read is muted there, as it always was.

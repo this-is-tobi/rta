@@ -833,7 +833,10 @@ func ClassifyStatus(s string) StatusKind {
 		// was allowed, so neither is a failure, and both are what a person
 		// reading the record came to find. A call that ran is no word here
 		// and stays plain, which is what lets the two stand out from it.
-		isWord(v, "refused") || isWord(v, "declined") || isWord(v, "revealed"):
+		isWord(v, "refused") || isWord(v, "declined") || isWord(v, "revealed") ||
+		// The same reveal while it waits for an answer, in the word a screen has
+		// for a write that hands over a stored value: amber as "write" is.
+		isWord(v, "reveal"):
 		return StatusWarn
 	case strings.HasPrefix(v, "error") || strings.HasPrefix(v, "expired") ||
 		strings.HasPrefix(v, "invalid") || strings.HasPrefix(v, "fail") ||

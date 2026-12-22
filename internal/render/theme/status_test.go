@@ -112,6 +112,9 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		"declined":                StatusWarn,
 		"revealed · by grant":     StatusWarn,
 		"revealed · you approved": StatusWarn,
+		// agent: a waiting call that would hand over a stored value, which a
+		// screen says in place of the "write" its gate has it under
+		"reveal": StatusWarn,
 		// hook status: hooks that are not what this rta wrote, or that do
 		// not report a CLI that ran — each one the doctor warns of
 		"edited":            StatusWarn,
