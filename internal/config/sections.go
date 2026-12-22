@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -119,8 +118,8 @@ type sectionFault struct {
 // one, in the decoder's words. Not asked of a file that loads, so reading the
 // config costs nothing for it. What it does not cover — a section's entry that is
 // not a mapping — is the decoder's sentence still.
-func refuseBadSections(path string, data []byte) error {
-	f := sectionFaultIn(data)
+func refuseBadSections(path string, body ast.Node) error {
+	f := firstSectionFault(body)
 	if f == nil {
 		return nil
 	}
@@ -132,19 +131,10 @@ func refuseBadSections(path string, data []byte) error {
 		WithHint(f.hint)
 }
 
-// sectionFaultIn is the first section key of the wrong shape in the text, none for
-// text that is not YAML at all, which is the decoder's own to refuse.
-func sectionFaultIn(data []byte) *sectionFault {
-	file, err := parser.ParseBytes(data, 0)
-	if err != nil || len(file.Docs) == 0 || file.Docs[0].Body == nil {
-		return nil
-	}
-	return firstSectionFault(file.Docs[0].Body)
-}
-
 // firstSectionFault is the first section key of the wrong shape in the file's
 // order, wherever sections are stated: the dashboard block, a view, and a profile's
-// own screen.
+// own screen. Text that is not YAML at all has no tree and so none, and is the
+// parser's own to refuse.
 func firstSectionFault(root ast.Node) *sectionFault {
 	for _, top := range mappingPairs(root) {
 		switch keyText(top) {

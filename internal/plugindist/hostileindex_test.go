@@ -381,3 +381,27 @@ func TestAnIndexWhollyAheadIsRefusedAtAttachAndUpdate(t *testing.T) {
 		t.Fatalf("hint = %q, want the pull stays and upgrading rta reads it, not a demand that the upstream change", verr.Hint)
 	}
 }
+
+// What is no YAML is refused in the one sentence that says where, and not in
+// the text of the manifest, which an index chooses.
+func TestAManifestThatDoesNotParseIsNotRepeated(t *testing.T) {
+	for text, says := range map[string]string{
+		"name: [" + strings.Repeat("1,", 125_000): "[1:7] sequence end token ']' not found",
+		strings.Repeat("@", 250_000):              "[1:1] '@' is a reserved character",
+		"nam: " + strings.Repeat("x", 250_000):    "[1:1] unknown field \"nam\"",
+	} {
+		if _, verr := ParseManifest([]byte(text)); verr == nil || verr.Message != says {
+			t.Errorf("got %.500v, want %s", verr, says)
+		}
+	}
+}
+
+// A search reads every manifest of an index again, so one that nests thousands
+// of lists cost each search what parsing that costs. It is refused before it is
+// parsed.
+func TestAManifestThatNestsTooDeepIsRefused(t *testing.T) {
+	_, verr := ParseManifest([]byte("apiVersion: " + strings.Repeat("[", 20_000)))
+	if verr == nil || verr.Code != "plugin.index.manifest" || !strings.Contains(verr.Message, "more than 1000 deep") {
+		t.Fatalf("got %v, want plugin.index.manifest naming the limit", verr)
+	}
+}

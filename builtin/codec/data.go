@@ -14,7 +14,10 @@ import (
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
+
 	"github.com/this-is-tobi/rta/builtin/internal/pipein"
+	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -51,9 +54,12 @@ const (
 	maxData = 64 << 20
 	// maxValues bounds the values a conversion visits, aliases expanded.
 	maxValues = 2_000_000
+	// maxYAMLTokens bounds the words and marks of a YAML value, each of which is
+	// hundreds of bytes while it is read.
+	maxYAMLTokens = 4_000_000
 	// maxDataDepth bounds nesting, where a recursive reader would otherwise be
-	// as deep as the document asks.
-	maxDataDepth = 1000
+	// as deep as the document asks: the same for every format as for YAML.
+	maxDataDepth = yamlguard.MaxNesting
 )
 
 var dataFormats = []string{"json", "yaml", "ndjson", "csv", "tsv"}
@@ -283,15 +289,22 @@ func parseNDJSON(text string) (any, error) {
 }
 
 func parseYAML(text string) (any, error) {
-	dec := yaml.NewDecoder(strings.NewReader(text), yaml.UseOrderedMap())
-	var docs []any
-	for {
-		var doc any
-		err := dec.Decode(&doc)
-		if errors.Is(err, io.EOF) {
-			break
+	file, err := yamlguard.ParseWithAliases([]byte(text), maxYAMLTokens)
+	if yamlguard.Refused(err) {
+		return nil, view.Errorf("codec.data.invalid", "the yaml %v", err).WithInput("value")
+	}
+	if err != nil {
+		return nil, errors.New(yaml.FormatError(err, false, false))
+	}
+	docs := []any{}
+	for _, parsed := range file.Docs {
+		// A document with nothing in it, not so much as a null, is what a
+		// template that rendered to nothing leaves, and no value.
+		if _, directive := parsed.Body.(*ast.DirectiveNode); parsed.Body == nil || directive {
+			continue
 		}
-		if err != nil {
+		var doc any
+		if err := yamlguard.NodeToValue(parsed.Body, &doc, yaml.UseOrderedMap()); err != nil {
 			return nil, errors.New(yaml.FormatError(err, false, false))
 		}
 		docs = append(docs, doc)

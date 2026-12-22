@@ -35,7 +35,7 @@ func aliasBomb() string {
 	return b.String()
 }
 
-func TestRefuseAnchors(t *testing.T) {
+func TestParseRefuses(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		yaml string
@@ -45,19 +45,37 @@ func TestRefuseAnchors(t *testing.T) {
 		{"an anchor is refused", "a: &x 1\nb: 2\n", true},
 		{"an alias is refused", "a: &x 1\nb: *x\n", true},
 		{"a merge key is refused", "base: &b {k: v}\nuse:\n  <<: *b\n", true},
+		{"an anchor in a later document is refused", "a: 1\n---\nb: &x 1\n", true},
 		{"an expansion bomb is refused", aliasBomb(), true},
-		{"unparseable YAML is left to the decoder", "\t\tnot: [yaml\n", false},
 		{"empty is not an error", "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			err := RefuseAnchors([]byte(c.yaml))
+			err := refuse([]byte(c.yaml))
 			if got := err != nil; got != c.want {
-				t.Fatalf("RefuseAnchors returned %v, want refusal=%v", err, c.want)
+				t.Fatalf("Parse returned %v, want refusal=%v", err, c.want)
 			}
 			if c.want && !errors.Is(err, ErrAnchors) {
 				t.Fatalf("refusal did not wrap ErrAnchors: %v", err)
 			}
 		})
+	}
+	// Somebody who mistyped a file is told so, and not that rta would not read it.
+	if err := refuse([]byte("\t\tnot: [yaml\n")); err == nil || Refused(err) {
+		t.Errorf("no YAML at all: %v, want the parser's own refusal", err)
+	}
+}
+
+// The tree is that of the first document that says something: a file of rta's
+// own is often begun with a marker, a comment, or a directive, and the parser
+// makes a document of each.
+func TestTheFirstDocumentThatSaysSomethingIsTheOneRead(t *testing.T) {
+	for text, want := range map[string]int{
+		"a: 1\n": 1, "---\na: 1\n": 1, "%YAML 1.2\n---\na: 1\n": 1, "# c\n---\n---\na: 1\n---\na: 2\n": 1, "": 0, "# c\n": 0, "---\n---\n": 0,
+	} {
+		var v struct{ A int }
+		if err := Unmarshal([]byte(text), &v); err != nil || v.A != want {
+			t.Errorf("%q: a = %d, %v; want %d", text, v.A, err, want)
+		}
 	}
 }
 
@@ -66,7 +84,7 @@ func TestRefuseAnchors(t *testing.T) {
 // them would have.
 func TestTheRefusalIsProportionalToTheBytesNotTheExpansion(t *testing.T) {
 	done := make(chan error, 1)
-	go func() { done <- RefuseAnchors([]byte(aliasBomb())) }()
+	go func() { done <- refuse([]byte(aliasBomb())) }()
 	select {
 	case err := <-done:
 		if err == nil {
@@ -77,107 +95,150 @@ func TestTheRefusalIsProportionalToTheBytesNotTheExpansion(t *testing.T) {
 	// seconds was a stall of a loaded runner away from a failure for a
 	// refusal that had in fact been fast.
 	case <-time.After(10 * time.Second):
-		t.Fatal("RefuseAnchors did not return within 10s — it expanded the bomb instead of refusing it")
+		t.Fatal("Parse did not return within 10s — it expanded the bomb instead of refusing it")
 	}
 }
 
-// decoders are the packages that turn somebody else's YAML into rta's own
-// structs. Named rather than derived, because the list is the point: the three
-// files here are all written by somebody other than the person running rta —
-// a config shared between machines, a policy file a cloned repository can
-// ship, and a manifest from an index somebody else merges to — and every one
-// of them is decoded before anything about it is trusted.
+// sources are the packages that turn YAML somebody wrote into rta's own values.
+// Named rather than derived, because the list is the point: a config shared
+// between machines, a policy file a cloned repository can ship, a manifest from
+// an index somebody else merges to, a list of servers, and whatever an agent
+// sends codec.data. Every one of them is read before anything about it is
+// trusted, and a renamed package silently stopping to be checked is the one way
+// the test below lies.
 //
-// A fourth package joining this list is a real decision: it means rta decodes
-// YAML from a new source. Make it here, in one line, rather than discovering
-// it later as a finding — which is exactly how the policy and plugindist
-// entries arrived, two rounds after config was fixed on its own.
-var decoders = []string{
+// A package joining this list is a real decision: it means rta reads YAML from
+// a new source. Make it here, in one line, rather than discovering it later.
+var sources = []string{
+	"internal/app", // the config it wrote itself, read back
 	"internal/config",
 	"internal/policy",
 	"internal/plugindist",
+	"internal/operator",
+	"builtin/codec",
+}
+
+// direct are the library's own ways to read YAML, by the package that has them:
+// each parses text nobody has judged, or decodes with a decoder that panics on
+// some documents (a tagged single value where a list belongs).
+var direct = map[string][]string{
+	"yaml":    {"Unmarshal", "NewDecoder", "NodeToValue", "YAMLToJSON"},
+	"parser":  {"Parse"},
+	"lexer":   {"Tokenize"},
+	"scanner": {"Scanner"},
 }
 
 // The guard only works if it runs, and it only runs if somebody remembers to
 // call it. config had it for a full round while policy and plugindist — the
 // two files reached from a *repository* rather than from the operator's own
-// config directory — did not, because nothing checked. The same goes for the
-// decode itself, which goes through yamlguard so that a document that crashes
-// the decoder is a refusal of the file and not the end of the command.
+// config directory — did not, because nothing checked; and later the check of
+// the config's keys parsed the same text beside the guard. So nothing outside
+// yamlguard reads YAML with the library itself, in any package, and everything
+// yamlguard has to read it with refuses the text first.
 //
 // Parsed rather than grepped, for the same reason the sibling drift tests are:
 // the comments around these calls name yaml.Unmarshal, and a comment naming
 // the rule must not trip it.
-func TestEveryYAMLDecodeIsGuarded(t *testing.T) {
+func TestEveryYAMLReadIsGuarded(t *testing.T) {
 	root := repoRoot(t)
 	fset := token.NewFileSet()
-
-	for _, pkg := range decoders {
-		dir := filepath.Join(root, pkg)
-		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	reads := map[string]bool{}
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
-		if len(files) == 0 {
-			t.Errorf("%s: no Go files — did the package move? A renamed package "+
-				"silently stops being checked, which is the one way this test lies.", pkg)
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if name := entry.Name(); rel != "." && (strings.HasPrefix(name, ".") || name == "testdata" || name == "node_modules") ||
+				rel == filepath.Join("internal", "yamlguard") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(string(text), "goccy/go-yaml") && !strings.Contains(string(text), "internal/yamlguard") {
+			return nil
+		}
+		file, err := parser.ParseFile(fset, path, text, 0)
+		if err != nil {
+			return err
+		}
+		if guardedReads(t, fset, rel, file) {
+			reads[filepath.ToSlash(filepath.Dir(rel))] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range sources {
+		if !reads[pkg] {
+			t.Errorf("%s reads no YAML; did the package move, or stop?", pkg)
+		}
+		delete(reads, pkg)
+	}
+	for pkg := range reads {
+		t.Errorf("%s reads YAML and is not one of the sources this test lists", pkg)
+	}
+}
+
+// guardedReads reports whether the file reads YAML, and fails the test for each
+// function that does it past the guard.
+func guardedReads(t *testing.T, fset *token.FileSet, rel string, file *ast.File) bool {
+	t.Helper()
+	yamlNames := map[string]string{}
+	for _, spec := range file.Imports {
+		path := strings.Trim(spec.Path.Value, `"`)
+		name := path[strings.LastIndex(path, "/")+1:]
+		if path == "github.com/goccy/go-yaml" {
+			name = "yaml"
+		} else if !strings.HasPrefix(path, "github.com/goccy/go-yaml/") && name != "yamlguard" {
 			continue
 		}
-		for _, path := range files {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			file, perr := parser.ParseFile(fset, path, nil, 0)
-			if perr != nil {
-				t.Fatal(perr)
-			}
-			rel, rerr := filepath.Rel(root, path)
-			if rerr != nil {
-				t.Fatal(rerr)
-			}
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Body == nil {
-					continue
-				}
-				decodes, guards := 0, 0
-				ast.Inspect(fn.Body, func(n ast.Node) bool {
-					call, ok := n.(*ast.CallExpr)
-					if !ok {
-						return true
-					}
-					sel, ok := call.Fun.(*ast.SelectorExpr)
-					if !ok {
-						return true
-					}
-					id, ok := sel.X.(*ast.Ident)
-					if !ok {
-						return true
-					}
-					switch {
-					case id.Name == "yaml" && (strings.HasPrefix(sel.Sel.Name, "Unmarshal") ||
-						sel.Sel.Name == "NewDecoder" || sel.Sel.Name == "NodeToValue"):
-						t.Errorf("%s:%d: %s calls yaml.%s, whose decoder panics on some documents "+
-							"(a tagged single value where a list belongs); decode through "+
-							"yamlguard.Unmarshal or yamlguard.NodeToValue, which answer that as an error.",
-							rel, fset.Position(call.Pos()).Line, fn.Name.Name, sel.Sel.Name)
-					case id.Name == "yamlguard" && sel.Sel.Name == "Unmarshal":
-						decodes++
-					case id.Name == "yamlguard" && sel.Sel.Name == "RefuseAnchors":
-						guards++
-					}
-					return true
-				})
-				if decodes > 0 && guards == 0 {
-					t.Errorf("%s:%d: %s decodes YAML from a file rta did not write and never calls "+
-						"yamlguard.RefuseAnchors — a few hundred bytes of nested anchors expand into "+
-						"tens of gigabytes during the decode, and the decode is where the expansion "+
-						"happens, so the guard has to run before it.",
-						rel, fset.Position(fn.Pos()).Line, fn.Name.Name)
-				}
-			}
+		local := name
+		if spec.Name != nil {
+			local = spec.Name.Name
 		}
+		yamlNames[local] = name
 	}
+	reads := false
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			id, ok := sel.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			pkg := yamlNames[id.Name]
+			for _, name := range direct[pkg] {
+				if strings.HasPrefix(sel.Sel.Name, name) {
+					t.Errorf("%s:%d: %s calls %s.%s on text that nothing has judged; read it through yamlguard",
+						rel, fset.Position(sel.Pos()).Line, fn.Name.Name, pkg, sel.Sel.Name)
+				}
+			}
+			if pkg == "yamlguard" && (strings.HasPrefix(sel.Sel.Name, "Unmarshal") || strings.HasPrefix(sel.Sel.Name, "Parse")) {
+				reads = true
+			}
+			return true
+		})
+	}
+	return reads
 }
 
 func repoRoot(t *testing.T) string {

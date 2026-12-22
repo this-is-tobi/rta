@@ -76,11 +76,6 @@ func ServerURL(name string) (string, *view.Error) {
 	if err != nil {
 		return "", view.Errorf("core.operator.remotes", "reading %s: %v", RemotesPath(), err)
 	}
-	// Refused before it is decoded, as every YAML file rta reads is: an
-	// alias expands into as many copies as it is used.
-	if err := yamlguard.RefuseAnchors(data); err != nil {
-		return "", view.Errorf("core.operator.remotes", "parsing %s: %v", RemotesPath(), err)
-	}
 	var rf remotesFile
 	if err := yamlguard.Unmarshal(data, &rf); err != nil {
 		return "", view.Errorf("core.operator.remotes", "parsing %s: %v", RemotesPath(), err)

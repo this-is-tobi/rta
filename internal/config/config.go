@@ -550,19 +550,12 @@ func parse(path string, data []byte) (Config, error) {
 	// cost: about half of it goes with the two that are gone.
 	var body ast.Node
 	if len(data) > 0 {
-		file, err := yamlguard.Parse(data)
-		if errors.Is(err, yamlguard.ErrAnchors) {
-			return cfg, view.Errorf("config.invalid", "parsing %s: %v", path, err).
-				WithHint(parseHint(err))
-		}
-		if err == nil && len(file.Docs) > 0 {
-			body = file.Docs[0].Body
-		}
-		if err == nil && body != nil {
+		var err error
+		if body, err = yamlguard.Parse(data); err == nil {
 			err = yamlguard.NodeToValue(body, &cfg)
 		}
 		if err != nil {
-			if refusal := refuseBadSections(path, data); refusal != nil {
+			if refusal := refuseBadSections(path, body); refusal != nil {
 				return cfg, refusal
 			}
 			return cfg, view.Errorf("config.invalid", "parsing %s: %v", path, err).

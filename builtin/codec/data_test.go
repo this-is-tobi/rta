@@ -2,6 +2,7 @@ package codec
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -171,5 +172,30 @@ func TestDataHTMLCharactersAreNotEscaped(t *testing.T) {
 	}
 	if out != `{"a":"<b>&</b>"}` {
 		t.Errorf("json = %s", out)
+	}
+}
+
+// What a document nests is judged before its parser runs, which keeps a path at
+// every level: kilobytes of brackets were gigabytes of them.
+func TestDataRefusesYAMLThatNestsTooDeep(t *testing.T) {
+	for _, value := range []string{strings.Repeat("- ", 20_000), "a: " + strings.Repeat("[", 20_000)} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := convert(t, value, map[string]any{"from": "yaml"})
+		runtime.ReadMemStats(&after)
+		if dataCode(err) != "codec.data.invalid" || !strings.Contains(err.Error(), "more than 1000 deep") {
+			t.Errorf("%.10q over and over: %v", value, err)
+		}
+		if got := after.TotalAlloc - before.TotalAlloc; got > 64<<20 {
+			t.Errorf("%.10q over and over: %d MiB allocated for %d KiB", value, got>>20, len(value)>>10)
+		}
+	}
+}
+
+// A document of a stream that renders to nothing is not the end of the stream.
+func TestDataReadsPastAnEmptyDocument(t *testing.T) {
+	got, err := convert(t, "a: 1\n---\n---\nb: 2\n", map[string]any{"from": "yaml", "compact": true})
+	if err != nil || got != `[{"a":1},{"b":2}]` {
+		t.Errorf("got %s, %v", got, err)
 	}
 }

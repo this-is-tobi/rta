@@ -422,12 +422,18 @@ func Parse(path string, data []byte) (Ceiling, *view.Error) {
 	// gated call rather than one, and `rta policy show` — the command the
 	// refusal below tells the operator to run — loads the same file and dies
 	// the same way.
-	if err := yamlguard.RefuseAnchors(data); err != nil {
-		return Ceiling{}, view.Errorf("policy.malformed", "%s: %v", path, err).
-			WithHint("a policy that cannot be parsed is not a policy — fix it, or " +
-				"remove it and say so to whoever shares it")
+	//
+	// One parse, which both readings below decode from: the text is a stranger's
+	// to size, and each parse of it costs what the first one did.
+	root, err := yamlguard.Parse(data)
+	if err == nil {
+		err = yamlguard.NodeToValue(root, &c)
 	}
-	if err := yamlguard.Unmarshal(data, &c); err != nil {
+	var raw map[string]any
+	if err == nil {
+		err = yamlguard.NodeToValue(root, &raw)
+	}
+	if err != nil {
 		return Ceiling{}, view.Errorf("policy.malformed", "%s: %v", path, err).
 			WithHint("a policy that cannot be parsed is not a policy — fix it, or " +
 				"remove it and say so to whoever shares it")
@@ -438,9 +444,8 @@ func Parse(path string, data []byte) (Ceiling, *view.Error) {
 	// while the file still looked like it constrained — the vanishing
 	// ceiling require-repo-policy was written against, arriving by typo. A
 	// file with a stray key refuses every gated call until fixed, which is
-	// loud, local and recoverable.
-	var raw map[string]any
-	_ = yamlguard.Unmarshal(data, &raw)
+	// loud, local and recoverable. So does one whose keys could not be read a
+	// second time, above: nobody would know what it had dropped.
 	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		if !policyKeys[key] {
 			return Ceiling{}, unknownKey(path, key)

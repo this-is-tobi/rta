@@ -99,9 +99,10 @@ func spliceText(old []byte, cfg Config) ([]byte, error) {
 	// The text that is there is somebody else's as much as the loader's: a write
 	// that reached it without the loader having read it (Write, from a test or a
 	// caller stating the whole file) decodes it below, and the decode is where an
-	// anchor expands.
-	if err := yamlguard.RefuseAnchors(old); err != nil {
-		return nil, view.Errorf("config.invalid", "parsing %s: %v", Path(), err).WithHint(parseHint(err))
+	// anchor expands. What is no YAML at all has nothing to keep.
+	body, unread := yamlguard.Parse(old)
+	if yamlguard.Refused(unread) {
+		return nil, view.Errorf("config.invalid", "parsing %s: %v", Path(), unread).WithHint(parseHint(unread))
 	}
 	fresh, err := yamlguard.Marshal(cfg)
 	if err != nil {
@@ -119,7 +120,7 @@ func spliceText(old []byte, cfg Config) ([]byte, error) {
 	}
 
 	var oldCfg Config
-	if err := yamlguard.Unmarshal(old, &oldCfg); err != nil {
+	if unread != nil || yamlguard.NodeToValue(body, &oldCfg) != nil {
 		return withComments(old, cfg, fresh, true)
 	}
 	oldTree, err := typedTree(oldCfg)
@@ -238,12 +239,6 @@ func typedTree(cfg Config) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// What was just marshalled from a typed value holds no anchor, and the guard
-	// is asked anyway: every decode in this package goes through it, so one added
-	// later over text from elsewhere is covered without having to remember to.
-	if err := yamlguard.RefuseAnchors(data); err != nil {
-		return nil, err
-	}
 	tree := map[string]any{}
 	if err := yamlguard.Unmarshal(data, &tree); err != nil {
 		return nil, err
@@ -262,12 +257,9 @@ func typedTree(cfg Config) (map[string]any, error) {
 // are the text between the blocks, which stays where it is (splitTop), and
 // carrying them as well would print them twice.
 func withComments(old []byte, cfg Config, fresh []byte, edges bool) ([]byte, error) {
-	if err := yamlguard.RefuseAnchors(old); err != nil {
-		return nil, view.Errorf("config.invalid", "parsing %s: %v", Path(), err).WithHint(parseHint(err))
-	}
 	cm := yaml.CommentMap{}
 	var rawOld any
-	if err := yamlguard.Unmarshal(old, &rawOld, yaml.CommentToMap(cm)); err != nil || len(cm) == 0 {
+	if err := yamlguard.UnmarshalWithComments(old, &rawOld, cm); err != nil || len(cm) == 0 {
 		//nolint:nilerr // a comment that cannot be read is left out, and refusing the write over it is the worse answer
 		return append([]byte(configHeader), fresh...), nil
 	}

@@ -20,14 +20,15 @@ func threeParses(path string, data []byte) (Config, error) {
 	var cfg Config
 	data = trimBOM(data)
 	if len(data) > 0 {
-		if err := yamlguard.RefuseAnchors(data); err != nil {
+		body, err := yamlguard.Parse(data)
+		if yamlguard.Refused(err) {
 			return cfg, view.Errorf("config.invalid", "parsing %s: %v", path, err).WithHint(parseHint(err))
 		}
 		if err := yaml.Unmarshal(data, &cfg); err != nil {
-			if refusal := refuseBadSections(path, data); refusal != nil {
+			if refusal := refuseBadSections(path, body); refusal != nil {
 				return cfg, refusal
 			}
-			return cfg, view.Errorf("config.invalid", "parsing %s: %v", path, err).WithHint(parseHint(err))
+			return cfg, view.Errorf("config.invalid", "parsing %s: %s", path, yaml.FormatError(err, false, false)).WithHint(parseHint(err))
 		}
 		if err := refuseBadDashboards(path, cfg.Profiles); err != nil {
 			return cfg, err
@@ -56,7 +57,8 @@ func threeParses(path string, data []byte) (Config, error) {
 
 // One parse answers what three did: the same configuration for every document
 // that reads, and the same refusal, word for word and hint for hint, for every
-// one that does not.
+// one that does not, the lines of the file that the library adds to its own
+// aside.
 func TestOneParseAnswersWhatThreeDid(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	for name, doc := range map[string]string{

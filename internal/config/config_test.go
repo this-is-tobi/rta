@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -165,6 +166,51 @@ func TestConfigRefusesYAMLAnchorsAndAliases(t *testing.T) {
 	}
 	if !strings.Contains(ve.Message, "anchor") && !strings.Contains(ve.Message, "alias") {
 		t.Errorf("error should name the reason: %v", ve.Message)
+	}
+}
+
+// Brackets alone cost the parser what aliases cost the decoder.
+func TestConfigRefusesWhatNestsTooDeep(t *testing.T) {
+	p := setPath(t)
+	if err := os.WriteFile(p, []byte("plugins: "+strings.Repeat("[", 20_000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load()
+	ve := view.AsError(err, "x")
+	if ve == nil || ve.Code != "config.invalid" || !strings.Contains(ve.Message, "more than 1000 deep") {
+		t.Fatalf("want config.invalid naming the limit, got %+v", err)
+	}
+}
+
+// A config that a person mistyped is refused in a sentence about the place, on
+// a terminal and in the logs of whatever ran rta. The lines around the place are
+// as likely as any to hold a password, and the line itself may be the whole file.
+func TestARefusedConfigIsNotRepeated(t *testing.T) {
+	setPath(t)
+	secret := "hunter2-" + strings.Repeat("x", 8)
+	for name, c := range map[string]struct{ text, says string }{
+		"a list never closed": {"plugins: [" + strings.Repeat("1,", 125_000), "[1:10] sequence end token ']' not found"},
+		"a row of signs":      {strings.Repeat("@", 250_000), "[1:1] '@' is a reserved character"},
+		"a secret above":      {"plugins:\n  pg:\n    token: " + secret + "\n    password: " + secret + "\nroles: [a\n", "[5:8] "},
+		"a text with no text": {"plugins:\n  pg:\n    password: |" + secret + "\n", "[3:15] a text that begins with | or > has to be in quotes"},
+		"a folded one":        {"plugins:\n  pg:\n    password: >" + secret + "\n", "[3:15] a text that begins with | or > has to be in quotes"},
+		"a tag it is not":     {"plugins:\n  pg:\n    password: !!bool " + secret + "\n", "[3:21] cannot convert … to boolean"},
+		"a value of a kind":   {"plugins:\n  pg:\n    password: " + secret + "\ndashboard: " + secret + "\n", "[4:12] "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := Parse([]byte(c.text))
+			runtime.ReadMemStats(&after)
+			if got := after.TotalAlloc - before.TotalAlloc; got > 512<<20 {
+				t.Errorf("allocated %d MiB for %d KiB", got>>20, len(c.text)>>10)
+			}
+			ve := view.AsError(err, "x")
+			if ve == nil || ve.Code != "config.invalid" || !strings.Contains(ve.Message, c.says) ||
+				len(ve.Message) > 600 || strings.Contains(ve.Message, secret) || strings.Contains(ve.Message, "\n") {
+				t.Errorf("answered %.700v, want config.invalid saying %s and no more of the file", err, c.says)
+			}
+		})
 	}
 }
 
