@@ -231,13 +231,15 @@ func (d capDelegate) Render(w io.Writer, m list.Model, index int, item list.Item
 		if selected {
 			mark, style = theme.AccentTxt.Render("  ❯ "), theme.Title
 		}
-		line := mark + style.Render(cell(cutID(it.c.ID, idW), idW))
+		idMarks, sumMarks := rowMarks(m, it.c)
+		line := mark + drawMatched(cell(cutID(it.c.ID, idW), idW), it.c.ID, idMarks, style)
 		if permW > 0 {
 			need := d.need(it.c)
 			line += strings.Repeat(" ", gutter) + permissionCell(it.c, need, permW)
 			sumW -= max(lipgloss.Width(permissionText(it.c, need))-permW, 0)
 		}
-		fmt.Fprint(w, line+strings.Repeat(" ", gutter)+theme.Subtle.Render(cutWords(it.c.Summary, sumW)))
+		fmt.Fprint(w, line+strings.Repeat(" ", gutter)+
+			drawMatched(cutWords(it.c.Summary, sumW), it.c.Summary, sumMarks, theme.Subtle))
 	}
 }
 
@@ -339,7 +341,9 @@ func (m Model) catalogueCounts(room int) []string {
 // catalogueFilter is the catalogue's filter box: the dashboard search's rule,
 // over the list's own targets, which capItem.FilterValue writes
 // (filterTarget). A section header's target is empty and matches nothing,
-// which is what drops it from a filtered list.
+// which is what drops it from a filtered list. Which characters were matched is not
+// in the answer, though the list has a place for it: a row says that itself when it
+// is drawn (rowMarks).
 func catalogueFilter(term string, targets []string) []list.Rank {
 	items := make([]searchItem, len(targets))
 	for i, target := range targets {
@@ -347,8 +351,8 @@ func catalogueFilter(term string, targets []string) []list.Rank {
 	}
 	found := rankItems(term, items)
 	ranks := make([]list.Rank, len(found))
-	for n, i := range found {
-		ranks[n] = list.Rank{Index: i}
+	for n, r := range found {
+		ranks[n] = list.Rank{Index: r.Index}
 	}
 	return ranks
 }
@@ -415,7 +419,8 @@ func (m Model) catalogueRows(footer string) (rows int, line bool) {
 // room for any of them has the line to itself.
 //
 // An ID the list had to cut leads it, whole: it is what the row is called, and
-// nothing else on the screen has it.
+// nothing else on the screen has it. What a filter matched is marked in both, as on
+// the row, and here the mark is there when the row had to cut the word that found it.
 func (m Model) selectedLine(width int, cols capDelegate) string {
 	it, ok := m.list.SelectedItem().(capItem)
 	if !ok {
@@ -423,22 +428,22 @@ func (m Model) selectedLine(width int, cols capDelegate) string {
 	}
 	const between = "  ·  "
 	line := strings.Repeat(" ", marker)
+	idMarks, sumMarks := rowMarks(m.list, it.c)
 	summary := textclean.Terminal(it.c.Summary)
 	if idW, _, _ := cols.columns(tableWidth(width)); lipgloss.Width(it.c.ID) > idW {
-		line += cutID(it.c.ID, width-marker)
+		line += drawMatched(cutID(it.c.ID, width-marker), it.c.ID, idMarks, theme.Subtle)
 		if width-lipgloss.Width(line)-lipgloss.Width(between) < min(lipgloss.Width(summary), minSummary) {
-			return theme.Subtle.Render(line)
+			return line
 		}
-		line += between
+		line += theme.Subtle.Render(between)
 	}
-	line += cutWords(summary, width-lipgloss.Width(line))
+	line += drawMatched(cutWords(summary, width-lipgloss.Width(line)), it.c.Summary, sumMarks, theme.Subtle)
 	for _, said := range waysToSay(it.c, m.needOf(it.c)) {
-		if joined := line + between + said; lipgloss.Width(joined) <= width {
-			line = joined
-			break
+		if lipgloss.Width(line)+lipgloss.Width(between+said) <= width {
+			return line + theme.Subtle.Render(between+said)
 		}
 	}
-	return theme.Subtle.Render(line)
+	return line
 }
 
 // browseFooter is the catalogue's hint bar, in the app's own vocabulary.

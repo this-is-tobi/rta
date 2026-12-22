@@ -9,8 +9,10 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -92,9 +94,12 @@ type command struct {
 	// matches a query exactly, since pressing it here does something else.
 	live          bool
 	label, detail string
-	source        string
-	safety        plugin.Safety
-	place         commandPlace
+	// searched is the part of the detail a query looks in, where the rest is the list's
+	// own words; with none, all of it.
+	searched string
+	source   string
+	safety   plugin.Safety
+	place    commandPlace
 	// cap is a catalogue entry's capability, and values what a call typed into
 	// the line states for it (givenValues), set at enter. A run's are the
 	// capability it was of and what it was given, and profile the connection it
@@ -112,8 +117,10 @@ type command struct {
 type commandList struct {
 	query   string
 	entries []command
-	// shown are the indexes of the entries the query finds, best first.
+	// shown are the indexes of the entries the query finds, best first, and found
+	// how it finds each, by the same index. An entry shown only for its key is not in it.
 	shown []int
+	found map[int]match.Result
 	// closest says shown are what the query most likely misspells, and not
 	// anything it found.
 	closest bool
@@ -459,7 +466,7 @@ func (m Model) catalogueCommands() []command {
 // query it is every entry, and of the runs the last few (recentShown): the rest
 // are for somebody who has a word to find one by.
 func (l *commandList) narrow() {
-	l.highlight, l.scroll, l.closest, l.given = 0, 0, false, nil
+	l.highlight, l.scroll, l.closest, l.given, l.found = 0, 0, false, nil, nil
 	query := strings.TrimSpace(l.query)
 	if query == "" {
 		l.shown = make([]int, 0, len(l.entries))
@@ -497,9 +504,11 @@ func (l *commandList) narrow() {
 	if nearest && len(exact) > 0 {
 		found, nearest = nil, false
 	}
-	l.shown = exact
-	for _, n := range found {
-		if i := pool[n]; !slices.Contains(exact, i) {
+	l.shown, l.found = exact, make(map[int]match.Result, len(found))
+	for _, r := range found {
+		i := pool[r.Index]
+		l.found[i] = r
+		if !slices.Contains(exact, i) {
 			l.shown = append(l.shown, i)
 		}
 	}
@@ -798,7 +807,7 @@ func (m Model) commandsGeometry() commandsBox {
 	}
 	g.label = min(g.label, inner/2)
 	for n, i := range visible {
-		body = append(body, m.commandLine(l.entries[i], l.scroll+n == l.highlight, inner, g))
+		body = append(body, m.commandLine(l.entries[i], l.found[i], l.scroll+n == l.highlight, inner, g))
 	}
 
 	var right []string
@@ -836,23 +845,23 @@ func safetyGlyph(s plugin.Safety) string {
 }
 
 // commandLine is one entry: the marker, the label and its safety mark, the
-// detail, the key, and the source. The detail goes first when the line is short,
-// and the source on a terminal under forty columns.
-func (m Model) commandLine(c command, selected bool, inner int, g commandsBox) string {
+// detail, the key, and the source, with what the query found the entry by marked in
+// the first two. The detail goes first when the line is short, and the source on a
+// terminal under forty columns.
+func (m Model) commandLine(c command, by match.Result, selected bool, inner int, g commandsBox) string {
 	// A row action's label is a plugin's text, drawn as its detail is.
 	text := oneLine(textclean.Terminal(c.label))
-	marker, label := "  ", text
+	marker, style := "  ", lipgloss.NewStyle()
 	if selected {
-		marker, label = theme.AccentTxt.Render("▸ "), theme.Title.Render(text)
+		marker, style = theme.AccentTxt.Render("▸ "), theme.Title
 	}
 	glyph := safetyGlyph(c.safety)
-	if room := g.label - ansi.StringWidth(glyph); ansi.StringWidth(text) > room {
-		label = ansi.Truncate(text, max(room, 1), "…")
-		if selected {
-			label = theme.Title.Render(label)
-		}
+	room := max(g.label-ansi.StringWidth(glyph), 1)
+	label := ansi.Truncate(text, room, "…")
+	if c.kind == commandCapability || c.kind == commandRecent {
+		label = cutID(text, room)
 	}
-	name := label + safetyStyle(c.safety).Render(glyph)
+	name := drawMatched(label, text, by.Marks(text), style) + safetyStyle(c.safety).Render(glyph)
 	left := marker + cell(name, g.label)
 
 	keyStyle := theme.Key
@@ -864,21 +873,33 @@ func (m Model) commandLine(c command, selected bool, inner int, g commandsBox) s
 		right += "  " + theme.Subtle.Render(fmt.Sprintf("%-9s", c.source))
 	}
 
-	detail := c.detail
-	if c.kind == commandCapability && len(m.commands.given) > 0 {
-		detail = givenText(c.cap, m.commands.given)
-	}
-	if room := inner - ansi.StringWidth(left) - ansi.StringWidth(right) - 2; room >= 16 && detail != "" {
-		if c.kind == commandCapability && len(m.commands.given) == 0 {
-			detail = titled(c.cap, detail, room)
+	if room := inner - ansi.StringWidth(left) - ansi.StringWidth(right) - 2; room >= 16 {
+		if detail := m.commandDetail(c, by, room); detail != "" {
+			left += " " + detail
 		}
-		if c.kind == commandRecent {
-			detail = runDetail(c, room)
-		}
-		left += " " + theme.Subtle.Render(ansi.Truncate(oneLine(textclean.Terminal(detail)), room, "…"))
 	}
 	gap := max(inner-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 	return left + strings.Repeat(" ", gap) + right
+}
+
+// commandDetail is an entry's detail in room cells. A call typed into the line has what
+// it states there, which is the person's own text and nothing the query found.
+func (m Model) commandDetail(c command, by match.Result, room int) string {
+	clean := func(s string) string { return oneLine(textclean.Terminal(s)) }
+	whole := clean(c.detail)
+	cut := whole
+	switch {
+	case c.kind == commandCapability && len(m.commands.given) > 0:
+		whole, by = clean(givenText(c.cap, m.commands.given)), match.Result{}
+		cut = whole
+	case c.kind == commandCapability:
+		whole = clean(titled(c.cap, c.detail, room))
+		cut = whole
+	case c.kind == commandRecent:
+		cut = clean(runDetail(c, room))
+	}
+	marks := marksOn(by, whole, cmp.Or(clean(c.searched), whole))
+	return drawMatched(cutWords(cut, room), whole, marks, theme.Subtle)
 }
 
 // givenText is the inputs a call typed into the line states, as the detail of

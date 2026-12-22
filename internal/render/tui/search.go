@@ -18,7 +18,9 @@ import (
 // They used to carry a copy of the answer each, and now ask rankItems, which
 // hands the items to the shared matcher (internal/match) that `rta explain`
 // and the unknown-command hint ask as well, so a word finds the same thing
-// wherever it is typed and the rule is a function with a single body.
+// wherever it is typed and the rule is a function with a single body. What it
+// answers says how each item was found too, which is what the rows are marked by
+// (matched.go).
 
 // searchItem is what a query can find a capability by: its ID, the sentence
 // that says what it is for, the words that name it without being in either,
@@ -85,9 +87,8 @@ func givenValues(c plugin.Capability, given [][2]string) (map[string]any, string
 	return out, ""
 }
 
-// rankItems is the indexes of the items query finds, best first; equal ones
-// keep the order they were given in, which is the registry's. A blank query
-// finds nothing.
+// rankItems is the items query finds, best first; equal ones keep the order they
+// were given in, which is the registry's. A blank query finds nothing.
 //
 // What finds an item is internal/match's rule, the one `rta explain` and an
 // unknown command's hint ask: words, not letters, with an ID's own segments
@@ -95,7 +96,7 @@ func givenValues(c plugin.Capability, given [][2]string) (map[string]any, string
 // nothing as a whole is answered with what it most likely misspells, once it
 // is long enough for that not to be chance (`cpuu` is sys.cpu, `pg` is no typo
 // of anything), as the hint does.
-func rankItems(query string, items []searchItem) []int {
+func rankItems(query string, items []searchItem) []match.Result {
 	found, _ := rankedItems(query, items)
 	return found
 }
@@ -103,23 +104,19 @@ func rankItems(query string, items []searchItem) []int {
 // rankedItems is rankItems, saying as well whether what it found is what the
 // query most likely misspells rather than anything it matched: the command list
 // says so above them.
-func rankedItems(query string, items []searchItem) (found []int, nearest bool) {
+func rankedItems(query string, items []searchItem) (found []match.Result, nearest bool) {
 	all := make([]match.Item, len(items))
 	for i, it := range items {
 		all[i] = match.Item(it)
 	}
-	results := match.Find(query, all)
-	if len(results) == 0 && len([]rune(strings.TrimSpace(query))) >= minTypoQuery {
+	found = match.Find(query, all)
+	if len(found) == 0 && len([]rune(strings.TrimSpace(query))) >= minTypoQuery {
 		for _, r := range match.Nearest(query, all) {
 			if r.Score >= match.Likely {
-				results = append(results, r)
+				found = append(found, r)
 			}
 		}
-		nearest = len(results) > 0
-	}
-	found = make([]int, len(results))
-	for n, r := range results {
-		found[n] = r.Index
+		nearest = len(found) > 0
 	}
 	return found, nearest
 }

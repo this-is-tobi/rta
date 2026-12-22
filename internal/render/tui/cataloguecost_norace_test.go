@@ -51,7 +51,38 @@ func TestAFrameOfTheCatalogueMeasuresItsColumnsOnce(t *testing.T) {
 	if once < 1000 {
 		t.Fatalf("premise: a measure of %d rows allocates, and it does %.0f times", len(many.list.Items()), once)
 	}
-	if more := frame(many) - frame(few); more > 1.5*once {
-		t.Errorf("the rows that are not on the page cost a frame %.0f allocations, and one measure of them is %.0f", more, once)
+	for _, filter := range []string{"", "station"} {
+		if filter != "" {
+			few.list.SetFilterText(filter)
+			many.list.SetFilterText(filter)
+		}
+		if more := frame(many) - frame(few); more > 1.5*once {
+			t.Errorf("filter %q: the rows that are not on the page cost a frame %.0f allocations, and one measure of them is %.0f",
+				filter, more, once)
+		}
+	}
+}
+
+// The filter answers after every key, for every row there is, and what it answers is which
+// of them the query finds. What of each row it matched is asked for the rows that are drawn
+// (rowMarks): for all of them it cost many times what finding them does, and a page of it
+// was used.
+func TestAFilterKeyCostsWhatFindingTheRowsCosts(t *testing.T) {
+	var targets []string
+	for _, it := range crowded(t, 3000).list.Items() {
+		targets = append(targets, it.FilterValue())
+	}
+	finding := testing.AllocsPerRun(5, func() {
+		items := make([]searchItem, len(targets))
+		for i, target := range targets {
+			items[i] = itemOfTarget(target)
+		}
+		rankItems("s", items)
+	})
+	if got := len(catalogueFilter("s", targets)); got != 3000 {
+		t.Fatalf("premise: the query finds every row, and it finds %d", got)
+	}
+	if all := testing.AllocsPerRun(5, func() { catalogueFilter("s", targets) }); all > 1.2*finding {
+		t.Errorf("the filter allocates %.0f times for a query, and finding the rows %.0f", all, finding)
 	}
 }

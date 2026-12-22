@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -516,6 +517,13 @@ func renderTile(t tile, width, height int, selected, heavy bool) string {
 // returned — the window is a rendering decision, made once, in
 // renderSearchTile.
 func (m Model) searchResults() []plugin.Capability {
+	caps, _ := m.searchFound()
+	return caps
+}
+
+// searchFound is searchResults with how each was found, which is what its row is
+// marked by.
+func (m Model) searchFound() ([]plugin.Capability, []match.Result) {
 	// Straight from the registry rather than from the browse list: the two
 	// answer the same question and only one of them has section headers in it.
 	caps := m.reg.Capabilities()
@@ -526,10 +534,10 @@ func (m Model) searchResults() []plugin.Capability {
 	find, _ := searchCall(m.query)
 	found := rankItems(find, items)
 	out := make([]plugin.Capability, len(found))
-	for n, i := range found {
-		out[n] = caps[i]
+	for n, r := range found {
+		out[n] = caps[r.Index]
 	}
-	return out
+	return out, found
 }
 
 // searchHint answers a query that names something that is not on the
@@ -706,17 +714,16 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 	}
 
 	lines := []string{prompt}
-	results := m.searchResults()
+	results, found := m.searchFound()
 	window, first := m.searchWindow(results)
 	inner := width - 4 // what panel() leaves for a body line
 	for i, c := range window {
-		marker, id := "  ", theme.Subtle.Render(c.ID)
+		marker, style := "  ", theme.Subtle
 		if first+i == min(m.searchSel, len(results)-1) {
-			marker, id = theme.AccentTxt.Render("❯ "), theme.Key.Render(c.ID)
+			marker, style = theme.AccentTxt.Render("❯ "), theme.Key
 		}
 		tail := permissionLabel(c, m.needOf(c)) + " "
-		room := inner - ansi.StringWidth(marker+id) - ansi.StringWidth("  ") - ansi.StringWidth(tail) - 2
-		line := marker + id + theme.Subtle.Render("  "+titled(c, c.Summary, room))
+		line := marker + searchRow(c, found[first+i], style, inner-ansi.StringWidth(marker+tail)-2)
 		// A caret on the first and last visible line says the list continues
 		// in that direction — the same language the tile grid uses. It sits
 		// against the right edge, where a scrollbar would be, so it reads as
@@ -760,6 +767,23 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 	return panel(panelHead{Title: "⌕ search", Right: right, Heavy: m.noColor},
 		strings.Join(lines, "\n"), width, m.searchTileHeight(), selected)
 }
+
+// searchRow is what the search box says of a capability it found, in room cells: its ID,
+// cut in its middle where it is longer than that, and what it is for in what is left,
+// where that is enough to say anything.
+func searchRow(c plugin.Capability, by match.Result, style lipgloss.Style, room int) string {
+	const between = "  "
+	line := drawMatched(cutID(c.ID, max(room, 1)), c.ID, by.Marks(c.ID), style)
+	left := room - ansi.StringWidth(line+between)
+	if left < minSearchSummary {
+		return line
+	}
+	summary := titled(c, c.Summary, left)
+	return line + between + drawMatched(cutWords(summary, left), summary, by.Marks(summary), theme.Subtle)
+}
+
+// minSearchSummary is the fewest cells of a summary the search box draws.
+const minSearchSummary = 8
 
 // dashFooterItems is every key the dashboard answers: what enter does where the
 // selection is, then the selected tile's own verbs, then the dashboard's, all
