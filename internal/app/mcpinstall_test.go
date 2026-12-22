@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -644,5 +645,35 @@ func TestInstallWithNoClientListsTheClientsAndMarksTheOnesFound(t *testing.T) {
 		if c.name != "cursor" && strings.Contains(verr.Hint, c.name+" (found here)") {
 			t.Errorf("hint = %q, marks %s found when it is not here", verr.Hint, c.name)
 		}
+	}
+}
+
+// The hooks, the audit and the registration describe the same AI CLIs, and a
+// variable that moves one's directory moves it for all three. The hooks' table
+// names that variable, so it is what the others are held to: read where it does
+// not point, a server registered there is "not registered" in doctor and init,
+// and its file is one `rta audit clients` never opens.
+func TestEveryClientIsLookedForWhereItsVariablePutsIt(t *testing.T) {
+	moved := 0
+	for _, c := range hook.CLIs() {
+		if c.HomeEnv == "" {
+			continue
+		}
+		client, ok := findClient(c.Name)
+		if !ok {
+			continue
+		}
+		moved++
+		home, there := t.TempDir(), t.TempDir()
+		if got, want := client.dir(home), filepath.Join(home, c.HomeDir); got != want {
+			t.Errorf("%s with %s not set is looked for in %s, want %s", c.Name, c.HomeEnv, got, want)
+		}
+		t.Setenv(c.HomeEnv, there)
+		if got := client.dir(home); got != there {
+			t.Errorf("%s with %s set is looked for in %s, want %s", c.Name, c.HomeEnv, got, there)
+		}
+	}
+	if moved < 3 {
+		t.Errorf("held %d clients to their variable, want at least Claude Code, Codex and Copilot CLI", moved)
 	}
 }

@@ -108,7 +108,7 @@ func agentFiles(home, wd string) []agentFile {
 	// own, which Antigravity reads once the workspace is trusted.
 	add(antigravityLabel, home, ".gemini", "config", "mcp_config.json")
 	add(antigravityLabel+" (this project)", wd, ".agents", "mcp_config.json")
-	add("GitHub Copilot CLI", home, ".copilot", "mcp-config.json")
+	add("GitHub Copilot CLI", CopilotHome(home, os.Getenv), "mcp-config.json")
 	add(codexLabel, CodexHome(home, os.Getenv), "config.toml")
 	// A project's own scopes Codex's servers to it, and Codex reads it once
 	// the project is trusted; graded whether or not it is, since it is made
@@ -149,6 +149,12 @@ func ClaudeJSONDir(home string, getenv func(string) string) string {
 // that is set, and ~/.codex otherwise.
 func CodexHome(home string, getenv func(string) string) string {
 	return clientDir(getenv("CODEX_HOME"), filepath.Join(home, ".codex"))
+}
+
+// CopilotHome is the directory Copilot CLI keeps mcp-config.json in: its
+// COPILOT_HOME when that is set, and ~/.copilot otherwise.
+func CopilotHome(home string, getenv func(string) string) string {
+	return clientDir(getenv("COPILOT_HOME"), filepath.Join(home, ".copilot"))
 }
 
 // clientDir is the directory a client's variable names, read from where rta
