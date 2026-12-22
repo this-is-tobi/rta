@@ -393,6 +393,12 @@ func TestPressingCOnTheRealGenTileEndToEnd(t *testing.T) {
 	// `c` does on the gen tile, and a terminal that cannot show that tile
 	// makes it fail for a reason that has nothing to do with copying.
 	reg := mustRegistry(t)
+	// In the config file as well as in the model's hand: the dashboard reads the file
+	// again every few seconds, and one that does not name the tile takes it away, with
+	// the selection, which a loaded machine is slow enough to meet.
+	if err := os.WriteFile(os.Getenv("RTA_CONFIG"), []byte("dashboard:\n  add:\n    - id: gen.overview\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tm := newTestModel(t, New(reg, withGenTile, nil), teatest.WithInitialTermSize(120, 60))
 	waitFor(t, tm, "gen.overview")
 	// Move onto the gen tile: right along the bottom-right area of the
