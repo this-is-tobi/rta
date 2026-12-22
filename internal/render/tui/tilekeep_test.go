@@ -329,7 +329,7 @@ func TestRRunsATileThatWasNotRunAtLaunch(t *testing.T) {
 	if m.tiles[1].deferred(time.Now()) || m.tiles[1].lastFired.IsZero() {
 		t.Error("r did not release the tile and run it")
 	}
-	m = askedAgain(t, m)
+	m = land(t, m, cmd)
 	if text := plain(drawn(m, 60)); strings.Contains(text, "not run yet") || !strings.Contains(text, "up") {
 		t.Errorf("the tile after r:\n%s", text)
 	}

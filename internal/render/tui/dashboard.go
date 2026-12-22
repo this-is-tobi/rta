@@ -1111,11 +1111,17 @@ func formNeeded(c plugin.Capability) bool {
 //
 // idx survives for the static search tile, which has no capability and is
 // never actually re-run.
+//
+// fired is the run this answers, as the tile's lastFired had it. The key says
+// which tile asked and not when: a tile that follows the switched-on
+// environment has the same one in all of them, so an answer from before a
+// switch came in after it and stood under the new environment's name.
 type tileMsg struct {
-	key string
-	idx int
-	v   view.View
-	err *view.Error
+	key   string
+	idx   int
+	fired time.Time
+	v     view.View
+	err   *view.Error
 }
 
 // tickMsg schedules the next dashboard refresh. gen names which refresh
@@ -1400,10 +1406,15 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 			// and look at, and the number on screen would simply be
 			// somebody else's.
 			idx, key, verr := i, t.key(), tc.err
-			cmds = append(cmds, func() tea.Msg { return tileMsg{key: key, idx: idx, err: verr} })
+			cmds = append(cmds, func() tea.Msg { return tileMsg{key: key, idx: idx, fired: now, err: verr} })
 			continue
 		}
-		cmds = append(cmds, tileCmd(i, t, cfg, tc.name, tc.filled, tc.conn))
+		run := tileCmd(i, t, cfg, tc.name, tc.filled, tc.conn)
+		cmds = append(cmds, func() tea.Msg {
+			answer := run().(tileMsg)
+			answer.fired = now
+			return answer
+		})
 	}
 	cmds = append(cmds, tea.Tick(tileRefreshInterval, func(time.Time) tea.Msg { return tickMsg{gen: gen} }))
 	return tea.Batch(cmds...)
@@ -1417,7 +1428,20 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 // started with is not the index its answer comes back to. -1 for a tile
 // that is no longer on the dashboard: the result is simply dropped, which
 // is right — nothing is asking for it any more.
+//
+// Nor for one that has been asked again since, or is about to be (resume): the
+// run it waits for is the later one, which answers by itself or is let go of by
+// due, so nothing is left waiting for the answer dropped here.
 func (m Model) tileIndexFor(msg tileMsg) int {
+	idx := m.tileNamed(msg)
+	if idx >= 0 && !m.tiles[idx].lastFired.Equal(msg.fired) {
+		return -1
+	}
+	return idx
+}
+
+// tileNamed is tileIndexFor before it asks which run this is the answer of.
+func (m Model) tileNamed(msg tileMsg) int {
 	if msg.key != "" {
 		// The position this refresh was actually dispatched from, checked
 		// first and exactly: two tiles can watch the same capability
