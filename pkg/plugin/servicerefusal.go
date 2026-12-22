@@ -189,6 +189,9 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 // on first use. Not when a CA the operator named was the judge: that CA is the
 // only issuer they vouch for on the connection, and a server it does not vouch
 // for is theirs to fix rather than to trust past it.
+//
+// What is handed over is an offer to trust it, and so says what else has to
+// change for a call that trusts it to go through (besideProxy).
 func (s Service) presenting(req Request, verr *view.Error, verifyErr *tls.CertificateVerificationError) *view.Error {
 	if verifyErr == nil || len(verifyErr.UnverifiedCertificates) == 0 || s.tlsSettings(req).ca != "" {
 		return verr
@@ -197,7 +200,7 @@ func (s Service) presenting(req Request, verr *view.Error, verifyErr *tls.Certif
 	for _, c := range verifyErr.UnverifiedCertificates {
 		chain = append(chain, c.Raw)
 	}
-	return verr.WithPresented(chain)
+	return verr.WithHint(verr.Hint + besideProxy(s.proxied(req))).WithPresented(chain)
 }
 
 // unvouched is the refusal of a server the CA the operator named does not
@@ -298,6 +301,19 @@ func dialReason(err error) error {
 		err = opErr.Err
 	}
 	return err
+}
+
+// besideProxy is the clause a refusal that offers a certificate to trust ends
+// with when an https:// proxy carries the call, "" when none does: that
+// certificate, and a CA or a name the hint offers beside it, is refused beside
+// that proxy (checksProxy), and offered alone it led to the next refusal.
+func besideProxy(proxy, target *url.URL) string {
+	if proxy == nil || proxy.Scheme != "https" {
+		return ""
+	}
+	return "; the https:// proxy at " + proxy.Host + " is refused beside a CA, a name or a trusted certificate of the " +
+		"server's own: the call then goes through an http:// one, or NO_PROXY naming " + target.Hostname() +
+		" reaches it directly"
 }
 
 // through is the clause a refusal ends with when the call went through a

@@ -44,10 +44,10 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // being followed.
 //
 // Refused for a Service reached by no URL, and for an https:// proxy beside
-// ca-file or tls-server-name (<ns>.proxy.tls): Go checks the proxy's own
-// certificate with the TLS settings meant for the server behind it, and every
-// call would fail at the proxy, for a reason the handshake's words would put
-// on the server.
+// ca-file, tls-server-name or a certificate the operator trusted for the
+// server on first use (<ns>.proxy.tls): Go checks the proxy's own certificate
+// with the TLS settings meant for the server behind it, so what vouches for
+// the one would vouch for the other, which the operator never said.
 func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 	if s.Reach != EndpointURL {
 		return nil, view.Errorf(s.Namespace+".conn.invalid", "%s is not reached over HTTP, so it has no HTTP client", s.Product).
@@ -61,7 +61,7 @@ func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 	if verr != nil {
 		return nil, verr
 	}
-	if verr := s.proxyTLS(req, target, plan); verr != nil {
+	if verr := s.proxyTLS(req, target); verr != nil {
 		return nil, verr
 	}
 	return &http.Client{Transport: s.transport(plan.Config), CheckRedirect: s.Redirects.CheckRedirect}, nil
@@ -88,32 +88,59 @@ func (s Service) transport(cfg *tls.Config) *http.Transport {
 	}
 }
 
-// proxyTLS refuses an https:// proxy for a call whose TLS settings would
-// check the proxy too: Go handshakes such a proxy with the transport's own
-// TLS settings, so ca-file's CA replaces the roots the proxy's certificate
-// is checked against, and tls-server-name is the name it is checked for.
-// An http:// proxy carries the call as a tunnel, its TLS end to end, and a
-// call naming neither setting checks the proxy against the system's roots.
-func (s Service) proxyTLS(req Request, target *url.URL, plan *TLSPlan) *view.Error {
-	if plan.Config == nil || (plan.CAFile == "" && plan.ServerName == "") {
+// proxyTLS refuses an https:// proxy for a call whose TLS settings would check
+// the proxy too (checksProxy), before anything is dialled. An http:// proxy
+// carries the call as a tunnel, its TLS end to end, and a call with none of
+// them checks the proxy against the system's roots.
+func (s Service) proxyTLS(req Request, target *url.URL) *view.Error {
+	checked := s.checksProxy(req)
+	if checked == "" {
 		return nil
 	}
 	proxy := httpsProxy(target)
 	if proxy == nil {
 		return nil
 	}
+	return view.Errorf(s.Namespace+".proxy.tls", "the proxy %s names, %s, is reached over TLS, and %s",
+		proxyVariable(target), proxy.Host, checked).
+		WithHint(sharedTLS + ", and NO_PROXY naming " + target.Hostname() + " reaches it directly")
+}
+
+// sharedTLS is why an https:// proxy and a server checked in a way of its own
+// do not go together, and the proxy that does.
+const sharedTLS = "Go checks an https:// proxy with the TLS settings meant for the server behind it: an http:// proxy " +
+	"carries the call with its TLS still end to end"
+
+// checksProxy is the clause saying which of the call's TLS settings Go would
+// check an https:// proxy with as well as the server, or "" for none: it
+// handshakes such a proxy with the transport's own TLS settings, so ca-file's
+// CA replaces the roots the proxy's certificate is checked against, and
+// tls-server-name is the name it is checked for.
+//
+// **What the operator trusted for the server on first use is one of them.** It
+// stood in for the roots at the proxy too, and a proxy's certificate trusted as
+// the server's let the proxy answer as the server and be sent the credential;
+// the server's own, trusted as it should be, refused every proxy as a server
+// that had changed.
+func (s Service) checksProxy(req Request) string {
+	set := s.tlsSettings(req)
+	if mode, verr := s.mode(req, set); verr != nil || mode == TLSDisable {
+		return ""
+	}
 	var named []string
-	if plan.CAFile != "" {
+	if set.ca != "" {
 		named = append(named, "ca-file")
 	}
-	if plan.ServerName != "" {
+	if set.name != "" {
 		named = append(named, "tls-server-name")
 	}
-	return view.Errorf(s.Namespace+".proxy.tls", "the proxy %s names, %s, is reached over TLS, and %s would check its "+
-		"certificate as well as %s's", proxyVariable(target), proxy.Host, req.Surface().SettingName(named...), s.Product).
-		WithHint("Go checks an https:// proxy with the TLS settings meant for the server behind it: an http:// proxy " +
-			"carries the call with its TLS still end to end, and NO_PROXY naming " + target.Hostname() +
-			" reaches it directly")
+	switch {
+	case len(named) > 0:
+		return req.Surface().SettingName(named...) + " would check its certificate as well as " + s.Product + "'s"
+	case s.trusts(req):
+		return "its certificate would be checked against the one trusted for " + s.Product
+	}
+	return ""
 }
 
 // httpsProxy is the https:// proxy a call to target goes through, or nil. A

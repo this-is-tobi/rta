@@ -399,30 +399,75 @@ func TestAServerThatNeverAnswersIsATimeout(t *testing.T) {
 	}
 }
 
-// An https:// proxy beside a CA or a server name is refused: Go would check
-// the proxy's certificate with them. An http:// proxy carries the call, and
-// one beside neither setting is checked against the system's roots.
-func TestAnHTTPSProxyIsRefusedBesideTheSettingsThatWouldCheckIt(t *testing.T) {
+// An https:// proxy beside a CA, a server name or a certificate trusted for
+// the server is refused before anything is dialled: Go would check the proxy's
+// certificate with them, so what vouches for one would vouch for the other. An
+// http:// proxy carries the call, and one beside none of them is checked
+// against the system's roots.
+func TestAnHTTPSProxyIsRefusedBesideWhatWouldCheckIt(t *testing.T) {
 	ca, _ := issue(t, nil, nil, time.Hour, true)
 	caFile := writePEM(t, "CERTIFICATE", ca.Raw)
 	useProxy(t, "https://proxy.corp:3128")
 	for _, tc := range []struct {
-		values map[string]any
-		code   string
+		name    string
+		values  map[string]any
+		trusted [][]byte
+		says    string
 	}{
-		{map[string]any{"url": "https://vault.internal", "ca-file": caFile}, "vault.proxy.tls"},
-		{map[string]any{"url": "https://vault.internal", "tls-server-name": "vault.lan"}, "vault.proxy.tls"},
-		{map[string]any{"url": "https://vault.internal"}, ""},
-		{map[string]any{"url": "http://vault.internal"}, ""},
+		{"a CA", map[string]any{"url": "https://vault.internal", "ca-file": caFile}, nil,
+			"--ca-file would check its certificate as well as Vault's"},
+		{"a server name", map[string]any{"url": "https://vault.internal", "tls-server-name": "vault.lan"}, nil,
+			"--tls-server-name would check its certificate as well as Vault's"},
+		{"a trusted certificate", map[string]any{"url": "https://vault.internal"}, raw(ca),
+			"its certificate would be checked against the one trusted for Vault"},
+		{"nothing", map[string]any{"url": "https://vault.internal"}, nil, ""},
+		{"a plain server", map[string]any{"url": "http://vault.internal"}, nil, ""},
+		{"a plain server, trusted when it was not", map[string]any{"url": "http://vault.internal"}, raw(ca), ""},
 	} {
-		_, verr := vaultService.HTTPClient(asked(tc.values))
-		if codeOf(verr) != tc.code || (tc.code != "" && !strings.Contains(verr.Hint, "NO_PROXY naming vault.internal")) {
-			t.Errorf("%v: %+v, want %q", tc.values, verr, tc.code)
+		_, verr := vaultService.HTTPClient(asked(tc.values).WithTrusted(tc.trusted))
+		if tc.says == "" {
+			if verr != nil {
+				t.Errorf("beside %s: %+v, want it carried", tc.name, verr)
+			}
+			continue
+		}
+		if codeOf(verr) != "vault.proxy.tls" || !strings.Contains(verr.Message, tc.says) ||
+			!strings.Contains(verr.Hint, "an http:// proxy carries the call") ||
+			!strings.Contains(verr.Hint, "NO_PROXY naming vault.internal") {
+			t.Errorf("beside %s: %+v, want vault.proxy.tls saying %q", tc.name, verr, tc.says)
 		}
 	}
 	useProxy(t, "http://proxy.corp:3128")
-	if _, verr := vaultService.HTTPClient(asked(map[string]any{"url": "https://vault.internal", "ca-file": caFile})); verr != nil {
-		t.Errorf("an http:// proxy beside a CA: %v", verr)
+	for _, req := range []Request{asked(map[string]any{"url": "https://vault.internal", "ca-file": caFile}),
+		asked(map[string]any{"url": "https://vault.internal"}).WithTrusted(raw(ca))} {
+		if _, verr := vaultService.HTTPClient(req); verr != nil {
+			t.Errorf("an http:// proxy: %v", verr)
+		}
+	}
+}
+
+// A server refused for its certificate behind an https:// proxy is offered no
+// way that ends at the next refusal: a CA, a name or a trusted certificate is
+// refused beside that proxy, and the hint that offers them says so.
+func TestWhatIsOfferedBehindAnHTTPSProxySaysTheProxyHasToMove(t *testing.T) {
+	cert, _ := issue(t, nil, nil, time.Hour, false)
+	decade, _ := issue(t, nil, nil, 10*365*24*time.Hour, false)
+	t.Cleanup(UseVerifierSystem("darwin"))
+	req := asked(map[string]any{"url": "https://vault.internal"})
+	for name, verdict := range map[string]error{
+		"untrusted":          x509.UnknownAuthorityError{},
+		"for another name":   x509.HostnameError{Certificate: cert, Host: "vault.internal"},
+		"expired":            x509.CertificateInvalidError{Cert: cert, Reason: x509.Expired},
+		"past Apple's limit": errors.New("x509: " + string(rune(0x201c)) + "vault.internal" + string(rune(0x201d)) + " certificate is not standards compliant"),
+	} {
+		for scheme, want := range map[string]bool{"https": true, "http": false} {
+			useProxy(t, scheme+"://proxy.corp:3128")
+			verr := vaultService.Refusal(req, &tls.CertificateVerificationError{
+				UnverifiedCertificates: []*x509.Certificate{decade}, Err: verdict})
+			if verr == nil || len(verr.Presented) == 0 || strings.Contains(verr.Hint, "an http:// one, or NO_PROXY naming vault.internal") != want {
+				t.Errorf("%s behind an %s:// proxy: %+v, want the proxy that has to move said: %v", name, scheme, verr, want)
+			}
+		}
 	}
 }
 
