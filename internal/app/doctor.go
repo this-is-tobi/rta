@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	agentcap "github.com/this-is-tobi/rta/builtin/agent"
 	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -1767,7 +1768,7 @@ func doctorConsent(add func(check, status, detail string)) {
 		// an attempt to have the operator approve one call while reading
 		// another, and is worth saying plainly even though it did not work.
 		if len(q.Tampered) > 0 {
-			add("agent consent", "warn", tamperedNote(q.Tampered))
+			add("agent consent", "warn", tamperedNote(q.Tampered)+agentcap.OtherBuildParks())
 		}
 	}
 }

@@ -194,7 +194,7 @@ type Call struct {
 // second one running. Every displayed field was rewritable that way, tested
 // one at a time in tamper_test.go.
 //
-// The digest is unkeyed and its inputs are exactly these six fields, so
+// The digest is unkeyed and its inputs are exactly these fields, so
 // deriving it here needs no secret and no second mechanism — the check is
 // that the file agrees with itself.
 func (r Request) Call() Call {
@@ -245,16 +245,24 @@ func (c Call) Digest() string {
 	// cannot differ: Go's map iteration order would otherwise make the
 	// digest depend on nothing at all.
 	h := sha256.New()
+	// Every field with its length, so that no text in one can say where it ends. The
+	// first five had none, and the agent "gateway" asking for the record db-password was
+	// the same bytes as an agent named "gateway\nscope:11:db-password" asking for no record:
+	// a file rewritten from the one to the other hid the record and was still answerable.
+	field := func(name, value string) { fmt.Fprintf(h, "%s:%d:%s\n", name, len(value), value) }
+	field("cap", c.Cap)
+	field("safety", c.Safety)
+	field("profile", c.Profile)
+	field("pin", c.Pin)
 	// Agent is inside the digest because it is part of the call rather than
 	// prose about it: rewriting it in the parked file would show the operator
 	// one agent's name and bind another's request. That is exactly the rewrite
 	// this digest exists to make harmless.
-	fmt.Fprintf(h, "cap:%s\nsafety:%s\nprofile:%s\npin:%s\nagent:%s\n",
-		c.Cap, c.Safety, c.Profile, c.Pin, c.Agent)
+	field("agent", c.Agent)
 	scopes := append([]string(nil), c.Scopes...)
 	sort.Strings(scopes)
 	for _, s := range scopes {
-		fmt.Fprintf(h, "scope:%d:%s\n", len(s), s)
+		field("scope", s)
 	}
 	keys := make([]string, 0, len(c.Args))
 	for k := range c.Args {

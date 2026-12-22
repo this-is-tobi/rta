@@ -167,7 +167,7 @@ func remoteAnswer(ctx context.Context, req plugin.Request, server, id string, al
 		return nil, view.Errorf("agent.answer.dishonest",
 			"the entry %s returned for %q does not describe the call it is bound to — refusing to answer it",
 			server, id).
-			WithHint("the server's queue said one thing and bound another; treat that machine as suspect")
+			WithHint("the server's queue said one thing and bound another; treat that machine as suspect, unless it runs another release of rta than this one: then run the same one on both and answer again")
 	}
 	// **The call is shown before a signed release leaves, as it is for a local
 	// one** (confirmApprove). The digest above proves the card describes the call

@@ -150,6 +150,48 @@ func TestEveryDisplayedFieldIsPartOfTheBinding(t *testing.T) {
 	}
 }
 
+// A digest is over bytes, so where a field ends has to be in them: text that stands for
+// the end of its own field and the start of the next gives two calls one digest, and a file
+// rewritten from the one to the other shows a call that was never made and still answers
+// the call that was.
+func TestAFieldCannotSayWhereItEnds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		call func(*Call)
+		edit func(*Request)
+	}{
+		"the record in the agent": {
+			func(c *Call) { c.Agent = "gateway" },
+			func(r *Request) { r.Agent, r.Scopes = "gateway\nscope:11:db-password", nil },
+		},
+		"the class in the capability": {
+			func(c *Call) { c.Safety = "read\nsafety:write" },
+			func(r *Request) { r.Cap, r.Safety = "kv.get\nsafety:read", "write" },
+		},
+		"the pin in the connection": {
+			func(c *Call) { c.Profile, c.Pin = "prod", "ab12\npin:" },
+			func(r *Request) { r.Profile, r.Pin = "prod\npin:ab12", "" },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			call := aCall()
+			tc.call(&call)
+			parked, err := Ask(call, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer parked.Close()
+			doctor(t, parked.Request.ID, tc.edit)
+			if r, ok := Find(parked.Request.ID); ok {
+				t.Fatalf("a request rewritten to show %+v is answerable", r)
+			}
+			if err := Decide(parked.Request.ID, true, "cli"); err == nil {
+				t.Fatal("a request rewritten to show another call is decidable")
+			}
+		})
+	}
+}
+
 func TestAnEnormousRequestFileIsNotReadIntoMemory(t *testing.T) {
 	// This directory's whole threat model is that somebody else can write
 	// here, and every surface that shows the queue walks it — including

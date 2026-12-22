@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/policy"
+	agentsession "github.com/this-is-tobi/rta/internal/session"
 )
 
 // Every sentence doctor and the startup notice write around a count, at one
@@ -60,6 +62,43 @@ func TestDoctorsSentencesAgreeWithTheirCount(t *testing.T) {
 		if tc.got != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, tc.got, tc.want)
 		}
+	}
+}
+
+// A server keeps the code it started with, so a call it parks after an upgrade can be bound to
+// its request in a way this build does not work out. That reads as a rewritten file, and the
+// loudest row says what else it can be while such a server is open.
+func TestTheRewrittenRequestRowNamesAServerOnAnotherBuild(t *testing.T) {
+	isolate(t)
+	agentsession.SetSelf("v0.2.0")
+	t.Cleanup(func() { agentsession.SetSelf("") })
+	p, err := consent.Ask(consent.Call{Cap: "note.rm", Safety: "destructive"}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	path := filepath.Join(consent.Dir(), p.Request.ID+".request.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.Replace(raw, []byte(p.Request.Digest), []byte("another"), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	row := func() string {
+		var said string
+		doctorConsent(func(_, _, detail string) { said += detail })
+		return said
+	}
+	alone := row()
+	if want := tamperedNote([]string{p.Request.ID}); alone != want {
+		t.Errorf("with no server open the row says more than the alarm:\n got %q\nwant %q", alone, want)
+	}
+	if err := agentsession.Start(agentsession.Record{ID: agentsession.NewID(), Agent: "claude", Since: time.Now(), PID: os.Getpid(), Version: "v0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := row(); !strings.HasPrefix(got, alone) || !strings.Contains(got, "a server open on another build of rta") {
+		t.Errorf("with a server on v0.1.0 open the row does not say the call may be its own: %q", got)
 	}
 }
 

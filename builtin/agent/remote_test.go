@@ -377,6 +377,9 @@ func TestAHostileQueueEntryIsNotAnswered(t *testing.T) {
 	if !ok || verr.Code != "agent.answer.dishonest" {
 		t.Fatalf("err = %v, want agent.answer.dishonest", rerr)
 	}
+	if !strings.Contains(verr.Hint, "another release of rta") {
+		t.Errorf("a server of another release binds a call in its own way, and the refusal does not say so: %s", verr.Hint)
+	}
 	if answerReached {
 		t.Fatal("the lying entry was answered anyway")
 	}
