@@ -166,7 +166,7 @@ func (m Model) waitingSaid() waitingWords {
 	case m.answersWaiting() && m.commands == nil:
 		said.key = theme.Subtle.Render(" — ") + theme.Key.Render("w") + theme.Subtle.Render(" to answer")
 	default:
-		said.key = theme.Subtle.Render(" — "+leaveHint(m.mode)+", then ") + theme.Key.Render("w")
+		said.key = theme.Subtle.Render(" — "+m.leaveHint()+", then ") + theme.Key.Render("w")
 	}
 	if len(m.waiting) == 1 {
 		said.call = m.waiting[0].describe()
@@ -185,10 +185,16 @@ func (m Model) bannerLine() string {
 	return ansi.Truncate(line, max(m.width, 1), "…")
 }
 
-// leaveHint is how to get off a screen that takes every letter as text.
-func leaveHint(screen mode) string {
-	if screen == modeRunning {
+// leaveHint is how to get to where `w` answers from a screen where it does not:
+// off one that takes every letter as text, and on the dashboard itself, which
+// esc does not leave, off a tile whose own key it is.
+func (m Model) leaveHint() string {
+	if m.mode == modeRunning {
 		return "esc to stop it"
+	}
+	covered := m.help || m.dialog != nil || m.commands != nil || m.searchEditing
+	if own, claimed := m.selectedAction("w"); m.mode == modeDashboard && !covered && claimed && own.cap.ID != queueCapability {
+		return "select another tile"
 	}
 	return "esc"
 }
