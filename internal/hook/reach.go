@@ -72,6 +72,46 @@ func (r Reach) String() string {
 type Place struct {
 	Cwd, Project, Home string
 	Temp               []string
+	// paths is what may still be spent on the paths of one call, and nil for a
+	// place whose calls are short (bounded).
+	paths *pathWork
+}
+
+// pathBytes is how many bytes of paths are put together for one reading of a
+// call: many times what the words of a script of the longest that is read
+// (shellBytes) name from a directory of an ordinary depth.
+const pathBytes = 8 << 20
+
+// pathWork is what is left of pathBytes, and whether it ran out.
+//
+// **A word costs the directory it is read from, and not its own length.** A cd
+// may go four kilobytes deep, and each of the sixty thousand words a command
+// can hold after it is then a path as long, put together and compared with the
+// project, the home directory and the temporary ones: seconds of it, in a hook
+// that has one to answer in, for a command nobody has to run for real. So the
+// bytes are counted, and past them a word is read by its own name alone.
+type pathWork struct {
+	left  int
+	short bool
+}
+
+// bounded is p for one reading of a call as long as a call may be.
+func (p Place) bounded() Place {
+	p.paths = &pathWork{left: pathBytes}
+	return p
+}
+
+// spend takes n bytes from w, and reports whether it had them.
+func (w *pathWork) spend(n int) bool {
+	switch {
+	case w == nil:
+		return true
+	case w.short || n > w.left:
+		w.short = true
+		return false
+	}
+	w.left -= n
+	return true
 }
 
 // TempDirs are the directories a write to stays on the machine and out of
@@ -113,30 +153,62 @@ func ReachOf(kind, subject string, p Place) Reach {
 	case activity.KindMCP:
 		return Untrusted | mcpReach(subject)
 	case activity.KindShell:
-		return p.shellReach(subject)
+		return p.shellReach(commands(subject))
 	}
 	return 0
 }
 
-// shellReach is what a command line reached for, its commands judged in
-// order.
-func (p Place) shellReach(line string) Reach {
+// shellReach is what a command reached for, its simple commands judged in
+// order. A credential written in one of them is looked for last, where nothing
+// else said the command touched one: finding one costs more than all the rest.
+func (p Place) shellReach(cs []shellCommand) Reach {
 	var r Reach
-	if masked(line) {
+	p.walk(cs, func(c shellCommand, dir *string) { r |= p.judge(c, dir) })
+	if r&Secret == 0 && masked(textclean.Secrets(writtenIn(cs))) {
 		r |= Secret
 	}
-	p.walk(line, func(c shellCommand, dir *string) { r |= p.judge(c, dir) })
 	return r
 }
 
-// walk hands f each of a line's commands in order with where it runs, which
-// a cd moves for the commands after it — until the subshell it ran in ends:
-// dirs holds a directory per level.
-func (p Place) walk(line string, f func(c shellCommand, dir *string)) {
+// writtenIn is the words of commands, a line for each: what a credential
+// written in one is looked for in. It is what a shell would run and not the
+// text it came from, whose comments, messages and here-documents hold tokens
+// that are examples as often as not.
+//
+// Of the code an interpreter is given it is the strings: `sorted(a, key=b)`
+// assigns nothing.
+func writtenIn(cs []shellCommand) string {
+	var b strings.Builder
+	for _, c := range cs {
+		c.codeStrings(func(text, name string) {
+			b.WriteString(credentialText(text, name))
+			b.WriteByte('\n')
+		})
+		for i, w := range c.words {
+			if i < c.script[0] || i >= c.script[1] {
+				b.WriteString(w)
+				b.WriteByte(' ')
+			}
+		}
+		for _, more := range [][]string{c.fed, c.reads, c.writes} {
+			for _, w := range more {
+				b.WriteString(w)
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// walk hands f each of a command's simple commands in order with where it
+// runs, which a cd moves for the commands after it — until the subshell it
+// ran in ends: dirs holds a directory per level.
+func (p Place) walk(cs []shellCommand, f func(c shellCommand, dir *string)) {
 	dirs := []string{p.Cwd}
-	for _, c := range commands(line) {
-		// Deeper than a line of three hundred characters nests for real, one
-		// directory stands for every level.
+	for _, c := range cs {
+		// Deeper than a script nests for real, one directory stands for every
+		// level.
 		level := min(c.level, shellLevels)
 		for len(dirs) <= level {
 			dirs = append(dirs, dirs[len(dirs)-1])
@@ -146,10 +218,11 @@ func (p Place) walk(line string, f func(c shellCommand, dir *string)) {
 	}
 }
 
-// masked reports whether the record masked a credential in line: any of its
-// masks but one on a variable assigned whose name is no credential's as a
-// variable's, which the record masks all the same (GIT_AUTHOR_NAME, for its
-// auth: textclean leans to masking, and credname.Env says why this does not).
+// masked reports whether a credential was masked in line, by textclean.Secrets
+// or by the record before it: any mask but one on a variable assigned whose
+// name is no credential's as a variable's, which is masked all the same
+// (GIT_AUTHOR_NAME, for its auth: textclean leans to masking, and credname.Env
+// says why this does not).
 func masked(line string) bool {
 	for {
 		i := strings.Index(line, textclean.Masked)
@@ -171,7 +244,7 @@ func assigned(before string) string {
 	if !ok {
 		return ""
 	}
-	i := strings.LastIndexAny(before, " \t;&|(\"'") + 1
+	i := strings.LastIndexAny(before, " \t\n;&|(\"'") + 1
 	if name := before[i:]; assignment(name + "=") {
 		return name
 	}
@@ -179,8 +252,8 @@ func assigned(before string) string {
 }
 
 // secretVariable reports whether a word holds the value of a variable named
-// for a credential: the record keeps $GITHUB_TOKEN as it was written, and the
-// command it is a word of prints, sends or hands on the token.
+// for a credential: the command that $GITHUB_TOKEN is a word of prints, sends
+// or hands on the token.
 func secretVariable(w string) bool {
 	for {
 		i := strings.IndexByte(w, '$')
@@ -188,15 +261,22 @@ func secretVariable(w string) bool {
 			return false
 		}
 		w = strings.TrimPrefix(w[i+1:], "{")
-		n := 0
-		for n < len(w) && (w[n] == '_' || (w[n] >= '0' && w[n] <= '9') || (w[n]|0x20 >= 'a' && w[n]|0x20 <= 'z')) {
-			n++
-		}
-		if n > 0 && credname.Env(w[:n]) {
+		name := variableName(w)
+		if name != "" && credname.Env(name) {
 			return true
 		}
-		w = w[n:]
+		w = w[len(name):]
 	}
+}
+
+// variableName is the name of the variable w, what follows a $ or a ${, begins
+// with, and "" when it begins with none.
+func variableName(w string) string {
+	n := 0
+	for n < len(w) && (w[n] == '_' || (w[n] >= '0' && w[n] <= '9') || (w[n]|0x20 >= 'a' && w[n]|0x20 <= 'z')) {
+		n++
+	}
+	return w[:n]
 }
 
 // named is f as credname reads a path: resolved from dir, under ~ when it is
@@ -208,13 +288,34 @@ func (p Place) named(f, dir string) string {
 	return f
 }
 
-// homed is f under ~ when it is an absolute path inside the home directory,
-// as the record shapes one, and f otherwise.
+// homed is f, absolute and clean, under ~ when it is inside the home directory,
+// as the record shapes one, and as it is otherwise.
 func (p Place) homed(f string) string {
-	if rel, ok := under(p.Home, f); ok && filepath.IsAbs(f) {
+	if rel, ok := inside(p.Home, f); ok {
 		return "~/" + rel
 	}
 	return f
+}
+
+// inside is the rest of p, absolute and clean, past base, and whether p is base
+// or in it. No directory, or one nothing says the root of, holds nothing.
+//
+// under without its two passes over p, which is read against each of a place's
+// directories for every word that names a file.
+func inside(base, p string) (string, bool) {
+	if base = path.Clean(base); !path.IsAbs(base) {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(p, base)
+	switch {
+	case !ok:
+		return "", false
+	case rest == "":
+		return ".", true
+	case base == "/":
+		return rest, true
+	}
+	return strings.CutPrefix(rest, "/")
 }
 
 // resolve is the absolute path a word names, read from dir, and false for one
@@ -238,7 +339,7 @@ func (p Place) resolve(word, dir string) (string, bool) {
 	if path.IsAbs(word) {
 		return path.Clean(word), true
 	}
-	if dir == "" {
+	if dir == "" || !p.paths.spend(len(dir)+len(word)) {
 		return "", false
 	}
 	return path.Join(dir, word), true
@@ -256,20 +357,28 @@ func (p Place) outside(word, dir string) bool {
 		return false
 	}
 	for _, t := range p.Temp {
-		if _, in := under(t, abs); in {
+		if _, in := inside(t, abs); in {
 			return false
 		}
 	}
-	_, in := under(p.Project, abs)
+	_, in := inside(p.Project, abs)
 	return !in
 }
 
 // secretIn reports whether one of a command's arguments, read from dir, names
 // a file a credential is kept in: the word itself, what follows its last = (a
 // flag's value, dd's if=) or its last @ (curl's @file, httpie's field@file).
-// An address is no file here.
-func (p Place) secretIn(args []string, dir string) bool {
+// An address is no file here, nor is a word of many lines but in the script
+// another machine's shell is given, of which each line is read as the word it
+// would be alone: `ssh host 'cat ~/.netrc'`.
+func (p Place) secretIn(name string, args []string, dir string) bool {
 	for _, a := range args {
+		if strings.Contains(a, "\n") {
+			if name == "ssh" && p.secretIn(name, strings.Split(a, "\n"), dir) {
+				return true
+			}
+			continue
+		}
 		if strings.Contains(a, "://") {
 			continue
 		}
@@ -296,11 +405,15 @@ func (p Place) cd(args []string, dir string) string {
 	if len(pos) == 0 {
 		return p.Home
 	}
-	if abs, ok := p.resolve(pos[0], dir); ok && pos[0] != "-" {
+	if abs, ok := p.resolve(pos[0], dir); ok && pos[0] != "-" && len(abs) <= longestPath {
 		return abs
 	}
 	return ""
 }
+
+// longestPath is the longest path either system takes. A cd to a longer one
+// fails, and every path after it would be read against it.
+const longestPath = 4096
 
 // moves reports whether the program name changes the directory the commands
 // after it run in, and moves dir as it does.
@@ -342,7 +455,7 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 		name, args = programName(words[0]), words[1:]
 	}
 	// A test of whether a credential is set does not use it.
-	if !tests(name) && slices.ContainsFunc(c.words, secretVariable) {
+	if !tests(name) && (slices.ContainsFunc(c.words, secretVariable) || slices.ContainsFunc(c.fed, secretVariable)) {
 		r |= Secret
 	}
 	if name == "" || p.moves(name, args, dir) {
@@ -351,9 +464,14 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	if rule, ok := programRules()[name]; ok {
 		r |= rule(args)
 	}
-	if !namesOnly(name) && p.secretIn(args, *dir) {
+	if !namesOnly(name) && p.secretIn(name, args, *dir) {
 		r |= Secret
 	}
+	c.codeStrings(func(text, _ string) {
+		if spelledAsPath(text) && p.secretIn(name, []string{text}, *dir) {
+			r |= Secret
+		}
+	})
 	for _, f := range writtenBy(name, args) {
 		if p.outside(f, *dir) {
 			r |= Outbound

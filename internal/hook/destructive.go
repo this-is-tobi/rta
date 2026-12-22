@@ -193,12 +193,12 @@ func destructiveFor(name string) []destructiveRule {
 	return destructiveRules()[name]
 }
 
-// destructiveOf is what a command line does that cannot be given back, as
-// the destructive rule's tell says it, in the order the line does it and each
-// once.
-func (p Place) destructiveOf(line string) []string {
+// destructiveOf is what a command's simple commands do that cannot be given
+// back, as the destructive rule's tell says it, in the order they do it and
+// each once.
+func (p Place) destructiveOf(cs []shellCommand) []string {
 	var does []string
-	p.walk(line, func(c shellCommand, dir *string) {
+	p.walk(cs, func(c shellCommand, dir *string) {
 		words, _ := programOf(c.words)
 		if len(words) == 0 {
 			return
@@ -226,7 +226,7 @@ func (p Place) holdsProject(word, dir string) bool {
 	if !ok {
 		return false
 	}
-	_, in := under(abs, p.Project)
+	_, in := inside(abs, path.Clean(p.Project))
 	return in
 }
 
@@ -332,11 +332,17 @@ func sqlDestroys(sql string) bool {
 		words := strings.FieldsFunc(strings.ToLower(stmt), func(r rune) bool {
 			return r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9')
 		})
+		where := -1
+		for i := len(words) - 1; i >= 0 && where < 0; i-- {
+			if words[i] == "where" {
+				where = i
+			}
+		}
 		for i, w := range words {
 			switch {
 			case w == "truncate",
 				w == "drop" && i+1 < len(words) && oneOf(words[i+1], "table database schema column"),
-				w == "delete" && !slices.Contains(words[i:], "where"):
+				w == "delete" && where < i:
 				return true
 			}
 		}

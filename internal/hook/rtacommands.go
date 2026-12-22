@@ -66,11 +66,11 @@ var rtaCommands = sync.OnceValue(func() []RTACommand {
 	return append(out, RTACommand{Path: "use", Arg: "<profile>"})
 })
 
-// rtaCommandOf is the first command of line that decides what agents may
-// do, as `rta <path>` names it, read through what only runs it (sudo, env,
-// xargs, sh -c); "" when there is none.
-func rtaCommandOf(line string) string {
-	for _, c := range commands(line) {
+// rtaCommandOf is the first of a command's simple commands that decides what
+// agents may do, as `rta <path>` names it, read through what only runs it
+// (sudo, env, xargs, sh -c); "" when there is none.
+func rtaCommandOf(cs []shellCommand) string {
+	for _, c := range cs {
 		words, _ := programOf(c.words)
 		if len(words) == 0 || path.Base(words[0]) != "rta" {
 			continue
@@ -93,58 +93,48 @@ func rtaCommandOf(line string) string {
 // looked for, and either reading that names the command is enough: a tell too
 // many costs the person a line, and one missed costs them hearing that an
 // agent ran the command. Any other word that is not the next one looked for
-// ends that reading. The readings are walked side by side, as states of how
-// far each has got, so a line of many flags costs one pass and not one per
+// ends that reading. The readings are walked side by side, as how far each has
+// got, a bit each, so a line of many flags costs one pass and not one per
 // combination.
 func (c RTACommand) namedIn(args []string) bool {
 	words := strings.Fields(c.Path)
-	type reading struct {
-		next      int  // the index of the word looked for; len(words) looks for the argument
-		valueNext bool // the word before was a flag, which may take this one
-	}
-	readings := map[reading]bool{{}: true}
+	// Bit n is a reading that looks for the n-th word, and past the last one
+	// for the argument. valued are those the word before was a flag in, which
+	// may take this one.
+	readings, valued := uint(1), uint(0)
 	flags := true
 	for _, a := range args {
-		if flags && a == "--" {
-			flags = false
-			readings = settle(readings, func(r reading) reading { return reading{next: r.next} })
-			continue
-		}
 		if flags && len(a) > 1 && a[0] == '-' {
-			valued := !strings.Contains(a, "=")
-			readings = settle(readings, func(r reading) reading { return reading{next: r.next, valueNext: valued} })
+			readings, valued = readings|valued, 0
+			switch {
+			case a == "--":
+				flags = false
+			case !strings.Contains(a, "="):
+				readings, valued = 0, readings
+			}
 			continue
 		}
-		after := map[reading]bool{}
-		for r := range readings {
-			if r.valueNext {
-				after[reading{next: r.next}] = true
+		after := valued
+		for next := range len(words) + 1 {
+			if (readings|valued)&(1<<next) == 0 {
+				continue
 			}
 			switch {
-			case r.next < len(words) && a == words[r.next]:
-				if r.next+1 == len(words) && c.Arg == "" {
+			case next < len(words) && a == words[next]:
+				if next+1 == len(words) && c.Arg == "" {
 					return true
 				}
-				after[reading{next: r.next + 1}] = true
-			case r.next == len(words) && c.takes(a):
+				after |= 1 << (next + 1)
+			case next == len(words) && c.takes(a):
 				return true
 			}
 		}
-		if len(after) == 0 {
+		if after == 0 {
 			return false
 		}
-		readings = after
+		readings, valued = after, 0
 	}
 	return false
-}
-
-// settle is every reading moved on by step.
-func settle[R comparable](readings map[R]bool, step func(R) R) map[R]bool {
-	out := make(map[R]bool, len(readings))
-	for r := range readings {
-		out[step(r)] = true
-	}
-	return out
 }
 
 // takes says whether word is the argument the command is told with: the Arg

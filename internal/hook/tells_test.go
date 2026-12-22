@@ -125,7 +125,7 @@ func TestRtaCommandOf(t *testing.T) {
 		"rta hook rules":                         "",
 		"rta":                                    "",
 	} {
-		if got := rtaCommandOf(line); got != want {
+		if got := rtaCommandOf(commands(line)); got != want {
 			t.Errorf("rtaCommandOf(%q) = %q, want %q", line, got, want)
 		}
 	}
@@ -158,7 +158,7 @@ func TestAFlagsValueDoesNotHideAnRtaCommand(t *testing.T) {
 		"rta grant --ttl 1h":                          "",
 		"rta -- grant --ttl allow":                    "",
 	} {
-		if got := rtaCommandOf(line); got != want {
+		if got := rtaCommandOf(commands(line)); got != want {
 			t.Errorf("rtaCommandOf(%q) = %q, want %q", line, got, want)
 		}
 	}

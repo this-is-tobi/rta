@@ -74,12 +74,12 @@ type nudged struct {
 	Builtin       bool
 }
 
-// nudgeOf is the programs of a command line rta has tools for, in the order
-// the line runs them and each once, read through what only runs a command
-// (sudo, env, xargs, sh -c).
-func nudgeOf(line string) []nudged {
+// nudgeOf is the programs of a command rta has tools for, in the order it runs
+// them and each once, read through what only runs a command (sudo, env, xargs,
+// sh -c).
+func nudgeOf(cs []shellCommand) []nudged {
 	var out []nudged
-	for _, c := range commands(line) {
+	for _, c := range cs {
 		words, _ := programOf(c.words)
 		if len(words) == 0 {
 			continue
@@ -108,7 +108,7 @@ func nudgeSays(s *State, c call) (Said, bool) {
 	if s.Rules.Nudge != config.RuleTell || c.kind != activity.KindShell || c.offers == nil {
 		return Said{}, false
 	}
-	for _, n := range nudgeOf(c.subject) {
+	for _, n := range nudgeOf(commands(c.subject)) {
 		if s.wasGiven(config.RuleNudge, n.Program) || !c.offers(n) {
 			continue
 		}

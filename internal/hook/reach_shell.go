@@ -1,66 +1,225 @@
 package hook
 
-// A shell line read for what it runs: its simple commands, with their words
-// as the program receives them and the files their redirections name. Not a
-// shell: no variable is expanded and no glob matched, and a construct it has
-// no reading of (a case pattern's parenthesis, a function body) is split
-// where a shell would split it or not at all. What runs inside the line — a
-// command substitution, a process substitution, the script handed to sh -c or
-// eval — is read too, a few levels deep.
+// A shell command read for what it runs, a line or a script of many: its
+// simple commands, with their words as the program receives them and the
+// files their redirections name. Not a shell: no variable is expanded and no
+// glob matched, and a construct it has no reading of (a function's body) is
+// split where a shell would split it or not at all. What runs inside the
+// line — a command substitution, a process substitution, the script handed to
+// sh -c or eval, or fed to a shell by a here-document — is read too, a few
+// levels deep.
+//
+// **What a script holds and what it runs are two things.** Most lines of one
+// that an agent sends whole are text: the body of a file it writes with a
+// here-document, a commit's message, a comment, the patterns of a case. Read
+// as commands they would mark a page about curl as a send, and a rule that
+// speaks of what never ran is one the person stops reading. So the text is
+// told from the commands the way a shell tells them, and only what a shell
+// would run, or put in place of a variable, counts.
 
 import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/this-is-tobi/rta/internal/credname"
 )
 
 const (
-	// shellDepth is how many levels of a line nested inside itself are read.
+	// shellBytes is how much of a command is read. Linux takes no argument
+	// longer than this, so a command a CLI hands a shell there is read whole,
+	// and the hook, which somebody's session waits for, reads no more of one
+	// that came another way. The body of a here-document that is data is
+	// passed over, not read, and counts for nothing.
+	shellBytes = 128 << 10
+	// shellDepth is how many levels of a script handed to a shell inside another
+	// are read, each of which reads its text again: sh -c, eval, backquotes.
 	shellDepth = 3
-	// shellCommands is how many simple commands of a line are read: more
-	// than the three hundred characters the record keeps of one can hold.
-	shellCommands = 256
+	// shellNesting is how many substitutions open inside each other are read.
+	// They are read where they stand, once however deep, so this bounds the
+	// stack and nothing else.
+	shellNesting = 64
+	// shellCommands is how many simple commands are read, and shellWords how
+	// many words of each: more than a script an agent sends holds, and few
+	// enough that a text made to hold as many as it can is judged in time.
+	shellCommands = 4096
+	shellWords    = 4096
+	// shellDocs is how many here-documents one line opens, which is bash's
+	// own bound.
+	shellDocs = 16
 	// shellLevels is how many subshells deep a cd is followed.
 	shellLevels = 32
+	// shellAhead is how many bytes are looked at ahead of the reading, for where
+	// a ((…)) ends: each of a script's once, and enough over for no more than a
+	// few that never close, which would each be looked for to the end.
+	shellAhead = 4 * shellBytes
+	// paramSpan is how much of a ${…} its word keeps.
+	paramSpan = 256
 )
 
 // shellCommand is one simple command: its words, quotes taken off, the files
-// its redirections write and read, and how many subshells deep it runs, which
-// a cd inside one does not outlive.
+// its redirections write and read, what it is fed that the shell reads or
+// expands first (a here-string, the variables of a here-document), and how
+// many subshells deep it runs, which a cd inside one does not outlive.
 type shellCommand struct {
-	words, writes, reads []string
-	level                int
+	words, writes, reads, fed []string
+	level                     int
+	// script is which of its words are a script read on its own, from the one
+	// up to the other: a credential in it is that script's, and is looked for
+	// there.
+	script [2]int
+	// code is what an interpreter is given to run, in an argument or on its
+	// standard input, which is no word of a shell's (code.go). The argument that
+	// held it is left with what the shell expands in it.
+	code []string
 }
 
-// commands is the simple commands of a shell line, and of what runs inside
-// it, inner ones first.
-func commands(line string) []shellCommand {
-	var out []shellCommand
-	lexLine(line, 0, 0, &out)
-	return out
+// commands is the simple commands of a shell line or script, and of what runs
+// inside it, inner ones first.
+func commands(line string) []shellCommand { return readShell(line).commands }
+
+// readShell reads a shell line or script, up to the bounds above.
+func readShell(s string) *reading {
+	r := &reading{left: shellBytes, ahead: shellAhead}
+	(&lexer{r: r, t: &text{s: s}}).read(0)
+	return r
 }
+
+// reading is what was read of a command: what it runs, and whether some of it
+// went unread — by its length, the number of its commands, or how deep one is
+// nested — so that whoever finds nothing in it can say that it did not read it
+// whole.
+//
+// **What is opened and never closed is unread too.** A quote, a ${ or a
+// here-document takes the text after it for its own, and one that reaches the
+// end of the command was no quote to the shell that ran it, or the shell ran
+// nothing of what it is in. Which one cannot be told from here, and a reading
+// that took a page of commands for text knows only that it may have.
+type reading struct {
+	commands []shellCommand
+	partial  bool
+	// left is how many bytes may still be read, ahead how many may be looked at
+	// before they are, and stopped says that nothing more is read, whatever is
+	// left.
+	left, ahead int
+	stopped     bool
+}
+
+// text is a piece of shell being read, and how far into it the reading has
+// been counted: to its end from the start for a script that came out of words
+// already read, as sh -c's did, so that reading it again costs none of the
+// bytes there are.
+type text struct {
+	s       string
+	counted int
+}
+
+// within is the part of t that may be read.
+func (r *reading) within(t *text) string { return t.s[:min(len(t.s), t.counted+r.left)] }
+
+// count takes t up to i from the bytes that may be read.
+func (r *reading) count(t *text, i int) {
+	if i = min(i, len(t.s)); i > t.counted {
+		r.left = max(r.left-(i-t.counted), 0)
+		t.counted = i
+	}
+}
+
+// stop ends the reading before the end of the command.
+func (r *reading) stop() { r.partial, r.stopped = true, true }
+
+// The parts of a case the lexer is in: before its subject, before the `in`
+// after it, in the patterns of a clause, in the commands of one.
+const (
+	caseSubject = iota
+	caseIn
+	casePattern
+	caseBody
+)
 
 type lexer struct {
-	depth int
-	// level is how many subshells deep the line runs, and parens how many
-	// of its own it has opened so far.
+	r *reading
+	t *text
+	// depth is how many scripts this text is inside, each read again out of the
+	// one around it, and nesting how many constructs it is open in.
+	depth, nesting int
+	// level is how many subshells deep the text runs, and parens how many of
+	// its own it has opened so far.
 	level, parens int
-	out           *[]shellCommand
-	cur           shellCommand
-	word          strings.Builder
-	inWord        bool
-	// target is what the next word is the target of: 'w' a file written,
-	// 'r' one read, 'd' a descriptor or a file (>&), 's' neither — a here
-	// document's delimiter, a here-string.
+	// closes is a text that ends at a parenthesis it did not open: a
+	// substitution's, read in place.
+	closes bool
+	cur    shellCommand
+	// named says cur has its program: a word that assigns nothing came. Before
+	// it, a name and a [ begin an array's index.
+	named bool
+	// noted are the words of cur that hold a line break or a $, and what a shell
+	// would expand in each.
+	noted  []notedWord
+	word   strings.Builder
+	inWord bool
+	// marked is a word some of which was quoted: it is no keyword, and a
+	// here-document it delimits is not expanded. live is the first variable
+	// named for a credential that the word expands.
+	marked bool
+	live   string
+	// target is what the next word is the target of: 'w' a file written, 'r'
+	// one read, 'd' a descriptor or a file (>&), 'h' a here-document's
+	// delimiter, 's' a here-string, 'n' none of them.
 	target byte
+	// indented is a here-document whose lines may be indented (<<-), and docs
+	// are those whose bodies start at the next line.
+	indented bool
+	docs     []hereDoc
+	// cases are the parts of the cases open, the innermost last, and glob how
+	// many parentheses of a pattern are.
+	cases []byte
+	glob  int
+	// test is inside [[ ]], where < and ( are the test's own. array is the
+	// parenthesis that opened an array's words, over any number of lines, and
+	// sums where the arithmetic it is in ends, where << shifts.
+	test  bool
+	array int
+	sums  int
 }
 
-func lexLine(s string, depth, level int, out *[]shellCommand) {
-	l := &lexer{depth: depth, level: level, out: out}
-	for i := 0; i < len(s) && len(*out) < shellCommands; {
+// notedWord is a word that may be text, or code: which of the command's words
+// it is, or of what it is fed, whether it holds a line break, and what a shell
+// would expand in it.
+type notedWord struct {
+	at          int
+	fed, broken bool
+	live        string
+}
+
+// noted is a word at at, and false for one that holds nothing worth noting.
+func noted(w, live string, at int, fed bool) (notedWord, bool) {
+	n := notedWord{at: at, fed: fed, broken: strings.Contains(w, "\n"), live: live}
+	return n, n.broken || strings.Contains(w, "$")
+}
+
+// read reads the text from i to its end, or to the parenthesis that closes
+// the substitution it is, and is where it stopped.
+func (l *lexer) read(i int) int {
+	for {
+		s := l.r.within(l.t)
+		if i >= len(s) || l.r.stopped {
+			l.r.partial = l.r.partial || i < len(l.t.s)
+			break
+		}
+		if s[i] == ')' && l.closes && l.parens == 0 && !l.test && !l.matching() {
+			i++
+			l.r.count(l.t, i)
+			break
+		}
 		i = l.step(s, i)
+		l.r.count(l.t, i)
 	}
 	l.endCommand()
+	if l.matching() {
+		l.r.partial = true
+	}
+	return i
 }
 
 func (l *lexer) step(s string, i int) int {
@@ -69,67 +228,112 @@ func (l *lexer) step(s string, i int) int {
 	case c == '\\':
 		if i+1 < len(s) && s[i+1] != '\n' {
 			l.add(s[i+1 : i+2])
+			l.marked = true
 		}
 		return i + 2
 	case c == '\'':
+		l.marked = true
 		j := strings.IndexByte(s[i+1:], '\'')
 		if j < 0 {
+			l.r.partial = true
 			l.add(s[i+1:])
 			return len(s)
 		}
 		l.add(s[i+1 : i+1+j])
 		return i + 2 + j
 	case c == '"':
-		return l.quoted(s, i+1)
-	case c == '$' && i+1 < len(s) && s[i+1] == '(':
-		end := closing(s, i+2)
-		l.sub(s[i+2 : end])
-		// What the substitution printed, which nothing here knows: a word
-		// read as a path is no path then (Place.resolve).
-		l.add("$()")
-		return end + 1
-	case c == '`':
-		end := backtick(s, i+1)
-		l.sub(s[i+1 : end])
-		l.add("$()")
-		return end + 1
-	case (c == '<' || c == '>') && i+1 < len(s) && s[i+1] == '(':
-		l.endWord()
-		end := closing(s, i+2)
-		l.sub(s[i+2 : end])
-		return end + 1
-	case c == '<' || c == '>':
-		return l.redirect(s, i)
-	case c == '&' && i+1 < len(s) && s[i+1] == '>':
-		l.endWord()
-		l.target = 'w'
-		if i+2 < len(s) && s[i+2] == '>' {
-			return i + 3
-		}
-		return i + 2
-	case c == '&' || c == '|' || c == ';' || c == '\n':
-		l.endCommand()
-		return i + 1
-	case c == '(':
-		l.endCommand()
-		l.parens++
-		return i + 1
-	case c == ')':
-		l.endCommand()
-		// A case pattern closes one it never opened.
-		l.parens = max(l.parens-1, 0)
-		return i + 1
+		return l.quoted(i + 1)
+	case c == '$' || c == '`':
+		w, next := l.expand(s, i, false)
+		l.add(w)
+		return next
+	case c == '\n':
+		return l.newline(i + 1)
 	case c == '#' && !l.inWord:
 		if nl := strings.IndexByte(s[i:], '\n'); nl >= 0 {
 			return i + nl
 		}
 		return len(s)
-	case c == ' ' || c == '\t' || c == '\r':
+	case c == '\r' && (i+1 == len(s) || s[i+1] == '\n'):
+		// The end of a line, for a script written with Windows' own — but for the
+		// one word a shell compares with another line, the end of a here-document,
+		// which holds its \r there and is not met without it. Anywhere else in a
+		// line a \r is a letter: taken for a space, it would let a # after it begin
+		// a comment that the shell runs.
+		if l.target == 'h' && l.inWord {
+			l.add("\r")
+		}
 		l.endWord()
+		return i + 1
+	case c == ' ' || c == '\t':
+		l.endWord()
+		return i + 1
+	case l.matching():
+		return l.pattern(c, i)
+	case l.test && strings.IndexByte("<>&|;()", c) >= 0:
+		// The word it ends may be the ]] that ends the test, and it is then the
+		// shell's again.
+		if l.endWord(); !l.test {
+			return i
+		}
+		return i + 1
+	case c == '[' && l.indexes():
+		l.add("[]")
+		return l.param(i+1, ']', false)
+	case (c == '<' || c == '>') && i < l.sums:
+		l.endWord()
+		return i + 1
+	case (c == '<' || c == '>') && at(s, i+1) == '(':
+		l.endWord()
+		return l.inner(i+2, 0)
+	case c == '<' || c == '>':
+		return l.redirect(s, i)
+	case c == '&' && at(s, i+1) == '>':
+		l.endWord()
+		l.target = 'w'
+		if at(s, i+2) == '>' {
+			return i + 3
+		}
+		return i + 2
+	case c == ';' && l.in(caseBody) && (at(s, i+1) == ';' || at(s, i+1) == '&'):
+		l.endCommand()
+		l.cases[len(l.cases)-1] = casePattern
+		if at(s, i+2) == '&' {
+			return i + 3
+		}
+		return i + 2
+	case c == '&' || c == '|' || c == ';':
+		l.endCommand()
+		return i + 1
+	case c == '(':
+		if at(s, i+1) == '(' && !l.inWord && i >= l.sums {
+			l.sums = l.r.arithmetic(s, i)
+		}
+		array := l.inWord && strings.HasSuffix(l.word.String(), "=") && assignment(l.word.String())
+		l.endCommand()
+		l.parens++
+		if array {
+			l.array = l.parens
+		}
+		return i + 1
+	case c == ')':
+		l.endCommand()
+		if l.array == l.parens {
+			l.array = 0
+		}
+		l.parens = max(l.parens-1, 0)
 		return i + 1
 	}
 	l.add(s[i : i+1])
 	return i + 1
+}
+
+// at is the byte of s at i, and 0 past its end.
+func at(s string, i int) byte {
+	if i < len(s) {
+		return s[i]
+	}
+	return 0
 }
 
 func (l *lexer) add(s string) {
@@ -137,70 +341,254 @@ func (l *lexer) add(s string) {
 	l.inWord = true
 }
 
+// indexes reports whether the [ that comes next begins the index of an array's
+// element that is assigned, which is arithmetic up to its ] and no text of the
+// shell's: after a name where a program could be named (a[1<<2]=x), or first in
+// a word of an array's.
+func (l *lexer) indexes() bool {
+	if !l.inWord {
+		return l.array > 0 && l.array == l.parens
+	}
+	w := l.word.String()
+	return !l.marked && !l.named && l.target == 0 && variableName(w) == w
+}
+
+// drop forgets the word read so far.
+func (l *lexer) drop() {
+	l.word.Reset()
+	l.inWord, l.marked, l.live = false, false, ""
+}
+
 // quoted reads a double-quoted string from i, just past its opening quote,
 // into the word, and is where it ends.
-func (l *lexer) quoted(s string, i int) int {
-	l.inWord = true
-	for i < len(s) {
-		c := s[i]
+func (l *lexer) quoted(i int) int {
+	l.inWord, l.marked = true, true
+	for {
+		s := l.r.within(l.t)
+		if i >= len(s) {
+			l.r.partial = true
+			return i
+		}
+		j := strings.IndexAny(s[i:], "\"\\$`")
+		if j < 0 {
+			l.r.partial = true
+			l.word.WriteString(s[i:])
+			return len(s)
+		}
+		l.word.WriteString(s[i : i+j])
+		i += j
 		switch {
-		case c == '"':
+		case s[i] == '"':
 			return i + 1
-		case c == '\\' && i+1 < len(s) && strings.IndexByte("\"\\$`\n", s[i+1]) >= 0:
+		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\"\\$`\n", s[i+1]) >= 0:
 			if s[i+1] != '\n' {
 				l.word.WriteByte(s[i+1])
 			}
 			i += 2
-		case c == '$' && i+1 < len(s) && s[i+1] == '(':
-			end := closing(s, i+2)
-			l.sub(s[i+2 : end])
-			l.word.WriteString("$()")
-			i = end + 1
-		case c == '`':
-			end := backtick(s, i+1)
-			l.sub(s[i+1 : end])
-			l.word.WriteString("$()")
-			i = end + 1
+		case s[i] == '\\':
+			l.word.WriteByte('\\')
+			i++
 		default:
-			l.word.WriteByte(c)
+			var w string
+			w, i = l.expand(s, i, true)
+			l.word.WriteString(w)
+		}
+	}
+}
+
+// expand reads the expansion at i, a $ or a backquote, inside double quotes or
+// not, and is what the word gets for it and where it ends. What a
+// substitution prints is nothing known here: its word gets a "$()", and one
+// read as a path is no path then (Place.resolve).
+func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
+	if s[i] == '`' {
+		end := backtick(s, i+1)
+		l.r.partial = l.r.partial || end == len(s)
+		l.sub(s[i+1 : end])
+		return "$()", end + 1
+	}
+	switch next := at(s, i+1); {
+	case next == '(':
+		sums := 0
+		if at(s, i+2) == '(' {
+			sums = l.r.arithmetic(s, i+1)
+		}
+		return "$()", l.inner(i+2, sums)
+	case next == '{':
+		l.expands(s[min(i+2, len(s)):])
+		end := l.param(i+2, '}', quoted)
+		return s[i:min(end, i+paramSpan, len(s))], end
+	case next == '[':
+		// $[…] is the arithmetic of before $((…)), which bash and zsh still read:
+		// a << in it shifts, and opens no here-document.
+		return "$()", l.param(i+2, ']', quoted)
+	case next == '\'' && !quoted:
+		l.marked = true
+		return l.ansiQuoted(s, i+2)
+	case next == '"' && !quoted:
+		// $"…" is a string to translate: the string.
+		return "", i + 1
+	}
+	l.expands(s[i+1:])
+	return "$", i + 1
+}
+
+// expands notes the variable that begins w as one the word expands, when it
+// is named for a credential.
+func (l *lexer) expands(w string) {
+	if name := variableName(w); l.live == "" && name != "" && credname.Env(name) {
+		l.live = "$" + name
+	}
+}
+
+// inner reads what a substitution opened just before i runs, in place, and is
+// where it closes. sums is where the arithmetic it is ends, when it is one.
+func (l *lexer) inner(i, sums int) int {
+	if l.nesting >= shellNesting {
+		l.r.stop()
+		return i
+	}
+	in := &lexer{r: l.r, t: l.t, depth: l.depth, nesting: l.nesting + 1, level: l.level + l.parens + 1,
+		closes: true, sums: sums}
+	i = in.read(i)
+	// A here-document opened on the line a substitution closes on has its
+	// body after that line.
+	l.docs = append(l.docs, in.docs...)
+	return i
+}
+
+// param reads a ${…}, a $[…] or an array's index from i, just past what opens
+// it, up to the end that closes it, and is where that is. Its words are a
+// default, a pattern or a sum: only what they expand counts.
+func (l *lexer) param(i int, end byte, quoted bool) int {
+	if l.nesting >= shellNesting {
+		l.r.stop()
+		return i
+	}
+	in := &lexer{r: l.r, t: l.t, depth: l.depth, nesting: l.nesting + 1, level: l.level + l.parens}
+	for open := 0; ; {
+		s := l.r.within(l.t)
+		if i >= len(s) {
+			l.r.partial = true
+			return i
+		}
+		switch c := s[i]; {
+		case c == end && open > 0:
+			open--
+			i++
+		case c == '[' && end == ']':
+			open++
+			i++
+		case c == end:
+			if l.live == "" {
+				l.live = in.live
+			}
+			return i + 1
+		case c == '\\':
+			i += 2
+		case c == '\'' && !quoted:
+			j := strings.IndexByte(s[i+1:], '\'')
+			if j < 0 {
+				l.r.partial = true
+				return len(s)
+			}
+			i += j + 2
+		case c == '"':
+			i = in.quoted(i + 1)
+		case c == '$' || c == '`':
+			_, i = in.expand(s, i, quoted)
+		default:
 			i++
 		}
 	}
-	return i
+}
+
+// ansiQuoted is the string of a $'…' from i, just past its quote, and where it
+// ends.
+func (l *lexer) ansiQuoted(s string, i int) (string, int) {
+	var b strings.Builder
+	for ; i < len(s); i++ {
+		switch {
+		case s[i] == '\'':
+			return b.String(), i + 1
+		case s[i] == '\\' && i+1 < len(s):
+			i++
+			switch s[i] {
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteByte('\t')
+			default:
+				b.WriteByte(s[i])
+			}
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	l.r.partial = true
+	return b.String(), i
+}
+
+// arithmetic is where the ((…)) that starts at i ends, and 0 when it is no
+// arithmetic: two subshells opened together close apart.
+//
+// It is still read for the commands it holds, as a shell with no arithmetic
+// command would run them (dash runs `((rm x))`), but for its < and >: a shift
+// read as a here-document would take the rest of the script for its body.
+func (r *reading) arithmetic(s string, i int) int {
+	depth := 2
+	for j := i + 2; j < len(s); j++ {
+		if r.ahead--; r.ahead < 0 {
+			r.partial = true
+			return 0
+		}
+		switch s[j] {
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 1 {
+				if at(s, j+1) == ')' {
+					return j + 2
+				}
+				return 0
+			}
+		}
+	}
+	return 0
 }
 
 // redirect reads the operator at i, and the descriptor written right before
 // it (2>), and says what the next word is the target of.
 func (l *lexer) redirect(s string, i int) int {
-	if l.inWord && strings.Trim(l.word.String(), "0123456789") == "" {
-		l.word.Reset()
-		l.inWord = false
+	if l.inWord && !l.marked && strings.Trim(l.word.String(), "0123456789") == "" {
+		l.drop()
 	} else {
 		l.endWord()
 	}
-	at := func(k int) byte {
-		if i+k < len(s) {
-			return s[i+k]
-		}
-		return 0
-	}
+	next := at(s, i+1)
 	switch {
-	case s[i] == '>' && (at(1) == '>' || at(1) == '|'):
+	case s[i] == '>' && (next == '>' || next == '|'):
 		l.target = 'w'
 		return i + 2
-	case s[i] == '>' && at(1) == '&':
+	case s[i] == '>' && next == '&':
 		l.target = 'd'
 		return i + 2
 	case s[i] == '>':
 		l.target = 'w'
 		return i + 1
-	case at(1) == '<' && (at(2) == '<' || at(2) == '-'):
+	case next == '<' && at(s, i+2) == '<':
 		l.target = 's'
 		return i + 3
-	case at(1) == '<' || at(1) == '&':
-		l.target = 's'
+	case next == '<':
+		l.target, l.indented = 'h', at(s, i+2) == '-'
+		if l.indented {
+			return i + 3
+		}
 		return i + 2
-	case at(1) == '>':
+	case next == '&':
+		l.target = 'n'
+		return i + 2
+	case next == '>':
 		l.target = 'w'
 		return i + 2
 	}
@@ -212,10 +600,16 @@ func (l *lexer) endWord() {
 	if !l.inWord {
 		return
 	}
-	w := l.word.String()
-	l.word.Reset()
-	l.inWord = false
-	switch l.target {
+	w, marked, live, target := l.word.String(), l.marked, l.live, l.target
+	l.drop()
+	l.target = 0
+	if l.matching() {
+		if w == "esac" && !marked {
+			l.cases = l.cases[:len(l.cases)-1]
+		}
+		return
+	}
+	switch target {
 	case 'w':
 		l.cur.writes = append(l.cur.writes, w)
 	case 'r':
@@ -225,37 +619,323 @@ func (l *lexer) endWord() {
 		if strings.Trim(w, "0123456789-") != "" {
 			l.cur.writes = append(l.cur.writes, w)
 		}
+	case 'h':
+		if len(l.docs) == shellDocs {
+			l.r.stop()
+			return
+		}
+		l.docs = append(l.docs, hereDoc{delimiter: w, indented: l.indented, literal: marked})
 	case 's':
+		if n, ok := noted(w, live, len(l.cur.fed), true); ok {
+			l.noted = append(l.noted, n)
+		}
+		l.cur.fed = append(l.cur.fed, w)
+	case 'n':
 	default:
-		l.cur.words = append(l.cur.words, w)
+		l.operand(w, marked, live)
 	}
-	l.target = 0
+}
+
+// operand takes w as the next word of the command, or as the part of a
+// compound one that it is.
+func (l *lexer) operand(w string, marked bool, live string) {
+	switch {
+	case l.in(caseSubject):
+		l.cases[len(l.cases)-1] = caseIn
+	case l.in(caseIn):
+		if w == "in" && !marked {
+			l.endCommand()
+			l.cases[len(l.cases)-1] = casePattern
+			return
+		}
+		l.cases = l.cases[:len(l.cases)-1]
+	}
+	switch first := len(l.cur.words) == 0 && !marked; {
+	case first && keyword(w):
+		return
+	case first && w == "esac":
+		if l.in(caseBody) {
+			l.cases = l.cases[:len(l.cases)-1]
+		}
+		return
+	case first && w == "case":
+		l.cases = append(l.cases, caseSubject)
+	case first && w == "[[":
+		l.test = true
+	case w == "]]":
+		l.test = false
+	}
+	if len(l.cur.words) == shellWords {
+		l.r.partial = true
+		return
+	}
+	if n, ok := noted(w, live, len(l.cur.words), false); ok {
+		l.noted = append(l.noted, n)
+	}
+	l.named = l.named || !assignment(w)
+	l.cur.words = append(l.cur.words, w)
+}
+
+// in reports whether the innermost case open is in part.
+func (l *lexer) in(part byte) bool { return len(l.cases) > 0 && l.cases[len(l.cases)-1] == part }
+
+// matching is inside a case's patterns, which are no commands.
+func (l *lexer) matching() bool { return l.in(casePattern) }
+
+// pattern reads one character of a case's patterns, up to the parenthesis
+// that ends them.
+func (l *lexer) pattern(c byte, i int) int {
+	switch {
+	case c == '(' && l.inWord:
+		l.glob++
+	case c == '(':
+		return i + 1 // the one a clause may open its patterns with
+	case c == ')' && l.glob > 0:
+		l.glob--
+	case strings.IndexByte("<>&|;)", c) >= 0 && l.glob == 0:
+		if l.endWord(); !l.matching() {
+			return i // past the esac, which the character ended
+		}
+		if c == ')' {
+			l.cases[len(l.cases)-1] = caseBody
+		}
+		return i + 1
+	}
+	l.add(string(c))
+	return i + 1
+}
+
+// newline ends a line at i: the command it held, or the word alone where a
+// command goes on over it, and then come the bodies of the here-documents it
+// opened.
+func (l *lexer) newline(i int) int {
+	if l.matching() || l.array > 0 {
+		l.endWord()
+	} else {
+		l.endCommand()
+	}
+	return l.bodies(i)
 }
 
 func (l *lexer) endCommand() {
 	l.endWord()
-	l.target = 0
-	c := l.cur
+	c, notes := l.cur, l.noted
+	l.cur, l.noted, l.named, l.target, l.test = shellCommand{}, nil, false, 0, false
 	c.level = l.level + l.parens
-	l.cur = shellCommand{}
-	for len(c.words) > 0 && keyword(c.words[0]) {
-		c.words = c.words[1:]
+	words, _ := programOf(c.words)
+	input := inputOf(words)
+	for i := range l.docs {
+		if d := &l.docs[i]; !d.placed {
+			d.placed, d.input, d.level = true, input, c.level
+			if len(words) > 0 {
+				d.program = words[0]
+			}
+		}
 	}
-	if (len(c.words) == 0 && len(c.writes) == 0 && len(c.reads) == 0) || len(*l.out) >= shellCommands {
+	// Text of many lines given to a program that only says it: a commit's
+	// message, a page echoed into a file. Only what the shell expands in it is
+	// the command's.
+	for _, w := range notes {
+		switch {
+		case w.broken && w.fed && input == inputData:
+			c.fed[w.at] = w.live
+		case w.broken && !w.fed && saysText(words):
+			c.words[w.at] = w.live
+		}
+	}
+	coded := len(words) > 0 && interprets(programName(words[0]))
+	if coded {
+		c.takeCode(words, input, notes)
+	}
+	if len(c.words) == 0 && len(c.writes) == 0 && len(c.reads) == 0 && len(c.fed) == 0 {
 		return
 	}
-	*l.out = append(*l.out, c)
-	if script, ok := scriptOf(c.words); ok {
-		l.sub(script)
+	var scripts []string
+	if from, to := scriptOf(words); to > from {
+		before := len(c.words) - len(words)
+		c.script = [2]int{before + from, before + to}
+		scripts = []string{strings.Join(words[from:to], " ")}
+	} else if input == inputScript {
+		scripts, c.fed = c.fed, nil
+	} else if input == inputProgram && !coded {
+		c.words, c.fed = append(c.words, c.fed...), nil
+	}
+	l.emit(c)
+	for _, s := range scripts {
+		l.sub(s)
 	}
 }
 
-// sub reads what runs inside the line, a level deeper, in a subshell of the
-// command it is part of.
-func (l *lexer) sub(s string) {
-	if l.depth < shellDepth {
-		lexLine(s, l.depth+1, l.level+l.parens+1, l.out)
+// takeCode sets aside the code that c's program, an interpreter, is given to
+// run, in the arguments of words that hold it and in what it is fed, and leaves
+// in its place what the shell expands in it.
+func (c *shellCommand) takeCode(words []string, input inputKind, notes []notedWord) {
+	before, taken := len(c.words)-len(words), map[int]bool{}
+	for i := 1; i < len(words); i++ {
+		if isCode(words[i-1], words[i]) {
+			taken[before+i] = true
+			c.code = append(c.code, words[i])
+			c.words[before+i] = ""
+		}
 	}
+	if input == inputProgram {
+		c.code = append(c.code, c.fed...)
+		clear(c.fed)
+	}
+	for _, w := range notes {
+		switch {
+		case w.fed && input == inputProgram:
+			c.fed[w.at] = w.live
+		case !w.fed && taken[w.at]:
+			c.words[w.at] = w.live
+		}
+	}
+}
+
+// emit keeps a command read, up to as many as are.
+func (l *lexer) emit(c shellCommand) {
+	if len(l.r.commands) == shellCommands {
+		l.r.stop()
+		return
+	}
+	l.r.commands = append(l.r.commands, c)
+}
+
+// sub reads a script that runs inside the line, a level deeper, in a subshell
+// of the command it is part of. s came out of what was already read.
+func (l *lexer) sub(s string) {
+	l.script(&text{s: s, counted: len(s)}, l.level+l.parens+1)
+}
+
+func (l *lexer) script(t *text, level int) {
+	if l.depth >= shellDepth {
+		l.r.partial = l.r.partial || strings.TrimSpace(t.s) != ""
+		return
+	}
+	(&lexer{r: l.r, t: t, depth: l.depth + 1, nesting: l.nesting + 1, level: level}).read(0)
+}
+
+// hereDoc is a here-document a line opened: what ends it, whether its lines
+// may be indented, whether its delimiter was quoted, which keeps the shell
+// from expanding anything in it, and what the command it feeds makes of it.
+type hereDoc struct {
+	delimiter         string
+	indented, literal bool
+	placed            bool
+	program           string
+	input             inputKind
+	level             int
+}
+
+// bodies reads the here-documents opened on the line that ended before i, and
+// is where the last one ends. A body is data, and passed over: what counts of
+// it is what the shell runs or expands in it before the program sees it. One
+// that is a shell's script is read as the script of a sh -c is, and one that
+// is the program of something else as the argument it would have been.
+func (l *lexer) bodies(i int) int {
+	docs := l.docs
+	l.docs = nil
+	for _, d := range docs {
+		body, next, ends := hereBody(l.t.s, i, d, l.closes)
+		t := &text{s: body, counted: min(max(l.t.counted-i, 0), len(body))}
+		switch d.input {
+		case inputScript:
+			l.script(t, d.level+1)
+		case inputProgram:
+			s := l.r.within(t)
+			l.r.count(t, len(s))
+			l.r.partial = l.r.partial || len(s) < len(body)
+			c := shellCommand{words: []string{d.program}, level: d.level}
+			if interprets(programName(d.program)) {
+				c.code = []string{s}
+			} else {
+				c.words = append(c.words, s)
+			}
+			l.emit(c)
+		default:
+			l.r.partial = l.r.partial || !ends
+		}
+		if !d.literal && d.input != inputScript {
+			l.expansions(t, d.level)
+		}
+		l.t.counted = max(l.t.counted, next)
+		i = next
+	}
+	return i
+}
+
+// expansions reads what a shell expands in the body of a here-document: the
+// substitutions it runs, and a variable named for a credential.
+func (l *lexer) expansions(t *text, level int) {
+	in := &lexer{r: l.r, t: t, depth: l.depth, nesting: l.nesting, level: level}
+	for i := 0; ; {
+		j := strings.IndexAny(t.s[min(i, len(t.s)):], "\\$`")
+		if j < 0 {
+			break
+		}
+		i += j
+		t.counted = max(t.counted, i)
+		s := l.r.within(t)
+		if i >= len(s) {
+			l.r.partial = true
+			break
+		}
+		switch next := at(s, i+1); {
+		case s[i] == '\\':
+			i += 2
+		case s[i] == '`' || next == '(' || next == '{':
+			_, i = in.expand(s, i, true)
+			l.r.count(t, i)
+		default:
+			in.expands(s[i+1:])
+			i++
+		}
+	}
+	if in.live != "" {
+		l.emit(shellCommand{fed: []string{in.live}, level: level})
+	}
+}
+
+// hereBody is the body of the here-document d, whose first line starts at i,
+// where what follows it starts, and whether anything ends it: when nothing
+// does, it is the rest of s, as a shell has it. Inside a substitution the line
+// that ends it may close that too (EOF)), which bash takes.
+//
+// Where the shell expands the body, a line that ends in a \ is joined to the
+// next before the end is looked for: the end may be written over two lines, and
+// a line that looks like it may be the rest of the one before.
+func hereBody(s string, i int, d hereDoc, closes bool) (body string, next int, ends bool) {
+	// first is where the line being joined starts, left what it leaves of the
+	// delimiter to be met, and met whether it is the start of it so far.
+	first, left, met := i, d.delimiter, true
+	for start := i; start < len(s); {
+		end := len(s)
+		if nl := strings.IndexByte(s[start:], '\n'); nl >= 0 {
+			end = start + nl
+		}
+		line := s[start:end]
+		if d.indented && left == d.delimiter {
+			line = strings.TrimLeft(line, "\t")
+		}
+		joined := !d.literal && end < len(s) && (len(line)-len(strings.TrimRight(line, `\`)))%2 == 1
+		if joined {
+			line = line[:len(line)-1]
+		}
+		switch {
+		case !met:
+		case joined:
+			left, met = strings.CutPrefix(left, line)
+		case line == left:
+			return s[i:first], min(end+1, len(s)), true
+		case closes && strings.HasPrefix(line, left) && at(line, len(left)) == ')':
+			return s[i:first], end - len(line) + len(left), true
+		}
+		start = end + 1
+		if !joined {
+			first, left, met = start, d.delimiter, true
+		}
+	}
+	return s[min(i, len(s)):], len(s), false
 }
 
 // keyword is a word that opens or closes a compound command rather than
@@ -266,54 +946,6 @@ func keyword(w string) bool {
 		return true
 	}
 	return false
-}
-
-// closing is where the parenthesis that closes the one opened before start
-// is, past what quotes and nested parentheses hold, or the line's end.
-func closing(s string, start int) int {
-	depth := 1
-	for i := start; i < len(s); i++ {
-		switch s[i] {
-		case '\\':
-			i++
-		case '\'':
-			j := strings.IndexByte(s[i+1:], '\'')
-			if j < 0 {
-				return len(s)
-			}
-			i += j + 1
-		case '"':
-			if i = quoteEnd(s, i+1); i >= len(s) {
-				return len(s)
-			}
-		case '(':
-			depth++
-		case ')':
-			if depth--; depth == 0 {
-				return i
-			}
-		}
-	}
-	return len(s)
-}
-
-// quoteEnd is where the double quote that closes the string from i is.
-func quoteEnd(s string, i int) int {
-	for ; i < len(s); i++ {
-		switch s[i] {
-		case '\\':
-			i++
-		case '"':
-			return i
-		case '$':
-			if i+1 < len(s) && s[i+1] == '(' {
-				i = closing(s, i+2)
-			}
-		case '`':
-			i = backtick(s, i+1)
-		}
-	}
-	return len(s)
 }
 
 // backtick is where the backquote that closes the substitution from i is.
@@ -329,42 +961,140 @@ func backtick(s string, i int) int {
 	return len(s)
 }
 
-// scriptOf is the script a command hands a shell to run: sh -c's, eval's,
-// watch's, and the command sops runs with a file's secrets.
-func scriptOf(words []string) (string, bool) {
-	words, _ = programOf(words)
+// saysText is whether the program words run says the text it is given, or
+// keeps it, and does nothing by what the text holds: many lines of it are a
+// message.
+func saysText(words []string) bool {
 	if len(words) == 0 {
-		return "", false
+		return false
 	}
-	switch path.Base(words[0]) {
-	case "sh", "bash", "zsh", "dash", "ksh":
-		for i := 1; i < len(words); i++ {
-			w := words[i]
-			switch {
-			case w == "-o" || w == "+o":
-				i++
-			case len(w) > 1 && w[0] == '-' && w[1] != '-' && strings.Contains(w, "c"):
-				if i+1 < len(words) {
-					return words[i+1], true
-				}
-				return "", false
-			case w == "" || (w[0] != '-' && w[0] != '+'):
-				return "", false
-			}
+	switch programName(words[0]) {
+	case "echo", "printf", "git", "gh", "glab":
+		return true
+	}
+	return false
+}
+
+// inputKind is what a command makes of its standard input.
+type inputKind uint8
+
+const (
+	// inputData is read, kept or sent, and not run.
+	inputData inputKind = iota
+	// inputScript is a shell's script, as the argument of its -c is.
+	inputScript
+	// inputProgram is run by what is no shell of this machine's — another
+	// machine's, an interpreter — and is judged as the argument that would have
+	// carried it is: `ssh host '…'`, `python -c '…'`.
+	inputProgram
+)
+
+// inputOf is what the command words run makes of its standard input.
+func inputOf(words []string) inputKind {
+	if len(words) == 0 {
+		return inputData
+	}
+	args, name := words[1:], programName(words[0])
+	switch {
+	case readsScript(words):
+		return inputScript
+	case !runsCode(name):
+	case name == "ssh":
+		// The host, then the command run there: with none, its shell.
+		remote := skipFlags(args, "-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o",
+			"-p", "-Q", "-R", "-S", "-W", "-w")
+		if len(remote) == 0 {
+			return inputData
 		}
-	case "eval":
-		return strings.Join(words[1:], " "), len(words) > 1
-	case "watch":
-		rest := skipFlags(words[1:], "-n", "--interval", "-q", "--equexit")
-		return strings.Join(rest, " "), len(rest) > 0
-	case "sops":
+		there, _ := programOf(strings.Fields(strings.Join(remote[1:], " ")))
+		if len(remote) == 1 || len(there) > 0 && readsScript(there) {
+			return inputProgram
+		}
+	default:
+		if pos := positionals(args); len(pos) == 0 || pos[0] == "-" {
+			return inputProgram
+		}
+	}
+	return inputData
+}
+
+// runsCode is a program that runs what it is given in an argument or on its
+// standard input, and is no shell of this machine's: another machine's shell,
+// a language's interpreter. The code is not read for what it does.
+func runsCode(name string) bool { return name == "ssh" || interprets(name) }
+
+func isShell(name string) bool { return oneOf(name, "sh bash zsh dash ksh") }
+
+// readsScript is whether words run a shell on the script its standard input
+// holds: one given no script and no file to run.
+func readsScript(words []string) bool {
+	_, given, operand := shellArgs(words[1:])
+	return isShell(programName(words[0])) && !given && (operand == "" || operand == "/dev/stdin")
+}
+
+// shellArgs reads the arguments a shell is started with: where the script it
+// is given with -c is among them, whether it is given one, and otherwise the
+// file it runs, "" for its standard input.
+//
+// A group of flags is read letter by letter, as every shell has it. An o in one
+// takes the next word for the option it names, wherever in the group it is
+// (-euo pipefail), as bash's O does; a c or an s takes none, and says what the
+// first word past the flags is: `bash -c -e 'make'` runs make.
+func shellArgs(args []string) (script int, given bool, operand string) {
+	stdin, i := false, 0
+flags:
+	for ; i < len(args); i++ {
+		w := args[i]
+		switch {
+		case w == "-" || w == "--":
+			i++
+			break flags
+		case w == "--rcfile" || w == "--init-file" || w == "--emulate":
+			i++
+		case strings.HasPrefix(w, "--"):
+		case w == "" || w[0] != '-' && w[0] != '+':
+			break flags
+		default:
+			given = given || strings.Contains(w, "c")
+			stdin = stdin || strings.Contains(w, "s")
+			i += strings.Count(w, "o") + strings.Count(w, "O")
+		}
+	}
+	switch {
+	case given:
+		return i, true, ""
+	case stdin || i >= len(args):
+		return 0, false, ""
+	}
+	return 0, false, args[i]
+}
+
+// scriptOf is which of the words of a command, from its program on
+// (programOf), are the script it hands a shell to run, from the one up to the
+// other: sh -c's, eval's, watch's, and the command sops runs with a file's
+// secrets.
+func scriptOf(words []string) (from, to int) {
+	if len(words) == 0 {
+		return 0, 0
+	}
+	switch name := path.Base(words[0]); {
+	case isShell(name):
+		if i, given, _ := shellArgs(words[1:]); given && i+1 < len(words) {
+			return i + 1, i + 2
+		}
+	case name == "eval":
+		return 1, len(words)
+	case name == "watch":
+		return len(words) - len(skipFlags(words[1:], "-n", "--interval", "-q", "--equexit")), len(words)
+	case name == "sops":
 		if len(words) > 3 && (words[1] == "exec-env" || words[1] == "exec-file") {
 			if pos := positionals(words[2:]); len(pos) > 1 {
-				return pos[1], true
+				i := slices.Index(words, pos[1])
+				return i, i + 1
 			}
 		}
 	}
-	return "", false
+	return 0, 0
 }
 
 // programOf is a command's words from its program on: past the variables
@@ -373,13 +1103,14 @@ func scriptOf(words []string) (string, bool) {
 // secrets in its environment, or when env is run to print the environment.
 func programOf(words []string) ([]string, Reach) {
 	var r Reach
-	for len(words) > 0 {
-		w := words[0]
-		if assignment(w) {
+	for range programHops {
+		for len(words) > 0 && assignment(words[0]) {
 			words = words[1:]
-			continue
 		}
-		name := path.Base(w)
+		if len(words) == 0 {
+			return nil, r
+		}
+		name := path.Base(words[0])
 		if valued, ok := wrapper(name); ok {
 			flags := words[1:]
 			words = skipFlags(flags, valued...)
@@ -413,16 +1144,21 @@ func programOf(words []string) ([]string, Reach) {
 		}
 		return words, r
 	}
-	return nil, r
+	return words, r
 }
 
-// assignment is a word that sets a variable for the command after it.
+// programHops is how many programs that only run another are looked past:
+// each looks through the words after it, and nobody chains more.
+const programHops = 32
+
+// assignment is a word that sets a variable, or an element of an array, for the
+// command after it.
 func assignment(w string) bool {
 	eq := strings.IndexByte(w, '=')
 	if eq <= 0 {
 		return false
 	}
-	name := strings.TrimSuffix(w[:eq], "+")
+	name := strings.TrimSuffix(strings.TrimSuffix(w[:eq], "+"), "[]")
 	for i, c := range name {
 		if c != '_' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (i == 0 || c < '0' || c > '9') {
 			return false
