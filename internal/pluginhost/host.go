@@ -989,6 +989,11 @@ func (c *Client) adopt(raw *rtav1.Plugin) error {
 	return nil
 }
 
+// Unread reports whether the plugin declares something this rta has no name for
+// that is no reason to refuse any of it (wire.Unread): the plugin was built on a
+// later SDK, and what is lost is a heading, a key or a pace.
+func (c *Client) Unread() bool { return c.raw != nil && wire.Unread(c.raw) }
+
 // attach wires one capability's handlers to the connection.
 func (c *Client) attach(dst *plugin.Capability, raw *rtav1.Capability) {
 	id, declared := dst.ID, dst.Inputs

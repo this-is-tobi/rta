@@ -213,7 +213,7 @@ ERROR plugin.declaration.unknown demo.thing.wipe is refused: it declares the res
 HINT a newer rta reads it — upgrade rta
 ```
 
-`rta plugin list`, `rta doctor`, `rta explain` and the receipt of an install or an upgrade, a sweep's included, name each one, and the TUI's plugin pane counts them on the plugin's row. A grant for one, or a dashboard tile of one, is refused in the same words. The plugin's other capabilities run as before. An answer in a form your rta does not know is a failed call in the same way, `plugin.view.unknown`, and never an empty one.
+`rta plugin list`, `rta doctor`, `rta explain` and the receipt of an install or an upgrade, a sweep's included, name each one, and the TUI's plugin pane counts them on the plugin's row. A grant for one, or a dashboard tile of one, is refused in the same words. The plugin's other capabilities run as before. What it cannot read and is no reason to refuse anything, a title or a key a result offers, is passed over, with a note on the plugin's row of `rta doctor`. An answer in a form your rta does not know is a failed call in the same way, `plugin.view.unknown`, and never an empty one.
 
 **A setting only a refused capability reads stays where you wrote it.** One in the plugin's `plugins:` section or in a [profile](../20-using/40-profiles.md) is accepted, does nothing until the rta that reads it, and never stops the rest of the plugin, where a key nothing reads does. `rta config show` marks it `read by a capability this rta refuses to run`.
 

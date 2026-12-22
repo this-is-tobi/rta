@@ -459,6 +459,43 @@ func TestTheSweepSaysWhatIsRefused(t *testing.T) {
 	}
 }
 
+// A field this rta does not know, on a declaration that restricts nothing by it,
+// is no error and no warning: the plugin runs whole, and doctor says once that it
+// says more than this rta reads. Where a capability is refused the row already
+// sends the operator to a newer rta, and is not told twice.
+func TestDoctorSaysOnceThatAPluginDeclaresMoreThanItReads(t *testing.T) {
+	prev, prevUnread := loadedPlugins, declaresUnread
+	t.Cleanup(func() { SetLoadedPlugins(prev); declaresUnread = prevUnread })
+	row := func(c *pluginhost.Client, unread bool) string {
+		SetLoadedPlugins([]*pluginhost.Client{c})
+		declaresUnread = func(*pluginhost.Client) bool { return unread }
+		var rows []string
+		doctorLoadedPlugins(func(check, status, detail string) { rows = append(rows, check+" "+status+" "+detail) })
+		if len(rows) != 1 {
+			t.Fatalf("doctor has %d rows for one plugin: %q", len(rows), rows)
+		}
+		return rows[0]
+	}
+	const said = "declares something this rta does not read"
+
+	_, c := partly(t)
+	if got := row(c, true); strings.Contains(got, said) {
+		t.Errorf("a plugin with a refused capability is told twice to upgrade: %s", got)
+	}
+	c.Refused = nil
+	if got := row(c, true); !strings.HasPrefix(got, "plugin demo info ") || strings.Count(got, said) != 1 {
+		t.Errorf("doctor says %s", got)
+	}
+	if got := row(c, false); !strings.HasPrefix(got, "plugin demo ok ") || strings.Contains(got, said) {
+		t.Errorf("of a plugin read whole, doctor says %s", got)
+	}
+	// A note does not take the place of what the operator has to act on.
+	c.Declared.Needs = []plugin.Need{plugin.NeedKubeconfig}
+	if got := row(c, true); !strings.HasPrefix(got, "plugin demo warn ") || strings.Count(got, said) != 1 {
+		t.Errorf("of a plugin with no access to what it asks for, doctor says %s", got)
+	}
+}
+
 // errText is err as a person would read it, and nothing for none.
 func errText(err error) string {
 	if err == nil {
