@@ -147,6 +147,19 @@ func TestTheSelectedRecordIsMarked(t *testing.T) {
 	}
 }
 
+// A name of nothing but spaces is no name to put a mark beside: the record is
+// headed by its place in the list, as one with an empty name is.
+func TestARecordNamedByABlankIsMarkedToo(t *testing.T) {
+	for _, wrap := range []bool{false, true} {
+		table := findingsTable()
+		table.Rows[1] = append([]string{"  "}, table.Rows[1][1:]...)
+		out, _ := renderWidth(t, table, Options{Width: 36, Fill: true, Wrap: wrap, Highlight: RowMark{Row: 2}})
+		if n := strings.Count(out, "▸"); n != 1 || !strings.Contains(out, "▸ (2)") {
+			t.Errorf("wrapped %v: %d marks, want one beside (2):\n%s", wrap, n, out)
+		}
+	}
+}
+
 // A page of several lists has one row under the cursor, in one of them. The
 // mark used to reach every table a page drew, which is why the TUI walked a
 // page with one table and no other: the same row of every list was lit.

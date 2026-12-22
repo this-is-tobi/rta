@@ -217,6 +217,7 @@ func TestWhereTheRowsAreDoesNotDependOnTheHighlightedRow(t *testing.T) {
 	}{
 		"a grid":            {wrapped, "", 3},
 		"records":           {findingsTable(), "", 2},
+		"records of a word": {longNamed(), "", 2},
 		"a grid of a page":  {view.Sections{Items: []view.Section{{Title: "Lead", View: view.Text{Body: "above"}}, {ID: "rows", Title: "Rows", View: wrapped}}}, "rows", 3},
 		"records of a page": {view.Sections{Items: []view.Section{{Title: "Lead", View: view.Text{Body: "above"}}, {ID: "rows", Title: "Rows", View: findingsTable()}}}, "rows", 2},
 	}
@@ -244,6 +245,35 @@ func TestWhereTheRowsAreDoesNotDependOnTheHighlightedRow(t *testing.T) {
 					t.Errorf("%s, color %v: highlighting row %d changed nothing, so this proves nothing", name, color, row)
 				}
 			}
+		}
+	}
+}
+
+// longNamed is rows whose names are one word that no line of sixty cells holds.
+func longNamed() view.Table {
+	t := findingsTable()
+	for i := range t.Rows {
+		t.Rows[i] = slices.Clone(t.Rows[i])
+		t.Rows[i][0] = strings.Repeat("deploy-orbit-api-", 4) + t.Rows[i][0]
+	}
+	return t
+}
+
+// The marker is beside the name of the record it is on, also where the name goes on
+// to a line of its own under the marker's: it was drawn twice on a line above it, with
+// nothing beside it.
+func TestTheMarkerIsBesideANameOfOneLongWord(t *testing.T) {
+	for _, color := range []bool{false, true} {
+		o := Options{Format: Pretty, Width: 60, Screen: true, NoColor: !color, Cursor: true, Wrap: true, Highlight: RowMark{Row: 2}}
+		d, err := Draw(longNamed(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := drawnLine(d, d.Marks[1].Line); !strings.HasPrefix(got, "▸   deploy-orbit-api-") {
+			t.Errorf("color %v: the record under the cursor opens on %q\n%s", color, got, d.Text)
+		}
+		if n := strings.Count(d.Text, "▸"); n != 1 {
+			t.Errorf("color %v: %d markers are drawn\n%s", color, n, d.Text)
 		}
 	}
 }
