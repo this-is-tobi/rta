@@ -41,7 +41,13 @@ import (
 // run that capability and says what stopped it. The rest of the plugin runs. A
 // field added to a declaration is therefore one of two things, a restriction or
 // something a host loses nothing by missing, and a test in the wire package asks
-// which. The second is passed over, and rta doctor says that something was.
+// which of every field there is. The second is passed over, and rta doctor says
+// that something was.
+//
+// A capability is what is refused, so requires is a capability's and says nothing
+// of the plugin around it: a restriction on the whole plugin would have nowhere to
+// be named, and every rta built before it would run the plugin without it. One is
+// put on each capability it is about.
 var Handshake = goplugin.HandshakeConfig{
 	ProtocolVersion:  1,
 	MagicCookieKey:   "RTA_PLUGIN",

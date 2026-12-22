@@ -404,7 +404,7 @@ message Capability {
   // it refuses to run the capability rather than run it unrestricted.
   //
   // The SDK fills it from the declaration and an author writes nothing. A field
-  // added to this message or to Field joins the list when it restricts
+  // added to this message, or to one it holds, joins the list when it restricts
   // (restrictions, in pkg/sdk/wire), and a test there asks of every field which
   // of the two it is.
   repeated string requires = 28;
