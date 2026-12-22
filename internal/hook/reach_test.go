@@ -367,6 +367,13 @@ func TestReachOfACall(t *testing.T) {
 		if got := ReachOf(c.kind, c.subject, place); got != c.want {
 			t.Errorf("%s %q: %s, want %s", c.kind, c.subject, got, c.want)
 		}
+		// Read a command at a time, the same rules find what they found in the
+		// whole, so a page can show it.
+		for _, e := range EvidenceOf(c.kind, c.subject, c.want, place) {
+			if e.Shown == "" {
+				t.Errorf("nothing of %s %q shows that it touched %s", c.kind, c.subject, e.Leg)
+			}
+		}
 	}
 }
 

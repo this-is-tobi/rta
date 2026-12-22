@@ -74,7 +74,12 @@ type shellCommand struct {
 	// standard input, which is no word of a shell's (code.go). The argument that
 	// held it is left with what the shell expands in it.
 	code []string
+	// at is the piece of the line that it is.
+	at span
 }
+
+// span is a piece of a text, from the byte at from up to the one at to.
+type span struct{ from, to int }
 
 // commands is the simple commands of a shell line or script, and of what runs
 // inside it, inner ones first.
@@ -111,9 +116,21 @@ type reading struct {
 // been counted: to its end from the start for a script that came out of words
 // already read, as sh -c's did, so that reading it again costs none of the
 // bytes there are.
+//
+// in is the piece of the line that such a script came out of, and nil for the
+// line itself, whose own offsets say which piece of it a command is.
 type text struct {
 	s       string
 	counted int
+	in      *span
+}
+
+// at is the piece of the line that the text's from and to are.
+func (t *text) at(from, to int) span {
+	if t.in != nil {
+		return *t.in
+	}
+	return span{from, to}
 }
 
 // within is the part of t that may be read.
@@ -152,6 +169,11 @@ type lexer struct {
 	// substitution's, read in place.
 	closes bool
 	cur    shellCommand
+	// pos is what is being read, began where the word read so far did, and from
+	// and to the piece of the text that cur is so far, which nothing is until
+	// some of it was kept.
+	pos, began, from, to int
+	kept                 bool
 	// named says cur has its program: a word that assigns nothing came. Before
 	// it, a name and a [ begin an array's index.
 	named bool
@@ -205,9 +227,13 @@ func noted(w, live string, at int, fed bool) (notedWord, bool) {
 func (l *lexer) read(i int) int {
 	for {
 		s := l.r.within(l.t)
+		l.pos = min(i, len(s))
 		if i >= len(s) || l.r.stopped {
 			l.r.partial = l.r.partial || i < len(l.t.s)
 			break
+		}
+		if !l.inWord {
+			l.began = i
 		}
 		if s[i] == ')' && l.closes && l.parens == 0 && !l.test && !l.matching() {
 			i++
@@ -287,11 +313,14 @@ func (l *lexer) step(s string, i int) int {
 		return i + 1
 	case (c == '<' || c == '>') && at(s, i+1) == '(':
 		l.endWord()
-		return l.inner(i+2, 0)
+		next := l.inner(i+2, 0)
+		l.keep(i, next)
+		return next
 	case c == '<' || c == '>':
 		return l.redirect(s, i)
 	case c == '&' && at(s, i+1) == '>':
 		l.endWord()
+		l.keep(i, i+2)
 		l.target = 'w'
 		if at(s, i+2) == '>' {
 			return i + 3
@@ -336,6 +365,14 @@ func at(s string, i int) byte {
 		return s[i]
 	}
 	return 0
+}
+
+// keep takes the text from from to to as part of the command being read.
+func (l *lexer) keep(from, to int) {
+	if !l.kept {
+		l.from, l.kept = from, true
+	}
+	l.to = max(l.to, to)
 }
 
 func (l *lexer) add(s string) {
@@ -406,7 +443,7 @@ func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 	if s[i] == '`' {
 		end := backtick(s, i+1)
 		l.r.partial = l.r.partial || end == len(s)
-		l.sub(s[i+1 : end])
+		l.sub(s[i+1:end], l.t.at(i+1, end))
 		return "$()", end + 1
 	}
 	switch next := at(s, i+1); {
@@ -630,7 +667,9 @@ func (l *lexer) redirect(s string, i int) int {
 		l.drop()
 	} else {
 		l.endWord()
+		l.began = i
 	}
+	l.keep(l.began, i+1)
 	next := at(s, i+1)
 	switch {
 	case s[i] == '>' && (next == '>' || next == '|'):
@@ -669,6 +708,9 @@ func (l *lexer) endWord() {
 	w, marked, live, target := l.word.String(), l.marked, l.live, l.target
 	l.drop()
 	l.target = 0
+	if target != 0 {
+		l.keep(l.began, l.pos)
+	}
 	if l.matching() {
 		if w == "esac" && !marked {
 			l.cases = l.cases[:len(l.cases)-1]
@@ -740,6 +782,7 @@ func (l *lexer) operand(w string, marked bool, live string) {
 	}
 	l.named = l.named || !assignment(w)
 	l.cur.words = append(l.cur.words, w)
+	l.keep(l.began, l.pos)
 }
 
 // in reports whether the innermost case open is in part.
@@ -786,13 +829,14 @@ func (l *lexer) newline(i int) int {
 func (l *lexer) endCommand() {
 	l.endWord()
 	c, notes := l.cur, l.noted
+	c.level, c.at = l.level+l.parens, l.t.at(l.from, l.to)
 	l.cur, l.noted, l.named, l.target, l.test = shellCommand{}, nil, false, 0, false
-	c.level = l.level + l.parens
+	l.from, l.to, l.kept = 0, 0, false
 	words, _ := programOf(c.words)
 	input := inputOf(words)
 	for i := range l.docs {
 		if d := &l.docs[i]; !d.placed {
-			d.placed, d.input, d.level = true, input, c.level
+			d.placed, d.input, d.level, d.at = true, input, c.level, c.at
 			if len(words) > 0 {
 				d.program = words[0]
 			}
@@ -828,7 +872,7 @@ func (l *lexer) endCommand() {
 	}
 	l.emit(c)
 	for _, s := range scripts {
-		l.sub(s)
+		l.sub(s, c.at)
 	}
 }
 
@@ -868,9 +912,10 @@ func (l *lexer) emit(c shellCommand) {
 }
 
 // sub reads a script that runs inside the line, a level deeper, in a subshell
-// of the command it is part of. s came out of what was already read.
-func (l *lexer) sub(s string) {
-	l.script(&text{s: s, counted: len(s)}, l.level+l.parens+1)
+// of the command it is part of. s came out of what was already read, the piece
+// of the line that in is.
+func (l *lexer) sub(s string, in span) {
+	l.script(&text{s: s, counted: len(s), in: &in}, l.level+l.parens+1)
 }
 
 func (l *lexer) script(t *text, level int) {
@@ -883,7 +928,8 @@ func (l *lexer) script(t *text, level int) {
 
 // hereDoc is a here-document a line opened: what ends it, whether its lines
 // may be indented, whether its delimiter was quoted, which keeps the shell
-// from expanding anything in it, and what the command it feeds makes of it.
+// from expanding anything in it, and what the command it feeds, the piece of the
+// line that at is, makes of it.
 type hereDoc struct {
 	delimiter         string
 	indented, literal bool
@@ -891,6 +937,7 @@ type hereDoc struct {
 	program           string
 	input             inputKind
 	level             int
+	at                span
 }
 
 // bodies reads the here-documents opened on the line that ended before i, and
@@ -903,7 +950,7 @@ func (l *lexer) bodies(i int) int {
 	l.docs = nil
 	for _, d := range docs {
 		body, next, ends := hereBody(l.t.s, i, d, l.closes)
-		t := &text{s: body, counted: min(max(l.t.counted-i, 0), len(body))}
+		t := &text{s: body, counted: min(max(l.t.counted-i, 0), len(body)), in: &d.at}
 		switch d.input {
 		case inputScript:
 			l.script(t, d.level+1)
@@ -911,7 +958,7 @@ func (l *lexer) bodies(i int) int {
 			s := l.r.within(t)
 			l.r.count(t, len(s))
 			l.r.partial = l.r.partial || len(s) < len(body)
-			c := shellCommand{words: []string{d.program}, level: d.level}
+			c := shellCommand{words: []string{d.program}, level: d.level, at: d.at}
 			if interprets(programName(d.program)) {
 				c.code = []string{s}
 			} else {
@@ -958,7 +1005,7 @@ func (l *lexer) expansions(t *text, level int) {
 		}
 	}
 	if in.live != "" {
-		l.emit(shellCommand{fed: []string{in.live}, level: level})
+		l.emit(shellCommand{fed: []string{in.live}, level: level, at: t.at(0, len(t.s))})
 	}
 }
 
