@@ -2,12 +2,14 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/guard"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -65,6 +67,8 @@ type armedAnswer struct {
 	act  capAction
 	base map[string]any
 	line string
+	// among is how many identical calls the one approved is one of (waitingCall.among).
+	among string
 	// done is what the footer says once it has run, in the past tense: the
 	// capability's own "agent.approve done" does not say which call.
 	done string
@@ -87,7 +91,7 @@ func (m Model) answer(a capAction, base map[string]any) (tea.Model, tea.Cmd, boo
 			m.refuse("that call is not waiting any more — it was answered, or it ran out")
 			return m, nil, true
 		}
-		m.armed = &armedAnswer{act: a, base: base, line: call.approveLine(), done: call.approvedLine()}
+		m.armed = &armedAnswer{act: a, base: base, line: call.approveLine(), among: call.among(), done: call.approvedLine()}
 		return m, nil, true
 	case denyCapability:
 		// Declared bare and run as declared: all this adds is the receipt. The
@@ -183,11 +187,24 @@ func (m Model) armedItems() []hintItem {
 	if m.width > 0 {
 		label = ansi.Truncate(label, max(m.width-8, 8), "…")
 	}
-	return []hintItem{
+	items := []hintItem{
 		{display: "enter", label: label, rank: rankAction, keys: []string{"enter"}, group: groupAct},
 		{display: "A", label: "for a while, or a role", rank: rankAction, keys: []string{"A"}, group: groupAct},
 		labelled(bindBack, "cancel"),
 	}
+	if m.armed.among == "" {
+		return items
+	}
+	// Left out where the bar has no room for it beside everything else, and not
+	// dropped from it as a hint is: the "…" a bar ends in for what it dropped takes
+	// room as well, and took it from a key. The screen the key was pressed on says
+	// the number too, and the keys are said nowhere else.
+	warn := theme.WarnText
+	with := slices.Insert(slices.Clone(items), 1, hintItem{display: "●", label: m.armed.among, rank: rankAction, style: &warn})
+	if _, lines := layout(with, []bool{true, true, true, true}, m.width, footerMaxLines, false); m.width > 0 && lines > footerMaxLines {
+		return items
+	}
+	return with
 }
 
 // answerKeys are the two capitals that answer on the screens that have the

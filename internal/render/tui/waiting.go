@@ -63,6 +63,9 @@ type waitingCall struct {
 	// machine's catalogue (told), and reveals is what the catalogue says.
 	capID   string
 	reveals bool
+	// identical is how many identical calls wait on the question, "" for one
+	// (consent.Request.Identical).
+	identical string
 }
 
 // waitingMsg is the queue as it was read.
@@ -112,7 +115,7 @@ func callOf(r consent.Request) waitingCall {
 		call += " " + records
 	}
 	would, _, _ := strings.Cut(strings.TrimSpace(r.Preview), "\n")
-	return waitingCall{agent: textclean.Name(r.Agent), call: call, would: textclean.Terminal(would), capID: r.Cap}
+	return waitingCall{agent: textclean.Name(r.Agent), call: call, would: textclean.Terminal(would), capID: r.Cap, identical: r.Identical()}
 }
 
 // pollWaiting reads the queue after delay and says what it found.
@@ -241,6 +244,21 @@ func (w waitingCall) outcome() string {
 		return ""
 	}
 	return " — " + strings.Join(said, " · ")
+}
+
+// among is what is said where a call is answered when it stands for several, "" for
+// one: an approval runs one of them.
+//
+// Beside the call and never in describe or approveLine. The number goes up each time
+// the agent sends the call again: in the one it would take room on the lines that name
+// a waiting call from what they say after it, and in the other, which is compared with
+// the call as it is when enter is pressed, sending it once more would be a way to have
+// an answer refused.
+func (w waitingCall) among() string {
+	if w.identical == "" {
+		return ""
+	}
+	return "one of " + w.identical + " identical calls"
 }
 
 // approvedLine is approveLine once it has been done.
