@@ -151,7 +151,7 @@ func TestAServiceThatCannotExistPanicsWhereItIsDeclared(t *testing.T) {
 }
 
 // Target is where the call goes, each form checked before anything is
-// dialled; a URL holding a credential is refused without repeating it.
+// dialled.
 func TestTargetIsWhereTheCallGoes(t *testing.T) {
 	for _, tc := range []struct {
 		svc    Service
@@ -196,9 +196,78 @@ func TestTargetIsWhereTheCallGoes(t *testing.T) {
 		!strings.Contains(verr.Message, "names no scheme") {
 		t.Errorf("an address with a scheme: %+v", verr)
 	}
-	_, verr := vaultService.Target(asked(map[string]any{"url": "https://ops:s3cret@vault.internal"}))
-	if codeOf(verr) != "vault.url.invalid" || strings.Contains(verr.Message, "s3cret") {
-		t.Errorf("a URL holding a password: %+v", verr)
+}
+
+// A setting that cannot be used is refused by its name and by what is wrong
+// with it, and never repeated: what makes it wrong is as often a user, a
+// password or a signed query typed into it, and a refusal is printed, sent to
+// an agent and recorded. Whatever else words a failure of the call says the
+// setting's name in its place.
+func TestASettingThatCannotBeUsedIsNotRepeated(t *testing.T) {
+	const secret = "s3cret"
+	for _, tc := range []struct {
+		name           string
+		svc            Service
+		setting, value string
+		says           string
+	}{
+		{"a password", vaultService, "url", "https://ops:" + secret + "@vault.internal", "holds a user or a password"},
+		{"a token as the user", vaultService, "url", "https://" + secret + "@vault.internal", "holds a user or a password"},
+		{"a signed query", vaultService, "url", "https://vault.internal/x?sig=" + secret, "carries a query or a fragment"},
+		{"a fragment", vaultService, "url", "https://vault.internal/#" + secret, "carries a query or a fragment"},
+		{"a password and a bad port", vaultService, "url", "https://ops:" + secret + "@vault.internal:port", "does not parse as a URL"},
+		{"a password with a slash", vaultService, "url", "https://ops:" + secret + "/x@vault.internal", "does not parse as a URL"},
+		{"a password with a percent", vaultService, "url", "https://ops:" + secret + "%@vault.internal", "does not parse as a URL"},
+		{"a password and no scheme", vaultService, "url", "ops:" + secret + "@vault.internal", "is not an http:// or https:// URL"},
+		{"another scheme", vaultService, "url", "ftp://ops:" + secret + "@vault.internal", "is not an http:// or https:// URL"},
+		{"a setting after the host", vaultService, "url", "https://vault.internal;" + secret + "/", "holds a setting beside its host"},
+		{"no scheme", vaultService, "url", "10.0.0.5:8200/" + secret, "is not an http:// or https:// URL"},
+		{"no host", vaultService, "url", "https:///" + secret, "names no host"},
+		{"nothing", vaultService, "url", " ", "is not an http:// or https:// URL"},
+		{"a URL", redisService, "address", "rediss://ops:" + secret + "@db.internal:6380", "is not a Redis address: an address names no scheme"},
+		{"a user", redisService, "address", secret + "@db.internal:6379", "is not a Redis address: it holds a user or a password"},
+		{"a user and a password", redisService, "address", "ops:" + secret + "@db.internal", "is not a Redis address: it holds a user or a password"},
+		{"a port that is none", redisService, "address", "db.internal:" + secret, "is not a Redis address: its port is not a number"},
+		{"a DSN", pgService, "host", "postgres://ops:" + secret + "@db.internal/app", "is not a PostgreSQL host: it holds a scheme, a user or a password"},
+		{"a user before the host", pgService, "host", "ops:" + secret + "@db.internal", "is not a PostgreSQL host: it holds a scheme, a user or a password"},
+		{"a path and a query", redisService, "address", "db.internal/0?password=" + secret, "is not a Redis address: it holds more than a host and a port"},
+		{"a query alone", redisService, "address", "db.internal?" + secret, "is not a Redis address: it holds more than a host and a port"},
+		{"a port, a path and a query", redisService, "address", "db.internal:6379/0?password=" + secret, "is not a Redis address: it holds more than a host and a port"},
+		{"a fragment after the host", redisService, "address", "db.internal#" + secret, "is not a Redis address: it holds more than a host and a port"},
+		{"a setting after a semicolon", redisService, "address", "db.internal;" + secret, "is not a Redis address: it holds more than a host and a port"},
+		{"settings after a comma", redisService, "address", "db.internal,password=" + secret, "is not a Redis address: it holds more than a host and a port"},
+		{"a database after the host", pgService, "host", "db.internal/" + secret, "is not a PostgreSQL host: it holds more than a host"},
+		{"a port, a database and a query", pgService, "host", "db.internal:5432/app?password=" + secret, "is not a PostgreSQL host: it holds more than a host"},
+		{"a fragment on a host", pgService, "host", "db.internal#" + secret, "is not a PostgreSQL host: it holds more than a host"},
+		{"a keyword DSN", pgService, "host", "host=db.internal password=" + secret, "is not a PostgreSQL host: it holds more than a host"},
+		{"a host and a word", pgService, "host", "db.internal\t" + secret, "is not a PostgreSQL host: it holds more than a host"},
+	} {
+		req := asked(map[string]any{tc.setting: tc.value})
+		_, verr := tc.svc.Target(req)
+		if codeOf(verr) != tc.svc.Namespace+"."+tc.setting+".invalid" || verr.Input != tc.setting ||
+			!strings.HasPrefix(verr.Message, "--"+tc.setting+" "+tc.says) {
+			t.Errorf("%s: %+v, want --%s %s", tc.name, verr, tc.setting, tc.says)
+			continue
+		}
+		late := tc.svc.Refusal(req, context.DeadlineExceeded)
+		for _, said := range []string{verr.Message, verr.Hint, late.Message, late.Hint} {
+			if strings.Contains(said, secret) || strings.Contains(said, ".internal") {
+				t.Errorf("%s: a refusal repeats the setting: %s", tc.name, said)
+			}
+		}
+	}
+	for _, socket := range []string{"@/run/abstract", "/var/run/postgresql", "/Users/ops/Library/Application Support/Postgres/a=b"} {
+		if _, verr := pgService.Target(asked(map[string]any{"host": socket})); verr != nil {
+			t.Errorf("a socket at %s: %v", socket, verr)
+		}
+	}
+	for _, address := range []string{"::1", "fe80::1%en0"} {
+		if _, verr := pgService.Target(asked(map[string]any{"host": address})); verr != nil {
+			t.Errorf("host %s: %v", address, verr)
+		}
+	}
+	if _, verr := vaultService.Target(asked(map[string]any{"url": "HTTPS://vault.internal"})); verr != nil {
+		t.Errorf("a scheme in capitals: %v", verr)
 	}
 }
 
