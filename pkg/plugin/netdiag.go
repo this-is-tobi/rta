@@ -167,6 +167,23 @@ func handshook(err error) bool {
 	return strings.Contains(text, "tls: ") || strings.Contains(text, "x509: ")
 }
 
+// AtProxy reports whether err is a failure on the way to the proxy a request
+// went through, before the server was asked anything: the dial to it, or the TLS
+// handshake with an https:// one. Go's transport types it, as a *net.OpError
+// whose Op is "proxyconnect", around whatever the failure was.
+//
+// **Ask it before any reader of a certificate's failure.** CertUntrusted, an
+// x509.HostnameError and the rest answer what is wrong with a certificate and
+// never whose it is, and behind an https:// proxy the first one a call meets is
+// the proxy's: worded as the server's it sends a reader to a server that was
+// never reached, and offered to be trusted it hands the proxy the server's
+// place. What a proxy that took the connection answers about the server behind
+// it, a refused CONNECT among them, is not this: Go leaves that untyped.
+func AtProxy(err error) bool {
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "proxyconnect"
+}
+
 // verifiedAs is the system whose verifier the diagnostics below read a
 // handshake's error as having come from, where a test has chosen one; nil is
 // the machine's own (runtime.GOOS). Atomic, so a test that sets it beside
