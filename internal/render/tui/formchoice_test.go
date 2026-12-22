@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -223,6 +225,36 @@ func TestAFilterThatFindsNothingIsLetGoByTheKeyThatGoesOn(t *testing.T) {
 		if m = pump(t, m, pressFor(on)); filterHoldsEsc(m.form.form) || m.form.layout.position(m.form.form) != at {
 			t.Errorf("%s: a list of several is at %s, a filter still open %v: want it let go, at %s",
 				on, m.form.layout.position(m.form.form), filterHoldsEsc(m.form.form), at)
+		}
+	}
+}
+
+// A list that takes several opens on the option its cursor is on, as one that takes a
+// single answer does: a key pressed there acts on a row that can be seen.
+func TestAListOfSeveralOpensWhereItsCursorIs(t *testing.T) {
+	noHistory(t)
+	c := choiceCap()
+	c.Inputs[4].Options, c.Inputs[4].Default = c.Inputs[3].Options, []string{"zone-21"}
+	m := sizedForm(t, c, 80, 16)
+	m.form.focusField("kinds")
+	m = pump(t, m, tea.WindowSizeMsg{Width: 80, Height: 16})
+	if view := strings.Join(formLines(m), "\n"); !regexp.MustCompile(`> .*zone-21`).MatchString(view) {
+		t.Errorf("the option under the cursor is out of sight:\n%s", view)
+	}
+	m = pump(t, m, tea.WindowSizeMsg{Width: 80, Height: 13})
+	if view := strings.Join(formLines(m), "\n"); !regexp.MustCompile(`> .*zone-21`).MatchString(view) {
+		t.Errorf("on a terminal made shorter the option under the cursor is out of sight:\n%s", view)
+	}
+
+	c = choiceCap()
+	c.Inputs[4].Required, c.Inputs[4].Default = true, nil
+	m = sizedForm(t, c, 80, 40)
+	m.form.focusField("kinds")
+	m = pump(t, m, pressFor("enter"))
+	for _, height := range []int{40, 20} {
+		m = pump(t, m, tea.WindowSizeMsg{Width: 80, Height: height})
+		if view := strings.Join(formLines(m), "\n"); !strings.Contains(view, "kinds is required") {
+			t.Errorf("a list drawn again at %d rows no longer says what it refuses:\n%s", height, view)
 		}
 	}
 }
