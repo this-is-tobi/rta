@@ -34,6 +34,23 @@ func recordingNotifier(t *testing.T) string {
 	return out
 }
 
+// A call that joins a question the person was told of rings for nothing new, and
+// an agent retrying in a loop would ring for as long as it did.
+func TestTheDoorbellRingsOnceForIdenticalCalls(t *testing.T) {
+	out := recordingNotifier(t)
+	s := connect(t, Options{Consent: true, ConsentNotify: true, ConsentWait: 20 * time.Second})
+	answered := identicalCalls(t, s, 4)
+	decideOn(t, theOneQuestion(t), false)
+	answered()
+	raw, err := os.ReadFile(out)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if rang := strings.Count(string(raw), "needs your answer"); rang > 1 {
+		t.Fatalf("four identical calls rang %d times for one question", rang)
+	}
+}
+
 // The id is eight hex digits on a banner that is gone in seconds; the command
 // finds the waiting call itself, so the banner carries none.
 func TestTheDoorbellNamesTheCommandAndNoRequestId(t *testing.T) {

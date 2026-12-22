@@ -98,6 +98,8 @@ func refusalWords(code string) string {
 		return "crashed"
 	case "core.consent.declined":
 		return "you declined"
+	case "core.consent.spent":
+		return "approval already used"
 	case "core.consent.expired", "core.consent.abandoned":
 		return "nobody answered"
 	case "core.profile.required":

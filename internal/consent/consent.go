@@ -35,6 +35,15 @@
 // says what the seal still buys there). A request carries no authority, so
 // the worst a forged one achieves is a question the operator did not
 // expect, whose answer authorizes nothing.
+//
+// **One approval releases one call.** Identical calls wait on one question, so
+// that an agent's retries are one row on the operator's screen (question), and
+// for a while every one of them read the answer and ran: an agent that sent an
+// http.post twenty-five times had it run twenty-five times for one yes, under a
+// prompt that says "Approve once?". An approval is taken, not read: the newest
+// call whose client is still there takes it, by removing the question it answers
+// under the queue's lock, and the others are told it is spent. A denial is read by
+// all of them, since it is about the call and not about one sending of it.
 package consent
 
 import (
@@ -47,6 +56,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -141,6 +151,10 @@ type Call struct {
 	Args    map[string]any
 	Why     string
 	Preview string
+	// Caller tells apart the clients that one server answers, by the credential each
+	// came with, and is empty where a server has one. It says who joins a question
+	// and nothing about the call, so it is neither on disk nor in the digest.
+	Caller string
 }
 
 // Call reconstructs the call this request displays, so that the digest can be
@@ -243,56 +257,128 @@ type decision struct {
 func requestPath(id string) string  { return filepath.Join(Dir(), id+".request.json") }
 func decisionPath(id string) string { return filepath.Join(Dir(), id+".decision.json") }
 
-// Parked is a request that has been written and is waiting for an answer.
+// Parked is one call that waits on a question, and the caller's handle on it.
 type Parked struct {
 	Request Request
-	// refs counts the callers waiting on this one request — see shared.
-	refs int
+	// Joined is whether the question was parked already, by an identical call:
+	// the person has been told of it, and is not told again (internal/mcp).
+	Joined bool
+
+	question *question
+	// key opens the answer, kept once it has been read. Missing until something
+	// on this machine has been answered for the first time.
+	key []byte
 }
 
-// shared is every request this process is waiting on, by digest, so that
-// an agent retrying the same call while its first attempt is still parked
-// joins that question instead of asking it again. The queue holds eight
-// questions, so five identical retries used to be five rows on the
-// operator's screen and three fewer slots for everybody else; one answer
-// now releases every attempt, and the retries never touch the disk.
+// question is one request on disk and the calls of this process that wait on it.
 //
-// One process only, on purpose. Two servers parking the same call would
-// need the second to wait on a request file the first one removes when
-// its own wait ends, and Scan sweeps a decision whose request is gone —
-// so a cross-process join would lose its answer in the window between the
-// two. Two servers for one agent is the rare shape; one agent retrying
-// inside one server is the flood this closes.
+// **An agent retrying a call while its first attempt is still parked joins that
+// question instead of asking it again.** The queue holds eight questions, so five
+// identical retries used to be five rows on the operator's screen and three fewer
+// slots for everybody else, and the retries never touch the disk.
+//
+// One process only, on purpose. Two servers parking the same call would need the
+// second to wait on a request file the first one removes when its own wait ends,
+// and Scan sweeps a decision whose request is gone, so a cross-process join would
+// lose its answer in the window between the two. Two servers for one agent is the
+// rare shape; one agent retrying inside one server is the flood this closes. Each
+// server's question is its own row, and one approval of one of them releases one
+// call of that server's.
+type question struct {
+	request Request
+	// slot is where shared holds it.
+	slot string
+	// callers are the calls waiting, in the order they came. The newest is the one
+	// an approval goes to: a client that gave up on its first try and sent the call
+	// again reads the last one, and a client that is gone without having said so is
+	// told from one that is there by nothing else.
+	callers []*Parked
+	// spent is set once an approval was taken, with who gave it and how many
+	// calls waited then, for the ones that did not get it.
+	spent bool
+	by    string
+	among int
+}
+
+// shared is every question this process waits on, by the call it is about.
+// sharedMu guards it and every question in it.
 var (
 	sharedMu sync.Mutex
-	shared   = map[string]*Parked{}
+	shared   = map[string]*question{}
 )
 
-// join hands back the request this process is already waiting on for the
-// same call, if there is one still inside its deadline.
-func join(digest string) *Parked {
+// join is a place on the question this process is already waiting on in slot, if
+// there is one still inside its deadline.
+func join(slot string) *Parked {
 	sharedMu.Lock()
 	defer sharedMu.Unlock()
-	p := shared[sharedKey(digest)]
-	if p == nil || !time.Now().Before(p.Request.Deadline) {
+	q := shared[slot]
+	if q == nil || !time.Now().Before(q.request.Deadline) {
 		return nil
 	}
-	p.refs++
-	return p
+	return q.wait(true)
 }
 
-func park(req Request) *Parked {
+func park(req Request, slot string) *Parked {
 	sharedMu.Lock()
 	defer sharedMu.Unlock()
-	p := &Parked{Request: req, refs: 1}
-	shared[sharedKey(req.Digest)] = p
+	q := &question{request: req, slot: slot}
+	shared[q.slot] = q
+	return q.wait(false)
+}
+
+// sharedKey scopes the join to the queue directory: the files a question
+// names live under one data directory, and a process that changes it —
+// every test does — must not hand back a request from the other one.
+//
+// And to the caller. Two clients of a hosted server that send the same call are not
+// one that sent it again: an approval goes to one of the calls on a question, and
+// the client of the other cannot read the result it is told to use instead.
+func sharedKey(caller, digest string) string { return Dir() + "\x00" + caller + "\x00" + digest }
+
+// wait adds a call to the ones waiting on q.
+func (q *question) wait(joined bool) *Parked {
+	p := &Parked{Request: q.request, Joined: joined, question: q}
+	q.callers = append(q.callers, p)
 	return p
 }
 
-// sharedKey scopes the join to the queue directory: the files a Parked
-// names live under one data directory, and a process that changes it —
-// every test does — must not hand back a request from the other one.
-func sharedKey(digest string) string { return Dir() + "\x00" + digest }
+// newest reports whether p is the last call that came of those still waiting.
+func (q *question) newest(p *Parked) bool {
+	return len(q.callers) > 0 && q.callers[len(q.callers)-1] == p
+}
+
+// leave takes p out of the calls waiting on q. The last one out removes the
+// files, unless the approval was taken: taking it removed them.
+func (q *question) leave(p *Parked) {
+	q.callers = slices.DeleteFunc(q.callers, func(c *Parked) bool { return c == p })
+	if len(q.callers) > 0 || q.spent {
+		return
+	}
+	q.unshare()
+	_ = os.Remove(requestPath(q.request.ID))
+	_ = os.Remove(decisionPath(q.request.ID))
+}
+
+// unshare keeps a call that comes from here on from joining q.
+func (q *question) unshare() {
+	if shared[q.slot] == q {
+		delete(shared, q.slot)
+	}
+}
+
+// lockQueue takes the lock every process sharing this queue takes, for as long as
+// a question is asked, answered, or settled by the last call that waits on it.
+func lockQueue() (release func(), err error) {
+	release, err = filelock.Acquire(Dir()+".lock", 5*time.Second, 5*time.Millisecond, 3*time.Second)
+	if err == nil {
+		return release, nil
+	}
+	if verr := filelock.Unwritable(err); verr != nil {
+		return nil, verr
+	}
+	return nil, fmt.Errorf("the request queue is busy: %w", err)
+}
 
 // Ask writes the request. The caller must Close it.
 func Ask(c Call, wait time.Duration) (*Parked, error) {
@@ -303,7 +389,8 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 		wait = MaxWait
 	}
 	digest := c.Digest()
-	if p := join(digest); p != nil {
+	slot := sharedKey(c.Caller, digest)
+	if p := join(slot); p != nil {
 		return p, nil
 	}
 	// Counting and writing happen under one lock, and that is not
@@ -320,19 +407,16 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	if err := os.MkdirAll(Dir(), 0o700); err != nil {
 		return nil, err
 	}
-	release, err := filelock.Acquire(Dir()+".lock", 5*time.Second, 5*time.Millisecond, 3*time.Second)
+	release, err := lockQueue()
 	if err != nil {
-		if verr := filelock.Unwritable(err); verr != nil {
-			return nil, verr
-		}
-		return nil, fmt.Errorf("the request queue is busy: %w", err)
+		return nil, err
 	}
 	defer release()
 
 	// Looked for again, now that nothing else can park: identical calls sent
 	// together all looked before any of them had parked, found nothing, and each
 	// parked its own once it had the lock.
-	if p := join(digest); p != nil {
+	if p := join(slot); p != nil {
 		return p, nil
 	}
 	// Only requests something is still waiting on: an expired one is litter
@@ -371,7 +455,7 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	if err := atomicfile.Write(requestPath(id), body, 0o600); err != nil {
 		return nil, err
 	}
-	return park(req), nil
+	return park(req, slot), nil
 }
 
 // ErrTooBig means the call cannot be described inside one request file.
@@ -432,27 +516,18 @@ func fit(req *Request) ([]byte, error) {
 	return body, nil
 }
 
-// Close removes the request and any answer to it. Always call it: a request
-// left behind is a question the operator can still answer, for a call that
-// stopped waiting long ago.
+// Close stops waiting, and removes the request and any answer to it once no
+// other call waits on them. Always call it: a request left behind is a question
+// the operator can still answer, for a call that stopped waiting long ago.
 func (p *Parked) Close() {
 	if p == nil {
 		return
 	}
-	// The last caller out removes the files; until then another attempt
-	// is still polling for the answer they carry.
 	sharedMu.Lock()
-	p.refs--
-	last := p.refs <= 0
-	if last && shared[sharedKey(p.Request.Digest)] == p {
-		delete(shared, sharedKey(p.Request.Digest))
+	defer sharedMu.Unlock()
+	if slices.Contains(p.question.callers, p) {
+		p.question.leave(p)
 	}
-	sharedMu.Unlock()
-	if !last {
-		return
-	}
-	_ = os.Remove(requestPath(p.Request.ID))
-	_ = os.Remove(decisionPath(p.Request.ID))
 }
 
 // Answer is the outcome of waiting.
@@ -465,44 +540,197 @@ type Answer struct {
 	// not a no from anybody, and the caller reports it as the refusal that
 	// would have happened without consent at all.
 	Answered bool
+	// Spent is an approval that went to another of the identical calls waiting on
+	// the question: nobody turned this one down, and nothing is left to run it on.
+	Spent bool
+	// Unused is an approval given while the last client still waiting was going
+	// away: the person was told the call was released, and nothing ran.
+	Unused bool
+	// Among is how many identical calls were waiting when the approval was taken.
+	Among int
+	// Err is an approval that is there and could not be taken: whether another call
+	// has it cannot be known then, so nothing runs on it.
+	Err error
 }
 
-// Wait blocks until the request is answered, the deadline passes, or ctx
-// ends.
+// turn is what a look at a question finds for one of the calls waiting on it.
+type turn int
+
+const (
+	// unanswered is a question with no answer yet.
+	unanswered turn = iota
+	// passed is an approval that is not this call's to take: a newer one waits,
+	// or this one's client is gone.
+	passed
+	// ours is an approval this call is the one to take.
+	ours
+	// settled is an answer for this call: a denial, or an approval another took.
+	settled
+)
+
+// Wait blocks until the call is answered, the deadline passes, or ctx ends. The call
+// is not waiting once it returns, so it is waited on once.
 func (p *Parked) Wait(ctx context.Context) Answer {
 	if p == nil {
 		return Answer{}
 	}
-	key, err := seal.Key(keyFile, false)
-	keyMissing := errors.Is(err, seal.ErrMissing)
-	if err != nil && !keyMissing {
+	// No key yet means nothing has ever answered on this machine, and the first
+	// `rta agent approve` creates it, so it is looked for again on each look.
+	if _, err := seal.Key(keyFile, false); err != nil && !errors.Is(err, seal.ErrMissing) {
 		return Answer{}
 	}
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
 	for {
-		if keyMissing {
-			// No key yet means nothing has ever answered on this machine;
-			// look again each tick, because the first `rta agent approve`
-			// creates it.
-			if k, kerr := seal.Key(keyFile, false); kerr == nil {
-				key, keyMissing = k, false
-			}
-		}
-		if !keyMissing {
-			if d, ok := readDecision(key, p.Request.ID); ok && d.Digest == p.Request.Digest {
-				return Answer{Allowed: d.Allow, Answered: true, By: d.By}
-			}
+		if a, done := p.collect(ctx); done {
+			return a
 		}
 		select {
 		case <-ctx.Done():
-			return Answer{}
+			return p.giveUp(ctx)
 		case <-ticker.C:
 			if time.Now().After(p.Request.Deadline) {
-				return Answer{}
+				return p.giveUp(ctx)
 			}
 		}
 	}
+}
+
+// collect is p's answer, if there is one for it by now.
+//
+// An approval is taken under the queue's lock or not at all (take). A lock that
+// cannot be had now may be there at the next look, so the call goes on waiting with
+// its approval in front of it. Only the call that has something to take asks for
+// the lock: it is a file, and every waiting call looks five times a second.
+func (p *Parked) collect(ctx context.Context) (Answer, bool) {
+	sharedMu.Lock()
+	a, found := p.look(ctx)
+	sharedMu.Unlock()
+	if found != ours {
+		return a, found == settled
+	}
+	release, err := lockQueue()
+	if err != nil {
+		return Answer{}, false
+	}
+	defer release()
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	if a, found = p.look(ctx); found != ours {
+		return a, found == settled
+	}
+	return p.take(a.By), true
+}
+
+// look reads what there is for p, with sharedMu held. The answer names who gave it
+// whichever call it is for.
+func (p *Parked) look(ctx context.Context) (Answer, turn) {
+	q := p.question
+	if q.spent {
+		return Answer{Answered: true, Spent: true, By: q.by, Among: q.among}, settled
+	}
+	d, ok := p.decision()
+	switch {
+	case !ok:
+		return Answer{}, unanswered
+	case !d.Allow:
+		return Answer{Answered: true, By: d.By}, settled
+	case ctx.Err() != nil || !q.newest(p):
+		return Answer{Answered: true, By: d.By}, passed
+	}
+	return Answer{Answered: true, By: d.By}, ours
+}
+
+// decision is the verified answer to the question p waits on.
+func (p *Parked) decision() (decision, bool) {
+	if p.key == nil {
+		key, err := seal.Key(keyFile, false)
+		if err != nil {
+			return decision{}, false
+		}
+		p.key = key
+	}
+	d, ok := readDecision(p.key, p.Request.ID)
+	return d, ok && d.Digest == p.Request.Digest
+}
+
+// take spends the approval on p, with sharedMu and the queue's lock held.
+//
+// **Removing the question is what takes it, and the lock is what makes that exact.**
+// The removal alone reads like a claim, since a file can only be removed once, and it
+// is not one: on macOS two unlinks of one file at the same moment can both report
+// success, and two servers of one data directory would each have run the call. Behind
+// the lock the removals come one after the other, and the second finds nothing there.
+//
+// The question goes first and its answer after it: an answer whose question is gone
+// is swept by the next look at the queue (Scan), so a process that dies between the
+// two leaves nothing that releases anything.
+func (p *Parked) take(by string) Answer {
+	q := p.question
+	err := os.Remove(requestPath(q.request.ID))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Answer{Answered: true, By: by, Err: err}
+	}
+	q.spent, q.by, q.among = true, by, len(q.callers)
+	q.unshare()
+	if err != nil {
+		return Answer{Answered: true, Spent: true, By: by, Among: q.among}
+	}
+	_ = os.Remove(decisionPath(q.request.ID))
+	return Answer{Allowed: true, Answered: true, By: by, Among: q.among}
+}
+
+// giveUp ends p's wait, its client gone or its time up, with a last look.
+//
+// The newest call looks under the queue's lock, and it is the only one that has to:
+// it is the last one an answer can still be for. Looking and leaving without the
+// lock, an answer written between the two was one the person had been told
+// released a call, for a question that was gone. Under it, either this finds the
+// answer or whoever gives it finds no question.
+func (p *Parked) giveUp(ctx context.Context) Answer {
+	sharedMu.Lock()
+	if !p.question.newest(p) {
+		defer sharedMu.Unlock()
+		return p.lastLook(ctx, nil)
+	}
+	sharedMu.Unlock()
+	release, err := lockQueue()
+	if err == nil {
+		defer release()
+	}
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	return p.lastLook(ctx, err)
+}
+
+// lastLook is what p is told when it stops waiting. unlocked is why the queue's
+// lock could not be had, without which an approval is not taken.
+func (p *Parked) lastLook(ctx context.Context, unlocked error) Answer {
+	q := p.question
+	a, found := p.look(ctx)
+	switch found {
+	case settled:
+		return a
+	case ours:
+		if unlocked != nil {
+			a.Err = unlocked
+			return a
+		}
+		return p.take(a.By)
+	}
+	among := len(q.callers)
+	q.leave(p)
+	switch {
+	case found == unanswered:
+		return Answer{}
+	case ctx.Err() == nil:
+		// Its time ran out with the approval there for a newer call, which has the
+		// same deadline and takes it: somebody answered, and not this one.
+		return Answer{Answered: true, Spent: true, By: a.By, Among: among}
+	case len(q.callers) == 0:
+		return Answer{Answered: true, Unused: true, By: a.By}
+	}
+	return Answer{}
 }
 
 // readDecision returns a verified decision, or ok=false.
@@ -745,6 +973,14 @@ func DecideBound(id, digest string, allow bool, by string) error {
 }
 
 func decide(id, digest string, allow bool, by string) error {
+	// Under the queue's lock from the read to the write, so that this and the
+	// last call that waits cannot cross (Parked.giveUp), and two answers given at
+	// once cannot both be the first.
+	release, err := lockQueue()
+	if err != nil {
+		return err
+	}
+	defer release()
 	// Read directly rather than through Find, and check honesty here.
 	//
 	// Find filters already, so routing through it would be shorter and would
