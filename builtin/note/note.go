@@ -459,11 +459,14 @@ func runList(_ context.Context, req plugin.Request) (view.View, error) {
 	tags := req.StringSlice("tag")
 	parent := req.Int("parent")
 
+	// When a note was written is what a narrow list gives up: the number is what the
+	// next command is given, the due date is what the list is scanned for, and this
+	// decides nothing about it.
 	cols := []view.Column{
 		{Name: "ID", Kind: view.KindNumber, Role: view.RoleID},
 		{Name: "Status", Kind: view.KindStatus},
 		{Name: "Due", Kind: view.KindStatus},
-		{Name: "Created", Kind: view.KindTimestamp},
+		{Name: "Created", Kind: view.KindTimestamp, Priority: 1},
 		{Name: "Note", Role: view.RoleTitle},
 	}
 	if detail {

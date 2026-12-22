@@ -2,6 +2,7 @@ package note
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,5 +48,29 @@ func TestEveryNoteListIsHeadedByTheNoteAndFollowedByItsNumber(t *testing.T) {
 		if strings.Contains(out, "id 1") || strings.Contains(out, "id 2") || strings.Contains(out, "id 3") {
 			t.Errorf("%s: a block is still headed by its number:\n%s", name, out)
 		}
+	}
+}
+
+// When a note was written is what a narrow list can do without: its number is
+// what `rta note show 1` is given, and when it is due is what a list of notes is
+// scanned for.
+func TestANarrowListGivesUpWhenANoteWasWrittenFirst(t *testing.T) {
+	setup(t)
+	text(t, runAdd, map[string]any{"title": "call the dentist about the appointment", "due": "today"}, false)
+	text(t, runAdd, map[string]any{"title": "buy oat milk and coffee beans for the week"}, false)
+
+	list := table(t, runList, nil)
+	out := narrow(t, list, 66)
+	head, _, _ := strings.Cut(out, "\n")
+	if want := "ID STATUS DUE NOTE"; strings.Join(strings.Fields(head), " ") != want {
+		t.Errorf("the list is headed %q, want %q:\n%s", head, want, out)
+	}
+	// Read off the list, which says "today" of the first note only until midnight.
+	at := slices.IndexFunc(list.Columns, func(c view.Column) bool { return c.Name == "Due" })
+	if due := list.Rows[0][at]; due == "" || !strings.Contains(out, due) {
+		t.Errorf("the day it is due was cut, want %q whole:\n%s", due, out)
+	}
+	if !strings.Contains(out, "1 column hidden to fit: Created") {
+		t.Errorf("the list does not say what it left out:\n%s", out)
 	}
 }
