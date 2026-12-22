@@ -29,6 +29,9 @@ type phrase struct {
 	// alone says it reads without the name of its tile: "memory pressure" does, and
 	// "2 failed" and "the daemon did not answer" do not say of what.
 	alone bool
+	// first is the first of the rows it is of, numbered as fact.at numbers them and
+	// from 1, and 0 for one that is of no row.
+	first int
 	// count is how many it stands for: 1, and more for the rest of what a tile has to
 	// say, past its share, which rest marks. That is counted on the strip and never on it.
 	count int
@@ -97,7 +100,7 @@ func (f fact) verdict() string {
 // tablePhrase is a table in a few words, given what its rows say, the worst first:
 // one row by its name, and several by how many say each word.
 func tablePhrase(facts []fact) phrase {
-	p, total := phrase{grade: facts[0].grade, count: 1}, 0
+	p, total := phrase{grade: facts[0].grade, first: facts[0].at[0] + 1, count: 1}, 0
 	var counted []string
 	for _, f := range facts {
 		if f.grade < gradeWarn {
@@ -130,7 +133,7 @@ func (r *reading) forStrip(queue bool) []phrase {
 	}
 	rest := all[tileShare:]
 	return append(slices.Clone(all[:tileShare]),
-		phrase{grade: rest[0].grade, says: fmt.Sprintf("and %d more", len(rest)), count: len(rest), rest: true})
+		phrase{grade: rest[0].grade, says: fmt.Sprintf("and %d more", len(rest)), first: rest[0].first, count: len(rest), rest: true})
 }
 
 // stripMarks are the signs the strip draws of its own, and the ones that pass for

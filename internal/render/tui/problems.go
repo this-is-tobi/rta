@@ -12,7 +12,8 @@ import (
 
 // The ways to what the strip says (strip.go) without a mouse: `!`, which steps through
 // the tiles that have something on it, and an entry of the command list for each thing.
-// Both do what a click does and no more: they select a tile.
+// Both do what a click does and no more: they select a tile, and the page it opens is
+// on what the strip said (sought.go).
 
 // problemTiles are the tiles that have something on the strip, once each and in its
 // order, so first the one of the calls that wait while some do.
@@ -61,9 +62,11 @@ func (m Model) toNextProblem() Model {
 	switch next := m.nextProblem(); {
 	case next > 0 && next != m.selected:
 		m.bringTo(next)
+		m.seek(next, 0)
 	case len(m.waiting) > 0 && m.callsTile() == 0:
 		m.bringToCalls()
 	case next > 0:
+		m.seek(next, 0)
 		m.guide("nothing else needs attention — enter opens this tile")
 	default:
 		m.refuse(cmp.Or(m.quietWords(), nothingWrong))
@@ -102,21 +105,23 @@ func (m Model) attentionCommands() []command {
 		label := it.source + ": " + it.cut(stripForms[len(stripForms)-1].words)
 		out = append(out, command{
 			kind: commandOpen, label: label, detail: detail, source: sourceTile, place: placeAttention,
-			open: func(m Model) (tea.Model, tea.Cmd) { return m.toTile(key), nil },
+			open: func(m Model) (tea.Model, tea.Cmd) { return m.toTile(key, it.nth), nil },
 			item: searchItem{ID: label, Summary: whole + " " + name, Keywords: []string{"attention", "problem"}, Title: t.cap.Title},
 		})
 	}
 	return out
 }
 
-// toTile goes to the tile of that key (rawKey), which is not held by its place: the
-// list the entry is of stays as it was opened, and the tiles do not.
-func (m Model) toTile(key string) Model {
+// toTile goes to the tile of that key (rawKey) for the nth thing it says. The tile is
+// not held by its place: the list the entry is of stays as it was opened, and the tiles
+// do not.
+func (m Model) toTile(key string, nth int) Model {
 	i := slices.IndexFunc(m.tiles, func(t tile) bool { return !t.search && rawKey(t) == key })
 	if i < 0 {
 		m.refuse("that tile is no longer on the dashboard — nothing was selected")
 		return m
 	}
 	m.bringTo(i)
+	m.seek(i, nth)
 	return m
 }
