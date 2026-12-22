@@ -2,6 +2,7 @@ package hook
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -388,6 +389,78 @@ func TestASubjectIsTheFirstLineThatSaysAnything(t *testing.T) {
 	} {
 		if got := shapeText(script, 300, true); got != want {
 			t.Errorf("%q is kept as %q, want %q", script, got, want)
+		}
+	}
+}
+
+// Of a script the line kept is the first that does something: what only sets the
+// stage for it, a directory gone to, an option of the shell, a variable, a comment,
+// says nothing of what ran. It is passed over only where that is sure, and the count
+// says how many lines stood before the one kept.
+func TestASubjectIsTheFirstLineThatDoesSomething(t *testing.T) {
+	for script, want := range map[string]string{
+		"set -e\ngo test ./...":                                     "go test ./... (+1 line before)",
+		"cd /w/app\ngo vet ./...\ngo test ./...":                    "go vet ./... (+1 line before, 1 after)",
+		"#!/bin/sh\n# Build it.\nset -euo pipefail\n\nmake\nls\nls": "make (+4 lines before, 2 after)",
+		"\n\nS=/tmp/x\ncd $S && set -x;\nmake":                      "make (+2 lines before)",
+		"cd /w && \\\n  go test ./...":                              "go test ./... (+1 line before)",
+		"cd /w &&\r\ngo test ./...\r\n":                             "go test ./... (+1 line before)",
+		"export GOFLAGS=-count=1 X=\"a b\"\ngo test ./...":          "go test ./... (+1 line before)",
+		"# PATH=/x is set by make\nmake":                            "make (+1 line before)",
+		"PATH=/w/bin:$PATH\nexport GIT_SSH=/w/x\ngit push":          "git push (+2 lines before)",
+		"cd /w # the project\nmake":                                 "make (+1 line before)",
+
+		// Nothing in it does more, so it is known by its first line.
+		"cd /w\nS=/tmp/x\n# done": "cd /w (+2 more lines)",
+		"# only a note":           "# only a note",
+
+		// Each does more than set the stage, or may, or the next line is not a
+		// command: a quote left open, a here-document, a line that goes on.
+		"cd /w && make\nls":      "cd /w && make (+1 more line)",
+		"X=$(cat .env)\nls":      "X=$(cat .env) (+1 more line)",
+		"X='a\nrm -rf b'\nls":    "X='a (+2 more lines)",
+		"X=\"a\nrm -rf b\"\nls":  "X=\"a (+2 more lines)",
+		"cd /w <<A\nrm -rf b\nA": "cd /w <<A (+2 more lines)",
+		"cd /w \\\n  x":          "cd /w \\ (+1 more line)",
+		"cd /w ||\nexit 1":       "cd /w || (+1 more line)",
+		"cd /w && # \\\nmake":    "make (+1 line before)",
+		"cd `cat x`\nls":         "cd `cat x` (+1 more line)",
+	} {
+		if got := shapeText(script, 300, true); got != want {
+			t.Errorf("%q is kept as %q, want %q", script, got, want)
+		}
+	}
+	if got := shapeText("set -e\nfix the test", 80, false); got != "set -e" {
+		t.Errorf("a prompt's title is %q, want its first line whatever it says", got)
+	}
+}
+
+// Finding the line that does something reads no more of a script than the start
+// of one: the hook runs on every call, and Copilot CLI waits for it.
+func TestTheLineThatDoesSomethingIsLookedForInAScriptsStart(t *testing.T) {
+	far := strings.Repeat("A=1\n", setupLines) + "make"
+	if got, want := shapeText(far, 300, true), fmt.Sprintf("A=1 (+%d more lines)", setupLines); got != want {
+		t.Errorf("kept %q, want %q: nothing past the lines looked at", got, want)
+	}
+	if got := shapeText(far[len("A=1\n"):], 300, true); !strings.HasPrefix(got, "make (") {
+		t.Errorf("kept %q, want the last line looked at", got)
+	}
+	long := "A=" + strings.Repeat("a", setupLength)
+	if got := shapeText(long+"\nmake", 300, true); !strings.HasPrefix(got, "A=aaa") {
+		t.Errorf("kept %q, want a line too long to look through", got[:min(len(got), 40)])
+	}
+}
+
+// What the count says is no part of the line for whoever reads it again, whichever
+// way it is worded.
+func TestTheCountOfLinesIsReadBack(t *testing.T) {
+	for _, script := range []string{"make", "make\nls", "make\nls\nls", "cd /w\nmake", "cd /w\ncd /x\nmake", "cd /w\nmake\nls", "cd /w\n#\nmake\nls\nls"} {
+		subject := shapeText(script, 300, true)
+		if kept, count := cutCount(subject); kept != "make" || kept+count != subject {
+			t.Errorf("%q read back as %q and %q", subject, kept, count)
+		}
+		if KeptInPart(subject) != strings.Contains(script, "\n") || Program(subject) != "make" || Doing(subject) != subject {
+			t.Errorf("%q: in part %v, program %q, doing %q", subject, KeptInPart(subject), Program(subject), Doing(subject))
 		}
 	}
 }

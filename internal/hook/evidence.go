@@ -85,20 +85,20 @@ func pieceOf(subject string, at span) string {
 	return piece
 }
 
-// linesAfter is the count a subject ends in, of the lines that followed the one
-// it keeps (shapeText).
-var linesAfter = onFirstUse(` ?\(\+[0-9]+ more lines?\)$`)
+// linesAround is the count a subject ends in, of the lines around the one it
+// keeps (linesCount).
+var linesAround = onFirstUse(` ?\(\+[0-9]+ (?:more lines?|lines? before(?:, [0-9]+ after)?)\)$`)
 
 // cutCount is a subject without that count, and the count.
 func cutCount(subject string) (kept, count string) {
-	if at := linesAfter().FindStringIndex(subject); at != nil {
+	if at := linesAround().FindStringIndex(subject); at != nil {
 		return subject[:at[0]], subject[at[0]:]
 	}
 	return subject, ""
 }
 
-// KeptInPart is whether the record holds only the start of a call's subject: its
-// first line of several, or as much of it as the record keeps.
+// KeptInPart is whether the record holds only a part of a call's subject: one line
+// of several, or as much of it as the record keeps.
 func KeptInPart(subject string) bool {
 	kept, count := cutCount(subject)
 	return count != "" || strings.HasSuffix(kept, "…")

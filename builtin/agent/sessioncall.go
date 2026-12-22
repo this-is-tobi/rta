@@ -6,7 +6,7 @@ package agent
 // what in it touched a secret and what a rule said of it.
 //
 // **Nothing here is read from the CLI's own history.** The record keeps a
-// command's first line, masked and cut, and this page has no more of it than
+// command's one line, masked and cut, and this page has no more of it than
 // that. It says where the CLI wrote the rest.
 
 import (
@@ -141,7 +141,7 @@ func sessionCallCapability() plugin.Capability {
 			"the session had already done the other two; what each of rta's rules said before it ran, word for " +
 			"word; and, for a call to rta, how rta's sealed record says it was decided. A call is named by its " +
 			"session and its number in it, as the Call column of `agent.session.show` counts them. The record " +
-			"keeps the first line of a command, masked and cut, so the page says where the CLI's own history of " +
+			"keeps one line of a command, masked and cut, so the page says where the CLI's own history of " +
 			"the session is, which has the rest. What the CLI reported is not a sealed record: anything running " +
 			"as you can write to it.",
 		Safety:     plugin.Read,

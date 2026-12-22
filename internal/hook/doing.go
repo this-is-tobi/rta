@@ -61,6 +61,9 @@ const (
 	plainPart = `[\p{L}\p{M}0-9_./~:=,@%+-]|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\}`
 	plainWord = `(?:` + plainPart + `|'(?:` + plainPart + `|[ \t])*'|"(?:` + plainPart + `|[ \t])*")+`
 	setting   = `([A-Za-z_]\w*)=(?:` + plainWord + `)?`
+	// goes is a command that says where the ones after it run, or how the shell
+	// reads them.
+	goes = `(?:cd|pushd)(?:[ \t]+` + plainWord + `)*|set(?:[ \t]+(?:[-+][euxo]+|pipefail))+`
 )
 
 var (
@@ -68,7 +71,7 @@ var (
 	// operator that ends it, its assignments apart. `export` is not one, and of
 	// `set` only the options that stop a script or print it: a variable a program
 	// is started with can name another it runs.
-	stage = onFirstUse(`^(?:(?:cd|pushd)(?:[ \t]+` + plainWord + `)*|set(?:[ \t]+(?:[-+][euxo]+|pipefail))+|(` +
+	stage = onFirstUse(`^(?:` + goes + `|(` +
 		setting + `(?:[ \t]+` + setting + `)*))[ \t]*(?:;|&&)[ \t]*`)
 	settings = onFirstUse(setting)
 	variable = onFirstUse(`\$\{?([A-Za-z_]\w*)`)
