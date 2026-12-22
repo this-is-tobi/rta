@@ -402,6 +402,11 @@ func (m Model) wrappable() bool {
 // a list it drew nothing of.
 func (m Model) cursorMark(marks []cli.Mark) (cli.Mark, bool) {
 	cur, _ := m.cursorIn(m.result.raw)
+	return rowMark(marks, cur)
+}
+
+// rowMark is cursorMark for the row at cur.
+func rowMark(marks []cli.Mark, cur rowCursor) (cli.Mark, bool) {
 	for _, mark := range marks {
 		if mark.Section == cur.section && mark.Row == cur.row {
 			return mark, true

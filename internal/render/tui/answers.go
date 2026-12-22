@@ -165,8 +165,14 @@ func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		nm, cmd := m.runSeeded(armed.act, armed.base)
 		return nm, cmd, true
 	}
+	return m.disarm(), nil, true
+}
+
+// disarm lets go of the armed answer and says that nothing was answered.
+func (m Model) disarm() Model {
+	m.armed = nil
 	m.refuse("nothing approved — the call is still waiting")
-	return m, nil, true
+	return m
 }
 
 // armedItems is the footer while an answer waits for its key. The line is the

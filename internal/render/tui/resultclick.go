@@ -1,0 +1,128 @@
+package tui
+
+import (
+	"slices"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/this-is-tobi/rta/internal/render/cli"
+)
+
+// A click on a result page: it gives the side it lands on the keys, puts the
+// cursor on what is under the pointer, and opens the row the cursor was on
+// already.
+//
+// **A click points and only a key acts.** A row's enter can be a write that asks
+// nothing first, and a list is drawn anew under the pointer by a live tick, a
+// refresh or a sort: a click aimed at one row lands on another. So a click on
+// the cursor's row is space and never the enter its plugin declared, and what a
+// wrong one costs is a look at the wrong row.
+//
+// Nor does it move what it was aimed at. A click that selects leaves the pane
+// scrolled where it is, and one in the record leaves the record there, because
+// two clicks on one line are one gesture: the first put the list a line higher
+// to keep the row off the pane's last line, as a key does, and the second opened
+// the row after it.
+
+// resultClick answers a click on a result. It leaves the bar's message behind,
+// as a key does, and is spent on an armed answer as every key that is not its
+// own is (armedKeys).
+func (m Model) resultClick(msg tea.MouseClickMsg) Model {
+	if msg.Button != tea.MouseLeft {
+		return m
+	}
+	// The pane's lines as they are drawn, under the panel's top border and above
+	// its bottom one, with the message that lengthened the bar still on it.
+	line, room := msg.Y-m.banner-1, m.height-lipgloss.Height(m.footerFor(modeResult))-2
+	m.flash = ""
+	if m.armed != nil {
+		return m.disarm()
+	}
+	if line < -1 || line > room {
+		return m
+	}
+	shape, listW, recordW := m.inspectLayout()
+	if shape == inspectSheet || shape == inspectSplit && msg.X >= listW {
+		return m.clickRecord(line, recordW, room)
+	}
+	m.inspect.focus = false
+	if row, ok := m.rowAt(line, room); ok {
+		return m.clickRow(row)
+	}
+	return m
+}
+
+// clickRow puts the cursor on row, or opens the record of the row it is on. A
+// record that is open stays: closing it is for a key, or the third click of a
+// quick hand would close what the second opened.
+func (m Model) clickRow(row int) Model {
+	if row == min(m.row, m.lastWalkedRow(m.result.raw)) {
+		return m.openRecord()
+	}
+	top := m.viewport.YOffset()
+	m.row = row
+	m.renderResult()
+	m.viewport.SetYOffset(top)
+	return m
+}
+
+// rowAt is the row drawn on a line of the pane, as the cursor counts them, and
+// false for a line that is no row's: a heading, also where it is kept over the
+// pane's top, what is around a list, and a table the cursor does not walk.
+func (m Model) rowAt(line, room int) (int, bool) {
+	if line < 0 || line >= room {
+		return 0, false
+	}
+	at := m.viewport.YOffset() + line
+	if head, covered := m.pinnedAt(m.viewport.YOffset()); line < covered {
+		at = head.at + line
+	}
+	marks := m.result.drawn.marksFor(m.result.raw, m.resultOptions())
+	i := slices.IndexFunc(marks, func(mark cli.Mark) bool {
+		span := spanOf(mark, metaLines)
+		return span.first <= at && at <= span.last
+	})
+	if i < 0 {
+		return 0, false
+	}
+	// By the row the cursor would stand on, asked back for its mark: a heading, a
+	// table in a page of its own and the second of two that share a key have marks
+	// too, and the row they name is another one or none.
+	tables := walkedTables(m.result.raw)
+	row := flatIndex(tables, marks[i].Section, marks[i].Row)
+	cur, ok := cursorAt(tables, row)
+	first, _ := rowMark(marks, cur)
+	return row, ok && first == marks[i]
+}
+
+// clickRecord gives the record the keys, and puts the field cursor on the field
+// drawn on a line of its pane, w cells wide with room lines in it. On a line
+// that is no field's the cursor stays on the field it was on, or starts on the
+// nearest one shown to where tab would put it, so that the record stays where it
+// was scrolled to.
+func (m Model) clickRecord(line, w, room int) Model {
+	if !m.inspect.focus {
+		m = m.takeKeys()
+	}
+	p := m.recordIn(max(w-4, 1), max(room, 1))
+	i := p.fieldAt(m.inspect.top, line)
+	if i < 0 {
+		i = p.standOn(m.inspect.top, p.at)
+	}
+	if i >= 0 {
+		m.inspect.field = fieldOf(p.table, p.fields[i].Column)
+	}
+	return m
+}
+
+// fieldAt is the field drawn on a line of the pane while the record is shown
+// from line top, or -1 for a line that is none's.
+func (p recordPane) fieldAt(top, line int) int {
+	if line -= len(p.head); line < 0 || line >= p.shown(top) {
+		return -1
+	}
+	return slices.IndexFunc(p.fields, func(f cli.FieldSpan) bool {
+		return f.Line <= top+line && top+line < f.Line+f.Lines
+	})
+}

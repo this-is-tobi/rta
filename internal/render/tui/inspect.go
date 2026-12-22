@@ -149,6 +149,16 @@ func (m Model) inspecting() bool {
 // recordKeyed reports whether the record is on screen and has the keys.
 func (m Model) recordKeyed() bool { return m.inspecting() && m.inspect.focus }
 
+// openRecord shows the record of the cursor's row: beside the list, which keeps
+// the keys, or over it with the keys in it where there is no room beside.
+func (m Model) openRecord() Model {
+	if m.width < splitFrom {
+		return m.takeKeys()
+	}
+	m.inspect.open = true
+	return m
+}
+
 // takeKeys gives the record the keys, opened if it was not. The field cursor
 // starts over on the first field the list left out, which is what a person
 // steps into the record for.
@@ -183,11 +193,7 @@ func (m Model) inspectKeys(pressed string) (Model, bool) {
 			m.inspect.open, m.inspect.focus = false, false
 			return m, true
 		}
-		if m.width < splitFrom {
-			return m.takeKeys(), true
-		}
-		m.inspect.open = true
-		return m, true
+		return m.openRecord(), true
 	}
 	if shape == inspectSplit && (pressed == "tab" || pressed == "shift+tab") {
 		if !m.inspect.focus {

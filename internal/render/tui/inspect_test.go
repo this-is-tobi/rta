@@ -1029,7 +1029,7 @@ func TestAStormOfKeysOverTheRecord(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 1500 {
 		var msg tea.Msg
-		switch n := rng.IntN(len(keys) + 8); {
+		switch n := rng.IntN(len(keys) + 11); {
 		case n < len(keys):
 			msg = pressFor(keys[n])
 		case n < len(keys)+3:
@@ -1037,6 +1037,8 @@ func TestAStormOfKeysOverTheRecord(t *testing.T) {
 			msg = tea.WindowSizeMsg{Width: size[0], Height: size[1]}
 		case n < len(keys)+5:
 			msg = tea.MouseWheelMsg{X: rng.IntN(max(m.width, 1)), Y: 4, Button: []tea.MouseButton{tea.MouseWheelUp, tea.MouseWheelDown}[rng.IntN(2)]}
+		case n < len(keys)+8:
+			msg = tea.MouseClickMsg{X: rng.IntN(max(m.width, 1)), Y: rng.IntN(max(m.height, 1)), Button: tea.MouseLeft}
 		default:
 			msg = resultMsg{cap: m.current, view: relayDeploys(rng.IntN(31)), live: true}
 		}
