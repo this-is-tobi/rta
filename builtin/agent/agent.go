@@ -1446,6 +1446,9 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		t.Add(row...)
 	}
 	t.Total = len(t.Rows)
+	if said := identicalNote(reqs); said != "" {
+		t.Warnings = append(t.Warnings, view.Error{Code: "agent.pending.identical", Advisory: true, Message: said})
+	}
 	// A sentence on a screen, not an empty bordered table: the queue is the
 	// screen `w to answer` lands on. The table under it all the same,
 	// for everything that parses it — see view.Table.Empty.
@@ -1453,6 +1456,30 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		t.Empty = nothingWaiting(sf)
 	}
 	return t
+}
+
+// identicalNote says which rows of a queue stand for several identical calls, and
+// what an answer to one of those does.
+//
+// One sentence for the whole queue and no column: on a terminal too narrow for
+// every column the table drops some, and one that appeared once an agent sent a
+// call twice would take the place of what a call would do. A queue holds eight
+// questions at most (consent.MaxParked), so the sentence is bounded as well.
+func identicalNote(reqs []consent.Request) string {
+	var said []string
+	for _, r := range reqs {
+		if n := r.Identical(); n != "" {
+			said = append(said, r.ID+" is "+n)
+		}
+	}
+	switch len(said) {
+	case 0:
+		return ""
+	case 1:
+		return said[0] + " identical calls: approving runs one of them, denying refuses them all"
+	}
+	return "some rows are several identical calls — " + strings.Join(said, ", ") +
+		": approving runs one of a row's, denying refuses them all"
 }
 
 // recordsCell is a row's records, each as textclean.Record shows one, or a
@@ -1563,6 +1590,9 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, extra ...view.
 	pairs := []view.Pair{{Key: "capability", Value: r.Cap}}
 	if reveals {
 		pairs = append(pairs, view.Pair{Key: "reveals", Value: revealsLine})
+	}
+	if n := r.Identical(); n != "" {
+		pairs = append(pairs, view.Pair{Key: "identical calls", Value: n + " wait — approving runs one of them, denying refuses them all"})
 	}
 	pairs = append(pairs, view.Pair{Key: "safety", Value: r.Safety})
 	if shown := textclean.CallRecords(r.Scopes); shown != "" {
@@ -1706,7 +1736,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// (confirmApprove). After the refusals that need no answer from anybody, so a
 	// yes is never followed by a no the ceiling already knew.
 	if !req.DryRun && !req.Yes && atTerminal(req) {
-		if !confirmApprove(r, approveQuestion(r, roleName, ttl), revealsValue(catalog, r.Cap)) {
+		if !confirmApprove(r, roleName, ttl, revealsValue(catalog, r.Cap)) {
 			return declined(req.Surface(), r), nil
 		}
 	}

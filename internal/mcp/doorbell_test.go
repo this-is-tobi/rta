@@ -40,7 +40,7 @@ func TestTheDoorbellRingsOnceForIdenticalCalls(t *testing.T) {
 	out := recordingNotifier(t)
 	s := connect(t, Options{Consent: true, ConsentNotify: true, ConsentWait: 20 * time.Second})
 	answered := identicalCalls(t, s, 4)
-	decideOn(t, theOneQuestion(t), false)
+	decideOn(t, theOneQuestion(t, 4), false)
 	answered()
 	raw, err := os.ReadFile(out)
 	if err != nil && !os.IsNotExist(err) {

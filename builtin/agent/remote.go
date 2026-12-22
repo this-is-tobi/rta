@@ -177,7 +177,7 @@ func remoteAnswer(ctx context.Context, req plugin.Request, catalog func() []plug
 	// terminal and with --yes it is answered as it always was, for the reason
 	// runApprove gives.
 	if allow && !req.Yes && atTerminal(req) {
-		if !confirmApprove(r, approveQuestion(r, "", ""), revealsValue(catalog, r.Cap)) {
+		if !confirmApprove(r, "", "", revealsValue(catalog, r.Cap)) {
 			return declinedOn(req.Surface(), r, server), nil
 		}
 	}

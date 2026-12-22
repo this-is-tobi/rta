@@ -58,6 +58,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -138,6 +139,29 @@ type Request struct {
 	Why      string    `json:"why,omitempty"`
 	AskedAt  time.Time `json:"asked_at"`
 	Deadline time.Time `json:"deadline"`
+	// Calls is how many identical calls wait on this question, left out while it is
+	// the one that asked it. Read it through Identical.
+	Calls int `json:"calls,omitempty"`
+}
+
+// mostCalls is the largest number of identical calls that is said as itself.
+const mostCalls = 99
+
+// Identical is how many identical calls wait on the question, as a person is told
+// it, and nothing when there is one. An answer is to all of them and an approval
+// runs one, so it is said wherever the question is.
+//
+// Short whatever the number, because the number is the agent's: it goes up by one
+// each time the call is sent, and it is said beside the call on lines that have to
+// keep their room for what the call would do.
+func (r Request) Identical() string {
+	switch {
+	case r.Calls < 2:
+		return ""
+	case r.Calls > mostCalls:
+		return strconv.Itoa(mostCalls) + "+"
+	}
+	return strconv.Itoa(r.Calls)
 }
 
 // Call is what the asking side knows about the call it wants to make.
@@ -182,6 +206,10 @@ func (r Request) Call() Call {
 
 // Honest reports whether this request's display and its digest describe the
 // same call.
+//
+// Calls is no part of the call, which stays the same one however many times it was
+// sent, and is not checked either: a rewritten count misleads about how many wait
+// and not about what runs, which is one of them.
 //
 // Why and Preview are not in the digest and so are not checked here, which is
 // deliberate and is the reason this is a recomputation rather than a seal:
@@ -293,6 +321,10 @@ type question struct {
 	// again reads the last one, and a client that is gone without having said so is
 	// told from one that is there by nothing else.
 	callers []*Parked
+	// said is how many callers the question on disk says there are, and counted is
+	// when it was last to be written over to say so.
+	said    int
+	counted time.Time
 	// spent is set once an approval was taken, with who gave it and how many
 	// calls waited then, for the ones that did not get it.
 	spent bool
@@ -322,7 +354,7 @@ func join(slot string) *Parked {
 func park(req Request, slot string) *Parked {
 	sharedMu.Lock()
 	defer sharedMu.Unlock()
-	q := &question{request: req, slot: slot}
+	q := &question{request: req, slot: slot, said: 1}
 	shared[q.slot] = q
 	return q.wait(false)
 }
@@ -592,7 +624,48 @@ func (p *Parked) Wait(ctx context.Context) Answer {
 			if time.Now().After(p.Request.Deadline) {
 				return p.giveUp(ctx)
 			}
+			p.count()
 		}
+	}
+}
+
+// count brings the question on disk up to how many calls wait on it.
+//
+// Whichever call looks does it, and not the newest alone: while an agent sends the
+// call again faster than a call looks, none is still the newest at its own look, and
+// the number was not said for as long as that went on. What keeps every one of them
+// from writing is a pace, since how often the number changes is the agent's to choose:
+// half the time between two looks, so that one that comes a moment early is not
+// skipped. The writes stop at mostCalls and one more, past which nothing that is said
+// changes.
+//
+// Written from what this process holds, and only over a question that still reads as
+// the one it parked: one that something else rewrote is reported by every look at the
+// queue (Scan), and writing over it would remove what the report is about. A count
+// that cannot be written is tried again at a later look, and costs the person the
+// number and nothing else.
+func (p *Parked) count() {
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	q := p.question
+	n := min(len(q.callers), mostCalls+1)
+	if q.spent || n == q.said || time.Since(q.counted) < pollEvery/2 {
+		return
+	}
+	q.counted = time.Now()
+	if r, ok := load(q.request.ID); !ok || !r.Honest() || r.Digest != q.request.Digest {
+		return
+	}
+	r := q.request
+	if n > 1 {
+		r.Calls = n
+	}
+	body, err := json.MarshalIndent(r, "", "  ")
+	if err != nil || len(body) > maxRequest {
+		return
+	}
+	if err := atomicfile.Write(requestPath(r.ID), body, 0o600); err == nil {
+		q.said = n
 	}
 }
 
@@ -815,7 +888,7 @@ func Scan() (Queue, error) {
 		// an answer nobody gave *this* asking. Ask lists the queue through
 		// this walk, under the queue lock, before minting an id — so
 		// sweeping here is what makes that reuse meet an empty slot instead.
-		if id, ok := strings.CutSuffix(name, ".decision.json"); ok && !requests[id] {
+		if id, ok := strings.CutSuffix(name, ".decision.json"); ok && !requests[id] && orphaned(id) {
 			_ = os.Remove(decisionPath(id))
 			continue
 		}
@@ -876,6 +949,15 @@ func Scan() (Queue, error) {
 	sort.Slice(q.Waiting, func(i, j int) bool { return q.Waiting[i].AskedAt.Before(q.Waiting[j].AskedAt) })
 	sort.Strings(q.Tampered)
 	return q, nil
+}
+
+// orphaned reports whether an answer has no question, asked of the question itself:
+// one that is being written over as the directory is read (Parked.count) can be
+// missing from what the read returns, and an answer swept on that word was the
+// person's, to a call that is waiting for it.
+func orphaned(id string) bool {
+	_, err := os.Lstat(requestPath(id))
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // maxRequest bounds one request file.
