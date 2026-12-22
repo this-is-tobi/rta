@@ -148,6 +148,14 @@ const (
 	// would carry its unit, an input an agent is offered with no Help. Skipped
 	// by capability ID.
 	RuleWording Rule = "wording"
+	// RuleService: a capability that declares a connection takes it from a
+	// plugin.Service — every input with an Endpoint role came out of one's
+	// Fields, and every input that did keeps the name, type, key, role and Local
+	// it was declared with (see checkService). Skipped by capability ID, or by
+	// the plugin's name for every capability it has, since they share one
+	// connection. A Skip that exempts nothing fails, so an exemption goes when
+	// the connection it was written for does.
+	RuleService Rule = "service"
 	// RuleCodes: an error code the plugin's source spells out names a refused
 	// credential in a word the host does not read — `.forbidden`,
 	// `.unauthorized` or `.unauthenticated` — where `.denied` (the account is
@@ -191,7 +199,8 @@ func WithInputs(f func(dir string) map[string]map[string]any) Option {
 	return func(c *config) { c.inputs = f }
 }
 
-// Skip opts one capability out of one rule.
+// Skip opts one capability out of one rule, or the whole plugin, named by its
+// own name, out of a rule that says it takes one (RuleSpelling, RuleService).
 //
 // The reason is required and is printed on every run. An opt-out nobody can
 // read is how a rule quietly stops applying to a plugin — the suite would go
@@ -283,6 +292,7 @@ func checkAll(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[st
 	checkKeywords(t, p, cfg)
 	checkTitles(t, p, cfg)
 	checkReach(t, p, cfg)
+	checkService(t, p, cfg)
 	checkAgentSecrets(t, p, cfg)
 	checkRepeats(t, p, cfg)
 	checkSpelling(t, p, cfg)
@@ -358,12 +368,17 @@ func takes(c plugin.Capability, name string) bool {
 // waivable is every rule a Skip can waive. RuleCodes is not one: what it
 // notes is a literal in the source, which belongs to no capability.
 var waivable = []Rule{RuleDeclaration, RuleViews, RuleDryRun, RuleDryRunOffline, RuleVerbs,
-	RuleRedaction, RuleActions, RuleSpelling, RuleWording}
+	RuleRedaction, RuleActions, RuleSpelling, RuleWording, RuleService}
+
+// byPlugin is the rules a Skip waives by p's own name as well as by a
+// capability's ID: for its summary, and for the one connection its capabilities
+// share.
+var byPlugin = []Rule{RuleSpelling, RuleService}
 
 // checkSkips holds what Skip names to what p declares, as checkGivenInputs
 // holds WithInputs: a Skip of a rule no Skip waives, or of an ID under p's
 // name that is none of p's capabilities, waives nothing — p's own name aside,
-// which RuleSpelling takes for the plugin's summary. Its line was printed on
+// for the rules that take it (byPlugin). Its line was printed on
 // every run all the same, so a waiver a rename left behind kept an exemption
 // on the record for a capability that no longer existed, while the one it
 // had become was held to the rule.
@@ -384,7 +399,7 @@ func checkSkips(t reporter, p plugin.Plugin, cfg config) {
 			case !slices.Contains(waivable, rule):
 				t.Errorf("sdktest: Skip names %q for %s, which is no rule a Skip waives, so it waives nothing",
 					rule, id)
-			case !declared[id] && (id != p.Name || rule != RuleSpelling):
+			case !declared[id] && (id != p.Name || !slices.Contains(byPlugin, rule)):
 				t.Errorf("sdktest: %s: Skip names %q, which is no capability of %s, so it waives nothing",
 					rule, id, p.Name)
 			}

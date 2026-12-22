@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/servicefield"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
@@ -734,6 +735,34 @@ func checkAcross[T any](what string, items []T, exempt map[string]string, t *tes
 		if !set {
 			t.Errorf("%s.%s is zero on every input in the round-trip fixture, so nothing checks whether it crosses the wire",
 				what, f.Name)
+		}
+	}
+}
+
+// An input a plugin.Service declared crosses as one a plugin wrote by hand with
+// the same words does. The mark that tells the two apart is for the plugin's own
+// conformance test, and a host that received it would hold a declaration to
+// something no contract says.
+func TestAnInputAServiceDeclaredCrossesAsAnyOther(t *testing.T) {
+	service := plugin.Service{Namespace: "demo", Product: "Demo", Reach: plugin.EndpointHost,
+		Default: "127.0.0.1", Port: 5432, Switch: plugin.TLSModes, ClientCert: true}
+	for _, f := range service.Fields() {
+		var byHand plugin.Field
+		from, to := reflect.ValueOf(f), reflect.ValueOf(&byHand).Elem()
+		for i := range from.NumField() {
+			if from.Type().Field(i).IsExported() {
+				to.Field(i).Set(from.Field(i))
+			}
+		}
+		if declared, _ := servicefield.Read(byHand); declared {
+			t.Fatalf("%s: the copy carries the mark, so the comparison below says nothing", f.Name)
+		}
+		if got, want := FieldToProto(f), FieldToProto(byHand); !proto.Equal(got, want) {
+			t.Errorf("%s crosses as\n%v\nwant what the same input written by hand does\n%v", f.Name, got, want)
+		}
+		back, _ := FieldFromProto(FieldToProto(f))
+		if declared, _ := servicefield.Read(back); declared {
+			t.Errorf("%s came back from the wire marked as a Service's", f.Name)
 		}
 	}
 }

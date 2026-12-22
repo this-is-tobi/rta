@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/this-is-tobi/rta/internal/servicefield"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -103,9 +104,11 @@ var tlsModes = []string{TLSDisable, TLSPrefer, TLSRequire, TLSVerifyCA, TLSVerif
 // Fields are the Service's settings: the endpoint, then tls, ca-file,
 // tls-server-name, and cert-file and key-file, as Switch and ClientCert say.
 // Append the credential and the inputs that are the product's own. A plugin
-// may add a clause to a returned Help for what its protocol adds, and changes
-// nothing else: the names, the keys and the roles are what the host, a
-// profile and every other plugin read the same way.
+// may reword a returned Help for what its protocol adds. It leaves Name, Type,
+// Config, Local and Endpoint as they are: the methods here read a setting by
+// its name, and the names, the keys and the roles are what the host, a profile
+// and every other plugin read the same way. The conformance suite holds it to
+// that, and a connection to having come from here (sdktest.RuleService).
 //
 // **Every one is Local, keyed by its own name.** Where a call goes and how
 // its server is checked are the operator's to say: a caller that could choose
@@ -175,7 +178,49 @@ func (s Service) Fields() []Field {
 			Field{Name: "key-file", Type: String, Default: "", Config: "key-file", Local: true, Group: "tls",
 				Suggest: SuggestPath("key-file"), Help: "private key for cert-file, PEM, unencrypted"})
 	}
+	for i := range fields {
+		declared := fields[i]
+		fields[i].service = &declared
+	}
 	return fields
+}
+
+func init() {
+	servicefield.Read = func(field any) (bool, string) {
+		f, ok := field.(Field)
+		if !ok || f.service == nil {
+			return false, ""
+		}
+		return true, f.sinceDeclared()
+	}
+}
+
+// sinceDeclared is what a plugin changed, of an input a Service declared, that
+// the Service or the host reads it by, "" for nothing.
+//
+// The Service's methods ask a request for each setting by its name and its type
+// (tlsSettings): renamed, a CA the operator names is read by nobody, and under
+// TLSOnOff no longer turns TLS on. The host reads the key, the role and that it
+// is Local. Everything else is the plugin's to change, and plugins do.
+func (f Field) sinceDeclared() string {
+	was := f.service
+	var changed []string
+	if f.Name != was.Name {
+		changed = append(changed, "Name, which was "+strconv.Quote(was.Name))
+	}
+	if f.Type != was.Type {
+		changed = append(changed, "Type, which was "+string(was.Type))
+	}
+	if f.Config != was.Config {
+		changed = append(changed, "Config, which was "+strconv.Quote(was.Config))
+	}
+	if f.Local != was.Local {
+		changed = append(changed, "Local, which was "+strconv.FormatBool(was.Local))
+	}
+	if f.Endpoint != was.Endpoint {
+		changed = append(changed, "Endpoint, which was "+strconv.Quote(string(was.Endpoint)))
+	}
+	return strings.Join(changed, ", and ")
 }
 
 // problem is what makes s a Service that cannot exist, or "".
