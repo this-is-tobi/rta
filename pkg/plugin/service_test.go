@@ -540,6 +540,35 @@ func TestWhatIsOfferedBehindAnHTTPSProxySaysTheProxyHasToMove(t *testing.T) {
 	}
 }
 
+// Go answers a redirect to an address it cannot parse in words that quote it
+// whole, with the password or the signature it holds and no type to know it by.
+// It is a refused redirect like any other, and what the server gave is not
+// repeated. The same words anywhere else are not Go's.
+func TestARedirectThatDoesNotParseIsNotRepeated(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://ops:s3cret@logs.internal:9x/log?sig=s3cret")
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	req := asked(map[string]any{"url": srv.URL})
+	client, verr := vaultService.HTTPClient(req)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	verr = vaultService.Refusal(req, calling(t, client, srv.URL+"/v1/sys/health"))
+	if codeOf(verr) != "vault.redirect.refused" ||
+		verr.Message != srv.URL+" answered with a redirect to an address that does not parse" ||
+		strings.Contains(verr.Message+verr.Hint, "s3cret") {
+		t.Errorf("%+v, want vault.redirect.refused repeating nothing of the address", verr)
+	}
+	relayed := errors.New("vault says: failed to parse Location header of its storage")
+	for _, err := range []error{relayed, &url.Error{Op: "Get", URL: srv.URL, Err: relayed}} {
+		if verr := vaultService.Refusal(req, err); verr != nil {
+			t.Errorf("%v: %+v, want it left to the plugin", err, verr)
+		}
+	}
+}
+
 // stalled is a network error that timed out.
 type stalled struct{}
 
