@@ -19,8 +19,9 @@ import (
 )
 
 // The command list: ctrl+k, or `:` wherever letters are commands, opens one box
-// over the screen holding every verb the screen answers, the panes, and every
-// capability, and typing narrows it by the words the search bar matches on.
+// over the screen holding every verb the screen answers, the panes, the runs
+// made lately, and every capability, and typing narrows it by the words the
+// search bar matches on.
 //
 // **It teaches the keyboard rather than replacing it.** Every entry that is a
 // key is run by pressing that key (runCommand), through Update, so it reaches
@@ -43,19 +44,22 @@ const (
 	commandKey        commandKind = iota // presses its key on the screen under the list
 	commandOpen                          // calls the method a pane's key calls where the key works
 	commandCapability                    // opens a capability by name, as the catalogue does
+	commandRecent                        // opens a capability's form as a run already made was given it
 )
 
 // commandPlace is where an entry stands on an empty query, and what breaks a
 // tie on a query. In the order of what somebody opens the list to find: what is
 // waiting for an answer, what the thing under the cursor can do, what the
-// screen can do, where else to go, how what is shown is arranged, how to move
-// through a form, how to leave, and then everything else there is.
+// screen can do, what was done lately, where else to go, how what is shown is
+// arranged, how to move through a form, how to leave, and then everything else
+// there is.
 type commandPlace int
 
 const (
 	placeAnswer commandPlace = iota
 	placeSelection
 	placeAct
+	placeRecent
 	placeOpen
 	placeHelp
 	placeArrange
@@ -70,6 +74,7 @@ const (
 	sourceTile      = "tile"
 	sourceScreen    = "screen"
 	sourceDashboard = "dashboard"
+	sourceRecent    = "recent"
 	sourceCatalogue = "catalogue"
 )
 
@@ -90,9 +95,12 @@ type command struct {
 	safety        plugin.Safety
 	place         commandPlace
 	// cap is a catalogue entry's capability, and values what a call typed into
-	// the line states for it (givenValues), set at enter.
-	cap    plugin.Capability
-	values map[string]any
+	// the line states for it (givenValues), set at enter. A run's are the
+	// capability it was of and what it was given, and profile the connection it
+	// went to.
+	cap     plugin.Capability
+	values  map[string]any
+	profile string
 	// open is a pane entry's opener, the method the pane's key calls.
 	open func(Model) (tea.Model, tea.Cmd)
 	item searchItem
@@ -254,8 +262,8 @@ func (m Model) openCommands(query string) Model {
 // and the drift tests read (footerItems), without the keys that only move a
 // cursor, which an entry replayed after the list closes would make mean nothing,
 // unless the key names each way it goes (verb), as a record's next row does; the
-// answer, where a call waits and no key of the screen says so; the panes, off the
-// dashboard; and every capability.
+// answer, where a call waits and no key of the screen says so; the runs made
+// lately; the panes, off the dashboard; and every capability.
 func (m Model) commandEntries() []command {
 	gate := commandGate(m.mode)
 	items := m.footerItems(m.mode)
@@ -271,6 +279,7 @@ func (m Model) commandEntries() []command {
 	}
 	if !gate {
 		out = append(out, m.answerCommands(items)...)
+		out = append(out, m.recentCommands()...)
 		out = append(out, m.dashboardCommands()...)
 		out = append(out, m.catalogueCommands()...)
 	}
@@ -434,14 +443,22 @@ func (m Model) catalogueCommands() []command {
 // first, so `x` then enter is `x`; then the search bar's ranking over the
 // entries' words, ties in the order the list keeps; and a query that finds
 // nothing and is long enough to be a misspelling, what it most likely
-// misspells. A call typed as `id key=value` finds capabilities alone.
+// misspells. A call typed as `id key=value` finds capabilities alone. With no
+// query it is every entry, and of the runs the last few (recentShown): the rest
+// are for somebody who has a word to find one by.
 func (l *commandList) narrow() {
 	l.highlight, l.scroll, l.closest, l.given = 0, 0, false, nil
 	query := strings.TrimSpace(l.query)
 	if query == "" {
-		l.shown = make([]int, len(l.entries))
-		for i := range l.entries {
-			l.shown[i] = i
+		l.shown = make([]int, 0, len(l.entries))
+		runs := 0
+		for i, c := range l.entries {
+			if c.kind == commandRecent {
+				if runs++; runs > recentShown {
+					continue
+				}
+			}
+			l.shown = append(l.shown, i)
 		}
 		return
 	}
@@ -549,10 +566,10 @@ func (l *commandList) settle(rows int) {
 // the screen under it if that screen is still the one the list was opened over.
 func (m Model) runHighlighted() (tea.Model, tea.Cmd) {
 	l := m.commands
-	if len(l.shown) == 0 {
+	c, ok := l.highlighted()
+	if !ok {
 		return m, nil
 	}
-	c := l.entries[l.shown[l.highlight]]
 	if c.kind == commandCapability && len(l.given) > 0 {
 		// Refused with the line kept open on what was typed, as the search box
 		// keeps it: a secret is never taken from a line that shows what is typed.
@@ -580,11 +597,24 @@ func (m Model) runHighlighted() (tea.Model, tea.Cmd) {
 // the trail and the last run's values are also what aim a row's actions at
 // another server, and a capability picked by name must never inherit an aim
 // from the page the list happened to be opened over.
+//
+// A run already made is opened the same way and always on its form (formOf),
+// whatever its capability does when it is picked from the catalogue: the
+// person made it once, and once is not every time they look for it. Its
+// connection is asked about again here, since the one that is on can lapse
+// while the list is open and no key of the screen is told.
 func (m Model) runCommand(c command) (tea.Model, tea.Cmd) {
+	if c.kind == commandRecent {
+		if !m.offersRun(c.cap, c.profile, c.values) {
+			m.refuse("the environment changed under the list — nothing opened")
+			return m, nil
+		}
+		c.values = formOf(c)
+	}
 	switch c.kind {
 	case commandOpen:
 		return c.open(m)
-	case commandCapability:
+	case commandCapability, commandRecent:
 		m.origin = modeDashboard
 		if m.mode == modeBrowse {
 			m.origin = modeBrowse
@@ -634,15 +664,31 @@ func (m Model) commandsSubject() string {
 	return ""
 }
 
+// highlighted is the entry the cursor is on, false in a list that shows none.
+func (l *commandList) highlighted() (command, bool) {
+	if len(l.shown) == 0 {
+		return command{}, false
+	}
+	return l.entries[l.shown[l.highlight]], true
+}
+
 // commandItems are the bar while the list is open: its own keys, and nothing of
 // the screen under it, which answers none while the list holds the keyboard.
+// enter runs the entry, but for a run already made, which it only opens: said
+// there, since that is the entry somebody hesitates over.
 func (m Model) commandItems() []hintItem {
+	enter := enterActs("run")
+	if m.commands != nil {
+		if c, ok := m.commands.highlighted(); ok && c.kind == commandRecent {
+			enter = enterActs("open its form")
+		}
+	}
 	return []hintItem{
 		{
 			display: "↑↓", label: "pick", rank: rankPrimary, group: groupNavigate,
 			keys: []string{"up", "down", "ctrl+p", "ctrl+n", "tab", "shift+tab", "pgup", "pgdown", "home", "end"},
 		},
-		enterActs("run"),
+		enter,
 		{display: "esc", label: "close", rank: rankLeave, keys: []string{"esc", "ctrl+k", "backspace"}, group: groupNavigate},
 		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate},
 	}
@@ -798,6 +844,9 @@ func (m Model) commandLine(c command, selected bool, inner int, g commandsBox) s
 	if room := inner - ansi.StringWidth(left) - ansi.StringWidth(right) - 2; room >= 16 && detail != "" {
 		if c.kind == commandCapability && len(m.commands.given) == 0 {
 			detail = titled(c.cap, detail, room)
+		}
+		if c.kind == commandRecent {
+			detail = runDetail(c, room)
 		}
 		left += " " + theme.Subtle.Render(ansi.Truncate(oneLine(textclean.Terminal(detail)), room, "…"))
 	}
