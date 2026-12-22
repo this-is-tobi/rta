@@ -43,6 +43,30 @@ func TestTheInstallReportSaysWhereTheKeysGoInASentence(t *testing.T) {
 	}
 }
 
+// The capability it names is one that has keys to list. It named the first by ID,
+// whose page may have no config key on it.
+func TestTheInstallReportNamesACapabilityThatHasKeys(t *testing.T) {
+	keyed := []plugin.Field{{Name: "greeting", Type: plugin.String, Config: "greeting"}}
+	rep := plugindist.Report{
+		Name: "hello", Version: "v0.1.0", Index: "local", URL: "file:///x",
+		Digest: "6db7eaeebf84" + strings.Repeat("0", 52), Path: "/store/hello",
+		Declared: plugin.Plugin{Name: "hello", Capabilities: []plugin.Capability{
+			{ID: "hello.wave", Safety: plugin.Read, Inputs: keyed},
+			{ID: "hello.about", Safety: plugin.Read, Inputs: []plugin.Field{{Name: "name", Type: plugin.String}}},
+			{ID: "hello.greet", Safety: plugin.Read, Inputs: keyed},
+		}},
+	}
+	for _, p := range installView(rep, false).(view.KeyValue).Pairs {
+		if p.Key == "to configure it" {
+			if !strings.Contains(p.Value, "`rta explain hello.greet` lists them") {
+				t.Errorf("to configure it: %q", p.Value)
+			}
+			return
+		}
+	}
+	t.Error("the report does not say how to configure it")
+}
+
 // A plugin that reads nothing from a config is not told to configure itself: the
 // report said where "its keys go" for a plugin with none, a heading over
 // nothing, where the next step for it is to see how it is called.

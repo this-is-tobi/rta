@@ -142,12 +142,12 @@ func installView(rep plugindist.Report, dryRun bool) view.View {
 	// keys it does not have; the next step for it is to see how it is called.
 	configureLabel := "to use it"
 	configureNote := "`rta explain " + firstCapability(rep.Declared) + "` shows how to call it"
-	if readsConfig(rep.Declared) {
+	if keyed := firstConfigured(rep.Declared); keyed != "" {
 		// A sentence, not a YAML key with a dash after it: "plugins.pg@abc: — `rta
 		// explain pg.query` lists its keys" read as a line of config that stopped.
 		configureLabel = "to configure it"
 		configureNote = "its keys go under `plugins." + pin + ":` in the config, or in a profile — `rta explain " +
-			firstCapability(rep.Declared) + "` lists them"
+			keyed + "` lists them"
 	}
 	// Said by the report that makes the decision, in the words of doctor's own
 	// row for it. Installing is the trust decision (the install help says so),
@@ -228,17 +228,18 @@ func declaresLine(p plugin.Plugin) string {
 	return strings.Join(ids, ", ") + " — " + strings.Join(classes, " · ")
 }
 
-// readsConfig says whether any input of the plugin has a key in the config to
-// be read from, which is what makes "its keys go under plugins.<name>" true.
-func readsConfig(p plugin.Plugin) bool {
+// firstConfigured is the first of the plugin's capabilities, by ID, with an input
+// that has a key in the config to be read from, "" when none has: what makes "its
+// keys go under plugins.<name>" true, and whose page lists some.
+func firstConfigured(p plugin.Plugin) string {
+	first := ""
 	for _, c := range p.Capabilities {
-		for _, f := range c.Inputs {
-			if f.Config != "" {
-				return true
-			}
+		if (first == "" || c.ID < first) &&
+			slices.ContainsFunc(c.Inputs, func(f plugin.Field) bool { return f.Config != "" }) {
+			first = c.ID
 		}
 	}
-	return false
+	return first
 }
 
 func firstCapability(p plugin.Plugin) string {
