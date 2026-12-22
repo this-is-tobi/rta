@@ -95,8 +95,8 @@ func TestAnUntrustedFileNameReachesTheNoticeQuotedAndNotActedOn(t *testing.T) {
 
 // A configuration that does not load is said at startup the way every other
 // refusal is: drawn with its hint, and cleaned. It was printed as it came. The
-// YAML parser's error quotes the lines around the fault, so an escape sequence
-// on one of them reached the terminal before every command, and the hint,
+// error names the file, and a drop-in is named by whoever wrote it, so an escape
+// sequence in the name reached the terminal before every command, and the hint,
 // which says how to find the fault, was dropped.
 func TestAConfigThatDoesNotLoadIsReportedCleanedAndWithItsHint(t *testing.T) {
 	saved := stderrIsTerminal
@@ -104,12 +104,13 @@ func TestAConfigThatDoesNotLoadIsReportedCleanedAndWithItsHint(t *testing.T) {
 	stderrIsTerminal = func() bool { return false }
 
 	_, path := split(t, map[string]string{
-		"config.yaml": "theme:\n  good: \"#3ED598\"\n  title: \"\x1b]0;owned\a\"\n  bad: [\n",
+		"config.yaml":                     "output: json\n",
+		"config.d/10-\x1b]0;owned\a.yaml": "theme: [\n",
 	})
 	t.Setenv("RTA_CONFIG", path)
 	_, err := config.Load()
 	if err == nil || !strings.Contains(err.Error(), "\x1b") {
-		t.Fatalf("the parse error no longer quotes the line around the fault, so this proves nothing: %v", err)
+		t.Fatalf("the error does not name the file as it is named, so this proves nothing: %v", err)
 	}
 	var out bytes.Buffer
 	ReportConfigError(&out, err, nil)

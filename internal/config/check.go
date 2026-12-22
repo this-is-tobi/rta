@@ -8,9 +8,9 @@ import (
 	"sync"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 
 	"github.com/this-is-tobi/rta/internal/near"
+	"github.com/this-is-tobi/rta/internal/yamlguard"
 )
 
 // Finding is one key in the config file that rta does not read.
@@ -83,12 +83,12 @@ func (r Reading) Check() []Finding {
 // each role — and the shape of a plugins: section, whose own keys are what each
 // plugin declares and so are internal/pluginconf's to judge.
 func CheckText(data []byte) []Finding {
-	file, err := parser.ParseBytes(trimBOM(data), 0)
-	if err != nil || len(file.Docs) == 0 || file.Docs[0].Body == nil {
+	body, err := yamlguard.Parse(trimBOM(data))
+	if err != nil {
 		return nil
 	}
 	var found []Finding
-	walkShape(file.Docs[0].Body, fileShape(), "", &found)
+	walkShape(body, fileShape(), "", &found)
 	sort.SliceStable(found, func(i, j int) bool { return found[i].Line < found[j].Line })
 	return found
 }
@@ -287,8 +287,8 @@ var keyHomes = sync.OnceValue(func() map[string]string {
 // palette, a plugin's declaration — names a problem by, to be given a line.
 func KeyLines(data []byte) map[string]int {
 	lines := map[string]int{}
-	file, err := parser.ParseBytes(trimBOM(data), 0)
-	if err != nil || len(file.Docs) == 0 || file.Docs[0].Body == nil {
+	body, err := yamlguard.Parse(trimBOM(data))
+	if err != nil {
 		return lines
 	}
 	var walk func(n ast.Node, path string)
@@ -313,7 +313,7 @@ func KeyLines(data []byte) map[string]int {
 			}
 		}
 	}
-	walk(file.Docs[0].Body, "")
+	walk(body, "")
 	return lines
 }
 

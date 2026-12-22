@@ -360,7 +360,7 @@ FUZZ_TARGETS := internal/textclean:FuzzTerminal internal/textclean:FuzzModel \
 	internal/pathguard:FuzzCheck internal/plugindist:FuzzParseOCIRef \
 	internal/plugindist:FuzzParseManifest \
 	internal/mcp:FuzzLoadTokenFile internal/operator:FuzzLoadRoster \
-	internal/yamlguard:FuzzRefuseAnchors \
+	internal/yamlguard:FuzzParse \
 	builtin/audit:FuzzGradeMail builtin/audit:FuzzMailDomain \
 	builtin/debug:FuzzExplainAnsi internal/render/tui:FuzzFormKeys \
 	internal/render/tui:FuzzAppKeys

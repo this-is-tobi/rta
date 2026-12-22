@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -251,6 +252,66 @@ func TestAPolicyThatCrashesTheDecoderIsRefused(t *testing.T) {
 	_, verr := Parse("p.yaml", []byte("never: !x pg.dump\n"))
 	if verr == nil || verr.Code != "policy.malformed" || !strings.Contains(verr.Message, "crashes the YAML decoder") {
 		t.Fatalf("a tagged policy: %v, want policy.malformed saying the decoder crashed", verr)
+	}
+}
+
+// Brackets alone do what aliases do, and to the parser: a policy that nests
+// deeper than any policy does is refused before either has read it.
+func TestAPolicyThatNestsTooDeepIsRefused(t *testing.T) {
+	_, verr := Parse("p.yaml", []byte("never: "+strings.Repeat("[", 20_000)))
+	if verr == nil || verr.Code != "policy.malformed" || !strings.Contains(verr.Message, "more than 1000 deep") {
+		t.Fatalf("a policy of brackets: %v, want policy.malformed naming the limit", verr)
+	}
+}
+
+// Every gated call reads the policy again, and a cloned repository chooses what
+// is in it: whatever that is, a file of a size rta takes is read or refused for
+// what its length costs, and refused in a sentence. One that YAML has no reading
+// of cost gigabytes in the refusal alone, which wrote the file out.
+func TestAPolicyCostsWhatItsLengthDoes(t *testing.T) {
+	var roles strings.Builder
+	for i := range 9_000 {
+		fmt.Fprintf(&roles, "  r%d: {grants: [a]}\n", i)
+	}
+	for name, c := range map[string]struct{ policy, says string }{
+		"a list never closed":     {"never: [" + strings.Repeat("1,", 125_000), "[1:8] sequence end token ']' not found"},
+		"a row of signs":          {strings.Repeat("@", 250_000), "'@' is a reserved character"},
+		"blanks after a text":     {"never: |\n  " + strings.Repeat("x", 250_000) + strings.Repeat("\n", 1000), "blank lines"},
+		"thousands of empty tags": {"never: [" + strings.Repeat("!!int,", 40_000) + "]", ""},
+		"thousands of roles":      {"roles:\n" + roles.String(), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if len(c.policy) > maxPolicyFile {
+				t.Fatalf("%d bytes is more than a policy may be", len(c.policy))
+			}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, verr := Parse("p.yaml", []byte(c.policy))
+			runtime.ReadMemStats(&after)
+			if got := after.TotalAlloc - before.TotalAlloc; got > 512<<20 {
+				t.Errorf("allocated %d MiB for %d KiB", got>>20, len(c.policy)>>10)
+			}
+			switch {
+			case c.says == "":
+				if verr != nil {
+					t.Errorf("refused: %.300v", verr)
+				}
+			case verr == nil || verr.Code != "policy.malformed" || !strings.Contains(verr.Message, c.says) || len(verr.Message) > 600:
+				t.Errorf("answered %.700v, want policy.malformed saying %s", verr, c.says)
+			}
+		})
+	}
+}
+
+// A key that is no text is as stray as a misspelled one, and hides none that is:
+// nor do two that are read as the same number, which only the second reading of
+// the file refuses.
+func TestAPolicyKeyThatIsNoTextIsRefused(t *testing.T) {
+	for _, policy := range []string{"1: x\nnever: [pg.dump]\n", "1: x\nnevr: [pg.dump]\n", "[a]: x\nnevr: [pg.dump]\n", "true: x\n",
+		"!!float nevr: [pg.dump]\n!!float max-tll: 1h\n"} {
+		if c, verr := Parse("p.yaml", []byte(policy)); verr == nil {
+			t.Errorf("%q is read as %+v", policy, c)
+		}
 	}
 }
 

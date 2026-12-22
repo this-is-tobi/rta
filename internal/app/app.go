@@ -641,12 +641,11 @@ func ReportLoadProblems(w io.Writer, problems []error, args []string) {
 // It was a line of its own words, the error's message as it came, which lost
 // two things. The hint — `rta config edit` opens the file and says what is
 // wrong — is not in the message, so the line said a file was broken and not
-// how to find where. And the YAML parser's message quotes the lines around the
-// fault as they are in the file, so an escape sequence on one of them was acted
-// on by the terminal before every command. The file is the operator's, but a
-// drop-in from a shared dotfiles repository, or ./.rta.yaml read for want of a
-// config directory, is somebody else's bytes; the renderer cleans what it
-// draws.
+// how to find where. And the message names the file, and may repeat some of what
+// is in it, so an escape sequence there was acted on by the terminal before every
+// command. The file is the operator's, but a drop-in from a shared dotfiles
+// repository, or ./.rta.yaml read for want of a config directory, is somebody
+// else's bytes; the renderer cleans what it draws.
 func ReportConfigError(w io.Writer, err error, args []string) {
 	if err == nil {
 		return

@@ -211,9 +211,6 @@ func ParseManifest(raw []byte) (Manifest, *view.Error) {
 	// 3.86 GB, comfortably under the 1 MB cap. yaml.Strict() does not help
 	// either: it is DisallowUnknownField, so it refuses a misspelled key and
 	// says nothing about a legal one whose value fans out.
-	if err := yamlguard.RefuseAnchors(raw); err != nil {
-		return m, view.Errorf("plugin.index.manifest", "%v", err)
-	}
 	if err := yamlguard.Unmarshal(raw, &m, yaml.Strict()); err != nil {
 		// A document of a newer apiVersion fails here for whatever it changed
 		// — a key this struct has no field for, a field it retyped — and that
@@ -224,8 +221,7 @@ func ParseManifest(raw []byte) (Manifest, *view.Error) {
 		if v := statedAPIVersion(raw); isNewerAPIVersion(v) {
 			return m, newerAPIVersion(v)
 		}
-		verr := view.Errorf("plugin.index.manifest", "%s",
-			strings.TrimSpace(yaml.FormatError(err, false, false)))
+		verr := view.Errorf("plugin.index.manifest", "%v", err)
 		var unknown *yaml.UnknownFieldError
 		if errors.As(err, &unknown) {
 			verr = verr.WithHint("a key rta does not read is refused, so a misspelling is heard; one meant for " +
@@ -247,14 +243,8 @@ func ParseManifest(raw []byte) (Manifest, *view.Error) {
 // statedAPIVersion reads the one key a failed decode can still be asked
 // about, leniently: the document has already been refused, and its
 // remaining keys are the reason, not the question. A document too broken to
-// give one states none.
-//
-// Its caller has already refused anchors in these bytes; asked again here so
-// the rule holds where the decode is, whoever calls it next.
+// give one states none, and so does one rta will not read.
 func statedAPIVersion(raw []byte) string {
-	if yamlguard.RefuseAnchors(raw) != nil {
-		return ""
-	}
 	var probe struct {
 		APIVersion string `yaml:"apiVersion"`
 	}

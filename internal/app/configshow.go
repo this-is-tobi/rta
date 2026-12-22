@@ -8,8 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goccy/go-yaml"
-
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
@@ -319,7 +317,7 @@ func configBlock(cfg config.Config, name string) (any, bool) {
 		return nil, false
 	}
 	var tree any
-	if yaml.Unmarshal(data, &tree) != nil {
+	if yamlguard.Unmarshal(data, &tree) != nil {
 		return nil, false
 	}
 	for _, seg := range strings.Split(name, ".") {
