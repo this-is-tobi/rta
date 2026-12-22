@@ -244,6 +244,18 @@ message Chart {
   // the chart and not to a series for the reason max does. A bar chart
   // ignores it.
   repeated string labels = 6;
+  // Points at one cell of a heat chart, and unset at none: the hour it is
+  // now on a grid of weekdays and hours. The other kinds draw none.
+  Mark mark = 7;
+}
+
+// Mark is a cell of a chart and what its legend calls it: points[point] of
+// series[series], both counted from 0. One that names no cell points at
+// nothing.
+message Mark {
+  int32 series = 1;
+  int32 point = 2;
+  string label = 3;
 }
 
 message Node {

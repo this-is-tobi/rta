@@ -1421,6 +1421,36 @@ func TestAHeatChartsRowsHaveAsManyCellsAsItHasLabels(t *testing.T) {
 	}
 }
 
+// A mark that is not drawn says nothing of why, so an author who points past
+// the grid, at a chart that draws none, or at a cell without saying what it is
+// hears of it here.
+func TestAMarkNamesACellOfAHeatChart(t *testing.T) {
+	grid := view.Chart{Kind: view.ChartHeat, Series: []view.Series{{Name: "Mon", Points: []float64{1, 2}}, {Name: "Tue", Points: []float64{3}}}}
+	line := view.Chart{Kind: view.ChartLine, Series: grid.Series}
+	for _, c := range []struct {
+		name  string
+		chart view.Chart
+		mark  view.Mark
+		fails string
+	}{
+		{"a cell of the grid", grid, view.Mark{Series: 0, Point: 1, Label: "now"}, ""},
+		{"a row past the last", grid, view.Mark{Series: 2, Point: 0, Label: "now"}, "point 0 of series 2"},
+		{"a cell past the end of its row", grid, view.Mark{Series: 1, Point: 1, Label: "now"}, "point 1 of series 1"},
+		{"a position below 0", grid, view.Mark{Series: -1, Point: 0, Label: "now"}, "point 0 of series -1"},
+		{"no label", grid, view.Mark{Series: 0, Point: 0}, "no label"},
+		{"a line chart", line, view.Mark{Series: 0, Point: 0, Label: "now"}, "only a heat chart"},
+	} {
+		c.chart.Mark = &c.mark
+		rec := viewRulesOver(t, chartOf(c.chart))
+		switch {
+		case c.fails == "" && len(rec.errs) != 0:
+			t.Errorf("%s: failed the rules: %s", c.name, rec.errText())
+		case c.fails != "" && !strings.Contains(rec.errText(), c.fails):
+			t.Errorf("%s: errors %q, want one saying %q", c.name, rec.errText(), c.fails)
+		}
+	}
+}
+
 // A NoPreview capability is not run unasked, and that costs it every rule a
 // run holds: an overview page is where most sections, actions and warnings
 // are, and none of them was read. Preview runs one, for a test that points its

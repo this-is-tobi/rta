@@ -466,10 +466,23 @@ type Chart struct {
 	// address. A row shorter than the longest leaves the rest of its cells
 	// blank, and a label past the longest row names nothing and is not drawn.
 	Labels []string `json:"labels,omitempty"`
+	// Mark points at one cell of a ChartHeat, and nil at none: the hour it is
+	// now on a grid of weekdays and hours, which a reader otherwise counts
+	// rows and columns to find. The other kinds draw none.
+	Mark *Mark `json:"mark,omitempty"`
 	// Warnings is what the chart could not plot — a series whose source did
 	// not answer — or, marked Advisory, what a reader should know about one
 	// that is whole (Table.Warnings).
 	Warnings []Error `json:"warnings,omitempty"`
+}
+
+// Mark is a cell of a chart and what to call it: Points[Point] of
+// Series[Series], both counted from 0, and Label the word its legend gives it,
+// "now". One that names no cell the chart has points at nothing.
+type Mark struct {
+	Series int    `json:"series"`
+	Point  int    `json:"point"`
+	Label  string `json:"label"`
 }
 
 // Node is one node of a Tree.

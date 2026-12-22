@@ -249,6 +249,7 @@ func everyViewType() map[string]view.View {
 			Unit:     "%",
 			Max:      100,
 			Labels:   []string{"Dec 14", "Dec 15", "Dec 16"},
+			Mark:     &view.Mark{Series: 0, Point: 2, Label: "today"},
 			Warnings: []view.Error{{Code: "x.partial", Message: "one core did not answer", Hint: "h"}},
 		},
 		// A grid of cells and not a line: the row names, the column labels and the
@@ -259,6 +260,7 @@ func everyViewType() map[string]view.View {
 			Unit:     "calls",
 			Max:      60,
 			Labels:   []string{"0", "1", "2"},
+			Mark:     &view.Mark{Series: 1, Point: 2, Label: "now"},
 			Warnings: []view.Error{{Code: "x.partial", Message: "one day did not answer", Hint: "h"}},
 		},
 		"sections": view.Sections{
