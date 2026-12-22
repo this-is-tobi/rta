@@ -68,7 +68,7 @@ func mixedPage(t *testing.T, width, height, grid, cards int) Model {
 			{ID: "demo.page", Summary: "page", Safety: plugin.Read, Idempotent: true,
 				Actions: []plugin.Action{
 					{Key: "x", Label: "remove", Target: "demo.rm", Source: plugin.ActionRow, Section: "tasks"},
-					{Key: "z", Label: "drop", Target: "demo.rm", Source: plugin.ActionRow, Section: "cards"},
+					{Key: "o", Label: "drop", Target: "demo.rm", Source: plugin.ActionRow, Section: "cards"},
 				},
 				Run: func(context.Context, plugin.Request) (view.View, error) {
 					return view.Sections{Items: []view.Section{
