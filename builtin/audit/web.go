@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/findings"
@@ -877,7 +878,7 @@ func auditCookies(r *findings.Report, resp *stdhttp.Response) {
 // change; a resolver that did not answer names none, since the name may be
 // right. host is the name the request was for.
 func webUnreachable(sf plugin.Surface, target, host string, err error) *view.Error {
-	verr := view.Errorf("audit.web.unreachable", "requesting %s: %v", target, err)
+	verr := view.Errorf("audit.web.unreachable", "requesting %s: %v", target, redirect.Cause(target, err))
 	var dnsErr *stdnet.DNSError
 	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, host) {
 		return verr.WithHint(host + " does not exist in DNS: check its spelling — `" +

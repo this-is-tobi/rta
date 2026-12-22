@@ -228,7 +228,7 @@ func getOnce(ctx context.Context, client *http.Client, reqURL, what string, out 
 
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return 0, "", view.Errorf("eol.request.failed", "asking endoflife.date about %s: %v", what, err).
+		return 0, "", view.Errorf("eol.request.failed", "asking endoflife.date about %s: %v", what, redirect.Cause(reqURL, err)).
 			WithHint("check network access — endoflife.date must be reachable")
 	}
 	defer func() { _ = resp.Body.Close() }()

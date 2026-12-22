@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
 )
 
 // latestTags is github.com as far as a latest-release link goes: for each
@@ -288,6 +290,16 @@ func TestAnUnreachableHostStopsTheRestOfAToolsList(t *testing.T) {
 			t.Errorf("%s: note = %q, want %q, which names no repository", s.tool.Bin, s.Note, want)
 		}
 	}
+}
+
+func TestARegistryThatFailsWhereItSentTheRequestNamesThatHostAlone(t *testing.T) {
+	c := newRegistryClient()
+	c.http = &http.Client{Transport: redirecttest.Transport{}}
+	_, verr := c.getJSON(t.Context(), c.pypi+"/pypi/ruff/json", new(any))
+	if verr == nil || verr.Code != codeUnreachable {
+		t.Fatalf("got %v, want %s", verr, codeUnreachable)
+	}
+	redirecttest.Told(t, verr.Message)
 }
 
 // Only the answers that every further request would get too end the asking:

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -638,6 +639,15 @@ func TestOSVReportsAnErrorStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("a 429 was treated as a clean result")
 	}
+}
+
+func TestAnOSVQueryThatFailsWhereItWasSentNamesThatHostAlone(t *testing.T) {
+	_, err := queryOSVAt(t.Context(), &stdhttp.Client{Transport: redirecttest.Transport{}}, osvBatchURL,
+		[]component{{ecosystem: "npm", name: "a", version: "1"}})
+	if err == nil {
+		t.Fatal("a query nothing answered was read as answered")
+	}
+	redirecttest.Told(t, err.Error())
 }
 
 // An answer from osv.dev is read only as far as any real one goes. Both reads

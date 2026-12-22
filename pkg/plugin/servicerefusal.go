@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -57,11 +58,11 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	proxy, target := s.proxied(req)
 	named := strings.TrimSpace(req.String("tls-server-name")) != ""
 
-	var redirect *RedirectRefusal
-	if errors.As(err, &redirect) {
-		return redirect.Refusal(req, s.Namespace, setting, s.RedirectHint)
+	var moved *RedirectRefusal
+	if errors.As(err, &moved) {
+		return moved.Refusal(req, s.Namespace, setting, s.RedirectHint)
 	}
-	if unreadRedirect(err) {
+	if redirect.Unread(err) {
 		return view.Errorf(s.Namespace+".redirect.refused", "%s answered with a redirect to an address that does not parse",
 			req.Reached(endpoint)).
 			WithHint("the service, or a proxy in front of it, sends that address, and it is theirs to fix")

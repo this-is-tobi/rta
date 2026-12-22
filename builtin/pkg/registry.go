@@ -3,7 +3,6 @@ package pkg
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -98,7 +97,7 @@ func (c *registryClient) getJSON(ctx context.Context, rawURL string, out any) (f
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return false, view.Errorf(codeUnreachable, "%s: %v", hostOf(rawURL), err).
+		return false, view.Errorf(codeUnreachable, "%s: %v", hostOf(rawURL), redirect.Cause(rawURL, err)).
 			WithHint("the latest-version lookup needs the registry; the installed column is still right")
 	}
 	defer resp.Body.Close()
@@ -266,7 +265,9 @@ func (c *registryClient) askLatestTag(ctx context.Context, owner, repo string) (
 		req.Header.Set("User-Agent", "rta-pkg (+https://github.com/this-is-tobi/rta)")
 		resp, err := c.noFollow.Do(req)
 		if err != nil {
-			return "", false, view.Errorf(codeUnreachable, "%s: %v", hostOf(target), cause(err)).
+			// The cause alone: this is the reason every row after the first
+			// gives as well, and the address names one repository.
+			return "", false, view.Errorf(codeUnreachable, "%s: %v", hostOf(target), redirect.Cause(target, err)).
 				WithHint("the latest-version lookup needs github.com; the installed column is still right")
 		}
 		loc := resp.Header.Get("Location")
@@ -349,18 +350,6 @@ func (k *tagCache) lookup(ctx context.Context, key string, ask func() (string, b
 		k.kept[key] = keptTag{tag: tag, found: found, at: k.now()}
 	}
 	return tag, found, verr
-}
-
-// cause is what went wrong without the request it went wrong for. net/http
-// wraps every failure in the verb and the URL, and the URL names one
-// repository, which the message of a failure that speaks for the whole list
-// must not do: it is the reason every row after the first gives.
-func cause(err error) error {
-	var wrapped *url.Error
-	if errors.As(err, &wrapped) {
-		return wrapped.Err
-	}
-	return err
 }
 
 // plainTag is whether a tag is something a table can show as it is: printable

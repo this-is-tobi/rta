@@ -1,6 +1,8 @@
 package redirect
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -81,5 +83,88 @@ func TestARefusalNamesNoPathOrQuery(t *testing.T) {
 	err := Follow(to, []*http.Request{from})
 	if err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "http://blobs.example") {
 		t.Errorf("refusal = %v", err)
+	}
+}
+
+// Where a download was sent is an address that carries its own signature, so
+// what went wrong there is told by its host alone: a proxy that lets the first
+// host through and not the second is a rule somebody has to add for the second.
+// An address that does not parse is not told at all.
+func TestTheCauseOfAFailureNamesTheHostItWasSentToAndNoMore(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		to := gone.URL + "/SECRET/blob?sig=SECRET"
+		switch r.URL.Path {
+		case "/within":
+			to = "/dropped?sig=SECRET"
+		case "/dropped":
+			panic(http.ErrAbortHandler)
+		case "/unread":
+			to = "http://blobs.example:SECRET/"
+		}
+		w.Header().Set("Location", to)
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	for path, says := range map[string]string{
+		"/gone":   "redirected to " + gone.URL + ": dial tcp",
+		"/within": "EOF",
+		"/unread": "the answer is a redirect to an address that does not parse",
+	} {
+		resp, err := Client().Get(srv.URL + path)
+		if err == nil {
+			_ = resp.Body.Close()
+			t.Fatalf("%s was answered", path)
+		}
+		if !strings.Contains(err.Error(), "SECRET") {
+			t.Fatalf("%s: %v holds nothing to leave out", path, err)
+		}
+		if told := Cause(srv.URL+path, err).Error(); strings.Contains(told, "SECRET") || !strings.HasPrefix(told, says) {
+			t.Errorf("%s: told as %q", path, told)
+		}
+	}
+}
+
+// Nothing was asked where a refused redirect leads, so that host did not fail,
+// and the policy's own words say where the redirect came from and went.
+func TestARefusedRedirectIsNotAFailureWhereItLeads(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://blobs.example/x?sig=SECRET", http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	client := srv.Client()
+	client.CheckRedirect = Follow
+	resp, err := client.Get(srv.URL)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("followed down to plain http")
+	}
+	if told := Cause(srv.URL, err).Error(); !strings.HasPrefix(told, srv.URL+" answered with a redirect to http://blobs.example, ") {
+		t.Errorf("told as %q", told)
+	}
+}
+
+// A caller asks the cause what it was, a deadline or an answer, as it would
+// ask the failure itself.
+func TestTheCauseIsStillTheErrorItWas(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:1/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := Client().Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("a canceled request was answered")
+	}
+	for _, asked := range []string{"http://127.0.0.1:1/", "http://blobs.example/"} {
+		if cause := Cause(asked, err); !errors.Is(cause, context.Canceled) {
+			t.Errorf("cause = %v, want it to be the cancelation", cause)
+		}
+	}
+	if plain := errors.New("not a request's"); Cause("http://127.0.0.1:1/", plain) != plain {
+		t.Errorf("an error that is no request's was changed")
 	}
 }

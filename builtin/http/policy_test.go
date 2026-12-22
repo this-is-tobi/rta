@@ -6,7 +6,10 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	stdnet "net"
+	stdhttp "net/http"
+	"net/http/httptest"
 	"net/url"
 	"runtime"
 	"strings"
@@ -99,6 +102,29 @@ func TestARequestThatStoppedAtTheProxyIsNotTheHostsToAnswerFor(t *testing.T) {
 	plain := requestFailed(plugin.SurfaceCLI, "GET", "http://api.example/x", at(errors.New("EOF")))
 	if !strings.Contains(plain.Hint, "HTTP_PROXY names") {
 		t.Errorf("a plain request: hint %q, want the variable that names its proxy", plain.Hint)
+	}
+}
+
+// An answer that cannot be read is quoted whole by Go, with what a server puts in
+// it for its own use: said without it, and by the URL that was asked once.
+func TestAnAnswerThatDoesNotParseIsNotRepeated(t *testing.T) {
+	for answer, says := range map[string]string{
+		"302 Found\r\nLocation: https://ops:SECRET@login.example:port/": "the answer is a redirect to an address that does not parse",
+	} {
+		srv := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
+			conn, _, err := stdhttp.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = io.WriteString(conn, "HTTP/1.1 "+answer+"\r\nContent-Length: 0\r\n\r\n")
+			_ = conn.Close()
+		}))
+		_, err := doRequest(t.Context(), "GET", req(map[string]any{"url": srv.URL, "local-network": true}).WithSurface(plugin.SurfaceCLI))
+		srv.Close()
+		if verr := view.AsError(err, "x"); err == nil || verr.Code != "http.request.failed" || verr.Message != "GET "+srv.URL+": "+says {
+			t.Errorf("%v, want http.request.failed saying %q", err, says)
+		}
 	}
 }
 

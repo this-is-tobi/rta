@@ -22,6 +22,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -473,7 +474,7 @@ func OIDCVerifier(ctx context.Context, issuer, audience string, subjects []strin
 	defer cancel()
 	// The provider keeps the client it was discovered with, and every later
 	// fetch of the signing keys goes through it too (go-oidc's remote key set).
-	discoverCtx = oidc.ClientContext(discoverCtx, &http.Client{Transport: fetch})
+	discoverCtx = oidc.ClientContext(discoverCtx, &http.Client{Transport: wordedFetch{&http.Client{Transport: fetch}}})
 	provider, err := oidc.NewProvider(discoverCtx, issuer)
 	if err != nil {
 		return nil, fmt.Errorf("oidc: discovery against %s: %w", issuer, err)
@@ -559,7 +560,26 @@ func (f secureFetch) allows(u *url.URL) error {
 	case u.Scheme == "http" && f.plainLoopback && isLoopbackHost(u.Hostname()):
 		return nil
 	}
-	return fmt.Errorf("%s://%s is not https, and discovery and signing keys are fetched only over https", u.Scheme, u.Host)
+	// As a redirect that is not followed, since nothing is asked of that host and
+	// it did not fail (redirect.Cause).
+	return redirect.Refuse("%s://%s is not https, and discovery and signing keys are fetched only over https", u.Scheme, u.Host)
+}
+
+// wordedFetch is a client as the transport of go-oidc's own, for the words of
+// what it could not fetch: the address that was asked, and of the one a redirect
+// led to its host alone (redirect.Cause).
+//
+// A transport, since go-oidc writes what a fetch of the keys failed with into
+// text of its own, address and all, before anything here could word it. The
+// redirects are followed in here, where secureFetch sees each of them as before.
+type wordedFetch struct{ client *http.Client }
+
+func (f wordedFetch) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := f.client.Do(r)
+	if err != nil {
+		return nil, redirect.Cause(r.URL.String(), err)
+	}
+	return resp, nil
 }
 
 // oidcTransport is what secureFetch sends through: the default transport's

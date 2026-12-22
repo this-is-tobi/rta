@@ -301,7 +301,7 @@ func ociRequest(ctx context.Context, target, accept, token string) (*http.Respon
 	}
 	resp, err := ociClient(req.URL.Host).Do(req)
 	if err != nil {
-		return nil, view.Errorf("plugin.install.oci", "reaching %s: %v", target, err)
+		return nil, view.Errorf("plugin.install.oci", "reaching %s: %v", target, redirect.Cause(target, err))
 	}
 	return resp, nil
 }
@@ -399,7 +399,7 @@ func ociToken(ctx context.Context, challenge string, ref ociRef) (string, *view.
 	}
 	resp, err := downloads.Do(req)
 	if err != nil {
-		return "", view.Errorf("plugin.install.oci", "reaching %s: %v", realm, err)
+		return "", view.Errorf("plugin.install.oci", "reaching %s: %v", realm, redirect.Cause(realm, err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

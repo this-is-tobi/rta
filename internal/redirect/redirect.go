@@ -20,10 +20,12 @@
 package redirect
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 )
 
 // maxHops is net/http's own bound, kept: a download may be redirected a few
@@ -35,12 +37,12 @@ func Follow(next *http.Request, via []*http.Request) error {
 	prev := via[len(via)-1]
 	switch {
 	case len(via) >= maxHops:
-		return fmt.Errorf("stopped after %d redirects", len(via))
+		return Refuse("stopped after %d redirects", len(via))
 	case next.URL.Scheme != "https" && slices.ContainsFunc(via, func(r *http.Request) bool { return r.URL.Scheme == "https" }):
-		return fmt.Errorf("%s answered with a redirect to %s, over plain http, which rta does not follow from https",
+		return Refuse("%s answered with a redirect to %s, over plain http, which rta does not follow from https",
 			origin(prev.URL), origin(next.URL))
 	case next.Method != prev.Method:
-		return fmt.Errorf("%s answered this %s with a redirect that would send it again as a %s without its body, "+
+		return Refuse("%s answered this %s with a redirect that would send it again as a %s without its body, "+
 			"which rta does not follow", origin(prev.URL), prev.Method, next.Method)
 	}
 	return nil
@@ -49,6 +51,62 @@ func Follow(next *http.Request, via []*http.Request) error {
 // Client is a client under the policy with nothing else set, for a caller
 // that bounds each request with its context.
 func Client() *http.Client { return &http.Client{CheckRedirect: Follow} }
+
+// Refuse is what a CheckRedirect answers a redirect it does not follow with.
+func Refuse(format string, args ...any) error { return refusal(fmt.Sprintf(format, args...)) }
+
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// Cause is what went wrong with a request for asked, without the address it was
+// asking: net/http puts that in front of every failure, and after a redirect it
+// is the one the answer named. A release asset and a blob are served from one
+// that carries the signature it is read with.
+//
+// **The host a redirect was followed to is still named**, by its scheme, host
+// and port, since asked, which is all the caller says, is not the one that
+// failed: a download that a proxy lets as far as the release and no further
+// read as a failure of the release's host, which had answered. Not for a
+// redirect a policy refused (Refuse), where net/http puts the address it leads
+// to in front and nothing was asked there.
+func Cause(asked string, err error) error {
+	var failed *url.Error
+	if !errors.As(err, &failed) || failed.Err == nil {
+		return err
+	}
+	cause := failed.Err
+	if Unread(err) {
+		cause = errUnread
+	}
+	var refused refusal
+	if at := elsewhere(asked, failed.URL); at != "" && !errors.As(cause, &refused) {
+		return fmt.Errorf("redirected to %s: %w", at, cause)
+	}
+	return cause
+}
+
+// elsewhere is where last is when that is not where asked is, or "".
+func elsewhere(asked, last string) string {
+	from, ferr := url.Parse(asked)
+	to, terr := url.Parse(last)
+	if ferr != nil || terr != nil || strings.EqualFold(origin(from), origin(to)) {
+		return ""
+	}
+	return origin(to)
+}
+
+var errUnread = errors.New("the answer is a redirect to an address that does not parse")
+
+// Unread reports whether err is net/http's for a redirect to an address it
+// could not parse, which no CheckRedirect is asked about. It has no type, and
+// quotes the address whole, so it is known by how it opens and said without
+// its words.
+func Unread(err error) bool {
+	var failed *url.Error
+	return errors.As(err, &failed) && failed.Err != nil &&
+		strings.HasPrefix(failed.Err.Error(), "failed to parse Location header ")
+}
 
 // origin is a URL as a refusal names it: scheme and host, never the path or
 // query, where a signed download carries its token.
