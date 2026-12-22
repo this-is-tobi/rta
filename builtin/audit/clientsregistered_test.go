@@ -189,12 +189,12 @@ func TestANamedPipeWhereAClientsConfigGoesDoesNotHoldDoctor(t *testing.T) {
 	}
 }
 
-// Claude Code and Codex each read a variable that moves their files out of the
-// home directory, and a registration is read where the client keeps it: the
+// Claude Code, Codex and Copilot CLI each read a variable that moves their
+// files out of the home directory, and a registration is read where the client keeps it: the
 // files at their default places are then another configuration's, not this
 // client's.
 func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
-	home, wd, claude, codex := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	home, wd, claude, codex, copilot := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	unset := func(string) string { return "" }
 	if got := ClaudeJSONDir(home, unset); got != home {
 		t.Errorf("ClaudeJSONDir with nothing set = %q, want the home directory", got)
@@ -213,6 +213,7 @@ func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
 
 	t.Setenv("CLAUDE_CONFIG_DIR", claude)
 	t.Setenv("CODEX_HOME", codex)
+	t.Setenv("COPILOT_HOME", copilot)
 	server := func(as string) string {
 		return `{"mcpServers":{"rta":{"command":"/usr/local/bin/rta","args":["mcp","serve","--as","` + as + `"]}}}`
 	}
@@ -223,6 +224,8 @@ func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
 	writeClientFile(t, filepath.Join(home, ".claude.json"), server("claude-home"))
 	writeClientFile(t, filepath.Join(codex, "config.toml"), toml("codex-there"))
 	writeClientFile(t, filepath.Join(home, ".codex", "config.toml"), toml("codex-home"))
+	writeClientFile(t, filepath.Join(copilot, "mcp-config.json"), server("copilot-there"))
+	writeClientFile(t, filepath.Join(home, ".copilot", "mcp-config.json"), server("copilot-home"))
 
 	found, _ := Registrations(home, wd)
 	var as []string
@@ -230,7 +233,7 @@ func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
 		as = append(as, r.As())
 	}
 	slices.Sort(as)
-	if want := []string{"claude-there", "codex-there"}; !slices.Equal(as, want) {
+	if want := []string{"claude-there", "codex-there", "copilot-there"}; !slices.Equal(as, want) {
 		t.Errorf("registrations start rta as %q, want %q", as, want)
 	}
 	if got := ClaudeRegistrations(ClaudeJSONDir(home, os.Getenv), wd); len(got) != 1 || got[0].As() != "claude-there" {

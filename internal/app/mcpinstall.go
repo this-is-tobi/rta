@@ -479,11 +479,11 @@ func mcpClients() []mcpClient {
 			name: "copilot", label: "GitHub Copilot CLI",
 			// No command either — copilot manages MCP from an interactive
 			// /mcp prompt, so there is nothing for rta to run.
-			file:       "~/.copilot/mcp-config.json",
+			file:       "~/.copilot/mcp-config.json, or mcp-config.json in $COPILOT_HOME when it is set",
 			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
 			note:       "Copilot can also do this from its own prompt: run `copilot`, then `/mcp`.",
 			auditLabel: "GitHub Copilot CLI",
-			dir:        func(home string) string { return filepath.Join(home, ".copilot") },
+			dir:        func(home string) string { return audit.CopilotHome(home, os.Getenv) },
 		},
 	}
 }
