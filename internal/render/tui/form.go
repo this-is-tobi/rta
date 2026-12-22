@@ -203,9 +203,10 @@ type capForm struct {
 	// heads is the section title rendered above a named field, keyed by that
 	// field's name. See withSection.
 	heads map[string]string
-	// origins says what fills a box the form had to leave empty, by field name
-	// (environmentNotes).
-	origins map[string]string
+	// origins says who filled each box the form opened with a value in, by field
+	// name, and notes what a run will use whatever the box shows: a reference, or a
+	// forward (runForm).
+	origins, notes map[string]string
 	// checks is a rule a field is held to beyond what its declaration says, by
 	// field name: the form of a profile's name, which only the profile editor
 	// knows. See withCheck.
@@ -294,9 +295,10 @@ func withEnvironment(profile string, fence plugin.Fence) formOption {
 	return formOption{early: true, apply: func(cf *capForm) { cf.profile, cf.fence = profile, fence }}
 }
 
-// withOrigins says what fills the boxes the form had to leave empty, by field name.
-func withOrigins(origins map[string]string) formOption {
-	return formOption{early: true, apply: func(cf *capForm) { cf.origins = origins }}
+// withOrigins says who filled the boxes the form opens with a value in, and what a
+// run will use for the ones it only answers then, by field name.
+func withOrigins(origins, notes map[string]string) formOption {
+	return formOption{early: true, apply: func(cf *capForm) { cf.origins, cf.notes = origins, notes }}
 }
 
 // withCheck holds a field to a rule its declaration cannot say, as it is
@@ -470,31 +472,7 @@ func (cf *capForm) groups(fields []huh.Field, names []string) []*huh.Group {
 // base rather than being re-derived (see startForm).
 func (cf *capForm) displayed(f plugin.Field, current any) bool {
 	if cf.derived[f.Name] {
-		seeded, ok := cf.seed[f.Name]
-		if !ok {
-			seeded = f.Default
-		}
-		// A toggle holds off when nothing says otherwise, so a Bool with no
-		// seed and no declared default is showing `false`, and nil against
-		// false compared as a change: the editor wrote `no-owner: false` into
-		// a profile whose operator never stated it — where it outranks the
-		// base `plugins:` section, so the off silently overrode an `on` the
-		// operator had written there for this environment. A text box shows
-		// nothing for a missing default and answers nothing, so it never
-		// reaches this comparison; the toggle is the one widget that always
-		// answers.
-		if seeded == nil && f.Type == plugin.Bool {
-			seeded = false
-		}
-		if len(f.Options) > 0 && f.Type.Repeatable() {
-			// A multi-select hands its choices back in the order of its
-			// options, whatever order it was seeded in, so the same set
-			// read as a different answer and the config's list came back
-			// as the caller's — which then lost the note of where it came
-			// from on the one path that refuses it.
-			return sameSet(shown(seeded), current)
-		}
-		return seedString(shown(seeded)) == seedString(current)
+		return cf.asOpened(f, current)
 	}
 	if _, given := cf.seed[f.Name]; given {
 		return false
@@ -514,6 +492,61 @@ func (cf *capForm) displayed(f plugin.Field, current any) bool {
 		return f.Default == nil && !on
 	}
 	return f.Default != nil && seedString(f.Default) == seedString(current)
+}
+
+// asOpened reports whether current is what the form opened the box with.
+func (cf *capForm) asOpened(f plugin.Field, current any) bool {
+	seeded, ok := cf.seed[f.Name]
+	if !ok {
+		seeded = f.Default
+	}
+	// A toggle holds off when nothing says otherwise, so a Bool with no
+	// seed and no declared default is showing `false`, and nil against
+	// false compared as a change: the editor wrote `no-owner: false` into
+	// a profile whose operator never stated it — where it outranks the
+	// base `plugins:` section, so the off silently overrode an `on` the
+	// operator had written there for this environment. A text box shows
+	// nothing for a missing default and answers nothing, so it never
+	// reaches this comparison; the toggle is the one widget that always
+	// answers.
+	if seeded == nil && f.Type == plugin.Bool {
+		seeded = false
+	}
+	if len(f.Options) > 0 && f.Type.Repeatable() {
+		// A multi-select hands its choices back in the order of its
+		// options, whatever order it was seeded in, so the same set
+		// read as a different answer and the config's list came back
+		// as the caller's — which then lost the note of where it came
+		// from on the one path that refuses it.
+		return sameSet(shown(seeded), current)
+	}
+	return seedString(shown(seeded)) == seedString(current)
+}
+
+// origin is who answers the box when nobody types in it, in the words that go
+// beside the answer, and "" for a box nothing answers and one a person has.
+func (cf *capForm) origin(f plugin.Field) string {
+	if note := cf.notes[f.Name]; note != "" {
+		return note
+	}
+	if words := cf.origins[f.Name]; words != "" {
+		return words
+	}
+	// An editor of a file shows the plugin's default for what the file leaves out,
+	// and marks it derived.
+	if cf.derived[f.Name] && f.Default != nil {
+		return originWords(plugin.Source{Layer: plugin.LayerDefault})
+	}
+	return ""
+}
+
+// from is origin while the box is as the form opened it, or empty, which a run
+// answers the same way. What somebody typed over it is theirs.
+func (cf *capForm) from(f plugin.Field) string {
+	if current, answered := cf.answer(f); answered && !cf.asOpened(f, current) {
+		return ""
+	}
+	return cf.origin(f)
 }
 
 // sameSet reports whether two list values hold the same elements, in any
@@ -999,7 +1032,7 @@ func (cf *capForm) boxes() []formBox {
 			required: requiredHere(f), masked: f.Type.Sensitive(), choices: cf.choices[f.Name],
 			help:   func() string { return cf.help(f) },
 			hint:   func() string { return cf.hint(f) },
-			from:   func() string { return cf.origins[f.Name] },
+			from:   func() string { return cf.from(f) },
 			hidden: func() bool { return cf.hidden(f.Name) },
 		}
 	}
@@ -1444,14 +1477,19 @@ const exampleMark = "e.g. "
 // it is drawn while the box is empty and never read back, so enter on an untouched
 // box answers nothing and a required one still refuses to be empty (validatorFor).
 func (cf *capForm) hint(f plugin.Field) string {
-	if note := cf.origins[f.Name]; note != "" {
+	if note := cf.notes[f.Name]; note != "" {
 		return "(" + note + ")"
 	}
-	if f.Type.Repeatable() && len(f.Options) > 0 {
-		return "(none picked)"
-	}
-	if def := cf.fallback(f); def != "" {
+	def, origin := cf.fallback(f), cf.origin(f)
+	switch {
+	case def != "" && strings.HasPrefix(origin, "from "):
+		return "(" + def + " " + origin + ")"
+	case def != "":
 		return "(default " + def + ")"
+	case origin != "":
+		return "(" + origin + ")"
+	case f.Type.Repeatable() && len(f.Options) > 0:
+		return "(none picked)"
 	}
 	if example := cf.example(f); example != "" {
 		return example
