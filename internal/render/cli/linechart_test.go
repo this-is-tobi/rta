@@ -640,3 +640,40 @@ func TestAUnitGoesWhereItIsRead(t *testing.T) {
 		}
 	}
 }
+
+// Two lines of the scale say two figures, or the scale says nothing: a latency
+// between 0.11 and 0.13 ms had 0.13 written four times beside it. A series that
+// did not move, or moved by less than its figures are worth, does not grow
+// digits for it.
+func TestALineChartsScaleDoesNotRepeatAFigure(t *testing.T) {
+	for _, points := range [][]float64{
+		{0.121, 0.133, 0.116, 0.112, 0.121, 0.11},
+		{101, 103, 102.5, 101.5},
+		{40, 42, 41},
+	} {
+		out := render(t, view.Chart{Kind: view.ChartLine, Series: []view.Series{{Name: "s", Points: points}}}, Pretty)
+		seen := map[string]bool{}
+		for _, line := range strings.Split(out, "\n") {
+			if !strings.ContainsAny(line, "┤┼") {
+				continue
+			}
+			at := strings.Fields(line)[0]
+			if seen[at] {
+				t.Errorf("%v: the scale says %s twice:\n%s", points, at, out)
+				break
+			}
+			seen[at] = true
+		}
+		if len(seen) < 3 {
+			t.Errorf("%v: a scale of %d figures:\n%s", points, len(seen), out)
+		}
+	}
+	for _, c := range []struct {
+		low, high float64
+		want      int
+	}{{0.3, 0.3, 2}, {0.3, 0.30000000000000004, 4}, {0, 100, 0}, {0, 50, 2}} {
+		if got := scalePrecision(c.low, c.high, chartHeight); got != c.want {
+			t.Errorf("a scale from %v to %v has %d decimals, want %d", c.low, c.high, got, c.want)
+		}
+	}
+}

@@ -68,7 +68,7 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 	if c.Max > 0 {
 		low, high = min(low, 0), max(high, c.Max)
 	}
-	precision := chartPrecision(max(math.Abs(low), math.Abs(high)))
+	precision := scalePrecision(low, high, max(st.height, chartHeight))
 	legend := chartLegend(series, c.Unit, precision, st)
 
 	axisUnit := c.Unit
@@ -347,6 +347,22 @@ func chartPrecision(top float64) int {
 		return 2
 	}
 	return 2 + int(math.Floor(-math.Log10(top)))
+}
+
+// scalePrecision is chartPrecision for a scale from low to high drawn over rows
+// lines, with the decimals it takes for two lines one under the other to say two
+// figures. The largest figure alone does not decide that: a latency that moved
+// between 0.11 and 0.13 ms was drawn beside a scale reading 0.13 four times.
+//
+// Two more at the most, since a series that hardly moved is as flat as it looks
+// and its last digits are its arithmetic's.
+func scalePrecision(low, high float64, rows int) int {
+	precision := chartPrecision(max(math.Abs(low), math.Abs(high)))
+	step := (high - low) / float64(rows)
+	if step <= 0 {
+		return precision
+	}
+	return min(max(precision, int(math.Ceil(-math.Log10(step)))), precision+2)
 }
 
 // figure writes v with precision decimals, and a value that rounds to zero
