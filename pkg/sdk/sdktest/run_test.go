@@ -49,3 +49,18 @@ func TestRunCallsAHandlerAsRtaDoes(t *testing.T) {
 		t.Errorf("a capability that is not there was not said to be: %v", err)
 	}
 }
+
+// An Error a handler hands back as its view is the failure rta makes of it, so
+// a test asking for the error is told of it, and one asserting on the view is
+// not handed an Error to assert on.
+func TestRunReadsAnErrorViewAsTheFailureItIs(t *testing.T) {
+	c := plugin.Capability{ID: "demo.item.show", Summary: "show an item", Safety: plugin.Read,
+		Run: func(context.Context, plugin.Request) (view.View, error) {
+			return view.Errorf("demo.gone", "the server went away"), nil
+		}}
+	p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{c}}
+	v, err := Run(context.Background(), p, "demo.item.show", nil, false)
+	if got := view.AsError(err, ""); v != nil || got == nil || got.Code != "demo.gone" {
+		t.Errorf("Run = %#v, %#v, want no view and demo.gone", v, err)
+	}
+}

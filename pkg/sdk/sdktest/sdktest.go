@@ -545,14 +545,13 @@ func drive(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[strin
 			}
 		}
 
-		// Read as the plugin's server reads it (plugin.Failure): a handler
+		// Read as the plugin's server reads it (plugin.Outcome): a handler
 		// returning a nil *view.Error as its error has answered, and its view
 		// is what the host renders. Taken for a failure here, every rule on
 		// the view skipped the one capability whose view reaches every
 		// surface unchecked.
 		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
-		v, err := c.Run(ctx, req)
-		err = plugin.Failure(err)
+		v, err := plugin.Outcome(c.Run(ctx, req))
 		cancel()
 		out = append(out, observed{cap: c, view: v, err: err, dry: mutating})
 
@@ -634,8 +633,7 @@ func Run(ctx context.Context, p plugin.Plugin, id string, values map[string]any,
 		if verr := plugin.CheckRequest(c, req); verr != nil {
 			return nil, verr
 		}
-		v, err := c.Run(ctx, req)
-		return v, plugin.Failure(err)
+		return plugin.Outcome(c.Run(ctx, req))
 	}
 	return nil, fmt.Errorf("sdktest.Run: %s has no capability %q", p.Name, id)
 }

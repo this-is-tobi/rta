@@ -737,6 +737,35 @@ func Failure(err error) error {
 	return err
 }
 
+// Outcome is what a handler returned for a call, as the runtime reads it: its
+// view, or its failure and no view.
+//
+// **An Error that is the whole view is the call's failure.** Error is one of
+// the kinds a view can be, so that a page can show a part that failed beside
+// the parts that did not, and a handler can return one as its view with no
+// error at all. Nothing asked: every surface reads a call's failure from its
+// error, so the CLI printed the refusal and exited 0, a script branching on
+// the status went on, and an agent was handed the failure as a result, with
+// nothing in the envelope saying otherwise. Read here, where the runtime
+// already reads a handler's error (Failure), so that no surface has to
+// remember that a view can be one. An Error inside a page is a part of an
+// answer and stays where it is.
+//
+// A nil *view.Error is no view, for the reason it is no failure: it is the
+// variable a helper left unset.
+func Outcome(v view.View, err error) (view.View, error) {
+	if err = Failure(err); err != nil {
+		return nil, err
+	}
+	if verr, ok := v.(*view.Error); ok {
+		if verr == nil {
+			return nil, nil
+		}
+		return nil, verr
+	}
+	return v, nil
+}
+
 // HandlerFailure is err, a handler's failure of what — a capability's ID, or
 // its prefill — as the runtime hands it on: coded under fallback where the
 // handler gave no code, and worded where it gave no message. The plugin

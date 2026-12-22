@@ -133,6 +133,26 @@ func TestARegisteredHandlersNilViewErrorIsNoFailure(t *testing.T) {
 	}
 }
 
+// Every surface asks a handler's error whether its call failed, and none asks
+// its view: an Error handed back as the view, which is one of the kinds a view
+// can be, was printed by a command that exited 0 and handed to an agent as a
+// result. The registry is where all of them read it from.
+func TestARegisteredHandlersErrorViewIsItsFailure(t *testing.T) {
+	gone := view.Errorf("delta.gone", "the server went away")
+	p := testPlugin("delta")
+	p.Capabilities[0].Run = func(context.Context, plugin.Request) (view.View, error) { return gone, nil }
+	r := New()
+	if err := r.Register(p); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := r.Capability("delta.thing.list")
+	v, err := c.Run(context.Background(), plugin.NewRequest(nil, false, false))
+	var got *view.Error
+	if v != nil || !errors.As(err, &got) || got.Code != "delta.gone" {
+		t.Errorf("the call came back as (%#v, %#v), want no view and delta.gone", v, err)
+	}
+}
+
 // A built-in's failure with no code or no message in it reaches every
 // surface coded and worded, as the plugin process's server sends one: an
 // empty &view.Error{} was drawn on the CLI, in the TUI and to an agent as
