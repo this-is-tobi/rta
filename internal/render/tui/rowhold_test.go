@@ -250,7 +250,7 @@ func TestAListAskedFromComesBackAsItWasLeft(t *testing.T) {
 		},
 		"refused before it ran": func(t *testing.T, m Model) Model {
 			c, _ := m.reg.Capability("relay.show")
-			refused, _ := m.formError(c, view.Errorf("relay.refused", "no such deploy"))
+			refused, _ := m.formError(c, nil, view.Errorf("relay.refused", "no such deploy"))
 			return pump(t, refused.(Model), pressFor("esc"))
 		},
 	} {
