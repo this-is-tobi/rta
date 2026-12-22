@@ -1389,6 +1389,12 @@ func runPending(catalog func() []plugin.Capability) plugin.Handler {
 // the gate's, and that the call reveals is said where what a call would do is
 // read (outcomeRead). A column of its own for it took the width of the preview.
 //
+// The record is never cut to its column (view.Column.Whole): it wraps. It is the
+// one cell of the row an agent writes, and what the call is approved on, so any
+// rule that picks which part of it to show is one the agent can write around, by
+// how long it makes the record or by what it parks beside it. The preview is cut
+// instead: it is a sentence the capability wrote, read from its first word.
+//
 // What a narrow screen gives up first is how long the question has left. The
 // page of the call has it, an answer that comes too late is refused and says so,
 // and the ten cells it takes are what the preview is read in. In the TUI the id
@@ -1428,12 +1434,13 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		// invisible character in it is shown quoted and named, or the
 		// operator reads the bare record while answering for another
 		// (textclean.Record).
-		class, outcome := view.Plain(r.Safety), r.Preview
+		class, outcome, record := view.Plain(r.Safety), r.Preview, recordsCell(r.Scopes)
 		if screen {
 			class, outcome = view.Status(classRead(r, revealing[i]), r.Safety), outcomeRead(r, revealing[i], reveals != nil)
+			record = clipRecord(record)
 		}
 		row := []view.Cell{
-			view.Plain(r.ID), view.Plain(r.Cap), view.Plain(recordsCell(r.Scopes)), class,
+			view.Plain(r.ID), view.Plain(r.Cap), view.Plain(record), class,
 			view.Plain(r.Profile), view.Plain(clip(outcome)), view.Duration(format.Left(left), left),
 		}
 		if beside {
@@ -1453,7 +1460,7 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		id.Priority = 2
 	}
 	cols := []view.Column{
-		id, {Name: "Capability", Role: view.RoleTitle}, {Name: "Record"}, {Name: "Safety", Kind: view.KindStatus},
+		id, {Name: "Capability", Role: view.RoleTitle}, {Name: "Record", Whole: true}, {Name: "Safety", Kind: view.KindStatus},
 		{Name: "Profile"}, {Name: "Would Do"}, {Name: "Expires In", Kind: view.KindDuration, Priority: 1},
 	}
 	if beside {
@@ -1510,6 +1517,26 @@ func recordsCell(records []string) string {
 		return shown
 	}
 	return "—"
+}
+
+// longRecord is how many characters of what a call names the queue draws on a
+// screen: more than a URL or a key is long, and a few lines of a cell.
+const longRecord = 240
+
+// clipRecord bounds what a call names on a screen, where it is drawn whole
+// however many lines that takes and an agent decides how long it is: without a
+// bound one call pushes the others off the screen. Both its ends are kept, since
+// a URL is read from its host and a key by the name it ends on, and how much is
+// missing is said between them, so that a record cut here never reads as a
+// shorter one.
+func clipRecord(shown string) string {
+	all := []rune(shown)
+	left := len(all) - longRecord
+	if left <= 0 {
+		return shown
+	}
+	return string(all[:longRecord/2]) + "… (" + format.Count(left, "more character", "more characters") + ") …" +
+		string(all[len(all)-longRecord/2:])
 }
 
 // roleCovers reports whether a row's role column names the role asked
