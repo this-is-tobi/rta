@@ -80,7 +80,13 @@ type Drawing struct {
 // change is the text, which is why a host draws again for it.
 //
 // What was drawn before a failure is returned with it.
+//
+// Off a screen a time is the moment and not how far it is (view.Dated): what is
+// written to a pipe or a file is read later.
 func Draw(v view.View, o Options) (Drawing, error) {
+	if !o.Screen {
+		v = view.Dated(v)
+	}
 	var buf bytes.Buffer
 	rec := &recorder{w: &buf}
 	st := stylesFor(o)

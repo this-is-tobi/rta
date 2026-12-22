@@ -94,3 +94,34 @@ func TestCSVWritesTheValueATextHolds(t *testing.T) {
 		t.Errorf("csv:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// A list's `6m ago` is for the screen it is drawn on. Down a pipe and in a
+// report it is read later, when the distance is no longer the one written, so
+// the cell is the moment itself; `git log | grep 2026-12` has to find December.
+func TestADistanceIsDrawnOnAScreenAndTheMomentEverywhereElse(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{{Name: "Hash"}, {Name: "Date", Kind: view.KindTimestamp}}}
+	tbl.Add(view.Plain("4f2c1e0"), view.Time("6m ago", time.Date(2026, 12, 21, 14, 20, 5, 0, time.FixedZone("CET", 3600))))
+	tbl.Add(view.Plain("90ab3d7"), view.Time("never", time.Time{}))
+	page := view.Sections{Items: []view.Section{{Title: "commits", View: tbl}}}
+	for _, v := range []view.View{tbl, page} {
+		for _, c := range []struct {
+			name string
+			o    Options
+			kept bool
+		}{
+			{"a screen", Options{Format: Pretty, NoColor: true, Width: 80, Screen: true}, false},
+			{"a pipe", Options{Format: Pretty, NoColor: true}, true},
+			{"a pipe with COLUMNS set", Options{Format: Pretty, NoColor: true, Width: 80}, true},
+			{"a report", Options{Format: Markdown, Screen: true}, true},
+		} {
+			var b strings.Builder
+			if err := Render(&b, v, c.o); err != nil {
+				t.Fatal(err)
+			}
+			distance, moment := strings.Contains(b.String(), "6m ago"), strings.Contains(b.String(), "2026-12-21T13:20:05Z")
+			if distance == c.kept || moment != c.kept || !strings.Contains(b.String(), "never") {
+				t.Errorf("%s of a %s: the distance %v, the moment %v:\n%s", c.name, view.TypeOf(v), distance, moment, b.String())
+			}
+		}
+	}
+}
