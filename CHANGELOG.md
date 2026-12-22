@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.74.0](https://github.com/this-is-tobi/rta/compare/v0.73.0...v0.74.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mcp:** one answer to a parked call runs one call. The identical calls waiting beside it are refused with the new code core.consent.spent, where every one of them used to run.
+
+### Features
+
+* **agent:** say how many identical calls wait before one is approved ([a1f1518](https://github.com/this-is-tobi/rta/commit/a1f1518f2549e1acac00d7d619457e52b1364521))
+* **hook:** say when a call was read in part ([dffad6e](https://github.com/this-is-tobi/rta/commit/dffad6ec9fa26f060f7fe4b394522357e8dc5273))
+* **plugin:** reserve z and Z, the keys that fold ([dbc0368](https://github.com/this-is-tobi/rta/commit/dbc03680a147e413615f2dff29889e85312165c6))
+* **render:** draw a section of a page as its heading alone ([3d5edc8](https://github.com/this-is-tobi/rta/commit/3d5edc86160a28f6d5d3220512db70b077c060cd))
+* **tui:** fold the sections of a result page ([04bd93f](https://github.com/this-is-tobi/rta/commit/04bd93f0d0d34dcb3e5de02a42685997b8cf4b61))
+* **tui:** go to what needs attention with ! and from the command list ([bf39eb4](https://github.com/this-is-tobi/rta/commit/bf39eb4331ff5344ba564821d155b1b0edcbbf1d))
+* **tui:** keep a tile from getting shorter while the screen is up ([144cf48](https://github.com/this-is-tobi/rta/commit/144cf48a07e043b168a3baab9b8c05fde46b17b4))
+* **tui:** lead the dashboard with what needs attention ([8bc650e](https://github.com/this-is-tobi/rta/commit/8bc650e8868ad0c18619b88335b6781e448816a9))
+* **tui:** open a tile's page on the row the attention line named ([1586440](https://github.com/this-is-tobi/rta/commit/1586440328b878f80956345582f179fc07644b9b))
+* **tui:** pack tiles in columns and cap their height ([8617947](https://github.com/this-is-tobi/rta/commit/86179475fb6ad068fe5fd2433d8965efce23caf5))
+* **tui:** scroll the dashboard by lines, from one list of what is on it ([5c44d5e](https://github.com/this-is-tobi/rta/commit/5c44d5e6ff3e46fa3f5b867a1a677b9875d0487d))
+* **tui:** the key that approves says how many identical calls wait ([bc0ab96](https://github.com/this-is-tobi/rta/commit/bc0ab96e4162a0b45e5b8685daa9b0e0cb28665e))
+
+
+### Bug Fixes
+
+* **agent:** issue the grant of a --ttl answer before the call is released ([4a81fd4](https://github.com/this-is-tobi/rta/commit/4a81fd42de197ef803e59f4c3d58e0326537f7dc))
+* **audit:** read Copilot CLI's servers where COPILOT_HOME puts them ([8d0ae46](https://github.com/this-is-tobi/rta/commit/8d0ae4607fdffb1cab92e38223c15c5d159aa516))
+* **cli:** draw a chart whatever its figures are ([c192649](https://github.com/this-is-tobi/rta/commit/c192649f7c50b314e025ac44822217ef22461bf2))
+* **cli:** give a chart's scale the decimals its lines need to differ ([ad7473d](https://github.com/this-is-tobi/rta/commit/ad7473d2a54e5305711df98c145a192a5b8ff5ba))
+* **consent:** park one question for identical calls that arrive together ([3f3d69a](https://github.com/this-is-tobi/rta/commit/3f3d69af7cc56f98e649b8c8bfac8c480c0c4dec))
+* **hook:** clean what a rule quotes of a call before a CLI prints it ([4b85064](https://github.com/this-is-tobi/rta/commit/4b8506464c5e6e6f2179bb80251764b3bfa86c33))
+* **hook:** judge a call on the whole of what its CLI sent ([b5c45f4](https://github.com/this-is-tobi/rta/commit/b5c45f45dea0dbcd8d502db013cd0857ed97b4f4))
+* **hook:** judge a call whose event is too large to read whole ([9f7fdec](https://github.com/this-is-tobi/rta/commit/9f7fdec1d43923f11d355debf7b8f7b13f890ceb))
+* **hook:** read a script of many lines as a shell reads it ([3e6af72](https://github.com/this-is-tobi/rta/commit/3e6af72a32b460b00d45177b063b50fbfdf9188a))
+* **mcp:** one approval releases one of the identical calls that wait ([6179af9](https://github.com/this-is-tobi/rta/commit/6179af94e537a7d20074aa0839ae21ce3e69f8ef))
+* **net:** ping waits for every probe it was asked for, and says when it was cut ([c2e6d51](https://github.com/this-is-tobi/rta/commit/c2e6d510bed71f7d63042b1ce6483807d57fe76b))
+* **tui:** ask the tiles again when the environment is switched off ([d19c10f](https://github.com/this-is-tobi/rta/commit/d19c10f7b64d37035e64145bad212041ce3a55e3))
+* **tui:** drop a tile's answer that was asked for before the environment changed ([dd70e6e](https://github.com/this-is-tobi/rta/commit/dd70e6ea5dafc7cd606f426aae90b93149ee0025))
+* **tui:** never run a tile on the base configuration while its environment is bound ([3a5aa0a](https://github.com/this-is-tobi/rta/commit/3a5aa0a198bff2528e919c44c550f841a8d2e534))
+* **tui:** open a page of sections at its top ([43a3c9c](https://github.com/this-is-tobi/rta/commit/43a3c9cb6bb8ad006a5ab6cd04aa88526a3037a2))
+* **tui:** say how to answer a call from a tile whose own key is w ([b496765](https://github.com/this-is-tobi/rta/commit/b496765c3028d6a48b0c1a7f822cbff6df0997ad))
+* **tui:** say once how many rows a cut tile is missing ([26f2dbb](https://github.com/this-is-tobi/rta/commit/26f2dbbf78a922c6267caec2bf505bb291a2e4bf))
+* **tui:** say whose answer a tile shows after an environment switch ([a4f9563](https://github.com/this-is-tobi/rta/commit/a4f9563697ed55c0bbb656592a375b41fa468a03))
+* **tui:** stop at the ends of the command list instead of crashing ([4a20493](https://github.com/this-is-tobi/rta/commit/4a204934f7b22accaaa0896a46fe566852dbbb24))
+
+
+### Performance Improvements
+
+* **agent:** count and verify the record in one walk for a scrape ([2484760](https://github.com/this-is-tobi/rta/commit/24847608c8f942fd452207c9c14fcc02e35f5a3f))
+
+
+### Code Refactoring
+
+* **app:** fill the plugin scaffold's files without text/template ([5aa67e8](https://github.com/this-is-tobi/rta/commit/5aa67e8cbdee5646b2c40dad1c7b6c52acf6628b))
+* **tui:** ask the declaration which kv capabilities reveal a value ([ddcb4dd](https://github.com/this-is-tobi/rta/commit/ddcb4dd21bcd6c52a20d1bb286ef080238eceeaf))
+* **tui:** give the words of a waiting call from one function ([1d2b733](https://github.com/this-is-tobi/rta/commit/1d2b733e5e16cd6c4c822193cf2fdd2cd0d893e0))
+
+
+### Dependencies
+
+* leave grpc's request tracing out of every binary that ships ([ef17e04](https://github.com/this-is-tobi/rta/commit/ef17e04f95e2a77fc7e5390658eee661c98084f6))
+
 ## [0.73.0](https://github.com/this-is-tobi/rta/compare/v0.72.0...v0.73.0) (2026-12-22)
 
 
