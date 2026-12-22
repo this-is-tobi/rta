@@ -53,9 +53,13 @@ const (
 // rtaPart is a CLI session's calls to rta's server, beside rta's own record of
 // them.
 type rtaPart struct {
-	// Calls is how many of the session's calls went to rta's server, and
-	// Unmatched how many of those its record here does not hold.
-	Calls, Unmatched int
+	// Calls is how many of the session's calls went to rta's server.
+	Calls int
+	// Missing are those its record here does not hold, by the call's index in the
+	// session's timeline, once one could have ended. Unread is why the record
+	// could not be read, and nothing else is known then.
+	Missing map[int]bool
+	Unread  error
 	// Rows are the sealed rows matched to the session's calls, by the call's
 	// index in the session's timeline.
 	Rows map[int]agentlog.Brief
@@ -78,6 +82,7 @@ type mcpTarget struct {
 	server, tool   string
 	at, end        time.Time
 	answered       bool
+	failed         bool // as its CLI reported it
 }
 
 // targetsOf is session s's calls to MCP servers, as the join takes them, s
@@ -92,7 +97,8 @@ func targetsOf(i int, s activity.Session) []mcpTarget {
 		if !ok || server == "" || tool == "" {
 			continue
 		}
-		t := mcpTarget{session: i, entry: j, server: server, tool: tool, at: e.At, answered: true}
+		t := mcpTarget{session: i, entry: j, server: server, tool: tool, at: e.At, answered: true,
+			failed: e.Outcome == activity.OutcomeFailed}
 		switch {
 		case !e.Ended.IsZero():
 			t.end = e.Ended
@@ -124,10 +130,16 @@ func joinWindow(s activity.Session) (from, to time.Time, ok bool) {
 // joinLedger is each session's part of rows, a part per session in their
 // order.
 func joinLedger(sessions []activity.Session, rows []agentlog.Brief, now time.Time) []rtaPart {
+	return joinRows(sessions, rows, now, func(mcpTarget) bool { return true })
+}
+
+// joinRows is joinLedger for the calls that may take one of rows, which takes
+// says.
+func joinRows(sessions []activity.Session, rows []agentlog.Brief, now time.Time, takes func(mcpTarget) bool) []rtaPart {
 	parts := make([]rtaPart, len(sessions))
 	each := make([][]mcpTarget, len(sessions))
 	for i, s := range sessions {
-		parts[i].Rows, parts[i].Entries = map[int]agentlog.Brief{}, map[int]bool{}
+		parts[i].Rows, parts[i].Entries, parts[i].Missing = map[int]agentlog.Brief{}, map[int]bool{}, map[int]bool{}
 		each[i] = targetsOf(i, s)
 	}
 	targets := slices.Concat(each...)
@@ -144,6 +156,9 @@ func joinLedger(sessions []activity.Session, rows []agentlog.Brief, now time.Tim
 	rta := map[string]bool{hook.RTAServer: true}
 	matched := make([]bool, len(targets))
 	for n, t := range targets {
+		if !takes(t) {
+			continue
+		}
 		from, to := t.at.Add(-joinLead), t.end.Add(joinLag)
 		first, _ := slices.BinarySearchFunc(rows, from, func(r agentlog.Brief, at time.Time) int { return r.At.Compare(at) })
 		best := -1
@@ -180,7 +195,7 @@ func joinLedger(sessions []activity.Session, rows []agentlog.Brief, now time.Tim
 		// A call with no result yet may still be running, and its row is
 		// written when it ends: missing only once it could have ended.
 		if !matched[n] && (t.answered || now.After(t.end)) {
-			parts[t.session].Unmatched++
+			parts[t.session].Missing[t.entry] = true
 		}
 	}
 	return parts
@@ -214,7 +229,7 @@ func gap(stamped, end time.Time) time.Duration {
 
 // rtasPart is the section of a session's page on its calls to rta's own
 // server, from rta's sealed record of them, and the part itself: nil when it
-// made none, and an empty part when the record did not read.
+// made none, and a part that says only why when the record did not read.
 func rtasPart(sf plugin.Surface, s activity.Session, now time.Time) (*view.Section, rtaPart) {
 	from, to, ok := joinWindow(s)
 	if !ok {
@@ -223,14 +238,10 @@ func rtasPart(sf plugin.Surface, s activity.Session, now time.Time) (*view.Secti
 	section := &view.Section{ID: "rta", Title: "rta's part"}
 	rows, err := agentlog.Between(from, to)
 	if err != nil {
-		// A server registered under another name is known to be rta by its
-		// rows: with none read, only a call to the name rta installs itself
-		// under is.
-		if !slices.ContainsFunc(targetsOf(0, s), func(t mcpTarget) bool { return t.server == hook.RTAServer }) {
-			return nil, rtaPart{}
-		}
+		// Said whichever server the calls were to: one registered under another
+		// name is known to be rta by its rows, and none was read.
 		section.View = view.KeyValue{Pairs: []view.Pair{{Key: "calls to rta", Value: view.CouldNotRead(err.Error())}}}
-		return section, rtaPart{}
+		return section, rtaPart{Unread: err}
 	}
 	p := joinLedger([]activity.Session{s}, rows, now)[0]
 	if p.Calls == 0 {
@@ -258,7 +269,7 @@ func partPairs(sf plugin.Surface, p rtaPart, oneDay bool) view.KeyValue {
 		}
 	}
 	kv := view.KeyValue{Numbers: map[string]float64{"calls": float64(p.Calls), "recorded": float64(recorded),
-		"not_recorded": float64(p.Unmatched), "revealed": float64(len(reveals))}}
+		"not_recorded": float64(len(p.Missing)), "revealed": float64(len(reveals))}}
 
 	calls := strconv.Itoa(p.Calls) + " — "
 	switch {
@@ -272,7 +283,7 @@ func partPairs(sf plugin.Surface, p rtaPart, oneDay bool) view.KeyValue {
 		calls += strconv.Itoa(recorded) + " in rta's sealed record"
 	}
 	// A call with no answer yet is neither: its row is written when it ends.
-	if waiting := p.Calls - recorded - p.Unmatched; waiting > 0 {
+	if waiting := p.Calls - recorded - len(p.Missing); waiting > 0 {
 		calls += " · " + strconv.Itoa(waiting) + " not answered yet"
 	}
 	kv.Pairs = append(kv.Pairs, view.Pair{Key: "calls to rta", Value: calls})
@@ -326,8 +337,8 @@ func partPairs(sf plugin.Surface, p rtaPart, oneDay bool) view.KeyValue {
 			sf.Call("agent.log", plugin.Arg{Name: "session", Value: plugin.Placeholder("id")}) + "` lists one's calls"})
 	}
 
-	if p.Unmatched > 0 {
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: "not in the record", Value: format.Count(p.Unmatched, "call", "calls") +
+	if len(p.Missing) > 0 {
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "not in the record", Value: format.Count(len(p.Missing), "call", "calls") +
 			" — an rta server started with another data directory, or on another machine, keeps its own record"})
 	}
 	return kv

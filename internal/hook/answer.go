@@ -301,12 +301,18 @@ func quoted(subject string) string {
 	if subject == "" {
 		return "too large to quote"
 	}
-	return clip(textclean.Terminal(writtenOut.Replace(subject)), saidSubject, false)
+	return clip(textclean.Terminal(WrittenOut(subject)), saidSubject, false)
 }
 
-// writtenOut writes out what a terminal or a message box starts a new line at,
-// or goes back over this one at, and what begins an escape sequence: the escape
-// character, and those of the C1 controls that open one alone.
+// WrittenOut is s, the subject of a call, for a person to read: with what a
+// terminal or a message box starts a new line at, or goes back over this one at,
+// written out, and what begins an escape sequence. A page's own cleaning takes a
+// sequence out with the text it holds, a title's or a clipboard's, and a shell
+// runs that text.
+func WrittenOut(s string) string { return writtenOut.Replace(s) }
+
+// writtenOut begins a sequence at the escape character, and at those of the C1
+// controls that open one alone.
 var writtenOut = strings.NewReplacer("\r", `\r`, "\n", `\n`, "\t", " ",
 	"\u2028", `\u2028`, "\u2029", `\u2029`, "\x1b", `\x1b`,
 	"\u0090", `\x90`, "\u0098", `\x98`, "\u009b", `\x9b`, "\u009d", `\x9d`, "\u009e", `\x9e`, "\u009f", `\x9f`)

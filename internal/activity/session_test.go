@@ -114,6 +114,43 @@ func TestAnInterruptStopsOnlyItsOwnTurnsCalls(t *testing.T) {
 	}
 }
 
+// The hooks run in the background, so what a call says of its own end can come
+// after the interrupt that cut it short: it is that call's still, and no second
+// one, and the call stays stopped, which is what the person did to it.
+func TestAResultAfterTheInterruptIsItsCalls(t *testing.T) {
+	s := Sessions([]Event{
+		ev(at(19, 10, 0), "claude", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Subject = "git push"; e.Call = "t1" }),
+		ev(at(19, 10, 5), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt }),
+		ev(at(19, 10, 6), "claude", "a", EventResult, func(e *Event) {
+			e.Kind, e.Subject, e.Call, e.Outcome, e.Millis = KindShell, "git push", "t1", OutcomeFailed, 5000
+		}),
+		ev(at(19, 10, 7), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt }),
+	})[0]
+	if s.Calls != 1 || s.Failed != 0 {
+		t.Fatalf("%d calls, %d failed, want the one that was stopped", s.Calls, s.Failed)
+	}
+	if e := s.Timeline[0]; e.Outcome != OutcomeStopped || e.Millis != 5000 || !e.Ended.Equal(at(19, 10, 6)) {
+		t.Errorf("the call is %+v, want it stopped, with the time its result gave it", e)
+	}
+}
+
+// A call is unanswered while no result came for it, whatever an interrupt made of
+// it since: stopped says that it is over, and not that it ever ran.
+func TestAStoppedCallNoResultCameForIsUnanswered(t *testing.T) {
+	s := Sessions([]Event{
+		ev(at(19, 10, 0), "claude", "a", EventCall, func(e *Event) { e.Call = "t1" }),
+		ev(at(19, 10, 1), "claude", "a", EventCall, func(e *Event) { e.Call = "t2" }),
+		ev(at(19, 10, 2), "claude", "a", EventResult, func(e *Event) { e.Call, e.Outcome = "t2", OutcomeStopped }),
+		ev(at(19, 10, 3), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt }),
+	})[0]
+	if first, second := s.Timeline[0], s.Timeline[1]; !first.Unanswered() || second.Unanswered() || first.Outcome != OutcomeStopped || second.Outcome != OutcomeStopped {
+		t.Errorf("unanswered %v and %v of two stopped calls, want the one with no result alone", first.Unanswered(), second.Unanswered())
+	}
+	if s.Timeline[2].Unanswered() {
+		t.Error("a turn's end is unanswered, and it is no call")
+	}
+}
+
 // Codex says that a call ended and not how: such a call is neither ok nor
 // failed, and the session counts it apart from both.
 func TestACallThatOnlyEndedIsNeitherOKNorFailed(t *testing.T) {
@@ -391,22 +428,19 @@ func TestASessionResumedAfterItsEndIsRunning(t *testing.T) {
 	}
 }
 
-// The hooks run in the background, so what a call says of its own end can come
-// after the interrupt that cut it short: it is that call's still, and no second
-// one, and the call stays stopped, which is what the person did to it.
-func TestAResultAfterTheInterruptIsItsCalls(t *testing.T) {
+// A call keeps where and how it ran, which the session keeps only the latest of,
+// and the session where its CLI writes its own history.
+func TestACallKeepsWhereItRan(t *testing.T) {
 	s := Sessions([]Event{
-		ev(at(19, 10, 0), "claude", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Subject = "git push"; e.Call = "t1" }),
-		ev(at(19, 10, 5), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt }),
-		ev(at(19, 10, 6), "claude", "a", EventResult, func(e *Event) {
-			e.Kind, e.Subject, e.Call, e.Outcome, e.Millis = KindShell, "git push", "t1", OutcomeFailed, 5000
+		ev(at(19, 10, 0), "claude", "a", EventCall, func(e *Event) {
+			e.Kind, e.Call, e.Cwd, e.Model, e.Mode, e.History = KindShell, "t1", "/w/rta", "m1", "plan", "/h/a.jsonl"
 		}),
-		ev(at(19, 10, 7), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt }),
+		ev(at(19, 10, 1), "claude", "a", EventCall, func(e *Event) { e.Kind, e.Call, e.Cwd, e.Model, e.Mode = KindShell, "t2", "/w/app", "m2", "auto" }),
 	})[0]
-	if s.Calls != 1 || s.Failed != 0 {
-		t.Fatalf("%d calls, %d failed, want the one that was stopped", s.Calls, s.Failed)
+	if e := s.Timeline[0]; e.Call != "t1" || e.Cwd != "/w/rta" || e.Model != "m1" || e.Mode != "plan" {
+		t.Errorf("the first call is %+v, want its own directory, model, mode and id", e)
 	}
-	if e := s.Timeline[0]; e.Outcome != OutcomeStopped || e.Millis != 5000 || !e.Ended.Equal(at(19, 10, 6)) {
-		t.Errorf("the call is %+v, want it stopped, with the time its result gave it", e)
+	if s.History != "/h/a.jsonl" || s.Cwd != "/w/app" {
+		t.Errorf("history %q in %q", s.History, s.Cwd)
 	}
 }

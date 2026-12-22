@@ -829,6 +829,10 @@ func ClassifyStatus(s string) StatusKind {
 		// person reading it back comes to find. One that failed grades as a
 		// failure (builtin/agent gives it that value).
 		isWord(v, "asked") ||
+		// A session's page that cannot say whether the three things of the rule of
+		// two came together, for what its record does not show: a person has to
+		// look where an ok would have let them pass.
+		isWord(v, "unclear") ||
 		// The agent log's result for a call the boundary did not make, and a
 		// session timeline's for one rta's record refused or the person
 		// declined; and the log's for a call that handed the agent a stored
