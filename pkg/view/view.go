@@ -114,7 +114,10 @@ const (
 	KindPercent   ColumnKind = "percent"
 	KindDuration  ColumnKind = "duration"
 	KindTimestamp ColumnKind = "timestamp"
-	KindStatus    ColumnKind = "status"
+	// KindStatus is how each row is: a cell graded by the word its producer declared
+	// for it (Status), or by the word its text leads with where none was
+	// (Table.GradeWord).
+	KindStatus ColumnKind = "status"
 	// KindUsage is how much of a capacity is taken, as a percentage, where
 	// approaching 100 is approaching a limit: a disk filling, a quota running
 	// out, a container nearing the memory ceiling it will be killed at.

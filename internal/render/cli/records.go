@@ -169,7 +169,7 @@ func labelGutter(t view.Table, headers []string, rows [][]string, st styles, sai
 	return keyW
 }
 
-// drawRecord draws the block of one row, the nth of its listing, under a label
+// drawRecord draws the block of one row, the nth of its listing and of t, under a label
 // gutter keyW cells wide, and says which lines of it each field took, counted
 // from the line it begins on, for a host that points at a field.
 //
@@ -325,14 +325,15 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 			continue // an empty field is not a fact worth a line
 		}
 		// Graded by the whole value and coloured after it is cut: a grade is
-		// read off its first word, which a cut never reaches, and a cut measures
-		// text, not the escape sequences around it. A status is coloured on its
-		// verdict alone (paintVerdict), a usage whole.
-		raw := row[i]
+		// read off its first word, which a cut never reaches, or off the word its
+		// producer declared for it (view.Table.GradeWord), and a cut measures
+		// text, not the escape sequences around it. A status is coloured on the
+		// verdict of its text alone (paintVerdict), a usage whole.
+		raw, word := row[i], t.GradeWord(n, i)
 		paint := func(s string) string {
 			switch {
-			case st.color && rs.status[i] && gradedBesideItsName(raw):
-				return st.paintVerdict(st.verdictOf(raw), s, theme.StatusStyle(raw))
+			case st.color && rs.status[i] && gradedBesideItsName(word):
+				return st.paintVerdict(st.verdictOf(raw), s, theme.StatusStyle(word))
 			case st.color && rs.usage[i]:
 				return theme.UsageStyle(raw).Render(s)
 			}

@@ -83,6 +83,7 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		"invalid":  StatusBad,
 		"disabled": StatusMuted,
 		"none":     StatusMuted,
+		"off":      StatusMuted,
 		// the lines an overview gives when its backend is not there: docker's
 		// daemon, kube's cluster and its nodes, which are key/value pages
 		"did not answer — Unable to connect to the server: dial tcp 127.0.0.1:1: connect: connection refused": StatusBad,

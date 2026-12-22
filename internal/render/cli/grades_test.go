@@ -178,3 +178,109 @@ func TestNoColourWinsOverEverySetting(t *testing.T) {
 		}
 	})
 }
+
+// declaredStatuses is a status whose text and whose declared word disagree, each way
+// they can: a word where the text has none, a word against the text's, a word that is
+// no colour against a text that has one, and one that is no word of a status. Each
+// text is another, so that what is drawn of it is found by it.
+var declaredStatuses = []struct {
+	text, word string
+	// painted is the part of the text the colour is on, and rest what follows it plain.
+	painted, rest string
+	kind          theme.StatusKind
+}{
+	{"success", "ok", "success", "", theme.StatusGood},
+	{"timed out", "fail", "timed out", "", theme.StatusBad},
+	{"rule of 2 · sends", "warn", "rule of 2", " · sends", theme.StatusWarn},
+	{"failed (allowed)", "warn", "failed", " (allowed)", theme.StatusWarn},
+	{"down for the night", "info", "down for the night", "", theme.StatusMuted},
+	{"untrusted · secret", "touched", "untrusted", " · secret", theme.StatusNeutral},
+	{"error 0", "idle", "error 0", "", theme.StatusNeutral},
+	{"expired", "Expired!", "expired", "", theme.StatusBad},
+	{"degraded", "", "degraded", "", theme.StatusWarn},
+}
+
+func declaredTable() view.Table {
+	t := view.Table{Columns: []view.Column{{Name: "name"}, {Name: "state", Kind: view.KindStatus}, {Name: "class"}}}
+	for i, s := range declaredStatuses {
+		t.Add(view.Plain("row-"+string(rune('a'+i))), view.Cell{Text: s.text, Value: s.word}, view.Plain("longhorn-retain-replicated"))
+	}
+	return t
+}
+
+// A cell is drawn in the colour of the word its producer declared for it, on the
+// words of its text, in each way a row is drawn: a grid, one with its lines wrapped,
+// its columns chosen and in another order, records, and the row read whole.
+func TestAStatusIsDrawnInTheColourOfTheWordDeclaredForIt(t *testing.T) {
+	tbl := declaredTable()
+	whole := func(row int) string { return inspect(t, tbl, row, InspectOptions{Width: 60}).Text }
+	grid, records := renderColoured(t, tbl, 100), renderColoured(t, tbl, 30)
+	if !isGrid(ansi.Strip(grid)) || isGrid(ansi.Strip(records)) {
+		t.Fatalf("not a grid and records:\n%s\n%s", grid, records)
+	}
+	for name, d := range map[string]struct {
+		out func(row int) string
+		// beside says the value is beside its label, where a muted word is drawn plain.
+		beside bool
+	}{
+		"a grid":  {out: func(int) string { return grid }},
+		"wrapped": {out: func(int) string { return drawnWith(t, tbl, Options{Width: 100, Wrap: true}) }},
+		"columns chosen": {out: func(int) string {
+			return drawnWith(t, tbl, Options{Width: 100, Columns: &ColumnChoice{Only: map[string][]string{AllTables: {"state", "name"}}}})
+		}},
+		"records":       {out: func(int) string { return records }, beside: true},
+		"the row whole": {out: whole, beside: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for row, s := range declaredStatuses {
+				kind := s.kind
+				if d.beside && kind == theme.StatusMuted {
+					kind = theme.StatusNeutral
+				}
+				out := d.out(row)
+				drawnAs(t, out, s.painted, theme.Grade(kind))
+				if s.rest != "" {
+					drawnAs(t, out, s.rest, theme.Plain)
+				}
+			}
+		})
+	}
+}
+
+// A masked status is drawn as its mask and in no colour: red or green would say what
+// is under it.
+func TestAMaskedStatusIsDrawnInNoColour(t *testing.T) {
+	tbl := declaredTable()
+	tbl.Redacted = []string{"state"}
+	for name, out := range map[string]string{
+		"a grid":        renderColoured(t, tbl, 100),
+		"records":       renderColoured(t, tbl, 30),
+		"the row whole": inspect(t, tbl, 1, InspectOptions{Width: 60}).Text,
+	} {
+		t.Run(name, func(t *testing.T) { drawnAs(t, out, view.Mask, theme.Plain) })
+	}
+}
+
+// What a call may do is the word its producer declares for it, whatever the cell calls
+// it, so a `write` said as "hands it over" keeps the colour of a write under every
+// setting. A cell that reads as a cue and is declared something else is no cue: it is
+// graded, and quieted, by the word it was given.
+func TestADeclaredWordSaysWhetherACellIsACue(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{{Name: "name"}, {Name: "can", Kind: view.KindStatus}, {Name: "summary"}}}
+	for _, c := range [][2]string{{"hands it over", "write"}, {"failed to start", "fail"}, {"untrusted", "touched"}} {
+		tbl.Add(view.Plain("alpha"), view.Status(c[0], c[1]), view.Plain("longhorn-retain-replicated"))
+	}
+	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
+		for name, out := range map[string]string{"a table": renderColoured(t, tbl, 100), "the record layout": renderColoured(t, tbl, 30)} {
+			for text, want := range map[string]string{
+				"hands it over":   themetest.Drawn(theme.GradesAll, theme.StatusWarn),
+				"failed to start": themetest.Drawn(mode, theme.StatusBad),
+				"untrusted":       "",
+			} {
+				if got := themetest.ColourBefore(t, out, text); got != want {
+					t.Errorf("%s: %q is drawn in %q under status: %s, want %q", name, text, got, mode, want)
+				}
+			}
+		}
+	})
+}

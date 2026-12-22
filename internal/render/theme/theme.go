@@ -761,6 +761,11 @@ const (
 // use it to color KindStatus cells; the vocabulary is deliberately small and
 // grows only with real usage.
 //
+// Of a table's cell it is asked the word view.Table.GradeWord gives, which is the one
+// the producer declared for it before the cell's text: read here, the text of a cell
+// with a declared word is graded by what it happens to begin with. A line of a page has
+// no declared word, and is its text.
+//
 // **An unrecognised word is Neutral, which means it renders with no colour at
 // all** — and that failed quietly in the worst direction. `sys load` graded
 // itself "overloaded"/"busy" and `eol` graded a dead release "EOL": three
@@ -869,6 +874,9 @@ func ClassifyStatus(s string) StatusKind {
 	case strings.HasPrefix(v, "closed") || isWord(v, "info") ||
 		isWord(v, "none") || strings.HasPrefix(v, "disabled") ||
 		isWord(v, "done") ||
+		// What a plugin declares for a thing put away or shut down on purpose, a
+		// closed issue or a stopped server, whose own word for it says neither.
+		isWord(v, "off") ||
 		// A call in a session's timeline that the person cut short: neither
 		// its success nor its failure, and drawn plain beside them before.
 		// One that ended without its CLI saying how is neither either.
@@ -1111,10 +1119,10 @@ func channel(pair string) float64 {
 	return math.Pow((c+0.055)/1.055, 2.4)
 }
 
-// StatusStyle returns the style for a status string: the colour of its grade,
-// as far as the way status is drawn (Grades) lets that grade have one. A safety
-// or trust cue (Cue) has no grade to quiet and is drawn in its colour whatever
-// the setting is.
+// StatusStyle returns the style for a status string, a table's cell by the word it is
+// graded by (view.Table.GradeWord): the colour of its grade, as far as the way status
+// is drawn (Grades) lets that grade have one. A safety or trust cue (Cue) has no grade
+// to quiet and is drawn in its colour whatever the setting is.
 func StatusStyle(s string) lipgloss.Style {
 	if style, ok := Cue(s); ok {
 		return style

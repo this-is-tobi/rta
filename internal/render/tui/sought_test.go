@@ -260,6 +260,23 @@ func TestALogOpensOnTheRowOfTheLine(t *testing.T) {
 	rowOnPane(t, got, "a log opened from the line,")
 }
 
+// The row a page opens on is the first its producer declared not good, and never one
+// that only reads as if it were.
+func TestAPageOpensOnTheRowDeclaredNotGood(t *testing.T) {
+	jobs := func(late int) view.Table {
+		all := appsOf(20, map[int]string{4: "failed", late: "timed out"})
+		return declaring(declaring(all, 4, "failed", "touched"), late, "timed out", "fail")
+	}
+	m := press(t, relayBoard(t, fleet(appsOf(3, nil), jobs(17))), "!")
+	if got := stripSays(t, m); !strings.Contains(got, "app-17 timed out") {
+		t.Fatalf("the line says %q", got)
+	}
+	got := opens(t, m, fleet(appsOf(3, nil), jobs(17)))
+	standsOn(t, got, "deploys", 0, "app-17")
+	got = opens(t, m, fleet(appsOf(3, nil), jobs(12)))
+	standsOn(t, got, "deploys", 0, "app-12")
+}
+
 // A cursor that goes to a row for what its masked cell holds says what it holds.
 func TestAMaskedRowIsNoPlaceToOpenOn(t *testing.T) {
 	page := fleet(appsOf(3, nil), appsOf(20, map[int]string{17: "failed"}))

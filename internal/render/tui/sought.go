@@ -80,8 +80,8 @@ func (r resultMsg) soughtIn(h rowHold) (rowCursor, bool) {
 	for _, t := range walkedTables(r.returned) {
 		shown, _ := view.Redact(t.table).(view.Table)
 		graded := gradedColumns(shown.Columns)
-		for i, row := range shown.Rows {
-			if g, _, _ := rowVerdict(shown.Columns, graded, row); g >= gradeWarn {
+		for i := range shown.Rows {
+			if g, _, _ := rowVerdict(shown, graded, i); g >= gradeWarn {
 				t.row = i
 				bad = append(bad, t)
 			}

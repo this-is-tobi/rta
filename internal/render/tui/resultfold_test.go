@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -32,6 +33,15 @@ func saying(t view.Table, i int, says string) view.Table {
 	t.Rows = slices.Clone(t.Rows)
 	t.Rows[i-1] = slices.Clone(t.Rows[i-1])
 	t.Rows[i-1][1] = says
+	return t
+}
+
+// declaring is t with row i, counted from 1, saying says and declared word.
+func declaring(t view.Table, i int, says, word string) view.Table {
+	t = saying(t, i, says)
+	t.Values = append(slices.Clone(t.Values), make([][]string, len(t.Rows)-len(t.Values))...)
+	t.Values[i-1] = make([]string, len(t.Columns))
+	t.Values[i-1][1] = word
 	return t
 }
 
@@ -167,6 +177,11 @@ func TestOnlyAListThatIsFineToItsLastRowStartsFolded(t *testing.T) {
 	ungraded := quiet
 	ungraded.Columns = []view.Column{{Name: "name"}, {Name: "state"}, {Name: "temp"}}
 
+	jobsDone := graded("job", 21, "success")
+	for i := range jobsDone.Rows {
+		jobsDone = declaring(jobsDone, i+1, "success", "ok")
+	}
+
 	filling := usage
 	filling.Rows = slices.Clone(usage.Rows)
 	filling.Rows[20] = []string{"core21", "ok", "60 C", "85%"}
@@ -202,6 +217,12 @@ func TestOnlyAListThatIsFineToItsLastRowStartsFolded(t *testing.T) {
 		"ok, and what is not, in brackets":           {saying(quiet, 21, "ok (2 of 3)"), others, false},
 		"up, and unhealthy":                          {saying(quiet, 21, "Up 2 days (unhealthy)"), others, false},
 		"what a call may do and not how it is":       {graded("grant", 21, "read"), others, false},
+		"every row declared ok":                      {jobsDone, others, true},
+		"a word nobody declared ok":                  {graded("job", 21, "success"), others, false},
+		"one ok declared a warning":                  {declaring(quiet, 21, "ok", "warn"), others, false},
+		"one ok declared nothing to grade":           {declaring(quiet, 21, "ok", "touched"), others, false},
+		"declared ok, and what is not":               {declaring(quiet, 21, "ok — 3 of 5 replicas missing", "ok"), others, false},
+		"declared ok, and what is not, in brackets":  {declaring(quiet, 21, "Up 2 days (unhealthy)", "ok"), others, false},
 		"a disk that is full":                        {full, others, false},
 		"a disk that is filling":                     {filling, others, false},
 		"a disk nobody could read":                   {unread, others, false},
@@ -233,6 +254,26 @@ func TestOnlyAListThatIsFineToItsLastRowStartsFolded(t *testing.T) {
 				t.Errorf("starts folded %v, want %v:\n%s", got, tc.folded, plain(m.viewport.GetContent()))
 			}
 		})
+	}
+}
+
+// A folded heading has the colour of the word declared for its worst row and says what
+// that row says.
+func TestAFoldedHeadingSaysTheTextOfARowGradedByItsDeclaredWord(t *testing.T) {
+	quiet := graded("job", 9, "ok")
+	for name, tc := range map[string]struct {
+		list  view.Table
+		state string
+		grade theme.StatusKind
+	}{
+		"a declared warning":  {declaring(quiet, 4, "action required", "warn"), "● job4 action required", theme.StatusWarn},
+		"a declared failure":  {declaring(quiet, 4, "timed out", "fail"), "● job4 timed out", theme.StatusBad},
+		"a failure let be":    {declaring(quiet, 4, "failed", "info"), "", theme.StatusNeutral},
+		"every row but by ok": {declaring(quiet, 4, "success", "ok"), "all ok", theme.StatusGood},
+	} {
+		if f := foldedSaid(tc.list); f.State != tc.state || f.Grade != tc.grade {
+			t.Errorf("%s: the heading says %q graded %v, want %q graded %v", name, f.State, f.Grade, tc.state, tc.grade)
+		}
 	}
 }
 

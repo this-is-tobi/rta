@@ -30,6 +30,16 @@ func statusTable(rows ...[]string) view.Table {
 	return view.Table{Columns: []view.Column{{Name: "Name"}, {Name: "Status", Kind: view.KindStatus}}, Rows: rows}
 }
 
+// declaredStatuses is statusTable with the word each row's producer declared for it:
+// a row is its name, what it says, and that word.
+func declaredStatuses(rows ...[3]string) view.Table {
+	t := statusTable()
+	for _, r := range rows {
+		t.Add(view.Plain(r[0]), view.Status(r[1], r[2]))
+	}
+	return t
+}
+
 // saidFacts is each fact as one line, for comparing lists of them.
 func saidFacts(facts []fact) []string {
 	out := make([]string, len(facts))
@@ -206,6 +216,30 @@ func TestATableIsCountedByTheWordsItsRowsGradeBy(t *testing.T) {
 		`bad ×1 "/data" "error" ">90%"`, `warn ×1 "/tmp" "high" "84%"`, `good ×1 "" "" ""`)
 }
 
+// A row is graded by the word its producer declared for it and said in the words of its
+// text: a job's "action required" is that and never the "warn" it was declared, whole
+// where its first word alone does not say what it is graded by.
+func TestARowIsGradedByItsDeclaredWordAndSaidInItsText(t *testing.T) {
+	assertFacts(t, "jobs", declaredStatuses(
+		[3]string{"lint", "success", "ok"},
+		[3]string{"unit", "action required", "warn"},
+		[3]string{"e2e", "timed out", "fail"},
+		[3]string{"docs", "timed out", "fail"},
+		[3]string{"page", "untrusted · secret", "touched"},
+		[3]string{"scan", "failed (allowed)", "warn"},
+		[3]string{"send", "rule of two · 2 sends", "warn"},
+		[3]string{"call", "asked → failed", "failed"},
+		[3]string{"ship", "unreachable since 14:02", ""},
+	),
+		`bad ×2 "" "timed out" ""`, `bad ×1 "call" "asked → failed" ""`, `bad ×1 "ship" "unreachable" "since 14:02"`,
+		`warn ×1 "unit" "action required" ""`, `warn ×1 "scan" "failed" "(allowed)"`, `warn ×1 "send" "rule of two" "2 sends"`,
+		`good ×1 "" "" ""`)
+
+	masked := declaredStatuses([3]string{"e2e", "timed out", "fail"})
+	masked.Redacted = []string{"Status"}
+	assertFacts(t, "a masked status", masked)
+}
+
 // The word a fact is said in is the answer's own: what grades it, without the
 // "warn" and "fail" that only lead to it, and without the reason after it.
 func TestAVerdictIsSaidInTheAnswersOwnWords(t *testing.T) {
@@ -230,7 +264,7 @@ func TestAVerdictIsSaidInTheAnswersOwnWords(t *testing.T) {
 		"  down (since Tuesday)":         {"down", "(since Tuesday)"},
 		"could not be read because the token has no right to list": {"could not be read", "because the token has no right to list"},
 	} {
-		word, says := verdictOf(value)
+		word, says := verdictOf(value, theme.ClassifyStatus(value))
 		if word != want[0] || says != want[1] {
 			t.Errorf("%q is said as %q and %q, want %q and %q", value, word, says, want[0], want[1])
 		}
