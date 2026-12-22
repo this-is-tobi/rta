@@ -40,8 +40,8 @@ func TestHeadingsAreKeptForGridsAndNotForRecords(t *testing.T) {
 }
 
 // mixedPage is a model on a page of two lists the cursor walks, one after the
-// other: a grid of grid rows, and, too wide for its grid at this width, a table
-// drawn as records.
+// other: a grid of grid rows, and a table whose every column was asked for, too
+// wide for its grid at this width and so drawn as records.
 func mixedPage(t *testing.T, width, height, grid, cards int) Model {
 	t.Helper()
 	t.Setenv("RTA_CONFIG", t.TempDir()+"/config.yaml")
@@ -92,7 +92,7 @@ func mixedPage(t *testing.T, width, height, grid, cards int) Model {
 	}
 	sized, _ := New(reg, config.Dashboard{}, nil).Update(tea.WindowSizeMsg{Width: width, Height: height})
 	shown, _ := sized.(Model).Update(resultMsg{cap: c, view: v})
-	return shown.(Model)
+	return asRecords(t, shown.(Model), "cards")
 }
 
 // Walked from the first row of the grid to the last record, the cursor's row is

@@ -152,7 +152,7 @@ const (
 	// minCut is the least any other column of text is cut to: below it a cut
 	// value is its ellipsis and a few cells that say nothing, a stub nobody can
 	// read, which is no better than the column gone. A tile gives such a column
-	// up (tileRanking) rather than draw it narrower, and cuts its title and a
+	// up (giveUpRanking) rather than draw it narrower, and cuts its title and a
 	// grade's reason to no less.
 	minCut = 10
 	// minID is the least an id is cut to: both its ends and the ellipsis
@@ -217,7 +217,10 @@ const (
 //     leastSaved cells of is not cut.
 //   - The columns a page never gives up (all but view.Table.DropOrder's and the
 //     declared ids, and never the title or the sorted column) are required. When
-//     their floors do not fit side by side, the table is records.
+//     their floors do not fit side by side, the table is records; or, for a host
+//     that keeps a list a grid (Options.KeepGrid), only the title, the sorted
+//     column and the ones asked for are required, and the others are given up
+//     as a tile gives them up (giveUpRanking) and named.
 //   - The optional ones are admitted in the reverse of the order they are given
 //     up in, while each required column still has its natural width beside them
 //     and the title half the line: an optional column never squeezes a required
@@ -230,7 +233,7 @@ const (
 //     to its natural width. Nothing is spread past that: a borderless grid has
 //     no right edge for a gap to show against.
 //
-// For a tile (Options.Tile) the same steps run with the changes of tileRanking:
+// For a tile (Options.Tile) the same steps run with the changes of giveUpRanking:
 // only the title is required, a column that says the same in every row is left
 // off, the floors may cut a heading, a table is never records, and no note names
 // what was left off.
@@ -353,22 +356,33 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	}
 
 	floor := floors(t, headers, natural, st, title)
-	var optional, tileRanks []int
-	if st.tile {
-		optional, tileRanks = tileRanking(t, left, title)
-	} else {
-		optional = dropRanking(t, left, isSorted, title)
-	}
-	optional = slices.DeleteFunc(optional, asked)
-	isOptional := make([]bool, len(t.Columns))
-	for _, i := range optional {
-		isOptional[i] = true
-	}
-	var required []int
-	for _, i := range shown {
-		if !isOptional[i] {
-			required = append(required, i)
+	var optional, required []int
+	var isOptional []bool
+	giveUp := func(order []int) {
+		optional, required, isOptional = slices.DeleteFunc(order, asked), nil, make([]bool, len(t.Columns))
+		for _, i := range optional {
+			isOptional[i] = true
 		}
+		for _, i := range shown {
+			if !isOptional[i] {
+				required = append(required, i)
+			}
+		}
+	}
+	var order, ranks []int
+	if st.tile {
+		order, ranks = giveUpRanking(t, left, title)
+	} else {
+		order = dropRanking(t, left, isSorted, title)
+	}
+	giveUp(order)
+	// short says the columns the table cannot do without do not fit, and that
+	// its host would rather have the list without some of them than a block a
+	// row (Options.KeepGrid).
+	short := !st.tile && st.keepGrid && len(t.Rows) > 1 && spanOf(required, floor, plan.Lead) > st.width
+	if short {
+		order, _ = giveUpRanking(t, left, title)
+		giveUp(slices.DeleteFunc(order, isSorted))
 	}
 
 	if spanOf(required, floor, plan.Lead) > st.width {
@@ -409,10 +423,16 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	admitted := map[int]bool{}
 	kept := append([]int(nil), required...)
 	used := spanOf(required, need, plan.Lead)
+	// Short of room for what the table requires, the columns let in are still
+	// that: each beside the title at its floor, as they all are a few cells
+	// wider, and not beside half the line of it.
+	if short {
+		used = spanOf(required, floor, plan.Lead)
+	}
 	for n := len(optional) - 1; n >= 0; n-- {
 		i := optional[n]
 		room := st.width - used - columnGap - floor[i]
-		if st.tile && tileRanks[i] == tileGraded {
+		if st.tile && ranks[i] == giveGraded {
 			room += give
 		}
 		if room < 0 {
@@ -441,6 +461,10 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 			plan.Cols = place(kept, barred)
 			return done()
 		}
+	}
+	// And each is owed its share of what is left over, as a required column is.
+	if short {
+		admitted = nil
 	}
 	plan.Cols = place(kept, allocate(t, kept, admitted, floor, need, natural, title, st.width-spanOf(kept, floor, plan.Lead), st))
 	return done()
@@ -682,9 +706,10 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 // view.Table.DropOrder's, then the declared ids from the right. Never the
 // title, the sorted column, or a column already left off (left).
 //
-// A page gives up nothing else. A column that declares no priority is one its
-// table says it cannot do without (view.Column.Priority), and a page that
-// cannot fit those is drawn as records, which keep every one of them.
+// A page gives up nothing else while it can. A column that declares no priority
+// is one its table says it cannot do without (view.Column.Priority), and a page
+// that cannot fit those is drawn as records, which keep every one of them, or
+// gives those up too where its host shows a row whole (Options.KeepGrid).
 func dropRanking(t view.Table, left []bool, isSorted func(int) bool, title int) []int {
 	droppable := func(i int) bool { return i != title && !left[i] && !isSorted(i) }
 	var said, silent []int
@@ -706,24 +731,27 @@ func dropRanking(t view.Table, left []bool, isSorted func(int) bool, title int) 
 	return order
 }
 
-// How reluctantly a tile gives a column up, the least first.
+// How reluctantly a column is given up where only the title is held on to, the
+// least first.
 const (
-	tileDeclared = iota // the table says it can do without it (view.Column.Priority)
-	tileID              // what a program keys a row on, beside the title a person reads it by
-	tileSparse          // mostly empty: an annotation on a row, not the row
-	tilePlain           // says something of every row, and is neither a figure, a time nor a verdict
-	tileMetric          // a figure
-	tileTimed           // says when
-	tileGraded          // grades itself
+	giveDeclared = iota // the table says it can do without it (view.Column.Priority)
+	giveID              // what a program keys a row on, beside the title a person reads it by
+	giveSparse          // mostly empty: an annotation on a row, not the row
+	givePlain           // says something of every row, and is neither a figure, a time nor a verdict
+	giveMetric          // a figure
+	giveTimed           // says when
+	giveGraded          // grades itself
 )
 
-// tileRanking is every column a tile may give up for its width, first to go
-// first. Only the title is kept whatever the room: a tile is a glance, and the
-// one thing it cannot do without is which row is which.
+// giveUpRanking is every column but the title, first to go first: what a tile
+// gives up for its width, and a list kept a grid (Options.KeepGrid). Only the
+// title is kept whatever the room: each is read down its rows, and the one thing
+// that cannot do without is which row is which.
 //
 // Which columns survive when there is not room for all of them is decided from
 // the table alone, by rules a reader can predict. A column that says nothing
-// is already off (fit): empty in every row, or the same in every row of several.
+// is already off (fit): empty in every row, or on a tile the same in every row
+// of several.
 // Then the ones the table said it can do without, by their priority
 // (view.Table.DropOrder). Then the ids, which a program keys a row on and the
 // title is what a person reads the row by. Then the mostly empty ones, which
@@ -732,7 +760,8 @@ const (
 // facts: the rightmost of them is the first to go, whatever is in it, and each
 // is cut to its floor before it is given up at all. Then the figures, then the
 // ones that say when (a duration, a timestamp), and last of all the ones that
-// grade themselves (a status, a usage): a glance is for a verdict.
+// grade themselves (a status, a usage): what a list is glanced at for is a
+// verdict.
 //
 // A column that grades is cut the same way before it goes, to its floor. Its
 // first word is the verdict and the rest is its reason, and one host that did
@@ -746,12 +775,12 @@ const (
 // give is view.Table.DropOrder's: the highest first, and the rightmost of those.
 //
 // ranks is each column's rank, for the ones that are in the order.
-func tileRanking(t view.Table, left []bool, title int) (order, ranks []int) {
+func giveUpRanking(t view.Table, left []bool, title int) (order, ranks []int) {
 	ranks = make([]int, len(t.Columns))
 	for i := len(t.Columns) - 1; i >= 0; i-- {
 		if i != title && !left[i] {
 			order = append(order, i)
-			ranks[i] = tileRank(t, i)
+			ranks[i] = giveUpRank(t, i)
 		}
 	}
 	slices.SortStableFunc(order, func(a, b int) int {
@@ -763,24 +792,24 @@ func tileRanking(t view.Table, left []bool, title int) (order, ranks []int) {
 	return order, ranks
 }
 
-// tileRank is how reluctantly a tile gives column i of t up: one of the tile
-// constants above, the least first.
-func tileRank(t view.Table, i int) int {
+// giveUpRank is how reluctantly column i of t is given up: one of the constants
+// above, the least first.
+func giveUpRank(t view.Table, i int) int {
 	switch c := t.Columns[i]; {
 	case c.Priority > 0:
-		return tileDeclared
+		return giveDeclared
 	case c.Role == view.RoleID:
-		return tileID
+		return giveID
 	case c.Kind == view.KindStatus || c.Kind == view.KindUsage:
-		return tileGraded
+		return giveGraded
 	case c.Kind == view.KindDuration || c.Kind == view.KindTimestamp:
-		return tileTimed
+		return giveTimed
 	case sparse(t.Rows, i):
-		return tileSparse
+		return giveSparse
 	case fixedWidth(c.Kind):
-		return tileMetric
+		return giveMetric
 	}
-	return tilePlain
+	return givePlain
 }
 
 // sparse reports whether fewer than half the rows have anything in column col:

@@ -165,7 +165,14 @@ type Column struct {
 	Kind ColumnKind `json:"kind,omitempty"`
 	// Priority is how willingly a renderer gives this column up when the table
 	// does not fit the width it has. Zero, which is every table written before
-	// the field existed, is never given up; a higher number goes sooner.
+	// the field existed, is a column the row cannot be read without; a higher
+	// number goes sooner.
+	//
+	// A renderer with one drawing of a row never gives a zero up: the CLI draws
+	// the table a block a row first, every column in it. One that shows a row
+	// whole a key away keeps the list a line a row instead, and gives the zeros
+	// up too, after every column that declares a number: the TUI's list, whose
+	// inspector has every field of the row.
 	//
 	// Never encoded, as Table.Empty is not: it is a hint about a screen's
 	// width, and json, yaml, csv and MCP have no width to fit. It was encoded,

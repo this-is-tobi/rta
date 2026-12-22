@@ -189,8 +189,8 @@ func TestTheSelectedRowOfAPageStaysInView(t *testing.T) {
 	}
 }
 
-// A list too narrow for its grid is drawn as records, a block of lines a row
-// (cli's prettyRecords), and the pane keeps the record the cursor is on in
+// A list whose every column was asked for on a pane too narrow for them is drawn
+// as records, a block of lines a row (cli's prettyRecords), and the pane keeps the record the cursor is on in
 // view. Counted as one line a row, the cursor walked off the bottom of the pane
 // while the pane stayed where it was, and the next key acted on a record
 // nobody could see.
@@ -222,7 +222,7 @@ func TestTheSelectedRecordOfANarrowListStaysInView(t *testing.T) {
 	m := New(reg, config.Dashboard{}, nil)
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 44, Height: 20})
 	withRes, _ := sized.(Model).Update(resultMsg{cap: c, view: view.Table{Columns: cols, Rows: rows}})
-	rm := withRes.(Model)
+	rm := asRecords(t, withRes.(Model), "")
 	if !strings.Contains(rm.viewport.GetContent(), "owner") || strings.Contains(rm.viewport.GetContent(), "OWNER") {
 		t.Fatalf("the list is not drawn as records at this width:\n%s", rm.viewport.GetContent())
 	}
