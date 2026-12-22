@@ -13,6 +13,15 @@ import (
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
+// foundIn is where in items what query finds is, best first.
+func foundIn(query string, items []searchItem) []int {
+	var at []int
+	for _, r := range rankItems(query, items) {
+		at = append(at, r.Index)
+	}
+	return at
+}
+
 // The dashboard's bar and the catalogue's box are two screens asking one
 // question, and the answer is one function's: the same items in, the same
 // indexes out, whichever of them asks.
@@ -23,7 +32,7 @@ func TestRankItemsPutsAnIDThatStartsWithTheQueryFirst(t *testing.T) {
 		{ID: "git.log", Summary: "The commit history, generated newest first"},
 		{ID: "gen.uuid", Summary: "A random identifier"},
 	}
-	got := rankItems("gen", items)
+	got := foundIn("gen", items)
 	if len(got) != 4 || got[0] != 1 || got[1] != 3 {
 		t.Fatalf("rankItems(gen) = %v, want gen.password and gen.uuid first, then the other two", got)
 	}
@@ -37,11 +46,11 @@ func TestRankItemsNeedsEveryWordAndNothingForABlankQuery(t *testing.T) {
 		{ID: "net.hosts.list", Summary: "The hosts file, one row per entry"},
 		{ID: "net.hosts.add", Summary: "Add a line to the hosts file"},
 	}
-	if got := rankItems("  Hosts   LIST ", items); !reflect.DeepEqual(got, []int{0}) {
+	if got := foundIn("  Hosts   LIST ", items); !reflect.DeepEqual(got, []int{0}) {
 		t.Errorf("two words in any case found %v, want only net.hosts.list", got)
 	}
 	for _, blank := range []string{"", "   "} {
-		if got := rankItems(blank, items); len(got) != 0 {
+		if got := foundIn(blank, items); len(got) != 0 {
 			t.Errorf("%q found %v, want nothing", blank, got)
 		}
 	}
@@ -55,7 +64,7 @@ func TestRankItemsAsksTheSharedMatcher(t *testing.T) {
 		{ID: "kv.env", Summary: "Exports the store as environment variables"},
 		{ID: "net.port", Summary: "Check which ports are open"},
 	}
-	if got := rankItems("ports", items); len(got) == 0 || got[0] != 1 {
+	if got := foundIn("ports", items); len(got) == 0 || got[0] != 1 {
 		t.Errorf("rankItems(ports) = %v, want net.port first", got)
 	}
 }
@@ -67,7 +76,7 @@ func TestRankItemsFindsAKeywordTheIDAndSummaryLack(t *testing.T) {
 		{ID: "sys.cpu", Summary: "Processor load"},
 		{ID: "note.list", Summary: "The notes", Keywords: []string{"todo"}},
 	}
-	if got := rankItems("todo", items); !reflect.DeepEqual(got, []int{1}) {
+	if got := foundIn("todo", items); !reflect.DeepEqual(got, []int{1}) {
 		t.Errorf("rankItems(todo) = %v, want the note list", got)
 	}
 }
@@ -95,10 +104,10 @@ func TestRankItemsOffersWhatALongQueryMisspellsAndNothingForAShortOne(t *testing
 		{ID: "sys.cpu", Summary: "Processor load"},
 		{ID: "sys.mem", Summary: "Memory"},
 	}
-	if got := rankItems("cpuu", items); len(got) == 0 || got[0] != 0 {
+	if got := foundIn("cpuu", items); len(got) == 0 || got[0] != 0 {
 		t.Errorf("rankItems(cpuu) = %v, want sys.cpu", got)
 	}
-	if got := rankItems("cq", items); len(got) != 0 {
+	if got := foundIn("cq", items); len(got) != 0 {
 		t.Errorf("rankItems(cq) = %v, want nothing", got)
 	}
 }

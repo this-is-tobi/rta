@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -70,7 +71,7 @@ func TestATitleWithAnEscapeNeverReachesTheScreenRaw(t *testing.T) {
 	// The line reads what the open list was typed, so it needs one.
 	m.commands = &commandList{}
 	line := m.commandLine(command{kind: commandCapability, label: c.ID, detail: "list items", cap: c},
-		false, 100, commandsBox{label: 20, keyWidth: 2})
+		match.Result{}, false, 100, commandsBox{label: 20, keyWidth: 2})
 	for name, out := range map[string]string{"titled": got, "commandLine": line} {
 		if strings.Contains(out, "\x1b]") || strings.ContainsAny(out, "\x07\n") {
 			t.Errorf("%s carries the title raw: %q", name, out)

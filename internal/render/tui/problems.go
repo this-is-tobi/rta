@@ -104,7 +104,7 @@ func (m Model) attentionCommands() []command {
 		whole := strings.TrimSpace(it.subject + " " + it.says)
 		label := it.source + ": " + it.cut(stripForms[len(stripForms)-1].words)
 		out = append(out, command{
-			kind: commandOpen, label: label, detail: detail, source: sourceTile, place: placeAttention,
+			kind: commandOpen, label: label, detail: detail, searched: name, source: sourceTile, place: placeAttention,
 			open: func(m Model) (tea.Model, tea.Cmd) { return m.toTile(key, it.nth), nil },
 			item: searchItem{ID: label, Summary: whole + " " + name, Keywords: []string{"attention", "problem"}, Title: t.cap.Title},
 		})
