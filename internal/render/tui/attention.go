@@ -438,11 +438,15 @@ func isOneWord(s string) bool {
 }
 
 // reading is what the tile says of itself: the state of its run when that failed,
-// and otherwise what its answer says. A tile with neither says nothing.
+// and otherwise what its answer says. A tile with neither says nothing, and nor does one
+// whose answer is another environment's: a red there is not a red here.
 //
 // A tile drawn from the cleaned copy it holds, for want of an answer kept for its
 // inputs (asReturned), is read here, until its next answer.
 func (t tile) reading() *reading {
+	if t.fromAnother() {
+		return &reading{}
+	}
 	if t.err != nil {
 		return failedReading(t)
 	}

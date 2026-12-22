@@ -110,26 +110,24 @@ func drawAnswer(t tile, inner int, selected bool, most int) tileDrawing {
 	answersDrawn.Add(1)
 	drawn := tileDrawing{most: most}
 	body := ""
-	switch {
-	case t.kept != nil:
-		// The answer the tile last had, as a tile that has lost touch with its
-		// source draws it: every colour off, so that an old green is not read as a
-		// current one, and the panel's border says when it was current.
-		drawn.view = t.current().glance(selected)
+	now := t.current()
+	switch say, quiet := quietSentence(t); {
+	case now.view != nil:
+		drawn.view = now.glance(selected)
 		answer := tileBody(drawn.view, inner, most, t.trend)
-		body, drawn.marks = dimmed(answer.Text), answer.Marks
-	case t.err != nil:
-		if say, quiet := quietSentence(t); quiet {
-			body = theme.Subtle.Render(ansi.Wordwrap(say, max(inner, 1), ""))
-			break
-		}
+		body, drawn.marks = answer.Text, answer.Marks
+	case quiet:
+		body = theme.Subtle.Render(ansi.Wordwrap(say, max(inner, 1), ""))
+	default:
 		var buf bytes.Buffer
 		_ = cli.RenderError(&buf, pausedAs(t), cli.Options{Format: cli.Pretty, Width: inner})
 		body = buf.String()
-	default:
-		drawn.view = t.glance(selected)
-		answer := tileBody(drawn.view, inner, most, t.trend)
-		body, drawn.marks = answer.Text, answer.Marks
+	}
+	if t.kept != nil {
+		// What the tile last had, as a tile that has lost touch with its source
+		// draws it: every colour off, so that an old green is not read as a current
+		// one, and the panel's border says when it was current, or whose it is.
+		body = dimmed(body)
 	}
 	drawn.lines = strings.Split(strings.TrimRight(body, "\n"), "\n")
 	return drawn

@@ -475,12 +475,12 @@ func (m Model) stripWindow(items []stripItem) (lo, hi int) {
 // that grades nothing never said so.
 func (m Model) quietWords() string {
 	tiles, loading, unrun := 0, 0, 0
-	for _, t := range m.tiles {
+	for i, t := range m.tiles {
 		if t.search {
 			continue
 		}
 		switch tiles++; {
-		case t.answered():
+		case t.answered() && !m.asReturned(i).fromAnother():
 		case t.deferred(time.Now()):
 			unrun++
 		default:

@@ -233,6 +233,11 @@ func (m Model) tilesFit() bool { return m.tilesRoom() >= tileMinHeight }
 type returned struct {
 	view view.View
 	err  *view.Error
+	// from is the environment that gave it (tile.from), and refused how many runs in a
+	// row had refused the tile's credential once it had, which the tile itself forgets
+	// when another environment is bound (resume).
+	from    string
+	refused int
 	// at is when this answer arrived.
 	at time.Time
 	// good is the last answer that was not an error, and goodAt when it arrived:
@@ -255,10 +260,20 @@ type returned struct {
 // before: the answer itself, and the last good one, which an error leaves alone
 // with the readings that led to it.
 func answeredWith(prev returned, v view.View, err *view.Error, now time.Time) returned {
-	r := returned{view: v, err: err, at: now, good: prev.good, goodAt: prev.goodAt, trend: prev.trend, read: prev.read, drawings: &tileDrawings{}}
+	r := returned{view: v, err: err, from: prev.from, at: now, good: prev.good, goodAt: prev.goodAt, trend: prev.trend, read: prev.read, drawings: &tileDrawings{}}
 	if err == nil && v != nil {
 		r.good, r.goodAt = v, now
 		r.trend, r.read = trendWith(prev.trend, v), gradedFacts(v)
+	}
+	return r
+}
+
+// heldFor is what was held before an answer of env arrives, as far as env gave it: the
+// last good answer and the readings of another environment are neither what a failure
+// here falls back on nor the start of how a figure here moves.
+func (r returned) heldFor(env string) returned {
+	if r.from != env {
+		return returned{from: env}
 	}
 	return r
 }
@@ -320,16 +335,26 @@ func rawKey(t tile) string { return t.key() + "\x00" + fmt.Sprint(t.values) }
 // cleaning it again changes nothing — and drawing is all the fallback is
 // safe for. Anything that hands a value on reads tileReturned, which has no
 // fallback.
+//
+// Either of them can be another environment's than the one the tile is about, and then
+// says so and is drawn as it was there (keptFromAnother).
 func (m Model) asReturned(i int) tile {
 	t := m.tiles[i]
 	if t.view == nil && t.err == nil {
 		return t
 	}
+	env := m.environmentOf(t)
 	if r, ok := m.tileRaw[rawKey(t)]; ok {
-		t.view, t.err = r.view, r.err
+		t.view, t.err, t.from = r.view, r.err, r.from
+		if t.from != env {
+			t.refused = r.refused
+		}
 		t.kept = keepAnswer(t, r, time.Now())
 		t.trend, t.read = r.trend, r.read
 		t.drawings, t.room = r.drawings, m.height
+	}
+	if t.from != env {
+		t.kept = t.keptFromAnother()
 	}
 	return t
 }
@@ -341,10 +366,11 @@ func (m Model) asReturned(i int) tile {
 // override would be copied as the backslash-u escape Terminal writes for
 // it, a string that was never the password. Nothing to copy until the tile
 // answers again is the honest answer, and the footer says so by offering
-// nothing.
+// nothing. The same goes for the value of another environment, which is dimmed
+// and named on the tile and is neither on the clipboard.
 func (m Model) tileReturned(i int) view.View {
 	t := m.tiles[i]
-	if t.view == nil && t.err == nil {
+	if t.view == nil && t.err == nil || m.asReturned(i).fromAnother() {
 		return nil
 	}
 	return m.tileRaw[rawKey(t)].view
@@ -479,7 +505,7 @@ func renderTile(t tile, width, height int, selected, heavy bool) string {
 	// arranged: the badge is in the border, where the eye is on the way past, and
 	// not only in a line the tile has to be read to find. It is a request and no
 	// grade, so the setting leaves it its colour.
-	if waitingCalls(t.view) > 0 {
+	if waitingCalls(t.view) > 0 && !t.fromAnother() {
 		head.Attention = true
 	}
 	head.Old = t.kept != nil && !t.kept.failed

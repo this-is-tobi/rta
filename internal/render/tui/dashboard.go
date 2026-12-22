@@ -103,6 +103,10 @@ type tile struct {
 	section string
 	view    view.View
 	err     *view.Error
+	// from is the environment the tile was about when it was given view or err
+	// (Model.environmentOf), "" for none. The tile keeps them across a switch, until the
+	// new environment has answered, and this is what tells the two apart.
+	from string
 	// search marks the live search tile: a full-width query bar over the
 	// registry, always first.
 	search bool
@@ -979,7 +983,8 @@ func (m *Model) rebuildTiles() {
 	fresh := buildTilesWith(m.reg, m.dash, m.instances())
 	for i := range fresh {
 		if prev, ok := old[fresh[i].key()]; ok {
-			fresh[i].view, fresh[i].err, fresh[i].lastFired, fresh[i].storeOpen = prev.view, prev.err, prev.lastFired, prev.storeOpen
+			fresh[i].view, fresh[i].err, fresh[i].from = prev.view, prev.err, prev.from
+			fresh[i].lastFired, fresh[i].storeOpen = prev.lastFired, prev.storeOpen
 			fresh[i].inFlight, fresh[i].refused, fresh[i].notBefore = prev.inFlight, prev.refused, prev.notBefore
 		}
 	}
@@ -1116,10 +1121,14 @@ func formNeeded(c plugin.Capability) bool {
 // which tile asked and not when: a tile that follows the switched-on
 // environment has the same one in all of them, so an answer from before a
 // switch came in after it and stood under the new environment's name.
+//
+// from is the environment the tile was about when it was run (tileConn.env), kept
+// with the answer as whose it is.
 type tileMsg struct {
 	key   string
 	idx   int
 	fired time.Time
+	from  string
 	v     view.View
 	err   *view.Error
 }
@@ -1335,6 +1344,9 @@ func staleAfter(tiles []tile, c plugin.Capability) {
 // connection it reads moved, draw the previous environment's numbers under this
 // one's name, dimmed and timed and still the wrong destination. What a tile last
 // knew about a connection that has changed is not kept.
+//
+// An answer that says it is another environment's is left as it is: it is in nobody's
+// place, and the first answer of this one takes it away (returned.heldFor).
 func (m *Model) connectionChanged(profile string) {
 	resetDue(m.tiles, profile)
 	raw := make(map[string]returned, len(m.tileRaw))
@@ -1342,7 +1354,7 @@ func (m *Model) connectionChanged(profile string) {
 		raw[k] = r
 	}
 	for _, t := range m.tiles {
-		if r, ok := raw[rawKey(t)]; ok && t.profile == profile {
+		if r, ok := raw[rawKey(t)]; ok && t.profile == profile && r.from == m.environmentOf(t) {
 			r.good, r.goodAt, r.drawings = nil, time.Time{}, &tileDrawings{}
 			if r.err != nil {
 				r.read = nil // the reading of the answer let go of
@@ -1361,6 +1373,9 @@ type tileConn struct {
 	filled map[string]any
 	conn   config.Connection
 	err    *view.Error
+	// env is the environment the tile is about (Model.environmentOf), which its answer
+	// is kept as an answer of, err included.
+	env string
 	// pending says the profile the tile is about, its own or the switched-on
 	// environment, is still being bound, off the update loop. The tile keeps
 	// what it says, "loading…" when that is nothing, rather than showing an
@@ -1406,13 +1421,13 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 			// and look at, and the number on screen would simply be
 			// somebody else's.
 			idx, key, verr := i, t.key(), tc.err
-			cmds = append(cmds, func() tea.Msg { return tileMsg{key: key, idx: idx, fired: now, err: verr} })
+			cmds = append(cmds, func() tea.Msg { return tileMsg{key: key, idx: idx, fired: now, from: tc.env, err: verr} })
 			continue
 		}
 		run := tileCmd(i, t, cfg, tc.name, tc.filled, tc.conn)
 		cmds = append(cmds, func() tea.Msg {
 			answer := run().(tileMsg)
-			answer.fired = now
+			answer.fired, answer.from = now, tc.env
 			return answer
 		})
 	}
@@ -1432,9 +1447,13 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 // Nor for one that has been asked again since, or is about to be (resume): the
 // run it waits for is the later one, which answers by itself or is let go of by
 // due, so nothing is left waiting for the answer dropped here.
+//
+// Nor for one that is about another environment by now, whose bind has yet to land and
+// ask it again: back in prod before staging had answered, staging's answer would take the
+// place of the one prod gave.
 func (m Model) tileIndexFor(msg tileMsg) int {
 	idx := m.tileNamed(msg)
-	if idx >= 0 && !m.tiles[idx].lastFired.Equal(msg.fired) {
+	if idx >= 0 && (!m.tiles[idx].lastFired.Equal(msg.fired) || msg.from != m.environmentOf(m.tiles[idx])) {
 		return -1
 	}
 	return idx

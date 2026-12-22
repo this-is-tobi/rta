@@ -319,6 +319,9 @@ type Model struct {
 	// marked. Cached beside the name and for the same reason: paint runs on
 	// every keystroke and must not read a file.
 	activeColor string
+	// speaksOf is whether that environment states anything of a namespace, nil where
+	// that cannot be told (coveredBy). Cached beside the name, for the same reason.
+	speaksOf func(namespace string) bool
 	// bound is the active environment's contribution to each capability, keyed
 	// by capability ID.
 	//
@@ -527,7 +530,7 @@ func New(reg *registry.Registry, dash config.Dashboard,
 	// loop: resolving a `secrets:` reference is a key derivation, and a shell
 	// that takes a second to appear is a shell people stop opening.
 	m.active = profile.Active()
-	m.activeColor = profileColor(m.active)
+	m.activeColor, m.speaksOf = profileColor(m.active), coveredBy(m.active)
 	m.boundStamp = environmentStamp(m.active)
 	// Resolved again now that the environment is known, since a tile that
 	// follows it may expand into its connections; the first build above
@@ -885,13 +888,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tiles[idx].refused = refusedAfter(m.tiles[idx].refused, msg.err)
 			m.tiles[idx].view = view.MapStrings(msg.v, textclean.Terminal)
 			m.tiles[idx].err = view.MapErrorStrings(msg.err, textclean.Terminal)
+			m.tiles[idx].from = msg.from
 			raw := make(map[string]returned, len(m.tiles))
 			for _, t := range m.tiles {
 				if r, ok := m.tileRaw[rawKey(t)]; ok {
 					raw[rawKey(t)] = r
 				}
 			}
-			raw[rawKey(m.tiles[idx])] = answeredWith(m.tileRaw[rawKey(m.tiles[idx])], msg.v, msg.err, time.Now())
+			key := rawKey(m.tiles[idx])
+			answer := answeredWith(m.tileRaw[key].heldFor(msg.from), msg.v, msg.err, time.Now())
+			answer.refused = m.tiles[idx].refused
+			raw[key] = answer
 			m.tileRaw = raw
 			m.settleAnswer(idx, reading)
 		}
