@@ -375,6 +375,23 @@ func TestASubjectIsMaskedThenOneLineThenCut(t *testing.T) {
 	}
 }
 
+// The line kept is the first that says anything: a script that opens with a line
+// of blanks is not kept as those, and a last one that is empty is no line more.
+func TestASubjectIsTheFirstLineThatSaysAnything(t *testing.T) {
+	for script, want := range map[string]string{
+		"\n  \n\t\ngo test ./...":       "go test ./...",
+		"  \r\n  go vet\r\ngo test\r\n": "  go vet (+1 more line)",
+		"go vet\n  \n":                  "go vet",
+		"go vet\n\ngo test":             "go vet (+2 more lines)",
+		" \n\t\n":                       "",
+		"":                              "",
+	} {
+		if got := shapeText(script, 300, true); got != want {
+			t.Errorf("%q is kept as %q, want %q", script, got, want)
+		}
+	}
+}
+
 // A one-line command of a megabyte is masked in a window of its start, not
 // whole: the hook runs on every call, and Copilot CLI waits for it.
 func TestALargeOneLineCommandIsMaskedInAWindow(t *testing.T) {

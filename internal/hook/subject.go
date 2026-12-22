@@ -54,10 +54,13 @@ func maskedStart(line string, max int, ends string) string {
 	return clip(textclean.Secrets(line), max, cut)
 }
 
-// firstLine is the first line of s that holds anything, and how many lines
-// came after it. A carriage return before a newline is the newline's.
+// firstLine is the first line of s that holds more than blanks, and how many
+// lines came after it, those of blanks at the end left out. A carriage return
+// before a newline is the newline's.
 func firstLine(s string) (string, int) {
-	s = strings.Trim(s, "\r\n")
+	s = strings.TrimRight(s, blanks)
+	said := len(s) - len(strings.TrimLeft(s, blanks))
+	s = s[strings.LastIndexByte(s[:said], '\n')+1:]
 	first, rest, found := strings.Cut(s, "\n")
 	first = strings.TrimSuffix(first, "\r")
 	if !found {
@@ -65,6 +68,9 @@ func firstLine(s string) (string, int) {
 	}
 	return first, strings.Count(rest, "\n") + 1
 }
+
+// blanks are what a line can hold and say nothing.
+const blanks = " \t\r\n"
 
 // clip keeps at most max characters of s, ending with an ellipsis when it cut
 // or when force says s was already cut.
