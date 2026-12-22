@@ -363,7 +363,7 @@ The line stays for as long as the filter is on, over the pane however far the ro
 
 ### Reading a row whole
 
-A list gives a row one line, so a long value is cut and a column with no room is left off. `space` opens the row under the cursor in the inspector, which has every field of it: a value on as many lines as it takes, a size or a time with the exact value beside it, and the fields that hold nothing named together on one line. A field the list left off is marked `+` and one it cut `…`; a masked field is as masked as it is in the list. `enter` opens it too, on a list that gives its rows no page of their own.
+A list gives a row one line, so a long value is cut and a column with no room is left off. `space` opens the row under the cursor in the inspector, which has every field of it: a value on as many lines as it takes, a size with its bytes beside it, a time with what its cell leaves out (`6m ago · 2026-10-31 14:02:05`), and the fields that hold nothing named together on one line. A field the list left off is marked `+` and one it cut `…`; a masked field is as masked as it is in the list. `enter` opens it too, on a list that gives its rows no page of their own.
 
 From 120 columns up the inspector stands beside the list and follows the cursor, so `↑` and `↓` go on walking the rows. `tab` moves into it: `↑` and `↓` then go from field to field and `←` and `→` from row to row, and `tab` again goes back to the list. On a narrower terminal it covers the list and has the keys from the start. Its border is lit while it has them, the mouse wheel scrolls the side it is over, and its last line names the fields still below.
 
