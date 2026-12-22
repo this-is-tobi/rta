@@ -49,6 +49,10 @@ builds:
       # smaller and nobody else's business — the same reason the Makefile
       # passes it for an ordinary build.
       - -trimpath
+    # Leaves out grpc's request tracing, which rta never turns on and which
+    # keeps the linker from dropping the methods nothing calls: about a tenth
+    # of the binary. The Makefile's BUILD_TAGS says how.
+    tags: [grpcnotrace]
     ldflags:
       # -s -w drop the symbol table and DWARF: about 21 MB of a 71 MB binary,
       # none of which a person running a CLI reads. A panic still prints a
