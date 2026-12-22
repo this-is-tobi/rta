@@ -42,21 +42,22 @@ type commandKind int
 
 const (
 	commandKey        commandKind = iota // presses its key on the screen under the list
-	commandOpen                          // calls the method a pane's key calls where the key works
+	commandOpen                          // calls the method a pane's key, or a click on the strip, calls
 	commandCapability                    // opens a capability by name, as the catalogue does
 	commandRecent                        // opens a capability's form as a run already made was given it
 )
 
 // commandPlace is where an entry stands on an empty query, and what breaks a
 // tie on a query. In the order of what somebody opens the list to find: what is
-// waiting for an answer, what the thing under the cursor can do, what the
-// screen can do, what was done lately, where else to go, how what is shown is
-// arranged, how to move through a form, how to leave, and then everything else
-// there is.
+// waiting for an answer, what else needs attention, what the thing under the
+// cursor can do, what the screen can do, what was done lately, where else to go,
+// how what is shown is arranged, how to move through a form, how to leave, and
+// then everything else there is.
 type commandPlace int
 
 const (
 	placeAnswer commandPlace = iota
+	placeAttention
 	placeSelection
 	placeAct
 	placeRecent
@@ -101,7 +102,8 @@ type command struct {
 	cap     plugin.Capability
 	values  map[string]any
 	profile string
-	// open is a pane entry's opener, the method the pane's key calls.
+	// open is the method an entry without a key of the screen calls: a pane's opener,
+	// or the way to a tile.
 	open func(Model) (tea.Model, tea.Cmd)
 	item searchItem
 }
@@ -265,8 +267,9 @@ func (m Model) openCommands(query string) Model {
 // and the drift tests read (footerItems), without the keys that only move a
 // cursor, which an entry replayed after the list closes would make mean nothing,
 // unless the key names each way it goes (verb), as a record's next row does; the
-// answer, where a call waits and no key of the screen says so; the runs made
-// lately; the panes, off the dashboard; and every capability.
+// answer, where a call waits and no key of the screen says so; what is on the strip,
+// on the dashboard; the runs made lately; the panes, off the dashboard; and every
+// capability.
 func (m Model) commandEntries() []command {
 	gate := commandGate(m.mode)
 	items := m.footerItems(m.mode)
@@ -282,6 +285,9 @@ func (m Model) commandEntries() []command {
 	}
 	if !gate {
 		out = append(out, m.answerCommands(items)...)
+		if m.mode == modeDashboard {
+			out = append(out, m.attentionCommands()...)
+		}
 		out = append(out, m.recentCommands()...)
 		out = append(out, m.dashboardCommands()...)
 		out = append(out, m.catalogueCommands()...)

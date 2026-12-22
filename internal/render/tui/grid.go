@@ -1378,6 +1378,9 @@ func (m Model) dashOwnItems() []hintItem {
 		leads(open), item(bindSelect),
 		item(bindProfile), item(bindPlugin), item(bindTheme),
 	}
+	if m.offersNextProblem() {
+		items = append(items, item(bindNextProblem))
+	}
 	// The search line is neither moved nor hidden: both keys do nothing on it,
 	// and a bar that offered them taught two keys that were not answered.
 	if m.selected != 0 {
@@ -1426,14 +1429,16 @@ func (m Model) dashOwnItems() []hintItem {
 // note's own page, which is the point of one table driving every surface.
 //
 // The claimed set is derived from dashOwnItems rather than listed again here,
-// so it cannot drift from the bar when a pane key moves.
+// so it cannot drift from the bar when a pane key moves. `!` is claimed at any time,
+// and is on the bar only while something needs attention: pressed with nothing wrong
+// it says so, and an action offered on it would be that press.
 //
 // A key once, with every label it has: several lists of a page may bind one
 // key (plugin.Action.Section), and a tile has no row to say which list it is
 // for, so offered once per action, the footer read "o show · o open".
 func (m Model) offeredTileActions(i int) []capAction {
 	claimed := map[string]bool{}
-	for _, h := range m.dashOwnItems() {
+	for _, h := range append(m.dashOwnItems(), item(bindNextProblem)) {
 		for _, k := range h.keys {
 			claimed[k] = true
 		}
