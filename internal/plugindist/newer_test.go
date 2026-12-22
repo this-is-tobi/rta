@@ -162,6 +162,12 @@ func TestASweepHoldsBackARefusedCapabilityThatArrives(t *testing.T) {
 	if e, held := LockedFor("newer"); !held || e.Digest != first.Digest {
 		t.Errorf("a held-back upgrade moved the pin to %+v", e)
 	}
+	// Both builds say they run the same program, the second behind a setting only the
+	// refused capability reads, so that is no news of the program.
+	up, verr := Upgrade(context.Background(), "newer")
+	if verr != nil || len(up.Diff) != 1 || !strings.Contains(up.Diff[0], "newer.item.wipe") {
+		t.Errorf("the upgrade somebody asked for says %q (%v)", up.Diff, verr)
+	}
 }
 
 // What rta does not know of a capability is what keeps it from running, so a build

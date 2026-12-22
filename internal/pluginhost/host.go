@@ -171,6 +171,9 @@ type Client struct {
 	// is what forward compatibility is for — but what it says is also not
 	// nothing.
 	Refused []registry.Refused
+	// RefusedRuns is the programs that go with them, which only a setting one of
+	// them reads names.
+	RefusedRuns []plugin.Program
 
 	// mu guards the fields below, which revive replaces in place. The
 	// capabilities handed to the registry close over this *Client, so
@@ -981,11 +984,11 @@ func (c *Client) adopt(raw *rtav1.Plugin) error {
 			c.attach(&decl.Capabilities[i], caps[i])
 		}
 	}
-	decl, refused := split(decl, unknown)
-	if err := checked(decl, refused); err != nil {
+	decl, refused, refusedRuns := split(decl, unknown)
+	if err := checked(decl, refused, refusedRuns); err != nil {
 		return fmt.Errorf("plugin %s declared something rta cannot accept: %w", c.Identity.Path, err)
 	}
-	c.Declared, c.Refused = decl, refused
+	c.Declared, c.Refused, c.RefusedRuns = decl, refused, refusedRuns
 	c.raw = raw
 	return nil
 }
