@@ -302,8 +302,8 @@ func (m Model) panelRows(screen mode) int {
 
 // fitForms keeps the form on screen, a picker's and the palette's too, as tall as
 // the room its bar leaves. After every message, for fitResult's reason: the bar is
-// a line or two, by the box the cursor is in and by what a box refused, and a form
-// sized for the taller of the two kept a blank row over the shorter.
+// a line or two, by the box the cursor is in, and a form sized for the taller of the
+// two kept a blank row over the shorter.
 func (m Model) fitForms() (Model, tea.Cmd) {
 	if m.height <= 0 {
 		return m, nil
@@ -317,9 +317,8 @@ func (m Model) fitForms() (Model, tea.Cmd) {
 	case m.mode == modeTheme && m.themePick != nil && m.themePick.rows != m.formRows(modeTheme):
 		m.fitThemeForm()
 		return m, redraw(m.themePick.form)
-	case m.mode == modeTheme && m.themePick == nil && m.themeForm != nil && m.themeForm.rows != m.formRows(modeTheme):
+	case m.mode == modeTheme && m.themePick == nil && m.themeForm != nil && m.themeForm.layout.rows != m.formRows(modeTheme):
 		m.fitThemeForm()
-		return m, redraw(m.themeForm.form)
 	}
 	return m, nil
 }
@@ -610,7 +609,7 @@ func (m Model) formRight() string {
 	if s := m.current.Safety; s != plugin.Read && s != "" {
 		parts = append(parts, string(s))
 	}
-	if at := m.form.position(); at != "" {
+	if at := m.form.layout.position(m.form.form); at != "" {
 		parts = append(parts, at)
 	}
 	return strings.Join(parts, " · ")

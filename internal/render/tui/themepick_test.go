@@ -492,7 +492,7 @@ func TestAColourThatWouldBeLeftOutIsRefusedAtTheFieldWithItsReason(t *testing.T)
 }
 
 // And on the way out: the submit that would save a colour the field refuses
-// does not save, and the footer carries the reason.
+// does not save, and the reason is under the box.
 func TestTheEditorWillNotSaveAColourItsFieldRefuses(t *testing.T) {
 	resetTheme(t)
 	m := profileModel(t, themedProfiles())
@@ -510,8 +510,9 @@ func TestTheEditorWillNotSaveAColourItsFieldRefuses(t *testing.T) {
 	if fileText(t) != before {
 		t.Errorf("the file changed:\n%s", fileText(t))
 	}
-	if bar := plain(nm.footerFor(modeTheme)); !strings.Contains(bar, "would be left out") || !strings.Contains(bar, "same colour as bad") {
-		t.Errorf("the footer does not say why: %s", bar)
+	view := plain(nm.themeView())
+	if row, _ := rowNamed(framed(view), "✗ primary: would be left out:"); !strings.Contains(row, "same colour as bad") {
+		t.Errorf("the form does not say why:\n%s", view)
 	}
 }
 

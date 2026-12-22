@@ -760,6 +760,31 @@ func (l *formLayout) window(drawn []drawnBox, focused int) string {
 	return strings.Join(lines[l.top:l.top+l.rows], "\n")
 }
 
+// position says where the cursor is among the boxes being asked, as "3 of 10",
+// and nothing for a form of one box, which has no length to speak of. A box a
+// condition hides (hideUnless) is not asked, so it is not counted; a heading
+// (withSection) is a row of the box it opens and counts for nothing of its own.
+func (l *formLayout) position(f *huh.Form) string {
+	if f == nil || f.State != huh.StateNormal {
+		return ""
+	}
+	focused := l.focused(f)
+	at, total := 0, 0
+	for i, b := range l.boxes {
+		if !b.asked() {
+			continue
+		}
+		total++
+		if i == focused {
+			at = total
+		}
+	}
+	if total < 2 || at == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d of %d", at, total)
+}
+
 // legend is what the border under the form says in as many cells as it has: how many
 // boxes are out of the window, and of those how many are refused, and what the mark
 // beside a name means where a box has one.

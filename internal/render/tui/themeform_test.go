@@ -177,7 +177,7 @@ func TestTheThemeBoxIsVisibleOnAShortTerminal(t *testing.T) {
 		m.themeForm.form.Init()
 		m.fitThemeForm()
 		out := plain(m.themeView())
-		if !strings.Contains(out, "┃ >") {
+		if !strings.Contains(out, "┃ primary  >") {
 			t.Errorf("height %d: the focused box is not on screen:\n%s", height, out)
 		}
 		if got := strings.Count(out, "\n") + 1; got > height {
