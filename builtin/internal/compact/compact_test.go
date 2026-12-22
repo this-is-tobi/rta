@@ -3,6 +3,7 @@ package compact
 import (
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -45,43 +46,16 @@ func TestNothingElseIsCompact(t *testing.T) {
 	}
 }
 
-func TestAFormatAskedForAtATerminalKeepsEveryField(t *testing.T) {
+// Which way the format was chosen is the command line's to resolve, and is tested
+// where it does (internal/app).
+func TestAMachineFormatAtATerminalKeepsEveryField(t *testing.T) {
 	defer Pretend(true)()
-	for _, args := range [][]string{
-		{"agent", "log", "-o", "json"},
-		{"agent", "log", "--output", "yaml"},
-		{"agent", "log", "--output=csv"},
-		{"agent", "log", "-o=md"},
-		{"agent", "log", "-ojson"},
-		{"-o", "JSON", "agent", "log"},
-	} {
-		commandLine = func() []string { return args }
-		if For(request(plugin.SurfaceCLI, nil)) {
-			t.Errorf("%v is a machine format and was drawn compact", args)
-		}
-	}
-	for _, args := range [][]string{
-		{"agent", "log"},
-		{"agent", "log", "-o", "pretty"},
-		{"agent", "log", "--limit", "5"},
-		{"agent", "log", "--", "-o", "json"},
-	} {
-		commandLine = func() []string { return args }
-		if !For(request(plugin.SurfaceCLI, nil)) {
-			t.Errorf("%v asks for no machine format and was not drawn compact", args)
-		}
-	}
-}
-
-func TestTheEnvironmentNamesAFormatAndTheCommandLineOverridesIt(t *testing.T) {
-	defer Pretend(true)()
-	envOutput = func() string { return "json" }
+	stdio.SetMachineReadable(true)
 	if For(request(plugin.SurfaceCLI, nil)) {
-		t.Error("RTA_OUTPUT=json is a machine format")
+		t.Error("a machine format written to a terminal was drawn compact")
 	}
-	commandLine = func() []string { return []string{"agent", "log", "-o", "pretty"} }
-	if !For(request(plugin.SurfaceCLI, nil)) {
-		t.Error("-o pretty on the command line wins over the environment")
+	if !For(request(plugin.SurfaceTUI, nil)) {
+		t.Error("the TUI writes no format, and is compact whatever the command line asked for")
 	}
 }
 
@@ -94,15 +68,11 @@ func TestAScreenIsATerminalNotAskedForAMachineFormat(t *testing.T) {
 	if !Screen(request(plugin.SurfaceCLI, nil)) || !Screen(request(plugin.SurfaceCLI, map[string]any{"detail": true})) {
 		t.Error("a person at a terminal, with or without --detail, is reading a screen")
 	}
-	commandLine = func() []string { return []string{"audit", "web", "example.org", "-o", "json"} }
+	stdio.SetMachineReadable(true)
 	if Screen(request(plugin.SurfaceCLI, nil)) {
-		t.Error("-o json at a terminal is a program's reading, and the format is exact")
+		t.Error("json at a terminal is a program's reading, and the format is exact")
 	}
-	envOutput = func() string { return "md" }
-	commandLine = func() []string { return nil }
-	if Screen(request(plugin.SurfaceCLI, nil)) {
-		t.Error("RTA_OUTPUT=md is a document, not a screen")
-	}
+	stdio.SetMachineReadable(false)
 	if !Screen(request(plugin.SurfaceTUI, nil)) {
 		t.Error("the TUI is a screen")
 	}

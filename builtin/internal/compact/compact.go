@@ -10,24 +10,25 @@
 // `--detail` away, and is what every reader that is not a person receives.
 //
 // **Which reader is which is a fact about stdout, and nothing else is
-// consulted.** A capability is not told which format the result is written
-// in, and the contract is that json, yaml and csv are exact: a log shipper
+// consulted.** A request does not say which format the result is written in,
+// and the contract is that json, yaml and csv are exact: a log shipper
 // reading `agent log --after N -o json` is promised every field of every row
 // whatever else changes. So the narrow listing is for the two readers that are
 // certainly looking at it — the TUI, and the command line writing to a
 // terminal — and everything piped, redirected or run from a script keeps the
-// full table, as the renderer already keeps its natural width for them. An
-// explicit `-o json` typed at a terminal is still a machine format and is
-// detected from the command line, because a promise of exactness that holds
-// until somebody forgets to pipe it is not one.
+// full table, as the renderer already keeps its natural width for them. A
+// machine format written to a terminal is still one, whether it was asked for by
+// a flag, by RTA_OUTPUT or by the config file's `output:`, because a promise of
+// exactness that holds until somebody forgets to pipe it is not one. The command
+// line says which it resolved (stdio.SetMachineReadable).
 package compact
 
 import (
 	"os"
-	"strings"
 
 	"golang.org/x/term"
 
+	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -57,51 +58,21 @@ func Screen(req plugin.Request) bool {
 	case plugin.SurfaceTUI:
 		return true
 	case plugin.SurfaceCLI:
-		return stdoutIsTerminal() && !machineFormatAsked(commandLine())
+		return stdoutIsTerminal() && !stdio.MachineReadable()
 	}
 	return false
 }
 
-var (
-	stdoutIsTerminal = func() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
-	commandLine      = func() []string { return os.Args[1:] }
-	envOutput        = func() string { return os.Getenv("RTA_OUTPUT") }
-)
+var stdoutIsTerminal = func() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
 
 // Pretend makes For see the command line as written to a terminal, or to a
-// pipe, with no output format asked for. For tests, which run with neither.
+// pipe, in the pretty format. For tests, which run with neither.
 func Pretend(terminal bool) (restore func()) {
-	was, wasArgs, wasEnv := stdoutIsTerminal, commandLine, envOutput
+	was, wasMachine := stdoutIsTerminal, stdio.MachineReadable()
 	stdoutIsTerminal = func() bool { return terminal }
-	commandLine = func() []string { return nil }
-	envOutput = func() string { return "" }
-	return func() { stdoutIsTerminal, commandLine, envOutput = was, wasArgs, wasEnv }
-}
-
-// machineFormatAsked reports whether the command line, or RTA_OUTPUT under it,
-// names an output format other than pretty. A format the config file's
-// `output:` key names is not seen from here; that file sets a default the
-// command line then overrides, and a person who made json their default is
-// reading json on a terminal on purpose.
-func machineFormatAsked(args []string) bool {
-	asked := envOutput()
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--":
-			i = len(args)
-		case arg == "-o" || arg == "--output":
-			if i+1 < len(args) {
-				asked = args[i+1]
-			}
-		case strings.HasPrefix(arg, "--output="):
-			asked = strings.TrimPrefix(arg, "--output=")
-		case strings.HasPrefix(arg, "-o=") && len(arg) > len("-o="):
-			asked = strings.TrimPrefix(arg, "-o=")
-		case strings.HasPrefix(arg, "-o") && len(arg) > 2 && !strings.HasPrefix(arg, "--"):
-			asked = arg[2:]
-		}
+	stdio.SetMachineReadable(false)
+	return func() {
+		stdoutIsTerminal = was
+		stdio.SetMachineReadable(wasMachine)
 	}
-	asked = strings.ToLower(strings.TrimSpace(asked))
-	return asked != "" && asked != "pretty"
 }
