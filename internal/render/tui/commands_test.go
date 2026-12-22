@@ -363,6 +363,38 @@ func TestNothingRunsWithoutEnter(t *testing.T) {
 // on changing under it: a live page refreshes, a tile moves, a plugin sweep
 // changes the digest under `t approve`. An entry acts on what was shown when
 // the list opened or not at all.
+// The highlight stops at the first entry and at the last, by every key that moves
+// it. up on the list as it opens is the first key many people press in one.
+func TestTheHighlightStopsAtBothEndsOfTheList(t *testing.T) {
+	for _, c := range []struct {
+		keys []string
+		last bool
+	}{
+		{[]string{"up"}, false},
+		{[]string{"ctrl+p"}, false},
+		{[]string{"shift+tab"}, false},
+		{[]string{"pgup"}, false},
+		{[]string{"end", "down"}, true},
+		{[]string{"end", "ctrl+n"}, true},
+		{[]string{"end", "tab"}, true},
+		{[]string{"end", "pgdown"}, true},
+	} {
+		t.Run(strings.Join(c.keys, " "), func(t *testing.T) {
+			m := keysOn(t, openList(t, deploysOn(t, 3, 100, 30)), c.keys...)
+			want := 0
+			if c.last {
+				want = len(m.commands.shown) - 1
+			}
+			if m.commands.highlight != want {
+				t.Errorf("the highlight is on %d of %d, want %d", m.commands.highlight, len(m.commands.shown), want)
+			}
+			if _, ok := m.commands.highlighted(); !ok || !strings.Contains(plain(m.View().Content), "pick") {
+				t.Errorf("nothing is highlighted, or the list is not drawn:\n%s", plain(m.View().Content))
+			}
+		})
+	}
+}
+
 func TestAChangedScreenRefusesTheCommand(t *testing.T) {
 	const refusal = "the screen changed under the list — nothing ran"
 	t.Run("a refresh removed the row", func(t *testing.T) {
