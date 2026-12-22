@@ -161,7 +161,8 @@ jobs:
         # release-please keeps a single release pull request current: a
         # later commit replaces the earlier one on the same branch, and the
         # pull request's body says what it holds today. A run that finds the
-        # commit the open pull request already pins does nothing.
+        # commit the open pull request already pins does nothing, unless that
+        # pull request conflicts with main.
         branch="bump-plugins"
         open_pr=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
         if [ -n "$open_pr" ]; then
@@ -171,9 +172,26 @@ jobs:
           on_pr=$(gh api "repos/${GITHUB_REPOSITORY}/contents/Dockerfile.full?ref=${branch}" --jq .content \
             | base64 -d | awk -F'"' '/^ARG RTA_INDEXES="/ && !seen { print $2; seen = 1 }')
           case " $on_pr " in
-            *" official@${newest} "*) echo "pull request #$open_pr already pins $newest"; exit 0 ;;
+            *" official@${newest} "*)
+              # The pin is right, and main may have changed the lines around it
+              # since. A pull request that conflicts cannot be merged and gets no
+              # CI run, and nothing but this workflow moves its branch, so it is
+              # written again from main. GitHub works out whether one conflicts
+              # when it is asked, and says UNKNOWN until it has: a few tries, and
+              # one still unknown is left to the next run.
+              mergeable=UNKNOWN
+              for _ in 1 2 3 4 5; do
+                mergeable=$(gh pr view "$open_pr" --json mergeable --jq .mergeable)
+                if [ "$mergeable" != UNKNOWN ]; then break; fi
+                sleep 3
+              done
+              if [ "$mergeable" != CONFLICTING ]; then
+                echo "pull request #$open_pr already pins $newest"; exit 0
+              fi
+              echo "pull request #$open_pr pins $newest and conflicts with main; it will be rewritten"
+              ;;
+            *) echo "pull request #$open_pr is behind; it will be rewritten" ;;
           esac
-          echo "pull request #$open_pr is behind; it will be rewritten"
         fi
 
         {
@@ -231,7 +249,7 @@ jobs:
         git push --force-with-lease="refs/heads/$BRANCH:$expected" "$remote" "$BRANCH"
         body="$(printf '%s\n\n%s' \
           "$REPORT" \
-          "Opened by the bump workflow, and rewritten by it whenever the official index moves again before this merges. CI builds and starts the full image on this pull request: a red check means the image no longer builds from this state of the index.")"
+          "Opened by the bump workflow, and rewritten by it whenever the official index moves again, or main comes to conflict with it, before this merges. CI builds and starts the full image on this pull request: a red check means the image no longer builds from this state of the index.")"
         if [ -n "$PR" ]; then
           gh pr edit "$PR" --body "$body"
         else
