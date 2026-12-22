@@ -8,6 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/this-is-tobi/rta/internal/guard"
+	"github.com/this-is-tobi/rta/internal/lockdown"
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -277,17 +279,79 @@ func (m Model) aboutCall(c plugin.Capability, base map[string]any) string {
 // when the name is a box of the form's own, which is on screen already.
 func aboutLock(f *capForm) string {
 	name, _ := f.base["name"].(string)
-	if strings.TrimSpace(name) == "" {
-		return ""
-	}
 	kind, _ := f.base["kind"].(string)
 	if bound, ok := f.bindings["kind"]; ok {
 		kind = *bound
+	}
+	if its, ok := f.nameByKind[kind]; ok {
+		name = its
+	}
+	if strings.TrimSpace(name) == "" {
+		return ""
 	}
 	if kind = strings.TrimSpace(kind); kind == "" {
 		return "lock " + plugin.ListedName(name)
 	}
 	return "lock " + kind + " " + plugin.ListedName(name)
+}
+
+// callKinds are the kinds of lock a call gives a name for, the one on the client that asked
+// first: the credential it came with, on whichever server answers it, and the agent its
+// server runs as, which every credential of that server is. A column of the queue and a line
+// of a call's page are named after each.
+var callKinds = []lockdown.Kind{lockdown.KindCredential, lockdown.KindAgent}
+
+// whoAsked is who the call a acts on came from, on the row at or on the page of the one, by
+// the kind of lock that stops them. A name the screen shows escaped, or none, is left out.
+func (m Model) whoAsked(a capAction, at rowCursor) map[string]string {
+	asked := map[string]string{}
+	for _, kind := range callKinds {
+		var name string
+		switch a.src {
+		case srcRow:
+			r := min(max(at.row, 0), len(at.table.Rows)-1)
+			name, _ = seedCell(at.table, r, columnNamed(at.table, at.table.Rows[r], string(kind)))
+		case srcSelf:
+			name = pairNamed(pageRecord(m.result.raw), string(kind))
+		}
+		if !cli.NoValue(name) {
+			asked[string(kind)] = name
+		}
+	}
+	return asked
+}
+
+// lockChoices is the inputs of c for a lock on whoever asked, and puts in base what they
+// answer. A lock is a kind and that kind's own name, so the kinds on offer are the ones the
+// call gives a name for, and with one alone there is nothing to pick. The box for every
+// agent goes: it is refused beside a name, and this form has no box to take the name out of.
+func lockChoices(c plugin.Capability, base map[string]any, asked map[string]string) []plugin.Field {
+	if len(asked) == 0 {
+		return c.Inputs
+	}
+	var kinds []string
+	for _, kind := range callKinds {
+		if asked[string(kind)] != "" {
+			kinds = append(kinds, string(kind))
+		}
+	}
+	base["name"] = asked[kinds[0]]
+	if len(kinds) == 1 {
+		base["kind"] = kinds[0]
+	}
+	out := make([]plugin.Field, 0, len(c.Inputs))
+	for _, f := range c.Inputs {
+		switch f.Name {
+		case "all":
+			continue
+		case "kind":
+			f.Options, f.Default = kinds, kinds[0]
+			f.Help = "credential stops " + plugin.ListedName(asked[string(lockdown.KindCredential)]) +
+				" on every server that answers it; agent stops every credential " + plugin.ListedName(asked[string(lockdown.KindAgent)]) + " is called with"
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // guardIdle is the inputs of c a form should ask: the same, less the guard's

@@ -46,14 +46,17 @@ type capForm struct {
 	// about is what the panel's title says in place of the capability's
 	// summary, for a form that answers one thing in particular: the parked call
 	// it would allow (answers.go). Empty for every other form.
-	about    string
-	cap      plugin.Capability
-	fields   []plugin.Field // the fields this stage collects
-	base     map[string]any // request values this form does not collect itself
-	final    bool           // completing this form runs the capability
-	bindings map[string]*string
-	bools    map[string]*bool
-	slices   map[string]*[]string // multi-select bindings
+	about string
+	// nameByKind is the name each choice of the kind box stands for, on a lock form opened on
+	// a call that came with more than one (lockChoices). Nil for every other form.
+	nameByKind map[string]string
+	cap        plugin.Capability
+	fields     []plugin.Field // the fields this stage collects
+	base       map[string]any // request values this form does not collect itself
+	final      bool           // completing this form runs the capability
+	bindings   map[string]*string
+	bools      map[string]*bool
+	slices     map[string]*[]string // multi-select bindings
 	// choices is what each picker offers, by field name: huh hands back neither
 	// the words it lists nor how many there are.
 	choices map[string][]huh.Option[string]
@@ -844,6 +847,7 @@ func (cf *capForm) inherit(from *capForm) {
 	cf.fromResult = from.fromResult
 	cf.byName = from.byName
 	cf.about = from.about
+	cf.nameByKind = from.nameByKind
 	cf.edited = from.touched()
 	cf.stepEdited = from.stepTouched()
 	cf.firstStage = from.firstStage
@@ -1928,6 +1932,9 @@ func (cf *capForm) values() map[string]any {
 			continue
 		}
 		out[f.Name] = cf.asSeeded(f, v)
+	}
+	if name, ok := cf.nameByKind[seedString(out["kind"])]; ok {
+		out["name"] = name
 	}
 	return out
 }

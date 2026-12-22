@@ -71,6 +71,9 @@ type capAction struct {
 	// section is the section of from's page whose rows the action reads, or
 	// "" for one that reads the page's only list (plugin.Action.Section).
 	section string
+	// asked is who the call under the cursor came from, for the key that opens the lock
+	// form (whoAsked). Never set by a declaration.
+	asked map[string]string
 }
 
 // viewToggle flips one boolean input of the view you are already looking at.

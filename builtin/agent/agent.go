@@ -210,7 +210,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				// `L` is the instant no: it opens the lock form beside the call that made
 				// you want it, the agent filled in from the queue's own column so the name
 				// the gate verifies is the one the call carried, not one retyped under
-				// pressure.
+				// pressure. The TUI offers the credential of a call that has one beside it
+				// (lockChoices), which one input read from one column cannot say.
 				//
 				// Live: a call parks, another expires, and the queue used to be current
 				// only as a dashboard tile — opened, it showed the moment it was opened
