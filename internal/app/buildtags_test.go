@@ -8,11 +8,13 @@ import (
 	"testing"
 )
 
-// The build tags a release is compiled with are written in four files, one
-// for each thing that builds what people run: the archives, the two images,
-// and the Makefile, whose `size-check` weighs a binary on behalf of the other
-// three. A tag one of them leaves out changes nothing anybody would notice but
-// that artifact's size, and size-check would go on weighing the good one.
+// The build tags a release is compiled with are written in three files, one
+// for each thing that builds what people run: the archives, the image, and the
+// Makefile, whose `size-check` weighs a binary on behalf of the other two. A tag
+// one of them leaves out changes nothing anybody would notice but that
+// artifact's size, and size-check would go on weighing the good one. The full
+// image compiles nothing: it takes the image's binary
+// (TestTheFullImageCarriesTheReleasedRta).
 var buildTags = []struct {
 	file string
 	read *regexp.Regexp
@@ -20,7 +22,6 @@ var buildTags = []struct {
 	{"Makefile", regexp.MustCompile(`(?m)^BUILD_TAGS := (\S+)$`)},
 	{".goreleaser.yaml", regexp.MustCompile(`(?m)^    tags: \[(\S+)\]$`)},
 	{"Dockerfile", regexp.MustCompile(`(?m)^    -tags (\S+) \\$`)},
-	{"Dockerfile.full", regexp.MustCompile(`(?m)^    -tags (\S+) \\$`)},
 }
 
 func TestEveryShippedBuildPassesTheSameTags(t *testing.T) {

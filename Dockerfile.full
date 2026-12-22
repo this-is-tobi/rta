@@ -19,26 +19,62 @@
 # instead; docs/30-boundary/20-mcp.md has that recipe and it is the better answer to
 # "which plugins should my team have".
 #
-# Pinned by digest, not by tag, for the reason the primary Dockerfile gives:
-# the same reason `rta plugin trust` binds to a digest rather than a name.
-FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
-WORKDIR /src
+# The rta inside is the released one, taken out of the primary image at VERSION
+# and not compiled here: the same bytes, already signed and attested. This image
+# is published whenever a plugin moves, between two releases, from whatever main
+# holds that day, and compiling main put commits nobody had released under the
+# last release's version. So VERSION names a release, `latest` when nobody says
+# which, and one that was never published fails the build on its first line.
+ARG VERSION=latest
+FROM ghcr.io/this-is-tobi/rta:${VERSION} AS release
 
-COPY go.mod go.sum ./
-RUN go mod download
+# Alpine rather than the primary image's distroless base, and that is forced
+# rather than preferred: distroless has no package manager and no shell, and
+# the whole point here is the tools. Every one below is something a capability
+# shells out to — see docs/95-reference/40-external-tools.md's table, which is
+# the list this tracks. That table also lists terraform and pandoc, for the
+# terraform and convert plugins; neither is installed here, so in this image
+# those two plugins refuse, naming the program they could not find:
+#
+#   postgresql-client  pg_dump, pg_restore and psql, for pg.dump and pg.restore
+#   kubectl            the kube and cnpg plugins, audit.kube.*, kube: forwards
+#   docker-cli         the docker plugin
+#   git                the git.* capabilities and `rta plugin index add/update`
+#   openssh-client     ssh: tunnel targets
+#   mariadb-client     mariadb-dump and mariadb, for mariadb.dump and .restore
+#   ca-certificates    every TLS dial — the one thing the distroless base did carry
+#
+# mariadb-client is here and there is no MySQL client beside it, which looks
+# like an oversight and is not. Alpine has no Oracle client at all: its
+# `mysql-client` package IS MariaDB's, version 11.4 and all, and installing
+# either one plants mysqldump and mysql as symlinks onto MariaDB's binaries.
+# The mysql plugin would then find a client it can never use — verified
+# against the real images rather than assumed: MariaDB's mysqldump rejects
+# --ssl-mode, --set-gtid-purged and --no-tablespaces, the three MySQL 8
+# spellings mysql.dump passes on every run.
+#
+# So the four capabilities split two and two, deliberately. mariadb.dump and
+# mariadb.restore work here. mysql.dump and mysql.restore fail, and they fail
+# in the one way that is worth more than silence: the flag is refused by name,
+# mysql.dump.toolskew classifies it, and its hint already says what happened —
+# the installed client is really MariaDB's, and the mariadb plugin is the one
+# that drives it. Bring Oracle's client if you need MySQL from this image;
+# nothing rta can install for you would be it.
+#
+# Pinned by digest, not by tag, for the reason the primary Dockerfile gives: the
+# same reason `rta plugin trust` binds to a digest rather than a name.
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS tools
 
-COPY . .
+RUN apk add --no-cache \
+      ca-certificates \
+      docker-cli \
+      git \
+      kubectl \
+      mariadb-client \
+      openssh-client \
+      postgresql-client
 
-ARG TARGETOS
-ARG TARGETARCH
-ARG VERSION=dev
-ARG COMMIT=
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
-    -trimpath \
-    -tags grpcnotrace \
-    -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
-    -o /out/rta \
-    ./cmd/rta
+COPY --from=release /usr/local/bin/rta /usr/local/bin/rta
 
 # The plugins come from indexes, installed the way anybody installs one:
 # `rta plugin index add`, then `rta plugin install`, which fetches the
@@ -78,11 +114,11 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
 # The plugins run once during this stage, so it has to execute on the
 # architecture it builds for: build-docker.yml builds each architecture on
 # its own runner.
+FROM tools AS plugins
 ARG RTA_INDEXES="official@7f54113f909d95fff75b5995d6b67ad0bbe05aab"
 ARG RTA_PLUGINS=""
 RUN set -eux; \
     export RTA_DATA_DIR=/usr/local/lib/rta RTA_CONFIG=/nonexistent/config.yaml; \
-    export PATH="/out:$PATH"; \
     for entry in $RTA_INDEXES; do \
       name="${entry%%[=@]*}"; rest="${entry#"$name"}"; url=""; ref=""; \
       case "$rest" in \
@@ -107,51 +143,9 @@ RUN set -eux; \
       "$RTA_DATA_DIR/trusted.lock" "$RTA_DATA_DIR/plugins/rta.lock.lock"; \
     chmod -R a+rX "$RTA_DATA_DIR"
 
-# Alpine rather than the primary image's distroless base, and that is forced
-# rather than preferred: distroless has no package manager and no shell, and
-# the whole point here is the tools. Every one below is something a capability
-# shells out to — see docs/95-reference/40-external-tools.md's table, which is
-# the list this tracks. That table also lists terraform and pandoc, for the
-# terraform and convert plugins; neither is installed here, so in this image
-# those two plugins refuse, naming the program they could not find:
-#
-#   postgresql-client  pg_dump, pg_restore and psql, for pg.dump and pg.restore
-#   kubectl            the kube and cnpg plugins, audit.kube.*, kube: forwards
-#   docker-cli         the docker plugin
-#   git                the git.* capabilities and `rta plugin index add/update`
-#   openssh-client     ssh: tunnel targets
-#   mariadb-client     mariadb-dump and mariadb, for mariadb.dump and .restore
-#   ca-certificates    every TLS dial — the one thing the distroless base did carry
-#
-# mariadb-client is here and there is no MySQL client beside it, which looks
-# like an oversight and is not. Alpine has no Oracle client at all: its
-# `mysql-client` package IS MariaDB's, version 11.4 and all, and installing
-# either one plants mysqldump and mysql as symlinks onto MariaDB's binaries.
-# The mysql plugin would then find a client it can never use — verified
-# against the real images rather than assumed: MariaDB's mysqldump rejects
-# --ssl-mode, --set-gtid-purged and --no-tablespaces, the three MySQL 8
-# spellings mysql.dump passes on every run.
-#
-# So the four capabilities split two and two, deliberately. mariadb.dump and
-# mariadb.restore work here. mysql.dump and mysql.restore fail, and they fail
-# in the one way that is worth more than silence: the flag is refused by name,
-# mysql.dump.toolskew classifies it, and its hint already says what happened —
-# the installed client is really MariaDB's, and the mariadb plugin is the one
-# that drives it. Bring Oracle's client if you need MySQL from this image;
-# nothing rta can install for you would be it.
-FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+FROM tools
 
-RUN apk add --no-cache \
-      ca-certificates \
-      docker-cli \
-      git \
-      kubectl \
-      mariadb-client \
-      openssh-client \
-      postgresql-client
-
-COPY --from=build /out/rta /usr/local/bin/rta
-COPY --from=build /usr/local/lib/rta /usr/local/lib/rta
+COPY --from=plugins /usr/local/lib/rta /usr/local/lib/rta
 
 # 65532:65532 to match the primary image's nonroot user, so a state volume
 # populated by one is readable by the other and the two images can share it.
@@ -190,8 +184,8 @@ ENV RTA_CONFIG=/rta-home/config.yaml \
 # default, see that file for why the two decisions are split this way.
 #
 # `rta plugin list` here is the smoke test: every installed plugin launched
-# once more, on this base image rather than the build stage's, with the
-# system root read the way the container will read it.
+# once more, from the image that ships and not the stage that installed it,
+# with the system root read the way the container will read it.
 RUN set -eux; \
     install -d -m 0700 -o 65532 -g 65532 /rta-home; \
     rta plugin list; \
