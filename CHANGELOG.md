@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.75.0](https://github.com/this-is-tobi/rta/compare/v0.74.0...v0.75.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugin:** a plugin with a safety class or an input type this rta does not know loads without that capability, where it was refused whole. The code plugin.dev.unknown is gone: rta plugin dev reports plugin.declaration.unknown.
+* **plugin:** a plugin built on an older SDK whose handler returns no view sends a view with no kind, which this rta reads as an answer it does not know. Building the plugin again on this SDK settles it.
+
+### Features
+
+* **agent:** mark the hour it is now on the usage page ([0604143](https://github.com/this-is-tobi/rta/commit/06041439b4643dca9b404c3e2f9a411302247a25))
+* **cli:** doctor notes a plugin that declares more than this rta reads ([3078d9e](https://github.com/this-is-tobi/rta/commit/3078d9e7021d5562d7c4c8b35bd1546af638d928))
+* **cli:** say when and how long ago in a row's record ([47b8c82](https://github.com/this-is-tobi/rta/commit/47b8c826c831711c9e94b193c5946cfc7e86803c))
+* **format:** give a distance, a countdown and a moment one spelling each ([822a7ac](https://github.com/this-is-tobi/rta/commit/822a7ac9443f39766e87bf25698a80c5833ccd6f))
+* **plugin:** a capability this rta cannot read whole is refused by name ([15f892f](https://github.com/this-is-tobi/rta/commit/15f892fd6eeadc341c4e70f44682b948c7d57258))
+* **plugin:** a declaration names the restrictions a host has to know ([24bf538](https://github.com/this-is-tobi/rta/commit/24bf538316e380c59be9a104f16ac60a8781bc3d))
+* **render:** draw a line chart as wide as the terminal ([25b2155](https://github.com/this-is-tobi/rta/commit/25b2155f0e2b545eeaab30c900a21c7596f733fd))
+* say a time the same way in every command ([75a0d3c](https://github.com/this-is-tobi/rta/commit/75a0d3cab95b30a7acf2ec5de3b033ec2977d349))
+* **view:** point at one cell of a heat chart ([f70f7bc](https://github.com/this-is-tobi/rta/commit/f70f7bc52b054929015d0a2c565474a9f6d8db8a))
+* **view:** write a distance as its moment wherever it is read later ([620dac8](https://github.com/this-is-tobi/rta/commit/620dac8f6b199bbf6d3a36906e344a7ea12b0639))
+
+
+### Bug Fixes
+
+* **agent:** do not say would again under Would Do in the queue ([f2e56a4](https://github.com/this-is-tobi/rta/commit/f2e56a403a59002b20401a646e841e76813e40e5))
+* **agent:** keep the id and the preview of a waiting call in a narrow queue ([48af70e](https://github.com/this-is-tobi/rta/commit/48af70e5d78343cefc4229b5e98b51215e6b61ac))
+* **agent:** say that a waiting call reveals a value, not that it writes ([610494c](https://github.com/this-is-tobi/rta/commit/610494c80ec8ed8ec7f6785f2408e1e18c012ca1))
+* **agent:** say which models the by-day chart leaves out ([002fd94](https://github.com/this-is-tobi/rta/commit/002fd947f5d81d321e572dbd9b773ea9982b060b))
+* **agent:** show the whole record of a waiting call in the queue ([83b97ee](https://github.com/this-is-tobi/rta/commit/83b97eed05e8d771b7905370eb7f9d742edb599d))
+* **cli:** a page names a few of a plugin's refused capabilities and counts the rest ([da21bf7](https://github.com/this-is-tobi/rta/commit/da21bf716b36f8a93f7570604e918c706650ed45))
+* **cli:** explaining a refused capability says why when another one is under its ID ([761ec35](https://github.com/this-is-tobi/rta/commit/761ec3579f3ab8f12656ba053eb6e27b08421602))
+* **cli:** give every field to a machine format the config file chose ([e061008](https://github.com/this-is-tobi/rta/commit/e061008230a439790042836c2bdf9a8225054e57))
+* **cli:** markdown writes a section that is an error ([b67cd09](https://github.com/this-is-tobi/rta/commit/b67cd0953c327acec14313d45547170f60215a97))
+* **cli:** no command is advised that a refused capability would refuse ([31715b4](https://github.com/this-is-tobi/rta/commit/31715b4dce43ebb36b97b8b22dda7660a9ed3f3f))
+* **cli:** the install receipt names a capability that has keys to configure ([70bee20](https://github.com/this-is-tobi/rta/commit/70bee207630c8f0aeaff3136c1318aa7958e27b9))
+* **hook:** show the whole of what to do next in rta hook status ([70a892a](https://github.com/this-is-tobi/rta/commit/70a892aa077891420b9f2aeebbe7746a2c7320e2))
+* keep the text after an escape sequence that is never closed ([3366fd7](https://github.com/this-is-tobi/rta/commit/3366fd76650a8008576377f3a5709b28fd642d89))
+* **note:** give up when a note was written before anything else in a narrow list ([36eaa17](https://github.com/this-is-tobi/rta/commit/36eaa17c8b304b4eda93a3194c7786e1c947f5bc))
+* **plugin:** a key renamed to one a refused capability reads is told its new name ([9b3a396](https://github.com/this-is-tobi/rta/commit/9b3a39632706df7bd785be758a0b14d47528f3d1))
+* **plugin:** a manifest with a claim a newer rta may know says to upgrade ([ef368ab](https://github.com/this-is-tobi/rta/commit/ef368ab20f83ae1dcf513b7e10d301814a764b25))
+* **plugin:** a restriction this rta cannot read that changes is told and held ([c73c8a9](https://github.com/this-is-tobi/rta/commit/c73c8a9d79dc3507286f474777b8e27ec53d9dda))
+* **plugin:** an answer in a form this rta does not know is a failed call ([f6cb18c](https://github.com/this-is-tobi/rta/commit/f6cb18c316198754b12c91da5a749ab6190eef9e))
+* **plugin:** an error a handler hands back as its view is the call's failure ([f63e491](https://github.com/this-is-tobi/rta/commit/f63e4917d0bfbba57529942331ce5090a495d094))
+* **plugin:** the upgrade diff keeps the program a refused capability runs ([00cadff](https://github.com/this-is-tobi/rta/commit/00cadffd80e0eeb7292831d7046c578d4a51e33c))
+* **render:** cut a graded cell between its phrases, never inside a word ([489cebd](https://github.com/this-is-tobi/rta/commit/489cebd04eb6bee9f6b6282751775883f7fc0e3b))
+* **render:** give up an id only by a priority of its own ([2ac55a8](https://github.com/this-is-tobi/rta/commit/2ac55a8a39d26c0e4ad1e8ce9519101125c0c44b))
+* **render:** keep a short figure beside long text on a wide line ([2a619a0](https://github.com/this-is-tobi/rta/commit/2a619a0531f7cdabcffef78f72a0a8d1f344d909))
+* **render:** keep what tells two rows apart when their values are cut ([d709557](https://github.com/this-is-tobi/rta/commit/d7095570ba8fee61245724310a243c280ccecb9a))
+* **tui:** a stated tile of a refused capability is drawn with its refusal ([d3eec54](https://github.com/this-is-tobi/rta/commit/d3eec545911eb19a23642d953a5421933d1c9042))
+* **tui:** leave a list where it is on the screen when it is read again ([2d62779](https://github.com/this-is-tobi/rta/commit/2d627796b5b30d5afdb05ee2cd686214d2c0ffc6))
+* **tui:** open a log on its newest row, and let a live one be read back ([95e29d0](https://github.com/this-is-tobi/rta/commit/95e29d03455ea5424f1fb41776772f28b6efa237))
+* **tui:** the plugins pane says what of a plugin is refused beside a missing access ([d2ac080](https://github.com/this-is-tobi/rta/commit/d2ac080259af7eb02680b98e552cb00d59e74e97))
+* **tui:** turn a page without passing over what is on it ([25337f4](https://github.com/this-is-tobi/rta/commit/25337f488cb4b56c7af2be5cc877c68017d50b50))
+* **usage:** price Claude Opus 5.6 and Claude Sonnet 5.6 ([0c7af73](https://github.com/this-is-tobi/rta/commit/0c7af731991025390bfc240078d76cc16634a71e))
+
+
+### Performance Improvements
+
+* **credname:** build the table that folds a name once ([198b5f6](https://github.com/this-is-tobi/rta/commit/198b5f64bd8deb13adb646e871a39e84b06a4b85))
+
 ## [0.74.0](https://github.com/this-is-tobi/rta/compare/v0.73.0...v0.74.0) (2026-12-22)
 
 
