@@ -20,7 +20,9 @@ package hook
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/credname"
 )
@@ -504,29 +506,93 @@ func (l *lexer) param(i int, end byte, quoted bool) int {
 }
 
 // ansiQuoted is the string of a $'…' from i, just past its quote, and where it
-// ends.
+// ends. Its escapes are the shell's own: a program and a host can be spelled with
+// them as well as with letters. One that ends the string, the byte no argument
+// holds, takes the rest of it, as bash has it.
 func (l *lexer) ansiQuoted(s string, i int) (string, int) {
-	var b strings.Builder
-	for ; i < len(s); i++ {
-		switch {
-		case s[i] == '\'':
-			return b.String(), i + 1
-		case s[i] == '\\' && i+1 < len(s):
-			i++
-			switch s[i] {
-			case 'n':
-				b.WriteByte('\n')
-			case 't':
-				b.WriteByte('\t')
-			default:
-				b.WriteByte(s[i])
-			}
-		default:
-			b.WriteByte(s[i])
+	var b []byte
+	ended := false
+	for i < len(s) {
+		if s[i] == '\'' {
+			return string(b), i + 1
 		}
+		read, next := s[i:i+1], i+1
+		if s[i] == '\\' && next < len(s) {
+			read, next = escaped(s, next)
+		}
+		if ended = ended || read == "\x00"; !ended {
+			b = append(b, read...)
+		}
+		i = next
 	}
 	l.r.partial = true
-	return b.String(), i
+	return string(b), len(s)
+}
+
+// escaped is what the escape of a $'…' whose \ comes before i says, and where
+// what follows it starts. A letter that is none is itself, as zsh reads it.
+//
+// Where bash and zsh differ it is as bash reads it, which most scripts are written
+// for, as long as that hides nothing from what zsh runs. So a control character
+// is read only where it ends a word, a command or the string: zsh has no \cX, runs
+// $'\curl' as curl, and writes the same characters \C-X, which bash does not have.
+func escaped(s string, i int) (string, int) {
+	if j := strings.IndexByte("abeEfnrtv", s[i]); j >= 0 {
+		return "\a\b\x1b\x1b\f\n\r\t\v"[j : j+1], i + 1
+	}
+	base, most, from := 16, 0, i+1
+	switch s[i] {
+	case 'c':
+		if j := strings.IndexByte("iIjJ@", at(s, from)); j >= 0 {
+			return "\t\t\n\n\x00"[j : j+1], from + 1
+		}
+	case 'C':
+		if letter := at(s, from+1); at(s, from) == '-' && letter > ' ' && letter != '\'' {
+			return string([]byte{letter & 0x1f}), from + 2
+		}
+	case 'x':
+		if at(s, from) == '{' {
+			return braced(s, from+1)
+		}
+		most = 2
+	case 'u':
+		most = 4
+	case 'U':
+		most = 8
+	case '0', '1', '2', '3', '4', '5', '6', '7':
+		base, most, from = 8, 3, i
+	}
+	to := from
+	for to < len(s) && to < from+most && isDigit(s[to], base) {
+		to++
+	}
+	n, err := strconv.ParseUint(s[from:to], base, 32)
+	switch {
+	case err != nil:
+		return s[i : i+1], i + 1
+	case s[i] == 'u' || s[i] == 'U':
+		return string(utf8.AppendRune(nil, rune(min(n, utf8.MaxRune+1)))), to
+	}
+	return string([]byte{byte(n & 0xff)}), to
+}
+
+// braced is the byte of a \x{…} whose digits are at i, as many as there are, and
+// where what follows it starts: the last two are what is left of them in a byte.
+func braced(s string, i int) (string, int) {
+	to := i
+	for to < len(s) && isDigit(s[to], 16) {
+		to++
+	}
+	n, _ := strconv.ParseUint(s[max(i, to-2):to], 16, 8)
+	if at(s, to) == '}' {
+		to++
+	}
+	return string([]byte{byte(n)}), to
+}
+
+func isDigit(c byte, base int) bool {
+	_, err := strconv.ParseUint(string(rune(c)), base, 8)
+	return err == nil
 }
 
 // arithmetic is where the ((…)) that starts at i ends, and 0 when it is no

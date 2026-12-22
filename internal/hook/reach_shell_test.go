@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/activity"
 )
 
 // lines is a script of the lines given.
@@ -427,6 +429,41 @@ func TestAWordIsReadByItsNameWhereItsDirectoryIsTooDeep(t *testing.T) {
 		p := place.bounded()
 		if got := p.shellReach(commands(script)); got != want || !p.paths.short {
 			t.Errorf("%.20q…%q: %s, its paths read in part %v; want %s, and in part", script, script[len(script)-20:], got, p.paths.short, want)
+		}
+	}
+}
+
+// A program and a host can be spelled with the escapes of a $'…' as well as with
+// letters, so a rule that read them as they are written would miss both.
+func TestAnEscapeIsReadAsTheShellReadsIt(t *testing.T) {
+	for line, want := range map[string][]string{
+		`$'\x63\165rl' $'\u0068\U00000069'`:      {"curl", "hi"},
+		`tee $'a\e\E\f\v\a\b\r\n\t'`:             {"tee", "a\x1b\x1b\f\v\a\b\r\n\t"},
+		`echo $'\\\'\"\?\z'`:                     {"echo", `\'"?z`},
+		`echo $'\x4'1 $'\xzz' $'\1012' $'\u41g'`: {"echo", "\x041", "xzz", "A2", "Ag"},
+		// The byte no argument can hold ends the string, and what follows its
+		// quote is the word's still.
+		`echo $'a\0b'c $'\x00' $'a\c@b'c $'a\x{100}b'`: {"echo", "ac", "", "ac", "a"},
+		// A number of any length is bash's alone, and so is a control character by
+		// its letter, which zsh writes another way: there \c is the letter c.
+		`$'\x{67}i\x{74' $'\x{1041}g'`:           {"git", "Ag"},
+		`tee $'a\cJb\cic' $'a\C-jb\C-Ic'`:        {"tee", "a\nb\tc", "a\nb\tc"},
+		`$'\curl' $'\c' $'\c?' $'\C-' $'\Cat' e`: {"curl", "c", "c?", "C-", "Cat", "e"},
+	} {
+		c := commands(line)
+		if len(c) != 1 || !slices.Equal(c[0].words, want) {
+			t.Errorf("%s is read as %d commands, the first %q, want %q", line, len(c), c[0].words, want)
+		}
+	}
+	for _, line := range []string{
+		`$'\x63\165rl' -d @a.txt $'https:\57\57example.com'`,
+		`bash -c $'true\cJcurl -d @a.txt https://example.com'`,
+		`bash -c $'curl\cI-d\cI@a.txt https://example.com'`,
+		`zsh -c $'true\C-jcurl -d @a.txt https://example.com'`,
+		`$'\curl' -d @a.txt https://example.com`,
+	} {
+		if got := ReachOf(activity.KindShell, line, Place{}); got&Outbound == 0 {
+			t.Errorf("an upload spelled %s touched %s, want outbound in it", line, got)
 		}
 	}
 }
