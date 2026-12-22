@@ -75,6 +75,19 @@ func siteSays(t *testing.T, m Model) string {
 	return text.Body
 }
 
+// siteAnswer runs what a tick started and returns site.status's answer, not
+// delivered.
+func siteAnswer(t *testing.T, cmd tea.Cmd) tea.Msg {
+	t.Helper()
+	for _, msg := range answers(cmd) {
+		if tm, ok := msg.(tileMsg); ok && tm.key == "site.status" {
+			return tm
+		}
+	}
+	t.Fatal("the tick did not run site.status")
+	return nil
+}
+
 // tickHeld is one refresh tick and what it started, not delivered.
 func tickHeld(m Model) (Model, tea.Cmd) {
 	next, cmd := m.Update(tickMsg{gen: m.tickGen})
@@ -178,5 +191,47 @@ func TestSwitchingTheEnvironmentOffAsksItsTilesAgain(t *testing.T) {
 	}
 	if got := siteSays(t, m); got != "localhost" {
 		t.Errorf("with the environment off the tile says %q, want its base configuration's host", got)
+	}
+}
+
+// The same tile has the same key in every environment, so the key alone cannot
+// tell whose answer this is.
+func TestAnAnswerAskedForBeforeTheSwitchIsDropped(t *testing.T) {
+	for _, to := range []struct{ name, host string }{{"", "localhost"}, {"staging", "staging.internal"}} {
+		t.Run("to "+to.host, func(t *testing.T) {
+			m := siteModel(t)
+			m.tiles[1].resume()
+			m, slow := tickHeld(m)
+			late := siteAnswer(t, slow)
+			switchTo(t, to.name)
+			m = tickedOver(t, m)
+			if got := siteSays(t, m); got != to.host {
+				t.Fatalf("after the switch the tile says %q, want %q", got, to.host)
+			}
+			next, _ := m.Update(late)
+			if got := siteSays(t, next.(Model)); got != to.host {
+				t.Errorf("the previous environment's answer came in late and the tile says %q", got)
+			}
+		})
+	}
+}
+
+// Dropping an answer leaves the tile waiting for the run that replaced it, and
+// that one is taken in.
+func TestADroppedAnswerDoesNotEndTheWaitForTheNextOne(t *testing.T) {
+	m := siteModel(t)
+	m.tiles[1].resume()
+	m, slow := tickHeld(m)
+	late := siteAnswer(t, slow)
+	switchTo(t, "")
+	m, current := tickHeld(m)
+	next, _ := m.Update(late)
+	m = next.(Model)
+	if !m.tiles[1].inFlight {
+		t.Error("the late answer ended the wait for the run that is still out")
+	}
+	m = delivered(t, m, current)
+	if got := siteSays(t, m); got != "localhost" {
+		t.Errorf("the tile says %q, want the answer of the run after the switch", got)
 	}
 }
