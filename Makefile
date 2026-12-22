@@ -47,7 +47,14 @@ VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo dev)
 # variable used to hold applied `-w` alone and left the symbol table in. It
 # cost nothing only because nothing referenced the variable either — the two
 # build lines spelled the flags out correctly by hand.
-GOBUILD_CORE := go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
+# grpc's request tracing, which rta never turns on, imports html/template, and
+# a template calls methods by name: one such call anywhere in a binary makes
+# the linker keep every exported method of every type it can reach. grpc has a
+# build tag to leave the tracing out, and with it the release binary is about
+# a tenth smaller. Every build that ships passes it (buildtags_test.go).
+BUILD_TAGS := grpcnotrace
+
+GOBUILD_CORE := go build -trimpath -tags $(BUILD_TAGS) -ldflags "-s -w -X main.version=$(VERSION)"
 
 # The trees that make up the root module.
 #
@@ -151,13 +158,13 @@ build: ## Build ./rta
 	$(GOBUILD_CORE) -o rta ./cmd/rta
 
 install: ## Install rta where `go install` puts it
-	go install -trimpath -ldflags "-s -w -X main.version=$(VERSION)" ./cmd/rta
+	go install -trimpath -tags $(BUILD_TAGS) -ldflags "-s -w -X main.version=$(VERSION)" ./cmd/rta
 
 cross: ## Compile every release target and discard the output
 	@for t in $(CROSS_TARGETS); do \
 		os=$${t%/*}; arch=$${t#*/}; \
 		echo "==> $$t"; \
-		GOOS=$$os GOARCH=$$arch go build -o /dev/null ./cmd/rta || exit 1; \
+		GOOS=$$os GOARCH=$$arch go build -tags $(BUILD_TAGS) -o /dev/null ./cmd/rta || exit 1; \
 	done
 
 # Needs a git remote, even though it publishes nothing: GoReleaser reads the
@@ -178,13 +185,17 @@ size: build ## Build rta and report what it weighs
 # does. The ceiling is on the linux/amd64 release binary, stripped the way a
 # release strips it, because that is the one that ships in the image and the
 # one most people download — measured 35.5 MB at v0.18.0 with 20 built-in
-# plugins and 37.0 MB at v0.28.0. It was 40 MB until then; 50 MB is room for
-# the built-ins still to come, and still not for a dependency that brings a
-# second runtime with it. A ceiling, not a budget: a change that adds weight
-# says in its commit what the weight bought, and a capability that could be a
-# plugin costs nothing to the people who never install it. Raise it here, on
-# purpose, with what needed it named in the commit.
-SIZE_LIMIT_MB ?= 50
+# plugins and 37.0 MB at v0.28.0. A ceiling, not a budget: a change that adds
+# weight says in its commit what the weight bought, and a capability that could
+# be a plugin costs nothing to the people who never install it. Raise it here,
+# on purpose, with what needed it named in the commit.
+#
+# It also holds what no other check sees. An import that calls methods by name
+# (text/template, html/template, net/rpc's server, grpc's tracing) stops the
+# linker from dropping the methods nothing calls, and the binary grows by
+# megabytes that no line of the change explains. `go build -ldflags=-dumpdep
+# ./cmd/rta 2>&1 | grep ReflectMethod` names who brought it back.
+SIZE_LIMIT_MB ?= 40
 
 size-check: ## Fail if the linux/amd64 release binary exceeds SIZE_LIMIT_MB
 	@mkdir -p $(BUILDDIR)
