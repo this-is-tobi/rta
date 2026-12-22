@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -159,20 +160,35 @@ func httpsProxy(target *url.URL) *url.URL {
 	return proxy
 }
 
-// proxied is the proxy an HTTP API's call goes through and the URL it carries
-// the call to, or nil for a call that goes direct, as every other service's
-// does.
-func (s Service) proxied(req Request) (proxy, target *url.URL) {
+// proxied is the proxy the HTTP API's call that failed with err went through, nil
+// for one that went direct and for every other service's, whose driver chose its
+// own, and the address the call was for, nil when nothing says.
+//
+// The address is the one the request that failed was for, which net/http names,
+// and the setting's only when it names none: a plugin asks another service of the
+// same cloud with the same client, and that request goes through the proxy another
+// variable names, or through one that NO_PROXY keeps the setting's host from.
+func (s Service) proxied(req Request, err error) (proxy, target *url.URL) {
+	var failed *url.Error
+	if s.Reach == EndpointURL && errors.As(err, &failed) {
+		if u, perr := url.Parse(failed.URL); perr == nil && u.Host != "" {
+			target = u
+		}
+	}
+	if target == nil {
+		at, verr := s.Target(req)
+		if verr != nil {
+			return nil, nil
+		}
+		target = at
+	}
 	if s.Reach != EndpointURL {
-		return nil, nil
+		return nil, target
 	}
-	target, verr := s.Target(req)
-	if verr != nil {
-		return nil, nil
-	}
-	proxy, err := proxyFromEnvironment(&http.Request{URL: target})
-	if err != nil || proxy == nil {
-		return nil, nil
+	// A proxy setting that does not parse is the transport's to refuse.
+	proxy, perr := proxyFromEnvironment(&http.Request{URL: target})
+	if perr != nil {
+		return nil, target
 	}
 	return proxy, target
 }

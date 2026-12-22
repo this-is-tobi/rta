@@ -32,6 +32,10 @@ import (
 // after a redirect that was followed is one the server gave, its signature or
 // token in the query.
 //
+// **It names the server by the setting**, which is where a plugin's calls go. A
+// call of its own to another service is the plugin's to word, and only the proxy
+// that call went through is read from the request that failed (proxied).
+//
 // In the order the plugins settled on, each reading only what it names: a
 // refused redirect, or one to an address that does not parse; an answer with a
 // header that does not; a deadline; a name that did not resolve; a TLS
@@ -56,7 +60,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	}
 	sf := req.Surface()
 	setting, endpoint := s.setting(), s.endpoint(req)
-	proxy, target := s.proxied(req)
+	proxy, target := s.proxied(req, err)
 	named := strings.TrimSpace(req.String("tls-server-name")) != ""
 
 	var moved *RedirectRefusal
@@ -101,7 +105,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	var verifyErr *tls.CertificateVerificationError
 	errors.As(err, &verifyErr)
 	if verifyErr != nil && s.trusts(req) {
-		return s.changed(req, endpoint, verifyErr)
+		return s.changed(req, endpoint, err)
 	}
 	// The CA named as where it belongs, not as something to pass: over MCP
 	// ca-file is the operator's setting, and an agent told to pass it has no
@@ -130,7 +134,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 				"a certificate of its own"
 		}
 		return s.presenting(req, view.Errorf(s.Namespace+".tls.untrusted", "%s presented a certificate nothing here trusts",
-			req.Reached(endpoint)).WithHint(hint), verifyErr)
+			req.Reached(endpoint)).WithHint(hint), err)
 	}
 	// A certificate that is not for the end of a forward is no fault of the
 	// server's: the host fills the endpoint with 127.0.0.1, which a server's
@@ -139,8 +143,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	var hostErr x509.HostnameError
 	if errors.As(err, &hostErr) {
 		if req.Tunnel() != TunnelNone && !named {
-			return s.presenting(req, ForwardNameRefusal(req, s.Namespace+".tls.forward", endpoint, "server", hostErr),
-				verifyErr)
+			return s.presenting(req, ForwardNameRefusal(req, s.Namespace+".tls.forward", endpoint, "server", hostErr), err)
 		}
 		hint := sf.SettingName("tls-server-name") + " checks it for one of those names in place of " + hostErr.Host +
 			", as strictly; or reach the server by one of them"
@@ -149,7 +152,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 				": name one it is for, or have it reissued for " + hostErr.Host
 		}
 		return s.presenting(req, view.Errorf(s.Namespace+".tls.name", "the certificate behind %s is for %s, not for %s",
-			req.Reached(endpoint), CertNames(hostErr.Certificate), hostErr.Host).WithHint(hint), verifyErr)
+			req.Reached(endpoint), CertNames(hostErr.Certificate), hostErr.Host).WithHint(hint), err)
 	}
 	// Every other verdict is its own reason, in the verifier's words, and
 	// never "could not reach": the server was reached, and answered.
@@ -157,14 +160,14 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		rejected := view.Errorf(s.Namespace+".tls.rejected", "%s presented a certificate that does not verify: %v",
 			req.Reached(endpoint), verifyErr.Err)
 		if hint := CertPolicyHint(err); hint != "" {
-			return s.presenting(req, rejected.WithHint(hint), verifyErr)
+			return s.presenting(req, rejected.WithHint(hint), err)
 		}
 		checked := "the host in " + sf.SettingName(setting)
 		if named {
 			checked = "the name in " + sf.SettingName("tls-server-name")
 		}
 		return s.presenting(req, rejected.WithHint("a certificate is checked for "+checked+", its dates and the use "+
-			"it was issued for, as well as for who issued it"), verifyErr)
+			"it was issued for, as well as for who issued it"), err)
 	}
 	unroutable, refused := DialUnroutable(err), DialRefused(err)
 	var netErr net.Error
@@ -181,7 +184,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 			code = s.Namespace + ".conn.refused"
 		}
 		return view.Errorf(code, "%s did not take the call: %v", proxyNamed(proxy, target), dialReason(err)).
-			WithHint("is the proxy up? " + s.withoutProxy(req))
+			WithHint("is the proxy up? " + s.withoutProxy(target))
 	}
 	// Short of the host, before the port: a dial that found no way there
 	// reached nothing that could refuse it, and read as refused, a server
@@ -226,7 +229,7 @@ func (s Service) proxyHandshake(req Request, err error, proxy, target *url.URL) 
 	if !AtProxy(err) || !handshook(err) && !hungUp(proxy, err) {
 		return nil
 	}
-	named, without := proxyNamed(proxy, target), s.withoutProxy(req)
+	named, without := proxyNamed(proxy, target), s.withoutProxy(target)
 	var verifyErr *tls.CertificateVerificationError
 	if !errors.As(err, &verifyErr) {
 		return view.Errorf(s.Namespace+".proxy.tls", "%s did not complete a TLS handshake: %v", named, proxyReason(err)).
@@ -278,9 +281,9 @@ func proxyNamed(proxy, target *url.URL) string {
 }
 
 // withoutProxy is how the operator reaches the server without the proxy.
-func (s Service) withoutProxy(req Request) string {
+func (s Service) withoutProxy(target *url.URL) string {
 	server := "it"
-	if target, verr := s.Target(req); verr == nil {
+	if target != nil {
 		server = target.Hostname()
 	}
 	return "NO_PROXY naming " + server + " reaches " + s.Product + " without the proxy"
@@ -305,15 +308,16 @@ func proxyReason(err error) error {
 //
 // What is handed over is an offer to trust it, and so says what else has to
 // change for a call that trusts it to go through (besideProxy).
-func (s Service) presenting(req Request, verr *view.Error, verifyErr *tls.CertificateVerificationError) *view.Error {
-	if verifyErr == nil || len(verifyErr.UnverifiedCertificates) == 0 || s.tlsSettings(req).ca != "" {
+func (s Service) presenting(req Request, verr *view.Error, err error) *view.Error {
+	var verifyErr *tls.CertificateVerificationError
+	if !errors.As(err, &verifyErr) || len(verifyErr.UnverifiedCertificates) == 0 || s.tlsSettings(req).ca != "" {
 		return verr
 	}
 	chain := make([][]byte, 0, len(verifyErr.UnverifiedCertificates))
 	for _, c := range verifyErr.UnverifiedCertificates {
 		chain = append(chain, c.Raw)
 	}
-	return verr.WithHint(verr.Hint + besideProxy(s.proxied(req))).WithPresented(chain)
+	return verr.WithHint(verr.Hint + besideProxy(s.proxied(req, err))).WithPresented(chain)
 }
 
 // unvouched is the refusal of a server the CA the operator named does not
@@ -359,11 +363,11 @@ func expiredSigner(path string, verifyErr *tls.CertificateVerificationError) (ti
 // that address are one answer from here, and only somebody who knows the
 // server tells them apart. The host says when what it replaces was trusted,
 // and how the operator looks at both.
-func (s Service) changed(req Request, endpoint string, verifyErr *tls.CertificateVerificationError) *view.Error {
+func (s Service) changed(req Request, endpoint string, err error) *view.Error {
 	return s.presenting(req, view.Errorf(s.Namespace+".tls.changed",
 		"%s presented a certificate other than the one trusted for it", req.Reached(endpoint)).
 		WithHint("a renewal by another CA, a new self-signed certificate and another server answering there all look "+
-			"like this, and only somebody who knows the server can tell them apart"), verifyErr)
+			"like this, and only somebody who knows the server can tell them apart"), err)
 }
 
 func (s Service) timedOut(endpoint string, proxy, target *url.URL) *view.Error {

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -275,6 +276,67 @@ func TestAProxyIsNamedForAServiceReachedByNoURL(t *testing.T) {
 			!strings.Contains(verr.Hint, "NO_PROXY naming cache.internal reaches Redis without the proxy") {
 			t.Errorf("%s: %+v, want %s saying %q", name, verr, tc.code, tc.says)
 		}
+	}
+}
+
+// useProxies stands in for an environment that names a proxy per scheme, the
+// variable's own, and leaves the hosts in direct to be reached without one.
+func useProxies(t *testing.T, byScheme map[string]string, direct ...string) {
+	t.Helper()
+	previous := proxyFromEnvironment
+	proxyFromEnvironment = func(r *http.Request) (*url.URL, error) {
+		raw := byScheme[r.URL.Scheme]
+		if raw == "" || slices.Contains(direct, r.URL.Hostname()) {
+			return nil, nil
+		}
+		return url.Parse(raw)
+	}
+	t.Cleanup(func() { proxyFromEnvironment = previous })
+}
+
+// A plugin asks another service with the client of the one its setting names:
+// the images of a cloud whose sign-in is what url holds. The proxy that failed is
+// the one that request went through, which another variable may name, or the only
+// one there is where NO_PROXY names the setting's host; the setting's was said to
+// have failed without being asked, and NO_PROXY was to name a host it named.
+func TestTheProxyNamedIsTheFailedRequests(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	untrusted := &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}
+	served, _ := issue(t, nil, nil, time.Hour, false)
+	proxies := map[string]string{"http": "https://plain.corp:3128", "https": "https://secure.corp:3129"}
+	req := asked(map[string]any{"url": "https://vault.internal"})
+	const plain, secure = "the proxy HTTP_PROXY names, plain.corp:3128, ", "the proxy HTTPS_PROXY names, secure.corp:3129, "
+	for _, tc := range []struct {
+		name, target string
+		direct       []string
+		proxied      bool
+		err          error
+		message      string
+		hint         string
+	}{
+		{"another scheme, its certificate", "http://images.internal/v2", nil, true, untrusted, plain + "presented", "NO_PROXY naming images.internal reaches Vault"},
+		{"another scheme, the dial", "http://images.internal/v2", nil, true, refused, plain + "did not take", "NO_PROXY naming images.internal reaches Vault"},
+		{"another scheme, a wait", "http://images.internal/v2", nil, true, stalled{}, "", "the proxy at plain.corp:3128 that HTTP_PROXY names, and NO_PROXY naming images.internal reaches"},
+		{"the setting's host needs no proxy", "https://images.internal/v2", []string{"vault.internal"}, true, untrusted, secure + "presented", "NO_PROXY naming images.internal reaches Vault"},
+		{"what is offered for the server", "https://images.internal/v2", []string{"vault.internal"}, false,
+			&tls.CertificateVerificationError{UnverifiedCertificates: []*x509.Certificate{served}, Err: x509.UnknownAuthorityError{}},
+			"", "the https:// proxy at secure.corp:3129 is refused beside a CA"},
+		{"the setting's own", "https://vault.internal/v1", nil, true, untrusted, secure + "presented", "NO_PROXY naming vault.internal reaches Vault"},
+	} {
+		useProxies(t, proxies, tc.direct...)
+		failed := &url.Error{Op: "Get", URL: tc.target, Err: tc.err}
+		if tc.proxied {
+			failed.Err = &net.OpError{Op: "proxyconnect", Net: "tcp", Err: tc.err}
+		}
+		verr := vaultService.Refusal(req, failed)
+		if verr == nil || !strings.HasPrefix(verr.Message, tc.message) || !strings.Contains(verr.Hint, tc.hint) {
+			t.Errorf("%s: %+v, want %q and %q", tc.name, verr, tc.message, tc.hint)
+		}
+	}
+	useProxies(t, proxies, "images.internal")
+	verr := vaultService.Refusal(req, &url.Error{Op: "Get", URL: "https://images.internal/v2", Err: stalled{}})
+	if verr == nil || strings.Contains(verr.Hint, "proxy") {
+		t.Errorf("a request that went direct: %+v, want no proxy named", verr)
 	}
 }
 
