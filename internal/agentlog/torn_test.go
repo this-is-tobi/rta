@@ -3,6 +3,7 @@ package agentlog
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -189,5 +190,30 @@ func TestAFileOfTheRecordWithItsEntriesGoneIsNotWrittenOver(t *testing.T) {
 				t.Error("a record whose entries are gone was called writable")
 			}
 		})
+	}
+}
+
+// The last rows asked for were the last lines, so a line that is not an entry
+// took a row's place and the row was made up from the segment before: "the last
+// call" was one from before the roll, and a longer list had a hole in it.
+func TestTheNewestRowsAreTheNewestPastALineThatDoesNotRead(t *testing.T) {
+	isolate(t)
+	small(t, 1<<10, 40)
+	fill(t, 5)
+	if err := os.Rename(Path(), segmentPath(40)); err != nil {
+		t.Fatal(err)
+	}
+	fill(t, 2)
+	for _, spoiled := range []struct{ how, with string }{
+		{"one", halfALine},
+		{"more of them than are read at first", strings.Repeat("\n"+halfALine, tailWindow/len(halfALine)+1)},
+	} {
+		addTo(t, Path(), spoiled.with)
+		for limit, want := range map[int]string{1: "[7]", 2: "[6 7]", 3: "[5 6 7]"} {
+			got, err := Read(limit)
+			if err != nil || fmt.Sprint(seqs(got)) != want {
+				t.Errorf("past %s, Read(%d) = %v (%v), want %s", spoiled.how, limit, seqs(got), err, want)
+			}
+		}
 	}
 }
