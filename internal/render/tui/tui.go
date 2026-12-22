@@ -100,6 +100,8 @@ func (i capItem) FilterValue() string { return filterTarget(i.c) }
 type runRef struct {
 	cap    plugin.Capability
 	values map[string]any
+	// byName is Model.byName of the view, for the way back to it.
+	byName bool
 	// What the reader left the result in when another took the screen: its
 	// lens, the order and the columns chosen, the row the cursor was on
 	// (rowHold) and the place in that row's record, so that coming back from a
@@ -214,7 +216,11 @@ type Model struct {
 	// submitted is the form the run in flight was sent from, until the run
 	// answers, so that a refusal of one of its boxes is answered on the form
 	// (reopenOn).
-	submitted  *submission
+	submitted *submission
+	// byName says the page on screen came from a capability somebody chose by
+	// name, so that what `e` makes of it is theirs to be offered again
+	// (keptruns.go).
+	byName     bool
 	result     resultMsg
 	flash      string // one-shot footer notice (e.g. "copied"), cleared on next key
 	flashBad   string // the flash when it reports what did not happen (see refuse)
@@ -653,10 +659,10 @@ func (m *Model) enterTrail(c plugin.Capability, values map[string]any) {
 	}
 	if i := m.levelOf(c.ID); i >= 0 && !below {
 		m.trail = m.trail[:i+1]
-		m.trail[i].values = values
+		m.trail[i].values, m.trail[i].byName = values, m.byName
 		return
 	}
-	m.trail = append(m.trail, runRef{cap: c, values: values})
+	m.trail = append(m.trail, runRef{cap: c, values: values, byName: m.byName})
 }
 
 // refusedInPlace is keepOnTrail for a call refused before it ran, whose reason
@@ -703,7 +709,8 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 	t := m.trail[len(m.trail)-1]
 	m.current = t.cap
 	m.lastValues, m.lastYes = t.values, false
-	return m, m.startRun(t.cap, t.values, false)
+	m.byName = t.byName
+	return m, m.runAgain(t.values)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

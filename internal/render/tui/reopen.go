@@ -84,7 +84,7 @@ func (m Model) reopenOn(sub *submission, answered plugin.Capability, verr *view.
 	case sub.form.asks(f.Name):
 		form = m.againFrom(sub)
 	case sub.form.firstStage != nil && isKeyField(c, f.Name):
-		form = m.stageOne(c, sub.form.firstStage, sub.form.fromResult)
+		form = m.stageOne(sub.form, sub.form.firstStage)
 		// The second stage's answers wait for it, laid over what the record
 		// holds once the first is answered again (afterFormUpdate): the key
 		// was refused, not what was typed under it.
@@ -224,7 +224,7 @@ func (m Model) refusedAtStageOne(err error, answers map[string]any) (Model, tea.
 	}
 	back := &firstStage{carry: m.form.base, answers: answers, about: m.form.about, touched: m.form.touched()}
 	nm := m
-	nm.form = m.stageOne(c, back, m.form.fromResult)
+	nm.form = m.stageOne(m.form, back)
 	nm.fitForm()
 	note, ok := nm.form.answerAgain(f.Name, answers)
 	if !ok {

@@ -591,11 +591,7 @@ func (m Model) runCommand(c command) (tea.Model, tea.Cmd) {
 		}
 		m.trail, m.backQuery, m.formBehind = nil, "", false
 		m.lastValues, m.lastYes = nil, false
-		if c.values != nil {
-			m.current, m.row, m.refreshPending = c.cap, 0, false
-			return m.startForm(c.cap, c.values)
-		}
-		return m.open(c.cap)
+		return m.openByName(c.cap, c.values)
 	}
 	return m.Update(pressFor(c.key))
 }

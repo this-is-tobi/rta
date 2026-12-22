@@ -217,6 +217,10 @@ type capForm struct {
 	// one as it goes — its second stage, the same boxes on another environment,
 	// the run form behind an ad hoc connection — hand it on.
 	fromResult bool
+	// byName says the form was opened for a capability somebody chose by name,
+	// which is what makes the run it sends one to keep (keptruns.go). Handed on
+	// as fromResult is.
+	byName bool
 	// opened is what every box held when the form was built (state), which is what
 	// a box showing its default is told from one somebody has typed in: the text
 	// of a default is not kept anywhere else once it is in the widget.
@@ -763,6 +767,7 @@ func (cf *capForm) stepTouched() bool { return cf.stepEdited || !maps.Equal(cf.s
 // the head says it is about.
 func (cf *capForm) inherit(from *capForm) {
 	cf.fromResult = from.fromResult
+	cf.byName = from.byName
 	cf.about = from.about
 	cf.edited = from.touched()
 	cf.stepEdited = from.stepTouched()

@@ -671,10 +671,19 @@ func (m *Model) refreshInPlace(c plugin.Capability, values map[string]any, yes b
 // deadline, each for a reason written where it lives: a run that opened a
 // port-forward (forwardCeiling), and the refresh paths (refreshTimeout).
 func (m *Model) startRun(c plugin.Capability, values map[string]any, yes bool) tea.Cmd {
+	return m.startRunThen(c, values, yes, nil)
+}
+
+// startRunThen is startRun with something to do once the run has worked, told
+// which connection it went to (keepRun); nil for nothing, which is every run
+// but the one a form sends. Done where the run is, off the update loop and
+// before its answer is on screen, as the shortlists are written.
+func (m *Model) startRunThen(c plugin.Capability, values map[string]any, yes bool, then func(profileName string)) tea.Cmd {
 	// A run of anything is not the run a recorded form sent, whose record goes,
 	// a credential typed into it with it: the two that do send one, a form's
-	// last box and enter on its confirmation, record it again after this.
-	m.submitted = nil
+	// last box and enter on its confirmation, record it again after this. Nor
+	// does the page it answers on come from a name, until its caller says so.
+	m.submitted, m.byName = nil, false
 	if m.cancelRun != nil {
 		m.cancelRun()
 	}
@@ -707,8 +716,17 @@ func (m *Model) startRun(c plugin.Capability, values map[string]any, yes bool) t
 	m.runSeq++
 	m.mode = modeRunning
 	m.previewing = false
-	return tea.Batch(m.spinner.Tick,
-		runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false))
+	run := runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false)
+	if then == nil {
+		return tea.Batch(m.spinner.Tick, run)
+	}
+	return tea.Batch(m.spinner.Tick, func() tea.Msg {
+		msg := run()
+		if r, ok := msg.(resultMsg); ok && r.err == nil {
+			then(name)
+		}
+		return msg
+	})
 }
 
 // resolveProfile takes the picker's answer out of values and binds it.

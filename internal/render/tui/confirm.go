@@ -52,7 +52,7 @@ type previewMsg struct {
 // The run itself waits for enter on the screen this produces; until then
 // nothing has been done, whatever the preview shows.
 func (m *Model) startConfirm(c plugin.Capability, values map[string]any) tea.Cmd {
-	m.submitted = nil
+	m.submitted, m.byName = nil, false
 	m.current = c
 	m.lastValues, m.lastYes = values, false
 	if c.Run == nil || m.external(c) {
@@ -168,10 +168,11 @@ func (m Model) confirmKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			sub = nil
 		}
 		m.submitted = nil
-		cmd := m.startRun(m.current, m.lastValues, true)
 		if sub == nil {
+			cmd := m.startRun(m.current, m.lastValues, true)
 			return m, cmd, true
 		}
+		cmd := m.startSent(sub.form, m.lastValues, true)
 		moved := *sub
 		nm, next := m.sent(&moved, cmd)
 		return nm, next, true
@@ -179,7 +180,7 @@ func (m Model) confirmKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if hasInputs(m.current) {
 			m.submitted = nil
 			nm, cmd := m.startForm(m.current, m.lastValues)
-			return nm, cmd, true
+			return reached(nm, m.byName), cmd, true
 		}
 		return m, nil, true
 	case "esc":
