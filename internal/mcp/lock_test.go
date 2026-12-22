@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/operator"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // A locked agent is refused on every tool — the ungated read tier
@@ -166,6 +168,13 @@ func TestALockedOperatorKeyGetsNoVerb(t *testing.T) {
 		}
 		if !strings.Contains(string(body), "key reported stolen") {
 			t.Fatalf("the refusal does not carry the note written for the locked party: %s", body)
+		}
+		var refused struct{ Error view.Error }
+		if err := json.Unmarshal(body, &refused); err != nil {
+			t.Fatal(err)
+		}
+		if want := "`rta lock rm tobi --kind operator --server <name>`"; !strings.Contains(refused.Error.Hint, want) {
+			t.Fatalf("the refusal hands on another command than %s: %s", want, refused.Error.Hint)
 		}
 	}
 
