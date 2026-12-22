@@ -67,7 +67,7 @@ func (m Model) clickRow(row int) Model {
 		return m.openRecord()
 	}
 	top := m.viewport.YOffset()
-	m.row = row
+	m.goTo(row)
 	m.renderResult()
 	m.viewport.SetYOffset(top)
 	return m

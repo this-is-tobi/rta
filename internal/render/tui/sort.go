@@ -359,7 +359,8 @@ func (m *Model) heldState(id string) (was runRef, back bool) {
 func (m Model) asLeft() runRef {
 	tables, in := walkedTables(m.result.view), m.inspect
 	in.focus = in.focus && walkedRowCount(tables) > 0
-	return runRef{lens: m.result.lens, cursor: holdAt(tables, m.row), hidden: m.hiddenHold(), inspect: in}
+	return runRef{lens: m.result.lens, cursor: holdAt(tables, m.row), hidden: m.hiddenHold(), inspect: in,
+		resting: m.resting, top: m.viewport.YOffset()}
 }
 
 // keepOnTrail keeps that on the result's own trail entry, for the way back to
@@ -375,6 +376,7 @@ func (m *Model) keepOnTrail() {
 	}
 	was := m.asLeft()
 	m.trail[i].lens, m.trail[i].cursor, m.trail[i].inspect = was.lens, was.cursor, was.inspect
+	m.trail[i].resting, m.trail[i].top = was.resting, was.top
 }
 
 // rowHold is the walked row the cursor is on, as the next answer of its

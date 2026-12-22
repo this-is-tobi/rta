@@ -356,7 +356,7 @@ func (m Model) openAction(c plugin.Capability) (tea.Model, tea.Cmd) {
 	if sug := m.suggested(c); sug != nil && hasInputs(c) {
 		m.current = c
 		m.trail = nil
-		m.row = 0
+		m.toFirstRow()
 		m.refreshPending = false
 		return m.startForm(c, sug)
 	}
@@ -380,7 +380,7 @@ func (m Model) rowActionOnATile(a capAction) (tea.Model, tea.Cmd) {
 	m.current = t.cap
 	m.lastValues, m.lastYes = values, false
 	m.trail = nil
-	m.row = 0
+	m.toFirstRow()
 	m.guide(fmt.Sprintf("pick a row, then %s %s", a.key, a.label))
 	return m, m.startRun(t.cap, values, false)
 }

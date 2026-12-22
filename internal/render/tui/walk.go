@@ -89,6 +89,46 @@ func (m Model) cursorIn(v view.View) (rowCursor, bool) {
 	return cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
 }
 
+// toFirstRow is the cursor where an answer opens, on its first row with the pane
+// at its top.
+func (m *Model) toFirstRow() {
+	m.row, m.resting = 0, true
+	m.viewport.GotoTop()
+}
+
+// goTo puts the cursor on row i of the answer, which the pane follows from then
+// on.
+func (m *Model) goTo(i int) { m.row, m.resting = i, false }
+
+// follow is the pane brought to the cursor's row where it rests, for what is asked
+// of the row without moving to another.
+func (m *Model) follow() {
+	if m.rests() {
+		m.resting = false
+		m.renderResult()
+	}
+}
+
+// rests reports whether the pane is left where the reader has it and not scrolled
+// to the cursor's row: on a page of sections whose cursor nobody has moved.
+//
+// **A page is read from its first line, and a list from its first row.** The two
+// are the same line of a list, and on a page they are as far apart as whatever the
+// page leads with: the facts that sum it up, which is what it leads with them for.
+// The pane went to the row, so the machine's page opened halfway down on the first
+// of its sensors, with its load and its memory scrolled off the top, and nothing
+// on the screen said there was anything above.
+//
+// Until the cursor moves, and not until the pane does: a page is turned by its
+// pager without the cursor, and one drawn again under a reader who has turned it,
+// by a refresh or a bar a line taller, is not to be pulled to a row they have not
+// reached. What the reader asks of the row brings the pane to it: a step to
+// another, a sort or a filter of its list, its record, a key that acts on it.
+func (m Model) rests() bool {
+	_, page := m.result.raw.(view.Sections)
+	return m.resting && page
+}
+
 // actionsHere are the actions of the view on screen that the cursor's place
 // answers, in declaration order: an action naming a section while the cursor
 // is in that section's list, an action naming none that reads a row on a page

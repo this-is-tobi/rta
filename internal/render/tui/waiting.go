@@ -344,7 +344,7 @@ func (m Model) openQueue() (tea.Model, tea.Cmd, bool) {
 	m.backQuery, m.formBehind = "", false
 	m.current = c
 	m.lastValues, m.lastYes = nil, false
-	m.row = 0
+	m.toFirstRow()
 	m.refreshPending = false
 	m.searchEditing, m.query, m.searchSel = false, "", 0
 	return m, m.startRun(c, nil, false), true

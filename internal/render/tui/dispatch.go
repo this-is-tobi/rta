@@ -267,7 +267,7 @@ func (m Model) tileAction(key string) (tea.Model, tea.Cmd, bool) {
 	if a.bare && a.cap.Safety == plugin.Read {
 		m.current = a.cap
 		m.lastValues, m.lastYes = nil, false
-		m.row = 0
+		m.toFirstRow()
 		m.refreshPending = false
 		return m, m.startRun(a.cap, nil, false), true
 	}
@@ -649,7 +649,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			if m.row <= 0 {
 				return m, nil, false
 			}
-			m.row--
+			m.goTo(m.row - 1)
 			m.renderResult()
 			return m, nil, true
 		case "down", "j":
@@ -657,7 +657,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			if m.row >= last {
 				return m, nil, false
 			}
-			m.row++
+			m.goTo(m.row + 1)
 			m.renderResult()
 			return m, nil, true
 		}

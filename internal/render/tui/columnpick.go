@@ -132,7 +132,7 @@ func (m Model) chooseColumns(section string, ticked, drawn []string) Model {
 		}
 	}
 	l.on, l.off = heldWith(l.on, section, on), heldWith(l.off, section, out)
-	m.result = m.result.inLens(l)
+	m.result, m.resting = m.result.inLens(l), false
 	m.renderResult()
 	return m
 }

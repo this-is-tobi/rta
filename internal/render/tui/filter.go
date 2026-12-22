@@ -204,7 +204,7 @@ func (m Model) viewedIn(l lens) Model {
 	if was := m.result.hidden; was.held && was.at == m.row {
 		section, row, on = was.section, was.row, true
 	}
-	m.result = m.result.inLens(l)
+	m.result, m.resting = m.result.inLens(l), false
 	if on {
 		m = m.standOn(section, row)
 	}
@@ -364,7 +364,7 @@ func (m Model) stepFiltered(by int) Model {
 	if to := cur.row + by; !ok || cur.section != m.filter.section || to < 0 || to >= len(cur.table.Rows) {
 		return m
 	}
-	m.row += by
+	m.goTo(m.row + by)
 	m.renderResult()
 	return m
 }

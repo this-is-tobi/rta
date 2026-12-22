@@ -123,24 +123,19 @@ func pageAroundList(t *testing.T, width, height, n int) Model {
 		{Title: "tasks", View: tbl},
 		{Title: "below", View: text("below")},
 	}}
-	opened := sent(t, m, resultMsg{cap: m.current, view: page})
-	// A page arrives at its top. The render that keeps the cursor's row in
-	// view is what puts the pane on the list: this fixture once had it from
-	// the bar growing a line between the list and the page, which resized the
-	// pane and drew it again, and a bar of the same height on both no longer
-	// does.
-	opened.renderResult()
-	return opened
+	return sent(t, m, resultMsg{cap: m.current, view: page})
 }
 
-// A page whose list sits below a pane of text opens on the list's row, at any
-// width: it did only where the keys under the page took a line more than the
-// ones under what was on screen before it, which drew the answer again.
-func TestALongPageOpensOnItsListAtAnyWidth(t *testing.T) {
+// A page whose list sits below a pane of text opens at its top at any width, and
+// stays there when it is drawn again: whether the keys under the page take a line
+// more than the ones under what was on screen before it is no reason for it to
+// open anywhere else.
+func TestALongPageOpensAtItsTopAtAnyWidth(t *testing.T) {
 	for _, width := range []int{100, 200} {
 		opened := pageAroundList(t, width, 20, 3)
-		if opened.viewport.AtTop() || !strings.Contains(strings.Join(paneLines(opened), "\n"), "▸") {
-			t.Errorf("at %d cells the page opened on line %d, its list's row out of sight:\n%s",
+		opened.renderResult()
+		if !opened.viewport.AtTop() || strings.Contains(strings.Join(paneLines(opened), "\n"), "▸") {
+			t.Errorf("at %d cells the page opened on line %d:\n%s",
 				width, opened.viewport.YOffset(), strings.Join(paneLines(opened), "\n"))
 		}
 	}
@@ -154,8 +149,8 @@ func TestALongPageOpensOnItsListAtAnyWidth(t *testing.T) {
 // either side of that, the pane turns as on any long answer.
 func TestThePagerReachesAPageBeyondItsList(t *testing.T) {
 	opened := pageAroundList(t, 100, 20, 3)
-	if !opened.walked() || !opened.scrolls() || opened.viewport.AtTop() || opened.viewport.AtBottom() {
-		t.Fatalf("the fixture is not a long page open on its list: walked %v, scrolls %v, at line %d of %d",
+	if !opened.walked() || !opened.scrolls() || !opened.viewport.AtTop() || opened.rowShown() {
+		t.Fatalf("the fixture is not a long page with its list below the pane: walked %v, scrolls %v, at line %d of %d",
 			opened.walked(), opened.scrolls(), opened.viewport.YOffset(), opened.viewport.TotalLineCount())
 	}
 	ways := []struct {

@@ -43,7 +43,8 @@ func (m Model) openByName(c plugin.Capability, given map[string]any) (tea.Model,
 	if given == nil {
 		opened, cmd = m.open(c)
 	} else {
-		m.current, m.formBehind, m.row, m.refreshPending = c, false, 0, false
+		m.current, m.formBehind, m.refreshPending = c, false, false
+		m.toFirstRow()
 		opened, cmd = m.startForm(c, given)
 	}
 	return reached(opened, true), cmd
