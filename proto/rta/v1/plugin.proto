@@ -534,10 +534,10 @@ message CallRequest {
 }
 
 message CallResponse {
-  // Exactly one of these. An error is a value here rather than a gRPC status
-  // because it carries a stable code and an actionable hint that a status
-  // cannot: "the transport worked and the operation failed" is an ordinary
-  // outcome, not a wire fault.
+  // One of these, or neither for a call that had nothing to show. An error is a
+  // value here rather than a gRPC status because it carries a stable code and an
+  // actionable hint that a status cannot: "the transport worked and the
+  // operation failed" is an ordinary outcome, not a wire fault.
   oneof result {
     View view = 1;
     Error error = 2;

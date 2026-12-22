@@ -103,7 +103,7 @@ func (s *server) Call(ctx context.Context, req *rtav1.CallRequest) (resp *rtav1.
 			Error: wire.ErrorToProto(plugin.HandlerFailure(runErr, c.ID, c.ID+".failed")),
 		}}, nil
 	}
-	return &rtav1.CallResponse{Result: &rtav1.CallResponse_View{View: wire.ViewToProto(v)}}, nil
+	return wire.AnswerToProto(v), nil
 }
 
 // writeFiles writes each value the host sent as the content of a file a

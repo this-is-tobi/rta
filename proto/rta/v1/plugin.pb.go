@@ -2017,10 +2017,10 @@ func (x *CallRequest) GetTrusted() [][]byte {
 
 type CallResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Exactly one of these. An error is a value here rather than a gRPC status
-	// because it carries a stable code and an actionable hint that a status
-	// cannot: "the transport worked and the operation failed" is an ordinary
-	// outcome, not a wire fault.
+	// One of these, or neither for a call that had nothing to show. An error is a
+	// value here rather than a gRPC status because it carries a stable code and an
+	// actionable hint that a status cannot: "the transport worked and the
+	// operation failed" is an ordinary outcome, not a wire fault.
 	//
 	// Types that are valid to be assigned to Result:
 	//

@@ -1,13 +1,18 @@
 package pluginhost
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/spelling"
+	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
 
@@ -102,5 +107,55 @@ func TestAnEmptyFailureFromAPluginIsNamedForWhatItIs(t *testing.T) {
 	// A code alone, or a message alone, is still the plugin's own word.
 	if got := failure("qdrant.overview", plugin.SurfaceCLI, &rtav1.Error{Code: "qdrant.x"}); got.Code != "qdrant.x" {
 		t.Errorf("a coded failure with no message was replaced: %+v", got)
+	}
+}
+
+// answering is a plugin process that gives every call one answer.
+type answering struct {
+	rtav1.PluginServiceClient
+	resp *rtav1.CallResponse
+}
+
+func (a answering) Call(context.Context, *rtav1.CallRequest, ...grpc.CallOption) (*rtav1.CallResponse, error) {
+	return a.resp, nil
+}
+
+// registered is capability demo.thing.show as a surface gets it: declared by a
+// plugin whose process is stub, wired by attach, and read back off the registry.
+func registered(t *testing.T, stub rtav1.PluginServiceClient) plugin.Capability {
+	t.Helper()
+	dst := plugin.Capability{ID: "demo.thing.show", Summary: "show it", Safety: plugin.Read}
+	(&Client{stub: stub}).attach(&dst, &rtav1.Capability{})
+	reg := registry.New()
+	if err := reg.RegisterFrom(plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{dst}},
+		registry.Origin{Path: "/demo", Digest: strings.Repeat("d", 64)}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := reg.Capability(dst.ID)
+	return c
+}
+
+// An answer this rta cannot read is the failure of its call, on every surface:
+// each of them reads a failure from the handler's error, and each was handed no
+// view and no error, which is a call that had nothing to show.
+func TestAnAnswerThisHostCannotReadFailsItsCall(t *testing.T) {
+	for name, resp := range map[string]*rtav1.CallResponse{
+		"a view with no kind": {Result: &rtav1.CallResponse_View{View: &rtav1.View{}}},
+	} {
+		v, err := registered(t, answering{resp: resp}).Run(context.Background(), plugin.NewRequest(nil, false, false))
+		var verr *view.Error
+		if v != nil || !errors.As(err, &verr) || verr.Code != "plugin.view.unknown" {
+			t.Errorf("%s: the call came back as (%#v, %v), want plugin.view.unknown", name, v, err)
+		}
+		if verr != nil {
+			if hits := spelling.ForPlugin(plugin.Plugin{Name: "demo"}).Find(verr.Hint, false); len(hits) > 0 {
+				t.Errorf("the hint an agent reads spells a terminal's: %q", hits)
+			}
+		}
+	}
+	// A handler with nothing to show still has nothing to show.
+	if v, err := registered(t, answering{resp: &rtav1.CallResponse{}}).
+		Run(context.Background(), plugin.NewRequest(nil, false, false)); v != nil || err != nil {
+		t.Errorf("a call with nothing to show came back as (%#v, %v)", v, err)
 	}
 }

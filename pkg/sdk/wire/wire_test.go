@@ -369,16 +369,106 @@ func TestANumberWhoseNameIsNotANameIsDroppedOnTheWayIn(t *testing.T) {
 }
 
 // A nil view is legal everywhere one is accepted and means "nothing to show".
-// It must not become an error, and an error must not become nothing.
+// It must not become an error, and an error must not become nothing. It crosses
+// as the absence of a view, through real bytes: an empty View in its place is
+// what a host now reads as an answer in a form it does not know.
 func TestNothingToShowStaysNothingToShow(t *testing.T) {
-	if got := ViewFromProto(ViewToProto(nil)); got != nil {
-		t.Errorf("a nil view came back as %#v", got)
+	var none *view.Error
+	for name, v := range map[string]view.View{"nil": nil, "a nil Error": none} {
+		if got := AnswerFromProto(crossed(t, AnswerToProto(v))); got != nil {
+			t.Errorf("%s came back from a call as %#v", name, got)
+		}
+		page := view.Sections{Items: []view.Section{{Title: "gap", View: v}, {Title: "body", View: view.Text{Body: "x"}}}}
+		got, ok := AnswerFromProto(crossed(t, AnswerToProto(page))).(view.Sections)
+		if !ok || len(got.Items) != 2 || got.Items[0].View != nil || got.Items[0].Title != "gap" {
+			t.Errorf("a section holding %s came back as %#v", name, got)
+		}
 	}
 	if got := ViewFromProto(nil); got != nil {
 		t.Errorf("a nil message came back as %#v", got)
 	}
-	if got := ViewFromProto(&rtav1.View{}); got != nil {
-		t.Errorf("an unset oneof came back as %#v", got)
+}
+
+// crossed is m as the other process reads it.
+func crossed[M proto.Message](t *testing.T, m M) M {
+	t.Helper()
+	raw, err := proto.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded(t, raw, m)
+}
+
+// decoded is raw read as a message of like's type.
+func decoded[M proto.Message](t *testing.T, raw []byte, like M) M {
+	t.Helper()
+	out := like.ProtoReflect().New().Interface()
+	if err := proto.Unmarshal(raw, out); err != nil {
+		t.Fatal(err)
+	}
+	return out.(M)
+}
+
+// newerField is raw with a message of tag n after it, which no field of this
+// contract has: what a plugin built on a later SDK sends for something added
+// since. An added field that is a message, as every kind of view is.
+func newerField(raw []byte, n protowire.Number) []byte {
+	raw = protowire.AppendTag(raw, n, protowire.BytesType)
+	return protowire.AppendBytes(raw, []byte{0x0a, 0x01, 'x'})
+}
+
+// newerKind is a View of a kind added to the contract after this host was built.
+func newerKind(t *testing.T) *rtav1.View {
+	t.Helper()
+	return decoded(t, newerField(nil, 99), &rtav1.View{})
+}
+
+// A view of a kind this host does not know was decoded to nothing, which is a
+// handler with nothing to show: the command printed nothing and exited 0, and an
+// agent was handed an empty text as a success. It is an answer this host cannot
+// read, and says so, in the words of both its readers.
+func TestAnAnswerInAFormThisHostDoesNotKnowIsAnError(t *testing.T) {
+	inPage := func(v *rtav1.View) *rtav1.CallResponse {
+		return &rtav1.CallResponse{Result: &rtav1.CallResponse_View{View: v}}
+	}
+	for name, resp := range map[string]*rtav1.CallResponse{
+		"a view of a newer kind":              inPage(newerKind(t)),
+		"a view with no kind":                 inPage(&rtav1.View{}),
+		"an answer that is no view, or error": decoded(t, newerField(nil, 99), &rtav1.CallResponse{}),
+	} {
+		verr, ok := AnswerFromProto(crossed(t, resp)).(*view.Error)
+		if !ok || verr == nil {
+			t.Errorf("%s came back as %#v, want an error", name, AnswerFromProto(resp))
+			continue
+		}
+		if verr.Code != "plugin.view.unknown" || !strings.Contains(verr.Message, "this rta does not know") ||
+			!strings.Contains(verr.Hint, "a newer rta reads it") {
+			t.Errorf("%s reads %+v", name, *verr)
+		}
+	}
+}
+
+// Inside a page, what cannot be read takes the place of its section, under the
+// section's own heading, and everything beside it is drawn: a page that left it
+// out would be the silence again, one heading long.
+func TestASectionInAFormThisHostDoesNotKnowTakesItsPlace(t *testing.T) {
+	page := ViewToProto(view.Sections{Items: []view.Section{
+		{ID: "head", Title: "head", View: view.Text{Body: "before"}},
+		{ID: "map", Title: "map", View: view.Text{Body: "replaced below"}},
+		{ID: "tail", Title: "tail", View: view.Text{Body: "after"}},
+	}})
+	page.GetSections().Items[1].View = newerKind(t)
+	got, ok := ViewFromProto(crossed(t, page)).(view.Sections)
+	if !ok || len(got.Items) != 3 {
+		t.Fatalf("the page came back as %#v", got)
+	}
+	if verr, ok := got.Items[1].View.(*view.Error); !ok || verr.Code != "plugin.view.unknown" || got.Items[1].ID != "map" {
+		t.Errorf("the section came back as %#v", got.Items[1])
+	}
+	for i, body := range map[int]string{0: "before", 2: "after"} {
+		if text, ok := got.Items[i].View.(view.Text); !ok || text.Body != body {
+			t.Errorf("the section beside it came back as %#v", got.Items[i])
+		}
 	}
 }
 
@@ -406,9 +496,9 @@ func TestEveryViewUnionMemberIsInTheFixture(t *testing.T) {
 		t.Errorf("the fixture covers %d view types, not 7: %v", len(seen), seen)
 	}
 	// And the encoder must actually have a branch for each: a type falling
-	// through ViewToProto's switch encodes as "nothing to show", which a
-	// round-trip on a *populated* view would catch, so this is belt and
-	// braces for the one that is easy to get wrong.
+	// through ViewToProto's switch encodes with no kind, which a round-trip
+	// would catch as the error it decodes to, so this is belt and braces for
+	// the one that is easy to get wrong.
 	for name, v := range everyViewType() {
 		if ViewToProto(v).Kind == nil {
 			t.Errorf("%s encoded to an unset oneof, so ViewToProto has no branch for it", name)

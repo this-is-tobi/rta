@@ -186,6 +186,12 @@ rta plugin install mine/mytool
 
 Install is where claims meet evidence: rta fetches the artifact, hashes it, launches it in the same sandbox any load uses, and refuses if what it declares is not what your index said — naming your index. Earning that refusal on your own machine is the point of running it.
 
+## An rta older than your SDK
+
+Your plugin is built against one version of the SDK and run by whatever rta its operator has, which may be older. What was added to the SDK in between crosses to it as something it was never taught, and none of it is passed over in silence.
+
+**A kind of view it does not know is a failed call.** The command exits 1, an agent is told the call failed, and both read `plugin.view.unknown`: the plugin answered in a form this rta does not know, and a newer rta reads it. In a page of sections, that error takes the place of its own section and the rest of the page is drawn. A handler with nothing to show still returns `nil`, and that is not this: it prints nothing and exits 0. A plugin built on an SDK older than this rule says "nothing to show" in the words a newer kind arrives in, so rta reads it as the error until the plugin is built again on a current one.
+
 ## Related
 
 - [Using plugins](./10-plugins.md) — how an operator finds, trusts and installs what you publish
