@@ -8,7 +8,6 @@ import (
 	"runtime/debug"
 	"sort"
 	"strings"
-	"text/template"
 
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -103,20 +102,46 @@ func (s scaffold) write(dir string, dryRun bool) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, view.Errorf("plugin.write", "creating %s: %v", dir, err)
 	}
+	fill := s.marks()
 	for name, text := range files {
-		tmpl, err := template.New(name).Parse(text)
-		if err != nil {
-			return nil, view.Errorf("plugin.template", "%s: %v", name, err)
-		}
-		var b strings.Builder
-		if err := tmpl.Execute(&b, s); err != nil {
-			return nil, view.Errorf("plugin.template", "%s: %v", name, err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(b.String()), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(fill.Replace(text)), 0o644); err != nil {
 			return nil, view.Errorf("plugin.write", "writing %s: %v", name, err)
 		}
 	}
 	return names, nil
+}
+
+// marks fills the {{.Field}} marks of the scaffold's files.
+//
+// **Not text/template, whose cost is not its own size.** It calls methods by
+// name at run time, and one such call anywhere in a binary makes Go's linker
+// keep every exported method of every type the binary can reach, megabytes of
+// code nothing calls, for the sake of a handful of marks.
+func (s scaffold) marks() *strings.Replacer {
+	return strings.NewReplacer(
+		"{{.Name}}", s.Name,
+		"{{.Binary}}", s.Binary,
+		"{{.Module}}", s.Module,
+		"{{.RtaMod}}", s.RtaMod,
+		"{{.GoVersion}}", s.GoVersion,
+		"{{.Requires}}", s.requires(),
+	)
+}
+
+// requires is how the scaffold's go.mod says which rta it builds against, and
+// nothing where neither a checkout nor a release is known: `go mod tidy`
+// writes the line then.
+func (s scaffold) requires() string {
+	switch {
+	case s.RtaPath != "":
+		return "\n// Built against a local rta checkout rather than a release. Remove this line\n" +
+			"// to build against the released module instead.\n" +
+			"replace " + s.RtaMod + " => " + s.RtaPath + "\n\n" +
+			"require " + s.RtaMod + " v0.0.0\n"
+	case s.RtaVersion != "":
+		return "\nrequire " + s.RtaMod + " " + s.RtaVersion + "\n"
+	}
+	return ""
 }
 
 // localRta finds an rta source tree to point a `replace` directive at.
@@ -390,15 +415,7 @@ func greet(_ context.Context, req plugin.Request) (view.View, error) {
 const goModTemplate = `module {{.Module}}
 
 go {{.GoVersion}}
-{{if .RtaPath}}
-// Built against a local rta checkout rather than a release. Remove this line
-// to build against the released module instead.
-replace {{.RtaMod}} => {{.RtaPath}}
-
-require {{.RtaMod}} v0.0.0
-{{else if .RtaVersion}}
-require {{.RtaMod}} {{.RtaVersion}}
-{{end}}`
+{{.Requires}}`
 
 const readmeTemplate = `# {{.Binary}}
 
