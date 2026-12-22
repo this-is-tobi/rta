@@ -1260,6 +1260,25 @@ func plaintextCredentials(ns string, reg *registry.Registry) map[string]bool {
 	return out
 }
 
+// refusedInput is the refusal of a value for name when a capability this rta refuses
+// to run is all that takes it and no profile fills it, nil for every other name.
+//
+// Asked before a credential is sent to `--secret`: that mapping is refused for an
+// input no profile fills, so whoever followed the advice met a second refusal, and
+// of an input whose type was added since, "it is a credential" was a guess.
+func refusedInput(ns, name string, reg *registry.Registry) *view.Error {
+	if profileFillableInputs(ns, reg)[name] {
+		return nil
+	}
+	for _, f := range reg.RefusedBy(ns) {
+		if slices.ContainsFunc(f.Capability.Inputs, func(in plugin.Field) bool { return in.Name == name }) {
+			return view.Errorf(registry.CodeRefused, "%q is an input of %s, which is refused: %s", name, f.Capability.ID, f.Why()).
+				WithHint(registry.UpgradeHint)
+		}
+	}
+	return nil
+}
+
 // tunnelledPairs lists the inputs a resolved forward fills, so "why did that
 // host appear?" stays answerable from the page describing the connection.
 //

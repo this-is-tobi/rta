@@ -33,7 +33,7 @@ func TestTheRosterSaysWhatAWholePluginGrantReaches(t *testing.T) {
 	}); verr != nil {
 		t.Fatal(verr)
 	}
-	v, err := runList(context.Background(), req(nil), storeCatalog, builtIn)
+	v, err := runList(context.Background(), req(nil), storeCatalog, builtIn, noneRefused)
 	if err != nil {
 		t.Fatal(err)
 	}

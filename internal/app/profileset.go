@@ -970,6 +970,9 @@ func parseSetFlags(pairs []string, ns string, reg *registry.Registry) (map[strin
 	order, raw, verr := collectPairs(pairs, secrets, flagWords{
 		flag: "set", example: "host=db.internal", shape: "core.profile.set.shape",
 		secret: func(k string) *view.Error {
+			if verr := refusedInput(ns, k, reg); verr != nil {
+				return verr
+			}
 			return view.Errorf("core.profile.set.secret",
 				"%q is a credential, and `--set` writes values into %s in plaintext",
 				k, config.Path()).
@@ -1046,6 +1049,9 @@ func parseOnlyFlags(pairs []string, ns string, reg *registry.Registry) (map[stri
 	order, raw, verr := collectPairs(pairs, secrets, flagWords{
 		flag: "only", example: "namespace=staging", shape: "core.profile.only.shape",
 		secret: func(k string) *view.Error {
+			if verr := refusedInput(ns, k, reg); verr != nil {
+				return verr
+			}
 			return view.Errorf("core.profile.only.secret",
 				"%q is a credential, and an allowlist for it would be written into %s in plaintext",
 				k, config.Path()).

@@ -1212,7 +1212,7 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 		add("agent grants", "ok", "none active — agents cannot write or destroy anything")
 	} else {
 		named := make([]string, 0, len(grants))
-		var stale, unwatched, replaced, gone []string
+		var stale, unwatched, replaced, refused, gone []string
 		// A role's grants are named once, as the role: "dev for claude (2)"
 		// is what the operator issued, and the roster says which lines.
 		roles := map[string]int{}
@@ -1250,7 +1250,11 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 			// this process loaded, the lookup the gate compares against.
 			switch g.ArtifactNow(reg.Artifact(grant.Namespace(g.Target))) {
 			case grant.ArtifactReplaced:
-				replaced = append(replaced, g.Named())
+				if _, waits := reg.RefusedCapability(g.Target); waits {
+					refused = append(refused, g.Named())
+				} else {
+					replaced = append(replaced, g.Named())
+				}
 			case grant.ArtifactGone:
 				gone = append(gone, g.Named())
 			}
@@ -1301,6 +1305,13 @@ func doctorGrants(reg *registry.Registry, add func(check, status, detail string)
 					"not rebind it)",
 				format.Count(n, "grant was", "grants were"), format.Plural(n, "it authorizes", "they authorize"),
 				strings.Join(replaced, ", ")))
+		}
+		// Apart from those, since `rta grant allow` refuses what this rta does not run.
+		if n := len(refused); n > 0 {
+			add("agent grants", "warn", fmt.Sprintf(
+				"%s issued on a plugin that has been replaced since, so %s nothing: %s — %s",
+				format.Count(n, "grant was", "grants were"), format.Plural(n, "it authorizes", "they authorize"),
+				strings.Join(refused, ", "), grant.RefusedFix(n)))
 		}
 		if n := len(gone); n > 0 {
 			add("agent grants", "warn", fmt.Sprintf(

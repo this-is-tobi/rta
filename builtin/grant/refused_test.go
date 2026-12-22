@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	core "github.com/this-is-tobi/rta/internal/grant"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
@@ -86,5 +87,62 @@ func TestAProfileForThePartRefusedIsNotCalledUnusable(t *testing.T) {
 	}
 	if body := v.(view.Text).Body; strings.Contains(body, "cannot be used") {
 		t.Errorf("the receipt says %q", body)
+	}
+}
+
+// A grant left on the build an upgrade replaced is issued again, and not one on what
+// this rta refuses of the new build: `grant allow` answers that with the refusal. The
+// roster and a renewal say which of the two each grant is.
+func TestAGrantOnWhatTheNewBuildHasRefusedIsNotSaidToBeIssuedAgain(t *testing.T) {
+	setup(t)
+	now := time.Now()
+	for _, target := range []string{"hello.show", "hello.wipe"} {
+		if verr := core.Issue(core.Grant{Target: target, Agent: "test", Digest: helloBuild,
+			Issued: now, Expires: now.Add(time.Hour)}, true); verr != nil {
+			t.Fatal(verr)
+		}
+	}
+	refused := func(namespace string) []registry.Refused {
+		if namespace != "hello" {
+			return nil
+		}
+		return []registry.Refused{{Capability: plugin.Capability{ID: "hello.wipe"}, Unknown: []string{`the restriction "two_person"`}}}
+	}
+
+	v, err := runList(context.Background(), req(nil), catalog, answering(helloRebuilt), refused)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again, waits view.Error
+	for _, w := range view.WarningsOf(v) {
+		switch w.Code {
+		case "grant.artifact.replaced":
+			again = w
+		case "grant.artifact.refused":
+			waits = w
+		}
+	}
+	if !strings.Contains(again.Message, "1 grant was issued on a plugin that has been replaced") ||
+		!strings.Contains(again.Message, "hello.show") || strings.Contains(again.Message, "hello.wipe") {
+		t.Errorf("the roster says of what is issued again: %+v", again)
+	}
+	if !strings.Contains(waits.Message, "hello.wipe") || strings.Contains(waits.Message, "hello.show") || !waits.Advisory ||
+		!strings.Contains(waits.Hint, "upgrade rta") || strings.Contains(waits.Hint, "`rta grant allow`") {
+		t.Errorf("the roster says of what waits: %+v", waits)
+	}
+
+	v, err = runRenew(context.Background(), req(nil), answering(helloRebuilt), refused)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	for _, line := range strings.Split(v.(view.Text).Body, "\n") {
+		if strings.HasPrefix(line, "note: ") {
+			notes = append(notes, line)
+		}
+	}
+	if len(notes) != 2 || !strings.Contains(notes[0], "(hello.show)") || !strings.Contains(notes[0], "`rta grant allow` issues it again") ||
+		!strings.Contains(notes[1], "(hello.wipe)") || !strings.Contains(notes[1], "upgrade rta") || strings.Contains(notes[1], "grant allow") {
+		t.Errorf("the renewal says %q", notes)
 	}
 }

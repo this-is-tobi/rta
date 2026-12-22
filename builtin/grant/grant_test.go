@@ -105,12 +105,12 @@ func catalog() []plugin.Capability {
 // listH adapts runList the same way allowH does below: closed over the test
 // catalog, since the detail page derives what an agent can reach from it.
 func listH(ctx context.Context, req plugin.Request) (view.View, error) {
-	return runList(ctx, req, catalog, builtIn)
+	return runList(ctx, req, catalog, builtIn, noneRefused)
 }
 
 // renewH adapts runRenew the same way, with every namespace built in.
 func renewH(ctx context.Context, req plugin.Request) (view.View, error) {
-	return runRenew(ctx, req, builtIn)
+	return runRenew(ctx, req, builtIn, noneRefused)
 }
 
 // revokeH adapts runRevoke the same way, closed over the test catalog, which
