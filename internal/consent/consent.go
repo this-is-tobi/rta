@@ -329,6 +329,12 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	}
 	defer release()
 
+	// Looked for again, now that nothing else can park: identical calls sent
+	// together all looked before any of them had parked, found nothing, and each
+	// parked its own once it had the lock.
+	if p := join(digest); p != nil {
+		return p, nil
+	}
 	// Only requests something is still waiting on: an expired one is litter
 	// Pending sweeps, not a question competing for anybody's attention.
 	waiting, err := Pending()
