@@ -1383,6 +1383,12 @@ func runPending(catalog func() []plugin.Capability) plugin.Handler {
 // same word the catalogue uses, and a different value in every record a
 // script selects on. The column is there only when a call in the queue
 // reveals, as the agent column is only when one asks under a name.
+//
+// What a narrow screen gives up first is how long the question has left. The
+// page of the call has it, an answer that comes too late is refused and says so,
+// and the ten cells it takes are what the preview is read in. In the TUI the id
+// goes before it: the keys there answer the row under the cursor, and nothing
+// asks for the id the way `rta agent approve <id>` does.
 func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string) bool) view.Table {
 	// Shown only when something is asking under a name. The queue is the one
 	// screen where the answer is a decision, so "which of my agents is this"
@@ -1432,9 +1438,13 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		}
 		rows = append(rows, row)
 	}
+	id := view.Column{Name: "ID", Role: view.RoleID}
+	if sf == plugin.SurfaceTUI {
+		id.Priority = 2
+	}
 	cols := []view.Column{
-		{Name: "ID", Role: view.RoleID}, {Name: "Capability", Role: view.RoleTitle}, {Name: "Record"}, {Name: "Safety", Kind: view.KindStatus},
-		{Name: "Profile"}, {Name: "Would Do"}, {Name: "Expires In", Kind: view.KindDuration},
+		id, {Name: "Capability", Role: view.RoleTitle}, {Name: "Record"}, {Name: "Safety", Kind: view.KindStatus},
+		{Name: "Profile"}, {Name: "Would Do"}, {Name: "Expires In", Kind: view.KindDuration, Priority: 1},
 	}
 	if anyReveals {
 		cols = slices.Insert(cols, 4, view.Column{Name: "Reveals"})
