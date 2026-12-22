@@ -111,6 +111,10 @@ type runRef struct {
 	cursor  rowHold
 	hidden  rowHold
 	inspect inspector
+	// resting is Model.resting of it, and top the line its pane was at, which
+	// is what a page nobody had moved in goes back to.
+	resting bool
+	top     int
 }
 
 // PluginConfig is the operator's per-plugin configuration as the shell reads
@@ -389,6 +393,7 @@ type Model struct {
 	// again (runSeeded).
 	below          bool
 	row            int  // selected table row of the current list
+	resting        bool // nobody has moved the cursor of the page yet (rests)
 	goalCol        int  // the track of the dashboard's grid vertical movement aims for (aimFrom)
 	refreshPending bool // a mutating action ran: reload the view it came from
 	subjectGone    bool // …and that action destroyed that view's subject
@@ -777,7 +782,9 @@ func (m Model) fitResult() Model {
 	if m.viewport.Height() == room && m.drawnW == listW-4 {
 		return m
 	}
-	atBottom := m.viewport.AtBottom()
+	// A page shorter than its pane is at both its ends, and one that rests at
+	// its top is at that one.
+	atBottom := m.viewport.AtBottom() && (!m.rests() || !m.viewport.AtTop())
 	m.viewport.SetHeight(room)
 	if atBottom {
 		m.viewport.GotoBottom()
@@ -1150,7 +1157,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// and the page it opened stood on the row its list had been on, which
 		// nothing showed while a capability with no actions had no cursor.
 		if !again && !back {
-			m.row = 0
+			m.toFirstRow()
+			was.resting = true
 		}
 		tail, left := false, false
 		tables := walkedTables(msg.view)
@@ -1187,17 +1195,20 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.left = leftNotice{text: said.text, row: m.row}
 		}
 		m.inspect = m.inspect.landed(was.inspect, walkedRowCount(tables) > 0)
-		// An answer opens at its top, and on the cursor's row where that row is
-		// further down: renderResult keeps it in view from wherever the pane
-		// is. Sent to the top after the drawing, a page whose list sat below a
-		// pane of text opened on the text with the selected row out of sight,
-		// and came onto the list only when something drew the answer again —
-		// a footer a line taller than the last one did, so whether it opened
-		// on its list hung on the width of the keys under it.
-		if tail {
+		// An answer is drawn from its top, and scrolled to the cursor's row
+		// where that is further down: renderResult keeps it in view from
+		// wherever the pane is. But for a page nobody has moved the cursor of
+		// (resting), which is left where it is: at its top when it opens, and
+		// where the pager turned it when it is read again.
+		m.resting = was.resting
+		switch {
+		case tail:
 			m.renderResult()
 			m.viewport.GotoBottom()
-		} else {
+		case m.rests():
+			m.renderResult()
+			m.viewport.SetYOffset(was.top)
+		default:
 			m.viewport.GotoTop()
 			m.renderResult()
 		}
@@ -1323,7 +1334,7 @@ func (m Model) openTile(idx int) (tea.Model, tea.Cmd) {
 	m.current = t.cap
 	m.lastValues, m.lastYes = values, false
 	m.trail = nil
-	m.row = 0
+	m.toFirstRow()
 	return m, m.startRun(t.cap, values, false)
 }
 
@@ -1334,7 +1345,7 @@ func (m Model) open(c plugin.Capability) (tea.Model, tea.Cmd) {
 	m.current = c
 	m.trail = nil
 	m.formBehind = false
-	m.row = 0
+	m.toFirstRow()
 	m.refreshPending = false
 	if values, ok := m.quickRun(c); ok {
 		m.lastValues, m.lastYes = values, false

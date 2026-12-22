@@ -274,6 +274,9 @@ func (m *Model) renderResult() {
 	if !slices.ContainsFunc(m.heads, func(p pinned) bool { return p.body <= row.first && row.first <= p.end }) {
 		m.heads = append(m.heads, pinned{at: row.first, body: row.first + 1, end: row.last, record: true})
 	}
+	if m.rests() {
+		return // on a page nobody has moved in
+	}
 	top, h := m.viewport.YOffset(), m.viewport.Height()
 	if row.first < top+len(m.pinnedAt(top)) {
 		m.viewport.SetYOffset(m.showing(row.first))
@@ -756,7 +759,7 @@ func (m Model) toggleView(t viewToggle) (tea.Model, tea.Cmd) {
 	if len(m.trail) > 0 {
 		m.trail[len(m.trail)-1].values = values
 	}
-	m.row = 0
+	m.toFirstRow()
 	return m, m.runAgain(values)
 }
 
@@ -788,6 +791,7 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	// The record beside the list, or over it, shows the row wherever the list
 	// is scrolled to.
 	if a.src == srcRow && m.mode == modeResult && m.walked() && !m.rowShown() && !m.inspecting() {
+		m.resting = false
 		m.renderResult()
 		m.guide(fmt.Sprintf("%s %s acts on the highlighted row, back on screen now — press %s again", a.key, a.label, a.key))
 		return m, nil
@@ -1622,9 +1626,9 @@ func (m Model) offeredActions() []hintItem {
 func (m Model) toEnd(last bool) Model {
 	walked := m.walked()
 	if walked {
-		m.row = 0
+		m.goTo(0)
 		if last {
-			m.row = m.lastWalkedRow(m.result.raw)
+			m.goTo(m.lastWalkedRow(m.result.raw))
 		}
 	}
 	if last {
@@ -1706,7 +1710,7 @@ func (m Model) walks(step int) bool {
 func (m Model) walkRows(step int) Model {
 	opts := m.resultOptions()
 	from := m.rowLine(opts)
-	m.row = min(max(m.row+step, 0), m.lastWalkedRow(m.result.raw))
+	m.goTo(min(max(m.row+step, 0), m.lastWalkedRow(m.result.raw)))
 	m.viewport.SetYOffset(m.viewport.YOffset() + m.rowLine(opts) - from)
 	m.renderResult()
 	return m

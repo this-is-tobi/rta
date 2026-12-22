@@ -155,6 +155,7 @@ func (m Model) openRecord() Model {
 	if m.width < splitFrom {
 		return m.takeKeys()
 	}
+	m.follow()
 	m.inspect.open = true
 	return m
 }
@@ -163,6 +164,7 @@ func (m Model) openRecord() Model {
 // starts over on the first field the list left out, which is what a person
 // steps into the record for.
 func (m Model) takeKeys() Model {
+	m.follow()
 	m.inspect.open, m.inspect.focus, m.inspect.field = true, true, fieldRef{}
 	return m
 }
@@ -238,7 +240,7 @@ func (m Model) entersRecord() bool {
 func (m Model) stepRow(by int) Model {
 	to := min(max(m.row+by, 0), m.lastWalkedRow(m.result.raw))
 	if to != m.row {
-		m.row = to
+		m.goTo(to)
 		m.renderResult()
 	}
 	return m
