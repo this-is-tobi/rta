@@ -124,6 +124,10 @@ func (m *Model) syncActive() tea.Cmd {
 	m.rebuildTiles()
 	pins := m.syncTiles()
 	if name == "" {
+		// Nothing to bind, so no landing to ask the tiles again (the boundMsg
+		// arm of Update): what they say is the environment that was switched
+		// off, for as long as their pace, unless it is let go of here.
+		m.connectionChanged("")
 		return pins
 	}
 	m.activeUntil = sel.Until
