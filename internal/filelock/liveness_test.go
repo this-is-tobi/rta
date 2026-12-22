@@ -31,7 +31,7 @@ import (
 //
 // These use an explicit short lease rather than the package defaults so the
 // tests cost a second rather than half a minute; the beat interval is derived
-// from the lease, so a 500ms lease is renewed every 100ms.
+// from the lease, so a 500ms lease is renewed every 50ms.
 
 const testLease = 500 * time.Millisecond
 
@@ -129,10 +129,9 @@ func TestALiveHoldersLockIsNotBrokenAsStale(t *testing.T) {
 	// the waiter below breaks its lock, as it would have without the wait.
 	awaitRenewed(t, path, time.Time{}, testLease/2)
 
-	// Short: the waiter judges on its first look at the sentinel, and every
-	// further millisecond is one in which a stall long enough to age the stamp
-	// past the lease would make a live holder look dead — the same stall the
-	// wait above exists to wait out.
+	// Short: every further millisecond is one in which a stall long enough to
+	// age the stamp past the lease would make a live holder look dead — the
+	// same stall the wait above exists to wait out.
 	second, err := Acquire(path, testLease, DefaultRetry, testLease/10)
 	if err == nil {
 		second()
@@ -187,11 +186,11 @@ func TestReleasingStopsTheRenewal(t *testing.T) {
 
 // A beat that fails costs a beat, not the lease.
 //
-// beats is five so that "the holder has to miss every one of them before a
-// waiter is entitled to conclude it is gone" — but the first stamp to fail
-// used to be the last one ever armed, so a single refused beat *was* the
-// lease: the sentinel froze at its last stamp, the holder went on working, and
-// after `stale` a waiter was entitled to break its lock and run the same
+// There are several beats to a lease so that a holder has to miss every one of
+// them before a waiter is entitled to conclude it is gone — but the first stamp
+// to fail used to be the last one ever armed, so a single refused beat *was*
+// the lease: the sentinel froze at its last stamp, the holder went on working,
+// and after `stale` a waiter was entitled to break its lock and run the same
 // read-modify-write beside it.
 //
 // The failure is injected because nothing makes Chtimes fail on demand.
