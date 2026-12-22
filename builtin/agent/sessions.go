@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -56,7 +57,16 @@ const (
 
 // shortID is how much of a session id the list shows: enough to tell a
 // fortnight of sessions apart, and what `agent.session.show` takes back.
-const shortID = 8
+// shortTimedID is how much of one that starts with the time it was made, a UUID of
+// version 7, which Codex names its sessions by: the first eight characters of
+// those are the same for a minute, and the whole of the time is thirteen.
+const (
+	shortID      = 8
+	shortTimedID = 13
+)
+
+// timedID is a UUID of version 7.
+var timedID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func sessionCapabilities() []plugin.Capability {
 	return []plugin.Capability{
@@ -999,9 +1009,13 @@ func daysOf(d time.Duration) string {
 	return format.CountOf(int(d/(24*time.Hour)), "day")
 }
 
-// short is an id's first shortID characters: cut inside one, it would start no
-// session's id, and its row would not open its own session.
+// short is the characters of an id that tell it from another's, its first ones:
+// cut inside one, it would start no session's id, and its row would not open its
+// own session.
 func short(id string) string {
+	if timedID.MatchString(id) {
+		return id[:shortTimedID]
+	}
 	if runes := []rune(id); len(runes) > shortID {
 		return string(runes[:shortID])
 	}
