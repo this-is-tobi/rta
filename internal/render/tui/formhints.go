@@ -137,6 +137,25 @@ func filterHoldsEsc(f *huh.Form) bool {
 	return false
 }
 
+// onFromNothing is whether msg goes on from a list with nothing in it. huh leaves the key
+// without an answer in a list of one answer, which reads as a form that is stuck, and goes
+// on from one of several, with what it holds never back on the screen.
+func onFromNothing(f *huh.Form, msg tea.Msg) bool {
+	k, pressed := msg.(tea.KeyPressMsg)
+	if !pressed || f.State != huh.StateNormal {
+		return false
+	}
+	switch keys := formKeyMap(); list := bare(f.GetFocusedField()).(type) {
+	case *huh.Select[string]:
+		_, on := list.Hovered()
+		return !on && key.Matches(k, keys.Select.Next, keys.Select.Submit)
+	case *huh.MultiSelect[string]:
+		_, on := list.Hovered()
+		return !on && key.Matches(k, keys.MultiSelect.Next, keys.MultiSelect.Submit)
+	}
+	return false
+}
+
 // offTheList is whether msg moves the cursor of a list with nothing in it, which is what
 // a filter that finds nothing leaves. The form must not see it.
 //

@@ -189,6 +189,44 @@ func TestAFilterThatFindsNothingIsLetGoBeforeTheFormIsSent(t *testing.T) {
 	asSaid(t, "sent after the filter", before, m.lastValues)
 }
 
+// Nor does a key that goes on from such a list do nothing, as if it were stuck: it lets
+// the filter go, and the next one goes on from the answer that is on the screen again.
+func TestAFilterThatFindsNothingIsLetGoByTheKeyThatGoesOn(t *testing.T) {
+	for _, on := range []string{"enter", "tab"} {
+		m := choiceForm(t)
+		for _, key := range []string{"tab", "down", "/", "h", "q", "backspace"} {
+			m = pump(t, m, pressFor(key))
+		}
+		if !filterHoldsEsc(m.form.form) {
+			t.Errorf("%s: a letter taken back let the filter go", on)
+		}
+		m = pump(t, m, pressFor("q"))
+		m = pump(t, m, pressFor(on))
+		if !strings.Contains(m.flash, "found nothing") || filterHoldsEsc(m.form.form) {
+			t.Errorf("%s: flash %q, a filter still open %v: want it let go, and why", on, m.flash, filterHoldsEsc(m.form.form))
+		}
+		if says := listsSay(m)["mode"]; says != "soft" || m.form.layout.position(m.form.form) != "2 of 6" {
+			t.Errorf("%s: the list reads %q at %s, want the soft it was on, in its box", on, says, m.form.layout.position(m.form.form))
+		}
+		if m = pump(t, m, pressFor(on)); m.form.layout.position(m.form.form) != "3 of 6" {
+			t.Errorf("%s: a second one stayed at %s", on, m.form.layout.position(m.form.form))
+		}
+		m.form.focusField("kinds")
+		at := m.form.layout.position(m.form.form)
+		for _, key := range []string{"/", "h", "q"} {
+			m = pump(t, m, pressFor(key))
+		}
+		if m = pump(t, m, pressFor("backspace")); !filterHoldsEsc(m.form.form) {
+			t.Errorf("%s: a letter taken back let the filter of a list of several go", on)
+		}
+		m = pump(t, m, pressFor("q"))
+		if m = pump(t, m, pressFor(on)); filterHoldsEsc(m.form.form) || m.form.layout.position(m.form.form) != at {
+			t.Errorf("%s: a list of several is at %s, a filter still open %v: want it let go, at %s",
+				on, m.form.layout.position(m.form.form), filterHoldsEsc(m.form.form), at)
+		}
+	}
+}
+
 // An option a file spells in another case is the option all the same: the box is as the
 // form opened it, says who filled it, and is not sent as the caller's.
 func TestAnOptionInAnotherCaseIsStillTheFiles(t *testing.T) {

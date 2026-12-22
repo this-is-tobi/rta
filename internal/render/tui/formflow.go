@@ -361,6 +361,11 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if offTheList(m.form.form, msg) {
 		return m, nil
 	}
+	if onFromNothing(m.form.form, msg) {
+		m.form.letGo(m.form.layout.focused(m.form.form))
+		m.guide("the filter found nothing, and the answer is as it was")
+		return m.afterFormUpdate(nil)
+	}
 	if f, answered := m.form.layout.leave(m.form.form, msg); answered {
 		m.form.form = f
 		return m.afterFormUpdate(nil)
