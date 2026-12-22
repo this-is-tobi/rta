@@ -143,17 +143,16 @@ type Options struct {
 	// shrink, charts adapt, nothing wraps raggedly. 0 means natural width
 	// (the terminal wraps). TUI panes always set it.
 	Width int
-	// Fill turns Width from a ceiling into a target for a line chart: its
-	// points are spread across all of it.
+	// Fill draws a line chart across all of Width, however wide that is.
 	//
-	// It is a host's decision, not a chart's. A command writing to a pipe or
-	// a scrollback wants the chart's own width — a few points stretched across
-	// a 200-column terminal are harder to read, not easier. A pane in a
-	// bordered box is the opposite: the box is drawn at a fixed size whatever
-	// the content does, so a chart floating at half its width is just wasted
-	// room. A table is not filled: a borderless grid has no right edge for the
-	// room it does not use to show against, and stretched across it a row is
-	// harder to follow.
+	// It is a host's decision, not a chart's. A pane in a bordered box is drawn
+	// at a fixed size whatever the content does, so a chart that stops short of
+	// its edge is wasted room. A command writing to a terminal has no such edge:
+	// its chart takes the width too, under headings that do, and stops at
+	// chartMaxWidth, past which a few points are drawn so far apart that a line
+	// is harder to follow and not easier. A table is not filled: a borderless
+	// grid has no right edge for the room it does not use to show against, and
+	// stretched across it a row is harder to follow.
 	Fill bool
 	// Wide draws every table at its natural width whatever Width is: every
 	// column, the empty ones too, and every value whole, on as long a line as
@@ -1243,13 +1242,15 @@ func prettyTree(w io.Writer, t view.Tree, st styles) error {
 	return nil
 }
 
-// chartWidth/chartHeight bound a line chart whose host does not size it (a
-// pane does: Options.Fill and Options.Height); barWidth is a bar's.
+// chartWidth/chartHeight size a line chart whose host does not (a pane does:
+// Options.Fill and Options.Height), and chartMaxWidth is as wide as one is drawn
+// on a terminal wider than that, its axis included; barWidth is a bar's.
 const (
-	chartWidth  = 64
-	chartHeight = 8
-	barWidth    = 30
-	barMinWidth = 8
+	chartWidth    = 64
+	chartMaxWidth = 160
+	chartHeight   = 8
+	barWidth      = 30
+	barMinWidth   = 8
 )
 
 // plotWidth resolves the chart plot width for the available render width.

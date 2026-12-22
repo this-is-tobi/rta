@@ -115,7 +115,7 @@ func prettyLines(w io.Writer, c view.Chart, st styles) error {
 	case st.width > 0 && st.fill:
 		columns = st.width - axis
 	case st.width > 0:
-		columns = min(columns, st.width-axis)
+		columns = min(st.width, chartMaxWidth) - axis
 	}
 	drawn := max(columns+1, barMinWidth)
 	// The line of labels is one of the lines a pane gives the chart, so it is

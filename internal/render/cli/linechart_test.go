@@ -88,12 +88,21 @@ func TestALineChartFillsThePaneItIsGiven(t *testing.T) {
 	}
 }
 
-// A command writing to a terminal is not a pane: a chart stretched across 200
-// columns is harder to read, not easier, so it keeps the size it had there.
-func TestALineChartOnATerminalKeepsItsSize(t *testing.T) {
-	lines := drawChart(t, spend, Options{NoColor: true, Width: 200, Screen: true})
-	if plot := plotted(lines); len(plot) != chartHeight+1 || widest(plot) > chartWidth+10 {
-		t.Errorf("on a 200-column terminal the plot is %dx%d:\n%s", widest(plot), len(plot), strings.Join(lines, "\n"))
+// A command writing to a terminal draws a line chart as wide as the terminal,
+// under headings that are drawn as wide, up to the width a line can still be
+// followed across: at 64 columns of a terminal of 135 a week of days was in
+// the left half of the page and the names of half the days did not fit. Its
+// height stays its own, since it is read in the scrollback, and a pipe, which
+// has no width, keeps the size it had.
+func TestALineChartOnATerminalTakesItsWidth(t *testing.T) {
+	for _, c := range []struct{ width, want int }{{50, 50}, {80, 80}, {135, 135}, {160, 160}, {200, 160}, {400, 160}} {
+		lines := drawChart(t, spend, Options{NoColor: true, Width: c.width, Screen: true})
+		if plot := plotted(lines); len(plot) != chartHeight+1 || widest(plot) != c.want {
+			t.Errorf("on a %d-column terminal the plot is %dx%d, want %d wide:\n%s", c.width, widest(plot), len(plot), c.want, strings.Join(lines, "\n"))
+		}
+	}
+	if piped := plotted(drawChart(t, spend, Options{NoColor: true})); widest(piped) > chartWidth+10 {
+		t.Errorf("a pipe is drawn a plot %d wide:\n%s", widest(piped), strings.Join(piped, "\n"))
 	}
 	// Resampled to fewer columns than it has points, a series lost its peaks,
 	// and the axis said the top was the top of what was left: 251 for a series
@@ -602,7 +611,7 @@ func TestAChartWithNoLabelsIsDrawnAsItWas(t *testing.T) {
                     min    max   last
        ── claude  $3.05  $9.47  $7.20
        ══ codex   $0.85  $3.10  $3.10`
-	if got := strings.Join(drawChart(t, spend, Options{NoColor: true, Width: 80, Screen: true}), "\n"); got != tall {
+	if got := strings.Join(drawChart(t, spend, Options{NoColor: true}), "\n"); got != tall {
 		t.Errorf("a chart with no labels is drawn\n%s\nwant\n%s", got, tall)
 	}
 	if got := strings.Join(drawChart(t, spend, Options{NoColor: true, Width: 60, Fill: true, Height: 16, Screen: true}), "\n"); got != pane {
@@ -610,7 +619,7 @@ func TestAChartWithNoLabelsIsDrawnAsItWas(t *testing.T) {
 	}
 	blank := spend
 	blank.Labels = []string{"", " ", "\t"}
-	if got := strings.Join(drawChart(t, blank, Options{NoColor: true, Width: 80, Screen: true}), "\n"); got != tall {
+	if got := strings.Join(drawChart(t, blank, Options{NoColor: true}), "\n"); got != tall {
 		t.Errorf("labels with nothing in them draw an axis:\n%s", got)
 	}
 }
