@@ -1776,7 +1776,25 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		}
 		signer = &s
 	}
+	// The grants, and then the call. Releasing it is what whoever waits is
+	// looking for, and one that needs to know whether a grant covers it asks as
+	// soon as it sees the answer (internal/mcp): written after the answer, the
+	// grant was there or not by how long two files take to write.
+	var standing []grant.Grant
+	var note string
+	if ttl != "" && unissued == nil {
+		// Asked again, for what the role asks it: reading the card and typing a
+		// passphrase take as long as they take, and a call that stopped waiting
+		// meanwhile is not one to leave a grant behind for.
+		if _, ok := consent.Find(id); !ok {
+			return nil, unknownRequest(req.Surface(), id)
+		}
+		standing, note, unissued = alsoGrant(prepared, capped, signer)
+	}
 	if err := decide(id, true, answeredBy(req)); err != nil {
+		if len(standing) > 0 {
+			return nil, unreleased(req.Surface(), r, err, standing)
+		}
 		if issued == nil {
 			return nil, view.Errorf("agent.approve.failed", "%v", err)
 		}
@@ -1826,11 +1844,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		pairs = append(pairs, view.Pair{Key: "warning", Value: w})
 	}
 	if ttl != "" {
-		note, verr := "", unissued
-		if verr == nil {
-			note, verr = alsoGrant(prepared, capped, signer)
-		}
-		if verr != nil {
+		if unissued != nil {
 			// The call is already approved; a bad --ttl must not read as if
 			// nothing happened. The hint beside it, since the grant that was
 			// not issued is often one the operator can still issue on
@@ -1841,9 +1855,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 				pairs[1] = view.Pair{Key: "for", Value: note}
 				failed = "not all issued: "
 			}
-			pairs = append(pairs, view.Pair{Key: "grant", Value: failed + verr.Message})
-			if verr.Hint != "" {
-				pairs = append(pairs, view.Pair{Key: "next", Value: verr.Hint})
+			pairs = append(pairs, view.Pair{Key: "grant", Value: failed + unissued.Message})
+			if unissued.Hint != "" {
+				pairs = append(pairs, view.Pair{Key: "next", Value: unissued.Hint})
 			}
 			return view.KeyValue{Pairs: pairs}, nil //nolint:nilerr // the call is already approved; the grant that failed is reported in the answer, not as one
 		}
@@ -1858,6 +1872,22 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		return view.Sections{Items: items}, nil
 	}
 	return view.KeyValue{Pairs: pairs}, nil
+}
+
+// unreleased is the refusal of an answer whose grants were issued and whose call
+// was not released, naming the grants, which stand, and the calls that take them
+// back: the counterpart, for --ttl, of what a role issued for such a call says.
+func unreleased(sf plugin.Surface, r consent.Request, err error, standing []grant.Grant) *view.Error {
+	names, back := make([]string, len(standing)), make([]string, len(standing))
+	for i, g := range standing {
+		names[i], back[i] = grantNamed(g), "`"+rtagrant.TakeBack(sf, g)+"`"
+	}
+	grants, them := "the grant on "+names[0]+" was issued and stands", "takes it back"
+	if len(names) > 1 {
+		grants, them = "the grants on "+format.And(names)+" were issued and stand", "take them back"
+	}
+	return view.Errorf("agent.approve.unreleased", "%s was not released: %v; %s", callNamed(r.Cap, r.Scopes), err, grants).
+		WithHint(format.And(back) + " " + them)
 }
 
 // roleReceipt is who the receipt of an issued role says it went to, and the
@@ -2018,8 +2048,17 @@ func answerGrants(sf plugin.Surface, catalog func() []plugin.Capability, artifac
 	return prepared, capped, nil
 }
 
+// grantNamed is a grant as an answer names it: its target, and its record as the
+// gate compares one.
+func grantNamed(g grant.Grant) string {
+	if g.Scope == "" {
+		return g.Target
+	}
+	return g.Target + " " + textclean.Record(g.Scope)
+}
+
 // alsoGrant issues the grants answerGrants built, signed with signer when the
-// guard is on.
+// guard is on, and hands back the ones it issued beside the words for them.
 //
 // One at a time, as a role's lines are issued: internal/grant writes a grant
 // at a time. Should one fail after another stood, the note names those that
@@ -2027,15 +2066,15 @@ func answerGrants(sf plugin.Surface, catalog func() []plugin.Capability, artifac
 // issue nor hides one it did. capped is the builder's word on a window
 // shorter than asked, and which ceiling bit: "capped" with no source sends the
 // operator to change a flag that was never the problem.
-func alsoGrant(prepared []grant.Grant, capped string, signer *guard.Signer) (string, *view.Error) {
+func alsoGrant(prepared []grant.Grant, capped string, signer *guard.Signer) (issued []grant.Grant, note string, _ *view.Error) {
 	// Named as narrowly as each grant is: "note.rm 6 for the next 15m", not
 	// "note.rm for the next 15m", which promised the next note.rm too — and
 	// that one parked and expired, to an operator who had just been told
 	// it would not.
-	var issued []string
-	note := func() string {
+	var names []string
+	said := func() string {
 		window := prepared[0].Expires.Sub(prepared[0].Issued)
-		return fmt.Sprintf("this call, and %s for the next %s", format.And(issued), format.Duration(window))
+		return fmt.Sprintf("this call, and %s for the next %s", format.And(names), format.Duration(window))
 	}
 	// The window starts now, as each grant is written, and not when the builder
 	// ran before the passphrase was asked for (Grant.StartingAt).
@@ -2052,20 +2091,16 @@ func alsoGrant(prepared []grant.Grant, capped string, signer *guard.Signer) (str
 		}
 		if verr := grant.Issue(g, true); verr != nil {
 			if len(issued) == 0 {
-				return "", verr
+				return nil, "", verr
 			}
-			return note(), verr
+			return issued, said(), verr
 		}
-		what := g.Target
-		if g.Scope != "" {
-			what += " " + textclean.Record(g.Scope)
-		}
-		issued = append(issued, what)
+		issued, names = append(issued, g), append(names, grantNamed(g))
 	}
 	if capped != "" {
-		return note() + "; " + capped, nil
+		return issued, said() + "; " + capped, nil
 	}
-	return note(), nil
+	return issued, said(), nil
 }
 
 func runDeny(ctx context.Context, req plugin.Request) (view.View, error) {
