@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	teatest "github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
@@ -46,7 +47,6 @@ import (
 // the only terminal this package is meant to run in — rather than whatever
 // the ambient environment's $TERM happened to be.
 func TestMain(m *testing.M) {
-	os.Setenv("TERM", "xterm-256color")
 	// A data directory of this binary's own, for the whole package.
 	//
 	// Tests here run real capabilities, and a run now records what it was
@@ -72,6 +72,8 @@ func TestMain(m *testing.M) {
 	if err := testenv.Isolate(dir); err != nil {
 		panic(err)
 	}
+	// After Isolate, which drops the type the tests were started under.
+	os.Setenv("TERM", "xterm-256color")
 	os.Setenv("RTA_DATA_DIR", dir)
 	// A store a test makes is cheap to open: what is drawn of it is never the
 	// KDF's cost, which under the race detector was a quarter of a minute a test.
@@ -195,13 +197,45 @@ const framePatience = 30 * time.Second
 func waitFor(t *testing.T, tm *teatest.TestModel, wants ...string) {
 	t.Helper()
 	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		for _, want := range wants {
-			if !bytes.Contains(bts, []byte(want)) {
-				return false
-			}
-		}
-		return true
+		return streamHolds(bts, wants...)
 	}, teatest.WithDuration(framePatience))
+}
+
+// streamHolds reports whether what a program sent its terminal holds every wanted string.
+//
+// Read with the escape sequences taken out: the renderer sends what changed between
+// two frames, and a line that grew is sent as an insertion, whose sequence comes in
+// the middle of a word the screen shows whole.
+func streamHolds(stream []byte, wants ...string) bool {
+	stream = []byte(ansi.Strip(string(stream)))
+	for _, want := range wants {
+		if !bytes.Contains(stream, []byte(want)) {
+			return false
+		}
+	}
+	return true
+}
+
+func TestAWaitReadsAWordTheRendererSplit(t *testing.T) {
+	for name, sent := range map[string]string{
+		"insert mode":       "c copy wh\x1b[4hich value? \x1b[4l",
+		"insert characters": "c copy wh\x1b[10@ich value? ",
+	} {
+		if !streamHolds([]byte(sent), "copy which value?") {
+			t.Errorf("%s: %q does not read as the words it draws", name, sent)
+		}
+	}
+	if streamHolds([]byte("c copy"), "copy which value?") {
+		t.Error("words that were never drawn were found")
+	}
+}
+
+// TestMain says why the type is pinned, and testenv.Isolate takes the one the person
+// runs the tests under away.
+func TestTheTestsRunUnderATerminalTypeOfTheirOwn(t *testing.T) {
+	if got := os.Getenv("TERM"); got != "xterm-256color" {
+		t.Errorf("TERM = %q, want the type TestMain pins", got)
+	}
 }
 
 // waitForCopyPicker waits for the picker itself, by the first of its choices,
