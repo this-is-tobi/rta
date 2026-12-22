@@ -65,11 +65,23 @@ const (
 // of the request it answered, and where it came from and pointed to. From and
 // To keep only a scheme, a host and a port, since the path and query of a
 // sign-in redirect can carry a token and a refusal is read, and recorded.
+//
+// **A To with a path is a plugin's own word for where its service is now.** No
+// policy leaves one. A plugin whose setting is not the base its requests are
+// joined to, one that adds a version's path itself, knows better than Refusal
+// what the setting has to hold: it writes the whole of that in To, and Refusal
+// says and offers it as it is.
 type RedirectRefusal struct {
 	Status   int
 	Method   string
 	From, To *url.URL
 	Reason   RedirectReason
+
+	// asked is the path the call first asked for and sent the one the redirect
+	// points to, both escaped: read beside the setting, they say what the base
+	// path is at the other end (movedTo). Of the second, what stands before the
+	// request's own path is offered as that base, and nothing else is printed.
+	asked, sent string
 }
 
 func (e *RedirectRefusal) Error() string {
@@ -87,7 +99,8 @@ func (p RedirectPolicy) CheckRedirect(next *http.Request, via []*http.Request) e
 			status = next.Response.StatusCode
 		}
 		return &RedirectRefusal{Status: status, Method: prev.Method,
-			From: originOf(prev.URL), To: originOf(next.URL), Reason: reason}
+			From: originOf(prev.URL), To: originOf(next.URL), Reason: reason,
+			asked: via[0].URL.EscapedPath(), sent: next.URL.EscapedPath()}
 	}
 	switch {
 	case p == RedirectNever:
@@ -108,14 +121,19 @@ func (p RedirectPolicy) CheckRedirect(next *http.Request, via []*http.Request) e
 }
 
 // Refusal words e for req's reader under <namespace>.redirect.refused.
-// setting is the input that holds the service's URL, named the way the
-// reader changes it; hint is the product's own sentence for a redirect to
-// another address, what in the product sends one and what to point at
-// instead, "" for none. A forward is said to be why when the call went
+// setting is the input that holds the service's URL, base path included, named
+// the way the reader changes it; hint is the product's own sentence for a
+// redirect to another address, what in the product sends one and what to point
+// at instead, "" for none. A forward is said to be why when the call went
 // through one, since its fix is the profile's.
+//
+// The setting's value is read from req, to say what it has to be instead: the
+// whole of it, with the base path the service has at the new address, or, when
+// the redirect does not say, why it does not and no URL (movedTo).
 func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) *view.Error {
 	sf := req.Surface()
 	from, to := req.Reached(e.From.String()), e.To.String()
+	moved, unsaid := e.movedTo(sf.SettingName(setting), req.String(setting))
 	forward := req.Tunnel() != TunnelNone
 	var msg, fix string
 	switch e.Reason {
@@ -128,8 +146,10 @@ func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) 
 				"follows a redirect only within the address it was given: give the profile a connection that reaches it"
 		case hint != "":
 			fix = hint + " — " + follow
+		case moved != "":
+			fix = "if the service answers there, what reaches it is " + sf.SettingTo(setting, moved) + "; " + follow
 		default:
-			fix = "if the service answers at " + to + ", set " + sf.SettingTo(setting, to) + "; " + follow
+			fix = unsaid + "; " + follow
 		}
 	case RedirectUpgrade:
 		msg = fmt.Sprintf("%s answered with a redirect to %s: it serves this over HTTPS, and this call went out over plain HTTP", from, to)
@@ -137,8 +157,12 @@ func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) 
 			fix = "`tunnel-tls: true` on that connection addresses the forward over HTTPS — the call crossed the " +
 				"network in the clear before the redirect came back"
 		} else {
-			fix = sf.SettingTo(setting, to) + " reaches it directly — the call and its credential crossed the network " +
-				"in the clear before the redirect came back, and following it would do so again on every call"
+			fix = unsaid
+			if moved != "" {
+				fix = sf.SettingTo(setting, moved) + " reaches it directly"
+			}
+			fix += " — the call and its credential crossed the network in the clear before the redirect came back, and " +
+				"following it would do so again on every call"
 		}
 	case RedirectDowngrade:
 		msg = fmt.Sprintf("%s answered with a redirect to %s, over plain HTTP, which rta never follows", from, to)
@@ -157,6 +181,64 @@ func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) 
 		fix = "point " + sf.SettingName(setting) + " at the address the service answers on"
 	}
 	return view.Errorf(namespace+".redirect.refused", "%s", msg).WithHint(fix)
+}
+
+// movedTo is what the setting, whose value is now, has to be for the service to
+// be reached where e points: that address, with the base path the service has
+// there. When the redirect does not say, it is "" and unsaid is why.
+//
+// **The whole of it, or nothing.** The setting holds the base every request's
+// path is joined to, and an address without it, or with the path it had where it
+// was, was offered as the one that reaches the service and reached a server with
+// nothing to read. The base is what stands before the request's own path at the
+// other end, and is what it was when no path changed. A redirect to anything
+// else, a page that signs somebody in, says nothing of where the service is.
+//
+// **And only of the server the setting names.** A plugin's calls may go
+// elsewhere, to a log's storage or to another service of the same cloud, and
+// where one of those moved is no place for the setting's service: its credential
+// went there once the url made of the two was typed.
+//
+// Read from the path the call first asked for, and not from the request this
+// redirect answered: a redirect within the address is followed, and may have
+// moved the base path before this one changed the scheme. A trailing slash,
+// which such a redirect often adds, is no change of path.
+func (e *RedirectRefusal) movedTo(setting, now string) (moved, unsaid string) {
+	because := func(why string) (string, string) {
+		return "", why + ", so the redirect does not say what " + setting + " has to be instead"
+	}
+	if (e.To.Scheme != "http" && e.To.Scheme != "https") || e.To.Hostname() == "" {
+		return because("that is no http:// or https:// address with a host")
+	}
+	there := originOf(e.To).String()
+	if path := e.To.EscapedPath(); path != "" {
+		return there + path, ""
+	}
+	base, err := url.Parse(strings.TrimSpace(now))
+	asked, sent := strings.TrimRight(e.asked, "/"), strings.TrimRight(e.sent, "/")
+	switch {
+	case err != nil || base.Host == "":
+		if asked == sent {
+			return "", "if the service answers there, " + setting + " is what has to name it"
+		}
+	case !sameOrigin(e.From, base):
+		return because("the call did not go to the address " + setting + " holds")
+	default:
+		path := strings.TrimRight(base.EscapedPath(), "/")
+		own, below := strings.CutPrefix(asked, path)
+		before, same := strings.CutSuffix(sent, own)
+		switch {
+		case asked == sent:
+			return there + path, ""
+		case below && same && strings.HasPrefix(own, "/"):
+			return there + before, ""
+		// The same host, and a path still under the base: what changed is the
+		// request's own, as a server that renamed what was asked for sends it on.
+		case e.Reason == RedirectUpgrade && path != "" && strings.HasPrefix(sent, path+"/"):
+			return there + path, ""
+		}
+	}
+	return because("the path changed too, as it does on the way to a sign-in page")
 }
 
 // sameOrigin reports whether a and b are one scheme, one host in any case,
