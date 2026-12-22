@@ -34,9 +34,10 @@ import (
 // two rules cannot drift apart, and it is the same gate that refuses a Path
 // and refuses the capability's Scope input.
 //
-// A role the host does not recognise fills nothing. That is the same answer
-// wire.EndpointRoleFromProto gives for a role from a newer contract, and it
-// leaves the input at whatever configuration or the plugin's own default says.
+// A role the host does not recognise fills nothing, which leaves the input at
+// whatever configuration or the plugin's own default says. None gets this far: a
+// capability that declares a role from a newer contract is not run
+// (wire.CapabilityFromProto).
 func endpointValues(c plugin.Capability, ep tunnel.Endpoint, tunnelTLS bool) map[string]any {
 	out := map[string]any{}
 	addr := net.JoinHostPort(ep.Host, strconv.Itoa(ep.Port))
