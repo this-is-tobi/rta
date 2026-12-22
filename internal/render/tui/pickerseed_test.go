@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -131,5 +133,39 @@ func TestAnUnlistedElementIsDrawnClean(t *testing.T) {
 	}
 	if !strings.Contains(shown, notAnOption) {
 		t.Errorf("the unlisted element is not on screen:\n%s", shown)
+	}
+}
+
+// A value the environment's list leaves out stays on its row, and says whose list it is
+// outside of. The first value the list allows stood in for it: nobody had picked it, and
+// it was sent as the caller's where the command line refuses the call.
+func TestAValueOutsideTheEnvironmentIsNotSwappedForAnother(t *testing.T) {
+	noHistory(t)
+	c := plugin.Capability{ID: "demo.status", Summary: "s", Safety: plugin.Read, Inputs: []plugin.Field{
+		{Name: "sslmode", Type: plugin.String, Config: "sslmode", Default: "verify-full", Options: []string{"disable", "require", "verify-full"}},
+		{Name: "kinds", Type: plugin.StringSlice, Config: "kinds", Options: []string{"table", "view", "index"}},
+		{Name: "note", Type: plugin.String},
+	}, Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil }}
+	fence := plugin.Fence{"sslmode": {"disable", "require"}, "kinds": {"table", "view"}}
+	for profile, outside := range map[string]string{"staging": " (outside staging)", "": " (outside this environment)"} {
+		m := New(fastFormRegistry(t, c), config.Dashboard{}, nil)
+		m.width, m.height, m.current, m.mode = 100, 40, c, modeForm
+		m.form = newCapForm(c, c.Inputs, map[string]any{"sslmode": "verify-full", "kinds": []string{"view", "index"}},
+			true, nil, withEnvironment(profile, fence))
+		m.form.derived = map[string]bool{"sslmode": true, "kinds": true}
+		m.form.form = startedForm(m.form)
+		m.fitForm()
+		for _, visit := range []string{"sslmode", "kinds", "sslmode", "note"} {
+			m.form.focusField(visit)
+			m = pump(t, m, tea.WindowSizeMsg{Width: 100, Height: 40})
+		}
+		for name, want := range map[string]string{"sslmode": "verify-full" + outside, "kinds": "index" + outside + ", view"} {
+			if row, _ := rowNamed(formLines(m), name); !strings.Contains(row, "▾ "+want) {
+				t.Errorf("%q: the row reads %q, want %q on it", profile, row, want)
+			}
+			if v, sent := m.form.values()[name]; sent {
+				t.Errorf("%q: %s nobody touched is sent as the caller's %v", profile, name, v)
+			}
+		}
 	}
 }

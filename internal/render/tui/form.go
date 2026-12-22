@@ -517,9 +517,10 @@ func (cf *capForm) asOpened(f plugin.Field, current any) bool {
 		// read as a different answer and the config's list came back
 		// as the caller's — which then lost the note of where it came
 		// from on the one path that refuses it.
-		return sameSet(shown(seeded), current)
+		return sameSet(options(f, seeded), current)
 	}
-	return seedString(shown(seeded)) == seedString(current)
+	opened, _ := f.CanonicalOption(seedString(shown(seeded)))
+	return opened == seedString(current)
 }
 
 // origin is who answers the box when nobody types in it, in the words that go
@@ -546,6 +547,16 @@ func (cf *capForm) from(f plugin.Field) string {
 		return ""
 	}
 	return cf.origin(f)
+}
+
+// options is a seeded list as the box of a closed set holds it, each value as the option
+// it names is declared: a file may write one in another case, and it is that option.
+func options(f plugin.Field, seeded any) []string {
+	list := listOf(shown(seeded))
+	for i, e := range list {
+		list[i], _ = f.CanonicalOption(e)
+	}
+	return list
 }
 
 // sameSet reports whether two list values hold the same elements, in any
@@ -1308,21 +1319,18 @@ func candidateValues(f plugin.Field, ctx context.Context, req plugin.Request) []
 // described as required is not also offered as leavable — pkg/plugin refuses
 // Options beside Piped, and the picker keeps the rule without leaning on it.
 //
-// A seed naming none of the options — a config value the host refuses — is
-// offered as itself, marked. Left out, huh found no option matching the
-// binding, moved the cursor to the first and wrote that back into it, so the
-// form handed the first option back as the caller's choice: `sslmode:
-// verify_full` in the config, a typo for verify-full, ran as disable, and
-// mysql's `tls` would have run as false, where the CLI refuses the file's
-// value by name. Kept, the picker shows what the file says, an untouched
+// A seed the list does not offer — a config value the host refuses, or one the
+// environment does not reach — is offered as itself, marked. Left out, huh
+// found no option matching the binding, moved the cursor to the first and wrote
+// that back into it, so the form handed the first option back as the caller's
+// choice: `sslmode: verify_full` in the config, a typo for verify-full, ran as
+// disable, and mysql's `tls` would have run as false, where the CLI refuses the
+// file's value by name. Kept, the picker shows what the file says, an untouched
 // form hands nothing back, and the run is refused the way the CLI's is.
 func (cf *capForm) selectOne(f plugin.Field) huh.Field {
-	seed := defaultString(f)
-	if o, named := f.CanonicalOption(seed); named {
-		// huh matches its options exactly, so a seed in another case — a
-		// record's own spelling — is shown as the option it names.
-		seed = o
-	}
+	// huh matches its options exactly, so a seed in another case — a record's
+	// own spelling — is shown as the option it names.
+	seed, _ := f.CanonicalOption(defaultString(f))
 	// Through bind like every other string field, so a picker's answer is
 	// visible to a sibling's suggestion — which is the common shape: choose the
 	// thing, then complete something about it.
@@ -1332,10 +1340,11 @@ func (cf *capForm) selectOne(f plugin.Field) huh.Field {
 	if !requiredHere(f) && f.Default == nil {
 		opts = append(opts, huh.NewOption("(none)", ""))
 	}
-	if _, named := f.CanonicalOption(seed); seed != "" && !named {
-		opts = append(opts, huh.NewOption(optionWords(seed)+notAnOption, seed))
+	offered := cf.fence.Filter(f, f.Options)
+	if seed != "" && !slices.Contains(offered, seed) {
+		opts = append(opts, huh.NewOption(optionWords(seed)+cf.unlisted(f, seed), seed))
 	}
-	for _, o := range cf.fence.Filter(f, f.Options) {
+	for _, o := range offered {
 		opts = append(opts, huh.NewOption(optionWords(o), o))
 	}
 	cf.choices[f.Name], cf.stood[f.Name] = opts, seed
@@ -1346,6 +1355,20 @@ func (cf *capForm) selectOne(f plugin.Field) huh.Field {
 
 // notAnOption marks a seeded value a closed set does not offer.
 const notAnOption = " (not an option)"
+
+// unlisted is what marks a value that box f opens with and its list does not offer: no
+// option at all, or one the environment does not reach (Fence). It stays the answer, and
+// the call is refused over it. The value the list begins with is nobody's choice, and in
+// its place it would be sent as the caller's.
+func (cf *capForm) unlisted(f plugin.Field, value string) string {
+	switch _, named := f.CanonicalOption(value); {
+	case !named:
+		return notAnOption
+	case cf.profile == "":
+		return " (outside this environment)"
+	}
+	return " (outside " + textclean.Terminal(cf.profile) + ")"
+}
 
 // optionWords is an option as its row says it, in a list and beside the name of the box:
 // clean, and on the one row it has. The option itself is the value.
@@ -1370,19 +1393,14 @@ func optionWords(o string) string { return oneLine(textclean.Terminal(o)) }
 // presence: the handler ran without an input the CLI and MCP refuse to leave
 // out.
 func (cf *capForm) multiSelect(f plugin.Field) huh.Field {
-	seeded := listOf(f.Default)
-	for i, e := range seeded {
-		if o, named := f.CanonicalOption(e); named {
-			seeded[i] = o
-		}
-	}
+	seeded := options(f, f.Default)
 	offered := cf.fence.Filter(f, f.Options)
 	opts := make([]huh.Option[string], 0, len(seeded)+len(offered))
 	var v []string
 	for _, e := range seeded {
 		if e != "" && !slices.Contains(offered, e) && !slices.Contains(v, e) {
 			v = append(v, e)
-			opts = append(opts, huh.NewOption(optionWords(e)+notAnOption, e).Selected(true))
+			opts = append(opts, huh.NewOption(optionWords(e)+cf.unlisted(f, e), e).Selected(true))
 		}
 	}
 	for _, o := range offered {
