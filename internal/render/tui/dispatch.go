@@ -794,9 +794,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				// event loop after it is the form's start and no move of
 				// firstFocus's on top.
 				if f, named := opened.current.ErrorInput(refused); named && opened.form.asks(f.Name) {
-					if note, ok := opened.form.answerAgain(f.Name, m.lastValues); ok && note != "" {
-						opened.refuse(note)
-					}
+					opened.form.answerAgain(f.Name, refusalLine(refused), m.lastValues)
 					cmd = opened.form.form.Init()
 				}
 				nm = opened

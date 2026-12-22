@@ -115,46 +115,6 @@ func TestHintsGiveWayToARefusalAndHowToLeaveIsTheLastToGo(t *testing.T) {
 	}
 }
 
-// A validator's message gets the same room, and it leads, ahead of the hints.
-func TestAValidationErrorLeadsTheBarAndIsNotCut(t *testing.T) {
-	c := positionCap(plugin.Write, "a", "b")
-	cf := newCapForm(c, c.Inputs, nil, true, nil,
-		withCheck("a", func(string) error { return errString(installRefusal) }))
-	m := formModel(t, cf)
-	m.current, m.width, m.height = c, 44, 24
-	m.fitForm()
-	m = press(t, m, "x")
-	m = pressEnter(t, m)
-
-	rows := barRows(m)
-	if len(rows) > footerMaxLines {
-		t.Errorf("the bar is %d rows:\n%s", len(rows), strings.Join(rows, "\n"))
-	}
-	if !strings.HasPrefix(strings.TrimSpace(rows[0]), "✗") {
-		t.Errorf("the error does not lead the bar:\n%s", strings.Join(rows, "\n"))
-	}
-	if !strings.Contains(said(rows), "rta plugin install pg installs it") {
-		t.Errorf("the remedy is not readable:\n%s", strings.Join(rows, "\n"))
-	}
-}
-
-type errString string
-
-func (e errString) Error() string { return string(e) }
-
-// A short message costs what it did: one phrase among the hints.
-func TestAShortErrorStaysAmongTheHints(t *testing.T) {
-	m := formAt(t, 100)
-	m = pressEnter(t, m)
-	rows := barRows(m)
-	if len(rows) != 1 {
-		t.Fatalf("a short error and the hints took %d rows:\n%s", len(rows), strings.Join(rows, "\n"))
-	}
-	if !strings.HasPrefix(strings.TrimSpace(rows[0]), "✗ a is required") || !strings.Contains(rows[0], "esc cancel") {
-		t.Errorf("bar = %q, want the error, then the hints", rows[0])
-	}
-}
-
 // `esc cancel` on a row of its own reads as a different kind of thing from the
 // keys above it. A bar of two rows shares the hints between them.
 func TestHowToLeaveIsNotLeftAloneOnTheSecondRow(t *testing.T) {

@@ -71,8 +71,8 @@ func TestTwoListsCompareByTheirElements(t *testing.T) {
 	}
 }
 
-// Text the box cannot read as a list is refused in the footer, as it is
-// typed, in words that do not repeat a masked value.
+// Text the box cannot read as a list is refused at the box, in words that do
+// not repeat a masked value.
 func TestAListBoxRefusesAQuoteLeftOpen(t *testing.T) {
 	for _, typ := range []plugin.FieldType{plugin.StringSlice, plugin.SecretSlice} {
 		f := plugin.Field{Name: "tags", Type: typ}

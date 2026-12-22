@@ -51,6 +51,8 @@ type formBox struct {
 	// from is who gave the answer the box shows, or gives one when it is left empty,
 	// in few words, and "" where a person did or nobody does.
 	from func() string
+	// refused is why the box is not accepted as it is, naming it, "" for one that is.
+	refused func() string
 	// hidden is whether the box is not being asked about, nil for one that always is.
 	hidden func() bool
 }
@@ -114,6 +116,10 @@ type formLayout struct {
 	top int
 	// above and below are how many boxes are out of the window either way.
 	above, below int
+	// refusedAbove and refusedBelow are how many of those are refused.
+	refusedAbove, refusedBelow int
+	// walking is set while the cursor is taken over boxes nobody is leaving (goTo).
+	walking bool
 	// drawn is how many rows the multi-line box the cursor is in was last drawn at.
 	drawn int
 }
@@ -142,6 +148,8 @@ const (
 const (
 	textLead   = "> "
 	choiceLead = "▾ "
+	// refusedLead is where the prompt is on a refusal under a box.
+	refusedLead = "✗ "
 	// requiredMark stands beside the name of a box that has to be answered. What
 	// it means is on the border under the form (legend).
 	requiredMark = " *"
@@ -345,7 +353,7 @@ func (l *formLayout) shortest(i int, cols boxColumns) int {
 	if cols.stacked {
 		rows++
 	}
-	return rows
+	return rows + len(l.refusal(l.boxes[i], cols))
 }
 
 // open is the box the cursor is in: its answer as the widget draws it, then what
@@ -372,13 +380,14 @@ func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int)
 	default:
 		row, credited = b.row(width)
 	}
-	under := l.said(b, cols, i, credited)
+	refusal := l.refusal(b, cols)
+	under := slices.Concat(refusal, l.said(b, cols, i, credited))
 	most := func(want, own int) int {
 		if l.rows <= 0 {
 			return want
 		}
 		room := max(spare-own-len(under), l.rows/2)
-		room = min(room, l.rows-above-own-min(len(under), 1))
+		room = min(room, l.rows-above-own-min(len(under), max(len(refusal), 1)))
 		return min(want, max(room, 1))
 	}
 	over := 0
@@ -433,10 +442,11 @@ func (l *formLayout) closed(i int, cols boxColumns, spare int) []string {
 	}
 	if _, text := b.widget.(*huh.Text); text {
 		lead = textLead
-		return l.beside(b, cols, i, led(theme.Subtle.Render(lead), l.excerpt(i, cols, textRows+spare)), false)
+		answer := led(theme.Subtle.Render(lead), l.excerpt(i, cols, textRows+spare))
+		return l.beside(b, cols, i, slices.Concat(answer, l.refusal(b, cols)), false)
 	}
 	row, _ := b.row(cols.input - leadWidth)
-	return l.beside(b, cols, i, []string{theme.Subtle.Render(lead) + row}, false)
+	return l.beside(b, cols, i, append([]string{theme.Subtle.Render(lead) + row}, l.refusal(b, cols)...), false)
 }
 
 // row is a box on one line of width cells: its answer and who gave it, or what an
@@ -565,6 +575,20 @@ func (b formBox) chosen(value string) string {
 		}
 	}
 	return optionWords(value)
+}
+
+// refusal is why a box is not accepted, under its answer whether the cursor is in it
+// or not: a box somebody tabbed past is refused where it is.
+func (l *formLayout) refusal(b formBox, cols boxColumns) []string {
+	why := b.refused()
+	if why == "" {
+		return nil
+	}
+	lines := inWords(why, cols.input-leadWidth)
+	for i, line := range lines {
+		lines[i] = theme.BadText.Render(line)
+	}
+	return led(theme.BadText.Render(refusedLead), lines)
 }
 
 // said is what stands under the box the cursor is in: what it is for, once, over
@@ -703,7 +727,7 @@ func (l *formLayout) window(drawn []drawnBox, focused int) string {
 		lines = append(lines, d.lines...)
 	}
 	if l.rows <= 0 || len(lines) <= l.rows {
-		l.top, l.above, l.below = 0, 0, 0
+		l.top, l.above, l.below, l.refusedAbove, l.refusedBelow = 0, 0, 0, 0, 0
 		for len(lines) < l.rows {
 			lines = append(lines, "")
 		}
@@ -716,14 +740,20 @@ func (l *formLayout) window(drawn []drawnBox, focused int) string {
 	l.top = min(max(l.top, to-l.rows), from)
 	l.top = min(max(l.top, 0), len(lines)-l.rows)
 
-	l.above, l.below = 0, 0
+	l.above, l.below, l.refusedAbove, l.refusedBelow = 0, 0, 0, 0
 	at := 0
 	for _, d := range drawn {
+		refused := 0
+		if l.boxes[d.box].refused() != "" {
+			refused = 1
+		}
 		switch {
 		case at+len(d.lines) <= l.top:
 			l.above++
+			l.refusedAbove += refused
 		case at >= l.top+l.rows:
 			l.below++
+			l.refusedBelow += refused
 		}
 		at += len(d.lines)
 	}
@@ -731,19 +761,34 @@ func (l *formLayout) window(drawn []drawnBox, focused int) string {
 }
 
 // legend is what the border under the form says in as many cells as it has: how many
-// boxes are out of the window, and what the mark beside a name means where a box has
-// one, which goes first where they do not both fit.
+// boxes are out of the window, and of those how many are refused, and what the mark
+// beside a name means where a box has one.
+//
+// What does not fit goes by how little is lost with it: what the mark means, which a
+// form sent without the box says again, then how many boxes there are beside the
+// refused ones, then the side where none is. The refused ones go last. Nothing else on
+// the screen says there is one.
 func (l *formLayout) legend(room int) string {
-	var more []string
-	if l.above > 0 {
-		more = append(more, fmt.Sprintf("↑ %d more", l.above))
+	var whole, short, refused []string
+	for _, out := range []struct {
+		way            string
+		boxes, refused int
+	}{{"↑", l.above, l.refusedAbove}, {"↓", l.below, l.refusedBelow}} {
+		if out.boxes == 0 {
+			continue
+		}
+		more := fmt.Sprintf("%s %d more", out.way, out.boxes)
+		if out.refused == 0 {
+			whole, short = append(whole, more), append(short, more)
+			continue
+		}
+		count := fmt.Sprintf("%d %s", out.refused, strings.TrimSpace(refusedLead))
+		whole = append(whole, more+", "+count)
+		short, refused = append(short, out.way+" "+count), append(refused, out.way+" "+count)
 	}
-	if l.below > 0 {
-		more = append(more, fmt.Sprintf("↓ %d more", l.below))
-	}
-	says := [][]string{more}
+	says := [][]string{whole, short, refused}
 	if slices.ContainsFunc(l.boxes, func(b formBox) bool { return b.required && b.asked() }) {
-		says = [][]string{append(slices.Clone(more), strings.TrimSpace(requiredMark)+" required"), more}
+		says = slices.Insert(says, 0, append(slices.Clone(whole), strings.TrimSpace(requiredMark)+" required"))
 	}
 	for _, parts := range says {
 		if s := strings.Join(parts, " · "); lipgloss.Width(s) <= room {

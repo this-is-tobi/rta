@@ -1186,11 +1186,9 @@ func (m Model) footerFor(screen mode) string {
 		return fitHintBar(m.width, footerMaxLines, m.armedItems()...)
 	}
 	items := m.barItems(screen)
-	// A form's validation errors, in the bar rather than under the fields.
-	// huh's own error line is off (form.go says why: it grew the form into a
-	// clipped panel), and this is where the message lands instead — beside
-	// the key that was just pressed, styled as the refusal it is, and never
-	// moving the fields it is about.
+	// A picker's validation errors, and the theme editor's, in the bar: neither
+	// draws an error of its own. A form of boxes says them under the box each is
+	// about (formLayout).
 	if screen == m.mode {
 		bad := theme.BadText
 		var refusals []hintItem
@@ -1305,14 +1303,10 @@ func (m *Model) refused(msg string) string {
 	return msg
 }
 
-// formErrors is what the form on screen refuses to accept right now: huh's
-// per-field validation messages, for the footer to show.
+// formErrors is what the picker on screen, or the theme editor, refuses to accept
+// right now: huh's per-field validation messages, for the footer to show.
 func (m Model) formErrors(screen mode) []error {
 	switch screen {
-	case modeForm:
-		if m.form != nil && m.form.form != nil {
-			return m.form.form.Errors()
-		}
 	case modeTheme:
 		if m.themePick != nil && m.themePick.form != nil {
 			return m.themePick.form.Errors()

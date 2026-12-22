@@ -76,12 +76,11 @@ func TestTheFormFooterSpeaksForTheFocusedField(t *testing.T) {
 	}
 }
 
-// A validation message belongs in the footer too. With huh's help line off,
-// huh reserved no row for one, so a required box left blank refused the run
-// and its "target is required" grew the form by two lines into a panel that
-// clips at a fixed height — the refusal happened and nothing on screen said
-// why.
-func TestAValidationErrorReachesTheFooter(t *testing.T) {
+// With huh's help line off, huh reserved no row for a validation message, so a
+// required box left blank refused the run and its "target is required" grew the
+// form by two lines into a panel that clips at a fixed height — the refusal
+// happened and nothing on screen said why.
+func TestARequiredBoxLeftBlankSaysSoOnTheForm(t *testing.T) {
 	noHistory(t)
 	c := plugin.Capability{ID: "demo.needstarget", Summary: "s", Safety: plugin.Read,
 		Inputs: []plugin.Field{{Name: "target", Type: plugin.String, Required: true}},
@@ -93,9 +92,6 @@ func TestAValidationErrorReachesTheFooter(t *testing.T) {
 	am := after.(Model)
 	if am.mode != modeForm {
 		t.Fatalf("a blank required field let the form complete (mode %v)", am.mode)
-	}
-	if got := plain(am.footerFor(modeForm)); !strings.Contains(got, "target is required") {
-		t.Errorf("the footer does not carry the validation message:\n  %s", got)
 	}
 	if body := plain(am.formView()); !strings.Contains(body, "target is required") {
 		t.Errorf("the rendered form does not show why it refused:\n%s", body)

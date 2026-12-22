@@ -28,8 +28,8 @@ func tokenCap() plugin.Capability {
 
 // A credential the call was sent with is not in the form built again, and the
 // walk to the refused box validates nothing it passes, so a required one
-// emptied before that box went out empty: the cursor goes to it first, the bar
-// says it was cleared, and the fast key cannot send the form without it.
+// emptied before that box went out empty: the cursor goes to it first, it says it
+// was cleared, and the fast key cannot send the form without it.
 func TestACredentialTheFormCameBackWithoutIsAskedBeforeTheRefusedBox(t *testing.T) {
 	c := tokenCap()
 	m := sentWith(t, demoModel(t, c), c, "widget", "tok", "k1", "hello")
@@ -40,8 +40,9 @@ func TestACredentialTheFormCameBackWithoutIsAskedBeforeTheRefusedBox(t *testing.
 	if at := focusedName(t, settled); at != "token" {
 		t.Errorf("the cursor is on %s, want the token box the form came back without", at)
 	}
-	if !strings.Contains(got.flashBad, "the token box was cleared") || !strings.Contains(got.flashBad, "checks no signature") {
-		t.Errorf("the bar says %q, want the refusal and the box that was cleared", got.flashBad)
+	if token, key := under(t, got, "token"), under(t, got, "key"); !strings.Contains(token, "token was cleared") ||
+		!strings.Contains(key, "checks no signature") {
+		t.Errorf("the form says %q and %q, want the box that was cleared and the refusal, each at its own", token, key)
 	}
 	out, _ := settled.fastSubmitForm()
 	if still := out.(Model); still.mode != modeForm || still.submitted != nil {
@@ -64,8 +65,8 @@ func TestAnEmptiedCredentialAfterTheRefusedBoxStopsTheFastKey(t *testing.T) {
 	}
 	m := sentWith(t, demoModel(t, c), c, "/tmp/id_work", "pp", "me")
 	got, settled := refusedWith(t, m, view.Errorf("demo.key.exists", "/tmp/id_work already exists").WithInput("out"))
-	if at := focusedName(t, settled); at != "out" || !strings.Contains(got.flashBad, "the passphrase box was cleared") {
-		t.Fatalf("the cursor is on %s and the bar says %q, want the out box and the cleared passphrase", at, got.flashBad)
+	if at, said := focusedName(t, settled), under(t, got, "passphrase"); at != "out" || !strings.Contains(said, "passphrase was cleared") {
+		t.Fatalf("the cursor is on %s and the form says %q under the passphrase, want the out box and the cleared passphrase", at, said)
 	}
 	out, _ := settled.fastSubmitForm()
 	still := out.(Model)

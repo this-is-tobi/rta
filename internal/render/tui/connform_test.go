@@ -303,12 +303,12 @@ func TestSavingRefusesAPluginThatIsNotInstalledAndNamesTheInstall(t *testing.T) 
 
 	after, _ := nm.saveConnForm()
 	nm = after.(Model)
-	if !strings.Contains(nm.flash, `profile names "pg", which is not a registered plugin`) ||
-		!strings.Contains(nm.flash, "`rta plugin install pg` installs it") {
-		t.Errorf("the save did not refuse with the command line's words: %q", nm.flash)
-	}
 	if nm.form == nil {
-		t.Error("the refusal closed the form it was about, and what was typed with it")
+		t.Fatal("the refusal closed the form it was about, and what was typed with it")
+	}
+	if got := under(t, nm, "plugin"); !strings.Contains(got, `profile names "pg", which is not a registered plugin`) ||
+		!strings.Contains(got, "`rta plugin install pg` installs it") {
+		t.Errorf("the save did not refuse with the command line's words: %q", got)
 	}
 	cfg, err := config.LoadFile()
 	if err != nil {

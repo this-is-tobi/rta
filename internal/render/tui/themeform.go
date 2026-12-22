@@ -777,7 +777,7 @@ func (m Model) fastSubmitThemeForm() (tea.Model, tea.Cmd) {
 	if m.themeForm == nil {
 		return m, nil
 	}
-	m.themeForm.form = advanceFormBySyntheticEnter(m.themeForm.form)
+	m.themeForm.form = advanceFormBySyntheticEnter(refocusLeftBehindError(m.themeForm.form))
 	return m.afterThemeFormUpdate(nil)
 }
 

@@ -595,8 +595,9 @@ func TestTheFormRefusesWhatAStoredConnectionWouldAndKeepsWhatWasTyped(t *testing
 			t.Errorf("%s: the form was not left in front of the person", name)
 			continue
 		}
-		if !strings.Contains(got.flash, tc.want) {
-			t.Errorf("%s: flash = %q, want it to say %q", name, got.flash, tc.want)
+		// About one box under it, and about the whole of it in the bar.
+		if said := got.flash + under(t, got, "kube"); !strings.Contains(said, tc.want) {
+			t.Errorf("%s: the form says %q, want %q", name, said, tc.want)
 		}
 		if v := *got.form.bindings[adHocSecretPrefix+"password"]; v != tc.ref {
 			t.Errorf("%s: the reference was changed: %q", name, v)
@@ -621,6 +622,12 @@ func TestARefusalReopensOnExactlyWhatTheBoxesHeld(t *testing.T) {
 	got := next.(Model)
 	if got.form == nil || got.form.adHocFrom == nil {
 		t.Fatal("a kube: reference with no coordinate was not refused")
+	}
+	if said := under(t, got, "kube"); !strings.HasPrefix(said, "✗ ") || !strings.Contains(said, "fill the coordinate") {
+		t.Errorf("under the empty coordinate the form says %q, want what needs it", said)
+	}
+	if got.flashBad != "" {
+		t.Errorf("the bar repeats it: %q", got.flashBad)
 	}
 	if v := *got.form.bindings[adHocKubeField]; v != "" {
 		t.Errorf("the emptied coordinate came back as %q", v)
@@ -724,9 +731,9 @@ func TestACredentialTypedInPlaceOfAReferenceIsRefusedAndNeverRepeated(t *testing
 	if nm.form == nil || nm.form.adHocFrom == nil {
 		t.Fatal("the form did not stay in front of the person")
 	}
-	out := plain(nm.footerFor(modeForm))
-	if !strings.Contains(out, "names its source") || strings.Contains(out, "hunter2") {
-		t.Errorf("the footer does not say what is wrong, or repeats the value:\n%s", out)
+	if got := under(t, nm, "password"); !strings.Contains(got, "✗ ") || !strings.Contains(got, "names its source") ||
+		strings.Contains(got, "hunter2") {
+		t.Errorf("under the box the form does not say what is wrong, or repeats the value: %q", got)
 	}
 }
 
@@ -739,8 +746,8 @@ func TestACoordinateThatDoesNotParseStopsAtItsBox(t *testing.T) {
 	if nm.form.form.GetFocusedField() != huh.Field(nm.form.inputs[adHocKubeField]) {
 		t.Error("enter carried the person past a coordinate that cannot be forwarded to")
 	}
-	if out := plain(nm.footerFor(modeForm)); !strings.Contains(out, "✗") {
-		t.Errorf("the footer says nothing about the coordinate:\n%s", out)
+	if got := under(t, nm, "kube"); !strings.HasPrefix(got, "✗") {
+		t.Errorf("under the coordinate the form says %q, want what is wrong with it", got)
 	}
 }
 

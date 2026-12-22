@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	huh "charm.land/huh/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/config"
 )
@@ -78,11 +77,11 @@ func TestAValueTypedOutsideTheFenceIsRefusedAtItsBox(t *testing.T) {
 	if err := box.Error(); err == nil || err.Error() != "must be one of app, app-jobs" {
 		t.Errorf("the box says %v, want what the list holds", err)
 	}
-	// In the footer, and in the part of it that survives a narrow terminal.
+	// Under the box, on a narrow terminal as well.
 	nm.width = 60
-	footer := ansi.Strip(nm.footerFor(modeForm))
-	if !strings.Contains(footer, "must be one of app, app-jobs") {
-		t.Errorf("the footer at 60 columns = %q, want the allowed values", footer)
+	nm.fitForm()
+	if got := under(t, nm, "schema"); !strings.HasPrefix(got, "✗ schema: must be one of app, app-jobs") {
+		t.Errorf("at 60 columns the form says %q under the box, want the allowed values", got)
 	}
 	onDisk, err := config.LoadFile()
 	if err != nil {
@@ -141,14 +140,18 @@ func TestTheConnectionFormRefusesADefaultOutsideTheFence(t *testing.T) {
 	after, _ := nm.saveConnForm()
 	nm = after.(Model)
 
-	if !strings.HasPrefix(nm.flash, "set.schema must be one of app, app-jobs") ||
-		!strings.Contains(nm.flash, "rta profile set staging --plugin db --only schema=") {
-		t.Errorf("flash = %q, want the refusal with the values first, and the command that changes the list", nm.flash)
+	if nm.form == nil {
+		t.Fatal("the refusal closed the form it is about")
 	}
-	if strings.Contains(nm.flash, "prod") {
-		t.Errorf("the refusal repeats the value: %q", nm.flash)
+	said := under(t, nm, "schema")
+	if !strings.HasPrefix(said, "✗ set.schema must be one of app, app-jobs") ||
+		!strings.Contains(said, "rta profile set staging --plugin db --only schema=") {
+		t.Errorf("under the box: %q, want the refusal with the values first, and the command that changes the list", said)
 	}
-	if nm.form == nil || nm.form.form.GetFocusedField() != huh.Field(nm.form.inputs[profileSetPrefix+"schema"]) {
+	if strings.Contains(said, "prod") {
+		t.Errorf("the refusal repeats the value: %q", said)
+	}
+	if nm.form.form.GetFocusedField() != huh.Field(nm.form.inputs[profileSetPrefix+"schema"]) {
 		t.Error("the rebuilt form does not put the cursor on the box that was refused")
 	}
 	onDisk, err := config.LoadFile()
