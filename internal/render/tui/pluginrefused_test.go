@@ -74,10 +74,35 @@ func TestTheRefusedLineSaysWhatToDoBeforeItIsCut(t *testing.T) {
 }
 
 // A credential location nobody has allowed keeps the line, since a key on this
-// pane is what answers it, and the count beside it still says the rest.
+// pane is what answers it. The line under it then starts with the refused ones: an
+// upgrade takes a plugin's access back, so this is the row a person meets right
+// after the upgrade that brought them, and a count after a long path was cut off.
 func TestAMissingAccessKeepsItsLineOverARefusedCapability(t *testing.T) {
-	pane := ansi.Strip(refusedPane(t, []plugin.Need{plugin.NeedKubeconfig}, "demo.wipe").pluginsView())
-	if !strings.Contains(pane, "has no access to it") || !strings.Contains(pane, "1 capability, 1 refused") {
-		t.Errorf("the pane reads:\n%s", pane)
+	m := refusedPane(t, []plugin.Need{plugin.NeedKubeconfig}, "demo.burn", "demo.wipe")
+	m.plugins[0].origin.Path = "/opt/" + strings.Repeat("deep/", 20) + "rta-plugin-demo"
+	for _, width := range []int{80, 200} {
+		m.width = width
+		pane := ansi.Strip(m.pluginsView())
+		if !strings.Contains(pane, "needs kubeconfig and has no access to it") ||
+			!strings.Contains(pane, "2 refused, upgrade rta · $PATH: /opt/deep/") || strings.Count(pane, "refused") != 1 {
+			t.Errorf("at %d columns the pane reads:\n%s", width, pane)
+		}
+	}
+}
+
+// `c` on a plugin whose every key belongs to what this rta refuses to run has no box
+// to draw, and "has nothing to configure" was untrue of it: the keys are there, and a
+// newer rta draws them.
+func TestConfiguringAPluginWhoseKeysAreAllOfWhatIsRefusedSaysSo(t *testing.T) {
+	m := refusedPane(t, nil, "demo.wipe")
+	if next, _ := m.startConfigForm(m.plugins[0]); next.(Model).flash != "demo has nothing to configure" {
+		t.Errorf("with no key at all the line reads %q", next.(Model).flash)
+	}
+	m.plugins[0].refused[0].Capability.Inputs = []plugin.Field{{Name: "depth", Type: plugin.Int, Config: "depth"}}
+	next, _ := m.startConfigForm(m.plugins[0])
+	got := next.(Model)
+	if got.mode == modeForm || got.flashBad == "" ||
+		got.flash != "upgrade rta: every key demo has is read by a capability this rta refuses to run" {
+		t.Errorf("mode %v, and the line reads %q", got.mode, got.flash)
 	}
 }

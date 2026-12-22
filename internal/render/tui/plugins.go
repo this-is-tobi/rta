@@ -673,7 +673,7 @@ func (m Model) pluginsView() string {
 		indent := strings.Repeat(" ", pluginTextAt)
 		summary := theme.Subtle.Render(row.plugin.Summary)
 		// Ahead of the missing access, which takes the line from it: that one is
-		// answered by a key on this pane, and the detail line counts this.
+		// answered by a key on this pane, and the detail line then starts with this.
 		if len(row.refused) > 0 {
 			summary = theme.WarnText.Render(refusedNote(row.refused))
 		}
@@ -792,7 +792,13 @@ func pluginDetail(row pluginRow) string {
 	}
 	detail := origin + " · " + fmt.Sprintf("%d %s", len(row.plugin.Capabilities),
 		format.PluralOf(len(row.plugin.Capabilities), "capability"))
-	if n := len(row.refused); n > 0 {
+	// Before the origin when the line above is about a missing access and says nothing
+	// of these: an origin is as long as a path, and what follows it is what a narrow
+	// pane cuts.
+	switch n := len(row.refused); {
+	case n > 0 && len(row.ungranted) > 0:
+		detail = fmt.Sprintf("%d refused, upgrade rta · ", n) + detail
+	case n > 0:
 		detail += fmt.Sprintf(", %d refused", n)
 	}
 	// What this binary has actually been handed, named on the row rather than
