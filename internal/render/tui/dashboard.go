@@ -34,6 +34,10 @@ type tile struct {
 	// was read from the config: a `with:` naming an input cap does not take
 	// (pluginconf.TileWith). Nil for one that runs.
 	withRefused *view.Error
+	// refusal is what the tile says for good: its capability is one this rta refuses
+	// to run (registry.Refused). cap is then its name and its summary, with nothing to
+	// run, and nothing is bound, expanded or paced for it. Nil for every other tile.
+	refusal *view.Error
 	// profile is the connection this tile is pinned to (config.Tile.Profile),
 	// "" for one that follows the switched-on environment. It is part of the
 	// tile's identity — see key — and what the panel's title says beside the
@@ -945,7 +949,9 @@ func expandTiles(tiles []tile, instances Instances) []tile {
 	out := make([]tile, 0, len(tiles))
 	for _, t := range tiles {
 		refs := instances(t.profile, plugin.Namespace(t.cap.ID))
-		if len(refs) < 2 {
+		// A refusal is about the capability, so a panel of it for each connection
+		// would be the one sentence as many times.
+		if len(refs) < 2 || t.refusal != nil {
 			out = append(out, t)
 			continue
 		}
@@ -1005,12 +1011,23 @@ func (m Model) instances() Instances {
 
 // statedTiles resolves the entries a person wrote — `tiles:` or `add:` —
 // into tiles, dropping what no longer resolves.
+//
+// One of a capability this rta refuses to run does resolve: somebody stated it, and
+// the plugin has it. It is drawn as the refusal its command answers with, whatever its
+// class is, since dropping it left a screen one tile short with no word of why. Its
+// `with:` is not judged, the inputs being part of what this rta may not know.
 func statedTiles(reg *registry.Registry, entries []config.Tile, source tileSource) []tile {
 	var tiles []tile
 	for _, ct := range entries {
 		c, ok := reg.Capability(ct.ID)
+		var refusal *view.Error
 		if !ok {
-			continue
+			f, refused := reg.RefusedCapability(ct.ID)
+			if !refused {
+				continue
+			}
+			c = plugin.Capability{ID: f.Capability.ID, Summary: f.Capability.Summary, Safety: plugin.Read}
+			refusal = f.Refusal()
 		}
 		// A tile runs on load and again every few seconds, with no form and
 		// no confirmation — the destructive gate lives on the CLI and on the
@@ -1028,8 +1045,10 @@ func statedTiles(reg *registry.Registry, entries []config.Tile, source tileSourc
 		}
 		t := tile{cap: c, values: ct.With, profile: ct.Profile, source: source, stated: ct,
 			width: ct.Width, widthDemand: ct.Width > 0, height: ct.Height,
-			section:     strings.TrimSpace(ct.Section),
-			withRefused: pluginconf.TileWith(c, pluginconf.RenamedIn(reg.Plugins(), plugin.Namespace(c.ID)), ct.With)}
+			section: strings.TrimSpace(ct.Section), refusal: refusal, err: refusal}
+		if refusal == nil {
+			t.withRefused = pluginconf.TileWith(c, pluginconf.RenamedIn(reg.Plugins(), plugin.Namespace(c.ID)), ct.With)
+		}
 		// A value that cannot be read is the config check's to name; the tile runs
 		// at the pace it would have had without the line.
 		t.refresh, _ = config.ParseRefresh(ct.Refresh)
@@ -1060,6 +1079,9 @@ type Placement struct {
 	// Section is the group the tile is drawn in, "" for none: the one its entry
 	// names, or the automatic one an entry that became several panels is given.
 	Section string
+	// Refused is what the tile says in place of an answer, for good: its capability
+	// is one this rta refuses to run. Nil for every other tile.
+	Refused *view.Error
 }
 
 // Layout is the arrangement bare `rta` would draw for this config and the
@@ -1081,7 +1103,7 @@ func Layout(reg *registry.Registry, dash config.Dashboard, instances Instances) 
 		out = append(out, Placement{
 			ID: t.cap.ID, Profile: t.profile, Source: t.source.String(),
 			Refresh: t.pace(), PaceFrom: t.paceFrom, With: t.values, Expanded: t.expanded, Section: t.section,
-			Hidden: (t.source == tileAuto && hidden[t.cap.ID]) || (t.expanded && hidden[t.key()]),
+			Hidden: (t.source == tileAuto && hidden[t.cap.ID]) || (t.expanded && hidden[t.key()]), Refused: t.refusal,
 		})
 	}
 	return out
@@ -1171,7 +1193,7 @@ func tileCmd(idx int, t tile, cfg statedConfig, profileName string,
 	return func() tea.Msg {
 		if t.search || t.cap.Run == nil {
 			// Static tiles keep their content.
-			return tileMsg{key: key, idx: idx, v: t.view}
+			return tileMsg{key: key, idx: idx, v: t.view, err: t.err}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), deadline)
 		defer cancel()
@@ -1255,7 +1277,7 @@ func tileCmd(idx int, t tile, cfg statedConfig, profileName string,
 
 // due reports whether this tile should run at now. A paused one never does:
 // something has to resume it first. A deferred one does not either, until the
-// clock or r lifts the deferral.
+// clock or r lifts the deferral. One of a refused capability has nothing to run.
 //
 // A capability that declared no Refresh runs on every tick, exactly as every
 // tile did before the field existed. One that declared a pace waits it out:
@@ -1268,7 +1290,7 @@ func tileCmd(idx int, t tile, cfg statedConfig, profileName string,
 // that stops being what it said (watchesStoreSession): it paces what it costs,
 // and what it costs is the decrypt, which a look at the session does not make.
 func (t tile) due(now time.Time) bool {
-	if t.search || t.paused() || t.deferred(now) {
+	if t.search || t.refusal != nil || t.paused() || t.deferred(now) {
 		return false
 	}
 	// Before the store-session rule below, which must not start a second run on

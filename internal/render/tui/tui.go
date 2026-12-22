@@ -1366,6 +1366,13 @@ func (m Model) openTile(idx int) (tea.Model, tea.Cmd) {
 		m.searchEditing = true
 		return m, nil
 	}
+	// On the line under the tiles: there is no page of a call that is never made. What
+	// to do about it comes first, since a narrow screen cuts the rest, which the tile
+	// says.
+	if t.refusal != nil {
+		m.refuse(t.refusal.Hint + ": " + t.refusal.Message)
+		return m, nil
+	}
 	m.origin = modeDashboard
 	m.backQuery, m.formBehind = "", false
 	// A tile is Read by construction (buildTiles refuses anything else), so

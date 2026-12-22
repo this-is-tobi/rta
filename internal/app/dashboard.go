@@ -144,6 +144,10 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 		if p.PaceFrom != "" {
 			every += " (" + p.PaceFrom + ")"
 		}
+		if p.Refused != nil {
+			every = "never, it is refused"
+			t.Warnings = append(t.Warnings, *p.Refused)
+		}
 		source := p.Source
 		if p.Expanded {
 			source += ", one of several"

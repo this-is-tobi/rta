@@ -570,8 +570,8 @@ func doctorConfigKeys(add func(check, status, detail string)) {
 // whose capability the registry does not have: one that was renamed or removed,
 // a plugin no longer installed, or a typo. The dashboard draws such a tile as
 // nothing at all, so the config row's "1 dashboard tile" was true and the
-// screen still missed it. And one for each refusal a tile pinned to a profile
-// draws instead of its numbers.
+// screen still missed it. And one for each refusal a tile draws instead of its
+// numbers: of its capability, by this rta, or of the profile it is pinned to.
 func doctorDashboardTiles(reg *registry.Registry, add func(check, status, detail string)) {
 	cfg, err := config.LoadFile()
 	if err != nil {
@@ -586,8 +586,11 @@ func doctorDashboardTiles(reg *registry.Registry, add func(check, status, detail
 		for i, t := range append(slices.Clone(blocks[name].Tiles), blocks[name].Add...) {
 			c, ok := reg.Capability(t.ID)
 			if !ok {
-				e := capabilityNotFound(reg, t.ID)
-				add("dashboard", "warn", "tile "+t.ID+inView(name)+" draws nothing: "+e.Message+" — "+e.Hint)
+				e, draws := capabilityNotFound(reg, t.ID), "nothing"
+				if _, refused := reg.RefusedCapability(t.ID); refused {
+					draws = "an error"
+				}
+				add("dashboard", "warn", "tile "+t.ID+inView(name)+" draws "+draws+": "+e.Message+" — "+e.Hint)
 				continue
 			}
 			// The refusal the tile draws in place of a run, worded once.
