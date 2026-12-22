@@ -417,10 +417,12 @@ func TestEveryGrantAnExampleIssuesNamesItsAgent(t *testing.T) {
 			}
 		}
 	}
-	for name, body := range scaffoldFiles() {
-		for _, span := range issue.FindAllString(body, -1) {
-			if !strings.Contains(span, "--agent") {
-				t.Errorf("the scaffolded %s tells a plugin's author to run `%s`, which names no --agent", name, span)
+	for _, role := range scaffoldRoles() {
+		for name, body := range scaffoldFiles(role) {
+			for _, span := range issue.FindAllString(body, -1) {
+				if !strings.Contains(span, "--agent") {
+					t.Errorf("the scaffolded %s tells a plugin's author to run `%s`, which names no --agent", name, span)
+				}
 			}
 		}
 	}

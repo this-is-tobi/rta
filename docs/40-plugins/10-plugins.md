@@ -238,7 +238,7 @@ rta plugin dev             # compile and load it through the identical spawn pat
 rta plugin dev -- mytool greet world
 ```
 
-`plugin new` writes a plugin that works as it stands rather than a skeleton with TODOs, so the first run succeeds and every edit after it changes something known-good. `plugin dev` loads it exactly as an installed plugin is loaded — sandbox included — without installing anything.
+`plugin new` writes a plugin that works as it stands rather than a skeleton with TODOs, so the first run succeeds and every edit after it changes something known-good. `plugin new mytool --reaches url` writes one that [connects to a service](./20-writing-a-plugin.md#a-plugin-that-connects-to-a-service) instead of greeting you. `plugin dev` loads it exactly as an installed plugin is loaded — sandbox included — without installing anything.
 
 See [Writing a plugin](./20-writing-a-plugin.md) for the SDK and the `sdktest` conformance suite.
 

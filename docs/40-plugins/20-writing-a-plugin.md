@@ -46,6 +46,28 @@ func Plugin() plugin.Plugin {
 
 `sdk.Serve` is imported from `pkg/sdk`, the declaration types from `pkg/plugin`, and the answers from `pkg/view`. `Name` is the namespace and the first word of every capability ID (`weather.greet`), `Summary` is the line `rta plugin list` shows, and `Version` is what the build claims to be — shown by `rta plugin dev` and recorded by an index entry. Stamp it from your release, `go build -ldflags "-X main.version=$(git describe --tags)" .`, rather than editing a constant: an unstamped build says `dev` instead of a version nobody cut. `Needs` and `Renamed` are the two other `plugin.Plugin` fields: [If your plugin needs a credential location](./23-safety-and-credentials.md#if-your-plugin-needs-a-credential-location) says when to set the first, and [Declaring inputs](./21-declaring-inputs.md) the second, for a config key you renamed.
 
+### A plugin that connects to a service
+
+```
+rta plugin new weather --reaches url
+cd rta-plugin-weather
+rta plugin dev -- weather status --url http://127.0.0.1:8080
+```
+
+`--reaches` writes a plugin whose one capability, `weather.status`, says whether a service answers. It takes the setting an operator points your plugin at its service with:
+
+| `--reaches` | The setting | For |
+| --- | --- | --- |
+| `url` | `url`, `https://` for TLS | An HTTP API. The status asks for the page at that url, and says what was answered |
+| `address` | `address`, `host[:port]`, beside a `tls` switch | A service with a protocol of its own, by one address. The status opens a connection, sends nothing on it, and fails if it is closed at once |
+| `host` | `host` and `port`, beside a `tls` switch | The same, for a service whose users give the two apart |
+
+The connection is a [`plugin.Service`](./21-declaring-inputs.md#a-connection-declared-once), which declares its settings, checks the server's certificate and words a connection that fails: change its `Product`, its `Default` and its `Port` to your service's. The credential is a `token` for a url and a `password` for the others, declared so that [no agent is asked for it](./23-safety-and-credentials.md) and it is read from `RTA_WEATHER_TOKEN`, `RTA_WEATHER_PASSWORD` for a password, or from a profile. The url's status sends the token as a bearer token and follows no redirect to another address. The other two do not send the password, since signing in takes your service's own protocol: `connect` is where the connection comes from, and what you write next goes on it.
+
+An open connection is not always the service's. A forward and a load balancer take one before they know whether the service behind them is there, and close it when it is not, which is why the status of an `address` or a `host` waits half a second for that. Through a [profile's forward](../20-using/42-reaching-private-services.md), a connection in the clear that stays open is reported as the forward's, since only an answer in the service's own protocol says more.
+
+The test that comes with it runs against a server the test starts, so `go test` passes with no service on your machine and no network. Give each capability you add a server the same way.
+
 ## The one thing to understand
 
 You return **data**, not output.
@@ -141,7 +163,7 @@ Read them in this order and each one adds exactly one idea:
 | [`convert`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/convert) | Shelling out to a tool that parses untrusted input: every argument the plugin's own, the document on standard input, an empty environment, and bounds the tool cannot outgrow |
 | [`pdf`](https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/pdf) | The other answer to the same risk: a native parser of untrusted input compiled to WebAssembly and run inside the plugin, with no file system, a memory cap, a stop that reaches inside the parser and an instance per call |
 
-`rta plugin new <name>` scaffolds one that builds, passes its conformance suite and runs, so none of these is where you start — they are where you look when your plugin needs the thing they already do.
+`rta plugin new <name>` scaffolds one that builds, passes its conformance suite and runs, with `--reaches` for one that [connects to a service](#a-plugin-that-connects-to-a-service), so none of these is where you start — they are where you look when your plugin needs the thing they already do.
 
 ## Reference
 
