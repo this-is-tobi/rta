@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,6 +120,26 @@ func TestXAndNOnAGrantOfTheDetailedRosterActAsOnTheRoster(t *testing.T) {
 	}
 	if bare.form == nil || !reflect.DeepEqual(detailed.form.values(), bare.form.values()) {
 		t.Errorf("n on the detailed roster opens %v, want %v as on the roster", detailed.form.values(), bare.form.values())
+	}
+}
+
+// What a person opens the roster for is taking an access back, so x is the first
+// of its keys, n after it, and a, which is about no row of it, last. In the same
+// order on the page that draws the grants in a section of their own, where x and
+// n are declared a second time.
+func TestTheRosterOffersRevokeThenRenewThenAllow(t *testing.T) {
+	want := []string{"x revoke", "n renew", "a allow"}
+	for name, m := range map[string]Model{
+		"the roster":    twoGrants(t),
+		"its long page": screenOf(t, "grant.list", map[string]any{"detail": true}),
+	} {
+		var got []string
+		for _, it := range m.offeredActions() {
+			got = append(got, it.display+" "+it.label)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s offers %v, want %v", name, got, want)
+		}
 	}
 }
 
