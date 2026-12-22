@@ -91,6 +91,24 @@ func TestTheTimelineSaysWhatEachAskCameTo(t *testing.T) {
 	}
 }
 
+// A refusal is the gate doing its job, whether a rule asked before it or not, and
+// whatever the CLI made of the answer it got: it is no failure of the call's.
+func TestARefusalIsNoFailureOfACallRtaAskedAbout(t *testing.T) {
+	for _, c := range []struct{ cli, outcome, text, graded string }{
+		{activity.OutcomeOK, activity.OutcomeOK, "asked → ran", "asked"},
+		{activity.OutcomeFailed, activity.OutcomeFailed, "asked → failed", "failed"},
+		{activity.OutcomeFailed, "declined", "asked → declined", "declined"},
+		{activity.OutcomeOK, "refused", "asked → refused", "refused"},
+		{"", "refused", "asked → refused", "refused"},
+		{"", "", "asked · no result", "asked"},
+	} {
+		e := activity.Entry{Outcome: c.cli, Answers: []activity.Answered{{Kind: activity.EventAsk}}}
+		if text, graded := askedOutcome(e, c.outcome); text != c.text || graded != c.graded {
+			t.Errorf("%q, which its CLI calls %q, is %q graded %q, want %q graded %q", c.outcome, c.cli, text, graded, c.text, c.graded)
+		}
+	}
+}
+
 // The page counts the asks and what came of each, and its rule of two section
 // lists them: the sends a person was asked about are what they come to check.
 func TestTheSessionPageCountsAndCitesTheAsks(t *testing.T) {
