@@ -2,7 +2,10 @@ package agentlog
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -146,5 +149,86 @@ func TestCallsKeepsNothingOfTheRecordItWalks(t *testing.T) {
 	t.Logf("live heap: holding the record %d bytes, walking it %d", held, during)
 	if during > held/4 {
 		t.Errorf("the live heap had grown by %d bytes by the last entry, against %d for holding the record: Calls is keeping what it walks", during, held)
+	}
+}
+
+// A scrape reports the counts and the verdict side by side, so they are of one
+// record: an entry written after the record was fixed for the walk is in
+// neither, where two walks counted it and did not verify it.
+func TestTheCountsAndTheVerdictAreOfTheSameEntries(t *testing.T) {
+	isolate(t)
+	for i := range 5 {
+		if err := Append(Entry{Cap: "kv.get", Agent: fmt.Sprintf("agent-%d", i%2), Outcome: Ran, Auth: Open}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := verifyWalk
+	t.Cleanup(func() { verifyWalk = saved })
+	verifyWalk = func() {
+		if err := Append(Entry{Cap: "kv.list", Agent: "late", Outcome: Ran, Auth: Open}); err != nil {
+			t.Error(err)
+		}
+	}
+	counts := map[Call]int{}
+	rep, n, err := VerifyCalls(func(c Call) { counts[c]++ })
+	if err != nil || rep.Broken != 0 {
+		t.Fatalf("VerifyCalls = %+v, %v; want a whole record", rep, err)
+	}
+	if n != 5 || rep.Entries != 5 {
+		t.Errorf("counted %d entries and verified %d, want 5 of each", n, rep.Entries)
+	}
+	want := map[Call]int{
+		{Cap: "kv.get", Agent: "agent-0", Outcome: Ran, Auth: Open}: 3,
+		{Cap: "kv.get", Agent: "agent-1", Outcome: Ran, Auth: Open}: 2,
+	}
+	if !maps.Equal(counts, want) {
+		t.Errorf("counted %v, want %v", counts, want)
+	}
+}
+
+// The verdict stops at the first break and the counts do not: what a broken
+// record still holds is counted to its end, as Calls counts it, and the
+// verdict is the one Verify gives.
+func TestABrokenRecordIsStillCountedToItsEnd(t *testing.T) {
+	isolate(t)
+	for range 6 {
+		if err := Append(Entry{Cap: "kv.get", Agent: "a", Outcome: Ran, Auth: Open}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	whole, err := os.ReadFile(Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitAfter(strings.TrimSuffix(string(whole), "\n"), "\n")
+	for name, broken := range map[string]string{
+		"an entry edited":             strings.Join(lines[:2], "") + strings.Replace(lines[2], "kv.get", "kv.rmm", 1) + strings.Join(lines[3:], ""),
+		"an entry taken out":          strings.Join(lines[:2], "") + strings.Join(lines[3:], ""),
+		"the first entry taken out":   strings.Join(lines[1:], ""),
+		"the last entry taken out":    strings.Join(lines[:5], ""),
+		"a line that is not an entry": strings.Join(lines[:2], "") + "{ not json\n" + strings.Join(lines[2:], ""),
+	} {
+		if err := os.WriteFile(Path(), []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wantRep, err := Verify()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantCounts, counts := map[Call]int{}, map[Call]int{}
+		wantN, err := Calls(func(c Call) { wantCounts[c]++ })
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, n, err := VerifyCalls(func(c Call) { counts[c]++ })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(rep, wantRep) {
+			t.Errorf("%s: the verdict is %+v, want Verify's %+v", name, rep, wantRep)
+		}
+		if n != wantN || !maps.Equal(counts, wantCounts) {
+			t.Errorf("%s: counted %d entries %v, want the %d %v that Calls counts", name, n, counts, wantN, wantCounts)
+		}
 	}
 }

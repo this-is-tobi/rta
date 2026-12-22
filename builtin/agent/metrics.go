@@ -56,10 +56,10 @@ import (
 
 // runMetrics renders the exposition format.
 //
-// The cost is one pass to count and one to verify, over the retained record
+// The cost is one pass, which counts and verifies, over the retained record
 // rather than a window: a counter computed from the last N entries is not a
-// counter. Retention bounds that at eight segments of eight megabytes, and
-// this is a command a timer runs rather than an endpoint anybody scrapes.
+// counter. Retention bounds that at eight segments of eight megabytes, which
+// is what a scrape of `mcp serve --observe` pays on a record that is full.
 func runMetrics(artifact func(string) (string, bool)) plugin.Handler {
 	return func(context.Context, plugin.Request) (view.View, error) {
 		body, err := Exposition(artifact)
@@ -91,13 +91,20 @@ func runMetrics(artifact func(string) (string, bool)) plugin.Handler {
 // grantSamples.
 func Exposition(artifact func(string) (string, bool)) (string, error) {
 	counts := map[callKey]int{}
-	recorded, err := agentlog.Calls(func(c agentlog.Call) {
+	count := func(c agentlog.Call) {
 		counts[callKey{c.Cap, c.Agent, string(c.Outcome), string(c.Auth)}]++
-	})
-	if err != nil {
-		return "", view.Errorf("agent.metrics.unreadable", "%v", err)
 	}
-	rep, verifyErr := agentlog.Verify()
+	rep, recorded, verifyErr := agentlog.VerifyCalls(count)
+	if verifyErr != nil {
+		// No verdict, and what was counted on the way to none is part of the
+		// record at best. The lines may still be there to count without one: a
+		// record whose key is gone, or whose lock another process holds.
+		clear(counts)
+		var err error
+		if recorded, err = agentlog.Calls(count); err != nil {
+			return "", view.Errorf("agent.metrics.unreadable", "%v", err)
+		}
+	}
 
 	var b strings.Builder
 	// **Total is Retired + Entries, and that is the whole reason it is a
