@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/policy"
+	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/stdio"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -345,5 +349,52 @@ func TestNoTruncWrapsWhatTheWidthWouldCut(t *testing.T) {
 		if plain, untrunc := run("-o", format), run("-o", format, "--no-trunc"); plain != untrunc {
 			t.Errorf("--no-trunc changed -o %s:\n%s\nwant\n%s", format, untrunc, plain)
 		}
+	}
+}
+
+// A capability cuts what it says to fit a screen only where the answer is drawn on
+// one, and a json answer is exact however json was asked for. It is told which it
+// is before it runs, by whichever of the flag, the environment and the config file
+// won: read from the first two alone, `output: json` in the file was a json of the
+// columns a screen has room for.
+func TestACapabilityIsToldWhichReaderItsAnswerIsWrittenFor(t *testing.T) {
+	was := stdio.MachineReadable()
+	t.Cleanup(func() { stdio.SetMachineReadable(was) })
+	for _, tc := range []struct {
+		name, file, env string
+		args            []string
+		want            bool
+	}{
+		{"nothing asks for one", "", "", nil, false},
+		{"the file", "output: json\n", "", nil, true},
+		{"the long name of one in the file", "output: markdown\n", "", nil, true},
+		{"pretty in the file", "output: pretty\n", "", nil, false},
+		{"the environment", "", "csv", nil, true},
+		{"the environment over the file", "output: json\n", "pretty", nil, false},
+		{"the flag", "", "", []string{"-o", "yaml"}, true},
+		{"the flag over the file", "output: json\n", "", []string{"-o", "pretty"}, false},
+		{"the flag over the environment", "", "json", []string{"--output=pretty"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RTA_OUTPUT", tc.env)
+			stdio.SetMachineReadable(!tc.want)
+			asked, told := 0, false
+			reg := registry.New()
+			if err := reg.Register(plugin.Plugin{Name: "demo", Summary: "demo plugin", Capabilities: []plugin.Capability{{
+				ID: "demo.reader", Summary: "says who reads it", Safety: plugin.Read,
+				Run: func(context.Context, plugin.Request) (view.View, error) {
+					asked, told = asked+1, stdio.MachineReadable()
+					return view.Text{Body: "ok"}, nil
+				},
+			}}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := runWith(t, reg, tc.file, append([]string{"demo", "reader"}, tc.args...)...); err != nil || asked != 1 {
+				t.Fatalf("the capability ran %d times: %v", asked, err)
+			}
+			if told != tc.want {
+				t.Errorf("it is told a program reads its answer: %v, want %v", told, tc.want)
+			}
+		})
 	}
 }

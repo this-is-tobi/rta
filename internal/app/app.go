@@ -38,6 +38,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/tui"
 	agentsession "github.com/this-is-tobi/rta/internal/session"
+	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -1046,11 +1047,15 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 			if err := checkCommandLine(cmd, opts.output); err != nil {
 				return err
 			}
-			if needsOutputFormat(cmd) {
-				if _, err := opts.format(); err != nil {
-					return err
-				}
+			format, err := opts.format()
+			if err != nil && needsOutputFormat(cmd) {
+				return err
 			}
+			// A capability is handed a request, which does not say what its answer
+			// is written in, and one that cuts a listing to fit a screen has to
+			// know that it is drawn on one (compact.Screen). A default that names
+			// nothing is drawn in pretty by the commands it does not stop.
+			stdio.SetMachineReadable(err == nil && format != cli.Pretty)
 			// The colours of the environment this call is about, which only
 			// its own flags can say — main painted the one that is switched
 			// on, for help and for everything that never gets here. Before the
