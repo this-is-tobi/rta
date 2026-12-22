@@ -27,7 +27,7 @@ var (
 func strippedHello(t *testing.T) string {
 	t.Helper()
 	strippedOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "rta-dist-stripped-*")
+		dir, err := os.MkdirTemp(builtDir, "stripped-*")
 		if err != nil {
 			strippedErr = err
 			return

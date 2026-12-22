@@ -33,7 +33,7 @@ var (
 func hello(t *testing.T) string {
 	t.Helper()
 	helloOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "rta-plugin-hello-*")
+		dir, err := os.MkdirTemp(builtDir, "hello-*")
 		if err != nil {
 			helloErr = err
 			return

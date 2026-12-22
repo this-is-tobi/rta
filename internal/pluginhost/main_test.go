@@ -5,6 +5,12 @@ import (
 	"testing"
 )
 
+// builtDir holds the plugins the helpers build once for the whole package.
+// t.TempDir would take one away with the first test that asked for it, so
+// TestMain removes them all: each is megabytes, and what one run leaves behind
+// the next one adds to.
+var builtDir string
+
 // A data directory of this binary's own, for the whole package.
 //
 // Every launch records what the plugin declared in the describe cache under
@@ -29,6 +35,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	if builtDir, err = os.MkdirTemp("", "rta-pluginhost-built"); err != nil {
+		panic(err)
+	}
 	os.Setenv("RTA_DATA_DIR", dir)
 	// Resolve reads whether plugins are confined strictly, so the tests read
 	// a configuration of their own and not the machine's.
@@ -39,5 +48,6 @@ func TestMain(m *testing.M) {
 	os.Unsetenv("KUBECONFIG")
 	code := m.Run()
 	os.RemoveAll(dir)
+	os.RemoveAll(builtDir)
 	os.Exit(code)
 }

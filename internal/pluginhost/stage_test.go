@@ -40,7 +40,7 @@ var (
 func envPrinter(t *testing.T) string {
 	t.Helper()
 	envPrinterOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "rta-envprinter-*")
+		dir, err := os.MkdirTemp(builtDir, "envprinter-*")
 		if err != nil {
 			envPrinterErr = err
 			return
