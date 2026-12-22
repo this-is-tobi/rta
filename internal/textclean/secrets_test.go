@@ -82,6 +82,60 @@ func TestSecretsMasksWhatACommandOrSentenceCarries(t *testing.T) {
 		{"a flag after a switch", "tool --verbose --token abc", "tool --verbose --token ***"},
 		{"a header after a word ending in a colon", "curl http://api -H Authorization:x", "curl http://api -H Authorization:***"},
 		{"a flag's value holding a header", `cmd -auth p:w"a b" Auth: x`, "cmd -auth *** Auth: ***"},
+		// An escaped quote closes nothing, and what comes after a blank that a
+		// backslash or a quote keeps in the word is the value still.
+		{"a single quote written in single quotes", `PGPASSWORD='it'\''s my s3cret' psql`, "PGPASSWORD=*** psql"},
+		{"an escaped double quote", `PGPASSWORD="it\"s my s3cret" psql`, "PGPASSWORD=*** psql"},
+		{"escaped blanks", `PGPASSWORD=it\ my\ s3cret psql`, "PGPASSWORD=*** psql"},
+		{"a quote with escapes in it", `PGPASSWORD=$'it\'s my s3cret' psql`, "PGPASSWORD=*** psql"},
+		{"a flag's escaped quote", `tool --password 'it'\''s my s3cret' -v`, "tool --password *** -v"},
+		{"mysql's escaped quote", `mysql -p'it'\''s my s3cret' db`, "mysql -p*** db"},
+		{"curl -u with an escaped double quote", curl("-u ", `"alice:it\"s my s3cret"`), curl("-u ", `"alice:***"`)},
+		{"curl -u with an escaped single quote", curl("-u ", `'alice:it'\''s my s3cret'`), curl("-u ", `'alice:***'`)},
+		{"curl -u with escaped blanks", curl("-u ", `alice:it\ my\ s3cret`), curl("-u ", "alice:***")},
+		{"a header with an escaped double quote", `curl -H "X-Api-Key: a\"s3cret" https://h`, `curl -H "X-Api-Key: ***" https://h`},
+		{"a header with an escaped single quote", `curl -H 'X-Api-Key: a'\''s3cret' https://h`, `curl -H 'X-Api-Key: ***' https://h`},
+		{"an escape the kept line ends at", `PGPASSWORD="a\`, "PGPASSWORD=***"},
+		{"the same in a word quoted whole", `docker run -e "TOKEN=a\`, `docker run -e "TOKEN=***`},
+		{"an apostrophe in a quote left open", `docker run -e "TOKEN=it's`, `docker run -e "TOKEN=***`},
+		// What is quoted whole is a value to its closing quote, blanks and all.
+		{"a quoted variable for a container", `docker run -e "DB_PASSWORD=my s3cret" db`, `docker run -e "DB_PASSWORD=***" db`},
+		{"the same in single quotes", `docker run -e 'DB_PASSWORD=it'\''s my s3cret' db`, `docker run -e 'DB_PASSWORD=***' db`},
+		{"a quoted form field", `curl -d "password=s3cret" https://h`, `curl -d "password=***" https://h`},
+		{"a quoted flag", `tool "--token=s3cret" run`, `tool "--token=***" run`},
+		// A command in quotes has its own words, and what comes after the quote is
+		// no part of them.
+		{"a command for another shell", `bash -c "PGPASSWORD=s3cret psql -c 1"`, `bash -c "PGPASSWORD=*** psql -c 1"`},
+		{"one a shell runs with more options", `bash -lc 'export TOKEN=s3cret; make' && ls`, `bash -lc 'export TOKEN=***; make' && ls`},
+		{"a command for another host", `ssh -p 22 h "TOKEN=s3cret make" && ls`, `ssh -p 22 h "TOKEN=*** make" && ls`},
+		{"the last word of a quoted command", `bash -c "make; export TOKEN=s3cret"; rm -rf dist`, `bash -c "make; export TOKEN=***"; rm -rf dist`},
+		{"a flag that ends one", `sh -c 'vault login --token s3cret' && rm -rf dist`, `sh -c 'vault login --token ***' && rm -rf dist`},
+		{"a quoted value in a quoted command", `sh -c "TOKEN='my s3cret' make" && ls`, `sh -c "TOKEN=*** make" && ls`},
+		{"an escaped quote in one", `sh -c "TOKEN=\"my s3cret\" make" && ls`, `sh -c "TOKEN=*** make" && ls`},
+		{"double quotes in one in single quotes", `sh -c 'TOKEN="my s3cret" make' && ls`, `sh -c 'TOKEN=*** make' && ls`},
+		{"the escape of a single quote in one", `sh -c 'TOKEN='\''my s3cret'\'' make' && ls`, `sh -c 'TOKEN=*** make' && ls`},
+		{"a header in a quoted command", `sh -c "curl -H \"X-Api-Key: a s3cret\" https://h"`, `sh -c "curl -H \"X-Api-Key: ***\" https://h"`},
+		{"a command in backquotes", "echo `TOKEN=s3cret make`", "echo `TOKEN=*** make`"},
+		{"what is escaped is no quote", `API_KEY=\'; rm -rf dist; : \'`, `API_KEY=***; rm -rf dist; : \'`},
+		{"nor is an apostrophe in a comment", `make # don't` + "\n" + `TOKEN=$'it\'s my s3cret' make`, "make # don't\nTOKEN=*** make"},
+		{"nor is one that is escaped", `echo \" TOKEN=$'it\'s my s3cret' make`, `echo \" TOKEN=*** make`},
+		{"a backslash escapes nothing in single quotes", `echo 'a\' TOKEN=$'it\'s my s3cret' make`, `echo 'a\' TOKEN=*** make`},
+		{"a name after a quote that closed", `echo "a"TOKEN=s3cret b "c"`, `echo "a"TOKEN=*** b "c"`},
+		{"an escaped quote in a value quoted whole", `docker run -e "DB_PASSWORD=it\"s my s3cret" db`, `docker run -e "DB_PASSWORD=***" db`},
+		{"a quote in the quote that ends first", `sh -c 'echo TOKEN=a"s3cret' && rm -rf "$D"`, `sh -c 'echo TOKEN=***' && rm -rf "$D"`},
+		{"an apostrophe before a quoted value", `echo don"'"t it's; TOKEN='my s3cret' make`, `echo don"'"t it's; TOKEN=*** make`},
+		// A name after another option's =, in a list, or with a dot or a dash in it.
+		{"a literal of a secret", "kubectl create secret generic x --from-literal=password=s3cret", "kubectl create secret generic x --from-literal=password=***"},
+		{"one with a dash in its name", "kubectl create secret generic x --from-literal db-password=s3cret", "kubectl create secret generic x --from-literal db-password=***"},
+		{"a chart's value", "helm upgrade x --set image.tag=1,auth.password=s3cret", "helm upgrade x --set image.tag=1,auth.password=***"},
+		{"a property", "mvn verify -Dsonar.token=s3cret", "mvn verify -Dsonar.token=***"},
+		{"JSON in double quotes", `curl -d "{\"password\": \"my s3cret\", \"user\": \"me\"}" https://h`, `curl -d "{\"password\": \"***\", \"user\": \"me\"}" https://h`},
+		{"a quote in JSON in double quotes", `curl -d "{\"password\":\"a\\\"s3cret\"}" https://h`, `curl -d "{\"password\":\"***\"}" https://h`},
+		{"an argument in a list of them", `{"args":["run","-e","TOKEN=s3cret","db"]}`, `{"args":["run","-e","TOKEN=***","db"]}`},
+		{"the last argument of a command in one", `["sh","-c","export TOKEN=s3cret"],["ls"]`, `["sh","-c","export TOKEN=***"],["ls"]`},
+		{"the last word of a command in one", `["sh","-c","make; export TOKEN=s3cret"],["ls"]`, `["sh","-c","make; export TOKEN=***"],["ls"]`},
+		{"a quoted value that goes on", `run "TOKEN=my "s3cret db`, `run "TOKEN=*** db`},
+		{"single quotes for JSON's", `python3 -c "login({'password': 's3cret'})"`, `python3 -c "login({'password': '***'})"`},
 	} {
 		if got := Secrets(tc.in); got != tc.want {
 			t.Errorf("%s: %q becomes %q, want %q", tc.name, tc.in, got, tc.want)
@@ -117,6 +171,12 @@ func TestSecretsLeavesWhatIsNotOneAlone(t *testing.T) {
 		"go test ./internal/textclean/ -run TestSecrets",
 		"assess the risk-assessment-documentation-2026 page",
 		"https://example.com/path?page=2",
+		`grep -rn "token=" src && ls`,
+		`sh -c "make key=" && ls`,
+		"helm upgrade x --set auth.enabled=true",
+		"git -c user.signingkey=ABCDEF commit",
+		`python3 -c "print({'key': 'value'})"`,
+		`git commit -m "don't" && make`,
 	} {
 		if got := Secrets(in); got != in {
 			t.Errorf("%q became %q, want it unchanged", in, got)

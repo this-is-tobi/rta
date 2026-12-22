@@ -74,12 +74,15 @@ func maskOnce(s string) string {
 // value begins, so no start holds another, and a value is read only for a name
 // that is a credential's.
 type rule struct {
+	// needs is a piece of every text at matches, and a text without it is not
+	// searched: the hook that masks a command waits for it, and most hold none.
+	needs string
 	// at ends where a value begins; its `name` group, when it has one, is what
 	// the value is called.
 	at *regexp.Regexp
-	// value is matched where at ends, anchored there; its `value` group is
-	// what is masked.
-	value *regexp.Regexp
+	// value is the value's span in s, for a start that m matched and that stands
+	// in the quote in, or outside any (quotes).
+	value func(s string, m []int, in byte) (from, to int)
 	// named says a name is a credential's; nil for a form that holds one
 	// whatever it is called.
 	named func(name string) bool
@@ -91,7 +94,11 @@ type rule struct {
 // changes, so what surrounds it — a quote, a flag, the name — stays as the
 // text had it. A start inside a value already masked is not read again.
 func (r rule) mask(s string) string {
-	nameAt, valueAt := r.at.SubexpIndex("name"), r.value.SubexpIndex("value")
+	if !strings.Contains(s, r.needs) {
+		return s
+	}
+	nameAt := r.at.SubexpIndex("name")
+	open := quotes{s: s}
 	var b strings.Builder
 	last := 0
 	for _, m := range r.at.FindAllStringSubmatchIndex(s, -1) {
@@ -101,24 +108,192 @@ func (r rule) mask(s string) string {
 		if r.named != nil && (nameAt < 0 || m[2*nameAt] < 0 || !r.named(s[m[2*nameAt]:m[2*nameAt+1]])) {
 			continue
 		}
-		start := m[1]
-		v := r.value.FindStringSubmatchIndex(s[start:])
-		if v == nil || v[2*valueAt] < 0 || v[2*valueAt] == v[2*valueAt+1] {
+		from, to := r.value(s, m, open.at(m[1]))
+		if from == to || r.refuses != nil && r.refuses(s[from:to]) {
 			continue
 		}
-		vs, ve := start+v[2*valueAt], start+v[2*valueAt+1]
-		if r.refuses != nil && r.refuses(s[vs:ve]) {
-			continue
-		}
-		b.WriteString(s[last:vs])
+		b.WriteString(s[last:from])
 		b.WriteString(Masked)
-		last = ve
+		last = to
 	}
 	if last == 0 {
 		return s
 	}
 	b.WriteString(s[last:])
 	return b.String()
+}
+
+// matching reads a value by a pattern anchored where its start ends, as its
+// `value` group.
+func matching(pattern string) func(s string, m []int, in byte) (from, to int) {
+	re := regexp.MustCompile(pattern)
+	group := re.SubexpIndex("value")
+	return func(s string, m []int, _ byte) (int, int) {
+		v := re.FindStringSubmatchIndex(s[m[1]:])
+		if v == nil || v[2*group] < 0 {
+			return m[1], m[1]
+		}
+		return m[1] + v[2*group], m[1] + v[2*group+1]
+	}
+}
+
+// wordAfter reads the value past what separator matches as a word of a shell's.
+func wordAfter(separator string) func(s string, m []int, in byte) (from, to int) {
+	re := regexp.MustCompile(separator)
+	return func(s string, m []int, in byte) (int, int) {
+		sep := re.FindStringIndex(s[m[1]:])
+		if sep == nil {
+			return m[1], m[1]
+		}
+		from := m[1] + sep[1]
+		return from, wordEnd(s, from, in)
+	}
+}
+
+// word reads the value as a word of a shell's.
+func word(s string, m []int, in byte) (from, to int) { return m[1], wordEnd(s, m[1], in) }
+
+// quoted reads the value of a name that a quote is opened right before, where the
+// start begins, as all there is to the quote that closes it: `-e "NAME=a b"`.
+func quoted(s string, m []int, in byte) (from, to int) {
+	if in == 0 {
+		return word(s, m, in) // the quote before the name closed another string
+	}
+	end := closing(s, m[1], s[m[0]])
+	if end < len(s) && !closes(s, end) {
+		return m[1], wordEnd(s, end+1, 0)
+	}
+	return m[1], end
+}
+
+// closing is where the quote that a string was opened with before i closes it, and
+// the end of s when nothing does.
+func closing(s string, i int, quote byte) int {
+	for i < len(s) {
+		switch {
+		case quote == '\'' && strings.HasPrefix(s[i:], quoteInQuotes):
+			i += len(quoteInQuotes)
+		case s[i] == quote:
+			return i
+		case s[i] == '\\' && quote == '"':
+			i += 2
+		default:
+			i++
+		}
+	}
+	return len(s)
+}
+
+// quoteInQuotes is how a string in single quotes holds one: closed, one that is
+// escaped, and opened again.
+const quoteInQuotes = `'\''`
+
+// quotes reads which quote each place of a command line stands in, from its start.
+type quotes struct {
+	s    string
+	next int
+	in   byte
+}
+
+// at is the quote i stands in, 0 for none, for an i no smaller than the last one.
+//
+// Of text that is no shell's an apostrophe opens a quote that nothing closes, and
+// what follows is read inside out. wordEnd is written for that: read wrong, a value
+// is masked past its end and not short of it.
+func (q *quotes) at(i int) byte {
+	for q.next < i {
+		c := q.s[q.next]
+		switch {
+		case c == '\\' && q.in != '\'':
+			q.next++
+		case q.in == 0 && c == '#' && (q.next == 0 || strings.IndexByte(" \t\n;", q.s[q.next-1]) >= 0):
+			if line := strings.IndexByte(q.s[q.next:], '\n'); line >= 0 {
+				q.next += line
+			} else {
+				q.next = len(q.s)
+			}
+		case q.in == 0 && (c == '"' || c == '\''):
+			q.in = c
+		case q.in == c:
+			q.in = 0
+		}
+		q.next++
+	}
+	return q.in
+}
+
+// wordEnd is where the shell word at i ends: the next space or operator outside
+// quotes. A word goes on past a closing quote — 'part1'part2 is one value — and
+// past what a backslash escapes, and masking up to either showed the rest of it.
+//
+// In the quote in, the word is of a command for another shell, which has quotes of
+// its own, and it ends where in closes too: `bash -c "TOKEN=x" && make` runs a make
+// that is no part of the value.
+//
+// A quote with nothing to close it runs to the end: the hook masks the first line
+// of a command alone, and a quote opened there may close on a line it does not keep
+// — what it opened is a value all the same, and the part of it on the kept line is
+// the part that is shown.
+func wordEnd(s string, i int, in byte) int {
+	for !endsWord(s, i) {
+		switch rest := s[i:]; {
+		case in != 0 && s[i] == in && closes(s, i):
+			return i
+		case in == '"' && strings.HasPrefix(rest, `\"`):
+			i = closed(s, i+2, `\"`, in)
+		case in == 0 && strings.HasPrefix(rest, "$'"):
+			i = closed(s, i+2, `'`, '\\')
+		case s[i] == '"' || s[i] == '\'':
+			i = closed(s, i+1, s[i:i+1], in)
+		case s[i] == '\\' && (in != '\'' || !strings.HasPrefix(rest, `\'`)):
+			i += 2
+		default:
+			i++
+		}
+	}
+	return min(i, len(s))
+}
+
+// closed is where the string that begins at i ends, past the quote that closes it.
+// One opened in the quote in does not outlast that one. A backslash escapes in
+// double quotes and in a $'…', which in says as '\\'.
+func closed(s string, i int, quote string, in byte) int {
+	for i < len(s) {
+		switch {
+		case strings.HasPrefix(s[i:], quote):
+			return i + len(quote)
+		case s[i] == in && in != '\\' && closes(s, i):
+			return i
+		case s[i] == '\\' && (quote == `"` || in == '\\'):
+			i += 2
+		default:
+			i++
+		}
+	}
+	return len(s)
+}
+
+// closes is whether the quote at i is one that ends a word, and not one that opens
+// a string in it or that more of the word follows: what comes after it ends one, in a
+// command line or in a list of arguments.
+func closes(s string, i int) bool {
+	return endsWord(s, i+1) || strings.IndexByte(",]}", s[i+1]) >= 0
+}
+
+// endsWord is whether a word that reaches i ends there.
+func endsWord(s string, i int) bool {
+	return i >= len(s) || strings.IndexByte(" \t\n\f\r|;&<>)", s[i]) >= 0
+}
+
+// assignedName says a name given a value with = is a credential's. A variable's is
+// held to the header list. One with a dot or a dash in it is a setting's, a chart's
+// or a property, by its last part (`auth.password`, `auth.enabled`), and held to
+// the narrower list as a flag's is: `user.signingkey` names a key and holds none.
+func assignedName(name string) bool {
+	if !strings.ContainsAny(name, ".-") {
+		return credname.Header(name)
+	}
+	return credentialFlag(name[strings.LastIndexByte(name, '.')+1:])
 }
 
 // credentialFlag is credname's field list, the narrower one: a flag named for
@@ -138,6 +313,9 @@ var flagSeparators = strings.NewReplacer("-", "", "_", "")
 // value — `docker login --password-stdin -u me` names no password.
 func nextFlag(value string) bool { return strings.HasPrefix(value, "-") }
 
+// maskedAlready is a value that another rule has read.
+func maskedAlready(value string) bool { return strings.HasPrefix(value, Masked) }
+
 type secretPatterns struct {
 	privateKey, tokens *regexp.Regexp
 	rules              []rule
@@ -147,23 +325,20 @@ type secretPatterns struct {
 // CLIs' hooks is a process started for every tool call an agent makes, and
 // cmd/rta's init trace holds every package's work before main to a budget.
 var secretShapes = sync.OnceValue(func() secretPatterns {
-	// A value as a shell writes one: a word, up to the next space or shell
-	// operator outside quotes. A word goes on past a closing quote —
-	// 'part1'part2 is one value — and masking up to the quote showed the rest
-	// of it. A quote with nothing to close it runs to the end: the hook masks
-	// the first line of a command alone, and a quote opened there may close on
-	// a line it does not keep — what it opened is a value all the same, and
-	// the part of it on the kept line is the part that is shown.
-	const word = `(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s"'|;&<>)]+)+`
 	const headerName = `(?P<name>[A-Za-z][A-Za-z0-9_\-]*)[ \t]*:`
+	const assignment = `(?:export[ \t]+)?(?P<name>[A-Za-z_][A-Za-z0-9_.\-]*)=`
 	re := regexp.MustCompile
-	wordValue := re(`^(?P<value>` + word + `)`)
 	return secretPatterns{
 		// A whole block, or what is left of one cut short: the body is the
 		// secret, the markers say what it was.
 		privateKey: re(`-----BEGIN (?P<kind>[A-Z0-9 ]*)PRIVATE KEY-----(?s:.*?)(?P<end>-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`),
 		rules: []rule{
-			{at: re(`"(?P<name>[A-Za-z0-9_\-]+)"\s*:\s*"`), value: re(`^(?P<value>(?:[^"\\]|\\.)*)`), named: credname.Header},
+			{needs: `"`, at: re(`"(?P<name>[A-Za-z0-9_\-]+)"\s*:\s*"`), value: matching(`^(?P<value>(?:[^"\\]|\\.)*)`), named: credname.Header},
+			// The same in a double-quoted word, with each of its quotes escaped, and
+			// one in a value escaped twice; and with single quotes, as a program
+			// writes one.
+			{needs: `\"`, at: re(`\\"(?P<name>[A-Za-z0-9_\-]+)\\"\s*:\s*\\"`), value: matching(`^(?P<value>(?:\\\\\\"|[^"\\]|\\[^"])*)`), named: credname.Header},
+			{needs: `'`, at: re(`'(?P<name>[A-Za-z0-9_\-]+)'\s*:\s*'`), value: matching(`^(?P<value>(?:[^'\\]|\\.)*)`), named: credentialFlag},
 			// Credentials masks a header at the start of a line; these are one
 			// inside a command or a sentence.
 			//
@@ -173,25 +348,28 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			// all: stopping at a quote missed httpie's quoted value whole, and
 			// left the quoted part of a bare one for -u's word to take and the
 			// rest for a second pass, one quote at a time.
-			{at: re(`'` + headerName), value: re(`^[ \t]*(?P<value>[^'\r\n]+)`), named: credname.Header},
-			{at: re(`"` + headerName), value: re(`^[ \t]*(?P<value>[^"\r\n]+)`), named: credname.Header},
-			{at: re(`(?m)(?:^|[\s(])` + headerName), value: re(`^[ \t]*(?P<value>[^\r\n]+)`), named: credname.Header},
-			{at: re(`(?:^|\s)(?P<name>--?[A-Za-z][A-Za-z0-9_\-]*)`), value: re(`^(?:=|[ \t]+)(?P<value>` + word + `)`),
-				named: credentialFlag, refuses: nextFlag},
-			{at: re(`(?:^|[\s;&|(])(?:export[ \t]+)?(?P<name>[A-Za-z_][A-Za-z0-9_]*)=`), value: wordValue, named: credname.Header},
+			{needs: `'`, at: re(`'` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^'\r\n]|'\\'')+)`), named: credname.Header},
+			{needs: `\"`, at: re(`\\"` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^"\\\r\n]|\\[^"\r\n])+)`), named: credname.Header},
+			{needs: `"`, at: re(`(?:^|[^\\])"` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^"\\\r\n]|\\[^\r\n]|\\$)+)`), named: credname.Header},
+			{needs: `:`, at: re(`(?m)(?:^|[\s(])` + headerName), value: matching(`^[ \t]*(?P<value>[^\r\n]+)`), named: credname.Header},
+			{needs: `-`, at: re(`(?:^|[\s"'])(?P<name>--?[A-Za-z][A-Za-z0-9_\-]*)`), value: wordAfter(`^(?:=|[ \t]+)`), named: credentialFlag, refuses: nextFlag},
+			// A name after a quote is of a value quoted whole, blanks and all, but in
+			// a command for a shell, which has words of its own.
+			{needs: `=`, at: re(`(?:\s-[A-Za-z]*c|\beval|\bssh\b[^|;&\n"']*)[ \t]+["']` + assignment), value: word, named: assignedName},
+			{needs: `=`, at: re(`["']` + assignment), value: quoted, named: assignedName, refuses: maskedAlready},
+			{needs: `=`, at: re("(?:^|[\\s;&|(,`]|\\s--?[A-Za-z][A-Za-z0-9_\\-]*=|\\s-[eD])" + assignment), value: word, named: assignedName},
 			// -p takes its password attached in the MySQL family and is a port
 			// everywhere else, so it is masked only after one of their names.
-			{at: re(`\b(?:mysql|mariadb|mysqldump|mysqladmin|mysqlimport|mysqlcheck)\b[^|;&\n]*?\s-p`),
-				value: re(`^(?P<value>(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s"']+)+)`)},
-			{at: re(`\bsshpass[ \t]+-p`), value: re(`^[ \t]*(?P<value>` + word + `)`)},
+			{needs: `-p`, at: re(`\b(?:mysql|mariadb|mysqldump|mysqladmin|mysqlimport|mysqlcheck)\b[^|;&\n]*?\s-p`), value: word},
+			{needs: `sshpass`, at: re(`\bsshpass[ \t]+-p`), value: wordAfter(`^[ \t]*`)},
 			// user:password after -u or --user; mysql's -uroot has no colon.
 			// Quoted whole, the password runs to the closing quote; after a bare
 			// user it is a word, which may be quoted itself. One pattern for both
 			// took a quoted password for none, and cut a quoted pair at its first
 			// space.
-			{at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)'[^\s:']+:`), value: re(`^(?P<value>[^']+)`)},
-			{at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)"[^\s:"]+:`), value: re(`^(?P<value>[^"]+)`)},
-			{at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)[^\s:'"]+:`), value: wordValue},
+			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)'[^\s:']+:`), value: matching(`^(?P<value>(?:[^']|'\\'')+)`)},
+			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)"[^\s:"]+:`), value: matching(`^(?P<value>(?:[^"\\]|\\(?s:.)|\\$)+)`)},
+			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)[^\s:'"]+:`), value: word},
 		},
 		// A boundary in front, so that a word merely containing a prefix — the
 		// sk- of risk-assessment — is not taken for a key.
