@@ -231,7 +231,10 @@ func TestAnAnswerAndTheLastCallerLeavingNeverCross(t *testing.T) {
 // for the newest: an older call that looks first is not told nobody answered.
 func TestAnApprovalOnTheLastSecondIsNotReadAsSilence(t *testing.T) {
 	isolate(t)
-	older, newest := ask(t, aCall(), time.Second), ask(t, aCall(), time.Second)
+	// Two seconds, since a deadline is cut to a whole one: of a single second a few
+	// milliseconds could be left, and the second call would find the question over
+	// and ask one of its own.
+	older, newest := ask(t, aCall(), 2*time.Second), ask(t, aCall(), 2*time.Second)
 	if err := Decide(older.Request.ID, true, "test"); err != nil {
 		t.Fatal(err)
 	}
