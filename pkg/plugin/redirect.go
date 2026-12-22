@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -240,15 +239,6 @@ func (e *RedirectRefusal) movedTo(setting, now string) (moved, unsaid string) {
 		}
 	}
 	return because("the path changed too, as it does on the way to a sign-in page")
-}
-
-// unreadRedirect reports whether err is Go's for a redirect to an address it
-// could not parse, which no policy is asked about. It has no type, and quotes
-// the address whole, so it is known by how it opens and said without its words.
-func unreadRedirect(err error) bool {
-	var urlErr *url.Error
-	return errors.As(err, &urlErr) && urlErr.Err != nil &&
-		strings.HasPrefix(urlErr.Err.Error(), "failed to parse Location header ")
 }
 
 // sameOrigin reports whether a and b are one scheme, one host in any case,

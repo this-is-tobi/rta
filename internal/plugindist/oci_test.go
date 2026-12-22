@@ -7,12 +7,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
 )
 
 // A registry, small enough to be read in one go and complete enough to make
@@ -337,4 +341,77 @@ func TestAnOCIPlatformTakesItsDigestFromTheRegistry(t *testing.T) {
 				p.OS, p.Arch, p.Bin, "rta-plugin-hello")
 		}
 	}
+}
+
+// An asset is served from another host than the release, at an address that
+// carries the signature it is read with. A download that fails there is told by
+// the address the index gave and by that host, and not by the rest: behind a
+// proxy that lets the release's host through and not the asset's, that host is
+// the one to allow, and the release's answered.
+func TestADownloadThatFailsWhereItWasSentNamesThatHost(t *testing.T) {
+	release := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://assets.example/SECRET/asset?sig=SECRET", http.StatusFound)
+	}))
+	t.Cleanup(release.Close)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "example.com:443" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		server, err := net.Dial("tcp", release.Listener.Addr().String())
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		client, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		go func() { _, _ = io.Copy(server, client); _ = server.Close() }()
+		go func() { _, _ = io.Copy(client, server); _ = client.Close() }()
+	}))
+	t.Cleanup(proxy.Close)
+	at, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	through := release.Client().Transport.(*http.Transport).Clone()
+	through.Proxy, through.DialContext = http.ProxyURL(at), nil
+	t.Cleanup(through.CloseIdleConnections)
+	old := http.DefaultTransport
+	http.DefaultTransport = through
+	t.Cleanup(func() { http.DefaultTransport = old })
+
+	dst, err := os.Create(filepath.Join(t.TempDir(), "asset"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dst.Close() })
+	_, verr := Fetch(t.Context(), "https://example.com/v1/asset", dst)
+	if verr == nil {
+		t.Fatal("an asset the proxy refused was fetched")
+	}
+	if want := "fetching https://example.com/v1/asset: redirected to https://assets.example: Forbidden"; verr.Message != want {
+		t.Errorf("message = %q, want %q", verr.Message, want)
+	}
+}
+
+// Each of a registry's two requests names the host it was sent to when that one
+// fails, and nothing else of the address.
+func TestARegistrysRequestsAreToldByTheHostTheyWereSentTo(t *testing.T) {
+	old := http.DefaultTransport
+	http.DefaultTransport = redirecttest.Transport{}
+	t.Cleanup(func() { http.DefaultTransport = old })
+	resp, verr := ociRequest(t.Context(), "https://registry.example/v2/x/blobs/y", "*/*", "")
+	if verr == nil {
+		_ = resp.Body.Close()
+		t.Fatal("a blob nothing answered for was read")
+	}
+	redirecttest.Told(t, verr.Message)
+	if _, verr = ociToken(t.Context(), `Bearer realm="https://auth.example/token"`, ociRef{host: "registry.example", repo: "x"}); verr == nil {
+		t.Fatal("a token nothing issued was taken")
+	}
+	redirecttest.Told(t, verr.Message)
 }

@@ -334,6 +334,34 @@ func TestTheClientRefusesRedirects(t *testing.T) {
 	}
 }
 
+// The way to a sign-in page carries the state of the sign-in, so the refusal
+// names where the redirect leads by its scheme and host, and an address that
+// does not parse by nothing.
+func TestARefusedRedirectIsNamedByItsHostAlone(t *testing.T) {
+	freshHome(t)
+	s, verr := Init("p")
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	for to, says := range map[string]string{
+		"http://login.example/start?state=SECRET": "(got one to http://login.example)",
+		"http://login.example:SECRET/start":       "does not parse",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", to)
+			w.WriteHeader(http.StatusFound)
+		}))
+		verr := Client{URL: srv.URL, Signer: s}.Call(context.Background(), VerbStatus, nil, nil)
+		srv.Close()
+		if verr == nil {
+			t.Fatalf("%s was followed", to)
+		}
+		if strings.Contains(verr.Message, "SECRET") || !strings.Contains(verr.Message, says) || strings.Contains(verr.Message, "redirected to") {
+			t.Errorf("a redirect to %s is told as %q, want %q in it", to, verr.Message, says)
+		}
+	}
+}
+
 // A role annotation subtracts from an enrollment; anything unrecognized in
 // that position refuses the whole load, because a typo that silently meant
 // "full operator" is the one failure a restriction must not have.

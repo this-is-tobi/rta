@@ -9,6 +9,7 @@ import (
 	stdhttp "net/http"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/format"
 )
 
@@ -129,7 +130,7 @@ func queryOSVAt(ctx context.Context, client *stdhttp.Client, endpoint string, co
 
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, err
+			return nil, redirect.Cause(endpoint, err)
 		}
 		status := resp.StatusCode
 		if status != stdhttp.StatusOK {

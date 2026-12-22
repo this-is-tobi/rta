@@ -68,7 +68,7 @@ func Fetch(ctx context.Context, rawURL string, dst *os.File) (string, *view.Erro
 		}
 		resp, err := downloads.Do(req)
 		if err != nil {
-			return "", view.Errorf("plugin.install.fetch", "fetching %s: %v", rawURL, err)
+			return "", view.Errorf("plugin.install.fetch", "fetching %s: %v", rawURL, redirect.Cause(rawURL, err))
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {

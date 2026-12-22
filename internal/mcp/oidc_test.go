@@ -18,6 +18,8 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/modelcontextprotocol/go-sdk/auth"
+
+	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
 )
 
 const (
@@ -218,8 +220,8 @@ func TestOIDCNeverFetchesDiscoveryOrKeysInTheClear(t *testing.T) {
 			if err == nil {
 				t.Fatal("the server started, trusting signing keys it would fetch in the clear")
 			}
-			if !strings.Contains(err.Error(), "only over https") {
-				t.Errorf("err = %v, want it to say why", err)
+			if !strings.Contains(err.Error(), "only over https") || strings.Contains(err.Error(), "redirected to") {
+				t.Errorf("err = %v, want it to say why, and no host nothing was asked of to have failed", err)
 			}
 		})
 	}
@@ -346,6 +348,47 @@ func TestOIDCVerifierRequiresAtLeastOneSubject(t *testing.T) {
 	if _, err := OIDCVerifier(context.Background(), issuer, testAudience, nil, nil); err == nil {
 		t.Fatal("OIDCVerifier accepted an empty subject allowlist")
 	}
+}
+
+// The issuer's discovery may be sent on, and what is printed when it then fails
+// is the issuer the operator named and the host it was sent to.
+func TestADiscoveryThatFailsWhereItWasSentNamesThatHostAlone(t *testing.T) {
+	saved := oidcTransport
+	oidcTransport = func() http.RoundTripper { return redirecttest.Transport{} }
+	t.Cleanup(func() { oidcTransport = saved })
+	_, err := OIDCVerifier(t.Context(), "https://idp.example", testAudience, []string{testSubject}, nil)
+	if err == nil {
+		t.Fatal("a discovery nothing answered was read")
+	}
+	redirecttest.Told(t, err.Error())
+}
+
+// The signing keys are fetched later and by go-oidc alone, which writes what went
+// wrong into words of its own before the server's log gets it.
+func TestKeysThatFailWhereTheirRequestWasSentNameThatHostAlone(t *testing.T) {
+	issuer, _, sign := fakeOIDCProvider(t)
+	saved := oidcTransport
+	oidcTransport = func() http.RoundTripper { return keysElsewhere{} }
+	t.Cleanup(func() { oidcTransport = saved })
+	var log strings.Builder
+	verify, err := OIDCVerifier(t.Context(), issuer, testAudience, []string{testSubject}, &log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verify(t.Context(), sign(validClaims(issuer)), nil); err == nil {
+		t.Fatal("a token was accepted with no key to check it")
+	}
+	redirecttest.Told(t, log.String())
+}
+
+// keysElsewhere answers discovery and sends every other request on.
+type keysElsewhere struct{}
+
+func (keysElsewhere) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(r.URL.Path, "/openid-configuration") {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	return redirecttest.Transport{}.RoundTrip(r)
 }
 
 func TestOIDCVerifierFailsSetupOnBadDiscovery(t *testing.T) {

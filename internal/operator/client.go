@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -175,8 +175,8 @@ func (c Client) http() *http.Client {
 		// plaintext. Refused, not silently dropped, so a misconfigured proxy
 		// reads as its own error instead of a signature mystery.
 		CheckRedirect: func(req *http.Request, _ []*http.Request) error {
-			return errors.New("the operator channel does not follow redirects (got one to " +
-				req.URL.Redacted() + ")")
+			return redirect.Refuse("the operator channel does not follow redirects (got one to %s://%s)",
+				req.URL.Scheme, req.URL.Host)
 		},
 	}
 }
@@ -246,7 +246,7 @@ func (c Client) Call(ctx context.Context, verb string, payload, out any) *view.E
 func bounded(r io.Reader) io.Reader { return io.LimitReader(r, 8<<20) }
 
 func unreachable(base string, err error) *view.Error {
-	return view.Errorf("core.operator.unreachable", "cannot reach %s: %v", base, err).
+	return view.Errorf("core.operator.unreachable", "cannot reach %s: %v", base, redirect.Cause(base, err)).
 		WithHint("check the url in " + RemotesPath() + ", and whatever tunnel or VPN the server sits behind")
 }
 

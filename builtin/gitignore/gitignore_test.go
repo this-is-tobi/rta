@@ -968,6 +968,13 @@ func TestOnlyARedirectWithinTheSameHostOverHTTPSIsFollowed(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "https://api.github.com to https://api.github.com:8443") {
 		t.Errorf("another port was refused as %v", err)
 	}
+	// Nothing was asked at the other address, so it is told as where the
+	// redirect led and not as what failed.
+	failed := requestFailed("the listing", first.URL.String(), &url.Error{Op: "Get", URL: "https://example.com/x?sig=SECRET",
+		Err: sameHostOnly(mk("https://example.com/x?sig=SECRET"), via)})
+	if want := "asking GitHub for the listing: refusing a redirect from https://api.github.com to https://example.com"; failed.Message != want {
+		t.Errorf("message = %q, want %q", failed.Message, want)
+	}
 }
 
 // The count is of redirects followed: three are, and the fourth is the one

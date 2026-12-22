@@ -27,6 +27,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/credname"
 	"github.com/this-is-tobi/rta/internal/headerlist"
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -244,7 +245,7 @@ func Plugin() plugin.Plugin {
 // "not standards compliant", and the reader was told to check the URL was
 // reachable, which it was.
 func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error {
-	verr := view.Errorf("http.request.failed", "%s %s: %v", method, url, err)
+	verr := view.Errorf("http.request.failed", "%s %s: %v", method, url, redirect.Cause(url, err))
 	// Before every reader below, each of which answers for the host the URL
 	// names: a certificate, a name and a refused port are the proxy's when the
 	// request stopped there, and the host is not the one to ask about them.

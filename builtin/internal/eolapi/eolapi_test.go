@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
 )
 
 func date(s string) *string { return &s }
@@ -73,6 +75,14 @@ func TestFetchProductClassifiesA500AsARequestStatusError(t *testing.T) {
 	if verr == nil || verr.Code != "eol.request.status" {
 		t.Fatalf("got %v, want eol.request.status", verr)
 	}
+}
+
+func TestAProductThatFailsWhereItWasSentNamesThatHostAlone(t *testing.T) {
+	_, verr := FetchProduct(t.Context(), &http.Client{Transport: redirecttest.Transport{}}, APIBase, "postgresql")
+	if verr == nil || verr.Code != "eol.request.failed" {
+		t.Fatalf("got %v, want eol.request.failed", verr)
+	}
+	redirecttest.Told(t, verr.Message)
 }
 
 // endoflife.date answers 429 with a Retry-After when a client asks for many

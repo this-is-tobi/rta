@@ -33,6 +33,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -109,10 +110,10 @@ func sameHostOnly(req *http.Request, via []*http.Request) error {
 	// via holds every request so far, the first included, so it is one longer
 	// than the number of redirects already followed.
 	if len(via) > maxRedirects {
-		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		return redirect.Refuse("stopped after %d redirects", maxRedirects)
 	}
 	if from := via[0].URL; req.URL.Scheme != "https" || req.URL.Host != from.Host {
-		return fmt.Errorf("refusing a redirect from %s://%s to %s://%s", from.Scheme, from.Host, req.URL.Scheme, req.URL.Host)
+		return redirect.Refuse("refusing a redirect from %s://%s to %s://%s", from.Scheme, from.Host, req.URL.Scheme, req.URL.Host)
 	}
 	return nil
 }
@@ -150,7 +151,7 @@ func (s *source) catalogue(ctx context.Context) (cat *catalogue, cached bool, ve
 			// caller asks next, with its own context.
 			waited = true
 		case <-ctx.Done():
-			return nil, false, requestFailed("the template listing", ctx.Err())
+			return nil, false, requestFailed("the template listing", "", ctx.Err())
 		}
 	}
 }
@@ -290,7 +291,7 @@ func (s *source) get(ctx context.Context, rawURL, accept string, limit int64, wh
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, requestFailed(what, err)
+		return nil, requestFailed(what, rawURL, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -314,10 +315,10 @@ func (s *source) get(ctx context.Context, rawURL, accept string, limit int64, wh
 	return body, nil
 }
 
-// requestFailed is a request that did not get an answer, which is retryable
-// whatever kept it from one.
-func requestFailed(what string, err error) *view.Error {
-	failed := view.Errorf("gitignore.request.failed", "asking GitHub for %s: %v", what, err).
+// requestFailed is a request for rawURL that did not get an answer, which is
+// retryable whatever kept it from one.
+func requestFailed(what, rawURL string, err error) *view.Error {
+	failed := view.Errorf("gitignore.request.failed", "asking GitHub for %s: %v", what, redirect.Cause(rawURL, err)).
 		WithHint("check network access: api.github.com and raw.githubusercontent.com must be reachable")
 	failed.Retryable = true
 	return failed
