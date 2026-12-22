@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	huh "charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -129,6 +130,38 @@ func newPickManyForm(kind pickKind, title string, values []string, options []pic
 	p.form = huh.NewForm(huh.NewGroup(field)).
 		WithTheme(formTheme()).WithShowHelp(false).WithShowErrors(false)
 	return p
+}
+
+// wholeList is a multi-select and what it was built from, kept to size it:
+// huh tells none of it back once the field exists.
+type wholeList struct {
+	field   *huh.MultiSelect[string]
+	title   string
+	options int
+}
+
+// fit sizes the list to show every option it has at width, under its title.
+//
+// huh does not: a multi-select given no height is sized as its options less
+// what its title takes (updateViewportSize, in charm.land/huh/v2's
+// field_multiselect.go), so a list under a title showed all but one of its
+// options, one fewer again for every line the title wrapped to, and nothing on
+// screen said the list went on. huh.Select sizes itself right and needs none of
+// this.
+//
+// The height huh takes is the whole field's, so the title is measured as huh
+// draws it: in the field's style, wrapped at its width less its frame, on the
+// characters huh breaks a line at (its wrap.go). No size depends on the
+// background. A pane with less room cuts the field to what it has
+// (huh.Group.WithHeight), and the list scrolls under the cursor as huh's does.
+//
+// Measured at every fit and not once when the picker is built: the group only
+// ever lowers a field's height, so a list cut on a short pane stayed cut when
+// the pane grew back.
+func (l wholeList) fit(width int, th huh.Theme) {
+	st := th.Theme(false).Focused
+	title := st.Title.Render(lipgloss.Wrap(l.title, width-st.Base.GetHorizontalFrameSize(), ",.-; "))
+	l.field.Height(l.options + lipgloss.Height(title))
 }
 
 // openPick puts p on screen.

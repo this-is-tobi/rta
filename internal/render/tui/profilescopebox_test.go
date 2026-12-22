@@ -67,6 +67,9 @@ func TestTheConnectionEditorSaysWhichCapabilitiesAValueDoesNotReach(t *testing.T
 		t.Errorf("a key every capability takes was noted: %q", got)
 	}
 	nm.form.form = startedForm(nm.form)
+	if !nm.form.focusField(profileSetPrefix + "namespace") {
+		t.Fatal("the cursor does not reach the namespace box")
+	}
 	if view := ansi.Strip(nm.formView()); !strings.Contains(view, "does not reach cluster.event.list") {
 		t.Errorf("the note is not on screen:\n%s", view)
 	}

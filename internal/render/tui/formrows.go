@@ -1,0 +1,694 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
+	huh "charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/textclean"
+)
+
+// How a form is drawn: a box to a row, its name in a column the whole form
+// shares and its answer to the right of it, and under the box the cursor is in,
+// and under no other, what it is for.
+//
+// huh draws a box as a card of a title, its help and an input, with a blank row
+// between two cards, which is four rows for a box of one line. A form of ten
+// boxes showed four of them on a terminal of twenty-four rows, each repeating
+// what the one above it said about the keys, and nobody could see what the form
+// asks without walking it. The questions are the shape of a form and the help is
+// about one of them at a time.
+//
+// huh keeps what it is good at: which box has the cursor, what a key does to it,
+// what it refuses. This is a huh.Layout, the hook it has for drawing the groups
+// some other way, so a form is still asked for its picture by its View, and a
+// widget still draws the box that is being typed in, cursor, ghost and all. The
+// widgets are built with no title and no help, which are drawn here.
+
+// formBox is one box of a form: the widget huh drives, and what is drawn around it.
+type formBox struct {
+	widget huh.Field
+	// name is the words on the left of the row.
+	name string
+	// head is the section the box opens, "" for none (withSection).
+	head     string
+	required bool
+	// masked is a box whose text is not shown.
+	masked bool
+	// choices is what a list offers, nil for a box that is not one.
+	choices []huh.Option[string]
+	// help is what the box is for, said while the cursor is in it.
+	help func() string
+	// hint is what an empty box says in place of an answer, "" for nothing.
+	hint func() string
+	// from is what fills the box when nobody does, in words, "" where nothing does.
+	from func() string
+	// hidden is whether the box is not being asked about, nil for one that always is.
+	hidden func() bool
+}
+
+// undrawn is a widget as huh holds it: it answers everything, and draws nothing.
+//
+// huh draws every box of the page after every message, for a view of its own that a
+// form with a layout never shows, and the box the cursor is in twice. A list is drawn
+// row by row for it and a text line by line, out of sight or not, so a key pressed in
+// a long one was paid for several times over. The layout asks the widget itself (bare)
+// for the one picture there is.
+type undrawn struct{ huh.Field }
+
+// View is the picture nobody looks at.
+func (undrawn) View() string { return "" }
+
+// Update is the widget's own. It hands back the wrapper, which huh keeps in its place.
+func (u undrawn) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
+	_, cmd := u.Field.Update(msg)
+	return u, cmd
+}
+
+// bare is the widget of a field, out of what huh was given of it (undrawn).
+func bare(f huh.Field) huh.Field {
+	if u, ok := f.(undrawn); ok {
+		return u.Field
+	}
+	return f
+}
+
+// newFormLayout is the layout of boxes, the words of each that a value can be in put on
+// one line. **A box is one row, whatever its words hold**: a default with a newline in it,
+// an example. The rows under one that took two would each be a row further down than the
+// form counts, the last of them off the screen, and a click would land beside the box it
+// was on. A name is one word (plugin.Field), and the help a paragraph, wrapped as one.
+func newFormLayout(boxes []formBox) *formLayout {
+	line := func(words func() string) func() string {
+		return func() string { return oneLine(words()) }
+	}
+	for i, b := range boxes {
+		boxes[i].hint = line(b.hint)
+	}
+	return &formLayout{boxes: boxes}
+}
+
+// asked is whether the box is on the form right now.
+func (b formBox) asked() bool { return b.hidden == nil || !b.hidden() }
+
+// formLayout lays a form out (huh.Layout) and keeps where its window is.
+type formLayout struct {
+	boxes []formBox
+	// rows is how many rows there are to draw in, 0 for as many as it takes.
+	rows int
+	// width is what the form was given across.
+	width int
+	// sized is false from the moment huh hands every widget one width (GroupWidth)
+	// until the ones that stand further in than a line of text are given theirs.
+	sized bool
+	// top is the first row drawn of a form taller than rows.
+	top int
+	// above and below are how many boxes are out of the window either way.
+	above, below int
+	// drawn is how many rows the multi-line box the cursor is in was last drawn at.
+	drawn int
+}
+
+const (
+	// railWidth is the mark in front of the box the cursor is in, and the space
+	// that keeps every other box in line with it.
+	railWidth = 2
+	// labelGap is what stands between a name and its answer.
+	labelGap = 2
+	// leadWidth is the glyph an answer begins with: a prompt for text, an arrow
+	// for a choice.
+	leadWidth = 2
+	// narrowestInput is the narrowest an answer may be beside its name. With less
+	// the name goes above, and the answer has the whole row.
+	narrowestInput = 24
+	// textRows is how tall a multi-line box opens: enough to say that it takes
+	// more than a line, and no more, since an empty one is as empty at six.
+	textRows = 2
+	// tallestText is as many rows as the text area draws, whatever it is given.
+	tallestText = 99
+	// unsized is what a form nobody gave a width is laid out at.
+	unsized = 80
+)
+
+const (
+	textLead   = "> "
+	choiceLead = "▾ "
+	// requiredMark stands beside the name of a box that has to be answered. What
+	// it means is on the border under the form (legend).
+	requiredMark = " *"
+)
+
+// boxColumns is where a row's two halves go.
+type boxColumns struct {
+	label, input int
+	// stacked says the name stands above its answer and not beside it.
+	stacked bool
+	// names is each box's name as it fits the column, by box.
+	names []string
+}
+
+// columns is the form's one pair of columns. Measured over every box, one a
+// condition hides included, so that answering the question a hidden box waits for
+// moves no other box sideways.
+func (l *formLayout) columns() boxColumns {
+	inner := max(l.width-railWidth, 1)
+	names := make([]string, len(l.boxes))
+	longest := 0
+	for i, b := range l.boxes {
+		names[i] = textclean.Terminal(b.name)
+		longest = max(longest, lipgloss.Width(names[i])+markWidth(b))
+	}
+	c := boxColumns{label: min(longest, l.width/3), names: names}
+	c.input = inner - c.label - labelGap
+	if c.input >= narrowestInput {
+		if cut, distinct := cutNames(l.boxes, names, c.label); distinct {
+			c.names = cut
+			return c
+		}
+	}
+	return boxColumns{label: 0, input: max(inner-labelGap, leadWidth+1), stacked: true, names: names}
+}
+
+func markWidth(b formBox) int {
+	if b.required {
+		return lipgloss.Width(requiredMark)
+	}
+	return 0
+}
+
+// cutNames is every name in the cells the column has, and whether no two of them
+// read the same, which is what a cut must not make of two different boxes.
+//
+// Cut in the middle, because the names of one form begin alike (`target-host`,
+// `target-port`), and because where the cut falls is moved until two that would
+// still meet do not.
+func cutNames(boxes []formBox, names []string, room int) ([]string, bool) {
+	cut := func(head int) []string {
+		out := make([]string, len(names))
+		for i, name := range names {
+			out[i] = cutMiddle(name, room-markWidth(boxes[i]), head)
+		}
+		return out
+	}
+	distinct := func(cut []string) bool {
+		whole := map[string]string{}
+		for i, short := range cut {
+			if was, seen := whole[short]; seen && was != names[i] {
+				return false
+			}
+			whole[short] = names[i]
+		}
+		return true
+	}
+	half := room / 2
+	for _, step := range []int{0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5} {
+		if head := half + step; head > 0 && head < room-1 {
+			if out := cut(head); distinct(out) {
+				return out, true
+			}
+		}
+	}
+	return names, false
+}
+
+// cutMiddle is s in room cells, with what does not fit taken out of its middle
+// after its first head cells.
+func cutMiddle(s string, room, head int) string {
+	width := ansi.StringWidth(s)
+	if width <= room {
+		return s
+	}
+	if room < 3 {
+		return ansi.Truncate(s, max(room, 0), "")
+	}
+	head = min(max(head, 1), room-2)
+	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, width-(room-head-1), "")
+}
+
+// GroupWidth is asked by huh before it sizes a group's widgets: every box of the
+// form is as wide as the answer column.
+func (l *formLayout) GroupWidth(_ *huh.Form, _ *huh.Group, w int) int {
+	l.width, l.sized = w, false
+	return l.columns().input
+}
+
+// drawnBox is one box as rows, and what they are rows of.
+type drawnBox struct {
+	box   int
+	lines []string
+}
+
+// View draws the form: the rows of every box asked about, and of those the window
+// around the box the cursor is in.
+func (l *formLayout) View(f *huh.Form) string {
+	if l.width <= 0 {
+		f.WithWidth(unsized)
+	}
+	cols := l.columns()
+	l.size(cols)
+	focused := l.focused(f)
+
+	var drawn []drawnBox
+	for i, b := range l.boxes {
+		if b.asked() {
+			drawn = append(drawn, drawnBox{box: i})
+		}
+	}
+	fixed := 0
+	for i := range drawn {
+		if b := drawn[i].box; b != focused {
+			drawn[i].lines = l.head(b)
+			fixed += len(drawn[i].lines) + l.shortest(b, cols)
+		}
+	}
+	for i := range drawn {
+		if b := drawn[i].box; b == focused {
+			drawn[i].lines = l.head(b)
+			own := l.open(f, b, cols, l.leaves(fixed+len(drawn[i].lines)), len(drawn[i].lines))
+			fixed += len(drawn[i].lines) + len(own)
+			drawn[i].lines = append(drawn[i].lines, own...)
+		}
+	}
+	for i := range drawn {
+		if b := drawn[i].box; b != focused {
+			own := l.closed(b, cols, l.leaves(fixed))
+			fixed += len(own) - l.shortest(b, cols)
+			drawn[i].lines = append(drawn[i].lines, own...)
+		}
+	}
+	return l.window(drawn, focused)
+}
+
+// focused is the box the cursor is in, -1 for none.
+func (l *formLayout) focused(f *huh.Form) int {
+	at := bare(f.GetFocusedField())
+	return slices.IndexFunc(l.boxes, func(b formBox) bool { return b.widget == at })
+}
+
+// leaves is how many rows the boxes that take used rows leave of the window: as
+// many as anybody wants where there is no window.
+func (l *formLayout) leaves(used int) int {
+	if l.rows <= 0 {
+		return 1 << 16
+	}
+	return max(l.rows-used, 0)
+}
+
+// size gives the widgets that stand further in than a line of text the width they
+// have there. huh gives every widget of a group one width, which is a line's.
+//
+// Drawn once at it, for nobody: a list and a text know how far they can be scrolled by
+// what they last drew, and one that has drawn nothing yet does not go to its cursor.
+//
+// A list is as tall as its options until somebody is in it (open). One with no height of
+// its own draws every option after every key, in whichever box, to learn that much.
+func (l *formLayout) size(cols boxColumns) {
+	if l.sized {
+		return
+	}
+	l.sized = true
+	for _, b := range l.boxes {
+		if _, line := b.widget.(*huh.Input); line {
+			continue
+		}
+		b.widget.WithWidth(cols.input - leadWidth)
+		if list, ok := b.widget.(*huh.Select[string]); ok {
+			list.Height(l.listRows(b, cols))
+		}
+		b.widget.View()
+	}
+}
+
+// head is the rule of the section box i opens.
+func (l *formLayout) head(i int) []string {
+	if l.boxes[i].head == "" {
+		return nil
+	}
+	return []string{strings.Repeat(" ", railWidth) + theme.PanelTitle.Render(sectionRule(l.boxes[i].head))}
+}
+
+// shortest is the fewest rows box i takes without the cursor in it.
+func (l *formLayout) shortest(i int, cols boxColumns) int {
+	rows := 1
+	if _, text := l.boxes[i].widget.(*huh.Text); text {
+		rows = textRows
+	}
+	if cols.stacked {
+		rows++
+	}
+	return rows
+}
+
+// open is the box the cursor is in: its answer as the widget draws it, then what
+// it is for. spare is how many rows the other boxes leave it, and above how many
+// rows of its own already stand over it.
+//
+// A list or a long text takes what the others leave, and up to half the window
+// where they leave less: a list of two rows is no list to choose from, and the
+// boxes it covers come back with the cursor's next move.
+func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int) []string {
+	b := l.boxes[i]
+	under := l.said(b, cols, i)
+	most := func(want, own int) int {
+		if l.rows <= 0 {
+			return want
+		}
+		room := max(spare-own-len(under), l.rows/2)
+		room = min(room, l.rows-above-own-min(len(under), 1))
+		return min(want, max(room, 1))
+	}
+	over := 0
+	if cols.stacked {
+		over = 1
+	}
+	var answer []string
+	switch w := b.widget.(type) {
+	case *huh.Input:
+		w.Placeholder(b.hint())
+		answer = strings.Split(w.View(), "\n")
+	case *huh.Text:
+		w.Placeholder(b.hint())
+		holds := max(l.textRows(i, cols), textRows)
+		if rows := min(holds, most(tallestText, over)); rows != l.drawn {
+			// Through the height of the whole text, which is what takes the text
+			// back to its first row: given more rows where it stood, it kept the
+			// rows above it out of sight and drew blank ones under it.
+			w.Lines(holds)
+			l.drawn = rows
+		}
+		w.Lines(l.drawn)
+		answer = led(held(textLead), strings.Split(w.View(), "\n"))
+	case *huh.Select[string]:
+		w.Title(l.choice(b, cols))
+		w.Height(most(l.listRows(b, cols), over+1) + 1)
+		answer = led(held(choiceLead), strings.Split(w.View(), "\n"))
+	case *huh.MultiSelect[string]:
+		// The filter is drawn after the title, so a list being narrowed has none.
+		title := l.choice(b, cols)
+		if filterHoldsEsc(f) {
+			title = " "
+		}
+		w.Title(title)
+		w.Height(most(l.listRows(b, cols), over+1) + 1)
+		answer = led(held(choiceLead), strings.Split(w.View(), "\n"))
+	case *huh.Confirm:
+		answer = led(held(choiceLead), append([]string{b.answer()}, strings.Split(w.View(), "\n")...))
+	default:
+		answer = strings.Split(w.View(), "\n")
+	}
+	if room := l.rows - above - over - len(answer); l.rows > 0 && len(under) > max(room, 0) {
+		under = under[:max(room, 0)]
+	}
+	return l.beside(b, cols, i, append(answer, under...), true)
+}
+
+// closed is a box the cursor is not in: its answer, cut to its row.
+func (l *formLayout) closed(i int, cols boxColumns, spare int) []string {
+	b := l.boxes[i]
+	lead := textLead
+	if _, input := b.widget.(*huh.Input); !input {
+		lead = choiceLead
+	}
+	if _, text := b.widget.(*huh.Text); text {
+		lead = textLead
+		return l.beside(b, cols, i, led(theme.Subtle.Render(lead), l.excerpt(i, cols, textRows+spare)), false)
+	}
+	return l.beside(b, cols, i, []string{theme.Subtle.Render(lead) + l.reads(b, cols.input-leadWidth)}, false)
+}
+
+// reads is a box's answer on one line of width cells, or what stands in for one.
+func (l *formLayout) reads(b formBox, width int) string {
+	if answer := b.answer(); answer != "" {
+		return cutMiddle(answer, width, width/2)
+	}
+	return theme.Subtle.Render(ansi.Truncate(b.hint(), width, "…"))
+}
+
+// excerpt is a multi-line answer in at most rows rows, and never in fewer than an
+// empty one has. What does not fit is counted on the last of them.
+func (l *formLayout) excerpt(i int, cols boxColumns, rows int) []string {
+	b, width := l.boxes[i], cols.input-leadWidth
+	text := b.answer()
+	if text == "" {
+		return append([]string{l.reads(b, width)}, slices.Repeat([]string{""}, textRows-1)...)
+	}
+	lines := strings.Split(ansi.Wrap(text, width, ""), "\n")
+	if rows = max(rows, textRows); len(lines) > rows {
+		left := len(lines) - rows + 1
+		lines = append(lines[:rows-1:rows-1], theme.Subtle.Render(fmt.Sprintf("… %d more lines", left)))
+	}
+	for len(lines) < textRows {
+		lines = append(lines, "")
+	}
+	return lines
+}
+
+// answer is what the box holds, as text.
+func (b formBox) answer() string {
+	switch v := b.widget.GetValue().(type) {
+	case bool:
+		if v {
+			return "yes"
+		}
+		return "no"
+	case []string:
+		names := make([]string, len(v))
+		for i, picked := range v {
+			names[i] = b.chosen(picked)
+		}
+		return strings.Join(names, ", ")
+	case string:
+		switch {
+		case b.choices != nil:
+			return b.chosen(v)
+		case b.masked:
+			// What the widget draws for it, one mark a character: a box that
+			// was left reads as it did with the cursor in it.
+			return strings.Repeat("*", len([]rune(v)))
+		}
+		if _, text := b.widget.(*huh.Text); text {
+			// A tab is the four spaces the text area makes of it: a terminal goes on to
+			// a stop of its own, and the row would be longer than it was measured.
+			return strings.TrimRight(strings.ReplaceAll(textclean.Terminal(v), "\t", "    "), "\n")
+		}
+		return strings.TrimSpace(oneLine(textclean.Terminal(v)))
+	}
+	return ""
+}
+
+// chosen is the words a list shows for one of its values.
+func (b formBox) chosen(value string) string {
+	for _, o := range b.choices {
+		if o.Value == value {
+			return o.Key
+		}
+	}
+	return optionWords(value)
+}
+
+// choice is a list's answer on the row above it.
+func (l *formLayout) choice(b formBox, cols boxColumns) string {
+	width := cols.input - leadWidth
+	answer := b.answer()
+	if answer == "" {
+		answer = b.hint()
+	}
+	if answer = cutMiddle(answer, width, width/2); answer == "" {
+		// huh draws no title for an empty one, and the filter with it.
+		return " "
+	}
+	return answer
+}
+
+// said is what stands under the box the cursor is in: what it is for, once, over
+// as many rows as the column needs. The whole name leads it where the column cut
+// it, and what fills the box ends it where the row does not say all of that.
+func (l *formLayout) said(b formBox, cols boxColumns, i int) []string {
+	help := strings.TrimSpace(b.help())
+	if whole := textclean.Terminal(b.name); cols.names[i] != whole {
+		help = clauses(whole, help)
+	}
+	if from := b.from(); from != "" && !strings.Contains(ansi.Strip(l.reads(b, cols.input-leadWidth)), from) {
+		help = clauses(help, from)
+	}
+	if help == "" {
+		return nil
+	}
+	lines := inWords(help, cols.input-leadWidth)
+	for i, line := range lines {
+		lines[i] = strings.Repeat(" ", leadWidth) + theme.Subtle.Render(line)
+	}
+	return lines
+}
+
+// inWords is s in lines of width cells, broken between words: `--max-uses` is what
+// somebody types next, and cut after a dash it reads as two. A word wider than a line
+// has no other place to break.
+func inWords(s string, width int) []string {
+	wrapped := wrapWords(s, width)
+	lines := make([]string, 0, len(wrapped))
+	for _, line := range wrapped {
+		lines = append(lines, strings.Split(ansi.Hardwrap(line, max(width, 1), false), "\n")...)
+	}
+	return lines
+}
+
+// clauses is what a help line says of two things, either of them possibly nothing.
+func clauses(first, second string) string {
+	if first == "" || second == "" {
+		return first + second
+	}
+	return first + " — " + second
+}
+
+// held is a mark of the box the cursor is in, in the colour a form gives what is
+// chosen (theme.Form).
+func held(mark string) string {
+	return lipgloss.NewStyle().Foreground(theme.Primary).Render(mark)
+}
+
+// led puts lead in front of the first line and keeps the rest in line with it.
+func led(lead string, lines []string) []string {
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		if i == 0 {
+			out[i] = lead + line
+			continue
+		}
+		out[i] = strings.Repeat(" ", lipgloss.Width(lead)) + line
+	}
+	return out
+}
+
+// beside is a box's lines with its name on the first of them, or above them all on
+// a form too narrow for both, behind the rail where the cursor is.
+func (l *formLayout) beside(b formBox, cols boxColumns, i int, lines []string, focused bool) []string {
+	rail, name := strings.Repeat(" ", railWidth), lipgloss.NewStyle().Foreground(theme.Label)
+	if focused {
+		rail, name = held("┃ "), theme.PanelTitle
+	}
+	label := name.Render(cols.names[i])
+	if b.required {
+		label += theme.WarnText.Render(requiredMark)
+	}
+	out := make([]string, 0, len(lines)+1)
+	if cols.stacked {
+		out = append(out, rail+ansi.Truncate(label, max(l.width-railWidth, 1), "…"))
+		for _, line := range lines {
+			out = append(out, rail+strings.Repeat(" ", labelGap)+line)
+		}
+		return out
+	}
+	for n, line := range lines {
+		column := strings.Repeat(" ", cols.label)
+		if n == 0 {
+			column = label + strings.Repeat(" ", max(cols.label-lipgloss.Width(label), 0))
+		}
+		out = append(out, rail+column+strings.Repeat(" ", labelGap)+line)
+	}
+	return out
+}
+
+// listRows is how many rows a list's choices take, one that wraps counted for all
+// of its lines.
+func (l *formLayout) listRows(b formBox, cols boxColumns) int {
+	if _, wraps := b.widget.(*huh.Select[string]); !wraps {
+		return max(len(b.choices), 1)
+	}
+	rows := 0
+	for _, o := range b.choices {
+		rows += lipgloss.Height(lipgloss.Wrap(o.Key, max(cols.input-2*leadWidth, 1), ",.-; "))
+	}
+	return max(rows, 1)
+}
+
+// textRows is how many rows the text of a multi-line box takes, as the widget that
+// is typed in wraps it: a text area of the same width is asked, since a second
+// expression of its wrapping would leave a row too many or one too few.
+//
+// Of as many lines as it can draw rows, and no more: a line takes a row at least, so
+// the ones after those are out of sight whatever they hold.
+func (l *formLayout) textRows(i int, cols boxColumns) int {
+	text, _ := l.boxes[i].widget.GetValue().(string)
+	if lines := strings.SplitN(text, "\n", tallestText+1); len(lines) > tallestText {
+		text = strings.Join(lines[:tallestText], "\n")
+	}
+	area := textarea.New()
+	area.Prompt, area.ShowLineNumbers, area.DynamicHeight = "", false, true
+	area.SetWidth(cols.input - leadWidth)
+	area.SetValue(text)
+	return area.Height()
+}
+
+// window is the rows of the form there is room for, moved as little as it takes to
+// show the box the cursor is in, and a row of the ones around it where there is
+// one, so a form that goes on is seen to. One shorter than the window is drawn to
+// its foot, as the panel around it is.
+func (l *formLayout) window(drawn []drawnBox, focused int) string {
+	var (
+		lines      []string
+		first, end int
+	)
+	for _, d := range drawn {
+		if d.box == focused {
+			first, end = len(lines), len(lines)+len(d.lines)
+		}
+		lines = append(lines, d.lines...)
+	}
+	if l.rows <= 0 || len(lines) <= l.rows {
+		l.top, l.above, l.below = 0, 0, 0
+		for len(lines) < l.rows {
+			lines = append(lines, "")
+		}
+		return strings.Join(lines, "\n")
+	}
+	from, to := max(first-1, 0), min(end+1, len(lines))
+	if to-from > l.rows {
+		from, to = first, min(end, first+l.rows)
+	}
+	l.top = min(max(l.top, to-l.rows), from)
+	l.top = min(max(l.top, 0), len(lines)-l.rows)
+
+	l.above, l.below = 0, 0
+	at := 0
+	for _, d := range drawn {
+		switch {
+		case at+len(d.lines) <= l.top:
+			l.above++
+		case at >= l.top+l.rows:
+			l.below++
+		}
+		at += len(d.lines)
+	}
+	return strings.Join(lines[l.top:l.top+l.rows], "\n")
+}
+
+// legend is what the border under the form says in as many cells as it has: how many
+// boxes are out of the window, and what the mark beside a name means where a box has
+// one, which goes first where they do not both fit.
+func (l *formLayout) legend(room int) string {
+	var more []string
+	if l.above > 0 {
+		more = append(more, fmt.Sprintf("↑ %d more", l.above))
+	}
+	if l.below > 0 {
+		more = append(more, fmt.Sprintf("↓ %d more", l.below))
+	}
+	says := [][]string{more}
+	if slices.ContainsFunc(l.boxes, func(b formBox) bool { return b.required && b.asked() }) {
+		says = [][]string{append(slices.Clone(more), strings.TrimSpace(requiredMark)+" required"), more}
+	}
+	for _, parts := range says {
+		if s := strings.Join(parts, " · "); lipgloss.Width(s) <= room {
+			return s
+		}
+	}
+	return ""
+}

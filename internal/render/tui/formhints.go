@@ -37,7 +37,7 @@ func fieldHints(f *huh.Form, fields int, offers func(*huh.Input) offering) []hin
 		return nil
 	}
 	pick := hintItem{display: "↑↓", label: "pick", rank: rankAction, keys: []string{"up", "down", "k", "j"}, group: groupNavigate}
-	switch field := f.GetFocusedField().(type) {
+	switch field := bare(f.GetFocusedField()).(type) {
 	case *huh.Input:
 		if offers == nil {
 			return nil
@@ -123,7 +123,7 @@ func filterHoldsEsc(f *huh.Form) bool {
 	if f == nil || f.State != huh.StateNormal {
 		return false
 	}
-	field := f.GetFocusedField()
+	field := bare(f.GetFocusedField())
 	switch field.(type) {
 	case *huh.Select[string], *huh.MultiSelect[string]:
 	default:
@@ -151,7 +151,7 @@ func offTheList(f *huh.Form, msg tea.Msg) bool {
 		return false
 	}
 	var moves []key.Binding
-	switch keys := huh.NewDefaultKeyMap(); list := f.GetFocusedField().(type) {
+	switch keys := huh.NewDefaultKeyMap(); list := bare(f.GetFocusedField()).(type) {
 	case *huh.Select[string]:
 		if _, on := list.Hovered(); !on {
 			moves = []key.Binding{keys.Select.Up, keys.Select.Down, keys.Select.HalfPageUp, keys.Select.HalfPageDown}

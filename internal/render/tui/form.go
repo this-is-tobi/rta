@@ -35,6 +35,8 @@ const suggestTimeout = 500 * time.Millisecond
 // stage-one answers).
 type capForm struct {
 	form *huh.Form
+	// layout draws the form, and knows how many rows it is given (fitForms).
+	layout *formLayout
 	// widgets is each field's widget, in the order of fields, kept so the
 	// position of the cursor can be told in fields (position): huh knows which
 	// widget has the focus and nothing of which field it was built from.
@@ -50,11 +52,9 @@ type capForm struct {
 	bindings map[string]*string
 	bools    map[string]*bool
 	slices   map[string]*[]string // multi-select bindings
-	// lists is every multi-select on the form, with what its height is
-	// measured from: huh does not size one to show its options (wholeList).
-	lists []wholeList
-	// rows is the height the form was last given (fitForms).
-	rows int
+	// choices is what each picker offers, by field name: huh hands back neither
+	// the words it lists nor how many there are.
+	choices map[string][]huh.Option[string]
 	// inputs is each free-text widget by field name, kept so a handler can
 	// reach one after the form is built — the cluster completion sets a
 	// fetched suggestion list on exactly one of them (complete.go), which no
@@ -130,6 +130,9 @@ type capForm struct {
 	// syncs is the same string bindings behind their locks, for the one thing
 	// that reads them off the event loop: computing a suggestion. See bind.
 	syncs map[string]*syncString
+	// stood is the answer of each list of one answer as it was before the filter that
+	// is open on it, by field name (choose).
+	stood map[string]string
 	// configTarget is non-empty when completing this form writes a
 	// plugins.<section> block instead of running a capability — the plugin
 	// config editor (internal/render/tui/pluginconfig.go). It reuses capForm
@@ -200,6 +203,9 @@ type capForm struct {
 	// heads is the section title rendered above a named field, keyed by that
 	// field's name. See withSection.
 	heads map[string]string
+	// origins says what fills a box the form had to leave empty, by field name
+	// (environmentNotes).
+	origins map[string]string
 	// checks is a rule a field is held to beyond what its declaration says, by
 	// field name: the form of a profile's name, which only the profile editor
 	// knows. See withCheck.
@@ -288,6 +294,11 @@ func withEnvironment(profile string, fence plugin.Fence) formOption {
 	return formOption{early: true, apply: func(cf *capForm) { cf.profile, cf.fence = profile, fence }}
 }
 
+// withOrigins says what fills the boxes the form had to leave empty, by field name.
+func withOrigins(origins map[string]string) formOption {
+	return formOption{early: true, apply: func(cf *capForm) { cf.origins = origins }}
+}
+
 // withCheck holds a field to a rule its declaration cannot say, as it is
 // typed: the message lands in the footer beside the key just pressed, and the
 // form stays where it is. check is called with the value trimmed and never
@@ -344,15 +355,15 @@ func hideUnless(name string, want func(*capForm) bool) formOption {
 // column into three short answers.
 //
 // **The heading is the first row of that field's box**, not a widget of its own
-// (label draws it). It was a huh Note between the boxes, and a Note is wrong for
+// (formLayout draws it). It was a huh Note between the boxes, and a Note is wrong for
 // two reasons that only show once a form scrolls.
 //
-// huh scrolls a group so that the focused box is the top of what is drawn, and a
-// Note above it is not part of the box: with the cursor on the first box of a
-// section, which is where a person enters it, the heading was the row just
-// scrolled off, and the heading of the section the cursor is in was never on
-// screen at all — only the headings of the sections still to come. A heading
-// that is a row of the box under it is scrolled with it.
+// A form is scrolled to the box the cursor is in, and a Note above it is not part
+// of the box: with the cursor on the first box of a section, which is where a
+// person enters it, the heading was the row just scrolled off, and the heading of
+// the section the cursor is in was never on screen at all — only the headings of
+// the sections still to come. A heading that is a row of the box under it is
+// scrolled with it.
 //
 // And a Note costs what any box in the column costs: the gap huh puts between all
 // of them, and the margin its title style carries, so a heading was three rows of
@@ -374,15 +385,6 @@ func withSection(field, title string) formOption {
 		}
 		cf.heads[field] = title
 	}}
-}
-
-// label is the title of a field's box: its name, and above it the rule of the
-// section it opens, when it opens one (withSection).
-func (cf *capForm) label(f plugin.Field) string {
-	if head, ok := cf.heads[f.Name]; ok {
-		return sectionRule(head) + "\n" + fieldLabel(f)
-	}
-	return fieldLabel(f)
 }
 
 // sectionRule is what a heading looks like: a named rule.
@@ -515,31 +517,75 @@ func (cf *capForm) displayed(f plugin.Field, current any) bool {
 }
 
 // sameSet reports whether two list values hold the same elements, in any
-// order.
+// order and however often: a list to pick from holds each once, and none
+// that is empty (multiSelect).
 func sameSet(a, b any) bool {
-	as, bs := listOf(a), listOf(b)
-	slices.Sort(as)
-	slices.Sort(bs)
-	return slices.Equal(as, bs)
+	set := func(v any) []string {
+		held := slices.DeleteFunc(listOf(v), func(e string) bool { return e == "" })
+		slices.Sort(held)
+		return slices.Compact(held)
+	}
+	return slices.Equal(set(a), set(b))
 }
 
 func listOf(v any) []string {
+	if t, one := v.(string); one && t != "" {
+		return []string{t}
+	}
+	list, _ := elements(v)
+	return list
+}
+
+// elements is a list as the texts of what it holds, and whether v is one. A list read
+// from a file is a []any, whatever is in it.
+func elements(v any) ([]string, bool) {
 	switch t := v.(type) {
 	case []string:
-		return slices.Clone(t)
+		return slices.Clone(t), true
 	case []any:
 		out := make([]string, len(t))
 		for i, e := range t {
-			out[i] = fmt.Sprint(e)
+			out[i] = nested(e)
 		}
-		return out
-	case string:
-		if t == "" {
-			return nil
-		}
-		return []string{t}
+		return out, true
 	}
-	return nil
+	return nil, false
+}
+
+// written is one value as a person writes it, in a box or in a file, where Go's own way
+// of printing it is neither: a list inside another is `[a, b]` and not `[a b]`, a map is
+// `{a: 1}` and not `map[a:1]`, and a million is 1000000 and not 1e+06, which a box for a
+// whole number refuses.
+func written(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case float64:
+		if whole := strconv.FormatFloat(t, 'f', -1, 64); len(whole) <= len("-9007199254740991") {
+			return whole
+		}
+	case map[string]any:
+		pairs := make([]string, 0, len(t))
+		for _, k := range slices.Sorted(maps.Keys(t)) {
+			pairs = append(pairs, k+": "+nested(t[k]))
+		}
+		return "{" + strings.Join(pairs, ", ") + "}"
+	}
+	if list, ok := elements(v); ok {
+		return "[" + strings.Join(list, ", ") + "]"
+	}
+	return fmt.Sprint(v)
+}
+
+// nested is written for a value inside another, where nothing has to be said: it is a
+// place in a list, or a key with a value.
+func nested(v any) string {
+	if v == nil {
+		return "null"
+	}
+	return written(v)
 }
 
 // seedString renders a value the way a widget holds it, so "unchanged" is
@@ -552,39 +598,44 @@ func listOf(v any) []string {
 // was given; the other side is the box's own text, already the display
 // spelling, and cleaning that a second time would not give it back.
 func seedString(v any) string {
-	switch t := v.(type) {
-	case string:
+	if t, one := v.(string); one {
 		return strings.TrimSpace(t)
-	case []string:
-		// As the box writes it, so two lists are one answer only when they
-		// hold the same elements: joined at ", " alone, a seed of "a, b"
-		// and a box holding a and b compared the same.
-		text, _ := boxlist.Join(t, ", ")
-		return text
-	case nil:
-		return ""
-	default:
-		return fmt.Sprint(v)
 	}
+	return asTyped(v)
+}
+
+// asTyped is a value as the text of the box that holds it.
+//
+// A list by the grammar the box is read by (boxlist), so two lists are one answer only
+// when they hold the same elements: joined at ", " alone, a seed of "a, b" and a box
+// holding a and b compared the same, and an element holding a comma went back as two.
+func asTyped(v any) string {
+	if list, ok := elements(v); ok {
+		text, _ := boxlist.Join(list, ", ")
+		return text
+	}
+	return written(v)
 }
 
 // shown is a seed as its widget displays it. A Prefill value is a record's
 // current contents, which is somebody else's text on its way to the screen,
 // so it is cleaned — once, here, rather than at each of the places a default
 // is turned into a string for a widget. A list is cleaned value by value,
-// the way it is joined into its box.
+// the way it is joined into its box, and the list a file holds is one like any
+// other. What is left is either no text at all or, for a value of a type no box
+// has, the text it is written as.
 func shown(v any) any {
-	switch t := v.(type) {
-	case string:
-		return textclean.Terminal(t)
-	case []string:
-		out := make([]string, len(t))
-		for i, s := range t {
-			out[i] = textclean.Terminal(s)
-		}
-		return out
+	switch v.(type) {
+	case nil, bool, int, int64, uint64, float64:
+		return v
 	}
-	return v
+	if list, ok := elements(v); ok {
+		for i, s := range list {
+			list[i] = textclean.Terminal(s)
+		}
+		return list
+	}
+	return textclean.Terminal(written(v))
 }
 
 // asSeeded is v, or the seed it was prefilled with when the box still shows
@@ -602,18 +653,24 @@ func (cf *capForm) asSeeded(f plugin.Field, v any) any {
 	if !ok {
 		return v
 	}
-	switch t := seed.(type) {
-	case string:
+	if t, one := seed.(string); one {
 		if disp := textclean.Terminal(t); disp != t && seedString(disp) == seedString(v) {
 			return strings.TrimSpace(t)
 		}
-	case []string:
+		return v
+	}
+	if list, ok := elements(seed); ok {
 		// Each element as it is, space at its ends and all: the box holds
 		// such an element quoted (boxlist), so the record's value is what
 		// an untouched box reads back, where a string box trims.
-		disp, _ := shown(t).([]string)
-		if !slices.Equal(disp, t) && seedString(disp) == seedString(v) {
-			return slices.Clone(t)
+		disp := listOf(shown(seed))
+		same := seedString(disp) == seedString(v)
+		if len(f.Options) > 0 {
+			// Handed back in the order it is offered (multiSelect).
+			same = sameSet(disp, v)
+		}
+		if same && !slices.Equal(disp, list) {
+			return list
 		}
 	}
 	return v
@@ -808,7 +865,9 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 		fetchedFor: map[string]string{},
 		browsed:    map[string]browsed{},
 		syncs:      map[string]*syncString{},
+		stood:      map[string]string{},
 		engaged:    map[string]bool{},
+		choices:    map[string][]huh.Option[string]{},
 		used:       recent.Load(),
 	}
 	for _, opt := range opts {
@@ -838,9 +897,9 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 		if len(f.Options) > 0 {
 			switch f.Type {
 			case plugin.StringSlice, plugin.SecretSlice:
-				fields = append(fields, cf.multiSelect(f))
+				fields = append(fields, undrawn{cf.multiSelect(f)})
 			default:
-				fields = append(fields, cf.selectOne(f))
+				fields = append(fields, undrawn{cf.selectOne(f)})
 			}
 			continue
 		}
@@ -851,12 +910,10 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 				v = d
 			}
 			cf.bools[f.Name] = &v
-			// Left, under the question, as every other box's answer is: huh
-			// centres a toggle's buttons, so the toggles of one form each began
-			// at a different column and the eye had to hunt for every one.
+			// Left, where every other box's answer begins: huh centres a toggle's
+			// buttons, so the toggles of one form each began at a different column
+			// and the eye had to hunt for every one.
 			fields = append(fields, huh.NewConfirm().
-				Title(cf.label(f)).
-				Description(f.Help).
 				Affirmative("yes").Negative("no").
 				WithButtonAlignment(lipgloss.Left).
 				Value(&v))
@@ -866,25 +923,20 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 			// lines with $EDITOR behind it is not a field anybody completes.
 			// Capability.validate refuses Suggest on a Text input, so nothing
 			// is being dropped here — see pkg/plugin.
-			fields = append(fields, huh.NewText().
-				Title(cf.label(f)).
-				Placeholder(cf.placeholder(f)).
+			fields = append(fields, undrawn{huh.NewText().
 				// ctrl+e opens $EDITOR on the body, which is how a note gets
 				// written in the tool you write in; the bar says so (fieldHints).
-				Description(fieldDescription(f)).
 				ExternalEditor(true).
-				Lines(5).
+				Lines(textRows).
+				ShowLineNumbers(false).
 				Accessor(cf.bind(f.Name, defaultString(f))).
-				Validate(cf.validator(f)))
+				Validate(cf.validator(f))})
 		case plugin.StringSlice:
 			// A []string default (from a declared Field.Default or a
 			// Prefill result, e.g. a task's current tags) must render as
 			// "a, b" — fmt.Sprint would print "[a b]" and break re-submission.
 			typed := cf.bind(f.Name, defaultString(f))
 			fields = append(fields, cf.record(f.Name, cf.completing(huh.NewInput().
-				Title(cf.label(f)).
-				Placeholder(cf.placeholder(f)).
-				Description(fieldDescription(f)).
 				Accessor(typed).
 				Validate(cf.validator(f)), f, typed, lastItem)))
 		case plugin.Path:
@@ -893,9 +945,6 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 			// declared for itself goes first.
 			typed := cf.bind(f.Name, defaultString(f))
 			fields = append(fields, cf.record(f.Name, cf.completing(huh.NewInput().
-				Title(cf.label(f)).
-				Placeholder(cf.placeholder(f)).
-				Description(fieldDescription(f)).
 				Accessor(typed).
 				Validate(cf.validator(f)), f, typed, walkingDisk)))
 		case plugin.Secret, plugin.SecretSlice:
@@ -908,26 +957,22 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 			// arm it shares with Secret and not the one it shares with
 			// StringSlice: the box takes the same comma-separated text — the
 			// same typedValue splits it — but it must not be on screen while
-			// somebody types it, and the description is the only thing telling
-			// them so. That trade is the reason this is masked-and-terse
-			// rather than legible-and-visible.
+			// somebody types it, and its shape in words (shapeWord) is the only
+			// thing telling them so. That trade is the reason this is
+			// masked-and-terse rather than legible-and-visible.
 			fields = append(fields, cf.record(f.Name, huh.NewInput().
-				Title(cf.label(f)).
-				Description(fieldDescription(f)).
 				EchoMode(huh.EchoModePassword).
 				Accessor(cf.bind(f.Name, defaultString(f))).
 				Validate(cf.validator(f))))
 		default:
 			typed := cf.bind(f.Name, defaultString(f))
 			fields = append(fields, cf.record(f.Name, cf.completing(huh.NewInput().
-				Title(cf.label(f)).
-				Placeholder(cf.placeholder(f)).
-				Description(fieldDescription(f)).
 				Accessor(typed).
 				Validate(cf.validator(f)), f, typed, wholeBox)))
 		}
 	}
 	cf.widgets = fields
+	cf.layout = newFormLayout(cf.boxes())
 	// After the bindings exist, because a condition reads one of them.
 	for _, opt := range opts {
 		if !opt.early {
@@ -936,17 +981,29 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 	}
 	// huh's own help line is off: the footer under the frame speaks for the
 	// focused field instead (fieldHints), in the one vocabulary every other
-	// screen uses. Its error line is off with it, and not only for the
-	// vocabulary: huh reserves no footer row once help is off, so a
-	// validation message appearing under the fields grew the form by two
-	// lines into a panel drawn at a fixed height, which clipped it — a
-	// required box left blank refused the run and nothing on screen said
-	// why. The footer carries the message now (footerFor), where the height
-	// is already budgeted.
+	// screen uses. Its error line is off with it, since the footer carries the
+	// message (footerFor).
 	cf.opened = cf.state()
 	cf.form = huh.NewForm(cf.groups(fields, names)...).WithKeyMap(formKeyMap()).
-		WithTheme(cf.theme()).WithShowHelp(false).WithShowErrors(false)
+		WithTheme(cf.theme()).WithShowHelp(false).WithShowErrors(false).WithLayout(cf.layout)
 	return cf
+}
+
+// boxes is what the layout draws of each field, in their order, which is the order
+// they are declared in and the command line takes them in.
+func (cf *capForm) boxes() []formBox {
+	out := make([]formBox, len(cf.fields))
+	for i, f := range cf.fields {
+		out[i] = formBox{
+			widget: bare(cf.widgets[i]), name: fieldTitle(f.Name), head: cf.heads[f.Name],
+			required: requiredHere(f), masked: f.Type.Sensitive(), choices: cf.choices[f.Name],
+			help:   func() string { return cf.help(f) },
+			hint:   func() string { return cf.hint(f) },
+			from:   func() string { return cf.origins[f.Name] },
+			hidden: func() bool { return cf.hidden(f.Name) },
+		}
+	}
+	return out
 }
 
 // formKeyMap is huh's default with tab moved: it completes, and it is no
@@ -1012,19 +1069,8 @@ func (s *syncString) Set(value string) {
 	*s.mirror = value
 }
 
-// defaultString renders a field's default the way its widget shows it: a
-// list as the box's text for it (boxlist), which reads back as the list —
-// joined at ", " alone, an element holding a comma went back as two.
-func defaultString(f plugin.Field) string {
-	if def, ok := f.Default.([]string); ok {
-		text, _ := boxlist.Join(def, ", ")
-		return text
-	}
-	if f.Default == nil {
-		return ""
-	}
-	return fmt.Sprint(f.Default)
-}
+// defaultString renders a field's default the way its widget shows it.
+func defaultString(f plugin.Field) string { return asTyped(f.Default) }
 
 // bind registers one string-valued field and returns the accessor huh writes
 // through.
@@ -1279,20 +1325,23 @@ func (cf *capForm) selectOne(f plugin.Field) huh.Field {
 		opts = append(opts, huh.NewOption("(none)", ""))
 	}
 	if _, named := f.CanonicalOption(seed); seed != "" && !named {
-		opts = append(opts, huh.NewOption(textclean.Terminal(seed)+notAnOption, seed))
+		opts = append(opts, huh.NewOption(optionWords(seed)+notAnOption, seed))
 	}
 	for _, o := range cf.fence.Filter(f, f.Options) {
-		opts = append(opts, huh.NewOption(o, o))
+		opts = append(opts, huh.NewOption(optionWords(o), o))
 	}
+	cf.choices[f.Name], cf.stood[f.Name] = opts, seed
 	return huh.NewSelect[string]().
-		Title(cf.label(f)).
-		Description(fieldDescription(f)).
 		Options(opts...).
 		Accessor(typed)
 }
 
 // notAnOption marks a seeded value a closed set does not offer.
 const notAnOption = " (not an option)"
+
+// optionWords is an option as its row says it, in a list and beside the name of the box:
+// clean, and on the one row it has. The option itself is the value.
+func optionWords(o string) string { return oneLine(textclean.Terminal(o)) }
 
 // multiSelect renders a closed set that takes several values at once.
 //
@@ -1303,9 +1352,9 @@ const notAnOption = " (not an option)"
 // refuses it. A list from YAML is []any, which this read as nothing
 // selected at all.
 //
-// Its label is cleaned, the value kept: shown cleans a seed that arrives as
-// text or a []string, and a []any arrives uncleaned — and until an unlisted
-// element was offered, nothing from a seed was ever drawn as an option.
+// The box holds from the start what huh writes when the cursor first comes or goes: each
+// value once, in the order the options are offered. Holding the seed as it was written,
+// the row read one list until the cursor had been there and another after.
 //
 // A required one refuses to be left with nothing picked, as every other
 // required box does through validatorFor. It had no validator, so enter
@@ -1313,28 +1362,30 @@ const notAnOption = " (not an option)"
 // presence: the handler ran without an input the CLI and MCP refuse to leave
 // out.
 func (cf *capForm) multiSelect(f plugin.Field) huh.Field {
-	v := listOf(f.Default)
-	var unlisted []string
-	for i, e := range v {
+	seeded := listOf(f.Default)
+	for i, e := range seeded {
 		if o, named := f.CanonicalOption(e); named {
-			v[i] = o
-		} else if e != "" {
-			unlisted = append(unlisted, e)
+			seeded[i] = o
 		}
 	}
-	cf.slices[f.Name] = &v
-
-	opts := make([]huh.Option[string], 0, len(unlisted)+len(f.Options))
-	for _, e := range unlisted {
-		opts = append(opts, huh.NewOption(textclean.Terminal(e)+notAnOption, e).Selected(true))
+	offered := cf.fence.Filter(f, f.Options)
+	opts := make([]huh.Option[string], 0, len(seeded)+len(offered))
+	var v []string
+	for _, e := range seeded {
+		if e != "" && !slices.Contains(offered, e) && !slices.Contains(v, e) {
+			v = append(v, e)
+			opts = append(opts, huh.NewOption(optionWords(e)+notAnOption, e).Selected(true))
+		}
 	}
-	for _, o := range cf.fence.Filter(f, f.Options) {
-		opts = append(opts, huh.NewOption(o, o).Selected(slices.Contains(v, o)))
+	for _, o := range offered {
+		on := slices.Contains(seeded, o)
+		if on {
+			v = append(v, o)
+		}
+		opts = append(opts, huh.NewOption(optionWords(o), o).Selected(on))
 	}
-	title, description := cf.label(f), fieldDescription(f)
-	field := huh.NewMultiSelect[string]().
-		Title(title).
-		Description(description).
+	cf.choices[f.Name], cf.slices[f.Name] = opts, &v
+	return huh.NewMultiSelect[string]().
 		Options(opts...).
 		Value(&v).
 		Validate(func(picked []string) error {
@@ -1343,48 +1394,6 @@ func (cf *capForm) multiSelect(f plugin.Field) huh.Field {
 			}
 			return nil
 		})
-	cf.lists = append(cf.lists, wholeList{field: field, title: title, description: description, options: len(opts)})
-	return field
-}
-
-// wholeList is a multi-select and what it was built from, kept to size it:
-// huh tells none of it back once the field exists.
-type wholeList struct {
-	field              *huh.MultiSelect[string]
-	title, description string
-	options            int
-}
-
-// fit sizes the list to show every option it has at width, under its title and
-// its description.
-//
-// huh does not: a multi-select given no height is sized as its options less
-// what its title and description take (updateViewportSize, in charm.land/huh/v2's
-// field_multiselect.go), so a titled box with a line of help showed all but two
-// of its options, one fewer again for every line the help wrapped to, and
-// nothing on screen said the list went on. huh.Select sizes itself right and
-// needs none of this.
-//
-// The height huh takes is the whole field's, so the title and the description
-// are measured as huh draws them: in the field's styles, wrapped at its width
-// less its frame, on the characters huh breaks a line at (its wrap.go). Focused
-// and blurred are framed alike, and no size depends on the background. A pane
-// with less room cuts the field to what it has (huh.Group.WithHeight), and the
-// list scrolls under the cursor as huh's does.
-//
-// Measured at every fit and not once when the form is built: the group only
-// ever lowers a field's height, so a list cut on a short pane stayed cut when
-// the pane grew back.
-func (l wholeList) fit(width int, th huh.Theme) {
-	st := th.Theme(false).Focused
-	limit := width - st.Base.GetHorizontalFrameSize()
-	lines := func(text string, style lipgloss.Style) int {
-		if text == "" {
-			return 0
-		}
-		return lipgloss.Height(style.Render(lipgloss.Wrap(text, limit, ",.-; ")))
-	}
-	l.field.Height(l.options + lines(l.title, st.Title) + lines(l.description, st.Description))
 }
 
 // fieldTitle is what a field's box is headed with — f.Name for a capability's
@@ -1426,51 +1435,82 @@ func requiredHere(f plugin.Field) bool { return f.RequiredOn(plugin.SurfaceTUI) 
 // the first would seem to submit it. The words say what the colour does not.
 const exampleMark = "e.g. "
 
-// placeholder is what an empty box shows of the capability's examples: the
+// hint is what an empty box says of itself, on its own row: what fills it, or what
+// the call takes when it is left so, or how the capability's own example fills it,
+// or else the shape of what it takes.
+//
+// In brackets, but for an example, which has words of its own to say it is none:
+// with no colour nothing else tells it from an answer. And only ever a placeholder:
+// it is drawn while the box is empty and never read back, so enter on an untouched
+// box answers nothing and a required one still refuses to be empty (validatorFor).
+func (cf *capForm) hint(f plugin.Field) string {
+	if note := cf.origins[f.Name]; note != "" {
+		return "(" + note + ")"
+	}
+	if f.Type.Repeatable() && len(f.Options) > 0 {
+		return "(none picked)"
+	}
+	if def := cf.fallback(f); def != "" {
+		return "(default " + def + ")"
+	}
+	if example := cf.example(f); example != "" {
+		return example
+	}
+	if shape := shapeWord(f); shape != "" {
+		return "(" + shape + ")"
+	}
+	return ""
+}
+
+// fallback is the text of what an emptied box is answered with: what the form
+// itself put there, or the default the field declares. Never a credential's.
+func (cf *capForm) fallback(f plugin.Field) string {
+	if f.Type.Sensitive() {
+		return ""
+	}
+	def := f.Default
+	if v, seeded := cf.seed[f.Name]; seeded && cf.derived[f.Name] {
+		def = v
+	}
+	return seedString(shown(def))
+}
+
+// help is what is said under the box the cursor is in. The shape is left to the
+// box's own row while that says it (hint), and is under the box again once
+// something is typed over it.
+func (cf *capForm) help(f plugin.Field) string {
+	bound, text := cf.bindings[f.Name]
+	if shape := shapeWord(f); shape != "" && text && *bound == "" && cf.hint(f) == "("+shape+")" {
+		return f.Help
+	}
+	return fieldDescription(f)
+}
+
+// example is what an empty box shows of the capability's examples: the
 // value the first of them gives the box, which is the one declared first
 // because it is the one written to be pasted first. Nothing for a box no
-// example speaks of, and none is wanted for a picker, which shows its choices.
+// example speaks of, none is wanted for a picker, which shows its choices, and a
+// masked box is shown no value to copy.
 //
-// Declared text on its way to a terminal, so it is cleaned like any other, and
-// only ever a placeholder: huh draws it while the box is empty and never reads
-// it back, so enter on an untouched box answers nothing and a required one
-// still refuses to be empty (validatorFor).
-func (cf *capForm) placeholder(f plugin.Field) string {
+// Declared text on its way to a terminal, so it is cleaned like any other.
+func (cf *capForm) example(f plugin.Field) string {
+	if f.Type.Sensitive() {
+		return ""
+	}
 	for _, e := range cf.cap.Examples {
 		v, given := e.Inputs[f.Name]
 		if !given {
 			continue
 		}
-		var text string
-		if list, ok := v.([]string); ok {
-			text, _ = boxlist.Join(list, ", ")
-		} else if v != nil {
-			text = fmt.Sprint(v)
-		}
-		if text = textclean.Terminal(text); text != "" {
+		if text := asTyped(shown(v)); text != "" {
 			return exampleMark + text
 		}
 	}
 	return ""
 }
 
-// requiredMark is what a required box's title carries after its name. Words
-// and not a colour or a glyph alone, so it is said on a terminal with neither,
-// and on the title line and not the last words of the help, where it was
-// the third row of a box whose help wrapped.
-const requiredMark = " · required"
-
-// fieldLabel is the title line of a field's box: its name, and that it must be
-// answered when it must.
-func fieldLabel(f plugin.Field) string {
-	if requiredHere(f) {
-		return fieldTitle(f.Name) + requiredMark
-	}
-	return fieldTitle(f.Name)
-}
-
-// fieldDescription is what is said under a box's title: the field's help and,
-// when the box takes something the help does not already tell, what shape.
+// fieldDescription is what a box is for in words: the field's help and, when the
+// box takes something the help does not already tell, what shape.
 func fieldDescription(f plugin.Field) string {
 	word := shapeWord(f)
 	switch {

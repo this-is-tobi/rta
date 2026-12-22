@@ -61,6 +61,18 @@ func Form(isDark bool) *huh.Styles {
 	return t
 }
 
+// Rows is t for a form drawn a box to a row, where the form draws the name of a
+// box, the rail and the error itself, and what is left to a widget is what is
+// typed in it: no frame of its own, and no mark of an error beside its title,
+// which is a list's answer there and not its name.
+func Rows(t *huh.Styles) *huh.Styles {
+	for _, field := range []*huh.FieldStyles{&t.Focused, &t.Blurred} {
+		field.Base, field.Card = lipgloss.NewStyle(), lipgloss.NewStyle()
+		field.Title, field.ErrorIndicator = lipgloss.NewStyle(), lipgloss.NewStyle()
+	}
+	return t
+}
+
 // FormMono is Form for a terminal that shows no colour (NO_COLOR, TERM=dumb).
 //
 // A yes/no box tells its answer by the fill of one of two buttons and by
