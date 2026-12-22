@@ -15,6 +15,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -30,9 +31,12 @@ import (
 //
 // Permissions: the safety class decides whether an AI agent can call
 // something at all, and it was rendered as a glyph glued to the ID (`kv.rm ⚠`)
-// which reads as decoration. It is now its own right-hand column, in the same
-// vocabulary the rest of the system uses, with the grant requirement beside it
-// — so "what could an agent do here?" is answered by looking down one column.
+// which reads as decoration. It is now a column of its own, in the same
+// vocabulary the rest of the system uses — so "what could an agent do here?" is
+// answered by looking down one column. A word or two for each row and no
+// sentence: the sentences took twenty-four cells of an eighty-column terminal to
+// say the same three things on every page, and left seventeen to the summary,
+// which is what a person picks a row by.
 
 // pluginHeader is a section title inside the capability list. It is a real
 // list item because bubbles lists are flat: headers rendered from inside a
@@ -53,7 +57,7 @@ func (h pluginHeader) FilterValue() string { return "" }
 // The plugins that are only for the person at the keyboard — agent, grant,
 // lock, operator, pkg: every capability of them is HumanOnly — come after the
 // rest. The catalogue opens on its first page, and the first page was seven
-// rows of "not for agents" administration, the one set of entries a newcomer
+// rows of administration no agent can call, the one set of entries a newcomer
 // browsing for what an agent can reach has no use for. They are all still here,
 // in the same order among themselves, one page-down from the end.
 func catalogueItems(reg *registry.Registry) []list.Item {
@@ -334,23 +338,25 @@ func (m Model) catalogueRows(footer string) (rows int, line bool) {
 
 // selectedLine is the one line above the bar that says the row under the cursor
 // in full: its summary, which the list cuts to what the columns leave it
-// (seventeen cells at 80 columns, where the ID and the permission take the rest),
+// (some thirty cells at 80 columns, where the ID and the permission take the rest),
 // and what an agent needs for it. Muted, and cut at the width with the ellipsis
 // like everything else that is drawn in one. Blank when the cursor is on
 // nothing, which a filter that found no match leaves it on: the row is reserved
 // either way, so the list does not jump as the matches come and go.
 //
-// The permission follows the summary as a sentence when the whole of it fits,
-// as the column's own words when only those do, and is left to the column
-// otherwise. Never a sentence cut in two: "· read…" says less than the column
-// beside it, and the summary is what the line is for.
+// What an agent needs follows the summary, in the longest way of saying it that
+// fits whole: the class and the sentence, the sentence, which the column beside
+// it has the class of, or three words. Never a sentence cut in two: "an agent
+// needs…" says less than the column, and the summary is what the line is for, so
+// one that leaves no room for any of them has the line to itself.
 func (m Model) selectedLine(width int) string {
 	it, ok := m.list.SelectedItem().(capItem)
 	if !ok {
 		return ""
 	}
 	line := strings.Repeat(" ", marker) + textclean.Terminal(it.c.Summary)
-	for _, said := range []string{permissionSentence(it.c), permissionText(it.c)} {
+	need := toolcall.NeedOf(it.c, nil)
+	for _, said := range []string{permissionSentence(it.c), needSentence(need), needWords(need)} {
 		if joined := line + "  ·  " + said; lipgloss.Width(joined) <= width {
 			line = joined
 			break
@@ -378,24 +384,29 @@ func cell(s string, w int) string {
 }
 
 // permissionText is the permission column's value, unstyled — what the
-// column is measured against.
+// column is measured against: the class, and after it what the class leaves
+// open. That is two things. A write and a destructive call always cost an agent
+// a grant, so their class says it, and a read costs one only sometimes; and no
+// class says that a capability is the person's alone.
+//
+// Phrased from the reader's side: a bare "grant" in a column of permissions
+// reads as something this reader has been given, and "by grant" is how the read
+// is come by. What each word means is a sentence (permissionSentence), on the
+// line above the bar and in the page of `?` (permissionLegend).
+//
+// The unprofiled picture: what an agent needs to reach this against the
+// operator's base connection. Naming a profile always needs a grant on top,
+// which the profile picker says at the point of choosing one rather than
+// here, where it would read as a property of the capability.
 func permissionText(c plugin.Capability) string {
-	s := classWord(c)
-	if c.HumanOnly {
-		return s + " · not for agents"
+	class := classWord(c)
+	switch need := toolcall.NeedOf(c, nil); {
+	case need == toolcall.NeverAgents:
+		return class + " · yours"
+	case need == toolcall.NeedsGrant && c.Safety == plugin.Read:
+		return class + " by grant"
 	}
-	// The unprofiled picture: what an agent needs to reach this against the
-	// operator's base connection. Naming a profile always needs a grant on top,
-	// which the profile picker says at the point of choosing one rather than
-	// here, where it would read as a property of the capability.
-	if grant.Required(c, "") {
-		// The second half of the answer: a person has to allow this one at
-		// the time, and it stops being allowed on its own. Said as what it is
-		// for the agent: a bare "grant" in a column of permissions reads as
-		// something this reader has been given.
-		s += " · agents need grant"
-	}
-	return s
+	return class
 }
 
 // classWord is the safety class as a person reads it in the catalogue: the
@@ -415,14 +426,60 @@ func classWord(c plugin.Capability) string {
 // the words the docs use for the column: a capability an agent can call at once,
 // one it can call once a person has issued a grant, and one it can never call.
 func permissionSentence(c plugin.Capability) string {
-	s := classWord(c) + " · "
-	switch {
-	case c.HumanOnly:
-		return s + "never for an agent — yours alone"
-	case grant.Required(c, ""):
-		return s + "an agent needs a grant you issue first"
+	return classWord(c) + " · " + needSentence(toolcall.NeedOf(c, nil))
+}
+
+func needSentence(need toolcall.Need) string {
+	switch need {
+	case toolcall.NeverAgents:
+		return "never for an agent — yours alone"
+	case toolcall.NeedsGrant:
+		return "an agent needs a grant you issue first"
 	}
-	return s + "an agent can call it at once"
+	return "an agent can call it at once"
+}
+
+// needWords is needSentence for a line that has no room for it.
+func needWords(need toolcall.Need) string {
+	switch need {
+	case toolcall.NeverAgents:
+		return "not for agents"
+	case toolcall.NeedsGrant:
+		return "agents need a grant"
+	}
+	return "agents can call it"
+}
+
+// permissionKinds is a capability of each kind the permission column has a word for,
+// in the order the legend explains them: from what an agent has at once to what it
+// never has. The last stands for its class and the others alike.
+var permissionKinds = []plugin.Capability{
+	{Safety: plugin.Read},
+	{Safety: plugin.Read, NeedsGrant: true},
+	{Safety: plugin.Write},
+	{Safety: plugin.Write, NeedsGrant: true, Reveals: true},
+	{Safety: plugin.Destructive},
+	{Safety: plugin.Write, HumanOnly: true},
+}
+
+// permissionLegend is what the words of the permission column mean, for the
+// catalogue's `?` page: each word as the column draws it, beside its sentence, on as
+// many lines as avail cells make of it. Made from the two functions that say them on
+// the catalogue, so it cannot explain a word the column does not have.
+func permissionLegend(avail int) []string {
+	words := 0
+	for _, c := range permissionKinds {
+		words = max(words, lipgloss.Width(permissionText(c)))
+	}
+	lines := []string{theme.PanelTitle.Render("Permission — what an agent needs")}
+	for _, c := range permissionKinds {
+		word := permissionCell(c, words)
+		for _, line := range wrapWords(needSentence(toolcall.NeedOf(c, nil)), max(avail-words-gutter, 1)) {
+			lines = append(lines, word+strings.Repeat(" ", gutter)+line)
+			word = strings.Repeat(" ", words)
+		}
+	}
+	return lines
 }
 
 // permissionLabel is the styled permission value: what this capability is

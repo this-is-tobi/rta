@@ -943,8 +943,8 @@ func TestPermissionLabel(t *testing.T) {
 	}{
 		{plugin.Capability{ID: "a.b", Safety: plugin.Read}, []string{"read"}},
 		{plugin.Capability{ID: "a.b", Safety: plugin.Write}, []string{"write"}},
-		{plugin.Capability{ID: "a.b", Safety: plugin.Destructive}, []string{"destructive", "grant"}},
-		{plugin.Capability{ID: "a.b", Safety: plugin.Write, NeedsGrant: true}, []string{"write", "grant"}},
+		{plugin.Capability{ID: "a.b", Safety: plugin.Destructive}, []string{"destructive"}},
+		{plugin.Capability{ID: "a.b", Safety: plugin.Read, NeedsGrant: true}, []string{"read", "grant"}},
 	}
 	for _, tc := range cases {
 		got := permissionLabel(tc.c)

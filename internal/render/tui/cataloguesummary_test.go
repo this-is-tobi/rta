@@ -4,9 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/list"
 	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -90,6 +92,8 @@ func TestThePermissionSentenceSaysWhatAnAgentCanDoWithTheRow(t *testing.T) {
 		{plugin.Capability{ID: "a.b", Safety: plugin.Write, NeedsGrant: true}, "write · an agent needs a grant you issue first"},
 		{plugin.Capability{ID: "a.b", Safety: plugin.Destructive}, "destructive · an agent needs a grant you issue first"},
 		{plugin.Capability{ID: "a.b", Safety: plugin.Write, HumanOnly: true}, "write · never for an agent — yours alone"},
+		{plugin.Capability{ID: "a.b", Safety: plugin.Write, NeedsGrant: true, Inputs: []plugin.Field{onlyFromATerminal}},
+			"write · never for an agent — yours alone"},
 	} {
 		if got := permissionSentence(tc.c); got != tc.want {
 			t.Errorf("permissionSentence(%s %s) = %q, want %q", tc.c.ID, tc.c.Safety, got, tc.want)
@@ -112,9 +116,9 @@ func TestTheLineAboveTheBarCarriesThePermissionSentenceToo(t *testing.T) {
 	}
 }
 
-// A sentence cut in two says less than the column beside it: the permission is
-// on the line whole, in the sentence or in the column's own words, or it is not
-// on it, and the summary has the line either way.
+// A sentence cut in two says less than the column beside it: what an agent needs is
+// on the line whole, with the class or without it or in three words, or it is not on
+// it, and the summary has the line either way.
 func TestThePermissionOnTheLineIsNeverCutInTwo(t *testing.T) {
 	for _, width := range []int{44, 60, 80, 100, 120, 160} {
 		m, reg := catalogueAt(t, width, 40)
@@ -131,17 +135,54 @@ func TestThePermissionOnTheLineIsNeverCutInTwo(t *testing.T) {
 				said["none"]++
 			case tail == permissionSentence(c):
 				said["sentence"]++
-			case tail == permissionText(c):
-				said["column's words"]++
+			case tail == needSentence(toolcall.NeedOf(c, nil)):
+				said["sentence without the class"]++
+			case tail == needWords(toolcall.NeedOf(c, nil)):
+				said["words"]++
 			default:
-				t.Errorf("width %d: the line for %s ends %q, neither the sentence %q nor the column's words %q",
-					width, id, tail, permissionSentence(c), permissionText(c))
+				t.Errorf("width %d: the line for %s ends %q, which is none of the ways to say %q",
+					width, id, tail, permissionSentence(c))
 			}
 		}
 		// The three are all reached: wide enough for the sentence, for the words,
 		// and for neither.
 		if width == 160 && said["sentence"] == 0 || width == 80 && said["none"] == 0 {
 			t.Errorf("width %d: the lines said %v", width, said)
+		}
+	}
+}
+
+// Eighty columns is where the column's words need the line most, and where the line has
+// the least room for them: the longest way of saying it that fits is the one that is said.
+func TestTheLineSaysWhatAnAgentNeedsInWhatRoomThereIs(t *testing.T) {
+	read, write, theirs := plugin.Read, plugin.Write, true
+	for _, tc := range []struct {
+		summary int
+		c       plugin.Capability
+		want    string
+	}{
+		{30, plugin.Capability{Safety: read}, "  ·  read · an agent can call it at once"},
+		{40, plugin.Capability{Safety: read}, "  ·  an agent can call it at once"},
+		{50, plugin.Capability{Safety: read}, "  ·  agents can call it"},
+		{25, plugin.Capability{Safety: write}, "  ·  write · an agent needs a grant you issue first"},
+		{33, plugin.Capability{Safety: write}, "  ·  an agent needs a grant you issue first"},
+		{34, plugin.Capability{Safety: write}, "  ·  agents need a grant"},
+		{52, plugin.Capability{Safety: write}, "  ·  agents need a grant"},
+		{53, plugin.Capability{Safety: write}, ""},
+		{39, plugin.Capability{Safety: write, HumanOnly: theirs}, "  ·  never for an agent — yours alone"},
+		{57, plugin.Capability{Safety: write, HumanOnly: theirs}, "  ·  not for agents"},
+		{90, plugin.Capability{Safety: write, HumanOnly: theirs}, ""},
+	} {
+		m := sized(t, 80, 24)
+		tc.c.ID, tc.c.Summary = "a.b", strings.Repeat("x", tc.summary)
+		m.list.SetItems([]list.Item{capItem{c: tc.c}})
+		m.list.Select(0)
+		want := "    " + tc.c.Summary + tc.want
+		if tc.summary > 76 {
+			want = "    " + strings.Repeat("x", 75) + "…"
+		}
+		if got := plain(m.selectedLine(80)); got != want {
+			t.Errorf("a summary of %d cells: the line is\n\t%q\nwant\n\t%q", tc.summary, got, want)
 		}
 	}
 }

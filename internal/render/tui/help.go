@@ -319,6 +319,10 @@ func (m Model) helpColumns(items []hintItem, keyW int) ([]string, bool) {
 // where that is shorter and the width allows. A list taller than the terminal
 // even so is the window's to scroll: this returns all of it, and visible says
 // how much of it shows at once.
+//
+// The catalogue's ends with what the words of its permission column mean, across
+// the whole width under the columns: they are sentences, and half of an
+// eighty-column terminal would take each to a second line.
 func (m Model) helpList() (lines []string, visible int) {
 	closed := m
 	closed.help = false
@@ -331,17 +335,22 @@ func (m Model) helpList() (lines []string, visible int) {
 	if m.width <= 0 {
 		avail = 200
 	}
-	lines = stackBlocks(helpBlocks(items, keyW, avail))
+	var legend []string
+	if m.mode == modeBrowse {
+		legend = append([]string{""}, permissionLegend(avail)...)
+	}
+	keys := stackBlocks(helpBlocks(items, keyW, avail))
 	if m.height <= 0 {
+		lines = append(keys, legend...)
 		return lines, len(lines)
 	}
 	visible = max(m.height-2, 1)
-	if len(lines) > visible {
-		if columns, ok := m.helpColumns(items, keyW); ok && len(columns) < len(lines) {
-			lines = columns
+	if len(keys)+len(legend) > visible {
+		if columns, ok := m.helpColumns(items, keyW); ok && len(columns) < len(keys) {
+			keys = columns
 		}
 	}
-	return lines, visible
+	return append(keys, legend...), visible
 }
 
 // helpView draws the overlay in the panel grammar of every other pane: the keys
