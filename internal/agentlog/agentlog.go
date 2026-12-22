@@ -92,6 +92,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1279,32 +1280,22 @@ func Read(limit int) ([]Entry, error) {
 	}
 	var out []Entry
 	for i := len(files) - 1; i >= 0 && len(out) < limit; i-- {
-		lines, err := tailLines(files[i], limit-len(out))
+		seg, err := tailEntries(files[i], limit-len(out))
 		if err != nil {
 			return nil, err
 		}
-		seg := make([]Entry, 0, len(lines))
-		for _, l := range lines {
-			var e Entry
-			if json.Unmarshal([]byte(l), &e) != nil {
-				continue
-			}
-			seg = append(seg, e)
-		}
 		out = append(seg, out...)
-	}
-	if len(out) > limit {
-		out = out[len(out)-limit:]
 	}
 	return out, nil
 }
 
-// tailLines returns at most want of a file's final lines, in order, reading
-// from the end and widening until it has them.
-func tailLines(path string, want int) ([]string, error) {
-	if want <= 0 {
-		return nil, nil
-	}
+// tailEntries returns at most want of a file's final entries, in order,
+// reading from the end and widening until it has them.
+//
+// Entries and not lines: a line cut short holds none, and counted as one it
+// left the newest rows a row short, which Read then made up from the segment
+// before, past the rows of this one it had not returned.
+func tailEntries(path string, want int) ([]Entry, error) {
 	f, err := atomicfile.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -1330,17 +1321,22 @@ func tailLines(path string, want int) ([]string, error) {
 		if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
-		lines := strings.Split(strings.TrimRight(string(buf), "\n"), "\n")
+		lines := bytes.Split(buf, []byte("\n"))
 		if start > 0 {
 			// The first line of a window that does not begin at the file's
 			// start is half a line.
 			lines = lines[1:]
 		}
-		if len(lines) >= want || start == 0 {
-			if len(lines) > want {
-				lines = lines[len(lines)-want:]
+		var out []Entry
+		for i := len(lines) - 1; i >= 0 && len(out) < want; i-- {
+			var e Entry
+			if json.Unmarshal(lines[i], &e) == nil {
+				out = append(out, e)
 			}
-			return lines, nil
+		}
+		if len(out) == want || start == 0 {
+			slices.Reverse(out)
+			return out, nil
 		}
 	}
 }
