@@ -37,13 +37,13 @@ func unreadKeysFor(cfg config.Config, ns string, readers map[string][]plugin.Fie
 	renamed map[string]string,
 ) []unreadKey {
 	var out []unreadKey
-	unused := pluginconf.Unused(refused, readers)
+	waits := pluginconf.Waits(refused, readers)
 	add := func(where, key string) {
-		if _, waits := unused[key]; waits || len(readers[key]) > 0 {
+		if waits(key) || len(readers[key]) > 0 {
 			return
 		}
 		out = append(out, unreadKey{where: where, key: key,
-			instead: pluginconf.NearestKey(renamed, readers, key).Renamed})
+			instead: pluginconf.NearestKey(renamed, readers, waits, key).Renamed})
 	}
 	for _, heading := range slices.Sorted(maps.Keys(cfg.Plugins)) {
 		if config.PluginNamespace(heading) != ns {

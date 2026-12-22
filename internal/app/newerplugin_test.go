@@ -175,11 +175,12 @@ func TestWhatIsRefusedIsListedWhereverThePluginIs(t *testing.T) {
 // partlyConfigured is a registry holding demo with settings: demo.show, which
 // reads `host`, runs, and demo.wipe is refused. It reads `host`, `window`, `addr`,
 // which a forward fills, and `keep`, whose type was added since, and takes a
-// credential of a type there is and one of a type added since.
+// credential of a type there is and one of a type added since. The build renamed
+// `span` to `retention.window`.
 func partlyConfigured(t *testing.T) (*registry.Registry, plugin.Plugin, []registry.Refused) {
 	t.Helper()
 	host := plugin.Field{Name: "host", Type: plugin.String, Config: "host", Help: "host"}
-	runs := plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{{
+	runs := plugin.Plugin{Name: "demo", Summary: "d", Renamed: map[string]string{"span": "retention.window"}, Capabilities: []plugin.Capability{{
 		ID: "demo.show", Summary: "show it", Safety: plugin.Read, Inputs: []plugin.Field{host},
 		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "shown"}, nil },
 	}}}
@@ -322,6 +323,46 @@ func TestAPluginWhoseKeysAreAllRefusedIsNotSaidToReadNone(t *testing.T) {
 		if verr == nil || verr.Code != "core.config.key.unknown" || !strings.Contains(verr.Hint, tc.want) ||
 			(tc.refused != nil && strings.Contains(verr.Hint, "no config keys")) {
 			t.Errorf("of a plugin %s: %+v", name, verr)
+		}
+	}
+}
+
+// A key the plugin renamed is named by what it became, on each surface that says
+// nothing reads the old one, though what reads the new one is refused here.
+func TestAKeyRenamedToOneOfARefusedCapabilityIsToldItsNewName(t *testing.T) {
+	run := repinSession(t)
+	reg, declared, refused := partlyConfigured(t)
+	const became = "it reads `retention.window` in its place"
+	const body = "plugins:\n  demo@%[1]s:\n    span: 5\n" +
+		"profiles:\n  staging:\n    plugins:\n      demo@%[1]s:\n        set:\n          span: 5\n"
+
+	writeConfig(t, fmt.Sprintf(body, "111111111111"))
+	up := plugindist.Upgraded{Report: plugindist.Report{Name: "demo", Version: "2.0.0", Declared: declared,
+		Refused: refused}, FromDeclared: declared}
+	if got := pairText(unreadKeyPairs(up, false)); strings.Count(got, became) != 2 {
+		t.Errorf("the receipt of the move says %q", got)
+	}
+	for _, args := range [][]string{
+		{"config", "repin", "--plugin", "demo"}, {"profile", "repin", "staging", "--plugin", "demo"},
+	} {
+		if out, errOut, err := run(reg, append(args, "-o", "json")...); err != nil || !strings.Contains(out, became) {
+			t.Errorf("%v: %v %s\n%s", args, err, errOut, out)
+		}
+	}
+
+	// `rta config set` is asked for the old name, of a plugin with other keys and of
+	// one whose keys are all read by what is refused.
+	keyless := declared
+	keyless.Capabilities = slices.Clone(declared.Capabilities)
+	keyless.Capabilities[0].Inputs = nil
+	alone := registry.New()
+	if err := alone.RegisterFrom(keyless, registry.Origin{}, refused...); err != nil {
+		t.Fatal(err)
+	}
+	for name, reg := range map[string]*registry.Registry{"with others": reg, "alone": alone} {
+		_, verr := resolveConfigKey(reg, "plugins.demo.span")
+		if verr == nil || !strings.Contains(verr.Hint, "demo reads `plugins.demo.retention.window` in its place") {
+			t.Errorf("%s: config set says %+v", name, verr)
 		}
 	}
 }

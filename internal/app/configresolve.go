@@ -261,6 +261,12 @@ func unknownPluginKey(reg *registry.Registry, ns, key string, readers map[string
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	spell := func(k string) string { return "`plugins." + ns + "." + k + "`" }
+	nearest := pluginconf.NearestKey(pluginconf.RenamedIn(reg.Plugins(), ns), readers,
+		pluginconf.Waits(reg.RefusedBy(ns), readers), key)
+	if hint := nearest.Hint(ns, spell); hint != "" {
+		return verr.WithHint(hint)
+	}
 	if len(keys) == 0 {
 		// That there are some is said and which ones is not: the names a refused
 		// capability gives its keys are held to no rule (pluginconf.Unused).
@@ -268,10 +274,6 @@ func unknownPluginKey(reg *registry.Registry, ns, key string, readers map[string
 			return verr.WithHint("every key " + ns + " has is read by a capability this rta refuses to run — upgrade rta")
 		}
 		return verr.WithHint(ns + " reads no config keys at all")
-	}
-	spell := func(k string) string { return "`plugins." + ns + "." + k + "`" }
-	if hint := pluginconf.NearestKey(pluginconf.RenamedIn(reg.Plugins(), ns), readers, key).Hint(ns, spell); hint != "" {
-		return verr.WithHint(hint)
 	}
 	for _, c := range reg.Capabilities() {
 		if plugin.Namespace(c.ID) == ns {

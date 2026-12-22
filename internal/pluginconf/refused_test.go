@@ -14,11 +14,12 @@ import (
 
 // partly is a registry holding a plugin this rta reads in part: demo.show, which
 // reads `host`, runs, and demo.wipe, which reads `window` and `host` and maps a
-// credential, is refused.
+// credential, is refused. The build renamed `span` to `window`, and `gone` to a key
+// it no longer has.
 func partly(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := registry.New()
-	if err := reg.RegisterFrom(plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{{
+	if err := reg.RegisterFrom(plugin.Plugin{Name: "demo", Summary: "d", Renamed: map[string]string{"span": "window", "gone": "away"}, Capabilities: []plugin.Capability{{
 		ID: "demo.show", Summary: "show", Safety: plugin.Read,
 		Inputs: []plugin.Field{{Name: "host", Type: plugin.String, Config: "host", Help: "host"}},
 		Run:    func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
@@ -73,6 +74,23 @@ func TestAKeyOfARefusedCapabilityLeavesTheSectionApplied(t *testing.T) {
 		if _, problems := Resolve(stating(map[string]any{key: "x"}), reg); len(problems) != 1 ||
 			!strings.Contains(problems[0].Reason, "nothing in") {
 			t.Errorf("%s: %v", key, problems)
+		}
+	}
+}
+
+// The section holds the plugin back until its old key is fixed, and what the key
+// became is there to be said: the build reads it, whichever rta runs what reads it.
+// Without the word the advice left is to delete a setting that only wants another
+// name. The new key's help is not said with it, being held to no rule.
+func TestAKeyRenamedToOneARefusedCapabilityReadsSaysSo(t *testing.T) {
+	reg := partly(t)
+	for key, want := range map[string]string{
+		"span": `demo reads "window" in its place`,
+		"gone": "`rta explain` lists the keys a capability reads",
+	} {
+		_, problems := Resolve(trusted(t, config.Config{Plugins: map[string]map[string]any{"demo": {key: 3}}}), reg)
+		if len(problems) != 1 || problems[0].Hint != want {
+			t.Errorf("%s: %+v, want the hint %q", key, problems, want)
 		}
 	}
 }

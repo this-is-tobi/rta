@@ -1414,7 +1414,8 @@ const twiceHint = "keep one of the two: they are the same key, and which was mea
 func unreadKey(name, key, k, ns, block string, readers map[string][]plugin.Field, reach map[string]keyReach,
 	renamed map[string]string) Problem {
 	reason := fmt.Sprintf("nothing in %s reads %q", ns, k)
-	hint := pluginconf.NearestKey(renamed, readers, k).Hint(ns, pluginconf.Quoted)
+	waits := func(key string) bool { return reach[key].waits() }
+	hint := pluginconf.NearestKey(renamed, readers, waits, k).Hint(ns, pluginconf.Quoted)
 	if hint == "" {
 		hint = "`rta explain <capability>` lists the config keys it reads"
 	}

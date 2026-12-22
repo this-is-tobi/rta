@@ -194,12 +194,12 @@ func Resolve(cfg config.Config, cat Catalogue) (*Resolver, []Problem) {
 				readers = readersIn(p.Capabilities, ns)
 			}
 		}
-		unused := Unused(cat.RefusedBy(ns), readers)
+		waits := Waits(cat.RefusedBy(ns), readers)
 		for _, key := range slices.Sorted(maps.Keys(flat)) {
-			if _, waits := unused[key]; waits || len(readers[key]) > 0 {
+			if waits(key) || len(readers[key]) > 0 {
 				continue
 			}
-			hint := NearestKey(RenamedIn(declared, ns), readers, key).Hint(ns, Quoted)
+			hint := NearestKey(RenamedIn(declared, ns), readers, waits, key).Hint(ns, Quoted)
 			if hint == "" {
 				hint = "`rta explain` lists the keys a capability reads"
 			}
@@ -558,6 +558,15 @@ func Unused(refused []registry.Refused, readers map[string][]plugin.Field) map[s
 		}
 	}
 	return unused
+}
+
+// Waits is Unused asked of one key.
+func Waits(refused []registry.Refused, readers map[string][]plugin.Field) func(key string) bool {
+	unused := Unused(refused, readers)
+	return func(key string) bool {
+		_, waits := unused[key]
+		return waits
+	}
 }
 
 // readersIn is Readers over a list of capabilities, ns's among them.

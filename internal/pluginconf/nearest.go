@@ -31,12 +31,23 @@ type Nearest struct {
 // stale entry misleads nobody. Then a key one slip away, then the key spelled
 // with each capability that reads it.
 //
+// waits is whether a key nothing here reads is one that only a capability this
+// rta refuses does (Unused). A rename to such a key is named, since the build
+// reads it, and without its help, which is held to no rule. It is never the
+// guess at a misspelling, for the same reason: its name is the refused
+// declaration's word, where a rename is in the plugin's own table.
+//
 // The one ladder for every block keyed by config key: a plugins: section,
 // `rta config set`, and a profile's `set:` and `only:`. Each had its own copy,
 // and only some of the copies knew to say which capability a key belongs to.
-func NearestKey(renamed map[string]string, readers map[string][]plugin.Field, key string) Nearest {
-	if to, ok := renamed[key]; ok && len(readers[key]) == 0 && len(readers[to]) > 0 {
-		return Nearest{Renamed: to, Help: readers[to][0].Help}
+func NearestKey(renamed map[string]string, readers map[string][]plugin.Field, waits func(key string) bool, key string) Nearest {
+	if to, ok := renamed[key]; ok && len(readers[key]) == 0 {
+		switch {
+		case len(readers[to]) > 0:
+			return Nearest{Renamed: to, Help: readers[to][0].Help}
+		case waits(to):
+			return Nearest{Renamed: to}
+		}
 	}
 	keys := slices.Sorted(maps.Keys(readers))
 	if guess := near.Word(key, keys); guess != "" {
