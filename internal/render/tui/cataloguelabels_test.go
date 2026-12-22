@@ -45,7 +45,7 @@ func TestThePermissionWordsAreShortAndSayWhatAnAgentNeeds(t *testing.T) {
 		{plugin.Capability{ID: "a.b", Safety: plugin.Read, Inputs: []plugin.Field{onlyFromATerminal}}, "read · yours"},
 		{plugin.Capability{ID: "a.b", Safety: plugin.Write, NeedsGrant: true, Inputs: []plugin.Field{onlyFromATerminal}}, "write · yours"},
 	} {
-		if got := permissionText(tc.c); got != tc.want {
+		if got := permissionText(tc.c, needAlone(tc.c)); got != tc.want {
 			t.Errorf("%s grant=%v human=%v reveals=%v inputs=%d is %q, want %q",
 				tc.c.Safety, tc.c.NeedsGrant, tc.c.HumanOnly, tc.c.Reveals, len(tc.c.Inputs), got, tc.want)
 		}
@@ -65,7 +65,7 @@ func TestThePermissionWordsAgreeWithTheGate(t *testing.T) {
 		offered[c.ID] = true
 	}
 	for _, c := range reg.Capabilities() {
-		text := permissionText(c)
+		text := permissionText(c, needAlone(c))
 		if yours := strings.HasSuffix(text, " · yours"); yours == offered[c.ID] {
 			t.Errorf("%s is %q, and an agent is offered it: %v", c.ID, text, offered[c.ID])
 		}

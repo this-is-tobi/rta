@@ -714,7 +714,7 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 		if first+i == min(m.searchSel, len(results)-1) {
 			marker, id = theme.AccentTxt.Render("❯ "), theme.Key.Render(c.ID)
 		}
-		tail := permissionLabel(c) + " "
+		tail := permissionLabel(c, m.needOf(c)) + " "
 		room := inner - ansi.StringWidth(marker+id) - ansi.StringWidth("  ") - ansi.StringWidth(tail) - 2
 		line := marker + id + theme.Subtle.Render("  "+titled(c, c.Summary, room))
 		// A caret on the first and last visible line says the list continues

@@ -947,7 +947,7 @@ func TestPermissionLabel(t *testing.T) {
 		{plugin.Capability{ID: "a.b", Safety: plugin.Read, NeedsGrant: true}, []string{"read", "grant"}},
 	}
 	for _, tc := range cases {
-		got := permissionLabel(tc.c)
+		got := permissionLabel(tc.c, needAlone(tc.c))
 		for _, want := range tc.want {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s label %q missing %q", tc.c.Safety, got, want)
@@ -955,7 +955,8 @@ func TestPermissionLabel(t *testing.T) {
 		}
 	}
 	// A plain read must not claim to need one.
-	if strings.Contains(permissionLabel(plugin.Capability{ID: "a.b", Safety: plugin.Read}), "grant") {
+	free := plugin.Capability{ID: "a.b", Safety: plugin.Read}
+	if strings.Contains(permissionLabel(free, needAlone(free)), "grant") {
 		t.Error("a read should not mention grants")
 	}
 }

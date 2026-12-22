@@ -116,9 +116,12 @@ type capDelegate struct {
 	idW int
 	// permW is the permission column width.
 	permW int
+	// need is what an agent needs for a capability here, with the profiles this
+	// machine has (Model.needOf).
+	need func(plugin.Capability) toolcall.Need
 }
 
-func newCapDelegate(items []list.Item) capDelegate {
+func newCapDelegate(items []list.Item, need func(plugin.Capability) toolcall.Need) capDelegate {
 	// Seeded from the headings, because a column narrower than its own
 	// heading is a column whose heading is a lie: `CAPABILI…` over a
 	// catalogue of eight-cell ids, and `PERM…` whenever nothing installed
@@ -126,6 +129,7 @@ func newCapDelegate(items []list.Item) capDelegate {
 	d := capDelegate{
 		idW:   lipgloss.Width(headID),
 		permW: lipgloss.Width(headPermission),
+		need:  need,
 	}
 	for _, it := range items {
 		c, ok := it.(capItem)
@@ -133,10 +137,15 @@ func newCapDelegate(items []list.Item) capDelegate {
 			continue
 		}
 		d.idW = max(d.idW, lipgloss.Width(c.c.ID))
-		d.permW = max(d.permW, lipgloss.Width(permissionText(c.c)))
+		d.permW = max(d.permW, lipgloss.Width(permissionText(c.c, need(c.c))))
 	}
 	return d
 }
+
+// catalogueColumns is the table the catalogue is drawn as, measured from what the list
+// holds and with what the gate says of it now. Asked at every drawing and not kept: the
+// words are this machine's, and a profile written while the TUI is open changes them.
+func (m Model) catalogueColumns() capDelegate { return newCapDelegate(m.list.Items(), m.needOf) }
 
 func (capDelegate) Height() int                         { return 1 }
 func (capDelegate) Spacing() int                        { return 0 }
@@ -198,7 +207,7 @@ func (d capDelegate) Render(w io.Writer, m list.Model, index int, item list.Item
 		}
 		line := mark + id
 		if permW > 0 {
-			line += strings.Repeat(" ", gutter) + permissionCell(it.c, permW)
+			line += strings.Repeat(" ", gutter) + permissionCell(it.c, d.need(it.c), permW)
 		}
 		if sumW > 0 {
 			line += strings.Repeat(" ", gutter) +
@@ -217,7 +226,7 @@ func (m Model) browseHeader(width int) string {
 	// full width while the columns resolved against two cells less, so it
 	// floated past the edge of the table it counts.
 	inner := max(width-2, 20)
-	idW, permW, sumW := m.cols.columns(inner)
+	idW, permW, sumW := m.catalogueColumns().columns(inner)
 	line := strings.Repeat(" ", marker) + cell(headID, idW)
 	if permW > 0 {
 		line += strings.Repeat(" ", gutter) + cell(headPermission, permW)
@@ -310,6 +319,7 @@ func (m Model) browseView() string {
 	if m.height > 0 {
 		m.list.SetSize(width, rows)
 	}
+	m.list.SetDelegate(m.catalogueColumns())
 	frame := m.browseHeader(width) + "\n" + m.list.View() + "\n"
 	if line {
 		frame += m.selectedLine(width) + "\n"
@@ -355,8 +365,8 @@ func (m Model) selectedLine(width int) string {
 		return ""
 	}
 	line := strings.Repeat(" ", marker) + textclean.Terminal(it.c.Summary)
-	need := toolcall.NeedOf(it.c, nil)
-	for _, said := range []string{permissionSentence(it.c), needSentence(need), needWords(need)} {
+	need := m.needOf(it.c)
+	for _, said := range []string{permissionSentence(it.c, need), needSentence(need), needWords(need)} {
 		if joined := line + "  ·  " + said; lipgloss.Width(joined) <= width {
 			line = joined
 			break
@@ -383,6 +393,49 @@ func cell(s string, w int) string {
 	return ansi.Truncate(s, w, "…")
 }
 
+// needOf is what an agent needs for c with the profiles this machine has. A plugin's
+// reads are free until the first profile that connects it, and from then on each call
+// has to name one and costs a grant for it, so a column that knew the capability and
+// not the profiles said `read` of every query of a production database.
+func (m Model) needOf(c plugin.Capability) toolcall.Need {
+	return toolcall.NeedOf(c, m.connected[plugin.Namespace(c.ID)])
+}
+
+// noteConnected keeps which profiles connect each plugin, from a read of the file the
+// caller made for more than this. A file that does not read changes nothing: the gate
+// refuses the calls that could name a profile until it does, and none becomes free.
+//
+// Read with the tiles on the dashboard, and by the catalogue itself while it is the page
+// on the screen (watchProfiles).
+func (m *Model) noteConnected(s stamps) {
+	if s.err != nil {
+		return
+	}
+	m.connected = map[string][]string{}
+	for _, p := range m.reg.Plugins() {
+		if names := s.cfg.ProfilesFor(p.Name); len(names) > 0 {
+			m.connected[p.Name] = names
+		}
+	}
+}
+
+// watchProfiles reads which profiles connect each plugin as the catalogue comes on the
+// screen, and arms the tick that reads them again while it is there: a person who writes a
+// profile in another terminal and looks at the catalogue to see what an agent can now do
+// was answered from the file as it was before.
+//
+// Asked after every message and not in each of the ways in, for forgetLeft's reason: the
+// key, the command list, a form or a run that is left, a dialog that is closed. The
+// dashboard's own tick is retired by it (tickGen), and going back there starts another, so
+// one is alive however often a person goes from one to the other.
+func (m Model) watchProfiles(from mode) (Model, tea.Cmd) {
+	if m.mode != modeBrowse || from == modeBrowse {
+		return m, nil
+	}
+	m.noteConnected(readStamps())
+	return m, m.liveTick()
+}
+
 // permissionText is the permission column's value, unstyled — what the
 // column is measured against: the class, and after it what the class leaves
 // open. That is two things. A write and a destructive call always cost an agent
@@ -393,17 +446,12 @@ func cell(s string, w int) string {
 // reads as something this reader has been given, and "by grant" is how the read
 // is come by. What each word means is a sentence (permissionSentence), on the
 // line above the bar and in the page of `?` (permissionLegend).
-//
-// The unprofiled picture: what an agent needs to reach this against the
-// operator's base connection. Naming a profile always needs a grant on top,
-// which the profile picker says at the point of choosing one rather than
-// here, where it would read as a property of the capability.
-func permissionText(c plugin.Capability) string {
+func permissionText(c plugin.Capability, need toolcall.Need) string {
 	class := classWord(c)
-	switch need := toolcall.NeedOf(c, nil); {
+	switch {
 	case need == toolcall.NeverAgents:
 		return class + " · yours"
-	case need == toolcall.NeedsGrant && c.Safety == plugin.Read:
+	case need != toolcall.NeedsNothing && c.Safety == plugin.Read:
 		return class + " by grant"
 	}
 	return class
@@ -425,8 +473,8 @@ func classWord(c plugin.Capability) string {
 // permissionSentence is permissionText said out for the row under the cursor, in
 // the words the docs use for the column: a capability an agent can call at once,
 // one it can call once a person has issued a grant, and one it can never call.
-func permissionSentence(c plugin.Capability) string {
-	return classWord(c) + " · " + needSentence(toolcall.NeedOf(c, nil))
+func permissionSentence(c plugin.Capability, need toolcall.Need) string {
+	return classWord(c) + " · " + needSentence(need)
 }
 
 func needSentence(need toolcall.Need) string {
@@ -435,6 +483,8 @@ func needSentence(need toolcall.Need) string {
 		return "never for an agent — yours alone"
 	case toolcall.NeedsGrant:
 		return "an agent needs a grant you issue first"
+	case toolcall.NeedsProfileGrant:
+		return "an agent needs a grant for the profile it names"
 	}
 	return "an agent can call it at once"
 }
@@ -444,7 +494,7 @@ func needWords(need toolcall.Need) string {
 	switch need {
 	case toolcall.NeverAgents:
 		return "not for agents"
-	case toolcall.NeedsGrant:
+	case toolcall.NeedsGrant, toolcall.NeedsProfileGrant:
 		return "agents need a grant"
 	}
 	return "agents can call it"
@@ -469,12 +519,13 @@ var permissionKinds = []plugin.Capability{
 func permissionLegend(avail int) []string {
 	words := 0
 	for _, c := range permissionKinds {
-		words = max(words, lipgloss.Width(permissionText(c)))
+		words = max(words, lipgloss.Width(permissionText(c, toolcall.NeedOf(c, nil))))
 	}
 	lines := []string{theme.PanelTitle.Render("Permission — what an agent needs")}
 	for _, c := range permissionKinds {
-		word := permissionCell(c, words)
-		for _, line := range wrapWords(needSentence(toolcall.NeedOf(c, nil)), max(avail-words-gutter, 1)) {
+		need := toolcall.NeedOf(c, nil)
+		word := permissionCell(c, need, words)
+		for _, line := range wrapWords(needSentence(need), max(avail-words-gutter, 1)) {
 			lines = append(lines, word+strings.Repeat(" ", gutter)+line)
 			word = strings.Repeat(" ", words)
 		}
@@ -485,8 +536,8 @@ func permissionLegend(avail int) []string {
 // permissionLabel is the styled permission value: what this capability is
 // allowed to do, and what an agent needs before it may. The search tile
 // shows it right-aligned; the catalogue pads it into a column.
-func permissionLabel(c plugin.Capability) string {
-	return safetyStyle(c.Safety).Render(permissionText(c))
+func permissionLabel(c plugin.Capability, need toolcall.Need) string {
+	return safetyStyle(c.Safety).Render(permissionText(c, need))
 }
 
 // safetyStyle is the colour of a safety class where read is the majority and the
@@ -505,12 +556,12 @@ func safetyStyle(s plugin.Safety) lipgloss.Style {
 
 // permissionCell is permissionLabel padded to a column width, with the
 // padding left unstyled so the column still lines up.
-func permissionCell(c plugin.Capability, w int) string {
-	text := permissionText(c)
+func permissionCell(c plugin.Capability, need toolcall.Need, w int) string {
+	text := permissionText(c, need)
 	if gap := w - lipgloss.Width(text); gap > 0 {
-		return permissionLabel(c) + strings.Repeat(" ", gap)
+		return permissionLabel(c, need) + strings.Repeat(" ", gap)
 	}
-	return permissionLabel(c)
+	return permissionLabel(c, need)
 }
 
 // rightAlign pads left against right within width, measuring rendered cells so
