@@ -16,7 +16,7 @@ import (
 // bills by something other than tokens was charged. Moving the table moves
 // this date with it, so a figure never says it is newer than the page it came
 // from.
-const PricesChecked = "2026-12-21"
+const PricesChecked = "2026-12-22"
 
 // Rates is what a model costs per million tokens of each kind.
 type Rates struct {
@@ -116,14 +116,15 @@ func flatLong(input, cached, output float64) *Rates {
 var builtin = []Price{
 	// Anthropic, platform.claude.com/docs/en/about-claude/pricing. The columns
 	// are input, 5-minute write, 1-hour write, read, output. A cache read is
-	// 0.025x the input price on Fable and Mythos 5.1 and 5.2, 0.05x on Opus 5.5
-	// and Sonnet 5.5, and 0.1x on the rest.
+	// 0.025x the input price on Fable and Mythos 5.1 and 5.2, 0.05x on Opus and
+	// Sonnet 5.5 and 5.6, and 0.1x on the rest.
 	{Model: "claude-fable-5-2", Rates: Rates{8, 10, 16, 0.20, 40}, FastInput: 16, FastOutput: 80, PerSearch: claudeSearch},
 	{Model: "claude-mythos-5-2", Rates: Rates{8, 10, 16, 0.20, 40}, FastInput: 16, FastOutput: 80, PerSearch: claudeSearch},
 	{Model: "claude-fable-5-1", Rates: Rates{10, 12.50, 20, 0.25, 50}, PerSearch: claudeSearch},
 	{Model: "claude-mythos-5-1", Rates: Rates{10, 12.50, 20, 0.25, 50}, PerSearch: claudeSearch},
 	{Model: "claude-fable-5", Rates: Rates{10, 12.50, 20, 1, 50}, PerSearch: claudeSearch},
 	{Model: "claude-mythos-5", Rates: Rates{10, 12.50, 20, 1, 50}, PerSearch: claudeSearch},
+	{Model: "claude-opus-5-6", Rates: Rates{4, 5, 8, 0.20, 20}, FastInput: 8, FastOutput: 40, PerSearch: claudeSearch},
 	{Model: "claude-opus-5-5", Rates: Rates{4, 5, 8, 0.20, 20}, FastInput: 8, FastOutput: 40, PerSearch: claudeSearch},
 	{Model: "claude-opus-5", Rates: Rates{5, 6.25, 10, 0.50, 25}, FastInput: 10, FastOutput: 50, PerSearch: claudeSearch},
 	{Model: "claude-opus-4-8", Rates: Rates{5, 6.25, 10, 0.50, 25}, PerSearch: claudeSearch},
@@ -132,6 +133,7 @@ var builtin = []Price{
 	{Model: "claude-opus-4-5", Rates: Rates{5, 6.25, 10, 0.50, 25}, PerSearch: claudeSearch},
 	{Model: "claude-opus-4-1", Rates: Rates{15, 18.75, 30, 1.50, 75}, PerSearch: claudeSearch},
 	{Model: "claude-opus-4", Rates: Rates{15, 18.75, 30, 1.50, 75}, PerSearch: claudeSearch},
+	{Model: "claude-sonnet-5-6", Rates: Rates{2, 2.50, 4, 0.10, 10}, PerSearch: claudeSearch},
 	{Model: "claude-sonnet-5-5", Rates: Rates{2, 2.50, 4, 0.10, 10}, PerSearch: claudeSearch},
 	{Model: "claude-sonnet-5", Rates: Rates{2, 2.50, 4, 0.20, 10}, PerSearch: claudeSearch},
 	{Model: "claude-sonnet-4-6", Rates: Rates{3, 3.75, 6, 0.30, 15}, PerSearch: claudeSearch},
