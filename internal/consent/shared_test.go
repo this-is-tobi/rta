@@ -2,6 +2,7 @@ package consent
 
 import (
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -55,5 +56,36 @@ func TestARetryOfAParkedCallJoinsTheSameQuestion(t *testing.T) {
 	}
 	if _, err := Ask(aCall(), time.Minute); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Identical calls that arrive together are one question too. Each looked for a
+// question to join before any of them had parked one, found none, and parked its
+// own as soon as it had the queue's lock: a burst of retries was a row each, up
+// to the cap, which is the flood joining is there to stop.
+func TestIdenticalCallsThatArriveTogetherAreOneQuestion(t *testing.T) {
+	isolate(t)
+	const sent = 25
+	start := make(chan struct{})
+	parked := make([]*Parked, sent)
+	var wg sync.WaitGroup
+	for i := range sent {
+		wg.Go(func() {
+			<-start
+			p, err := Ask(aCall(), time.Minute)
+			if err != nil {
+				t.Errorf("Ask: %v", err)
+				return
+			}
+			parked[i] = p
+		})
+	}
+	close(start)
+	wg.Wait()
+	for _, p := range parked {
+		defer p.Close()
+	}
+	if waiting, err := Pending(); err != nil || len(waiting) != 1 {
+		t.Fatalf("%d identical calls at once are %d questions, %v; want one", sent, len(waiting), err)
 	}
 }
