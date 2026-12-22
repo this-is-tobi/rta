@@ -91,9 +91,13 @@ func (s SortMark) at(key string) SortMark {
 // A section and not only a row, because a page of several lists has its
 // cursor in one of them: a bare row number reached every table a page drew,
 // and lit the same row of each.
+//
+// Item, 1-based, is a section of the page instead, where the person is on its
+// heading and on no row of it (Options.Folds).
 type RowMark struct {
 	Section string
 	Row     int
+	Item    int
 }
 
 // at is the mark for the table in the section keyed key, and the zero mark
@@ -116,7 +120,7 @@ func (r RowMark) at(key string) RowMark {
 func (o Options) inSection(key string, first bool) Options {
 	inner := o
 	inner.Sorted, inner.Highlight = SortMark{}, RowMark{}
-	inner.Height = 0
+	inner.Height, inner.Folds = 0, nil
 	inner.KeepGrid = o.KeepGrid && first
 	inner.Columns = o.Columns.inSection(key, first)
 	if !first {
@@ -253,6 +257,13 @@ type Options struct {
 	// table, it was the first part that line gave up below 100 columns, and
 	// nothing on the screen said the rows were in any order but their own.
 	Sorted SortMark
+	// Folds draws the sections of a page it names as their heading alone, with what
+	// is in them said on it, and marks the heading of every section of the page
+	// (TitleRow): for a host with a key to open one, which the CLI is not. nil folds
+	// nothing and marks none.
+	//
+	// A pointer for Trends' reason: Options stays comparable.
+	Folds *Folds
 	// Screen says pretty output is read as it is drawn — a terminal, a TUI
 	// pane — rather than written to a pipe or a file. It is what an empty
 	// result's sentence (view.Table.Empty) waits for.
@@ -807,19 +818,14 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		// Title, not Key: the id exists so a script can address a section
 		// whose wording is free to change, and printing it here would show
 		// the reader "cpu_temp" where the page says "Temperature".
-		title := strings.ToUpper(item.Title)
-		// A heading rule that stops at the available width, so sections read
-		// as bands rather than floating labels.
-		rule := ""
-		if st.width > 0 {
-			if pad := st.width - lipgloss.Width(title) - 1; pad > 0 {
-				rule = " " + strings.Repeat(st.glyphs.rule, pad)
-			}
-		}
-		if _, err := fmt.Fprintln(w, st.paneName().Render(title)+st.faint.Render(rule)); err != nil {
+		title, folded, from := strings.ToUpper(item.Title), opts.Folds.at(i), st.rec.line()
+		if _, err := fmt.Fprintln(w, st.sectionHeading(title, folded, opts.Highlight.Item == i+1)); err != nil {
 			return err
 		}
-		if item.View == nil {
+		if opts.Folds != nil {
+			st.rec.mark(item.Key(), TitleRow, from)
+		}
+		if item.View == nil || folded != nil {
 			continue
 		}
 		// The mark goes to the one table it names, as that table's own: the

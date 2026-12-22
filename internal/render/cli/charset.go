@@ -80,8 +80,10 @@ type glyphs struct {
 	// where there is no colour, so no two are alike in either charset.
 	shades []string
 	zero   string
-	// marker points at the selected record, and is as wide as its absence.
-	marker string
+	// marker points at the selected record, and is as wide as its absence. opened stands
+	// in for it on the heading of a section that is open: the marker is the sign a screen
+	// puts before something folded (sectionHeading).
+	marker, opened string
 	// ellipsis ends a name cut to fit, as a line chart's legend cuts one.
 	ellipsis string
 	// ascending and descending follow the heading of the column a table is
@@ -122,6 +124,7 @@ var unicodeGlyphs = glyphs{
 	shades:    []string{"░", "▒", "▓", "█"},
 	zero:      "·",
 	marker:    "▸ ",
+	opened:    "▾ ",
 	ellipsis:  "…",
 	ascending: "↑", descending: "↓",
 	notShown: "+", cutMark: "…",
@@ -143,6 +146,7 @@ var asciiGlyphs = glyphs{
 	shades:    []string{"-", "+", "*", "#"},
 	zero:      ".",
 	marker:    "> ",
+	opened:    "v ",
 	ellipsis:  "...",
 	ascending: "^", descending: "v",
 	notShown: "+", cutMark: "~",
