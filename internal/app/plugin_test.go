@@ -292,6 +292,31 @@ func TestPluginNamesAreCheckedAgainstWhatTheyBecome(t *testing.T) {
 	}
 }
 
+// The scaffold's files are filled by replacing their marks, and a mark no
+// value answers for is left as it is: a file an author would be handed with
+// {{.Something}} in it.
+func TestNoFileOfAScaffoldKeepsAMark(t *testing.T) {
+	base := scaffold{Name: "hello", Binary: "rta-plugin-hello", Module: "example.com/hello", RtaMod: rtaModule}
+	local, released := base, base
+	local.RtaPath, released.RtaVersion = "/somewhere/rta", "v0.18.0"
+	for shape, s := range map[string]scaffold{"a checkout": local, "a release": released, "neither": base} {
+		dir := t.TempDir()
+		files, err := s.write(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range files {
+			body, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, after, found := strings.Cut(string(body), "{{"); found {
+				t.Errorf("built against %s, %s keeps the mark {{%.20s", shape, name, after)
+			}
+		}
+	}
+}
+
 // The replace directive is what makes a scaffold build before rta is
 // published, so an absent source has to be said out loud rather than emitted
 // as a path that is not there.
