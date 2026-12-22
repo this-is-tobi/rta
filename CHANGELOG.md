@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.73.0](https://github.com/this-is-tobi/rta/compare/v0.72.0...v0.73.0) (2026-12-22)
+
+
+### Features
+
+* --columns narrows every table of an answer ([7040b40](https://github.com/this-is-tobi/rta/commit/7040b408939ad0b18278cfee393718cd6c7b020a))
+* **agent:** open one call of the record by its number ([9f68619](https://github.com/this-is-tobi/rta/commit/9f6861998648ecc2c0d7d5c8fd29f100c4ed0dbe))
+* **doctor:** say a row that needs reading whole, and fold the checks that passed ([58d919b](https://github.com/this-is-tobi/rta/commit/58d919b60be490c19653ea0ec03ca398830ae875))
+* **grant:** offer revoke and renew before allow on the grant roster ([415e1d6](https://github.com/this-is-tobi/rta/commit/415e1d6e7dadbd38f81826b913c686951996620c))
+* **plugin:** let a capability name what it shows ([042691c](https://github.com/this-is-tobi/rta/commit/042691c5682736652e9a49c058f1669346e50801))
+* **recent:** keep the runs a person made from a form ([d54cae0](https://github.com/this-is-tobi/rta/commit/d54cae044965c713a81f1a05b3366495fe06ca32))
+* **render:** draw a row whole, for the inspector ([fe80f79](https://github.com/this-is-tobi/rta/commit/fe80f7919d51dd6794b42338bec9041223b78e24))
+* **render:** fit a table to a tile ([426603d](https://github.com/this-is-tobi/rta/commit/426603db7fb095ec5e70c3f0916f1a50b5f74ae7))
+* **render:** mute labels and grade the verdict word alone ([08d9f97](https://github.com/this-is-tobi/rta/commit/08d9f97dd319767818d06854440d14528b0ed0b2))
+* **render:** narrow a table to the columns asked for ([b563a1d](https://github.com/this-is-tobi/rta/commit/b563a1d285dca50d8b4bb10302f4d0ddfce077e4))
+* title the built-in overviews, and search by title ([ae863e1](https://github.com/this-is-tobi/rta/commit/ae863e1fe5b7cd7e507834f955fcaf9b5f1074b7))
+* **tui:** choose a table's columns with C ([9cfcdfb](https://github.com/this-is-tobi/rta/commit/9cfcdfbd43d4e3c50f69f406431361de27baf45c))
+* **tui:** copy one field of the inspected row ([dd52167](https://github.com/this-is-tobi/rta/commit/dd52167e100e4a0d6f45578a23e9767e52fd9536))
+* **tui:** ctrl+k opens a list of every command ([936e2e7](https://github.com/this-is-tobi/rta/commit/936e2e757a2a1f986f1e85067c6bb37975cc332c))
+* **tui:** describe sort and wrap in the command list ([f47634e](https://github.com/this-is-tobi/rta/commit/f47634ef2e1b2bf422d420c437b875b9e87358dc))
+* **tui:** filter a result's rows as you type ([2559ea7](https://github.com/this-is-tobi/rta/commit/2559ea7208db2de110eb13cc0e35bdf3a108bd4a))
+* **tui:** head a tile with its grade, its title and the word for how it is ([20ff6de](https://github.com/this-is-tobi/rta/commit/20ff6def26775decebb8e94b52dbc2254f516b0d))
+* **tui:** inspect a row beside the list or over it ([ec0f351](https://github.com/this-is-tobi/rta/commit/ec0f351c7e42842adfd42050a696885716763940))
+* **tui:** keep a list one line a row on a narrow terminal ([db14735](https://github.com/this-is-tobi/rta/commit/db147358ffc40ab034987f3e035bc9724e9b8795))
+* **tui:** keep the runs sent from a form opened by name ([1ac2cc8](https://github.com/this-is-tobi/rta/commit/1ac2cc8e8e93fd11a51d22efa90d8831c62c4e8a))
+* **tui:** read the graded facts of a tile's answer once, as it arrives ([8daada6](https://github.com/this-is-tobi/rta/commit/8daada622c50622bb93df98ecf87b00d9604c8fb))
+* **tui:** reopen recent runs from the command list ([f967730](https://github.com/this-is-tobi/rta/commit/f967730d470bd0642a9879215b11ebb9748e7266))
+* **tui:** say what a cut tile left out, and leave out a status line that repeats ([32b2e97](https://github.com/this-is-tobi/rta/commit/32b2e97f9a6966ffa3439e9ef7067fa8099fcbcb))
+* **tui:** select a row with a click, and open it with another ([2be16d7](https://github.com/this-is-tobi/rta/commit/2be16d77370013765a298ddd95c9a34ad947fecb))
+* **tui:** show five hints in the footer ([73b6613](https://github.com/this-is-tobi/rta/commit/73b661345223ecd96c43eb98a0f9e79601726413))
+* **view:** write a cell's value beside its text, where it says more ([32558a1](https://github.com/this-is-tobi/rta/commit/32558a1461bf3b1c34b5a488255f8545c36a82eb))
+
+
+### Bug Fixes
+
+* **recent:** keep and offer no value that has the shape of a token ([b85ffd0](https://github.com/this-is-tobi/rta/commit/b85ffd0240e4c2a86af7c222e8b646bd4b1e895b))
+* **render:** break a long path or URL between its segments ([f135a24](https://github.com/this-is-tobi/rta/commit/f135a24ee591f8a72016a61891ebd961548472ab))
+* **render:** grade a state whose reason is on the line below it ([4734449](https://github.com/this-is-tobi/rta/commit/4734449114750540735deea43bde63eb3b76e81a))
+* **render:** word the hidden columns note for one column too ([2071514](https://github.com/this-is-tobi/rta/commit/2071514360853afcadc8814b42373a671e4a8a82))
+* **tui:** bring a list back as it was left when a row's key is cancelled or refused ([6563f19](https://github.com/this-is-tobi/rta/commit/6563f19e0bfa87bae4655d5eaa24ceb110310b0c))
+* **tui:** go back from a row that opened its own capability ([4ade42d](https://github.com/this-is-tobi/rta/commit/4ade42ddd8a09470a35b89955c2e30fdc784a466))
+* **tui:** never run a call whose form could not open ([5e29ce7](https://github.com/this-is-tobi/rta/commit/5e29ce702fcac135a5265a707d2b67c18caabe2d))
+* **tui:** show and act on the cursor's row on a very short pane ([e9b84f4](https://github.com/this-is-tobi/rta/commit/e9b84f4855877e0987a981e870b43b82599b7272))
+* **tui:** show every option of a form's multi-select field ([2d1e884](https://github.com/this-is-tobi/rta/commit/2d1e884ccfe09b9f365482cc1b24b1245d266ae3))
+* **view:** value a duration as the seconds it is ([081f209](https://github.com/this-is-tobi/rta/commit/081f209bf0a823c2d625051dba48c1c2551d29e6))
+* **view:** value a status whose reason is on the line below it ([ebd8343](https://github.com/this-is-tobi/rta/commit/ebd83434068ed666eadf6c3a4f54e1c3fe130e3d))
+
+
+### Performance Improvements
+
+* **render:** lay out a long table without per-row garbage ([f5f3cea](https://github.com/this-is-tobi/rta/commit/f5f3cea392768fd94ab8134c0e957ce583e2f5bf))
+* **tui:** keep a tile's drawing until it answers again ([3527187](https://github.com/this-is-tobi/rta/commit/3527187965cd12faea9bca388ae1c90111f15e9a))
+
+
+### Code Refactoring
+
+* **recent:** ask what may be kept apart from what is worth offering ([4fb4f4e](https://github.com/this-is-tobi/rta/commit/4fb4f4e8948a5c62ea14d75c5894446d724f79a0))
+* **tui:** keep any line of an answer over the pane ([dd937df](https://github.com/this-is-tobi/rta/commit/dd937dfe394be79b6b0ad5f500bee5b3791022b8))
+* **tui:** list a view's offered actions and open the copy picker from one place each ([c1e3d60](https://github.com/this-is-tobi/rta/commit/c1e3d60b9823c3f7a02f873d5dd1a91a342ae179))
+* **tui:** open the panes through methods a key and a command share ([3a8dfc5](https://github.com/this-is-tobi/rta/commit/3a8dfc514890852733df509ab3748bf2ecae31c3))
+* **tui:** tiles drawn by the table engine ([bf0081b](https://github.com/this-is-tobi/rta/commit/bf0081b96fcc7b9fa6cf29613e098b02c9d27261))
+
 ## [0.72.0](https://github.com/this-is-tobi/rta/compare/v0.71.0...v0.72.0) (2026-12-21)
 
 
