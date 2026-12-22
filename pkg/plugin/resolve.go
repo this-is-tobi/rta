@@ -3,6 +3,7 @@ package plugin
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"slices"
@@ -133,6 +134,68 @@ func Resolve(c Capability, in Inputs) map[string]any {
 	return out
 }
 
+// Layer is one of the layers Resolve merges.
+type Layer int
+
+// The layers, highest precedence first.
+const (
+	LayerCaller Layer = iota + 1
+	LayerProfile
+	LayerCheckout
+	LayerEnvironment
+	LayerConfig
+	LayerDefault
+)
+
+// Source is the layer a resolved value came from, and that layer's own name for
+// itself where it has one: the profile, or the environment variable.
+type Source struct {
+	Layer Layer
+	Name  string
+}
+
+// Sources says where each input Resolve gives a value got it, by input name.
+//
+// For a screen that shows the values before the call they are for: a form whose
+// host box reads db.internal is read differently when staging put it there, and
+// the person looking at it cannot tell from the value. Asked of resolve itself,
+// since a second reading of the layers would name a layer that did not win on the
+// day one of the two was corrected.
+//
+// A value a connection's allowlist gave (fenceDefault) is the profile's: the list
+// is a line of it. Which value won is never in the answer, so naming a layer shows
+// nothing of what it holds.
+func Sources(c Capability, in Inputs) map[string]Source {
+	values, from := resolve(c, in)
+	exported, fenced := exportedInputs(c, in), fencedInputs(c, in)
+	out := make(map[string]Source, len(values))
+	for _, f := range c.Inputs {
+		if _, held := values[f.Name]; !held {
+			continue
+		}
+		o, stated := from[f.Name]
+		_, ambient := exported[f.Name]
+		_, allowed := fenced[f.Name]
+		switch {
+		case in.Caller[f.Name] != nil:
+			out[f.Name] = Source{Layer: LayerCaller}
+		case o.checkout:
+			out[f.Name] = Source{Layer: LayerCheckout}
+		case o.key != "":
+			out[f.Name] = Source{Layer: LayerConfig}
+		case stated:
+			out[f.Name] = Source{Layer: LayerProfile, Name: o.profile}
+		case ambient:
+			out[f.Name] = Source{Layer: LayerEnvironment, Name: LocalEnvVar(c.ID, f.Name)}
+		case allowed:
+			out[f.Name] = Source{Layer: LayerProfile, Name: in.ProfileName}
+		default:
+			out[f.Name] = Source{Layer: LayerDefault}
+		}
+	}
+	return out
+}
+
 // ResolveRequest is Resolve's values as a Request, carrying where each value
 // the operator's config or profile supplied came from. A handler cannot read
 // that and must not: it is for the host's own guard, whose refusal of such a
@@ -170,6 +233,39 @@ type origin struct {
 	checkout bool
 }
 
+// fencedInputs is what the connection's allowlist answers by itself, by input
+// name: the layer over the declared defaults (resolve).
+func fencedInputs(c Capability, in Inputs) map[string]any {
+	out := map[string]any{}
+	for _, f := range c.Inputs {
+		if allowed, fenced := in.Fence.of(f); fenced && ProfileFillable(c, f) {
+			if v, filled := fenceDefault(f, allowed); filled {
+				out[f.Name] = v
+			}
+		}
+	}
+	return out
+}
+
+// exportedInputs is what the host's environment answers, by input name: nothing
+// while a profile is active, nor for a call whose destination nobody named, for
+// the reasons resolve gives where it lays them.
+func exportedInputs(c Capability, in Inputs) map[string]string {
+	if in.ProfileName != "" || (in.HoldAmbient && !c.NamesEndpoint(in.Caller)) {
+		return nil
+	}
+	out := map[string]string{}
+	for _, f := range c.Inputs {
+		if !f.Local || !f.EnvFallback {
+			continue
+		}
+		if v, ok := os.LookupEnv(LocalEnvVar(c.ID, f.Name)); ok {
+			out[f.Name] = v
+		}
+	}
+	return out
+}
+
 func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 	out := make(map[string]any, len(c.Inputs)+len(in.Caller))
 	for _, f := range c.Inputs {
@@ -194,13 +290,7 @@ func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 	// before this runs, and a default filled in afterwards would be a record
 	// the gate never saw. Left unset it reads blank, and blank is outside the
 	// list, so the call has to name the value and the gate sees it.
-	for _, f := range c.Inputs {
-		if allowed, fenced := in.Fence.of(f); fenced && ProfileFillable(c, f) {
-			if v, filled := fenceDefault(f, allowed); filled {
-				out[f.Name] = v
-			}
-		}
-	}
+	maps.Copy(out, fencedInputs(c, in))
 	// Between the defaults and the caller's values, so it beats the first and
 	// loses to the second — by position, not by a check. An earlier draft also
 	// skipped an input the caller had supplied, which reads like the rule and
@@ -290,16 +380,9 @@ func resolve(c Capability, in Inputs) (map[string]any, map[string]origin) {
 	// named, went to whatever listened on the plugin's default port. A call that
 	// names its endpoint has been aimed by the person who typed it, and gets the
 	// credential as it would anywhere.
-	if in.ProfileName == "" && (!in.HoldAmbient || c.NamesEndpoint(in.Caller)) {
-		for _, f := range c.Inputs {
-			if !f.Local || !f.EnvFallback {
-				continue
-			}
-			if v, ok := os.LookupEnv(LocalEnvVar(c.ID, f.Name)); ok {
-				out[f.Name] = v
-				delete(from, f.Name)
-			}
-		}
+	for name, v := range exportedInputs(c, in) {
+		out[name] = v
+		delete(from, name)
 	}
 	// The operator's named connection, above config and the ambient
 	// environment because naming one is a more specific statement than either,
