@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -143,6 +144,33 @@ func TestAWalkedListKeepsItsHeadingsAndItsCursorInSight(t *testing.T) {
 	paged := send(t, m, "pgdown")
 	if lines := paneLines(paged); !headed(lines) || !tasksShown(paged)[paged.row+1] {
 		t.Errorf("a page down the list lost its headings or its cursor (task %d):\n%s", paged.row+1, strings.Join(lines, "\n"))
+	}
+}
+
+// A pane of one line has no room for a heading and a row, and the row is what it
+// shows: the heading alone left the next key acting on a row nobody could see.
+func TestAPaneOfOneLineShowsTheCursorsRowAndNoHeading(t *testing.T) {
+	m := longList(t, 100, 4, 30)
+	if h := m.viewport.Height(); h != 1 {
+		t.Fatalf("the pane has %d lines, want one", h)
+	}
+	for step := range 5 {
+		m = send(t, m, "down")
+		if !tasksShown(m)[m.row+1] {
+			t.Fatalf("step %d: the cursor's row, task %d, is not on the pane:\n%s", step, m.row+1, strings.Join(paneLines(m), "\n"))
+		}
+	}
+	for h := 4; h <= 7; h++ {
+		var ran []string
+		m := relayOn(t, "relay.deploys", &ran, func() view.View { return relayDeploys(30) }, 100, h)
+		for range 5 {
+			m = send(t, m, "down")
+		}
+		_, cmd := m.Update(pressFor("p"))
+		drain(t, cmd)
+		if want := []string{"promote " + relayID(5)}; !slices.Equal(ran, want) {
+			t.Errorf("in a window of %d lines p ran %v on the row highlighted, want %v", h, ran, want)
+		}
 	}
 }
 
