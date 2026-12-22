@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -49,6 +50,85 @@ func orderRows(rows [][]string) {
 	sort.SliceStable(rows, func(i, j int) bool {
 		return rowRank(rows[i][0], rows[i][1]) < rowRank(rows[j][0], rows[j][1])
 	})
+}
+
+// toRead is the report as a person at a terminal first gets it: the rows there is
+// something to read in, and the names of the checks that passed.
+//
+// Half of a healthy machine's report is rows that say so, each with a sentence,
+// and under the two that matter they are what the eye has to get past. Named in
+// one line (passedLine) they still say what was looked at. A check that passed in
+// one row and not in another has not passed, and is named by the other.
+//
+// t is not changed: the verdict counts it, and a program is given it whole.
+func toRead(t view.Table) (shown view.Table, passed []string) {
+	shown = t
+	shown.Rows = nil
+	reads := map[string]bool{}
+	for _, r := range t.Rows {
+		if r[1] != "ok" {
+			shown.Rows = append(shown.Rows, r)
+			reads[r[0]] = true
+		}
+	}
+	shown.Total = len(shown.Rows)
+	for _, r := range t.Rows {
+		if !reads[r[0]] {
+			passed = append(passed, r[0])
+		}
+	}
+	return shown, unique(passed)
+}
+
+// passedLine names the checks that passed, and where their rows are.
+func passedLine(passed []string) string {
+	line := format.Count(len(passed), "check", "checks") + " passed: " + strings.Join(passed, ", ")
+	return line + "; --detail lists " + format.Plural(len(passed), "it", "them")
+}
+
+// doctorPage is what pretty output draws, part by part: the rows, when there are
+// any, and the lines under them. The lines are drawn by the renderer and not
+// painted by the command: it breaks them to the screen, and the writer it hands
+// the table to is the one that drops colour for NO_COLOR and TERM=dumb, which a
+// line styled and written past it does not.
+func doctorPage(shown view.Table, passed []string, verdict string) []view.View {
+	var page []view.View
+	if len(shown.Rows) > 0 {
+		page = append(page, shown)
+	}
+	if len(passed) > 0 {
+		verdict = passedLine(passed) + "\n" + verdict
+	}
+	return append(page, view.Text{Body: verdict})
+}
+
+// fromHome is a row's words with each path under home written from ~, as a person
+// writes it: the long half of a path is the same in every row, and it carries the
+// account's name into whatever the report is pasted in.
+//
+// Only where a shell would read the ~ back, since a row can end on a command: at
+// the start of a word, and not inside quotes or after a flag's =.
+func fromHome(home, detail string) string {
+	if !filepath.IsAbs(home) || filepath.Clean(home) == "/" {
+		return detail
+	}
+	home = filepath.Clean(home)
+	var out strings.Builder
+	for {
+		at := strings.Index(detail, home)
+		if at < 0 {
+			return out.String() + detail
+		}
+		before, after := detail[:at], detail[at+len(home):]
+		out.WriteString(before)
+		if (out.Len() == 0 || strings.HasSuffix(before, " ") || strings.HasSuffix(before, "(") || strings.HasSuffix(before, "`")) &&
+			(after == "" || strings.ContainsAny(after[:1], "/ ,;:)`")) {
+			out.WriteString("~")
+		} else {
+			out.WriteString(home)
+		}
+		detail = after
+	}
 }
 
 // doctorVerdict is the report's rows counted, by the checks they came from.

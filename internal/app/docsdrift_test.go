@@ -360,14 +360,10 @@ func namesCapability(prose, id string, wholeNamespace bool) bool {
 	return false
 }
 
-// Two samples quote the built-in counts the way rta prints them, and each
-// drifted on its own once a test held the README's sentence and not them. The
-// installation page quotes `rta doctor`, and read 18 and 115 after the
-// sentence it sits under had moved on — the first command the page tells a new
-// reader to run, disagreeing with the page. The TUI chapter quotes the search
-// line across the top of the dashboard, which counts the same registry, and
-// read 131 capabilities four capabilities later, beside an installation page
-// this test already kept right.
+// A sample quotes the built-in counts the way rta prints them, and drifted on its
+// own once a test held the README's sentence and not it: the TUI chapter's search
+// line, across the top of the dashboard, read 131 capabilities four capabilities
+// later.
 func TestTheSamplesQuoteTheRegistrysCounts(t *testing.T) {
 	reg, err := NewRegistry()
 	if err != nil {
@@ -378,8 +374,6 @@ func TestTheSamplesQuoteTheRegistrysCounts(t *testing.T) {
 		rel, what string
 		counts    *regexp.Regexp
 	}{
-		{"docs/10-getting-started/10-installation.md", "doctor's capabilities row",
-			regexp.MustCompile(`capabilities\s+ok\s+(\d+) plugins, (\d+) capabilities`)},
 		{"docs/20-using/20-tui.md", "the dashboard's search line",
 			regexp.MustCompile(`⌕ (\d+) plugins · (\d+) capabilities`)},
 	} {

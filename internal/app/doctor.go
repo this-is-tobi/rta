@@ -56,7 +56,8 @@ func newDoctorCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command {
 		Long: "Checks what rta can see on this machine and what an agent could reach through it.\n\n" +
 			"Rows are ordered by what needs you: error, then warn, then info, then ok. An info row is a " +
 			"note, a fact worth reading and not a failure, and the line under the table counts them. " +
-			"Each row is kept to a line; --detail gives the rows that have more to say all of it.\n\n" +
+			"The checks that passed are one line that names them; --detail lists each, and gives the " +
+			"rows that have more to say all of it.\n\n" +
 			"The exit status is 1 when any row is an error, and with --strict when any is a warn, so " +
 			"a script, a pre-commit hook or a CI step can gate on it. The report is printed first either way.",
 		Args:              cobra.NoArgs,
@@ -72,26 +73,32 @@ func newDoctorCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command {
 			}
 			renderOpts := renderOptions(cmd, format, opts.noColor)
 			report := doctorTable(reg, detail)
-			out := cmd.OutOrStdout()
-			if err := cli.Render(out, report, renderOpts); err != nil {
-				return err
-			}
 			verdict := judge(report)
-			// Pretty only: it is the reading a person gets, and the other
-			// formats are a program's, which counts the status column and takes
-			// the exit status. Drawn by the renderer and not painted here: it
-			// breaks the line to the screen, and the writer it hands the table to
-			// is the one that drops colour for NO_COLOR and TERM=dumb, which a
-			// line styled and written past it does not.
+			// The fold and the verdict are pretty's alone: they are the reading a
+			// person gets, and the other formats are a program's, which has every
+			// row, counts the status column and takes the exit status.
+			page := []view.View{report}
 			if format == cli.Pretty {
-				if err := cli.Render(out, view.Text{Body: verdict.line()}, renderOpts); err != nil {
+				shown, passed := report, []string(nil)
+				if !detail {
+					shown, passed = toRead(report)
+				}
+				page = doctorPage(shown, passed, verdict.line())
+			}
+			for i, part := range page {
+				// A last row can end lines below where it began, and the lines under
+				// the table read as more of it without a gap.
+				if i > 0 {
+					fmt.Fprintln(cmd.OutOrStdout())
+				}
+				if err := cli.Render(cmd.OutOrStdout(), part, renderOpts); err != nil {
 					return err
 				}
 			}
 			return verdict.failure(strict)
 		},
 	}
-	cmd.Flags().BoolVar(&detail, "detail", false, "show the whole of every row, not its one-line summary")
+	cmd.Flags().BoolVar(&detail, "detail", false, "list the checks that passed too, and show the whole of every row")
 	cmd.Flags().BoolVar(&strict, "strict", false, "exit 1 on a warn row too, not only an error row")
 	return cmd
 }
@@ -342,10 +349,13 @@ func doctorTable(reg *registry.Registry, detail bool) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "Check"},
 		{Name: "Status", Kind: view.KindStatus},
-		{Name: "Detail"},
+		// Whole, because a row is a sentence that ends on what to do about it:
+		// cut to a line, a warning was the path it is about and an ellipsis.
+		{Name: "Detail", Whole: true},
 	}}
+	home, _ := os.UserHomeDir()
 	add := func(check, status, detail string) {
-		t.Add(view.Plain(check), view.Plain(status), view.Plain(detail))
+		t.Add(view.Plain(check), view.Plain(status), view.Plain(fromHome(home, detail)))
 	}
 
 	// One function per group of rows, in the order a person reads the
@@ -445,7 +455,7 @@ func doctorDataDir(add func(check, status, detail string)) {
 		add("data", "ok", dataDir+" (nothing written yet)")
 	case info.Mode().Perm()&0o077 != 0:
 		add("data", "warn", fmt.Sprintf("%s is mode %04o — other accounts on this machine can list "+
-			"what is in it; chmod 700 %s", dataDir, info.Mode().Perm(), dataDir))
+			"what is in it; chmod 700 %s", dataDir, info.Mode().Perm(), plugin.ShellWord(dataDir)))
 	default:
 		add("data", "ok", dataDir)
 	}

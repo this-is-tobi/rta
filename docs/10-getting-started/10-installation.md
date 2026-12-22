@@ -40,15 +40,14 @@ rta --version
 rta doctor
 ```
 
-`doctor` reports what rta can see and, more usefully, what it can *reach*, with the rows that need you first: `error`, then `warn`, then `info`, then `ok`. On a machine that has never run rta these are the rows that matter, abridged:
+`doctor` reports what rta can see and, more usefully, what it can *reach*, with the rows that need you first: `error`, then `warn`, then `info`. The checks that passed are one line under them. On a machine that has never run rta this is what matters of it, abridged:
 
 ```
 CHECK            STATUS  DETAIL
 grant guard      info    off — anything that can run commands as you can issue a grant; `rta grant guard on` puts a passphrase in front of that
-capabilities     ok      21 plugins, 138 capabilities
-agent grants     ok      none active — agents cannot write or destroy anything
-locks            ok      none — nothing is frozen
-kv store         ok      none yet — `rta kv set <key>` creates one, and asks you to lock it with a passphrase or a key file
+roles            info    none defined — a `roles:` block in your config or a policy file names what `rta grant issue` issues
+
+5 checks passed: capabilities, config, agent grants, locks, kv store; --detail lists them
 ```
 
 An `info` row is a note: a fact worth reading, not a failure, and a line under the table counts them and names the ones that bear most on what an agent can reach. Read the `info` rows rather than skipping to the failures. After you set a store up with `rta kv init --generate`, the `kv store` row changes to the one worth knowing about before you connect an agent:
@@ -57,7 +56,7 @@ An `info` row is a note: a fact worth reading, not a failure, and a line under t
 kv store         info    unlocks from this environment (<your key file>) — an MCP server started here can read secrets, bounded only by grants
 ```
 
-That is a real statement about what an agent started from this shell inherits. [Connect an agent](./30-connect-an-agent.md) says what to do about it, and `rta doctor` is worth running again whenever something behaves oddly. `rta doctor --detail` gives the rows that keep part of what they say to a line all of it.
+That is a real statement about what an agent started from this shell inherits. [Connect an agent](./30-connect-an-agent.md) says what to do about it, and `rta doctor` is worth running again whenever something behaves oddly. `rta doctor --detail` lists the checks that passed too, each with what it found, and gives the rows that have more to say all of it.
 
 The exit status is `0` unless a row is an `error`, when it is `1`; `rta doctor --strict` fails on a `warn` too, so a dotfiles check, a pre-commit hook or a CI step can gate on it, and the report is printed first either way.
 

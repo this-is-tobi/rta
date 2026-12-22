@@ -9,7 +9,7 @@ rta doctor
 rta audit clients
 ```
 
-`doctor` reports what rta can reach from here, with the rows that need you first: `error`, then `warn`, then `info`, then `ok`, and a last line that counts the notes and names the one that bears most on what an agent can reach. On a machine that has never run rta that is the `grant guard` row, which says issuing a grant is open to anything that runs as you, and the fifth step is its answer. `rta audit clients` says which situation you are in, by looking at what each client config on the machine allows: a `shell` row that fails means the agent can run any command, so rta is the easy route and not the only one. `rta doctor --strict` exits `1` on a `warn` as well as an `error`, so the same check can gate a dotfiles repository or a CI step.
+`doctor` reports what rta can reach from here, with the rows that need you first: `error`, then `warn`, then `info`, one line that names the checks that passed, and a last line that counts the notes and names the one that bears most on what an agent can reach. On a machine that has never run rta that is the `grant guard` row, which says issuing a grant is open to anything that runs as you, and the fifth step is its answer. `rta audit clients` says which situation you are in, by looking at what each client config on the machine allows: a `shell` row that fails means the agent can run any command, so rta is the easy route and not the only one. `rta doctor --strict` exits `1` on a `warn` as well as an `error`, so the same check can gate a dotfiles repository or a CI step.
 
 ## 2. Connect only what you mean to
 
