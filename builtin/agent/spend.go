@@ -412,10 +412,10 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 	// lines too: a chart that summed above "at least $X" beside it would
 	// say two things.
 	group := spendGroup(detail)
-	unpriced := map[usage.Key]bool{}
+	unpriced, without := map[usage.Key]bool{}, map[string]bool{}
 	for _, s := range spendRows(rows, fig.prices, group) {
 		if !s.Priced {
-			unpriced[s.Key] = true
+			unpriced[s.Key], without[s.Model] = true, true
 		}
 	}
 	spent := map[string][]float64{}
@@ -470,6 +470,17 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 		chart.Series = append(chart.Series, view.Series{Name: cliLabel(name), Points: spent[name]})
 	}
 	title := fmt.Sprintf("By day — %s to %s", chart.Labels[0], chart.Labels[len(chart.Labels)-1])
+	// Said over the lines, since a day spent on a model with no price is drawn
+	// as a day nothing was spent on.
+	switch len(without) {
+	case 0:
+	case 1:
+		for model := range without {
+			title += ", without " + cmp.Or(model, "a model") + ", which has no price"
+		}
+	default:
+		title += ", without " + format.CountOf(len(without), "model") + " that have no price"
+	}
 	return view.Section{ID: "byday", Title: title, View: chart}, true
 }
 

@@ -280,6 +280,39 @@ func TestByDayLeavesOutWhatTheTotalLeavesOut(t *testing.T) {
 	}
 }
 
+// A line that drops to nothing on the day a new model came out reads as a day
+// off, and the table that says the model has no price is a screen above it. So
+// the chart says in its own heading what is not in its lines.
+func TestByDaySaysWhatIsNotInItsLines(t *testing.T) {
+	now := time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
+	call := func(cli, model, provider string) usage.Row {
+		return usage.Row{Hour: now.Add(-24 * time.Hour), Key: usage.Key{CLI: cli, Model: model, Provider: provider},
+			Counts: usage.Counts{Calls: 1, Input: 1_000_000}}
+	}
+	priced := call("claude", "claude-opus-5-5", "")
+	for _, c := range []struct {
+		name string
+		rows []usage.Row
+		want string
+	}{
+		{"every model priced", []usage.Row{priced}, "By day — Dec 18 to Dec 21"},
+		{"one without a price", []usage.Row{priced, call("claude", "claude-opus-9", "")},
+			"By day — Dec 18 to Dec 21, without claude-opus-9, which has no price"},
+		{"one, in two CLIs", []usage.Row{priced, call("claude", "claude-opus-9", ""), call("copilot", "claude-opus-9", "")},
+			"By day — Dec 18 to Dec 21, without claude-opus-9, which has no price"},
+		{"two", []usage.Row{priced, call("claude", "claude-opus-9", ""), call("copilot", "gpt-9", "")},
+			"By day — Dec 18 to Dec 21, without 2 models that have no price"},
+	} {
+		section, ok := byDaySection(spendFigures{}, c.rows, now.Add(-72*time.Hour), false, now, time.UTC)
+		if !ok {
+			t.Fatalf("%s: no chart", c.name)
+		}
+		if section.Title != c.want {
+			t.Errorf("%s: titled %q, want %q", c.name, section.Title, c.want)
+		}
+	}
+}
+
 // A line a day says nothing of which day without an axis, so the chart names
 // each one it plots: the days from the window's start to today, in the time
 // zone the days are cut in, whether or not anything was spent on them.
