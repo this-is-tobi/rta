@@ -2,6 +2,7 @@ package codec
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -580,6 +581,8 @@ func yamlScalar(v any) any {
 			return strconv.FormatFloat(t, 'g', -1, 64)
 		}
 		return json.Number(strconv.FormatFloat(t, 'g', -1, 64))
+	case []byte:
+		return base64.StdEncoding.EncodeToString(t)
 	case time.Time:
 		return t.Format(time.RFC3339Nano)
 	}
