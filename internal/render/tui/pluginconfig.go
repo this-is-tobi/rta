@@ -89,7 +89,11 @@ func configFields(p plugin.Plugin) []plugin.Field {
 func (m Model) startConfigForm(row pluginRow) (tea.Model, tea.Cmd) {
 	fields := configFields(row.plugin)
 	if len(fields) == 0 {
-		m.refuse(row.plugin.Name + " has nothing to configure")
+		line := row.plugin.Name + " has nothing to configure"
+		if len(pluginconf.Unused(row.refused, nil)) > 0 {
+			line = "upgrade rta: every key " + row.plugin.Name + " has is read by a capability this rta refuses to run"
+		}
+		m.refuse(line)
 		return m, nil
 	}
 	onDisk, err := config.LoadFile()
