@@ -833,6 +833,9 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	if nm, cmd, answered := m.answer(a, base); answered {
 		return nm, cmd
 	}
+	if a.cap.ID == lockCapability {
+		a.asked = m.whoAsked(a, at)
+	}
 	return m.runSeeded(a, base)
 }
 
@@ -871,6 +874,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	}
 	cap.Inputs = guardIdle(cap)
 	cap.Inputs = m.grantNotes(cap, base)
+	cap.Inputs = lockChoices(cap, base, a.asked)
 	for name, v := range aim {
 		base[name] = v
 	}
@@ -956,7 +960,11 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 		base, a.bare = values, true
 	}
 	if !a.bare && len(fieldsAfter(cap, base)) > 0 {
-		return m.startFormWith(cap, base, prev)
+		opened, cmd := m.startFormWith(cap, base, prev)
+		if form := opened.(Model).form; form != nil {
+			form.nameByKind = a.asked
+		}
+		return opened, cmd
 	}
 	if cap.Safety == plugin.Destructive {
 		return m, m.startConfirm(cap, base)
