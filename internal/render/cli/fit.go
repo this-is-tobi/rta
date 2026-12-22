@@ -216,23 +216,24 @@ const (
 //     that asks to be read whole takes the floor Options.Wrap gives, and is
 //     wrapped where the others are cut; one that a cut would save fewer than
 //     leastSaved cells of is not cut.
-//   - The columns a page never gives up (all but view.Table.DropOrder's and the
-//     declared ids, and never the title or the sorted column) are required. When
-//     their floors do not fit side by side, the table is records; or, for a host
-//     that keeps a list a grid (Options.KeepGrid), only the title, the sorted
-//     column and the ones asked for are required, and the others are given up
-//     as a tile gives them up (giveUpRanking) and named.
+//   - The columns a page never gives up (all but view.Table.DropOrder's, and
+//     never the title or the sorted column) are required, but for a long id on a
+//     list its host keeps a grid (Options.KeepGrid, longIDs). When their floors
+//     do not fit side by side, the table is records; or, for such a host, only
+//     the title, the sorted column and the ones asked for are required, and the
+//     others are given up as a tile gives them up (giveUpRanking) and named.
 //   - The optional ones are admitted in the reverse of the order they are given
 //     up in, while each required column still has its natural width beside them
 //     and the title half the line: an optional column never squeezes a required
-//     one. The first that does not fit stops the admission, so what is shown is
-//     always the front of one ranking, and a wider terminal never shows fewer.
+//     one, a digest or a UUID aside (idNeed). The first that does not fit stops
+//     the admission, so what is shown is always the front of one ranking, and a
+//     wider terminal never shows fewer.
 //   - What is left over goes first to a column of names or ids whose values a
-//     cut would make alike, until they are told apart. Then to the title up to
-//     half the line, to a status's reason, to an id, to the other required
-//     text, to the rest of the title, and last to the optional columns, each up
-//     to its natural width. Nothing is spread past that: a borderless grid has
-//     no right edge for a gap to show against.
+//     cut would make alike, until they are told apart. Then to an id somebody
+//     types, to the title up to half the line, to a status's reason, to any
+//     other id, to the other required text, to the rest of the title, and last to
+//     the optional columns, each up to its natural width. Nothing is spread past
+//     that: a borderless grid has no right edge for a gap to show against.
 //
 // For a tile (Options.Tile) the same steps run with the changes of giveUpRanking:
 // only the title is required, a column that says the same in every row is left
@@ -375,6 +376,9 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 		order, ranks = giveUpRanking(t, left, title)
 	} else {
 		order = dropRanking(t, left, isSorted, title)
+		if st.keepGrid {
+			order = append(order, longIDs(t, left, isSorted, title, natural)...)
+		}
 	}
 	giveUp(order)
 	// short says the columns the table cannot do without do not fit, and that
@@ -411,6 +415,11 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	need := make([]int, len(t.Columns))
 	copy(need, natural)
 	need[title] = min(natural[title], max(floor[title], st.width/2))
+	for i, c := range t.Columns {
+		if c.Role == view.RoleID && i != title {
+			need[i] = idNeed(natural[i], floor[i])
+		}
+	}
 	// A tile lets a grading column take the title's half of the line down to the
 	// title's floor, which nothing else is let: a glance is for a verdict, and a
 	// verdict kept beside a title cut shorter says more than a title kept whole
@@ -495,17 +504,29 @@ func fitChosen(t view.Table, idx []int, st styles, sorted SortMark) Plan {
 	return plan
 }
 
+// idNeed is what an id is owed before any optional column is let in, natural
+// being its whole width and floor what it is cut to: the whole of one short
+// enough to be read off the screen and typed into the next command, since cut in
+// its middle it names nothing. A digest or a UUID is only ever copied, and at its
+// whole width would keep every optional column off a narrow page to do it.
+func idNeed(natural, floor int) int {
+	if natural <= maxProtectedToken {
+		return natural
+	}
+	return floor
+}
+
 // allocate hands the slack a grid has over its floors to the columns kept,
 // in the order of who is owed it first, and gives back every column's width.
 //
-// The title first, to half the line, because it is what a row is read by.
-// Then a status's reason after its verdict, and an id, both short and both
-// what a person acts on. Then the other required text, in equal shares and not
-// in proportion: neither the column with a forty-character outlier nor the one
-// with a sentence has a better claim to the last cell. Then the title to its
-// whole width, since it is the last long column a cut should reach. And last
-// the optional columns, which were let in at their floors and are owed nothing
-// past them.
+// An id somebody types first, whole (idNeed). Then the title, to half the line,
+// because it is what a row is read by. Then a status's reason after its verdict,
+// and any other id, both what a person acts on. Then the other required text, in
+// equal shares and not in proportion: neither the column with a forty-character
+// outlier nor the one with a sentence has a better claim to the last cell. Then
+// the title to its whole width, since it is the last long column a cut should
+// reach. And last the optional columns, which were let in at their floors and are
+// owed nothing past them.
 //
 // Ahead of all of them, where values are cut rather than wrapped, a column of
 // names or ids whose values a cut would make alike, up to the width that tells
@@ -567,6 +588,7 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 		}
 	}
 	grow(alike, apart)
+	grow(ids, need)
 	grow([]int{title}, need)
 	grow(status, natural)
 	grow(ids, natural)
@@ -678,13 +700,19 @@ func floors(t view.Table, headers []string, natural []int, st styles, title int)
 
 // dropRanking is the columns a page may give up for its width, first to go
 // first: an optional column off a screen that holds nothing in any row, then
-// view.Table.DropOrder's, then the declared ids from the right. Never the
-// title, the sorted column, or a column already left off (left).
+// view.Table.DropOrder's. Never the title, the sorted column, or a column already
+// left off (left).
 //
 // A page gives up nothing else while it can. A column that declares no priority
 // is one its table says it cannot do without (view.Column.Priority), and a page
 // that cannot fit those is drawn as records, which keep every one of them, or
 // gives those up too where its host shows a row whole (Options.KeepGrid).
+//
+// An id is one of those. It was the first to go after the declared ones, as what
+// a program keys the row on, and it is as often what a person types: the number
+// `rta agent log <seq>` opens was given up to keep a long record whole beside it,
+// and the list then named twenty calls and no way to any of them. A host whose
+// keys take the id from the row has less use for a long one (longIDs).
 func dropRanking(t view.Table, left []bool, isSorted func(int) bool, title int) []int {
 	droppable := func(i int) bool { return i != title && !left[i] && !isSorted(i) }
 	var said, silent []int
@@ -697,20 +725,30 @@ func dropRanking(t view.Table, left []bool, isSorted func(int) bool, title int) 
 			said = append(said, i)
 		}
 	}
-	order := append(silent, said...)
+	return append(silent, said...)
+}
+
+// longIDs is the declared ids, from the right, that a list whose rows are acted on
+// where they are drawn (Options.KeepGrid) gives up after every column that declares
+// a priority: those wider than an id is cut to (minID). Nobody types one there,
+// and a deploy's ULID took the reason of its status off the line it was read on.
+// A shorter one is how a row is spoken of, note 12 or call 41, and costs little.
+func longIDs(t view.Table, left []bool, isSorted func(int) bool, title int, natural []int) []int {
+	var out []int
 	for i := len(t.Columns) - 1; i >= 0; i-- {
-		if t.Columns[i].Role == view.RoleID && t.Columns[i].Priority == 0 && droppable(i) {
-			order = append(order, i)
+		c := t.Columns[i]
+		if c.Role == view.RoleID && c.Priority == 0 && i != title && !left[i] && !isSorted(i) && natural[i] > minID {
+			out = append(out, i)
 		}
 	}
-	return order
+	return out
 }
 
 // How reluctantly a column is given up where only the title is held on to, the
 // least first.
 const (
 	giveDeclared = iota // the table says it can do without it (view.Column.Priority)
-	giveID              // what a program keys a row on, beside the title a person reads it by
+	giveID              // what a program keys a row on: its actions here take it from the row, and no one types it
 	giveSparse          // mostly empty: an annotation on a row, not the row
 	givePlain           // says something of every row, and is neither a figure, a time nor a verdict
 	giveMetric          // a figure

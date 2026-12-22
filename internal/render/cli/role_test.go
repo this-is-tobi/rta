@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,6 +135,120 @@ func TestADeclaredIDNeverHeadsABlockEvenWithNoTitle(t *testing.T) {
 	out := prettyAt(t, tbl, 40)
 	if !strings.Contains(out, "  buy oat milk for the week · 7") {
 		t.Errorf("the block was not headed by the first column that is not an id:\n%s", out)
+	}
+}
+
+// callsTable is a record of calls: a number to open one by, and columns that ask
+// for more than eighty cells between them.
+func callsTable() view.Table {
+	t := view.Table{Columns: []view.Column{
+		{Name: "Seq", Kind: view.KindNumber, Role: view.RoleID},
+		{Name: "At", Kind: view.KindTimestamp},
+		{Name: "Capability", Role: view.RoleTitle},
+		{Name: "Agent"},
+		{Name: "Record"},
+		{Name: "Result", Kind: view.KindStatus},
+	}}
+	t.Add(view.Count(1041), view.Plain("06:10:13"), view.Plain("kv.get"), view.Plain("claude"),
+		view.Plain("app/orbit-api/db-password-for-the-replica"), view.Plain("refused · no grant"))
+	t.Add(view.Count(1042), view.Plain("06:10:15"), view.Plain("note.show"), view.Plain("copilot"),
+		view.Plain("—"), view.Plain("refused · bad argument"))
+	return t
+}
+
+// The id is what the next command is given, so it is not what a narrow terminal
+// gives up to keep a longer value whole: the long value is cut, as it is for any
+// column that declares no priority. Where the columns do not fit side by side
+// even so, the table is records, which say the id beside the title.
+func TestAnIDIsGivenUpOnlyByAPriorityOfItsOwn(t *testing.T) {
+	grids := 0
+	for width := 30; width <= 160; width++ {
+		o := Options{Width: width, Screen: true}
+		p := Fit(callsTable(), o)
+		if slices.ContainsFunc(p.Hidden, func(h HiddenColumn) bool { return h.Name == "Seq" }) {
+			t.Errorf("%d cells: the number a call is opened by is hidden", width)
+		}
+		out, _ := renderWidth(t, callsTable(), o)
+		for _, seq := range []string{"1041", "1042"} {
+			if !strings.Contains(out, seq) {
+				t.Errorf("%d cells: %s is not drawn:\n%s", width, seq, out)
+			}
+		}
+		if p.Layout == LayoutGrid && width <= 80 {
+			grids++
+		}
+	}
+	if grids == 0 {
+		t.Error("the calls are never a grid up to 80 cells, so the ids were kept by the blocks")
+	}
+
+	ranked := callsTable()
+	ranked.Columns[0].Priority = 1
+	if out := prettyAt(t, ranked, 80); !strings.Contains(out, "hidden to fit: Seq") {
+		t.Errorf("an id that declares a priority is not given up by it:\n%s", out)
+	}
+}
+
+// A list whose rows are acted on where they are drawn is not where an id is typed,
+// so a long one goes before the reason of a status does. A number is how a row is
+// spoken of there too, and stays.
+func TestAKeptGridGivesUpALongIDAndKeepsAShortOne(t *testing.T) {
+	short := callsTable()
+	if got := shownNames(short, Fit(short, keepOpts(76))); !slices.Contains(got, "Seq") {
+		t.Errorf("the number of a call is given up: %v", got)
+	}
+	long := callsTable()
+	for i := range long.Rows {
+		long.Rows[i][0] = "call_01JFZK3Q8F7M2N4P6R8T0V" + long.Rows[i][0]
+	}
+	p := Fit(long, keepOpts(100))
+	if got := shownNames(long, p); slices.Contains(got, "Seq") || !slices.Contains(got, "Result") {
+		t.Errorf("a long id is kept beside what a row is read for: %v", got)
+	}
+	if !slices.ContainsFunc(p.Hidden, func(h HiddenColumn) bool { return h.Name == "Seq" }) {
+		t.Errorf("the id given up is not named: %v", p.Hidden)
+	}
+}
+
+// An id a person can type is let in whole before a column that declared it can
+// be done without is let in at all: cut in its middle it names nothing. One that
+// is only ever copied, a digest or a UUID, is cut for them as it was.
+func TestAnIDThatIsTypedIsWholeBeforeAnOptionalColumnIsLetIn(t *testing.T) {
+	build := func(id string) view.Table {
+		tbl := view.Table{Columns: []view.Column{
+			{Name: "Run", Role: view.RoleID}, {Name: "Job", Role: view.RoleTitle},
+			{Name: "Host", Priority: 2}, {Name: "Team", Priority: 1},
+		}}
+		tbl.Add(view.Plain(id), view.Plain("nightly-integration-tests-of-the-platform"), view.Plain("runner-eu-west-1-large"), view.Plain("platform-reliability"))
+		tbl.Add(view.Plain(strings.Replace(id, "1", "2", 1)), view.Plain("nightly-build"), view.Plain("runner-eu-west-1-small"), view.Plain("platform-reliability"))
+		return tbl
+	}
+	typed, copied := build("run-1048576-attempt-3"), build("6f1d2c3b-9a8e-4f70-b1c2-d3e4f5a6b7c8")
+	for width := 50; width <= 160; width++ {
+		p := Fit(typed, Options{Width: width})
+		if p.Layout != LayoutGrid {
+			continue
+		}
+		if got := widthOf(typed, p, "Run"); got < len("run-1048576-attempt-3") && len(p.Cols) > 2 {
+			t.Errorf("%d cells: the id is cut to %d beside %v", width, got, shownNames(typed, p))
+		}
+	}
+	if p := Fit(copied, Options{Width: 80}); !slices.Contains(shownNames(copied, p), "Team") || widthOf(copied, p, "Run") >= 36 {
+		t.Errorf("a UUID at its whole width keeps the other columns off: %v, %d cells", shownNames(copied, p), widthOf(copied, p, "Run"))
+	}
+}
+
+// A short id is whole before the title has more than the least it is read in: the
+// next command is given the one, and the other still says which row it is.
+func TestAShortIDIsWholeBeforeTheTitleHasHalfTheLine(t *testing.T) {
+	const id = "run-1048576-attempt-3"
+	tbl := view.Table{Columns: []view.Column{
+		{Name: "Run", Role: view.RoleID}, {Name: "Job", Role: view.RoleTitle}, {Name: "Branch"},
+	}}
+	tbl.Add(view.Plain(id), view.Plain("nightly integration tests of the whole platform in every region"), view.Plain("release-2026"))
+	p := Fit(tbl, Options{Width: 60})
+	if p.Layout != LayoutGrid || widthOf(tbl, p, "Run") != len(id) {
+		t.Errorf("the id is drawn %d cells wide of %d, beside a title of %d", widthOf(tbl, p, "Run"), len(id), widthOf(tbl, p, "Job"))
 	}
 }
 
