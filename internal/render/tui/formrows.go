@@ -112,8 +112,13 @@ type formLayout struct {
 	// sized is false from the moment huh hands every widget one width (GroupWidth)
 	// until the ones that stand further in than a line of text are given theirs.
 	sized bool
-	// top is the first row drawn of a form taller than rows.
-	top int
+	// top is the first row drawn of a form taller than rows, and free whether it was
+	// put there by the wheel, which the cursor's box does not move back until a key is
+	// pressed (scroll).
+	top  int
+	free bool
+	// over is the box each row drawn is of, -1 for one that is no box's.
+	over []int
 	// above and below are how many boxes are out of the window either way.
 	above, below int
 	// refusedAbove and refusedBelow are how many of those are refused.
@@ -720,25 +725,30 @@ func (l *formLayout) window(drawn []drawnBox, focused int) string {
 		lines      []string
 		first, end int
 	)
+	l.over = l.over[:0]
 	for _, d := range drawn {
 		if d.box == focused {
 			first, end = len(lines), len(lines)+len(d.lines)
 		}
 		lines = append(lines, d.lines...)
+		l.over = append(l.over, slices.Repeat([]int{d.box}, len(d.lines))...)
 	}
 	if l.rows <= 0 || len(lines) <= l.rows {
 		l.top, l.above, l.below, l.refusedAbove, l.refusedBelow = 0, 0, 0, 0, 0
 		for len(lines) < l.rows {
-			lines = append(lines, "")
+			lines, l.over = append(lines, ""), append(l.over, -1)
 		}
 		return strings.Join(lines, "\n")
 	}
-	from, to := max(first-1, 0), min(end+1, len(lines))
-	if to-from > l.rows {
-		from, to = first, min(end, first+l.rows)
+	if !l.free {
+		from, to := max(first-1, 0), min(end+1, len(lines))
+		if to-from > l.rows {
+			from, to = first, min(end, first+l.rows)
+		}
+		l.top = min(max(l.top, to-l.rows), from)
 	}
-	l.top = min(max(l.top, to-l.rows), from)
 	l.top = min(max(l.top, 0), len(lines)-l.rows)
+	l.over = l.over[l.top : l.top+l.rows]
 
 	l.above, l.below, l.refusedAbove, l.refusedBelow = 0, 0, 0, 0
 	at := 0

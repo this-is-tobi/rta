@@ -256,8 +256,9 @@ func (m Model) runForm(c plugin.Capability, fs []plugin.Field, defaults, base ma
 // fetched under the old environment's credentials dies with the old form
 // rather than being offered against the new one. What the person typed is
 // exactly what survives — values() already separates their answers from
-// displays — and focus lands back on the first field, which is the picker
-// they were just on.
+// displays — and the cursor stays in the box it is in: the picker, the first,
+// where a new form begins, or the box that was clicked while the picker's
+// filter was open.
 func (m Model) reseedOnPickerMove() (tea.Model, tea.Cmd, bool) {
 	cf := m.form
 	if cf == nil || !cf.final {
@@ -300,7 +301,7 @@ func (m Model) reseedOnPickerMove() (tea.Model, tea.Cmd, bool) {
 	// fast submit (ctrl+s) accepts every field at the cursor's value. That form
 	// used to run with the entry as its environment and fail with "not held any
 	// more".
-	if *b == adHocPickLabel || isScopePick(*b) {
+	if cf.onEntry() {
 		if !cf.choseEntry() {
 			return m, nil, false
 		}
@@ -317,10 +318,22 @@ func (m Model) reseedOnPickerMove() (tea.Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	values := cf.values()
+	at := cf.layout.focused(cf.form)
 	m.form = m.runForm(cf.cap, cf.offered, withoutPicker(cf.cap, values), values)
 	m.form.inherit(cf)
 	m.fitForm()
-	return m, m.form.form.Init(), true
+	cmd := m.form.form.Init()
+	if at >= 0 && at != picker {
+		m.form.focusField(cf.fields[at].Name)
+	}
+	return m, cmd, true
+}
+
+// onEntry reports whether the environment picker stands on an entry that asks for
+// something, and not on an environment.
+func (cf *capForm) onEntry() bool {
+	b, ok := cf.bindings[profileInput]
+	return ok && plugin.Profilable(cf.cap) && (*b == adHocPickLabel || isScopePick(*b))
 }
 
 // choseEntry reports whether the picker's entry that asks has been chosen, as
