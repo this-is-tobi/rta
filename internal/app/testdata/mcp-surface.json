@@ -1868,7 +1868,7 @@
           "type": "integer"
         },
         "graph": {
-          "description": "plot per-probe latency instead of summary stats",
+          "description": "plot per-probe latency, not the summary",
           "type": "boolean"
         },
         "host": {
@@ -1876,8 +1876,7 @@
           "type": "string"
         },
         "timeout": {
-          "default": "10s",
-          "description": "overall timeout (with its unit, e.g. 30s, 5m; from 1s to 5m)",
+          "description": "overall timeout; unset, fits all probes (with its unit, e.g. 30s, 5m; from 1s to 5m)",
           "pattern": "^(?:0|(?:[0-9]+(?:\\.[0-9]+)?(?:ns|us|µs|μs|ms|s|m|h|d|w))+)$",
           "type": "string"
         }
