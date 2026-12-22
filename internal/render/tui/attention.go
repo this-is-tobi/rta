@@ -30,9 +30,12 @@ type fact struct {
 	// "soon", and says what the answer writes after it: "29.8/32.0 GiB". Both are
 	// "" for a fact that is fine, which nothing is said of but that it is.
 	word, says string
-	// at are its lines or rows, counted from 0 in the view they are in and in the
-	// order they are drawn. None for a gap, which is no line of the answer.
+	// at are its lines or rows, numbered from 0 through the whole of the answer as
+	// a tile draws it: each line of a page, each row of a table, and the warnings of
+	// a view as one after it. None for a fact that is fine.
 	at []int
+	// gap says it is what a warning tells of, which is no line of the answer.
+	gap bool
 }
 
 // reading is what one answer says of itself, worked out once, when the answer
@@ -52,6 +55,12 @@ type reading struct {
 	// where that line is as bad as the worst of the facts; "" where nothing is
 	// wrong, or something else is worse than what it is about.
 	summary string
+	// restated says the answer is a page of facts whose `status` line says nothing
+	// a tile does not say without it: only "ok", which is what the dot in its head
+	// says, or a grade that another line has, which is where the fact is. The tile
+	// leaves the line out (tile.glance). So when "ok" turns to "warn" the words of a
+	// line change and no line is added.
+	restated bool
 }
 
 // worst is the fact a tile is graded by: the first of the worst.
@@ -81,7 +90,24 @@ func gradedFacts(v view.View) *reading {
 	answersRead.Add(1)
 	var w factWalk
 	w.answer(view.Redact(v))
-	return w.settled()
+	r, repeats := w.settled()
+	if kv, ok := v.(view.KeyValue); ok && repeats && len(kv.Pairs) > 1 {
+		r.leaveOut(w.statuses[0].line)
+	}
+	return r
+}
+
+// leaveOut says a tile draws the answer without line n, which its `status` line is
+// on, and numbers what it draws after it as it draws it.
+func (r *reading) leaveOut(n int) {
+	r.restated = true
+	for _, f := range r.facts {
+		for i, at := range f.at {
+			if at > n {
+				f.at[i] = at - 1
+			}
+		}
+	}
 }
 
 // factWalk is the facts of an answer while it is walked, and where in them the
@@ -89,22 +115,31 @@ func gradedFacts(v view.View) *reading {
 type factWalk struct {
 	facts    []fact
 	statuses []statusLine
+	// next is the number of the next line or row (fact.at).
+	next int
 }
 
 // statusKey is the key of the line an overview opens with, which names the worst
 // of what the lines under it say.
 const statusKey = "status"
 
-// statusLine is where the fact of a `status` line is among the facts, and the
-// facts of the page it opens, from lo up to hi.
-type statusLine struct{ at, lo, hi int }
+// statusLine is where the fact of a `status` line is among the facts, the facts of
+// the page it opens, from lo up to hi, the number of the line (fact.at), and
+// whether it says only "ok".
+type statusLine struct {
+	at, lo, hi int
+	line       int
+	ok         bool
+}
 
 func (w *factWalk) answer(v view.View) {
 	switch v := v.(type) {
 	case view.Table:
 		w.table(v)
+		w.next += len(v.Rows)
 	case view.KeyValue:
 		w.lines(v)
+		w.next += len(v.Pairs)
 	case view.Sections:
 		for _, s := range v.Items {
 			if s.View != nil {
@@ -114,7 +149,10 @@ func (w *factWalk) answer(v view.View) {
 	}
 	// Every kind carries warnings, and a value or a tree that says a part of it is
 	// missing is as partial on a tile as a table that does.
-	w.gap(view.WarningsOf(v))
+	if warnings := view.WarningsOf(v); len(warnings) > 0 {
+		w.gap(warnings)
+		w.next++
+	}
 }
 
 // table adds the facts of a table, one for each word its rows grade by and the
@@ -149,7 +187,7 @@ func (w *factWalk) table(t view.Table) {
 		}
 		w.facts[n].count++
 		if g >= gradeWarn {
-			w.facts[n].at = append(w.facts[n].at, i)
+			w.facts[n].at = append(w.facts[n].at, w.next+i)
 		}
 	}
 	facts, title := w.facts[from:], t.TitleColumn()
@@ -157,8 +195,10 @@ func (w *factWalk) table(t view.Table) {
 		f := &facts[i]
 		if f.count > 1 {
 			f.says = "" // one row's reason, and it stands for several
-		} else if len(f.at) == 1 && title < len(t.Rows[f.at[0]]) {
-			f.label = oneLine(textclean.Terminal(t.Rows[f.at[0]][title]))
+		} else if len(f.at) == 1 {
+			if row := t.Rows[f.at[0]-w.next]; title < len(row) {
+				f.label = oneLine(textclean.Terminal(row[title]))
+			}
 		}
 	}
 	slices.SortStableFunc(facts, func(a, b fact) int { return cmp.Compare(b.grade, a.grade) })
@@ -206,6 +246,7 @@ const usageWord = "high"
 // the one line that is for saying so.
 func (w *factWalk) lines(kv view.KeyValue) {
 	lo, at := len(w.facts), -1
+	var status statusLine
 	for i, p := range kv.Pairs {
 		key, value := textclean.Terminal(p.Key), textclean.Terminal(p.Value)
 		// The first such line is the page's summary; a second is a line like any other.
@@ -222,25 +263,27 @@ func (w *factWalk) lines(kv view.KeyValue) {
 			continue
 		}
 		if f.grade >= gradeWarn {
-			f.at = []int{i}
+			f.at = []int{w.next + i}
 			if !summary {
 				f.label = oneLine(key)
 			}
 		}
 		if summary {
 			at = len(w.facts)
+			status = statusLine{at: at, lo: lo, line: w.next + i, ok: strings.EqualFold(strings.TrimSpace(value), "ok")}
 		}
 		w.facts = append(w.facts, f)
 	}
 	if at >= 0 {
-		w.statuses = append(w.statuses, statusLine{at: at, lo: lo, hi: len(w.facts)})
+		status.hi = len(w.facts)
+		w.statuses = append(w.statuses, status)
 	}
 }
 
 // gap adds the fact that an answer is partial. An advisory warning sits beside a
 // complete answer, by its own account, so it is none.
 func (w *factWalk) gap(warnings []view.Error) {
-	missing := fact{grade: gradeWarn, word: "partial"}
+	missing := fact{grade: gradeWarn, word: "partial", at: []int{w.next}, gap: true}
 	for _, e := range warnings {
 		if e.Advisory {
 			continue
@@ -267,7 +310,10 @@ func (w *factWalk) gap(warnings []view.Error) {
 // The one `status` line of an answer speaks for all of it, the tables beside it
 // included; where several parts of a page have one, each speaks for its part. A
 // gap is no line and is never what a summary is about: it is told beside the page.
-func (w *factWalk) settled() *reading {
+//
+// repeats is whether the last of them says nothing that the rest of its page, or
+// the grade of it, does not.
+func (w *factWalk) settled() (r *reading, repeats bool) {
 	var told []int
 	r, about := &reading{}, gradeNone
 	for _, s := range w.statuses {
@@ -275,7 +321,7 @@ func (w *factWalk) settled() *reading {
 			s.lo, s.hi = 0, len(w.facts)
 		}
 		summary := w.facts[s.at]
-		if summary.grade < gradeWarn {
+		if repeats = s.ok; summary.grade < gradeWarn {
 			continue
 		}
 		words := summary.summary()
@@ -284,7 +330,7 @@ func (w *factWalk) settled() *reading {
 		}
 		lines, other := 0, 0
 		for i := s.lo; i < s.hi; i++ {
-			if i != s.at && w.facts[i].grade == summary.grade && len(w.facts[i].at) > 0 {
+			if i != s.at && w.facts[i].grade == summary.grade && !w.facts[i].gap {
 				lines, other = lines+len(w.facts[i].at), i
 			}
 		}
@@ -294,7 +340,7 @@ func (w *factWalk) settled() *reading {
 		if lines == 1 && words != "" {
 			w.facts[other].label, w.facts[other].says = "", words
 		}
-		told = append(told, s.at)
+		told, repeats = append(told, s.at), true
 	}
 	for _, at := range slices.Backward(told) {
 		w.facts = slices.Delete(w.facts, at, at+1)
@@ -303,7 +349,7 @@ func (w *factWalk) settled() *reading {
 	if r.grade = r.worst().grade; about < r.grade {
 		r.summary = ""
 	}
-	return r
+	return r, repeats
 }
 
 // summary is the words a `status` line is for: what follows a verdict that only
@@ -381,19 +427,30 @@ func isOneWord(s string) bool {
 // reading is what the tile says of itself: the state of its run when that failed,
 // and otherwise what its answer says. A tile with neither says nothing.
 //
-// The answer's is the one kept with it. A tile drawn from the cleaned copy it
-// holds, for want of an answer kept for its inputs (asReturned), is read here,
-// until its next answer.
+// A tile drawn from the cleaned copy it holds, for want of an answer kept for its
+// inputs (asReturned), is read here, until its next answer.
 func (t tile) reading() *reading {
-	switch {
-	case t.err != nil:
+	if t.err != nil {
 		return failedReading(t)
-	case t.view == nil:
+	}
+	return t.said()
+}
+
+// said is what the answer the tile is drawn from says of itself, whatever the
+// state of its run: the reading kept with the answer, and nothing for a tile that
+// has none to draw.
+func (t tile) said() *reading {
+	v := t.view
+	if t.kept != nil {
+		v = t.kept.view
+	}
+	switch {
+	case v == nil:
 		return &reading{}
 	case t.read != nil:
 		return t.read
 	}
-	return gradedFacts(t.view)
+	return gradedFacts(v)
 }
 
 // failedReading is what a tile whose run failed says, which is the failure and

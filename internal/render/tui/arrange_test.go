@@ -379,7 +379,7 @@ func TestAShortTileShrinksItsRow(t *testing.T) {
 
 // A tile whose content overflows the cap takes the room the screen leaves
 // under the grid, up to what it needs: one row of thirty lines on a 40-line
-// terminal is drawn whole, where it used to stop at "… enter for details"
+// terminal is drawn whole, where it used to stop at the cap and say there is more
 // above an empty band of screen. While the rows do not all fit, the cap holds.
 func TestATallTileTakesTheRoomTheScreenLeaves(t *testing.T) {
 	m := New(heightRegistry(t), config.Dashboard{Tiles: []config.Tile{{ID: "tall.info"}}}, nil)
@@ -393,7 +393,7 @@ func TestATallTileTakesTheRoomTheScreenLeaves(t *testing.T) {
 	if want := 30 + 2; len(heights) != 1 || heights[0] != want {
 		t.Fatalf("heights = %v, want a single row of %d, the thirty lines and two borders", heights, want)
 	}
-	if strings.Contains(plain(sm.View().Content), "enter for details") {
+	if strings.Contains(plain(sm.View().Content), " more ") {
 		t.Errorf("a tile with the room for all of itself still says there is more:\n%s", plain(sm.View().Content))
 	}
 

@@ -871,6 +871,7 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 // to learn; json and yaml carry the distinction as a field, for whatever
 // reads them instead.
 func prettyWarnings(w io.Writer, warnings []view.Error, st styles) error {
+	from := st.rec.line()
 	for _, e := range warnings {
 		line := st.warn.Render("!") + " " + st.muted.Render(e.Code) + "  " + e.Message
 		if e.Hint != "" {
@@ -879,6 +880,9 @@ func prettyWarnings(w io.Writer, warnings []view.Error, st styles) error {
 		if _, err := fmt.Fprintln(w, wrap(line, st.width, "  ")); err != nil {
 			return err
 		}
+	}
+	if st.tile && len(warnings) > 0 {
+		st.rec.mark(st.section, WarningsRow, from)
 	}
 	return nil
 }
@@ -895,30 +899,28 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 			verdict, _ := theme.SplitVerdict(val)
 			val = st.paintVerdict(verdict, val, theme.StatusStyle(val))
 		}
-		if hangsUnderKey(val, width+2, st.width) {
-			hung := hangIndent + strings.ReplaceAll(val, "\n", "\n"+hangIndent)
-			if _, err := fmt.Fprintf(w, "%s\n%s\n", st.fieldName().Render(p.Key), hung); err != nil {
-				return err
-			}
-			continue
-		}
-		if hasNoRoomBesideKey(val, width+2, st.width) {
-			hung := hangIndent + strings.ReplaceAll(wrap(val, st.width-len(hangIndent), ""), "\n", "\n"+hangIndent)
-			if _, err := fmt.Fprintf(w, "%s\n%s\n", st.fieldName().Render(p.Key), hung); err != nil {
-				return err
-			}
-			continue
-		}
-		key := st.fieldName().Render(pad(p.Key, width))
-		if spark, ok := sparks[i]; ok {
+		key, line := st.fieldName().Render(pad(p.Key, width)), "%s  %s\n"
+		spark, trends := sparks[i]
+		switch {
+		case hangsUnderKey(val, width+2, st.width):
+			key, line = st.fieldName().Render(p.Key), "%s\n%s\n"
+			val = hangIndent + strings.ReplaceAll(val, "\n", "\n"+hangIndent)
+		case hasNoRoomBesideKey(val, width+2, st.width):
+			key, line = st.fieldName().Render(p.Key), "%s\n%s\n"
+			val = hangIndent + strings.ReplaceAll(wrap(val, st.width-len(hangIndent), ""), "\n", "\n"+hangIndent)
+		case trends:
 			// One line that fits with its trend after it, so nothing to wrap:
 			// trendsOf measured it.
 			val = pad(val, trendAt-width-2-trendGap) + strings.Repeat(" ", trendGap) + st.muted.Render(spark)
-		} else {
+		default:
 			val = wrap(val, st.width, strings.Repeat(" ", width+2))
 		}
-		if _, err := fmt.Fprintf(w, "%s  %s\n", key, val); err != nil {
+		from := st.rec.line()
+		if _, err := fmt.Fprintf(w, line, key, val); err != nil {
 			return err
+		}
+		if st.tile {
+			st.rec.mark(st.section, i, from)
 		}
 	}
 	return nil

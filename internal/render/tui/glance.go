@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"bytes"
 	"slices"
 	"strings"
 
@@ -23,6 +22,24 @@ import (
 // up live (cli.Fit). What is left here is what the dashboard decides about a
 // view before it is drawn.
 
+// glance is the answer the tile draws, as the tile draws it: with the sentence of
+// an empty list made true of it (keyPromised), and without a `status` line that
+// says nothing the rest of the tile does not (reading.restated). Only the painting
+// leaves the line out. The page has it, and so does what y copies from there.
+func (t tile) glance(selected bool) view.View {
+	v := keyPromised(t, selected)
+	kv, ok := v.(view.KeyValue)
+	if !ok || !t.said().restated {
+		return v
+	}
+	status := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return textclean.Terminal(p.Key) == statusKey })
+	if status < 0 {
+		return v
+	}
+	kv.Pairs = slices.Concat(kv.Pairs[:status], kv.Pairs[status+1:])
+	return kv
+}
+
 // glanceFlexMin is the least a value is cut to beside its key: narrower and the
 // text in it is a stub nobody can read, which is no better than the value left
 // whole for the box to wrap.
@@ -31,7 +48,7 @@ const glanceFlexMin = 10
 // tileBody draws a tile's view at the width its box leaves for content, and no
 // table row past most, which is as many as its box can show, with the trend of
 // each figure a line names beside it where there is room (cli.Options.Trends).
-func tileBody(v view.View, inner, most int, trend map[string][]float64) string {
+func tileBody(v view.View, inner, most int, trend map[string][]float64) cli.Drawing {
 	v = cutWhole(v)
 	if kv, ok := v.(view.KeyValue); ok {
 		// Cleaned before it is measured, because the renderer cleans what it draws
@@ -39,15 +56,15 @@ func tileBody(v view.View, inner, most int, trend map[string][]float64) string {
 		// is longer than that once they are text.
 		v = glanceKeyValue(view.MapStrings(kv, textclean.Terminal), inner)
 	}
-	var buf bytes.Buffer
 	opts := tileRenderOptions(inner, most)
 	if len(trend) > 0 {
 		opts.Trends = &cli.Trends{Readings: trend}
 	}
-	if err := cli.Render(&buf, v, opts); err != nil {
-		return ""
+	drawn, err := cli.Draw(v, opts)
+	if err != nil {
+		return cli.Drawing{}
 	}
-	return buf.String()
+	return drawn
 }
 
 // cutWhole is v with no column of its tables asking to be read whole

@@ -228,7 +228,7 @@ const (
 	tileRefreshInterval = 5 * time.Second
 	// tileHeight is the maximum panel height: the title lives in the top
 	// border, so the body gets up to tileHeight-2 preview lines before a tile
-	// truncates with "… enter for details" — unchanged from before rows grew
+	// truncates with "… 18 more" — unchanged from before rows grew
 	// responsive, so nothing that used to fit fully still doesn't.
 	tileHeight = 11
 	// tileMinHeight is the floor a row shrinks to when every tile in it is
