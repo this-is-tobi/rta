@@ -1,5 +1,6 @@
 // Package recent remembers what an operator supplied, so a completion can
-// offer it back.
+// offer it back, and the runs a person made from a form, so the form can be
+// opened again (runs.go).
 //
 // It exists because the inputs people most want completed are the ones nothing
 // can enumerate cheaply or safely: a bucket name, a database, a schema, a
@@ -31,7 +32,13 @@
 // **Never written by an agent.** Only the CLI and the TUI record, and the rule
 // is enforced on the surface rather than on the caller. An MCP call whose
 // values became the operator's suggestions would be an agent choosing what a
-// person is offered next, which is a quiet way to be steered.
+// person is offered next, which is a quiet way to be steered. A run is kept by
+// the TUI alone, where a person filled a form in.
+//
+// **And a run is not believed when it is read.** One rule says what may be in
+// the file (keepable), for the shortlists and the runs alike, and a run is
+// held to it on the way out as well as on the way in, because what it comes
+// back as is a form already filled in and not a word somebody has to choose.
 package recent
 
 import (
@@ -64,6 +71,10 @@ const (
 	// line per entry; a SQL statement or a note body is neither completable
 	// nor something to write to disk behind somebody's back.
 	maxValue = 128
+	// maxFile is the most of the file that is read, several times what the
+	// bounds above let rta write. Every command reads it, so its size is not
+	// something to leave to whatever else can write there.
+	maxFile = 4 << 20
 )
 
 // Values is what has been used, keyed by "<profile>|<namespace>.<input>", most
@@ -92,9 +103,13 @@ type file struct {
 	// Order is the keys by last touch, oldest first — what pruning needs and
 	// what a map cannot hold.
 	Order []string `json:"order,omitempty"`
+	// Runs is the runs kept, newest first, as the file has them. Left undecoded
+	// here, so that a command filing a value away writes them back as they
+	// were, and one that cannot be read costs nobody a suggestion.
+	Runs json.RawMessage `json:"runs,omitempty"`
 }
 
-// Path is where the shortlists are kept.
+// Path is where the shortlists and the runs are kept.
 func Path() string { return filepath.Join(paths.Data(), "recent.json") }
 
 // Load reads the shortlists, or an empty set.
@@ -102,15 +117,8 @@ func Path() string { return filepath.Join(paths.Data(), "recent.json") }
 // Every failure answers empty. This is a convenience; a data directory that
 // cannot be read should cost somebody a suggestion, not a command.
 func Load() Values {
-	var f file
-	data, err := atomicfile.ReadFile(Path())
-	if err != nil {
-		return Values{}
-	}
-	if err := json.Unmarshal(data, &f); err != nil {
-		return Values{}
-	}
-	if f.Inputs == nil {
+	f, err := read()
+	if err != nil || f.Inputs == nil {
 		return Values{}
 	}
 	for key := range f.Inputs {
@@ -119,6 +127,18 @@ func Load() Values {
 		}
 	}
 	return f.Inputs
+}
+
+// read is the file as it stands. What could be read of one that is partly
+// wrong comes back beside the error, for the half that is right.
+func read() (file, error) {
+	var f file
+	data, err := atomicfile.ReadCapped(Path(), maxFile)
+	if err != nil {
+		return f, err
+	}
+	err = json.Unmarshal(data, &f)
+	return f, err
 }
 
 // Behind reports whether what was used belongs behind the list a field
@@ -201,26 +221,31 @@ func Record(surface plugin.Surface, c plugin.Capability, profile string, values 
 	if len(fresh) == 0 {
 		return
 	}
+	rewrite(func(f *file) bool {
+		if f.Inputs == nil {
+			f.Inputs = Values{}
+		}
+		changed := false
+		for _, key := range slices.Sorted(maps.Keys(fresh)) {
+			for _, value := range fresh[key] {
+				if promote(f.Inputs, key, value) {
+					changed = true
+					f.Order = touch(f.Order, key)
+				}
+			}
+		}
+		return changed
+	})
+}
+
+// rewrite puts what change makes of the file in its place, and leaves the file
+// alone when change says it made nothing of it.
+func rewrite(change func(*file) bool) {
 	mu.Lock()
 	defer mu.Unlock()
 
-	var f file
-	if data, err := atomicfile.ReadFile(Path()); err == nil {
-		_ = json.Unmarshal(data, &f)
-	}
-	if f.Inputs == nil {
-		f.Inputs = Values{}
-	}
-	changed := false
-	for _, key := range slices.Sorted(maps.Keys(fresh)) {
-		for _, value := range fresh[key] {
-			if promote(f.Inputs, key, value) {
-				changed = true
-				f.Order = touch(f.Order, key)
-			}
-		}
-	}
-	if !changed {
+	f, _ := read()
+	if !change(&f) {
 		return
 	}
 	prune(&f)
