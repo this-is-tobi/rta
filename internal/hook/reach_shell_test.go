@@ -467,3 +467,15 @@ func TestAnEscapeIsReadAsTheShellReadsIt(t *testing.T) {
 		}
 	}
 }
+
+// What zsh writes before a command to say how to read it is not the command.
+func TestAWordThatTellsZshHowToReadACommandIsNotTheCommand(t *testing.T) {
+	for _, line := range []string{"noglob git push origin main", "nocorrect git push origin main", "nocorrect noglob git push"} {
+		if got := ReachOf(activity.KindShell, line, Place{}); got&Outbound == 0 {
+			t.Errorf("%s touched %s, want outbound in it", line, got)
+		}
+		if got := Program(line); got != "git push" {
+			t.Errorf("%s is counted as %q, want git push", line, got)
+		}
+	}
+}

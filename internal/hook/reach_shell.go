@@ -1308,7 +1308,7 @@ func wrapper(name string) ([]string, bool) {
 		return []string{"-t", "-w"}, true
 	case "ionice":
 		return []string{"-c", "-n", "-p"}, true
-	case "command", "builtin", "nohup", "setsid", "unbuffer", "chronic":
+	case "command", "builtin", "nohup", "setsid", "unbuffer", "chronic", "noglob", "nocorrect":
 		return nil, true
 	}
 	return nil, false
