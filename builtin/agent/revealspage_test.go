@@ -203,6 +203,27 @@ func TestAScreenSaysAWaitingCallRevealsAndNotThatItWrites(t *testing.T) {
 	}
 }
 
+// A preview opens with "would", and the queue has a column headed Would Do for it. On
+// a screen the word is not said again, where a narrow cell is a word or two. A program
+// gets the preview as the dry run gave it.
+func TestTheQueueDoesNotSayWouldUnderWouldDo(t *testing.T) {
+	isolate(t)
+	parkFrom(t, "kv.rm", "destructive", "prod/payments/db-password", "would purge prod/payments/db-password (secret) — no restore")
+	reqs, err := consent.Pending()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for screen, want := range map[bool]string{
+		true:  "purge prod/payments/db-password (secret) — no restore",
+		false: "would purge prod/payments/db-password (secret) — no restore",
+	} {
+		queue := pendingTable(plugin.SurfaceCLI, reqs, nil, screen)
+		if got := queue.Rows[0][columnNamed(queue, "Would Do")]; got != want {
+			t.Errorf("on a screen %v: would do = %q, want %q", screen, got, want)
+		}
+	}
+}
+
 // The page of one call says it the same way, and a pipe keeps the class every
 // gate reads.
 func TestTheConsentPageOfARevealDoesNotCallItAWriteOnAScreen(t *testing.T) {

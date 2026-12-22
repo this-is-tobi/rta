@@ -59,7 +59,7 @@ func TestACallOfAnotherServerIsNotSaidOnlyToWrite(t *testing.T) {
 	safety, would := columnNamed(queue, "Safety"), columnNamed(queue, "Would Do")
 	want := map[string][2]string{
 		"kv.get":  {"write", "may reveal a stored value"},
-		"note.rm": {"destructive", "would remove note 3"},
+		"note.rm": {"destructive", "remove note 3"},
 	}
 	if len(queue.Rows) != len(want) {
 		t.Fatalf("the queue has %d calls, want %d", len(queue.Rows), len(want))
