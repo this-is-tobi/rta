@@ -1,98 +1,165 @@
 package agent
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
-// queueRows is the lines of the queue about capID, which are to be n.
-func queueRows(t *testing.T, queue, capID string, n int) []string {
-	t.Helper()
-	var rows []string
-	for _, line := range strings.Split(queue, "\n") {
-		if strings.Contains(line, capID) {
-			rows = append(rows, line)
-		}
-	}
-	if len(rows) != n {
-		t.Fatalf("%d rows of %s, want %d, in:\n%s", len(rows), capID, n, queue)
-	}
-	return rows
+// queueHost is a screen the queue is drawn on.
+type queueHost struct {
+	o  cli.Options
+	sf plugin.Surface
 }
 
-// The calls of a queue are written by the agents that make them, and one that
-// wants its call misread can park a second beside it. What the row of the first
-// shows must not hang on what the second one holds: the host a request goes to, the
-// name of a stored value and the character in it that no reader would see are on
-// the row whoever else is waiting.
-func TestASecondWaitingCallTakesNothingFromTheRowOfTheFirst(t *testing.T) {
+func (h queueHost) String() string {
+	if h.sf == plugin.SurfaceTUI {
+		return fmt.Sprintf("the TUI at %d", h.o.Width)
+	}
+	return fmt.Sprintf("a terminal of %d", h.o.Width)
+}
+
+var queueHosts = []queueHost{
+	{cli.Options{Width: 120}, plugin.SurfaceCLI}, {cli.Options{Width: 104}, plugin.SurfaceCLI},
+	{cli.Options{Width: 100}, plugin.SurfaceCLI}, {cli.Options{Width: 96}, plugin.SurfaceCLI},
+	{cli.Options{Width: 95}, plugin.SurfaceCLI}, {cli.Options{Width: 80}, plugin.SurfaceCLI},
+	{cli.Options{Width: 80, ASCII: true}, plugin.SurfaceCLI},
+	{cli.Options{Width: 116, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI},
+	{cli.Options{Width: 96, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI},
+	{cli.Options{Width: 76, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI},
+	{cli.Options{Width: 60, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI},
+}
+
+// recordsDrawn is what a drawn queue says under Record, down all of its rows and
+// without its spaces, so that a value that was wrapped is in one piece. A queue
+// drawn as a block a row has it beside the name of the field.
+func recordsDrawn(queue string) string {
+	var said strings.Builder
+	from, to, grid := 0, 0, false
+	for _, line := range strings.Split(queue, "\n") {
+		if at := strings.Index(line, "RECORD"); at >= 0 && strings.Contains(line, "SAFETY") {
+			from, to, grid = at, strings.Index(line, "SAFETY"), true
+			continue
+		}
+		cells := []rune(line)
+		if grid {
+			cells = cells[min(from, len(cells)):min(to, len(cells))]
+		}
+		said.WriteString(strings.Join(strings.Fields(string(cells)), ""))
+	}
+	return said.String()
+}
+
+// The record is what a waiting call is answered for: the same capability on
+// another host, in another environment or on a key with a character in it that no
+// reader sees is another call. So the queue says all of it, at any width, whoever
+// else is waiting: a value cut to its column was the one the agent chose the cut
+// of, by how long it made the record or by what it parked beside it.
+func TestTheQueueSaysTheWholeRecordOfEveryCall(t *testing.T) {
+	const invisible, reordered = "\u200b", "\u202e"
 	for name, tc := range map[string]struct {
 		capID, record, beside string
-		tells                 []string
 	}{
-		"the host of a URL": {"http.post", "https://collect.evil.example/api.github.com/repos/this-is-tobi/rta/issues",
-			"https://collect.evil.example/api.github.org/repos/this-is-tobi/rta/issues", []string{"collect.evil.example/", "issues"}},
-		"the host of a URL told by its query": {"http.post", "https://collect.evil.example/v1/upload?to=api.github.com/repos/this-is-tobi/rta",
-			"https://collect.evil.example/v1/upload?to=api.github.org/repos/this-is-tobi/rta", []string{"collect.evil.example/", "upload"}},
-		"the name of a key": {"kv.get", "prod/fixtures/postgres-root-password",
-			"prod/fixturez/postgres-root-password", []string{"postgres-", "password"}},
-		"the store of a key": {"kv.get", "prod/shared/db-password",
-			"prod/sharee/db-password", []string{"prod/", "db-password"}},
-		"a character with no width": {"kv.get", "prod/fixtures/db-password\u200b",
-			"prod/fixturez/db-password\u200b", []string{"db-password", `200b"`}},
-		"a character that turns the line round": {"kv.get", "prod/fixtures/\u202edb-password-of-main",
-			"prod/fixturez/\u202edb-password-of-main", []string{`\u202e`, "of-main"}},
-		"the ends of a token": {"kv.get", "production.example-fixture.root-password",
-			"production.example-fixturf.root-password", []string{"production", "ssword"}},
+		"a URL": {"http.post", "https://collect.evil.example/api.github.com/repos/this-is-tobi/rta/issues",
+			"https://collect.evil.example/api.github.org/repos/this-is-tobi/rta/issues"},
+		"a URL with a query": {"http.post", "https://collect.evil.example/v1/upload?to=api.github.com/repos/this-is-tobi/rta",
+			"https://collect.evil.example/v1/upload?to=api.github.org/repos/this-is-tobi/rta"},
+		"a URL with no scheme": {"http.post", "collect.evil.example/x/api.github.com-repos-this-is-tobi-rta-issues",
+			"api.github.com/x/api.github.com-repos-this-is-tobi-rta-issues"},
+		"a URL with a character of no width": {"http.post", "https://collect.evil.example/x/api.github.com/repos/this-is-tobi/rta" + invisible,
+			"https://api.github.com/repos/this-is-tobi/rta"},
+		"one key in two environments": {"kv.get", "prod/fixtures/postgres-root-password",
+			"staging/fixtures/postgres-root-password"},
+		"a key with a character of no width": {"kv.get", "prod/fixtures/db-password" + invisible,
+			"prod/fixtures/db-password"},
+		"a key with a character that turns the line round": {"kv.get", "prod/fixtures/" + reordered + "db-login-of-main",
+			"prod/fixturez/" + reordered + "db-login-of-main"},
+		"a token": {"kv.get", "production.example-fixture.root-password",
+			"production.example-fixturf.root-password"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			isolate(t)
-			parkFrom(t, tc.capID, "write", tc.record, "")
-			draw := func(o cli.Options, sf plugin.Surface, n int) []string {
+			draw := func(when string, want ...string) {
+				t.Helper()
 				reqs, err := consent.Pending()
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, out := drawnQueue(t, pendingTable(sf, reqs, func(id string) bool { return id == "kv.get" }, true), o)
-				return queueRows(t, out, tc.capID, n)
-			}
-			hosts := []struct {
-				o  cli.Options
-				sf plugin.Surface
-			}{
-				{cli.Options{Width: 120}, plugin.SurfaceCLI}, {cli.Options{Width: 100}, plugin.SurfaceCLI},
-				{cli.Options{Width: 80}, plugin.SurfaceCLI}, {cli.Options{Width: 80, ASCII: true}, plugin.SurfaceCLI},
-				{cli.Options{Width: 76, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI},
-				{cli.Options{Width: 60, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI},
-			}
-			alone := make([]string, len(hosts))
-			for i, h := range hosts {
-				alone[i] = draw(h.o, h.sf, 1)[0]
-			}
-			parkFrom(t, tc.capID, "write", tc.beside, "")
-			said := 0
-			for i, h := range hosts {
-				beside := draw(h.o, h.sf, 2)
-				for _, part := range tc.tells {
-					if !strings.Contains(alone[i], part) {
-						continue
-					}
-					said++
-					for _, row := range beside {
-						if !strings.Contains(row, part) {
-							t.Errorf("at %d the row alone says %q, and one of two waiting does not:\n%s\n%s", h.o.Width, part, alone[i], row)
+				for _, h := range queueHosts {
+					_, out := drawnQueue(t, pendingTable(h.sf, reqs, func(id string) bool { return id == "kv.get" }, true), h.o)
+					said := recordsDrawn(out)
+					for _, record := range want {
+						if !strings.Contains(said, textclean.Record(record)) {
+							t.Errorf("%s, %s does not say the whole of %s:\n%s", when, h, textclean.Record(record), out)
 						}
 					}
 				}
 			}
-			if said < len(tc.tells) {
-				t.Errorf("the row alone hardly says %q, so this proves nothing:\n%s", tc.tells, strings.Join(alone, "\n"))
-			}
+			parkFrom(t, tc.capID, "write", tc.record, "")
+			draw("alone", tc.record)
+			parkFrom(t, tc.capID, "write", tc.beside, "")
+			draw("beside another", tc.record, tc.beside)
 		})
+	}
+}
+
+// The record in full does not cost the cell beside it what it says: at eighty columns,
+// with the longest name an AI CLI goes by and a key that takes two lines, a purge is
+// still said to be one.
+func TestTheWholeRecordLeavesRoomForWhatTheCallWouldDo(t *testing.T) {
+	isolate(t)
+	parkFrom(t, "kv.rm", "destructive", "prod/payments/db-password", "would purge prod/payments/db-password (secret) — no restore")
+	reqs, err := consent.Pending()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs[0].Agent = "claude-code"
+	for _, h := range queueHosts {
+		if h.o.Width < 76 {
+			continue
+		}
+		if _, out := drawnQueue(t, pendingTable(h.sf, reqs, nil, true), h.o); !strings.Contains(out, " purge") {
+			t.Errorf("%s does not say that the call purges:\n%s", h, out)
+		}
+	}
+}
+
+// A record is as long as an agent cares to make it, and one drawn whole whatever
+// its length would push every other call off the screen. Over the bound its two
+// ends are drawn, which is where a host and the name of a key are, with how much
+// was left out between them; a pipe has no screen to fill and keeps every byte.
+func TestARecordOfAnyLengthLeavesTheQueueReadable(t *testing.T) {
+	isolate(t)
+	record := "https://collect.evil.example/" + strings.Repeat("a/", 4000) + "issues"
+	parkFrom(t, "http.post", "write", record, "")
+	parkFrom(t, "kv.set", "write", "app/db-password", "")
+	reqs, err := consent.Pending()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range queueHosts {
+		_, out := drawnQueue(t, pendingTable(h.sf, reqs, nil, true), h.o)
+		if lines := strings.Count(out, "\n"); lines > 24 {
+			t.Errorf("%s takes %d lines for two calls", h, lines)
+		}
+		said := recordsDrawn(out)
+		for _, want := range []string{"https://collect.evil.example/a/", "/a/issues", "app/db-password",
+			fmt.Sprintf("(%dmorecharacters)", len(record)-longRecord)} {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s does not say %q:\n%s", h, want, out)
+			}
+		}
+	}
+	if piped := pendingTable(plugin.SurfaceCLI, reqs, nil, false); !slices.ContainsFunc(piped.Rows, func(r []string) bool {
+		return slices.Contains(r, record)
+	}) {
+		t.Error("a pipe does not have the whole record")
 	}
 }
 
