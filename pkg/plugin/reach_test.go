@@ -60,18 +60,27 @@ func TestCertNamesAreTheNamesACheckReads(t *testing.T) {
 	}
 }
 
-// Plain HTTP met by a server that speaks only TLS arrives in two shapes,
-// and anything else is not it.
-func TestTLSExpectedReadsBothShapesAPlainRequestToATLSPortArrivesIn(t *testing.T) {
+// Plain HTTP met by a server that speaks only TLS arrives as a TLS alert or as
+// the 400 its server words, Go's own, nginx's and Apache's, and anything else is
+// not it: a 400 about the request, or a page that only names HTTPS.
+func TestTLSExpectedReadsEachShapeAPlainRequestToATLSPortArrivesIn(t *testing.T) {
 	alert := fmt.Errorf("Get %q: net/http: HTTP/1.x transport connection broken: malformed HTTP response %s",
 		"http://127.0.0.1:6333/collections", strconv.Quote(string([]byte{0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x16})))
 	listener := errors.New("400 Bad Request: Client sent an HTTP request to an HTTPS server.")
-	for _, err := range []error{alert, listener} {
+	nginx := errors.New("<html>\r\n<head><title>400 The plain HTTP request was sent to HTTPS port</title></head>\r\n<body>\r\n" +
+		"<center><h1>400 Bad Request</h1></center>\r\n<center>The plain HTTP request was sent to HTTPS port</center>\r\n" +
+		"<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n")
+	apache := errors.New("<p>Your browser sent a request that this server could not understand.<br />\n" +
+		"Reason: You're speaking plain HTTP to an SSL-enabled server port.<br />\n" +
+		" Instead use the HTTPS scheme to access this URL, please.<br />\n</p>")
+	for _, err := range []error{alert, listener, nginx, apache} {
 		if !TLSExpected(err) {
 			t.Errorf("TLSExpected(%v) = false, want true", err)
 		}
 	}
 	for _, err := range []error{nil, errors.New("malformed HTTP response \"HTTP/2.0\""),
+		errors.New("<html><head><title>400 Bad Request</title></head><body><hr><center>nginx</center></body></html>"),
+		errors.New("<p>This API answers on its HTTPS port.</p>"),
 		errors.New("dial tcp 127.0.0.1:6333: connect: connection refused")} {
 		if TLSExpected(err) {
 			t.Errorf("TLSExpected(%v) = true, want false", err)

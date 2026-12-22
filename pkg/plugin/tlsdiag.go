@@ -67,26 +67,32 @@ func ForwardNameRefusal(req Request, code, address, answerer string, hostErr x50
 // the server cures — the call's own scheme does (an https:// address, a TLS
 // setting, a profile's tunnel-tls through a forward).
 //
-// Read by the two shapes it arrives in, whichever a driver passes on. A TLS
-// server that does not speak HTTP answers with a TLS alert record, which
-// Go's HTTP client reads as a "malformed HTTP response" quoting its first
-// bytes, 0x15 0x03; and a server built on Go's own TLS listener — Vault,
-// MinIO — answers 400 with "Client sent an HTTP request to an HTTPS server",
-// which a driver quotes from the response it could not use. Words, because
-// neither is typed by the time a driver hands it over: a plugin that reads
-// the response itself hands its body in as the error's text.
+// Read by the shapes it arrives in, whichever a driver passes on. A TLS server
+// that does not speak HTTP answers with a TLS alert record, which Go's HTTP
+// client reads as a "malformed HTTP response" quoting its first bytes, 0x15
+// 0x03. One that does speak it answers 400 in words that are its front's and
+// not the service's: those of Go's own TLS listener, which Vault and MinIO are
+// built on, and of nginx and Apache, one or the other of which stands in front
+// of most of the rest. Words, because none of it is typed by the time a driver
+// hands it over: a plugin that reads the response itself hands the body of a 400
+// in as the error's text, and of a 400 alone, since any page may quote them.
 func TLSExpected(err error) bool {
 	if err == nil {
 		return false
 	}
 	text := err.Error()
-	return strings.Contains(text, tlsAlertQuoted) || strings.Contains(text, goTLSListenerPlainHTTP)
+	return slices.ContainsFunc(tlsExpectedWords, func(said string) bool { return strings.Contains(text, said) })
 }
 
-var (
-	// tlsAlertQuoted is how Go's HTTP client quotes a response that opens on
-	// a TLS alert record: content type 21 and a major version of 3.
-	tlsAlertQuoted = "malformed HTTP response " + strings.TrimSuffix(strconv.Quote(string([]byte{0x15, 0x03})), `"`)
-	// goTLSListenerPlainHTTP is net/http's answer to plain HTTP on a TLS port.
-	goTLSListenerPlainHTTP = "Client sent an HTTP request to an HTTPS server"
-)
+// tlsExpectedWords are what a call in the clear to a TLS port is answered with.
+var tlsExpectedWords = []string{
+	// How Go's HTTP client quotes a response that opens on a TLS alert record:
+	// content type 21 and a major version of 3.
+	"malformed HTTP response " + strings.TrimSuffix(strconv.Quote(string([]byte{0x15, 0x03})), `"`),
+	// net/http's own answer.
+	"Client sent an HTTP request to an HTTPS server",
+	// nginx's page for its error 497, which it sends as a 400.
+	"The plain HTTP request was sent to HTTPS port",
+	// Apache's, from mod_ssl.
+	"speaking plain HTTP to an SSL-enabled server port",
+}
