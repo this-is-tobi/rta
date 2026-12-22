@@ -78,11 +78,7 @@ func requestNamed(req plugin.Request, target string) (string, *view.Error) {
 	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].AskedAt.Before(waiting[j].AskedAt) })
 	lines := make([]string, 0, len(waiting))
 	for _, r := range waiting {
-		line := "  " + r.ID + "  " + callNamed(r.Cap, r.Scopes)
-		if who := r.Who(); who != "" {
-			line += "  (" + who + ", " + format.Ago(r.AskedAt) + ")"
-		}
-		lines = append(lines, line)
+		lines = append(lines, "  "+r.ID+"  "+choiceNamed(r))
 	}
 	return "", view.Errorf("agent.request.several", "%d calls are waiting, so say which:\n%s",
 		len(waiting), strings.Join(lines, "\n")).
