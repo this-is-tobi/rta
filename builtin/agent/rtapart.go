@@ -10,8 +10,15 @@ package agent
 // records hold. A call takes the row of its own tool stamped from a little
 // before the call was reported to a little after its result came. The row is
 // written when the call is recorded, after it ran, so its result's time is
-// the moment to be near; a call whose result never came is given until
-// joinOpen, which a consent the person sits on for a while still fits.
+// the moment to be near.
+//
+// **What was answered first.** A call whose result never came was most often
+// declined at the CLI's own prompt, and never reached rta: its row, if it has one,
+// is among those the answered calls left, since the next call of the same tool is
+// the person letting it through the second time, and a row given to the first says
+// that a declined call was approved. It is looked for up to the end of the turn
+// the call was made in, or until joinOpen, which a consent the person sits on for
+// a while still fits.
 //
 // **The server a session was matched to wins a tie.** A stdio rta server is
 // started for one CLI session and answers its calls alone, so once a call has
@@ -89,7 +96,12 @@ type mcpTarget struct {
 // being the i-th session given.
 func targetsOf(i int, s activity.Session) []mcpTarget {
 	var out []mcpTarget
-	for j, e := range s.Timeline {
+	// over is when the turn of the entry at hand ended, zero while it has not.
+	var over time.Time
+	for j, e := range slices.Backward(s.Timeline) {
+		if endsTurn(e) {
+			over = e.At
+		}
 		if e.Event != activity.EventCall || e.Kind != activity.KindMCP {
 			continue
 		}
@@ -106,10 +118,23 @@ func targetsOf(i int, s activity.Session) []mcpTarget {
 			t.end = e.At.Add(time.Duration(e.Millis) * time.Millisecond)
 		default:
 			t.end, t.answered = e.At.Add(joinOpen), false
+			if !over.IsZero() && over.Before(t.end) {
+				t.end = over
+			}
 		}
 		out = append(out, t)
 	}
+	slices.Reverse(out)
 	return out
+}
+
+// near is the moment a call's row is likeliest to stand by: its end, or its start
+// for one that nobody knows the end of.
+func (t mcpTarget) near() time.Time {
+	if t.answered {
+		return t.end
+	}
+	return t.at
 }
 
 // joinWindow is the stretch of rta's record that can hold the rows of session
@@ -143,7 +168,15 @@ func joinRows(sessions []activity.Session, rows []agentlog.Brief, now time.Time,
 		each[i] = targetsOf(i, s)
 	}
 	targets := slices.Concat(each...)
-	slices.SortStableFunc(targets, func(a, b mcpTarget) int { return a.at.Compare(b.at) })
+	slices.SortStableFunc(targets, func(a, b mcpTarget) int {
+		if a.answered != b.answered {
+			if a.answered {
+				return -1
+			}
+			return 1
+		}
+		return a.at.Compare(b.at)
+	})
 	// The record is written in the order of its clock, which a clock set back
 	// can put out of order, and a window of it is searched by halves below.
 	byTime := func(a, b agentlog.Brief) int { return a.At.Compare(b.At) }
@@ -166,7 +199,11 @@ func joinRows(sessions []activity.Session, rows []agentlog.Brief, now time.Time,
 			if used[k] || rows[k].Tool != t.tool {
 				continue
 			}
-			if best < 0 || better(rows[k], rows[best], tied[t.session], t.end) {
+			// A session that is known by its server has its lost results there.
+			if own := tied[t.session]; !t.answered && len(own) > 0 && !own[rows[k].Session] {
+				continue
+			}
+			if best < 0 || better(rows[k], rows[best], tied[t.session], t.near()) {
 				best = k
 			}
 		}
@@ -339,7 +376,8 @@ func partPairs(sf plugin.Surface, p rtaPart, oneDay bool) view.KeyValue {
 
 	if len(p.Missing) > 0 {
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "not in the record", Value: format.Count(len(p.Missing), "call", "calls") +
-			" — an rta server started with another data directory, or on another machine, keeps its own record"})
+			" — one declined at the CLI's own prompt never reaches rta, and an rta server started with another data " +
+			"directory, or on another machine, keeps its own record"})
 	}
 	return kv
 }

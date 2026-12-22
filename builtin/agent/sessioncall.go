@@ -363,7 +363,8 @@ func decidedSaid(sf plugin.Surface, r agentlog.Brief, part rtaPart, i int) strin
 	case r.Session == "" && !part.Missing[i]:
 		return "not answered yet — rta writes its record of a call as it answers it"
 	case r.Session == "":
-		return "not in rta's sealed record here — an rta server started with another data directory, or on another machine, keeps its own"
+		return "not in rta's sealed record here — a call declined at the CLI's own prompt never reaches rta, and an rta server " +
+			"started with another data directory, or on another machine, keeps its own"
 	}
 	said := decisionOf(r)
 	if r.Revealed {

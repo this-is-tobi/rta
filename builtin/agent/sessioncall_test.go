@@ -420,6 +420,10 @@ func TestTheCallPageSaysWhyRtasRecordIsSilent(t *testing.T) {
 	if got := pairValue(callShown(t, "s1lent/1"), "rta"); !strings.HasPrefix(got, "not answered yet") {
 		t.Errorf("rta %q of a call still running", got)
 	}
+	recordActivity(t, hookEvent(at.Add(time.Second), "claude", "s1lent", activity.EventTurnEnd, func(e *activity.Event) { e.Reason = activity.ReasonInterrupt }))
+	if got := pairValue(callShown(t, "s1lent/1"), "rta"); !strings.HasPrefix(got, "not in rta's sealed record here — a call declined at the CLI's own prompt never reaches rta, and ") {
+		t.Errorf("rta %q of a call its turn ended without a result for, want that it may never have reached rta", got)
+	}
 	if err := os.Mkdir(agentlog.Path(), 0o700); err != nil {
 		t.Fatal(err)
 	}

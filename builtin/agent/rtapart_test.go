@@ -186,6 +186,64 @@ func TestJoinFindsARowWrittenAfterTheClockWentBack(t *testing.T) {
 	}
 }
 
+// A call nothing came of takes no row of a call that was answered: the row is the
+// answered one's, however near the other stands. What is left is a lost result's,
+// up to the end of the turn the call was made in.
+func TestJoinGivesARowToTheCallThatWasAnswered(t *testing.T) {
+	t0 := time.Date(2026, 12, 20, 14, 0, 0, 0, time.Local)
+	end := func(after time.Duration, event, reason string) []activity.Event {
+		return []activity.Event{hookEvent(t0.Add(after), "claude", "a", event, func(e *activity.Event) { e.Reason = reason })}
+	}
+	declined := mcpCall(t0, "a", "c1", "rta/kv_get", -1)
+	again := mcpCall(t0.Add(time.Minute), "a", "c2", "rta/kv_get", time.Second)
+	answer := row(t0.Add(time.Minute+time.Second), "kv_get", "s1")
+	late := row(t0.Add(5*time.Minute), "kv_get", "s1")
+
+	p := joinLedger(sessionsOf(declined, again), []agentlog.Brief{answer}, t0.Add(time.Hour))[0]
+	if !p.Rows[1].At.Equal(answer.At) || !p.Missing[0] || p.Missing[1] {
+		t.Errorf("rows %v, missing %v: want the second call's row its own, and the first with none", p.Rows, p.Missing)
+	}
+	// Another session's answered call comes before this one's with no result too.
+	both := joinLedger(sessionsOf(declined, mcpCall(t0.Add(time.Minute), "b", "c1", "rta/kv_get", time.Second)), []agentlog.Brief{answer}, t0.Add(time.Hour))
+	if len(both[0].Rows)+len(both[1].Rows) != 1 || len(both[0].Missing)+len(both[1].Missing) != 1 {
+		t.Fatalf("one row for two calls: %+v", both)
+	}
+	for _, p := range both {
+		for i := range p.Rows {
+			if p.Missing[i] {
+				t.Errorf("a call is in the record and missing from it: %+v", p)
+			}
+		}
+	}
+	for name, over := range map[string][]activity.Event{
+		"an interrupt":      end(20*time.Second, activity.EventTurnEnd, activity.ReasonInterrupt),
+		"its turn's end":    end(20*time.Second, activity.EventTurnEnd, ""),
+		"the next prompt":   end(20*time.Second, activity.EventPrompt, ""),
+		"the session's end": end(20*time.Second, activity.EventSessionEnd, ""),
+	} {
+		p := joinLedger(sessionsOf(declined, over), []agentlog.Brief{late}, t0.Add(time.Minute))[0]
+		if len(p.Rows) != 0 || !p.Missing[0] {
+			t.Errorf("after %s: rows %v, missing %v; want no row from after it, and the call missing at once", name, p.Rows, p.Missing)
+		}
+	}
+	if p := joinLedger(sessionsOf(declined), []agentlog.Brief{late}, t0.Add(time.Hour))[0]; len(p.Rows) != 1 {
+		t.Errorf("a turn that goes on: rows %v, want the row of a consent somebody sat on", p.Rows)
+	}
+	// Two whose results were lost take their rows in the order they were made.
+	lost := mcpCall(t0.Add(time.Minute), "a", "c2", "rta/kv_get", -1)
+	early := row(t0.Add(10*time.Second), "kv_get", "s1")
+	if p := joinLedger(sessionsOf(declined, lost), []agentlog.Brief{early, late}, t0.Add(time.Hour))[0]; !p.Rows[0].At.Equal(early.At) || !p.Rows[1].At.Equal(late.At) {
+		t.Errorf("rows %v, want each call's the first after it", p.Rows)
+	}
+	// Once a session is known by its server, a lost result is not looked for in
+	// another's.
+	known := mcpCall(t0.Add(-time.Minute), "a", "c0", "rta/sys_cpu", time.Second)
+	rows := []agentlog.Brief{row(t0.Add(-59*time.Second), "sys_cpu", "s1"), row(t0.Add(10*time.Second), "kv_get", "s2")}
+	if p := joinLedger(sessionsOf(known, declined), rows, t0.Add(time.Hour))[0]; len(p.Rows) != 1 || !p.Missing[1] {
+		t.Errorf("rows %v, missing %v: want nothing of the other server's", p.Rows, p.Missing)
+	}
+}
+
 // rta registered by hand under another name is rta all the same, once one of
 // its calls is found in the record: the next one missing from it is said.
 func TestJoinLearnsAServerRegisteredUnderAnotherName(t *testing.T) {
@@ -262,7 +320,7 @@ func TestSessionPageSaysRtasPart(t *testing.T) {
 		"decided":           "1 needed no grant · 1 approved by you · 1 declined by you · 1 refused",
 		"revealed":          "1 call handed the agent a stored value: kv_get db/password " + at.Add(2*time.Second).Format("15:04"),
 		"server":            server + " (" + client + ") — `rta agent log --session " + server + "` lists its calls",
-		"not in the record": "1 call — an rta server started with another data directory, or on another machine, keeps its own record",
+		"not in the record": "1 call — one declined at the CLI's own prompt never reaches rta, and an rta server started with another data directory, or on another machine, keeps its own record",
 	} {
 		if got := pairValue(part, key); got != want {
 			t.Errorf("%s: %q, want %q", key, got, want)
