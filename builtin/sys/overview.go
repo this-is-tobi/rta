@@ -81,11 +81,14 @@ type loadFact struct {
 	err                  error
 }
 
+// diskFact is the fullest of the filesystems that gave their figures, beside the
+// mounts nothing can be read from, one of which may be fuller.
 type diskFact struct {
 	mount       string
 	used, total uint64
 	percent     float64
-	err         error
+	lostMounts
+	err error
 }
 
 // row is one line of the page and what it adds to the verdict.
@@ -154,20 +157,28 @@ func fullestDisk(ctx context.Context) diskFact {
 	if err != nil {
 		return diskFact{err: err}
 	}
+	answers := mounts.ask(ctx, parts)
+	if err := ctx.Err(); err != nil {
+		return diskFact{err: err}
+	}
 	best := diskFact{percent: -1}
-	for _, p := range parts {
-		u, err := usage(ctx, p.Mountpoint)
-		if err != nil || u.Total == 0 {
+	var lost lostMounts
+	for _, a := range answers {
+		if lost.add(a) || a.err != nil || a.stat.Total == 0 {
 			continue
 		}
-		if u.UsedPercent > best.percent {
-			best = diskFact{mount: p.Mountpoint, used: u.Used, total: u.Total, percent: u.UsedPercent}
+		if u := a.stat; u.UsedPercent > best.percent {
+			best = diskFact{mount: a.part.Mountpoint, used: u.Used, total: u.Total, percent: u.UsedPercent}
 		}
 	}
-	if best.percent < 0 {
-		return diskFact{err: errors.New("no filesystem reported a size")}
+	switch {
+	case best.percent >= 0:
+		best.lostMounts = lost
+		return best
+	case lost.count() > 0:
+		return diskFact{err: lost.reason(patience(ctx))}
 	}
-	return best
+	return diskFact{err: errors.New("no filesystem reported a size")}
 }
 
 // page is the compact overview: the verdict, then what fills up or runs out
@@ -278,6 +289,11 @@ func held(used, total uint64) string {
 // diskRow names the mount on the page only. A tile has no room for one: the
 // fullest filesystem on a Mac is the data volume, /System/Volumes/Data, twenty
 // cells of a value that has twenty-seven.
+//
+// A lost mount is a warning of its own, and leads a row that is otherwise fine
+// or filling up: nothing on it can be read or written, and a row that spoke of
+// the others alone would read as a host whose every disk is well. A disk that is
+// full stays the failure it is, with the lost mount named after it.
 func (f overviewFacts) diskRow(tile bool) row {
 	d := f.disk
 	if d.err != nil {
@@ -298,6 +314,20 @@ func (f overviewFacts) diskRow(tile bool) row {
 		r.value, r.grade = led("warn", detail), gradeWarn
 	default:
 		r.value, r.grade = led("ok", detail), gradeOK
+	}
+	if d.count() == 0 {
+		return r
+	}
+	said := d.said()
+	if r.grade == gradeFail {
+		if !tile {
+			r.value += " · " + said
+		}
+		return r
+	}
+	r.grade, r.headline, r.value = gradeWarn, said, led("warn", said+" · "+detail)
+	if tile {
+		r.headline, r.value = "mount "+d.how(), led("warn", detail)
 	}
 	return r
 }
