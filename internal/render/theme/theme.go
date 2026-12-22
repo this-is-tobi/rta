@@ -332,6 +332,9 @@ func (p Problem) String() string {
 //
 // This is the whole palette as one block states it. A palette that depends on
 // which environment is in force is Resolve's, over the layers that make it up.
+//
+// Whatever is drawn before a call and kept past it is drawn in the palette that
+// was replaced: Generation is what tells the two apart.
 func Apply(overrides map[string]string) []Problem {
 	usable, problems := validate("", "", overrides)
 	for _, e := range fields {
@@ -346,8 +349,17 @@ func Apply(overrides map[string]string) []Problem {
 		fields[k].set(v)
 	}
 	rebuildStyles()
+	generation++
 	return problems
 }
+
+// generation is how many palettes have been put in force since the built-in one.
+var generation int
+
+// Generation names the palette in force: a number that is another after every
+// Apply, for a caller that keeps what it has drawn and has to know whether the
+// colours in it are still the ones it would draw with.
+func Generation() int { return generation }
 
 // validate is the one place an entry is judged: the colours of a block that a
 // palette can use, and a problem for each it cannot. as names the key a single

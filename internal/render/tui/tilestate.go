@@ -92,6 +92,15 @@ func (t tile) deferred(now time.Time) bool {
 // report: muted, since nothing is wrong, and naming the key that runs it.
 const notRunYet = "not run yet — r runs it"
 
+// waitsFor is what a tile with no answer says in inner cells: that it is on its
+// way, or that nothing has asked.
+func (t tile) waitsFor(inner int) string {
+	if t.deferred(time.Now()) {
+		return ansi.Wordwrap(notRunYet, max(inner, 1), "")
+	}
+	return "loading…"
+}
+
 // keptAnswer is the answer a tile is drawn from instead of its latest run: the
 // last good one while the runs fail, or the latest one once it has gone old.
 // Either way it is drawn dimmed, with when it was current.
