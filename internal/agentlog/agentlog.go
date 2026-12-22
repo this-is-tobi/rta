@@ -1511,7 +1511,29 @@ type Report struct {
 // Streaming, and that is not an optimisation. A record at its retention
 // ceiling is tens of megabytes, and a verification that had to hold all of
 // it in memory would be a verification an operator learns not to run.
-func Verify() (Report, error) {
+func Verify() (Report, error) { return verify(nil) }
+
+// VerifyCalls is Verify and Calls in one walk: the verdict on the record, and
+// each handed the labels of every entry the verdict was reached over, with how
+// many there were.
+//
+// For the scrape, which wants both and publishes them side by side. Asked for
+// one after the other, each decoded the whole record, and they read it at two
+// moments: a call written between them was counted and not verified. The
+// counts go on past a break, where the verdict stops, since what a broken
+// record still holds is worth counting. With an error there is no verdict,
+// and the counts handed over by then are of part of the record.
+func VerifyCalls(each func(Call)) (rep Report, n int, err error) {
+	rep, err = verify(func(e Entry) {
+		n++
+		each(Call{Cap: e.Cap, Agent: e.Agent, Outcome: e.Outcome, Auth: e.Auth})
+	})
+	return rep, n, err
+}
+
+// verify is Verify, handing each every entry of the record when it is not nil,
+// the ones after a break too.
+func verify(each func(Entry)) (Report, error) {
 	rep := Report{}
 	snap, err := snapshot(&rep)
 	if err != nil || snap == nil {
@@ -1534,6 +1556,12 @@ func Verify() (Report, error) {
 			if err := json.Unmarshal([]byte(line), &e); err != nil {
 				continue
 			}
+			if each != nil {
+				each(e)
+			}
+			if rep.Broken != 0 {
+				continue
+			}
 			rep.Entries++
 			rep.Missed += e.Missed
 			if e.MarkLost {
@@ -1554,7 +1582,10 @@ func Verify() (Report, error) {
 						if snap.badAnchors > 0 {
 							rep.Why += fmt.Sprintf(" (%d retirement records do not verify)", snap.badAnchors)
 						}
-						return rep, nil
+						if each == nil {
+							return rep, nil
+						}
+						continue
 					}
 					prev, seq = a.Seal, a.Seq
 					rep.Retired, rep.RetiredAt = a.Seq, a.At
@@ -1574,7 +1605,10 @@ func Verify() (Report, error) {
 				}
 			}
 			if rep.Broken != 0 {
-				return rep, nil
+				if each == nil {
+					return rep, nil
+				}
+				continue
 			}
 			prev = e.Seal
 			seq = e.Seq
@@ -1582,6 +1616,9 @@ func Verify() (Report, error) {
 		if err := sc.Err(); err != nil {
 			return rep, err
 		}
+	}
+	if rep.Broken != 0 {
+		return rep, nil
 	}
 	rep.Last = seq
 
