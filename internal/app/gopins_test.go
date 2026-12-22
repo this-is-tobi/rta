@@ -8,17 +8,17 @@ import (
 	"testing"
 )
 
-// Go's version is stated in four files, and one pull request has to move all
+// Go's version is stated in three files, and one pull request has to move all
 // of them. go.mod's directive is what CI reads through go-version-file and
 // what the release workflow builds the archives with, because cd.yml passes
 // it no GO_VERSION. mise.toml is what a person working here builds with. And
-// the golang image each Dockerfile builds in compiles the release image and
-// the full image.
+// the golang image Dockerfile builds in compiles the release image, whose binary
+// the full image takes.
 //
 // Renovate's "Go toolchain" group moves them together, but only because
 // renovate.json tells it to touch a go directive: by default it never
 // proposes a new one. Without that, a Go security release moved the
-// Dockerfiles and mise.toml and left go.mod on the release before it, so the
+// Dockerfile and mise.toml and left go.mod on the release before it, so the
 // image was built on the patched standard library and CI's dependency scan
 // and the release archives were not. The scan failed on every pull request
 // that touched Go until somebody read why, and nothing here compared the
@@ -39,7 +39,6 @@ var goPins = []struct {
 	{"go.mod", goDirective},
 	{"mise.toml", misePin},
 	{"Dockerfile", golangImage},
-	{"Dockerfile.full", golangImage},
 }
 
 func TestEveryGoPinNamesTheSameRelease(t *testing.T) {

@@ -412,9 +412,10 @@ jobs:
   # **The full image, built only when it changed.** It is a different build
   # of a different thing: every plugin the official index lists, installed
   # from the index at a pinned commit with `rta plugin install`, on an Alpine
-  # base with real packages on it. build-docker above exercises none of
-  # that, so a break in it — an artifact the index claims that no longer
-  # verifies, above all — can only be caught by building it.
+  # base with real packages on it, around the rta of the latest release and not
+  # this pull request's, as docker-full.yml publishes it. build-docker above
+  # exercises none of that, so a break in it — an artifact the index claims that
+  # no longer verifies, above all — can only be caught by building it.
   #
   # Building it on every pull request cost eleven module builds per
   # architecture to catch a change almost none of them make, so for a while
@@ -439,9 +440,6 @@ jobs:
       PUSH: false
       BUILD_AMD64: true
       BUILD_ARM64: true
-      BUILD_ARGS: |
-        VERSION=pr-${{ github.event.pull_request.number }}
-        COMMIT=${{ github.sha }}
 
   # The image, started: a plugin binary that installed but does not answer
   # `plugin trust` at build time fails the build above; one that trusts and

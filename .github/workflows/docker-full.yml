@@ -7,9 +7,10 @@
 # the index moves, the bump follows — so an image built at the release would
 # pair the new binary with the old plugins and be replaced as soon as the
 # bump merged. One image per cycle, built after the plugins caught up, the
-# same image CI built on the bump's pull request. It carries the latest rta
-# release's version, since that is the rta inside it, and moves :latest and
-# the major/minor tags: the version names the rta, and the plugins in it are
+# same image CI built on the bump's pull request. The rta inside is the latest
+# release's own binary, taken from its published image and never compiled from
+# main (Dockerfile.full), so it carries that release's version and moves :latest
+# and the major/minor tags: the version names the rta, and the plugins in it are
 # the official index's at the last build, which is what the digest and its
 # attestation pin exactly. docs/10-getting-started/10-installation.md says
 # so to whoever pulls it.
@@ -25,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to build with, and to tag with when publishing (default the latest release)
+        description: The release of rta to put in it, and to tag with when publishing (default the latest)
         required: false
         default: ""
         type: string
@@ -106,7 +107,6 @@ jobs:
       BUILD_ARM64: true
       BUILD_ARGS: |
         VERSION=${{ needs.resolve.outputs.version }}
-        COMMIT=${{ github.sha }}
 
   test:
     name: Test full Docker image (arm64)
