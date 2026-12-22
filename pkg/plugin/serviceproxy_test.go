@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -115,6 +116,70 @@ func TestAClientCertificateIsNotForTheProxy(t *testing.T) {
 	useProxy(t, "http://proxy.corp:3128")
 	if _, verr := mutual.HTTPClient(asked(pair)); verr != nil {
 		t.Errorf("an http:// proxy: %+v, want it carried", verr)
+	}
+}
+
+// The client is asked for the address in url and may be used for another: a call
+// to a service beside it goes through the https:// proxy that NO_PROXY keeps
+// url's host from, with the same TLS settings. Whichever host is called, that
+// proxy is refused before a connection to it is opened, and named with that host.
+func TestAnHTTPSProxyIsRefusedForWhicheverHostIsCalled(t *testing.T) {
+	ca, key := issue(t, nil, nil, time.Hour, true)
+	pem := writePEM(t, "CERTIFICATE", ca.Raw)
+	mutual := vaultService
+	mutual.ClientCert = true
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	dialled := make(chan struct{}, 16)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			dialled <- struct{}{}
+			_ = conn.Close()
+		}
+	}()
+	proxy := ln.Addr().String()
+	for _, tc := range []struct {
+		name    string
+		values  map[string]any
+		trusted [][]byte
+		says    string
+	}{
+		{"a CA", map[string]any{"ca-file": pem}, nil, "--ca-file would check its certificate"},
+		{"a server name", map[string]any{"tls-server-name": "vault.lan"}, nil, "--tls-server-name would check its certificate"},
+		{"a client certificate", map[string]any{"cert-file": pem, "key-file": keyPEM(t, key)}, nil, "--cert-file would be presented to it"},
+		{"a trusted certificate", nil, raw(ca), "its certificate would be checked against the one trusted for Vault"},
+		{"nothing", nil, nil, ""},
+	} {
+		values := map[string]any{"url": "https://vault.internal"}
+		maps.Copy(values, tc.values)
+		req := asked(values).WithTrusted(tc.trusted)
+		for _, target := range []struct{ scheme, variable string }{{"https", "HTTPS_PROXY"}, {"http", "HTTP_PROXY"}} {
+			useProxies(t, map[string]string{"https": "https://" + proxy, "http": "https://" + proxy}, "vault.internal")
+			client, verr := mutual.HTTPClient(req)
+			if verr != nil {
+				t.Fatalf("%s: %+v, want a client for a host that needs no proxy", tc.name, verr)
+			}
+			verr = mutual.Refusal(req, calling(t, client, target.scheme+"://images.internal/v2"))
+			if tc.says == "" {
+				<-dialled
+				continue
+			}
+			if codeOf(verr) != "vault.proxy.tls" || !strings.Contains(verr.Message, tc.says) ||
+				!strings.HasPrefix(verr.Message, "the proxy "+target.variable+" names, "+proxy+", is reached over TLS") ||
+				!strings.Contains(verr.Hint, "NO_PROXY naming images.internal reaches it directly") {
+				t.Errorf("%s, over %s: %+v, want the proxy refused beside it", tc.name, target.scheme, verr)
+			}
+			if len(dialled) != 0 {
+				t.Fatalf("%s, over %s: the proxy was dialled", tc.name, target.scheme)
+			}
+		}
 	}
 }
 

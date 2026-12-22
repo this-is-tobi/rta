@@ -50,6 +50,12 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // settings meant for the server behind it, so what vouches for the one would
 // vouch for the other, and what names the operator to the one would name them to
 // the other, which the operator never said.
+//
+// **The proxy is asked about again for every request**, since it is chosen by the
+// host a request is for. A plugin that calls another host with this client went
+// through an https:// proxy with every one of those settings where NO_PROXY
+// names url's host and not that one. Such a call fails before the proxy is
+// dialled, with this same refusal, which Refusal answers as it is.
 func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 	if s.Reach != EndpointURL {
 		return nil, view.Errorf(s.Namespace+".conn.invalid", "%s is not reached over HTTP, so it has no HTTP client", s.Product).
@@ -66,7 +72,14 @@ func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 	if verr := s.proxyTLS(req, target); verr != nil {
 		return nil, verr
 	}
-	return &http.Client{Transport: s.transport(plan.Config), CheckRedirect: s.Redirects.CheckRedirect}, nil
+	transport := s.transport(plan.Config)
+	transport.Proxy = func(r *http.Request) (*url.URL, error) {
+		if verr := s.proxyTLS(req, r.URL); verr != nil {
+			return nil, verr
+		}
+		return proxyFromEnvironment(r)
+	}
+	return &http.Client{Transport: transport, CheckRedirect: s.Redirects.CheckRedirect}, nil
 }
 
 // transport is the transport an HTTP API's calls go through, with cfg as its
