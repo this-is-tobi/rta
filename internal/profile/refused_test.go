@@ -11,14 +11,15 @@ import (
 // partlyRegistry holds a plugin this rta reads in part: app.status, which reads
 // `region`, runs. Refused are app.wipe, which reads `window`, a namespace as its
 // scope, an address a forward fills and a credential, and app.move, which takes the
-// region app.status is set to as its scope.
+// region app.status is set to as its scope. The build renamed `span` and `ns`.
 func partlyRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := registry.New()
-	if err := reg.RegisterFrom(plugin.Plugin{Name: "app", Summary: "app", Capabilities: []plugin.Capability{{
-		ID: "app.status", Summary: "status", Safety: plugin.Read, Run: run,
-		Inputs: []plugin.Field{{Name: "region", Type: plugin.String, Config: "region"}},
-	}}}, registry.Origin{}, registry.Refused{
+	if err := reg.RegisterFrom(plugin.Plugin{Name: "app", Summary: "app",
+		Renamed: map[string]string{"span": "window", "ns": "namespace"}, Capabilities: []plugin.Capability{{
+			ID: "app.status", Summary: "status", Safety: plugin.Read, Run: run,
+			Inputs: []plugin.Field{{Name: "region", Type: plugin.String, Config: "region"}},
+		}}}, registry.Origin{}, registry.Refused{
 		Capability: plugin.Capability{
 			ID: "app.move", Summary: "move", Safety: plugin.Write, Scope: "region",
 			Inputs: []plugin.Field{{Name: "region", Type: plugin.String, Config: "region"}},
@@ -95,6 +96,25 @@ func TestARefusedCapabilityExcusesNoMistake(t *testing.T) {
 		_, verr := Lookup(load(t, fenceHead+entry), status, "staging", reg)
 		if verr == nil || !strings.Contains(verr.Message, want) {
 			t.Errorf("%q answers %v, want %q", entry, verr, want)
+		}
+	}
+}
+
+// A line under a key the plugin renamed is told the new one though only a refused
+// capability reads it, and not when that one would refuse it from a profile.
+func TestALineRenamedToWhatARefusedCapabilityReadsSaysSo(t *testing.T) {
+	reg := partlyRegistry(t)
+	status := mustCap(t, reg, "app.status")
+	const said = `app reads "window" in its place`
+	for entry, want := range map[string]bool{
+		"        set:\n          span: 3\n":     true,
+		"        only:\n          span: [3]\n":  true,
+		"        set:\n          ns: staging\n": false,
+	} {
+		_, verr := Lookup(load(t, fenceHead+entry), status, "staging", reg)
+		if verr == nil || strings.Contains(verr.Error()+verr.Hint, said) != want ||
+			!want && strings.Contains(verr.Error()+verr.Hint, "in its place") {
+			t.Errorf("%q answers %+v", entry, verr)
 		}
 	}
 }
