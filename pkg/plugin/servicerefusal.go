@@ -33,12 +33,13 @@ import (
 // token in the query.
 //
 // In the order the plugins settled on, each reading only what it names: a
-// refused redirect, or one to an address that does not parse; a deadline; a name
-// that did not resolve; a TLS handshake that failed with the proxy the call goes
-// through (proxyHandshake); a certificate other than the one trusted for the
-// server on first use, one nothing here trusts, one for another name — through a
-// forward, ForwardNameRefusal — and any other verdict, each carrying the chain
-// the server presented when no CA the operator named was the judge (presenting);
+// refused redirect, or one to an address that does not parse; an answer with a
+// header that does not; a deadline; a name that did not resolve; a TLS
+// handshake that failed with the proxy the call goes through (proxyHandshake);
+// a certificate other than the one trusted for the server on first use, one
+// nothing here trusts, one for another name — through a forward,
+// ForwardNameRefusal — and any other verdict, each carrying the chain the
+// server presented when no CA the operator named was the judge (presenting);
 // the proxy not taking the call, whatever stopped it; no route; nothing
 // listening; a timeout; plain HTTP to a server that speaks only TLS. The
 // certificate is asked before the dial, since the dial's questions read words
@@ -66,6 +67,11 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		return view.Errorf(s.Namespace+".redirect.refused", "%s answered with a redirect to an address that does not parse",
 			req.Reached(endpoint)).
 			WithHint("the service, or a proxy in front of it, sends that address, and it is theirs to fix")
+	}
+	if redirect.Garbled(err) {
+		return view.Errorf(s.Namespace+".response.malformed", "%s answered with a header that does not parse",
+			req.Reached(endpoint)).
+			WithHint("the service, or a proxy in front of it, sends that header, and it is theirs to fix")
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return s.timedOut(endpoint, proxy, target)

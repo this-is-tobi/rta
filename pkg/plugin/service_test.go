@@ -8,9 +8,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -563,6 +565,42 @@ func TestARedirectThatDoesNotParseIsNotRepeated(t *testing.T) {
 	}
 	relayed := errors.New("vault says: failed to parse Location header of its storage")
 	for _, err := range []error{relayed, &url.Error{Op: "Get", URL: srv.URL, Err: relayed}} {
+		if verr := vaultService.Refusal(req, err); verr != nil {
+			t.Errorf("%v: %+v, want it left to the plugin", err, verr)
+		}
+	}
+}
+
+// An answer whose header does not parse is quoted by Go whole as well, a
+// Location with a control character in it among them, before any redirect is
+// looked at. The server was reached and what it answered is broken, which is
+// what is said; the same words from anywhere else are not Go's.
+func TestAHeaderThatDoesNotParseIsNotRepeated(t *testing.T) {
+	var header string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = io.WriteString(conn, "HTTP/1.1 302 Found\r\n"+header+"\r\nContent-Length: 0\r\n\r\n")
+		_ = conn.Close()
+	}))
+	t.Cleanup(srv.Close)
+	req := asked(map[string]any{"url": srv.URL})
+	client, verr := vaultService.HTTPClient(req)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	for _, header = range []string{"Location: https://logs.internal/\x01?sig=s3cret", "Set-Cookie: session=s3cret\x00", "s3cret", " s3cret: folded"} {
+		verr := vaultService.Refusal(req, calling(t, client, srv.URL+"/v1/sys/health"))
+		if codeOf(verr) != "vault.response.malformed" || verr.Message != srv.URL+" answered with a header that does not parse" ||
+			strings.Contains(verr.Hint, "s3cret") {
+			t.Errorf("%q: %+v, want vault.response.malformed repeating nothing of the header", header, verr)
+		}
+	}
+	for _, err := range []error{errors.New("vault says: malformed MIME header line: its storage's"),
+		textproto.ProtocolError("short response: a driver's that speaks no HTTP")} {
 		if verr := vaultService.Refusal(req, err); verr != nil {
 			t.Errorf("%v: %+v, want it left to the plugin", err, verr)
 		}
