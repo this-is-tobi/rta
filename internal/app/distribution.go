@@ -108,7 +108,7 @@ func installView(rep plugindist.Report, dryRun bool) view.View {
 		{Key: "digest", Value: registry.ShortDigest(rep.Digest) + " (computed by rta from the bytes)"},
 		{Key: "declares", Value: declaresLine(rep.Declared)},
 	}
-	pairs = append(pairs, refusedPairs(rep.Refused)...)
+	pairs = append(pairs, refusedPairs(rep.Name, rep.Refused)...)
 	// Named here and not only at `rta plugin search`, because this is the
 	// moment it costs something to not know. The artifact is installed and
 	// trusted, and a plugin whose need is ungranted runs and fails at the call
@@ -860,7 +860,7 @@ func upgradeAnswer(up plugindist.Upgraded, dryRun bool) view.KeyValue {
 	for _, line := range up.Diff {
 		pairs = append(pairs, view.Pair{Key: "declaration", Value: line})
 	}
-	pairs = append(pairs, refusedPairs(up.Refused)...)
+	pairs = append(pairs, refusedPairs(up.Name, up.Refused)...)
 	pairs = append(pairs, leftBehind(up, dryRun)...)
 	pairs = append(pairs, regainedPairs(up, dryRun)...)
 	if up.Older && dryRun {

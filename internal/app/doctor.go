@@ -1566,8 +1566,12 @@ func doctorLoadedPlugins(add func(check, status, detail string)) {
 			// installed and is not getting, and the fix is theirs.
 			if len(p.Refused) > 0 {
 				status = "warn"
-				for _, f := range p.Refused {
+				few, rest := fewRefused(p.Declared.Name, p.Refused)
+				for _, f := range few {
 					detail += " — " + f.Refusal().Message
+				}
+				if rest != "" {
+					detail += " — " + rest
 				}
 				detail += "; " + registry.UpgradeHint
 			} else if declaresUnread(p) {
