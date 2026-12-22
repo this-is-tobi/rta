@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -20,10 +21,11 @@ type Options struct {
 	// Titles keeps a prompt's first line; `rta hook install
 	// --no-prompt-titles` installs hooks that keep only the fact of a prompt.
 	Titles bool
-	// Cut says the payload is the start and the end of one too large to read
-	// whole. Joined, the two can read as JSON — when both cuts fall inside one
-	// long string they make a shorter one — so it is said, not guessed.
-	Cut bool
+	// Head is how much of the payload is the start of one too large to read
+	// whole, the rest being its end; 0 for a payload that is whole. Joined, the
+	// two can read as JSON — when both cuts fall inside one long string they
+	// make a shorter one — so it is said, not guessed.
+	Head int
 }
 
 // idLength bounds an identifier a CLI sends: a session's, a call's, a tool's
@@ -40,7 +42,7 @@ const idLength = 200
 // prompt past its first line. A payload that is not JSON is the start of one
 // too large for the receiver to read whole, which hands over its start and its
 // end: what those name — the session, the tool, the call — is still recorded,
-// without a subject.
+// without a subject, and judged by what came of its input (inputStart).
 //
 // Beside the event comes the call as it was sent, for the rules to judge:
 // whole, where the event keeps a line of it.
@@ -51,7 +53,7 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 	}
 	var sent Sent
 	var top map[string]json.RawMessage
-	cut := o.Cut || json.Unmarshal(payload, &top) != nil
+	cut := o.Head > 0 || json.Unmarshal(payload, &top) != nil
 	from := c
 	if cut {
 		top = scanStrings(payload, c.Fields)
@@ -119,9 +121,10 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 			}
 		}
 		e.Millis = intField(top, c.Fields.Millis)
-		e.Kind, e.Subject, sent = describe(from, c, tool, input(top, c.Fields.Input), e.Cwd, o.Home)
 		if cut {
-			e.Subject, sent.short = "", true
+			e.Kind, sent = describeStart(from, c, tool, payload[:cmp.Or(o.Head, len(payload))], e.Cwd, o.Home)
+		} else {
+			e.Kind, e.Subject, sent = describe(from, c, tool, input(top, c.Fields.Input), e.Cwd, o.Home)
 		}
 	case activity.EventTurnEnd:
 		e.History = str(func(f Fields) string { return f.History })
@@ -169,11 +172,8 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 			return activity.KindMCP, clip(server, idLength, false), sentOf(activity.KindMCP, server)
 		}
 	}
-	spec, ok := from.Tools[tool]
-	if !ok {
-		spec, ok = receiver.Tools[tool]
-	}
-	if !ok {
+	spec := toolOf(from, receiver, tool)
+	if spec.Kind == "" {
 		return activity.KindOther, "", Sent{}
 	}
 	if spec.Shape == asJoined || spec.Shape == asMCP {
@@ -206,7 +206,29 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 		}
 		return spec.Kind, shapeText(v, spec.Max, spec.Lines), sentOf(spec.Kind, v)
 	}
-	return spec.Kind, "", sentOf(spec.Kind, "")
+	return spec.Kind, "", Sent{kind: spec.Kind}
+}
+
+// describeStart is describe for the start of a payload too large to read
+// whole: no subject, and a call that says it is short when what names it did
+// not come, or not whole. Of a file written, that is its path, whatever became
+// of its text.
+func describeStart(from, receiver CLI, tool string, head []byte, cwd, home string) (kind string, sent Sent) {
+	in, last, _ := inputStart(head, receiver.Fields.Input)
+	kind, _, sent = describe(from, receiver, tool, in, cwd, home)
+	spec := toolOf(from, receiver, tool)
+	sent.short = sent.short || (sent.text == "" && len(sent.files) == 0) || slices.Contains(spec.Keys, last) ||
+		spec.Shape == asMCP && slices.ContainsFunc(spec.Keys, func(key string) bool { return in[key] == nil })
+	return kind, sent
+}
+
+// toolOf is a tool's entry in the CLI whose payload it is, else in the
+// receiver's; the zero Tool when neither has one.
+func toolOf(from, receiver CLI, tool string) Tool {
+	if spec, ok := from.Tools[tool]; ok {
+		return spec
+	}
+	return receiver.Tools[tool]
 }
 
 // input is a tool's arguments. Copilot CLI sends them parsed "when possible",

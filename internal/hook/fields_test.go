@@ -28,7 +28,7 @@ func nested() CLI {
 
 func normalizeJSON(t *testing.T, c CLI, event, payload string, o Options) (activity.Event, bool) {
 	t.Helper()
-	if !o.Cut && !json.Valid([]byte(payload)) {
+	if o.Head == 0 && !json.Valid([]byte(payload)) {
 		t.Fatalf("not JSON: %s", payload)
 	}
 	e, _, ok := Normalize(c, event, []byte(payload), o)
@@ -133,7 +133,7 @@ func TestASubagentPayloadIsRecordedUnderItsRoot(t *testing.T) {
 func TestACutPayloadReadsADottedKey(t *testing.T) {
 	head := `{"root":"R","own":"S","call":{"id":"c9","name":"run","args":{"cmd":"` + strings.Repeat("x", 64)
 	o := opts()
-	o.Cut = true
+	o.Head = len(head)
 	e, ok := normalizeJSON(t, nested(), "Pre", head, o)
 	if !ok || e.Session != "R" || e.Tool != "run" || e.Call != "c9" || e.Subject != "" {
 		t.Errorf("got %+v, %v", e, ok)

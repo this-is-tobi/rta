@@ -182,7 +182,7 @@ const keepGrace = 250 * time.Millisecond
 // With --rules it then answers a pre-call (answerCall) or takes a result into
 // the session's state (observeResult), in time for until.
 func record(r request, stdin io.Reader, now, until time.Time, v *verdict) {
-	payload, cut := readPayload(stdin)
+	payload, head := readPayload(stdin)
 	c, ok := Find(r.cli)
 	if !ok {
 		return
@@ -192,7 +192,7 @@ func record(r request, stdin io.Reader, now, until time.Time, v *verdict) {
 		c = withCallRule(c)
 	}
 	home, _ := os.UserHomeDir()
-	e, sent, ok := Normalize(c, r.event, payload, Options{Now: now, Home: home, Titles: r.titles, Cut: cut})
+	e, sent, ok := Normalize(c, r.event, payload, Options{Now: now, Home: home, Titles: r.titles, Head: head})
 	if !ok {
 		return
 	}
@@ -374,20 +374,21 @@ func mcpTool(subject string) string {
 }
 
 // readPayload reads stdin to its end: the first MaxPayload bytes, and of the
-// rest only its last tailSize, which it reports as cut.
-func readPayload(stdin io.Reader) (payload []byte, cut bool) {
+// rest only its last tailSize. cut is how much of the payload comes before
+// what was left out (Options.Head), 0 when nothing was.
+func readPayload(stdin io.Reader) (payload []byte, cut int) {
 	if stdin == nil {
-		return nil, false
+		return nil, 0
 	}
 	head, err := io.ReadAll(io.LimitReader(stdin, MaxPayload))
 	if err != nil || len(head) < MaxPayload {
-		return head, false
+		return head, 0
 	}
 	tail := lastOf(stdin, tailSize)
 	if len(tail) == 0 {
-		return head, false
+		return head, 0
 	}
-	return append(head, tail...), true
+	return append(head, tail...), len(head)
 }
 
 // lastOf reads r to its end and answers its last n bytes.

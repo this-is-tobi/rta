@@ -83,6 +83,8 @@ Never: what a tool printed, a file's contents, a diff, the environment, a prompt
 
 What a call touched is judged from the whole of what its CLI sent, as it arrives, and only the answer is kept: `untrusted`, `secret`, `outbound` and `destructive`, `none` for a call read whole that did none of those, and `partial` for one rta did not read to its end, beside what it found before that or alone when it found nothing. Those words are the whole list. Nothing of a command past its line is written down, there or in what the rules remember of a session.
 
+An event of more than four megabytes — a command that printed a lot, a large file written — is read at its start and its end. Its call is judged by what came there, which most often holds all of its command or its path, and is `partial` when it does not; the record keeps no subject for it.
+
 ## Reading what they did
 
 ```bash
