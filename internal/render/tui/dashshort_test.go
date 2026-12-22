@@ -39,9 +39,9 @@ func TestATerminalTooSmallForATileSaysSoAndDrawsNone(t *testing.T) {
 			if got := strings.Count(out, "\n") + 1; got > height {
 				t.Errorf("%dx%d: the dashboard is %d lines tall", width, height, got)
 			}
-			// What is left under the header, the search and the footer: the room
+			// What is left under the header, the strip, the search and the footer: the room
 			// for the tiles, and the lines to spare for a note where they are not.
-			room := height - lipgloss.Height(m.dashFooter()) - 1 - m.searchHeight()
+			room := height - lipgloss.Height(m.dashFooter()) - m.gridTop()
 			if m.tilesFit() != (room >= tileClipHeight) {
 				t.Errorf("%dx%d: %d lines of room and the layout says the tiles fit: %v", width, height, room, m.tilesFit())
 			}
@@ -54,7 +54,7 @@ func TestATerminalTooSmallForATileSaysSoAndDrawsNone(t *testing.T) {
 			if strings.Contains(out, "╭") {
 				t.Errorf("%dx%d: a tile is drawn with no room for one:\n%s", width, height, out)
 			}
-			if got := m.tileAt(5, 1+m.searchHeight()); got != -1 {
+			if got := m.tileAt(5, m.gridTop()); got != -1 {
 				t.Errorf("%dx%d: a click where the tiles would be lands on tile %d", width, height, got)
 			}
 			want := tooSmallNote

@@ -140,7 +140,7 @@ func TestNoKeyClickOrAnswerLeavesALayoutBehind(t *testing.T) {
 // onATile is a left click on the first row of capability tiles.
 func onATile(tb testing.TB, m Model) tea.MouseClickMsg {
 	tb.Helper()
-	click := tea.MouseClickMsg{X: 20, Y: m.banner + 1 + m.searchHeight() + 2, Button: tea.MouseLeft}
+	click := tea.MouseClickMsg{X: 20, Y: m.banner + m.gridTop() + 2, Button: tea.MouseLeft}
 	if m.tileAt(click.X, click.Y-m.banner) < 1 {
 		tb.Fatal("the click is not on a capability tile")
 	}

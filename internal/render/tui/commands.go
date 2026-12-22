@@ -724,12 +724,13 @@ func (m Model) commandRows() int {
 }
 
 // commandsRoom is the row the box's top border is drawn on, under the screen's
-// header, and the rows above the list's bar less the box's four of its own: the
-// borders, the query and the line under it.
+// header and on the dashboard its strip, and the rows above the list's bar less the
+// box's four of its own: the borders, the query and the line under it.
 func (m Model) commandsRoom() (top, room int) {
 	if m.height >= 15 {
 		top = 1
 	}
+	top = m.overStrip(top)
 	bar := strings.Count(m.commandsBar(), "\n") + 1
 	return top, m.height - bar - 4
 }
@@ -892,6 +893,10 @@ func (m Model) commandsView(base string) string {
 	dim := func(s string) string { return theme.Subtle.Render(s) }
 	for i, line := range lines {
 		plain := ansi.Strip(line)
+		if i == stripRow && m.stripShown() {
+			lines[i] = m.behindBox()
+			continue
+		}
 		if i < g.y || i >= g.y+len(g.lines) {
 			lines[i] = dim(plain)
 			continue

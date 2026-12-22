@@ -153,6 +153,7 @@ type layoutMemo struct {
 	rows    *[]gridRow
 	heights []int
 	budget  *int
+	items   *[]stripItem
 }
 
 // withLayout is m with a layout to fill as it is asked: for a paint, which
@@ -384,14 +385,14 @@ func visibleRowCount(heights []int, from, avail int) int {
 }
 
 // tileAt maps a terminal cell to a tile index, -1 for none. Row 0 is the
-// header, then the full-width search bar, then tile rows — each its own
-// height — offset by the scroll position. A section's header is none: it is a
+// header, then the strip and the full-width search bar, then tile rows — each its
+// own height — offset by the scroll position. A section's header is none: it is a
 // row, and headerAt is what finds it.
 func (m Model) tileAt(x, y int) int {
-	if y < 1 {
+	if y < 1+m.stripHeight() {
 		return -1
 	}
-	if y < 1+m.searchHeight() {
+	if y < m.gridTop() {
 		return 0
 	}
 	row, ok := m.gridRowAt(y)
@@ -426,7 +427,7 @@ func (m Model) gridRowAt(y int) (gridRow, bool) {
 		return gridRow{}, false
 	}
 	first, last := m.rowWindow(len(rows))
-	yy := y - 1 - m.searchHeight()
+	yy := y - m.gridTop()
 	if yy < 0 {
 		return gridRow{}, false
 	}
@@ -458,13 +459,15 @@ func (m Model) rowsVisibleFrom(first int) int {
 	return visibleRowCount(m.rowHeights(), first, m.dashRowBudget())
 }
 
-// dashRowBudget is how many lines the tile rows have between the header with
-// the search bar under it and the footer.
+// dashRowBudget is how many lines the tile rows have between the search bar and
+// the footer. Of the whole terminal, since the dashboard has all of it: measured
+// from under the line another screen has above it, the window would have moved by
+// the time the dashboard was back.
 func (m Model) dashRowBudget() int {
 	if m.layout != nil && m.layout.budget != nil {
 		return *m.layout.budget
 	}
-	budget := m.height - 1 - lipgloss.Height(m.dashFooter()) - m.searchHeight()
+	budget := m.height + m.banner - lipgloss.Height(m.dashFooter()) - m.gridTop()
 	if m.layout != nil {
 		m.layout.budget = &budget
 	}
@@ -1495,13 +1498,14 @@ func (m Model) dashboardView() string {
 	}
 	footer := m.dashFooter()
 	if len(m.tiles) == 0 {
-		return header + "\n\n" + theme.Subtle.Render("  no tiles available") + "\n" + footer
+		return header + "\n" + m.withStrip(theme.Subtle.Render("  no tiles available")) + "\n" + footer
 	}
 
 	search := m.renderSearchBar(m.width, m.selected == 0)
 	if m.searchOpen() {
 		search = m.renderSearchTile(m.width, m.selected == 0)
 	}
+	search = m.withStrip(search)
 
 	rows := m.tileRows()
 	if len(rows) == 0 {

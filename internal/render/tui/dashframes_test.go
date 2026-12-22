@@ -79,7 +79,7 @@ func TestATileThatShrinksPullsTheWindowBackToFillTheScreen(t *testing.T) {
 	// the bar hold two of them at the nine a short terminal draws a tall row at
 	// (rowLimit), or three at tileMinHeight.
 	m = filled(t, m, 60, 30)
-	m = filled(t, m, 60, 1+lipgloss.Height(m.dashFooter())+searchBarHeight+18)
+	m = filled(t, m, 60, m.gridTop()+lipgloss.Height(m.dashFooter())+18)
 	m.selected = 6
 	m.clampScroll()
 	if m.scroll != 4 {
@@ -138,7 +138,7 @@ func dashFixture() config.Dashboard {
 }
 
 // assertWholeFrame checks a frame against the geometry the model says it drew:
-// header, search bar, each visible row at its drawn height, footer, inside
+// header, strip, search bar, each visible row at its drawn height, footer, inside
 // the terminal in both directions. The row heights are the ones tileAt walks,
 // so a frame that disagrees with them is a frame whose clicks land on the
 // wrong tile — and a frame whose rows the renderer is entitled to shift
@@ -154,14 +154,14 @@ func assertWholeFrame(t *testing.T, name string, m Model, w, h int) {
 	rows := cellRows(m)
 	first, last := m.rowWindow(len(rows))
 	heights := m.drawnHeights(first, last)
-	want := 1 + m.searchHeight() + lipgloss.Height(m.dashFooter())
+	want := m.gridTop() + lipgloss.Height(m.dashFooter())
 	for _, rh := range heights {
 		want += rh
 	}
 	if len(lines) != want {
 		t.Fatalf("%s: frame is %d lines, the geometry says %d:\n%s", name, len(lines), want, strings.Join(lines, "\n"))
 	}
-	y := 1 + m.searchHeight()
+	y := m.gridTop()
 	for r := first; r < last; r++ {
 		top, bottom := lines[y], lines[y+heights[r-first]-1]
 		if n := strings.Count(top, "╭"); n != len(rows[r]) {

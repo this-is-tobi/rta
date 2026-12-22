@@ -723,7 +723,7 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
-		fitted, fit := nm.forgetLeft().forgetFilterBox().fitCatalogue().fitResult().fitInspect().fitForms()
+		fitted, fit := nm.forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().fitForms()
 		return fitted, tea.Batch(cmd, fit)
 	}
 	return next, cmd
@@ -829,9 +829,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg.calls[i] = m.told(call)
 		}
 		m.waiting = msg.calls
-		if settled := m.settleBanner(); settled.banner != m.banner {
-			m = settled.fitToWindow()
-		}
 		return m, m.pollWaiting(waitingPoll)
 
 	case tea.ColorProfileMsg:
@@ -909,6 +906,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.resultClick(msg), nil
 		}
 		if m.mode == modeDashboard && msg.Button == tea.MouseLeft {
+			if m.stripShown() && msg.Y == stripRow {
+				return m.stripClick(msg.X), nil
+			}
 			// The layout once for the click, as a paint works it out (layoutMemo):
 			// headerAt and tileAt each walked every row's height again, and a click
 			// on a dashboard of long lists cost four paints. Asked of a copy, so it

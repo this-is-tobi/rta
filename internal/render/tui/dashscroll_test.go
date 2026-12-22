@@ -60,7 +60,7 @@ func TestEndSelectsATileTheWindowDraws(t *testing.T) {
 // of the short ones fit, which is why maxScroll is 2.
 func TestTheLastRowIsDrawnWhereMoreRowsFitFromFurtherDown(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
-	m := filled(t, New(heightRegistry(t), scrollTiles("tall.info", "tall.info", "short.info", "short.info", "short.info"), nil), 60, 24)
+	m := filled(t, New(heightRegistry(t), scrollTiles("tall.info", "tall.info", "short.info", "short.info", "short.info"), nil), 60, 25)
 	if got := m.rowHeights(); fmt.Sprint(got) != "[10 10 6 6 6]" || m.maxScroll() != 2 {
 		t.Fatalf("the fixture drifted: heights %v, maxScroll %d, want [10 10 6 6 6] and 2", got, m.maxScroll())
 	}
@@ -100,7 +100,7 @@ func TestShrinkingTheTerminalKeepsTheSelectionDrawn(t *testing.T) {
 // selection to the nearest row it draws.
 func TestTheWheelBringsTheSelectionToTheNearestDrawnRow(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
-	m := filled(t, New(heightRegistry(t), scrollTiles("tall.info", "tall.info", "short.info", "short.info", "short.info"), nil), 60, 24)
+	m := filled(t, New(heightRegistry(t), scrollTiles("tall.info", "tall.info", "short.info", "short.info", "short.info"), nil), 60, 25)
 	wheel := func(m Model, button tea.MouseButton, notches int) Model {
 		for range notches {
 			m = sent(t, m, tea.MouseWheelMsg{Button: button})

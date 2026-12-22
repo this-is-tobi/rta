@@ -46,8 +46,9 @@ func assertFacts(t *testing.T, name string, v view.View, want ...string) {
 	}
 }
 
-// The border of a tile and the facts it is read by are one reading: a tile is
-// amber or red exactly when it has a fact that is not fine, whatever shape its
+// The border of a tile, the facts it is read by and what the strip says of it are
+// one reading: a tile is amber or red exactly when it has a fact that is not fine,
+// and then the strip has something to say of it that is as bad, whatever shape its
 // answer has and whatever state its run is in.
 func TestATileIsColouredExactlyWhenItHasAFactToSay(t *testing.T) {
 	failing := plugin.Capability{ID: "db.status"}
@@ -103,6 +104,15 @@ func TestATileIsColouredExactlyWhenItHasAFactToSay(t *testing.T) {
 		}
 		if g, _ := tileGrade(tc.tile); g != worst {
 			t.Errorf("%s: the tile grades %v and its worst fact %v", name, g, worst)
+		}
+		said := tc.tile.reading().forStrip(false)
+		if (len(said) > 0) != (tc.want >= gradeWarn) || len(said) > 0 && said[0].grade != tc.want {
+			t.Errorf("%s: the tile grades %v and the strip says %+v of it", name, tc.want, said)
+		}
+		for _, p := range said {
+			if words := p.cut(36); words == "" || strings.ContainsAny(words, "\n\t") {
+				t.Errorf("%s: the strip has no words for it, or more than a line: %q", name, words)
+			}
 		}
 		want := colourOf(t, theme.Border)
 		if tc.want >= gradeWarn {
@@ -306,7 +316,7 @@ func TestAFoldedSectionOfHealthyOverviewsSaysOk(t *testing.T) {
 		next, _ := m.Update(tileMsg{key: m.tiles[i].key(), idx: i, v: pairsOf("status", "ok", "route", "via 192.0.2.1")})
 		m = next.(Model)
 	}
-	if header := strings.Split(plain(m.View().Content), "\n")[2]; !strings.Contains(header, "2 tiles · ok") {
+	if header := strings.Split(plain(m.View().Content), "\n")[m.gridTop()]; !strings.Contains(header, "2 tiles · ok") {
 		t.Errorf("the header is %q, want it to say ok", header)
 	}
 }

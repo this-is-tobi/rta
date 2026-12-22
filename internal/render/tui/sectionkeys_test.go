@@ -153,7 +153,7 @@ func TestADashboardWithoutSectionsHasNoFoldKeys(t *testing.T) {
 // what opens the tile.
 func TestClickingAHeaderFoldsItAndClickingATileStillOpensIt(t *testing.T) {
 	m := sectioned(t, grouped(), 120, 60)
-	y := 1 + m.searchHeight() // the first row is the databases header
+	y := m.gridTop() // the first row is the databases header
 	for _, x := range []int{0, 40, 119} {
 		next, _ := m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 		got := next.(Model)
@@ -171,7 +171,7 @@ func TestClickingAHeaderFoldsItAndClickingATileStillOpensIt(t *testing.T) {
 		t.Errorf("a click on a tile: folded %v, selected %d, ran something %v", got.collapsed("databases"), got.selected, cmd != nil)
 	}
 	// A click on the search bar's line is not a header.
-	next, _ = m.Update(tea.MouseClickMsg{X: 5, Y: 1, Button: tea.MouseLeft})
+	next, _ = m.Update(tea.MouseClickMsg{X: 5, Y: y - 1, Button: tea.MouseLeft})
 	if got := next.(Model); got.collapsed("databases") || got.selected != 0 {
 		t.Errorf("a click on the search bar: folded %v, selected %d", got.collapsed("databases"), got.selected)
 	}

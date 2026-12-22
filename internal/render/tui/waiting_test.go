@@ -28,16 +28,24 @@ func firstLine(s string) string {
 
 // The reported miss: with a call parked the dashboard said so in a tile the
 // sixth of a hundred and thirty rows down, and any other view said nothing.
+//
+// The dashboard is the one screen without it: its strip has the call (strip_test.go).
+// The list of its keys is a screen over it, and has the line.
 func TestAParkedCallPutsOneLineAboveEveryScreenAndTakesItsRow(t *testing.T) {
 	var done []int
-	screens := map[string]func(*testing.T) Model{
-		"dashboard": func(t *testing.T) Model { m, _ := realModel(t, 80, 24); return m },
-		"result":    func(t *testing.T) Model { return listResult(t, listRegistry(t, &done)) },
-		"plugins": func(t *testing.T) Model {
+	over := func(key string) func(*testing.T) Model {
+		return func(t *testing.T) Model {
 			m, _ := realModel(t, 80, 24)
 			m.selected = 1
-			return press(t, m, "p")
-		},
+			return press(t, m, key)
+		}
+	}
+	screens := map[string]func(*testing.T) Model{
+		"result":                func(t *testing.T) Model { return listResult(t, listRegistry(t, &done)) },
+		"plugins":               over("p"),
+		"the dashboard's keys":  over("?"),
+		"the catalogue":         over("b"),
+		"the theme's own boxes": over("t"),
 	}
 	for name, build := range screens {
 		t.Run(name, func(t *testing.T) {
@@ -67,6 +75,7 @@ func TestAParkedCallPutsOneLineAboveEveryScreenAndTakesItsRow(t *testing.T) {
 
 func TestTheLineNamesTheCallWhenThereIsOneAndCountsWhenThereAreMore(t *testing.T) {
 	m, _ := realModel(t, 120, 30)
+	m = press(t, m, "p")
 	one := firstLine(learn(t, m, oneCall()).View().Content)
 	for _, want := range []string{"1 call waiting", "w to answer", "claude asks note.rm 2", "would remove note 2: third note"} {
 		if !strings.Contains(one, want) {
@@ -106,9 +115,12 @@ func TestTheLineSaysTheKeyAsTheScreenAnswersIt(t *testing.T) {
 func TestTheLineIsOneRowWhateverTheCallSays(t *testing.T) {
 	m, _ := realModel(t, 60, 24)
 	long := waitingCall{agent: "claude", call: "kv.set " + strings.Repeat("x", 200), would: strings.Repeat("y", 300)}
-	content := learn(t, m, []waitingCall{long}).View().Content
-	if w := lipgloss.Width(firstLine(content)); w > 60 {
-		t.Errorf("the line is %d cells wide in a 60-cell terminal", w)
+	for name, screen := range map[string]Model{"the dashboard": m, "a pane": press(t, m, "p")} {
+		screen = learn(t, screen, []waitingCall{long})
+		lines := strings.Split(plain(screen.View().Content), "\n")
+		if line := lines[1-screen.banner]; !strings.Contains(line, "claude asks kv.set") || lipgloss.Width(line) > 60 {
+			t.Errorf("%s: the call is said as %q, %d cells wide in a 60-cell terminal", name, line, lipgloss.Width(line))
+		}
 	}
 }
 
@@ -123,7 +135,7 @@ func TestATerminalTooShortToSpareARowGetsNoLine(t *testing.T) {
 // A model that was sized by hand, as many are, keeps the size it was given.
 func TestTheLineTakesItsRowFromTheHeightItWasGiven(t *testing.T) {
 	m := dashboardModel(t)
-	m.width, m.height = 100, 40
+	m.width, m.height, m.mode = 100, 40, modePlugins
 	m = learn(t, m, oneCall())
 	if m.height != 39 {
 		t.Errorf("height %d, want 39", m.height)
@@ -133,8 +145,8 @@ func TestTheLineTakesItsRowFromTheHeightItWasGiven(t *testing.T) {
 	}
 }
 
-// What a click lands on moves with the row the line takes above the screen.
-func TestAClickLandsOnTheTileUnderItWhileTheLineIsShown(t *testing.T) {
+// What a click lands on is what is drawn there, with a call waiting as without.
+func TestAClickLandsOnTheTileUnderItWhileACallWaits(t *testing.T) {
 	m, _ := realModel(t, 120, 40)
 	y := -1
 	for row := range m.height {

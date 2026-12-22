@@ -1,5 +1,6 @@
 === automatic 60x20 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ─────────────────────────────────────────╮
 │ who   ANSWER-alpha                                       │
@@ -17,6 +18,7 @@
  ? help
 === automatic 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ beta.overview ──────────────────────────────────────────╮
 │ who   ANSWER-beta                                        │
@@ -34,6 +36,7 @@
  ctrl+k commands · ? help
 === automatic 60x20 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ epsilon.overview ───────────────────────────────────────╮
 │ who   ANSWER-epsilon                                     │
@@ -51,6 +54,7 @@
  ? help
 === automatic 60x20 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ─────── 1/5 · ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
 │ ❯ alpha.overview  what alpha sees                 read   │
@@ -68,6 +72,7 @@
  ctrl+k commands
 === stated 60x20 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -80,21 +85,20 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ line                                                     │
+│ … 2 more                                                 │
 ╰──────────────────────────────────────────────────────────╯
  enter details · / search · q quit · ctrl+k commands
  ? help
 === stated 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ mid.info ───────────────────────────────────────────────╮
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ line                                                     │
+│ … 2 more                                                 │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -106,14 +110,14 @@
  ctrl+k commands · ? help
 === stated 60x20 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ──────────────────────────────────────────────╮
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ … 25 more                                                │
+│ … 26 more                                                │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -125,6 +129,7 @@
  ? help
 === stated 60x20 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
 │ ❯ tall.info  tall                                 read   │
@@ -142,6 +147,7 @@
  ctrl+k commands
 === spanned 60x20 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -154,21 +160,20 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ line                                                     │
+│ … 2 more                                                 │
 ╰──────────────────────────────────────────────────────────╯
  enter details · / search · q quit · ctrl+k commands
  ? help
 === spanned 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ mid.info ───────────────────────────────────────────────╮
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ line                                                     │
+│ … 2 more                                                 │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ short.info  prod ───────────────────────────────────────╮
 │ one line                                                 │
@@ -180,6 +185,7 @@
  ctrl+k commands · ? help
 === spanned 60x20 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -192,13 +198,13 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ … 25 more                                                │
+│ … 26 more                                                │
 ╰──────────────────────────────────────────────────────────╯
  enter details · / search · q quit · ctrl+k commands
  ? help
 === spanned 60x20 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
 │ ❯ tall.info  tall                                 read   │
@@ -216,14 +222,14 @@
  ctrl+k commands
 === hidden-ordered-added 60x20 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ──────────────────────────────────────────────╮
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ … 25 more                                                │
+│ … 26 more                                                │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -235,6 +241,7 @@
  ? help
 === hidden-ordered-added 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -247,34 +254,33 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ line                                                     │
+│ … 2 more                                                 │
 ╰──────────────────────────────────────────────────────────╯
  ✓ saved the new order · enter details · / search · q quit
  ctrl+k commands · ? help
 === hidden-ordered-added 60x20 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ mid.info  prod ─────────────────────────────────────────╮
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ line                                                     │
+│ … 2 more                                                 │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────╮
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ line                                                     │
-│ … 25 more                                                │
+│ … 26 more                                                │
 ╰──────────────────────────────────────────────────────────╯
  enter details · / search · q quit · ctrl+k commands
  ? help
 === hidden-ordered-added 60x20 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
 │ ❯ tall.info  tall                                 read   │
@@ -292,6 +298,7 @@
  ctrl+k commands
 === graded 60x20 initial ===
  rta  dashboard  ↓ more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ─────────────── memory pressure ─╮
 │ disk  ok — 61% of 1.0 TB                                 │
@@ -310,6 +317,7 @@
  ? help
 === graded 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● Agents  agent.overview ───────────────── ● 2 waiting ─╮
 │ waiting on you  2 — w to answer                          │
@@ -322,13 +330,13 @@
 │ service-01  ok       12m ago                             │
 │ service-02  ok       24m ago                             │
 │ service-03  ok       36m ago                             │
-│ service-04  ok       48m ago                             │
-│ … 37 more · 2 failed                                     │
+│ … 38 more · 2 failed                                     │
 ╰──────────────────────────────────────────────────────────╯
  ✓ saved the new order · enter details · / search · q quit
  ctrl+k commands · ? help
 === graded 60x20 last-tile ===
  rta  dashboard  ↑ more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ Grants  grant.list ─────────────────────────────────────╮
 │ CAPABILITY  EXPIRES IN                                   │
@@ -346,6 +354,7 @@
  ? help
 === graded 60x20 search-open ===
  rta  dashboard  ↓ more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
 │ ❯ agent.overview  Agents · agent.overview         read   │
@@ -363,6 +372,7 @@
  ctrl+k commands
 === automatic 80x24 initial ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────╮ ╭─ beta.overview ──────────────────────╮
 │ who   ANSWER-alpha                  │ │ who   ANSWER-beta                    │
@@ -385,6 +395,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 80x24 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────╮ ╭─ beta.overview ──────────────────────╮
 │ who   ANSWER-alpha                  │ │ who   ANSWER-beta                    │
@@ -408,6 +419,7 @@
  ? help
 === automatic 80x24 last-tile ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────╮ ╭─ beta.overview ──────────────────────╮
 │ who   ANSWER-alpha                  │ │ who   ANSWER-beta                    │
@@ -430,6 +442,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 80x24 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ─────────────────────────── 1/5 · ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
 │ ❯ alpha.overview  what alpha sees                                     read   │
@@ -452,6 +465,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === stated 80x24 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ────────────────────────╮ ╭─ mid.info ───────────────────────────╮
 │ one line                            │ │ line                                 │
@@ -474,6 +488,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === stated 80x24 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ────────────────────────╮ ╭─ mid.info ───────────────────────────╮
 │ one line                            │ │ line                                 │
@@ -490,13 +505,13 @@
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
-│                                     │ │ line                                 │
-│                                     │ │ … 23 more                            │
+│                                     │ │ … 24 more                            │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands
  ? help
 === stated 80x24 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ────────────────────────╮ ╭─ tall.info ──────────────────────────╮
 │ one line                            │ │ line                                 │
@@ -517,6 +532,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === stated 80x24 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
 │ ❯ tall.info  tall                                                     read   │
@@ -541,6 +557,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === spanned 80x24 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────╮
 │ one line                                                                     │
@@ -559,6 +576,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 80x24 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────╮
 │ one line                                                                     │
@@ -578,6 +596,7 @@
  ? help
 === spanned 80x24 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────╮
 │ one line                                                                     │
@@ -598,6 +617,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 80x24 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
 │ ❯ tall.info  tall                                                     read   │
@@ -621,6 +641,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === hidden-ordered-added 80x24 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ─────────────────────────╮ ╭─ short.info ─────────────────────────╮
 │ line                                │ │ one line                             │
@@ -643,6 +664,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 80x24 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ─────────────────────────╮ ╭─ short.info ─────────────────────────╮
 │ line                                │ │ one line                             │
@@ -651,8 +673,7 @@
 │ line                                │ │                                      │
 │ line                                │ │                                      │
 │ line                                │ │                                      │
-│ line                                │ │                                      │
-│ … 23 more                           │ │                                      │
+│ … 24 more                           │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────╮
 │ line                                                                         │
@@ -666,6 +687,7 @@
  ? help
 === hidden-ordered-added 80x24 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────╮
 │ line                                                                         │
@@ -688,6 +710,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 80x24 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
 │ ❯ tall.info  tall                                                     read   │
@@ -712,6 +735,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === graded 80x24 initial ===
  rta  dashboard  ↓ more
+ ● relay.deploy.list 2 failed, 1 pending · +2 · ● memory pressure · +1 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───── warn ─╮ ╭─ ● agent.overview ───── ● 2 waiting ─╮
 │ disk  ok — 61% of 1.0 TB            │ │ waiting on you  2 — w to answer      │
@@ -733,6 +757,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 80x24 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───── warn ─╮ ╭─ ● agent.overview ───── ● 2 waiting ─╮
 │ disk  ok — 61% of 1.0 TB            │ │ waiting on you  2 — w to answer      │
@@ -748,13 +773,13 @@
 │ service-03  ok       36m ago        │ │                                      │
 │ service-04  ok       48m ago        │ │                                      │
 │ service-05  pending  60m ago        │ │                                      │
-│ service-06  ok       72m ago        │ │                                      │
-│ … 35 more · 2 failed                │ │                                      │
+│ … 36 more · 2 failed                │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands
  ? help
 === graded 80x24 last-tile ===
  rta  dashboard  ↑ more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● pg.overview  staging ─── failed ─╮ ╭─ Grants  grant.list ─────────────────╮
 │  ERROR  pg.conn.timeout             │ │ CAPABILITY  EXPIRES IN               │
@@ -771,6 +796,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 80x24 search-open ===
  rta  dashboard  ↓ more
+ ● relay.deploy.list 2 failed, 1 pending · +2 · ● memory pressure · +1 more
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
 │ ❯ agent.overview  Agents · agent.overview                             read   │
@@ -795,6 +821,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === automatic 100x30 initial ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ────────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                              │
@@ -817,6 +844,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 100x30 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ────────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                              │
@@ -839,6 +867,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 100x30 last-tile ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ────────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                              │
@@ -861,6 +890,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 100x30 search-open ===
  rta  dashboard
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
 │ ❯ alpha.overview  what alpha sees                                                         read   │
@@ -891,6 +921,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === stated 100x30 initial ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ──────────────────────────────────╮ ╭─ mid.info ─────────────────────────────────────╮
 │ one line                                      │ │ line                                           │
@@ -910,8 +941,7 @@
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
-│                                               │ │ line                                           │
-│                                               │ │ … 20 more                                      │
+│                                               │ │ … 21 more                                      │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -922,6 +952,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === stated 100x30 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ──────────────────────────────────╮ ╭─ mid.info ─────────────────────────────────────╮
 │ one line                                      │ │ line                                           │
@@ -941,8 +972,7 @@
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
-│                                               │ │ line                                           │
-│                                               │ │ … 20 more                                      │
+│                                               │ │ … 21 more                                      │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -953,6 +983,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === stated 100x30 last-tile ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ──────────────────────────────────╮ ╭─ mid.info ─────────────────────────────────────╮
 │ one line                                      │ │ line                                           │
@@ -972,8 +1003,7 @@
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
-│                                               │ │ line                                           │
-│                                               │ │ … 20 more                                      │
+│                                               │ │ … 21 more                                      │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -984,6 +1014,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === stated 100x30 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
 │ ❯ tall.info  tall                                                                         read   │
@@ -1013,6 +1044,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === spanned 100x30 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -1042,6 +1074,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 100x30 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -1071,6 +1104,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 100x30 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -1092,6 +1126,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 100x30 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
 │ ❯ tall.info  tall                                                                         read   │
@@ -1118,6 +1153,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === hidden-ordered-added 100x30 initial ===
  rta  dashboard  ↓ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ───────────────────────────────────╮ ╭─ short.info ───────────────────────────────────╮
 │ line                                          │ │ one line                                       │
@@ -1141,6 +1177,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 100x30 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ───────────────────────────────────╮ ╭─ short.info ───────────────────────────────────╮
 │ line                                          │ │ one line                                       │
@@ -1164,6 +1201,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 100x30 last-tile ===
  rta  dashboard  ↑ more
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                             │
@@ -1187,6 +1225,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 100x30 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
 │ ❯ tall.info  tall                                                                         read   │
@@ -1216,6 +1255,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === graded 100x30 initial ===
  rta  dashboard  ↓ more
+ ● relay.deploy.list 2 failed, 1 pending · +2 · ● memory pressure · ● needs grant 4 refused
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ─────── ● 2 waiting ─╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer                │
@@ -1244,6 +1284,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 100x30 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · +3 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ─────── ● 2 waiting ─╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer                │
@@ -1272,6 +1313,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === graded 100x30 last-tile ===
  rta  dashboard  ↑ more
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · +3 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
 │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
@@ -1299,6 +1341,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 100x30 search-open ===
  rta  dashboard  ↓ more
+ ● relay.deploy.list 2 failed, 1 pending · +2 · ● memory pressure · ● needs grant 4 refused
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
 │ ❯ agent.overview  Agents · agent.overview                                                 read   │
@@ -1327,6 +1370,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === automatic 132x45 initial ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────────╮ ╭─ beta.overview ─────────────────────────╮ ╭─ delta.overview ─────────────────────────╮
 │ who   ANSWER-alpha                      │ │ who   ANSWER-beta                       │ │ who   ANSWER-delta                       │
@@ -1343,6 +1387,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 132x45 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────────╮ ╭─ beta.overview ─────────────────────────╮ ╭─ delta.overview ─────────────────────────╮
 │ who   ANSWER-alpha                      │ │ who   ANSWER-beta                       │ │ who   ANSWER-delta                       │
@@ -1359,6 +1404,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 132x45 last-tile ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ────────────────────────╮ ╭─ beta.overview ─────────────────────────╮ ╭─ delta.overview ─────────────────────────╮
 │ who   ANSWER-alpha                      │ │ who   ANSWER-beta                       │ │ who   ANSWER-delta                       │
@@ -1375,6 +1421,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 132x45 search-open ===
  rta  dashboard
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
 │ ❯ alpha.overview  what alpha sees                                                                                         read   │
@@ -1402,6 +1449,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === stated 132x45 initial ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ────────────────────────────╮ ╭─ mid.info ──────────────────────────────╮ ╭─ short.info ─────────────────────────────╮
 │ one line                                │ │ line                                    │ │ one line                                 │
@@ -1446,6 +1494,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === stated 132x45 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ────────────────────────────╮ ╭─ mid.info ──────────────────────────────╮ ╭─ short.info ─────────────────────────────╮
 │ one line                                │ │ line                                    │ │ one line                                 │
@@ -1490,6 +1539,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === stated 132x45 last-tile ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ────────────────────────────╮ ╭─ mid.info ──────────────────────────────╮ ╭─ short.info ─────────────────────────────╮
 │ one line                                │ │ line                                    │ │ one line                                 │
@@ -1534,6 +1584,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === stated 132x45 search-open ===
  rta  dashboard
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
 │ ❯ tall.info  tall                                                                                                         read   │
@@ -1574,12 +1625,12 @@
 │ line                                                          │ │                                                                │
 │ line                                                          │ │                                                                │
 │ line                                                          │ │                                                                │
-│ line                                                          │ │                                                                │
-│ … 10 more                                                     │ │                                                                │
+│ … 11 more                                                     │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === spanned 132x45 initial ===
- rta  dashboard
+ rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                         │
@@ -1611,21 +1662,11 @@
 │                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ tall.info ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ … 22 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 132x45 third-tile-and-a-flash ===
- rta  dashboard
+ rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                         │
@@ -1658,27 +1699,11 @@
 │                                                                                                                                  │
 │                                                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ tall.info ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ line                                                                                                                             │
-│ … 22 more                                                                                                                        │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 132x45 last-tile ===
- rta  dashboard
+ rta  dashboard  ↑ more
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
-╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ one line                                                                                                                         │
-│                                                                                                                                  │
-│                                                                                                                                  │
-│                                                                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ mid.info ────────────────────────────────────────────────────╮ ╭─ short.info  prod ─────────────────────────────────────────────╮
 │ line                                                          │ │ one line                                                       │
 │ line                                                          │ │                                                                │
@@ -1718,6 +1743,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 132x45 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
 │ ❯ tall.info  tall                                                                                                         read   │
@@ -1755,15 +1781,10 @@
 │ line                                                          │ │                                                                │
 │ … 22 more                                                     │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
-╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ one line                                                                                                                         │
-│                                                                                                                                  │
-│                                                                                                                                  │
-│                                                                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === hidden-ordered-added 132x45 initial ===
  rta  dashboard
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ─────────────────────────────╮ ╭─ short.info ────────────────────────────╮ ╭─ mid.info  prod ─────────────────────────╮
 │ line                                    │ │ one line                                │ │ line                                     │
@@ -1804,12 +1825,12 @@
 │ line                                                                                                                             │
 │ line                                                                                                                             │
 │ line                                                                                                                             │
-│ line                                                                                                                             │
-│ … 12 more                                                                                                                        │
+│ … 13 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 132x45 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ─────────────────────────────╮ ╭─ short.info ────────────────────────────╮ ╭─ mid.info  prod ─────────────────────────╮
 │ line                                    │ │ one line                                │ │ line                                     │
@@ -1850,12 +1871,12 @@
 │ line                                                                                                                             │
 │ line                                                                                                                             │
 │ line                                                                                                                             │
-│ line                                                                                                                             │
-│ … 12 more                                                                                                                        │
+│ … 13 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 132x45 last-tile ===
  rta  dashboard
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ─────────────────────────────╮ ╭─ short.info ────────────────────────────╮ ╭─ mid.info  prod ─────────────────────────╮
 │ line                                    │ │ one line                                │ │ line                                     │
@@ -1896,12 +1917,12 @@
 │ line                                                                                                                             │
 │ line                                                                                                                             │
 │ line                                                                                                                             │
-│ line                                                                                                                             │
-│ … 12 more                                                                                                                        │
+│ … 13 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 132x45 search-open ===
  rta  dashboard
+ nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
 │ ❯ tall.info  tall                                                                                                         read   │
@@ -1927,8 +1948,7 @@
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
-│ line                                    │ │                                         │ │                                          │
-│ … 17 more                               │ │                                         │ │                                          │
+│ … 18 more                               │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                             │
@@ -1948,6 +1968,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === graded 132x45 initial ===
  rta  dashboard
+ ● relay.deploy.list 2 failed, 1 pending · +1 · ● Reconciler production worker did not answer… · ● memory pressure · +1 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
 │ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
@@ -1976,8 +1997,7 @@
 │                                         │ │                                         │ │ service-23  ok       276m ago            │
 │                                         │ │                                         │ │ service-24  ok       288m ago            │
 │                                         │ │                                         │ │ service-25  ok       300m ago            │
-│                                         │ │                                         │ │ service-26  failed   312m ago            │
-│                                         │ │                                         │ │ … 15 more                                │
+│                                         │ │                                         │ │ … 16 more · 1 failed                     │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Network  net.overview ───────────────╮ ╭─ ● pg.overview  staging ─────── failed ─╮ ╭─ Grants  grant.list ─────────────────────╮
 │ route  via 192.0.2.1 on en0             │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
@@ -1994,6 +2014,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 132x45 third-tile-and-a-flash ===
  rta  dashboard
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not answer in 5s · +3 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
 │ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
@@ -2022,8 +2043,7 @@
 │                                         │ │                                         │ │ service-23  ok       276m ago            │
 │                                         │ │                                         │ │ service-24  ok       288m ago            │
 │                                         │ │                                         │ │ service-25  ok       300m ago            │
-│                                         │ │                                         │ │ service-26  failed   312m ago            │
-│                                         │ │                                         │ │ … 15 more                                │
+│                                         │ │                                         │ │ … 16 more · 1 failed                     │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Network  net.overview ───────────────╮ ╭─ ● pg.overview  staging ─────── failed ─╮ ╭─ Grants  grant.list ─────────────────────╮
 │ route  via 192.0.2.1 on en0             │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
@@ -2040,6 +2060,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === graded 132x45 last-tile ===
  rta  dashboard
+ ● relay.deploy.list 2 failed, 1 pending · +1 · ● Reconciler production worker did not answer… · ● memory pressure · +1 more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
 │ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
@@ -2068,8 +2089,7 @@
 │                                         │ │                                         │ │ service-23  ok       276m ago            │
 │                                         │ │                                         │ │ service-24  ok       288m ago            │
 │                                         │ │                                         │ │ service-25  ok       300m ago            │
-│                                         │ │                                         │ │ service-26  failed   312m ago            │
-│                                         │ │                                         │ │ … 15 more                                │
+│                                         │ │                                         │ │ … 16 more · 1 failed                     │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Network  net.overview ───────────────╮ ╭─ ● pg.overview  staging ─────── failed ─╮ ╭─ Grants  grant.list ─────────────────────╮
 │ route  via 192.0.2.1 on en0             │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
@@ -2086,6 +2106,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 132x45 search-open ===
  rta  dashboard
+ ● relay.deploy.list 2 failed, 1 pending · +1 · ● Reconciler production worker did not answer… · ● memory pressure · +1 more
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
 │ ❯ agent.overview  Agents · agent.overview                                                                                 read   │
@@ -2114,8 +2135,7 @@
 │                                         │ │                                         │ │ service-12  ok       144m ago            │
 │                                         │ │                                         │ │ service-13  ok       156m ago            │
 │                                         │ │                                         │ │ service-14  ok       168m ago            │
-│                                         │ │                                         │ │ service-15  ok       180m ago            │
-│                                         │ │                                         │ │ … 26 more · 2 failed                     │
+│                                         │ │                                         │ │ … 27 more · 2 failed                     │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Network  net.overview ───────────────╮ ╭─ ● pg.overview  staging ─────── failed ─╮ ╭─ Grants  grant.list ─────────────────────╮
 │ route  via 192.0.2.1 on en0             │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
@@ -2132,6 +2152,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === automatic 200x50 initial ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ───────────────────────────────╮ ╭─ delta.overview ──────────────────────────────╮ ╭─ epsilon.overview ─────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                             │ │ who   ANSWER-delta                            │ │ who   ANSWER-epsilon                           │
@@ -2148,6 +2169,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 200x50 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ───────────────────────────────╮ ╭─ delta.overview ──────────────────────────────╮ ╭─ epsilon.overview ─────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                             │ │ who   ANSWER-delta                            │ │ who   ANSWER-epsilon                           │
@@ -2164,6 +2186,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 200x50 last-tile ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 5 plugins · 5 capabilities — press / to search
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ───────────────────────────────╮ ╭─ delta.overview ──────────────────────────────╮ ╭─ epsilon.overview ─────────────────────────────╮
 │ who   ANSWER-alpha                            │ │ who   ANSWER-beta                             │ │ who   ANSWER-delta                            │ │ who   ANSWER-epsilon                           │
@@ -2180,6 +2203,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === automatic 200x50 search-open ===
  rta  dashboard
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
 │ ❯ alpha.overview  what alpha sees                                                                                                                                                             read   │
@@ -2208,6 +2232,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === stated 200x50 initial ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ──────────────────────────────────╮ ╭─ mid.info ────────────────────────────────────╮ ╭─ short.info ──────────────────────────────────╮ ╭─ tall.info ────────────────────────────────────╮
 │ one line                                      │ │ line                                          │ │ one line                                      │ │ line                                           │
@@ -2250,6 +2275,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === stated 200x50 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ──────────────────────────────────╮ ╭─ mid.info ────────────────────────────────────╮ ╭─ short.info ──────────────────────────────────╮ ╭─ tall.info ────────────────────────────────────╮
 │ one line                                      │ │ line                                          │ │ one line                                      │ │ line                                           │
@@ -2292,6 +2318,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === stated 200x50 last-tile ===
  rta  dashboard
+ nothing needs attention · 5 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ──────────────────────────────────╮ ╭─ mid.info ────────────────────────────────────╮ ╭─ short.info ──────────────────────────────────╮ ╭─ tall.info ────────────────────────────────────╮
 │ one line                                      │ │ line                                          │ │ one line                                      │ │ line                                           │
@@ -2334,6 +2361,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === stated 200x50 search-open ===
  rta  dashboard
+ nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
 │ ❯ tall.info  tall                                                                                                                                                                             read   │
@@ -2373,8 +2401,7 @@
 │                                               │ │                                               │ │                                               │ │ line                                           │
 │                                               │ │                                               │ │                                               │ │ line                                           │
 │                                               │ │                                               │ │                                               │ │ line                                           │
-│                                               │ │                                               │ │                                               │ │ line                                           │
-│                                               │ │                                               │ │                                               │ │ … 4 more                                       │
+│                                               │ │                                               │ │                                               │ │ … 5 more                                       │
 ╰───────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2385,6 +2412,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === spanned 200x50 initial ===
  rta  dashboard
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2411,8 +2439,7 @@
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
-│ line                                                                                            │ │                                                                                                  │
-│ … 19 more                                                                                       │ │                                                                                                  │
+│ … 20 more                                                                                       │ │                                                                                                  │
 ╰─────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2436,6 +2463,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 200x50 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2462,8 +2490,7 @@
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
-│ line                                                                                            │ │                                                                                                  │
-│ … 19 more                                                                                       │ │                                                                                                  │
+│ … 20 more                                                                                       │ │                                                                                                  │
 ╰─────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2487,6 +2514,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 200x50 last-tile ===
  rta  dashboard
+ nothing needs attention · 7 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2513,8 +2541,7 @@
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
-│ line                                                                                            │ │                                                                                                  │
-│ … 19 more                                                                                       │ │                                                                                                  │
+│ … 20 more                                                                                       │ │                                                                                                  │
 ╰─────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2538,6 +2565,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === spanned 200x50 search-open ===
  rta  dashboard  ↓ more
+ nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
 │ ❯ tall.info  tall                                                                                                                                                                             read   │
@@ -2585,6 +2613,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === hidden-ordered-added 200x50 initial ===
  rta  dashboard
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ────────────────────────────────────────────────────╮ ╭─ short.info ───────────────────────────────────────────────────╮ ╭─ mid.info  prod ───────────────────────────────────────────────╮
 │ line                                                           │ │ one line                                                       │ │ line                                                           │
@@ -2607,8 +2636,7 @@
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
-│ line                                                           │ │                                                                │ │                                                                │
-│ … 9 more                                                       │ │                                                                │ │                                                                │
+│ … 10 more                                                      │ │                                                                │ │                                                                │
 ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                                                                                                 │
@@ -2636,6 +2664,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 200x50 third-tile-and-a-flash ===
  rta  dashboard
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ────────────────────────────────────────────────────╮ ╭─ short.info ───────────────────────────────────────────────────╮ ╭─ mid.info  prod ───────────────────────────────────────────────╮
 │ line                                                           │ │ one line                                                       │ │ line                                                           │
@@ -2658,8 +2687,7 @@
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
-│ line                                                           │ │                                                                │ │                                                                │
-│ … 9 more                                                       │ │                                                                │ │                                                                │
+│ … 10 more                                                      │ │                                                                │ │                                                                │
 ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                                                                                                 │
@@ -2687,6 +2715,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 200x50 last-tile ===
  rta  dashboard
+ nothing needs attention · 4 tiles
  ⌕ 3 plugins · 3 capabilities — press / to search
 ╭─ tall.info ────────────────────────────────────────────────────╮ ╭─ short.info ───────────────────────────────────────────────────╮ ╭─ mid.info  prod ───────────────────────────────────────────────╮
 │ line                                                           │ │ one line                                                       │ │ line                                                           │
@@ -2709,8 +2738,7 @@
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
-│ line                                                           │ │                                                                │ │                                                                │
-│ … 9 more                                                       │ │                                                                │ │                                                                │
+│ … 10 more                                                      │ │                                                                │ │                                                                │
 ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                                                                                                 │
@@ -2738,6 +2766,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 200x50 search-open ===
  rta  dashboard
+ nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
 │ ❯ tall.info  tall                                                                                                                                                                             read   │
@@ -2766,8 +2795,7 @@
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
-│ line                                                           │ │                                                                │ │                                                                │
-│ … 15 more                                                      │ │                                                                │ │                                                                │
+│ … 16 more                                                      │ │                                                                │ │                                                                │
 ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                                                                                                 │
@@ -2789,6 +2817,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === graded 200x50 initial ===
  rta  dashboard
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
@@ -2830,6 +2859,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 200x50 third-tile-and-a-flash ===
  rta  dashboard
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
@@ -2871,6 +2901,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === graded 200x50 last-tile ===
  rta  dashboard
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
@@ -2912,6 +2943,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 200x50 search-open ===
  rta  dashboard
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
 │ ❯ agent.overview  Agents · agent.overview                                                                                                                                                     read   │
@@ -2951,8 +2983,7 @@
 │                                               │ │                                               │ │ service-22  failed   264m ago                 │ │                                                │
 │                                               │ │                                               │ │ service-23  ok       276m ago                 │ │                                                │
 │                                               │ │                                               │ │ service-24  ok       288m ago                 │ │                                                │
-│                                               │ │                                               │ │ service-25  ok       300m ago                 │ │                                                │
-│                                               │ │                                               │ │ … 16 more · 1 failed                          │ │                                                │
+│                                               │ │                                               │ │ … 17 more · 1 failed                          │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ ● Postgres  pg.overview  staging ──────────────────── failed ─╮ ╭─ Grants  grant.list ───────────────────────────────────────────╮ ╭─ ● reconciler.overview  production ─────────── did not answer ─╮
 │  ERROR  pg.conn.timeout db.example:5432 did not answer         │ │ CAPABILITY  EXPIRES IN                                         │ │ queue   12                                                     │

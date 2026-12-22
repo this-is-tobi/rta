@@ -29,7 +29,9 @@ import (
 // with the call itself when there is exactly one. It is one row taken from the
 // screen below and only while something waits, which is the same trade the
 // footer makes for a message: a screen that is a row shorter for a minute is
-// cheaper than a consent request that ran out unseen.
+// cheaper than a consent request that ran out unseen. The dashboard has a line
+// for what needs attention at any time, which says the same first and in the
+// same words (strip.go), so it gives up no row and none of its tiles move.
 //
 // The count is read from the queue itself and not from the agent tile, which
 // is a view of the same files drawn every five seconds and only while the
@@ -122,12 +124,23 @@ func (m Model) pollWaiting(delay time.Duration) tea.Cmd {
 	return tea.Tick(delay, func(time.Time) tea.Msg { return waitingMsg{calls: read()} })
 }
 
-// bannerRows is how many rows the line takes from every screen right now.
+// bannerRows is how many rows the line takes from the screen on show right now.
 func (m Model) bannerRows() int {
-	if len(m.waiting) == 0 || m.height+m.banner < bannerMinRows {
+	if len(m.waiting) == 0 || m.height+m.banner < bannerMinRows || m.stripShown() {
 		return 0
 	}
 	return 1
+}
+
+// fitBanner is the screen with the line above it, or without, as the calls that wait
+// and the screen on show have it now. After every message, since either changes with
+// one: a page opened over the dashboard while a call waits is a row shorter than the
+// terminal from its first paint.
+func (m Model) fitBanner() Model {
+	if m.bannerRows() == m.banner {
+		return m
+	}
+	return m.settleBanner().fitToWindow()
 }
 
 // settleBanner takes the line's row off the screen's height, or gives it back,
@@ -145,8 +158,9 @@ func (m Model) settleBanner() Model {
 // waitingWords is what is said of the calls that wait, in its parts.
 type waitingWords struct {
 	// count is how many there are, and key the key that answers them, or how to get
-	// to a screen where it does; "" on the queue, which has nowhere to point.
-	count, key string
+	// to a screen where it does; "" on the queue, which has nowhere to point. brief is
+	// the key again, in the fewest cells that name it.
+	count, key, brief string
 	// call is who asks for what, when one waits.
 	call string
 }
@@ -165,8 +179,10 @@ func (m Model) waitingSaid() waitingWords {
 	// the reader each time.
 	case m.answersWaiting() && m.commands == nil:
 		said.key = theme.Subtle.Render(" — ") + theme.Key.Render("w") + theme.Subtle.Render(" to answer")
+		said.brief = theme.Subtle.Render(" (") + theme.Key.Render("w") + theme.Subtle.Render(")")
 	default:
 		said.key = theme.Subtle.Render(" — "+m.leaveHint()+", then ") + theme.Key.Render("w")
+		said.brief = theme.Subtle.Render(" ("+m.leaveHint()+", ") + theme.Key.Render("w") + theme.Subtle.Render(")")
 	}
 	if len(m.waiting) == 1 {
 		said.call = m.waiting[0].describe()
