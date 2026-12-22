@@ -162,7 +162,7 @@ func TestAListOfAFileIsAListInItsBox(t *testing.T) {
 		t.Errorf("added to, the box answers %#v", got)
 	}
 	m = leftEmpty(leftEmpty(m, "names"), "kinds")
-	for name, want := range map[string]string{"names": "a, b"} {
+	for name, want := range map[string]string{"names": "a, b", "kinds": "view, table"} {
 		if row, _ := rowNamed(formLines(m), name); !strings.Contains(row, want) || strings.Contains(row, "[") {
 			t.Errorf("the emptied %s reads %q, want %q in it", name, row, want)
 		}

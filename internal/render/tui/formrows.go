@@ -48,7 +48,8 @@ type formBox struct {
 	help func() string
 	// hint is what an empty box says in place of an answer, "" for nothing.
 	hint func() string
-	// from is what fills the box when nobody does, in words, "" where nothing does.
+	// from is who gave the answer the box shows, or gives one when it is left empty,
+	// in few words, and "" where a person did or nobody does.
 	from func() string
 	// hidden is whether the box is not being asked about, nil for one that always is.
 	hidden func() bool
@@ -91,6 +92,7 @@ func newFormLayout(boxes []formBox) *formLayout {
 	}
 	for i, b := range boxes {
 		boxes[i].hint = line(b.hint)
+		boxes[i].from = line(b.from)
 	}
 	return &formLayout{boxes: boxes}
 }
@@ -354,8 +356,23 @@ func (l *formLayout) shortest(i int, cols boxColumns) int {
 // where they leave less: a list of two rows is no list to choose from, and the
 // boxes it covers come back with the cursor's next move.
 func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int) []string {
-	b := l.boxes[i]
-	under := l.said(b, cols, i)
+	b, width := l.boxes[i], cols.input-leadWidth
+	var row, line string
+	credited := false
+	switch w := b.widget.(type) {
+	case *huh.Input:
+		w.Placeholder(b.hint())
+		line, credited = b.typing(strings.Split(w.View(), "\n")[0], cols.input)
+	case *huh.Text:
+		// Of a text that holds something nothing says here who gave it, and the
+		// whole of it is not read for that: it can be thousands of lines.
+		if w.GetValue() == "" {
+			_, credited = b.row(width)
+		}
+	default:
+		row, credited = b.row(width)
+	}
+	under := l.said(b, cols, i, credited)
 	most := func(want, own int) int {
 		if l.rows <= 0 {
 			return want
@@ -371,8 +388,7 @@ func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int)
 	var answer []string
 	switch w := b.widget.(type) {
 	case *huh.Input:
-		w.Placeholder(b.hint())
-		answer = strings.Split(w.View(), "\n")
+		answer = []string{line}
 	case *huh.Text:
 		w.Placeholder(b.hint())
 		holds := max(l.textRows(i, cols), textRows)
@@ -386,27 +402,26 @@ func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int)
 		w.Lines(l.drawn)
 		answer = led(held(textLead), strings.Split(w.View(), "\n"))
 	case *huh.Select[string]:
-		w.Title(l.choice(b, cols))
+		w.Title(listTitle(row))
 		w.Height(most(l.listRows(b, cols), over+1) + 1)
 		answer = led(held(choiceLead), strings.Split(w.View(), "\n"))
 	case *huh.MultiSelect[string]:
 		// The filter is drawn after the title, so a list being narrowed has none.
-		title := l.choice(b, cols)
 		if filterHoldsEsc(f) {
-			title = " "
+			row = ""
 		}
-		w.Title(title)
+		w.Title(listTitle(row))
 		w.Height(most(l.listRows(b, cols), over+1) + 1)
 		answer = led(held(choiceLead), strings.Split(w.View(), "\n"))
 	case *huh.Confirm:
-		answer = led(held(choiceLead), append([]string{b.answer()}, strings.Split(w.View(), "\n")...))
+		answer = led(held(choiceLead), append([]string{row}, strings.Split(w.View(), "\n")...))
 	default:
 		answer = strings.Split(w.View(), "\n")
 	}
 	if room := l.rows - above - over - len(answer); l.rows > 0 && len(under) > max(room, 0) {
 		under = under[:max(room, 0)]
 	}
-	return l.beside(b, cols, i, append(answer, under...), true)
+	return l.beside(b, cols, i, slices.Concat(answer, under), true)
 }
 
 // closed is a box the cursor is not in: its answer, cut to its row.
@@ -420,15 +435,69 @@ func (l *formLayout) closed(i int, cols boxColumns, spare int) []string {
 		lead = textLead
 		return l.beside(b, cols, i, led(theme.Subtle.Render(lead), l.excerpt(i, cols, textRows+spare)), false)
 	}
-	return l.beside(b, cols, i, []string{theme.Subtle.Render(lead) + l.reads(b, cols.input-leadWidth)}, false)
+	row, _ := b.row(cols.input - leadWidth)
+	return l.beside(b, cols, i, []string{theme.Subtle.Render(lead) + row}, false)
 }
 
-// reads is a box's answer on one line of width cells, or what stands in for one.
-func (l *formLayout) reads(b formBox, width int) string {
-	if answer := b.answer(); answer != "" {
-		return cutMiddle(answer, width, width/2)
+// row is a box on one line of width cells: its answer and who gave it, or what an
+// empty one says in place of both. credited is whether all of who gave it is there.
+//
+// An answer too long for the line is cut before the words about it are, down to half
+// of it: `db.staging` in a box is read one way when an environment put it there and
+// another when a person did, and what is lost to a cut in the middle of a long name
+// is less than that.
+func (b formBox) row(width int) (line string, credited bool) {
+	answer := b.answer()
+	if answer == "" {
+		hint := b.hint()
+		return theme.Subtle.Render(ansi.Truncate(hint, width, "…")), lipgloss.Width(hint) <= width
 	}
-	return theme.Subtle.Render(ansi.Truncate(b.hint(), width, "…"))
+	if b.from() == "" {
+		return cutMiddle(answer, width, width/2), true
+	}
+	credit, whole := b.credit(max(width-lipgloss.Width(answer), width/2) - 1)
+	left := width - lipgloss.Width(credit) - 1
+	return cutMiddle(answer, left, left/2) + " " + theme.Subtle.Render(credit), whole
+}
+
+// credit is who gave a box its answer in room cells, and whether that is all of it.
+func (b formBox) credit(room int) (string, bool) {
+	words := "(" + b.from() + ")"
+	return ansi.Truncate(words, max(room, 0), "…"), lipgloss.Width(words) <= room
+}
+
+// typing is the line of a one-line box with the cursor in it, as its widget draws it
+// across width cells, and who gave the answer after it where the line has the room.
+// Nothing of the answer is cut for it, since that is what is being typed. The cursor
+// stands in the space between the two, so the words are where they were before it
+// came.
+func (b formBox) typing(line string, width int) (string, bool) {
+	held, _ := b.widget.GetValue().(string)
+	if held == "" {
+		return line, lipgloss.Width(b.hint()) < width-leadWidth
+	}
+	if b.from() == "" {
+		return line, true
+	}
+	cells := ansi.StringWidth(held)
+	if b.masked {
+		cells = len([]rune(held))
+	}
+	at := leadWidth + cells + 1
+	credit, whole := b.credit(width - at)
+	if !whole || strings.TrimSpace(ansi.Strip(ansi.TruncateLeft(line, at, ""))) != "" {
+		return line, false
+	}
+	return ansi.Truncate(line, at, "") + theme.Subtle.Render(credit), true
+}
+
+// listTitle is a row as a list's title. huh draws no title for an empty one, and the
+// filter goes with it.
+func listTitle(row string) string {
+	if row == "" {
+		return " "
+	}
+	return row
 }
 
 // excerpt is a multi-line answer in at most rows rows, and never in fewer than an
@@ -437,12 +506,17 @@ func (l *formLayout) excerpt(i int, cols boxColumns, rows int) []string {
 	b, width := l.boxes[i], cols.input-leadWidth
 	text := b.answer()
 	if text == "" {
-		return append([]string{l.reads(b, width)}, slices.Repeat([]string{""}, textRows-1)...)
+		hint, _ := b.row(width)
+		return append([]string{hint}, slices.Repeat([]string{""}, textRows-1)...)
 	}
 	lines := strings.Split(ansi.Wrap(text, width, ""), "\n")
 	if rows = max(rows, textRows); len(lines) > rows {
 		left := len(lines) - rows + 1
 		lines = append(lines[:rows-1:rows-1], theme.Subtle.Render(fmt.Sprintf("… %d more lines", left)))
+	}
+	last := len(lines) - 1
+	if credit, whole := b.credit(width - lipgloss.Width(lines[last]) - 1); whole && b.from() != "" {
+		lines[last] += " " + theme.Subtle.Render(credit)
 	}
 	for len(lines) < textRows {
 		lines = append(lines, "")
@@ -493,30 +567,16 @@ func (b formBox) chosen(value string) string {
 	return optionWords(value)
 }
 
-// choice is a list's answer on the row above it.
-func (l *formLayout) choice(b formBox, cols boxColumns) string {
-	width := cols.input - leadWidth
-	answer := b.answer()
-	if answer == "" {
-		answer = b.hint()
-	}
-	if answer = cutMiddle(answer, width, width/2); answer == "" {
-		// huh draws no title for an empty one, and the filter with it.
-		return " "
-	}
-	return answer
-}
-
 // said is what stands under the box the cursor is in: what it is for, once, over
 // as many rows as the column needs. The whole name leads it where the column cut
-// it, and what fills the box ends it where the row does not say all of that.
-func (l *formLayout) said(b formBox, cols boxColumns, i int) []string {
+// it, and who gave the answer ends it where the row does not say (credited).
+func (l *formLayout) said(b formBox, cols boxColumns, i int, credited bool) []string {
 	help := strings.TrimSpace(b.help())
 	if whole := textclean.Terminal(b.name); cols.names[i] != whole {
 		help = clauses(whole, help)
 	}
-	if from := b.from(); from != "" && !strings.Contains(ansi.Strip(l.reads(b, cols.input-leadWidth)), from) {
-		help = clauses(help, from)
+	if !credited {
+		help = clauses(help, b.from())
 	}
 	if help == "" {
 		return nil

@@ -460,7 +460,7 @@ func TestStatingTheConnectionRebuildsTheRunFormOnIt(t *testing.T) {
 	if !nm.form.derived["host"] {
 		t.Error("the host box is an answer, not a display — it would pin the call over the forward")
 	}
-	from := nm.form.origins["password"]
+	from := nm.form.notes["password"]
 	if !strings.Contains(from, "ad hoc fills it from kube:postgres-app/password") {
 		t.Errorf("the credential box does not say where it comes from: %q", from)
 	}

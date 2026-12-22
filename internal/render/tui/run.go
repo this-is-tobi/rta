@@ -16,6 +16,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -68,24 +69,73 @@ const forwardCeiling = 15 * time.Minute
 // credentials answers boxes the seed had to leave empty (environmentNotes).
 func (m Model) formSeed(c plugin.Capability, defaults map[string]any, on string) (map[string]any, map[string]bool, formEnv) {
 	name, filled, conn := m.profileSeed(c, on)
-	seed := plugin.Resolve(c, m.configFor(c).inputs(plugin.Inputs{
+	in := m.configFor(c).inputs(plugin.Inputs{
 		Caller: defaults, Profile: filled, ProfileName: name, Fence: profile.FenceOf(conn),
-	}))
+	})
+	seed := plugin.Resolve(c, in)
 	derived := map[string]bool{}
 	for input := range seed {
 		if _, given := defaults[input]; !given {
 			derived[input] = true
 		}
 	}
-	return seed, derived, formEnv{name: name, conn: conn}
+	return seed, derived, formEnv{name: name, conn: conn, sources: plugin.Sources(c, in)}
 }
 
 // formEnv is the environment a form was seeded from: the name profileSeed
 // settled on — which is not always the ref the picker shows, since an ambient
-// environment resolves through profile.Ambient — and the connection behind it.
+// environment resolves through profile.Ambient — and the connection behind it, with
+// the layer each seeded value came from.
 type formEnv struct {
-	name string
-	conn config.Connection
+	name    string
+	conn    config.Connection
+	sources map[string]plugin.Source
+}
+
+// origins says who filled each seeded box, by input name, and nothing of one the
+// caller gave.
+func (e formEnv) origins() map[string]string {
+	out := make(map[string]string, len(e.sources))
+	for input, from := range e.sources {
+		if words := originWords(from); words != "" {
+			out[input] = words
+		}
+	}
+	return out
+}
+
+// settled is the seeded inputs whose value a run keeps whatever the connection
+// refers to: the caller's, and what the environment itself states. A reference the
+// environment maps is fetched at the run and answers over every layer below.
+func (e formEnv) settled(seed map[string]any) map[string]any {
+	out := map[string]any{}
+	for input, from := range e.sources {
+		if from.Layer == plugin.LayerCaller || from.Layer == plugin.LayerProfile {
+			out[input] = seed[input]
+		}
+	}
+	return out
+}
+
+// originWords is a layer as a form says it beside the value it gave: few words,
+// since they share a row with the value.
+func originWords(from plugin.Source) string {
+	switch from.Layer {
+	case plugin.LayerProfile:
+		if from.Name == profile.AdHocName {
+			return "from the ad hoc connection"
+		}
+		return "from " + textclean.Terminal(from.Name)
+	case plugin.LayerCheckout:
+		return "from the git remote"
+	case plugin.LayerEnvironment:
+		return "from $" + from.Name
+	case plugin.LayerConfig:
+		return "from the config"
+	case plugin.LayerDefault:
+		return "default"
+	}
+	return ""
 }
 
 // blocked orders a run form's inputs the way a person reads them, and names the
@@ -160,19 +210,27 @@ func (m Model) runForm(c plugin.Capability, fs []plugin.Field, defaults, base ma
 	on := m.pickedProfile(c, base)
 	seed, derived, env := m.formSeed(c, defaults, on)
 	shown := fs
+	origins := env.origins()
+	notes := environmentNotes(c, fs, env.settled(seed), env.name, env.conn)
 	var forwarded []string
 	if env.conn.Tunnelled() {
 		var shows map[string]any
 		shown, shows, forwarded = forwardDisplays(c, fs, defaults, env.conn)
-		for name, v := range shows {
+		for _, name := range forwarded {
+			v, coordinate := shows[name]
+			if !coordinate {
+				notes[name] = "the forward sets it"
+				continue
+			}
 			seed[name] = v
 			derived[name] = true
+			delete(notes, name)
+			origins[name] = originWords(plugin.Source{Layer: plugin.LayerProfile, Name: env.name})
 		}
 	}
-	notes := environmentNotes(c, shown, seed, env.name, env.conn)
 	shown, firsts := blocked(c, shown)
 	opts := make([]formOption, 0, 2+len(firsts))
-	opts = append(opts, withEnvironment(env.name, profile.FenceOf(env.conn)), withOrigins(notes))
+	opts = append(opts, withEnvironment(env.name, profile.FenceOf(env.conn)), withOrigins(origins, notes))
 	for field, group := range firsts {
 		opts = append(opts, withSection(field, group))
 	}

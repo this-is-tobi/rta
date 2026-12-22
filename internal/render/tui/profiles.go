@@ -327,14 +327,20 @@ func (m Model) withPicker(c plugin.Capability, fs []plugin.Field, on string, for
 // Fill is the only half that resolves a reference, and it is unreachable from
 // a form seed by construction.
 //
+// settled is the values nothing a reference names can change: the caller's, and
+// what the environment states itself (formEnv.settled). A box showing a default, or
+// what the base configuration states, is not among them. The reference is what the
+// run goes on, over the value on the screen.
+//
 // Silence when the environment has no answer, which is most boxes on most
 // screens. A "not set" under every unconfigured credential is what would make
 // the one line that does say something get skipped.
-func environmentNotes(c plugin.Capability, fs []plugin.Field, seed map[string]any,
+func environmentNotes(c plugin.Capability, fs []plugin.Field, settled map[string]any,
 	name string, conn config.Connection,
 ) map[string]string {
+	notes := map[string]string{}
 	if name == "" {
-		return nil
+		return notes
 	}
 	refs := map[string]config.SecretRef{}
 	for _, r := range conn.SecretRefs() {
@@ -343,9 +349,8 @@ func environmentNotes(c plugin.Capability, fs []plugin.Field, seed map[string]an
 	// Beside the fields and not in their help: it is about where the answer comes
 	// from and not about what the box is for, so it is said on the row of a box the
 	// cursor is not in, where the help is not.
-	notes := map[string]string{}
 	for _, f := range fs {
-		if note := environmentNote(c, f, seed, name, refs); note != "" {
+		if note := environmentNote(c, f, settled, name, refs); note != "" {
 			notes[f.Name] = note
 		}
 	}
@@ -353,12 +358,12 @@ func environmentNotes(c plugin.Capability, fs []plugin.Field, seed map[string]an
 }
 
 // environmentNote is one box's clause, or "".
-func environmentNote(c plugin.Capability, f plugin.Field, seed map[string]any,
+func environmentNote(c plugin.Capability, f plugin.Field, settled map[string]any,
 	name string, refs map[string]config.SecretRef,
 ) string {
-	// A box already showing something needs no note about where a value would
-	// come from: whatever is in the seed is what won, and Fill applies that
-	// same precedence when the call is finally made.
+	// A box whose value is settled needs no note about where a value would come
+	// from: it is what won, and Fill applies that same precedence when the call is
+	// finally made.
 	//
 	// Credentials are the exception, and by construction rather than by
 	// choice: profileSeed strips them, so a masked box is empty whether or
@@ -367,7 +372,7 @@ func environmentNote(c plugin.Capability, f plugin.Field, seed map[string]any,
 	// configuration, and it is the case that most needs the line: the box
 	// shows that value in dots while a `secrets:` reference at the profile
 	// layer is what the run will actually use.
-	if _, shown := seed[f.Name]; shown && !f.Type.Sensitive() {
+	if _, won := settled[f.Name]; won && !f.Type.Sensitive() {
 		return ""
 	}
 	if !plugin.ProfileFillable(c, f) {
