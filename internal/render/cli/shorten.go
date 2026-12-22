@@ -150,6 +150,10 @@ const cutSeparators = " ·,;:—–-("
 // starts is kept whole, one cell over, so a cell too many asks for one fewer.
 func cutMiddle(s string, n int, ell string, keep int) string {
 	room := n - lipgloss.Width(ell)
+	if printable(s) {
+		tail := min(keep, room/2)
+		return s[:room-tail] + ell + s[len(s)-tail:]
+	}
 	for tail := min(keep, room/2); ; tail-- {
 		head, end := ansi.Truncate(s, room-tail, ""), ansi.TruncateLeft(s, lipgloss.Width(s)-tail, "")
 		if lipgloss.Width(head)+lipgloss.Width(end) <= room {
@@ -285,15 +289,14 @@ func pathRoot(s string) (root, rest string) {
 	return "", s
 }
 
-// splitSegments is the names a path is made of, a trailing slash staying with
-// the last one: the slash says the path is a directory, and a name left as ""
-// would be a segment of nothing for the cut to count.
+// splitSegments is the names a path is made of, the slashes it ends in staying with
+// the last one, however many a key was written with: they say the path is a
+// directory, and a name left as "" would be a segment of nothing for the cut to
+// count.
 func splitSegments(rest string) []string {
-	segs := strings.Split(rest, "/")
-	if n := len(segs); n > 1 && segs[n-1] == "" {
-		segs[n-2] += "/"
-		segs = segs[:n-1]
-	}
+	named := strings.TrimRight(rest, "/")
+	segs := strings.Split(named, "/")
+	segs[len(segs)-1] += rest[len(named):]
 	return segs
 }
 
@@ -301,24 +304,33 @@ func splitSegments(rest string) []string {
 // cells' room for the whole of them.
 func cutSegments(root string, segs []string, n int, ell string) string {
 	whole := root + strings.Join(segs, "/")
-	if lipgloss.Width(whole) <= n {
+	if textWidth(whole) <= n {
 		return whole
+	}
+	// ends is how many directories from the end fit in room cells, each with the
+	// slash before it but the first, and no more than most of them. Counted and not
+	// tried: a page cuts a path a row, each time it is drawn.
+	ends := func(room, most int) int {
+		k := 0
+		for ; k < most; k++ {
+			if room -= textWidth(segs[len(segs)-1-k]); room < 0 {
+				break
+			}
+			room--
+		}
+		return k
 	}
 	// The head, then as many directories from the end as fit beside it. At least
 	// one is left out, or this would be the whole.
+	lead := ell + "/"
 	if len(segs) >= 3 {
-		head := root + segs[0] + "/" + ell + "/"
-		for k := len(segs) - 2; k >= 1; k-- {
-			if cut := head + strings.Join(segs[len(segs)-k:], "/"); lipgloss.Width(cut) <= n {
-				return cut
-			}
+		head := root + segs[0] + "/" + lead
+		if k := ends(n-textWidth(head), len(segs)-2); k > 0 {
+			return head + strings.Join(segs[len(segs)-k:], "/")
 		}
 	}
-	lead := ell + "/"
-	for k := len(segs) - 1; k >= 1; k-- {
-		if cut := lead + strings.Join(segs[len(segs)-k:], "/"); lipgloss.Width(cut) <= n {
-			return cut
-		}
+	if k := ends(n-lipgloss.Width(lead), len(segs)-1); k > 0 {
+		return lead + strings.Join(segs[len(segs)-k:], "/")
 	}
 	last := segs[len(segs)-1]
 	if len(segs) == 1 {
@@ -338,7 +350,7 @@ func cutSegments(root string, segs []string, n int, ell string) string {
 // the same key), so it keeps half of what there is.
 func nameTail(name string, room int) int {
 	if dot := strings.LastIndexByte(name, '.'); dot > 0 {
-		if ext := lipgloss.Width(name[dot:]); ext <= maxExtension {
+		if ext := textWidth(name[dot:]); ext <= maxExtension {
 			return ext + extensionRoom
 		}
 	}
@@ -350,10 +362,19 @@ func nameTail(name string, room int) int {
 // whoever is reading a table of links knows it is one. Then the query, which is
 // long and names nothing a page is told from another by, is left for a mark that
 // there was one: ci.example.invalid/…/48213?…
+//
+// Unlike a path's head, the host never goes to make room for the name. It says who
+// is talked to, and what follows it is written by whoever wrote the link:
+// `…/api.github.com-repos` is the end of a page of anybody's, and reads as one of
+// GitHub's. So the name is cut beside it, and goes where it would have less than
+// leastName cells, and the host itself is cut only where it does not fit alone.
+//
+// A URL shown quoted (schemeEnd) keeps the mark in front of its host, so that what
+// is left of it still reads as quoted.
 func cutURL(s string, n int, ell string) string {
 	rest := s
 	if at := schemeEnd(s); at >= 0 {
-		rest = s[at:]
+		rest = s[:len(s)-len(unquoted(s))] + s[at:]
 	}
 	if lipgloss.Width(rest) <= n {
 		return rest
@@ -364,15 +385,37 @@ func cutURL(s string, n int, ell string) string {
 		rest = rest[:i]
 	}
 	segs := splitSegments(rest)
-	segs[len(segs)-1] += mark
-	return cutSegments("", segs, n, ell)
+	last := len(segs) - 1
+	segs[last] += mark
+	host, name, joint := segs[0], segs[last], "/"
+	if last > 1 {
+		joint += ell + "/"
+	}
+	room := n - lipgloss.Width(host+joint)
+	if last == 0 || room >= lipgloss.Width(name) {
+		return cutSegments("", segs, n, ell)
+	}
+	if room >= leastName {
+		return host + joint + cutMiddle(name, room, ell, nameTail(name, room))
+	}
+	end := "/" + ell
+	if room = n - lipgloss.Width(end); lipgloss.Width(host) > room {
+		if room <= lipgloss.Width(ell)+1 {
+			return cutMiddle(host, n, ell, n)
+		}
+		host = cutMiddle(host, room, ell, room)
+	}
+	return host + end
 }
 
 // schemeEnd is where the part of s after its scheme starts, or -1 where it has
 // none. Only a scheme at the very start counts, spelled as RFC 3986 spells one:
 // "next=https://example.invalid" is a word with a URL in it and not a URL, and
-// cutting off what comes before the "://" would throw away its start.
+// cutting off what comes before the "://" would throw away its start. The quotation
+// mark of one shown quoted, for a character in it nobody would see (textclean.Record),
+// is not part of it: cut as a path, such a URL lost the host it goes to.
 func schemeEnd(s string) int {
+	quoted, s := len(s)-len(unquoted(s)), unquoted(s)
 	at := strings.Index(s, "://")
 	if at < 1 {
 		return -1
@@ -385,8 +428,11 @@ func schemeEnd(s string) int {
 		}
 		return -1
 	}
-	return at + len("://")
+	return quoted + at + len("://")
 }
+
+// unquoted is s without the quotation mark it opens with, if it has one.
+func unquoted(s string) string { return strings.TrimPrefix(s, `"`) }
 
 // LogPosition is a PostgreSQL write-ahead-log position as it prints, up to
 // eight uppercase hex digits, a slash and up to eight more: 0/3000148,

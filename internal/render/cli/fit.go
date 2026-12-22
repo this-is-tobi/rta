@@ -509,12 +509,15 @@ func fitChosen(t view.Table, idx []int, st styles, sorted SortMark) Plan {
 //
 // Ahead of all of them, where values are cut rather than wrapped, a column of
 // names or ids whose values a cut would make alike, up to the width that tells
-// them apart (apartAt): two files cut to "…/values.yaml" are one file on the
-// screen, and two deploys cut to "deploy-orbit-api-produc…canary" one deploy,
+// them apart (apartAt): two files cut to one text are one file on the screen,
 // and the row a person acts on is the one they read. Ahead of the title's half
 // of the line too, and for an optional id as for a required name: it is the one
 // place an optional column is given room before a required one, because a
 // title cut shorter still says which row it is and an id read twice does not.
+//
+// Seldom needed, since a cut shows what tells two values apart wherever there is
+// room for it beside what the value is read by (distinct.cut): it is for a column too
+// narrow for both.
 //
 // Where the slack cannot tell a column's values apart, the column is given all
 // it can have, and two of its values still read alike. That is not refused or
@@ -580,47 +583,18 @@ func names(c view.Column, title bool) bool {
 	return title || c.Kind == view.KindName || c.Role == view.RoleID
 }
 
-// apartAt is the least width from from to to at which no two different values
-// of column col are cut to the same text, to being a width at which none is
-// cut at all. It is found by halving, which takes a few passes over the rows
-// and not one for every cell between the two, and which leans on a wider cut
-// being no worse at telling values apart than a narrower one. Where a shape
-// breaks that (a prose cut goes back to the last whole word, so a cell more
-// can cut at the same word), what halving finds is still a width at which the
-// values are told apart, if not always the least one.
+// apartAt is the width from from to to at which no two different values of
+// column col are cut to the same text (distinct.cut), to being a width at which none
+// is cut at all, and from where that already tells them apart. It is found by
+// halving, which takes a few passes over the values and not one for every cell
+// between the two, and which leans on a wider cut being no worse at telling values
+// apart than a narrower one. Where a shape breaks that (a prose cut goes back to
+// the last whole word, so a cell more can cut at the same word), what halving
+// finds is still a width at which the values are told apart, if not always the
+// least one.
 func apartAt(rows [][]string, col int, c view.Column, from, to int, ascii bool) int {
-	seen := make(map[string]bool, len(rows))
-	values := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if v := row[col]; !seen[v] && !NoValue(v) {
-			seen[v] = true
-			values = append(values, v)
-		}
-	}
-	// What does not depend on the width is worked out once, and the cuts of
-	// every pass are told apart in the map that told the values apart, emptied
-	// between passes and not made again: a tile does this for every one of a long
-	// list's rows each time it is drawn.
-	widths := make([]int, len(values))
-	shapes := make([]Shape, len(values))
-	for i, v := range values {
-		widths[i], shapes[i] = textWidth(v), ShapeOf(c, v)
-	}
-	drawn := seen
-	apart := func(width int) bool {
-		clear(drawn)
-		for i, v := range values {
-			cut := v
-			if widths[i] > width {
-				cut = Shorten(v, width, shapes[i], ascii)
-			}
-			if drawn[cut] {
-				return false
-			}
-			drawn[cut] = true
-		}
-		return true
-	}
+	values := distinctOf(valuesOf(rows, col), c, ascii)
+	apart := func(width int) bool { return len(alike(values.cut(width))) == 0 }
 	if apart(from) {
 		return from
 	}
@@ -944,12 +918,20 @@ func oneLine(cell, join string) string {
 // for the width of every cell of a table each time it is drawn, and measuring
 // a character at a time is most of what a long list's tile costs.
 func textWidth(s string) int {
+	if printable(s) {
+		return len(s)
+	}
+	return lipgloss.Width(s)
+}
+
+// printable reports whether s is printable ASCII, a cell a byte.
+func printable(s string) bool {
 	for i := range len(s) {
 		if c := s[i]; c < ' ' || c >= 0x7f {
-			return lipgloss.Width(s)
+			return false
 		}
 	}
-	return len(s)
+	return true
 }
 
 // naturalWidths is each column's width with nothing cut or wrapped: the
