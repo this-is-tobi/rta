@@ -285,6 +285,14 @@ func (m *Model) renderResult() {
 	m.viewport.SetYOffset(m.keeping(row, m.viewport.YOffset()))
 }
 
+// keepRow scrolls the pane as far as the cursor's row takes to be in view, as every
+// drawing of the answer does (renderResult), and leaves it alone where it rests.
+func (m *Model) keepRow() {
+	if span, found := m.rowSpan(m.resultOptions()); found && m.walked() && !m.rests() {
+		m.viewport.SetYOffset(m.keeping(span, m.viewport.YOffset()))
+	}
+}
+
 // keeping is where the pane goes, from top, for row to be in view.
 func (m Model) keeping(row lineSpan, top int) int {
 	h := m.viewport.Height()

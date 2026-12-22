@@ -1243,22 +1243,19 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.left = leftNotice{text: said.text, row: m.row}
 		}
 		m.inspect = m.inspect.landed(was.inspect, m.onRow())
-		// An answer is drawn from its top, and scrolled to the cursor's row
-		// where that is further down: renderResult keeps it in view from
-		// wherever the pane is. But for a page nobody has moved the cursor of
-		// (resting), which is left where it is: at its top when it opens, and
-		// where the pager turned it when it is read again.
+		// An answer opens at its top, and one read again or come back to is left
+		// where the reader had it. A live list was drawn from its top at every tick
+		// and scrolled down to the cursor's row, which put the row on the pane's
+		// last line with other rows over it than the ones just read. From there the
+		// cursor's row is brought into view, but on a page nobody has moved it on or
+		// that is turned past it (rests).
 		m.resting, m.adrift = was.resting, was.adrift
-		switch {
-		case tail:
-			m.renderResult()
+		m.renderResult()
+		if tail {
 			m.showNewest()
-		case m.rests():
-			m.renderResult()
+		} else {
 			m.viewport.SetYOffset(was.top)
-		default:
-			m.viewport.GotoTop()
-			m.renderResult()
+			m.keepRow()
 		}
 		if msg.cap.Live {
 			return m, m.liveTick()
