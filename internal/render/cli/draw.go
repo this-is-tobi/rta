@@ -33,6 +33,10 @@ import (
 // that under its rows (CountRow), and the warnings of a view as one mark of all of
 // them (WarningsRow). A page has no use for them, and is walked by the marks of its
 // tables.
+//
+// A page that folds (Options.Folds) marks the heading of each of its own sections as
+// well (TitleRow), in the order of the page, for a host that is asked to fold the one
+// a person points at.
 type Mark struct {
 	Section     string
 	Row         int
@@ -47,6 +51,8 @@ const (
 	// CountRow is the Row of the mark of the line that says how much of a table the
 	// rows are, or where the listing continues, in a tile's drawing.
 	CountRow = -3
+	// TitleRow is the Row of the mark of a section's heading, on a page that folds.
+	TitleRow = -4
 )
 
 // Drawing is a view drawn as pretty text, and where the tables in it are.
