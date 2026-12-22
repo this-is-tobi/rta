@@ -21,21 +21,29 @@ func CallsRTA(kind, subject string) bool {
 	return kind == activity.KindMCP && server == RTAServer
 }
 
-// JudgeCall is what a call reached for, as the session pages and the hooks
-// both judge it, so that the rule a hook asks about is the one the page
+// JudgeCall is what a recorded call reached for, as the session pages and the
+// hooks both read it, so that the rule a hook asks about is the one the page
 // draws.
 //
 // rtas is a call to rta's own server, and revealed is whether rta's record
 // says it handed the agent a stored value. Such a call is a secret when it
 // revealed and nothing otherwise: rta's gates decided it and its record says
 // what it did, where the tool's name alone would mark every session that
-// used rta. Every other call is ReachOf.
-func JudgeCall(kind, subject string, p Place, rtas, revealed bool) Reach {
+// used rta.
+//
+// Every other call is what its event says it touched (Event.Touched), which
+// the hook judged from the whole of it. An event recorded before the hooks
+// wrote that is judged by the line it kept (ReachOf), so of a script it shows
+// what its first line did.
+func JudgeCall(kind, subject, touched string, p Place, rtas, revealed bool) Reach {
 	if kind == activity.KindMCP && rtas {
 		if revealed {
 			return Secret
 		}
 		return 0
+	}
+	if r, judged := reachIn(touched); judged {
+		return r
 	}
 	return ReachOf(kind, subject, p)
 }

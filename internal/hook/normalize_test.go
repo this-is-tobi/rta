@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -109,7 +110,7 @@ func TestClaudeEventsBecomeActivity(t *testing.T) {
 			e.Mode = "bypassPermissions"
 		})},
 	} {
-		got, ok := Normalize(c, tc.event, fixture(t, "claude/"+tc.file), opts())
+		got, _, ok := Normalize(c, tc.event, fixture(t, "claude/"+tc.file), opts())
 		if !ok {
 			t.Errorf("%s: not recorded", tc.file)
 			continue
@@ -147,7 +148,7 @@ func TestCopilotEventsBecomeActivity(t *testing.T) {
 		{"subagent-stop.json", "SubagentStop", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentEnd, "task" })},
 		{"session-end.json", "SessionEnd", with(func(e *activity.Event) { e.Event, e.Reason = activity.EventSessionEnd, "complete" })},
 	} {
-		got, ok := Normalize(c, tc.event, fixture(t, "copilot/"+tc.file), opts())
+		got, _, ok := Normalize(c, tc.event, fixture(t, "copilot/"+tc.file), opts())
 		if !ok {
 			t.Errorf("%s: not recorded", tc.file)
 			continue
@@ -208,7 +209,7 @@ func TestCodexEventsBecomeActivity(t *testing.T) {
 		{"subagent-start.json", "SubagentStart", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentStart, "reviewer" })},
 		{"subagent-stop.json", "SubagentStop", with(func(e *activity.Event) { e.Event, e.Agent = activity.EventSubagentEnd, "reviewer" })},
 	} {
-		got, ok := Normalize(c, tc.event, fixture(t, "codex/"+tc.file), opts())
+		got, _, ok := Normalize(c, tc.event, fixture(t, "codex/"+tc.file), opts())
 		if !ok {
 			t.Errorf("%s: not recorded", tc.file)
 			continue
@@ -237,7 +238,8 @@ func TestAPatchNamesItsPaths(t *testing.T) {
 			"*** Add File: " + long + "\n*** Add File: " + long + "b\n*** Add File: " + long + "c\n*** Add File: d.go\n",
 			full[:299] + "…"},
 	} {
-		if got := shapePatch(tc.patch, "/w", "/home/u", 300); got != tc.want {
+		files, _ := patchFiles(tc.patch)
+		if got := shapePatch(files, "/w", "/home/u", 300); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -295,7 +297,7 @@ func TestAntigravityEventsBecomeActivity(t *testing.T) {
 		{"subagent-call.json", "PreToolUse", with(call(activity.EventCall, "run_command", activity.KindShell, "go vet ./..."))},
 		{"subagent-stop.json", "Stop", with(func(e *activity.Event) { e.Event = activity.EventSubagentEnd })},
 	} {
-		got, ok := Normalize(c, tc.event, fixture(t, "antigravity/"+tc.file), opts())
+		got, _, ok := Normalize(c, tc.event, fixture(t, "antigravity/"+tc.file), opts())
 		if !ok {
 			t.Errorf("%s: not recorded", tc.file)
 			continue
@@ -307,21 +309,21 @@ func TestAntigravityEventsBecomeActivity(t *testing.T) {
 }
 
 func TestAnUnmappedEventIsNotRecorded(t *testing.T) {
-	if _, ok := Normalize(mustFind(t, "antigravity"), "PostInvocation", fixture(t, "antigravity/post-invocation.json"), opts()); ok {
+	if _, _, ok := Normalize(mustFind(t, "antigravity"), "PostInvocation", fixture(t, "antigravity/post-invocation.json"), opts()); ok {
 		t.Error("Antigravity's PostInvocation was recorded")
 	}
-	if _, ok := Normalize(mustFind(t, "codex"), "PreCompact", fixture(t, "codex/pre-compact.json"), opts()); ok {
+	if _, _, ok := Normalize(mustFind(t, "codex"), "PreCompact", fixture(t, "codex/pre-compact.json"), opts()); ok {
 		t.Error("Codex's PreCompact was recorded")
 	}
-	if _, ok := Normalize(mustFind(t, "claude"), "Notification", fixture(t, "claude/notification.json"), opts()); ok {
+	if _, _, ok := Normalize(mustFind(t, "claude"), "Notification", fixture(t, "claude/notification.json"), opts()); ok {
 		t.Error("Claude Code's Notification was recorded")
 	}
-	if _, ok := Normalize(mustFind(t, "copilot"), "PreCompact", fixture(t, "copilot/pre-compact.json"), opts()); ok {
+	if _, _, ok := Normalize(mustFind(t, "copilot"), "PreCompact", fixture(t, "copilot/pre-compact.json"), opts()); ok {
 		t.Error("Copilot CLI's PreCompact was recorded")
 	}
 	// Copilot CLI's call hook denies the call when it fails, so rta never
 	// installs it, and a payload for it is not recorded either.
-	if _, ok := Normalize(mustFind(t, "copilot"), "PreToolUse", fixture(t, "copilot/post-bash.json"), opts()); ok {
+	if _, _, ok := Normalize(mustFind(t, "copilot"), "PreToolUse", fixture(t, "copilot/post-bash.json"), opts()); ok {
 		t.Error("Copilot CLI's PreToolUse was recorded")
 	}
 }
@@ -349,7 +351,7 @@ func TestNothingThatCarriesContentIsKept(t *testing.T) {
 			if err := json.Unmarshal(data, &top); err != nil {
 				t.Fatal(err)
 			}
-			e, ok := Normalize(receiver, top.Event+top.Camel, data, opts())
+			e, _, ok := Normalize(receiver, top.Event+top.Camel, data, opts())
 			if !ok {
 				continue
 			}
@@ -386,6 +388,39 @@ func TestALargeOneLineCommandIsMaskedInAWindow(t *testing.T) {
 	}
 }
 
+// A path and an address are of any length too, and are masked and cut as a
+// command is: each ends its window where one of its own parts does, so that a
+// credential the window would split leaves no stub of itself.
+func TestALargePathOrAddressIsMaskedInAWindow(t *testing.T) {
+	const most = 32 << 20
+	token := "gh" + "p_" + strings.Repeat("a1B2", 9)
+	long := strings.Repeat("a/", 2<<20)
+	for name, shape := range map[string]func() string{
+		"a path":     func() string { return shapePath("/srv/"+token+"/"+long, "/w", "/home/u", 300) },
+		"an address": func() string { return shapeURL("https://example.com/"+token+"/"+long, 300) },
+		"a patch":    func() string { return shapePatch([]string{"/srv/" + token + "/" + long}, "/w", "/home/u", 300) },
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		got := shape()
+		runtime.ReadMemStats(&after)
+		if strings.Contains(got, token[:8]) || !strings.HasSuffix(got, "…") || len([]rune(got)) > 300 {
+			t.Errorf("%s: kept as %q", name, got[:min(len(got), 80)])
+		}
+		if n := after.TotalAlloc - before.TotalAlloc; n > most {
+			t.Errorf("%s: %d bytes allocated, want at most %d", name, n, most)
+		}
+	}
+	// A long credential is masked to a few characters, which brings the end of
+	// the window, and the start of the one it splits, into what is kept.
+	for end := range len(token) {
+		first := "gh" + "p_" + strings.Repeat("a1B2", 2000)[:300*utf8.UTFMax+window-len("/srv/ghp_/")-end]
+		if got := shapePath("/srv/"+first+"/"+token+"/x", "/w", "/home/u", 300); got != "/srv/***/…" {
+			t.Fatalf("cut %d characters into a credential, a path is kept as %q", end, got[:min(len(got), 80)])
+		}
+	}
+}
+
 func TestASubjectWithAnEscapeOrBadUTF8StaysOneLine(t *testing.T) {
 	for _, s := range []string{"echo \x1b[31mred\x1b[0m \xff\xfe\nrm -rf /", "a\r\nb", "\n\nlast"} {
 		got := shapeText(s, 300, true)
@@ -393,7 +428,7 @@ func TestASubjectWithAnEscapeOrBadUTF8StaysOneLine(t *testing.T) {
 			t.Errorf("%q became %q, more than one line", s, got)
 		}
 	}
-	e, ok := Normalize(mustFind(t, "claude"), "PreToolUse",
+	e, _, ok := Normalize(mustFind(t, "claude"), "PreToolUse",
 		[]byte(`{"session_id":"s","cwd":"/w","tool_name":"Read","tool_input":{"file_path":"/w/a\nb.go"}}`), opts())
 	if !ok || strings.Contains(e.Subject, "\n") {
 		t.Fatalf("a path with a newline: %+v", e)
@@ -431,18 +466,18 @@ func TestAURLKeepsOnlySchemeHostAndPath(t *testing.T) {
 func TestPromptTitlesCanBeLeftOut(t *testing.T) {
 	o := opts()
 	o.Titles = false
-	e, ok := Normalize(mustFind(t, "claude"), "UserPromptSubmit", fixture(t, "claude/prompt.json"), o)
+	e, _, ok := Normalize(mustFind(t, "claude"), "UserPromptSubmit", fixture(t, "claude/prompt.json"), o)
 	if !ok || e.Event != activity.EventPrompt || e.Title != "" {
 		t.Fatalf("got %+v, want the prompt recorded without its title", e)
 	}
-	e, _ = Normalize(mustFind(t, "copilot"), "SessionStart", fixture(t, "copilot/session-start.json"), o)
+	e, _, _ = Normalize(mustFind(t, "copilot"), "SessionStart", fixture(t, "copilot/session-start.json"), o)
 	if e.Title != "" {
 		t.Fatalf("Copilot's initial prompt was kept: %+v", e)
 	}
 }
 
 func TestAGrokPayloadAtClaudesHookIsGrokBuild(t *testing.T) {
-	e, ok := Normalize(mustFind(t, "claude"), "PreToolUse", fixture(t, "grok/pre-shell.json"), opts())
+	e, _, ok := Normalize(mustFind(t, "claude"), "PreToolUse", fixture(t, "grok/pre-shell.json"), opts())
 	want := activity.Event{V: 1, At: now, CLI: "grok", Via: "claude", Session: "g1", Event: activity.EventCall,
 		Tool: "Shell", Kind: activity.KindShell, Subject: "ls", Cwd: "/w/x", Model: "grok-4"}
 	if !ok || e != want {
@@ -464,14 +499,14 @@ func TestACutPayloadStillNamesItsSessionAndTool(t *testing.T) {
 	cut := append(append([]byte{}, big[:len(big)/3]...), big[len(big)-200:]...)
 	o := opts()
 	o.Cut = true
-	e, ok := Normalize(mustFind(t, "claude"), "PostToolUse", cut, o)
+	e, _, ok := Normalize(mustFind(t, "claude"), "PostToolUse", cut, o)
 	if !ok || e.Session != claudeSession || e.Tool != "Bash" || e.Call != "toolu_01ABC" || e.Event != activity.EventResult {
 		t.Fatalf("got %+v (%v)", e, ok)
 	}
 	if e.Subject != "" {
 		t.Errorf("a subject was read out of a cut payload: %q", e.Subject)
 	}
-	if _, ok := Normalize(mustFind(t, "claude"), "PostToolUse", []byte("not json at all"), opts()); ok {
+	if _, _, ok := Normalize(mustFind(t, "claude"), "PostToolUse", []byte("not json at all"), opts()); ok {
 		t.Error("a payload naming no session was recorded")
 	}
 }

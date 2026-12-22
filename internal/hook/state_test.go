@@ -71,19 +71,29 @@ func TestACallsOwnInputCountsAfterItsYes(t *testing.T) {
 }
 
 // Copilot CLI names no call: an ask is paired with the result of the same tool
-// on the same subject.
-func TestCopilotPairsAnAskByToolAndSubject(t *testing.T) {
-	key := askKey("", "bash", "git push origin main")
-	if key == askKey("", "bash", "git push origin dev") || key == askKey("", "edit", "git push origin main") {
-		t.Fatal("two different calls share a key")
+// on the same subject that touched the same.
+func TestCopilotPairsAnAskByWhatItsCallIsLike(t *testing.T) {
+	like := func(tool, subject, touched string) string {
+		return askKey(activity.Event{Tool: tool, Subject: subject, Touched: touched})
 	}
-	if askKey("c1", "bash", "x") != "c1" {
+	key := like("bash", "git push origin main", "outbound")
+	for _, other := range []string{like("bash", "git push origin dev", "outbound"), like("edit", "git push origin main", "outbound"),
+		like("bash", "git push origin main", "none")} {
+		if key == other {
+			t.Fatal("two different calls share a key")
+		}
+	}
+	if askKey(activity.Event{Call: "c1", Tool: "bash", Subject: "x"}) != "c1" {
 		t.Fatal("a call id is not the key")
 	}
 	s := State{Asked: map[string]Leg{key: {}}}
 	ran := result(1, "", "bash", activity.KindShell, "git push origin main")
-	observed(&s, ran)
-	if len(s.Asked) != 0 || !s.Yes.Equal(ran.At) {
+	ran.Touched = "none"
+	if observed(&s, ran); len(s.Asked) != 1 || !s.Yes.IsZero() {
+		t.Fatalf("another call that starts alike was taken for the yes: asked = %+v, yes = %s", s.Asked, s.Yes)
+	}
+	ran.Touched = "outbound"
+	if observed(&s, ran); len(s.Asked) != 0 || !s.Yes.Equal(ran.At) {
 		t.Fatalf("asked = %+v, yes = %s", s.Asked, s.Yes)
 	}
 }

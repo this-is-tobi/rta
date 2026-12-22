@@ -204,16 +204,16 @@ func (c CLI) RuleLine(rule, value string) string {
 	return ""
 }
 
-// call is what the rules judge before a call: what it is, where it ran, what
-// it reached for (JudgeCall), whether it is to rta's own server, and whether
-// the session's rta server offers the tools of a program it runs (nil where
-// the agent cannot hear of them).
+// call is what the rules answer before a call: what it is as the record keeps
+// it, which is all their words quote, the whole of it as it was sent, where it
+// ran, what it was found to do, and whether the session's rta server offers
+// the tools of a program it runs (nil where the agent cannot hear of them).
 type call struct {
 	kind, subject string
+	sent          Sent
 	place         Place
-	reach         Reach
-	rtas          bool
-	offers        func(nudged) bool
+	judgement
+	offers func(nudged) bool
 }
 
 // decide is every rule's answer before the call c in the session s, the
@@ -264,9 +264,9 @@ func TryRules(c CLI, rules config.HookRules, kind, subject string, place Place, 
 		s.Untrusted = &Leg{Kind: activity.KindWeb, Subject: "a page it read", At: now}
 		s.Secret = &Leg{Kind: activity.KindRead, Subject: "a secret it read", At: now}
 	}
-	rtas := CallsRTA(kind, subject)
-	return decide(&s, call{kind: kind, subject: subject, place: place, rtas: rtas,
-		reach: JudgeCall(kind, subject, place, rtas, false), offers: offered(c, &s, place)})
+	sent := sentOf(kind, subject)
+	return decide(&s, call{kind: kind, subject: subject, sent: sent, place: place, judgement: sent.judge(place),
+		offers: offered(c, &s, place)})
 }
 
 // saidSubject is how many characters of a call's subject the answer quotes,

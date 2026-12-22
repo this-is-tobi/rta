@@ -40,6 +40,11 @@ const tailSize = 64 << 10
 // disk this deadline is for. A record takes a few milliseconds.
 const deadline = time.Second
 
+// judgeShare is the part of what is left of the deadline that judging a call may
+// take, one in so many: the rest is for writing the event down, and for the
+// rules' answer.
+const judgeShare = 2
+
 // IsReceiver says whether a command line is a CLI running the receiver: `rta
 // hook <cli> …` for an entry rta puts hooks into. cmd/rta asks before anything
 // else, so the receiver costs a process start and no more. Every other `rta
@@ -187,9 +192,15 @@ func record(r request, stdin io.Reader, now, until time.Time, v *verdict) {
 		c = withCallRule(c)
 	}
 	home, _ := os.UserHomeDir()
-	e, ok := Normalize(c, r.event, payload, Options{Now: now, Home: home, Titles: r.titles, Cut: cut})
+	e, sent, ok := Normalize(c, r.event, payload, Options{Now: now, Home: home, Titles: r.titles, Cut: cut})
 	if !ok {
 		return
+	}
+	made := call{kind: e.Kind, subject: e.Subject, sent: sent}
+	if sent.kind != "" {
+		made.place = PlaceOf(e.Cwd, home)
+		made.judgement = judgeIn(time.Until(until)/judgeShare, func() judgement { return sent.judge(made.place) })
+		e.Touched = made.touched()
 	}
 	dir, ok := dataDir(r.data)
 	if !ok {
@@ -203,7 +214,7 @@ func record(r request, stdin io.Reader, now, until time.Time, v *verdict) {
 	}
 	switch {
 	case precall:
-		answerCall(c, dir, e, home, until, v)
+		answerCall(c, dir, e, made, home, until, v)
 	case r.rules && c.Asks != nil && e.Event == activity.EventResult:
 		observeResult(dir, e, home, until)
 	}
@@ -222,17 +233,17 @@ func withCallRule(c CLI) CLI {
 	return c
 }
 
-// answerCall is the rules' answer before the call e, kept in the record and
-// the session's state only once the verdict says it will be printed.
-func answerCall(c CLI, dir string, e activity.Event, home string, until time.Time, v *verdict) {
+// answerCall is the rules' answer before the call e, which made is as it was
+// sent and judged, kept in the record and the session's state only once the
+// verdict says it will be printed.
+func answerCall(c CLI, dir string, e activity.Event, made call, home string, until time.Time, v *verdict) {
 	_ = updateState(dir, e.CLI, e.Session, time.Until(until), func(s *State, found bool) error {
 		if !found {
 			rebuildState(s, dir, e.CLI, e.Session, home, e.At)
 		}
 		readRules(s)
-		place, rtas := PlaceOf(e.Cwd, home), CallsRTA(e.Kind, e.Subject)
-		a := decide(s, call{kind: e.Kind, subject: e.Subject, place: place, rtas: rtas,
-			reach: JudgeCall(e.Kind, e.Subject, place, rtas, false), offers: offered(c, s, place)})
+		made.offers = offered(c, s, made.place)
+		a := decide(s, made)
 		if len(a.Says) == 0 {
 			return nil
 		}
@@ -246,8 +257,8 @@ func answerCall(c CLI, dir string, e activity.Event, home string, until time.Tim
 		// One event per rule, so that the record says which rule said what.
 		for _, said := range a.Says {
 			_ = activity.Append(dir, activity.Event{V: e.V, At: e.At, CLI: e.CLI, Via: e.Via, Session: e.Session,
-				Event: said.Kind, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject, Call: e.Call, Cwd: e.Cwd,
-				Agent: e.Agent, Reason: said.Rule, Said: said.Text})
+				Event: said.Kind, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject, Touched: e.Touched, Call: e.Call,
+				Cwd: e.Cwd, Agent: e.Agent, Reason: said.Rule, Said: said.Text})
 			if said.once != "" {
 				s.give(said.once, e.At)
 			}
@@ -255,7 +266,7 @@ func answerCall(c CLI, dir string, e activity.Event, home string, until time.Tim
 				if s.Asked == nil {
 					s.Asked = map[string]Leg{}
 				}
-				s.Asked[askKey(e.Call, e.Tool, e.Subject)] = Leg{Kind: e.Kind, Subject: e.Subject, At: e.At}
+				s.Asked[askKey(e)] = Leg{Kind: e.Kind, Subject: e.Subject, At: e.At}
 			}
 		}
 		return nil
@@ -288,7 +299,7 @@ func observeResult(dir string, e activity.Event, home string, until time.Time) {
 			rows, _ := agentlog.RevealedBetween(e.At.Add(-revealLead), e.At.Add(revealLag))
 			revealed = revealFor(rows, map[int]bool{}, mcpTool(e.Subject), e.At)
 		}
-		s.Observe(e, JudgeCall(e.Kind, e.Subject, PlaceOf(e.Cwd, home), CallsRTA(e.Kind, e.Subject), revealed))
+		s.Observe(e, JudgeCall(e.Kind, e.Subject, e.Touched, PlaceOf(e.Cwd, home), CallsRTA(e.Kind, e.Subject), revealed))
 		return nil
 	})
 }
@@ -326,12 +337,12 @@ func rebuildState(s *State, dir, cli, session, home string, now time.Time) {
 				places[e.Cwd] = p
 			}
 			revealed := CallsRTA(e.Kind, e.Subject) && revealFor(rows, used, mcpTool(e.Subject), e.At)
-			s.Observe(e, JudgeCall(e.Kind, e.Subject, p, CallsRTA(e.Kind, e.Subject), revealed))
+			s.Observe(e, JudgeCall(e.Kind, e.Subject, e.Touched, p, CallsRTA(e.Kind, e.Subject), revealed))
 		case activity.EventAsk:
 			if s.Asked == nil {
 				s.Asked = map[string]Leg{}
 			}
-			s.Asked[askKey(e.Call, e.Tool, e.Subject)] = Leg{Kind: e.Kind, Subject: e.Subject, At: e.At}
+			s.Asked[askKey(e)] = Leg{Kind: e.Kind, Subject: e.Subject, At: e.At}
 		}
 	}
 }

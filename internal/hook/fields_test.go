@@ -31,7 +31,8 @@ func normalizeJSON(t *testing.T, c CLI, event, payload string, o Options) (activ
 	if !o.Cut && !json.Valid([]byte(payload)) {
 		t.Fatalf("not JSON: %s", payload)
 	}
-	return Normalize(c, event, []byte(payload), o)
+	e, _, ok := Normalize(c, event, []byte(payload), o)
+	return e, ok
 }
 
 func TestADottedKeyReadsANestedField(t *testing.T) {

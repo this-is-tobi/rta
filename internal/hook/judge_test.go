@@ -23,7 +23,7 @@ func TestJudgeCallCountsRtaOnlyByItsReveal(t *testing.T) {
 		{"a page", activity.KindWeb, "https://example.com", false, false, Untrusted},
 		{"a shell call is never rta's", activity.KindShell, "cat .env", true, false, Secret},
 	} {
-		if got := JudgeCall(c.kind, c.subject, place, c.rtas, c.revealed); got != c.want {
+		if got := JudgeCall(c.kind, c.subject, "", place, c.rtas, c.revealed); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}

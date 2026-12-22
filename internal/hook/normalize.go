@@ -41,11 +41,15 @@ const idLength = 200
 // too large for the receiver to read whole, which hands over its start and its
 // end: what those name — the session, the tool, the call — is still recorded,
 // without a subject.
-func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, bool) {
+//
+// Beside the event comes the call as it was sent, for the rules to judge:
+// whole, where the event keeps a line of it.
+func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, Sent, bool) {
 	rule, ok := c.Events[event]
 	if !ok {
-		return activity.Event{}, false
+		return activity.Event{}, Sent{}, false
 	}
+	var sent Sent
 	var top map[string]json.RawMessage
 	cut := o.Cut || json.Unmarshal(payload, &top) != nil
 	from := c
@@ -70,7 +74,7 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 	}
 	e.Session = clip(str(func(f Fields) string { return f.Session }), idLength, false)
 	if e.Session == "" {
-		return activity.Event{}, false
+		return activity.Event{}, Sent{}, false
 	}
 	// A subagent's payload, filed under the conversation it belongs to, as
 	// Claude Code and Codex file a subagent's calls under the parent session:
@@ -85,7 +89,7 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 		case activity.EventTurnEnd:
 			e.Event = activity.EventSubagentEnd
 		case activity.EventPrompt:
-			return activity.Event{}, false
+			return activity.Event{}, Sent{}, false
 		}
 	}
 	e.Cwd = str(func(f Fields) string { return f.Cwd })
@@ -103,7 +107,8 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 			e.Title = shapeText(str(func(f Fields) string { return f.Prompt }), 80, false)
 		}
 	case activity.EventCall, activity.EventResult:
-		e.Tool = clip(str(func(f Fields) string { return f.Tool }), idLength, false)
+		tool := str(func(f Fields) string { return f.Tool })
+		e.Tool = clip(tool, idLength, false)
 		e.Call = clip(str(func(f Fields) string { return f.Call }), idLength, false)
 		if rule.Event == activity.EventResult {
 			switch {
@@ -114,9 +119,9 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 			}
 		}
 		e.Millis = intField(top, c.Fields.Millis)
-		e.Kind, e.Subject = describe(from, c, e.Tool, input(top, c.Fields.Input), e.Cwd, o.Home)
+		e.Kind, e.Subject, sent = describe(from, c, tool, input(top, c.Fields.Input), e.Cwd, o.Home)
 		if cut {
-			e.Subject = ""
+			e.Subject, sent.short = "", true
 		}
 	case activity.EventTurnEnd:
 		e.History = str(func(f Fields) string { return f.History })
@@ -133,7 +138,7 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 	case activity.EventSubagentStart, activity.EventSubagentEnd:
 		e.Agent = shapeText(str(func(f Fields) string { return f.Agent }), 80, false)
 	}
-	return e, true
+	return e, sent, true
 }
 
 // markedBy is the entry, other than the receiver's, whose mark the payload
@@ -152,16 +157,16 @@ func markedBy(top map[string]json.RawMessage, receiver string) (CLI, bool) {
 	return CLI{}, false
 }
 
-// describe is a call's kind and subject: the tool's entry in the CLI whose
-// payload it is, else in the receiver's.
-func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cwd, home string) (kind, subject string) {
+// describe is a call's kind, its subject, and the call whole: the tool's entry
+// in the CLI whose payload it is, else in the receiver's.
+func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cwd, home string) (kind, subject string, sent Sent) {
 	for _, c := range []CLI{from, receiver} {
 		if c.MCPPrefix != "" && strings.HasPrefix(tool, c.MCPPrefix) {
 			server, name, _ := strings.Cut(strings.TrimPrefix(tool, c.MCPPrefix), c.MCPSep)
 			if name != "" {
 				server += "/" + name
 			}
-			return activity.KindMCP, clip(server, idLength, false)
+			return activity.KindMCP, clip(server, idLength, false), sentOf(activity.KindMCP, server)
 		}
 	}
 	spec, ok := from.Tools[tool]
@@ -169,7 +174,7 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 		spec, ok = receiver.Tools[tool]
 	}
 	if !ok {
-		return activity.KindOther, ""
+		return activity.KindOther, "", Sent{}
 	}
 	if spec.Shape == asJoined || spec.Shape == asMCP {
 		var parts []string
@@ -182,7 +187,8 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 		if spec.Shape == asMCP {
 			sep = "/"
 		}
-		return spec.Kind, shapeText(strings.Join(parts, sep), spec.Max, false)
+		whole := strings.Join(parts, sep)
+		return spec.Kind, shapeText(whole, spec.Max, false), sentOf(spec.Kind, whole)
 	}
 	for _, key := range spec.Keys {
 		v, ok := stringField(in, key)
@@ -191,15 +197,16 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 		}
 		switch spec.Shape {
 		case asPath:
-			return spec.Kind, shapePath(v, cwd, home, spec.Max)
+			return spec.Kind, shapePath(v, cwd, home, spec.Max), sentOf(spec.Kind, v)
 		case asPatch:
-			return spec.Kind, shapePatch(v, cwd, home, spec.Max)
+			files, more := patchFiles(v)
+			return spec.Kind, shapePatch(files, cwd, home, spec.Max), Sent{kind: spec.Kind, files: files, short: more}
 		case asURL:
-			return spec.Kind, shapeURL(v, spec.Max)
+			return spec.Kind, shapeURL(v, spec.Max), sentOf(spec.Kind, v)
 		}
-		return spec.Kind, shapeText(v, spec.Max, spec.Lines)
+		return spec.Kind, shapeText(v, spec.Max, spec.Lines), sentOf(spec.Kind, v)
 	}
-	return spec.Kind, ""
+	return spec.Kind, "", sentOf(spec.Kind, "")
 }
 
 // input is a tool's arguments. Copilot CLI sends them parsed "when possible",

@@ -26,7 +26,7 @@ type rule func(args []string) Reach
 
 // programRules are the rules by program name: built once, on the first
 // judgement, since the hook receiver that imports this package starts for
-// every call an agent makes and judges none.
+// every event a CLI has, and most are no command.
 var programRules = sync.OnceValue(func() map[string]rule {
 	rules := map[string]rule{
 		// The network, and the forges' text: written by somebody else.

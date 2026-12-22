@@ -47,6 +47,11 @@ type Event struct {
 	Tool    string `json:"tool,omitempty"`
 	Kind    string `json:"kind,omitempty"`
 	Subject string `json:"subject,omitempty"`
+	// Touched is what the call did, as the hook judged it from the whole of
+	// what the CLI sent, of which Subject keeps a line: the Touched words
+	// below, a space between them, and nothing of the call's own text. "" is an
+	// event recorded before the hooks wrote it, or of a call nothing judges.
+	Touched string `json:"touched,omitempty"`
 	// Call is the CLI's id for one tool call, which pairs a call with its
 	// result; Copilot CLI reports none.
 	Call    string `json:"call,omitempty"`
@@ -94,6 +99,19 @@ const (
 	KindMCP    = "mcp"
 	KindAgent  = "agent"
 	KindOther  = "other"
+)
+
+// What a call touched (Event.Touched): input from outside, a secret, a way
+// out, what it destroys and cannot give back, or, of a call that was read
+// whole, nothing of those; and whether the hook did not read it to its end,
+// which stands alone when nothing was found before that.
+const (
+	TouchedUntrusted   = "untrusted"
+	TouchedSecret      = "secret"
+	TouchedOutbound    = "outbound"
+	TouchedDestructive = "destructive"
+	TouchedNothing     = "none"
+	TouchedInPart      = "partial"
 )
 
 // How a call ended. A call with no outcome had no result reported: denied at
