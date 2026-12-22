@@ -79,7 +79,7 @@ func TestTheBandAndPanelRenderersCleanWhatTheyAreGiven(t *testing.T) {
 		renderBands([]band{{name: hostileText, right: []string{"ok"}, detail: []string{"a", "b"}}}, 0, 0, 1, 80))
 
 	assertNoTerminalControl(t, "a panel's head",
-		panel(panelHead{Title: hostileText, Note: hostileText, Right: hostileText}, "body", 80, 6, false))
+		panel(panelHead{Title: hostileText, ID: hostileText, Note: hostileText, Right: hostileText}, "body", 80, 6, false))
 }
 
 // And the name still reads, because stripping is not the same as blanking:

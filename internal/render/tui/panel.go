@@ -20,10 +20,19 @@ import (
 // broken by the fifth; panel decides now, and there is nowhere left to decide
 // it differently.
 // Plain text also means text a terminal will not act on: a title is often a
-// name out of a config file or off an artifact on $PATH, and panel cleans all
-// three fields for the same reason renderBands cleans a band's name.
+// name out of a config file or off an artifact on $PATH, and panel cleans every
+// field for the same reason renderBands cleans a band's name.
 type panelHead struct {
+	// Dot is the grade of what the panel shows, as a dot in front of its name;
+	// gradeNone for a panel that grades nothing, which has none. Where a grade has
+	// no colour to be told by, on such a terminal (Heavy) or under `status: off`, a
+	// bad one is a cross, so it and a warning still differ.
+	Dot grade
+	// Old says what the panel shows is no longer current: a dot that would be green
+	// is muted, as the rest of it is.
+	Old   bool
 	Title string // the pane's name, in theme.PanelTitle
+	ID    string // muted, beside a title: the capability a person's name for it is for
 	Note  string // muted, beside the title: a summary
 	// NoteColor paints the note in a colour of its own instead of muted:
 	// a pinned tile's profile name in that profile's colour — as itself, which
@@ -32,6 +41,9 @@ type panelHead struct {
 	// keeps the note muted, and so does anything that is not a #rrggbb colour.
 	NoteColor string
 	Right     string // muted, right-aligned in the top border: a cost, a count
+	// RightGrade is the grade Right is the word for, whose colour it is drawn in;
+	// gradeNone for a Right that is any other note.
+	RightGrade grade
 	// Foot is muted and right-aligned in the bottom border: how far down a
 	// pane that scrolls is, in a pane whose top border has its own words to say.
 	Foot string
@@ -46,7 +58,8 @@ type panelHead struct {
 	// one: a tile that says something is down and not merely short. It means
 	// nothing without Attention, and the words still carry the difference.
 	Severe bool
-	// Heavy draws a focused panel in heavy lines. Focus is otherwise the
+	// Heavy says the terminal shows no colour, and draws a focused panel in heavy
+	// lines and a bad Dot as a cross. Focus is otherwise the
 	// border's primary colour and nothing else, so on a terminal that shows no
 	// colour (NO_COLOR, TERM=dumb) the selected tile of the dashboard was
 	// indistinguishable from its neighbours and the arrow keys moved a
@@ -83,7 +96,7 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	if width < 10 {
 		return body // degenerate terminal: give the content back unframed
 	}
-	h.Title, h.Note, h.Right, h.Foot = textclean.Terminal(h.Title),
+	h.Title, h.ID, h.Note, h.Right, h.Foot = textclean.Terminal(h.Title), textclean.Terminal(h.ID),
 		textclean.Terminal(h.Note), textclean.Terminal(h.Right), textclean.Terminal(h.Foot)
 	border := theme.Border
 	asking, askingText := theme.Warn, theme.WarnText
@@ -105,17 +118,24 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	// Top border: "╭─ " title " " ─fill─ " right " "─╮" — the fixed chrome is
 	// 6 cells. Drop right when it would starve the title, then truncate.
 	rightSeg := ""
-	if h.Right != "" {
+	room, ok := nameRoom(width, h.Right)
+	if h.Right != "" && ok {
 		right := theme.Subtle
-		if h.Attention {
+		switch {
+		case h.RightGrade != gradeNone:
+			right = theme.Grade(h.RightGrade.kind())
+		case h.Attention:
 			right = askingText
 		}
 		rightSeg = " " + right.Render(h.Right) + " "
 	}
-	if rightSeg != "" && width-lipgloss.Width(rightSeg)-7 < 8 {
-		rightSeg = ""
-	}
 	title := theme.PanelTitle.Render(h.Title)
+	if h.Dot != gradeNone {
+		title = h.dot() + title
+	}
+	if h.ID != "" {
+		title += theme.Subtle.Render("  " + h.ID)
+	}
 	if h.Note != "" {
 		note := theme.Subtle
 		if theme.HexColor.MatchString(h.NoteColor) {
@@ -123,7 +143,7 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 		}
 		title += note.Render("  " + h.Note)
 	}
-	title = ansi.Truncate(title, width-lipgloss.Width(rightSeg)-7, "…")
+	title = ansi.Truncate(title, room, "…")
 	fill := width - lipgloss.Width(title) - lipgloss.Width(rightSeg) - 6
 	top := border.Render(box.topLeft+box.across+" ") + title + " " +
 		border.Render(strings.Repeat(box.across, max(fill, 0))) +
@@ -157,6 +177,32 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	}
 	b.WriteString("\n" + border.Render(box.bottomLeft+strings.Repeat(box.across, width-2)+box.bottomRight))
 	return b.String()
+}
+
+// nameRoom is the cells a panel width cells wide has in its top border for its
+// name and what is beside it, with right on the other side, and false when right
+// would leave it too few and is not drawn: the room is then what it is without.
+func nameRoom(width int, right string) (cells int, drawn bool) {
+	cells = width - 7
+	if right == "" {
+		return cells, true
+	}
+	if beside := cells - lipgloss.Width(right) - 2; beside >= 8 {
+		return beside, true
+	}
+	return cells, false
+}
+
+// dot is the panel's grade in front of its name.
+func (h panelHead) dot() string {
+	style, mark := theme.Grade(h.Dot.kind()), "● "
+	if h.Old && h.Dot == gradeGood {
+		style = theme.Subtle
+	}
+	if h.Dot == gradeBad && (h.Heavy || !theme.Coloured(theme.StatusBad)) {
+		mark = "✗ "
+	}
+	return style.Render(mark)
 }
 
 // hint renders one footer key guide entry: the key in accent, its label

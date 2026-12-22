@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
@@ -133,25 +132,20 @@ func keepAnswer(t tile, r returned, now time.Time) *keptAnswer {
 	return nil
 }
 
-// says is the panel's right-hand side for a kept answer, in the fullest form
-// that leaves the title room in a border width cells wide: `as of 14:02 · refresh
-// failed`, then the briefer ones a tile a third of a screen wide can hold. The
-// time carries its day when it is not today's, since yesterday's 14:02 is not.
-func (k keptAnswer) says(now time.Time, titleWidth, width int) string {
+// says is the panel's right-hand side for a kept answer, in its forms from the
+// fullest, `as of 14:02 · refresh failed`, to the briefer ones a tile a third of a
+// screen wide can hold, and the least there is to say, which is that the refresh
+// failed. The time carries its day when it is not today's, since yesterday's 14:02
+// is not.
+func (k keptAnswer) says(now time.Time) (forms [3]string, least string) {
 	stamp := k.at.Local().Format("15:04")
 	if y, m, d := k.at.Local().Date(); y != now.Year() || m != now.Month() || d != now.Day() {
 		stamp = k.at.Local().Format("Jan 2 15:04")
 	}
-	forms := []string{"as of " + stamp, stamp}
 	if k.failed {
-		forms = []string{"as of " + stamp + " · refresh failed", "as of " + stamp + " · failed", stamp + " · failed"}
+		return [3]string{"as of " + stamp + " · refresh failed", "as of " + stamp + " · failed", stamp + " · failed"}, "failed"
 	}
-	for _, f := range forms {
-		if width-(lipgloss.Width(f)+2)-7 >= titleWidth {
-			return f
-		}
-	}
-	return forms[len(forms)-1]
+	return [3]string{"as of " + stamp, stamp}, stamp
 }
 
 // dimmed is a tile body with its colours taken off and the muted one put on: an

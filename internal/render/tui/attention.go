@@ -48,6 +48,21 @@ type reading struct {
 	// grade is the worst of the facts, and nothing else decides it: a tile that is
 	// amber or red has a fact that says why, and one with such a fact is.
 	grade grade
+	// summary is what the answer's `status` line says is wrong, "memory pressure",
+	// where that line is as bad as the worst of the facts; "" where nothing is
+	// wrong, or something else is worse than what it is about.
+	summary string
+}
+
+// worst is the fact a tile is graded by: the first of the worst.
+func (r *reading) worst() fact {
+	var worst fact
+	for _, f := range r.facts {
+		if f.grade > worst.grade {
+			worst = f
+		}
+	}
+	return worst
 }
 
 // answersRead is how many answers have been read for their facts, which is what a
@@ -66,11 +81,7 @@ func gradedFacts(v view.View) *reading {
 	answersRead.Add(1)
 	var w factWalk
 	w.answer(view.Redact(v))
-	r := &reading{facts: w.settled()}
-	for _, f := range r.facts {
-		r.grade = max(r.grade, f.grade)
-	}
-	return r
+	return w.settled()
 }
 
 // factWalk is the facts of an answer while it is walked, and where in them the
@@ -243,9 +254,9 @@ func (w *factWalk) gap(warnings []view.Error) {
 	}
 }
 
-// settled is the facts with each `status` line read as the summary it is and not
-// as a second fact. Every overview opens with one that names the worst of its
-// lines, so a page with one thing wrong said two.
+// settled is what the facts come to, with each `status` line read as the summary
+// it is and not as a second fact. Every overview opens with one that names the
+// worst of its lines, so a page with one thing wrong said two.
 //
 //   - With no other line of its grade it is the fact: "fail — the daemon did not
 //     answer".
@@ -256,8 +267,9 @@ func (w *factWalk) gap(warnings []view.Error) {
 // The one `status` line of an answer speaks for all of it, the tables beside it
 // included; where several parts of a page have one, each speaks for its part. A
 // gap is no line and is never what a summary is about: it is told beside the page.
-func (w *factWalk) settled() []fact {
+func (w *factWalk) settled() *reading {
 	var told []int
+	r, about := &reading{}, gradeNone
 	for _, s := range w.statuses {
 		if len(w.statuses) == 1 {
 			s.lo, s.hi = 0, len(w.facts)
@@ -265,6 +277,10 @@ func (w *factWalk) settled() []fact {
 		summary := w.facts[s.at]
 		if summary.grade < gradeWarn {
 			continue
+		}
+		words := summary.summary()
+		if words != "" && summary.grade > about {
+			r.summary, about = words, summary.grade
 		}
 		lines, other := 0, 0
 		for i := s.lo; i < s.hi; i++ {
@@ -275,7 +291,7 @@ func (w *factWalk) settled() []fact {
 		if lines == 0 {
 			continue
 		}
-		if words := summary.summary(); lines == 1 && words != "" {
+		if lines == 1 && words != "" {
 			w.facts[other].label, w.facts[other].says = "", words
 		}
 		told = append(told, s.at)
@@ -283,7 +299,11 @@ func (w *factWalk) settled() []fact {
 	for _, at := range slices.Backward(told) {
 		w.facts = slices.Delete(w.facts, at, at+1)
 	}
-	return w.facts
+	r.facts = w.facts
+	if r.grade = r.worst().grade; about < r.grade {
+		r.summary = ""
+	}
+	return r
 }
 
 // summary is the words a `status` line is for: what follows a verdict that only
@@ -384,11 +404,13 @@ func failedReading(t tile) *reading {
 		return &reading{}
 	}
 	f := fact{grade: gradeBad, count: 1, word: "failed", says: oneLine(textclean.Terminal(t.err.Message))}
+	summary := ""
 	switch {
 	case t.paused():
 		f.word, f.says = "paused", "credentials refused"
+		summary = f.says
 	case t.kept != nil:
 		f.says = "refresh failed"
 	}
-	return &reading{facts: []fact{f}, grade: f.grade}
+	return &reading{facts: []fact{f}, grade: f.grade, summary: summary}
 }

@@ -81,11 +81,14 @@ func TestATileWithItsFailingRowBelowTheCutStillDrawsTheBorderForIt(t *testing.T)
 	}
 	cells[len(cells)-1] = "NotReady"
 	panel := renderTile(nodesTile(cells...), 40, 8, false, false)
-	if strings.Contains(plain(panel), "NotReady") {
+	if strings.Contains(plain(panel), "node-29") {
 		t.Fatalf("the fixture shows the failing row, which is not what it tests:\n%s", plain(panel))
 	}
 	if got, want := borderOf(t, panel), colourOf(t, theme.BadText); got != want {
 		t.Errorf("the border is %s, want the bad colour %s: the row that says so is cut", got, want)
+	}
+	if head, _, _ := strings.Cut(plain(panel), "\n"); !strings.HasSuffix(head, "─ NotReady ─╮") {
+		t.Errorf("the head is %s, want it to say NotReady: the row that says so is cut", head)
 	}
 }
 
@@ -99,22 +102,22 @@ func TestTheSelectedTileIsStillDrawnInThePrimaryColourWhateverItSays(t *testing.
 }
 
 // Without colour the border says nothing, and the grade has to be in words: the
-// cells that carry it are the same words in the same place, the focus is the
-// heavy glyphs it always was, and nothing about the border adds a glyph or a
-// word that only colour could have explained.
+// cells that carry it are the same words in the same place, the head says the
+// worst of them, its dot is a cross, and the focus is the heavy glyphs it always
+// was.
 func TestAGradedTileUnderNoColourSaysItInWordsAndKeepsItsFrame(t *testing.T) {
 	bad := nodesTile("Ready", "NotReady")
 	rounded := plain(renderTile(bad, 40, 8, false, true))
 	heavy := plain(renderTile(bad, 40, 8, true, true))
-	if !strings.Contains(rounded, "NotReady") || !strings.HasPrefix(rounded, "╭─ kube.node.list") {
+	if !strings.Contains(rounded, "node-1  NotReady") || !strings.HasPrefix(rounded, "╭─ ✗ kube.node.list ──────── NotReady ─╮") {
 		t.Errorf("a bad tile without colour:\n%s", rounded)
 	}
-	if !strings.HasPrefix(heavy, "┏━ kube.node.list") {
+	if !strings.HasPrefix(heavy, "┏━ ✗ kube.node.list ━━━━━━━━ NotReady ━┓") {
 		t.Errorf("the selected bad tile lost its heavy frame:\n%s", heavy)
 	}
 	assertExact(t, renderTile(bad, 40, 8, false, true), 40, 8)
-	if plain(renderTile(nodesTile("Ready"), 40, 8, false, true))[:20] != rounded[:20] {
-		t.Errorf("the grade changed the frame's glyphs")
+	if fine := plain(renderTile(nodesTile("Ready"), 40, 8, false, true)); !strings.HasPrefix(fine, "╭─ ● kube.node.list ─") {
+		t.Errorf("a tile that is fine without colour:\n%s", fine)
 	}
 }
 

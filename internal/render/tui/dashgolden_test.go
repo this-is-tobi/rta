@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"cmp"
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -10,6 +12,8 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The dashboard that states no section and holds no entry that expanded draws
@@ -24,8 +28,8 @@ import (
 // from the dashboard as it was drawn before the sections change, at every size
 // the layout tests use, over the shapes a dashboard has — the automatic set,
 // a stated list with a span and an answer that overflows, a fixed column count,
-// the search box open, a flash in the footer, the selection on a middle tile
-// and on the last, which scrolls.
+// answers that grade what they say, the search box open, a flash in the footer,
+// the selection on a middle tile and on the last, which scrolls.
 //
 // It is a golden, with the cost a golden has: a deliberate change to the header,
 // the footer, a panel's border or what a tile says makes it fail, and the
@@ -102,7 +106,49 @@ func goldenShapes(t *testing.T) []goldenShape {
 			Hidden: []string{"mid.info"}, Order: []string{"tall.info", "short.info"},
 			Add: []config.Tile{{ID: "mid.info", Profile: "prod"}, {ID: "tall.info", Profile: "staging", Width: 12}},
 		}},
+		{"graded", gradedRegistry(t), config.Dashboard{Tiles: []config.Tile{
+			{ID: "sys.overview"}, {ID: "agent.overview"}, {ID: "relay.deploy.list"}, {ID: "net.overview"},
+			{ID: "pg.overview", Profile: "staging"}, {ID: "grant.list"}, {ID: "reconciler.overview", Profile: "production"},
+		}}},
 	}
+}
+
+// gradedRegistry is a dashboard's worth of answers that say how they are: a page
+// that warns and one that is fine, calls that wait, a list whose failures are below
+// any tile's cut and which holds more than it sent, a run that failed, and a list
+// that grades nothing. One capability states no title.
+func gradedRegistry(t *testing.T) *registry.Registry {
+	t.Helper()
+	deploys := view.Table{Columns: []view.Column{{Name: "Service"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Started"}}, Total: 41}
+	for i := range 27 {
+		status := map[int]string{4: "pending", 21: "failed", 25: "failed"}[i]
+		deploys.Rows = append(deploys.Rows, []string{fmt.Sprintf("service-%02d", i+1), cmp.Or(status, "ok"), fmt.Sprintf("%dm ago", 12*(i+1))})
+	}
+	reg := registry.New()
+	for _, a := range []struct {
+		id, title string
+		v         view.View
+		err       error
+	}{
+		{"sys.overview", "System", pairsOf("status", "warn — memory pressure", "disk", "ok — 61% of 1.0 TB", "mem", "warn — 29.8/32.0 GiB",
+			"load", "ok — 38%/core", "cpu", "31.4% of 10 cores", "host", "laptop.example · up 12d 4h"), nil},
+		{"agent.overview", "Agents", pairsOf("status", "warn — 2 waiting", waitingKey, "2 — w to answer", "needs grant", "warn — 4 refused",
+			"connected now", "none", "last hour", "41"), nil},
+		{"relay.deploy.list", "", deploys, nil},
+		{"net.overview", "Network", pairsOf("status", "ok", "route", "via 192.0.2.1 on en0", "dns", "192.0.2.53 (+2)"), nil},
+		{"pg.overview", "Postgres", nil, view.Errorf("pg.conn.timeout", "db.example:5432 did not answer in 5s")},
+		{"grant.list", "Grants", view.Table{Columns: []view.Column{{Name: "Capability"}, {Name: "Expires in"}},
+			Rows: [][]string{{"note.add", "38m"}, {"kv.get", "1h 52m"}}}, nil},
+		{"reconciler.overview", "Reconciler", pairsOf("queue", "12", "worker", "did not answer — connection refused"), nil},
+	} {
+		if err := reg.Register(plugin.Plugin{Name: plugin.Namespace(a.id), Summary: a.id, Capabilities: []plugin.Capability{{
+			ID: a.id, Title: a.title, Summary: a.id, Safety: plugin.Read,
+			Run: func(context.Context, plugin.Request) (view.View, error) { return a.v, a.err },
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return reg
 }
 
 type goldenState struct {
