@@ -111,10 +111,10 @@ type runRef struct {
 	cursor  rowHold
 	hidden  rowHold
 	inspect inspector
-	// resting is Model.resting of it, and top the line its pane was at, which
-	// is what a page nobody had moved in goes back to.
-	resting bool
-	top     int
+	// resting and adrift are Model's of it, and top the line its pane was at, which
+	// is what a page left where the reader had it goes back to (rests).
+	resting, adrift bool
+	top             int
 }
 
 // PluginConfig is the operator's per-plugin configuration as the shell reads
@@ -397,6 +397,7 @@ type Model struct {
 	below          bool
 	row            int  // selected table row of the current list
 	resting        bool // nobody has moved the cursor of the page yet (rests)
+	adrift         bool // the pager has turned the pane past the cursor's row (rests)
 	goalCol        int  // the track of the dashboard's grid vertical movement aims for (aimFrom)
 	refreshPending bool // a mutating action ran: reload the view it came from
 	subjectGone    bool // …and that action destroyed that view's subject
@@ -1193,7 +1194,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		_, folds := foldable(msg.returned)
 		if !back && (!again || folds && was.resting && was.lens.quiet == nil) {
 			m.toFirstRow()
-			was.resting, was.cursor = true, rowHold{}
+			was.resting, was.adrift, was.cursor = true, false, rowHold{}
 		}
 		tail, left := false, false
 		tables := msg.stopsIn(msg.view)
@@ -1217,7 +1218,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the one it was opened for.
 		if aimed {
 			m = m.standOn(aim.section, aim.row)
-			was.resting, tail = false, false
+			was.resting, was.adrift, tail = false, false, false
 		}
 		// A row that left is said (leftNotice), and a notice already said is
 		// kept on the row it was about where this refresh found that row. On
@@ -1244,7 +1245,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// wherever the pane is. But for a page nobody has moved the cursor of
 		// (resting), which is left where it is: at its top when it opens, and
 		// where the pager turned it when it is read again.
-		m.resting = was.resting
+		m.resting, m.adrift = was.resting, was.adrift
 		switch {
 		case tail:
 			m.renderResult()

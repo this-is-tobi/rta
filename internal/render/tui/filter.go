@@ -214,7 +214,8 @@ func (m Model) viewedIn(l lens) Model {
 	if was := m.result.hidden; was.held && was.at == m.row {
 		section, row, on, heading = was.section, was.row, true, false
 	}
-	m.result, m.resting = m.result.inLens(l), false
+	m.result = m.result.inLens(l)
+	m.attend()
 	switch {
 	case on && heading:
 		m = m.standAt(cur.at, 0)

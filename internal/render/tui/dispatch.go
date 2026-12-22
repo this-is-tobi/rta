@@ -647,12 +647,12 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	// them. At the first row up, and at the last row down, are the pane's, which
 	// scrolls a line as it did before a list without actions had a cursor: a
 	// page with prose around a short list reads as it always has, and the
-	// cursor stays on its row. Handed on unchanged, by the contract above.
+	// cursor stays on its row.
 	if m.walked() {
 		switch msg.String() {
 		case "up", "k":
 			if m.row <= 0 {
-				return m, nil, false
+				return m.turn(-1), nil, true
 			}
 			m.goTo(m.row - 1)
 			m.renderResult()
@@ -660,7 +660,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		case "down", "j":
 			last := m.lastWalkedRow(m.result.raw)
 			if m.row >= last {
-				return m, nil, false
+				return m.turn(1), nil, true
 			}
 			m.goTo(m.row + 1)
 			m.renderResult()
@@ -702,10 +702,9 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 	}
 	// After the view's own keys, which win a letter the pager also has (d on a
-	// list of notes), and before the pane's pager gets them, on walks'
-	// conditions; otherwise the pager has them as before.
-	if step, ok := m.pageStep(msg); ok && m.walks(step) {
-		return m.walkRows(step), nil, true
+	// list of notes).
+	if step, ok := m.pageStep(msg); ok && m.walked() && !m.recordKeyed() {
+		return m.turn(step), nil, true
 	}
 	switch msg.String() {
 	case "home", "end":
@@ -843,8 +842,8 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.recordKeyed() {
 		return m, nil, true
 	}
-	if nm, ok := m.turnPane(msg); ok {
-		return nm, nil, true
+	if step, ok := m.pageStep(msg); ok {
+		return m.turn(step), nil, true
 	}
 	return m, nil, false
 }
@@ -914,8 +913,6 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		if nm, ok := m.wheelRecord(msg); ok {
 			return nm, nil
 		}
-		// A list's wheel walks its cursor with the pane, as its page keys
-		// do (walkRows), on the same condition.
 		step := 0
 		switch msg.Button {
 		case tea.MouseWheelUp:
@@ -923,8 +920,8 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		case tea.MouseWheelDown:
 			step = wheelStep
 		}
-		if m.mode == modeResult && step != 0 && m.walks(step) {
-			return m.walkRows(step), nil
+		if m.mode == modeResult && step != 0 {
+			return m.turn(step), nil
 		}
 		switch msg.Button {
 		case tea.MouseWheelUp:

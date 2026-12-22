@@ -566,7 +566,7 @@ func (m Model) standAt(at, row int) Model {
 			if row--; row < 0 {
 				row = m.result.firstInOrder(t.section)
 			}
-			m.resting = false
+			m.attend()
 			return m.standOn(t.section, row)
 		}
 		if n > 0 && t.at >= at {

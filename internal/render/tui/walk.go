@@ -112,13 +112,19 @@ func (m *Model) toFirstRow() {
 
 // goTo puts the cursor on row i of the answer, which the pane follows from then
 // on.
-func (m *Model) goTo(i int) { m.row, m.resting = i, false }
+func (m *Model) goTo(i int) {
+	m.row = i
+	m.attend()
+}
+
+// attend has the pane follow the cursor's row again (rests).
+func (m *Model) attend() { m.resting, m.adrift = false, false }
 
 // follow is the pane brought to the cursor's row where it rests, for what is asked
 // of the row without moving to another.
 func (m *Model) follow() {
 	if m.rests() {
-		m.resting = false
+		m.attend()
 		m.renderResult()
 	}
 }
@@ -138,9 +144,14 @@ func (m *Model) follow() {
 // by a refresh or a bar a line taller, is not to be pulled to a row they have not
 // reached. What the reader asks of the row brings the pane to it: a step to
 // another, a sort or a filter of its list, its record, a key that acts on it.
+//
+// And where the pager has turned the pane past the cursor's row (adrift), for the
+// same reason and until the same moment: what stands between two lists, or after the
+// last, is read there, and a live page drawn again every few seconds went back to
+// the list each time.
 func (m Model) rests() bool {
 	_, page := m.result.raw.(view.Sections)
-	return m.resting && page
+	return m.resting && page || m.adrift
 }
 
 // actionsHere are the actions of the view on screen that the cursor's place
