@@ -1863,6 +1863,20 @@ func (cf *capForm) values() map[string]any {
 	return out
 }
 
+// standing is values for a form that is built again on them: with an empty answer for
+// each box that holds nothing, which values says nothing of. A box somebody emptied and
+// one nobody was asked are the same silence to a run, and to a form built again the
+// first is an edit, which the value the box opened with must not undo.
+func (cf *capForm) standing() map[string]any {
+	out := cf.values()
+	for _, f := range cf.fields {
+		if _, given := cf.answer(f); !given && !cf.hidden(f.Name) {
+			out[f.Name] = ""
+		}
+	}
+	return out
+}
+
 // answer is what one widget currently holds, in the type its field declared,
 // and whether it holds anything at all.
 func (cf *capForm) answer(f plugin.Field) (any, bool) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -253,8 +254,8 @@ func (m Model) startConnForm(key string) (tea.Model, tea.Cmd) {
 // the plugins pane when the form opens, and re-read when the operator completes
 // the field into a different one (reseedOnConnPluginChange).
 //
-// seed carries the operator's current answers across a rebuild; nil on a fresh
-// open, where the file's own values are the seed.
+// seed carries the operator's current answers across a rebuild (standing); nil on a
+// fresh open, where the file's own values are the seed.
 func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea.Cmd) {
 	row, ok := m.openProfile()
 	if !ok {
@@ -411,10 +412,12 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 	for k, v := range conn.Set {
 		defaults[profileSetPrefix+k] = v
 	}
-	// What the operator has already typed wins over the file, so a rebuild is
-	// invisible except for the boxes it added.
+	// What the operator has already done to the form wins over the file, so a
+	// rebuild is invisible except for the boxes it added: what they typed, and that
+	// they emptied a box the file fills.
 	for k, v := range seed {
 		if s, isString := v.(string); isString && strings.TrimSpace(s) == "" {
+			delete(defaults, k)
 			continue
 		}
 		defaults[k] = v
@@ -452,17 +455,16 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 		opts = append(opts, withSection(firstSet, title))
 	}
 	m.form = newCapForm(synth, fields, defaults, true, nil, opts...)
-	// The set. fields the file does not state are displays of the plugin's
-	// own defaults, not statements to keep: submitting them unchanged must
-	// not write `set: host: localhost` into an environment whose operator
-	// only ever typed a database name — which is what it did, four phantom
-	// keys per save, one of them the value that decides where a call goes.
+	// The set. fields nobody stated, neither the file nor the operator before a
+	// rebuild, are displays of the plugin's own defaults, not statements to keep:
+	// submitting them unchanged must not write `set: host: localhost` into an
+	// environment whose operator only ever typed a database name — which is what
+	// it did, four phantom keys per save, one of them the value that decides where
+	// a call goes.
 	m.form.derived = map[string]bool{}
 	for _, f := range fields {
-		if name, isSet := strings.CutPrefix(f.Name, profileSetPrefix); isSet {
-			if _, inFile := conn.Set[name]; !inFile {
-				m.form.derived[f.Name] = true
-			}
+		if _, stated := defaults[f.Name]; !stated && strings.HasPrefix(f.Name, profileSetPrefix) {
+			m.form.derived[f.Name] = true
 		}
 	}
 	// The fence is the entry's own, and an entry re-aimed at another plugin
@@ -572,8 +574,13 @@ func (m Model) reseedOnConnPluginChange() (tea.Model, tea.Cmd, bool) {
 	if ns == "" || !m.registered(ns) {
 		return m, nil, false
 	}
-	target := cf.profileTarget
-	nm, cmd := m.connForm(target, chosen, cf.values())
+	typed := cf.standing()
+	// What was typed for the plugin that is no longer named is not this one's,
+	// whatever the two call their settings.
+	if ns != config.PluginNamespace(cf.builtOn) {
+		maps.DeleteFunc(typed, func(name string, _ any) bool { return strings.HasPrefix(name, profileSetPrefix) })
+	}
+	nm, cmd := m.connForm(cf.profileTarget, chosen, typed)
 	return nm, cmd, true
 }
 
@@ -590,7 +597,7 @@ func (m Model) registered(ns string) bool {
 // saveConnForm writes one plugin entry back into the open environment.
 func (m Model) saveConnForm() (tea.Model, tea.Cmd) {
 	was := m.form.profileTarget
-	values := m.form.values()
+	values, typed := m.form.values(), m.form.standing()
 	m.form = nil
 
 	key := strings.TrimSpace(str(values[profilePluginField]))
@@ -876,7 +883,7 @@ func (m Model) saveConnForm() (tea.Model, tea.Cmd) {
 		// dropped it before it knew the save would be refused — so what comes
 		// back is the editor rebuilt on what was typed, the way a change of
 		// plugin rebuilds it (reseedOnConnPluginChange).
-		rebuilt, cmd := m.connForm(was, key, values)
+		rebuilt, cmd := m.connForm(was, key, typed)
 		if nm, ok := rebuilt.(Model); ok {
 			nm.refuse(refusal)
 			if refusedAt != "" && nm.form != nil {
