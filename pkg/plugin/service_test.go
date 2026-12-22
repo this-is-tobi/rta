@@ -226,23 +226,23 @@ func TestASettingThatCannotBeUsedIsNotRepeated(t *testing.T) {
 		{"no scheme", vaultService, "url", "10.0.0.5:8200/" + secret, "is not an http:// or https:// URL"},
 		{"no host", vaultService, "url", "https:///" + secret, "names no host"},
 		{"nothing", vaultService, "url", " ", "is not an http:// or https:// URL"},
-		{"a URL", redisService, "address", "rediss://ops:" + secret + "@db.internal:6380", "is not a Redis address: an address names no scheme"},
-		{"a user", redisService, "address", secret + "@db.internal:6379", "is not a Redis address: it holds a user or a password"},
-		{"a user and a password", redisService, "address", "ops:" + secret + "@db.internal", "is not a Redis address: it holds a user or a password"},
-		{"a port that is none", redisService, "address", "db.internal:" + secret, "is not a Redis address: its port is not a number"},
-		{"a DSN", pgService, "host", "postgres://ops:" + secret + "@db.internal/app", "is not a PostgreSQL host: it holds a scheme, a user or a password"},
-		{"a user before the host", pgService, "host", "ops:" + secret + "@db.internal", "is not a PostgreSQL host: it holds a scheme, a user or a password"},
-		{"a path and a query", redisService, "address", "db.internal/0?password=" + secret, "is not a Redis address: it holds more than a host and a port"},
-		{"a query alone", redisService, "address", "db.internal?" + secret, "is not a Redis address: it holds more than a host and a port"},
-		{"a port, a path and a query", redisService, "address", "db.internal:6379/0?password=" + secret, "is not a Redis address: it holds more than a host and a port"},
-		{"a fragment after the host", redisService, "address", "db.internal#" + secret, "is not a Redis address: it holds more than a host and a port"},
-		{"a setting after a semicolon", redisService, "address", "db.internal;" + secret, "is not a Redis address: it holds more than a host and a port"},
-		{"settings after a comma", redisService, "address", "db.internal,password=" + secret, "is not a Redis address: it holds more than a host and a port"},
-		{"a database after the host", pgService, "host", "db.internal/" + secret, "is not a PostgreSQL host: it holds more than a host"},
-		{"a port, a database and a query", pgService, "host", "db.internal:5432/app?password=" + secret, "is not a PostgreSQL host: it holds more than a host"},
-		{"a fragment on a host", pgService, "host", "db.internal#" + secret, "is not a PostgreSQL host: it holds more than a host"},
-		{"a keyword DSN", pgService, "host", "host=db.internal password=" + secret, "is not a PostgreSQL host: it holds more than a host"},
-		{"a host and a word", pgService, "host", "db.internal\t" + secret, "is not a PostgreSQL host: it holds more than a host"},
+		{"a URL", redisService, "address", "rediss://ops:" + secret + "@db.internal:6380", "is not an address for Redis: an address names no scheme"},
+		{"a user", redisService, "address", secret + "@db.internal:6379", "is not an address for Redis: it holds a user or a password"},
+		{"a user and a password", redisService, "address", "ops:" + secret + "@db.internal", "is not an address for Redis: it holds a user or a password"},
+		{"a port that is none", redisService, "address", "db.internal:" + secret, "is not an address for Redis: its port is not a number"},
+		{"a DSN", pgService, "host", "postgres://ops:" + secret + "@db.internal/app", "is not a host for PostgreSQL: it holds a scheme, a user or a password"},
+		{"a user before the host", pgService, "host", "ops:" + secret + "@db.internal", "is not a host for PostgreSQL: it holds a scheme, a user or a password"},
+		{"a path and a query", redisService, "address", "db.internal/0?password=" + secret, "is not an address for Redis: it holds more than a host and a port"},
+		{"a query alone", redisService, "address", "db.internal?" + secret, "is not an address for Redis: it holds more than a host and a port"},
+		{"a port, a path and a query", redisService, "address", "db.internal:6379/0?password=" + secret, "is not an address for Redis: it holds more than a host and a port"},
+		{"a fragment after the host", redisService, "address", "db.internal#" + secret, "is not an address for Redis: it holds more than a host and a port"},
+		{"a setting after a semicolon", redisService, "address", "db.internal;" + secret, "is not an address for Redis: it holds more than a host and a port"},
+		{"settings after a comma", redisService, "address", "db.internal,password=" + secret, "is not an address for Redis: it holds more than a host and a port"},
+		{"a database after the host", pgService, "host", "db.internal/" + secret, "is not a host for PostgreSQL: it holds more than a host"},
+		{"a port, a database and a query", pgService, "host", "db.internal:5432/app?password=" + secret, "is not a host for PostgreSQL: it holds more than a host"},
+		{"a fragment on a host", pgService, "host", "db.internal#" + secret, "is not a host for PostgreSQL: it holds more than a host"},
+		{"a keyword DSN", pgService, "host", "host=db.internal password=" + secret, "is not a host for PostgreSQL: it holds more than a host"},
+		{"a host and a word", pgService, "host", "db.internal\t" + secret, "is not a host for PostgreSQL: it holds more than a host"},
 	} {
 		req := asked(map[string]any{tc.setting: tc.value})
 		_, verr := tc.svc.Target(req)
@@ -687,6 +687,37 @@ func TestARefusalNamesTheProxyTheCallWentThrough(t *testing.T) {
 	} {
 		if verr := vaultService.Refusal(req, err); verr == nil || !strings.Contains(verr.Hint, "proxy.corp:3128") {
 			t.Errorf("%s through a proxy: %+v", name, verr)
+		}
+	}
+}
+
+// Whether a name takes "a" or "an" is how it is said, which its letters do not
+// tell: an etcd, an S3, a UniFi. No sentence of a Service's puts either before
+// Product.
+func TestNoRefusalPutsAnArticleBeforeTheProduct(t *testing.T) {
+	service := func(reach EndpointRole, tls TLSSwitch) Service {
+		return Service{Namespace: "etcd", Product: "etcd", Reach: reach, Port: 2379, Switch: tls}
+	}
+	byURL, byAddress, byHost := service(EndpointURL, TLSByScheme), service(EndpointAddress, TLSOnOff), service(EndpointHost, TLSModes)
+	target := func(s Service, values map[string]any) *view.Error {
+		_, verr := s.Target(asked(values))
+		return verr
+	}
+	untrusted := &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}
+	for what, verr := range map[string]*view.Error{
+		"a url":          target(byURL, map[string]any{"url": "etcd.internal"}),
+		"an address":     target(byAddress, map[string]any{"address": "http://etcd.internal"}),
+		"a host":         target(byHost, map[string]any{"host": "http://etcd.internal"}),
+		"no host":        target(byHost, map[string]any{"host": ""}),
+		"a certificate":  byURL.Refusal(asked(map[string]any{"url": "https://etcd.internal"}), untrusted),
+		"a port refused": byAddress.Refusal(asked(map[string]any{"address": "etcd.internal"}), syscall.ECONNREFUSED),
+	} {
+		if verr == nil {
+			t.Errorf("%s: no refusal to read", what)
+			continue
+		}
+		if said := verr.Message + " " + verr.Hint; strings.Contains(said, "a etcd") || strings.Contains(said, "an etcd") {
+			t.Errorf("%s: an article before the product: %s", what, said)
 		}
 	}
 }

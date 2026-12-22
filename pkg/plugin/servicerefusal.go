@@ -127,7 +127,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		if ca != "" {
 			return s.unvouched(req, endpoint)
 		}
-		hint := "a " + s.Product + " behind an internal CA wants that CA rather than verification turned off: " +
+		hint := "behind an internal CA, " + s.Product + " wants that CA rather than verification turned off: " +
 			sf.CAHint("ca-file")
 		if proxy != nil {
 			hint += "; the call goes through the proxy at " + proxy.Host + ", and a proxy that inspects TLS presents " +
