@@ -34,25 +34,14 @@ func vltCap(t *testing.T, m Model) plugin.Capability {
 	return plugin.Capability{}
 }
 
-// notesFor annotates c's own inputs for the named environment and hands back
-// the note that landed on one box, or "" — the whole path runForm takes,
-// minus the form.
+// notesFor asks what the named environment says of c's own inputs and hands back
+// what it says of one box, or "" — the whole path runForm takes, minus the form.
 func notesFor(t *testing.T, m Model, name string, conn config.Connection,
 	seed map[string]any, input string,
 ) string {
 	t.Helper()
 	c := vltCap(t, m)
-	for _, f := range environmentNotes(c, c.Inputs, seed, name, conn) {
-		if f.Name != input {
-			continue
-		}
-		for _, declared := range c.Inputs {
-			if declared.Name == input {
-				return strings.TrimPrefix(strings.TrimPrefix(f.Help, declared.Help), " — ")
-			}
-		}
-	}
-	return ""
+	return environmentNotes(c, c.Inputs, seed, name, conn)[input]
 }
 
 // The box names the entry, so an operator can see that the environment has an
@@ -234,7 +223,7 @@ func referencedModel(t *testing.T) Model {
 
 // The line is on the screen an operator actually looks at, not only in the
 // field it was computed for.
-func TestTheRunFormShowsTheEntryUnderTheBox(t *testing.T) {
+func TestTheRunFormShowsTheEntryInTheBox(t *testing.T) {
 	m := referencedModel(t)
 	switchOn(t, &m, "staging")
 
@@ -244,10 +233,34 @@ func TestTheRunFormShowsTheEntryUnderTheBox(t *testing.T) {
 		t.Fatalf("startForm returned %T", model)
 	}
 	nm.form.form = startedForm(nm.form)
-	out := plain(nm.formView())
 
-	if !strings.Contains(out, "kv:staging-password") {
-		t.Errorf("the form never names the entry that fills the box:\n%s", out)
+	if row, _ := rowNamed(formLines(nm), "password"); !strings.Contains(row, "(staging maps it to kv:staging-password") {
+		t.Errorf("the box's row does not name the entry that fills it: %q\n%s", row, plain(nm.formView()))
+	}
+}
+
+// Where the row is too short for all of it, the box the cursor is in says it whole
+// under the help, which a box whose row says it does not repeat.
+func TestTheEntryIsSaidWholeUnderTheBoxWhenTheRowCutsIt(t *testing.T) {
+	m := referencedModel(t)
+	switchOn(t, &m, "staging")
+	for _, width := range []int{110, 60} {
+		m.width = width
+		model, _ := m.startForm(vltCap(t, m), nil)
+		nm := model.(Model)
+		nm.form.form = startedForm(nm.form)
+		nm.fitForm()
+		if !nm.form.focusField("password") {
+			t.Fatal("the cursor does not reach the password box")
+		}
+		var words []string
+		for _, row := range formLines(nm) {
+			words = append(words, strings.Fields(strings.Trim(row, " ┃"))...)
+		}
+		text := strings.Join(words, " ")
+		if got := strings.Count(text, "and there is no store on this machine yet"); got != 1 {
+			t.Errorf("at %d columns the form says all of it %d times, want once:\n%s", width, got, plain(nm.formView()))
+		}
 	}
 }
 
@@ -384,7 +397,7 @@ func TestAnInputAProfileMayNotFillIsNotAnnotated(t *testing.T) {
 	}
 	got := environmentNotes(c, c.Inputs, nil, "staging",
 		config.Connection{Secrets: map[string]string{"out": "kv:somewhere"}})
-	if got[0].Help != "" {
-		t.Errorf("a Path input gained %q", got[0].Help)
+	if got["out"] != "" {
+		t.Errorf("a Path input gained %q", got["out"])
 	}
 }

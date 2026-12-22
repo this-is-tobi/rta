@@ -169,7 +169,7 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	}
 	// Bottom border: "╰─fill─ foot ─╯", the foot dropped when it would not leave
 	// the corners and one stretch of line.
-	if foot := " " + theme.Subtle.Render(h.Foot) + " "; h.Foot != "" && width-lipgloss.Width(foot)-3 >= 1 {
+	if foot := " " + theme.Subtle.Render(h.Foot) + " "; h.Foot != "" && lipgloss.Width(h.Foot) <= footRoom(width) {
 		fill := width - lipgloss.Width(foot) - 3
 		b.WriteString("\n" + border.Render(box.bottomLeft+strings.Repeat(box.across, fill)) + foot +
 			border.Render(box.across+box.bottomRight))
@@ -178,6 +178,10 @@ func panel(h panelHead, body string, width, height int, focus bool) string {
 	b.WriteString("\n" + border.Render(box.bottomLeft+strings.Repeat(box.across, width-2)+box.bottomRight))
 	return b.String()
 }
+
+// footRoom is the cells a panel width cells wide has in its bottom border for the foot:
+// all but the corners, a stretch of line on each side and the spaces between.
+func footRoom(width int) int { return width - 6 }
 
 // nameRoom is the cells a panel width cells wide has in its top border for its
 // name and what is beside it, with right on the other side, and false when right

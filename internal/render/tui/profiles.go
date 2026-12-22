@@ -306,8 +306,8 @@ func (m Model) withPicker(c plugin.Capability, fs []plugin.Field, on string, for
 	return append([]plugin.Field{*picker}, fs...)
 }
 
-// environmentNotes says, under the box, when the environment the picker names
-// is the thing that answers it.
+// environmentNotes says, in the box and by field name, when the environment the
+// picker names is the thing that answers it.
 //
 // Two kinds of box open empty under an environment that has an answer for
 // them, for two unrelated reasons, and on screen they are the same box: a
@@ -332,31 +332,24 @@ func (m Model) withPicker(c plugin.Capability, fs []plugin.Field, on string, for
 // the one line that does say something get skipped.
 func environmentNotes(c plugin.Capability, fs []plugin.Field, seed map[string]any,
 	name string, conn config.Connection,
-) []plugin.Field {
+) map[string]string {
 	if name == "" {
-		return fs
+		return nil
 	}
 	refs := map[string]config.SecretRef{}
 	for _, r := range conn.SecretRefs() {
 		refs[r.Input] = r
 	}
-	// A copy rather than a rewrite in place. On the untunnelled path fs is
-	// the capability's own declared inputs, which the registry hands out by
-	// reference and runForm keeps to rebuild this form on every picker move —
-	// annotating those would stamp one environment's answer onto the
-	// declaration and then onto every later form built from it.
-	out := make([]plugin.Field, 0, len(fs))
+	// Beside the fields and not in their help: it is about where the answer comes
+	// from and not about what the box is for, so it is said on the row of a box the
+	// cursor is not in, where the help is not.
+	notes := map[string]string{}
 	for _, f := range fs {
 		if note := environmentNote(c, f, seed, name, refs); note != "" {
-			if f.Help == "" {
-				f.Help = note
-			} else {
-				f.Help += " — " + note
-			}
+			notes[f.Name] = note
 		}
-		out = append(out, f)
 	}
-	return out
+	return notes
 }
 
 // environmentNote is one box's clause, or "".
@@ -388,9 +381,8 @@ func environmentNote(c plugin.Capability, f plugin.Field, seed map[string]any,
 		row.env = plugin.ProfileEnvVar(name, f.Name)
 		_, row.exported = os.LookupEnv(row.env)
 	}
-	// Cleaned because it joins the declaration's help, which Validate held
-	// to plain text, with a reference out of the config file, which nothing
-	// did — and the box draws the two as one line.
+	// Cleaned because the reference comes out of the config file, which nothing
+	// held to plain text.
 	return textclean.Terminal(row.formNote(name))
 }
 
@@ -475,8 +467,8 @@ func (c credentialRow) unreadable() bool {
 // from, and the one it beats — both empty when nothing supplies it.
 //
 // The decision, split from the wording, because two screens ask it and phrase
-// the answer differently: a table cell in this pane, and a clause under the
-// box on a run form. Written out twice, the day a third credential channel
+// the answer differently: a table cell in this pane, and a clause in the box
+// on a run form. Written out twice, the day a third credential channel
 // arrives is the day one of them goes on naming a channel that no longer
 // wins — and a form whose help disagrees with what the run does is the exact
 // failure the picker and the seed were made to agree about.
@@ -515,7 +507,7 @@ func (c credentialRow) source() string {
 	}
 }
 
-// formNote is the same answer as a clause under a form's box: what fills this
+// formNote is the same answer as a clause in a form's box: what fills this
 // input, named rather than shown, or "" when nothing does.
 func (c credentialRow) formNote(name string) string {
 	won, beaten := c.winner()

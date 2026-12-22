@@ -12,10 +12,10 @@ import (
 )
 
 // A box that takes several of a closed set lists every option it has where the
-// pane has room for them all, under a title and a description however many lines
-// those take. huh sizes such a list as its options less what its title and
-// description take, so five tags under a title and a line of help drew three and
-// hid two below a fold nothing marked.
+// pane has room for them all, over its help however many lines that takes. huh
+// sizes such a list as its options less what its title and description take, so
+// five tags under a title and a line of help drew three and hid two below a fold
+// nothing marked.
 
 var tagOptions = []string{"alpha", "bravo", "charlie", "delta", "echo"}
 
@@ -47,8 +47,8 @@ func tagsShown(view string) []string {
 func TestAFormsMultiSelectShowsEveryOptionItHas(t *testing.T) {
 	view := plain(tagsForm(t, 80, 30).form.form.View())
 	for _, row := range strings.Split(view, "\n") {
-		if strings.Contains(row, "the tags to keep") && strings.Contains(row, "(space to toggle)") {
-			t.Fatalf("the description is not wrapped at eighty columns, so this tests nothing:\n%s", view)
+		if strings.Contains(row, "the tags to keep") && strings.Contains(row, "already knows") {
+			t.Fatalf("the help is not wrapped at eighty columns, so this tests nothing:\n%s", view)
 		}
 	}
 	if got := tagsShown(view); len(got) != len(tagOptions) {
@@ -76,15 +76,13 @@ func TestAFormsMultiSelectIsCutToAShortPaneAndScrolls(t *testing.T) {
 	}
 }
 
-// The pane growing back makes room for the whole list again: huh only ever
-// lowers a field's height, so one it cut stayed cut unless measured again. The
-// field is read and not the form, which huh redraws from the field at the next
-// message it is given.
+// The pane growing back makes room for the whole list again: a list cut to a short
+// one is measured again and does not stay cut.
 func TestAFormsMultiSelectCutOnAShortPaneGrowsBackWithIt(t *testing.T) {
 	m := tagsForm(t, 80, 10)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
-	field := next.(Model).form.lists[0].field
-	if got := tagsShown(plain(field.View())); len(got) != len(tagOptions) {
-		t.Errorf("grown back to 80x30 the list shows %v:\n%s", got, plain(field.View()))
+	view := plain(next.(Model).form.form.View())
+	if got := tagsShown(view); len(got) != len(tagOptions) {
+		t.Errorf("grown back to 80x30 the list shows %v:\n%s", got, view)
 	}
 }

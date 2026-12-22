@@ -232,10 +232,9 @@ func fieldsAfter(c plugin.Capability, base map[string]any) []plugin.Field {
 //
 // The height is the important half. A form is as tall as the capability has
 // inputs — `kv set` asks eight questions — and a terminal is as tall as it
-// is; without a bound the last fields render off-screen, including the
-// destructive confirmation, which is the one nobody may miss. Given a height,
-// huh scrolls its group instead, so every field stays reachable on a laptop
-// with a split terminal.
+// is; without a bound the last fields render off-screen. Given a height, the
+// form scrolls inside it instead (boxRows), so every field stays reachable on a
+// laptop with a split terminal.
 // formWidth is how wide a form may be in a terminal of the given width.
 //
 // It used to be `min(width-6, 80)`, with the comment "80 is plenty on wide
@@ -270,14 +269,9 @@ func (m *Model) fitForm() {
 	m.form.noColor = m.noColor
 	if m.width > 0 {
 		m.form.form = m.form.form.WithWidth(formWidth(m.width))
-		// Before the height, which cuts a list taller than the pane.
-		for _, l := range m.form.lists {
-			l.fit(formWidth(m.width), m.form.theme())
-		}
 	}
 	if m.height > 0 {
-		m.form.rows = m.formRows(modeForm)
-		m.form.form = m.form.form.WithHeight(m.form.rows)
+		m.form.layout.rows = m.formRows(modeForm)
 	}
 }
 
@@ -316,9 +310,8 @@ func (m Model) fitForms() (Model, tea.Cmd) {
 		return m, nil
 	}
 	switch {
-	case m.mode == modeForm && m.form != nil && m.form.rows != m.formRows(modeForm):
+	case m.mode == modeForm && m.form != nil && m.form.layout.rows != m.formRows(modeForm):
 		m.fitForm()
-		return m, redraw(m.form.form)
 	case m.mode == modePick && m.pick != nil && m.pick.rows != m.formRows(modePick):
 		m.fitPick()
 		return m, redraw(m.pick.form)
@@ -382,6 +375,7 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 // synthetic ones from fastSubmitForm. Split out so both land on the same
 // completion logic rather than the fast path needing its own copy of it.
 func (m Model) afterFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
+	m.form.choose()
 	// Before the completion dispatch: a picker that moved re-seeds the form
 	// on the environment it now names (reseedOnPickerMove), and the old
 	// form's pending commands die with it.
@@ -468,6 +462,21 @@ func (m Model) fastSubmitForm() (tea.Model, tea.Cmd) {
 	if m.form == nil {
 		return m, nil
 	}
+	// A filter being typed is let go first, and the answer it leaves is on the screen
+	// before it is sent: a filter that found nothing hid the one that stands, and one
+	// that found another environment has yet to put it in the boxes.
+	if m.form.letGo(m.form.layout.focused(m.form.form)) {
+		m.guide("the filter found nothing, and the answer is as it was — ctrl+s sends it")
+		return m.afterFormUpdate(nil)
+	}
+	m.form.choose()
+	if next, cmd, rebuilt := m.reseedOnPickerMove(); rebuilt {
+		if nm, ok := next.(Model); ok && nm.form != nil {
+			nm.guide("on " + strings.Trim(nm.form.builtOn, "— ") + " now — look over the boxes, then ctrl+s sends them")
+			next = nm
+		}
+		return next, cmd
+	}
 	m.form.form = advanceFormBySyntheticEnter(m.form.form)
 	return m.afterFormUpdate(nil)
 }
@@ -519,9 +528,12 @@ func (m Model) stageOne(was *capForm, back *firstStage) *capForm {
 }
 
 // clearPickerFilter answers esc for a picker of a form whose filter is in
-// force (clearFilter), and the form stays where it is.
+// force (clearFilter), and the form stays where it is. So does the answer: of a filter
+// being typed the one it was opened on, and of one that was kept the one it left.
 func (m Model) clearPickerFilter() (tea.Model, tea.Cmd) {
+	at := m.form.layout.focused(m.form.form)
 	m.form.form = clearFilter(m.form.form)
+	m.form.answerAt(at, m.form.stood[m.form.fields[at].Name])
 	return m.afterFormUpdate(nil)
 }
 
@@ -553,15 +565,16 @@ func (m Model) formView() string {
 	}
 	footer := m.footerFor(modeForm)
 	// The panel takes the whole screen minus the footer, so the frame is a
-	// guarantee and not an estimate: huh scrolls its fields inside it, and
-	// nothing can render past the last row whatever the field mix turns out
-	// to cost.
+	// guarantee and not an estimate: the form scrolls inside it, and nothing
+	// can render past the last row whatever the field mix turns out to cost.
 	head := capHead(m.current)
 	head.Right = m.formRight()
 	if about := m.formAbout(); about != "" {
 		head.Note = about
 	}
-	return m.formPanel(head, m.form.form.View(), footer)
+	form := m.form.form.View()
+	head.Foot = m.form.layout.legend(footRoom(m.width))
+	return m.formPanel(head, form, footer)
 }
 
 // formPanel frames a form over its bar, under a blank line where there is room for

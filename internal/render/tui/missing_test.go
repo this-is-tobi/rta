@@ -103,8 +103,9 @@ func TestAPipedInputIsRequiredInAForm(t *testing.T) {
 	if err := validatorFor(f)("some text"); err != nil {
 		t.Errorf("a given one was refused: %v", err)
 	}
-	if l := fieldLabel(f); !strings.Contains(l, "required") {
-		t.Errorf("title = %q, want it marked required", l)
+	cf := newCapForm(plugin.Capability{ID: "demo.piped"}, []plugin.Field{f}, nil, true, nil)
+	if form := plain(cf.form.View()); !strings.Contains(form, "input *") {
+		t.Errorf("the box is not marked required:\n%s", form)
 	}
 }
 

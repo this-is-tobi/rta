@@ -183,9 +183,12 @@ func rowOf(rows []string, match func(string) bool) int {
 	return -1
 }
 
-// boxTitle is what a row holds between the panel's frame and the focus bar, which
-// is a box's name on the row that draws it.
-func boxTitle(row string) string { return strings.TrimSpace(strings.Trim(row, "│┃ ")) }
+// boxTitle is the name on a row of a form, without the mark of a required one: a
+// box's on the row it is drawn on, and a block's rule on its own.
+func boxTitle(row string) string {
+	name, _, _ := strings.Cut(strings.Trim(row, "│┃ "), "  ")
+	return strings.TrimSuffix(strings.TrimSpace(name), requiredMark)
+}
 
 // The head counts boxes. A heading is not one, and where the cursor is among the
 // boxes is counted in the order they are asked in.

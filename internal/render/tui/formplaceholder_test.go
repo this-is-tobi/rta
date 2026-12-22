@@ -19,6 +19,16 @@ import (
 // now what the box shows while it is empty, and shows as an example: it is not
 // a value, and nothing about it may be mistaken for one.
 
+// holds is what the box called name says on its row, its prompt included.
+func answerIn(rows []string, name string) string {
+	row, _ := rowNamed(rows, name)
+	at := strings.IndexAny(row, ">▾")
+	if at < 0 {
+		return ""
+	}
+	return row[at:]
+}
+
 func exampleCap() plugin.Capability {
 	return plugin.Capability{
 		ID: "demo.query", Summary: "run a query", Safety: plugin.Write,
@@ -49,16 +59,16 @@ func exampleForm(t *testing.T) *capForm {
 
 func TestTheFirstExamplesValueIsTheEmptyBoxsPlaceholder(t *testing.T) {
 	rows := boxRows(exampleForm(t))
-	for _, want := range []string{
-		"> e.g. select count(*) from orders",
-		"> e.g. a, b c",
-		"> e.g. 5",
+	for name, want := range map[string]string{
+		"sql":  "> e.g. select count(*) from orders",
+		"tags": "> e.g. a, b c",
+		"rows": "> e.g. 5",
 		// Only the second example gives it, and the first to give a box a value
 		// is the one that counts.
-		"> e.g. 100",
+		"limit": "> e.g. 100",
 	} {
-		if !hasLine(rows, want) {
-			t.Errorf("no row reads %q:\n%s", want, strings.Join(rows, "\n"))
+		if got := answerIn(rows, name); got != want {
+			t.Errorf("%s reads %q, want %q:\n%s", name, got, want, strings.Join(rows, "\n"))
 		}
 	}
 	joined := strings.Join(rows, "\n")
@@ -104,7 +114,7 @@ func TestTypingOverAPlaceholderLeavesOnlyWhatWasTyped(t *testing.T) {
 	cf := exampleForm(t)
 	cf.form = typeInto(cf.form, "select 1")
 	rows := boxRows(cf)
-	if !hasLine(rows, "> select 1") {
+	if answerIn(rows, "sql") != "> select 1" {
 		t.Errorf("the typed text is not the box's:\n%s", strings.Join(rows, "\n"))
 	}
 	if strings.Contains(strings.Join(rows, "\n"), "select count(*) from orders") {
@@ -155,7 +165,7 @@ func TestAPlaceholderStillReadsAsAnExampleWithNoColour(t *testing.T) {
 	cf := exampleForm(t)
 	cf.noColor = true
 	rows := boxRows(cf)
-	if !hasLine(rows, "> e.g. select count(*) from orders") {
+	if answerIn(rows, "sql") != "> e.g. select count(*) from orders" {
 		t.Errorf("without colour the example is not marked as one:\n%s", strings.Join(rows, "\n"))
 	}
 	if got := cf.values(); len(got) != 0 {

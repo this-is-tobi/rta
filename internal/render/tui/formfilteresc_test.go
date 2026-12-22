@@ -136,7 +136,7 @@ func TestMovingInAFilterThatFindsNothingKeepsTheCursorOnTheList(t *testing.T) {
 		if got := *one.form.bindings["ttl"]; got != "1h" {
 			t.Errorf("%s: enter took %q, want the row the cursor was on", move, got)
 		}
-		if _, on := one.form.widgets[1].(*huh.Select[string]).Hovered(); !on {
+		if _, on := bare(one.form.widgets[1]).(*huh.Select[string]).Hovered(); !on {
 			t.Errorf("%s: the list has no cursor", move)
 		}
 

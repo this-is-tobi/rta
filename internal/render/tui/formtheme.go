@@ -22,8 +22,8 @@ func formTheme() huh.Theme { return huh.ThemeFunc(theme.Form) }
 func (cf *capForm) theme() huh.Theme {
 	return huh.ThemeFunc(func(isDark bool) *huh.Styles {
 		if cf.noColor {
-			return theme.FormMono(isDark)
+			return theme.Rows(theme.FormMono(isDark))
 		}
-		return theme.Form(isDark)
+		return theme.Rows(theme.Form(isDark))
 	})
 }

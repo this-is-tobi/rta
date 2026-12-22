@@ -169,10 +169,10 @@ func (m Model) runForm(c plugin.Capability, fs []plugin.Field, defaults, base ma
 			derived[name] = true
 		}
 	}
-	shown = environmentNotes(c, shown, seed, env.name, env.conn)
+	notes := environmentNotes(c, shown, seed, env.name, env.conn)
 	shown, firsts := blocked(c, shown)
-	opts := make([]formOption, 0, 1+len(firsts))
-	opts = append(opts, withEnvironment(env.name, profile.FenceOf(env.conn)))
+	opts := make([]formOption, 0, 2+len(firsts))
+	opts = append(opts, withEnvironment(env.name, profile.FenceOf(env.conn)), withOrigins(notes))
 	for field, group := range firsts {
 		opts = append(opts, withSection(field, group))
 	}
@@ -220,22 +220,28 @@ func (m Model) reseedOnPickerMove() (tea.Model, tea.Cmd, bool) {
 	if !ok || *b == cf.builtOn {
 		return m, nil, false
 	}
+	// Nor while its filter is being typed: the option at the top of what `/pr` finds is
+	// the answer, and a form built again on it would take the filter away under the rest
+	// of the word.
+	picker := slices.IndexFunc(cf.fields, func(f plugin.Field) bool { return f.Name == profileInput })
+	if list := cf.choiceAt(picker); list != nil && list.GetFiltering() {
+		return m, nil, false
+	}
 	// Not an environment: an entry that asks. One asks for a connection, and the
 	// boxes cannot be seeded from an answer nobody has given yet, so it is
 	// asked first and the form is rebuilt on what it states (adhoc.go). The
 	// two others change which environments the list shows, and the form is
 	// rebuilt on the new list (profiles.go).
 	//
-	// Asked when the entry is chosen and not when the cursor lands on it: huh
-	// writes the binding on every move, so a form that acted on the landing
-	// would act on the way past, and the entry below the ad hoc one could not
-	// be walked to.
+	// Asked when the entry is chosen and not when the cursor lands on it: the
+	// binding is written on every move (choose), so a form that acted on the
+	// landing would act on the way past, and the entry below the ad hoc one could
+	// not be walked to.
 	//
 	// Before the state is looked at, because a form can complete on it: a
-	// fast submit (ctrl+s) accepts every field at the cursor's value, and a
-	// cursor sent to the last entry with End or G does not write the binding
-	// until it is submitted. That form used to run with the entry as its
-	// environment and fail with "not held any more".
+	// fast submit (ctrl+s) accepts every field at the cursor's value. That form
+	// used to run with the entry as its environment and fail with "not held any
+	// more".
 	if *b == adHocPickLabel || isScopePick(*b) {
 		if !cf.choseEntry() {
 			return m, nil, false

@@ -102,7 +102,9 @@ func TestAPickerShowsWhatItWasSeededWith(t *testing.T) {
 	if got := *cf.bindings["mode"]; got != "safe" {
 		t.Errorf("mode binding = %q, want the declared spelling", got)
 	}
-	if got := *cf.slices["kinds"]; strings.Join(got, ",") != "table,index" {
+	// In the order they are offered, which is what the list hands back once the cursor
+	// has been in it.
+	if got := *cf.slices["kinds"]; strings.Join(got, ",") != "index,table" {
 		t.Errorf("kinds = %v", got)
 	}
 	cf.form.Init()

@@ -529,11 +529,11 @@ func TestAFormIsAsTallAsTheRoomItsBarLeaves(t *testing.T) {
 		// What a key was refused for, which is gone with the next one, takes the
 		// blank row over the form and leaves the form where it was.
 		m = press(t, m, "backspace")
-		before := m.form.rows
+		before := m.form.layout.rows
 		m.refuse(installRefusal)
 		footOf(t, m, m.form.form, at("a form whose key was refused"))
-		if m, _ = m.fitForms(); m.form.rows != before {
-			t.Errorf("%s: a flash took the form from %d rows to %d", at("a form"), before, m.form.rows)
+		if m, _ = m.fitForms(); m.form.layout.rows != before {
+			t.Errorf("%s: a flash took the form from %d rows to %d", at("a form"), before, m.form.layout.rows)
 		}
 
 		p := press(t, sized(onResult(t, manyColumns()), w), "S")

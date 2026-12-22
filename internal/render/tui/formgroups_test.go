@@ -144,13 +144,14 @@ func TestADeclaredGroupHeadsItsBlockAndAOneBoxBlockIsHeaded(t *testing.T) {
 	}
 }
 
-// A heading is one row, directly above the first box of its block, so what it
-// costs a form that has to scroll in eighty columns is the row and not a gap.
+// A heading is one row, directly above the first box of its block and directly
+// under the last of the one before, so what it costs a form that has to scroll in
+// eighty columns is the row and not a gap.
 func TestAHeadingIsOneRowAboveItsFirstBox(t *testing.T) {
 	m := openedOn(t, adHocModel(t, service()), "svc.table.list")
 
 	rows := strings.Split(plain(m.formView()), "\n")
-	for _, block := range []struct{ name, first string }{{"network", "host"}, {"credentials", "user"}} {
+	for _, block := range []struct{ name, before, first string }{{"network", "limit", "host"}, {"credentials", "port", "user"}} {
 		at := rowOf(rows, func(row string) bool { return strings.Contains(row, "── "+block.name+" ") })
 		if at < 1 || at+1 >= len(rows) {
 			t.Fatalf("no %s heading in:\n%s", block.name, strings.Join(rows, "\n"))
@@ -158,34 +159,47 @@ func TestAHeadingIsOneRowAboveItsFirstBox(t *testing.T) {
 		if got := boxTitle(rows[at+1]); got != block.first {
 			t.Errorf("the row under the %s heading is %q, want the box %q", block.name, got, block.first)
 		}
-		if got := boxTitle(rows[at-1]); got != "" {
-			t.Errorf("the row over the %s heading is %q, want the blank row that ends the box above", block.name, got)
+		if got := boxTitle(rows[at-1]); got != block.before {
+			t.Errorf("the row over the %s heading is %q, want the box %q", block.name, got, block.before)
 		}
 	}
 }
 
-// huh scrolls a form so that the box the cursor is on is the first thing drawn, so
-// a heading that was a widget of its own between the boxes was the row just
-// scrolled off whenever the cursor entered a block, and the form of a database's
-// connection opened without the name of its first block. The cursor on the first
-// box of a block shows the block's name, however short the terminal.
+// A form that scrolls moves to the box the cursor enters, so a heading that was a
+// row of its own between the boxes was the row left out whenever the cursor came to
+// a block, and the form of a database's connection opened without the name of its
+// first block. The cursor on the first box of a block shows the block's name, from
+// either side of it, however short the terminal.
 func TestEnteringABlockShowsItsName(t *testing.T) {
 	m := adHocModel(t, service())
-	m.width, m.height = 80, 14
+	// Six rows for twelve: eight boxes and the names of four blocks.
+	m.width, m.height = 80, 10
 	m = openedOn(t, m, "svc.overview")
 
 	if got := headings(m.formView()); len(got) == 0 || got[0] != "network" {
 		t.Fatalf("the form opens on %v, want the first block's name at the top:\n%s", got, plain(m.formView()))
 	}
-	for range 2 {
-		m = pressEnter(t, m)
+	opens := map[string]string{"host": "network", "user": "credentials", "database": "target", "sslmode": "tls"}
+	seen := 0
+	walk := func(way string, step func(Model) Model, boxes int) {
+		for range boxes {
+			m = step(m)
+			name := focusedName(t, m)
+			block, first := opens[name]
+			if !first {
+				continue
+			}
+			seen++
+			if got := headings(m.formView()); !slices.Contains(got, block) {
+				t.Errorf("%s to %s, the first box of a block, the form is headed %v, want %s on the screen:\n%s",
+					way, name, got, block, plain(m.formView()))
+			}
+		}
 	}
-	if got := focusedName(t, m); got != "user" {
-		t.Fatalf("two enters land on %q, want user", got)
-	}
-	if got := headings(m.formView()); len(got) == 0 || got[0] != "credentials" {
-		t.Errorf("on the first box of a block the form is headed %v, want credentials at the top:\n%s",
-			got, plain(m.formView()))
+	walk("down", func(m Model) Model { return pressEnter(t, m) }, 7)
+	walk("back up", func(m Model) Model { return pump(t, m, pressFor("shift+tab")) }, 7)
+	if seen != 7 {
+		t.Fatalf("the walk met the first box of a block %d times, want three on the way down and four on the way back", seen)
 	}
 }
 
