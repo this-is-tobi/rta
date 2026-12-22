@@ -42,8 +42,10 @@ import "time"
 //
 // Nothing rta ships is built with -race or the tag, so none of this reaches a
 // user.
-// TestAcquireReclaimsAStaleLock plants its lock at a multiple of
-// DefaultStale rather than at a literal age, so it moves with this.
+//
+// A waiter's watch over an abandoned lock is a share of the lease (watch), so it
+// grows with this too: a test that waits one out does it on a short lease of its
+// own (testLease).
 func init() {
 	DefaultStale = 30 * time.Second
 	DefaultTimeout = 20 * time.Second

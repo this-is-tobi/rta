@@ -68,7 +68,7 @@ func TestAcquireRefusesAnUnremovableStaleLockRatherThanSpinning(t *testing.T) {
 	if err := os.WriteFile(path, []byte("1 abandoned\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-2 * DefaultStale)
+	old := time.Now().Add(-2 * testLease)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestAcquireRefusesAnUnremovableStaleLockRatherThanSpinning(t *testing.T) {
 	t.Cleanup(func() { _ = syscall.Chflags(path, 0) })
 
 	start := time.Now()
-	_, err := Acquire(path, DefaultStale, DefaultRetry, 30*time.Second)
+	_, err := Acquire(path, testLease, DefaultRetry, 30*time.Second)
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatal("Acquire succeeded on a lock it could not actually remove")
