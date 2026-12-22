@@ -254,8 +254,12 @@ func answerCall(c CLI, dir string, e activity.Event, made call, home string, unt
 		if !v.answer(c.Asks.Encode(a)) {
 			return errAbandoned
 		}
-		// One event per rule, so that the record says which rule said what.
+		// One event per rule, so that the record says which rule said what. That
+		// a call was read in part is no rule's word, and its event says it.
 		for _, said := range a.Says {
+			if said.Rule == "" {
+				continue
+			}
 			_ = activity.Append(dir, activity.Event{V: e.V, At: e.At, CLI: e.CLI, Via: e.Via, Session: e.Session,
 				Event: said.Kind, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject, Touched: e.Touched, Call: e.Call,
 				Cwd: e.Cwd, Agent: e.Agent, Reason: said.Rule, Said: said.Text})

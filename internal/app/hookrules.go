@@ -300,7 +300,8 @@ const (
 // rule that is off is tried at its last answer, ask for the rule of two and
 // tell for the others, and a note says so: a person tries a call before
 // turning a rule on as often as after. The rules that tell answer alike in
-// both sessions, and are read from the fresh one.
+// both sessions, and are read from the fresh one. That the call was longer
+// than the rules read is no rule's answer, and has no row.
 func checkView(kind, subject string, place hook.Place, rules config.HookRules, now time.Time) view.Sections {
 	call := view.KeyValue{Pairs: []view.Pair{{Key: "call", Value: kind + " · " + subject}}}
 	reaches := "nothing the rules count"
@@ -323,20 +324,20 @@ func checkView(kind, subject string, place hook.Place, rules config.HookRules, n
 	for i, c := range clis {
 		for _, primed := range []bool{true, false} {
 			for _, s := range hook.TryRules(c, tried, kind, subject, place, primed, now).Says {
+				if !slices.ContainsFunc(said, func(d hook.Said) bool { return d.Rule == s.Rule }) {
+					said = append(said, s)
+				}
 				row := config.HookRuleLabel(s.Rule)
 				switch {
 				case s.Rule == config.RuleOfTwo && primed:
 					row = checkPrimed
 				case s.Rule == config.RuleOfTwo:
 					row = checkFresh
-				case primed:
+				case primed || s.Rule == "":
 					continue
 				}
 				if fired[row] == nil {
 					rows, ruleOf[row], fired[row] = append(rows, row), s.Rule, make([]bool, len(clis))
-				}
-				if !slices.ContainsFunc(said, func(d hook.Said) bool { return d.Rule == s.Rule }) {
-					said = append(said, s)
 				}
 				fired[row][i] = true
 			}

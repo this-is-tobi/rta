@@ -2,6 +2,7 @@ package activity
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -61,6 +62,12 @@ func (e Entry) ToldBy() []string {
 		}
 	}
 	return out
+}
+
+// ReadInPart says the hook did not read the call to its end, so that Touched is
+// what it found before that.
+func (e Entry) ReadInPart() bool {
+	return slices.Contains(strings.Fields(e.Touched), TouchedInPart)
 }
 
 // Told says whether rule told of the call.

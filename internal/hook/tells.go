@@ -61,6 +61,36 @@ func destructiveSays(s *State, c call) (Said, bool) {
 	return Said{Rule: config.RuleDestructive, Kind: AnswerTell, To: ToPerson, Text: destructiveSaid(c.destroys, c.subject)}, true
 }
 
+// readInPart is what the person is told of a call the rules did not read to its
+// end, where a rule that is on found nothing in what was read: its silence
+// means less than it does elsewhere. A rule that did find something has said
+// so, and one that nothing in the rest could set off — the rule of two in a
+// session that took in no untrusted input, a shell's rules on a file — has
+// nothing to leave open.
+//
+// The agent is not told. It wrote the call, and hearing where the reading
+// stops is worth nothing to one that means well.
+func readInPart(s *State, c call) (Said, bool) {
+	if !c.partial {
+		return Said{}, false
+	}
+	sends := s.Untrusted != nil && (c.reach&Outbound == 0 || s.Secret == nil && c.reach&Secret == 0)
+	inShell := c.kind == activity.KindShell
+	open := s.Rules.Secret == config.RuleTell && c.reach&Secret == 0 ||
+		(s.Rules.RuleOfTwo == config.RuleAsk || s.Rules.RuleOfTwo == config.RuleTell) && sends ||
+		s.Rules.Destructive == config.RuleTell && inShell && len(c.destroys) == 0 ||
+		s.Rules.RTACommands == config.RuleTell && inShell && rtaCommandOf(c.commands) == ""
+	if !open {
+		return Said{}, false
+	}
+	return Said{Kind: AnswerTell, To: ToPerson, Text: readInPartSaid(c.kind, c.subject)}, true
+}
+
+func readInPartSaid(kind, subject string) string {
+	return "rta · read in part: the rules did not follow this call to its end (" + kind + " · " + quoted(subject) +
+		"), so what they do not mention may still be in it."
+}
+
 func destructiveSaid(does []string, subject string) string {
 	return "rta · destructive: this " + format.And(does) + " (shell · " + quoted(subject) + ")."
 }
