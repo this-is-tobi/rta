@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -224,6 +225,47 @@ func TestAPageSectionsNilViewErrorIsNoFailure(t *testing.T) {
 	}
 	if plugin.Failure(nil) != nil {
 		t.Error("Failure made an error out of none")
+	}
+}
+
+// An Error is one of the views, so a handler can hand its failure back as one,
+// beside no error. Outcome reads it as the failure it says it is, and what a
+// handler that answered returned is left as it came.
+func TestAnErrorHandedBackAsTheViewIsTheCallsFailure(t *testing.T) {
+	gone := view.Errorf("x.gone", "the server went away").WithHint("start it")
+	broken := errors.New("broken")
+	var none *view.Error
+	answer := view.Text{Body: "ok"}
+	for name, tc := range map[string]struct {
+		view    view.View
+		err     error
+		want    view.View
+		wantErr error
+	}{
+		"an answer":                       {answer, nil, answer, nil},
+		"an answer beside a nil Error":    {answer, none, answer, nil},
+		"nothing to show":                 {nil, nil, nil, nil},
+		"a failure":                       {nil, broken, nil, broken},
+		"an Error as the view":            {gone, nil, nil, gone},
+		"an Error beside another failure": {gone, broken, nil, broken},
+		"a nil Error as the view":         {none, nil, nil, nil},
+	} {
+		//nolint:errorlint // the very error the handler returned, not one it wraps
+		if v, err := plugin.Outcome(tc.view, tc.err); !reflect.DeepEqual(v, tc.want) || err != tc.wantErr {
+			t.Errorf("%s: read as (%#v, %#v), want (%#v, %#v)", name, v, err, tc.want, tc.wantErr)
+		}
+	}
+
+	// And a page leaves such a section out with the warning any failed one
+	// leaves, rather than drawing an error under its heading.
+	failed := func(context.Context, plugin.Request) (view.View, error) { return gone, nil }
+	p := plugin.NewPage(t.Context(), plugin.NewRequest(nil, false, false))
+	p.Add("sensors", readCap(failed), nil)
+	if w := p.View().Warnings; !p.Empty() || len(w) != 1 || w[0].Code != "x.gone" {
+		t.Errorf("the page holds %v and warns %#v, want no section and x.gone", titles(p.View()), w)
+	}
+	if _, err := p.Run(readCap(failed), nil); err == nil {
+		t.Error("Page.Run handed on a failure as an answer")
 	}
 }
 

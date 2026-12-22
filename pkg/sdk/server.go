@@ -97,8 +97,8 @@ func (s *server) Call(ctx context.Context, req *rtav1.CallRequest) (resp *rtav1.
 		pr = pr.WithConfinement(refuseDerived).WithLinkTargets(untoldTarget)
 	}
 
-	v, runErr := c.Run(ctx, pr)
-	if runErr = plugin.Failure(runErr); runErr != nil {
+	v, runErr := plugin.Outcome(c.Run(ctx, pr))
+	if runErr != nil {
 		return &rtav1.CallResponse{Result: &rtav1.CallResponse_Error{
 			Error: wire.ErrorToProto(plugin.HandlerFailure(runErr, c.ID, c.ID+".failed")),
 		}}, nil

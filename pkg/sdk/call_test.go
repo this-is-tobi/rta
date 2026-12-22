@@ -66,6 +66,28 @@ func TestAHandlersNilViewErrorIsNoFailure(t *testing.T) {
 	}
 }
 
+// An Error handed back as the view crosses as the call's failure, which is what
+// a host reads off the answer: as a view, it was one the host drew and called
+// a success.
+func TestAnErrorHandedBackAsTheViewCrossesAsTheFailure(t *testing.T) {
+	p := plugin.Plugin{
+		Name: "demo", Summary: "d",
+		Capabilities: []plugin.Capability{{
+			ID: "demo.list", Summary: "l", Safety: plugin.Read,
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return view.Errorf("demo.gone", "the server went away"), nil
+			},
+		}},
+	}
+	resp, err := newServer(p).Call(context.Background(), &rtav1.CallRequest{CapabilityId: "demo.list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := wire.ErrorFromProto(roundTrip(t, resp).GetError()); got == nil || got.Code != "demo.gone" {
+		t.Errorf("the failure crossed as %+v, in %v", got, resp)
+	}
+}
+
 // An error of the handler's own wrapping a nil *view.Error is the failure its
 // words describe, and reaches the host coded and worded: read through to the
 // nil pointer inside it, it crossed as an Error with nothing in it.

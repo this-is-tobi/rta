@@ -168,10 +168,11 @@ func (r *Registry) RegisterFrom(p plugin.Plugin, origin Origin) error {
 	// own handler, has to remember to make it.
 	// A copy of the slice, so the caller's declaration is left as it was.
 	//
-	// And each handler's error is read as the runtime reads it
-	// (plugin.Failure), so a built-in returning a nil *view.Error as its
+	// And what each handler returned is read as the runtime reads it
+	// (plugin.Outcome), so a built-in returning a nil *view.Error as its
 	// error has succeeded on every surface — each of them asks err != nil,
-	// and the CLI went on to render the nil pointer it unwrapped.
+	// and the CLI went on to render the nil pointer it unwrapped — and one
+	// whose view is an Error, a plugin's among them, has failed on each.
 	caps := make([]plugin.Capability, len(p.Capabilities))
 	for i, c := range p.Capabilities {
 		c.Run = settled(c.ID, plugin.GuardInputs(c))
@@ -241,15 +242,15 @@ func (r *Registry) RegisterOver(p plugin.Plugin, origin Origin) (Origin, error) 
 	return held, r.RegisterFrom(p, origin)
 }
 
-// settled is run, capability id's handler, with its error read through
-// plugin.Failure and handed on as a surface can say it (worded).
+// settled is run, capability id's handler, with what it returned read through
+// plugin.Outcome and a failure handed on as a surface can say it (worded).
 func settled(id string, run plugin.Handler) plugin.Handler {
 	if run == nil {
 		return nil
 	}
 	return func(ctx context.Context, req plugin.Request) (view.View, error) {
-		v, err := run(ctx, req)
-		return v, worded(plugin.Failure(err), id, id+".failed")
+		v, err := plugin.Outcome(run(ctx, req))
+		return v, worded(err, id, id+".failed")
 	}
 }
 
