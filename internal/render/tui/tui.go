@@ -859,6 +859,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.dialog != nil {
 			return m.dialogClick(msg)
 		}
+		if m.mode == modeResult {
+			return m.resultClick(msg), nil
+		}
 		if m.mode == modeDashboard && msg.Button == tea.MouseLeft {
 			// The layout once for the click, as a paint works it out (layoutMemo):
 			// headerAt and tileAt each walked every row's height again, and a click
@@ -1363,7 +1366,7 @@ func (m Model) screen() tea.View {
 		v = tea.NewView(m.pickView())
 	case modeResult:
 		v = tea.NewView(m.resultView())
-		v.MouseMode = tea.MouseModeCellMotion // wheel scrolls long output
+		v.MouseMode = tea.MouseModeCellMotion // rows and fields can be clicked, and the wheel scrolls
 	case modeConfirm:
 		v = tea.NewView(m.confirmView())
 		v.MouseMode = tea.MouseModeCellMotion

@@ -307,6 +307,8 @@ A list gives a row one line, so a long value is cut and a column with no room is
 
 From 120 columns up the inspector stands beside the list and follows the cursor, so `↑` and `↓` go on walking the rows. `tab` moves into it: `↑` and `↓` then go from field to field and `←` and `→` from row to row, and `tab` again goes back to the list. On a narrower terminal it covers the list and has the keys from the start. Its border is lit while it has them, the mouse wheel scrolls the side it is over, and its last line names the fields still below.
 
+A click puts the cursor on the row under the pointer, and a click on the row the cursor is on already opens it, as `space` does. In the inspector a click goes to the field under the pointer. The side clicked has the keys. A click never runs anything: what a row's keys do takes the key.
+
 What the row's keys do is written at its top, and they act on the row from there as they do from the list. Nothing else runs anything: the inspector shows what the list returned, and opening it, moving in it and closing it make no call. `space` or `esc` closes it. Left open it is there on the next list too, until you quit, and it is never saved.
 
 With the keys in it, `c` copies the field under the cursor and `y` asks what of the row to copy. Both copy what the list returned and not how it is drawn, and neither copies a masked field: `c` on one says so, with the page's own `reveal` command where it gives one. On an answer that reveals secrets, or makes one as `gen password` does, what they copy goes to the machine's clipboard program and never through the terminal.
