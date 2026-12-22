@@ -498,7 +498,7 @@ func TestACutPayloadStillNamesItsSessionAndTool(t *testing.T) {
 	big, _ := json.Marshal(m)
 	cut := append(append([]byte{}, big[:len(big)/3]...), big[len(big)-200:]...)
 	o := opts()
-	o.Cut = true
+	o.Head = len(big) / 3
 	e, _, ok := Normalize(mustFind(t, "claude"), "PostToolUse", cut, o)
 	if !ok || e.Session != claudeSession || e.Tool != "Bash" || e.Call != "toolu_01ABC" || e.Event != activity.EventResult {
 		t.Fatalf("got %+v (%v)", e, ok)

@@ -290,7 +290,12 @@ const saidSubject = 56
 // a string, a title's or a clipboard's, and never closes it takes the text after
 // it along: `git reset --hard`, such a sequence and `; rm -rf ~` were quoted as
 // a reset, with nothing to say that there was more of the call.
+//
+// A call without a subject is one whose payload was too large to read whole.
 func quoted(subject string) string {
+	if subject == "" {
+		return "too large to quote"
+	}
 	return clip(textclean.Terminal(writtenOut.Replace(subject)), saidSubject, false)
 }
 
