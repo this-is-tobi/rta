@@ -1,13 +1,16 @@
 package tui
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -123,7 +126,29 @@ type keptAnswer struct {
 	at   time.Time
 	// failed says the latest run failed, as against merely being long ago.
 	failed bool
+	// from names the environment that gave the answer, when that is not the one the
+	// tile is about now (keptFromAnother), and is "" for an answer of this one.
+	from string
 }
+
+// keptFromAnother is what a tile is drawn from while the answer it holds is another
+// environment's: what it was drawn from under that one, or nothing where that was an
+// error, which is then what is drawn (drawAnswer).
+//
+// The header names the new environment from the keypress on, and the answer takes the
+// bind and then the run to come, so for that long the previous one's figures stood
+// under a name that was not theirs. They are still worth more than an empty tile, and
+// their lines are drawn as they were, so that nothing under the tile moves twice.
+func (t tile) keptFromAnother() *keptAnswer {
+	return &keptAnswer{view: t.current().view, from: cmp.Or(t.from, baseName)}
+}
+
+// baseName is what an answer is said to be from when no environment was switched on.
+const baseName = "base"
+
+// fromAnother is whether what the tile is drawn from is another environment's. What it
+// says is wrong is then nothing that is wrong here.
+func (t tile) fromAnother() bool { return t.kept != nil && t.kept.from != "" }
 
 // keepAnswer is what the tile is drawn from, when that is not its latest answer,
 // given the raw record of its answers and now.
@@ -154,7 +179,15 @@ func keepAnswer(t tile, r returned, now time.Time) *keptAnswer {
 // screen wide can hold, and the least there is to say, which is that the refresh
 // failed. The time carries its day when it is not today's, since yesterday's 14:02
 // is not.
+//
+// An answer of another environment says whose it is and not when, since no time makes it
+// this one's. The least it says is the name alone. A long one is cut in the middle, since
+// what tells two environments of one project apart is at one of the ends.
 func (k keptAnswer) says(now time.Time) (forms [3]string, least string) {
+	if name := textclean.Terminal(k.from); name != "" {
+		return [3]string{"from " + name, "from " + cli.Shorten(name, fromCells, cli.ShapeMiddle, false)},
+			cli.Shorten(name, profileEnd, cli.ShapeMiddle, false)
+	}
 	stamp := k.at.Local().Format("15:04")
 	if y, m, d := k.at.Local().Date(); y != now.Year() || m != now.Month() || d != now.Day() {
 		stamp = k.at.Local().Format("Jan 2 15:04")
@@ -164,6 +197,11 @@ func (k keptAnswer) says(now time.Time) (forms [3]string, least string) {
 	}
 	return [3]string{"as of " + stamp, stamp}, stamp
 }
+
+// fromCells is what the name of an environment is cut to where it does not fit whole: the
+// most that leaves an id as long as `pg.overview` whole beside it on a tile a third of a
+// screen wide.
+const fromCells = 14
 
 // dimmed is a tile body with its colours taken off and the muted one put on: an
 // answer that is not current does not get to be green.
@@ -237,9 +275,12 @@ func gradeOf(k theme.StatusKind) grade {
 // anything yet. An error is bad, except the ones the panel itself draws as a
 // quiet sentence (notHere): a tile that has nothing to say from here is not a
 // tile with a problem. A tile that has not answered is not graded; the header
-// says it is still loading instead.
+// says it is still loading instead, and so it does of one that has only another
+// environment's answer.
 func tileGrade(t tile) (g grade, answered bool) {
 	switch {
+	case t.fromAnother():
+		return gradeNone, false
 	case t.err != nil, t.view != nil:
 		return t.reading().grade, true
 	case t.deferred(time.Now()):
