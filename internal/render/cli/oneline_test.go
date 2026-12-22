@@ -171,6 +171,33 @@ func TestTheFloorsOfALineARow(t *testing.T) {
 	}
 }
 
+// A graded column is never given less than the verdict it opens with, a word or
+// the few that say it: at the ten cells any text is cut to, "WARN today" and
+// "WARN soon" were both a warning of nothing. A sentence that grades is held to
+// its first word, since a column as wide as a sentence is what a cut is for.
+func TestTheFloorOfAGradeIsItsWholeVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		cell string
+		want int
+	}{
+		{"WARN today · Dec 22, after the review", len("WARN today") + 1},
+		{"could not be read — the token names one namespace", len("could not be read") + 1},
+		{"ok — 61% of 926.4 GiB", minCut},
+		{"unreachable · the host did not answer", len("unreachable") + 1},
+		{"waiting for the previous deployment to finish", minCut},
+	} {
+		tbl := view.Table{Columns: []view.Column{{Name: "Name"}, {Name: "Due", Kind: view.KindStatus}},
+			Rows: [][]string{{"one", tc.cell}}}
+		headers := headingsOf(tbl)
+		for _, tile := range []bool{false, true} {
+			st := stylesFor(Options{Width: 80, Tile: tile})
+			if got := floors(tbl, headers, naturalWidths(tbl.Rows, headers), st, 0)[1]; got != tc.want {
+				t.Errorf("%q, tile %v: the floor is %d, want %d", tc.cell, tile, got, tc.want)
+			}
+		}
+	}
+}
+
 // rolesTable is what `rta grant roles` lists: a role's grants one to a line of
 // its cell, on purpose.
 func rolesTable() view.Table {

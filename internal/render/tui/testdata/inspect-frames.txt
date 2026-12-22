@@ -5,7 +5,7 @@
 ┃   SERVICE                   STATUS                                                   STARTED ┃│ notifications-dispatcher · dep_01JG4T8M2X9K7P88WQC           │
 ┃   orbit-api                 ok                                                       12m ago ┃│                                                              │
 ┃   billing-gateway           ok                                                       41m ago ┃│   … status    failed · health check timed out after 90s on 3 │
-┃ ▸ notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│               of 6 pods                                      │
+┃ ▸ notifications-dispatcher  failed · health check timed out after 90s on 3 of…       1h ago  ┃│               of 6 pods                                      │
 ┃   orbit-worker              ok                                                       2h ago  ┃│   + env       staging-eu                                     │
 ┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│   + image                                                    │
 ┃   search-indexer            ok                                                       3h ago  ┃│       registry.example.invalid/relay/                        │
@@ -13,7 +13,7 @@
 ┃   media-transcoder          halted · canary at 10%                                   4h ago  ┃│   + commit    9c41e702                                       │
 ┃   orbit-api                 ok                                                       12m ago ┃│   + message   feat(dispatch): batch outbound webhooks per    │
 ┃   billing-gateway           ok                                                       41m ago ┃│               tenant and retry 429s with backoff             │
-┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│   + pipeline                                                 │
+┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of…       1h ago  ┃│   + pipeline                                                 │
 ┃   orbit-worker              ok                                                       2h ago  ┃│       https://ci.example.invalid/relay/                      │
 ┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│       notifications-dispatcher/-/pipelines/48211             │
 ┃   search-indexer            ok                                                       3h ago  ┃│   + config                                                   │
@@ -21,7 +21,7 @@
 ┃   media-transcoder          halted · canary at 10%                                   4h ago  ┃│       notifications-dispatcher/values.staging-eu.yaml        │
 ┃   orbit-api                 ok                                                       12m ago ┃│   + size      48.2 MiB · 50541363 bytes                      │
 ┃   billing-gateway           ok                                                       41m ago ┃│     started   1h ago · 2026-12-21 14:02:05                   │
-┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│   + took      4m 12s · 252 s                                 │
+┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of…       1h ago  ┃│   + took      4m 12s · 252 s                                 │
 ┃   orbit-worker              ok                                                       2h ago  ┃│   + rollout   canary 10%   ok                                │
 ┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│               canary 50%   failed: 3 of 6 pods not ready     │
 ┃   search-indexer            ok                                                       3h ago  ┃│               halted       at 50%, previous release serving  │
@@ -29,7 +29,7 @@
 ┃   media-transcoder          halted · canary at 10%                                   4h ago  ┃│                                                              │
 ┃   orbit-api                 ok                                                       12m ago ┃│   + not in the list · … cut there                            │
 ┃   billing-gateway           ok                                                       41m ago ┃│                                                              │
-┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  ┃│                                                              │
+┃   notifications-dispatcher  failed · health check timed out after 90s on 3 of…       1h ago  ┃│                                                              │
 ┃   orbit-worker              ok                                                       2h ago  ┃│                                                              │
 ┃   stock-sync                running · 4 of 9 shards                                  2h ago  ┃│                                                              │
 ┃   search-indexer            ok                                                       3h ago  ┃│                                                              │
@@ -46,7 +46,7 @@
 │   SERVICE                   STATUS                                                   STARTED │┃ notifications-dispatcher · dep_01JG4T8M2X9K7P88WQC           ┃
 │   orbit-api                 ok                                                       12m ago │┃                                                              ┃
 │   billing-gateway           ok                                                       41m ago │┃ ▸ … status    failed · health check timed out after 90s on 3 ┃
-│ ▸ notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃               of 6 pods                                      ┃
+│ ▸ notifications-dispatcher  failed · health check timed out after 90s on 3 of…       1h ago  │┃               of 6 pods                                      ┃
 │   orbit-worker              ok                                                       2h ago  │┃   + env       staging-eu                                     ┃
 │   stock-sync                running · 4 of 9 shards                                  2h ago  │┃   + image                                                    ┃
 │   search-indexer            ok                                                       3h ago  │┃       registry.example.invalid/relay/                        ┃
@@ -54,7 +54,7 @@
 │   media-transcoder          halted · canary at 10%                                   4h ago  │┃   + commit    9c41e702                                       ┃
 │   orbit-api                 ok                                                       12m ago │┃   + message   feat(dispatch): batch outbound webhooks per    ┃
 │   billing-gateway           ok                                                       41m ago │┃               tenant and retry 429s with backoff             ┃
-│   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃   + pipeline                                                 ┃
+│   notifications-dispatcher  failed · health check timed out after 90s on 3 of…       1h ago  │┃   + pipeline                                                 ┃
 │   orbit-worker              ok                                                       2h ago  │┃       https://ci.example.invalid/relay/                      ┃
 │   stock-sync                running · 4 of 9 shards                                  2h ago  │┃       notifications-dispatcher/-/pipelines/48211             ┃
 │   search-indexer            ok                                                       3h ago  │┃   + config                                                   ┃
@@ -62,7 +62,7 @@
 │   media-transcoder          halted · canary at 10%                                   4h ago  │┃       notifications-dispatcher/values.staging-eu.yaml        ┃
 │   orbit-api                 ok                                                       12m ago │┃   + size      48.2 MiB · 50541363 bytes                      ┃
 │   billing-gateway           ok                                                       41m ago │┃     started   1h ago · 2026-12-21 14:02:05                   ┃
-│   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃   + took      4m 12s · 252 s                                 ┃
+│   notifications-dispatcher  failed · health check timed out after 90s on 3 of…       1h ago  │┃   + took      4m 12s · 252 s                                 ┃
 │   orbit-worker              ok                                                       2h ago  │┃   + rollout   canary 10%   ok                                ┃
 │   stock-sync                running · 4 of 9 shards                                  2h ago  │┃               canary 50%   failed: 3 of 6 pods not ready     ┃
 │   search-indexer            ok                                                       3h ago  │┃               halted       at 50%, previous release serving  ┃
@@ -70,7 +70,7 @@
 │   media-transcoder          halted · canary at 10%                                   4h ago  │┃                                                              ┃
 │   orbit-api                 ok                                                       12m ago │┃   + not in the list · … cut there                            ┃
 │   billing-gateway           ok                                                       41m ago │┃                                                              ┃
-│   notifications-dispatcher  failed · health check timed out after 90s on 3 of 6 po…  1h ago  │┃                                                              ┃
+│   notifications-dispatcher  failed · health check timed out after 90s on 3 of…       1h ago  │┃                                                              ┃
 │   orbit-worker              ok                                                       2h ago  │┃                                                              ┃
 │   stock-sync                running · 4 of 9 shards                                  2h ago  │┃                                                              ┃
 │   search-indexer            ok                                                       3h ago  │┃                                                              ┃

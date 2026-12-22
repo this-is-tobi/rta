@@ -7,6 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -35,7 +36,7 @@ const (
 	// its query first.
 	ShapeURL
 	// ShapeVerdict is a graded cell: its first word is the grade and the rest is
-	// its reason, so the reason is cut and the grade never is.
+	// its reason, so the reason is cut, a phrase at a time, and the grade never is.
 	ShapeVerdict
 	// ShapeWhole is not cut where a layout can help it: a figure, a size or a
 	// time cut short reads as a different one, so a column of them is given its
@@ -186,20 +187,26 @@ func cutAtWord(s string, n int, ell string) string {
 	return head + ell
 }
 
-// cutVerdict cuts a graded cell at its end, a character at a time, because a
-// reason is not worth the room a word of it costs, but never into its first
-// word. The grade is that word, and the colour the cell is drawn in is the
+// maxPhrase is the most cells of a graded cell's phrase that is kept whole or
+// dropped whole: "WARN today", "could not be read", "bad argument". A longer one
+// is a sentence, which loses its last words to a cut and still says what it said.
+const maxPhrase = 20
+
+// cutVerdict cuts a graded cell where a phrase of it ends, and never into its
+// first word. The grade is that word, and the colour the cell is drawn in is the
 // colour it gives: "refus…" is a word nobody can read, and the verdict it
 // stands for was thrown away with the part that was cut.
+//
+// A phrase goes whole, because what is left of a short one reads as another:
+// "WARN toda…" as a word misspelled, "refused · no…" as a refusal of nothing. One
+// that is a sentence (maxPhrase) is cut where a word ends, once enough of it is
+// left to say something.
 //
 // Where the first word does not leave room for an ellipsis it is all that is
 // left, whole; and where it does not fit at all it is cut as any word is, since
 // a cell is never wider than its column.
 func cutVerdict(s string, n int, ell string) string {
-	first := strings.IndexByte(s, ' ')
-	if first < 0 {
-		first = len(s)
-	}
+	first := firstWord(s)
 	word, mark := lipgloss.Width(s[:first]), lipgloss.Width(ell)
 	switch {
 	case word > n:
@@ -207,11 +214,53 @@ func cutVerdict(s string, n int, ell string) string {
 	case word+mark > n:
 		return s[:first]
 	}
-	head := strings.TrimRight(ansi.Truncate(s, n-mark, ""), cutSeparators)
-	if len(head) < first {
-		head = s[:first]
+	// room is what is left of the line, and each phrase is measured once: a cell of
+	// a thousand of them is cut at every width a layout tries (apartAt).
+	end, room := first, n-mark
+	for from := 0; from < len(s); {
+		phrase, rest := theme.SplitVerdict(s[from:])
+		wide := textWidth(phrase)
+		if wide > room {
+			if kept := wordsWithin(phrase, room); wide > maxPhrase && kept > 0 {
+				end = max(end, from+kept)
+			}
+			break
+		}
+		to := from + len(phrase)
+		end = max(end, to)
+		from = to + len(rest) - len(strings.TrimLeft(rest, phraseMarks))
+		room -= wide + textWidth(s[to:from])
 	}
-	return head + ell
+	return s[:end] + ell
+}
+
+// phraseMarks are what a graded cell writes between two of its phrases, the
+// characters theme.SplitVerdict ends one at.
+const phraseMarks = " ·,:—(\n"
+
+// firstWord is where the word a graded cell opens with ends.
+func firstWord(s string) int {
+	if at := strings.IndexByte(s, ' '); at >= 0 {
+		return at
+	}
+	return len(s)
+}
+
+// wordsWithin is how much of phrase, a sentence, is kept in room cells: its whole
+// words, without a figure at their end, whose unit is what the cut took. None
+// where that is under minCut, a word or two that say nothing of the sentence.
+func wordsWithin(phrase string, room int) int {
+	under := len(ansi.Truncate(phrase, minCut-1, ""))
+	for at := strings.LastIndexByte(ansi.Truncate(phrase, room+1, ""), ' '); at > under; at = strings.LastIndexByte(phrase[:at], ' ') {
+		kept := strings.TrimRight(phrase[:at], cutSeparators)
+		if len(kept) <= under {
+			return 0
+		}
+		if last := kept[strings.LastIndexByte(kept, ' ')+1:]; strings.Trim(last, "0123456789.,") != "" {
+			return len(kept)
+		}
+	}
+	return 0
 }
 
 // cutPath keeps what a path is read by. Its root and its first directory say

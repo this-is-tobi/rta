@@ -3,6 +3,7 @@ package cli
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -91,6 +92,31 @@ func TestAURLDropsItsSchemeThenTheMiddleOfItsPathThenItsQuery(t *testing.T) {
 	}
 }
 
+// A layout cuts a cell at one width after another, and a cell of a thousand figures
+// is one a plugin can send: what a cut costs grows with the cell and not with its
+// square. It is held against measuring the cell once, which pays what the machine
+// and its instrumentation cost as the cut does. Reading the cell over again for each
+// of its phrases, or its words, costs thousands of times that.
+func TestAGradedCellIsReadOnceToBeCut(t *testing.T) {
+	for name, cell := range map[string]string{
+		"of many phrases":               "ok · " + strings.Repeat("up: é, on (it — so) · ", 4000),
+		"of phrases parted by one mark": "ok" + strings.Repeat(" · a", 60000),
+		"of one with only figures":      "ok · " + strings.Repeat("1234 ", 16000),
+		"of figures wider than ASCII":   "ok é · " + strings.Repeat("1234 ", 16000),
+	} {
+		start := time.Now()
+		wide := lipgloss.Width(cell)
+		measured := time.Since(start)
+		start = time.Now()
+		if got := lipgloss.Width(Shorten(cell, wide-1, ShapeVerdict, false)); got >= wide {
+			t.Errorf("a cell %s: %d cells of %d", name, got, wide-1)
+		}
+		if cut := time.Since(start); cut > 50*measured+time.Second {
+			t.Errorf("a cell %s took %v to cut, against %v to measure", name, cut, measured)
+		}
+	}
+}
+
 // Prose is cut where a word ends, and says so. A cut inside a word leaves a
 // fragment that reads as something else, the "3" of "36.0 GiB", and a figure cut
 // from its unit, "1…" of "1 hour ago", is a count of nothing: the cut goes back
@@ -113,30 +139,48 @@ func TestProseIsCutAtAWordAndNeverLeavesAFigureWithoutItsUnit(t *testing.T) {
 	}
 }
 
-// A verdict is its first word and the reason that follows is what gives way.
-// The cell is cut at its end, a character at a time since a reason is not worth
-// a word of room, but never into the first word: "refus…" is a verdict nobody
-// can read, and the colour the cell is drawn in is the colour of the word that
-// is left.
-func TestAVerdictIsCutAtItsEndAndNeverIntoItsFirstWord(t *testing.T) {
-	const cell = "refused · bad argument"
+// A verdict is what a graded cell opens with, and what follows it is what gives
+// way: a phrase at a time, since half of one reads as another ("WARN toda",
+// "refused · no"), and never into the first word, since "refus…" is a verdict
+// nobody can read and the colour the cell is drawn in is the colour of the word
+// that is left. A reason of a sentence is not a phrase to keep whole or drop: it
+// is cut where a word of it ends.
+func TestAGradedCellKeepsAPhraseWholeOrDropsIt(t *testing.T) {
+	const (
+		refused = "refused · bad argument"
+		due     = "WARN today · Dec 22"
+		dead    = "ERROR: connecting to localhost:18445: dial tcp: refused"
+		pages   = "warn — pressure, 28.1 of 36.0 GiB"
+	)
 	for _, tc := range []struct {
+		cell string
 		n    int
 		want string
 	}{
-		{12, "refused · b…"},
-		{9, "refused…"},
-		{8, "refused…"},
-		{7, "refused"},
-		{6, "refus…"},
-		{30, cell},
+		{refused, 30, refused},
+		{refused, 21, "refused…"},
+		{refused, 12, "refused…"},
+		{refused, 8, "refused…"},
+		{refused, 7, "refused"},
+		{refused, 6, "refus…"},
+		{due, 18, "WARN today…"},
+		{due, 11, "WARN today…"},
+		{due, 10, "WARN…"},
+		{due, 4, "WARN"},
+		{pages, 32, "warn — pressure…"},
+		{pages, 15, "warn…"},
+		{"could not be read — a namespaced token", 20, "could not be read…"},
+		{dead, 40, "ERROR: connecting to localhost:18445…"},
+		{dead, 30, "ERROR: connecting to…"},
+		{dead, 18, "ERROR: connecting…"},
+		{dead, 17, "ERROR:…"},
+		{"waiting for the previous deployment to finish", 24, "waiting for the…"},
+		// A figure is not left without its unit.
+		{"ok — kept for the last 30 days of the retention window", 26, "ok — kept for the last…"},
 	} {
-		if got := Shorten(cell, tc.n, ShapeVerdict, false); got != tc.want {
-			t.Errorf("Shorten(%q, %d, verdict) = %q, want %q", cell, tc.n, got, tc.want)
+		if got := Shorten(tc.cell, tc.n, ShapeVerdict, false); got != tc.want {
+			t.Errorf("Shorten(%q, %d, verdict) = %q, want %q", tc.cell, tc.n, got, tc.want)
 		}
-	}
-	if got := Shorten("ERROR: connecting to localhost:18445: dial tcp: refused", 12, ShapeVerdict, false); got != "ERROR: conn…" {
-		t.Errorf("a first word that carries a colon was cut into: %q", got)
 	}
 }
 
@@ -168,7 +212,7 @@ func TestTheAsciiEllipsisIsChargedToTheRoom(t *testing.T) {
 		{deep, 20, ShapePath, ".../session...est.go"},
 		{"https://ci.example.invalid/platform/orbit-api/-/pipelines/48213?ref=main", 34, ShapeURL, "ci.example.invalid/.../48213?..."},
 		{"fix(api): retry the upstream token refresh on 503", 30, ShapeEnd, "fix(api): retry the..."},
-		{"refused · bad argument", 12, ShapeVerdict, "refused..."},
+		{"refused · bad argument", 21, ShapeVerdict, "refused..."},
 	} {
 		got := Shorten(tc.s, tc.n, tc.shape, true)
 		if got != tc.want || lipgloss.Width(got) > tc.n {

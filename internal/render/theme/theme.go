@@ -885,8 +885,11 @@ const (
 
 var verdictPhrases = [...]string{answeredAndRefused, answeredAndDidNotAccept}
 
-// verdictEnds are what a status line writes after its verdict word.
+// verdictEnds are what a status line writes after its verdict word, and
+// verdictEndsOpen the characters one of them begins with.
 var verdictEnds = [...]string{" — ", " · ", ", ", ": ", " (", "\n"}
+
+const verdictEndsOpen = " ,:\n"
 
 // SplitVerdict cuts a graded value into the verdict it leads with and the rest
 // of what it says, at the first of verdictEnds, so that a renderer colours the
@@ -895,6 +898,9 @@ var verdictEnds = [...]string{" — ", " · ", ", ", ": ", " (", "\n"}
 //
 // The search begins after the blank a value opens with, which ClassifyStatus
 // trims to find the word, and after the whole of a phrase of verdictPhrases.
+//
+// It reads s as far as that and no further: a cell is cut phrase by phrase with it,
+// and one of a thousand phrases was read to its end for each of them.
 //
 // The one place the cut is decided, for every renderer.
 func SplitVerdict(s string) (verdict, rest string) {
@@ -905,13 +911,18 @@ func SplitVerdict(s string) (verdict, rest string) {
 			break
 		}
 	}
-	end := len(s)
-	for _, sep := range verdictEnds {
-		if i := strings.Index(s[from:], sep); i >= 0 && from+i < end {
-			end = from + i
+	for end := from; ; end++ {
+		next := strings.IndexAny(s[end:], verdictEndsOpen)
+		if next < 0 {
+			return s, ""
+		}
+		end += next
+		for _, sep := range verdictEnds {
+			if strings.HasPrefix(s[end:], sep) {
+				return s[:end], s[end:]
+			}
 		}
 	}
-	return s[:end], s[end:]
 }
 
 // initStageOf is v without the `Init:` kubectl puts in front of the word for a

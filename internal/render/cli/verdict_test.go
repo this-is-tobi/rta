@@ -27,11 +27,11 @@ func drawnWith(t *testing.T, v view.View, o Options) string {
 	return buf.String()
 }
 
-// A status column is cut at its end and never into its first word, so a
-// phrase is cut inside itself, and what is left of it is still the verdict.
+// A phrase too long to be kept whole or dropped whole is cut between its own
+// words, and what is left of it is still the verdict.
 func TestAVerdictPhraseKeepsItsColourWhereItIsCut(t *testing.T) {
 	out := drawnWith(t, stateTable("answered, and refused — 403 forbidden", false), Options{Width: 26})
-	cut := "answered, and refu…"
+	cut := "answered, and…"
 	if !strings.Contains(ansi.Strip(out), cut) {
 		t.Fatalf("the cell is not cut inside the phrase, so this proves nothing:\n%s", out)
 	}
