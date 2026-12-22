@@ -138,6 +138,12 @@ func Sessions(events []Event) []Session {
 		if e.Mode != "" && !slices.Contains(s.Modes, e.Mode) {
 			s.Modes = append(s.Modes, e.Mode)
 		}
+		// Resumed: a CLI carries on under the id the session had. A result or a
+		// turn's end after it is the end's own, whose hook was the faster one.
+		switch e.Event {
+		case EventSessionStart, EventPrompt, EventCall:
+			s.Ended = false
+		}
 		entry := Entry{At: e.At, Event: e.Event, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject,
 			Title: e.Title, Outcome: e.Outcome, Agent: e.Agent, Reason: e.Reason, Millis: e.Millis, Touched: e.Touched}
 		switch e.Event {

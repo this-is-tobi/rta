@@ -348,3 +348,25 @@ func TestAnEntryKeepsWhatItsCallTouched(t *testing.T) {
 		t.Errorf("the timeline is %+v, want the asked send ended by its own result, and the other script beside it", s.Timeline)
 	}
 }
+
+// A CLI resumes a session under the id it had: once a prompt, a call or a start
+// comes after its end, it is running, and what comes late of the turn that ended
+// it is not that.
+func TestASessionResumedAfterItsEndIsRunning(t *testing.T) {
+	ended := []Event{
+		ev(at(19, 10, 0), "claude", "a", EventSessionStart, nil),
+		ev(at(19, 10, 1), "claude", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Call = "t1" }),
+		ev(at(19, 10, 2), "claude", "a", EventSessionEnd, nil),
+		ev(at(19, 10, 3), "claude", "a", EventResult, func(e *Event) { e.Call = "t1"; e.Outcome = OutcomeOK }),
+		ev(at(19, 10, 3), "claude", "a", EventTurnEnd, nil),
+	}
+	if s := Sessions(ended)[0]; !s.Ended || s.Live(at(19, 10, 4)) {
+		t.Errorf("ended %v: want it ended, the result of its last call come late or not", s.Ended)
+	}
+	for _, event := range []string{EventSessionStart, EventPrompt, EventCall} {
+		s := Sessions(append(ended[:len(ended):len(ended)], ev(at(19, 11, 0), "claude", "a", event, nil)))[0]
+		if s.Ended || !s.Live(at(19, 11, 1)) {
+			t.Errorf("a %s after its end: ended %v, want it running", event, s.Ended)
+		}
+	}
+}
