@@ -122,8 +122,11 @@ func Number(text string, n float64) Cell { return Cell{Text: text, Value: float(
 
 // Duration is a length of time shown as text says, valued in seconds, for a
 // KindDuration column.
+//
+// Divided once and not by d.Seconds, which adds the whole seconds to the rest
+// and rounds twice: 3.964173s came out as 3.9641729999999997.
 func Duration(text string, d time.Duration) Cell {
-	return Cell{Text: text, Value: float(d.Seconds())}
+	return Cell{Text: text, Value: float(float64(d) / float64(time.Second))}
 }
 
 // Time is a moment shown as text says, valued as RFC 3339 in UTC, for a
