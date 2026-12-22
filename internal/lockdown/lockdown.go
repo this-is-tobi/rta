@@ -45,6 +45,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -152,6 +153,37 @@ func (l Lock) Label() string {
 		return l.Name + " (" + string(l.Kind) + ")"
 	}
 	return l.Name
+}
+
+// LiftCall is the call that lifts l, as sf, the surface asking, makes it, with more given
+// to it: the server, for a lock of another machine. The kind is given only when it is not
+// the default: a hint has to be the call somebody can make, and handing `--kind agent` back
+// would teach an input nobody needs.
+func (l Lock) LiftCall(sf plugin.Surface, more ...plugin.Arg) string {
+	whom := []plugin.Arg{{Name: "name", Value: l.Name, Positional: true}, {Name: "kind", Value: string(l.Kind)}}
+	switch {
+	case l.Kind == KindAgent && l.Name == Everyone:
+		whom = []plugin.Arg{{Name: "all", Value: true}}
+	case l.Kind == KindAgent:
+		whom = whom[:1]
+	}
+	return sf.Call("lock.rm", slices.Concat(whom, more)...)
+}
+
+// LiftOn is how an operator of server, a name of remotes.yaml that answers at url, lifts l
+// there: over the channel, or at that machine where the channel refuses to.
+func (l Lock) LiftOn(sf plugin.Surface, server, url string) string {
+	if l.MachineWide() && l.Via != url {
+		return "`" + l.LiftCall(plugin.SurfaceCLI) + "` at that machine's terminal"
+	}
+	return "`" + l.LiftCall(sf, plugin.Arg{Name: "server", Value: server}) + "`"
+}
+
+// MachineWide reports whether l freezes something every server of its account shares: every
+// agent, or a credential. The operators of any of them may place one, and the channel lifts
+// it only through the server that placed it (Via).
+func (l Lock) MachineWide() bool {
+	return (l.Kind == KindAgent && l.Name == Everyone) || l.Kind == KindCredential
 }
 
 // now is overridable in tests, which move it past a lock's window rather than

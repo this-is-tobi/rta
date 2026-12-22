@@ -13,6 +13,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/operator"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -225,8 +226,9 @@ func (h *operatorHandler) answer(env operator.Envelope, id operator.Identity,
 					msg += ": " + l.Note
 				}
 				verr = view.Errorf("core.lock.operator", "%s", msg).
-					WithHint("another full operator lifts it with `rta lock rm operator " + label +
-						" --server <this server>`, or a person at the machine runs it directly")
+					WithHint("another full operator lifts it with `" + l.LiftCall(plugin.SurfaceCLI,
+						plugin.Arg{Name: "server", Value: plugin.Placeholder("name")}) +
+						"`, or a person at the machine runs it without the server")
 			}
 			refusedBy(rec, verr)
 			return http.StatusForbidden, errorBody{Error: verr}
@@ -652,7 +654,7 @@ func (h *operatorHandler) dispatch(env operator.Envelope, label string, role ope
 		if verr != nil {
 			return nil, verr
 		}
-		if !h.lockOwned(l) && !machineWide(l) {
+		if !h.lockOwned(l) && !l.MachineWide() {
 			return nil, lockScope(l, "lock")
 		}
 		l.Via = h.cfg.URL
@@ -801,12 +803,6 @@ func (h *operatorHandler) lockOwned(l lockdown.Lock) bool {
 	return false
 }
 
-// machineWide reports whether l freezes something every server of this
-// account shares: every agent, or a credential.
-func machineWide(l lockdown.Lock) bool {
-	return (l.Kind == lockdown.KindAgent && l.Name == lockdown.Everyone) || l.Kind == lockdown.KindCredential
-}
-
 // placedHere reports whether l was placed through this server's channel.
 func (h *operatorHandler) placedHere(l lockdown.Lock) bool {
 	return l.Via != "" && l.Via == h.cfg.URL
@@ -815,7 +811,7 @@ func (h *operatorHandler) placedHere(l lockdown.Lock) bool {
 // lockApplies reports whether l is one this server's operators are shown: what
 // it owns, what it placed, and the machine-wide locks, which hold here too.
 func (h *operatorHandler) lockApplies(l lockdown.Lock) bool {
-	return h.lockOwned(l) || machineWide(l) || h.placedHere(l)
+	return h.lockOwned(l) || l.MachineWide() || h.placedHere(l)
 }
 
 // lockScope refuses a lock this server does not own, to place (verb "lock")

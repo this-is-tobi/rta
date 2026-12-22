@@ -143,21 +143,6 @@ func Plugin() plugin.Plugin {
 	}
 }
 
-// liftCall is the call that lifts l, as sf, the surface asking, makes it. The
-// kind is given only when it is not the default: a hint has to be the call
-// somebody can make, and handing `--kind agent` back would teach an input
-// nobody needs.
-func liftCall(sf plugin.Surface, l lockdown.Lock) string {
-	if l.Kind == lockdown.KindAgent && l.Name == lockdown.Everyone {
-		return sf.Call("lock.rm", plugin.Arg{Name: "all", Value: true})
-	}
-	args := []plugin.Arg{{Name: "name", Value: l.Name, Positional: true}}
-	if l.Kind != lockdown.KindAgent {
-		args = append(args, plugin.Arg{Name: "kind", Value: string(l.Kind)})
-	}
-	return sf.Call("lock.rm", args...)
-}
-
 // kindNames is the closed set a kind may be, so the surfaces offer it and a
 // typo is refused with the list rather than accepted as a principal nothing
 // will ever match.
@@ -229,7 +214,7 @@ func runAdd(ctx context.Context, req plugin.Request) (view.View, error) {
 	if req.DryRun {
 		body := fmt.Sprintf("would lock %s — every call it makes to this "+
 			"machine's network surfaces is then refused until `%s`%s", said(l.Kind, l.Name),
-			liftCall(req.Surface(), l), windowText(l))
+			l.LiftCall(req.Surface()), windowText(l))
 		if unknown != "" {
 			body += "\nnote: " + unknown
 		}
@@ -281,7 +266,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr != nil {
 		return nil, verr
 	}
-	return lockTable(req.Surface(), locks), nil
+	return lockTable(locks, func(l lockdown.Lock) string { return "`" + l.LiftCall(req.Surface()) + "`" }), nil
 }
 
 // suggestLockedNames completes from the principals actually frozen right
@@ -331,9 +316,13 @@ func runRm(ctx context.Context, req plugin.Request) (view.View, error) {
 	return rmView(req.Surface(), kind, name, removed, ""), nil
 }
 
-// lockedView confirms one placed lock; where names the server for the
-// remote flow, empty locally.
-func lockedView(sf plugin.Surface, l lockdown.Lock, where, unknown string) view.View {
+// lockedView confirms one placed lock; server names the one it was placed on
+// in the remote flow, empty locally.
+func lockedView(sf plugin.Surface, l lockdown.Lock, server, unknown string) view.View {
+	where, lift := "", l.LiftCall(sf)
+	if server != "" {
+		where, lift = " on "+server, l.LiftCall(sf, plugin.Arg{Name: "server", Value: server})
+	}
 	// Not led by "refused", which the theme grades amber: this line is the
 	// receipt of what was just done, and a lock placed is not a warning.
 	effect := "its next call is refused — running servers need no restart"
@@ -353,7 +342,7 @@ func lockedView(sf plugin.Surface, l lockdown.Lock, where, unknown string) view.
 	if !l.Expires.IsZero() {
 		pairs = append(pairs, view.Pair{Key: "lifts itself", Value: format.When(l.Expires)})
 	} else {
-		pairs = append(pairs, view.Pair{Key: "until", Value: "somebody runs `" + liftCall(sf, l) + "`"})
+		pairs = append(pairs, view.Pair{Key: "until", Value: "somebody runs `" + lift + "`"})
 	}
 	return view.KeyValue{Pairs: pairs}
 }
@@ -402,7 +391,8 @@ func agentsStillLocked(where string) string {
 	return strings.Join(names, ", ")
 }
 
-func lockTable(sf plugin.Surface, locks []lockdown.Lock) view.View {
+// lockTable is locks as a table, with lift the words for the command that lifts one.
+func lockTable(locks []lockdown.Lock, lift func(lockdown.Lock) string) view.View {
 	rows := make([][]string, 0, len(locks))
 	var warnings []view.Error
 	for _, l := range locks {
@@ -412,7 +402,7 @@ func lockTable(sf plugin.Surface, locks []lockdown.Lock) view.View {
 			// a person reading a column of names would not have to know it.
 			warnings = append(warnings, view.Error{Code: "lock.everyone", Advisory: true,
 				Message: "the row on * freezes every agent, the ones that have not connected yet included",
-				Hint:    "`" + liftCall(sf, l) + "` lifts it, and locks on single agents stay"})
+				Hint:    lift(l) + " lifts it, and locks on single agents stay"})
 		}
 		until := "until removed"
 		if !l.Expires.IsZero() {
@@ -508,7 +498,7 @@ func remoteAdd(ctx context.Context, req plugin.Request, server, kind, name strin
 	// "until somebody runs rta lock rm". The principal is the operator's
 	// word now; the window is still the server's.
 	placed.Kind, placed.Name, placed.Note = lockdown.Kind(kind), name, strings.TrimSpace(spec.Note)
-	return lockedView(req.Surface(), placed, " on "+server, ""), nil
+	return lockedView(req.Surface(), placed, server, ""), nil
 }
 
 func remoteList(ctx context.Context, req plugin.Request, server string) (view.View, error) {
@@ -524,7 +514,7 @@ func remoteList(ctx context.Context, req plugin.Request, server string) (view.Vi
 	if verr := client.Call(ctx, operatorid.VerbLockList, nil, &list); verr != nil {
 		return nil, verr
 	}
-	return lockTable(req.Surface(), list.Locks), nil
+	return lockTable(list.Locks, func(l lockdown.Lock) string { return l.LiftOn(req.Surface(), server, client.URL) }), nil
 }
 
 func remoteRm(ctx context.Context, req plugin.Request, server, kindRaw, name string) (view.View, error) {
