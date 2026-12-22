@@ -685,3 +685,18 @@ func TestMarkdownIgnoresTerminalShaping(t *testing.T) {
 		t.Errorf("markdown carried ANSI escapes:\n%q", narrow.String())
 	}
 }
+
+// A section can hold what went wrong with it, and a report left it out: the
+// heading was written with nothing under it, which reads as a section that had
+// nothing to say. The one format nobody can ask again says it like the others.
+func TestASectionThatIsAnErrorIsWrittenInTheReport(t *testing.T) {
+	out := md(t, view.Sections{Items: []view.Section{
+		{Title: "head", View: view.Text{Body: "before it"}},
+		{Title: "map", View: view.Errorf("demo.map.gone", "the map\nis gone").WithHint("draw it again")},
+		{Title: "tail", View: view.Text{Body: "after it"}},
+	}})
+	want := "## head\n\nbefore it\n\n## map\n\n**Error** `demo.map.gone` — the map<br>is gone\n\n> draw it again\n\n## tail\n\nafter it\n"
+	if out != want {
+		t.Errorf("md =\n%s\nwant\n%s", out, want)
+	}
+}

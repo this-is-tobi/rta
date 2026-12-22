@@ -60,6 +60,8 @@ func markdownView(b *strings.Builder, v view.View, level int) {
 	case view.Sections:
 		markdownSections(b, t, level)
 		return // after the sections, which carry their own
+	case *view.Error:
+		b.WriteString("\n" + markdownFailure(t))
 	}
 	markdownWarnings(b, view.WarningsOf(v))
 }
@@ -506,6 +508,13 @@ func codeSpan(s string) string {
 // markdownError writes an error as markdown, so that a redirected report
 // carries its failure instead of an empty file.
 func markdownError(w io.Writer, e *view.Error) error {
+	_, err := io.WriteString(w, markdownFailure(e))
+	return err
+}
+
+// markdownFailure is an error as markdown, whether it is the whole report or
+// stands in a section's place.
+func markdownFailure(e *view.Error) string {
 	var b strings.Builder
 	// inlineMarkdown, same as markdownWarnings just above: AsError puts a
 	// foreign error's own text into Message, so a hostile server's response
@@ -516,6 +525,5 @@ func markdownError(w io.Writer, e *view.Error) error {
 	if e.Hint != "" {
 		b.WriteString("\n> " + inlineMarkdown(e.Hint) + "\n")
 	}
-	_, err := io.WriteString(w, b.String())
-	return err
+	return b.String()
 }
