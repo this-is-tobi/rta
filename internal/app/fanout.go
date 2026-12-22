@@ -149,8 +149,7 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 		Message: fmt.Sprintf("%d of %d targets failed", failed, len(targets)),
 		Hint:    "the page says which and why; name one to run it alone, for example `--profile " + targets[0] + "`",
 	}
-	_ = cli.RenderError(cmd.ErrOrStderr(), partial, renderOpts)
-	return Rendered(partial)
+	return refuse(cmd, partial, renderOpts)
 }
 
 // runOnTarget is the single-target path of runCapability for a read: the

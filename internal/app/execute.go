@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/spf13/cobra"
@@ -21,16 +22,45 @@ import (
 //
 // version and commit are the build's. The commit is shown short, as `git log
 // --oneline` shows it, when it is known.
-func Execute(ctx context.Context, root *cobra.Command, version, commit string) error {
+//
+// reported is what the start-up report has already said of the configuration
+// (ReportConfigError), nil when it had nothing to say.
+func Execute(ctx context.Context, root *cobra.Command, version, commit string, reported error) error {
 	root.Version = versionLine(version, commit)
+	if reported != nil {
+		ctx = context.WithValue(ctx, reportedKey{}, view.AsError(reported, "config.invalid"))
+	}
 	err := root.ExecuteContext(ctx)
 	if err == nil {
 		return nil
+	}
+	var failed *view.Error
+	if errors.As(err, &failed) && saidAtStart(ctx, failed, topLevelRenderOptions(root).Format) {
+		return err
 	}
 	if w := root.ErrOrStderr(); !RenderTopLevelError(w, root, err) {
 		renderUncoded(w, root, err)
 	}
 	return err
+}
+
+// reportedKey is where the context of a command holds what the start-up report
+// said.
+type reportedKey struct{}
+
+// saidAtStart reports whether a refusal stands on the terminal already, in the
+// start-up report. The report has to be made, since most commands need nothing of
+// the configuration and run without it; one that does need it then fails with the
+// same words, right under them.
+//
+// Only where the refusal would be drawn as the report was: in a format a script
+// reads it is the command's answer, and the report is not one.
+func saidAtStart(ctx context.Context, failed *view.Error, format cli.Format) bool {
+	if ctx == nil || format != cli.Pretty {
+		return false
+	}
+	said, _ := ctx.Value(reportedKey{}).(*view.Error)
+	return said != nil && failed.Code == said.Code && failed.Message == said.Message && failed.Hint == said.Hint
 }
 
 func versionLine(version, commit string) string {

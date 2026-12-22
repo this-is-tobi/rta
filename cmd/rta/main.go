@@ -220,7 +220,7 @@ func main() {
 	root := app.NewRoot(reg, buildVersion(), app.WithReading(reading, cfgErr))
 	interrupts.Attach(root, host.CloseAll)
 
-	err = app.Execute(ctx, root, buildVersion(), buildCommit())
+	err = app.Execute(ctx, root, buildVersion(), buildCommit(), cfgErr)
 
 	// The command returned on its own: no grace applies any more. It waits
 	// instead when an exit without the command is already under way, which

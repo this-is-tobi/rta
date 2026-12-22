@@ -41,11 +41,18 @@ func viewRender(opts *globalOpts, prettyOnBadFormat bool) renderFn {
 		}
 		renderOpts := renderOptions(cmd, format, opts.noColor)
 		if verr != nil {
-			_ = cli.RenderError(cmd.ErrOrStderr(), verr, renderOpts)
-			return Rendered(verr)
+			return refuse(cmd, verr, renderOpts)
 		}
 		return cli.Render(cmd.OutOrStdout(), v, renderOpts)
 	}
+}
+
+// refuse draws what a command is refused with, and marks it as drawn.
+func refuse(cmd *cobra.Command, verr *view.Error, opts cli.Options) error {
+	if !saidAtStart(cmd.Context(), verr, opts.Format) {
+		_ = cli.RenderError(cmd.ErrOrStderr(), verr, opts)
+	}
+	return Rendered(verr)
 }
 
 // renderOptions is what a command draws its result with. Every render path

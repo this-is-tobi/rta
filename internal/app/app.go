@@ -2249,8 +2249,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	// passphrase on argv is already in shell history, and no answer to the
 	// command is worth teaching that it was fine to type it there.
 	if verr := refuseArgvSecrets(cmd, c); verr != nil {
-		_ = cli.RenderError(cmd.ErrOrStderr(), verr, renderOpts)
-		return Rendered(verr)
+		return refuse(cmd, verr, renderOpts)
 	}
 	// A plugin whose section rta could not apply does not run on its own
 	// defaults instead (ConfigWithheld). Before the destructive gate, so nobody
@@ -2258,8 +2257,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	// bound or forward opened, a dry run included: what it would preview is a
 	// call to a destination nobody configured.
 	if verr := ConfigWithheld(c); verr != nil {
-		_ = cli.RenderError(cmd.ErrOrStderr(), verr, renderOpts)
-		return Rendered(verr)
+		return refuse(cmd, verr, renderOpts)
 	}
 
 	// Safety gate: a destructive capability runs only when somebody has said
@@ -2280,8 +2278,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 		// view.Errors on the assumption the runner has already shown them, so
 		// returning this one unrendered made `rta note rm 1` exit 3 in
 		// silence — the right code, and not one word about how to proceed.
-		_ = cli.RenderError(cmd.ErrOrStderr(), verr, renderOpts)
-		return Rendered(verr)
+		return refuse(cmd, verr, renderOpts)
 	}
 
 	values, err := collectValues(cmd, c, args)
@@ -2303,13 +2300,11 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	// and closeTunnel is never nil.
 	defer closeTunnel()
 	if verr != nil {
-		_ = cli.RenderError(cmd.ErrOrStderr(), verr, renderOpts)
-		return Rendered(verr)
+		return refuse(cmd, verr, renderOpts)
 	}
 	inputs, req, verr := preparedRun(c, values, bound, opts)
 	if verr != nil {
-		_ = cli.RenderError(cmd.ErrOrStderr(), verr, renderOpts)
-		return Rendered(verr)
+		return refuse(cmd, verr, renderOpts)
 	}
 	if asking {
 		if err := confirmCapability(ctx, cmd, c, inputs, opts, renderOpts); err != nil {
@@ -2356,8 +2351,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 				return err
 			}
 		}
-		_ = cli.RenderError(cmd.ErrOrStderr(), ve, renderOpts)
-		return Rendered(ve)
+		return refuse(cmd, ve, renderOpts)
 	}
 	if v == nil {
 		return nil
