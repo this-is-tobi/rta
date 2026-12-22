@@ -6,6 +6,10 @@
 // the path does not exist, or it holds everything the first writer put there,
 // and a second writer is told it lost rather than overwriting.
 //
+// A file that only grows has neither: its lines are written in place, and what
+// a line there is owed is that one cut short costs itself and not the next
+// (AppendLine).
+//
 // Five places in rta persist state a user would be upset to lose — the
 // note store, the encrypted kv store, the grant file, /etc/hosts and
 // friends, and the config file — and four of them had grown their own copy of
@@ -131,8 +135,10 @@ func ReadFile(path string) ([]byte, error) {
 // regular file, and never waits for a reader of one that is not: the same
 // open(2) that waits for a writer on the read side waits for a reader here,
 // and a record that is a pipe is a record read by whoever opened the other end.
+//
+// Opened to read as well, which is how AppendLine sees where the file ends.
 func OpenAppend(path string, perm fs.FileMode) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY|syscall.O_NONBLOCK, perm)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_RDWR|syscall.O_NONBLOCK, perm)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +151,62 @@ func OpenAppend(path string, perm fs.FileMode) (*os.File, error) {
 		return nil, errors.Join(err, cerr)
 	}
 	return f, nil
+}
+
+// AppendLine adds line, given without its newline, to the end of the file at
+// path, creating it at perm.
+//
+// **A line that was cut short has no newline, and the next one was written on
+// the end of it.** A full disk stops a write in the middle, and so does a
+// writer killed inside it, and the two halves then read as one line that is
+// neither: one failed write lost two lines, and the second belonged to a call
+// that had been told its line was written. So a file that does not end in a
+// newline is given one first. The cut line stays, a line on its own that a
+// reader passes over or counts.
+//
+// In the one write that carries the line, and not in a write before it: two
+// writers with no lock between them, which is how internal/activity appends,
+// have only the single write to rely on, which the kernel does not interleave
+// with another. They can both find the same cut line, or one can look while the
+// other's bytes are landing, and each then starts with a newline of its own.
+// That leaves a blank line, so a file written through here is one whose readers
+// skip those.
+//
+// What it cannot do without a lock is see a line cut after it looked: a disk
+// that fills in one writer's line, between another's look and its write, still
+// takes both.
+func AppendLine(path string, line []byte, perm fs.FileMode) error {
+	f, err := OpenAppend(path, perm)
+	if err != nil {
+		return err
+	}
+	out := make([]byte, 0, len(line)+2)
+	if !endsWhole(f) {
+		out = append(out, '\n')
+	}
+	out = append(append(out, line...), '\n')
+	_, werr := f.Write(out)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	return werr
+}
+
+// endsWhole reports whether a line written at the end of f would be on a line
+// of its own: the file is empty, or ends in a newline. An end that cannot be
+// read is taken for a cut one, since a blank line costs a reader nothing and a
+// line joined to another costs both.
+func endsWhole(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	if info.Size() == 0 {
+		return true
+	}
+	var last [1]byte
+	_, err = f.ReadAt(last[:], info.Size()-1)
+	return err == nil && last[0] == '\n'
 }
 
 // rename is os.Rename, overridable so a test can hold a write between its

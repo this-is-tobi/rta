@@ -100,6 +100,11 @@ func TestParallelAppendsNeverTearALine(t *testing.T) {
 	sc.Buffer(make([]byte, 0, 2*MaxLine), 2*MaxLine)
 	n := 0
 	for sc.Scan() {
+		// A hook that looks while another's bytes are landing sees a file that
+		// does not end in a newline, and starts with one: a blank line.
+		if len(sc.Bytes()) == 0 {
+			continue
+		}
 		var e Event
 		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
 			t.Fatalf("line %d is torn: %v", n+1, err)
