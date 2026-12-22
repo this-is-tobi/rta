@@ -69,6 +69,19 @@ func TestAStepOfTheCursorDrawsTwoRowsAtMost(t *testing.T) {
 	}
 }
 
+// Nor does a pane that is given other lines, by the window or by the bar under it,
+// draw a list again, which is as long in any pane. A chart is drawn to fill it, and is.
+func TestAPaneOfAnotherHeightDrawsNoRowAgain(t *testing.T) {
+	m := longList(t, 100, 30, 80)
+	for _, height := range []int{29, 20, 44} {
+		before := m.result.drawn.rows
+		m = sent(t, m, tea.WindowSizeMsg{Width: 100, Height: height})
+		if drew := m.result.drawn.rows - before; drew > 1 {
+			t.Errorf("a window of %d lines drew %d rows, and the one under the cursor is all there is to draw", height, drew)
+		}
+	}
+}
+
 // usageList is a list of n pods whose figures are drawn beside a bar.
 func usageList(n int) view.Table {
 	t := view.Table{Columns: []view.Column{{Name: "Pod"}, {Name: "CPU", Kind: view.KindUsage}}}

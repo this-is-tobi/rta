@@ -420,7 +420,10 @@ func (m Model) paneView() string {
 // resultOptions is how the pane draws the current result.
 func (m Model) resultOptions() cli.Options {
 	// Fill and Height: the pane, less the meta line over the answer and the
-	// line under it, which is what a line chart is drawn to fill.
+	// line under it, which is what a line chart is drawn to fill. Height only to
+	// one that is the whole answer, which is all that is drawn to it: the bar
+	// takes a line of the pane and gives it back as the keys in it change, and a
+	// long list is not drawn again for that (drawnUnder).
 	// Cursor: a list the cursor walks keeps the cells its mark is drawn in
 	// before every row, so a row does not move when the cursor comes to it.
 	// KeepGrid: and its rows stay a line each however narrow the pane, since
@@ -428,8 +431,11 @@ func (m Model) resultOptions() cli.Options {
 	// do, which is read here before it is confirmed, with no row to open.
 	_, listW, _ := m.inspectLayout()
 	opts := cli.Options{
-		Format: cli.Pretty, Width: max(listW-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0),
+		Format: cli.Pretty, Width: max(listW-4, 20), Fill: true,
 		Screen: true, Cursor: m.listed(), KeepGrid: m.listed(), Wrap: m.wrap, Folds: m.result.folds,
+	}
+	if _, chart := m.result.raw.(view.Chart); chart {
+		opts.Height = max(m.viewport.Height()-2, 0)
 	}
 	if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
