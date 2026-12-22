@@ -135,7 +135,7 @@ func TestBreakingAStaleLockLeavesAFresherOneAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	breakStale(dir, path, judged)
+	breakStale(path, judged)
 
 	got, err := os.ReadFile(path)
 	if err != nil {
@@ -164,7 +164,7 @@ func TestBreakingAStaleLockDoesReclaimIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	breakStale(dir, path, judged)
+	breakStale(path, judged)
 
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("the abandoned lock is still there (err = %v)", err)
@@ -181,10 +181,10 @@ func TestBreakingAStaleLockDoesReclaimIt(t *testing.T) {
 	}
 }
 
-// E1's reproduction — a lock confirmed dead that still cannot be removed —
-// needs chflags uchg on the file itself (a directory permission blocks
-// creating the temporary link CreateTemp needs too, which is a different,
-// earlier failure) and lives in filelock_darwin_test.go for that reason.
+// The reproduction of a lock confirmed dead that still cannot be removed needs
+// chflags uchg on the file itself (a directory permission stops the caller's own
+// publish too, which is a different, earlier failure) and lives in
+// filelock_darwin_test.go for that reason.
 
 // A renewal that lands between the stat that judged a lock stale and the
 // break that acts on it must save it, the same as an outright replacement
@@ -220,7 +220,7 @@ func TestBreakingAStaleLockDoesNotStealARenewalThatLandedAfterJudging(t *testing
 		t.Fatal(err)
 	}
 
-	breakStale(dir, path, judged)
+	breakStale(path, judged)
 
 	got, err := os.ReadFile(path)
 	if err != nil {

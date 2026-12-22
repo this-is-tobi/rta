@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
@@ -65,12 +66,12 @@ const maxToken = 1 << 10
 //
 // **The lock is held by identity, not by name.** Every operation on the
 // sentinel is by content — release removes it only if it still holds this
-// call's own token, and a waiter reclaiming a stale lock links a reference
-// to it and confirms by identity that what it linked is still the one it
-// judged before removing it and creating its own. Two waiters both finding
-// a crashed holder's lock both reclaiming it and both creating their own
-// would mean both held it; without the identity check, a holder whose lock
-// had been broken as stale would remove its successor's on the way out.
+// call's own token, and a waiter reclaiming a stale lock confirms by identity,
+// one waiter at a time, that it is still the one it judged before removing it
+// and creating its own (breakStale). Two waiters both finding a crashed
+// holder's lock both reclaiming it and both creating their own would mean both
+// held it; without the identity check, a holder whose lock had been broken as
+// stale would remove its successor's on the way out.
 //
 // **`stale` is a lease, not a deadline on the work.** A holder renews its
 // sentinel while it holds it, so the threshold measures silence rather than
@@ -125,7 +126,7 @@ func Acquire(path string, stale, retry, timeout time.Duration) (release func(), 
 			// between attempts, so looping on it — the bug this replaced —
 			// spun at 100% CPU forever, never reaching the deadline check
 			// below because the old code continued straight past it.
-			if err := breakStale(filepath.Dir(path), path, info); err != nil {
+			if err := breakStale(path, info); err != nil {
 				return nil, err
 			}
 			// Not continue: a lock breakStale did clear (or found already
@@ -292,84 +293,91 @@ func (h *heartbeat) stop() {
 	}
 }
 
+// flock and remove are the system calls breakStale turns on, overridable so a
+// test can have another waiter come in between them, which nothing makes happen
+// on demand.
+var flock, remove = syscall.Flock, os.Remove
+
 // breakStale reclaims a lock left behind by a process that crashed holding
 // it — a holder still working renews its lease (see renew), so a sentinel
 // that has gone quiet for a whole lease is evidence of death rather than of
 // slowness — and only that lock.
 //
-// Returns nil once path is no longer this stale lock — whether because this
-// call removed it, or because it discovers along the way that somebody
-// else already has (a concurrent waiter, or the holder's own clean
-// release, both surfacing as Link's ordinary ENOENT): both are Acquire's
-// ordinary retry case, not a problem. A non-nil error means the opposite of
-// "not broken yet": the file is confirmed still there and the OS itself is
-// refusing to let it go — `chflags uchg` needs only file ownership and no
-// root, and leaves link(2) and unlink(2) both returning EPERM forever, so
-// nothing about that failure changes on a second attempt, whichever of the
-// two calls below hits it first. Acquire refuses immediately on this one
-// rather than retrying it: retrying costs a Link, two Stats and a Remove
-// every time, for a condition no number of attempts resolves.
+// Returns nil once path is no longer this stale lock, or is another waiter's
+// to break: whether because this call removed it, or because it discovers along
+// the way that somebody else already has or is at it (a concurrent waiter, or
+// the holder's own clean release). All are Acquire's ordinary retry case, not
+// a problem. A non-nil error means the opposite of "not broken yet": the file
+// is confirmed still there and the OS itself is refusing to let it go —
+// `chflags uchg` needs only file ownership and no root, and leaves open(2) for
+// writing and unlink(2) both returning EPERM forever, so nothing about that
+// failure changes on a second attempt, whichever of the two calls below hits it
+// first. Acquire refuses immediately on this one rather than retrying it, for a
+// condition no number of attempts resolves.
 //
-// Link, not Rename, is what takes the reference to examine. Rename would
-// make path briefly not exist, and any waiter — including one in another
-// process — that checks path in that window finds nothing there and
-// legitimately Publishes a fresh lock of its own: two holders, reached
-// through breakStale's own steal rather than through the ordinary
-// contention path Acquire already handles correctly. Link instead adds a
-// second name for the same inode without disturbing the first, so path
-// keeps existing, and keeps being checkable and renewable by whoever
-// actually holds it, for as long as this function is still deciding.
+// **One waiter at a time.** unlink(2) takes a name, and removes whatever has it
+// by then rather than the file that was judged. A crash leaves one lock to every
+// caller there is, and with each of them checking it and then removing it by
+// name, the second removed the lock the first had just put in its place, and
+// both were inside. So the check and the removal are made holding an flock(2) on
+// the dead sentinel itself: the name is still on that file, and no other waiter
+// can take it off, or it has moved on, and what it is on now is left alone. The
+// kernel gives the flock back when the breaker dies as well, so nothing has to
+// be reclaimed in its turn and no file is left behind. It is never waited for:
+// where another waiter has it there is nothing left to break here.
 //
-// Two conditions gate the final removal, and both are needed. SameFile
-// catches the file having been replaced outright — the case where it
-// changed between the stat that judged it stale and the Link that took a
-// reference. A matching identity alone is not enough, though: Chtimes,
-// which is all a heartbeat ever does (see renew), never changes a file's
-// identity, only its timestamp, so a holder that is very much alive and
-// simply renewed in the narrow window between being judged stale and being
-// linked would pass the identity check and still lose its lock. The mtime
-// comparison is what catches that — judged is a snapshot from before this
-// call even started, and a linked copy whose mtime has moved past it since
-// is proof a renewal landed in between, whatever its identity says.
+// The lock itself is still no flock(2), for the reason Acquire gives. A
+// filesystem that has none only puts two breakers side by side again, where it
+// would have let two callers hold the lock, and that is better than a lock
+// nobody ever breaks. Opened for writing, though nothing is written, since NFS
+// gives an exclusive one to no other descriptor.
 //
-// path is removed by name only once both checks pass, which leaves one
-// residual window without flock(2): between that decision and the
-// os.Remove call itself, two bare syscalls with no I/O between them. A
-// renewal landing in that exact instant is not caught. It is narrow enough,
-// on top of already having missed a full lease, to be the same kind of
-// bargain renew's own doc comment already makes about a pathologically
-// paused holder — not eliminated, but too small to be worth flock(2)'s
-// platform-dependent behaviour to close.
-func breakStale(dir, path string, judged os.FileInfo) error {
-	tmp, err := os.CreateTemp(dir, ".lock-stale-*")
+// path is not moved aside to be looked at, either. Gone for as long as that
+// takes, it is a name at which any waiter — including one in another process —
+// legitimately Publishes a lock of its own, beside the holder's if the holder
+// turns out to be alive.
+//
+// Two conditions gate the removal, and both are needed. SameFile catches the
+// file having been replaced outright since the stat that judged it stale. A
+// matching identity alone is not enough, though: Chtimes, which is all a
+// heartbeat ever does (see renew), never changes a file's identity, only its
+// timestamp, so a holder that is very much alive and simply renewed in the
+// narrow window since it was judged would pass the identity check and still lose
+// its lock. The mtime comparison is what catches that — judged is a snapshot
+// from before this call even started, and an mtime that has moved past it since
+// is proof a renewal landed in between, whatever the identity says. Passing both
+// also says that the file opened here is the one judged, since a name never goes
+// back to a file it has left.
+//
+// What is left is a holder that was judged dead and is not. Between the check
+// and the os.Remove call after it, two bare syscalls with no I/O between them,
+// its renewal is not seen, nor is its release with another caller's lock behind
+// it. That is narrow enough, on top of already having missed a full lease, to
+// be the same kind of bargain renew's own doc comment already makes about a
+// pathologically paused holder — not eliminated, but too small to have every
+// renewal and release take the flock too.
+func breakStale(path string, judged os.FileInfo) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
-		return nil // transient — the ordinary retry loop gets another try
-	}
-	name := tmp.Name()
-	_ = tmp.Close()
-	_ = os.Remove(name) // frees the name for Link, which needs it not to exist
-	// Whatever happens below, the linked copy does not stay: it is not the
-	// lock itself, only this call's reference to examine it, and a leftover
-	// in the data directory outlives every process that could explain it.
-	defer os.Remove(name)
-
-	if err := os.Link(path, name); err != nil {
-		// Permission-denied is not "gone" — chflags uchg (or an ACL) blocks
-		// link(2) on the file itself the same way it blocks unlink(2)
-		// below, and the file is still sitting at path the whole time. Every
-		// other Link failure is ENOENT: the holder already released it, or
-		// another waiter is ahead of us, both the ordinary retry case.
+		// Permission-denied is not "gone" — chflags uchg (or an ACL) refuses
+		// this the same way it refuses unlink(2) below, and the file is still
+		// sitting at path the whole time. Every other failure is ENOENT, the
+		// holder having released it or another waiter being ahead of us, or
+		// passes: both the ordinary retry case.
 		if os.IsPermission(err) {
 			return fmt.Errorf("lock %s has been stale since %s and cannot be broken: %w",
 				path, format.When(judged.ModTime()), err)
 		}
 		return nil
 	}
-	after, serr := os.Stat(name)
-	if serr != nil || !os.SameFile(judged, after) || after.ModTime().After(judged.ModTime()) {
-		return nil //nolint:nilerr // replaced, or renewed since judged: leaving path exactly as it is is the answer, not a failure
+	defer func() { _ = f.Close() }()
+	if errors.Is(flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+		return nil
 	}
-	if err := os.Remove(path); err != nil {
+	if now, err := os.Stat(path); err != nil || !os.SameFile(judged, now) || now.ModTime().After(judged.ModTime()) {
+		return nil //nolint:nilerr // gone, replaced, or renewed since judged: leaving path exactly as it is is the answer, not a failure
+	}
+	if err := remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("lock %s has been stale since %s and cannot be removed: %w",
 			path, format.When(judged.ModTime()), err)
 	}
