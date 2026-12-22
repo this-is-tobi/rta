@@ -2,8 +2,11 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+
+	"charm.land/huh/v2"
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -108,5 +111,49 @@ func TestEscAfterAnEmptyFilterIsClosedStillCancels(t *testing.T) {
 	}
 	if m = press(t, m, "y"); m.mode == modeForm {
 		t.Error("discarding did not close the form")
+	}
+}
+
+// Down on a list whose filter found nothing took the cursor to the row before the
+// first, where it stayed once the filter was cleared, and the space that ticks a row
+// then read option -1 and ended the program. In a list of one answer up went there too.
+// Every list with a filter is held to it, by each key that moves.
+func TestMovingInAFilterThatFindsNothingKeepsTheCursorOnTheList(t *testing.T) {
+	resetTheme(t)
+	for _, move := range []string{"down", "ctrl+n", "ctrl+d", "up", "ctrl+p", "ctrl+u"} {
+		m := pressEnter(t, pickerForm(t))
+		for _, k := range []string{"/", "z", move, move, "esc", "space"} {
+			m = press(t, m, k)
+		}
+		if got := *m.form.slices["kinds"]; !slices.Equal(got, []string{"table"}) {
+			t.Errorf("%s: the space after it ticked %v, want the first row", move, got)
+		}
+
+		one := pickerForm(t)
+		for _, k := range []string{"/", "z", move, "backspace", "down", "up", "enter"} {
+			one = press(t, one, k)
+		}
+		if got := *one.form.bindings["ttl"]; got != "1h" {
+			t.Errorf("%s: enter took %q, want the row the cursor was on", move, got)
+		}
+		if _, on := one.form.widgets[1].(*huh.Select[string]).Hovered(); !on {
+			t.Errorf("%s: the list has no cursor", move)
+		}
+
+		columns := press(t, hostsOn(t, nil, 120, 30), "C")
+		for _, k := range []string{"/", "z", "z", move, "esc", "space"} {
+			columns = press(t, columns, k)
+		}
+		if columns.mode != modePick {
+			t.Errorf("%s: the column picker is gone (mode %v)", move, columns.mode)
+		}
+
+		palette := openTheme(t, profileModel(t, themedProfiles()))
+		for _, k := range []string{"/", "z", "z", move, "backspace", "backspace"} {
+			palette = press(t, palette, k)
+		}
+		if _, on := palette.themePick.form.GetFocusedField().(*huh.Select[string]).Hovered(); !on {
+			t.Errorf("%s: the choice of whose palette has no cursor", move)
+		}
 	}
 }

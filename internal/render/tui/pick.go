@@ -165,6 +165,9 @@ func (m Model) updatePick(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mode = modeDashboard
 		return m, nil
 	}
+	if offTheList(m.pick.form, msg) {
+		return m, nil
+	}
 	model, cmd := m.pick.form.Update(msg)
 	if f, ok := model.(*huh.Form); ok {
 		m.pick.form = f

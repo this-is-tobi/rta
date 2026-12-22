@@ -702,6 +702,9 @@ func otherPlace(cfg config.Config, target themeTarget, active string) []theme.Pr
 // updateThemePick drives the picker's embedded huh form and dispatches on its
 // state, the drive-then-dispatch shape every form-driven mode shares.
 func (m Model) updateThemePick(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if offTheList(m.themePick.form, msg) {
+		return m, nil
+	}
 	model, cmd := m.themePick.form.Update(msg)
 	if f, ok := model.(*huh.Form); ok {
 		m.themePick.form = f
