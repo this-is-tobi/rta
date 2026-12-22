@@ -230,7 +230,7 @@ func (s Service) Target(req Request) (*url.URL, *view.Error) {
 		return &url.URL{Host: net.JoinHostPort(host, strconv.Itoa(s.port(req)))}, nil
 	}
 	setting := req.Surface().SettingName("host")
-	return nil, view.Errorf(s.Namespace+".host.invalid", "%s is not a %s host: %s", setting, s.Product, why).
+	return nil, view.Errorf(s.Namespace+".host.invalid", "%s is not a host for %s: %s", setting, s.Product, why).
 		WithHint(setting + " names the server alone: its port and the credential are settings of their own").
 		WithInput("host")
 }
@@ -281,7 +281,7 @@ func (s Service) targetAddress(req Request) (*url.URL, *view.Error) {
 	raw := strings.TrimSpace(req.String("address"))
 	setting := req.Surface().SettingName("address")
 	invalid := func(why string) *view.Error {
-		return view.Errorf(s.Namespace+".address.invalid", "%s is not a %s address: %s", setting, s.Product, why).
+		return view.Errorf(s.Namespace+".address.invalid", "%s is not an address for %s: %s", setting, s.Product, why).
 			WithHint(setting + " is host[:port]" + s.byDefault()).WithInput("address")
 	}
 	switch {
