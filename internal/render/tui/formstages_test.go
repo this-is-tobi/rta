@@ -58,21 +58,27 @@ func TestTheFastKeySaysNextOverTheFirstStageAndSubmitOverTheLast(t *testing.T) {
 	if strings.Count(bar, "next step") != 1 || !strings.Contains(bar, "enter next step") || strings.Contains(bar, "submit") {
 		t.Errorf("stage one bar = %q, want enter to say next step, once", bar)
 	}
-	var taught string
-	for _, it := range m.screenItems(modeForm) {
-		if slices.Contains(it.keys, "ctrl+s") {
-			taught = it.label
+	fast := func(m Model) (label string) {
+		for _, it := range m.screenItems(modeForm) {
+			if slices.Contains(it.keys, "ctrl+s") {
+				label = it.label
+			}
 		}
+		return label
 	}
-	if taught != "next step" {
+	if taught := fast(m); taught != "next step" {
 		t.Errorf("ctrl+s on stage one is taught as %q, want the entry saying next step", taught)
 	}
 	second := pressEnter(t, typed(t, m, "mykey"))
 	if second.form == nil || !second.form.final {
 		t.Fatal("enter did not open the second stage")
 	}
-	if bar := plain(second.footerFor(modeForm)); !strings.Contains(bar, "ctrl+s submit") {
-		t.Errorf("stage two bar = %q, want the fast key to say submit", bar)
+	if taught := fast(second); taught != "submit" {
+		t.Errorf("ctrl+s on stage two is taught as %q, want submit", taught)
+	}
+	// Its last box is where enter submits, so the bar has no need of the fast key.
+	if bar := plain(second.footerFor(modeForm)); !strings.Contains(bar, "enter run") || strings.Contains(bar, "ctrl+s") {
+		t.Errorf("stage two bar = %q, want enter alone to say what completes the form", bar)
 	}
 }
 

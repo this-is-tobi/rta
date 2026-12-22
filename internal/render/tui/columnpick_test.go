@@ -131,12 +131,12 @@ func columnHeadings(m Model) []string {
 func TestCIsOfferedOnATableOfThreeColumnsOrMore(t *testing.T) {
 	var drained []string
 	hosts := hostsOn(t, &drained, 100, 30)
-	if bar := barOf(hosts); !strings.Contains(bar, "C columns") {
-		t.Errorf("a table of four columns does not offer C:\n%s", bar)
+	if keys := plainFooter(hosts); !strings.Contains(keys, "C columns") {
+		t.Errorf("a table of four columns does not offer C:\n%s", keys)
 	}
 	two := psOn(t, func() view.View { return storeListing() }, 100, 30)
-	if bar := barOf(two); strings.Contains(bar, "C columns") {
-		t.Errorf("a table of two columns offers C:\n%s", bar)
+	if keys := plainFooter(two); strings.Contains(keys, "C columns") {
+		t.Errorf("a table of two columns offers C:\n%s", keys)
 	}
 	if pressed := pump(t, two, pressFor("C")); pressed.mode != modeResult || pressed.pick != nil {
 		t.Errorf("C on a table of two columns opened something: mode %v", pressed.mode)
@@ -148,12 +148,12 @@ func TestCIsOfferedOnATableOfThreeColumnsOrMore(t *testing.T) {
 			{ID: "store", Title: "Store", View: storeListing()},
 		}}
 	}, 100, 30)
-	if bar := barOf(page); !strings.Contains(bar, "C columns") {
-		t.Errorf("in the processes, a table of three columns, C is not offered:\n%s", bar)
+	if keys := plainFooter(page); !strings.Contains(keys, "C columns") {
+		t.Errorf("in the processes, a table of three columns, C is not offered:\n%s", keys)
 	}
 	inStore := pressAll(t, page, keyDown, keyDown)
-	if bar := barOf(inStore); strings.Contains(bar, "C columns") {
-		t.Errorf("in the store's list, a table of two columns, C is offered:\n%s", bar)
+	if keys := plainFooter(inStore); strings.Contains(keys, "C columns") {
+		t.Errorf("in the store's list, a table of two columns, C is offered:\n%s", keys)
 	}
 }
 

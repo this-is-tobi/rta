@@ -57,14 +57,14 @@ func TestAFilterTermInTheCatalogueHeaderIsCutAndCleaned(t *testing.T) {
 }
 
 // The list pages and jumps to its ends on keys rta never wrote, and a catalogue of
-// eight pages told nobody. The keys are on the bar and in the overlay.
-func TestTheCatalogueBarAndOverlayTeachThePagingKeys(t *testing.T) {
+// eight pages told nobody. The keys are among the screen's and in the overlay.
+func TestTheCatalogueAndItsOverlayTeachThePagingKeys(t *testing.T) {
 	m, _ := realModel(t, 120, 40)
 	m.mode = modeBrowse
-	bar := plain(m.browseFooter())
+	keys := plainFooter(m)
 	for _, want := range []string{"pgup/pgdn page", "home/end first/last"} {
-		if !strings.Contains(bar, want) {
-			t.Errorf("the bar lacks %q:\n%s", want, bar)
+		if !strings.Contains(keys, want) {
+			t.Errorf("the catalogue does not offer %q:\n%s", want, keys)
 		}
 	}
 	m.help = true

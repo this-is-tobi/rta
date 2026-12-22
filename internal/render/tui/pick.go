@@ -5,7 +5,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	huh "charm.land/huh/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -87,6 +86,8 @@ type pickForm struct {
 	// list is the picker of any number of answers, kept to be sized to the
 	// pane at every fit (wholeList).
 	list *wholeList
+	// rows is the height the form was last given (fitForms).
+	rows int
 	// cap is whose result or tile the choice is about, for the panel head —
 	// not read off m.current, which a picker opened over a tile never touched.
 	cap plugin.Capability
@@ -152,7 +153,8 @@ func (m *Model) fitPick() {
 		}
 	}
 	if m.height > 0 {
-		m.pick.form = m.pick.form.WithHeight(max(m.height-5, 6))
+		m.pick.rows = m.formRows(modePick)
+		m.pick.form = m.pick.form.WithHeight(m.pick.rows)
 	}
 }
 
@@ -268,5 +270,5 @@ func (m Model) pickView() string {
 		return ""
 	}
 	footer := m.footerFor(modePick)
-	return panel(capHead(m.pick.cap), "\n"+m.pick.form.View(), m.width, m.height-lipgloss.Height(footer), true) + "\n" + footer
+	return m.formPanel(capHead(m.pick.cap), m.pick.form.View(), footer)
 }

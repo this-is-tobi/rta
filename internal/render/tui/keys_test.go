@@ -135,6 +135,10 @@ func TestTheDocsTableOfTheDashboardsKeysHasEveryKeyTheFooterOffers(t *testing.T)
 // over, at which point the old code swapped the entire navigation half for a
 // hardcoded three-hint stub. Five hints vanished at once, on a terminal with
 // columns to spare.
+//
+// The bar has none of them now, on any tile: what every tile's bar has is the
+// same end, which is where the rest is. So it is the keys the screen answers and
+// the list ctrl+k opens that hold them all, whatever tile is selected.
 func TestEveryTileOffersTheSameNavigation(t *testing.T) {
 	m, _ := realModel(t, 120, 40)
 	if len(m.tiles) < 3 {
@@ -142,7 +146,6 @@ func TestEveryTileOffersTheSameNavigation(t *testing.T) {
 	}
 	for i := range m.tiles {
 		m.selected = i
-		footer := footerOf(m.dashboardView(), footerMaxLines)
 		id := "search"
 		if !m.tiles[i].search {
 			id = m.tiles[i].cap.ID
@@ -153,16 +156,30 @@ func TestEveryTileOffersTheSameNavigation(t *testing.T) {
 		if m.tiles[i].search {
 			wants = []string{"select", "plugins", "quit"}
 		}
+		var listed []string
+		for _, e := range m.commandEntries() {
+			listed = append(listed, e.label)
+		}
 		for _, want := range wants {
-			if !strings.Contains(footer, want) {
-				t.Errorf("tile %s: footer is missing %q\n  %s", id, want, footer)
+			if keys := plainFooter(m); !strings.Contains(keys, want) {
+				t.Errorf("tile %s does not offer %q\n  %s", id, want, keys)
 			}
+			// The arrows are the reader's own hands and no command to run.
+			if want != "select" && !strings.Contains(strings.Join(listed, "\n"), want) {
+				t.Errorf("the command list over tile %s is missing %q\n  %v", id, want, listed)
+			}
+		}
+		bar := hintsOn(footerOf(m.dashboardView(), 1))
+		if end := []string{"q quit", "ctrl+k commands", "? help"}; len(bar) != 5 || !slices.Equal(bar[2:], end) {
+			t.Errorf("tile %s: the bar is %v, want two hints and %v", id, bar, end)
 		}
 	}
 }
 
 // A tile's own actions are the one thing on the screen that cannot be
-// learned from any other screen, so they must be the last thing dropped.
+// learned from any other screen, so the first of them is on the bar beside what
+// opens the tile, down to a bar too narrow for its hints on one line. The others
+// are the tile's to offer still, and in the list.
 func TestATilesOwnActionsSurviveANarrowFooter(t *testing.T) {
 	m, _ := realModel(t, 120, 40)
 	idx := -1
@@ -176,18 +193,22 @@ func TestATilesOwnActionsSurviveANarrowFooter(t *testing.T) {
 		t.Skip("no tile with several actions")
 	}
 	m.selected = idx
-	for _, width := range []int{200, 120, 90, 60, 40} {
+	// The actions the dashboard actually offers, not every action the
+	// capability declares: one whose key a pane key already claims is
+	// deliberately absent, because pressing it opens the pane instead.
+	// TestNoScreenAdvertisesOneKeyAsTwoVerbs is what holds that line.
+	offered := m.offeredTileActions(idx)
+	keys := plainFooter(m)
+	for _, a := range offered {
+		if !strings.Contains(keys, a.key+" "+a.label) {
+			t.Errorf("action %q (%s) is not among the keys of its tile\n  %s", a.label, a.key, keys)
+		}
+	}
+	for _, width := range []int{200, 120, 90, 60} {
 		m.width = width
 		footer := footerOf(m.dashboardView(), footerMaxLines)
-		// The actions the dashboard actually offers, not every action the
-		// capability declares: one whose key a pane key already claims is
-		// deliberately absent, because pressing it opens the pane instead.
-		// TestNoScreenAdvertisesOneKeyAsTwoVerbs is what holds that line.
-		for _, a := range m.offeredTileActions(idx) {
-			if !strings.Contains(footer, a.label) {
-				t.Errorf("width %d: action %q (%s) was dropped before navigation\n  %s",
-					width, a.label, a.key, footer)
-			}
+		if first := offered[0]; !strings.Contains(footer, first.key+" "+first.label) {
+			t.Errorf("width %d: %q (%s), the tile's first action, is not on the bar\n  %s", width, first.label, first.key, footer)
 		}
 	}
 }
@@ -254,12 +275,12 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 			m.selected = 1 // a real tile, so its own actions are in play
 			return m, modeDashboard
 		},
-		// The landing screen before anything is selected: the search line holds
-		// the selection, and what it advertises is what it answers, which is not
-		// move and not hide (typing.go, grid.go dashOwnItems).
+		// The selection on the search line, one step up from the first tile: what
+		// it advertises is what it answers, which is not move and not hide
+		// (typing.go, grid.go dashOwnItems).
 		"search bar": func(t *testing.T) (Model, mode) {
 			m, _ := realModel(t, 120, 40)
-			return m, modeDashboard
+			return onSearchLine(m), modeDashboard
 		},
 		// A question over the dashboard: modal, so its own few keys and nothing of
 		// the screen underneath (dialog.go).

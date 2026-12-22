@@ -1437,9 +1437,15 @@ func (m Model) moreRows() (int, bool) {
 	return next, next > len(t.Rows)
 }
 
-// resultFooterItems is the result pane's bar: only the keys that apply right
-// now. Actionable views lead with their actions; row actions stay hidden until
-// there is a row to act on.
+// resultFooterItems is every key of the result pane that applies right now: the
+// view's own actions first, a row's only while there is a row to act on, then
+// its toggles, then what any result answers.
+//
+// The bar leads with the first of those a person could not guess (leads), which
+// is why they are in this order: the actions, the toggles, the value a
+// capability declares there is to copy, the record, the re-run, the sort, the
+// answer as JSON. It is the order of every answer, one that has actions of its
+// own and one that has none.
 //
 // The conditions here mirror the switch in Update exactly, and that is the
 // whole job. `e` used to be advertised only on a scrolled-past-the-top result
@@ -1451,18 +1457,19 @@ func (m Model) resultFooterItems() []hintItem {
 		return m.inspectFooterItems()
 	}
 	var keys []hintItem
-	rerunnable := m.canRerun()
 	scrolls := m.scrolls()
+	// home and end are the first row and the last on a list, where the
+	// cursor goes with them, and the ends of the pane on a page that scrolls;
+	// aliases of the arrows, which a hand reaches for and a bar need not say.
+	switch {
+	case m.walked():
+		keys = append(keys, alias(labelled(bindColumn, "row"), "home", "end"))
+	case scrolls || !m.atTop():
+		keys = append(keys, alias(item(bindScroll), "home", "end"))
+	}
+	again := item(bindRerun)
 	if m.atTop() {
-		// home and end are the first row and the last on a list, where the
-		// cursor goes with them, and the ends of the pane on a page that scrolls;
-		// aliases of the arrows, which a hand reaches for and a bar need not say.
-		switch {
-		case m.walked():
-			keys = append(keys, alias(labelled(bindColumn, "row"), "home", "end"))
-		case scrolls:
-			keys = append(keys, alias(item(bindScroll), "home", "end"))
-		}
+		again = labelled(bindRerun, "refresh")
 		keys = append(keys, m.offeredActions()...)
 		if m.current.ID == rosterCapability && len(m.aimedElsewhere(m.current)) == 0 {
 			keys = append(keys, action("X", "revoke all"))
@@ -1474,28 +1481,22 @@ func (m Model) resultFooterItems() []hintItem {
 			if m.toggleOn(t) {
 				label = theme.GoodText.Render("✓") + " " + label
 			}
-			keys = append(keys, t.hint(label))
+			keys = append(keys, leads(t.hint(label)))
 		}
-		if m.walked() {
-			keys = append(keys, m.inspectHint())
-		}
-		if rerunnable {
-			keys = append(keys, labelled(bindRerun, "refresh"))
-		}
-	} else {
-		if rerunnable {
-			keys = append(keys, item(bindRerun))
-		}
-		if m.walked() {
-			keys = append(keys, alias(labelled(bindColumn, "row"), "home", "end"), m.inspectHint())
-		} else {
-			keys = append(keys, alias(item(bindScroll), "home", "end"))
-		}
+	}
+	if hint, ok := copyHint(m.current, m.result.view); ok {
+		keys = append(keys, leads(hint))
+	}
+	if m.walked() {
+		keys = append(keys, m.inspectHint())
+	}
+	if m.canRerun() {
+		keys = append(keys, leads(again))
 	}
 	// Outside the branch, as `e` below: a leaf result's table sorts as an
 	// actionable view's does.
 	if m.sortable() {
-		keys = append(keys, item(bindSort))
+		keys = append(keys, leads(item(bindSort)))
 	}
 	if _, ok := m.columnsTable(); ok {
 		keys = append(keys, item(bindColumns))
@@ -1516,14 +1517,9 @@ func (m Model) resultFooterItems() []hintItem {
 		keys = append(keys, item(bindEdit))
 	}
 	if m.result.view != nil {
-		keys = append(keys, item(bindCopy))
+		keys = append(keys, leads(item(bindCopy)))
 	}
-	if hint, ok := copyHint(m.current, m.result.view); ok {
-		keys = append(keys, hint)
-	}
-	// Last of the extras, so it is the first the bar gives up: on a narrow
-	// terminal `e edit inputs` and `y copy json` were there before it, and the
-	// overlay still lists the paging keys when the bar has no room for them.
+	// After every other entry, whose keys it leaves to them (pagingHint).
 	if scrolls {
 		keys = append(keys, m.pagingHint(keys))
 	}
@@ -1552,7 +1548,13 @@ func (m Model) offeredActions() []hintItem {
 		if _, ok := m.follows(a); !ok {
 			continue
 		}
-		offered = append(offered, a.hint())
+		// Every action leads the bar but enter: a list opens its row on enter
+		// wherever it is, and people press it without being told.
+		hint := a.hint()
+		if a.key != "enter" {
+			hint = leads(hint)
+		}
+		offered = append(offered, hint)
 		offered = append(offered, m.answerHints(a)...)
 	}
 	return offered
@@ -1615,8 +1617,8 @@ func (m Model) pageStep(msg tea.KeyPressMsg) (int, bool) {
 // walks says whether a page key or the wheel moves the cursor of a list by step
 // (walkRows), where it otherwise moves the pane alone, as on any long answer.
 //
-// On a list in an answer taller than the pane, which is where the bar teaches
-// the keys: one that fits has every row on screen and its pane does not move.
+// On a list in an answer taller than the pane, which is where the keys are
+// offered: one that fits has every row on screen and its pane does not move.
 // And only while the cursor's row is on the pane and has rows left that way,
 // because a list can be one part of a page — the grant roster draws the guard
 // and the roles in force above its table and a note below it, and a page can
@@ -1662,8 +1664,8 @@ func (m Model) walkRows(step int) Model {
 // scrolls says whether the answer is taller than the pane at its tallest, which
 // is the window less the panel's two borders and a bar of one line. Asked of the
 // answer and not of the pane's height at the moment, which the bar decides
-// (fitResult): a hint that lengthened the bar would shrink the pane, and the
-// shorter pane would be what made the hint needed.
+// (fitResult): an answer that just fits would gain the pager's keys and lose them
+// as the bar took a second line and gave it back.
 func (m Model) scrolls() bool {
 	return m.height > 3 && m.viewport.TotalLineCount() > m.height-3
 }

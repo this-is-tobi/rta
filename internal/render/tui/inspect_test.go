@@ -582,42 +582,43 @@ func TestTheRecordMasksWhatTheListMasks(t *testing.T) {
 	}
 }
 
-// The five hints of each state are the last a narrow bar gives up.
-func TestTheInspectorsBarsKeepTheirFiveHintsAt80Columns(t *testing.T) {
+// A record's bar leads with what the keys do on the side that has them, and all
+// five of its hints fit a pane as narrow as 44 columns.
+func TestTheInspectorsBarsKeepTheirFiveHints(t *testing.T) {
 	split := keysOn(t, deploysOn(t, 12, 120, 30), "space")
 	for _, tc := range []struct {
 		name string
 		m    Model
 		want []string
 	}{
-		{"split, the list has the keys", split, []string{"↑↓ row", "tab fields", "space close", "q quit", "? help"}},
-		{"split, the record has them", keysOn(t, split, "tab"), []string{"↑↓ field", "←→ row", "c copy", "esc close", "? help"}},
-		{"sheet", keysOn(t, deploysOn(t, 12, 80, 24), "space"), []string{"↑↓ field", "←→ row", "c copy", "esc close", "? help"}},
+		{"split, the list has the keys", split, []string{"↑↓ row", "tab fields", "space close", "ctrl+k commands", "? help"}},
+		{"split, the record has them", keysOn(t, split, "tab"), []string{"←→ row", "c copy", "esc close", "ctrl+k commands", "? help"}},
+		{"sheet", keysOn(t, deploysOn(t, 12, 80, 24), "space"), []string{"←→ row", "c copy", "esc close", "ctrl+k commands", "? help"}},
 	} {
-		items := tc.m.footerItems(modeResult)
 		for _, w := range []int{80, 60, 44} {
-			bar := plain(fitHintBar(w, footerMaxLines, items...))
-			for _, want := range tc.want {
-				if !strings.Contains(bar, want) {
-					t.Errorf("%s: at %d the bar dropped %q:\n%s", tc.name, w, want, bar)
-				}
+			if got := hintsOn(barAt(tc.m, modeResult, w)); !slices.Equal(got, tc.want) {
+				t.Errorf("%s: at %d the bar is %v, want %v", tc.name, w, got, tc.want)
 			}
 		}
 	}
-	// And on the list itself, the way in.
+	// And on the list itself, the way in: on the bar of one whose rows have no
+	// verbs of their own to come first.
 	for name, m := range map[string]Model{
 		"a list with an enter": deploysOn(t, 12, 80, 24),
 		"a leaf":               psOn(t, func() view.View { return procs(12) }, 80, 24),
 	} {
-		if bar := barOf(m); !strings.Contains(bar, "space inspect") {
-			t.Errorf("the bar of %s does not offer the inspector:\n%s", name, bar)
+		if keys := plainFooter(m); !strings.Contains(keys, "space inspect") {
+			t.Errorf("%s does not offer the inspector:\n%s", name, keys)
+		}
+		if bar := barOf(m); name == "a leaf" && !strings.Contains(bar, "space inspect") {
+			t.Errorf("the bar of %s does not lead with the inspector:\n%s", name, bar)
 		}
 		alias := false
 		for _, it := range m.footerItems(modeResult) {
 			alias = alias || it.label == "inspect" && slices.Contains(it.keys, "enter")
 		}
 		if want := name == "a leaf"; alias != want {
-			t.Errorf("on %s enter opens the inspector according to its bar: %v, want %v", name, alias, want)
+			t.Errorf("on %s enter opens the inspector according to its keys: %v, want %v", name, alias, want)
 		}
 	}
 }

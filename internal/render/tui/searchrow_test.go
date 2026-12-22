@@ -170,7 +170,7 @@ func TestTheLandingDashboardHoldsTogetherAtEverySize(t *testing.T) {
 				if len(frame) > h {
 					t.Errorf("%s: the frame is %d lines", where, len(frame))
 				}
-				if h >= 9 && !strings.Contains(strings.Join(frame, "\n"), "quit") {
+				if h >= 9 && !strings.Contains(strings.Join(frame, "\n"), "ctrl+k commands") {
 					t.Errorf("%s: the footer is gone", where)
 				}
 				for n, line := range frame {

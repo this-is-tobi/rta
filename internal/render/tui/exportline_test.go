@@ -146,6 +146,8 @@ func advertises(m Model, key string) bool {
 	return false
 }
 
+// plainFooter is every key the screen answers, as one bar with room for them all:
+// what the bar shows five of, and the command list and the overlay show whole.
 func plainFooter(m Model) string {
 	return plain(fitHintBar(0, footerMaxLines, m.footerItems(m.mode)...))
 }

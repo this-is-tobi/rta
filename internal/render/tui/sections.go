@@ -236,7 +236,7 @@ func (m Model) sectionKeys(key string) (Model, bool) {
 
 // foldSelected folds the section of the selected header or tile, or unfolds it,
 // and says what it did when it could not. A tile that is in none is told so: the
-// key is on the bar whenever the dashboard has a section, and an answer is better
+// key is offered whenever the dashboard has a section, and an answer is better
 // than a press that goes nowhere.
 func (m *Model) foldSelected() string {
 	name := ""

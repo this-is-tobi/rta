@@ -373,21 +373,21 @@ func (m Model) fitInspect() Model {
 	return m
 }
 
-// inspectHint is the entry that opens the record on a list's own bar, enter
-// beside space where enter does it too (entersRecord).
+// inspectHint is the entry that opens the record from its list, enter beside
+// space where enter does it too (entersRecord).
 func (m Model) inspectHint() hintItem {
+	inspect := leads(item(bindInspect))
 	if m.entersRecord() {
-		return alias(item(bindInspect), "enter")
+		return alias(inspect, "enter")
 	}
-	return item(bindInspect)
+	return inspect
 }
 
-// inspectFooterItems is the bar beside a record: what the keys do on the side
-// that has them, then how to close, and after those the rest of what the
-// result answers (rankExtra), which a narrow bar gives up first. The row's
-// actions are the record's to teach (actionLines).
+// inspectFooterItems is every key beside a record: what the keys do on the side
+// that has them, which leads the bar, then the rest of what the result answers,
+// then how to close. The row's actions are the record's to teach (actionLines).
 //
-// The rest is read off the list's own bar and not written again, so a key a
+// The rest is read off the list's own entries and not written again, so a key a
 // result gains is offered beside a record without anybody remembering to.
 func (m Model) inspectFooterItems() []hintItem {
 	shape, _, _ := m.inspectLayout()
@@ -397,10 +397,10 @@ func (m Model) inspectFooterItems() []hintItem {
 	rest := make([]hintItem, 0, len(listed))
 	// What the record copies, in the place of the list's own two copies: a `c`
 	// the view declares is as much the key of what is under the cursor there, so
-	// the bar keeps it in its place.
+	// it leads from the same place.
 	var copies []hintItem
 	if m.copiesField() {
-		copies = append(copies, item(bindCopyField))
+		copies = append(copies, leads(item(bindCopyField)))
 	}
 	for _, it := range listed {
 		is := func(key string) bool { return slices.Contains(it.keys, key) }
@@ -411,27 +411,20 @@ func (m Model) inspectFooterItems() []hintItem {
 			it = item(bindCopyRecord)
 		case m.inspect.focus && is("c"):
 			if !m.copiesField() {
-				it.rank = rankAction
-				copies = append(copies, it)
+				copies = append(copies, leads(it))
 			}
 			continue
 		case slices.ContainsFunc(it.keys, func(k string) bool { return teachesKey(offered, k) }):
 			it.inPane = true
-		default:
-			it.rank = rankExtra
 		}
 		rest = append(rest, it)
 	}
-	led := func(it hintItem) hintItem {
-		it.rank = rankAction
-		return it
-	}
 	if !m.inspect.focus {
-		fields := led(item(bindFields))
+		fields := leads(item(bindFields))
 		if m.entersRecord() {
 			fields = alias(fields, "enter")
 		}
-		keys := append([]hintItem{alias(led(labelled(bindColumn, "row")), "home", "end"), fields}, rest...)
+		keys := append([]hintItem{leads(alias(labelled(bindColumn, "row"), "home", "end")), fields}, rest...)
 		closes := inGroup(groupNavigate, alias(labelled(bindInspect, "close"), "esc"))
 		closes.rank = rankLeave
 		if m.scrolls() {
@@ -439,12 +432,10 @@ func (m Model) inspectFooterItems() []hintItem {
 		}
 		return append(keys, closes, item(bindQuit))
 	}
-	keys := append([]hintItem{alias(led(labelled(bindColumn, "field")), "home", "end"), led(item(bindStep))}, copies...)
+	keys := append([]hintItem{alias(labelled(bindColumn, "field"), "home", "end"), leads(item(bindStep))}, copies...)
 	keys = append(keys, rest...)
 	if shape == inspectSplit {
-		list := labelled(bindFields, "list")
-		list.rank = rankExtra
-		keys = append(keys, list)
+		keys = append(keys, labelled(bindFields, "list"))
 	}
 	closes := alias(labelled(bindBack, "close"), "space", " ")
 	if m.recordScrolls() {

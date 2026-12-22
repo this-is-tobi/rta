@@ -1336,27 +1336,32 @@ func (m Model) renderSearchTile(width int, selected bool) string {
 		strings.Join(lines, "\n"), width, m.searchTileHeight(), selected)
 }
 
-// dashFooterItems is the dashboard's hint bar: the selected tile's own actions
-// lead, then navigation, all from the one vocabulary in keys.go.
+// dashFooterItems is every key the dashboard answers: what enter does where the
+// selection is, then the selected tile's own verbs, then the dashboard's, all
+// from the one vocabulary in keys.go.
+//
+// In that order because it is the bar's (leads): opening what is selected is what
+// the screen is for, and after it a verb of the tile's own, which no other tile
+// has. The search leads on a tile that has none.
 func (m Model) dashFooterItems() []hintItem {
 	if m.searchEditing {
 		return searchEditingItems()
 	}
-	items := []hintItem{}
 	own := m.dashOwnItems()
+	items, own := own[:1:1], own[1:]
 	if m.selected > 0 && m.selected < len(m.tiles) {
 		t := m.tiles[m.selected]
 		for _, a := range m.offeredTileActions(m.selected) {
-			items = append(items, a.hint())
+			items = append(items, leads(a.hint()))
 		}
 		if hint, ok := copyHint(t.cap, m.tileReturned(m.selected)); ok {
-			items = append(items, hint)
+			items = append(items, leads(hint))
 		}
 		if t.paused() {
-			items = append(items, labelled(bindRerun, "ask again"))
+			items = append(items, leads(labelled(bindRerun, "ask again")))
 		}
 		if t.deferred(time.Now()) {
-			items = append(items, labelled(bindRerun, "run"))
+			items = append(items, leads(labelled(bindRerun, "run")))
 		}
 		if t.withdraws() {
 			for i, h := range own {
@@ -1376,19 +1381,19 @@ func (m Model) dashFooterItems() []hintItem {
 // What the box answers is what updateSearch handles, and nothing else.
 func searchEditingItems() []hintItem {
 	return []hintItem{
-		{
+		leads(hintItem{
 			display: "↑↓", label: "pick", rank: rankPrimary, group: groupNavigate,
 			keys: []string{"up", "down", "ctrl+p", "ctrl+n", "tab", "pgup", "pgdown"},
-		},
-		enterActs("run"), item(bindAddResult), labelled(bindBack, "clear"),
+		}),
+		leads(enterActs("run")), leads(item(bindAddResult)), labelled(bindBack, "clear"),
 		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate},
 	}
 }
 
-// dashOwnItems are the keys the dashboard answers to whatever is selected:
-// moving around, the panes, and the ways out. Separate from dashFooterItems
-// because the claimed-key set in offeredTileActions has to be exactly these
-// and not the tile actions standing beside them.
+// dashOwnItems are the keys the dashboard answers to whatever is selected: enter
+// first, then moving around, the panes, and the ways out. Separate from
+// dashFooterItems because the claimed-key set in offeredTileActions has to be
+// exactly these and not the tile actions standing beside them.
 //
 // A dashboard with sections adds the two keys that fold, and nothing else is
 // different about one that has none. On a header, enter folds instead of
@@ -1406,7 +1411,7 @@ func (m Model) dashOwnItems() []hintItem {
 		open = alias(labelled(bindOpen, "search"), bindSearch.keys...)
 	}
 	items := []hintItem{
-		item(bindSelect), open,
+		leads(open), item(bindSelect),
 		item(bindProfile), item(bindPlugin), item(bindTheme),
 	}
 	// The search line is neither moved nor hidden: both keys do nothing on it,
@@ -1421,11 +1426,20 @@ func (m Model) dashOwnItems() []hintItem {
 	items = append(items, item(bindAdd))
 	items = append(items, m.unlockItem())
 	if m.hasSections() {
-		items = append(items, item(bindFold), item(bindFoldAll))
+		all := item(bindFoldAll)
+		if m.selected < 0 {
+			all = leads(all)
+		}
+		items = append(items, item(bindFold), all)
 	}
-	items = append(items, item(bindBrowse))
+	// Beside the search line, the other way to find a capability.
+	browse := item(bindBrowse)
+	if m.selected == 0 {
+		browse = leads(browse)
+	}
+	items = append(items, browse)
 	if m.selected != 0 {
-		items = append(items, item(bindSearch))
+		items = append(items, leads(item(bindSearch)))
 	}
 	return append(items, item(bindQuit))
 }

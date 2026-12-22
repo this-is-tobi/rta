@@ -201,15 +201,15 @@ func TestACapitalXRevokesEveryGrantBehindItsOwnDryRun(t *testing.T) {
 }
 
 func TestTheRosterAdvertisesTheKeysItAnswers(t *testing.T) {
-	bar := barOf(twoGrants(t))
+	keys := plainFooter(twoGrants(t))
 	for _, want := range []string{"x revoke", "X revoke all"} {
-		if !strings.Contains(bar, want) {
-			t.Errorf("the roster's bar lacks %q:\n%s", want, bar)
+		if !strings.Contains(keys, want) {
+			t.Errorf("the roster does not offer %q:\n%s", want, keys)
 		}
 	}
 	_ = parkCall(t, "note.rm", "2", "would remove note 2")
-	if bar := barOf(screenOf(t, "agent.pending", nil)); !strings.Contains(bar, "A approve for a while") {
-		t.Errorf("the queue's bar lacks the capital A:\n%s", bar)
+	if keys := plainFooter(screenOf(t, "agent.pending", nil)); !strings.Contains(keys, "A approve for a while") {
+		t.Errorf("the queue does not offer the capital A:\n%s", keys)
 	}
 }
 

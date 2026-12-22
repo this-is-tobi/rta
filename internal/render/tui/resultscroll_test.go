@@ -154,14 +154,14 @@ func TestThePaneIsAsTallAsTheRoomTheBarLeaves(t *testing.T) {
 	}
 }
 
-func TestTheBarOfALongResultTeachesPagingAndAShortOneDoesNot(t *testing.T) {
+func TestALongResultTeachesPagingAndAShortOneDoesNot(t *testing.T) {
 	long := longModel(t, 100, 30, 200)
-	if bar := barOf(long); !strings.Contains(bar, "pgup/pgdn page") {
-		t.Errorf("the bar of a result that scrolls does not teach the page keys:\n%s", bar)
+	if keys := plainFooter(long); !strings.Contains(keys, "pgup/pgdn page") {
+		t.Errorf("a result that scrolls does not teach the page keys:\n%s", keys)
 	}
 	short := longModel(t, 100, 30, 5)
-	if bar := barOf(short); strings.Contains(bar, "pgup/pgdn") {
-		t.Errorf("a result that fits teaches paging it cannot do:\n%s", bar)
+	if keys := plainFooter(short); strings.Contains(keys, "pgup/pgdn") {
+		t.Errorf("a result that fits teaches paging it cannot do:\n%s", keys)
 	}
 	hidden := map[string]bool{}
 	for _, it := range long.footerItems(modeResult) {

@@ -35,12 +35,12 @@ func onResult(t *testing.T, v view.View) Model {
 }
 
 // W wraps the values of a result's table inside their columns and W again cuts
-// them back to a line a row; the bar says which way it points, as a toggle
+// them back to a line a row; its hint says which way it points, as a toggle's
 // does, and a result with no table does not offer it.
-func TestWWrapsAResultsTableAndTheBarSaysSo(t *testing.T) {
+func TestWWrapsAResultsTableAndItsHintSaysSo(t *testing.T) {
 	m := onResult(t, notesListing())
-	if bar := plain(m.footerFor(modeResult)); !strings.Contains(bar, "W wrap") || strings.Contains(bar, "✓ wrap") {
-		t.Errorf("the bar does not offer W, unchecked: %q", bar)
+	if keys := plainFooter(m); !strings.Contains(keys, "W wrap") || strings.Contains(keys, "✓ wrap") {
+		t.Errorf("the result does not offer W, unchecked: %q", keys)
 	}
 	if body := plain(m.viewport.View()); strings.Contains(body, longNote) || !strings.Contains(body, "…") {
 		t.Errorf("the long note is not cut to its row's line:\n%s", body)
@@ -50,8 +50,8 @@ func TestWWrapsAResultsTableAndTheBarSaysSo(t *testing.T) {
 	if !wrapped.wrap {
 		t.Fatal("W did not wrap")
 	}
-	if bar := plain(wrapped.footerFor(modeResult)); !strings.Contains(bar, "W ✓ wrap") {
-		t.Errorf("the bar does not say the values wrap: %q", bar)
+	if keys := plainFooter(wrapped); !strings.Contains(keys, "W ✓ wrap") {
+		t.Errorf("W does not say the values wrap: %q", keys)
 	}
 	body := plain(wrapped.viewport.View())
 	if strings.Contains(body, "…") {
@@ -67,8 +67,8 @@ func TestWWrapsAResultsTableAndTheBarSaysSo(t *testing.T) {
 	}
 
 	text := onResult(t, view.Text{Body: longNote})
-	if bar := plain(text.footerFor(modeResult)); strings.Contains(bar, "wrap") {
-		t.Errorf("a result with no table offers W: %q", bar)
+	if keys := plainFooter(text); strings.Contains(keys, "wrap") {
+		t.Errorf("a result with no table offers W: %q", keys)
 	}
 	if press(t, text, "W").wrap {
 		t.Error("W wrapped a result with no table")
@@ -80,7 +80,7 @@ func TestWWrapsAResultsTableAndTheBarSaysSo(t *testing.T) {
 func TestWrapHoldsForTheNextResult(t *testing.T) {
 	m := press(t, onResult(t, notesListing()), "W")
 	next, _ := m.Update(resultMsg{cap: m.current, view: notesListing()})
-	if !next.(Model).wrap || !strings.Contains(plain(next.(Model).footerFor(modeResult)), "W ✓ wrap") {
-		t.Errorf("the next result is not wrapped: %q", plain(next.(Model).footerFor(modeResult)))
+	if keys := plainFooter(next.(Model)); !next.(Model).wrap || !strings.Contains(keys, "W ✓ wrap") {
+		t.Errorf("the next result is not wrapped: %q", keys)
 	}
 }

@@ -153,8 +153,8 @@ func TestSSortsAResultAndTheOrderOutlivesARefresh(t *testing.T) {
 	m := New(registry.New(), config.Dashboard{}, nil)
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	shown, _ := sized.(Model).Update(resultMsg{cap: sortCap(), view: storeListing()})
-	if !strings.Contains(plain(shown.(Model).footerFor(modeResult)), "S sort") {
-		t.Errorf("the bar does not offer the sort: %q", plain(shown.(Model).footerFor(modeResult)))
+	if keys := plainFooter(shown.(Model)); !strings.Contains(keys, "S sort") {
+		t.Errorf("the result does not offer the sort: %q", keys)
 	}
 	opened, _ := shown.(Model).Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
 	om := opened.(Model)

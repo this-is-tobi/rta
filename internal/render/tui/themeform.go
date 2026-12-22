@@ -216,6 +216,8 @@ type themeForm struct {
 	// validators is what each box holds a typed value to, kept so a test can ask
 	// a box what it would say.
 	validators map[string]func(string) error
+	// rows is the height the form was last given (fitForms).
+	rows int
 }
 
 // touched says whether a box holds something other than what the block had on
@@ -481,6 +483,8 @@ type themePicker struct {
 	value string
 	// targets are the places offered, as they were when the picker opened.
 	targets []themeTarget
+	// rows is the height the form was last given (fitForms).
+	rows int
 }
 
 // newThemePicker offers every target, with the environment in force chosen:
@@ -560,15 +564,16 @@ func (m Model) openThemeEditor(name string) (tea.Model, tea.Cmd) {
 
 // fitThemeForm sizes the embedded huh form to the panel frame. Mirrors
 // fitForm exactly — the preview is a strip above the form now, not a column
-// beside it, so it costs the form no width of its own, only the two lines
-// themeView adds above it.
+// beside it, so it costs the form no width of its own, only the lines themeView
+// draws it in (formRows).
 func (m *Model) fitThemeForm() {
 	if m.themePick != nil {
 		if m.width > 0 {
 			m.themePick.form = m.themePick.form.WithWidth(formWidth(m.width))
 		}
 		if m.height > 0 {
-			m.themePick.form = m.themePick.form.WithHeight(max(m.height-5, 6))
+			m.themePick.rows = m.formRows(modeTheme)
+			m.themePick.form = m.themePick.form.WithHeight(m.themePick.rows)
 		}
 	}
 	if m.themeForm == nil {
@@ -578,7 +583,8 @@ func (m *Model) fitThemeForm() {
 		m.themeForm.form = m.themeForm.form.WithWidth(formWidth(m.width))
 	}
 	if m.height > 0 {
-		m.themeForm.form = m.themeForm.form.WithHeight(max(m.height-7, 6))
+		m.themeForm.rows = m.formRows(modeTheme)
+		m.themeForm.form = m.themeForm.form.WithHeight(m.themeForm.rows)
 	}
 }
 
@@ -773,6 +779,25 @@ func (m Model) fastSubmitThemeForm() (tea.Model, tea.Cmd) {
 	return m.afterThemeFormUpdate(nil)
 }
 
+// themeStrip is the preview over the boxes, or nothing on a window too short for
+// both: it previews what is being typed, and the box is the thing typed into, so
+// the strip is what goes and the focused box is never the part cut off.
+//
+// Wrapped, not truncated: at a narrow width the strip runs onto more lines rather
+// than losing the last few fields off the edge, which is the one place in this
+// screen an operator cannot recover a dropped fact by scrolling. By swatch and
+// name together (packParts), since a plain soft wrap broke between the two.
+func (m Model) themeStrip() string {
+	if m.themeForm == nil {
+		return ""
+	}
+	strip := m.themeForm.preview(max(m.width-4, 0))
+	if m.height > 0 && m.panelRows(modeTheme)-lipgloss.Height(strip)-1 < themeBoxRows {
+		return ""
+	}
+	return strip
+}
+
 // themeBoxRows is what the focused field needs on screen to be usable: its
 // title, its description and the box itself.
 const themeBoxRows = 5
@@ -783,30 +808,20 @@ func (m Model) themeView() string {
 	if m.themePick != nil {
 		footer := m.footerFor(modeTheme)
 		head := panelHead{Title: "theme", Note: "one palette per environment, over your own"}
-		return panel(head, "\n"+m.themePick.form.View(), m.width, m.height-lipgloss.Height(footer), true) + "\n" + footer
+		return m.formPanel(head, m.themePick.form.View(), footer)
 	}
 	if m.themeForm == nil {
 		return ""
 	}
 	footer := m.footerFor(modeTheme)
-	// Wrapped, not truncated: at a narrow width the strip runs onto more
-	// lines rather than losing the last few fields off the edge, which is the
-	// one place in this screen an operator cannot recover a dropped fact by
-	// scrolling. By swatch and name together (packParts), since a plain soft
-	// wrap broke between the two.
-	strip := m.themeForm.preview(max(m.width-4, 0))
-	body := strip + "\n\n" + m.themeForm.form.View()
-	// The strip is the preview of what is being typed, and the box is the
-	// thing typed into: on a window too short for both, the strip goes, so the
-	// focused box is never the part cut off.
-	if inner := m.height - lipgloss.Height(footer) - 2; m.height > 0 &&
-		inner-lipgloss.Height(strip)-2 < themeBoxRows {
-		body = m.themeForm.form.View()
+	body := m.themeForm.form.View()
+	if strip := m.themeStrip(); strip != "" {
+		body = strip + "\n\n" + body
 	}
 	head := panelHead{Title: "theme", Note: "#rrggbb, or blank for the built-in"}
 	if target := m.themeForm.target; target.name != "" {
 		head = panelHead{Title: "theme · " + target.name,
 			Note: "#rrggbb, or blank for the colours beneath it — yours, then its colour"}
 	}
-	return panel(head, "\n"+body, m.width, m.height-lipgloss.Height(footer), true) + "\n" + footer
+	return m.formPanel(head, body, footer)
 }

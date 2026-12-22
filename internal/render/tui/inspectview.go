@@ -206,7 +206,7 @@ func fieldAmong(col int, fields []cli.FieldSpan, fates []cli.Fate) int {
 
 // recordScrolls is whether the record is taller than its pane at its tallest,
 // asked as scrolls asks it of the list: of the record and the window, and not of
-// the pane as it is, which the bar that would teach the paging keys decides.
+// the pane as it is, which the bar decides.
 func (m Model) recordScrolls() bool {
 	p := m.record()
 	return m.height > 3 && len(p.head)+len(p.lines) > m.height-3
@@ -238,7 +238,7 @@ func (m Model) recordHead(w, h int) []string {
 }
 
 // actionLines are the row's keys as the record's first lines, wrapped to w and
-// never cut: the ones the bar offers on the row (offeredActions), each write and
+// never cut: the ones the list offers on the row (offeredActions), each write and
 // destructive call marked as a result's head marks one. Past most lines the last
 // ends in an ellipsis, as a bar that dropped something does, and `?` lists them
 // all.

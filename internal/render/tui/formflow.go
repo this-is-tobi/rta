@@ -276,12 +276,69 @@ func (m *Model) fitForm() {
 		}
 	}
 	if m.height > 0 {
-		// Panel border (2) + the blank lead-in line (1) + footer (1) + a row
-		// of slack. huh draws neither help nor errors of its own here — both
-		// live in the footer — so what it is given is what the fields get.
-		// The floor keeps a very short terminal usable rather than empty.
-		m.form.form = m.form.form.WithHeight(max(m.height-5, 6))
+		m.form.rows = m.formRows(modeForm)
+		m.form.form = m.form.form.WithHeight(m.form.rows)
 	}
+}
+
+// formRows is how tall the form of a screen is drawn: what its panel holds, less
+// the palette's preview where one stands over the boxes. huh draws neither help
+// nor errors of its own here — both live in the bar — so what it is given is what
+// the fields get.
+//
+// Six at least: it keeps a very short terminal usable rather than empty.
+func (m Model) formRows(screen mode) int {
+	rows := m.panelRows(screen)
+	if screen == modeTheme && m.themePick == nil {
+		if strip := m.themeStrip(); strip != "" {
+			rows -= lipgloss.Height(strip) + 1
+		}
+	}
+	return max(rows, 6)
+}
+
+// panelRows is what the panel of a form holds: the window less its two borders,
+// the blank line under the top one, and the bar.
+//
+// Measured without the flash, as the result's pane is (fitResult): it is gone with
+// the next key, and the row it takes is the blank one (formPanel).
+func (m Model) panelRows(screen mode) int {
+	m.flash = ""
+	return m.height - 3 - lipgloss.Height(m.footerFor(screen))
+}
+
+// fitForms keeps the form on screen, a picker's and the palette's too, as tall as
+// the room its bar leaves. After every message, for fitResult's reason: the bar is
+// a line or two, by the box the cursor is in and by what a box refused, and a form
+// sized for the taller of the two kept a blank row over the shorter.
+func (m Model) fitForms() (Model, tea.Cmd) {
+	if m.height <= 0 {
+		return m, nil
+	}
+	switch {
+	case m.mode == modeForm && m.form != nil && m.form.rows != m.formRows(modeForm):
+		m.fitForm()
+		return m, redraw(m.form.form)
+	case m.mode == modePick && m.pick != nil && m.pick.rows != m.formRows(modePick):
+		m.fitPick()
+		return m, redraw(m.pick.form)
+	case m.mode == modeTheme && m.themePick != nil && m.themePick.rows != m.formRows(modeTheme):
+		m.fitThemeForm()
+		return m, redraw(m.themePick.form)
+	case m.mode == modeTheme && m.themePick == nil && m.themeForm != nil && m.themeForm.rows != m.formRows(modeTheme):
+		m.fitThemeForm()
+		return m, redraw(m.themeForm.form)
+	}
+	return m, nil
+}
+
+// redraw lays a form out at the height it was just given. huh puts the box the
+// cursor is in on its pane as it answers a message, and not as it is given a
+// height, so a form that lost a row kept that box under its last one until the
+// next key.
+func redraw(f *huh.Form) tea.Cmd {
+	_, cmd := f.Update(nil)
+	return cmd
 }
 
 // formError surfaces a staging failure (e.g. unknown id) as a result pane.
@@ -493,7 +550,18 @@ func (m Model) formView() string {
 	if about := m.formAbout(); about != "" {
 		head.Note = about
 	}
-	return panel(head, "\n"+m.form.form.View(), m.width, m.height-lipgloss.Height(footer), true) + "\n" + footer
+	return m.formPanel(head, m.form.form.View(), footer)
+}
+
+// formPanel frames a form over its bar, under a blank line where there is room for
+// one: a flash that takes the bar to a second line takes that row and not the
+// form's last, which is where the box it is about can be.
+func (m Model) formPanel(head panelHead, form, footer string) string {
+	room := m.height - lipgloss.Height(footer)
+	if m.height <= 0 || lipgloss.Height(form)+3 <= room {
+		form = "\n" + form
+	}
+	return panel(head, form, m.width, room, true) + "\n" + footer
 }
 
 // formRight is the right of the form's head: what class of call this is when it
