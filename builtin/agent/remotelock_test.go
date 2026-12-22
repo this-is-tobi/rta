@@ -59,8 +59,8 @@ func TestARemoteApprovalNamesTheLocksThatHoldTheCall(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := pairMap(t, v)["but"]; got != want {
-					t.Errorf("but = %q, want %q", got, want)
+				if got := warned(t, v).Message; got != want {
+					t.Errorf("the answer warns %q, want %q", got, want)
 				}
 			})
 		}

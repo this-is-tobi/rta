@@ -195,10 +195,7 @@ func remoteAnswer(ctx context.Context, req plugin.Request, server, id string, al
 			{Key: "for", Value: "this call only, on " + server},
 		}
 		there := func(l lockdown.Lock) string { return l.LiftOn(req.Surface(), server, client.URL) }
-		if but := lockedNote(req.Surface(), out.Locks, there); but != "" {
-			pairs = append(pairs, view.Pair{Key: "but", Value: but})
-		}
-		return view.KeyValue{Pairs: pairs}, nil
+		return view.KeyValue{Pairs: pairs, Warnings: lockedWarnings(req.Surface(), out.Locks, there)}, nil
 	}
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "denied", Value: what},

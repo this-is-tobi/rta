@@ -10,6 +10,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/consent"
+	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -211,6 +212,65 @@ func TestTheFooterSaysWhatWasAllowedWhenItIsDone(t *testing.T) {
 	}
 	if done.said != "" {
 		t.Error("what was said outlived the answer")
+	}
+}
+
+// The footer holds one line, and "approved" is not the whole of it for a call that a lock
+// refuses anyway, or for a form whose grant was not issued. What held it back is on the
+// screen, whichever key answered and whenever the lock was placed, and esc is the queue again.
+func TestAnApprovalThatHoldsSomethingBackSaysWhat(t *testing.T) {
+	lock := func(t *testing.T) {
+		t.Helper()
+		l, verr := lockdown.Build("credential", "ci-bot", "", "", "terminal")
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		if verr := lockdown.Add(l); verr != nil {
+			t.Fatal(verr)
+		}
+	}
+	forAWhile := func(t *testing.T, queue Model) Model {
+		t.Helper()
+		form := pump(t, press(t, queue, "A"), tea.PasteMsg{Content: "5m"})
+		return pump(t, form, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	}
+	const locked = "credential ci-bot is locked, so the call is refused anyway until `lock.rm name=ci-bot kind=credential`"
+	for name, c := range map[string]struct {
+		park   func(t *testing.T)
+		answer func(t *testing.T, queue Model) Model
+		want   string
+	}{
+		"one key, locked while it asked": {
+			func(t *testing.T) { t.Setenv("RTA_DATA_DIR", t.TempDir()); parkFrom(t, "gateway", "ci-bot") },
+			func(t *testing.T, queue Model) Model {
+				armed := press(t, queue, "a")
+				lock(t)
+				return pump(t, armed, pressFor("enter"))
+			}, locked,
+		},
+		"the form, locked before it": {
+			func(t *testing.T) { t.Setenv("RTA_DATA_DIR", t.TempDir()); parkFrom(t, "gateway", "ci-bot"); lock(t) },
+			forAWhile, locked,
+		},
+		"the form, on a folder": {
+			func(t *testing.T) { parkCall(t, "kv.get", "prod/", "") },
+			forAWhile, "prod/ ends in a slash, so a grant on it would cover every record under it",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.park(t)
+			done := c.answer(t, screenOf(t, "agent.pending", nil))
+			screen := plain(done.View().Content)
+			if done.current.ID != approveCapability || !strings.Contains(unwrapped(screen), unwrapped(c.want)) {
+				t.Fatalf("after the answer %q is on show and says %q, want the approval and %q:\n%s", done.current.ID, done.flash, c.want, screen)
+			}
+			if waiting := readWaiting(); len(waiting) != 0 {
+				t.Errorf("the call is still waiting: %+v", waiting)
+			}
+			if back := pump(t, done, pressFor("esc")); back.current.ID != queueCapability {
+				t.Errorf("esc left %q", back.current.ID)
+			}
+		})
 	}
 }
 

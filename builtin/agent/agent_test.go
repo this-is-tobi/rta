@@ -481,7 +481,7 @@ func TestATTLOnACallNamingSeveralRecordsGrantsEachOfThem(t *testing.T) {
 	for _, p := range v.(view.KeyValue).Pairs {
 		pairs[p.Key] = p.Value
 	}
-	if pairs["grant"] != "" || !strings.Contains(pairs["for"], "kv.rename db-password and kv.rename db-password-old for the next 15m") {
+	if len(view.WarningsOf(v)) != 0 || !strings.Contains(pairs["for"], "kv.rename db-password and kv.rename db-password-old for the next 15m") {
 		t.Errorf("answered %+v, want both records granted for 15m", pairs)
 	}
 	grants, verr := grant.Load()
@@ -514,13 +514,13 @@ func TestATTLOnSeveralRecordsOneAFolderGrantsNone(t *testing.T) {
 	for _, p := range v.(view.KeyValue).Pairs {
 		pairs[p.Key] = p.Value
 	}
-	if pairs["for"] != "this call only" || !strings.Contains(pairs["grant"], "not issued") ||
-		!strings.Contains(pairs["grant"], "prod/ ends in a slash") {
+	if pairs["for"] != "this call only" || !strings.Contains(warned(t, v).Message, "no grant was issued") ||
+		!strings.Contains(warned(t, v).Message, "prod/ ends in a slash") {
 		t.Errorf("answered %+v, want the call alone allowed and the folder named", pairs)
 	}
 	for _, want := range []string{"rta grant allow kv.rename prod/ --ttl 1h", "rta grant allow kv.rename scratch/db-password --ttl 1h"} {
-		if !strings.Contains(pairs["next"], want) {
-			t.Errorf("next = %q, want it to name %q", pairs["next"], want)
+		if !strings.Contains(warned(t, v).Hint, want) {
+			t.Errorf("the hint is %q, want it to name %q", warned(t, v).Hint, want)
 		}
 	}
 	if grants, _ := grant.Load(); len(grants) != 0 {
@@ -550,11 +550,11 @@ func TestATTLIsRefusedForARecordThatIsAFolder(t *testing.T) {
 			if pairs["approved"] == "" || pairs["for"] != "this call only" {
 				t.Errorf("the call itself was not allowed for itself alone: %+v", pairs)
 			}
-			if !strings.Contains(pairs["grant"], "not issued") || !strings.Contains(pairs["grant"], "every record under it") {
+			if !strings.Contains(warned(t, v).Message, "no grant was issued") || !strings.Contains(warned(t, v).Message, "every record under it") {
 				t.Errorf("the answer did not say why no grant was issued: %+v", pairs)
 			}
-			if want := "rta grant allow " + capID + " " + record; !strings.Contains(pairs["next"], want) {
-				t.Errorf("next = %q, want it to name %q", pairs["next"], want)
+			if want := "rta grant allow " + capID + " " + record; !strings.Contains(warned(t, v).Hint, want) {
+				t.Errorf("the hint is %q, want it to name %q", warned(t, v).Hint, want)
 			}
 			if grants, _ := grant.Load(); len(grants) != 0 {
 				t.Fatalf("a folder grant was issued anyway: %+v", grants)
@@ -577,11 +577,11 @@ func TestATTLOnAFolderThatClimbsSaysSo(t *testing.T) {
 	for _, p := range v.(view.KeyValue).Pairs {
 		pairs[p.Key] = p.Value
 	}
-	if !strings.Contains(pairs["grant"], "not issued") || !strings.Contains(pairs["grant"], "segment") {
+	if !strings.Contains(warned(t, v).Message, "no grant was issued") || !strings.Contains(warned(t, v).Message, "segment") {
 		t.Errorf("the answer did not name the climb: %+v", pairs)
 	}
-	if strings.Contains(pairs["next"], "grant allow") {
-		t.Errorf("next = %q, a grant.allow call that grant.allow refuses", pairs["next"])
+	if strings.Contains(warned(t, v).Hint, "grant allow") {
+		t.Errorf("the hint is %q, a grant.allow call that grant.allow refuses", warned(t, v).Hint)
 	}
 	if grants, _ := grant.Load(); len(grants) != 0 {
 		t.Fatalf("a grant was issued: %+v", grants)
@@ -608,11 +608,11 @@ func TestATTLOnARecordOfWhiteSpaceIssuesNoGrant(t *testing.T) {
 		if pairs["approved"] == "" || pairs["for"] != "this call only" {
 			t.Errorf("%q: the call itself was not allowed for itself alone: %+v", blank, pairs)
 		}
-		if !strings.Contains(pairs["grant"], "not issued") || !strings.Contains(pairs["grant"], "only white space") {
+		if !strings.Contains(warned(t, v).Message, "no grant was issued") || !strings.Contains(warned(t, v).Message, "only white space") {
 			t.Errorf("%q: the answer did not say why no grant was issued: %+v", blank, pairs)
 		}
-		if strings.Contains(pairs["next"], "grant allow") {
-			t.Errorf("%q: next = %q, a grant.allow call that grant.allow refuses", blank, pairs["next"])
+		if strings.Contains(warned(t, v).Hint, "grant allow") {
+			t.Errorf("%q: the hint is %q, a grant.allow call that grant.allow refuses", blank, warned(t, v).Hint)
 		}
 		if grants, _ := grant.Load(); len(grants) != 0 {
 			t.Fatalf("%q: a grant on white space was issued: %+v", blank, grants)
@@ -627,11 +627,8 @@ func TestABadTTLDoesNotUndoTheAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a bad --ttl lost the whole answer: %v", err)
 	}
-	joined := ""
-	for _, p := range v.(view.KeyValue).Pairs {
-		joined += p.Value + ";"
-	}
-	if !strings.Contains(joined, "not issued") {
+	joined := warned(t, v).Message + ";" + warned(t, v).Hint
+	if !strings.Contains(joined, "no grant was issued") {
 		t.Fatalf("the failure was not reported: %s", joined)
 	}
 	// In grant allow's words, since it is grant allow's rule: the answer had
@@ -670,8 +667,8 @@ func TestATTLAnswerToALookalikeAgentNameIssuesNoGrant(t *testing.T) {
 	for _, pair := range v.(view.KeyValue).Pairs {
 		pairs[pair.Key] = pair.Value
 	}
-	if pairs["for"] != "this call only" || !strings.Contains(pairs["grant"], "not issued") ||
-		!strings.Contains(pairs["grant"], "not allowed in an agent name") {
+	if pairs["for"] != "this call only" || !strings.Contains(warned(t, v).Message, "no grant was issued") ||
+		!strings.Contains(warned(t, v).Message, "not allowed in an agent name") {
 		t.Errorf("answered %+v, want the call alone released and the name refused", pairs)
 	}
 	if grants, verr := grant.Load(); verr != nil || len(grants) != 0 {
@@ -701,12 +698,12 @@ func TestATTLAnswerToARequestNamingAPluginIssuesNoGrant(t *testing.T) {
 		for _, pair := range v.(view.KeyValue).Pairs {
 			pairs[pair.Key] = pair.Value
 		}
-		if pairs["for"] != "this call only" || !strings.Contains(pairs["grant"], "not issued") ||
-			!strings.Contains(pairs["grant"], "not the ID of a capability") {
+		if pairs["for"] != "this call only" || !strings.Contains(warned(t, v).Message, "no grant was issued") ||
+			!strings.Contains(warned(t, v).Message, "not the ID of a capability") {
 			t.Errorf("%q %q: answered %+v, want the call alone released and the target refused", tc.target, tc.record, pairs)
 		}
-		if strings.Contains(pairs["next"], "grant allow kv") {
-			t.Errorf("%q %q: next = %q, a grant on the whole plugin", tc.target, tc.record, pairs["next"])
+		if strings.Contains(warned(t, v).Hint, "grant allow kv") {
+			t.Errorf("%q %q: the hint is %q, a grant on the whole plugin", tc.target, tc.record, warned(t, v).Hint)
 		}
 		if grants, verr := grant.Load(); verr != nil || len(grants) != 0 {
 			t.Fatalf("%q %q: grants = %+v, %v — want none", tc.target, tc.record, grants, verr)

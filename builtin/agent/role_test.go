@@ -225,9 +225,13 @@ func TestAParkedCallCanBeAnsweredWithItsRole(t *testing.T) {
 	if _, err := run(t, "agent.approve", map[string]any{"id": p.Request.ID, "role": "dev", "ttl": "1h"}); err == nil {
 		t.Fatal("--role and --ttl together were accepted")
 	}
+	freezeAgent(t, "claude")
 	av, err := run(t, "agent.approve", map[string]any{"id": p.Request.ID, "role": "dev"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := warned(t, av).Message; !strings.HasPrefix(got, "agent claude is locked, ") {
+		t.Errorf("the answer that issued a role to a locked agent warns %q", got)
 	}
 	answer := av.(view.Sections).Items[0].View.(view.KeyValue)
 	if got := pairValue(answer, "for"); !strings.Contains(got, "role dev issued to claude") {

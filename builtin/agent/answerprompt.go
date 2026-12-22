@@ -448,23 +448,28 @@ func notPreviewedBrief(r consent.Request, cut, reveals bool, server string) stri
 	}
 }
 
-// lockedNote says that locks hold the call just approved, and how to lift each, as how
-// words it, "" with none. The bridge refuses a frozen agent or credential before any other gate, so the
-// answer releases nothing while one stands — said here, because "approved" on the
-// operator's screen and "refused" on the agent's is the one disagreement between the two
-// that nothing else explains.
-func lockedNote(sf plugin.Surface, locks []lockdown.Lock, how func(lockdown.Lock) string) string {
+// lockedWarnings says that locks hold the call just approved, and how to lift each, as how
+// words it, and is empty with none. The bridge refuses a frozen agent or credential before
+// any other gate, so the answer releases nothing while one stands — said here, because
+// "approved" on the operator's screen and "refused" on the agent's is the one disagreement
+// between the two that nothing else explains.
+//
+// A warning and not a row of the receipt, as the grant an answer could not issue is: of a
+// receipt the TUI keeps the one line in its footer, and an answer that carries a warning it
+// opens as a page.
+func lockedWarnings(sf plugin.Surface, locks []lockdown.Lock, how func(lockdown.Lock) string) []view.Error {
 	if len(locks) == 0 {
-		return ""
-	}
-	if locks[0].Held() {
-		return fmt.Sprintf("the locks rta keeps cannot be read or do not verify, so the call is refused anyway until `%s` "+
-			"has been looked at", sf.Call("lock.list"))
+		return nil
 	}
 	who, lift := make([]string, len(locks)), make([]string, len(locks))
 	for i, l := range locks {
 		who[i], lift[i] = l.Said(), how(l)
 	}
-	return fmt.Sprintf("%s %s locked, so the call is refused anyway until %s",
+	said := fmt.Sprintf("%s %s locked, so the call is refused anyway until %s",
 		format.And(who), format.Plural(len(locks), "is", "are"), format.And(lift))
+	if locks[0].Held() {
+		said = fmt.Sprintf("the locks rta keeps cannot be read or do not verify, so the call is refused anyway until `%s` "+
+			"has been looked at", sf.Call("lock.list"))
+	}
+	return []view.Error{{Code: "agent.approve.locked", Advisory: true, Message: said}}
 }

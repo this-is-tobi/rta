@@ -207,8 +207,8 @@ func TestApprovingForALockedCredentialNamesItsLock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := pairMap(t, v)["but"]; got != want {
-			t.Errorf("for %s: but = %q, want %q", credential, got, want)
+		if got := warned(t, v).Message; got != want {
+			t.Errorf("for %s the answer warns %q, want %q", credential, got, want)
 		}
 	}
 }
@@ -231,8 +231,8 @@ func TestApprovingNamesEveryLockTheCallIsHeldTo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := pairMap(t, v)["but"]; got != want {
-			t.Errorf("but = %q, want %q", got, want)
+		if got := warned(t, v).Message; got != want {
+			t.Errorf("the answer warns %q, want %q", got, want)
 		}
 	}
 }

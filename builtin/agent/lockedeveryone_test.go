@@ -37,6 +37,16 @@ func pairMap(t *testing.T, v view.View) map[string]string {
 	return out
 }
 
+// warned is the one warning an answer carries, or an empty one.
+func warned(t *testing.T, v view.View) view.Error {
+	t.Helper()
+	warnings := view.WarningsOf(v)
+	if len(warnings) > 1 {
+		t.Fatalf("the answer carries %d warnings: %+v", len(warnings), warnings)
+	}
+	return append(warnings, view.Error{})[0]
+}
+
 // A bare `*` in a line about what is frozen reads as a glob nobody typed.
 func TestTheOverviewNamesTheLockOnEveryAgentInWords(t *testing.T) {
 	isolate(t)
@@ -63,8 +73,8 @@ func TestAllowingForAFrozenAgentNamesTheLockThatHoldsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "every agent is locked, so the call is refused anyway until `rta lock rm --all`"
-	if got := pairMap(t, v)["but"]; got != want {
-		t.Errorf("but = %q, want %q", got, want)
+	if got := warned(t, v).Message; got != want {
+		t.Errorf("the answer warns %q, want %q", got, want)
 	}
 
 	isolate(t)
@@ -75,7 +85,7 @@ func TestAllowingForAFrozenAgentNamesTheLockThatHoldsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = "agent claude is locked, so the call is refused anyway until `rta lock rm claude`"
-	if got := pairMap(t, v)["but"]; got != want {
-		t.Errorf("but = %q, want %q", got, want)
+	if got := warned(t, v).Message; got != want {
+		t.Errorf("the answer warns %q, want %q", got, want)
 	}
 }
