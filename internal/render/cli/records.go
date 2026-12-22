@@ -83,6 +83,10 @@ type recordStyle struct {
 	// nameless is what heads a block whose title is empty, given its place in
 	// the listing; nil is the place in parentheses.
 	nameless func(n int) string
+	// cuts cuts a field, or the title, beside the same one of the other blocks,
+	// so that two blocks do not read as one. A row drawn on its own has no others,
+	// and is wrapped.
+	cuts *cuts
 }
 
 // lead is what a field's line begins with: the field cursor's marker where the
@@ -122,6 +126,7 @@ const minRecordKey = 6
 func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 	st styles, rs recordStyle) error {
 
+	rs.cuts = newCuts(t, rows, st.ascii)
 	keyW := labelGutter(t, headers, rows, st, func(cell string) bool { return strings.TrimSpace(cell) != "" })
 	for n, row := range rows {
 		if n > 0 {
@@ -197,8 +202,11 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		return st.width > 0 && (i >= len(t.Columns) || !st.wraps(t.Columns[i]))
 	}
 	shorten := func(i int, s string, room int) string {
-		if i >= len(t.Columns) {
+		switch {
+		case i >= len(t.Columns):
 			return Shorten(s, room, ShapeEnd, st.ascii)
+		case rs.cuts != nil:
+			return rs.cuts.cell(i, s, room)
 		}
 		return Shorten(s, room, ShapeOf(t.Columns[i], s), st.ascii)
 	}

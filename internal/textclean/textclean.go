@@ -20,6 +20,7 @@ package textclean
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -94,12 +95,33 @@ func Terminal(s string) string {
 	b.Grow(len(out) + 8)
 	for _, r := range out {
 		if reorders(r) {
-			fmt.Fprintf(&b, `\u%04x`, r)
+			fmt.Fprintf(&b, escape+"%04x", r)
 			continue
 		}
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// escape is what Terminal opens the spelling of a character with, before the four
+// digits of its code point.
+const escape = `\u`
+
+// SpelledOut reports whether s, a value Terminal has cleaned, has a character in it
+// that Terminal spelled out. What a cell is cut to must not depend on anybody else's
+// then: the spelling is the warning, and a cut that left it out would draw the name
+// it warns of as any other.
+func SpelledOut(s string) bool {
+	for {
+		_, after, found := strings.Cut(s, escape)
+		if !found {
+			return false
+		}
+		if r, err := strconv.ParseInt(after[:min(len(after), 4)], 16, 32); err == nil && reorders(rune(r)) {
+			return true
+		}
+		s = after
+	}
 }
 
 // Model removes what a model would read as instructions.

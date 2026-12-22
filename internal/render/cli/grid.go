@@ -81,12 +81,15 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 		st.rec.mark(st.section, HeadingRow, top)
 	}
 
+	// Told apart among the rows that are drawn, which are the ones there are to
+	// mistake for each other.
+	cut := newCuts(t, cells, st.ascii)
 	drawn := make([][][]string, len(cells))
 	several := false
 	for r, row := range cells {
 		drawn[r] = make([][]string, len(plan.Cols))
 		for n, c := range plan.Cols {
-			drawn[r][n] = st.cellLines(row[c.Index], c.Width, t.Columns[c.Index])
+			drawn[r][n] = st.cellLines(row[c.Index], c.Width, c.Index, cut)
 			several = several || len(drawn[r][n]) > 1
 		}
 	}
@@ -228,13 +231,13 @@ func (st styles) cellStyle(c view.Column, cell string) lipgloss.Style {
 	return lipgloss.NewStyle()
 }
 
-// cellLines is a cell drawn in width cells: wrapped onto as many lines as it
-// takes where its column wraps (styles.wraps), its own lines kept where they
-// were asked for (styles.lines), or cut to one by its shape (Shorten), its
-// line breaks already joined (rowsAsDrawn).
-func (st styles) cellLines(cell string, width int, c view.Column) []string {
-	if !st.lines && !st.wraps(c) {
-		return []string{Shorten(cell, width, ShapeOf(c, cell), st.ascii)}
+// cellLines is a cell of a column drawn in width cells: wrapped onto as many
+// lines as it takes where its column wraps (styles.wraps), its own lines kept
+// where they were asked for (styles.lines), or cut to one beside the others of
+// its column (cuts), its line breaks already joined (rowsAsDrawn).
+func (st styles) cellLines(cell string, width, column int, cut *cuts) []string {
+	if !st.lines && !st.wraps(cut.columns[column]) {
+		return []string{cut.cell(column, cell, width)}
 	}
 	return wrapCell(cell, width)
 }

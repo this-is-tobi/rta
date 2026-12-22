@@ -58,6 +58,9 @@ func TestAPathKeepsItsRootItsFirstDirectoryAndItsEnd(t *testing.T) {
 		{"var/lib/postgresql/17/main/pg_wal/", 24, "var/…/17/main/pg_wal/"},
 		{"/var/lib/postgresql/17/main/pg_wal/000000010000001600000002D", 24, "…/00000001000…600000002D"},
 		{"billing/db-password-for-the-replica", 20, "…/db-passwo…-replica"},
+		// However many slashes it ends in, the name is what is in front of them.
+		{"prod/fixtures/db-password-of-main//", 30, "prod/…/db-password-of-main//"},
+		{"prod/fixtures/db-password-of-main//", 20, "…/db-passwo…f-main//"},
 	} {
 		got := Shorten(tc.s, tc.n, ShapePath, false)
 		if got != tc.want {
@@ -113,6 +116,44 @@ func TestAGradedCellIsReadOnceToBeCut(t *testing.T) {
 		}
 		if cut := time.Since(start); cut > 50*measured+time.Second {
 			t.Errorf("a cell %s took %v to cut, against %v to measure", name, cut, measured)
+		}
+	}
+}
+
+// Whoever reads a URL reads who it goes to, and a path is written by whoever wrote
+// the link: one that ends on another host's name, or goes through a directory of
+// that name, was cut to `…/api.github.com-repos-…` where its last name left no
+// room for the host, and read as a page of that one. The host is what is given up
+// last, whole while it fits, and the name it ends on goes first.
+func TestAURLIsNeverCutToWhatFollowsItsHost(t *testing.T) {
+	const (
+		decoy = "https://collect.evil.example/x/api.github.com-repos-this-is-tobi-rta-issues"
+		flat  = "https://collect.evil.example/api.github.com-repos-this-is-tobi-rta-issues?page=2"
+	)
+	for _, tc := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{decoy, 60, "collect.evil.example/…/api.github.com-rep…is-tobi-rta-issues"},
+		{decoy, 33, "collect.evil.example/…/api.g…sues"},
+		{decoy, 32, "collect.evil.example/…"},
+		{decoy, 22, "collect.evil.example/…"},
+		{decoy, 21, "collect.e…l.example/…"},
+		{decoy, 12, "colle…mple/…"},
+		{decoy, 4, "co…e"},
+		{flat, 33, "collect.evil.example/api.gi…ues?…"},
+		{flat, 30, "collect.evil.example/…"},
+		// Shown quoted for a character in it nobody would see, which leaves it a URL.
+		{`"https://collect.evil.example/x/api.github.com/repos\u200b"`, 48, `"collect.evil.example/…/repos\u200b"`},
+		{`"https://collect.evil.example/x/api.github.com/repos\u200b"`, 30, `"collect.evil.example/…`},
+	} {
+		if got := ShapeOf(view.Column{}, tc.s); got != ShapeURL {
+			t.Errorf("%q is not cut as a URL but as %v", tc.s, got)
+		}
+		got := Shorten(tc.s, tc.n, ShapeURL, false)
+		if got != tc.want {
+			t.Errorf("Shorten(%q, %d, url) = %q, want %q", tc.s, tc.n, got, tc.want)
 		}
 	}
 }

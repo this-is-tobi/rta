@@ -139,6 +139,24 @@ func TestTerminalSpellsOutAReorderCharacterAndChangesNothingElse(t *testing.T) {
 	}
 }
 
+// A layout that cuts a cell short asks whether there is such an escape in it, which
+// is every character Terminal spells out and no other, wherever in the cell it is.
+func TestWhatTerminalSpelledOutIsFoundInWhatItWrote(t *testing.T) {
+	for r := rune(0); r <= 0xffff; r++ {
+		if got, want := SpelledOut(Terminal("invoice"+string(r)+"fdp.exe")), glyph.Reorders(r); got != want {
+			t.Errorf("a name with %U in it is found to have a character spelled out: %v, want %v", r, got, want)
+		}
+	}
+	for _, s := range []string{"", `C:\users\ada`, `caf\u00e9`, `ends in \u202`} {
+		if SpelledOut(s) {
+			t.Errorf("%q has nothing in it that Terminal spelled out", s)
+		}
+	}
+	if s := `\u00e9 and \u2066 after it`; !SpelledOut(s) {
+		t.Errorf("only the first escape of %q was read", s)
+	}
+}
+
 // The marks are left alone: they move only the neutral characters beside
 // them, and text copied out of right-to-left software carries them as a
 // matter of course.
