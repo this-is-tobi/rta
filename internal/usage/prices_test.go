@@ -31,18 +31,17 @@ func priceOf(t *testing.T, model, tier string, c Counts) float64 {
 }
 
 func TestClaudePricesMatchTheVendorsTable(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		counts Counts
-		want   float64
-	}{
-		{"input", Counts{Input: million}, 4},
-		{"5m write", Counts{Write5m: million}, 5},
-		{"1h write", Counts{Write1h: million}, 8},
-		{"read", Counts{Read: million}, 0.20},
-		{"output", Counts{Output: million}, 20},
+	for model, want := range map[string]Rates{
+		"claude-opus-5-6":   {4, 5, 8, 0.20, 20},
+		"claude-opus-5-5":   {4, 5, 8, 0.20, 20},
+		"claude-sonnet-5-6": {2, 2.50, 4, 0.10, 10},
+		"claude-sonnet-5-5": {2, 2.50, 4, 0.10, 10},
 	} {
-		near(t, "claude-opus-5-5 "+tc.name, priceOf(t, "claude-opus-5-5", "", tc.counts), tc.want)
+		near(t, model+" input", priceOf(t, model, "", Counts{Input: million}), want.Input)
+		near(t, model+" 5m write", priceOf(t, model, "", Counts{Write5m: million}), want.Write5m)
+		near(t, model+" 1h write", priceOf(t, model, "", Counts{Write1h: million}), want.Write1h)
+		near(t, model+" read", priceOf(t, model, "", Counts{Read: million}), want.Read)
+		near(t, model+" output", priceOf(t, model, "", Counts{Output: million}), want.Output)
 	}
 }
 
@@ -54,7 +53,7 @@ func TestEveryClaudeRowFollowsTheVendorsCacheMultipliers(t *testing.T) {
 		switch model {
 		case "claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1":
 			return 0.025
-		case "claude-opus-5-5", "claude-sonnet-5-5":
+		case "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5":
 			return 0.05
 		}
 		return 0.1
@@ -76,8 +75,8 @@ func TestEveryClaudeRowFollowsTheVendorsCacheMultipliers(t *testing.T) {
 		}
 		near(t, e.Model+" per search", e.PerSearch, 0.01)
 	}
-	if seen != 21 {
-		t.Errorf("%d Claude rows, want the 21 the vendor lists", seen)
+	if seen != 23 {
+		t.Errorf("%d Claude rows, want the 23 the vendor lists", seen)
 	}
 }
 
@@ -130,6 +129,8 @@ func TestLongAboveIsTheVendorsThresholdByModel(t *testing.T) {
 
 func TestFastAndUSMultiply(t *testing.T) {
 	near(t, "fast output", priceOf(t, "claude-opus-5-5", TierFast, Counts{Output: million}), 40)
+	near(t, "fast output on 5.6", priceOf(t, "claude-opus-5-6", TierFast, Counts{Output: million}), 40)
+	near(t, "fast input on 5.6", priceOf(t, "claude-opus-5-6", TierFast, Counts{Input: million}), 8)
 	near(t, "fast input", priceOf(t, "claude-opus-5-5", TierFast, Counts{Input: million}), 8)
 	near(t, "fast 5m write follows the input price", priceOf(t, "claude-opus-5-5", TierFast, Counts{Write5m: million}), 10)
 	near(t, "fast 1h write", priceOf(t, "claude-opus-5-5", TierFast, Counts{Write1h: million}), 16)
