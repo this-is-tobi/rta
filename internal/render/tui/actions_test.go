@@ -17,7 +17,7 @@ func TestTheShellsOwnKeysAreReservedToPlugins(t *testing.T) {
 	for _, b := range []binding{
 		bindQuit, bindHelp, bindBack, bindOpen, bindRerun, bindEdit, bindCopy,
 		bindBrowse, bindSearch, bindSelect, bindScroll, bindColumn, bindFilter, bindSort, bindColumns, bindWrap, bindCommands,
-		bindInspect, bindFields, bindStep,
+		bindInspect, bindFields, bindStep, bindFold, bindFoldAll,
 	} {
 		for _, k := range b.keys {
 			if strings.TrimSpace(k) == "" {
@@ -33,7 +33,7 @@ func TestTheShellsOwnKeysAreReservedToPlugins(t *testing.T) {
 	}
 	// What the refusal tells a plugin author the key already means, which for
 	// the two keys that once shared browse is now one each.
-	for _, b := range []binding{bindBrowse, bindCommands} {
+	for _, b := range []binding{bindBrowse, bindCommands, bindFold, bindFoldAll} {
 		for _, k := range b.keys {
 			if len([]rune(k)) == 1 && reserved[k] != b.label {
 				t.Errorf("plugin.ReservedActionKeys says %q is %q, and the screen answers it as %q", k, reserved[k], b.label)

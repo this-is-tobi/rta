@@ -9,7 +9,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/internal/config"
-	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // Folding a section, selecting its header, clicking it and moving it: what the
@@ -410,24 +409,5 @@ func TestAddingATileUnfoldsTheGroupItLandsIn(t *testing.T) {
 	}
 	if !selectionIsShown(got) {
 		t.Error("the selected tile is not on the screen")
-	}
-}
-
-// A tile's own `z` action is still its own where nothing claims the key.
-func TestATilesZActionIsReachableWhereTheDashboardHasNoSections(t *testing.T) {
-	m := sectioned(t, listed("alpha", ""), 120, 40)
-	m.selected = 1
-	m.tiles[1].actions = []capAction{{key: "z", label: "zoom", cap: plugin.Capability{ID: "alpha.status", Safety: plugin.Read}}}
-	if _, ok := m.selectedAction("z"); !ok {
-		t.Fatal("the fixture's action is not there")
-	}
-	if got := m.offeredTileActions(1); len(got) != 1 {
-		t.Errorf("offered %d actions, want the tile's z", len(got))
-	}
-	with := sectioned(t, grouped(), 120, 40)
-	with.selected = 1
-	with.tiles[1].actions = m.tiles[1].actions
-	if got := with.offeredTileActions(1); len(got) != 0 {
-		t.Errorf("a dashboard that folds with z offers a tile's z too: %v", got)
 	}
 }

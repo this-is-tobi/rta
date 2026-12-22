@@ -210,8 +210,7 @@ func (m Model) foldVerb(name string) string {
 // sectionKeys answers the keys that fold: enter and space on a header, which is
 // all a header can be asked to do, and z and Z wherever the dashboard has sections.
 // Not handled — false — it leaves the key to the dashboard's own switch, and when
-// there is no section at all that is every key, so a dashboard without sections
-// has no key it did not have, and a tile's own `z` action is still reachable.
+// there is no section at all that is every key.
 func (m Model) sectionKeys(key string) (Model, bool) {
 	switch {
 	case m.selected < 0 && m.header != "" && (key == "enter" || key == " " || key == "space"):

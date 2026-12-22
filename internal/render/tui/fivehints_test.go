@@ -394,7 +394,7 @@ func tenActions(t *testing.T) *registry.Registry {
 		return view.KeyValue{Pairs: []view.Pair{{Key: "state", Value: "ready"}}}, nil
 	}
 	var actions []plugin.Action
-	for i, key := range []string{"a", "d", "g", "i", "m", "n", "o", "u", "v", "z"} {
+	for i, key := range []string{"a", "d", "g", "i", "m", "n", "o", "u", "v", "x"} {
 		label := fmt.Sprintf("%02d %s", i, strings.Repeat("x", 21))
 		actions = append(actions, plugin.Action{Key: key, Label: label, Target: "relay.act"})
 	}
