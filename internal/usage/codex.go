@@ -56,7 +56,7 @@ func (codexReader) files(root string, l *listing) ([]string, error) {
 		base := filepath.Join(root, dir)
 		err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
-				l.failed(err)
+				l.failed(path, err)
 				if path == base {
 					return fs.SkipDir
 				}

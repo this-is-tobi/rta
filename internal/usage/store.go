@@ -20,15 +20,21 @@ import (
 	"github.com/this-is-tobi/rta/internal/filelock"
 )
 
-// largestTally is the most of the tally file that is read.
+// largestTally is the most of the tally file that is read, and the most that is
+// written: one written larger was taken for damaged by the next catch-up, which
+// counted the whole history again and wrote as large a one, for good.
 //
 // The file grows with the history files on disk, a cursor for each (its path
 // and where its reading stands, a few hundred bytes: see claudeSeen), and with
 // the hourly rows, one an hour for each CLI, model, project and session in
 // use. Thirty thousand transcripts, which is more than a year of heavy use of
 // Claude Code told to keep its transcripts that long, make some 18 MB, so a
-// file far larger is not one rta wrote.
-const largestTally = 64 << 20
+// file far larger is not one rta wrote. Nothing bounds how many there are, so a
+// tally that comes to more lets go of the oldest cursors (settleOldest).
+//
+// A variable so a test can reach it without writing 64 MiB. Nothing else
+// writes to it.
+var largestTally = 64 << 20
 
 const version = 1
 
@@ -50,6 +56,14 @@ var ErrUnreadable = errors.New("the token totals could not be read")
 // MCP server) would each start the other's tally over at every catch-up.
 var ErrNewer = errors.New("the token totals were written by a newer rta")
 
+// tooLarge is a tally Save did not write because Load would not read it back.
+type tooLarge struct{ size int }
+
+func (e *tooLarge) Error() string {
+	return fmt.Sprintf("the totals come to %d MiB, over the %d MiB rta reads back (a shorter hooks.usage_keep keeps fewer days of them)",
+		e.size>>20, largestTally>>20)
+}
+
 // Path is where the tally is kept: beside the record, in a directory of its
 // own, because the record's pruning ages every file in the state directory
 // by its last write and the tally must outlive the record's 30 days.
@@ -62,13 +76,14 @@ func Path(dataDir string) string {
 // file mostly holds and each would otherwise repeat six strings. Gone holds
 // the days Compact let go of, keyed the same way.
 type stored struct {
-	V        int             `json:"v"`
-	Keys     [][6]string     `json:"keys"`
-	Rows     [][]json.Number `json:"rows"`
-	Gone     [][]json.Number `json:"gone,omitempty"`
-	Files    []*File         `json:"files"`
-	Refusals []Refusal       `json:"refusals,omitempty"`
-	Next     int             `json:"next"`
+	V        int              `json:"v"`
+	Keys     [][6]string      `json:"keys"`
+	Rows     [][]json.Number  `json:"rows"`
+	Gone     [][]json.Number  `json:"gone,omitempty"`
+	Files    []*File          `json:"files"`
+	Counted  map[string]int64 `json:"counted,omitempty"`
+	Refusals []Refusal        `json:"refusals,omitempty"`
+	Next     int              `json:"next"`
 }
 
 // loaded is the last tally this process read or wrote, by the size and
@@ -104,7 +119,7 @@ func Load(dataDir string) (*Tally, error) {
 	if v, ok := versionOf(path); ok && v > version {
 		return nil, fmt.Errorf("%s: %w (version %d, where this one reads %d), and is left as it is until this one is upgraded", path, ErrNewer, v, version)
 	}
-	if info.Size() > largestTally {
+	if info.Size() > int64(largestTally) {
 		return New(), fmt.Errorf("%s is larger than any tally rta writes: %w", path, ErrUnreadable)
 	}
 	data, err := atomicfile.ReadCapped(path, largestTally)
@@ -153,11 +168,15 @@ func versionOf(path string) (int, bool) {
 }
 
 // Save replaces the tally kept in dataDir with t, readable by this account
-// only: which projects a person worked on, and when, is theirs.
+// only: which projects a person worked on, and when, is theirs. One that Load
+// would not read back is a *tooLarge, and the tally there is left as it is.
 func Save(dataDir string, t *Tally) error {
 	data, err := encode(t)
 	if err != nil {
 		return err
+	}
+	if len(data) > largestTally {
+		return &tooLarge{size: len(data)}
 	}
 	path := Path(dataDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -191,7 +210,7 @@ func encode(t *Tally) ([]byte, error) {
 	slices.SortFunc(days, func(a, b day) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), compareKeys(t.keys[a.key], t.keys[b.key]))
 	})
-	s := stored{V: version, Keys: [][6]string{}, Rows: make([][]json.Number, 0, len(cells)), Files: t.Files, Refusals: t.Refusals, Next: t.next}
+	s := stored{V: version, Keys: [][6]string{}, Rows: make([][]json.Number, 0, len(cells)), Files: t.Files, Counted: t.counted, Refusals: t.Refusals, Next: t.next}
 	renumbered := map[int]int{}
 	keyAt := func(i int) int64 {
 		k, ok := renumbered[i]
@@ -235,6 +254,7 @@ func decode(data []byte) (*Tally, error) {
 	}
 	t := New()
 	t.next = max(s.Next, 1)
+	maps.Copy(t.counted, s.Counted)
 	for _, f := range s.Files {
 		if f == nil || f.ID <= settled || f.ID >= t.next || t.byPath[f.Path] != nil {
 			return nil, errors.New("a file cursor is missing, out of range or repeated")
@@ -326,6 +346,7 @@ func (t *Tally) clone() *Tally {
 		index:    maps.Clone(t.index),
 		rows:     maps.Clone(t.rows),
 		gone:     maps.Clone(t.gone),
+		counted:  maps.Clone(t.counted),
 		next:     t.next,
 		byPath:   make(map[string]*File, len(t.Files)),
 		dirty:    t.dirty,

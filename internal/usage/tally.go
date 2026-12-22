@@ -6,7 +6,9 @@ import (
 	"hash/crc32"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"time"
@@ -50,6 +52,9 @@ type File struct {
 	// over (Resolve, rule 1), so that the hours read again are not added to
 	// those days a second time.
 	Folded int64 `json:"folded,omitempty"`
+	// From is the time, in Unix seconds, before which this file's calls are
+	// counted already, by a cursor that was let go of (Tally.LetGo).
+	From int64 `json:"from,omitempty"`
 }
 
 // Head is the CRC-32 of a file's first n bytes.
@@ -89,18 +94,23 @@ type Tally struct {
 	Files    []*File
 	Refusals []Refusal
 
-	keys   []Key
-	index  map[Key]int
-	rows   map[cell]Counts
-	gone   map[day]Counts
-	next   int
-	byPath map[string]*File
-	dirty  bool
+	keys  []Key
+	index map[Key]int
+	rows  map[cell]Counts
+	gone  map[day]Counts
+	next  int
+	// counted is the time in Unix seconds before which a file with no cursor is
+	// counted: for each root of history LetGo let go of cursors under, and for
+	// what could not be looked at in it then, whose own time stands before the
+	// root's (countedTo).
+	counted map[string]int64
+	byPath  map[string]*File
+	dirty   bool
 }
 
 // New is an empty tally.
 func New() *Tally {
-	return &Tally{index: map[Key]int{}, rows: map[cell]Counts{}, gone: map[day]Counts{}, next: 1, byPath: map[string]*File{}}
+	return &Tally{index: map[Key]int{}, rows: map[cell]Counts{}, gone: map[day]Counts{}, next: 1, counted: map[string]int64{}, byPath: map[string]*File{}}
 }
 
 // Changed says the tally changed since it was made or loaded.
@@ -207,6 +217,10 @@ func (t *Tally) Gone() []Row {
 //  3. Anything else is a new file, even on an inode a gone file had: its
 //     start is another, and the gone file's rows stay as they were.
 //
+// Before 2 and 3, a file with no cursor that was last written before LetGo's
+// time for its root is one LetGo let go of. It is not to be read, and the cursor
+// is nil.
+//
 // head is only asked for when the file changed: a catch-up resolves every
 // history file there is, and most have not.
 func (t *Tally) Resolve(cli, path string, info os.FileInfo, head Head) (*File, bool, error) {
@@ -233,9 +247,13 @@ func (t *Tally) Resolve(cli, path string, info os.FileInfo, head Head) (*File, b
 			return nil, false, err
 		}
 		t.drop(f.ID)
-		*f = File{ID: f.ID, CLI: cli, Path: path, Dev: dev, Ino: ino, Size: size, Head: h, HeadLen: n, Folded: f.Folded}
+		*f = File{ID: f.ID, CLI: cli, Path: path, Dev: dev, Ino: ino, Size: size, Head: h, HeadLen: n, Folded: f.Folded, From: f.From}
 		t.dirty = true
 		return f, true, nil
+	}
+	from := t.countedTo(path)
+	if from > 0 && info.ModTime().Unix() < from {
+		return nil, false, nil
 	}
 	for _, f := range t.Files {
 		if f.Dev != dev || f.Ino != ino || f.HeadLen > n || size < f.Size || !gone(f.Path) {
@@ -257,7 +275,7 @@ func (t *Tally) Resolve(cli, path string, info os.FileInfo, head Head) (*File, b
 	if err != nil {
 		return nil, false, err
 	}
-	f := &File{ID: t.next, CLI: cli, Path: path, Dev: dev, Ino: ino, Size: size, Head: h, HeadLen: n}
+	f := &File{ID: t.next, CLI: cli, Path: path, Dev: dev, Ino: ino, Size: size, Head: h, HeadLen: n, From: from}
 	t.next++
 	t.Files = append(t.Files, f)
 	t.byPath[path] = f
@@ -325,6 +343,57 @@ func (t *Tally) Retire(present func(path string) bool) {
 		return c, true
 	})
 	t.dirty = true
+}
+
+// LetGo settles the rows of files and drops their cursors though they are still
+// on disk, each last written before the time before and read to its end: what
+// a tally too large to be read back is made smaller by. roots are the
+// directories a catch-up has listed whole, so that a file under them with no
+// cursor, last written before that, can only be one of these: but for what is at
+// or under unseen, the paths it could not look at. All of that stays counted to
+// where it was, so that what it holds is read once it can be, and what was let
+// go of there before is not read again.
+//
+// One written to again since is read from its start, as new, and its calls from
+// before that time are passed over (File.From): they are in the rows settled
+// here. Dropped with nothing remembered, every cursor would be made again by
+// the next catch-up and every call in those files counted twice.
+func (t *Tally) LetGo(files []*File, before time.Time, roots, unseen []string) {
+	drop := make(map[string]bool, len(files))
+	for _, f := range files {
+		drop[f.Path] = true
+	}
+	t.Retire(func(path string) bool { return !drop[path] })
+	counted := map[string]int64{}
+	for _, path := range unseen {
+		if under(path, roots) {
+			counted[path] = t.countedTo(path)
+		}
+	}
+	for _, r := range roots {
+		r = filepath.Clean(r)
+		counted[r] = max(t.counted[r], before.Unix())
+	}
+	// A path that was unseen the last time and was looked at now has done with a
+	// time of its own: what is there has a cursor, or is let go of with the rest.
+	// One in a directory that is unseen now was not looked at, and keeps its own.
+	maps.DeleteFunc(t.counted, func(path string, _ int64) bool { return under(path, roots) && !under(path, unseen) })
+	maps.Copy(t.counted, counted)
+	t.dirty = true
+}
+
+// countedTo is the time before which a file at path with no cursor is counted:
+// the one kept for the path itself, or else for the nearest directory above it
+// that has one. 0 where LetGo has let go of none.
+func (t *Tally) countedTo(path string) int64 {
+	for dir := filepath.Clean(path); ; dir = filepath.Dir(dir) {
+		if to, ok := t.counted[dir]; ok {
+			return to
+		}
+		if dir == filepath.Dir(dir) {
+			return 0
+		}
+	}
 }
 
 // Compact lets go of the rows older than usageKeep, keeping only what they

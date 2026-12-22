@@ -57,7 +57,7 @@ func (copilotReader) files(root string, l *listing) ([]string, error) {
 		path := filepath.Join(dir, e.Name(), "events.jsonl")
 		info, err := os.Lstat(path)
 		if err != nil {
-			l.failed(err)
+			l.failed(path, err)
 			continue
 		}
 		if info.Mode().IsRegular() {

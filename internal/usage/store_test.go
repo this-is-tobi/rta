@@ -155,7 +155,7 @@ func TestATallyANewerRtaWroteIsNotTakenForDamage(t *testing.T) {
 	if err := os.WriteFile(Path(dir), []byte(`{"v":2,"keys":[`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Truncate(Path(dir), largestTally+1); err != nil {
+	if err := os.Truncate(Path(dir), int64(largestTally)+1); err != nil {
 		t.Fatal(err)
 	}
 	if ty, err := Load(dir); ty != nil || !errors.Is(err, ErrNewer) {
