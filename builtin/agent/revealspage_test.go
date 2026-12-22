@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -155,10 +156,87 @@ func TestTheQueueSaysWouldDoOnlyForAPreview(t *testing.T) {
 func TestTheAnswerCardSaysWhenTheCallRevealsAValue(t *testing.T) {
 	isolate(t)
 	r := park(t, "vault.item.get", "prod/db")
-	if card := allowCard(r, true, false); !strings.Contains(card, "reveals") || !strings.Contains(card, "stored value itself") {
+	if card := allowCard(r, true, false, ""); !strings.Contains(card, "reveals") || !strings.Contains(card, "stored value itself") {
 		t.Errorf("the card of a reveal does not say so:\n%s", card)
 	}
-	if card := allowCard(r, false, false); strings.Contains(card, "reveals") {
+	if card := allowCard(r, false, false, ""); strings.Contains(card, "reveals") {
 		t.Errorf("the card of a plain call says it reveals:\n%s", card)
+	}
+}
+
+// On a screen the class of a call that reveals is the word the catalogue has for
+// it, and what it would do is said where what a call would do is read. "write"
+// beside kv.get told the person answering that something would be changed, on the
+// one screen where what a call does is the question.
+func TestAScreenSaysAWaitingCallRevealsAndNotThatItWrites(t *testing.T) {
+	isolate(t)
+	park(t, "vault.item.get", "prod/db")
+	park(t, "note.add")
+	unwraps, err := consent.Ask(consent.Call{
+		Cap: "vault.item.unwrap", Safety: "destructive", Scopes: []string{"prod/db"},
+		Preview: "would spend the wrapping token", Why: "no active grant",
+	}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(unwraps.Close)
+	catalog := func() []plugin.Capability {
+		return append(revealCatalog(true)(), plugin.Capability{ID: "vault.item.unwrap", Safety: plugin.Destructive, Reveals: true})
+	}
+
+	defer compact.Pretend(true)()
+	queue := pendingOf(t, catalog)
+	if columnNamed(queue, "Reveals") >= 0 {
+		t.Errorf("columns %v: what a call reveals is said twice", queue.Columns)
+	}
+	capCol, safety, would := columnNamed(queue, "Capability"), columnNamed(queue, "Safety"), columnNamed(queue, "Would Do")
+	want := map[string][3]string{ // the class as it is read, as a script has it, and what the call would do
+		"vault.item.get":    {"reveal", "write", "reveals the stored value"},
+		"note.add":          {"write", "write", ""},
+		"vault.item.unwrap": {"destructive", "destructive", "reveals the stored value · would spend the wrapping token"},
+	}
+	for i, row := range queue.Rows {
+		got := [3]string{row[safety], queue.Value(i, safety), row[would]}
+		if got != want[row[capCol]] {
+			t.Errorf("%s: %q, want %q", row[capCol], got, want[row[capCol]])
+		}
+	}
+}
+
+// The page of one call says it the same way, and a pipe keeps the class every
+// gate reads.
+func TestTheConsentPageOfARevealDoesNotCallItAWriteOnAScreen(t *testing.T) {
+	isolate(t)
+	r := park(t, "vault.item.get", "prod/db")
+	for screen, want := range map[bool]string{true: "reveal", false: "write"} {
+		restore := compact.Pretend(screen)
+		got, _ := pairNamed(showPairs(t, revealCatalog(true), r.ID), "safety")
+		plain, _ := pairNamed(showPairs(t, revealCatalog(false), r.ID), "safety")
+		restore()
+		if got != want || plain != "write" {
+			t.Errorf("screen %v: a reveal's class is %q, want %q, and a write's %q", screen, got, want, plain)
+		}
+	}
+}
+
+// Why there is no preview is said to the person answering, and a sentence that
+// ended "this one is a write" told them of a reveal that something would be changed.
+func TestTheMissingPreviewOfARevealIsNotExplainedByAWrite(t *testing.T) {
+	isolate(t)
+	r := park(t, "vault.item.get", "prod/db")
+	long := r
+	long.Args = map[string]any{"key": strings.Repeat("prod/db/", 20)}
+	page := func(reveals bool) string {
+		items := showView(plugin.SurfaceCLI, r, reveals, "", true).(view.Sections).Items
+		return items[len(items)-1].View.(view.Text).Body
+	}
+	for reveals, want := range map[bool]string{true: "hands over a stored value", false: "a write"} {
+		for name, said := range map[string]string{
+			"the page": page(reveals), "the card": allowCard(r, reveals, false, ""), "a card that is cut": allowCard(long, reveals, false, ""),
+		} {
+			if !strings.Contains(said, want) || (reveals && strings.Contains(said, "write")) {
+				t.Errorf("%s, reveals %v, does not say %q:\n%s", name, reveals, want, said)
+			}
+		}
 	}
 }

@@ -132,12 +132,12 @@ func askLine(in io.Reader, out io.Writer, card, prompt string) (string, error) {
 //
 // Anything but y or yes is no, a closed input included: the call stays parked,
 // and the person is told how to refuse it now or leave it to expire.
-func confirmApprove(r consent.Request, role, ttl string, reveals bool) bool {
+func confirmApprove(r consent.Request, role, ttl string, reveals bool, server string) bool {
 	// Written to the terminal directly, past the renderer that cleans everything
 	// else a person reads here, so the card is cleaned on the way out: a record or
 	// a preview carrying a cursor movement must not be able to redraw the card
 	// above the question it is the subject of.
-	card := allowCard(r, reveals, role != "" || ttl != "")
+	card := allowCard(r, reveals, role != "" || ttl != "", server)
 	answer, _ := putQuestion(textclean.Terminal(card), approveQuestion(r, role, ttl)+" [y/N] ")
 	switch strings.ToLower(answer) {
 	case "y", "yes":
@@ -177,12 +177,13 @@ func agentOr(agent string) string {
 }
 
 // allowCard is what the question is about, in lines. granting says that a yes
-// issues a grant as well.
+// issues a grant as well, and server is the one that parked the call, "" for this
+// machine, whose catalogue and whose shell speak only for a call of its own.
 //
 // How many identical calls wait is the last of them, right above the question: the
 // arguments and the preview are the agent's to make long, and what they scroll off
 // a short terminal is the top.
-func allowCard(r consent.Request, reveals, granting bool) string {
+func allowCard(r consent.Request, reveals, granting bool, server string) string {
 	var b strings.Builder
 	head := callNamed(r.Cap, r.Scopes)
 	if r.Agent != "" {
@@ -193,7 +194,8 @@ func allowCard(r consent.Request, reveals, granting bool) string {
 	if r.Profile != "" {
 		row("connection", r.Profile)
 	}
-	args, cut := argLines(r)
+	show := showCall(r, server)
+	args, cut := argLines(r, show)
 	for i, line := range args {
 		label := ""
 		if i == 0 {
@@ -201,12 +203,12 @@ func allowCard(r consent.Request, reveals, granting bool) string {
 		}
 		row(label, line)
 	}
-	if reveals {
-		row("reveals", revealsLine)
+	if line := revealsRead(reveals, server); line != "" {
+		row("reveals", line)
 	}
 	body := r.Preview
 	if body == "" {
-		body = notPreviewedBrief(r, cut)
+		body = notPreviewedBrief(r, cut, reveals, server)
 	}
 	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
 	const most = 12
@@ -221,7 +223,7 @@ func allowCard(r consent.Request, reveals, granting bool) string {
 		}
 		row(label, line)
 	}
-	if w := kvWarning(r); w != "" {
+	if w := kvWarning(r); w != "" && server == "" {
 		row("warning", w)
 	}
 	switch n := r.Identical(); {
@@ -232,6 +234,15 @@ func allowCard(r consent.Request, reveals, granting bool) string {
 		row("identical", n+" of this call wait, and approving runs one of them")
 	}
 	return b.String()
+}
+
+// showCall is the command that has the whole of a call its card cut.
+func showCall(r consent.Request, server string) string {
+	args := []plugin.Arg{{Name: "id", Value: r.ID, Positional: true}}
+	if server != "" {
+		args = append(args, plugin.Arg{Name: "server", Value: server})
+	}
+	return plugin.SurfaceCLI.Call("agent.show", args...)
 }
 
 // wideArg is how many characters of one argument the card shows, and mostArgs
@@ -252,7 +263,7 @@ const (
 // first long value took the line, and the arguments after it, port and data
 // among them, were not on the card at all. They were what the question was
 // about.
-func argLines(r consent.Request) (rows []string, cut bool) {
+func argLines(r consent.Request, show string) (rows []string, cut bool) {
 	keys := make([]string, 0, len(r.Args))
 	for k := range r.Args {
 		keys = append(keys, k)
@@ -261,13 +272,13 @@ func argLines(r consent.Request) (rows []string, cut bool) {
 	for i, k := range keys {
 		if i == mostArgs {
 			rows = append(rows, "… "+format.Count(len(keys)-mostArgs, "more argument", "more arguments")+
-				" — rta agent show "+r.ID)
+				" — "+show)
 			return rows, true
 		}
 		line := k + "=" + argValue(r.Args[k])
 		if n := utf8.RuneCountInString(line); n > wideArg {
 			line = string([]rune(line)[:wideArg-1]) + "… (" +
-				format.Count(n-(wideArg-1), "more character", "more characters") + " — rta agent show " + r.ID + ")"
+				format.Count(n-(wideArg-1), "more character", "more characters") + " — " + show + ")"
 			cut = true
 		}
 		rows = append(rows, line)
@@ -316,6 +327,55 @@ func revealsValue(catalog func() []plugin.Capability, id string) bool {
 // revealsCell is revealsLine in a queue's column, beside the call it is about.
 const revealsCell = "the stored value"
 
+// revealsRead is what a person answering a call is told of what it hands over: a
+// stored value, where this machine's catalogue says so; and of a call that another
+// server parked, that the server does not say. Its request has the class every gate
+// reads, which is the same for a call that changes something and for one that
+// reveals, and where the page of a local one says which, a page that said nothing
+// would read as the first. This machine's catalogue is not asked: that server may run
+// something else under the name.
+func revealsRead(reveals bool, server string) string {
+	switch {
+	case server != "":
+		return server + " does not say — what it hands over may be a stored value, which becomes part of the agent's context"
+	case reveals:
+		return revealsLine
+	}
+	return ""
+}
+
+// classRead is the safety class of a waiting call as a person reads it: the
+// request's own, except for a write that hands over a stored value, which is a
+// write so that every gate treats it as the act it is and changes nothing by
+// being one. "reveal" is the word the catalogue has for it. A destructive call
+// that reveals stays destructive, the worse of the two.
+func classRead(r consent.Request, reveals bool) string {
+	if reveals && r.Safety == string(plugin.Write) {
+		return "reveal"
+	}
+	return r.Safety
+}
+
+// outcomeRead is what a waiting call would do as the queue on a screen says it:
+// that it reveals, first, since a call that is only a reveal has no preview and
+// the cell of one that has is cut from the end, and then what its dry run said.
+//
+// known is false of a queue read from another server, whose requests do not say
+// which of the two a write is (revealsRead). The cell of one with no preview says
+// that it may be a reveal, and in its first words, which are what a narrow queue
+// keeps: an empty one beside "write" would read as a call that only writes.
+func outcomeRead(r consent.Request, reveals, known bool) string {
+	switch {
+	case !known && r.Preview == "" && r.Safety == string(plugin.Write):
+		return "may reveal a stored value"
+	case !reveals:
+		return r.Preview
+	case r.Preview == "":
+		return "reveals " + revealsCell
+	}
+	return "reveals " + revealsCell + " · " + r.Preview
+}
+
 // revealer is revealsValue for every call of a queue, the catalogue read once:
 // nil for a nil catalogue, which says nothing reveals.
 func revealer(catalog func() []plugin.Capability) func(string) bool {
@@ -358,12 +418,19 @@ func kvWarning(r consent.Request) string {
 // notPreviewedBrief is notPreviewed for a card, which has a line for it and
 // not the paragraph the detail page gives: the same three reasons, in the
 // words a question has room for.
-func notPreviewedBrief(r consent.Request, cut bool) string {
+func notPreviewedBrief(r consent.Request, cut, reveals bool, server string) string {
+	what := "a " + r.Safety + " call"
+	switch {
+	case server != "":
+		what = "not a destructive call"
+	case reveals:
+		what = "it hands over a stored value"
+	}
 	switch {
 	case r.Safety != string(plugin.Destructive) && cut:
-		return "no preview — a " + r.Safety + " call, and the arguments above are cut: rta agent show " + r.ID + " has all of them"
+		return "no preview — " + what + ", and the arguments above are cut: " + showCall(r, server) + " has all of them"
 	case r.Safety != string(plugin.Destructive):
-		return "no preview — a " + r.Safety + " call, so the capability and arguments above are all of it"
+		return "no preview — " + what + ", so the capability and arguments above are all of it"
 	case r.Profile != "":
 		return "no preview — the connection is resolved only after you answer"
 	default:

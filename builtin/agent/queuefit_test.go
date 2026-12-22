@@ -68,7 +68,7 @@ func TestTheQueueInTheTUIGivesUpTheIDForWhatTheCallWouldDo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	head, out := drawnQueue(t, pendingTable(plugin.SurfaceTUI, reqs, nil), cli.Options{Width: 74, KeepGrid: true})
+	head, out := drawnQueue(t, pendingTable(plugin.SurfaceTUI, reqs, nil, true), cli.Options{Width: 74, KeepGrid: true})
 	if want := "AGENT CAPABILITY RECORD SAFETY WOULD DO"; head != want {
 		t.Errorf("the queue is headed %q, want %q:\n%s", head, want, out)
 	}

@@ -69,7 +69,7 @@ func TestEveryGradeIsDrawnInTheColourItsSettingGivesIt(t *testing.T) {
 // header ask, and through Cue itself.
 func TestASafetyOrTrustCueKeepsItsColourUnderEverySetting(t *testing.T) {
 	cues := map[string]theme.StatusKind{
-		"read": theme.StatusGood, "write": theme.StatusWarn, "destructive": theme.StatusBad,
+		"read": theme.StatusGood, "reveal": theme.StatusWarn, "write": theme.StatusWarn, "destructive": theme.StatusBad,
 		"untrusted": theme.StatusWarn, "failed to start": theme.StatusBad,
 	}
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
@@ -95,7 +95,7 @@ func TestASafetyOrTrustCueKeepsItsColourUnderEverySetting(t *testing.T) {
 // A cue is the whole word. A status that only begins with one is still a grade and
 // is quieted with the rest, and so is a word that grades nothing.
 func TestOnlyTheWholeWordOfACueIsOne(t *testing.T) {
-	for _, word := range []string{"write pending", "destructive-ish", "readiness", "untrusted by the cluster", "ok", "", "zzz"} {
+	for _, word := range []string{"write pending", "reveal the key", "destructive-ish", "readiness", "untrusted by the cluster", "ok", "", "zzz"} {
 		if _, ok := theme.Cue(word); ok {
 			t.Errorf("%q is taken for a cue", word)
 		}

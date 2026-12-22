@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/consent"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -59,7 +60,7 @@ func remotePending(ctx context.Context, req plugin.Request, server string) (view
 		return nil, verr
 	}
 	sf := req.Surface()
-	table := pendingTable(sf, cl.Waiting, nil)
+	table := pendingTable(sf, cl.Waiting, nil, compact.Screen(req))
 	// The empty queue's sentence names the server twice, where the local
 	// one names neither: the command it offers is how somebody answers the
 	// next call parked here, and `rta agent approve <id>` without --server
@@ -108,13 +109,13 @@ func remoteShow(ctx context.Context, req plugin.Request, server, id string) (vie
 	if verr != nil {
 		return nil, verr
 	}
-	return showView(req.Surface(), r, false), nil
+	return showView(req.Surface(), r, false, server, compact.Screen(req)), nil
 }
 
 // remoteAnswer is `agent approve <id> --server` and `agent deny <id>
 // --server`: fetch the request, derive the digest from what this machine
 // read, and send the answer inside the signed envelope.
-func remoteAnswer(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, server, id string, allow bool) (view.View, error) {
+func remoteAnswer(ctx context.Context, req plugin.Request, server, id string, allow bool) (view.View, error) {
 	verb := "deny"
 	if allow {
 		verb = "approve"
@@ -177,7 +178,7 @@ func remoteAnswer(ctx context.Context, req plugin.Request, catalog func() []plug
 	// terminal and with --yes it is answered as it always was, for the reason
 	// runApprove gives.
 	if allow && !req.Yes && atTerminal(req) {
-		if !confirmApprove(r, "", "", revealsValue(catalog, r.Cap)) {
+		if !confirmApprove(r, "", "", false, server) {
 			return declinedOn(req.Surface(), r, server), nil
 		}
 	}

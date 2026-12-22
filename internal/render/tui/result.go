@@ -502,12 +502,14 @@ func (m Model) shows(span lineSpan) bool {
 // carries real information and keeps sparse results from floating in space.
 //
 // The safety class is a cue (theme.Cue) and no grade: it says what the call may
-// do, so it keeps its colour under every setting of how status is drawn.
+// do, so it keeps its colour under every setting of how status is drawn. It is
+// the word the catalogue has for the capability (classWord), so that the value
+// `kv get` hands back is not headed by a write.
 func (m Model) resultMeta() string {
 	if m.result.err != nil {
 		return ""
 	}
-	safety := string(m.current.Safety)
+	safety := classWord(m.current)
 	class, _ := theme.Cue(safety)
 	parts := []string{class.Render(safety)}
 	warn := ""
