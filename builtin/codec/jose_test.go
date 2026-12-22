@@ -540,6 +540,17 @@ func TestAJSONEncryptionsHeaderLevelsAreCheckedForOverlap(t *testing.T) {
 	}
 }
 
+// What the two headers every recipient shares both name is said once, and not
+// once a recipient.
+func TestHeadersEveryRecipientSharesAreComparedOnce(t *testing.T) {
+	token := fmt.Sprintf(`{"protected":%q,"unprotected":{"alg":"dir"},"recipients":[{},{},{}],"ciphertext":%q}`,
+		seg(`{"enc":"A128GCM","alg":"A128KW"}`), seg("c"))
+	want := "The protected header and the shared unprotected header both name alg, which RFC 7516 §7.2.1 forbids"
+	if body := verification(t, jose(t, token)); strings.Count(body, want) != 1 || strings.Count(body, "name alg,") != 1 {
+		t.Errorf("verification = %q, want %q once", body, want)
+	}
+}
+
 // The general and flattened syntaxes exclude each other (RFC 7515 §7.2.2,
 // RFC 7516 §7.2.2), and a flattened alg-none signature beside a signatures
 // list was dropped without a word: a parser reading the flattened members

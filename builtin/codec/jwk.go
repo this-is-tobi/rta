@@ -102,7 +102,7 @@ func readJWK(o object) jwkFacts {
 	case "":
 		k.problem("it names no kty, which RFC 7517 §4.1 requires")
 	default:
-		k.problem("its kty %s is not one RFC 7518 or RFC 8037 defines", quote(k.kty))
+		k.problem("its kty %s is not one RFC 7518 or RFC 8037 defines", quote(brief(k.kty)))
 	}
 	k.thumbprint = thumbprint(o, k.kty)
 	k.certificate(o)
@@ -197,7 +197,7 @@ var ecCurves = map[string]struct {
 
 func (k *jwkFacts) ec(o object) {
 	k.privateMembers(o, "d")
-	k.size = "EC " + visible(k.crv)
+	k.size = "EC " + visible(brief(k.crv))
 	x, y := k.member(o, "x"), k.member(o, "y")
 	c, known := ecCurves[k.crv]
 	switch {
@@ -211,7 +211,7 @@ func (k *jwkFacts) ec(o object) {
 		k.problem("rta has no secp256k1, so it checks neither its point nor an ES256K signature against it")
 		return
 	case !known:
-		k.problem("its curve %s is not one RFC 7518 names", quote(k.crv))
+		k.problem("its curve %s is not one RFC 7518 names", quote(brief(k.crv)))
 		return
 	case x == nil || y == nil:
 		return
@@ -235,14 +235,14 @@ var okpCurves = map[string]int{"Ed25519": 32, "Ed448": 57, "X25519": 32, "X448":
 
 func (k *jwkFacts) okp(o object) {
 	k.privateMembers(o, "d")
-	k.size = visible(k.crv)
+	k.size = visible(brief(k.crv))
 	x := k.member(o, "x")
 	size, known := okpCurves[k.crv]
 	switch {
 	case k.crv == "":
 		k.problem("it names no crv, which an OKP key requires")
 	case !known:
-		k.problem("its curve %s is not one RFC 8037 names", quote(k.crv))
+		k.problem("its curve %s is not one RFC 8037 names", quote(brief(k.crv)))
 	case x == nil:
 	case len(x) != size:
 		k.problem("its x is %d bytes, and %s takes %d", len(x), k.crv, size)
@@ -362,7 +362,7 @@ func (k jwkFacts) describe() string {
 		return k.size
 	}
 	if k.kty != "" {
-		return visible(k.kty)
+		return visible(brief(k.kty))
 	}
 	return "unknown"
 }
@@ -399,6 +399,10 @@ func runJWK(_ context.Context, req plugin.Request) (view.View, error) {
 		list, ok := keys.([]any)
 		if !ok {
 			return nil, view.Errorf("codec.jwk.invalid", "the keys member of a key set is not a list").WithInput("key")
+		}
+		if len(list) > maxListed {
+			return nil, overListed("codec.jwk.invalid", "the key set holds", len(list), "key", "codec.jwk").
+				WithHint("give the keys in question alone, by the kid a token names").WithInput("key")
 		}
 		return keySetView(doc, list), nil
 	}
@@ -494,7 +498,7 @@ func keySetView(doc object, list []any) view.View {
 		k := readJWK(o)
 		label := fmt.Sprintf("%d", i+1)
 		if k.kid != "" {
-			label += " (kid " + quote(k.kid) + ")"
+			label += " (kid " + quote(brief(k.kid)) + ")"
 			id := kidOf{k.kid, k.kty}
 			if perKid[id] == 0 {
 				kids = append(kids, id)
@@ -530,7 +534,7 @@ func keySetView(doc object, list []any) view.View {
 	for _, id := range kids {
 		if n := perKid[id]; n > 1 {
 			p.note("Kid %s names %d %s keys, so a verifier choosing a key by kid cannot tell them apart "+
-				"(RFC 7517 §4.5 asks for distinct kids).", quote(id.kid), n, visible(id.kty))
+				"(RFC 7517 §4.5 asks for distinct kids).", quote(brief(id.kid)), n, visible(brief(id.kty)))
 		}
 	}
 	if len(list) == 0 {
