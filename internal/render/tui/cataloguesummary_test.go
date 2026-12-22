@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -59,26 +60,18 @@ func TestTheCatalogueSaysTheSelectedRowInFullAboveTheBar(t *testing.T) {
 			if got := lipgloss.Width(line); got > width {
 				t.Errorf("%dx%d: the line for %s is %d cells wide: %q", width, height, id, got, line)
 			}
-			// The summary in full where it fits, and cut with the ellipsis where it
-			// does not, which is never before the width.
-			want := strings.Repeat(" ", marker) + c.Summary
-			if lipgloss.Width(want) > width {
-				want = lineCut(want, width)
-			}
-			if !strings.HasPrefix(line, strings.TrimSuffix(want, "…")) {
-				t.Errorf("%dx%d: the line for %s is %q, want it to open on %q", width, height, id, line, want)
+			// The summary in full where it fits, and cut after a word where it does
+			// not, which is never before the width.
+			where := fmt.Sprintf("%dx%d: the line for %s", width, height, id)
+			if summary, _, _ := strings.Cut(strings.TrimRight(line, " "), "  ·  "); lipgloss.Width(c.Summary) <= width-marker {
+				if summary != strings.Repeat(" ", marker)+c.Summary {
+					t.Errorf("%s is %q, want it to open on %q", where, line, c.Summary)
+				}
+			} else {
+				assertCutAfterAWord(t, where, c.Summary, strings.TrimLeft(summary, " "), width-marker)
 			}
 		}
 	}
-}
-
-// lineCut is s cut to width cells with the ellipsis, as the line is.
-func lineCut(s string, width int) string {
-	r := []rune(s)
-	for len(r) > 0 && lipgloss.Width(string(r)+"…") > width {
-		r = r[:len(r)-1]
-	}
-	return string(r) + "…"
 }
 
 // The sentence is the docs' own, said for the row: what an agent can do with it.
@@ -180,7 +173,7 @@ func TestTheLineSaysWhatAnAgentNeedsInWhatRoomThereIs(t *testing.T) {
 		if tc.summary > 76 {
 			want = "    " + strings.Repeat("x", 75) + "…"
 		}
-		if got := plain(m.selectedLine(80)); got != want {
+		if got := plain(m.selectedLine(80, m.catalogueColumns())); got != want {
 			t.Errorf("a summary of %d cells: the line is\n\t%q\nwant\n\t%q", tc.summary, got, want)
 		}
 	}
