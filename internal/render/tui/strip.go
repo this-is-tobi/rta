@@ -56,8 +56,9 @@ func (m Model) stripShown() bool {
 	return m.mode == modeDashboard && !m.help && m.stripHeight() > 0
 }
 
-// gridTop is the line of the dashboard its first row of tiles is drawn on: under the
-// header, the strip and the search.
+// gridTop is how many lines of the dashboard are above the tiles: the header, the strip
+// and the search. Everything that measures the tiles from the top of the screen reads it
+// here.
 func (m Model) gridTop() int { return 1 + m.stripHeight() + m.searchHeight() }
 
 // overStrip is the first line a box may be drawn on over the screen on show, from the
@@ -550,8 +551,6 @@ func (m *Model) bringTo(i int) {
 		m.setCollapsed(name, false)
 	}
 	m.selectStop(stop{tile: i})
-	_, col := m.rowAndCol(i)
-	m.goalCol = max(col, 0)
 	m.clampScroll()
 }
 

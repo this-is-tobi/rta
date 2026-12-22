@@ -67,7 +67,7 @@ The last line is the footer, and it holds five hints at most on every screen: wh
 | `c` | Copy the selected tile's value, on a tile that offers one |
 | `r` | Ask a tile that has stopped on a refused credential again, or run one that was left for its first pace (`not run yet`) — offered only on those |
 
-The mouse wheel scrolls the tiles a row at a time. When the window leaves the selected tile the selection moves to the nearest row that is drawn, so `enter`, `H` and `[` `]` never act on a tile that is off the screen.
+The mouse wheel scrolls the tiles three lines at a time. A tile that crosses the top or the bottom of the screen is drawn as a shorter box in the lines it has there, and its last line says how much is left out. When the window leaves the selected tile the selection moves to the nearest one that is drawn, so `enter`, `H` and `[` `]` never act on a tile that is off the screen. A tile that grows when it answers does not move the one you are reading: the window goes with it.
 
 ### Searching
 

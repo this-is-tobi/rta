@@ -24,7 +24,7 @@ func nextOf(t *testing.T, m *Model) string {
 	if cmd != nil || got.mode != modeDashboard || got.tickGen != m.tickGen {
 		t.Errorf("! started something, or left the dashboard: mode %v", got.mode)
 	}
-	if got.selected < 1 || !selectionIsDrawn(got) {
+	if got.selected < 1 || !selectionIsWhole(got) {
 		t.Fatalf("! selected tile %d, which is not in sight", got.selected)
 	}
 	*m = got
@@ -200,7 +200,7 @@ func TestEverythingOnTheStripIsAnEntryOfTheCommandList(t *testing.T) {
 		}
 		next, cmd := highlight(t, open, i+1).Update(pressFor("enter"))
 		got := next.(Model)
-		if cmd != nil || got.commands != nil || got.mode != modeDashboard || got.selected < 1 || got.tiles[got.selected].cap.ID != w.tile || !selectionIsDrawn(got) {
+		if cmd != nil || got.commands != nil || got.mode != modeDashboard || got.selected < 1 || got.tiles[got.selected].cap.ID != w.tile || !selectionIsWhole(got) {
 			t.Errorf("%q selected tile %d", c.label, got.selected)
 		}
 	}

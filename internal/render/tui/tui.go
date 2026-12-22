@@ -181,9 +181,8 @@ type Model struct {
 	// that tile's index would have handed it.
 	selected int
 	header   string
-	// layout is the dashboard's rows, their heights and the room under the
-	// search for one paint, or one pass of clampScroll, and nil the rest of the
-	// time (grid.go, layoutMemo).
+	// layout is where everything on the dashboard is, for one paint or one move of the
+	// window, and nil the rest of the time (grid.go, layoutMemo).
 	layout *layoutMemo
 	// folds is what this session folded or unfolded, by screen and section name,
 	// on top of how the file starts each one (sections.go says why it is not
@@ -195,7 +194,7 @@ type Model struct {
 	// file that kept it would draw tomorrow's lists in a shape nobody chose
 	// for them.
 	wrap   bool
-	scroll int  // first visible dashboard tile row
+	scroll int  // the line of the dashboard's canvas the window starts on (windowTop)
 	origin mode // where the current result/form was opened from
 	// formBehind says the first screen of this flow was answered by a form,
 	// which esc on that result opens again on what it sent — the way `e`
@@ -383,7 +382,7 @@ type Model struct {
 	// again (runSeeded).
 	below          bool
 	row            int  // selected table row of the current list
-	goalCol        int  // dashboard column vertical movement aims for
+	goalCol        int  // the track of the dashboard's grid vertical movement aims for (aimFrom)
 	refreshPending bool // a mutating action ran: reload the view it came from
 	subjectGone    bool // …and that action destroyed that view's subject
 	// left is what the footer says of the cursor's row when a refresh no
@@ -876,6 +875,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// taken before this answer does not see it — the rest of Model
 			// is a value too — and so a tile that has left the dashboard
 			// does not keep its last answer in memory for the session.
+			reading := m.hold()
 			m.tiles[idx].inFlight = false
 			m.tiles[idx].refused = refusedAfter(m.tiles[idx].refused, msg.err)
 			m.tiles[idx].view = view.MapStrings(msg.v, textclean.Terminal)
@@ -888,13 +888,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			raw[rawKey(m.tiles[idx])] = answeredWith(m.tileRaw[rawKey(m.tiles[idx])], msg.v, msg.err, time.Now())
 			m.tileRaw = raw
-			// An answer sets its row's height, which sets how many rows fit —
-			// the one thing clampScroll exists to keep honest, and the one
-			// mutation of it that used to skip the call. Unconditional:
-			// clampScroll is idempotent, and asking first whether the height
-			// moved costs a cli.Render per tile on the row, in the update
-			// loop, on a five-second timer.
-			m.clampScroll()
+			// An answer can make its tile taller, and moves what is under it. Nobody
+			// pressed a key for that, so the window goes with what is being read.
+			m.letGo(reading)
 		}
 		return m, nil
 
@@ -909,32 +905,29 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.stripShown() && msg.Y == stripRow {
 				return m.stripClick(msg.X), nil
 			}
-			// The layout once for the click, as a paint works it out (layoutMemo):
-			// headerAt and tileAt each walked every row's height again, and a click
-			// on a dashboard of long lists cost four paints. Asked of a copy, so it
-			// goes with the click and the model kept holds none.
-			at := m.withLayout()
+			// Asked of a copy with a layout of its own, which goes with the click, and
+			// the model kept holds none (layoutMemo).
+			at, ok := m.withLayout().stopAt(msg.X, msg.Y-m.banner)
+			if !ok {
+				return m, nil
+			}
+			// A click moves focus off the search box as much as a launch
+			// from it does, so its query is spent the same way. Left
+			// standing, esc back to the dashboard found the box still
+			// holding the keyboard with the old query in it, and `q`
+			// typed a letter instead of quitting.
+			if at != (stop{}) {
+				m.searchEditing, m.query, m.searchSel = false, "", 0
+			}
+			m.selectStop(at)
 			// A click on a header folds the section, anywhere along its line, and
 			// leaves the selection there: the header is what was pressed.
-			if name, ok := at.headerAt(msg.Y - m.banner); ok {
-				m.searchEditing, m.query, m.searchSel = false, "", 0
-				m.selectStop(stop{header: name})
-				m.setCollapsed(name, !m.collapsed(name))
+			if at.header != "" {
+				m.setCollapsed(at.header, !m.collapsed(at.header))
 				m.clampScroll()
 				return m, nil
 			}
-			if idx := at.tileAt(msg.X, msg.Y-m.banner); idx >= 0 {
-				// A click moves focus off the search box as much as a launch
-				// from it does, so its query is spent the same way. Left
-				// standing, esc back to the dashboard found the box still
-				// holding the keyboard with the old query in it, and `q`
-				// typed a letter instead of quitting.
-				if !m.tiles[idx].search {
-					m.searchEditing, m.query, m.searchSel = false, "", 0
-				}
-				m.selected = idx
-				return m.openTile(idx)
-			}
+			return m.openTile(at.tile)
 		}
 		return m, nil
 
@@ -1260,7 +1253,7 @@ func (m Model) fitToWindow() Model {
 	_, listW, _ := m.inspectLayout()
 	m.viewport.SetWidth(listW - 4)     // result panel: borders + padding
 	m.viewport.SetHeight(m.height - 3) // panel top/bottom + footer
-	m.clampScroll()                    // dashboard rows per screen changed
+	m.clampScroll()
 	if m.mode == modeResult {
 		m.renderResult() // reflow to the new width
 	}
@@ -1365,7 +1358,7 @@ func (m Model) screen() tea.View {
 	// frame where this model does not know how big the terminal is. Nothing
 	// below degrades gracefully at zero: panel hands the body back unframed
 	// under ten cells, cli.Render reads a non-positive width as "no limit",
-	// and dashRowsVisible answers "everything" when the height is unknown, so
+	// and the window is the whole canvas when the height is unknown, so
 	// the dashboard's zero-size frame is an unframed, unwrapped,
 	// screen-height-ignoring dump of every tile, one per row.
 	//

@@ -795,16 +795,16 @@ func TestHomeAndEndSelectTheFirstAndTheLastTile(t *testing.T) {
 	if m.selected != 0 || len(m.tiles) < 5 {
 		t.Fatalf("the test needs the cold start over several tiles: selected %d of %d", m.selected, len(m.tiles))
 	}
-	if rows, fit := m.dashRows(), m.dashRowsVisible(); rows <= fit {
-		t.Fatalf("all %d rows are on screen, so nothing here scrolls", rows)
+	if m.maxScroll() == 0 {
+		t.Fatal("every tile is on screen, so nothing here scrolls")
 	}
 
 	last := step(m, tea.KeyEnd)
 	if want := len(m.tiles) - 1; last.selected != want {
 		t.Fatalf("end from the search bar selected %d, want the last tile, %d", last.selected, want)
 	}
-	if row, _ := last.selectedRow(); row < last.scroll || row >= last.scroll+last.dashRowsVisible() {
-		t.Errorf("the last tile is on row %d and the window shows the %d from row %d", row, last.dashRowsVisible(), last.scroll)
+	if !selectionIsWhole(last) {
+		t.Errorf("the last tile is not in the window: %s", canvasOf(last))
 	}
 	if again := step(last, tea.KeyEnd); again.selected != last.selected || again.scroll != last.scroll {
 		t.Errorf("end on the last tile moved the selection to %d, scroll %d", again.selected, again.scroll)

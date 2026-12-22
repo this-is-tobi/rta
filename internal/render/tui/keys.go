@@ -1209,7 +1209,7 @@ func (m Model) footerFor(screen mode) string {
 		// Packed with everything else rather than appended after it, which is
 		// the whole fix: it used to be glued on past the width fitHintBar had
 		// just packed to, so a long confirmation ran off the edge or soft
-		// wrapped — and dashRowsVisible budgets the tile grid from
+		// wrapped — and tilesRoom measures the window over the tiles from
 		// lipgloss.Height(dashFooter()), which then reported one line while
 		// the terminal drew two. A saved-profile message stole a row the grid
 		// had already given to a tile and scrolled the header off the top.

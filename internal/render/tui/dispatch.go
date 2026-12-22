@@ -901,13 +901,9 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	}
 	switch m.mode {
 	case modeDashboard:
-		switch msg.Button {
-		case tea.MouseWheelUp:
-			m.scroll = max(m.scroll-1, 0)
-		case tea.MouseWheelDown:
-			m.scroll = min(m.scroll+1, m.maxScroll())
+		if msg.Button == tea.MouseWheelUp || msg.Button == tea.MouseWheelDown {
+			m.scrollNotch(msg.Button == tea.MouseWheelDown)
 		}
-		m.keepSelectionDrawn()
 		return m, nil
 	case modeResult, modeConfirm:
 		if nm, ok := m.wheelRecord(msg); ok {

@@ -1042,8 +1042,6 @@ func TestVerticalMovementKeepsItsColumn(t *testing.T) {
 	// Start in the last column of the first row.
 	start := rows[0][len(rows[0])-1]
 	m.selected = start
-	_, m.goalCol = m.rowAndCol(start)
-	startCol := m.goalCol
 
 	depth := len(rows) - 1
 	for range depth {
@@ -1053,9 +1051,7 @@ func TestVerticalMovementKeepsItsColumn(t *testing.T) {
 		m.moveSelection(0, -1)
 	}
 	if m.selected != start {
-		_, col := m.rowAndCol(m.selected)
-		t.Errorf("down %d then up %d landed on tile %d (column %d), not back on %d (column %d)",
-			depth, depth, m.selected, col, start, startCol)
+		t.Errorf("down %d then up %d landed on tile %d, not back on %d:\n%s", depth, depth, m.selected, start, canvasOf(m))
 	}
 }
 
@@ -1110,9 +1106,8 @@ func TestMovingOntoAShorterRowLandsOnATile(t *testing.T) {
 			if m.selected < 1 || m.selected >= len(m.tiles) {
 				t.Fatalf("down from tile %d left selection at %d", from, m.selected)
 			}
-			gotRow, _ := m.rowAndCol(m.selected)
-			if gotRow != r+1 {
-				t.Errorf("down from row %d (tile %d) landed on row %d", r, from, gotRow)
+			if !slices.Contains(rows[r+1], m.selected) {
+				t.Errorf("down from row %d (tile %d) landed on tile %d, want one of %v", r, from, m.selected, rows[r+1])
 			}
 		}
 	}

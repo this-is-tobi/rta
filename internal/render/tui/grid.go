@@ -118,11 +118,8 @@ func (m Model) span(i int) int {
 // states; the tiles in no section are laid out on the dashboard's, and a header
 // ends the row before it, so a section never shares a line with a stranger.
 //
-// This is the one place that decides which tile sits on which row. It used
-// to be `i/cols` arithmetic repeated across rendering, hit-testing, scroll
-// paging and selection movement — four copies of one rule, correct only for
-// as long as every row held exactly cols tiles, and all four of which had to
-// be found and changed together the moment one did not.
+// This is the one place that decides which tile sits on which row, and where on
+// the canvas that is follows from it (places).
 func (m Model) tileRows() []gridRow {
 	if m.layout != nil && m.layout.rows != nil {
 		return *m.layout.rows
@@ -134,26 +131,26 @@ func (m Model) tileRows() []gridRow {
 	return rows
 }
 
-// layoutMemo is the dashboard's layout while one paint, or one pass of
-// clampScroll, asks for it: which tile sits on which row, how tall each row is
-// and the room the rows have. A nil field is not asked yet.
+// layoutMemo is the dashboard's layout while one paint, or one move of the window,
+// asks for it: which tile sits on which row, where on the canvas that is and the
+// room the window has. A nil field is not asked yet.
 //
 // **Asked dozens of times a paint, and the same each time.** The window, the
-// last row it may start on, how many rows fit and what each is drawn at all
-// walked every row's height, a height is the tallest of its tiles drawn in full,
-// a tile's width packed the whole grid again to find its row, and the room
-// rendered the footer. Twelve tiles, four of them lists of five hundred pods,
-// took tens of milliseconds a frame, and a held arrow key, which paints and
-// scrolls on every repeat, lagged behind the hand. Nothing it holds moves while
-// a paint is drawn, or while clampScroll moves the window, which is the one
-// thing it changes and none of these read; so it lives on a copy of the model
-// for the one, and is dropped on the way out of the other, and no answer, key
-// or resize ever finds it.
+// furthest it may start and what is in it all read every tile's height, a height
+// is a tile drawn in full, and the room rendered the footer. Twelve tiles, four of
+// them lists of five hundred pods, took tens of milliseconds a frame, and a held
+// arrow key, which paints and scrolls on every repeat, lagged behind the hand.
+// Nothing it holds moves while a paint is drawn, or while the window moves, which is
+// the one thing that changes there and none of these read; so it lives on a copy of
+// the model for the one (withLayout), and is dropped on the way out of the other
+// (holdLayout), and no answer, key or resize ever finds it. The room is the one
+// thing a selection that moves changes, since the footer is its keys, and selectStop
+// drops it.
 type layoutMemo struct {
-	rows    *[]gridRow
-	heights []int
-	budget  *int
-	items   *[]stripItem
+	rows   *[]gridRow
+	places *[]place
+	room   *int
+	items  *[]stripItem
 }
 
 // withLayout is m with a layout to fill as it is asked: for a paint, which
@@ -161,6 +158,18 @@ type layoutMemo struct {
 func (m Model) withLayout() Model {
 	m.layout = &layoutMemo{}
 	return m
+}
+
+// holdLayout gives m a layout to fill as it is asked, until the function it hands back
+// is called: for something that moves the window or the selection and asks where
+// everything is at each step of it. One that is there already is left to whoever put
+// it there.
+func (m *Model) holdLayout() (drop func()) {
+	if m.layout != nil {
+		return func() {}
+	}
+	m.layout = &layoutMemo{}
+	return func() { m.layout = nil }
 }
 
 // packTileRows is tileRows worked out from the tiles.
@@ -201,29 +210,32 @@ func (m Model) packTileRows() []gridRow {
 // edge lines up with every other row's.
 func (m Model) tileWidth(i int) int {
 	cells := m.rowOf(i)
-	if len(cells) == 0 {
-		return max(m.cellsOf(m.autoSpan()), 1)
+	start := 0
+	for k, span := range m.rowSpans(cells) {
+		if cells[k] == i {
+			return max(m.edge(start+span)-m.edge(start)-1, 1)
+		}
+		start += span
 	}
+	return max(m.cellsOf(m.autoSpan()), 1)
+}
+
+// rowSpans is how many tracks each tile of a row is drawn over: its own (span), and its
+// share of what the row leaves.
+func (m Model) rowSpans(cells []int) []int {
 	spans := make([]int, len(cells))
-	taken := 0
-	for k, idx := range cells {
-		spans[k] = m.span(idx)
-		taken += spans[k]
+	left := config.GridTracks
+	for k, i := range cells {
+		spans[k] = m.span(i)
+		left -= spans[k]
 	}
-	if left := config.GridTracks - taken; left > 0 {
+	if left > 0 && len(cells) > 0 {
 		for k := range spans {
 			spans[k] += left / len(cells)
 		}
 		spans[len(spans)-1] += left % len(cells)
 	}
-	start := 0
-	for k, idx := range cells {
-		if idx == i {
-			return max(m.edge(start+spans[k])-m.edge(start)-1, 1)
-		}
-		start += spans[k]
-	}
-	return max(m.cellsOf(m.autoSpan()), 1)
+	return spans
 }
 
 // rowOf returns the row tile i sits on.
@@ -236,20 +248,6 @@ func (m Model) rowOf(i int) []int {
 	return nil
 }
 
-// rowAndCol locates a tile in the row layout: the index of its row among all
-// the rows, headers included, and its column in it. -1 for a tile that is not on
-// a row, which is one in a section that is folded.
-func (m Model) rowAndCol(idx int) (int, int) {
-	for r, row := range m.tileRows() {
-		for c, i := range row.cells {
-			if i == idx {
-				return r, c
-			}
-		}
-	}
-	return -1, -1
-}
-
 // rowHeights returns each tile row's height, in row order: the tallest
 // natural content among that row's tiles, clamped to [tileMinHeight,
 // tileHeight], and then given what the screen leaves under the grid
@@ -258,10 +256,6 @@ func (m Model) rowAndCol(idx int) (int, int) {
 // varies row to row. A header is the one row that is one line, whatever is
 // under it.
 func (m Model) rowHeights() []int {
-	if m.layout != nil && m.layout.heights != nil {
-		// A copy, since drawnHeights writes into what it is handed.
-		return slices.Clone(m.layout.heights)
-	}
 	rows := m.tileRows()
 	heights := make([]int, 0, len(rows))
 	limit := m.rowLimit()
@@ -273,9 +267,6 @@ func (m Model) rowHeights() []int {
 		heights = append(heights, m.rowHeight(row, limit))
 	}
 	m.shareSpareRoom(rows, heights)
-	if m.layout != nil {
-		m.layout.heights = slices.Clone(heights)
-	}
 	return heights
 }
 
@@ -292,7 +283,7 @@ func (m Model) shareSpareRoom(rows []gridRow, heights []int) {
 	if m.height <= 0 {
 		return
 	}
-	spare := m.dashRowBudget()
+	spare := m.restingRoom()
 	for _, h := range heights {
 		spare -= h
 	}
@@ -341,7 +332,7 @@ func (m Model) rowHeight(row gridRow, limit int) int {
 		natural = max(natural, tileRowHeight(m.asReturned(i), m.tileWidth(i)))
 	}
 	if stated > 0 && m.height > 0 {
-		stated = min(stated, max(m.dashRowBudget(), tileClipHeight))
+		stated = min(stated, max(m.restingRoom(), tileClipHeight))
 	}
 	if natural == 0 {
 		return stated
@@ -360,414 +351,33 @@ func (m Model) rowLimit() int {
 	if m.height <= 0 {
 		return tileHeight
 	}
-	return min(tileHeight, max(tileMinHeight, m.dashRowBudget()/2))
+	return min(tileHeight, max(tileMinHeight, m.restingRoom()/2))
 }
 
-// visibleRowCount is how many rows starting at from fit within avail lines,
-// given each row's own height — the shared arithmetic tileAt, dashRowsVisible
-// and dashboardView all need to agree on, now that a row's height is no
-// longer one constant they could each compute independently.
-//
-// One row is the floor even when that row does not fit: a dashboard that
-// draws nothing is worse than one whose tallest row is clipped. The clipping
-// is drawnHeights' job — handed to the renderer at its full height, that row
-// overflowed the terminal and the footer was the part that fell off.
-func visibleRowCount(heights []int, from, avail int) int {
-	count, used := 0, 0
-	for i := from; i < len(heights); i++ {
-		used += heights[i]
-		if used > avail {
-			break
-		}
-		count++
-	}
-	return max(1, count)
-}
-
-// tileAt maps a terminal cell to a tile index, -1 for none. Row 0 is the
-// header, then the strip and the full-width search bar, then tile rows — each its
-// own height — offset by the scroll position. A section's header is none: it is a
-// row, and headerAt is what finds it.
-func (m Model) tileAt(x, y int) int {
-	if y < 1+m.stripHeight() {
-		return -1
-	}
-	if y < m.gridTop() {
-		return 0
-	}
-	row, ok := m.gridRowAt(y)
-	if !ok || row.isHeader() {
-		return -1
-	}
-	// Walk the row by drawn width. Dividing x by one column width only ever
-	// worked while every tile was one column wide, and the special case for
-	// a single full-width tile was that assumption's one exception rather
-	// than a rule — a two-column tile beside a one-column one landed every
-	// click in the row on the wrong tile.
-	for _, i := range row.cells {
-		w := m.tileWidth(i)
-		if x < w {
-			return i
-		}
-		x -= w + 1 // the gap cell between tiles belongs to neither
-		if x < 0 {
-			return -1
-		}
-	}
-	return -1
-}
-
-// gridRowAt is the row the terminal line y is drawn on, and whether it is on
-// one: the header, the search bar and the footer area below the last row are
-// not. The rows are walked at the heights they were drawn at (drawnHeights), so
-// a click lands where the paint did.
-func (m Model) gridRowAt(y int) (gridRow, bool) {
-	rows := m.tileRows()
-	if len(rows) == 0 || !m.tilesFit() {
-		return gridRow{}, false
-	}
-	first, last := m.rowWindow(len(rows))
-	yy := y - m.gridTop()
-	if yy < 0 {
-		return gridRow{}, false
-	}
-	for r, h := range m.drawnHeights(first, last) {
-		if yy < h {
-			return rows[first+r], true
-		}
-		yy -= h
-	}
-	return gridRow{}, false
-}
-
-// dashRowsVisible reports how many tile rows fit under header + search bar,
-// starting from the current scroll position.
-func (m Model) dashRowsVisible() int { return m.rowsVisibleFrom(m.scroll) }
-
-// rowsVisibleFrom is how many tile rows fit when the window opens on row first.
-// The count depends on which rows they are, so it has to be asked of the row the
-// window really starts on, not of an offset it was moved away from.
-func (m Model) rowsVisibleFrom(first int) int {
+// tilesRoom is how many lines the tiles have between what is above them and the
+// footer, which is how tall the window over them is. Of the whole terminal, since the
+// dashboard has all of it: measured from under the line another screen has above it,
+// the window would have moved by the time the dashboard was back.
+func (m Model) tilesRoom() int {
 	if m.height <= 0 {
-		// Size unknown. Model.View paints nothing in that state, but this is
-		// still reached: clampScroll asks the same question, and a keypress
-		// can land before the first WindowSizeMsg does, since both arrive
-		// from goroutines. Everything rather than an arbitrary window, which
-		// makes clampScroll's min a no-op instead of a guess.
-		return 1 << 30
+		return roomUnknown
 	}
-	return visibleRowCount(m.rowHeights(), first, m.dashRowBudget())
-}
-
-// dashRowBudget is how many lines the tile rows have between the search bar and
-// the footer. Of the whole terminal, since the dashboard has all of it: measured
-// from under the line another screen has above it, the window would have moved by
-// the time the dashboard was back.
-func (m Model) dashRowBudget() int {
-	if m.layout != nil && m.layout.budget != nil {
-		return *m.layout.budget
+	if m.layout != nil && m.layout.room != nil {
+		return *m.layout.room
 	}
-	budget := m.height + m.banner - lipgloss.Height(m.dashFooter()) - m.gridTop()
+	room := m.height + m.banner - m.gridTop() - lipgloss.Height(m.dashFooter())
 	if m.layout != nil {
-		m.layout.budget = &budget
+		m.layout.room = &room
 	}
-	return budget
+	return room
 }
 
-// tilesFit is whether the room under the search holds the least a tile row is
-// drawn at (tileClipHeight). When it does not, no row is drawn: the one row
-// visibleRowCount admits without the room for it was cut by the screen's own
-// edge, which left a box with its top border and the line that says there is
-// more, and nothing a person could read — and a click on it opened a tile that
-// was not there. An unknown size fits everything, as dashRowsVisible says.
-func (m Model) tilesFit() bool {
-	return m.height <= 0 || m.dashRowBudget() >= tileClipHeight
-}
-
-// rowWindow is the half-open range of tile rows on screen: from the scroll
-// offset, as many as fit from there.
-func (m Model) rowWindow(rows int) (first, last int) {
-	// Capped by where the window can start, because the room is not constant:
-	// closing the search hands back four lines, and an offset that was right
-	// with the box open would leave the last row alone above dead space until
-	// the next tile answered and clampScroll caught up. The rows that fit are
-	// counted from the capped start, not from the offset: rows are not all one
-	// height, so the count from a start further down can be one short, and the
-	// window would end a row above the selection that clampScroll had kept in it.
-	first = min(m.scroll, rows-1, m.maxScroll())
-	return first, min(first+m.rowsVisibleFrom(first), rows)
-}
-
-// drawnHeights is what the rows in [first, last) are drawn at, and what tileAt
-// walks, so a click lands where the paint did. Each row's own height, except
-// the one row visibleRowCount admits without the room for it, which is drawn
-// at the room there is — never less than its borders and the line that says
-// there is more.
-func (m Model) drawnHeights(first, last int) []int {
-	heights := m.rowHeights()[first:last]
-	if budget := m.dashRowBudget(); m.height > 0 && len(heights) == 1 && heights[0] > budget {
-		heights[0] = max(budget, tileClipHeight)
-	}
-	return heights
-}
-
-// dashRows is the total number of capability-tile rows at the current width.
-func (m Model) dashRows() int { return len(m.tileRows()) }
-
-// maxScroll is the furthest the window may start: the first row from which
-// everything to the end fits, so that scrolling to the end fills the screen
-// instead of leaving the last row alone above dead space. Rows have their own
-// heights, so this is a walk back from the end rather than dashRows minus a
-// constant — the two agree while every row is the same height, and only the
-// walk stays right when a tile's answer changes its row. When not even the
-// last row fits by itself, the last row is where the end is.
-func (m Model) maxScroll() int {
-	if m.height <= 0 {
-		return 0 // size unknown: dashRowsVisible admits everything from the top
-	}
-	heights := m.rowHeights()
-	budget, used := m.dashRowBudget(), 0
-	for s := len(heights) - 1; s >= 0; s-- {
-		used += heights[s]
-		if used > budget {
-			return min(s+1, len(heights)-1)
-		}
-	}
-	return 0
-}
-
-// clampScroll keeps the selected tile visible and the offset in bounds. The
-// search bar never scrolls; capability tiles window selection-driven.
-//
-// A tile that scrolls into view from above brings its section's header with it
-// when it is the first row under it: a window that opened on the middle of a
-// section says nothing about which section that is.
-func (m *Model) clampScroll() {
-	// The layout once for every step of the walk below, which asked for all of
-	// it again at each one (layoutMemo). Dropped on the way out: what changes
-	// next is what this model is kept for.
-	if m.layout == nil {
-		m.layout = &layoutMemo{}
-		defer func() { m.layout = nil }()
-	}
-	m.scroll = min(m.scroll, m.maxScroll())
-	if m.selected == 0 {
-		return
-	}
-	selRow, _ := m.selectedRow()
-	if selRow < 0 {
-		return
-	}
-	if selRow < m.scroll {
-		m.scroll = selRow
-		if rows := m.tileRows(); selRow > 0 && rows[selRow-1].isHeader() {
-			m.scroll = selRow - 1
-		}
-	}
-	// One row at a time, asking after each step what the window now holds: how
-	// many rows fit depends on which rows they are, so the offset that puts the
-	// selection last cannot be computed from the one it started at. It stops at
-	// maxScroll, past which rowWindow would start the window there anyway.
-	limit := m.maxScroll()
-	for m.scroll < limit && selRow >= m.scroll+m.dashRowsVisible() {
-		m.scroll++
-	}
-}
-
-// keepSelectionDrawn moves the selection to the nearest row the window draws
-// when the window has been scrolled away from it. The wheel moves the window
-// and not the selection, and a selection nobody can see is one that enter, H
-// and [ ] would still act on: the tile in front of the reader and the tile the
-// keys answer for have to be the same one. It lands in the column the reader
-// last aimed for, as moving down or up does. The search bar is no row and
-// never scrolls, so there is nothing to leave behind.
-func (m *Model) keepSelectionDrawn() {
-	if m.selected == 0 {
-		return
-	}
-	row, _ := m.selectedRow()
-	if row < 0 {
-		return
-	}
-	rows := m.tileRows()
-	first, last := m.rowWindow(len(rows))
-	if row >= first && row < last {
-		return
-	}
-	nearest := rows[min(max(row, first), last-1)]
-	if nearest.isHeader() {
-		m.selectStop(stop{header: nearest.header.name})
-		return
-	}
-	m.selectStop(stop{tile: nearest.cells[min(m.goalCol, len(nearest.cells)-1)]})
-}
-
-// selectedRow is the row the selection is on and the column in it: a tile's, or
-// the header row of the section that holds the selection, whose column is the
-// one the reader last aimed for. -1 when the selection is on none, which is the
-// search bar, or a tile in a section that is folded.
-func (m Model) selectedRow() (row, col int) {
-	if m.selected >= 0 {
-		return m.rowAndCol(m.selected)
-	}
-	for r, gr := range m.tileRows() {
-		if gr.isHeader() && gr.header.name == m.header {
-			return r, m.goalCol
-		}
-	}
-	return -1, -1
-}
-
-// stop is one place the selection rests: a tile, or the header of a section.
-type stop struct {
-	tile   int
-	header string
-	col    int
-}
-
-// stops are the places the selection can rest, in the order they are read: each
-// header and the tiles under it, row by row. The members of a folded section are
-// not there, since they are on no row, so the arrows pass through the header of
-// one and skip what it holds.
-func (m Model) stops() []stop {
-	out := make([]stop, 0, len(m.tiles))
-	for _, row := range m.tileRows() {
-		if row.isHeader() {
-			out = append(out, stop{header: row.header.name})
-			continue
-		}
-		for c, i := range row.cells {
-			out = append(out, stop{tile: i, col: c})
-		}
-	}
-	return out
-}
-
-// currentStop is the stop that holds the selection, whether or not the layout
-// has it on a row.
-func (m Model) currentStop() stop {
-	if m.selected < 0 {
-		return stop{header: m.header}
-	}
-	return stop{tile: m.selected}
-}
-
-// selectStop puts the selection on s. A header is selected as -1 with the section
-// named beside it, so that everything that reads a tile's index off the selection
-// finds none rather than a tile that is not the one in front of the reader.
-func (m *Model) selectStop(s stop) {
-	if s.header == "" {
-		m.selected, m.header = s.tile, ""
-		return
-	}
-	m.selected, m.header = -1, s.header
-}
-
-// moveSelection shifts the selection by (dx, dy): the search bar sits above the
-// grid, tiles and the headers of sections move on it.
-func (m *Model) moveSelection(dx, dy int) {
-	defer m.clampScroll()
-	if m.selected == 0 {
-		if dy > 0 || dx > 0 {
-			if stops := m.stops(); len(stops) > 0 {
-				m.selectStop(stops[0])
-			}
-		}
-		m.goalCol = 0
-		return
-	}
-	// Left and right walk the stops in order, which is what they look like
-	// they do. Up and down move between rows and keep the column, which is
-	// only the same thing while every row is the same length — and a
-	// full-width tile makes one of them shorter.
-	if dx != 0 {
-		stops, here := m.stops(), m.currentStop()
-		at := slices.IndexFunc(stops, func(s stop) bool { return s.tile == here.tile && s.header == here.header })
-		if at < 0 {
-			return
-		}
-		next := stops[min(max(at+dx, 0), len(stops)-1)]
-		m.selectStop(next)
-		// Moving sideways is choosing a column, so it sets the one vertical
-		// movement will aim for.
-		m.goalCol = next.col
-		return
-	}
-	if dy == 0 {
-		return
-	}
-	rows := m.tileRows()
-	row, col := m.selectedRow()
-	if row < 0 {
-		return
-	}
-	// Aim for the column the reader last chose, not the one they happen to
-	// be in. Rows are not all the same length — a wide tile closes the row
-	// before it early — so reading the column back off the current position
-	// let a short row swallow it: from the right-hand column, four presses
-	// down and four back up landed on the left-hand column, having passed
-	// through a one-tile row on the way. Every text editor solves this the
-	// same way and for the same reason.
-	if m.goalCol > col {
-		col = m.goalCol
-	}
-	target := row + dy
-	if target < 0 {
-		m.selected, m.header = 0, "" // up from the top row lands on search
-		return
-	}
-	if target >= len(rows) {
-		return
-	}
-	m.goalCol = col
-	if rows[target].isHeader() {
-		m.selectStop(stop{header: rows[target].header.name})
-		return
-	}
-	m.selectStop(stop{tile: rows[target].cells[min(col, len(rows[target].cells)-1)]})
-}
-
-// moveBack is shift+tab, the way back along what tab walks: one stop earlier, and
-// from the first of them the search bar, which is where tab left from. Tab was
-// advertised as a way to select and had no return, so the only way back to the
-// bar from the last tile of a long dashboard was one arrow at a time.
-func (m *Model) moveBack() {
-	defer m.clampScroll()
-	if m.selected == 0 {
-		return
-	}
-	stops, here := m.stops(), m.currentStop()
-	at := slices.IndexFunc(stops, func(s stop) bool { return s.tile == here.tile && s.header == here.header })
-	if at > 0 {
-		m.moveSelection(-1, 0)
-		return
-	}
-	m.selected, m.header, m.goalCol = 0, "", 0
-}
-
-// selectEdge is home and end: the selection goes to the first place it rests, or
-// the last, from the search bar as from anywhere on the grid. They are the places
-// tab walks between, so the first is where tab goes from the bar and the last is
-// where tab stops; on a dashboard that groups its tiles one of them can be the
-// header of a section, and a folded section at the end is where the selection
-// has to rest since the tiles it holds are on no row.
-//
-// Not g and G, which a person coming from a pager would try: a letter is what a
-// tile declares for its own actions, and a capability can still ask for those
-// two. Home and end are no letter of anything, so they cannot collide with one.
-func (m *Model) selectEdge(last bool) {
-	defer m.clampScroll()
-	stops := m.stops()
-	if len(stops) == 0 {
-		return
-	}
-	edge := stops[0]
-	if last {
-		edge = stops[len(stops)-1]
-	}
-	m.selectStop(edge)
-	m.goalCol = edge.col
-}
+// tilesFit is whether the room under the search holds the least a tile is drawn at
+// (tileClipHeight). When it does not, none is: one drawn without the room for it was
+// cut by the screen's own edge, which left a box with its top border and the line that
+// says there is more, and nothing a person could read — and a click on it opened a tile
+// that was not there.
+func (m Model) tilesFit() bool { return m.tilesRoom() >= tileClipHeight }
 
 // returned is what a tile's capability handed back, before cleaning.
 type returned struct {
@@ -1138,8 +748,7 @@ func panesHint(word string) string {
 // any size.
 //
 // It is read off the height the model draws in, and everything that measures
-// the dashboard under the box reads the same number — the row budget, the hit
-// test, the scroll window — through searchHeight.
+// the dashboard under the box reads the same number through gridTop.
 func (m Model) searchSlots() int {
 	return min(max(m.height/searchHeightShare, searchMatches), searchMatchesMax)
 }
@@ -1179,9 +788,8 @@ func (m Model) searchWindow(results []plugin.Capability) ([]plugin.Capability, i
 // which is when its box is drawn instead of the one-line bar.
 func (m Model) searchOpen() bool { return m.searchEditing || m.query != "" }
 
-// searchHeight is the lines the search takes right now, which everything that
-// measures the tile rows below it — the budget, the hit test, the scroll
-// window — has to agree on.
+// searchHeight is the lines the search takes right now, which is what the tiles
+// under it are measured from (gridTop).
 func (m Model) searchHeight() int {
 	if m.searchOpen() {
 		return m.searchTileHeight()
@@ -1512,8 +1120,7 @@ func (m Model) dashboardView() string {
 	}
 	search = m.withStrip(search)
 
-	rows := m.tileRows()
-	if len(rows) == 0 {
+	if len(m.places()) == 0 {
 		frame := header + "\n" + search + "\n" + footer
 		// Said when there is room, for a dashboard with nothing under the search
 		// bar looks like one that failed to load, and its footer offers to
@@ -1529,36 +1136,15 @@ func (m Model) dashboardView() string {
 		return m.tooSmallFrame(header, search, footer)
 	}
 
-	// Window the rows to the screen; the selection-driven scroll offset is
-	// maintained by clampScroll. Markers show there is more above/below.
-	first, last := m.rowWindow(len(rows))
-	heights := m.drawnHeights(first, last)
-	rendered := make([]string, 0, last-first)
-	for r := first; r < last; r++ {
-		if rows[r].isHeader() {
-			rendered = append(rendered, m.renderSectionHeader(rows[r].header, m.onHeader(rows[r].header.name)))
-			continue
-		}
-		parts := make([]string, 0, 2*len(rows[r].cells))
-		for _, i := range rows[r].cells {
-			if len(parts) > 0 {
-				// A one-cell gap column between tiles — the same gap tileAt
-				// divides by.
-				parts = append(parts, " ")
-			}
-			parts = append(parts, renderTile(m.asReturned(i), m.tileWidth(i), heights[r-first], i == m.selected, m.noColor))
-		}
-		rendered = append(rendered, lipgloss.JoinHorizontal(lipgloss.Top, parts...))
-	}
-	switch {
-	case first > 0 && last < len(rows):
+	switch above, below := m.windowTop() > 0, m.windowTop() < m.maxScroll(); {
+	case above && below:
 		header += m.moreHint(header, "↕")
-	case first > 0:
+	case above:
 		header += m.moreHint(header, "↑")
-	case last < len(rows):
+	case below:
 		header += m.moreHint(header, "↓")
 	}
-	return aboveFooter(header+"\n"+search+"\n"+strings.Join(rendered, "\n"), footer, m.height)
+	return aboveFooter(header+"\n"+search+"\n"+m.paintWindow(), footer, m.height)
 }
 
 // tooSmallNote is what the tile area says when no row of tiles fits in it.
@@ -1594,7 +1180,7 @@ func (m Model) tooSmallFrame(header, search, footer string) string {
 	return aboveFooter(top, footer, m.height)
 }
 
-// moreHint is the header's pointer to the rows off the screen, in the direction
+// moreHint is the header's pointer to what is off the screen, in the direction
 // of arrow: the arrow and the word, or the arrow alone when the word does not
 // fit after what the header already says, or nothing when not even that does.
 // The terminal cuts a line at its edge wherever the edge falls, and "↓ mo" says
@@ -1609,12 +1195,9 @@ func (m Model) moreHint(header, arrow string) string {
 }
 
 // aboveFooter puts footer under top, and cuts top from its bottom when the two
-// together are taller than the terminal. The grid budgets the tile rows for
-// the room there is, but it never draws a row shorter than its borders and the
-// line that says there is more, so on a terminal about ten rows high the
-// header, the search bar and that row already filled it and the footer, which
-// is where "q quit" is, was the part that fell off. A clipped tile is the
-// smaller loss.
+// together are taller than the terminal: the window is as tall as the room there is,
+// but the header and the open search are the height they are, and on a terminal a few
+// rows high the footer, which is where "q quit" is, was the part that fell off.
 func aboveFooter(top, footer string, height int) string {
 	if height > 0 {
 		lines := strings.Split(top, "\n")

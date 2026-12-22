@@ -83,8 +83,8 @@ func TestATerminalTooSmallForATileSaysSoAndDrawsNone(t *testing.T) {
 func TestTheMoreHintInTheHeaderIsNeverCutThroughAWord(t *testing.T) {
 	for width := 15; width <= 40; width++ {
 		m, _ := realModel(t, width, 14)
-		if !m.tilesFit() || m.dashRows() <= m.dashRowsVisible() {
-			t.Fatalf("width %d: the test needs rows that do not fit and tiles that do", width)
+		if !m.tilesFit() || m.maxScroll() == 0 {
+			t.Fatalf("width %d: the test needs tiles, and more of them than fit", width)
 		}
 		header := strings.SplitN(plain(m.dashboardView()), "\n", 2)[0]
 		if got := lipgloss.Width(header); got > width {
