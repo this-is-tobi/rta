@@ -461,3 +461,53 @@ func TestOnlyAHandshakeWithTheProxyIsTheProxysTLS(t *testing.T) {
 type errorString string
 
 func (e errorString) Error() string { return string(e) }
+
+// A proxy that takes the call and does not carry it answers CONNECT with a
+// status of its own, which Go passes on as the bare words of it: "Forbidden",
+// about a server that was never asked. It is said to be the proxy's, a sign-in
+// apart from the rest, and what the environment signs in with is in none of it.
+func TestAProxyThatDoesNotCarryTheCallIsNamed(t *testing.T) {
+	user, password := "ops-"+t.Name(), "p@ss/"+t.Name()
+	for _, tc := range []struct {
+		name   string
+		status int
+		signIn *url.Userinfo
+		code   string
+		says   string
+		cure   string
+	}{
+		{"no sign-in given", http.StatusProxyAuthRequired, nil, "vault.proxy.auth.missing",
+			"wants a user and a password, and was given none", "HTTPS_PROXY holds them before the proxy's host"},
+		{"a sign-in it does not take", http.StatusProxyAuthRequired, url.UserPassword(user, password), "vault.proxy.auth.failed",
+			"did not accept the user and the password it was given", "HTTPS_PROXY holds them before the proxy's host"},
+		{"a host its rules leave out", http.StatusForbidden, url.UserPassword(user, password), "vault.proxy.refused",
+			"answered 403 Forbidden and did not carry the call", "its way to vault.internal"},
+		{"a server it cannot reach", http.StatusBadGateway, nil, "vault.proxy.refused",
+			"answered 502 Bad Gateway and did not carry the call", "its way to vault.internal"},
+		{"a status with no name", 599, nil, "vault.proxy.refused", "answered 599 and did not carry the call", "its way to vault.internal"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.status) }))
+		t.Cleanup(srv.Close)
+		host := srv.Listener.Addr().String()
+		useProxy(t, (&url.URL{Scheme: "http", User: tc.signIn, Host: host}).String())
+		req := asked(map[string]any{"url": "https://vault.internal:8200"})
+		client, verr := vaultService.HTTPClient(req)
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		err := calling(t, client, "https://vault.internal:8200/v1/sys/health")
+		verr = vaultService.Refusal(req, err)
+		if codeOf(verr) != tc.code || verr.Message != "the proxy HTTPS_PROXY names, "+host+", "+tc.says {
+			t.Errorf("%s: %+v, want %s", tc.name, verr, tc.code)
+			continue
+		}
+		if !strings.Contains(verr.Hint, tc.cure) || !strings.Contains(verr.Hint, "NO_PROXY naming vault.internal reaches Vault without the proxy") {
+			t.Errorf("%s: hint %q, want %q and the way past the proxy", tc.name, verr.Hint, tc.cure)
+		}
+		for _, secret := range []string{user, password, url.QueryEscape(password)} {
+			if said := err.Error() + verr.Message + verr.Hint; strings.Contains(said, secret) {
+				t.Errorf("%s: what the environment signs in to the proxy with is in the refusal: %s", tc.name, said)
+			}
+		}
+	}
+}
