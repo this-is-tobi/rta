@@ -215,7 +215,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 	if title < len(row) {
 		name = row[title]
 	}
-	if name == "" {
+	if strings.TrimSpace(name) == "" {
 		name = fmt.Sprintf("(%d)", n+1)
 		if rs.nameless != nil {
 			name = rs.nameless(n)
@@ -254,7 +254,12 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 	// value like any other and can be longer than the terminal. Styling
 	// first would hand the wrapper a string whose width it has to unpick,
 	// and would stretch a highlight band across the padding of every line.
-	nameLines := strings.Split(wrap(marker+name, st.width, nameIndent), "\n")
+	//
+	// Behind the marker's room and not behind the marker. The marker is a word, which
+	// a line can be broken after, and a name of one long word took a line more under
+	// the cursor than it took without it, so that every row below moved.
+	gutter := indent(marker)
+	nameLines := strings.Split(wrap(gutter+name, st.width, nameIndent), "\n")
 	if cut(title) {
 		// The id stays beside the title, the title cut to leave it the
 		// room, while the title keeps minTitle; a longer id takes the line
@@ -263,8 +268,9 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		if beside := room - lipgloss.Width(st.glyphs.join+idText); idText != "" && beside >= minTitle {
 			room = beside
 		}
-		nameLines = []string{marker + shorten(title, name, room)}
+		nameLines = []string{gutter + shorten(title, name, room)}
 	}
+	begun := false
 	for i, line := range nameLines {
 		// The id follows the title on the line the title ends on when it fits
 		// there, and takes the line below otherwise. Appended to the styled line
@@ -275,20 +281,25 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 			(st.width <= 0 || lipgloss.Width(line)+lipgloss.Width(st.glyphs.join+idText) <= st.width) {
 			tail, idText = idStyle.Render(st.glyphs.join+idText), ""
 		}
-		if i > 0 {
-			line = nameIndent + style.Render(strings.TrimPrefix(line, nameIndent)) + tail
-		} else {
+		lead := nameIndent
+		if i == 0 {
 			// A single token longer than the budget is broken by wrap()
-			// after the marker, which left the first line holding nothing
-			// but the marker and the name hanging underneath a blank
+			// after the marker's room, which left the first line holding
+			// nothing but that and the name hanging underneath a blank
 			// heading. Dropped rather than printed: an empty title line is
 			// not a record, it is a gap in the middle of one.
-			line = strings.TrimPrefix(line, marker)
-			if strings.TrimSpace(line) == "" {
+			if lead = gutter; strings.TrimSpace(line) == "" {
 				continue
 			}
-			line = marker + style.Render(line) + tail
 		}
+		line = strings.TrimPrefix(line, lead)
+		// On the first line there is of the name, in its indent, which a line under
+		// twenty cells does not have.
+		if !begun && lipgloss.Width(lead) >= lipgloss.Width(marker) {
+			lead = pad(marker, lipgloss.Width(lead))
+		}
+		begun = true
+		line = lead + style.Render(line) + tail
 		if _, err := fmt.Fprintln(w, line); err != nil {
 			return nil, err
 		}
