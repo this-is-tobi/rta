@@ -6,14 +6,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // A refusal of the call a form sent, when it names one of that form's boxes
 // (view.Error.Input), is answered on the form: opened again on what was typed,
-// the cursor on the box, and the reason on the bar, as a login answers a wrong
+// the cursor on the box, and the reason under it, as a login answers a wrong
 // password. It was a page, whose `r` ran the same value again and whose `e`
 // opened the form at its first box, and which of a dozen boxes to fix was for
 // the reader to work out from a sentence. The unlock form answered a wrong
@@ -99,20 +98,17 @@ func (m Model) reopenOn(sub *submission, answered plugin.Capability, verr *view.
 	nm.result = sub.held
 	nm.lastValues, nm.lastYes = sub.lastValues, sub.lastYes
 	nm.fitForm()
-	note, ok := nm.form.answerAgain(f.Name, sub.values)
-	if !ok {
+	if !nm.form.answerAgain(f.Name, refusalLine(verr), sub.values) {
 		return m, nil, false
 	}
-	nm.refuse(refusalLine(verr, note))
 	return nm, nm.form.form.Init(), true
 }
 
-// answerAgain readies a form built again after a refusal for its answer: the
-// cursor on the first of the boxes it has to be given again — the one the
-// refusal names (refused), and every credential the call was sent with (sent),
-// which the form never holds — and each such credential refusing to be left
-// empty, so the call cannot go out without it unasked. note is what the bar
-// says of those credentials beside the refusal, and ok is false when the cursor
+// answerAgain readies a form built again after a refusal for its answer: why under
+// the box the refusal names (refused), and the cursor on the first of the boxes the
+// form has to be given again — that one, and every credential the call was sent with
+// (sent), which the form never holds. Each such credential says so, and refuses to be
+// left empty, so the call cannot go out without it unasked. False when the cursor
 // could not reach its box.
 //
 // The first of them and not the refused box, because the walk there does not
@@ -122,9 +118,8 @@ func (m Model) reopenOn(sub *submission, answered plugin.Capability, verr *view.
 // empty, because an empty credential box is not always a refusal waiting to
 // happen: keys.add without its passphrase writes the key unencrypted, and
 // codec.jwt without its key decodes the token unverified.
-func (cf *capForm) answerAgain(refused string, sent map[string]any) (note string, ok bool) {
+func (cf *capForm) answerAgain(refused, why string, sent map[string]any) bool {
 	cf.cleared = nil
-	var names []string
 	for i, f := range cf.fields {
 		if i >= len(cf.widgets) || !f.Type.Sensitive() || cf.hidden(f.Name) || !wasGiven(sent[f.Name]) {
 			continue
@@ -133,10 +128,9 @@ func (cf *capForm) answerAgain(refused string, sent map[string]any) (note string
 			cf.cleared = map[string]bool{}
 		}
 		cf.cleared[f.Name] = true
-		if f.Name != refused {
-			names = append(names, plugin.SurfaceTUI.InputName(f.Name))
-		}
+		cf.refuse(f.Name, clearedText(f))
 	}
+	cf.refuse(refused, why)
 	target := refused
 	for _, f := range cf.fields {
 		if f.Name == refused || cf.cleared[f.Name] {
@@ -144,16 +138,7 @@ func (cf *capForm) answerAgain(refused string, sent map[string]any) (note string
 			break
 		}
 	}
-	if !cf.focusField(target) {
-		return "", false
-	}
-	switch len(names) {
-	case 0:
-		return "", true
-	case 1:
-		return names[0] + " was cleared: give it again", true
-	}
-	return format.And(names) + " were cleared: give them again", true
+	return cf.focusField(target)
 }
 
 // wasGiven reports whether v is a value a box was given: text that is not only
@@ -226,26 +211,31 @@ func (m Model) refusedAtStageOne(err error, answers map[string]any) (Model, tea.
 	nm := m
 	nm.form = m.stageOne(m.form, back)
 	nm.fitForm()
-	note, ok := nm.form.answerAgain(f.Name, answers)
-	if !ok {
+	if !nm.form.answerAgain(f.Name, refusalLine(verr), answers) {
 		return m, nil, false
 	}
-	nm.refuse(refusalLine(verr, note))
 	return nm, nm.form.form.Init(), true
 }
 
-// refusalLine is a refusal as the bar of the form it is answered on says it:
-// what was wrong, what to do about it, and the note of what the form came back
-// without (answerAgain).
-func refusalLine(verr *view.Error, note string) string {
-	line := verr.Message
-	if verr.Hint != "" {
-		line += " — " + verr.Hint
+// refuseAt says why a form was opened again over what was typed in it: under the
+// named box, with the cursor in it, and in the bar where the form asks for no such box
+// or the refusal is about none of them.
+func (m *Model) refuseAt(name, why string) {
+	if m.form == nil || !m.form.asks(name) {
+		m.refuse(why)
+		return
 	}
-	if note != "" {
-		line += " · " + note
+	m.form.refuse(name, why)
+	m.form.focusField(name)
+}
+
+// refusalLine is a refusal as the form it is answered on says it: what was wrong, and
+// what to do about it.
+func refusalLine(verr *view.Error) string {
+	if verr.Hint == "" {
+		return verr.Message
 	}
-	return line
+	return verr.Message + " — " + verr.Hint
 }
 
 // isKeyField reports whether name is one of the inputs c's first stage asks:

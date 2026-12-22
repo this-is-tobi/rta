@@ -68,6 +68,28 @@ func TestConnFormRefusesABadInstanceLabel(t *testing.T) {
 	}
 }
 
+// And at its box first: the save closed the editor over it, and what was typed in
+// every other box went with the label.
+func TestABadInstanceLabelIsRefusedAtItsBox(t *testing.T) {
+	noHistory(t)
+	m := profileModel(t, config.Config{Profiles: map[string]config.Profile{
+		"staging": {Plugins: map[string]config.Connection{"db": {}}},
+	}})
+	m.profileOpen = "staging"
+	next, _ := m.startConnForm("db")
+	nm := next.(Model)
+	nm.form.form = startedForm(nm.form)
+	nm = typeKeys(t, focusBox(t, nm, profileInstanceField), "Bad_Label")
+	next, _ = nm.fastSubmitForm()
+	nm = next.(Model)
+	if nm.form == nil || nm.mode != modeForm {
+		t.Fatalf("a label the save refuses closed the form: mode %v, %q", nm.mode, nm.flash)
+	}
+	if got := under(t, nm, "instance"); !strings.HasPrefix(got, "✗ Bad_Label is not a valid instance label") {
+		t.Errorf("under the label the form says %q", got)
+	}
+}
+
 // An existing labeled entry opens with the label in its own box and the base
 // key in the plugin box — the shape the two are edited in.
 func TestConnFormOpensALabeledEntrySplit(t *testing.T) {

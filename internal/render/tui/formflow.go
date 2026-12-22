@@ -277,8 +277,7 @@ func (m *Model) fitForm() {
 
 // formRows is how tall the form of a screen is drawn: what its panel holds, less
 // the palette's preview where one stands over the boxes. huh draws neither help
-// nor errors of its own here — both live in the bar — so what it is given is what
-// the fields get.
+// nor errors of its own here, so what it is given is what the fields get.
 //
 // Six at least: it keeps a very short terminal usable rather than empty.
 func (m Model) formRows(screen mode) int {
@@ -363,6 +362,10 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if offTheList(m.form.form, msg) {
 		return m, nil
 	}
+	if f, answered := m.form.layout.leave(m.form.form, msg); answered {
+		m.form.form = f
+		return m.afterFormUpdate(nil)
+	}
 	model, cmd := m.form.form.Update(msg)
 	if f, ok := model.(*huh.Form); ok {
 		m.form.form = f
@@ -376,6 +379,7 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 // completion logic rather than the fast path needing its own copy of it.
 func (m Model) afterFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	m.form.choose()
+	m.form.stillRefused()
 	// Before the completion dispatch: a picker that moved re-seeds the form
 	// on the environment it now names (reseedOnPickerMove), and the old
 	// form's pending commands die with it.
@@ -457,7 +461,8 @@ func (m Model) afterFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 }
 
 // fastSubmitForm accepts whatever is currently bound across every
-// remaining field, exactly as pressing enter on each in turn would.
+// remaining field, exactly as pressing enter on each in turn would, or goes to
+// the first field of the form that is not acceptable, wherever the cursor is.
 func (m Model) fastSubmitForm() (tea.Model, tea.Cmd) {
 	if m.form == nil {
 		return m, nil
@@ -477,7 +482,11 @@ func (m Model) fastSubmitForm() (tea.Model, tea.Cmd) {
 		}
 		return next, cmd
 	}
-	m.form.form = advanceFormBySyntheticEnter(m.form.form)
+	if first := m.form.layout.check(m.form.form); first >= 0 {
+		m.form.form, _ = m.form.layout.goTo(m.form.form, first)
+	} else {
+		m.form.form = advanceFormBySyntheticEnter(m.form.form)
+	}
 	return m.afterFormUpdate(nil)
 }
 

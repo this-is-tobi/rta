@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"charm.land/bubbles/v2/cursor"
 	"charm.land/bubbles/v2/key"
@@ -250,11 +252,9 @@ type capForm struct {
 	// every other form. Handed on with the screen (inherit), since a second
 	// stage rebuilt on another environment is still the second stage.
 	firstStage *firstStage
-	// walking is set while focusField moves the cursor over the boxes before
-	// the one it is taking it to, which a box takes as being left, and
-	// validates: a credential asked again is empty, and every box passed would
-	// have said it is required, over the reason the form was opened to give.
-	walking bool
+	// refusals is what the form says is wrong with a box that the box's own rule
+	// does not (refuse), by field name.
+	refusals map[string]refusal
 	// cleared names the credential boxes of a form built again after a refusal
 	// that the call had been sent with: each refuses to be left empty
 	// (answerAgain says why).
@@ -301,10 +301,9 @@ func withOrigins(origins, notes map[string]string) formOption {
 	return formOption{early: true, apply: func(cf *capForm) { cf.origins, cf.notes = origins, notes }}
 }
 
-// withCheck holds a field to a rule its declaration cannot say, as it is
-// typed: the message lands in the footer beside the key just pressed, and the
-// form stays where it is. check is called with the value trimmed and never
-// empty, since an empty one is the required rule's.
+// withCheck holds a field to a rule its declaration cannot say: the message is
+// under the box as the cursor leaves it. check is called with the value trimmed
+// and never empty, since an empty one is the required rule's.
 //
 // **A rule checked only at the save throws the form away.** The profile
 // editor found a bad name or colour after the last box, closed to the pane
@@ -1014,8 +1013,8 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 	}
 	// huh's own help line is off: the footer under the frame speaks for the
 	// focused field instead (fieldHints), in the one vocabulary every other
-	// screen uses. Its error line is off with it, since the footer carries the
-	// message (footerFor).
+	// screen uses. Its error line is off with it, since the message is drawn under
+	// the box it is about (formLayout).
 	cf.opened = cf.state()
 	cf.form = huh.NewForm(cf.groups(fields, names)...).WithKeyMap(formKeyMap()).
 		WithTheme(cf.theme()).WithShowHelp(false).WithShowErrors(false).WithLayout(cf.layout)
@@ -1030,10 +1029,11 @@ func (cf *capForm) boxes() []formBox {
 		out[i] = formBox{
 			widget: bare(cf.widgets[i]), name: fieldTitle(f.Name), head: cf.heads[f.Name],
 			required: requiredHere(f), masked: f.Type.Sensitive(), choices: cf.choices[f.Name],
-			help:   func() string { return cf.help(f) },
-			hint:   func() string { return cf.hint(f) },
-			from:   func() string { return cf.from(f) },
-			hidden: func() bool { return cf.hidden(f.Name) },
+			help:    func() string { return cf.help(f) },
+			hint:    func() string { return cf.hint(f) },
+			from:    func() string { return cf.from(f) },
+			refused: func() string { return cf.refused(i) },
+			hidden:  func() bool { return cf.hidden(f.Name) },
 		}
 	}
 	return out
@@ -1422,8 +1422,8 @@ func (cf *capForm) multiSelect(f plugin.Field) huh.Field {
 		Options(opts...).
 		Value(&v).
 		Validate(func(picked []string) error {
-			if len(picked) == 0 && requiredHere(f) {
-				return fmt.Errorf("%s is required: pick at least one", f.Name)
+			if len(picked) == 0 && requiredHere(f) && !cf.layout.walking {
+				return fmt.Errorf("%s is required: pick at least one", fieldTitle(f.Name))
 			}
 			return nil
 		})
@@ -1595,11 +1595,11 @@ func shapeWord(f plugin.Field) string {
 func (cf *capForm) validator(f plugin.Field) func(string) error {
 	base := validatorFor(f)
 	return func(s string) error {
-		if cf.walking {
+		if cf.layout.walking {
 			return nil
 		}
 		if cf.cleared[f.Name] && strings.TrimSpace(s) == "" {
-			return fmt.Errorf("%s was cleared when the form came back — give it again, or esc to leave", f.Name)
+			return errors.New(clearedText(f))
 		}
 		if err := base(s); err != nil {
 			return err
@@ -1613,18 +1613,24 @@ func (cf *capForm) validator(f plugin.Field) func(string) error {
 	}
 }
 
+// clearedText is what a credential box says that the form came back without
+// (answerAgain).
+func clearedText(f plugin.Field) string {
+	return fieldTitle(f.Name) + " was cleared when the form came back — give it again"
+}
+
 // validatorFor enforces required presence and type shape while typing.
 func validatorFor(f plugin.Field) func(string) error {
 	return func(s string) error {
 		s = strings.TrimSpace(s)
 		if s == "" {
 			if requiredHere(f) {
-				return fmt.Errorf("%s is required", f.Name)
+				return fmt.Errorf("%s is required", fieldTitle(f.Name))
 			}
 			return nil
 		}
 		// The range, checked as the value is typed, by the rule the host
-		// refuses a run with — so the footer says it before the run does.
+		// refuses a run with — so the form says it before the run does.
 		switch f.Type {
 		case plugin.Int:
 			n, err := strconv.Atoi(s)
@@ -1657,7 +1663,7 @@ func validatorFor(f plugin.Field) func(string) error {
 			}
 		case plugin.StringSlice, plugin.SecretSlice:
 			// What the list is cannot be told from text with a quote left
-			// open, so the footer says so rather than the run taking a
+			// open, so the form says so rather than the run taking a
 			// reading of it nobody typed. Worded without the value, which
 			// in a SecretSlice is masked.
 			if _, err := boxlist.Split(s); err != nil {
@@ -1705,13 +1711,11 @@ const settleLimit = 64
 // function to have advanced through — the caller drives it again,
 // separately, against whatever afterFormUpdate swapped in.
 func advanceFormBySyntheticEnter(f *huh.Form) *huh.Form {
-	f = refocusLeftBehindError(f)
 	for i := 0; i < formAdvanceLimit && f.State == huh.StateNormal; i++ {
 		f = settleForm(f, tea.KeyPressMsg{Code: tea.KeyEnter})
 		// The focused field's own error, which is what Enter on it would have
-		// shown. Form.Errors is every field's in the group, so an error left on
-		// a field behind the cursor stopped this after one step, and then
-		// after the last, with nothing focused and the form where it began.
+		// shown. One left on a field behind the cursor is looked for before this is
+		// called (formLayout.check), from every form of more than one box.
 		if f.State == huh.StateNormal && f.GetFocusedField().Error() != nil {
 			break
 		}
@@ -1719,51 +1723,11 @@ func advanceFormBySyntheticEnter(f *huh.Form) *huh.Form {
 	return f
 }
 
-// focusField puts the cursor on the named field of a form that has just been
-// built, by moving it there a field at a time as the person would — each move
-// is the form's own, so what a field does as the cursor leaves it still happens.
-//
-// For a form rebuilt to say a save or a run was refused, which opens on its
-// first field: of a form ninety lines long, the one the refusal is about may be
-// out of sight, and every other refused box already keeps the cursor.
-//
-// It walks to the box's own widget and stops there, and says whether it got
-// there, rather than counting moves: a group a condition hides is a box the
-// count would have stepped past, and a move from the last box submits the form,
-// which this must never do. The boxes it passes are not validated as they are
-// left (walking), and are when the person leaves them.
-func (cf *capForm) focusField(name string) bool {
-	at := -1
-	for i, f := range cf.fields {
-		if f.Name == name {
-			at = i
-			break
-		}
-	}
-	if at < 0 || at >= len(cf.widgets) || cf.hidden(name) {
-		return false
-	}
-	target, last := cf.widgets[at], cf.widgets[len(cf.widgets)-1]
-	cf.walking = true
-	defer func() { cf.walking = false }()
-	for i := 0; i < formAdvanceLimit && cf.form.State == huh.StateNormal; i++ {
-		switch cf.form.GetFocusedField() {
-		case target:
-			return true
-		case last:
-			return false
-		}
-		cf.form = settleForm(cf.form, huh.NextField())
-	}
-	return cf.form.State == huh.StateNormal && cf.form.GetFocusedField() == target
-}
-
 // refocusLeftBehindError takes the cursor back to a field that was left with an
 // error, before a fast submit advances from where it stands. Tab moves on
-// whatever the field holds: `Bad Name` in a profile's name box, then the note,
-// and ctrl+s submitted one field per press and ended unfocused over the same
-// footer line. The submit that stops where Enter would have stopped is the one
-// that stops on the box holding the problem.
+// whatever the field holds, and ctrl+s submitted one field per press and ended
+// unfocused over the same footer line. The submit that stops where Enter would
+// have stopped is the one that stops on the box holding the problem.
 func refocusLeftBehindError(f *huh.Form) *huh.Form {
 	for i := 0; i < formAdvanceLimit && f.State == huh.StateNormal &&
 		len(f.Errors()) > 0 && f.GetFocusedField().Error() == nil; i++ {
@@ -1774,6 +1738,66 @@ func refocusLeftBehindError(f *huh.Form) *huh.Form {
 		f = settleForm(f, cmd())
 	}
 	return f
+}
+
+// focusField puts the cursor on the named field, by moving it there a field at a time
+// as the person would (formLayout.goTo), and says whether it got there.
+//
+// For a form rebuilt to say a save or a run was refused, which opens on its
+// first field: of a form ninety lines long, the one the refusal is about may be
+// out of sight, and every other refused box already keeps the cursor.
+func (cf *capForm) focusField(name string) bool {
+	at := slices.IndexFunc(cf.fields, func(f plugin.Field) bool { return f.Name == name })
+	form, there := cf.layout.goTo(cf.form, at)
+	cf.form = form
+	return there
+}
+
+// refusal is what a call or a save this form sent was refused for, about one of its
+// boxes, and what the box held then.
+type refusal struct{ why, held string }
+
+// refuse says why the named box is refused under it, for as long as it holds what it
+// does (stillRefused). It is not the box's own rule, which is asked again and again:
+// nothing here knows whether another answer would be taken, so the one it was said of
+// can be sent again and any other is not accused of it.
+func (cf *capForm) refuse(name, why string) {
+	if cf.refusals == nil {
+		cf.refusals = map[string]refusal{}
+	}
+	cf.refusals[name] = refusal{why: why, held: cf.state()[name]}
+}
+
+// stillRefused forgets the refusals of the boxes that have been changed since.
+func (cf *capForm) stillRefused() {
+	if len(cf.refusals) == 0 {
+		return
+	}
+	now := cf.state()
+	maps.DeleteFunc(cf.refusals, func(name string, r refusal) bool { return now[name] != r.held })
+}
+
+// refused is what the form says under a box it does not accept, and "" for one it
+// does. The sentence names the box, by the name on its row: a rule about a number is
+// written for any number ("must be an integer").
+//
+// Cleaned like the bar's messages were, since a validator can quote what was typed.
+func (cf *capForm) refused(i int) string {
+	why := cf.refusals[cf.fields[i].Name].why
+	if err := cf.widgets[i].Error(); err != nil {
+		why = err.Error()
+	}
+	name := fieldTitle(cf.fields[i].Name)
+	if why == "" || saysWord(why, name) {
+		return textclean.Terminal(why)
+	}
+	return textclean.Terminal(name + ": " + why)
+}
+
+// saysWord reports whether text says word, and not only a longer one it is part of.
+func saysWord(text, word string) bool {
+	part := func(r rune) bool { return r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	return slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return !part(r) }), word)
 }
 
 // settleForm feeds msg through f and, for as long as doing so produces a

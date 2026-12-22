@@ -327,8 +327,8 @@ func (m Model) saveAdHocForm() (tea.Model, tea.Cmd) {
 	held, wasHeld := m.adHoc[ns]
 	if conn.Kube == "" && len(conn.Secrets) == 0 {
 		if !wasHeld {
-			m.refuse("nothing stated: give a coordinate, or a reference to a credential — esc goes back")
-			return m.startAdHocForm(from, values)
+			return m.reopenAdHoc(from, values, "",
+				"nothing stated: give a coordinate, or a reference to a credential — esc goes back")
 		}
 		m.holdAdHoc(ns, nil, adHocLabel(held), profileNoneLabel)
 		m.flash = "dropped the ad hoc connection"
@@ -337,19 +337,14 @@ func (m Model) saveAdHocForm() (tea.Model, tea.Cmd) {
 	if conn.Kube == "" {
 		for _, ref := range conn.Secrets {
 			if strings.HasPrefix(ref, adHocClusterScheme) {
-				m.refuse("a kube: reference reads its Secret from the coordinate's namespace — " +
-					"fill the coordinate, or use kv:<entry>")
-				return m.startAdHocForm(from, values)
+				return m.reopenAdHoc(from, values, adHocKubeField,
+					"a kube: reference reads its Secret from the coordinate's namespace — "+
+						"fill the coordinate, or use kv:<entry>")
 			}
 		}
 	}
 	if verr := profile.AdHoc(from.cap, conn, m.installed()); verr != nil {
-		msg := verr.Message
-		if verr.Hint != "" {
-			msg += " — " + verr.Hint
-		}
-		m.refuse(msg)
-		return m.startAdHocForm(from, values)
+		return m.reopenAdHoc(from, values, "", refusalLine(verr))
 	}
 	label := adHocLabel(conn)
 	old := ""
@@ -359,6 +354,18 @@ func (m Model) saveAdHocForm() (tea.Model, tea.Cmd) {
 	m.holdAdHoc(ns, &conn, old, label)
 	m.flash = "held until you quit — nothing is written"
 	return m.backToRunForm(from, label)
+}
+
+// reopenAdHoc is the connection form on what was typed in it, saying why it is not
+// held: at the named box, or in the bar for a refusal of the whole of it (refuseAt).
+func (m Model) reopenAdHoc(from *capForm, typed map[string]any, box, why string) (tea.Model, tea.Cmd) {
+	again, cmd := m.startAdHocForm(from, typed)
+	nm, ok := again.(Model)
+	if !ok {
+		return again, cmd
+	}
+	nm.refuseAt(box, why)
+	return nm, cmd
 }
 
 // holdAdHoc replaces (or, with nil, drops) the connection held for a plugin, and

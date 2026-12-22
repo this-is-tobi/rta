@@ -437,7 +437,7 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 	// as one either/or question, and the `set.` block below it stops looking
 	// like two more of the same. A heading with nothing under it is worse than
 	// none, so the first goes when the boxes do.
-	var opts []formOption
+	opts := []formOption{withCheck(profileInstanceField, checkInstance)}
 	if forwardable {
 		opts = append(opts, withSection(profileKubeField,
 			"how to reach it — one of these, or neither to connect directly"))
@@ -492,9 +492,9 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 // number.** It was refused by the save, after the whole form was submitted: the
 // form it came back to opened on its first field, ninety lines above the box it
 // was about, with a footer that was cut at the width of the terminal before it
-// reached the values. At the box the cursor stays where the person is, and the
-// footer reads "must be one of app, app-jobs" beside the key just pressed
-// (profile.SetFenceReason, which the save asks as well — one rule).
+// reached the values. At the box the cursor stays where the person is, and "must be
+// one of app, app-jobs" is on the next row (profile.SetFenceReason, which the save
+// asks as well — one rule).
 //
 // Only boxes that hold typed text. A picker is chosen from and a toggle is
 // flipped, and neither runs a validator here; the save still refuses what they
@@ -594,6 +594,16 @@ func (m Model) registered(ns string) bool {
 	return false
 }
 
+// checkInstance is the rule for the label of a connection, asked at its box and by
+// the save.
+func checkInstance(label string) error {
+	if config.ValidInstance(label) {
+		return nil
+	}
+	return errors.New(label + " is not a valid instance label — " +
+		"lowercase letters, digits and dashes, starting with a letter")
+}
+
 // saveConnForm writes one plugin entry back into the open environment.
 func (m Model) saveConnForm() (tea.Model, tea.Cmd) {
 	was := m.form.profileTarget
@@ -608,9 +618,8 @@ func (m Model) saveConnForm() (tea.Model, tea.Cmd) {
 	// The label box wins over one typed into the plugin box, and recomposes
 	// the key the file will hold: `pg@pin` + `analytics` = `pg/analytics@pin`.
 	if instance := strings.TrimSpace(str(values[profileInstanceField])); instance != "" {
-		if !config.ValidInstance(instance) {
-			m.refuse("nothing saved: " + instance + " is not a valid instance label — " +
-				"lowercase letters, digits and dashes, starting with a letter")
+		if err := checkInstance(instance); err != nil {
+			m.refuse("nothing saved: " + err.Error())
 			return m.closeToOrigin()
 		}
 		ns, _, pin := config.SplitKey(key)
@@ -885,10 +894,7 @@ func (m Model) saveConnForm() (tea.Model, tea.Cmd) {
 		// plugin rebuilds it (reseedOnConnPluginChange).
 		rebuilt, cmd := m.connForm(was, key, typed)
 		if nm, ok := rebuilt.(Model); ok {
-			nm.refuse(refusal)
-			if refusedAt != "" && nm.form != nil {
-				nm.form.focusField(refusedAt)
-			}
+			nm.refuseAt(refusedAt, refusal)
 			return nm, cmd
 		}
 		return rebuilt, cmd

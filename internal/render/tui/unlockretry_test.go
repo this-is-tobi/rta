@@ -34,7 +34,7 @@ func unlockSent(t *testing.T, passphrase, forText string) Model {
 // A wrong passphrase opened an error page whose first key, r, ran the same wrong
 // passphrase again, and the way to type another was e. It is answered on the form
 // instead, as a login answers one: the passphrase box empty and the cursor in it,
-// the length kept, and the reason on the bar — because the store's refusal names
+// the length kept, and the reason under the box — because the store's refusal names
 // the passphrase as the input it is about.
 func TestAWrongPassphraseIsAnsweredOnTheUnlockForm(t *testing.T) {
 	m := unlockSent(t, "wrong-one", "2h")
@@ -55,11 +55,8 @@ func TestAWrongPassphraseIsAnsweredOnTheUnlockForm(t *testing.T) {
 	if at := focusedName(t, feedBack(t, got, cmd)); at != "passphrase" {
 		t.Errorf("the cursor is on %s, want the passphrase box", at)
 	}
-	if !strings.Contains(got.flashBad, "could not decrypt the store") {
-		t.Errorf("the bar says %q, want the reason", got.flashBad)
-	}
-	if bar := plain(got.footerFor(modeForm)); !strings.Contains(bar, "could not decrypt the store") {
-		t.Errorf("the form's bar does not show the reason:\n%s", bar)
+	if said := under(t, got, "passphrase"); !strings.HasPrefix(said, "✗ ") || !strings.Contains(said, "could not decrypt the store") {
+		t.Errorf("under the passphrase the form says %q, want the reason", said)
 	}
 	// The wrong passphrase is not kept for r: the run it was sent with showed
 	// nothing, and what r repeats is what was there before it.

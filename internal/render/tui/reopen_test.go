@@ -50,7 +50,7 @@ func refusedWith(t *testing.T, m Model, verr *view.Error) (Model, Model) {
 
 // A refusal of one of the boxes a form sent is answered on that form: every
 // answer back in its box but the credential's, the cursor on the box it names,
-// the reason on the bar, and r holding what it held before the form was sent.
+// the reason under it, and r holding what it held before the form was sent.
 func TestARefusalOfOneBoxIsAnsweredOnTheFormThatSentIt(t *testing.T) {
 	c := makeCap()
 	m := sentWith(t, demoModel(t, c), c, "widget", "7", "s3cret", "hello")
@@ -68,8 +68,8 @@ func TestARefusalOfOneBoxIsAnsweredOnTheFormThatSentIt(t *testing.T) {
 	if at := focusedName(t, settled); at != "length" {
 		t.Errorf("the cursor is on %s, want the length box the refusal names", at)
 	}
-	if bar := plain(got.footerFor(modeForm)); !strings.Contains(bar, "a widget is longer than 7") {
-		t.Errorf("the bar does not say why:\n%s", bar)
+	if said := under(t, got, "length"); !strings.Contains(said, "a widget is longer than 7") {
+		t.Errorf("under the length box the form says %q, want why", said)
 	}
 	if got.lastValues != nil {
 		t.Errorf("r holds %v, the run the form sent, want what it held before", got.lastValues)
@@ -148,8 +148,8 @@ func TestARefusalOfATwoStageFormOpensTheStageThatHoldsTheBox(t *testing.T) {
 	if got.mode != modeForm || got.form.final || boxText(got, "key") != "mykey" {
 		t.Fatalf("a refusal of the key opened mode %v, want the first stage on it", got.mode)
 	}
-	if at := focusedName(t, settled); at != "key" || !strings.Contains(got.flashBad, "no key mykey") {
-		t.Errorf("the cursor is on %s and the bar says %q, want the key box and why", at, got.flashBad)
+	if at, said := focusedName(t, settled), under(t, got, "key"); at != "key" || !strings.Contains(said, "no key mykey") {
+		t.Errorf("the cursor is on %s and the form says %q under the key, want the key box and why", at, said)
 	}
 }
 
@@ -165,8 +165,8 @@ func TestARecordThatIsNotThereIsAnsweredOnTheFirstStage(t *testing.T) {
 	if got.mode != modeForm || got.form.final || boxText(got, "key") != "mykey" {
 		t.Fatalf("a missing record left mode %v, want the first stage with its answer", got.mode)
 	}
-	if at := focusedName(t, got); at != "key" || !strings.Contains(got.flashBad, "there is no record mykey") {
-		t.Errorf("the cursor is on %s and the bar says %q, want the key box and why", at, got.flashBad)
+	if at, said := focusedName(t, got), under(t, got, "key"); at != "key" || !strings.Contains(said, "there is no record mykey") {
+		t.Errorf("the cursor is on %s and the form says %q under the key, want the key box and why", at, said)
 	}
 }
 
@@ -222,7 +222,7 @@ func TestAValueOutsideTheFenceIsAnsweredOnItsBox(t *testing.T) {
 	if got.mode != modeForm {
 		t.Fatalf("a value outside the fence left mode %v, want the form", got.mode)
 	}
-	if at := focusedName(t, got); at != "schema" || !strings.Contains(got.flashBad, "app, app-jobs") {
-		t.Errorf("the cursor is on %s and the bar says %q, want the schema box and what it reaches", at, got.flashBad)
+	if at, said := focusedName(t, got), under(t, got, "schema"); at != "schema" || !strings.Contains(said, "app, app-jobs") {
+		t.Errorf("the cursor is on %s and the form says %q under the schema, want its box and what it reaches", at, said)
 	}
 }

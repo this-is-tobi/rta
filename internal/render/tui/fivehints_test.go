@@ -446,13 +446,14 @@ func TestAPluginsWordsNeverTakeTheRoomOfTheWayOut(t *testing.T) {
 	}
 }
 
-// manyBoxes is a capability of more boxes than a short window shows, whose last
-// takes a number and refuses a word.
+// manyBoxes is a capability of more boxes than a short window shows, whose first has
+// something to complete, a hint more, and whose last takes a number and refuses a word.
 func manyBoxes() plugin.Capability {
 	var fields []plugin.Field
 	for i := 1; i <= 11; i++ {
 		fields = append(fields, plugin.Field{Name: fmt.Sprintf("box%02d", i), Type: plugin.String})
 	}
+	fields[0].Suggest = func(context.Context, plugin.Request) []string { return []string{"one"} }
 	fields = append(fields, plugin.Field{Name: "count", Type: plugin.Int})
 	return plugin.Capability{ID: "demo.many", Summary: "s", Safety: plugin.Write, Inputs: fields,
 		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ran"}, nil }}
@@ -494,12 +495,12 @@ func footOf(t *testing.T, m Model, form *huh.Form, when string) {
 
 // The row a shorter bar leaves is the form's: one sized for a bar of two lines
 // kept a blank row at its foot over a bar of one, with boxes below it that nobody
-// saw. And where the bar takes the row back, for a refusal, the form gives it.
+// saw.
 func TestAFormIsAsTallAsTheRoomItsBarLeaves(t *testing.T) {
 	noHistory(t)
 	resetTheme(t)
 	const h = 18
-	gave := false
+	bars := map[int]bool{}
 	sized := func(m Model, w int) Model {
 		next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 		return next.(Model)
@@ -511,16 +512,16 @@ func TestAFormIsAsTallAsTheRoomItsBarLeaves(t *testing.T) {
 		opened, _ := sized(New(fastFormRegistry(t, c), config.Dashboard{}, nil), w).open(c)
 		m := pump(t, opened.(Model), nil)
 		footOf(t, m, m.form.form, at("a form"))
-		one := lines(m.footerFor(modeForm))
+		bars[lines(m.footerFor(modeForm))] = true
 		for !onLastField(m.form.form) {
 			m = pump(t, m, pressFor("enter"))
 		}
 		footOf(t, m, m.form.form, at("a form on its last box"))
 		m = pump(t, typed(t, m, "many"), pressFor("enter"))
-		if bar := plain(m.footerFor(modeForm)); m.mode != modeForm || !strings.Contains(bar, "must be an integer") {
-			t.Fatalf("premise: a word in a box for a number is refused under the form: mode %v\n%s", m.mode, bar)
+		if frame := plain(m.formView()); m.mode != modeForm || !strings.Contains(frame, "must be an integer") {
+			t.Fatalf("premise: a word in a box for a number is refused under it: mode %v\n%s", m.mode, frame)
 		}
-		gave = gave || lines(m.footerFor(modeForm)) > one
+		bars[lines(m.footerFor(modeForm))] = true
 		footOf(t, m, m.form.form, at("a form that refused"))
 		if !strings.Contains(plain(m.formView()), "> many") {
 			t.Errorf("%s: the refusal hid the box it is about:\n%s", at("a form"), plain(m.formView()))
@@ -559,8 +560,8 @@ func TestAFormIsAsTallAsTheRoomItsBarLeaves(t *testing.T) {
 		e = press(t, e, "tab")
 		footOf(t, e, e.themeForm.form, at("the palette's form"))
 	}
-	if !gave {
-		t.Error("premise: no refusal took a row from the form")
+	if len(bars) < 2 {
+		t.Errorf("premise: the bars of these forms are all as tall as each other: %v", bars)
 	}
 }
 
