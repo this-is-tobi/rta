@@ -667,8 +667,9 @@ func TestSpacePagesOnlyWhereThereIsNoRow(t *testing.T) {
 	}
 }
 
-// A list too narrow for a grid is drawn as records, and beside a record it has
-// two fifths less: the row is inspected over the one as over the other.
+// A list whose every column was asked for is drawn as records where they do not
+// fit, and beside a record it has two fifths less: the row is inspected over the
+// one as over the other.
 func TestTheRecordOfAListDrawnAsRecords(t *testing.T) {
 	facts := func() view.View {
 		t := view.Table{Columns: []view.Column{{Name: "Name", Role: view.RoleTitle}}}
@@ -686,7 +687,7 @@ func TestTheRecordOfAListDrawnAsRecords(t *testing.T) {
 		return t
 	}
 	var ran []string
-	m := relayOn(t, "relay.events", &ran, facts, 160, 40)
+	m := asRecords(t, relayOn(t, "relay.events", &ran, facts, 160, 40), "")
 	layoutOf := func(m Model) cli.Layout {
 		plan, _, ok := cli.PlanFor(m.result.raw, "", m.resultOptions())
 		if !ok {
@@ -710,7 +711,7 @@ func TestTheRecordOfAListDrawnAsRecords(t *testing.T) {
 	if m.row != 2 || fieldUnder(t, m) == "" {
 		t.Errorf("the fields are not walked (row %d):\n%s", m.row, paneOf(t, m))
 	}
-	narrow := keysOn(t, relayOn(t, "relay.events", &ran, facts, 60, 30), "down", "space")
+	narrow := keysOn(t, asRecords(t, relayOn(t, "relay.events", &ran, facts, 60, 30), ""), "down", "space")
 	recordOnScreen(t, narrow, inspectSheet, true)
 	if pane := paneOf(t, narrow); !strings.Contains(pane, "host-1") {
 		t.Errorf("the sheet is not the second row's:\n%s", pane)

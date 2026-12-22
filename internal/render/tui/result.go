@@ -368,10 +368,13 @@ func (m Model) resultOptions() cli.Options {
 	// blank line under it, which is what a line chart is drawn to fill.
 	// Cursor: a list the cursor walks keeps the cells its mark is drawn in
 	// before every row, so a row does not move when the cursor comes to it.
+	// KeepGrid: and its rows stay a line each however narrow the pane, since
+	// any of them is shown whole a key away (bindInspect). Not what a call would
+	// do, which is read here before it is confirmed, with no row to open.
 	_, listW, _ := m.inspectLayout()
 	opts := cli.Options{
 		Format: cli.Pretty, Width: max(listW-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0),
-		Screen: true, Cursor: m.walked(), Wrap: m.wrap,
+		Screen: true, Cursor: m.walked(), KeepGrid: m.walked(), Wrap: m.wrap,
 	}
 	if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
@@ -421,10 +424,11 @@ func spanOf(mark cli.Mark, above int) lineSpan {
 // holds it: below the meta line and the blank under it, the lines its mark
 // says.
 //
-// Found in the drawing and not counted, because a row is not always a line: a
-// list too narrow for its grid is drawn as records, a block of lines a row
-// (cli's prettyRecords), and counted as one line a row, the cursor walked off
-// the bottom of the pane while the pane stayed where it was. And asked of the
+// Found in the drawing and not counted, because a row is not always a line: with
+// W it is as many as its values wrap to, and a list too narrow for the columns
+// asked of it (C) is drawn as records, a block of lines a row (cli's
+// prettyRecords). Counted as one line a row, the cursor walked off the bottom of
+// the pane while the pane stayed where it was. And asked of the
 // marks, which do not depend on the row the drawing highlights (cli.Draw), so
 // that the line of a row the cursor has not reached is as near as the line of
 // the one it is on.

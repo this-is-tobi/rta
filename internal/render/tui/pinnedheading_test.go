@@ -146,8 +146,8 @@ func TestAWalkedListKeepsItsHeadingsAndItsCursorInSight(t *testing.T) {
 	}
 }
 
-// records is a model on a list of n records of fields fields each, at a width
-// too narrow for its grid.
+// records is a model on a list of n records of fields fields each, every one of
+// them asked for, at a width too narrow for its grid.
 func records(t *testing.T, width, height, n, fields int) Model {
 	t.Helper()
 	t.Setenv("RTA_CONFIG", t.TempDir()+"/config.yaml")
@@ -184,7 +184,7 @@ func records(t *testing.T, width, height, n, fields int) Model {
 	c, _ := reg.Capability("demo.list")
 	sized, _ := New(reg, config.Dashboard{}, nil).Update(tea.WindowSizeMsg{Width: width, Height: height})
 	shown, _ := sized.(Model).Update(resultMsg{cap: c, view: view.Table{Columns: cols, Rows: rows}})
-	m := shown.(Model)
+	m := asRecords(t, shown.(Model), "")
 	if strings.Contains(m.viewport.GetContent(), "FIELD0") {
 		t.Fatalf("the list is a grid at this width:\n%s", m.viewport.GetContent())
 	}

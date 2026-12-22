@@ -110,11 +110,13 @@ func (r RowMark) at(key string) RowMark {
 // name no section then, as those of a table that is the whole view name none.
 // Any other table is drawn with no mark. The page's lines are not a section's
 // to fill (Height). The columns chosen are narrowed to the key the same way
-// (ColumnChoice.inSection).
+// (ColumnChoice.inSection). A list is kept a grid (KeepGrid) where its rows are
+// a host's to walk, which is the same first table.
 func (o Options) inSection(key string, first bool) Options {
 	inner := o
 	inner.Sorted, inner.Highlight = SortMark{}, RowMark{}
 	inner.Height = 0
+	inner.KeepGrid = o.KeepGrid && first
 	inner.Columns = o.Columns.inSection(key, first)
 	if !first {
 		return inner
@@ -202,6 +204,20 @@ type Options struct {
 	// view.Column.Whole from what it hands over: the page a tile opens on is where
 	// a column that asks to be read whole is drawn whole.
 	Tile bool
+	// KeepGrid keeps a list of two rows or more a grid where the columns its
+	// table cannot do without do not fit side by side, giving them up by one
+	// ranking (giveUpRanking) and naming them under it, where a table is
+	// otherwise drawn as records. For a host that shows a row whole a key away:
+	// a card of fifteen lines a row is a list nobody can compare the rows of,
+	// and what it bought, every field on the screen, is the row's own page then.
+	// The CLI has no such key, and keeps records.
+	//
+	// The title, the column the rows are sorted by and the ones a person asked
+	// for (ColumnChoice) are still never given up: where those alone do not fit,
+	// the table is records. So is a table of one row, which is a record already,
+	// and any table but a page's own (inSection), since no row of it is the
+	// host's to show.
+	KeepGrid bool
 	// MaxRows is the most rows of a table a drawing writes, and 0 writes them
 	// all: for a host that shows the first of a long list and draws it more than
 	// once a frame. Every row is still measured, so that a column is kept and
@@ -647,6 +663,7 @@ func stylesFor(opts Options) styles {
 	st.cursor = opts.Cursor
 	st.hint = opts.HiddenHint
 	st.tile = opts.Tile
+	st.keepGrid = opts.KeepGrid
 	st.maxRows = opts.MaxRows
 	st.columns = opts.Columns
 	st.lines = opts.Wrap && !opts.Wide
@@ -1630,6 +1647,8 @@ type styles struct {
 	cursor bool   // see Options.Cursor
 	hint   string // see Options.HiddenHint
 	tile   bool   // see Options.Tile
+	// keepGrid is Options.KeepGrid as it reaches the table drawn.
+	keepGrid bool
 	// maxRows is Options.MaxRows, and 0 where no bound was asked for.
 	maxRows int
 	// columns is Options.Columns as it reaches the table drawn, keyed for it
