@@ -109,7 +109,7 @@ func doctorHooks(add func(check, status, detail string)) {
 		detail += " · no hooks in " + format.And(bare)
 	}
 	if ext, err := activity.Measure(p.DataDir); err == nil && ext.Files > 0 {
-		detail += fmt.Sprintf(" · the record goes back to %s, %s of %s", ext.Oldest.Format("Jan 2"),
+		detail += fmt.Sprintf(" · the record goes back to %s, %s of %s", ext.Oldest.Format(time.DateOnly),
 			format.Bytes(ext.Bytes), format.Bytes(retention.MaxBytes))
 	}
 	add("hooks", "ok", detail)

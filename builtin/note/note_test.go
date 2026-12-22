@@ -988,8 +988,8 @@ func TestAnEmptyListingIsATableToAParser(t *testing.T) {
 		values map[string]any
 		header string
 	}{
-		"list":     {runList, nil, "ID,Status,Due,Age,Note"},
-		"sub-list": {runList, map[string]any{"parent": 7}, "ID,Status,Due,Age,Note"},
+		"list":     {runList, nil, "ID,Status,Due,Created,Note"},
+		"sub-list": {runList, map[string]any{"parent": 7}, "ID,Status,Due,Created,Note"},
 		"search":   {runSearch, map[string]any{"query": "nope"}, "ID,Status,Note,Tags"},
 		"tags":     {runTags, nil, "Tag,Notes"},
 	} {

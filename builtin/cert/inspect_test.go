@@ -134,7 +134,7 @@ func TestACertificateNotValidYetIsSaidSo(t *testing.T) {
 		NotBefore: time.Now().Add(48 * time.Hour), NotAfter: time.Now().Add(100 * 24 * time.Hour),
 	}
 	rows := inspectFile(t, future)
-	if got := rows["validity"]; !strings.HasPrefix(got, "not yet valid") || !strings.Contains(got, "begins in 1d") {
+	if got := rows["validity"]; !strings.HasPrefix(got, "not yet valid") || !strings.Contains(got, "begins in 2d") {
 		t.Errorf("validity = %q, want it to say the certificate is not valid yet and for how long", got)
 	}
 	if v, ok := inspectFile(t, &x509.Certificate{Subject: pkix.Name{CommonName: "now"}})["validity"]; ok {

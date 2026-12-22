@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -138,7 +139,7 @@ func TestOverviewSaysASessionAskedYou(t *testing.T) {
 	at := recent()
 	askedSession(t, "asked-session", "app", at)
 	row, _ := pairOf(overviewKV(t, nil), "rule of two")
-	want := "warn — 1 session today asked you before a send: Claude Code in app, " + when(at, time.Now()) +
+	want := "warn — 1 session today asked you before a send: Claude Code in app, " + format.ClockAt(at, time.Now()) +
 		" — `rta agent session show asked-se` shows its calls"
 	if row.Value != want {
 		t.Errorf("rule of two = %q, want %q", row.Value, want)

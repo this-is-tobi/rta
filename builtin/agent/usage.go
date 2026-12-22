@@ -236,7 +236,7 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 		used, resets, seen := view.Plain("—"), view.Plain("—"), view.Plain("—")
 		switch {
 		case r.State == plans.StateResetSince:
-			resets = view.Time("reset since "+when(r.Resets, now), r.Resets)
+			resets = view.Time("reset since "+format.ClockAt(r.Resets, now), r.Resets)
 		case r.Used != nil:
 			used = view.Number(percent(*r.Used), *r.Used)
 		case r.Left != nil:
@@ -248,7 +248,7 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 			resets = view.Time(plans.Clock(r.Resets, now), r.Resets)
 		}
 		if !r.Seen.IsZero() {
-			seen = view.Time(format.Ago(r.Seen), r.Seen)
+			seen = view.Ago(r.Seen)
 		}
 		tbl.Add(view.Plain(r.CLI), view.Plain(r.Window), used, resets, seen, view.Plain(r.Source))
 	}
@@ -349,7 +349,7 @@ func plansRow(tile, detail bool, now time.Time, fig spendFigures, found *verdict
 			part = name + " " + strings.Join(ws, " · ")
 		}
 		if seen := g[0].Seen; !tile && !seen.IsZero() && now.Sub(seen) > figureFresh {
-			part += ", as of " + when(seen, now)
+			part += ", as of " + format.ClockAt(seen, now)
 		}
 		parts = append(parts, part)
 		for _, r := range g {
@@ -418,7 +418,7 @@ func windowLine(r planRow, tile bool, now time.Time) string {
 		if tile {
 			return r.Window + " reset"
 		}
-		return r.Window + " reset since " + when(r.Resets, now)
+		return r.Window + " reset since " + format.ClockAt(r.Resets, now)
 	}
 	share := ""
 	switch {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -165,7 +166,7 @@ func TestOverviewSaysHowOldAStaleFigureIs(t *testing.T) {
 	now := time.Now()
 	seen := now.Add(-4 * 24 * time.Hour)
 	savePlanSeen(t, "claude", root, seen, window("five_hour", "5h", 91, now.Add(2*time.Hour)), window("seven_day", "week", 18, now.Add(72*time.Hour)))
-	asOf := "as of " + when(seen, now)
+	asOf := "as of " + format.ClockAt(seen, now)
 
 	detailRow, _ := anyPair(overviewOn(t, plugin.SurfaceCLI, map[string]any{"detail": true}), "plans")
 	for name, row := range map[string]string{"compact": overviewPair(t, mustOverview(t), "plans"), "detail": detailRow.Value} {

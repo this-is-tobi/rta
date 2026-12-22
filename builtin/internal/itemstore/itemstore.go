@@ -397,31 +397,6 @@ func Progress(s Store, parentID int) (done, total int) {
 	return done, total
 }
 
-// Age renders how long ago t was, compactly: "now", "5m", "3h", "2d".
-func Age(t time.Time) string {
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "now"
-	case d < time.Hour:
-		return strconv.Itoa(int(d.Minutes())) + "m"
-	case d < 24*time.Hour:
-		return strconv.Itoa(int(d.Hours())) + "h"
-	default:
-		return strconv.Itoa(int(d.Hours())/24) + "d"
-	}
-}
-
-// AgeCell is Age as a table cell for a KindDuration column, valued as the
-// seconds since t (view.Table.Values). A zero t is no moment anybody recorded,
-// and has no value.
-func AgeCell(t time.Time) view.Cell {
-	if t.IsZero() {
-		return view.Plain(Age(t))
-	}
-	return view.Duration(Age(t), time.Since(t))
-}
-
 // --- Completion ---------------------------------------------------------
 //
 // Suggestions come from the store because that is where the answer is: the

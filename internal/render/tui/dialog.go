@@ -16,9 +16,9 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/passkey"
-	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -329,7 +329,7 @@ func (m Model) overlayDialog(base string) string {
 func lockStoreDialog(left time.Duration) dialog {
 	remaining := ""
 	if left > 0 {
-		remaining = " (" + profile.ShortDuration(left) + " left)"
+		remaining = " (" + format.Left(left) + " left)"
 	}
 	return dialog{
 		id:    dialogLockStore,

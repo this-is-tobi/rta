@@ -14,6 +14,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/format"
 )
 
 // BadgeStyle is how the active environment's line is drawn, and whether it is
@@ -115,7 +116,7 @@ func WarnActiveProfile(w io.Writer, cmd *cobra.Command, cfg config.Config, style
 	// question — being on production and being on it for six more minutes are
 	// different situations, and both are decided before the command runs.
 	if left, deadline := sel.Left(now); deadline && left > 0 {
-		label += " " + profile.ShortDuration(left) + " left"
+		label += " " + format.Left(left) + " left"
 	}
 	fmt.Fprintln(w, label)
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/usage"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -326,7 +327,7 @@ func spendSection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 	if len(tbl.Rows) == 0 {
 		tbl.Empty = emptySpend
 		if !since.IsZero() && len(fig.tally.Rows(time.Time{})) > 0 {
-			tbl.Empty = "No tokens spent since " + when(since, now) + "."
+			tbl.Empty = "No tokens spent since " + format.ClockAt(since, now) + "."
 		}
 	}
 	title := "Spend"
@@ -590,7 +591,7 @@ func refusalRows(refusals []usage.Refusal, snaps []plans.Snapshot, root, label s
 		full := 100.0
 		out = append(out, planRow{CLI: label, Window: refusedWindow(r.Window), Used: &full, Resets: r.Resets,
 			State: plans.Window{Resets: r.Resets}.StateAt(now), Seen: r.At,
-			Source: "history: a limit refused a request at " + when(r.At, now)})
+			Source: "history: a limit refused a request at " + format.ClockAt(r.At, now)})
 	}
 	return out
 }

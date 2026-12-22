@@ -675,7 +675,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	// certificate not yet valid is a long way from, which read as a sound one.
 	if now := time.Now(); now.Before(leaf.NotBefore) {
 		pairs = slices.Insert(pairs, 4, view.Pair{Key: "validity",
-			Value: "not yet valid — begins in " + compactSpan(leaf.NotBefore.Sub(now))})
+			Value: "not yet valid — begins in " + format.Left(leaf.NotBefore.Sub(now))})
 	}
 	if state != nil {
 		pairs = append(pairs, view.Pair{Key: "tls", Value: protocolOf(state.Version)})
@@ -1261,33 +1261,16 @@ func orDash(s string) string {
 
 func humanUntil(t time.Time) string { return untilAt(t, time.Now()) }
 
-// untilAt is how long t is from now, in the one unit that answers "how long
-// has this got": "89d", "5h", "30m", "45s", and "expired 3h ago" past it.
+// untilAt is how long t is from now, as every countdown says it (format.Left),
+// and "expired 3h ago" past it.
 //
 // Counted down to the second, where it stopped at the hour. A certificate
 // with 30 minutes left read "0h", the table's alarm for the one that is about
 // to take a service down, and one that had expired this morning read "expired
-// 0d ago". Truncated in each unit, as it always was: an expiry is read for how
-// soon it is, and 89 days left is not 90.
+// 0d ago".
 func untilAt(t, now time.Time) string {
-	d := t.Sub(now)
-	if d >= 0 {
-		return compactSpan(d)
+	if t.Before(now) {
+		return "expired " + format.RelativeAt(t, now)
 	}
-	if d > -time.Second {
-		return "expired just now"
-	}
-	return "expired " + compactSpan(-d) + " ago"
-}
-
-func compactSpan(d time.Duration) string {
-	switch {
-	case d >= 24*time.Hour:
-		return fmt.Sprintf("%dd", d/(24*time.Hour))
-	case d >= time.Hour:
-		return fmt.Sprintf("%dh", d/time.Hour)
-	case d >= time.Minute:
-		return fmt.Sprintf("%dm", d/time.Minute)
-	}
-	return fmt.Sprintf("%ds", d/time.Second)
+	return format.Left(t.Sub(now))
 }

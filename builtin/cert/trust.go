@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/tlstrust"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -220,7 +221,7 @@ func rowOf(ns, server, state string, seen tlstrust.Seen, at time.Time) []view.Ce
 		ends = view.Date(text, leaf.NotAfter.Local())
 	}
 	return []view.Cell{view.Plain(ns), view.Plain(server), view.Plain(state),
-		view.Time(seen.At.Local().Format("2006-01-02 15:04"), seen.At), view.Plain(how),
+		view.Ago(seen.At), view.Plain(how),
 		view.Plain(short(seen.Fingerprint())), view.Plain(subject), ends}
 }
 
@@ -255,7 +256,7 @@ func runForget(_ context.Context, req plugin.Request) (view.View, error) {
 func card(s tlstrust.Server) string {
 	p := *s.Pending
 	lines := []string{fmt.Sprintf("%s presented to %s%s, on %s:", s.Server, s.Plugin, through(p.Profile),
-		p.At.Local().Format("2006-01-02 15:04"))}
+		format.When(p.At))}
 	lines = append(lines, described(p)...)
 	if s.Trusted != nil {
 		lines = append(lines, "", fmt.Sprintf("in place of the one trusted %s %s:", s.Trusted.At.Local().Format("2006-01-02"),

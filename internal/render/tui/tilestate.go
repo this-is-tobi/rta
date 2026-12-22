@@ -11,6 +11,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -188,10 +189,7 @@ func (k keptAnswer) says(now time.Time) (forms [3]string, least string) {
 		return [3]string{"from " + name, "from " + cli.Shorten(name, fromCells, cli.ShapeMiddle, false)},
 			cli.Shorten(name, profileEnd, cli.ShapeMiddle, false)
 	}
-	stamp := k.at.Local().Format("15:04")
-	if y, m, d := k.at.Local().Date(); y != now.Year() || m != now.Month() || d != now.Day() {
-		stamp = k.at.Local().Format("Jan 2 15:04")
-	}
+	stamp := format.ClockAt(k.at, now)
 	if k.failed {
 		return [3]string{"as of " + stamp + " · refresh failed", "as of " + stamp + " · failed", stamp + " · failed"}, "failed"
 	}

@@ -384,11 +384,11 @@ func completeWindow(_ *cobra.Command, args []string, _ string) ([]cobra.Completi
 	seen := map[string]bool{}
 	add := func(value, desc string) {
 		d, err := format.ParseDuration(value)
-		if err != nil || seen[profile.ShortDuration(d)] {
+		if err != nil || seen[format.Duration(d)] {
 			return
 		}
-		seen[profile.ShortDuration(d)] = true
-		out = append(out, cobra.CompletionWithDesc(profile.ShortDuration(d), desc))
+		seen[format.Duration(d)] = true
+		out = append(out, cobra.CompletionWithDesc(format.Duration(d), desc))
 	}
 	if len(args) == 1 {
 		if cfg, err := config.Load(); err == nil {
@@ -1326,9 +1326,8 @@ func currentView(cfg config.Config, s profile.Selection, now time.Time) view.Vie
 		pairs = append(pairs, view.Pair{Key: "note", Value: p.Note})
 	}
 	pairs = append(pairs, view.Pair{Key: "covers", Value: strings.Join(p.Namespaces(), ", ")})
-	if left, deadline := s.Left(now); deadline {
-		pairs = append(pairs, view.Pair{Key: "until", Value: s.Until.Format(time.RFC3339) +
-			" (" + profile.ShortDuration(left) + " left)"})
+	if _, deadline := s.Left(now); deadline {
+		pairs = append(pairs, view.Pair{Key: "until", Value: format.When(*s.Until)})
 	} else {
 		pairs = append(pairs, view.Pair{Key: "until", Value: "no deadline — `rta use --off` ends it"})
 	}

@@ -1561,7 +1561,7 @@ func rolesInForce(grants []core.Grant) string {
 	for _, k := range order {
 		f := by[k]
 		lines = append(lines, fmt.Sprintf("%s for %s — %d %s, issued %s, expires in %s",
-			k.role, k.agent, f.n, format.Plural(f.n, "grant", "grants"), format.Ago(f.started), format.Duration(time.Until(f.until))))
+			k.role, k.agent, f.n, format.Plural(f.n, "grant", "grants"), format.Ago(f.started), format.Left(time.Until(f.until))))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -1705,7 +1705,7 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 	}
 	add(unwatched, view.Column{Name: "Origin", Priority: ranked(1)}, func(_ int, g core.Grant, _ time.Time) string { return originLabel(g) })
 	add(true, view.Column{Name: "Expires In", Kind: view.KindDuration}, func(_ int, g core.Grant, now time.Time) string {
-		return format.Duration(g.Expires.Sub(now))
+		return format.Left(g.Expires.Sub(now))
 	})
 	// The deadline as a clock reads it, beside the time left. "29m55s" is for
 	// the person watching and changes between two reads; the instant is what a

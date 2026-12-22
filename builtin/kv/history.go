@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/this-is-tobi/rta/builtin/internal/itemstore"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -92,22 +91,22 @@ func runHistory(ctx context.Context, req plugin.Request) (view.View, error) {
 		if !removed {
 			return nil, notFound(req.Surface(), s, key, callOn(req.Surface(), "kv.history"))
 		}
-		e, head = r.entry, "removed "+itemstore.Age(r.RemovedAt)
+		e, head = r.entry, "removed "+format.Ago(r.RemovedAt)
 	}
 	t := view.Table{Columns: []view.Column{
 		{Name: "Revision"},
 		{Name: "Kind"},
 		{Name: "Size", Kind: view.KindBytes},
 		{Name: "Description"},
-		{Name: "Set", Kind: view.KindDuration},
-		{Name: "Replaced", Kind: view.KindDuration},
+		{Name: "Set", Kind: view.KindTimestamp},
+		{Name: "Replaced", Kind: view.KindTimestamp},
 		{Name: "Source"},
 	}}
 	t.Add(view.Plain(head), view.Plain(e.Kind), view.Bytes(len(e.Value)),
-		view.Plain(e.Description), itemstore.AgeCell(e.Updated), view.Plain(""), view.Plain(e.origin()))
+		view.Plain(e.Description), view.Ago(e.Updated), view.Plain(""), view.Plain(e.origin()))
 	for i, r := range e.Previous {
 		t.Add(view.Plain(strconv.Itoa(i+1)), view.Plain(r.Kind), view.Bytes(len(r.Value)),
-			view.Plain(r.Description), itemstore.AgeCell(r.Updated), itemstore.AgeCell(r.Retired), view.Plain(r.Origin))
+			view.Plain(r.Description), view.Ago(r.Updated), view.Ago(r.Retired), view.Plain(r.Origin))
 	}
 	t.Total = len(t.Rows)
 	return t, nil
@@ -171,7 +170,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		if req.DryRun {
 			return view.Text{Body: fmt.Sprintf("would restore %s (%s, removed %s)", textclean.Record(key), r.Kind,
-				itemstore.Age(r.RemovedAt))}, nil
+				format.Ago(r.RemovedAt))}, nil
 		}
 		s.Entries[key] = r.entry
 		delete(s.Removed, key)
@@ -197,7 +196,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 	r := e.Previous[n-1]
 	if req.DryRun {
 		return view.Text{Body: fmt.Sprintf("would restore revision %d of %s (%s, set %s)", n, textclean.Record(key), r.Kind,
-			itemstore.Age(r.Updated))}, nil
+			format.Ago(r.Updated))}, nil
 	}
 	s.Entries[key] = entry{
 		Value: r.Value, Description: r.Description, Kind: r.Kind, Filename: r.Filename,
@@ -224,13 +223,13 @@ func removedTable(sf plugin.Surface, s store) view.View {
 		{Name: "Kind"},
 		{Name: "Size", Kind: view.KindBytes},
 		{Name: "Description"},
-		{Name: "Removed", Kind: view.KindDuration},
+		{Name: "Removed", Kind: view.KindTimestamp},
 	}, Empty: "Nothing removed — " + sf.CapabilityName("kv.rm") + " keeps what it removes here until " +
 		sf.CapabilityName("kv.restore") + " brings it back or " + sf.InputName("purge") + " drops it."}
 	for _, k := range names {
 		r := s.Removed[k]
 		t.Add(view.Name(k), view.Plain(r.Kind), view.Bytes(len(r.Value)), view.Plain(r.Description),
-			itemstore.AgeCell(r.RemovedAt))
+			view.Ago(r.RemovedAt))
 	}
 	t.Total = len(t.Rows)
 	return t
