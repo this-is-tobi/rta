@@ -263,21 +263,14 @@ func (m *Model) renderResult() {
 	// reached its last line, which showed the record above with the selected
 	// one's fields under the fold.
 	row := spanOf(mark, above)
-	cover := 0
-	for _, p := range m.heads {
-		if p.body <= row.first && row.first <= p.end {
-			cover = p.body - p.at
-		}
-	}
-	if cover == 0 {
+	if !slices.ContainsFunc(m.heads, func(p pinned) bool { return p.body <= row.first && row.first <= p.end }) {
 		m.heads = append(m.heads, pinned{at: row.first, body: row.first + 1, end: row.last, record: true})
 	}
 	top, h := m.viewport.YOffset(), m.viewport.Height()
-	_, covered := m.pinnedAt(top)
-	if row.first < top+covered {
-		m.viewport.SetYOffset(row.first - cover)
+	if row.first < top+len(m.pinnedAt(top)) {
+		m.viewport.SetYOffset(m.showing(row.first))
 	} else if row.last >= top+h-1 {
-		m.viewport.SetYOffset(min(row.last-h+2, row.first-cover))
+		m.viewport.SetYOffset(min(row.last-h+2, m.showing(row.first)))
 	}
 }
 
@@ -298,34 +291,51 @@ type pinned struct {
 	record        bool
 }
 
-// pinnedAt is the heading the pane draws over its first lines when it is
-// scrolled to top, and how many lines it covers, 0 for none: the heading of
-// what the pane's top is in, once its own first line is above the pane and
-// while a line of what it heads is still under it.
-func (m Model) pinnedAt(top int) (pinned, int) {
+// pinnedAt is the lines of the answer the pane draws over its first ones when
+// it is scrolled to top, one for each line covered and none where nothing is:
+// the heading of what the pane's top is in, once its own first line is above the
+// pane and while a line of what it heads is still under it.
+func (m Model) pinnedAt(top int) []int {
+	var over []int
 	for _, p := range m.heads {
 		if k := p.body - p.at; p.at < top && top+k <= p.end {
-			return p, k
+			for at := p.at; at < p.body; at++ {
+				over = append(over, at)
+			}
+			break
 		}
 	}
-	return pinned{}, 0
+	return over
+}
+
+// showing is where to scroll the pane to for line to be the first one under what
+// is kept over its top there, or as near above it as that comes: scrolled any
+// further, the pane would cover it.
+func (m Model) showing(line int) int {
+	for top := line; top > 0; top-- {
+		if top+len(m.pinnedAt(top)) <= line {
+			return top
+		}
+	}
+	return 0
 }
 
 // paneView is the pane as it is drawn: the answer from where it is scrolled
-// to, with the heading of what is scrolled under its top drawn over its first
-// lines (pinned). The heading is the pane's own drawing of those lines, so it
-// is padded and styled as it is where the answer holds it.
+// to, with what is kept over its top (pinnedAt) drawn over its first lines. Each
+// is the pane's own drawing of that line, so it is padded and styled as it is
+// where the answer holds it.
 func (m Model) paneView() string {
 	body := m.viewport.View()
-	p, k := m.pinnedAt(m.viewport.YOffset())
-	if k == 0 {
+	over := m.pinnedAt(m.viewport.YOffset())
+	if len(over) == 0 {
 		return body
 	}
-	head := m.viewport
-	head.SetYOffset(p.at)
-	heading := strings.SplitN(head.View(), "\n", k+1)
-	lines := strings.Split(body, "\n")
-	copy(lines[:min(k, len(lines))], heading[:min(k, len(heading))])
+	lines, one := strings.Split(body, "\n"), m.viewport
+	one.SetHeight(1)
+	for i, at := range over[:min(len(over), len(lines))] {
+		one.SetYOffset(at)
+		lines[i] = one.View()
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -344,19 +354,15 @@ func (m Model) turnPane(msg tea.KeyPressMsg) (Model, bool) {
 		return m, false
 	}
 	keys, top, h := m.viewport.KeyMap, m.viewport.YOffset(), m.viewport.Height()
-	_, covered := m.pinnedAt(top)
+	covered := len(m.pinnedAt(top))
 	half := max((h-covered)/2, 1)
-	showing := func(line int) int {
-		_, k := m.pinnedAt(line)
-		return line - k
-	}
 	switch {
 	case key.Matches(msg, keys.PageDown):
-		m.viewport.SetYOffset(showing(top + h))
+		m.viewport.SetYOffset(m.showing(top + h))
 	case key.Matches(msg, keys.PageUp):
 		m.viewport.SetYOffset(top + covered - h)
 	case key.Matches(msg, keys.HalfPageDown):
-		m.viewport.SetYOffset(showing(top + covered + half))
+		m.viewport.SetYOffset(m.showing(top + covered + half))
 	case key.Matches(msg, keys.HalfPageUp):
 		m.viewport.SetYOffset(top - half)
 	default:
@@ -470,12 +476,11 @@ func (m Model) rowShown() bool {
 		return true
 	}
 	line, top, h := span.first, m.viewport.YOffset(), m.viewport.Height()
-	_, covered := m.pinnedAt(top)
 	below := top + h - 1
 	if m.viewport.AtBottom() {
 		below = top + h
 	}
-	return line >= top+covered && line < below
+	return line >= top+len(m.pinnedAt(top)) && line < below
 }
 
 // resultMeta is the context line under the panel title: safety class in the
@@ -1598,8 +1603,7 @@ func (m Model) toEnd(last bool) Model {
 // answers to exactly the keys a long answer pages on.
 func (m Model) pageStep(msg tea.KeyPressMsg) (int, bool) {
 	top, h := m.viewport.YOffset(), m.viewport.Height()
-	_, covered := m.pinnedAt(top)
-	keys, page := m.viewport.KeyMap, max(h-covered, 1)
+	keys, page := m.viewport.KeyMap, max(h-len(m.pinnedAt(top)), 1)
 	switch {
 	case key.Matches(msg, keys.PageDown):
 		// The line after the last one shown opens the next page, below the
@@ -1609,8 +1613,7 @@ func (m Model) pageStep(msg tea.KeyPressMsg) (int, bool) {
 		// the pane, went a line further than the pane had shown, and the row
 		// on that line was under the heading when the pane arrived: paged
 		// down from its top, a list skipped a row nobody ever saw.
-		_, below := m.pinnedAt(top + h)
-		return max(h-below, 1), true
+		return max(m.showing(top+h)-top, 1), true
 	case key.Matches(msg, keys.PageUp):
 		return -page, true
 	case key.Matches(msg, keys.HalfPageDown):

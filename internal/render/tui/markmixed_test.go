@@ -113,7 +113,7 @@ func TestACursorWalkingFromAGridIntoRecordsKeepsItsRowAndTheRightHeading(t *test
 		}
 		line := lineHolding(t, m, name)
 		top, h := m.viewport.YOffset(), m.viewport.Height()
-		_, covered := m.pinnedAt(top)
+		covered := len(m.pinnedAt(top))
 		if line < top+covered || line >= top+h {
 			t.Fatalf("row %d (%s) is on line %d, and the pane shows lines %d to %d under %d of heading", m.row, name, line, top, top+h-1, covered)
 		}

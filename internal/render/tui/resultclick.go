@@ -75,8 +75,8 @@ func (m Model) rowAt(line, room int) (int, bool) {
 		return 0, false
 	}
 	at := m.viewport.YOffset() + line
-	if head, covered := m.pinnedAt(m.viewport.YOffset()); line < covered {
-		at = head.at + line
+	if over := m.pinnedAt(m.viewport.YOffset()); line < len(over) {
+		at = over[line]
 	}
 	marks := m.result.drawn.marksFor(m.result.raw, m.resultOptions())
 	i := slices.IndexFunc(marks, func(mark cli.Mark) bool {
