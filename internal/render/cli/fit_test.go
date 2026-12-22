@@ -223,7 +223,9 @@ func TestAGridIsNeverWiderThanItsWidth(t *testing.T) {
 // values are cut a name or an id whose values a cut would make alike is given
 // room before anything else (allocate), so there what the others fall short
 // by is never more than the room those columns were given past their floor,
-// or the title past its half.
+// or the title past its half. The one exception is a short figure beside text on a
+// wide line (TestAShortFigureIsKeptBesideTextOnAWideLine), which none of these
+// tables gives up last.
 func TestAnOptionalColumnNeverSqueezesARequiredOne(t *testing.T) {
 	for _, wrap := range []bool{true, false} {
 		for _, tbl := range []view.Table{rankedDeploys(), commitsTable(), podTable()} {
@@ -270,6 +272,112 @@ func TestAnOptionalColumnNeverSqueezesARequiredOne(t *testing.T) {
 	}
 }
 
+// sentencesTable is a listing told by two sentences, which take any line there is, with
+// how long is left of each row beside them.
+func sentencesTable(left view.Column) view.Table {
+	t := view.Table{Columns: []view.Column{{Name: "Call"}, {Name: "Subject"}, {Name: "Would Do"}, left}}
+	for i, m := range deployMessages {
+		t.Add(view.Plain(deployServices[i]), view.Plain(m), view.Plain(m), view.Plain(fmt.Sprintf("%dm59s", i)))
+	}
+	return t
+}
+
+// A sentence that is cut shorter still says what it is about, and a figure that is
+// left off says nothing. So on a line with the room of a wide terminal the last
+// column a table gives up is kept beside its text when it is a short figure, which
+// costs a sentence a word or two; anything wider, and anything that is itself text,
+// still waits for the text to be whole.
+func TestAShortFigureIsKeptBesideTextOnAWideLine(t *testing.T) {
+	for _, tc := range []struct {
+		column view.Column
+		width  int
+		want   bool
+	}{
+		{view.Column{Name: "Expires In", Kind: view.KindDuration, Priority: 1}, 200, true},
+		{view.Column{Name: "Expires In", Kind: view.KindDuration, Priority: 1}, 100, true},
+		{view.Column{Name: "Expires In", Kind: view.KindDuration, Priority: 1}, 96, true},
+		{view.Column{Name: "Expires In", Kind: view.KindDuration, Priority: 1}, 95, false},
+		{view.Column{Name: "Budget", Kind: view.KindNumber, Priority: 3}, 100, true},
+		{view.Column{Name: "Expires In This", Kind: view.KindDuration, Priority: 1}, 100, false},
+		{view.Column{Name: "Expires In", Priority: 1}, 100, false},
+	} {
+		for _, keepGrid := range []bool{true, false} {
+			tbl := sentencesTable(tc.column)
+			p := Fit(tbl, Options{Format: Pretty, Width: tc.width, KeepGrid: keepGrid})
+			if got := widthOf(tbl, p, tc.column.Name) > 0; got != tc.want {
+				t.Errorf("%+v at %d: shown %v, want %v: %v", tc.column, tc.width, got, tc.want, shownNames(tbl, p))
+			}
+		}
+	}
+}
+
+// Only text gives its room up for one, and only for one: the title keeps half the
+// line, a name and the reason of a status all they need, and the next column to be
+// let in finds the text owed all of its own again.
+func TestAShortFigureTakesNothingButTextsRoom(t *testing.T) {
+	left := view.Column{Name: "Left", Kind: view.KindDuration, Priority: 1}
+	wide := sentencesTable(left)
+	wide.Columns = append(wide.Columns, view.Column{Name: "Age", Kind: view.KindDuration, Priority: 2})
+	for i := range wide.Rows {
+		wide.Rows[i] = append(wide.Rows[i], "3h")
+	}
+	if got := shownNames(wide, Fit(wide, Options{Format: Pretty, Width: 120})); !slices.Equal(got, []string{"Call", "Subject", "Would Do", "Left"}) {
+		t.Errorf("the columns shown are %v, want the one that is given up last let in and no other", got)
+	}
+	for _, kind := range []view.Column{
+		{Name: "Subject", Role: view.RoleTitle}, {Name: "Subject", Kind: view.KindStatus}, {Name: "Subject", Kind: view.KindName},
+	} {
+		tbl := sentencesTable(left)
+		tbl.Columns[1] = kind
+		tbl.Columns[2] = view.Column{Name: "Bytes", Kind: view.KindBytes}
+		for i := range tbl.Rows {
+			tbl.Rows[i][2] = "1234567890 1234567890 1234567890"
+		}
+		if p := Fit(tbl, Options{Format: Pretty, Width: 100}); widthOf(tbl, p, "Left") > 0 {
+			t.Errorf("a column %+v gave its room up for a figure: %v", kind, shownNames(tbl, p))
+		}
+	}
+}
+
+// Only what still says the same narrower pays for a figure: a sentence, which is read
+// from its first word, and a value that wraps. A path, a URL or an id that is cut
+// already is as wide with the figure beside it as it would be without, or a terminal a
+// column wider would show less of which environment a key is in; and where nothing on
+// the row can pay, the figure is what goes.
+func TestAShortFigureCutsNoPathShorter(t *testing.T) {
+	left := view.Column{Name: "Left", Kind: view.KindDuration, Priority: 1}
+	const key = "production/fixtures/postgres/primary/root-password-of-the-billing-database-and-its-replicas"
+	for name, tc := range map[string]struct {
+		column view.Column
+		value  string
+		pays   bool
+	}{
+		"a sentence":       {view.Column{Name: "From"}, "the exports of the billing team, moved there by the job that runs every night at three", true},
+		"a key that wraps": {view.Column{Name: "From", Whole: true}, key, true},
+		"a key":            {view.Column{Name: "From"}, key, false},
+		"a URL":            {view.Column{Name: "From"}, "s3://production-billing-exports/2026/12/customers-of-the-billing-database-and-its-replicas.csv", false},
+		"an id":            {view.Column{Name: "From"}, "sha256-9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08-linux-arm64", false},
+	} {
+		for _, does := range []string{"", deployMessages[0] + ", " + deployMessages[1]} {
+			tbl := view.Table{Columns: []view.Column{{Name: "Call"}, tc.column, {Name: "Would Do"}, left}}
+			tbl.Add(view.Plain("api"), view.Plain(tc.value), view.Plain(does), view.Plain("9m59s"))
+			tbl.Add(view.Plain("web"), view.Plain("—"), view.Plain("—"), view.Plain("9m59s"))
+			without := pick(tbl, []int{0, 1, 2})
+			for width := 96; width <= 140; width++ {
+				with := Fit(tbl, Options{Format: Pretty, Width: width})
+				alone := Fit(without, Options{Format: Pretty, Width: width})
+				got, had := widthOf(tbl, with, "From"), widthOf(without, alone, "From")
+				if !tc.pays && got < had {
+					t.Errorf("%s has %d cells at %d beside the figure and %d without it", name, got, width, had)
+				}
+				if shown := widthOf(tbl, with, "Left") > 0; !shown && (tc.pays || does != "" && width >= 100) {
+					t.Errorf("beside %s and %q the figure is not shown at %d", name, does, width)
+				}
+			}
+		}
+	}
+}
+
 func headingsOf(t view.Table) []string {
 	out := make([]string, len(t.Columns))
 	for i, c := range t.Columns {
@@ -282,7 +390,8 @@ func headingsOf(t view.Table) []string {
 // is what a narrower one did and more, and a grid never turns back into
 // records as the terminal widens.
 func TestAWiderTerminalNeverShowsFewerColumns(t *testing.T) {
-	for _, tbl := range []view.Table{deploysTable(12), rankedDeploys(), pathsTable(12), commitsTable(), podTable(), findingsTable(), eventsTable(true)} {
+	for _, tbl := range []view.Table{deploysTable(12), rankedDeploys(), pathsTable(12), commitsTable(), podTable(), findingsTable(), eventsTable(true),
+		sentencesTable(view.Column{Name: "Left", Kind: view.KindDuration, Priority: 1})} {
 		var before Plan
 		for width := 20; width <= 260; width++ {
 			p := Fit(tbl, Options{Format: Pretty, Width: width})

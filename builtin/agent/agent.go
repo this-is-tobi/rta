@@ -1397,9 +1397,10 @@ func runPending(catalog func() []plugin.Capability) plugin.Handler {
 //
 // What a narrow screen gives up first is how long the question has left. The
 // page of the call has it, an answer that comes too late is refused and says so,
-// and the ten cells it takes are what the preview is read in. In the TUI the id
-// goes before it: the keys there answer the row under the cursor, and nothing
-// asks for the id the way `rta agent approve <id>` does.
+// and the ten cells it takes are what the preview is read in. A screen of a
+// hundred columns has room for both, the preview cut for the time (cli.Fit). In
+// the TUI the id goes before it: the keys there answer the row under the cursor,
+// and nothing asks for the id the way `rta agent approve <id>` does.
 func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string) bool, screen bool) view.Table {
 	// Shown only when something is asking under a name. The queue is the one
 	// screen where the answer is a decision, so "which of my agents is this"

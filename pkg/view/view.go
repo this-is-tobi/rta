@@ -176,6 +176,12 @@ type Column struct {
 	// up too, after every column that declares a number: the TUI's list, whose
 	// inspector has every field of the row.
 	//
+	// The last to go, where it is a short figure, is kept on a wide line beside
+	// sentences that are cut for it. They are never owed all of a wide line: one
+	// says what it is about cut shorter, and how long is left says nothing once
+	// it is off. A column of paths, URLs or ids is not cut for it, and one that is
+	// Whole wraps for it.
+	//
 	// Never encoded, as Table.Empty is not: it is a hint about a screen's
 	// width, and json, yaml, csv and MCP have no width to fit. It was encoded,
 	// and every agent read `"priority":2` beside a column's name and kind. It
