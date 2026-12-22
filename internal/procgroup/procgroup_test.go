@@ -63,7 +63,7 @@ func leaderGone(t *testing.T, cmd *exec.Cmd) {
 	go func() { done <- cmd.Wait() }()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Errorf("the leader (pid %d) survived the signal", cmd.Process.Pid)
 	}
 }

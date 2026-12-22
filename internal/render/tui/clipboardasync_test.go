@@ -30,9 +30,10 @@ func slowClipboard(t *testing.T) {
 }
 
 // settleCopy runs what a key press returned until the copy reports back, and
-// hands that report to the model the way the program's loop would. It gives up
-// on a command that does not answer within two seconds, since a batch carries
-// commands (a tick, a terminal write) that never produce a message here.
+// hands that report to the model the way the program's loop would. The commands
+// of a batch are run beside each other, since some (a tick, a terminal write)
+// never produce a message here. The deadline is for a copy that never reports: one
+// that does starts a program, which a loaded machine can take seconds over.
 func settleCopy(t *testing.T, m Model, cmd tea.Cmd) Model {
 	t.Helper()
 	found := make(chan copiedMsg, 1)
@@ -57,7 +58,7 @@ func settleCopy(t *testing.T, m Model, cmd tea.Cmd) Model {
 	case msg := <-found:
 		next, _ := m.Update(msg)
 		return next.(Model)
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("no copy reported back")
 		return m
 	}

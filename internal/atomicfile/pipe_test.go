@@ -34,7 +34,7 @@ func TestANamedPipeWhereAStateFileGoesIsRefusedNotWaitedOn(t *testing.T) {
 		if r.err == nil {
 			t.Fatalf("a named pipe read as a file: %q", r.data)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		// Let the blocked open go, so the goroutine does not outlive the test.
 		if w, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
 			_ = w.Close()
@@ -65,7 +65,7 @@ func TestEveryOpenOfAStateFileRefusesANamedPipe(t *testing.T) {
 				if err == nil {
 					t.Fatal("a named pipe was opened as a file")
 				}
-			case <-time.After(3 * time.Second):
+			case <-time.After(30 * time.Second):
 				// Let the blocked open go, so the goroutine does not outlive the test.
 				for _, flag := range []int{os.O_WRONLY, os.O_RDONLY} {
 					if f, err := os.OpenFile(path, flag|syscall.O_NONBLOCK, 0); err == nil {

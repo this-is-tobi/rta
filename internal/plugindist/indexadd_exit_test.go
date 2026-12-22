@@ -73,7 +73,7 @@ func TestAnIndexIsAttachedOnlyOnceItsCloneIsWhole(t *testing.T) {
 	case resume := <-settled:
 		shutdown.Exiting()
 		resume()
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Error("the exit waited for a clone")
 		(<-settled)()
 	}

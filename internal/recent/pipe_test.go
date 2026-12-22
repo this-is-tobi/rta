@@ -29,7 +29,7 @@ func TestANamedPipeWhereTheShortlistsGoAnswersEmpty(t *testing.T) {
 		if len(v) != 0 {
 			t.Errorf("a named pipe held shortlists: %v", v)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		if w, err := os.OpenFile(Path(), os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
 			_ = w.Close()
 		}

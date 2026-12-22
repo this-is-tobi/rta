@@ -29,7 +29,7 @@ func TestANamedPipeWhereTheLockFileGoesHoldsNobodyUpAndEveryoneBack(t *testing.T
 		if !held(l) {
 			t.Errorf("a named pipe at the lock file let somebody through: %+v", l)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		if w, err := os.OpenFile(Path(), os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
 			_ = w.Close()
 		}

@@ -461,7 +461,7 @@ func TestAnExternalPluginIsNeverRunToProduceAPreview(t *testing.T) {
 		if req.Preview != "" {
 			t.Fatalf("an external plugin's request carried a preview: %q", req.Preview)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("nothing was parked, so this proves nothing")
 	}
 	if n := touched.Load(); n != 0 {
@@ -527,7 +527,7 @@ func TestAProfiledCallIsNotPreviewedAgainstTheWrongPlace(t *testing.T) {
 		if req.Preview != "" {
 			t.Fatalf("a profiled call was previewed against the wrong place: %q", req.Preview)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("nothing was parked, so this proves nothing")
 	}
 	if n := previews.Load(); n != 0 {

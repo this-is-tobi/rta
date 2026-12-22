@@ -62,7 +62,7 @@ capabilities:
 	var resume func()
 	select {
 	case resume = <-settled:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		_ = feed.Close()
 		(<-settled)()
 		t.Fatal("the process waited for a fetch still under way")

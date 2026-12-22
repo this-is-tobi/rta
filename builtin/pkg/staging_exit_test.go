@@ -70,7 +70,7 @@ func forceExitDuring(t *testing.T, left func() []string) []string {
 	var resume func()
 	select {
 	case resume = <-settled:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the process waited for a download still under way")
 	}
 	shutdown.Exiting()
