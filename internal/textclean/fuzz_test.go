@@ -24,11 +24,15 @@ func FuzzTerminal(f *testing.F) {
 		"plain", "tab\tand\nnewline", "esc\x1b[31mred", "osc\x1b]52;c;Y3VybA==\x07",
 		"c1 csi\x9b2J", "c1 osc\x9d0;title\x9c", "del\x7f", "bad\xff\xe2\x80\xaeutf8 beside an override",
 		"bidi\u202e", "\xff\xfe bad utf8", "",
+		"never closed\x1b]0;title\nnext", "apc\x1b_a\x1b\\b", "dcs\x1bPq\ab\x18c", "color\x1b[31\nnext",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		out := Terminal(s)
+		if strings.Count(out, "\n") != strings.Count(s, "\n") {
+			t.Fatalf("Terminal(%q) = %q has lost a line", s, out)
+		}
 		if strings.ContainsFunc(out, actsOn) || !utf8.ValidString(out) {
 			t.Fatalf("Terminal(%q) = %q still carries a character or a byte a terminal acts on", s, out)
 		}
