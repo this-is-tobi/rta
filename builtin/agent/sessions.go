@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/builtin/internal/verdict"
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -37,6 +38,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
+	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -53,6 +55,7 @@ const (
 	codeSessionOlder      = "agent.session.older"
 	codeSessionEarlier    = "agent.session.earlier"
 	codeSessionSealed     = "agent.session.sealed"
+	codeSessionCall       = "agent.session.call"
 )
 
 // shortID is how much of a session id the list shows: enough to tell a
@@ -63,6 +66,14 @@ const (
 const (
 	shortID      = 8
 	shortTimedID = 13
+)
+
+// timelineRows is how many of a session's latest entries its page shows until it
+// is asked for more, and touchedKey the key that keeps those that touched
+// something.
+const (
+	timelineRows = 100
+	touchedKey   = "T"
 )
 
 // timedID is a UUID of version 7.
@@ -78,9 +89,9 @@ func sessionCapabilities() []plugin.Capability {
 				"puts into it reported it: when it started, the CLI, the project (the repository its " +
 				"directory is in, or the directory), its turns and tool calls, how many failed, the " +
 				"kinds of call it made most, the permission mode the CLI reported, what its calls " +
-				"touched (untrusted input, a secret, a reach outward; `rule of two` when a call reached " +
-				"outward after the other two, and `rule of two · asked` when rta asked you before a send " +
-				"— a heuristic, which blocks nothing), and when it last " +
+				"touched (untrusted input, a secret, a reach outward; `rule of two` and how many calls " +
+				"reached outward after the other two, or tried to where none has a result, or `rule of two · asked` " +
+				"when rta asked you before a send — a heuristic, which blocks nothing), and when it last " +
 				"spoke — `live` while it runs. Enter opens one. With `detail`: the whole id, the " +
 				"directory, the model and every kind of call, and how far back the record goes. What " +
 				"the CLIs reported, not rta's sealed record: anything running as you can write to it.",
@@ -92,7 +103,8 @@ func sessionCapabilities() []plugin.Capability {
 			HumanOnly:  true,
 			Inputs: []plugin.Field{
 				{Name: "since", Type: plugin.String, Default: "7d", Suggest: suggestSince,
-					Help: "only sessions that spoke after this: `today`, a span like `2h` or `3d`, or a date like 2026-08-30"},
+					Help: "only sessions that spoke after this: `today`, a span like `2h` or `3d`, or a date like 2026-08-30; " +
+						"a row counts and marks what its session did since then"},
 				{Name: "cli", Type: plugin.String, Suggest: suggestCLIs,
 					Help: "only this CLI's sessions"},
 				{Name: "project", Type: plugin.String,
@@ -112,20 +124,22 @@ func sessionCapabilities() []plugin.Capability {
 			ID:      "agent.session.show",
 			Summary: "One session of an AI CLI: where it ran, what it did, and its timeline",
 			Description: "The session as its CLI's hooks reported it: the CLI, the project and directory, " +
-				"the model, when it ran and in which permission mode; what it did — its calls by kind, " +
-				"the files it edited most, the commands it ran most, the hosts it reached, how many " +
-				"calls took in untrusted input, touched a secret or reached outward; when it touched " +
-				"all three, whether a call reached outward after the other two, and the calls that " +
-				"show it (Meta's Agents Rule of Two — a heuristic read from what the CLI reported, " +
-				"which blocks nothing), and the sends rta asked or told you about before they ran, with " +
-				"what came of each, and how many calls each of `rta hook rules` told of; its calls to " +
+				"the model, when it ran and in which permission mode; the rule of two — whether a call " +
+				"reached outward after it had taken in untrusted input and touched a secret, how many " +
+				"calls did each and the first of them, the latest that reached outward after the other " +
+				"two, and the sends rta asked or told you about before they ran, with what came of each " +
+				"(Meta's Agents Rule of Two — a heuristic read from what the CLI reported, which blocks " +
+				"nothing); what it did — its calls by kind, the files it edited most, the commands it ran " +
+				"most, the hosts it reached, and how many calls each of `rta hook rules` told of; its calls to " +
 				"rta's own MCP server as rta's sealed record has " +
 				"them — how many the record holds, how rta decided each, the stored values they " +
 				"handed the agent, the server that answered; and the timeline, each prompt's title " +
 				"over the calls that answered it, with how each ended — asked first where rta asked, " +
 				"refused or declined where rta's record says so — what it touched and the rules that told of " +
-				"it, and how long it took. The latest `limit` " +
-				"entries; `detail` adds the tool each call named. The id " +
+				"it, and how long it took. On a screen a command is shown from the first in it that does " +
+				"something, past the cd and the assignments before it. The latest `limit` entries; `touched` " +
+				"keeps the calls that touched one of the three, that were read in part or that a rule answered, " +
+				"and `detail` adds the tool each call named. Enter opens a call. The id " +
 				"may be cut short to any part that starts only one session, and left out it is the " +
 				"latest. What the CLI reported is not a sealed record: anything running as you can " +
 				"write to it.",
@@ -138,11 +152,20 @@ func sessionCapabilities() []plugin.Capability {
 			Inputs: []plugin.Field{
 				{Name: "session", Type: plugin.String, Positional: true, Suggest: suggestSessions,
 					Help: "the session's id, or its start as `agent.session.list` shows it; left out, the latest"},
-				{Name: "limit", Type: plugin.Int, Default: 100, Min: 1, Max: maxRows,
+				{Name: "limit", Type: plugin.Int, Default: timelineRows, Min: 1, Max: maxRows,
 					Help: "how many of the timeline's latest entries to show"},
+				{Name: "touched", Type: plugin.Bool,
+					Help: "only the calls that took in untrusted input, touched a secret or reached outward, that were read in part or that a rule answered"},
 			},
-			Run: runSessionShow,
+			// Bare, as the list's own is: the row is the call.
+			Actions: []plugin.Action{
+				{Key: "enter", Label: "show", Target: "agent.session.call", Source: plugin.ActionRow, Section: sendsSection, Bare: true},
+				{Key: "enter", Label: "show", Target: "agent.session.call", Source: plugin.ActionRow, Section: timelineSection, Bare: true},
+			},
+			Toggles: []plugin.Toggle{{Key: touchedKey, Label: "only what touched", Input: "touched"}},
+			Run:     runSessionShow,
 		},
+		sessionCallCapability(),
 	}
 }
 
@@ -183,8 +206,9 @@ func runSessionList(_ context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf(codeSessionUnreadable, "the record of what the AI CLIs reported: %v", err)
 	}
 	projects := projectNames{}
+	all := activity.Sessions(events)
 	var matching []activity.Session
-	for _, s := range activity.Sessions(events) {
+	for _, s := range all {
 		if cli.Name != "" && s.CLI != cli.Name {
 			continue
 		}
@@ -197,7 +221,7 @@ func runSessionList(_ context.Context, req plugin.Request) (view.View, error) {
 	shown := matching[:min(limit, len(matching))]
 	marks, markErr := touchedAll(shown, placesOf(projects), now)
 	costs, costWarnings := listCosts(req, shown, now)
-	table := sessionTable(shown, projects, marks, costs, now, detail)
+	table := sessionTable(shown, refsOf(shown, all), projects, marks, costs, now, detail)
 	table.Warnings = append(table.Warnings, costWarnings...)
 	table.Total = len(matching)
 	if hidden := len(matching) - len(table.Rows); hidden > 0 {
@@ -210,8 +234,7 @@ func runSessionList(_ context.Context, req plugin.Request) (view.View, error) {
 		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionSince, Message: sinceNote})
 	}
 	if skipped > 0 {
-		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionSkipped,
-			Message: format.Count(skipped, "line", "lines") + " of the record could not be read, and what they said is not here"})
+		table.Warnings = append(table.Warnings, skippedLines(skipped))
 	}
 	if markErr != nil {
 		table.Warnings = append(table.Warnings, view.Error{Code: codeSessionSealed,
@@ -247,10 +270,17 @@ func emptySessions(ext activity.Extent, cli hook.CLI, project string, from time.
 	return "no " + what + " since " + format.ClockAt(from, time.Now())
 }
 
-// sessionTable is the list of sessions, marks[i] being what the i-th touched,
-// and costs what each spent, by CLI and session id: with none for any of
+// skippedLines says that n lines of the record are missing from a view of it.
+func skippedLines(n int) view.Error {
+	return view.Error{Code: codeSessionSkipped,
+		Message: format.CountOf(n, "line") + " of the record could not be read, and what " +
+			format.Plural(n, "it said is", "they said is") + " not here"}
+}
+
+// sessionTable is the list of sessions, refs[i] being what names the i-th in it,
+// marks[i] what it touched, and costs what each spent, by CLI and session id: with none for any of
 // them, there is no Cost column.
-func sessionTable(sessions []activity.Session, projects projectNames, marks []touched,
+func sessionTable(sessions []activity.Session, refs []string, projects projectNames, marks []touched,
 	costs map[[2]string]sessionSpend, now time.Time, detail bool) view.Table {
 	// Eleven columns are wider than most terminals. What a list of sessions is
 	// scanned for stays: which one, which CLI, where, what it did and whether
@@ -274,13 +304,11 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 	// failures and a warning outlast it, since they are what the list is
 	// scanned for when they are there.
 	//
-	// Touched is plain and not a status: drawn by its words, every session
-	// that read a web page would be amber.
 	mode, marked := 3, 3
 	if slices.ContainsFunc(sessions, checksOff) {
 		mode = 1
 	}
-	if slices.ContainsFunc(marks, func(m touched) bool { return m.inOrder }) {
+	if slices.ContainsFunc(marks, func(m touched) bool { return m.inOrder || m.asked > 0 }) {
 		marked = 1
 	}
 	columns := []view.Column{
@@ -299,7 +327,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 		{Name: "Failed", Kind: view.KindNumber, Priority: 2},
 		{Name: "Did"},
 		{Name: "Mode", Priority: mode},
-		{Name: "Touched", Priority: marked},
+		{Name: "Touched", Kind: view.KindStatus, Priority: marked},
 		{Name: "Last", Kind: view.KindTimestamp},
 	}...)
 	if detail {
@@ -310,7 +338,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 	for i, s := range sessions {
 		id, did := s.ID, didOf(s.Kinds, 3)
 		if !detail {
-			id = short(id)
+			id = refs[i]
 		} else {
 			did = didOf(s.Kinds, 0)
 		}
@@ -333,7 +361,7 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 			failedCell(s),
 			view.Plain(orDash(did)),
 			view.Plain(orDash(modesOf(s))),
-			view.Plain(marks[i].cell()),
+			marks[i].cell(),
 			view.Time(last, s.Last),
 		}...)
 		if detail {
@@ -350,24 +378,29 @@ func sessionTable(sessions []activity.Session, projects projectNames, marks []to
 
 func runSessionShow(_ context.Context, req plugin.Request) (view.View, error) {
 	now := time.Now()
-	s, verr := findSession(req.Surface(), strings.TrimSpace(req.String("session")), now)
+	found, verr := findSession(req.Surface(), strings.TrimSpace(req.String("session")), now)
 	if verr != nil {
 		return nil, verr.WithInput("session")
 	}
+	s := found.Session
 	limit := req.Int("limit")
 	if limit <= 0 {
-		limit = 100
+		limit = timelineRows
 	}
 	detail := req.Bool("detail")
 	section, part := rtasPart(req.Surface(), s, now)
-	marks := touchedBy(s, part, placesOf(projectNames{}).of(s.Cwd))
-	sections := []view.Section{
-		{ID: "session", Title: "The session", View: view.Text{Body: sessionHead(s, now, detail)}},
-		{ID: "did", Title: "What it did", View: whatItDid(s, marks)},
+	at := placesOf(projectNames{})
+	marks := touchedBy(s, part, at)
+	marks.lost = found.lost
+	sections := []view.Section{{ID: "session", Title: "The session", View: view.Text{Body: sessionHead(s, now, detail)}}}
+	// Before what it did: whether the session is one to look into is what a
+	// person opens the page to know.
+	for _, rule := range []*view.Section{ruleOfTwo(s, marks, part.Rows, at), sentAfterBoth(req.Surface(), found, marks, part.Rows, at, now)} {
+		if rule != nil {
+			sections = append(sections, *rule)
+		}
 	}
-	if rule := ruleOfTwo(s, marks, part.Rows); rule != nil {
-		sections = append(sections, *rule)
-	}
+	sections = append(sections, view.Section{ID: "did", Title: "What it did", View: whatItDid(s, marks, part.Rows, callHint(req, found))})
 	if section != nil {
 		sections = append(sections, *section)
 	}
@@ -375,18 +408,60 @@ func runSessionShow(_ context.Context, req plugin.Request) (view.View, error) {
 		snaps, _ := plans.Load(paths.Data()) // the plan line is left out when they cannot be read
 		sections = append(sections, usageSections(s, fig.tally.Rows(time.Time{}), fig.prices, snaps, now)...)
 	}
-	sections = append(sections, view.Section{ID: "timeline", Title: "Timeline",
-		View: timeline(req.Surface(), s, limit, detail, part.Rows, marks.per)})
-	return view.Sections{Items: sections}, nil
+	only := req.Bool("touched")
+	title := "Timeline"
+	if only {
+		title = "Timeline — only the calls that touched something"
+	}
+	sections = append(sections, view.Section{ID: timelineSection, Title: title,
+		View: timeline(req.Surface(), s, timelineOf{limit: limit, detail: detail, only: only, whole: !compact.For(req),
+			exact: stdio.MachineReadable(),
+			rows:  part.Rows, per: marks.per}, now)})
+	return view.Sections{Items: sections, Warnings: found.warnings()}, nil
+}
+
+// foundSession is a session the record was read for: ref is the shortest name the
+// views give it that finds it and no other, and lost how many lines that name it
+// could not be read.
+type foundSession struct {
+	activity.Session
+	ref  string
+	lost int
+}
+
+func (f foundSession) warnings() []view.Error {
+	if f.lost == 0 {
+		return nil
+	}
+	return []view.Error{skippedLines(f.lost)}
+}
+
+// refsOf is what names each of sessions among all of them: its short id, or the
+// whole of it where that starts another's too.
+func refsOf(sessions, all []activity.Session) []string {
+	ids := make([]string, len(all))
+	for i, s := range all {
+		ids[i] = s.ID
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	out := make([]string, len(sessions))
+	for i, s := range sessions {
+		out[i] = short(s.ID)
+		// Those that start with it stand together, from where it would.
+		if at, _ := slices.BinarySearch(ids, out[i]); at+1 < len(ids) && strings.HasPrefix(ids[at+1], out[i]) {
+			out[i] = s.ID
+		}
+	}
+	return out
 }
 
 // findSession is the session an id names: the one whose id it is, else the
-// one whose id it starts, and the latest when it is empty. Whole, however it was
-// named: its calls are numbered from its first, and what it touched then counts.
-func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Session, *view.Error) {
+// one whose id it starts, and the latest when it is empty or when two CLIs gave
+// theirs the same id. Whole, however it was named: its calls are numbered from its
+// first, and what it touched then counts.
+func findSession(sf plugin.Surface, prefix string, now time.Time) (foundSession, *view.Error) {
 	dir, from := paths.Data(), now.Add(-kept())
-	var events []activity.Event
-	var err error
 	if prefix == "" {
 		// A week first, which is where the latest is unless the CLIs have been
 		// quiet for longer, and the whole record only then.
@@ -394,50 +469,48 @@ func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Sess
 		if week.Before(from) {
 			week = from
 		}
-		if events, _, err = activity.Read(dir, week, now); err == nil && len(events) == 0 && week.After(from) {
-			events, _, err = activity.Read(dir, from, now)
+		events, lost, err := activity.Read(dir, week, now)
+		if err == nil && len(events) == 0 && week.After(from) {
+			events, lost, err = activity.Read(dir, from, now)
 		}
-	} else {
-		events, _, err = activity.ReadSession(dir, prefix, from, now)
-	}
-	if err != nil {
-		return activity.Session{}, unreadableSession(err)
-	}
-	sessions := activity.Sessions(events)
-	list := sf.CapabilityName("agent.session.list")
-	if prefix == "" {
+		if err != nil {
+			return foundSession{}, unreadableSession(err)
+		}
+		sessions := activity.Sessions(events)
 		if len(sessions) == 0 {
-			return activity.Session{}, view.Errorf(codeSessionNotFound, "the record holds no session yet").
+			return foundSession{}, view.Errorf(codeSessionNotFound, "the record holds no session yet").
 				WithHint("`rta hook install` puts rta's hooks into the AI CLIs found here")
 		}
-		latest := sessions[0]
-		for _, s := range sessions[1:] {
-			if s.Last.After(latest.Last) {
-				latest = s
-			}
+		latest := latestOf(sessions)
+		// The week may have only the end of it, and a line that could not be read
+		// may be another's: its own lines are read then, and not each time, since
+		// that is the whole record searched.
+		if beginsWith(latest) && lost == 0 {
+			return foundSession{Session: latest, ref: refsOf([]activity.Session{latest}, sessions)[0]}, nil
 		}
-		// The week it was found in may have only the end of it.
-		if events, _, err = activity.ReadSession(dir, latest.ID, from, now); err != nil {
-			return activity.Session{}, unreadableSession(err)
-		}
-		for _, s := range activity.Sessions(events) {
-			if s.ID == latest.ID && s.CLI == latest.CLI {
-				return s, nil
-			}
-		}
-		return latest, nil
+		prefix = latest.ID
 	}
-	matches := sessions
-	if exact := slices.DeleteFunc(slices.Clone(sessions), func(s activity.Session) bool { return s.ID != prefix }); len(exact) > 0 {
+	// Read by the start of the id the views show, so that the others that start
+	// alike are known and the name given back finds this one.
+	events, lost, err := activity.ReadSession(dir, short(prefix), from, now)
+	if err != nil {
+		return foundSession{}, unreadableSession(err)
+	}
+	alike := activity.Sessions(events)
+	matches := slices.DeleteFunc(slices.Clone(alike), func(s activity.Session) bool { return !strings.HasPrefix(s.ID, prefix) })
+	if exact := slices.DeleteFunc(slices.Clone(alike), func(s activity.Session) bool { return s.ID != prefix }); len(exact) > 0 {
 		matches = exact
+	}
+	if len(matches) > 1 && !slices.ContainsFunc(matches, func(s activity.Session) bool { return s.ID != matches[0].ID }) {
+		matches = []activity.Session{latestOf(matches)}
 	}
 	switch len(matches) {
 	case 0:
-		return activity.Session{}, view.Errorf(codeSessionNotFound,
+		return foundSession{}, view.Errorf(codeSessionNotFound,
 			"no session in the record starts with %q", prefix).
-			WithHint(list + " lists them; the record keeps " + daysOf(kept()))
+			WithHint(sf.CapabilityName("agent.session.list") + " lists them; the record keeps " + daysOf(kept()))
 	case 1:
-		return matches[0], nil
+		return foundSession{Session: matches[0], ref: refsOf(matches, alike)[0], lost: lost}, nil
 	}
 	names := make([]string, 0, min(len(matches), 5))
 	projects := projectNames{}
@@ -447,9 +520,14 @@ func findSession(sf plugin.Surface, prefix string, now time.Time) (activity.Sess
 	if more := len(matches) - len(names); more > 0 {
 		names = append(names, format.Count(more, "other", "others"))
 	}
-	return activity.Session{}, view.Errorf(codeSessionAmbiguous,
+	return foundSession{}, view.Errorf(codeSessionAmbiguous,
 		"%q starts %d sessions: %s", prefix, len(matches), format.And(names)).
 		WithHint("give more of the id")
+}
+
+// latestOf is the one of sessions that spoke last.
+func latestOf(sessions []activity.Session) activity.Session {
+	return slices.MaxFunc(sessions, func(a, b activity.Session) int { return a.Last.Compare(b.Last) })
 }
 
 func unreadableSession(err error) *view.Error {
@@ -494,8 +572,9 @@ func sessionHead(s activity.Session, now time.Time, detail bool) string {
 
 // whatItDid is the session in counts: its calls by kind, the files, the
 // commands and the hosts it came back to most, and how many of its calls took
-// in untrusted input, touched a secret and reached outward, as marks has it.
-func whatItDid(s activity.Session, marks touched) view.KeyValue {
+// in untrusted input, touched a secret and reached outward, as marks has it. rows
+// are rta's record of its calls, by their index in the timeline.
+func whatItDid(s activity.Session, marks touched, rows map[int]agentlog.Brief, hint string) view.KeyValue {
 	kv := view.KeyValue{Numbers: map[string]float64{"turns": float64(s.Turns), "calls": float64(s.Calls)}}
 	if s.Failed > 0 || s.Untold == 0 {
 		kv.Numbers["failed_calls"] = float64(s.Failed)
@@ -515,9 +594,10 @@ func whatItDid(s activity.Session, marks touched) view.KeyValue {
 		if s.Untold > 0 {
 			calls += " · " + format.Count(s.Untold, "outcome", "outcomes") + " not reported"
 		}
+		calls += hint
 	}
 	kv.Pairs = append(kv.Pairs, view.Pair{Key: "calls", Value: calls, Figure: "calls"})
-	kv.Pairs = append(kv.Pairs, askedPairs(s, kv.Numbers)...)
+	kv.Pairs = append(kv.Pairs, askedPairs(s, rows, kv.Numbers)...)
 	edited, ran, reached := tally{}, tally{}, tally{}
 	for _, e := range s.Timeline {
 		if e.Event != activity.EventCall || e.Subject == "" {
@@ -527,7 +607,7 @@ func whatItDid(s activity.Session, marks touched) view.KeyValue {
 		case activity.KindEdit:
 			edited.add(e.Subject)
 		case activity.KindShell:
-			ran.add(commandOf(e.Subject))
+			ran.add(hook.Program(e.Subject))
 		case activity.KindWeb:
 			if u, err := url.Parse(e.Subject); err == nil && u.Host != "" {
 				reached.add(u.Host)
@@ -548,9 +628,6 @@ func whatItDid(s activity.Session, marks touched) view.KeyValue {
 			kv.Pairs = append(kv.Pairs, view.Pair{Key: line.key, Value: line.t.top(3, line.noun, line.n)})
 		}
 	}
-	if words := marks.inWords(); words != "" {
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: "touched", Value: words})
-	}
 	return kv
 }
 
@@ -559,12 +636,12 @@ func whatItDid(s activity.Session, marks touched) view.KeyValue {
 // them, each outcome under the word the timeline gives it, and how many calls
 // a rule told of, with each rule's count. The numbers are there at 0 too, for
 // every rule, so that a program reads the same shape from every session.
-func askedPairs(s activity.Session, numbers map[string]float64) []view.Pair {
+func askedPairs(s activity.Session, rows map[int]agentlog.Brief, numbers map[string]float64) []view.Pair {
 	asked, _ := asksOf(s)
 	told, by := tellsOf(s)
 	came := map[string]int{}
 	for _, i := range asked {
-		came[cameTo(s.Timeline[i].Outcome)]++
+		came[askCameTo(s.Timeline[i], rows[i])]++
 	}
 	numbers["asked"], numbers["told"] = float64(len(asked)), float64(told)
 	for _, rule := range config.HookRuleNames() {
@@ -632,35 +709,17 @@ func (t tally) top(n int, noun string, counts bool) string {
 	return strings.Join(parts, " · ")
 }
 
-// commandOf is how a shell call is counted: its program, and the word after
-// it when that word is a subcommand (`go test`, `git status`, `make ci`) and
-// not an argument — a flag, a path, a file. An assignment in front of the
-// program is the call's environment, not its name.
-func commandOf(line string) string {
-	words := strings.Fields(line)
-	for len(words) > 0 && strings.Contains(words[0], "=") {
-		words = words[1:]
-	}
-	if len(words) == 0 {
-		return ""
-	}
-	program := filepath.Base(words[0])
-	if len(words) > 1 && subcommand(words[1]) {
-		return program + " " + words[1]
-	}
-	return program
-}
-
-func subcommand(word string) bool {
-	if word == "" || word[0] == '-' {
-		return false
-	}
-	for _, r := range word {
-		if (r < 'a' || r > 'z') && r != '-' {
-			return false
-		}
-	}
-	return true
+// timelineOf is what a timeline is drawn from beside its session: how many of
+// its latest entries, whether with the tool each call named, whether only the
+// calls that touched something or that a rule answered, whether their commands
+// whole, for a reader that is not a person, and whether exactly as they were
+// recorded, for a program; with rta's record of the calls, and what each touched,
+// by their index in the session's timeline.
+type timelineOf struct {
+	limit                      int
+	detail, only, whole, exact bool
+	rows                       map[int]agentlog.Brief
+	per                        map[int]hook.Reach
 }
 
 // timeline is the session's entries, oldest first, the latest limit of them:
@@ -673,30 +732,39 @@ func subcommand(word string) bool {
 // per by the same index, that it was read in part where it was longer than the
 // hook reads, then the rules that told of it before it ran; a session no call
 // of which touched anything has the column for either of those alone.
-// It is the first column a narrow screen gives up, since the page's rule of
-// two section cites the calls that matter and What it did counts the tells.
-func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, rows map[int]agentlog.Brief, per map[int]hook.Reach) view.Table {
+// A narrow screen gives it up after how long each call took and before the
+// call's number, since the page's rule of two section cites the calls that
+// matter, by their number, and What it did counts the tells.
+func timeline(sf plugin.Surface, s activity.Session, of timelineOf, now time.Time) view.Table {
 	columns := []view.Column{
 		{Name: "Time", Kind: view.KindTimestamp},
 		{Name: "What"},
 		{Name: "Subject", Role: view.RoleTitle},
 		{Name: "Outcome", Kind: view.KindStatus},
-		{Name: "Took", Kind: view.KindDuration},
+		// Given up first: the call's own page has it.
+		{Name: "Took", Kind: view.KindDuration, Priority: 3},
 	}
 	told, _ := tellsOf(s)
-	marked := len(per) > 0 || told > 0 || slices.ContainsFunc(s.Timeline, activity.Entry.ReadInPart)
+	marked := len(of.per) > 0 || told > 0 || slices.ContainsFunc(s.Timeline, readInPart)
 	if marked {
-		columns = append(columns, view.Column{Name: "Touched", Priority: 1})
+		c := view.Column{Name: "Touched", Priority: 2}
+		if of.only {
+			c.Priority = 0 // what the rows were kept for
+		}
+		columns = append(columns, c)
 	}
-	if detail {
+	if of.detail {
 		columns = append(columns, view.Column{Name: "Tool"})
 	}
+	columns = append(columns, callColumn)
 	layout := secondsLayout(s)
 	cli, _ := hook.Find(s.CLI)
+	numbers, open := callNumbers(s), openFrom(s, now)
 	cells := make([][]view.Cell, 0, len(s.Timeline))
+	// The prompt over the calls kept, held until one of them is.
+	var prompt []view.Cell
 	for i, e := range s.Timeline {
-		what, subject, outcome := e.Event, e.Subject, e.Outcome
-		var graded string
+		what, subject, outcome := e.Event, e.Subject, view.Status(e.Outcome, "")
 		switch e.Event {
 		case activity.EventSessionStart:
 			what, subject = "start", inWords(cli.Starts, e.Reason)
@@ -709,15 +777,14 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 				subject = `"` + e.Title + `"`
 			}
 		case activity.EventCall:
-			what = orDash(e.Kind)
-			if r, ok := rows[i]; ok && refusalOf(r) != "" {
-				outcome = refusalOf(r)
+			what, outcome = orDash(e.Kind), outcomeCell(e, of.rows[i], i >= open)
+			if !of.whole {
+				subject = doneBy(e)
 			}
-			outcome, graded = askedOutcome(e, outcome)
 		case activity.EventTurnEnd:
 			switch {
 			case e.Reason == activity.ReasonInterrupt:
-				what, outcome = "turn", activity.OutcomeStopped
+				what, outcome = "turn", view.Plain(activity.OutcomeStopped)
 			case e.Outcome == activity.OutcomeFailed:
 				what = "turn"
 			default:
@@ -730,6 +797,9 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 		case activity.EventSessionEnd:
 			what, subject = "end", inWords(cli.Ends, e.Reason)
 		}
+		if !of.exact {
+			subject = hook.WrittenOut(subject)
+		}
 		took := view.Plain("")
 		if e.Millis > 0 {
 			d := time.Duration(e.Millis) * time.Millisecond
@@ -739,15 +809,15 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			view.Time(e.At.Local().Format(layout), e.At),
 			view.Plain(what),
 			view.Plain(orDash(subject)),
-			view.Status(outcome, graded),
+			outcome,
 			took,
 		}
 		if marked {
 			var reach []string
-			if r := per[i]; r != 0 {
+			if r := of.per[i]; r != 0 {
 				reach = append(reach, r.String())
 			}
-			if e.ReadInPart() {
+			if readInPart(e) {
 				reach = append(reach, "read in part")
 			}
 			if words := toldCell(e); words != "" {
@@ -755,16 +825,31 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			}
 			row = append(row, view.Plain(strings.Join(reach, " · ")))
 		}
-		if detail {
+		if of.detail {
 			row = append(row, view.Plain(e.Tool))
+		}
+		row = append(row, callCell(s, numbers[i]))
+		if of.only {
+			if e.Event == activity.EventPrompt {
+				prompt = row
+			}
+			if e.Event != activity.EventCall || (of.per[i] == 0 && len(e.Answers) == 0 && !readInPart(e)) {
+				continue
+			}
+			if prompt != nil {
+				cells, prompt = append(cells, prompt), nil
+			}
 		}
 		cells = append(cells, row)
 	}
 	t := view.Table{Columns: columns, Tail: true, Total: len(cells)}
-	for _, r := range cells[max(0, len(cells)-limit):] {
+	if of.only {
+		t.Empty = "no call took in untrusted input, touched a secret, reached outward or was answered by a rule"
+	}
+	for _, r := range cells[max(0, len(cells)-of.limit):] {
 		t.Add(r...)
 	}
-	if hidden := len(cells) - limit; hidden > 0 {
+	if hidden := len(cells) - of.limit; hidden > 0 {
 		t.Warnings = append(t.Warnings, view.Error{Code: codeSessionEarlier, Advisory: true,
 			Message: format.Count(hidden, "earlier event is", "earlier events are") + " not shown",
 			Hint:    moreHint(sf, len(cells))})
@@ -1168,17 +1253,21 @@ func sessionName(s activity.Session, projects projectNames, tile bool, now time.
 // the overview that read the record for themselves.
 func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projects projectNames, now time.Time, found *verdict.Verdict) (activityRow, bool) {
 	marks, _ := touchedAll(today, placesOf(projects), now)
+	refs := refsOf(today, today)
 	var names, ids []string
 	var asked []bool
-	nAsked := 0
+	nAsked, sent := 0, 0
 	for i, s := range today {
 		if marks[i].asked == 0 && !marks[i].inOrder {
 			continue
 		}
-		names, ids = append(names, sessionName(s, projects, tile, now)), append(ids, short(s.ID))
+		names, ids = append(names, sessionName(s, projects, tile, now)), append(ids, refs[i])
 		asked = append(asked, marks[i].asked > 0)
-		if marks[i].asked > 0 {
+		switch {
+		case marks[i].asked > 0:
 			nAsked++
+		case marks[i].tried < len(marks[i].sends):
+			sent++
 		}
 	}
 	if len(names) == 0 {
@@ -1189,9 +1278,14 @@ func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projec
 		return activityRow{Pair: view.Pair{Key: "rule of two", Value: "warn — " + strings.Join(names, " · ")}}, true
 	}
 	nWarned := len(names) - nAsked
-	did := " reached outward after it took in untrusted input and touched a secret"
-	if nWarned > 1 {
-		did = " reached outward after they took in untrusted input and touched a secret"
+	tried := nWarned - sent
+	did, counted := " reached outward", sent
+	if sent == 0 {
+		did, counted = " tried to reach outward", tried
+	}
+	did += " after " + format.Plural(counted, "it", "they") + " took in untrusted input and touched a secret"
+	if sent > 0 && tried > 0 {
+		did += ", and " + strconv.Itoa(tried) + " tried to"
 	}
 	var parts, verdicts []string
 	if nAsked > 0 {
@@ -1200,11 +1294,11 @@ func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projec
 	}
 	switch {
 	case nWarned > 0 && nAsked > 0:
-		parts = append(parts, strconv.Itoa(nWarned)+did)
-		verdicts = append(verdicts, sessionsWho(nWarned)+did)
+		parts = append(parts, strconv.Itoa(counted)+did)
+		verdicts = append(verdicts, sessionsWho(counted)+did)
 	case nWarned > 0:
-		parts = append(parts, format.CountOf(nWarned, "session")+" today"+did)
-		verdicts = append(verdicts, sessionsWho(nWarned)+did)
+		parts = append(parts, format.CountOf(counted, "session")+" today"+did)
+		verdicts = append(verdicts, sessionsWho(counted)+did)
 	}
 	if nAsked > 0 && nWarned > 0 {
 		for i := range names {
@@ -1238,9 +1332,10 @@ func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projec
 // the agent, about rta's tools; a call before midnight is yesterday's, though
 // its session runs on.
 func toldRow(sf plugin.Surface, tile bool, today []activity.Session, projects projectNames, midnight, now time.Time) (activityRow, bool) {
+	refs := refsOf(today, today)
 	by := map[string]int{}
 	var names, ids []string
-	for _, s := range today {
+	for i, s := range today {
 		told := false
 		for _, e := range s.Timeline {
 			if e.Event != activity.EventCall || e.At.Before(midnight) {
@@ -1255,7 +1350,7 @@ func toldRow(sf plugin.Surface, tile bool, today []activity.Session, projects pr
 			}
 		}
 		if told {
-			names, ids = append(names, sessionName(s, projects, tile, now)), append(ids, short(s.ID))
+			names, ids = append(names, sessionName(s, projects, tile, now)), append(ids, refs[i])
 		}
 	}
 	if len(by) == 0 {

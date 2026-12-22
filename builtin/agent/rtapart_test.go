@@ -74,8 +74,8 @@ func TestJoinMatchesACallToItsSealedRow(t *testing.T) {
 	if len(got) != 2 || !got["rta/kv_get"].Equal(rows[0].At) || !got["rta/sys_cpu"].Equal(rows[1].At) {
 		t.Fatalf("matched %v, want kv_get and sys_cpu to their rows", got)
 	}
-	if p.Calls != 3 || p.Unmatched != 1 {
-		t.Fatalf("%d calls to rta, %d not in the record; want 3 and 1 (git_status: the github call is another server's)", p.Calls, p.Unmatched)
+	if p.Calls != 3 || len(p.Missing) != 1 {
+		t.Fatalf("%d calls to rta, %d not in the record; want 3 and 1 (git_status: the github call is another server's)", p.Calls, len(p.Missing))
 	}
 	if len(p.Servers) != 1 || p.Servers[0].ID != "s1" || p.Servers[0].Client != "claude-code 2.1.345" {
 		t.Fatalf("servers %+v, want s1 and what it called itself", p.Servers)
@@ -89,7 +89,7 @@ func TestJoinTakesARowStampedBeforeTheHookSpoke(t *testing.T) {
 	t0 := time.Date(2026, 12, 20, 14, 0, 0, 900e6, time.Local)
 	sessions := sessionsOf(mcpCall(t0, "a", "c1", "rta/kv_get", 50*time.Millisecond))
 	p := joinLedger(sessions, []agentlog.Brief{row(t0.Add(-1500*time.Millisecond), "kv_get", "s1")}, t0.Add(time.Hour))[0]
-	if len(p.Rows) != 1 || p.Unmatched != 0 {
+	if len(p.Rows) != 1 || len(p.Missing) != 0 {
 		t.Fatalf("part %+v, want the row a second and a half early matched", p)
 	}
 }
@@ -146,8 +146,8 @@ func TestJoinNeverCountsARowTwice(t *testing.T) {
 		t.Fatalf("with two rows: %d and %d matched, want one each", len(both[0].Rows), len(both[1].Rows))
 	}
 	one := joinLedger(sessions, []agentlog.Brief{row(t0, "kv_get", "s1")}, t0.Add(time.Hour))
-	if got := len(one[0].Rows) + len(one[1].Rows); got != 1 || one[0].Unmatched+one[1].Unmatched != 1 {
-		t.Fatalf("with one row: %d matched, %d and %d unmatched; want the row used once", got, one[0].Unmatched, one[1].Unmatched)
+	if got := len(one[0].Rows) + len(one[1].Rows); got != 1 || len(one[0].Missing)+len(one[1].Missing) != 1 {
+		t.Fatalf("with one row: %d matched, %d and %d unmatched; want the row used once", got, len(one[0].Missing), len(one[1].Missing))
 	}
 }
 
@@ -162,8 +162,8 @@ func TestJoinMatchesABurstOneToOne(t *testing.T) {
 		rows = append(rows, row(at.Add(100*time.Millisecond), "kv_get", "s1"))
 	}
 	p := joinLedger(sessionsOf(events...), rows, t0.Add(time.Hour))[0]
-	if len(p.Rows) != 50 || p.Calls != 50 || p.Unmatched != 0 {
-		t.Fatalf("%d matched of %d calls, %d unmatched; want all 50", len(p.Rows), p.Calls, p.Unmatched)
+	if len(p.Rows) != 50 || p.Calls != 50 || len(p.Missing) != 0 {
+		t.Fatalf("%d matched of %d calls, %d unmatched; want all 50", len(p.Rows), p.Calls, len(p.Missing))
 	}
 }
 
@@ -178,8 +178,8 @@ func TestJoinFindsARowWrittenAfterTheClockWentBack(t *testing.T) {
 	)
 	rows := []agentlog.Brief{row(t0.Add(time.Minute+time.Second), "sys_cpu", "s1"), row(t0.Add(time.Second), "kv_get", "s1")}
 	p := joinLedger(sessions, rows, t0.Add(time.Hour))[0]
-	if len(p.Rows) != 2 || p.Unmatched != 0 {
-		t.Fatalf("%d matched, %d unmatched; want both rows found", len(p.Rows), p.Unmatched)
+	if len(p.Rows) != 2 || len(p.Missing) != 0 {
+		t.Fatalf("%d matched, %d unmatched; want both rows found", len(p.Rows), len(p.Missing))
 	}
 	if rows[0].Tool != "sys_cpu" {
 		t.Fatalf("the rows given were reordered: %+v", rows)
@@ -195,8 +195,8 @@ func TestJoinLearnsAServerRegisteredUnderAnotherName(t *testing.T) {
 		mcpCall(t0.Add(time.Minute), "a", "c2", "rta-home/sys_cpu", time.Second),
 	)
 	p := joinLedger(sessions, []agentlog.Brief{row(t0.Add(time.Second), "kv_get", "s1")}, t0.Add(time.Hour))[0]
-	if p.Calls != 2 || p.Unmatched != 1 || len(p.Rows) != 1 {
-		t.Fatalf("%d calls, %d unmatched, %d matched; want rta-home's two calls counted and sys_cpu missing", p.Calls, p.Unmatched, len(p.Rows))
+	if p.Calls != 2 || len(p.Missing) != 1 || len(p.Rows) != 1 {
+		t.Fatalf("%d calls, %d unmatched, %d matched; want rta-home's two calls counted and sys_cpu missing", p.Calls, len(p.Missing), len(p.Rows))
 	}
 }
 
@@ -301,7 +301,7 @@ func TestRtasPartSaysWhatItCountsInWords(t *testing.T) {
 			"calls to rta", "1 — in rta's sealed record"},
 		{"every call", rtaPart{Calls: 2, Rows: map[int]agentlog.Brief{0: row(at, "kv_get", "s1"), 1: row(at, "kv_get", "s1")}}, true,
 			"calls to rta", "2 — all in rta's sealed record"},
-		{"none", rtaPart{Calls: 2, Unmatched: 2}, true,
+		{"none", rtaPart{Calls: 2, Missing: map[int]bool{0: true, 1: true}}, true,
 			"calls to rta", "2 — none in rta's sealed record here"},
 		{"past the third", rtaPart{Calls: 5, Rows: map[int]agentlog.Brief{4: reveal(4), 0: reveal(0), 2: reveal(2), 1: reveal(1), 3: reveal(3)}}, true,
 			"revealed", "5 calls handed the agent stored values: kv_get key-0 23:50 · kv_get key-1 23:51 · kv_get key-2 23:52 · 2 more"},
@@ -354,8 +354,9 @@ func TestSessionPageSaysRtasRecordCouldNotBeRead(t *testing.T) {
 	if timeline, ok := page["timeline"].(view.Table); !ok || len(timeline.Rows) != 1 {
 		t.Errorf("the timeline beside it: %+v, want the call", page["timeline"])
 	}
-	if part, ok := showSections(t, map[string]any{"session": "unr3ad-b"})["rta"]; ok {
-		t.Errorf("a part of rta's record for a session that called only github: %+v", part)
+	// Which server is rta's is learned from the record: one called github may be.
+	if got := pairValue(showSections(t, map[string]any{"session": "unr3ad-b"})["rta"], "calls to rta"); !strings.HasPrefix(got, "could not be read — ") {
+		t.Errorf("calls to rta: %q for a session that called a server under another name, want the record said unread", got)
 	}
 }
 
@@ -365,10 +366,10 @@ func TestSessionPageSaysRtasRecordCouldNotBeRead(t *testing.T) {
 func TestACallStillRunningIsNotMissingFromTheRecord(t *testing.T) {
 	t0 := time.Date(2026, 12, 20, 14, 0, 0, 0, time.Local)
 	sessions := sessionsOf(mcpCall(t0, "a", "c1", "rta/kv_get", -1))
-	if p := joinLedger(sessions, nil, t0.Add(time.Minute))[0]; p.Calls != 1 || p.Unmatched != 0 {
-		t.Fatalf("a minute in: %d calls, %d unmatched; want it running, not missing", p.Calls, p.Unmatched)
+	if p := joinLedger(sessions, nil, t0.Add(time.Minute))[0]; p.Calls != 1 || len(p.Missing) != 0 {
+		t.Fatalf("a minute in: %d calls, %d unmatched; want it running, not missing", p.Calls, len(p.Missing))
 	}
-	if p := joinLedger(sessions, nil, t0.Add(time.Hour))[0]; p.Unmatched != 1 {
-		t.Fatalf("an hour in: %d unmatched, want it missing", p.Unmatched)
+	if p := joinLedger(sessions, nil, t0.Add(time.Hour))[0]; len(p.Missing) != 1 {
+		t.Fatalf("an hour in: %d unmatched, want it missing", len(p.Missing))
 	}
 }

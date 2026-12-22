@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -149,6 +150,53 @@ func TestTheSessionPageCountsAndCitesTheAsks(t *testing.T) {
 	}
 }
 
+// A call to rta that a rule asked about and rta then refused, or a person declined,
+// is said in rta's own word wherever the page says what came of it: its CLI made an
+// error of it, or nothing.
+func TestTheAsksSayWhatRtasRecordSaysOfThem(t *testing.T) {
+	isolate(t)
+	at := recent().Truncate(time.Second)
+	sealRows(t,
+		agentlog.Entry{At: at.Add(3 * time.Second), Cap: "kv.set", Tool: "kv_set", Session: "4f9c2a1b", Client: "claude-code",
+			Outcome: agentlog.Refused, Auth: agentlog.Blocked, Code: "grant.required"},
+		agentlog.Entry{At: at.Add(5 * time.Second), Cap: "kv.rm", Tool: "kv_rm", Session: "4f9c2a1b", Client: "claude-code",
+			Outcome: agentlog.Refused, Auth: agentlog.Denied},
+	)
+	asked := func(at time.Time, id, subject string) activity.Event {
+		return hookEvent(at, "claude", "ref4sed", activity.EventAsk, func(e *activity.Event) {
+			e.Call, e.Kind, e.Subject, e.Reason, e.Said = id, activity.KindMCP, subject, "rule_of_two", askedSaid
+		})
+	}
+	// rta's server under the name the person registered it by, which the hooks do
+	// not know.
+	refused := answered(at.Add(2500*time.Millisecond), "ref4sed", "c1", "vaultrta/kv_set", 600*time.Millisecond, activity.OutcomeFailed)
+	declined := answered(at.Add(4500*time.Millisecond), "ref4sed", "c2", "vaultrta/kv_rm", 600*time.Millisecond, "")
+	recordActivity(t, hookEvent(at, "claude", "ref4sed", activity.EventPrompt, func(*activity.Event) {}),
+		refused[0], asked(refused[0].At, "c1", "vaultrta/kv_set"), refused[1], declined[0], asked(declined[0].At, "c2", "vaultrta/kv_rm"), declined[1])
+
+	page := showSections(t, map[string]any{"session": "ref4sed"})
+	did := page["did"].(view.KeyValue)
+	if got := pairValue(did, "asked"); got != "2 — 1 declined, 1 refused" {
+		t.Errorf("asked %q, want each as rta's record has it", got)
+	}
+	if got := did.Numbers["asked_failed"]; got != 0 {
+		t.Errorf("%v of them failed, want none: rta refused one and you declined the other", got)
+	}
+	var said []string
+	for _, p := range page["rule"].(view.KeyValue).Pairs {
+		if p.Key == "asked" {
+			said = append(said, p.Value)
+		}
+	}
+	if len(said) != 2 || !strings.HasSuffix(said[0], "vaultrta/kv_set — refused") || !strings.HasSuffix(said[1], "vaultrta/kv_rm — declined") {
+		t.Errorf("the section's asked lines are %q, want each as rta's record has it", said)
+	}
+	// It speaks of the rule: rta's gates refused one of the two.
+	if got := pairValue(page["rule"], "why"); !strings.HasSuffix(got, ": rta asked you before 2 sends, and the rule refused none") {
+		t.Errorf("why %q, want what the rule did", got)
+	}
+}
+
 // A session in which rta asked is the overview's first word on the rule of
 // two, in words that say a person was asked; one only warned of keeps the
 // words it had. The list marks the one that asked.
@@ -195,7 +243,7 @@ func TestTheRuleOfTwoSectionCountsTheAsksItDoesNotName(t *testing.T) {
 			hookEvent(at, "claude", "five", activity.EventAsk, func(e *activity.Event) { e.Call, e.Reason = id, "rule_of_two" }))
 	}
 	s := activity.Sessions(events)[0]
-	rule := ruleOfTwo(s, touchedBy(s, rtaPart{}, touchedPlace), nil)
+	rule := ruleOfTwo(s, touchedBy(s, rtaPart{}, touchedPlace), nil, touchedPlace)
 	if rule == nil {
 		t.Fatal("no section for a session rta asked about five times")
 	}

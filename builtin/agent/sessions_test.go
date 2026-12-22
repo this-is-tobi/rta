@@ -872,7 +872,8 @@ func reported(at time.Time, session, id, kind, subject, touched, cwd string) []a
 }
 
 // The latest session is read from its first call however long it has run, as it is
-// when it is named: what it did before last week is in it.
+// when it is named: a row's number opens the call beside it, and what the session
+// touched before last week still counts.
 func TestTheLatestSessionIsReadWhole(t *testing.T) {
 	isolate(t)
 	now, day := time.Now(), 24*time.Hour
@@ -890,10 +891,17 @@ func TestTheLatestSessionIsReadWhole(t *testing.T) {
 	}
 	recordActivity(t, events...)
 	for name, values := range map[string]map[string]any{"the latest": nil, "by its id": {"session": "l0ng"}} {
-		table := showSections(t, values)["timeline"].(view.Table)
-		if len(table.Rows) != 4 {
-			t.Errorf("%s: %d rows, want all four", name, len(table.Rows))
+		page := showSections(t, values)
+		table := page["timeline"].(view.Table)
+		if len(table.Rows) != 4 || cellOf(t, table, 3, "Call") != "4" {
+			t.Fatalf("%s: %d rows, the last call %q; want all four", name, len(table.Rows), cellOf(t, table, len(table.Rows)-1, "Call"))
 		}
+		if got := pairValue(page["rule"], "verdict"); !strings.HasPrefix(got, "warn — 1 call reached outward") {
+			t.Errorf("%s: verdict %q, want what it did last week counted", name, got)
+		}
+	}
+	if got := pairValue(callShown(t, "3"), "subject"); got != "git status" {
+		t.Errorf("call 3 of the latest session is %q, want the one its page numbers 3", got)
 	}
 }
 
@@ -910,8 +918,12 @@ func TestASessionIsShownByAStartOfItsOwn(t *testing.T) {
 	at := recent().Add(-time.Hour)
 	recordActivity(t, slices.Concat(reported(at, one, "t1", activity.KindShell, "echo one", "none", ""),
 		reported(at.Add(time.Second), two, "t1", activity.KindShell, "echo two", "none", ""))...)
-	page := showSections(t, map[string]any{"session": short(two)})
-	if got := cellOf(t, page["timeline"].(view.Table), 0, "Subject"); got != "echo two" {
-		t.Errorf("%s opens the session of %q, want its own", short(two), got)
+	names := suggestSessionCalls(t.Context(), plugin.Request{})
+	if len(names) != 1 {
+		t.Fatalf("suggested %q, want the one call of the latest", names)
+	}
+	name, _, _ := strings.Cut(names[0], "\t")
+	if got := pairValue(callShown(t, name), "subject"); got != "echo two" {
+		t.Errorf("%s opens %q, want the call it was offered for", name, got)
 	}
 }

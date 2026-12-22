@@ -104,6 +104,8 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		// agent: a call a rule asked the person about, and what came of it
 		"asked → ran":       StatusWarn,
 		"asked · no result": StatusWarn,
+		// agent: a session whose record does not show all it did
+		"unclear — it took in untrusted input and reached outward": StatusWarn,
 		// agent: the log's result for a call the boundary did not make, and
 		// for one that handed the agent a stored value; a session's timeline
 		// says the first two of a call rta's record refused

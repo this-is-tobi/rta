@@ -63,6 +63,10 @@ type CLI struct {
 	// version adds still reaches the reader, and one given "" is shown as
 	// nothing, since it says nothing (Claude Code's "other").
 	Starts, Ends map[string]string
+	// CarryOn are the codes of a start, among those of Starts, that carries on
+	// what came before it: what the session had read by then is in it still,
+	// where a new one, or one after a /clear, begins with nothing.
+	CarryOn []string
 	// Cancels are the reasons a turn's end gives under Fields.Reason that mean
 	// the person stopped it, recorded as an interrupt.
 	Cancels []string
@@ -198,6 +202,7 @@ var table = sync.OnceValue(func() []CLI {
 			ModesOff: []string{"bypassPermissions"},
 			Starts: map[string]string{"startup": "new", "resume": "resumed", "clear": "after /clear",
 				"compact": "compacted", "fork": "forked"},
+			CarryOn: []string{"resume", "compact", "fork"},
 			Ends: map[string]string{"prompt_input_exit": "exited", "clear": "/clear", "resume": "/resume",
 				"logout": "logged out", "other": ""},
 			Install: &Install{
@@ -247,8 +252,9 @@ var table = sync.OnceValue(func() []CLI {
 				Source: "source", Reason: "reason", Agent: "agent_type"},
 			Tools: tools,
 			// "new", "complete" and "error" are words already.
-			Starts: map[string]string{"startup": "new", "resume": "resumed"},
-			Ends:   map[string]string{"user_exit": "exited", "abort": "aborted", "timeout": "timed out"},
+			Starts:  map[string]string{"startup": "new", "resume": "resumed"},
+			CarryOn: []string{"resume"},
+			Ends:    map[string]string{"user_exit": "exited", "abort": "aborted", "timeout": "timed out"},
 			Install: &Install{
 				Kind: "drop-in",
 				// config.json held a person's hooks once and settings.json holds
@@ -301,6 +307,7 @@ var table = sync.OnceValue(func() []CLI {
 			ModesOff: []string{"bypassPermissions"},
 			Starts: map[string]string{"startup": "new", "resume": "resumed", "clear": "after /clear",
 				"compact": "compacted", "fork": "forked"},
+			CarryOn: []string{"resume", "compact", "fork"},
 			// The only reason Codex gives so far, which says nothing.
 			Ends: map[string]string{"other": ""},
 			Install: &Install{

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"path"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/activity"
 )
@@ -36,9 +37,10 @@ const pluginVersion = "1.0.0"
 // receiver answers within its deadline, under it.
 func foreground(event string) bool { return event == "SessionEnd" }
 
-// backgroundTimeout is how long, in seconds, Claude Code lets a background hook
-// run: a backstop, since the receiver answers within its own deadline.
-const backgroundTimeout = 10
+// BackgroundTimeout is how long Claude Code lets a background hook run: a
+// backstop, since the receiver answers within its own deadline, and so the latest
+// a hook can bring what it was run for.
+const BackgroundTimeout = 10 * time.Second
 
 // copilotTimeout is the same backstop for Copilot CLI, which waits for every
 // hook.
@@ -112,7 +114,7 @@ func renderClaude(c CLI, p Params) ([]File, error) {
 	}
 	hooks := map[string][]group{}
 	for event := range c.Events {
-		h := handler{Type: "command", Command: command(p, c.Name, event), Async: true, Timeout: backgroundTimeout}
+		h := handler{Type: "command", Command: command(p, c.Name, event), Async: true, Timeout: int(BackgroundTimeout / time.Second)}
 		switch {
 		case foreground(event):
 			h.Async, h.Timeout = false, 0

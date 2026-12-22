@@ -41,9 +41,9 @@ func TestTheAgentListsSayWhatARowIsReadByAndKeyedOn(t *testing.T) {
 		"queue":        {pendingTable(plugin.SurfaceCLI, nil, nil, false), "Capability", "ID"},
 		"log":          {logColumnsTable(true, false), "capability", "seq"},
 		"log, whole":   {logColumnsTable(false, true), "capability", "seq"},
-		"sessions":     {sessionTable(nil, projectNames{}, nil, nil, time.Now(), false), "Project", "Session"},
-		"a session":    {timeline(plugin.SurfaceCLI, activity.Session{}, 0, false, nil, nil), "Subject", ""},
-		"a session, d": {timeline(plugin.SurfaceCLI, activity.Session{}, 0, true, nil, nil), "Subject", ""},
+		"sessions":     {sessionTable(nil, nil, projectNames{}, nil, nil, time.Now(), false), "Project", "Session"},
+		"a session":    {timeline(plugin.SurfaceCLI, activity.Session{}, timelineOf{}, time.Now()), "Subject", "Call"},
+		"a session, d": {timeline(plugin.SurfaceCLI, activity.Session{}, timelineOf{detail: true}, time.Now()), "Subject", "Call"},
 	} {
 		title, id := roles(c.table)
 		if title != c.title || id != c.id {
