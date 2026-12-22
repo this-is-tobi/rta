@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
@@ -96,12 +97,12 @@ func (m Model) stripItems() []stripItem {
 	}
 	var items, rest []stripItem
 	for i := range m.tiles {
-		t := m.asReturned(i)
-		if t.search || t.view == nil && t.err == nil {
+		t, phrases := m.tilePhrases(i)
+		if len(phrases) == 0 {
 			continue
 		}
 		own := m.builtIn(t.cap.ID)
-		for nth, p := range t.reading().forStrip(own && t.cap.ID == overviewID) {
+		for nth, p := range phrases {
 			it := stripItem{
 				phrase: p, tile: i, nth: nth, source: stripSource(t, own),
 				bare: own && p.alone && t.profile == "",
@@ -122,6 +123,15 @@ func (m Model) stripItems() []stripItem {
 		m.layout.items = &items
 	}
 	return items
+}
+
+// tilePhrases is what tile i has to say, and the tile as it is read for that.
+func (m Model) tilePhrases(i int) (tile, []phrase) {
+	t := m.asReturned(i)
+	if t.search || t.view == nil && t.err == nil {
+		return t, nil
+	}
+	return t, t.reading().forStrip(t.cap.ID == overviewID && m.builtIn(overviewID))
 }
 
 // builtIn is whether a capability is one of rta's own. One whose plugin the registry
@@ -184,7 +194,8 @@ type spotKind int
 const (
 	spotItem  spotKind = iota // a tile's item: selects the tile
 	spotCalls                 // the calls that wait: their tile
-	spotMore                  // the items there is no room for
+	spotMore                  // the items there is no room for: the list that has them
+	spotNext                  // the key that goes to the next, as the key does
 )
 
 // put adds text at the end of the strip, as something that answers a click.
@@ -209,8 +220,19 @@ func (s *strip) part() {
 	s.add(theme.Subtle.Render(" · "))
 }
 
-// strip is the line under the header.
+// strip is the line under the header, and at its end the key that goes through what is
+// on it. The hint is drawn in what the rest leaves and never takes a cell from it.
 func (m Model) strip() strip {
+	s, hint := m.stripWords(), m.nextHint()
+	if gap := m.width - s.cells - ansi.StringWidth(hint); hint != "" && gap >= 2 {
+		s.add(strings.Repeat(" ", gap))
+		s.put(hint, spotNext, 0)
+	}
+	return s
+}
+
+// stripWords is the strip without the hint.
+func (m Model) stripWords() strip {
 	items := m.stripItems()
 	switch {
 	case len(m.waiting) > 0:
@@ -495,8 +517,8 @@ func (m Model) behindBox() string {
 	return ansi.Truncate(s.line, s.calls, "") + theme.Subtle.Render(ansi.TruncateLeft(ansi.Strip(s.line), s.calls, ""))
 }
 
-// stripClick is a click on the strip: on an item, its tile is selected, and nowhere is
-// anything run.
+// stripClick is a click on the strip: on an item, its tile is selected, on the count of
+// the others the list that has them is opened, and nowhere is anything run.
 func (m Model) stripClick(x int) Model {
 	for _, spot := range m.strip().spots {
 		if x < spot.from || x >= spot.to {
@@ -507,6 +529,12 @@ func (m Model) stripClick(x int) Model {
 			m.bringTo(spot.tile)
 		case spotCalls:
 			m.bringToCalls()
+		case spotNext:
+			return m.toNextProblem()
+		case spotMore:
+			if m.commandsOffered(m.mode) {
+				return m.openCommands("")
+			}
 		}
 	}
 	return m

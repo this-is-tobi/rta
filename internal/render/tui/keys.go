@@ -331,6 +331,15 @@ var (
 	bindFold    = binding{display: "z", keys: []string{"z"}, label: "fold", rank: rankExtra, group: groupArrange}
 	bindFoldAll = binding{display: "Z", keys: []string{"Z"}, label: "fold all", rank: rankExtra, group: groupArrange}
 
+	// ! goes to the next tile with something on the strip (toNextProblem). One verb,
+	// spelled out so that the command list keeps it: a key that only moves a cursor
+	// has no entry there, and this one goes to a place.
+	bindNextProblem = binding{
+		display: "!", keys: []string{"!"}, label: "next problem", rank: rankExtra, group: groupNavigate,
+		detail: "the next tile that needs attention", words: []string{"attention", "alert", "warning", "issue"},
+		verbs: []verb{{keys: []string{"!"}, label: "next problem"}},
+	}
+
 	// One notation for moving a cursor, everywhere. The dashboard is a grid
 	// and the others are columns, but "the arrow keys move the thing you are
 	// looking at" is one idea and reads worse as three.

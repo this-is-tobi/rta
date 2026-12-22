@@ -275,6 +275,12 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 			m.selected = 1 // a real tile, so its own actions are in play
 			return m, modeDashboard
 		},
+		// Something is wrong on it, whatever is wrong on the machine the tests run on.
+		"dashboard with a problem": func(t *testing.T) (Model, mode) {
+			m := board(t, 120, 40, nil, troubled()...)
+			m.selected = 1
+			return m, modeDashboard
+		},
 		// The selection on the search line, one step up from the first tile: what
 		// it advertises is what it answers, which is not move and not hide
 		// (typing.go, grid.go dashOwnItems).
@@ -527,7 +533,7 @@ func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
 		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
 		bindFilter, bindColumns, bindWrap, bindInspect, bindFields, bindStep, bindCopyField, bindCopyRecord,
 		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
-		bindEnds, bindPageView, bindCommands,
+		bindEnds, bindPageView, bindCommands, bindNextProblem,
 	} {
 		for _, k := range b.keys {
 			keys[k] = true
@@ -625,7 +631,7 @@ func TestNoTwoBindingsClaimTheSameKeyWithDifferentWords(t *testing.T) {
 		"quit": bindQuit, "back": bindBack, "open": bindOpen, "rerun": bindRerun,
 		"edit": bindEdit, "copy": bindCopy, "move": bindMove, "hide": bindHide,
 		"plugins": bindPlugin, "browse": bindBrowse, "search": bindSearch,
-		"toggle": bindToggle, "commands": bindCommands,
+		"toggle": bindToggle, "commands": bindCommands, "next problem": bindNextProblem,
 	}
 	owner := map[string]string{}
 	for name, b := range all {

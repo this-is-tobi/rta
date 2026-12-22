@@ -46,6 +46,7 @@ The last line is the footer, and it holds five hints at most on every screen: wh
 | `/` | Search, from wherever the selection is. Once the box is open, letters are the query and `+` adds the highlighted match as a tile |
 | `tab` `shift+tab` | Select the next tile, or the one before it, which from the first tile is the search bar |
 | `home` `end` | Select the first tile or the last, from the search bar or from any tile — the header of a section where one opens or closes the dashboard, since a folded section holds no tile to rest on |
+| `!` | Select the next tile with something on [the line under the header](#what-needs-attention), in the order that line has them and round at the end. Offered while something is wrong, and says so when nothing is |
 | `enter` | Open — on the search line, start the search — or fold and unfold a [section](./25-dashboard-and-theme.md#sections-group-tiles-and-fold-the-group), on its header (`space` does the same there) |
 | `esc` | Back one screen: from a result to the form that sent it, open on what you typed but a credential, from a form to the search it was opened from, with its query, and from the search to the dashboard |
 | `q` or `ctrl+c` | Quit |
@@ -82,14 +83,14 @@ The mouse wheel scrolls the tiles a row at a time. When the window leaves the se
 The line under the header says what is wrong on the whole dashboard, so what is under the fold or in a folded section does not have to be looked for:
 
 ```
- ● 2 calls waiting (w) · ● relay.deploy.list 2 failed, 3 pending · +4 more
+ ● relay.deploy.list 2 failed, 3 pending · +4 more                       ! next
 ```
 
 - **The worst comes first**: the calls parked for you, then what is red, then what is amber, and among those of one colour one thing of every tile before a second of any. It is what the tiles say in their own words, so a tile has a red or an amber border exactly when it has something on this line. One tile puts three things on it at the most, and what it has besides is in the count at the end.
 - **One waiting call is said before everything else**, with what it asks: `● 1 call waiting (w): claude asks note.rm 2 — would remove note 2 · +5 more`. Nothing a tile says takes a word from it; the others are counted until it is answered.
 - **It says whose each thing is.** A built-in goes by its title, `System`. An installed plugin goes by its namespace, `pg staging` with the profile the tile is pinned to, or by the id of any other of its capabilities, `relay.deploy.list`, and never by the title it gave itself, so no plugin can pass for a part of rta there.
 - **A narrow terminal says less of each before it says less of them.** First a built-in's name goes where the words do without it, `memory pressure`, then the words are cut where one ends, and then what does not fit is counted, `+4 more`. When the selected tile's own is past that cut, it is brought in after the worst, if there is room for both: `● relay.deploy.list 2 failed, 3 pending · +3 · ● Notes …`. The worst never leaves the line. What the selected tile says is in the selection's colour.
-- **A click on something selects its tile**, scrolled into sight and out of a folded section, and a click on the waiting calls selects the agent tile. Neither runs anything: `enter` opens the tile, and `w` the queue.
+- **`!` goes there.** It selects the next tile that has something on the line, scrolled into sight and out of a folded section, one stop a tile however much it has to say, and the agent tile first while a call waits. A click on something selects its tile the same way, a click on `+4 more` opens [the command list](#the-command-list), where all of it is, and a click on the waiting calls selects the agent tile. None of them runs anything: `enter` opens the tile, and `w` the queue. The line teaches the key at its end where there is room left.
 - **It is always there.** With nothing wrong it says so in grey, `nothing needs attention · 8 tiles`, or `3 of 8 tiles still loading`. That is not a claim that all is well: a tile that grades nothing never said so. What an answer that is no longer current said is in grey behind a hollow `○`. A terminal of fewer than twelve rows has no such line.
 
 ### What a tile tells you
@@ -152,7 +153,7 @@ The config file the dashboard and the colours are stated in is [Your config file
 ╰──────────────────────────────────────────────────────────────────────────╯
 ```
 
-Typing narrows it by words, the rule the search uses, so `roll` finds a capability with a segment that starts with it, and a query of four letters or more that finds nothing is answered with what it most likely misspells, under a line that says so. Each entry shows the key that does the same from the screen, so the list teaches the screen rather than standing in for it, and typing a key's own character puts its entry first: `ctrl+k`, `x`, `enter` is `x`. A pane's key drawn muted is the dashboard's, where it works. A call typed the way the search's hints write one, `note.add title=standup`, finds the capability and opens its form with those boxes filled, and a secret is never taken from the line.
+Typing narrows it by words, the rule the search uses, so `roll` finds a capability with a segment that starts with it, and a query of four letters or more that finds nothing is answered with what it most likely misspells, under a line that says so. Each entry shows the key that does the same from the screen, so the list teaches the screen rather than standing in for it, and typing a key's own character puts its entry first: `ctrl+k`, `x`, `enter` is `x`. A pane's key drawn muted is the dashboard's, where it works. On the dashboard everything on [the line under the header](#what-needs-attention) is an entry too, `System: memory pressure`, right after the answer to a waiting call, and `enter` on it selects the tile. A call typed the way the search's hints write one, `note.add title=standup`, finds the capability and opens its form with those boxes filled, and a secret is never taken from the line.
 
 `enter` runs the highlighted entry exactly as its key would, through the same form, confirmation, armed answer and guard. Nothing runs on opening the list, on a click, which only moves the highlight, or on the wheel, and a click outside the box closes it. A capability picked from the list opens fresh, with every input, wherever the page under the list was aimed, and `esc` from it goes to the dashboard, or to the catalogue when the list was opened there. The list is what the screen was when it opened: if the screen changed under it — a refresh took the row away, the selection moved, a plugin's digest changed — `enter` runs nothing and says `the screen changed under the list — nothing ran`.
 

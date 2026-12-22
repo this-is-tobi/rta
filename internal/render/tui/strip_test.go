@@ -116,7 +116,15 @@ func stripOf(t *testing.T, m Model) string {
 	return lines[stripRow]
 }
 
-func stripSays(t *testing.T, m Model) string { t.Helper(); return plain(stripOf(t, m)) }
+// stripSays is the strip in words, without the key it teaches in what is left of it.
+func stripSays(t *testing.T, m Model) string {
+	t.Helper()
+	line, taught := strings.CutSuffix(plain(stripOf(t, m)), "! next")
+	if taught {
+		line = strings.TrimRight(line, " ")
+	}
+	return line
+}
 
 // quieted takes the colour off every grade for the test, as `status: off` does.
 func quieted(t *testing.T) {
@@ -517,8 +525,8 @@ func TestTheStripHoldsNothingMaskedAndNoEscape(t *testing.T) {
 		}
 	}
 	strip := stripOf(t, m)
-	if want := " ● Notes " + view.Mask + " failed · ● net no route to it · ● Sys tem mem pressure and more"; plain(strip) != want {
-		t.Errorf("the strip says\n\t%q\nwant\n\t%q", plain(strip), want)
+	if want := " ● Notes " + view.Mask + " failed · ● net no route to it · ● Sys tem mem pressure and more"; stripSays(t, m) != want {
+		t.Errorf("the strip says\n\t%q\nwant\n\t%q", stripSays(t, m), want)
 	}
 	if strings.Contains(strip, "hunter2") || strings.Contains(strip, "\x1b[31m") || strings.Contains(strip, "\x1b[5m") || strings.Contains(strip, "\x1b[2J") || strings.Contains(strip, "\x07") {
 		t.Errorf("the strip carries what it may not: %q", strip)
@@ -615,7 +623,7 @@ func TestATerminalTooShortForTheStripHasNone(t *testing.T) {
 // at is a click in the middle of what the strip draws as text.
 func at(t *testing.T, m Model, text string) tea.MouseClickMsg {
 	t.Helper()
-	line := stripSays(t, m)
+	line := plain(stripOf(t, m))
 	i := strings.Index(line, text)
 	if i < 0 {
 		t.Fatalf("the strip has no %q: %q", text, line)

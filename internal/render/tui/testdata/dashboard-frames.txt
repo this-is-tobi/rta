@@ -298,7 +298,7 @@
  ctrl+k commands
 === graded 60x20 initial ===
  rta  dashboard  ↓ more
- ● relay.deploy.list 2 failed, 1 pending · +4 more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more    ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ─────────────── memory pressure ─╮
 │ disk  ok — 61% of 1.0 TB                                 │
@@ -317,7 +317,7 @@
  ? help
 === graded 60x20 third-tile-and-a-flash ===
  rta  dashboard  ↕ more
- ● relay.deploy.list 2 failed, 1 pending · +4 more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more    ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● Agents  agent.overview ───────────────── ● 2 waiting ─╮
 │ waiting on you  2 — w to answer                          │
@@ -336,7 +336,7 @@
  ctrl+k commands · ? help
 === graded 60x20 last-tile ===
  rta  dashboard  ↑ more
- ● relay.deploy.list 2 failed, 1 pending · +4 more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more    ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ Grants  grant.list ─────────────────────────────────────╮
 │ CAPABILITY  EXPIRES IN                                   │
@@ -757,7 +757,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 80x24 third-tile-and-a-flash ===
  rta  dashboard  ↓ more
- ● relay.deploy.list 2 failed, 1 pending · +4 more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more                        ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───── warn ─╮ ╭─ ● agent.overview ───── ● 2 waiting ─╮
 │ disk  ok — 61% of 1.0 TB            │ │ waiting on you  2 — w to answer      │
@@ -779,7 +779,7 @@
  ? help
 === graded 80x24 last-tile ===
  rta  dashboard  ↑ more
- ● relay.deploy.list 2 failed, 1 pending · +4 more
+ ● relay.deploy.list 2 failed, 1 pending · +4 more                        ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● pg.overview  staging ─── failed ─╮ ╭─ Grants  grant.list ─────────────────╮
 │  ERROR  pg.conn.timeout             │ │ CAPABILITY  EXPIRES IN               │
@@ -1255,7 +1255,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === graded 100x30 initial ===
  rta  dashboard  ↓ more
- ● relay.deploy.list 2 failed, 1 pending · +2 · ● memory pressure · ● needs grant 4 refused
+ ● relay.deploy.list 2 failed, 1 pending · +2 · ● memory pressure · ● needs grant 4 refused   ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ─────── ● 2 waiting ─╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer                │
@@ -1968,7 +1968,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === graded 132x45 initial ===
  rta  dashboard
- ● relay.deploy.list 2 failed, 1 pending · +1 · ● Reconciler production worker did not answer… · ● memory pressure · +1 more
+ ● relay.deploy.list 2 failed, 1 pending · +1 · ● Reconciler production worker did not answer… · ● memory pressure · +1 more  ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
 │ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
@@ -2014,7 +2014,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 132x45 third-tile-and-a-flash ===
  rta  dashboard
- ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not answer in 5s · +3 more
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not answer in 5s · +3 more                  ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
 │ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
@@ -2060,7 +2060,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === graded 132x45 last-tile ===
  rta  dashboard
- ● relay.deploy.list 2 failed, 1 pending · +1 · ● Reconciler production worker did not answer… · ● memory pressure · +1 more
+ ● relay.deploy.list 2 failed, 1 pending · +1 · ● Reconciler production worker did not answer… · ● memory pressure · +1 more  ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
 │ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
@@ -2817,7 +2817,7 @@
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+k commands
 === graded 200x50 initial ===
  rta  dashboard
- ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused             ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
@@ -2859,7 +2859,7 @@
  enter details · / search · q quit · ctrl+k commands · ? help
 === graded 200x50 third-tile-and-a-flash ===
  rta  dashboard
- ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused             ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
@@ -2901,7 +2901,7 @@
  ✓ saved the new order · enter details · / search · q quit · ctrl+k commands · ? help
 === graded 200x50 last-tile ===
  rta  dashboard
- ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused
+ ● relay.deploy.list 2 failed, 1 pending · ● Postgres staging db.example:5432 did not… · ● Reconciler production worker did not answer… · ● memory pressure · ● needs grant 4 refused             ! next
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
 │ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │

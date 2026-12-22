@@ -115,6 +115,8 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.selectEdge(false)
 	case "end":
 		m.selectEdge(true)
+	case "!":
+		return m.toNextProblem(), nil, true
 	case "up", "k":
 		m.moveSelection(0, -1)
 	case "down", "j":

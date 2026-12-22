@@ -158,6 +158,7 @@ func TestTheHintsEachScreenLeadsWith(t *testing.T) {
 	const rest = " · ctrl+k commands · ? help"
 	want := map[string]string{
 		"dashboard":                         "enter details · / search · q quit" + rest,
+		"dashboard with a problem":          "enter details · / search · q quit" + rest,
 		"dashboard with sections":           "enter details · / search · q quit" + rest,
 		"dashboard on a header":             "enter fold · Z fold all · q quit" + rest,
 		"search bar":                        "enter search · b browse · q quit" + rest,
