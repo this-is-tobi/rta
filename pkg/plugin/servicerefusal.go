@@ -230,7 +230,7 @@ func (s Service) proxyHandshake(req Request, err error, proxy, target *url.URL) 
 	refusal := view.Errorf(s.Namespace+".proxy.tls", "%s presented a certificate that does not verify: %v", named, verifyErr.Err)
 	// Only a client a plugin built for itself gets here with them: HTTPClient
 	// refuses the pair before anything is dialled.
-	if s.checksProxy(req) != "" {
+	if s.sharedWithProxy(req) != "" {
 		return refusal.WithHint(sharedTLS + ", and " + without)
 	}
 	hint := "what the proxy presents has to be renewed, or reissued for the name the environment gives it"
@@ -406,7 +406,7 @@ func dialReason(err error) error {
 // besideProxy is the clause a refusal that offers a certificate to trust ends
 // with when an https:// proxy carries the call, "" when none does: that
 // certificate, and a CA or a name the hint offers beside it, is refused beside
-// that proxy (checksProxy), and offered alone it led to the next refusal.
+// that proxy (sharedWithProxy), and offered alone it led to the next refusal.
 func besideProxy(proxy, target *url.URL) string {
 	if proxy == nil || proxy.Scheme != "https" {
 		return ""

@@ -92,6 +92,31 @@ func TestAProxysCertificateIsNeverTakenForTheServers(t *testing.T) {
 	}
 }
 
+// A client certificate names the operator to whoever asks for it, and Go offers
+// the one meant for the server to an https:// proxy that asks. The operator named
+// it for the server alone, so the two are refused together before the proxy is
+// dialled; an http:// proxy sees nothing of it, and a plain call has none.
+func TestAClientCertificateIsNotForTheProxy(t *testing.T) {
+	cert, key := issue(t, nil, nil, time.Hour, false)
+	mutual := vaultService
+	mutual.ClientCert = true
+	pair := map[string]any{"url": "https://vault.internal", "cert-file": writePEM(t, "CERTIFICATE", cert.Raw), "key-file": keyPEM(t, key)}
+	useProxy(t, "https://proxy.corp:3128")
+	_, verr := mutual.HTTPClient(asked(pair))
+	if codeOf(verr) != "vault.proxy.tls" ||
+		verr.Message != "the proxy HTTPS_PROXY names, proxy.corp:3128, is reached over TLS, and --cert-file would be presented to it as well as to Vault, if it asks" ||
+		!strings.Contains(verr.Hint, "an http:// proxy carries the call") || !strings.Contains(verr.Hint, "NO_PROXY naming vault.internal") {
+		t.Errorf("%+v, want vault.proxy.tls naming the client certificate", verr)
+	}
+	if _, verr := mutual.HTTPClient(asked(map[string]any{"url": "https://vault.internal"})); verr != nil {
+		t.Errorf("with no client certificate: %+v, want it carried", verr)
+	}
+	useProxy(t, "http://proxy.corp:3128")
+	if _, verr := mutual.HTTPClient(asked(pair)); verr != nil {
+		t.Errorf("an http:// proxy: %+v, want it carried", verr)
+	}
+}
+
 // Whatever checked the proxy, its certificate is the proxy's: a client a plugin
 // built for itself from the plan checks an https:// proxy with the CA or the
 // certificate trusted for the server, and the server is blamed for neither.
