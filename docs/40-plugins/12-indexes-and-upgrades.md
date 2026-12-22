@@ -52,6 +52,8 @@ Two keys are about the file and not about the plugin.
 
 A manifest that states a newer version, `rta/v2` say, is refused for that and nothing else, whatever else in it is new. The code is `plugin.index.apiversion`, and the message stands on its own: `apiVersion "rta/v2" is newer than rta/v1, which this rta (0.59.0) reads — upgrade rta`. Search lists the rest of the index and puts that line beside the rows. Install refuses with the same sentence, where it would otherwise say that no index carries the plugin. `rta plugin index update` names each manifest it cannot read once the pull is done. Any other value, such as `rta/v0`, `v1` or `rta.v1`, is a slip in the manifest and is refused as a malformed one.
 
+A [safety class](../95-reference/10-glossary.md#terms) or a location under `needs:` that your rta does not have refuses the manifest too, since a claim it cannot read is one it cannot hold the plugin to. It may be a misspelling or a word a newer rta added, and the refusal says both: `if it is not a misspelling, a newer rta reads it — upgrade rta`.
+
 The version is about reading the file and never about trust. What an install records and pins is the digest of the bytes rta hashed itself, whatever a manifest is stamped with.
 
 **`annotations`** is the one place a key rta does not read may go. It is a map of strings, with at most 16 entries:
@@ -90,7 +92,7 @@ rta plugin upgrade pg
 rta plugin rm pg
 ```
 
-Install is where claims meet evidence. rta fetches the artifact — over `https`, from an [OCI](../95-reference/10-glossary.md#acronyms) registry, or from a file on this machine — hashes it, launches it in the same sandbox any load uses, and **refuses if what it declares is not what the index said** — naming the index that made the claim. What is compared is every capability the binary declares against every one the index lists, in both directions, with each one's [safety class](../95-reference/10-glossary.md#terms) and whether it needs a grant, and every credential location the plugin asks to read: an index cannot quietly leave out that a plugin wants your kubeconfig.
+Install is where claims meet evidence. rta fetches the artifact — over `https`, from an [OCI](../95-reference/10-glossary.md#acronyms) registry, or from a file on this machine — hashes it, launches it in the same sandbox any load uses, and **refuses if what it declares is not what the index said** — naming the index that made the claim. What is compared is every capability the binary declares against every one the index lists, in both directions, with each one's safety class and whether it needs a grant, and every credential location the plugin asks to read: an index cannot quietly leave out that a plugin wants your kubeconfig.
 
 A registry artifact is pulled **anonymously**: rta sends no credential to any registry, ever. That is not a missing feature to fill in casually — an index is somebody else's repository, so authenticating to whatever host a manifest names would turn a search result into a way to spend your credentials. A private artifact is refused by name instead.
 

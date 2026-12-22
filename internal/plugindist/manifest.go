@@ -23,6 +23,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
@@ -307,6 +308,11 @@ func newerAPIVersion(v string) *view.Error {
 		format.Clip(v, maxEchoedClaim), APIVersionV1, running)
 }
 
+// orNewer ends the refusal of a word from a list a later rta may have added to. A
+// misspelling and a word this rta is too old for read the same here, so it says both.
+// In the message and not in the hint, for newerAPIVersion's reason.
+const orNewer = " — if it is not a misspelling, " + registry.UpgradeHint
+
 // check is every rule a manifest must satisfy before its claims are shown to
 // anybody. The grammar rules are pkg/plugin's own exports, so a claim is held
 // to exactly the grammar the binary will be held to at registration — one
@@ -374,8 +380,8 @@ func (m Manifest) check() *view.Error {
 		}
 		ids[c.ID] = true
 		if !plugin.ValidSafety(c.Safety) {
-			return bad("%s: %s states safety %q; the classes are read, write, destructive",
-				m.Name, c.ID, c.Safety)
+			return bad("%s: %s states safety %q; the classes this rta knows are read, write, destructive%s",
+				m.Name, c.ID, format.Clip(c.Safety, maxEchoedClaim), orNewer)
 		}
 		if verr := cleanLine(c.ID+" summary", c.Summary, maxManifestSummary); verr != nil {
 			return verr
@@ -385,7 +391,8 @@ func (m Manifest) check() *view.Error {
 	seenNeed := map[plugin.Need]bool{}
 	for _, n := range m.Needs {
 		if !plugin.KnownNeed(n) {
-			return bad("%s asks for %q, which is not a location rta knows how to allow", m.Name, n)
+			return bad("%s asks for %q, which is not a location this rta knows how to allow%s",
+				m.Name, format.Clip(string(n), maxEchoedClaim), orNewer)
 		}
 		if seenNeed[n] {
 			return bad("%s asks for %s twice", m.Name, n)
