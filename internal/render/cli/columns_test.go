@@ -136,7 +136,7 @@ func TestAPlanIndexesTheTableAsHandedIn(t *testing.T) {
 // not name it.
 func TestAColumnTheChoiceLeftOutIsNotSaidHidden(t *testing.T) {
 	tbl := rankedDeploys()
-	o := Options{Format: Pretty, NoColor: true, Width: 80, Screen: true, HiddenHint: "--wide shows them"}
+	o := Options{Format: Pretty, NoColor: true, Width: 80, Screen: true, HiddenHint: "--wide shows all"}
 	o.Columns = choose("ID", "Service", "Status")
 	if plan := Fit(tbl, o); len(plan.Hidden) > 0 {
 		t.Errorf("the plan hides %v", plan.Hidden)

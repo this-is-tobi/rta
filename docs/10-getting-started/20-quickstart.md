@@ -119,7 +119,7 @@ rta agent pending
 ```
 ID        AGENT   CAPABILITY  SAFETY  WOULD DO                   EXPIRES IN
 0a5df861  claude  note.add    write   title="remember the milk"       1m25s
-2 columns hidden to fit: Record (empty), Profile (empty) — --wide shows them
+2 columns hidden to fit: Record (empty), Profile (empty) — --wide shows all
 ```
 
 Answer it yourself, in your own terminal. An agent cannot answer for itself, and that is the point:

@@ -187,7 +187,7 @@ type Options struct {
 	// does not, and has the two cells for its columns.
 	Cursor bool
 	// HiddenHint follows the line under a table that names the columns it left
-	// off, and says how to see them: the CLI's "--wide shows them". Empty says
+	// off, and says how to see them: the CLI's "--wide shows all". Empty says
 	// nothing, which is a host with no way to show them.
 	HiddenHint string
 	// Tile fits every table for a tile of a dashboard: a box a third of a screen

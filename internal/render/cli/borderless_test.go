@@ -110,8 +110,8 @@ func hiddenTable() view.Table {
 // One line under the table names every column it left off, for the width or
 // for being empty, and says what brings them back.
 func TestTheFooterNamesWhatIsHiddenAndWhatShowsIt(t *testing.T) {
-	out, widest := renderWidth(t, hiddenTable(), Options{Width: 34, Screen: true, HiddenHint: "--wide shows them"})
-	want := "3 columns hidden to fit: Image, Config, Profile (empty) — --wide shows them"
+	out, widest := renderWidth(t, hiddenTable(), Options{Width: 34, Screen: true, HiddenHint: "--wide shows all"})
+	want := "3 columns hidden to fit: Image, Config, Profile (empty) — --wide shows all"
 	if !strings.Contains(flat(out), want) {
 		t.Errorf("no %q under:\n%s", want, out)
 	}
@@ -121,8 +121,8 @@ func TestTheFooterNamesWhatIsHiddenAndWhatShowsIt(t *testing.T) {
 	if strings.Count(out, "hidden") != 1 {
 		t.Errorf("the hidden columns are said more than once:\n%s", out)
 	}
-	ascii, _ := renderWidth(t, hiddenTable(), Options{Width: 34, Screen: true, ASCII: true, HiddenHint: "--wide shows them"})
-	if !strings.Contains(flat(ascii), "Profile (empty) - --wide shows them") {
+	ascii, _ := renderWidth(t, hiddenTable(), Options{Width: 34, Screen: true, ASCII: true, HiddenHint: "--wide shows all"})
+	if !strings.Contains(flat(ascii), "Profile (empty) - --wide shows all") {
 		t.Errorf("the ASCII footer does not part the hint with a dash:\n%s", ascii)
 	}
 	bare, _ := renderWidth(t, hiddenTable(), Options{Width: 34, Screen: true})
@@ -139,7 +139,7 @@ func TestWideDrawsEveryColumnWhole(t *testing.T) {
 	for i := range tbl.Rows {
 		tbl.Rows[i] = append(tbl.Rows[i], "")
 	}
-	out, _ := renderWidth(t, tbl, Options{Width: 80, Screen: true, Wide: true, HiddenHint: "--wide shows them"})
+	out, _ := renderWidth(t, tbl, Options{Width: 80, Screen: true, Wide: true, HiddenHint: "--wide shows all"})
 	lines := strings.Split(out, "\n")
 	for _, c := range tbl.Columns {
 		if !strings.Contains(lines[0], strings.ToUpper(c.Name)) {
