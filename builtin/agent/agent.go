@@ -1936,7 +1936,8 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		{Key: "for", Value: "this call only"},
 	}
 	locks, _ := lockdown.NewPin().Covering(r.Agent, r.Credential)
-	if but := lockedNote(req.Surface(), locks); but != "" {
+	here := func(l lockdown.Lock) string { return "`" + l.LiftCall(req.Surface()) + "`" }
+	if but := lockedNote(req.Surface(), locks, here); but != "" {
 		pairs = append(pairs, view.Pair{Key: "but", Value: but})
 	}
 	if w := kvWarning(r); w != "" {

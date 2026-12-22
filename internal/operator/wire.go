@@ -232,6 +232,12 @@ type AnswerSpec struct {
 type AnswerOutcome struct {
 	Cap    string   `json:"capability"`
 	Scopes []string `json:"scopes,omitempty"`
+	// Credential is the one the call came with, "" where the server has one client.
+	Credential string `json:"credential,omitempty"`
+	// Locks are the ones the server holds that call to: an approval is recorded and the
+	// call refused all the same until each is lifted, which nothing else here would say.
+	// Empty for a denial, and from a server older than the field.
+	Locks []lockdown.Lock `json:"locks,omitempty"`
 }
 
 // LockSpec asks the server to freeze one principal. TTL travels as the

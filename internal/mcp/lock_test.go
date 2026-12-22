@@ -187,6 +187,62 @@ func TestALockedOperatorKeyGetsNoVerb(t *testing.T) {
 	}
 }
 
+// What an approval says of the locks is what this process will do to the call, and it
+// remembers the locks it saw when their file is gone (lockdown.Pin): read afresh, the file
+// that was deleted would say that nothing holds the call it is about to refuse.
+func TestAnApprovalNamesTheLocksTheServerStillHolds(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	signer, roster := enrolled(t, "tobi")
+	addr := startOperatorWith(t, OperatorConfig{
+		Roster: roster, Agent: "gateway", Consent: true,
+		Answer: func(operator.AnswerSpec, string) (operator.AnswerOutcome, *view.Error) {
+			return operator.AnswerOutcome{Cap: "note.rm", Credential: "ci-bot"}, nil
+		},
+	})
+	at := "http://" + addr
+	answer := func(allow bool) (held []string) {
+		t.Helper()
+		payload, err := json.Marshal(operator.AnswerSpec{ID: "a1", Digest: "d", Allow: allow})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, body := postEnvelope(t, addr, signer.Sign(at, fetchChallenge(t, addr), operator.VerbConsentAnswer, payload))
+		var out operator.AnswerOutcome
+		if err := json.Unmarshal(body, &out); err != nil || status != http.StatusOK {
+			t.Fatalf("the answer came back as %d: %s", status, body)
+		}
+		for _, l := range out.Locks {
+			held = append(held, l.Said())
+		}
+		return held
+	}
+	if held := answer(true); len(held) > 0 {
+		t.Errorf("with no lock placed the approval names %v", held)
+	}
+	for _, l := range [][2]string{{"credential", "ci-bot"}, {"agent", "gateway"}, {"agent", "another"}} {
+		lock, verr := lockdown.Build(l[0], l[1], "", "", "terminal")
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		if verr := lockdown.Add(lock); verr != nil {
+			t.Fatal(verr)
+		}
+	}
+	const want = "agent gateway, credential ci-bot"
+	if held := strings.Join(answer(true), ", "); held != want {
+		t.Errorf("the approval names %q, want %q", held, want)
+	}
+	if held := answer(false); len(held) > 0 {
+		t.Errorf("a denial, which releases nothing, names %v", held)
+	}
+	if err := os.Remove(lockdown.Path()); err != nil {
+		t.Fatal(err)
+	}
+	if held := strings.Join(answer(true), ", "); held != want {
+		t.Errorf("with the file of the locks deleted under it the server names %q, want %q", held, want)
+	}
+}
+
 // lockdown's credential-name bound must track this package's
 // maxCredentialName: the bridge matches locks against credentialName's
 // bounded output, so any name the bridge can present must be one Add
