@@ -167,7 +167,7 @@
               "type": "boolean"
             },
             "height": {
-              "description": "How tall this section's tiles' boxes are, in lines, borders included. Left out, it is the screen's \u2014 the nearest one wins. A tile with more to show than eleven lines is lifted past that cap by saying so; a row is as tall as the tallest of its tiles.",
+              "description": "How tall this section's tiles' boxes are, in lines, borders included. Left out, it is the screen's \u2014 the nearest one wins. A tile that states none is what it has to say, up to ten lines; one that does is that tall whatever it says, held to the screen, and the tiles beside it keep theirs.",
               "maximum": 60,
               "minimum": 0,
               "type": "integer"
@@ -190,7 +190,7 @@
           "additionalProperties": false,
           "properties": {
             "height": {
-              "description": "How tall this tile's box is, in lines, borders included. Left out, it is its section's, then the screen's, then what it has to say \u2014 the nearest one wins. A tile with more to show than eleven lines is lifted past that cap by saying so; a row is as tall as the tallest of its tiles.",
+              "description": "How tall this tile's box is, in lines, borders included. Left out, it is its section's, then the screen's, then what it has to say \u2014 the nearest one wins. A tile that states none is what it has to say, up to ten lines; one that does is that tall whatever it says, held to the screen, and the tiles beside it keep theirs.",
               "maximum": 60,
               "minimum": 0,
               "type": "integer"
@@ -242,7 +242,7 @@
               "type": "array"
             },
             "height": {
-              "description": "How tall every tile's box on this screen is, in lines, borders included. Left out, it is what each tile has to say \u2014 the nearest one wins. A tile with more to show than eleven lines is lifted past that cap by saying so; a row is as tall as the tallest of its tiles.",
+              "description": "How tall every tile's box on this screen is, in lines, borders included. Left out, it is what each tile has to say \u2014 the nearest one wins. A tile that states none is what it has to say, up to ten lines; one that does is that tall whatever it says, held to the screen, and the tiles beside it keep theirs.",
               "maximum": 60,
               "minimum": 0,
               "type": "integer"
@@ -316,7 +316,7 @@
               "type": "array"
             },
             "height": {
-              "description": "How tall every tile's box on this screen is, in lines, borders included. Left out, it is what each tile has to say \u2014 the nearest one wins. A tile with more to show than eleven lines is lifted past that cap by saying so; a row is as tall as the tallest of its tiles.",
+              "description": "How tall every tile's box on this screen is, in lines, borders included. Left out, it is what each tile has to say \u2014 the nearest one wins. A tile that states none is what it has to say, up to ten lines; one that does is that tall whatever it says, held to the screen, and the tiles beside it keep theirs.",
               "maximum": 60,
               "minimum": 0,
               "type": "integer"

@@ -231,22 +231,23 @@ func (t tile) runValues() map[string]any {
 const (
 	// tileRefreshInterval paces dashboard refreshes.
 	tileRefreshInterval = 5 * time.Second
-	// tileHeight is the maximum panel height: the title lives in the top
-	// border, so the body gets up to tileHeight-2 preview lines before a tile
-	// truncates with "… 18 more" — unchanged from before rows grew
-	// responsive, so nothing that used to fit fully still doesn't.
-	tileHeight = 11
-	// tileMinHeight is the floor a row shrinks to when every tile in it is
-	// short: small enough to reclaim real space from a one-line KeyValue or
-	// "nothing active" message, tall enough that a panel still reads as a
-	// panel next to a taller row rather than a sliver. Tiles within one row
-	// always share that row's height — this only ever varies row to row.
-	tileMinHeight = 6
-	// tileClipHeight is the least a row is drawn at when it is the one row
-	// the screen admits without the room for it: the two borders and the
-	// line that says there is more. Anything shorter is a box with nothing
-	// in it, on a terminal too short for its own footer.
-	tileClipHeight = 3
+	// tileHeight is the most lines a tile is given for what it has to say, its
+	// borders with them: eight of facts, which is what the built-in overviews hold
+	// themselves to. Past it a tile ends in "… 18 more", and enter opens the rest.
+	// heightCap says when it is less, and lend when it is more.
+	tileHeight = 10
+	// tileMostHeight is the most a tile that is cut is given when the screen has
+	// lines to spare (lend). A bound still, since past twenty lines a tile is read
+	// as a page, and enter opens it as one.
+	tileMostHeight = 20
+	// tileMinHeight is the least a tile is: its borders and one line. A tile
+	// that says one thing takes three lines whatever stands beside it, since the
+	// one under it rises to meet it.
+	tileMinHeight = 3
+	// tileWaitHeight is how tall a tile is before it has answered. The first
+	// answer moves it up or down to what it says, so it is near the middle of what
+	// tiles come to, which is the least that moves.
+	tileWaitHeight = 6
 	// searchMatches is the fewest live results the search box shows at once, and
 	// what it shows on a terminal with no room to give it more. The list itself
 	// is not cut to this: it scrolls, because a query that matches eleven

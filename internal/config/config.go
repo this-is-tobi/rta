@@ -64,10 +64,11 @@ type Tile struct {
 	// of the terminal (see GridTracks).
 	Width int `yaml:"width,omitempty" json:"width,omitempty"`
 	// Height is how many lines tall the tile's box is, borders included. 0 leaves
-	// it to what the tile has to say, between the least a panel reads as one and
-	// eleven lines; a number lifts that cap for the tile that has more to show,
-	// and the row it is on takes the tallest of its tiles. The same key, the same
-	// reading, on a section and on the screen (see MinHeight, MaxHeight).
+	// it to what the tile has to say, up to ten lines or half of what the screen
+	// has for tiles, and up to twenty where the screen has lines to spare. A
+	// number is the height of the tile whatever it has to say, held to the screen,
+	// and of no other: the ones beside it and under it keep theirs. The same key,
+	// the same reading, on a section and on the screen (see MinHeight, MaxHeight).
 	Height int `yaml:"height,omitempty" json:"height,omitempty"`
 	// Section is the group this tile is drawn in, under a header that folds:
 	// `databases`, `staging`. Empty, the tile is in none, which is what every

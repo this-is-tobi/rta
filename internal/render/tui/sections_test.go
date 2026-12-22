@@ -215,9 +215,8 @@ func TestAFoldedSectionIsOneHeaderRow(t *testing.T) {
 	if got := shape(m); got != "#databases [3] #edge [4] [5]" {
 		t.Fatalf("rows = %s", got)
 	}
-	heights := m.rowHeights()
-	if heights[0] != 1 || len(heights) != 5 {
-		t.Errorf("heights = %v, want the header one line", heights)
+	if folded, _ := m.placeOf(stop{header: "databases"}); folded.h != 1 || folded.w != 120 || len(m.places()) != 5 {
+		t.Errorf("the folded header is not one line across the screen: %s", canvasOf(m))
 	}
 	// Of the tiles and their headers: what a folded tile says is still on the strip.
 	frame := strings.Join(strings.Split(plain(m.View().Content), "\n")[m.gridTop():], "\n")
@@ -425,7 +424,7 @@ func TestASectionCanStateItsOwnWidth(t *testing.T) {
 		t.Fatalf("rows = %s, want four tiles across inside the section and one outside it", got)
 	}
 	// Four across on 160 cells; the one outside is the whole width.
-	if a, b := m.tileWidth(2), m.tileWidth(1); a >= b || b != 160 {
+	if a, b := placed(t, m, 2).w, placed(t, m, 1).w; a >= b || b != 160 {
 		t.Errorf("widths: inside the section %d, outside %d", a, b)
 	}
 	// And a section that asks for more than the terminal holds is held to it: a
@@ -556,13 +555,13 @@ func TestPassingThroughAHeaderKeepsTheColumn(t *testing.T) {
 }
 
 // The window follows the selection, and brings the header of its section when
-// the tile is the first row under it.
+// the tile is right under it.
 func TestScrollingToATileBringsItsHeader(t *testing.T) {
 	var tiles []config.Tile
 	for i := range 6 {
 		tiles = append(tiles, config.Tile{ID: "alpha.status", Profile: fmt.Sprintf("p%d", i), Section: fmt.Sprintf("s%d", i/2)})
 	}
-	m := sectioned(t, config.Dashboard{Tiles: tiles}, 40, 14)
+	m := sectioned(t, config.Dashboard{Tiles: tiles}, 40, 12)
 	if got := len(m.tileRows()); got != 9 {
 		t.Fatalf("rows = %s", shape(m))
 	}

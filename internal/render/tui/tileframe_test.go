@@ -102,15 +102,15 @@ func TestALongListDrawsTheSameTileWhenOnlyWhatItShowsIsDrawn(t *testing.T) {
 	// What renderTile reads of them: more than the box shows, so that it says
 	// there is more, and the first of them as the whole list draws them.
 	tl := tile{cap: plugin.Capability{ID: "kube.pod.list", Summary: "pods"}, view: pods}
-	full := tileLines(tl, 64, false, everyLine)
-	for _, height := range []int{tileClipHeight, tileHeight, 30} {
-		lines := tileLines(tl, 64, false, height)
+	full := drawTile(tl, 64, false, everyLine).lines
+	for _, height := range []int{tileMinHeight, tileHeight, 30} {
+		lines := drawTile(tl, 64, false, height).lines
 		if len(lines) <= height-2 || !slices.Equal(lines, full[:len(lines)]) {
 			t.Errorf("at height %d the tile has %d lines, the whole list's first %v", height, len(lines), slices.Equal(lines, full[:min(len(lines), len(full))]))
 		}
 	}
-	if got := tileRowHeight(tl, 64); got != tileHeight {
-		t.Errorf("a long list asks for a row of %d, want %d", got, tileHeight)
+	if got := wholeHeight(tl, 64); got <= tileMostHeight {
+		t.Errorf("a long list asks for %d lines, want more than the %d any tile is given", got, tileMostHeight)
 	}
 }
 
@@ -147,18 +147,14 @@ func onATile(tb testing.TB, m Model) tea.MouseClickMsg {
 	return click
 }
 
-// A tile that answers again with a shorter list gets a shorter row on the next
+// A tile that answers again with a shorter list is a shorter tile on the next
 // paint: nothing of the paint before is kept.
-func TestARowFollowsItsTileFromOnePaintToTheNext(t *testing.T) {
+func TestABoxFollowsItsTileFromOnePaintToTheNext(t *testing.T) {
 	m := largeDashboard(t)
-	before := m.withLayout().rowHeights()
-	for _, i := range m.tileRows()[0].cells {
-		next, _ := m.Update(tileMsg{key: m.tiles[i].key(), idx: i, v: view.KeyValue{Pairs: []view.Pair{{Key: "pods", Value: "0"}}}})
-		m = next.(Model)
-	}
-	after := m.withLayout().rowHeights()
-	if after[0] >= before[0] {
-		t.Errorf("the first row is %d lines before and %d after its lists emptied", before[0], after[0])
+	before := placed(t, m, 1).h
+	next, _ := m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: view.KeyValue{Pairs: []view.Pair{{Key: "pods", Value: "0"}}}})
+	if after := placed(t, next.(Model), 1).h; after >= before {
+		t.Errorf("the first tile is %d lines before and %d after its list emptied", before, after)
 	}
 }
 

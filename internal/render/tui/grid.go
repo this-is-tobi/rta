@@ -19,9 +19,9 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// Laying the dashboard out and painting it: how tiles become rows and
-// columns at a width, which rows fit, and what one tile renders as —
-// including tile zero, the search bar.
+// Laying the dashboard out and painting it: which tracks of the grid each tile
+// has at a width, what one tile renders as — including tile zero, the search
+// bar — and the frame around them. Where each one is on the screen is places.go.
 
 // The dashboard's grid is config.GridTracks wide and a tile is some number of
 // tracks: its width, in twelfths of the screen. Everything below that decides a
@@ -112,14 +112,16 @@ func (m Model) span(i int) int {
 	return min(s, config.GridTracks)
 }
 
-// tileRows groups the capability tiles into the rows they are drawn on: a
-// wide tile takes a row to itself, the rest fill the grid. A section is a
+// tileRows groups the capability tiles into the rows that fill the grid: a
+// wide tile takes a row to itself, the rest share theirs. A section is a
 // header row and, unless it is folded, the rows of its tiles on the grid it
 // states; the tiles in no section are laid out on the dashboard's, and a header
 // ends the row before it, so a section never shares a line with a stranger.
 //
-// This is the one place that decides which tile sits on which row, and where on
-// the canvas that is follows from it (places).
+// This is the one place that decides which columns a tile is in, and it reads no
+// answer. Which line the tile is on follows from it and from how tall the ones above
+// it are (places), so two tiles of a row are sure to start on one line only when it is
+// the first of its block.
 func (m Model) tileRows() []gridRow {
 	if m.layout != nil && m.layout.rows != nil {
 		return *m.layout.rows
@@ -176,6 +178,10 @@ func (m *Model) holdLayout() (drop func()) {
 func (m Model) packTileRows() []gridRow {
 	runs := m.sectionRuns()
 	var rows []gridRow
+	block := func(lo, hi int) {
+		rows = append(rows, m.packRows(lo, hi)...)
+		rows[len(rows)-1].last = true
+	}
 	next := 0
 	for i := 1; i < len(m.tiles); {
 		if next < len(runs) && runs[next].lo == i {
@@ -183,7 +189,7 @@ func (m Model) packTileRows() []gridRow {
 			next++
 			rows = append(rows, gridRow{header: run})
 			if !m.collapsed(run.name) {
-				rows = append(rows, m.packRows(run.lo, run.hi)...)
+				block(run.lo, run.hi)
 			}
 			i = run.hi
 			continue
@@ -192,166 +198,10 @@ func (m Model) packTileRows() []gridRow {
 		if next < len(runs) {
 			end = runs[next].lo
 		}
-		rows = append(rows, m.packRows(i, end)...)
+		block(i, end)
 		i = end
 	}
 	return rows
-}
-
-// tileWidth is how wide one tile is drawn, in cells: its span in tracks, plus
-// whatever a short row has left over.
-//
-// The leftover matters. A wide tile forces the row before it to close early,
-// so with nine tiles in two columns the eighth used to be drawn at half
-// width with dead space beside it and nothing to explain the hole. A row that
-// does not fill the grid shares out what is left, so a short row reads as a
-// deliberate arrangement instead of a rendering accident; what does not divide
-// goes to the last tile, so a row is always exactly the screen wide and its right
-// edge lines up with every other row's.
-func (m Model) tileWidth(i int) int {
-	cells := m.rowOf(i)
-	start := 0
-	for k, span := range m.rowSpans(cells) {
-		if cells[k] == i {
-			return max(m.edge(start+span)-m.edge(start)-1, 1)
-		}
-		start += span
-	}
-	return max(m.cellsOf(m.autoSpan()), 1)
-}
-
-// rowSpans is how many tracks each tile of a row is drawn over: its own (span), and its
-// share of what the row leaves.
-func (m Model) rowSpans(cells []int) []int {
-	spans := make([]int, len(cells))
-	left := config.GridTracks
-	for k, i := range cells {
-		spans[k] = m.span(i)
-		left -= spans[k]
-	}
-	if left > 0 && len(cells) > 0 {
-		for k := range spans {
-			spans[k] += left / len(cells)
-		}
-		spans[len(spans)-1] += left % len(cells)
-	}
-	return spans
-}
-
-// rowOf returns the row tile i sits on.
-func (m Model) rowOf(i int) []int {
-	for _, row := range m.tileRows() {
-		if slices.Contains(row.cells, i) {
-			return row.cells
-		}
-	}
-	return nil
-}
-
-// rowHeights returns each tile row's height, in row order: the tallest
-// natural content among that row's tiles, clamped to [tileMinHeight,
-// tileHeight], and then given what the screen leaves under the grid
-// (shareSpareRoom). Tiles within a row always share the row's height, the same
-// invariant TestTilesOnSameRowAreUniform checks — only the height itself
-// varies row to row. A header is the one row that is one line, whatever is
-// under it.
-func (m Model) rowHeights() []int {
-	rows := m.tileRows()
-	heights := make([]int, 0, len(rows))
-	limit := m.rowLimit()
-	for _, row := range rows {
-		if row.isHeader() {
-			heights = append(heights, sectionHeaderHeight)
-			continue
-		}
-		heights = append(heights, m.rowHeight(row, limit))
-	}
-	m.shareSpareRoom(rows, heights)
-	return heights
-}
-
-// shareSpareRoom hands the lines a dashboard leaves under its last row to the
-// rows the limit cut, a line at a time across them, and never past what a row
-// needs to be drawn whole. The limit caps a row while the screen may not hold
-// every row; on one tall enough for all of them — a wide terminal packs the
-// tiles into few rows — a tile ending "… 18 more" above an empty
-// band of screen was that cap cutting for nothing. Shared out evenly, so one
-// long list does not take all of it. A row with a stated height keeps it, as
-// rowHeight says, and nothing is shared while the rows do not all fit: a
-// dashboard that scrolls has no lines to spare.
-func (m Model) shareSpareRoom(rows []gridRow, heights []int) {
-	if m.height <= 0 {
-		return
-	}
-	spare := m.restingRoom()
-	for _, h := range heights {
-		spare -= h
-	}
-	if spare <= 0 {
-		return
-	}
-	need := make([]int, len(rows))
-	for r, row := range rows {
-		if row.isHeader() || slices.ContainsFunc(row.cells, func(i int) bool { return m.tiles[i].height > 0 }) {
-			continue
-		}
-		for _, i := range row.cells {
-			drawn := len(tileLines(m.asReturned(i), m.tileWidth(i), false, heights[r]+spare)) + 2 // + top/bottom border
-			need[r] = max(need[r], drawn)
-		}
-	}
-	for grew := true; grew && spare > 0; {
-		grew = false
-		for r := range heights {
-			if heights[r] < need[r] && spare > 0 {
-				heights[r]++
-				spare--
-				grew = true
-			}
-		}
-	}
-}
-
-// rowHeight is how tall one row of tiles is drawn: the tallest of what its tiles
-// need, where a tile that states a height needs exactly that and one that does
-// not needs what it has to say (tileRowHeight), held between the least a panel
-// reads as one and limit.
-//
-// A stated height is not held to limit, since the limit is the cap on guessing
-// and a person who wrote `height: 20` has said how much room the tile gets; it is
-// held to the room there is on the screen, so a row never outgrows it. Tiles on a
-// row always share its height, so an explicit one sets the row for the tiles
-// beside it.
-func (m Model) rowHeight(row gridRow, limit int) int {
-	stated, natural := 0, 0
-	for _, i := range row.cells {
-		if h := m.tiles[i].height; h > 0 {
-			stated = max(stated, h)
-			continue
-		}
-		natural = max(natural, tileRowHeight(m.asReturned(i), m.tileWidth(i)))
-	}
-	if stated > 0 && m.height > 0 {
-		stated = min(stated, max(m.restingRoom(), tileClipHeight))
-	}
-	if natural == 0 {
-		return stated
-	}
-	return max(stated, min(max(natural, tileMinHeight), limit))
-}
-
-// rowLimit is the tallest a row is drawn: tileHeight, unless the room under
-// the search bar holds less than two of them, in which case half of it. A row
-// has always been allowed up to tileHeight lines, so on a terminal 24 lines
-// high the first row took eleven of the twenty that were left and the second
-// did not fit at all; two rows clipped at "… 18 more" show twice the tiles of
-// one drawn whole, and enter opens the rest of any of them. Never under
-// tileMinHeight, which is the least a panel reads as one.
-func (m Model) rowLimit() int {
-	if m.height <= 0 {
-		return tileHeight
-	}
-	return min(tileHeight, max(tileMinHeight, m.restingRoom()/2))
 }
 
 // tilesRoom is how many lines the tiles have between what is above them and the
@@ -373,11 +223,11 @@ func (m Model) tilesRoom() int {
 }
 
 // tilesFit is whether the room under the search holds the least a tile is drawn at
-// (tileClipHeight). When it does not, none is: one drawn without the room for it was
+// (tileMinHeight). When it does not, none is: one drawn without the room for it was
 // cut by the screen's own edge, which left a box with its top border and the line that
 // says there is more, and nothing a person could read — and a click on it opened a tile
 // that was not there.
-func (m Model) tilesFit() bool { return m.tilesRoom() >= tileClipHeight }
+func (m Model) tilesFit() bool { return m.tilesRoom() >= tileMinHeight }
 
 // returned is what a tile's capability handed back, before cleaning.
 type returned struct {
@@ -500,14 +350,6 @@ func (m Model) tileReturned(i int) view.View {
 	return m.tileRaw[rawKey(t)].view
 }
 
-// tileLines renders one tile's body at width — the natural content driving
-// both how tall its row needs to be (tileRowHeight) and what renderTile then
-// clamps to whatever height that row settled on — and no table row past most,
-// the most either of them reads (tileRenderOptions).
-func tileLines(t tile, width int, selected bool, most int) []string {
-	return drawTile(t, width, selected, most).lines
-}
-
 // keyPromised is the tile's view with one sentence made true while the tile is
 // not the selection: an empty list that says "press a to add one", where `a` is
 // one of the keys the capability declares for its own tile.
@@ -608,20 +450,10 @@ func saysToSelect(text string) bool {
 // script, or an underscore.
 func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
-// tileRowHeight is how tall a row needs to be to show t in full, clamped to
-// [tileMinHeight, tileHeight] — the two ends of the range that already
-// existed (a fully-shown tile never grew past tileHeight; nothing had a
-// floor before because every row was the same fixed height).
-func tileRowHeight(t tile, width int) int {
-	h := len(tileLines(t, width, false, tileHeight)) + 2 // + top/bottom border
-	return min(max(h, tileMinHeight), tileHeight)
-}
-
-// renderTile draws one preview panel at the given height — its row's height,
-// shared by every tile in that row so neighbors still align exactly the way
-// they did under the old fixed tileHeight. The panel primitive guarantees
-// exact width × height cells, so overflowing content can never make one tile
-// taller than its row.
+// renderTile draws one preview panel in a box of the given width and height. The
+// panel primitive guarantees exactly those cells, so overflowing content can never
+// make a tile taller than the lines the canvas keeps for it: what does not fit is
+// counted in the box's last line.
 func renderTile(t tile, width, height int, selected, heavy bool) string {
 	drawn := drawTile(t, width, selected, height)
 	lines := drawn.lines
@@ -1147,7 +979,7 @@ func (m Model) dashboardView() string {
 	return aboveFooter(header+"\n"+search+"\n"+m.paintWindow(), footer, m.height)
 }
 
-// tooSmallNote is what the tile area says when no row of tiles fits in it.
+// tooSmallNote is what the tile area says when no tile fits in it.
 const tooSmallNote = "terminal too small, enlarge it to see tiles"
 
 // tooSmallNotes are what it says when the terminal is too narrow for that, whole

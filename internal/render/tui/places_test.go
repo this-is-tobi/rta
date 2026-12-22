@@ -302,3 +302,167 @@ func TestWhatPassesThroughTheScreenLeavesTheTilesAlone(t *testing.T) {
 		}
 	})
 }
+
+// Whatever the tiles come to say, each stays in its columns and in its order: only how
+// far down it is depends on an answer.
+func TestNoAnswerMovesATileToAnotherColumn(t *testing.T) {
+	overCanvases(t, func(t *testing.T, name string, m Model) {
+		before := columnsOf(m)
+		r := rand.New(rand.NewPCG(uint64(len(m.tiles)), 2))
+		for range 3 {
+			if m = randomAnswers(t, r, m); columnsOf(m) != before {
+				t.Fatalf("%s: an answer moved a tile: %s\nand was%s", name, canvasOf(m), before)
+			}
+		}
+	})
+}
+
+// columnsOf is where the places of m are across the canvas, a line a stop.
+func columnsOf(m Model) string {
+	out := ""
+	for _, p := range m.places() {
+		out += fmt.Sprintf("\n%+v at %d, %d wide, %d+%d", p.stop, p.x, p.w, p.track, p.span)
+	}
+	return out
+}
+
+// tilesOf is a dashboard of n tiles that are told apart by their profile, each as edit
+// leaves it.
+func tilesOf(n int, edit func(i int, tile *config.Tile)) config.Dashboard {
+	var dash config.Dashboard
+	for i := range n {
+		tile := config.Tile{ID: "alpha.status", Profile: fmt.Sprintf("p%d", i+1)}
+		if edit != nil {
+			edit(i+1, &tile)
+		}
+		dash.Tiles = append(dash.Tiles, tile)
+	}
+	return dash
+}
+
+// laidOut is a dashboard at a size with its tiles answered, tile i with lines[i-1]
+// lines. One with -1 is left waiting.
+func laidOut(t *testing.T, dash config.Dashboard, w, h int, lines ...int) Model {
+	t.Helper()
+	t.Setenv("RTA_CONFIG", t.TempDir()+"/config.yaml")
+	m := sizedModel(t, New(sectionRegistry(t), dash, nil), w, h)
+	for i, n := range lines {
+		if n >= 0 {
+			m = answeredBy(t, m, i+1, linesOf(n))
+		}
+	}
+	return m
+}
+
+// A tile starts where the lowest of the ones above it ends, in the columns it is in:
+// beside a tall one the short ones close up, a wide one rests on all it is under, and a
+// section starts under everything before it, as what comes after it does.
+func TestATileRisesToTheBottomOfWhatIsAboveIt(t *testing.T) {
+	m := laidOut(t, tilesOf(9, func(i int, tile *config.Tile) {
+		switch i {
+		case 5:
+			tile.Width = config.GridTracks
+		case 6, 7:
+			tile.Section = "one"
+		}
+	}), 80, 100, 6, 1, 2, 3, 1, 5, 1, 1, 1)
+	header, _ := m.placeOf(stop{header: "one"})
+	for i, want := range map[int]int{
+		1: 0, 2: 0, // 8 lines and 3
+		3: 8, 4: 3, // 4 lines and 5
+		5: 12, // under the third, which ends the lower of the two
+		6: 16, 7: 16,
+		8: 23, 9: 23, // under the sixth, though the seventh ends above it
+	} {
+		if got := placed(t, m, i).y; got != want {
+			t.Errorf("tile %d is on line %d, want %d: %s", i, got, want, canvasOf(m))
+		}
+	}
+	if header.y != 15 {
+		t.Errorf("the header is on line %d, want 15: %s", header.y, canvasOf(m))
+	}
+
+	// On the lower of the two whichever side it is.
+	for _, lines := range [][]int{{1, 6, 1}, {6, 1, 1}} {
+		m = laidOut(t, tilesOf(3, func(i int, tile *config.Tile) {
+			if i == 3 {
+				tile.Width = config.GridTracks
+			}
+		}), 80, 100, lines...)
+		if got := placed(t, m, 3).y; got != 8 {
+			t.Errorf("under tiles of %v lines the wide one is on line %d, want 8: %s", lines, got, canvasOf(m))
+		}
+	}
+}
+
+// A tile with more to say than there is room for takes no more than half of that room,
+// so that two are on the screen and not one and a piece of the next, down to the six
+// lines that say something.
+func TestATileTakesNoMoreThanHalfTheRoom(t *testing.T) {
+	for height, want := range map[int]int{60: 10, 24: 10, 20: 8, 16: 6, 12: 6} {
+		m := laidOut(t, tilesOf(8, nil), 60, height, 40, 40, 40, 40, 40, 40, 40, 40)
+		if got := placed(t, m, 1).h; got != want {
+			t.Errorf("on %d lines a tile with forty to say is %d, want %d", height, got, want)
+		}
+	}
+}
+
+// The lines the screen has left under the canvas go to the tiles that are cut, wherever
+// they are, a line to each in turn and none past twenty: once every tile has answered, and
+// as long as all of the canvas is on the screen. Never to one whose height is stated.
+func TestTheLinesLeftOverGoToTheTilesThatAreCut(t *testing.T) {
+	const long = 40
+	section := func(i int, tile *config.Tile) {
+		if i <= 2 {
+			tile.Section = "one"
+		}
+	}
+	beside := func(i int, tile *config.Tile) {
+		if i == 1 {
+			tile.Height = 26
+		}
+	}
+	stated := func(i int, tile *config.Tile) {
+		if i == 3 {
+			tile.Height = 12
+		}
+	}
+	for name, c := range map[string]struct {
+		edit  func(int, *config.Tile)
+		w, h  int
+		lines []int
+		want  []int
+	}{
+		"every one that is cut":                {nil, 80, 60, []int{long, 1, long, long}, []int{20, 3, 20, 20}},
+		"no more than it says":                 {nil, 80, 60, []int{long, 1, 14, 1}, []int{20, 3, 16, 3}},
+		"with others under it":                 {nil, 80, 60, []int{long, 1, 1, 1}, []int{20, 3, 3, 3}},
+		"evenly":                               {nil, 80, 31, []int{long, 1, long, 1}, []int{13, 3, 13, 3}},
+		"an odd line to the first":             {nil, 80, 32, []int{long, 1, long, 1}, []int{14, 3, 13, 3}},
+		"what one has no use for to the other": {nil, 80, 31, []int{long, 1, 9, 1}, []int{15, 3, 11, 3}},
+		"by the room in its own column":        {nil, 80, 31, []int{long, long, long, 1}, []int{13, 20, 13, 3}},
+		"not while one has not answered":       {nil, 80, 60, []int{long, -1, long, 1}, []int{10, 6, 10, 3}},
+		"not on a canvas past the screen":      {nil, 60, 40, []int{long, long, long, long}, []int{10, 10, 10, 10}},
+		"not beside a column past it":          {beside, 80, 31, []int{long, long, long, long}, []int{26, 10, 10, 10}},
+		"in every section":                     {section, 80, 60, []int{long, 1, long, long}, []int{20, 3, 20, 20}},
+		"by the room under every section":      {section, 80, 31, []int{long, 1, long, long}, []int{13, 3, 12, 12}},
+		"not one that states its height":       {stated, 80, 60, []int{long, 1, long, long}, []int{20, 3, 12, 20}},
+	} {
+		m := laidOut(t, tilesOf(4, c.edit), c.w, c.h, c.lines...)
+		for i, want := range c.want {
+			if got := placed(t, m, i+1).h; got != want {
+				t.Errorf("%s: tile %d is %d lines, want %d: %s", name, i+1, got, want, canvasOf(m))
+			}
+		}
+	}
+}
+
+// A tile that has not answered is six lines, and its first answer makes it as tall as
+// what it says, up or down.
+func TestTheFirstAnswerSetsTheHeight(t *testing.T) {
+	m := laidOut(t, tilesOf(3, nil), 80, 60, -1, 1, 7)
+	for i, want := range []int{tileWaitHeight, 3, 9} {
+		if got := placed(t, m, i+1).h; got != want {
+			t.Errorf("tile %d is %d lines, want %d", i+1, got, want)
+		}
+	}
+}

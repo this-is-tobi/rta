@@ -622,11 +622,11 @@ func TestDashboardScrollFollowsSelection(t *testing.T) {
 	reg := noteRegistry(t)
 	tiles := []config.Tile{{ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}}
 	m := New(reg, config.Dashboard{Tiles: tiles}, nil)
-	// 60 cols -> 1 column grid, and height 14 has the room for one tile of
-	// tileMinHeight and not for a second.
+	// 60 cols -> 1 column grid, and height 14 has the room for one tile that has
+	// not answered and not for a second.
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
 	sm := onSearchLine(sized.(Model))
-	if room := sm.tilesRoom(); room < tileMinHeight || room >= 2*tileMinHeight {
+	if room := sm.tilesRoom(); room < tileWaitHeight || room >= 2*tileWaitHeight {
 		t.Fatalf("there is room for %d lines of tiles, want one tile's and not two", room)
 	}
 	if sm.scroll != 0 {

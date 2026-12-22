@@ -62,9 +62,8 @@ func TestARowTallerThanTheScreenIsDrawnAtTheHeightThatFits(t *testing.T) {
 }
 
 // A tile's answer sets its height, and so where the canvas ends. Scrolled to the
-// end of six tall rows, six short answers left the window on the last row alone
-// above dead space, the header still saying there was more above, when three rows
-// fit.
+// end of six tall tiles, six short answers left the window on the last one alone
+// above dead space, the header still saying there was more above, when they all fit.
 func TestATileThatShrinksPullsTheWindowBackToFillTheScreen(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	tiles := make([]config.Tile, 6)
@@ -72,25 +71,25 @@ func TestATileThatShrinksPullsTheWindowBackToFillTheScreen(t *testing.T) {
 		tiles[i] = config.Tile{ID: "tall.info"}
 	}
 	m := New(heightRegistry(t), config.Dashboard{Tiles: tiles}, nil)
-	// At sixty cells the grid is one column, so six rows. Eighteen lines under
-	// the bar hold two of them at the nine a short terminal draws a tall row at
-	// (rowLimit), or three at tileMinHeight.
+	// At sixty cells the grid is one column, so one under the other. Eighteen lines
+	// under the bar hold two of them at the nine a short terminal draws a tall tile at
+	// (heightCap), or six at tileMinHeight.
 	m = filled(t, m, 60, 30)
 	m = filled(t, m, 60, m.gridTop()+lipgloss.Height(m.dashFooter())+18)
 	m.selected = 6
 	m.clampScroll()
 	if m.windowTop() != 4*9 || m.windowTop() != m.maxScroll() {
-		t.Fatalf("the window is not on the last two rows before the answers: %s", canvasOf(m))
+		t.Fatalf("the window is not on the last two tiles before the answers: %s", canvasOf(m))
 	}
 	for i := 1; i <= 6; i++ {
 		next, _ := m.Update(tileMsg{key: "tall.info", idx: i, v: view.Text{Body: "one line"}})
 		m = next.(Model)
 	}
-	if m.windowTop() != 3*6 {
-		t.Errorf("after every row shrank the three rows that fit are not all on the screen: %s", canvasOf(m))
+	if m.windowTop() != 0 {
+		t.Errorf("after every tile shrank the six that fit are not all on the screen: %s", canvasOf(m))
 	}
-	if got := plain(m.View().Content); strings.Count(got, "╭") != 3 {
-		t.Errorf("the frame does not show the three rows that fit:\n%s", got)
+	if got := plain(m.View().Content); strings.Count(got, "╭") != 6 {
+		t.Errorf("the frame does not show the six tiles that fit:\n%s", got)
 	}
 }
 
