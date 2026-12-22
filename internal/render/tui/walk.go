@@ -120,6 +120,27 @@ func (m *Model) goTo(i int) {
 // attend has the pane follow the cursor's row again (rests).
 func (m *Model) attend() { m.resting, m.adrift = false, false }
 
+// readsOlder reports whether an older row than the newest is being read in the log on
+// screen: the cursor is on one, or the pane was turned past the log.
+func (m Model) readsOlder() bool {
+	lists := walkedTables(m.result.view)
+	if len(lists) != 1 || !lists[0].table.Tail || len(lists[0].table.Rows) == 0 {
+		return false
+	}
+	return m.adrift || m.row < m.lastWalkedRow(m.result.view)
+}
+
+// showNewest scrolls the pane to the newest row of a log, which is its last: to the end
+// of the answer, and where more is under the log than the pane holds, to the row, with
+// the ones before it over it. The end of the page was where such a log opened, on the
+// text under it with no row of it in sight.
+func (m *Model) showNewest() {
+	m.viewport.GotoBottom()
+	if span, found := m.rowSpan(m.resultOptions()); found && !m.shows(span) {
+		m.viewport.SetYOffset(m.keeping(span, 0))
+	}
+}
+
 // follow is the pane brought to the cursor's row where it rests, for what is asked
 // of the row without moving to another.
 func (m *Model) follow() {

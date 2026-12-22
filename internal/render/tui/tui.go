@@ -1153,6 +1153,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		said, own := m.left, m.ownWrite
 		refresh := sameInputs(m.asked, m.lastValues)
 		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)
+		older := msg.live && m.readsOlder()
 		was, back := m.heldState(msg.cap.ID)
 		if !refresh && !back {
 			// Another question of the same page, which is not asked whether it is
@@ -1208,9 +1209,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// somebody opened is the one they return to. A log that is the one
 		// list walked: on a page of several, its last row is the middle of
 		// the page, and the pane would open on that and not on the top. And one
-		// that is open: folded, it has no newest row on screen to go to.
+		// that is open: folded, it has no newest row on screen to go to. Nor at a tick,
+		// which nobody asked for, while an older row is being read: a live log could
+		// not be read back at all, brought to its end every few seconds.
 		if lists := walkedTables(msg.view); len(lists) == 1 && lists[0].table.Tail && !msg.folded(lists[0].at) &&
-			was.lens.order == (tableOrder{}) && !back {
+			was.lens.order == (tableOrder{}) && !back && !older {
 			m.row = max(flatIndex(tables, lists[0].section, len(lists[0].table.Rows)-1), 0)
 			tail = true
 		}
@@ -1249,7 +1252,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case tail:
 			m.renderResult()
-			m.viewport.GotoBottom()
+			m.showNewest()
 		case m.rests():
 			m.renderResult()
 			m.viewport.SetYOffset(was.top)
