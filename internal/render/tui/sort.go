@@ -356,22 +356,22 @@ func (r resultMsg) inLens(l lens) resultMsg {
 // goes back to (rowHold) and the place in that row's record, and whether they
 // came from the trail: the result on screen's when it is the same capability (a
 // re-run, a refresh, a live tick), and otherwise what the trail kept for id
-// when it last left the screen. The result on screen is kept on its own trail entry first, so that
-// coming back to it, after the drill-down this result may be, finds it.
+// when it last left the screen. The result on screen is kept on its own trail
+// entry first, so that coming back to it, after the drill-down this result may
+// be, finds it. A page a row opened in its list's own capability (below) lands
+// in nothing: it is new, and what the trail kept is the list's.
 //
 // By the row and not its index. Kept by index, a refresh that sorted a newly
 // parked call above the cursor moved it to another call, and a list that came
 // back from a drill-down unsorted put it on another note, and the next key —
 // a deny, a done — acted on that one.
 func (m *Model) heldState(id string) (was runRef, back bool) {
-	if m.result.again(id) {
+	if !m.below && m.result.again(id) {
 		return m.asLeft(), false
 	}
 	m.keepOnTrail()
-	for _, t := range m.trail {
-		if t.cap.ID == id {
-			return t, t.cursor.held
-		}
+	if i := m.levelOf(id); i >= 0 && !m.below {
+		return m.trail[i], m.trail[i].cursor.held
 	}
 	return runRef{}, false
 }
@@ -391,12 +391,12 @@ func (m Model) asLeft() runRef {
 // of it, so a cancelled roll-back came back unsorted with the cursor on the
 // first row, and the next key acted on that one.
 func (m *Model) keepOnTrail() {
-	was := m.asLeft()
-	for i := range m.trail {
-		if m.trail[i].cap.ID == m.result.cap.ID && !m.result.preview {
-			m.trail[i].lens, m.trail[i].cursor, m.trail[i].inspect = was.lens, was.cursor, was.inspect
-		}
+	i := m.levelOf(m.result.cap.ID)
+	if i < 0 || m.result.preview {
+		return
 	}
+	was := m.asLeft()
+	m.trail[i].lens, m.trail[i].cursor, m.trail[i].inspect = was.lens, was.cursor, was.inspect
 }
 
 // rowHold is the walked row the cursor is on, as the next answer of its

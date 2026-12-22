@@ -730,13 +730,15 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "q":
 		return m.quit()
 	case "esc":
-		if !m.atTop() && len(m.trail) > 0 {
-			// A leaf result: back to the view it was opened from.
-			nm, cmd := m.reopenTop()
-			return nm, cmd, true
-		}
-		if len(m.trail) > 1 {
-			m.trail = m.trail[:len(m.trail)-1]
+		if leaf := !m.atTop() && len(m.trail) > 0; leaf || len(m.trail) > 1 {
+			// A leaf result: back to the view it was opened from. A level of the
+			// trail: up to the one above it. The page left is let go of first,
+			// because the view it goes back to can be the same capability, and
+			// would land as this page run again (heldState).
+			if !leaf {
+				m.trail = m.trail[:len(m.trail)-1]
+			}
+			m.result = resultMsg{}
 			nm, cmd := m.reopenTop()
 			return nm, cmd, true
 		}

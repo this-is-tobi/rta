@@ -368,7 +368,12 @@ type Model struct {
 	// Actionable-view state. trail is the chain of views the user walked
 	// into (note.list → note.show); actions run against its last entry and
 	// esc pops back up it.
-	trail          []runRef
+	trail []runRef
+	// below says the run under way is a row of the list on screen opening that
+	// list's own capability: a folder's row listing the folder. The two share
+	// an id, and nothing else tells the page under the list from the list run
+	// again (runSeeded).
+	below          bool
 	row            int  // selected table row of the current list
 	goalCol        int  // dashboard column vertical movement aims for
 	refreshPending bool // a mutating action ran: reload the view it came from
@@ -638,19 +643,44 @@ func holdsTable(s view.Sections) bool {
 
 // enterTrail records the result on screen when it is a view you can act
 // from: refreshing the current level, returning to an earlier one, or
-// descending into a new one (a list into one record's page).
+// descending into a new one (a list into one record's page), which one of the
+// same capability is when a row opened it (below).
 func (m *Model) enterTrail(c plugin.Capability, values map[string]any) {
+	below := m.below
+	m.below = false
 	if len(capActions(m.reg, c.ID)) == 0 {
 		return // a leaf result: esc simply returns to where it came from
 	}
-	for i := range m.trail {
-		if m.trail[i].cap.ID == c.ID {
-			m.trail = m.trail[:i+1]
-			m.trail[i].values = values
-			return
-		}
+	if i := m.levelOf(c.ID); i >= 0 && !below {
+		m.trail = m.trail[:i+1]
+		m.trail[i].values = values
+		return
 	}
 	m.trail = append(m.trail, runRef{cap: c, values: values})
+}
+
+// refusedInPlace is keepOnTrail for a call refused before it ran, whose reason
+// takes the screen as its answer would have. A row's page in the list's own
+// capability gets its level all the same (below), or the list would be read as
+// that page: r would keep the refusal's state over the list's, and esc would
+// leave the list with it.
+func (m *Model) refusedInPlace(c plugin.Capability, values map[string]any) {
+	m.keepOnTrail()
+	if m.below {
+		m.enterTrail(c, values)
+	}
+}
+
+// levelOf is the trail entry of capability id nearest the screen, -1 for none.
+// The nearest, because a list and the pages its rows opened can all be the
+// same capability, and the one on screen is the last of them.
+func (m Model) levelOf(id string) int {
+	for i := len(m.trail) - 1; i >= 0; i-- {
+		if m.trail[i].cap.ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // releaseRun lets go of a run that has landed. Called only after the
@@ -669,6 +699,7 @@ func (m *Model) releaseRun() {
 // reopenTop re-runs the actionable view the trail points at, so it reflects
 // whatever the action that just ran changed.
 func (m Model) reopenTop() (tea.Model, tea.Cmd) {
+	m.below = false
 	t := m.trail[len(m.trail)-1]
 	m.current = t.cap
 	m.lastValues, m.lastYes = t.values, false
@@ -1080,7 +1111,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The order the reader put the table in and the columns they chose
 		// stay with it, as a web table keeps its sort when it reloads, and so
 		// does the row the cursor was on (heldState).
-		again := m.result.again(msg.cap.ID)
+		m.below = m.below && m.isTop(msg.cap)
+		again := !m.below && m.result.again(msg.cap.ID)
 		said, own := m.left, m.ownWrite
 		refresh := sameInputs(m.asked, m.lastValues)
 		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)

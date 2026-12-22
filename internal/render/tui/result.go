@@ -842,6 +842,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// Removing the very record this page is about destroys the page: the
 	// reload afterwards has to land one level further back.
 	m.subjectGone = a.src == srcSelf && cap.Safety == plugin.Destructive
+	m.below = a.src == srcRow && m.isTop(cap)
 	// Read before m.current moves: an action carries on from the view it was
 	// pressed in, so the form has to open on that view's inputs and not on
 	// the declared defaults of the capability replacing it.
