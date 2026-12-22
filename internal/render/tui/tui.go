@@ -329,7 +329,11 @@ type Model struct {
 	// is the same exposure the process already has while a capability runs, and
 	// the alternative is a dashboard that spends a fifth of its life deriving a
 	// key it already derived.
-	bound map[string]envBind
+	//
+	// nil until the bind lands, and for good when the environment could not be
+	// read at all, with bindErr saying why (awaitsBind).
+	bound   map[string]envBind
+	bindErr *view.Error
 	// boundStamp is what bound was resolved from — see environmentStamp. It is
 	// the cache key, and it describes the environment rather than naming it,
 	// because a profile edited in place keeps its name and changes its meaning.
@@ -946,7 +950,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// both.
 		landed := false
 		if msg.stamp == m.boundStamp {
-			m.bound = msg.bound
+			m.bound, m.bindErr = msg.bound, msg.err
 			// Every tile following the environment, whatever pace it
 			// declared: the environment just changed, and a tile's answer
 			// for the previous one is wrong however recently it was
@@ -955,7 +959,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			landed = true
 		}
 		if pin, ok := m.pins[msg.name]; ok && pin.stamp == msg.stamp {
-			pin.bound, pin.ready = msg.bound, true
+			pin.bound, pin.err, pin.ready = msg.bound, msg.err, true
 			m.pins[msg.name] = pin
 			m.connectionChanged(msg.name)
 			landed = true
