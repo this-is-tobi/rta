@@ -455,12 +455,7 @@ func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode
 // make a tile taller than the lines the canvas keeps for it: what does not fit is
 // counted in the box's last line.
 func renderTile(t tile, width, height int, selected, heavy bool) string {
-	drawn := drawTile(t, width, selected, height)
-	lines := drawn.lines
-	if preview := height - 2; len(lines) > preview {
-		shown := max(preview-1, 0)
-		lines = append(lines[:shown:shown], drawn.cut(t, shown))
-	}
+	lines := drawTile(t, width, selected, height).within(t, height-2)
 	// The profile beside the capability, not in a corner the panel drops
 	// when it is short of room: two tiles of one capability against two
 	// clusters are the same panel twice without it, and a tile about

@@ -1160,8 +1160,12 @@ func tableFooter(w io.Writer, t view.Table, st styles, hidden []HiddenColumn) er
 		footer = append(footer, more)
 	}
 	if len(footer) > 0 {
+		from := st.rec.line()
 		if _, err := fmt.Fprintln(w, st.muted.Render(strings.Join(footer, st.glyphs.join))); err != nil {
 			return err
+		}
+		if st.tile {
+			st.rec.mark(st.section, CountRow, from)
 		}
 	}
 	// Under the table, the way a page's warnings sit under its sections and
