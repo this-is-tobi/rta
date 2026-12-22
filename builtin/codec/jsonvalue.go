@@ -162,8 +162,11 @@ type walker struct {
 	// went, each level held its own copy of every name above it: 410 KB of
 	// long names nested 4000 deep asked for 790 MB, and the 4 MiB an MCP
 	// request may carry for tens of gigabytes, from a free Read.
-	at []step
+	at way
 }
+
+// way is the steps down to a value.
+type way []step
 
 // step is one level of the way down: a member's name, or an element's index
 // when index is not -1.
@@ -183,17 +186,17 @@ func (s step) String() string {
 // gives it. Only the last maxPath bytes of the way down are written, after an
 // ellipsis: whole, a path is as long as every name above it together, and a
 // document of repeats deep under long names cost what writing every path did.
-func (w *walker) path(name string) string {
-	start, size := len(w.at), 0
-	for start > 0 && size+len(w.at[start-1].String())+1 <= maxPath {
+func (at way) path(name string) string {
+	start, size := len(at), 0
+	for start > 0 && size+len(at[start-1].String())+1 <= maxPath {
 		start--
-		size += len(w.at[start].String()) + 1
+		size += len(at[start].String()) + 1
 	}
 	var b strings.Builder
 	if start > 0 {
 		b.WriteString("…")
 	}
-	for i, s := range append(w.at[start:len(w.at):len(w.at)], step{name: name, index: -1}) {
+	for i, s := range append(at[start:len(at):len(at)], step{name: name, index: -1}) {
 		if s.index < 0 && i > 0 {
 			b.WriteByte('.')
 		}
@@ -242,7 +245,7 @@ func (w *walker) object(depth int) (map[string]any, error) {
 			return nil, err
 		}
 		if seen[name]++; seen[name] == 2 {
-			w.dupes = append(w.dupes, w.path(name))
+			w.dupes = append(w.dupes, w.at.path(name))
 		}
 		m[name] = v
 	}
