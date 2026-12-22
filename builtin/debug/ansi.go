@@ -31,7 +31,7 @@ func explainAnsi(input string) view.Table {
 
 	var state byte
 	data := input
-	for len(data) > 0 {
+	for len(data) > 0 && !w.cut {
 		p := params.parserFor(data, state, pooled)
 		seq, _, n, newState := ansi.DecodeSequence(data, state, p)
 		state = newState
@@ -52,6 +52,15 @@ func explainAnsi(input string) view.Table {
 		w.printable(seq)
 	}
 	w.flush()
+	if w.cut {
+		w.t.Warnings = append(w.t.Warnings, view.Error{
+			Code: "debug.ansi.more",
+			Message: fmt.Sprintf("the text makes more than %d rows, the most one call explains, and what comes after "+
+				"them was not looked at", maxRows),
+			Hint: "explain the rest on its own, or only the part that misbehaves",
+		})
+		return w.t
+	}
 	w.t.Total = len(w.t.Rows)
 	return w.t
 }
@@ -154,9 +163,17 @@ type walker struct {
 	// what it is: one selector after a character is part of that character,
 	// the way an emoji gets its colour form, and stays in the text.
 	selectors []rune
+	// cut is set by the row that found the table full.
+	cut bool
 }
 
-func (w *walker) row(cells ...string) { w.t.Rows = append(w.t.Rows, cells) }
+func (w *walker) row(cells ...string) {
+	if len(w.t.Rows) == maxRows {
+		w.cut = true
+		return
+	}
+	w.t.Rows = append(w.t.Rows, cells)
+}
 
 func (w *walker) flushText() {
 	if w.text.Len() > 0 {
@@ -187,7 +204,7 @@ func (w *walker) endSelectors() {
 }
 
 func (w *walker) printable(seq string) {
-	for i := 0; i < len(seq); {
+	for i := 0; i < len(seq) && !w.cut; {
 		r, size := utf8.DecodeRuneInString(seq[i:])
 		raw := seq[i : i+size]
 		i += size

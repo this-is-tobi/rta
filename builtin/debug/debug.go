@@ -72,17 +72,24 @@ func Plugin() plugin.Plugin {
 	}
 }
 
-// maxPipedInput bounds what debug.ansi reads from a pipe. The explanation is a
-// row per sequence and per printable run, so an input past this size is a
-// capture to be cut down rather than one to be read whole — and an unbounded
-// read was one `cat /dev/urandom | rta debug ansi` away from holding the
-// machine's memory.
-const maxPipedInput = 1 << 20
+// maxInput bounds the text debug.ansi explains, piped or given. The
+// explanation is a row per sequence and per printable run, so an input past
+// this size is a capture to be cut down rather than one to be read whole — and
+// an unbounded read was one `cat /dev/urandom | rta debug ansi` away from
+// holding the machine's memory.
+const maxInput = 1 << 20
+
+// maxRows bounds the explanation, which maxInput does not: a control character
+// is one byte and its row about a hundred, so a text of nothing else came back
+// as a hundred times itself. It is more rows than anyone reads, and past it the
+// table says that it stopped, since what was not looked at may be the hidden
+// character somebody was looking for.
+const maxRows = 50_000
 
 func runAnsi(_ context.Context, req plugin.Request) (view.View, error) {
 	input := req.String("input")
 	if input == "" {
-		piped, err := pipein.Read(req, maxPipedInput)
+		piped, err := pipein.Read(req, maxInput)
 		if verr := stdinError(err); verr != nil {
 			return nil, verr
 		}
@@ -98,6 +105,11 @@ func runAnsi(_ context.Context, req plugin.Request) (view.View, error) {
 		}
 		return nil, view.Errorf("debug.ansi.noinput", "no text to explain").WithHint(hint).WithInput("input")
 	}
+	if len(input) > maxInput {
+		return nil, view.Errorf("debug.ansi.toolarge", "the text is more than the %s debug ansi explains",
+			format.Bytes(maxInput)).
+			WithHint("give the part that misbehaves").WithInput("input")
+	}
 	input, spelled := unspell(input)
 	t := explainAnsi(input)
 	if len(spelled) > 0 {
@@ -112,7 +124,7 @@ func stdinError(err error) *view.Error {
 		return nil
 	case errors.Is(err, pipein.ErrTooLarge):
 		return view.Errorf("debug.ansi.stdin", "stdin holds more than the %s debug ansi explains",
-			format.Bytes(maxPipedInput)).
+			format.Bytes(maxInput)).
 			WithHint("pipe the part that misbehaves: head -c 65536 capture.log | rta debug ansi").WithInput("input")
 	default:
 		return view.Errorf("debug.ansi.stdin", "reading stdin: %v", err)

@@ -30,7 +30,7 @@ func FuzzExplainAnsi(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, input string) {
 		table := explainAnsi(input)
-		if table.Total != len(table.Rows) {
+		if table.Total != len(table.Rows) && len(table.Warnings) == 0 {
 			t.Fatalf("%q: Total %d for %d rows", input, table.Total, len(table.Rows))
 		}
 		for _, row := range table.Rows {
