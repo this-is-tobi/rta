@@ -23,12 +23,14 @@ func isolated(t testing.TB) (dataDir, configFile string) {
 	return dataDir, configFile
 }
 
-// receive runs the receiver as a CLI would and answers what it printed.
+// receive runs the receiver as a CLI would and answers what it printed. It
+// gives it a minute: what a test asks here is what a payload is made into, and
+// a loaded machine running the race detector takes longer than an agent waits.
 func receive(t *testing.T, stdin io.Reader, args ...string) string {
 	t.Helper()
 	var out bytes.Buffer
-	if code := Receive(args, stdin, &out); code != 0 {
-		t.Fatalf("Receive(%q) = %d, want 0", args, code)
+	if code := receiveWithin(time.Minute, args, stdin, &out); code != 0 {
+		t.Fatalf("receiving %q answered %d, want 0", args, code)
 	}
 	return out.String()
 }
