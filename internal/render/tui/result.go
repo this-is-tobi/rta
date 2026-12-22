@@ -1224,13 +1224,12 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		}
 		flags := seededFlags(a)
 		seedKeys = append(seedKeys[:len(seedKeys):len(seedKeys)], flags...)
-		if kv, ok := m.result.raw.(view.KeyValue); ok {
-			for _, f := range seedKeys {
-				if key := a.seed[f.Name]; key != "" {
-					if raw := pairNamed(kv, key); raw != "" {
-						if v, err := rowKey(f, raw); err == nil {
-							base[f.Name] = v
-						}
+		record := pageRecord(m.result.raw)
+		for _, f := range seedKeys {
+			if key := a.seed[f.Name]; key != "" {
+				if raw := pairNamed(record, key); raw != "" {
+					if v, err := rowKey(f, raw); err == nil {
+						base[f.Name] = v
 					}
 				}
 			}
@@ -1307,6 +1306,18 @@ func carried(f plugin.Field, v any) any {
 		return v
 	}
 	return fmt.Sprint(v)
+}
+
+// pageRecord is the pairs that say what the page v is about: v itself, or the first of its
+// sections, which is the record in the page of one that has more to show than pairs. Never a
+// later one. It holds what the record carries, the arguments of a waiting call for one, and
+// the agent that made the call chose every name and value there.
+func pageRecord(v view.View) view.KeyValue {
+	if page, ok := v.(view.Sections); ok && len(page.Items) > 0 {
+		v = page.Items[0].View
+	}
+	record, _ := v.(view.KeyValue)
+	return record
 }
 
 func pairNamed(kv view.KeyValue, key string) string {
