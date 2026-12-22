@@ -11,7 +11,7 @@ import (
 
 // A click on a result page: it gives the side it lands on the keys, puts the
 // cursor on what is under the pointer, and opens the row the cursor was on
-// already.
+// already; and on the heading of a section folds it, or opens it (clickHeading).
 //
 // **A click points and only a key acts.** A row's enter can be a write that asks
 // nothing first, and a list is drawn anew under the pointer by a live tick, a
@@ -45,6 +45,7 @@ func (m Model) resultClick(msg tea.MouseClickMsg) Model {
 	// Read before the box closes, which it does on a click as on enter: an empty
 	// one gives its line back to the pane, and the line clicked is the one drawn.
 	row, onRow := m.rowAt(line, room)
+	section, onHeading := m.headingOn(line, room)
 	if m.filter.open {
 		m = m.closeFilter()
 	}
@@ -53,8 +54,11 @@ func (m Model) resultClick(msg tea.MouseClickMsg) Model {
 		return m.clickRecord(line, recordW, room)
 	}
 	m.inspect.focus = false
-	if onRow {
+	switch {
+	case onRow:
 		return m.clickRow(row)
+	case onHeading:
+		return m.clickHeading(section)
 	}
 	return m
 }
@@ -77,29 +81,39 @@ func (m Model) clickRow(row int) Model {
 // false for a line that is no row's: a heading, also where it is kept over the
 // pane's top, what is around a list, and a table the cursor does not walk.
 func (m Model) rowAt(line, room int) (int, bool) {
-	if line < 0 || line >= room {
+	marks, i := m.markAt(line, room)
+	if i < 0 || marks[i].Row < 0 {
 		return 0, false
+	}
+	// By the row the cursor would stand on, asked back for its mark: a table in a
+	// page of its own and the second of two that share a key have marks too, and the
+	// row they name is another one or none.
+	tables := m.result.stopsIn(m.result.raw)
+	row := flatIndex(tables, marks[i].Section, marks[i].Row)
+	cur, ok := cursorAt(tables, row)
+	first, _ := rowMark(marks, cur)
+	return row, ok && first == marks[i]
+}
+
+// headingOn is the section whose heading is drawn on a line of the pane, by its place
+// on the page, and false for any other line.
+func (m Model) headingOn(line, room int) (int, bool) { return headingAt(m.markAt(line, room)) }
+
+// markAt is where the parts of the answer are drawn, and which of them is on a line of
+// the pane, -1 for a line that is none's.
+func (m Model) markAt(line, room int) ([]cli.Mark, int) {
+	if line < 0 || line >= room {
+		return nil, -1
 	}
 	at := m.viewport.YOffset() + line
 	if over := m.pinnedAt(m.viewport.YOffset()); line < len(over) {
 		at = over[line]
 	}
 	marks := m.result.drawn.marksFor(m.result.raw, m.resultOptions())
-	i := slices.IndexFunc(marks, func(mark cli.Mark) bool {
+	return marks, slices.IndexFunc(marks, func(mark cli.Mark) bool {
 		span := spanOf(mark, metaLines)
 		return span.first <= at && at <= span.last
 	})
-	if i < 0 {
-		return 0, false
-	}
-	// By the row the cursor would stand on, asked back for its mark: a heading, a
-	// table in a page of its own and the second of two that share a key have marks
-	// too, and the row they name is another one or none.
-	tables := walkedTables(m.result.raw)
-	row := flatIndex(tables, marks[i].Section, marks[i].Row)
-	cur, ok := cursorAt(tables, row)
-	first, _ := rowMark(marks, cur)
-	return row, ok && first == marks[i]
 }
 
 // clickRecord gives the record the keys, and puts the field cursor on the field

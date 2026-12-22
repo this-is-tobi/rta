@@ -283,7 +283,7 @@ func (w *factWalk) lines(kv view.KeyValue) {
 		}
 		if summary {
 			at = len(w.facts)
-			status = statusLine{at: at, lo: lo, line: w.next + i, ok: strings.EqualFold(strings.TrimSpace(value), "ok")}
+			status = statusLine{at: at, lo: lo, line: w.next + i, ok: onlyOK(value)}
 		}
 		w.facts = append(w.facts, f)
 	}
@@ -383,6 +383,9 @@ func onlyGrades(word string) bool {
 	}
 	return false
 }
+
+// onlyOK is whether a value says "ok" and nothing with it.
+func onlyOK(value string) bool { return strings.EqualFold(strings.TrimSpace(value), "ok") }
 
 // maxVerdict is the most cells of a verdict that is said as one. It is also the
 // longest a title may be, which is what a verdict shares a tile's head with.

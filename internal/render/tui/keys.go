@@ -326,8 +326,10 @@ var (
 	bindAllow = binding{display: "a", keys: []string{"a"}, label: "access", rank: rankAction, group: groupAct}
 
 	// z folds the section of the selected tile or header and Z every section, on a
-	// dashboard that has some. Letters rather than enter alone, which opens a
-	// tile.
+	// dashboard that has some, and on a result page the section the cursor is in
+	// and all of them. Letters rather than enter alone, which opens a tile and a
+	// row, and reserved, so that no plugin's action takes them on a page of its own
+	// (pkg/plugin).
 	bindFold    = binding{display: "z", keys: []string{"z"}, label: "fold", rank: rankExtra, group: groupArrange}
 	bindFoldAll = binding{display: "Z", keys: []string{"Z"}, label: "fold all", rank: rankExtra, group: groupArrange}
 

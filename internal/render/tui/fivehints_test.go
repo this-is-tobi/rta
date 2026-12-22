@@ -187,6 +187,11 @@ func TestTheHintsEachScreenLeadsWith(t *testing.T) {
 		"a record beside its list":       "←→ row · c copy · esc close" + rest,
 		"a record over its list":         "←→ row · c copy · esc close" + rest,
 
+		"a page of sections": "o open · space inspect · esc back" + rest,
+		// As on a dashboard's header: there is no row for the keys of one.
+		"a page on a heading":                   "enter unfold · Z fold all · esc back" + rest,
+		"a page on a heading beside its record": "↑↓ row · enter unfold · space close" + rest,
+
 		"plugins":        "space show/hide · enter capabilities · esc back" + rest,
 		"profiles":       "u use · enter plugins · esc back" + rest,
 		"profilePlugins": "c configure · s credential · esc back" + rest,

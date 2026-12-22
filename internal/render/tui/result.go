@@ -80,6 +80,11 @@ type resultMsg struct {
 	// unlike the last one, and every step of the cursor would draw the
 	// answer twice.
 	columns *cli.ColumnChoice
+	// folds are the sections lens folds, as the pane is drawn with them, nil for an
+	// answer that has none to fold, and steered the ones whose heading the cursor stays
+	// on with the section open (foldedAs). Made once for each lens, for columns' reason.
+	folds   *cli.Folds
+	steered map[int]bool
 	// drawn is where raw's rows are drawn, a fresh one for each raw (cleaned,
 	// arranged): see drawnMarks.
 	drawn *drawnMarks
@@ -271,7 +276,7 @@ func (m *Model) renderResult() {
 	// reached its last line, which showed the record above with the selected
 	// one's fields under the fold.
 	row := spanOf(mark, above)
-	if !slices.ContainsFunc(m.heads, func(p pinned) bool { return p.body <= row.first && row.first <= p.end }) {
+	if m.onRow() && !slices.ContainsFunc(m.heads, func(p pinned) bool { return p.body <= row.first && row.first <= p.end }) {
 		m.heads = append(m.heads, pinned{at: row.first, body: row.first + 1, end: row.last, record: true})
 	}
 	if m.rests() {
@@ -403,10 +408,13 @@ func (m Model) resultOptions() cli.Options {
 	_, listW, _ := m.inspectLayout()
 	opts := cli.Options{
 		Format: cli.Pretty, Width: max(listW-4, 20), Fill: true, Height: max(m.viewport.Height()-2, 0),
-		Screen: true, Cursor: m.walked(), KeepGrid: m.walked(), Wrap: m.wrap,
+		Screen: true, Cursor: m.listed(), KeepGrid: m.listed(), Wrap: m.wrap, Folds: m.result.folds,
 	}
 	if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
 		opts.Highlight = cli.RowMark{Section: cur.section, Row: cur.row + 1}
+		if cur.heading {
+			opts.Highlight = cli.RowMark{Item: cur.at + 1}
+		}
 	}
 	if o := m.result.lens.order; o.column != "" {
 		// The column as the render's own copy names it: o.column is the name
@@ -437,8 +445,11 @@ func (m Model) cursorMark(marks []cli.Mark) (cli.Mark, bool) {
 	return rowMark(marks, cur)
 }
 
-// rowMark is cursorMark for the row at cur.
+// rowMark is cursorMark for the row at cur, or the heading.
 func rowMark(marks []cli.Mark, cur rowCursor) (cli.Mark, bool) {
+	if cur.heading {
+		return headingMark(marks, cur.at)
+	}
 	for _, mark := range marks {
 		if mark.Section == cur.section && mark.Row == cur.row {
 			return mark, true
@@ -544,12 +555,7 @@ func (m Model) resultMeta() string {
 	case view.KeyValue:
 		parts = append(parts, theme.Subtle.Render(format.CountOf(len(v.Pairs), "field")))
 	case view.Chart:
-		// A heat chart's series are its rows: what a person counts in a grid.
-		count := fmt.Sprintf("%d series", len(v.Series))
-		if v.Kind == view.ChartHeat {
-			count = format.CountOf(len(v.Series), "row")
-		}
-		parts = append(parts, theme.Subtle.Render(count))
+		parts = append(parts, theme.Subtle.Render(seriesCount(v)))
 	case view.Text:
 		if v.Markdown {
 			parts = append(parts, theme.Subtle.Render("markdown"))
@@ -562,11 +568,16 @@ func (m Model) resultMeta() string {
 		// last first (fitMeta): the forge's seven section titles fill 120
 		// columns, and after them, the count went whenever they did.
 		if cur, ok := m.cursorIn(v); ok && m.walked() {
-			name := "row"
-			if len(walkedTables(v)) > 1 {
+			name, at := "row", fmt.Sprintf("%d/%d", cur.row+1, len(cur.table.Rows))
+			if len(walkedTables(v)) > 1 || cur.heading {
 				name = cmp.Or(cur.title, cur.section)
 			}
-			parts = append(parts, theme.Subtle.Render(fmt.Sprintf("%s %d/%d", name, cur.row+1, len(cur.table.Rows))))
+			if cur.heading {
+				if at = "open"; m.result.folded(cur.at) {
+					at = "folded"
+				}
+			}
+			parts = append(parts, theme.Subtle.Render(name+" "+at))
 		}
 		titles := make([]string, 0, len(v.Items))
 		for _, it := range v.Items {
@@ -620,6 +631,15 @@ func rowCount(t view.Table) string {
 		return format.CountOf(n, "row")
 	}
 	return fmt.Sprintf("%d of %s", n, format.CountOf(max(t.Total, n), "row"))
+}
+
+// seriesCount is the figure for a chart. A heat chart's series are its rows: what a
+// person counts in a grid.
+func seriesCount(c view.Chart) string {
+	if c.Kind == view.ChartHeat {
+		return format.CountOf(len(c.Series), "row")
+	}
+	return fmt.Sprintf("%d series", len(c.Series))
 }
 
 // fitMeta joins the context line's parts, and when they are wider than the
@@ -783,6 +803,10 @@ func (m Model) selectedAction(key string) (capAction, bool) {
 // afterwards; anything still missing — edit content, a destructive
 // confirmation — opens a form first.
 func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
+	if a.src == srcRow && at.heading {
+		m.refuse(headingRefusal(a, at))
+		return m, nil
+	}
 	// The row an action acts on is one on screen. On a page with more than a
 	// pane beyond its list the pager carries the pane past the list (walks),
 	// and the cursor's row off it; an action pressed there acted on a row
@@ -1515,6 +1539,11 @@ func (m Model) resultFooterItems() []hintItem {
 	case scrolls || !m.atTop():
 		keys = append(keys, alias(item(bindScroll), "home", "end"))
 	}
+	// Ahead of the view's own, which on a heading are the ones that read no row.
+	heading, onHeading := m.onHeading()
+	if onHeading {
+		keys = append(keys, m.headingHint(heading, "enter", " ", "space"), leads(item(bindFoldAll)))
+	}
 	again := item(bindRerun)
 	if m.atTop() {
 		again = labelled(bindRerun, "refresh")
@@ -1535,7 +1564,7 @@ func (m Model) resultFooterItems() []hintItem {
 	if hint, ok := copyHint(m.current, m.result.view); ok {
 		keys = append(keys, leads(hint))
 	}
-	if m.walked() {
+	if m.onRow() {
 		keys = append(keys, m.inspectHint())
 	}
 	if _, ok := m.filterTable(); ok {
@@ -1561,6 +1590,12 @@ func (m Model) resultFooterItems() []hintItem {
 	}
 	if _, ok := m.moreRows(); ok {
 		keys = append(keys, item(bindMore))
+	}
+	if m.pageFolds() {
+		keys = append(keys, item(bindFold))
+		if !onHeading {
+			keys = append(keys, item(bindFoldAll))
+		}
 	}
 	// Outside the branch: `e` answers at any scroll position, and a pane that
 	// only advertises it halfway down is advertising it where nobody is.
@@ -1599,7 +1634,7 @@ func (m Model) offeredActions() []hintItem {
 	}
 	var offered []hintItem
 	for _, a := range m.actionsHere() {
-		if a.src == srcRow && !m.walked() {
+		if a.src == srcRow && !m.onRow() {
 			continue
 		}
 		if _, ok := m.follows(a); !ok {

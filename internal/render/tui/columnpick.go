@@ -62,11 +62,11 @@ func (m Model) columnsTable() (placedTable, bool) {
 	if m.result.raw == nil {
 		return placedTable{}, false
 	}
-	cur, ok := m.cursorIn(m.result.raw)
+	section, ok := m.listHere()
 	if !ok {
 		return placedTable{}, false
 	}
-	p, ok := tableAt(m.result.raw, cur.section)
+	p, ok := tableAt(m.result.raw, section)
 	return p, ok && len(p.table.Columns) >= choosableColumns
 }
 
@@ -111,7 +111,7 @@ func (m Model) startColumnPick() (tea.Model, tea.Cmd) {
 // column ticked that was not drawn is asked for, one unticked that was drawn or
 // asked for is turned off, and one turned off and left unticked stays off;
 // every other is left to the fit. Nothing ticked is the table as returned. The
-// cursor stays where it is: no row moved.
+// cursor stays on its row, and a list that was folded opens, as for a sort.
 func (m Model) chooseColumns(section string, ticked, drawn []string) Model {
 	p, ok := tableAt(m.result.raw, section)
 	if !ok {
@@ -132,9 +132,7 @@ func (m Model) chooseColumns(section string, ticked, drawn []string) Model {
 		}
 	}
 	l.on, l.off = heldWith(l.on, section, on), heldWith(l.off, section, out)
-	m.result, m.resting = m.result.inLens(l), false
-	m.renderResult()
-	return m
+	return m.viewedIn(m.openedByHand(l, section))
 }
 
 // heldWith is held with the names under section replaced by names, none

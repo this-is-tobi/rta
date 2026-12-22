@@ -134,7 +134,7 @@ func (m Model) inspectLayout() (shape inspectShape, listW, recordW int) {
 	case m.inspect.open && m.width >= splitFrom:
 		recordW = min(max(m.width*2/5, recordMin), recordMost)
 		return inspectSplit, m.width - recordW, recordW
-	case m.inspect.focus && m.width < splitFrom:
+	case m.inspect.focus && m.width < splitFrom && m.onRow():
 		return inspectSheet, m.width, m.width
 	}
 	return inspectClosed, m.width, 0
@@ -147,7 +147,7 @@ func (m Model) inspecting() bool {
 }
 
 // recordKeyed reports whether the record is on screen and has the keys.
-func (m Model) recordKeyed() bool { return m.inspecting() && m.inspect.focus }
+func (m Model) recordKeyed() bool { return m.inspecting() && m.inspect.focus && m.onRow() }
 
 // openRecord shows the record of the cursor's row: beside the list, which keeps
 // the keys, or over it with the keys in it where there is no room beside.
@@ -198,6 +198,9 @@ func (m Model) inspectKeys(pressed string) (Model, bool) {
 		return m.openRecord(), true
 	}
 	if shape == inspectSplit && (pressed == "tab" || pressed == "shift+tab") {
+		if !m.onRow() {
+			return m, true // the heading of a section is beside it, and no field
+		}
 		if !m.inspect.focus {
 			return m.takeKeys(), true
 		}
@@ -232,16 +235,20 @@ func (m Model) inspectKeys(pressed string) (Model, bool) {
 // no action's enter is of, too: enter opens the row, by the page its list has
 // for one or by its record.
 func (m Model) entersRecord() bool {
-	return m.walked() && !slices.ContainsFunc(m.actionsHere(), func(a capAction) bool { return a.key == "enter" })
+	return m.onRow() && !slices.ContainsFunc(m.actionsHere(), func(a capAction) bool { return a.key == "enter" })
 }
 
 // stepRow is the row before or after, read from the record: the keys and the
-// field stay, so that two rows are compared a field at a time.
+// field stay, so that two rows are compared a field at a time, and the heading of a
+// folded section, which has none, is stepped over.
 func (m Model) stepRow(by int) Model {
-	to := min(max(m.row+by, 0), m.lastWalkedRow(m.result.raw))
-	if to != m.row {
-		m.goTo(to)
-		m.renderResult()
+	stops := m.result.stopsIn(m.result.raw)
+	for to := m.row + by; to >= 0 && to < walkedRowCount(stops); to += by {
+		if at, _ := cursorAt(stops, to); !at.heading {
+			m.goTo(to)
+			m.renderResult()
+			break
+		}
 	}
 	return m
 }
@@ -347,7 +354,7 @@ func (m Model) fitInspect() Model {
 		return m
 	}
 	p := m.record()
-	hold := holdAt(walkedTables(m.result.raw), m.row)
+	hold := holdAt(m.result.stopsIn(m.result.raw), m.row)
 	now := laidRecord{
 		drawn: m.result.drawn, row: m.row, section: hold.section, column: hold.column.Name, cell: hold.cell,
 		w: p.w, room: p.room,
@@ -422,11 +429,17 @@ func (m Model) inspectFooterItems() []hintItem {
 		rest = append(rest, it)
 	}
 	if !m.inspect.focus {
-		fields := leads(item(bindFields))
-		if m.entersRecord() {
-			fields = alias(fields, "enter")
+		keys := []hintItem{leads(alias(labelled(bindColumn, "row"), "home", "end"))}
+		if cur, ok := m.onHeading(); ok {
+			keys = append(keys, m.headingHint(cur, "enter"))
+		} else {
+			fields := leads(item(bindFields))
+			if m.entersRecord() {
+				fields = alias(fields, "enter")
+			}
+			keys = append(keys, fields)
 		}
-		keys := append([]hintItem{leads(alias(labelled(bindColumn, "row"), "home", "end")), fields}, rest...)
+		keys = append(keys, rest...)
 		closes := inGroup(groupNavigate, alias(labelled(bindInspect, "close"), "esc"))
 		closes.rank = rankLeave
 		if m.scrolls() {

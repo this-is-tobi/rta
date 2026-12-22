@@ -153,6 +153,10 @@ func (m Model) recordIn(w, h int) recordPane {
 	p := recordPane{table: cur.table, at: -1, w: w}
 	p.head = m.recordHead(w, h)
 	p.room = max(h-len(p.head), 1)
+	if ok && cur.heading {
+		p.lines = m.headingSaid(cur)
+		return p
+	}
 	if !ok {
 		return p
 	}
@@ -266,11 +270,14 @@ func (m Model) leftHere() bool {
 }
 
 // recordTitle is the inspected row's name for its panel's border, or its place
-// in the list where it has none.
+// in the list where it has none, and on a heading the section's.
 func (m Model) recordTitle() string {
 	cur, ok := m.cursorIn(m.result.raw)
 	if !ok {
 		return ""
+	}
+	if cur.heading {
+		return cmp.Or(oneLine(cur.title), cur.section)
 	}
 	return cmp.Or(rowTitle(cur.table, cur.row), fmt.Sprintf("(row %d)", cur.row+1))
 }
@@ -286,7 +293,7 @@ func (m Model) recordView(shape inspectShape, w, h int) string {
 	p := m.recordIn(max(w-4, 1), max(h-2, 1))
 	head := panelHead{Title: m.recordTitle(), Heavy: m.noColor}
 	list := ""
-	if len(walkedTables(m.result.raw)) > 1 {
+	if len(walkedTables(m.result.raw)) > 1 && !cur.heading {
 		list = cmp.Or(cur.title, cur.section)
 	}
 	top, far := min(m.inspect.top, p.last()), ""

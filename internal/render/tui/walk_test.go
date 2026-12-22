@@ -330,9 +330,9 @@ func pageWith(page view.Sections, id string, v view.View) view.Sections {
 func standsOn(t *testing.T, m Model, section string, col int, cell string) {
 	t.Helper()
 	at, ok := m.cursorIn(m.result.view)
-	if !ok || at.section != section || at.table.Rows[at.row][col] != cell {
+	if !ok || at.heading || at.section != section || at.table.Rows[at.row][col] != cell {
 		var row []string
-		if ok {
+		if ok && !at.heading {
 			row = at.table.Rows[at.row]
 		}
 		t.Fatalf("the cursor stands on %s row %d %q (ok %v), want the row of %s reading %q", at.section, at.row, row, ok, section, cell)

@@ -633,6 +633,11 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.filter.open {
 		return m.filterKeys(msg)
 	}
+	// The keys that fold, which no plugin can bind (resultfold.go): before the
+	// record's, which space opens, since on a heading there is no row to open.
+	if nm, ok := m.pageFoldKeys(msg.String()); ok {
+		return nm, nil, true
+	}
 	// The record of the cursor's row first: with the keys, it has the arrows
 	// the list would walk by (inspect.go).
 	if nm, ok := m.inspectKeys(msg.String()); ok {
