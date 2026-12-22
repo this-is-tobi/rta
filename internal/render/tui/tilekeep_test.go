@@ -65,7 +65,7 @@ func ageAnswer(m Model, age time.Duration) {
 // today's.
 func stamp(at time.Time) string {
 	if y, m, d := time.Now().Date(); at.Year() != y || at.Month() != m || at.Day() != d {
-		return at.Format("Jan 2 15:04")
+		return at.Format("2006-01-02 15:04")
 	}
 	return at.Format("15:04")
 }
@@ -136,7 +136,7 @@ func TestTheNextGoodAnswerReplacesTheKeptOne(t *testing.T) {
 func TestAnAnswerOlderThanTwiceItsPaceIsDrawnDimmedWithItsTime(t *testing.T) {
 	m := answered(t, &scriptedRuns{errs: []*view.Error{nil}}, time.Minute)
 	for age, old := range map[time.Duration]bool{
-		30 * time.Second: false, 119 * time.Second: false, 125 * time.Second: true, 3 * time.Hour: true,
+		30 * time.Second: false, 119 * time.Second: false, 125 * time.Second: true, 3 * time.Hour: true, 26 * time.Hour: true,
 	} {
 		ageAnswer(m, age)
 		panel := drawn(m, 60)
