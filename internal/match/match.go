@@ -54,6 +54,8 @@ type Item struct {
 type Result struct {
 	Index int
 	Score int
+	// found is how each word of the query was found, which is what Marks reads.
+	found []found
 }
 
 // Where a word was found, best first. The gaps are wide enough that a word at
@@ -117,8 +119,8 @@ func Find(query string, items []Item) []Result {
 	prefix := normalised(query)
 	var out []Result
 	for i, it := range items {
-		if score, ok := scoreAll(words, it); ok {
-			out = append(out, Result{Index: i, Score: score + bonus(prefix, it)})
+		if score, by, ok := scoreAll(words, it); ok {
+			out = append(out, Result{Index: i, Score: score + bonus(prefix, it), found: by})
 		}
 	}
 	return ranked(out)
@@ -137,21 +139,22 @@ func Nearest(query string, items []Item) []Result {
 	var out []Result
 	for i, it := range items {
 		parts, tokens := it.tokens()
-		total, found := 0, 0
+		total := 0
+		var by []found
 		for _, w := range words {
-			s := wordScore(w, parts, tokens, true)
+			s, how := wordScore(w, parts, tokens, true)
 			if s == 0 {
 				continue
 			}
 			total += s
-			found++
+			by = append(by, how)
 		}
-		if found == 0 {
+		if len(by) == 0 {
 			continue
 		}
 		// Words found count for more than their scores say: an item that two of
 		// three words find is a better answer than one that one of them finds well.
-		out = append(out, Result{Index: i, Score: total + found*30 + bonus(prefix, it)})
+		out = append(out, Result{Index: i, Score: total + len(by)*30 + bonus(prefix, it), found: by})
 	}
 	return ranked(out)
 }
@@ -170,17 +173,19 @@ func bonus(prefix string, it Item) int {
 	return 0
 }
 
-func scoreAll(words []string, it Item) (int, bool) {
+func scoreAll(words []string, it Item) (int, []found, bool) {
 	parts, tokens := it.tokens()
 	total := 0
+	var by []found
 	for _, w := range words {
-		s := wordScore(w, parts, tokens, false)
+		s, how := wordScore(w, parts, tokens, false)
 		if s == 0 {
-			return 0, false
+			return 0, nil, false
 		}
 		total += s
+		by = append(by, how)
 	}
-	return total, true
+	return total, by, true
 }
 
 // idPart is one segment of an ID and the hyphen-separated parts inside it.
@@ -219,23 +224,26 @@ func (it Item) tokens() ([]idPart, []text) {
 }
 
 // wordScore is how well one query word is found in an item: the best place it
-// is found, or 0. With near set, a word may also be found by an item's word it
-// extends or sits a typo away from; Find leaves that off, because a search that
-// shows `cpu` for `cpuu` is guessing, and a hint that does is helping.
-func wordScore(w string, parts []idPart, tokens []text, near bool) int {
+// is found, or 0, and how that was. With near set, a word may also be found by an
+// item's word it extends or sits a typo away from; Find leaves that off, because a
+// search that shows `cpu` for `cpuu` is guessing, and a hint that does is helping.
+func wordScore(w string, parts []idPart, tokens []text, near bool) (int, found) {
 	best := directScore(w, parts, tokens)
+	how := found{word: w, within: best <= withinID}
 	// "ports" is "port" with an s, and "notes" is "note": the plural is not
 	// another word. Not for a word short enough that dropping a letter makes it
 	// something else.
 	if best == 0 && len(w) > 3 && strings.HasSuffix(w, "s") {
 		if s := directScore(w[:len(w)-1], parts, tokens); s > penalty {
 			best = s - penalty
+			how = found{word: w[:len(w)-1], within: s <= withinID}
 		}
 	}
 	if best == 0 && near {
 		best = nearScore(w, parts, tokens)
+		how = found{word: w, near: true}
 	}
-	return best
+	return best, how
 }
 
 func directScore(w string, parts []idPart, tokens []text) int {
@@ -300,12 +308,20 @@ func nearScore(w string, parts []idPart, tokens []text) int {
 		words = append(words, t.word)
 	}
 	for _, have := range words {
-		if len(have) >= 3 && strings.HasPrefix(w, have) && extendsByALetterOrTwo(w, have) {
-			return typedMore
+		if s := nearWord(w, have); s > 0 {
+			return s
 		}
-		if len(w) >= 3 && len(have) >= 2 && Distance(w, have) <= max(1, len(w)/4) {
-			return typo
-		}
+	}
+	return 0
+}
+
+// nearWord is what an item's word that is only near the query's scores, or 0.
+func nearWord(w, have string) int {
+	switch {
+	case len(have) >= 3 && strings.HasPrefix(w, have) && extendsByALetterOrTwo(w, have):
+		return typedMore
+	case len(w) >= 3 && len(have) >= 2 && Distance(w, have) <= max(1, len(w)/4):
+		return typo
 	}
 	return 0
 }
