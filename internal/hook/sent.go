@@ -4,7 +4,7 @@ package hook
 // event arrives.
 //
 // **The record keeps a line of a call, and a line is not what ran.** A
-// command is kept masked and cut, its first line alone, for a person to
+// command is kept masked and cut, one line of it alone, for a person to
 // recognise it by. A rule that judged that line took a script for its
 // `set -e`, and an agent that put a line before its send was never asked
 // about it. So the hook, the one place the whole call passes through, says

@@ -34,7 +34,7 @@ func CallsRTA(kind, subject string) bool {
 // Every other call is what its event says it touched (Event.Touched), which
 // the hook judged from the whole of it. An event recorded before the hooks
 // wrote that is judged by the line it kept (ReachOf), so of a script it shows
-// what its first line did.
+// what that line did.
 func JudgeCall(kind, subject, touched string, p Place, rtas, revealed bool) Reach {
 	if kind == activity.KindMCP && rtas {
 		if revealed {

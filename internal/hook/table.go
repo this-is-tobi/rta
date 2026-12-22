@@ -132,7 +132,7 @@ type Tool struct {
 	Shape string
 	// Max is how many characters of the subject are kept, after masking.
 	Max int
-	// Lines says how many more lines a multi-line subject had.
+	// Lines keeps the line a script is known by, and says how many more it had.
 	Lines bool
 }
 
