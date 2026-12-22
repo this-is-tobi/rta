@@ -128,4 +128,14 @@ func TestWIsLeftToATileThatDeclaresItForSomethingElse(t *testing.T) {
 	if m.answersWaiting() {
 		t.Error("the queue took w from a tile that declares it for another capability")
 	}
+	// esc goes nowhere from the dashboard, so it is not the way to a `w` that
+	// answers; the next tile is. With something over the dashboard esc is first.
+	if line := plain(m.bannerLine()); !strings.Contains(line, "select another tile, then w") {
+		t.Errorf("on a tile with its own w the line says %q", line)
+	}
+	for name, over := range map[string]Model{"the search box": press(t, m, "/"), "the command list": press(t, m, "ctrl+k")} {
+		if line := plain(over.bannerLine()); !strings.Contains(line, "esc, then w") {
+			t.Errorf("with %s open the line says %q", name, line)
+		}
+	}
 }
