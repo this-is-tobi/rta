@@ -257,7 +257,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				Flash:   true,
 				Summary: "Approve one parked call",
 				Description: "Authorizes exactly the call the request names, and nothing else — " +
-					"the agent's call proceeds, and no standing state is created. At a terminal it " +
+					"the agent's call proceeds, and no standing state is created. When the agent " +
+					"sent the same call several times, one of them runs. At a terminal it " +
 					"shows the call first — the capability, the record, the arguments and what its " +
 					"dry run says it would do — and asks; `yes` and anything that is not a " +
 					"terminal answer without asking. With `ttl` it " +

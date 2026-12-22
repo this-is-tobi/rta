@@ -54,10 +54,8 @@ func TestARemoteAllowAtATerminalShowsTheCallAndAsksFirst(t *testing.T) {
 		plugin.Arg{Name: "id", Value: parked.Request.ID, Positional: true}, plugin.Arg{Name: "server", Value: "lab"}); !strings.Contains(kv.Pairs[1].Value, want) {
 		t.Errorf("the way to refuse it now is %q, want it to name the server: %q", kv.Pairs[1].Value, want)
 	}
-	waited, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	if a := parked.Wait(waited); a.Answered {
-		t.Fatalf("a no sent an answer: %+v", a)
+	if _, waiting := consent.Find(parked.Request.ID); !waiting {
+		t.Fatal("a no sent an answer: the call is not waiting for one any more")
 	}
 
 	q = terminal(t, "y")

@@ -49,6 +49,19 @@ const (
 	maxCode   = 128
 )
 
+// noted adds a sentence to the entry's Note, after what is there: two things can be
+// true of one call that only the operator is told, and neither replaces the other.
+//
+// Every note a call can get once it has waited for an answer goes through here: an
+// assignment would drop which call the approval went to, and the rows of the others
+// say only that it went to one.
+func noted(e *agentlog.Entry, more string) {
+	if e.Note != "" {
+		more = e.Note + "; " + more
+	}
+	e.Note = agentlog.Clip(more, maxReason)
+}
+
 // failedBy is refusedBy's sibling for the other outcome: the call was
 // allowed and the work broke.
 func failedBy(e *agentlog.Entry, verr *view.Error) {
@@ -339,6 +352,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, values m
 		Args:    auditArgs(c, values),
 		Why:     verr.Message,
 		Preview: propose(ctx, c, opts, values, profileName),
+		Caller:  credentialName(ctx),
 	}, opts.ConsentWait)
 	switch {
 	case errors.Is(err, consent.ErrTooMany):
@@ -366,20 +380,56 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, values m
 		return false, nil
 	}
 	defer parked.Close()
-	fmt.Fprintf(os.Stderr, "rta: %s is waiting for you — `rta agent approve %s` (or deny), %s\n",
-		c.ID, parked.Request.ID, parked.Request.Deadline.Local().Format("15:04:05"))
-	if opts.ConsentNotify {
-		ringDoorbell(ctx, c.ID, parked.Request)
+	// Once for a question: a call that joined one the person was told of is no news
+	// to them, and it is the newest, so the one an approval goes to must not be the
+	// one held up here behind the notifier.
+	if !parked.Joined {
+		fmt.Fprintf(os.Stderr, "rta: %s is waiting for you — `rta agent approve %s` (or deny), %s\n",
+			c.ID, parked.Request.ID, parked.Request.Deadline.Local().Format("15:04:05"))
+		if opts.ConsentNotify {
+			ringDoorbell(ctx, c.ID, parked.Request)
+		}
 	}
 
 	answer := parked.Wait(ctx)
+	id := parked.Request.ID
 	switch {
 	case answer.Allowed:
 		rec.Auth = agentlog.Live
 		if answer.By != "" {
 			rec.Reason = approvedWords(answer.By)
 		}
+		// Said on the call that ran as well as on the ones that did not, since one
+		// answer to one question is then several rows of the record.
+		if answer.Among > 1 {
+			rec.Note = fmt.Sprintf("%d identical calls waited on request %s, and its approval released this one", answer.Among, id)
+		}
 		return true, nil
+	case answer.Err != nil:
+		// The gate's own refusal, as below for a key that cannot be read: what
+		// stopped the approval is the machine's, and the person who gave it is the
+		// one to tell.
+		fmt.Fprintf(os.Stderr, "rta: %s was approved and not run: the approval could not be used, so nothing says it was used once: %v\n", c.ID, answer.Err)
+		rec.Note = agentlog.Clip(fmt.Sprintf("request %s was %s, and the approval could not be used: %v", id, approvedWords(answer.By), answer.Err), maxReason)
+		return false, nil
+	case answer.Unused:
+		// The person was told the call was released, so their record says what
+		// became of it instead of that nobody answered in time.
+		rec.Note = fmt.Sprintf("request %s was %s, and nothing ran: the client had gone", id, approvedWords(answer.By))
+		return false, abandoned(rec, "the client stopped waiting as the answer came", verr)
+	case answer.Spent:
+		rec.Note = fmt.Sprintf("%s waited on request %s, %s", format.Count(answer.Among, "identical call", "identical calls"), id, approvedWords(answer.By))
+		// A client that has the result of one of its calls withdraws the others, and
+		// what it withdrew is not run because the answer came with a grant that
+		// would cover it: the work would be done twice, for nobody.
+		if ctx.Err() != nil {
+			return false, abandoned(rec, "the client stopped waiting for an answer", verr)
+		}
+		// Otherwise the row is filled in by the caller, which looks first at whether
+		// the answer issued a grant this call can go on under.
+		return false, view.Errorf("core.consent.spent",
+			"the operator approved one call, and it went to another call identical to this one").
+			WithHint("use that call's result; calling again asks the operator again")
 	case answer.Answered:
 		// These two answers are the ledger's own events, not any gate's, so
 		// they carry their own codes: before the split they were the only
@@ -398,9 +448,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, values m
 		// The client hung up while its call was parked: the record says
 		// so, distinctly from a request that ran out of time with a client
 		// still waiting, and the answer goes to nobody.
-		rec.Outcome, rec.Auth = agentlog.Refused, agentlog.Blocked
-		rec.Code, rec.Reason = "core.consent.abandoned", "the client stopped waiting for an answer"
-		return false, verr
+		return false, abandoned(rec, "the client stopped waiting for an answer", verr)
 	default:
 		// Parked.Wait gives up before its deadline in one case only: it cannot
 		// read the key that seals answers. Nobody was given any time then, and
@@ -439,6 +487,15 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, values m
 		return false, view.Errorf("core.consent.expired", "the operator did not answer within %s", wait).
 			WithHint("if they are at the machine, ask them to answer, then retry")
 	}
+}
+
+// abandoned records a parked call whose client went away, and hands back the gate's
+// own refusal, which is what there was before anybody was asked and which nobody is
+// left to read.
+func abandoned(rec *agentlog.Entry, reason string, verr *view.Error) *view.Error {
+	rec.Outcome, rec.Auth = agentlog.Refused, agentlog.Blocked
+	rec.Code, rec.Reason = "core.consent.abandoned", reason
+	return verr
 }
 
 // previewWait bounds the dry run. A preview that takes longer than this is

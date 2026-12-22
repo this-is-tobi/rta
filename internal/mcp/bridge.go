@@ -634,6 +634,8 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			Active:  opts.active(),
 		}
 		release, covering, verr := grant.ReserveNaming(c, gated, by)
+		// A call the gate refuses here goes on only once a person has answered.
+		waited := verr != nil
 		if verr != nil {
 			verr = opts.ended.explain(verr, c, gated, by, refusalKey(ctx, opts))
 			// The gate names the call's own capability; the grant on the
@@ -646,7 +648,8 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// Everything about the refusal is preserved for the case where
 			// the answer never comes.
 			allowed, decided := askConsent(ctx, c, opts, gated, profileName, by.Pin, verr, rec)
-			if !allowed {
+			spent := decided != nil && decided.Code == "core.consent.spent"
+			if !allowed && !spent {
 				if decided == nil {
 					// Never asked: the refusal is the gate's own.
 					refusedBy(rec, verr)
@@ -658,16 +661,16 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 					// differently, and the person who has to fix it reads
 					// this file.
 					if verr.Code == "core.grant.required" && grant.RefusedStale(c, gated, by) {
-						rec.Note = "a grant covers this call but names a connection " +
-							"that is not the one it now resolves to — `rta doctor`"
+						noted(rec, "a grant covers this call but names a connection "+
+							"that is not the one it now resolves to — `rta doctor`")
 					}
 					// Or the selection file that fences the environments does
 					// not verify, which closes every profile (profile.Fence):
 					// the agent hears an ungranted call's sentence, and the
 					// operator is told whose the fix is.
 					if profileName != "" && by.Active == profile.Unverified {
-						rec.Note = "the file that says which environment is on does not verify, " +
-							"so no profile is usable — `rta doctor`, then `rta use`"
+						noted(rec, "the file that says which environment is on does not verify, "+
+							"so no profile is usable — `rta doctor`, then `rta use`")
 					}
 					// Or the operator is working in another environment: a grant
 					// covers this call and counts for nothing while that one is
@@ -676,9 +679,9 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 					// cannot help; what does is `rta use` for this profile.
 					if verr.Code == "core.grant.required" && by.Active != profile.Unverified &&
 						grant.RefusedBySwitch(c, gated, by) {
-						rec.Note = "a grant covers this call, but " + by.Active + " is switched on, and " +
-							"while it is no agent can reach another environment — `rta use " +
-							config.RefName(profileName) + "` switches, `rta use --off` switches nothing on"
+						noted(rec, "a grant covers this call, but "+by.Active+" is switched on, and "+
+							"while it is no agent can reach another environment — `rta use "+
+							config.RefName(profileName)+"` switches, `rta use --off` switches nothing on")
 					}
 					return errResult(storeRefusal(verr)), nil
 				}
@@ -709,23 +712,50 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// goes: it named the profile and was asked about, so that it changed
 			// is no news of the operator's inventory. Its retry parks a fresh
 			// question about the connection as it is now.
+			asked := by.Pin
 			if profileName != "" {
 				connections, _ = opts.profileSet()
-				if profile.ConnStampFor(connections, profileName, grant.Namespace(c.ID)) != by.Pin {
-					verr := view.Errorf("core.profile.moved",
-						"%s was not run: the connection it names changed while it waited for an answer, and the answer was about the one before",
-						plugin.ToolName(c.ID)).
-						WithHint("call it again, and the operator is asked about the connection as it is now")
-					refusedBy(rec, verr)
-					rec.Note = "the profile was edited while the call waited for an answer, so the answer was about " +
-						"a connection it no longer names and the call was not run; a grant issued with the answer " +
-						"is pinned to the connection before the edit"
-					return errResult(verr), nil
-				}
+				by.Pin = profile.ConnStampFor(connections, profileName, grant.Namespace(c.ID))
 			}
-			// Approved live: there is no grant, so there is no use to
-			// refund either.
-			release = func() {}
+			switch {
+			case spent:
+				// One approval is one call's, and an answer can be more than an
+				// approval: `--ttl` and `--role` issue a grant before they release
+				// the call. A call sent a moment later runs under that grant, so an
+				// identical one that was already waiting does too, and the gate is
+				// what says whether it is covered: asked as for any call, of the
+				// connection and the environment as they are now, and spending a use.
+				//
+				// Not covered, it is refused and not parked again. The question it
+				// waited on was answered, and asking the person the same thing with
+				// nothing new from the agent is what makes them stop reading.
+				by.Digest, by.Active = opts.artifact(grant.Namespace(c.ID)), opts.active()
+				covered := false
+				if opts.guardPin.Check() == nil {
+					release, covering, verr = grant.ReserveNaming(c, gated, by)
+					covered = verr == nil
+				}
+				if !covered {
+					refusedBy(rec, decided)
+					return errResult(decided), nil
+				}
+				rec.Auth = agentlog.Standing
+				rec.Role, rec.RoleIssued = roleOf(covering)
+			case by.Pin != asked:
+				verr := view.Errorf("core.profile.moved",
+					"%s was not run: the connection it names changed while it waited for an answer, and the answer was about the one before",
+					plugin.ToolName(c.ID)).
+					WithHint("call it again, and the operator is asked about the connection as it is now")
+				refusedBy(rec, verr)
+				noted(rec, "the profile was edited while the call waited for an answer, so the answer was about "+
+					"a connection it no longer names and the call was not run; a grant issued with the answer "+
+					"is pinned to the connection before the edit")
+				return errResult(verr), nil
+			default:
+				// Approved live: there is no grant, so there is no use to
+				// refund either.
+				release = func() {}
+			}
 		} else if grant.Required(c, profileName) {
 			rec.Auth = agentlog.Standing
 			rec.Role, rec.RoleIssued = roleOf(covering)
@@ -762,7 +792,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 				// upgrade, or a set: value outside its own only: list, leaves a
 				// profile every call of which is refused, and a row that says only
 				// "unusable" sends the operator to a ledger that has nothing in it.
-				rec.Note = agentlog.Clip(textclean.Credentials(verr.Message), maxReason)
+				noted(rec, textclean.Credentials(verr.Message))
 				// The reason is deliberately discarded on this surface. A person
 				// at a terminal gets profile.Lookup's real message and its list
 				// of what would have worked; an agent gets one sentence for
@@ -828,7 +858,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 				// agent heard in the row's own fields, and in Note what it was
 				// not told, with what to do about it when the refusal says.
 				refusedBy(rec, agentErr)
-				rec.Note = agentlog.Clip(textclean.Credentials(withRemedy(verr2)), maxReason)
+				noted(rec, textclean.Credentials(withRemedy(verr2)))
 				return errResult(agentErr), nil
 			}
 			// The forward, if this connection names a cluster. Last, because it
@@ -855,7 +885,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 					"%s could not reach the connection profile %q names", plugin.ToolName(c.ID), profileName).
 					WithHint(readTheRecord())
 				refusedBy(rec, agentErr)
-				rec.Note = agentlog.Clip(textclean.Credentials(withRemedy(verr3)), maxReason)
+				noted(rec, textclean.Credentials(withRemedy(verr3)))
 				return errResult(agentErr), nil
 			}
 			for input, v := range dialled {
@@ -934,6 +964,22 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			refusedBy(rec, verr)
 			return errResultAs(forAgent(c, verr), stated), nil
 		}
+		// A call that waited for an answer, and whose client then went away, runs
+		// nothing: what it would do is what nobody is left to read, and a client that
+		// sent the call again would have it done twice. That holds for the one the
+		// approval was for and for the one a grant issued with the answer let go on.
+		// An approval is not handed on, since the identical calls have been told by now
+		// that it was used, so the row says where the person's answer went.
+		if waited && ctx.Err() != nil {
+			release()
+			verr := view.Errorf("core.mcp.cancelled",
+				"%s was not run: the call was cancelled between the operator's answer and its start", plugin.ToolName(c.ID))
+			refusedBy(rec, verr)
+			if rec.Auth == agentlog.Live {
+				noted(rec, "the approval was used by this call, and nothing ran on it")
+			}
+			return errResult(verr), nil
+		}
 		started := time.Now()
 		// What trust did during the call — a certificate trusted as it arrived
 		// through a forward, or one kept for the operator — goes on the record,
@@ -943,10 +989,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		v, err := c.Run(tlstrust.Noting(ctx, func(note string) { trust = append(trust, note) }), run)
 		rec.Millis = time.Since(started).Milliseconds()
 		if len(trust) > 0 {
-			if rec.Note != "" {
-				trust = append([]string{rec.Note}, trust...)
-			}
-			rec.Note = agentlog.Clip(strings.Join(trust, "; "), maxReason)
+			noted(rec, strings.Join(trust, "; "))
 		}
 		opts.ended.spentOn(refusalKey(ctx, opts), covering)
 		if err != nil {
@@ -1088,7 +1131,7 @@ func fencedRefusal(rec *agentlog.Entry, c plugin.Capability, ref string, conn co
 	// tool's schema (forAgent).
 	agent = agent.WithHint(hint).WithInput(person.Input)
 	refusedBy(rec, agent)
-	rec.Note = agentlog.Clip(textclean.Credentials(person.Message), maxReason)
+	noted(rec, textclean.Credentials(person.Message))
 	return agent
 }
 
