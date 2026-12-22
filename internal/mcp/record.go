@@ -343,16 +343,16 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, values m
 		return false, nil
 	}
 	parked, err := consent.Ask(consent.Call{
-		Cap:     c.ID,
-		Safety:  string(c.Safety),
-		Scopes:  grant.Scopes(c, values),
-		Profile: profileName,
-		Pin:     pin,
-		Agent:   opts.Agent,
-		Args:    auditArgs(c, values),
-		Why:     verr.Message,
-		Preview: propose(ctx, c, opts, values, profileName),
-		Caller:  credentialName(ctx),
+		Cap:        c.ID,
+		Safety:     string(c.Safety),
+		Scopes:     grant.Scopes(c, values),
+		Profile:    profileName,
+		Pin:        pin,
+		Agent:      opts.Agent,
+		Credential: credentialName(ctx),
+		Args:       auditArgs(c, values),
+		Why:        verr.Message,
+		Preview:    propose(ctx, c, opts, values, profileName),
 	}, opts.ConsentWait)
 	switch {
 	case errors.Is(err, consent.ErrTooMany):

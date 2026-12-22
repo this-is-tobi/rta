@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/render/theme"
@@ -66,12 +65,7 @@ const (
 type armedAnswer struct {
 	act  capAction
 	base map[string]any
-	line string
-	// among is how many identical calls the one approved is one of (waitingCall.among).
-	among string
-	// done is what the footer says once it has run, in the past tense: the
-	// capability's own "agent.approve done" does not say which call.
-	done string
+	call waitingCall
 }
 
 // answer is the shell's reading of a key that leads to one of the answers
@@ -91,7 +85,7 @@ func (m Model) answer(a capAction, base map[string]any) (tea.Model, tea.Cmd, boo
 			m.refuse("that call is not waiting any more — it was answered, or it ran out")
 			return m, nil, true
 		}
-		m.armed = &armedAnswer{act: a, base: base, line: call.approveLine(), among: call.among(), done: call.approvedLine()}
+		m.armed = &armedAnswer{act: a, base: base, call: call}
 		return m, nil, true
 	case denyCapability:
 		// Declared bare and run as declared: all this adds is the receipt. The
@@ -156,12 +150,13 @@ func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		case !ok:
 			m.refuse("that call is not waiting any more — it was answered, or it ran out")
 			return m, nil, true
-		case call.approveLine() != armed.line:
+		case call.approveLine() != armed.call.approveLine():
 			m.refuse("that call changed after it was shown — look at it again")
 			return m, nil, true
 		}
 		armed.act.bare = true
-		m.said = armed.done
+		// The capability's own "agent.approve done" does not say which call.
+		m.said = armed.call.approvedLine()
 		nm, cmd := m.runSeeded(armed.act, armed.base)
 		return nm, cmd, true
 	case "A":
@@ -180,19 +175,18 @@ func (m Model) disarm() Model {
 }
 
 // armedItems is the footer while an answer waits for its key. The line is the
-// whole of what it says, cut to fit, because a confirmation that does not
-// name the call is the form again.
+// whole of what it says, because a confirmation that does not name the call is
+// the form again: whose it is and which it is take the rows they need, and what
+// it would do is cut to fit them.
 func (m Model) armedItems() []hintItem {
-	label := m.armed.line
-	if m.width > 0 {
-		label = ansi.Truncate(label, max(m.width-8, 8), "…")
-	}
 	items := []hintItem{
-		{display: "enter", label: label, rank: rankAction, keys: []string{"enter"}, group: groupAct},
+		m.inRows(hintItem{display: "enter", label: m.armed.call.approveLine(), rank: rankAction, keys: []string{"enter"}, group: groupAct},
+			m.armed.call.approves(), m.width-8),
 		{display: "A", label: "for a while, or a role", rank: rankAction, keys: []string{"A"}, group: groupAct},
 		labelled(bindBack, "cancel"),
 	}
-	if m.armed.among == "" {
+	among := m.armed.call.among()
+	if among == "" {
 		return items
 	}
 	// Left out where the bar has no room for it beside everything else, and not
@@ -200,8 +194,9 @@ func (m Model) armedItems() []hintItem {
 	// room as well, and took it from a key. The screen the key was pressed on says
 	// the number too, and the keys are said nowhere else.
 	warn := theme.WarnText
-	with := slices.Insert(slices.Clone(items), 1, hintItem{display: "●", label: m.armed.among, rank: rankAction, style: &warn})
-	if _, lines := layout(with, []bool{true, true, true, true}, m.width, footerMaxLines, false); m.width > 0 && lines > footerMaxLines {
+	with := slices.Insert(slices.Clone(items), 1, hintItem{display: "●", label: among, rank: rankAction, style: &warn})
+	most := barLines(with)
+	if _, lines := layout(with, []bool{true, true, true, true}, m.width, most, false); m.width > 0 && lines > most {
 		return items
 	}
 	return with
@@ -310,6 +305,33 @@ func guardIdle(c plugin.Capability) []plugin.Field {
 			continue
 		}
 		out = append(out, f)
+	}
+	return out
+}
+
+// grantNotes is the inputs of c with whom a grant is for said on the boxes that issue one
+// from a call that came with a credential. A grant names an agent, and every credential its
+// server answers is that one agent, so a yes to one client that stands for a while is a yes
+// to all of them, as the question of the command line says. On a copy, for environmentNotes'
+// reason: these are the capability's own.
+func (m Model) grantNotes(c plugin.Capability, base map[string]any) []plugin.Field {
+	if c.ID != approveCapability {
+		return c.Inputs
+	}
+	id, _ := base["id"].(string)
+	call, ok := m.waitingByID(id)
+	if !ok || call.credential == "" {
+		return c.Inputs
+	}
+	server := call.agent
+	if server == "" {
+		server = "that server"
+	}
+	out := slices.Clone(c.Inputs)
+	for i, f := range out {
+		if f.Name == "ttl" || f.Name == "role" {
+			out[i].Help += " — for every credential " + server + " is called with, not only " + call.credential
+		}
 	}
 	return out
 }

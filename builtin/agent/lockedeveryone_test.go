@@ -9,7 +9,13 @@ import (
 
 func freezeAgent(t *testing.T, name string) {
 	t.Helper()
-	l, verr := lockdown.Build("agent", name, "", "", "terminal")
+	freeze(t, "agent", name)
+}
+
+// freeze places a lock from this machine's terminal.
+func freeze(t *testing.T, kind, name string) {
+	t.Helper()
+	l, verr := lockdown.Build(kind, name, "", "", "terminal")
 	if verr != nil {
 		t.Fatal(verr)
 	}

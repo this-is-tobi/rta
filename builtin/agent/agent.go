@@ -1406,13 +1406,14 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 	// screen where the answer is a decision, so "which of my agents is this"
 	// belongs beside the capability rather than one command away — and where
 	// nobody has named an agent there is only ever one asker.
-	asking := false
-	for _, r := range reqs {
-		if r.Agent != "" {
-			asking = true
-			break
-		}
-	}
+	asking := slices.ContainsFunc(reqs, func(r consent.Request) bool { return r.Agent != "" })
+	// The same of the credential a call came with, on a server that answers several.
+	proved := slices.ContainsFunc(reqs, func(r consent.Request) bool { return r.Credential != "" })
+	// Where every call came through that one server, the agent is a word each row repeats,
+	// and the first column a narrow screen gives up. It is not once two of them differ: a
+	// call with no credential has only its agent to say who asked, and two servers can
+	// answer credentials of one name.
+	repeated := !slices.ContainsFunc(reqs, func(r consent.Request) bool { return r.Agent != reqs[0].Agent })
 	revealing := make([]bool, len(reqs))
 	anyReveals := false
 	for i, r := range reqs {
@@ -1451,6 +1452,9 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 			}
 			row = slices.Insert(row, 4, view.Plain(said))
 		}
+		if proved {
+			row = slices.Insert(row, 1, view.Plain(r.Credential))
+		}
 		if asking {
 			row = slices.Insert(row, 1, view.Plain(r.Agent))
 		}
@@ -1467,8 +1471,18 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 	if beside {
 		cols = slices.Insert(cols, 4, view.Column{Name: "Reveals"})
 	}
+	// Who asked is whole, as the record is: the names of the servers of one platform are long
+	// and differ in the middle, as those a gateway checks tokens for do, so two of them cut to
+	// one row can be the same word.
+	agent := view.Column{Name: "Agent", Whole: true}
+	if proved {
+		cols = slices.Insert(cols, 1, view.Column{Name: "Credential", Whole: true})
+		if repeated {
+			agent.Priority = 3
+		}
+	}
 	if asking {
-		cols = slices.Insert(cols, 1, view.Column{Name: "Agent"})
+		cols = slices.Insert(cols, 1, agent)
 	}
 	t := view.Table{Columns: cols}
 	for _, row := range rows {
@@ -1670,6 +1684,9 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 	// about this request rather than as an absence of configuration.
 	if r.Agent != "" {
 		pairs = append(pairs, view.Pair{Key: "agent", Value: r.Agent})
+	}
+	if r.Credential != "" {
+		pairs = append(pairs, view.Pair{Key: "credential", Value: r.Credential})
 	}
 	if hint := roleHint(sf, r); hint != "" {
 		pairs = append(pairs, view.Pair{Key: "role", Value: hint})
@@ -1918,22 +1935,8 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		{Key: "approved", Value: callNamed(r.Cap, r.Scopes)},
 		{Key: "for", Value: "this call only"},
 	}
-	// The bridge refuses a frozen agent before any other gate, so this
-	// answer releases nothing while the lock stands — said here, because
-	// "approved" on the operator's screen and "refused" on the agent's is
-	// the one disagreement between the two that nothing else explains.
-	if l, _ := lockdown.NewPin().Frozen(lockdown.KindAgent, r.Agent); l != nil {
-		lift := plugin.Arg{Name: "name", Value: r.Agent, Positional: true}
-		who := "agent " + r.Agent
-		if l.Name == lockdown.Everyone {
-			lift, who = plugin.Arg{Name: "all", Value: true}, "every agent"
-		}
-		but := fmt.Sprintf("%s is locked, so the call is refused anyway until `%s`", who,
-			req.Surface().Call("lock.rm", lift))
-		if l.Held() {
-			but = fmt.Sprintf("the locks rta keeps cannot be read or do not verify, so the call is refused anyway until `%s` "+
-				"has been looked at", req.Surface().Call("lock.list"))
-		}
+	locks, _ := lockdown.NewPin().Covering(r.Agent, r.Credential)
+	if but := lockedNote(req.Surface(), locks); but != "" {
 		pairs = append(pairs, view.Pair{Key: "but", Value: but})
 	}
 	if w := kvWarning(r); w != "" {

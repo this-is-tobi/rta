@@ -32,7 +32,7 @@ A credential holds at most 16 sessions open at once, and opening one more closes
 
 [TLS](../95-reference/10-glossary.md#acronyms) is not this process's job. Bind to a private address and put a reverse proxy, ingress or service mesh in front of it for termination. A bind that other machines can reach — `0.0.0.0`, `:8443`, an interface address — is announced at startup, because on that transport the token is the whole credential and it crosses the wire as it is.
 
-Every request's verified identity is recorded a third way, beside `--as` and the client's own self-report: `rta agent log` shows which credential actually authenticated each call — a token's label, an [OIDC](../95-reference/10-glossary.md#acronyms) subject — so more than one credential valid for an instance stays distinguishable instead of collapsing into one indistinguishable principal.
+Every request's verified identity is recorded a third way, beside `--as` and the client's own self-report: `rta agent log` shows which credential actually authenticated each call — a token's label, an [OIDC](../95-reference/10-glossary.md#acronyms) subject — so more than one credential valid for an instance stays distinguishable instead of collapsing into one indistinguishable principal. A call that waits for an answer names its credential too, in `rta agent pending` and on the page and the question you answer.
 
 ## Probes and counters, on a second listener
 

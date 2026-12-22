@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -427,6 +428,9 @@ type hintItem struct {
 	// the bar has, in place of being cut at the width, and is never the entry
 	// dropped to make room.
 	wrap bool
+	// rows is the label laid out already in more rows than one, for a line about a
+	// waiting call, whose start is never cut (inRows). The bar is as much taller.
+	rows []string
 	// detail, words and verbs are the binding's, for the command list.
 	detail string
 	words  []string
@@ -613,6 +617,8 @@ func layout(items []hintItem, keep []bool, width, maxLines int, balance bool) (s
 			continue
 		}
 		switch {
+		case len(it.rows) > 0:
+			parts = append(parts, it.styledRows())
 		case it.wrap && width > 0:
 			parts = append(parts, sentenceRows(it, width, maxLines, reserve))
 			sentence = true
@@ -690,6 +696,58 @@ func layout(items []hintItem, keep []bool, width, maxLines int, balance bool) (s
 		lines[i] = " " + strings.Join(texts, sep)
 	}
 	return strings.Join(lines, "\n"), len(lines)
+}
+
+// inRows is it with its label in as many rows of w cells as whole, the start of it, takes:
+// what comes after whole is what is cut, and the rows break where a table breaks a name. One
+// row where that is enough, which is how every label of a bar is drawn, and never more than
+// half the window, so that a terminal too small for the line still shows what it is about.
+func (m Model) inRows(it hintItem, whole string, w int) hintItem {
+	if m.width <= 0 {
+		return it
+	}
+	w = max(w, 8)
+	if whole != it.label {
+		whole += "…" // which stands after it where the rest is cut
+	}
+	rows := cli.WrapCell(it.label, w)
+	rows = rows[:min(len(rows), len(cli.WrapCell(whole, w)), max(m.height/2, 1))]
+	last := it.label
+	for _, row := range rows[:len(rows)-1] {
+		_, last, _ = strings.Cut(last, row)
+	}
+	rows[len(rows)-1] = ansi.Truncate(strings.TrimLeft(last, " "), w, "…")
+	if len(rows) == 1 {
+		it.label = rows[0]
+		return it
+	}
+	it.rows = rows
+	return it
+}
+
+// barLines is the most rows a bar of items may take: the two of every bar, and those a line
+// in several rows has beyond its first.
+func barLines(items []hintItem) int {
+	most := footerMaxLines
+	for _, it := range items {
+		most += max(len(it.rows)-1, 0)
+	}
+	return most
+}
+
+// styledRows is a label in rows as the bar draws it, the ones after the first indented to
+// stand under its words.
+func (it hintItem) styledRows() []string {
+	first, rest := hint(it.display, it.rows[0]), theme.Subtle
+	if it.style != nil {
+		first, rest = it.style.Render(it.display+" "+it.rows[0]), *it.style
+	}
+	styled := make([]string, len(it.rows))
+	styled[0] = first
+	for i, row := range it.rows[1:] {
+		styled[i+1] = strings.Repeat(" ", ansi.StringWidth(it.display)+1) + rest.Render(row)
+	}
+	return styled
 }
 
 // sentenceRows is a sentence wrapped to the width, each row styled as the
@@ -1182,7 +1240,8 @@ func (m Model) footerFor(screen mode) string {
 	// An armed answer replaces the bar for the same reason: while one key
 	// answers, the line that names the call is what the screen is for.
 	if m.armed != nil && screen == m.mode {
-		return fitHintBar(m.width, footerMaxLines, m.armedItems()...)
+		items := m.armedItems()
+		return fitHintBar(m.width, barLines(items), items...)
 	}
 	items := m.barItems(screen)
 	if m.flash != "" {
@@ -1209,16 +1268,17 @@ func (m Model) footerFor(screen mode) string {
 		// A refusal on a form is the one flash with a remedy at its end, the
 		// connection editor's most of all (`rta plugin install pg installs it`),
 		// and is wrapped across the rows the bar has, not cut at the width: the
-		// end of it is what to do about it. Any other is a sentence of
+		// end of it is what to do about it. The receipt of an answer is the other
+		// that is not cut, and the bar grows for it. Any other is a sentence of
 		// confirmation, and is cut.
 		items = append([]hintItem{m.flashItem(m.flash == m.flashBad && formScreen(screen))}, items...)
 	}
-	return fitBar(m.width, footerMaxLines, formScreen(screen), items...)
+	return fitBar(m.width, barLines(items), formScreen(screen), items...)
 }
 
 // flashItem is the flash as an entry of a bar, wrapped across the bar's rows
-// when wrap says it is a refusal whose end is its remedy, and cut to one line
-// otherwise.
+// when wrap says it is a refusal whose end is its remedy, whole in the rows it
+// takes when it is the receipt of an answer, and cut to one line otherwise.
 func (m Model) flashItem(wrap bool) hintItem {
 	mark, style := "✓", theme.GoodText
 	switch m.flash {
@@ -1238,11 +1298,14 @@ func (m Model) flashItem(wrap bool) hintItem {
 	// It was drawn as it came, so an override in a server's error reordered the
 	// footer. Display only, so a character that reorders text is spelled out
 	// rather than dropped.
-	flash := textclean.Terminal(m.flash)
-	if m.width > 0 && !wrap {
-		flash = ansi.Truncate(flash, max(m.width-3, 8), "…")
+	it := hintItem{display: mark, label: textclean.Terminal(m.flash), rank: rankNotice, style: &style, wrap: wrap}
+	switch {
+	case wrap:
+		return it
+	case m.flash == m.flashWhole:
+		return m.inRows(it, it.label, m.width-3)
 	}
-	return hintItem{display: mark, label: flash, rank: rankNotice, style: &style, wrap: wrap}
+	return m.inRows(it, "", m.width-3)
 }
 
 // formScreen is whether the screen is a form, whose bar speaks of the boxes and

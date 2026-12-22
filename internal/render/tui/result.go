@@ -870,6 +870,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 		cap.Inputs = hereOnly(cap.Inputs)
 	}
 	cap.Inputs = guardIdle(cap)
+	cap.Inputs = m.grantNotes(cap, base)
 	for name, v := range aim {
 		base[name] = v
 	}

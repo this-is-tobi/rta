@@ -226,14 +226,9 @@ func runAdd(ctx context.Context, req plugin.Request) (view.View, error) {
 	return lockedView(req.Surface(), l, "", unknown), nil
 }
 
-// said is a principal as a receipt names it: its kind and its name, or "every
-// agent" for the row on all of them, which a bare "*" would leave a person to
-// decode.
+// said is a principal as a receipt names it.
 func said(kind lockdown.Kind, name string) string {
-	if kind == lockdown.KindAgent && name == lockdown.Everyone {
-		return "every agent"
-	}
-	return string(kind) + " " + name
+	return lockdown.Lock{Kind: kind, Name: name}.Said()
 }
 
 // unknownAgent is what a lock on an agent name nobody has used says about it,

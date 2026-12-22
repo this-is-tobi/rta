@@ -233,6 +233,7 @@ type Model struct {
 	flash      string // one-shot footer notice (e.g. "copied"), cleared on next key
 	flashBad   string // the flash when it reports what did not happen (see refuse)
 	flashGuide string // the flash when it says what to do next and reports nothing done (see guide)
+	flashWhole string // the flash when it is the receipt of an answer, which is never cut (see answer)
 	// armedDelete is the two-press gate on the profile panes' `d`: the first
 	// press names what would be removed, the next `y` removes it, and any
 	// other key disarms. It exists because `d` sat one mispress from the
@@ -1134,7 +1135,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.refreshPending, m.subjectGone = false, false
 				m.flash = flashText(msg)
 				if m.said != "" {
-					m.flash = m.said
+					m.flash, m.flashWhole = m.said, m.said
 				}
 				m.said = ""
 				if len(m.trail) > 0 {

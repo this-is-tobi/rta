@@ -115,6 +115,36 @@ func TestThePinChecksBothMCPIdentities(t *testing.T) {
 	}
 }
 
+// Lifting one of the locks on whoever sent a call leaves the call to the next one, so a
+// person who is told how to let it through is told of each, the one it is refused with first.
+func TestThePinNamesEveryLockACallIsHeldTo(t *testing.T) {
+	fresh(t)
+	mustAdd(t, "credential", "alice", "", "")
+	mustAdd(t, "agent", Everyone, "", "")
+	mustAdd(t, "agent", "claude", "", "")
+	mustAdd(t, "operator", "alice", "", "")
+	mustAdd(t, "credential", "gone", "", "1ns")
+	p := NewPin()
+	for _, c := range []struct{ agent, credential, want string }{
+		{"claude", "alice", "agent claude, every agent, credential alice"},
+		{"cursor", "alice", "every agent, credential alice"},
+		{"claude", "bob", "agent claude, every agent"},
+		{"", "gone", "every agent"},
+	} {
+		locks, _ := p.Covering(c.agent, c.credential)
+		said := make([]string, len(locks))
+		for i, l := range locks {
+			said[i] = l.Said()
+		}
+		if got := strings.Join(said, ", "); got != c.want {
+			t.Errorf("%q with %q is held to %q, want %q", c.agent, c.credential, got, c.want)
+		}
+		if first, _ := p.Check(c.agent, c.credential); first == nil || first.Said() != said[0] {
+			t.Errorf("%q with %q is refused with %+v, and the first lock named is %q", c.agent, c.credential, first, said[0])
+		}
+	}
+}
+
 // The failure direction is the guard's, not the grant store's: deleting
 // grants.json removes authority, deleting lockdown.json would restore it.
 // So a file that vanishes or stops verifying after this process saw locks
