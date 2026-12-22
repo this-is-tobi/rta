@@ -24,6 +24,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -993,6 +994,18 @@ func (c *Client) adopt(raw *rtav1.Plugin) error {
 // that is no reason to refuse any of it (wire.Unread): the plugin was built on a
 // later SDK, and what is lost is a heading, a key or a pace.
 func (c *Client) Unread() bool { return c.raw != nil && wire.Unread(c.raw) }
+
+// Later is what each capability this rta refuses says that it has no name for, by
+// ID (wire.Later), for an upgrade to compare with what another build of it says.
+func (c *Client) Later() map[string]map[string][]string {
+	later := make(map[string]map[string][]string, len(c.Refused))
+	for _, raw := range c.raw.GetCapabilities() {
+		if slices.ContainsFunc(c.Refused, func(f registry.Refused) bool { return f.Capability.ID == raw.GetId() }) {
+			later[raw.GetId()] = wire.Later(raw)
+		}
+	}
+	return later
+}
 
 // attach wires one capability's handlers to the connection.
 func (c *Client) attach(dst *plugin.Capability, raw *rtav1.Capability) {
