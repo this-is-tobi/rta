@@ -358,7 +358,9 @@ func classRead(r consent.Request, reveals bool) string {
 
 // outcomeRead is what a waiting call would do as the queue on a screen says it:
 // that it reveals, first, since a call that is only a reveal has no preview and
-// the cell of one that has is cut from the end, and then what its dry run said.
+// the cell of one that has is cut from the end, and then what its dry run said. On
+// its own that is said without its "would": the column is headed Would Do, and the
+// word took the cell of a narrow queue from the one that says what is done.
 //
 // known is false of a queue read from another server, whose requests do not say
 // which of the two a write is (revealsRead). The cell of one with no preview says
@@ -369,7 +371,7 @@ func outcomeRead(r consent.Request, reveals, known bool) string {
 	case !known && r.Preview == "" && r.Safety == string(plugin.Write):
 		return "may reveal a stored value"
 	case !reveals:
-		return r.Preview
+		return strings.TrimPrefix(r.Preview, "would ")
 	case r.Preview == "":
 		return "reveals " + revealsCell
 	}

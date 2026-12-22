@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -46,11 +47,12 @@ func TestTheQueueKeepsWhatAnAnswerNeedsAtEightyColumns(t *testing.T) {
 	r := parkFrom(t, "note.rm", "destructive", "3", "would remove note 3: postgres 17 upgrade runbook lives in the wiki")
 	parkFrom(t, "kv.set", "write", "app/db-password", "")
 
+	defer compact.Pretend(true)()
 	head, out := drawnQueue(t, pendingOf(t, revealCatalog(false)), cli.Options{Width: 80})
 	if want := "ID AGENT CAPABILITY RECORD SAFETY WOULD DO"; head != want {
 		t.Errorf("the queue is headed %q, want %q:\n%s", head, want, out)
 	}
-	for _, want := range []string{r.ID, "would remove note", "app/db-password", "Expires In"} {
+	for _, want := range []string{r.ID, "remove note", "app/db-password", "Expires In"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the queue does not say %q:\n%s", want, out)
 		}
@@ -72,7 +74,7 @@ func TestTheQueueInTheTUIGivesUpTheIDForWhatTheCallWouldDo(t *testing.T) {
 	if want := "AGENT CAPABILITY RECORD SAFETY WOULD DO"; head != want {
 		t.Errorf("the queue is headed %q, want %q:\n%s", head, want, out)
 	}
-	if want := "would remove note"; !strings.Contains(out, want) {
+	if want := "remove note"; !strings.Contains(out, want) {
 		t.Errorf("the queue does not say %q:\n%s", want, out)
 	}
 	if want := "ID, Expires In"; !strings.Contains(out, want) {

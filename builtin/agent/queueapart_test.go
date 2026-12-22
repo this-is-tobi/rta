@@ -97,8 +97,8 @@ func TestASecondWaitingCallTakesNothingFromTheRowOfTheFirst(t *testing.T) {
 }
 
 // What a call would do is a sentence read from its first word, and that a key is
-// purged, with no way back, is in the first two. Two purges waiting are both told
-// as purges: their records are beside them, and are what tells them apart.
+// purged, with no way back, is that word. Two purges waiting are both told as
+// purges: their records are beside them, and are what tells them apart.
 func TestTwoPurgesWaitingAreBothSaidToPurge(t *testing.T) {
 	isolate(t)
 	parkFrom(t, "kv.rm", "destructive", "app/db-password", "would purge app/db-password (secret) — no restore")
@@ -115,7 +115,7 @@ func TestTwoPurgesWaitingAreBothSaidToPurge(t *testing.T) {
 		"one with no glyph": {cli.Options{Width: 82, ASCII: true}, plugin.SurfaceCLI},
 		"the TUI":           {cli.Options{Width: 76, KeepGrid: true, Cursor: true}, plugin.SurfaceTUI},
 	} {
-		if _, out := drawnQueue(t, pendingTable(h.sf, reqs, nil, true), h.o); strings.Count(out, "would purge") != 2 {
+		if _, out := drawnQueue(t, pendingTable(h.sf, reqs, nil, true), h.o); strings.Count(out, " purge") != 2 {
 			t.Errorf("in %s the queue does not say of both that they purge:\n%s", name, out)
 		}
 	}
