@@ -1,6 +1,8 @@
 package atomicfile
 
 import (
+	"go/ast"
+	"go/token"
 	"os"
 	"path/filepath"
 	"testing"
@@ -43,4 +45,62 @@ func TestAppendLineLeavesTheLineItWasGivenAlone(t *testing.T) {
 	if string(backing) != "lineX" {
 		t.Errorf("the caller's bytes became %q", backing)
 	}
+}
+
+// openers are the files outside this package that open one to append to and
+// write no line through it, with the reason.
+var openers = map[string]string{
+	"internal/agentlog/agentlog.go": "Writable asks whether the record could be appended to, " +
+		"and closes what it opened without writing",
+}
+
+// A file that grows a line at a time is written through AppendLine, wherever it
+// is: opened and written by hand, the line after one that was cut short is lost
+// with it, and nothing at the call says so.
+func TestLinesAreAppendedThroughAppendLine(t *testing.T) {
+	opened := map[string]bool{}
+	forEachSource(t, func(rel string, file *ast.File, fset *token.FileSet) {
+		if rel == "internal/atomicfile/atomicfile.go" {
+			return
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch {
+			case sel.Sel.Name == "OpenAppend":
+				if openers[rel] != "" && !opened[rel] {
+					opened[rel] = true
+					return true
+				}
+			case sel.Sel.Name == "OpenFile" && len(call.Args) > 1 && opensToAppend(call.Args[1]):
+			default:
+				return true
+			}
+			t.Errorf("%s: opens a file to append to by hand, so a line written after one that was "+
+				"cut short is lost with it: use atomicfile.AppendLine", fset.Position(call.Pos()))
+			return true
+		})
+	})
+	for rel := range openers {
+		if !opened[rel] {
+			t.Errorf("%s is exempted but no longer opens a file to append to: drop the exemption", rel)
+		}
+	}
+}
+
+func opensToAppend(flags ast.Expr) bool {
+	found := false
+	ast.Inspect(flags, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "O_APPEND" {
+			found = true
+		}
+		return true
+	})
+	return found
 }
