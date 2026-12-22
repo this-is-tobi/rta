@@ -408,8 +408,7 @@ type hintItem struct {
 	rank           int
 	keys           []string
 	// group is where the `?` overlay lists the entry. Only a hint for a key has
-	// one: the bar's notices (a flash, a form's refusal) carry a style and are
-	// never listed there.
+	// one: the bar's notice (a flash) carries a style and is never listed there.
 	group group
 	// lead says the bar shows the entry, when it has the room (barItems). It is
 	// said where the entry is made (leads) and not in a list of keys per screen,
@@ -1186,26 +1185,6 @@ func (m Model) footerFor(screen mode) string {
 		return fitHintBar(m.width, footerMaxLines, m.armedItems()...)
 	}
 	items := m.barItems(screen)
-	// A picker's validation errors, and the theme editor's, in the bar: neither
-	// draws an error of its own. A form of boxes says them under the box each is
-	// about (formLayout).
-	if screen == m.mode {
-		bad := theme.BadText
-		var refusals []hintItem
-		for _, err := range m.formErrors(screen) {
-			// Cleaned for the flash's reason below: a validator's message can
-			// quote what was typed or pasted.
-			//
-			// Wrapped across the rows the bar has, not cut at the width: the
-			// end of a refusal is what to do about it, and it was the end that
-			// went. It leads the bar for the flash's reason as well, so the
-			// hints that give way are the ones after it.
-			refusals = append(refusals, hintItem{
-				display: "✗", label: textclean.Terminal(err.Error()), rank: rankNotice, style: &bad, wrap: true,
-			})
-		}
-		items = append(refusals, items...)
-	}
 	if m.flash != "" {
 		// Packed with everything else rather than appended after it, which is
 		// the whole fix: it used to be glued on past the width fitHintBar had
@@ -1229,8 +1208,9 @@ func (m Model) footerFor(screen mode) string {
 		//
 		// A refusal on a form is the one flash with a remedy at its end, the
 		// connection editor's most of all (`rta plugin install pg installs it`),
-		// and is wrapped like the form's own errors. Any other is a sentence
-		// of confirmation, and is cut.
+		// and is wrapped across the rows the bar has, not cut at the width: the
+		// end of it is what to do about it. Any other is a sentence of
+		// confirmation, and is cut.
 		items = append([]hintItem{m.flashItem(m.flash == m.flashBad && formScreen(screen))}, items...)
 	}
 	return fitBar(m.width, footerMaxLines, formScreen(screen), items...)
@@ -1301,23 +1281,4 @@ func (m *Model) guide(msg string) {
 func (m *Model) refused(msg string) string {
 	m.refuse(msg)
 	return msg
-}
-
-// formErrors is what the picker on screen, or the theme editor, refuses to accept
-// right now: huh's per-field validation messages, for the footer to show.
-func (m Model) formErrors(screen mode) []error {
-	switch screen {
-	case modeTheme:
-		if m.themePick != nil && m.themePick.form != nil {
-			return m.themePick.form.Errors()
-		}
-		if m.themeForm != nil && m.themeForm.form != nil {
-			return m.themeForm.form.Errors()
-		}
-	case modePick:
-		if m.pick != nil && m.pick.form != nil {
-			return m.pick.form.Errors()
-		}
-	}
-	return nil
 }

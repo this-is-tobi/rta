@@ -51,9 +51,12 @@ func rowsForm(t *testing.T, w, h int) Model {
 
 // formLines is what the frame of the open form holds, one string a row, borders
 // taken off.
-func formLines(m Model) []string {
+func formLines(m Model) []string { return framed(plain(m.formView())) }
+
+// framed is what a frame holds, one string a row, borders taken off.
+func framed(view string) []string {
 	var out []string
-	for _, row := range strings.Split(plain(m.formView()), "\n") {
+	for _, row := range strings.Split(view, "\n") {
 		if inner, ok := strings.CutPrefix(row, "│"); ok {
 			out = append(out, strings.TrimRight(strings.TrimSuffix(inner, "│"), " "))
 		}

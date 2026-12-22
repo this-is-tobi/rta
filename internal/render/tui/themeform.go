@@ -216,8 +216,8 @@ type themeForm struct {
 	// validators is what each box holds a typed value to, kept so a test can ask
 	// a box what it would say.
 	validators map[string]func(string) error
-	// rows is the height the form was last given (fitForms).
-	rows int
+	// layout is how the form is drawn, and where its window is.
+	layout *formLayout
 }
 
 // touched says whether a box holds something other than what the block had on
@@ -244,30 +244,36 @@ func newThemeForm(target themeTarget) *themeForm {
 		validators: map[string]func(string) error{},
 	}
 	// What each box resolves to in this place, from what is on disk: the
-	// "currently" beside it and what tab offers. Not the live palette, which is
-	// the environment in force's, and is not what this block lies over unless
+	// "currently" of an empty one and what tab offers. Not the live palette, which
+	// is the environment in force's, and is not what this block lies over unless
 	// that is the place being edited.
 	live, _ := target.palette(target.stored)
 	offered := target.fields()
 	fields := make([]huh.Field, 0, len(offered))
+	tf.layout = &formLayout{}
 	for _, key := range offered {
 		v := target.stored[key] // "" when this field has no override on disk
 		tf.bindings[key] = &v
 		tf.offers[key] = offersFor(key, live)
 		in := huh.NewInput().
-			Title(key).
-			Description(fmt.Sprintf("%s (currently %s)", fieldHelp(key), live[key])).
 			Suggestions(tf.offers[key]).
 			Value(&v).
 			Validate(tf.validator(key))
 		tf.validators[key] = tf.validator(key)
 		tf.inputs[key] = in
 		fields = append(fields, in)
+		tf.layout.boxes = append(tf.layout.boxes, formBox{
+			widget: in, name: key,
+			help:    func() string { return fieldHelp(key) },
+			hint:    func() string { return "(currently " + live[key] + ")" },
+			from:    func() string { return "" },
+			refused: func() string { return refusedWords(key, in.Error()) },
+		})
 	}
 	// huh's help line is off here as on every form: the footer speaks for
 	// the focused field (fieldHints), in the app's one vocabulary.
 	tf.form = huh.NewForm(huh.NewGroup(fields...)).WithKeyMap(formKeyMap()).
-		WithTheme(formTheme()).WithShowHelp(false).WithShowErrors(false)
+		WithTheme(rowTheme()).WithShowHelp(false).WithShowErrors(false).WithLayout(tf.layout)
 	return tf
 }
 
@@ -324,7 +330,7 @@ func offersFor(key string, live map[string]string) []string {
 // paletteFor is what this field can be completed to: its own current value
 // first, then the rest of the live palette.
 //
-// The form already prints "(currently #7d56f4)" under every box and then makes
+// The form already prints "(currently #7d56f4)" in an empty box and then makes
 // somebody retype it, which is the shape of a screen that knows the answer and
 // will not say it — pressing tab now fills it in. The other nine follow
 // because the usual edit is not inventing a colour, it is making two things
@@ -377,9 +383,9 @@ func hexOrEmpty(s string) error {
 // already drawn a cross for. Judged with everything else typed in the form, since
 // whether a colour can stand is a question of the palette it lies in.
 //
-// The reason is told in the footer, which holds it to one line: it is the first
-// words that matter, the fact and not the instruction, and the instruction is
-// what the preview's cross and `rta doctor` say.
+// The reason is under the box, in a column that is narrow on a narrow terminal: it is
+// the first words that matter, the fact and not the instruction, and the instruction
+// is what the preview's cross and `rta doctor` say.
 func (tf *themeForm) validator(key string) func(string) error {
 	return func(s string) error {
 		if key == theme.GradesKey {
@@ -426,14 +432,10 @@ func (tf *themeForm) overrides() map[string]string {
 // not a colour at all or the palette would leave it out (a status stated as
 // another: theme.Resolve). The swatch is the one the screen will draw.
 //
-// One compact strip rather than a column beside the form. A huh field is
-// title, description and input across two to four lines depending on how its
-// description wraps, and ten of them make a form far taller than ten fixed
-// preview lines — lipgloss.JoinHorizontal pads the shorter side, which
-// looked fine measured in isolation and unreadable once the two were
-// actually side by side: the swatch for "faint" landed next to the
-// description text of some field three rows away. A strip above the form has
-// no height to disagree about.
+// One compact strip rather than a swatch on the row of each box. A box says what is
+// typed in it, a colour the place beneath gives included, and the strip is the
+// palette as a whole, of a place that may have a box for only half of it: the colours
+// are judged beside each other, and they are in view whatever the form is scrolled to.
 func (tf *themeForm) preview(width int) string {
 	palette, left := tf.target.palette(tf.overrides())
 	parts := make([]string, 0, len(themeFieldOrder))
@@ -582,8 +584,7 @@ func (m *Model) fitThemeForm() {
 		m.themeForm.form = m.themeForm.form.WithWidth(formWidth(m.width))
 	}
 	if m.height > 0 {
-		m.themeForm.rows = m.formRows(modeTheme)
-		m.themeForm.form = m.themeForm.form.WithHeight(m.themeForm.rows)
+		m.themeForm.layout.rows = m.formRows(modeTheme)
 	}
 }
 
@@ -747,6 +748,10 @@ func (m Model) updateThemeForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.themeForm == nil {
 		return m.leaveThemeEditor()
 	}
+	if f, answered := m.themeForm.layout.leave(m.themeForm.form, msg); answered {
+		m.themeForm.form = f
+		return m, nil
+	}
 	model, cmd := m.themeForm.form.Update(msg)
 	if f, ok := model.(*huh.Form); ok {
 		m.themeForm.form = f
@@ -772,12 +777,16 @@ func (m Model) afterThemeFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 // empty, untouched box is a valid "no override" answer for every field
 // here (hexOrEmpty), so racing through the whole form with nothing typed
 // is itself a legitimate, if unusual, way to reach "reset to the built-in
-// theme".
+// theme". A colour that is refused is gone to instead, as on every form.
 func (m Model) fastSubmitThemeForm() (tea.Model, tea.Cmd) {
 	if m.themeForm == nil {
 		return m, nil
 	}
-	m.themeForm.form = advanceFormBySyntheticEnter(refocusLeftBehindError(m.themeForm.form))
+	if first := m.themeForm.layout.check(m.themeForm.form); first >= 0 {
+		m.themeForm.form, _ = m.themeForm.layout.goTo(m.themeForm.form, first)
+	} else {
+		m.themeForm.form = advanceFormBySyntheticEnter(m.themeForm.form)
+	}
 	return m.afterThemeFormUpdate(nil)
 }
 
@@ -800,8 +809,8 @@ func (m Model) themeStrip() string {
 	return strip
 }
 
-// themeBoxRows is what the focused field needs on screen to be usable: its
-// title, its description and the box itself.
+// themeBoxRows is what the form needs on screen beside the strip to be usable: the box
+// the cursor is in, what it is for, which wraps, and a box on either side of it.
 const themeBoxRows = 5
 
 // themeView frames the editor beside its live preview, or the choice of whose
@@ -825,5 +834,6 @@ func (m Model) themeView() string {
 		head = panelHead{Title: "theme · " + target.name,
 			Note: "#rrggbb, or blank for the colours beneath it — yours, then its colour"}
 	}
+	head.Right, head.Foot = m.themeForm.layout.position(m.themeForm.form), m.themeForm.layout.legend(footRoom(m.width))
 	return m.formPanel(head, body, footer)
 }

@@ -15,7 +15,12 @@ import (
 // drawn.
 func formTheme() huh.Theme { return huh.ThemeFunc(theme.Form) }
 
-// theme is formTheme for a form that knows whether the terminal shows colour,
+// rowTheme is formTheme for a form drawn a box to a row (formLayout).
+func rowTheme() huh.Theme {
+	return huh.ThemeFunc(func(isDark bool) *huh.Styles { return theme.Rows(theme.Form(isDark)) })
+}
+
+// theme is rowTheme for a form that knows whether the terminal shows colour,
 // which only the model learns, after the form is built: fitForm hands it over
 // with the size, and the function is read each time a field is drawn, so the
 // form is drawn for the terminal it is on from its first frame.

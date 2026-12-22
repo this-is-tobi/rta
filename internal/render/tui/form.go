@@ -708,31 +708,6 @@ func (cf *capForm) asSeeded(f plugin.Field, v any) any {
 	return v
 }
 
-// position says where the cursor is among the boxes being asked, as "3 of 10",
-// and nothing for a form of one box, which has no length to speak of. A box a
-// condition hides (hideUnless) is not asked, so it is not counted; a heading
-// (withSection) is a row of the box it opens and counts for nothing of its own.
-func (cf *capForm) position() string {
-	if cf.form == nil || cf.form.State != huh.StateNormal {
-		return ""
-	}
-	focused := cf.form.GetFocusedField()
-	at, total := 0, 0
-	for i, f := range cf.fields {
-		if i >= len(cf.widgets) || cf.hidden(f.Name) {
-			continue
-		}
-		total++
-		if cf.widgets[i] == focused {
-			at = total
-		}
-	}
-	if total < 2 || at == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d of %d", at, total)
-}
-
 // state is what every box holds right now, as text and by field name: what a
 // person can have changed by answering the form, bar the environment picker.
 //
@@ -1715,27 +1690,10 @@ func advanceFormBySyntheticEnter(f *huh.Form) *huh.Form {
 		f = settleForm(f, tea.KeyPressMsg{Code: tea.KeyEnter})
 		// The focused field's own error, which is what Enter on it would have
 		// shown. One left on a field behind the cursor is looked for before this is
-		// called (formLayout.check), from every form of more than one box.
+		// called (formLayout.check).
 		if f.State == huh.StateNormal && f.GetFocusedField().Error() != nil {
 			break
 		}
-	}
-	return f
-}
-
-// refocusLeftBehindError takes the cursor back to a field that was left with an
-// error, before a fast submit advances from where it stands. Tab moves on
-// whatever the field holds, and ctrl+s submitted one field per press and ended
-// unfocused over the same footer line. The submit that stops where Enter would
-// have stopped is the one that stops on the box holding the problem.
-func refocusLeftBehindError(f *huh.Form) *huh.Form {
-	for i := 0; i < formAdvanceLimit && f.State == huh.StateNormal &&
-		len(f.Errors()) > 0 && f.GetFocusedField().Error() == nil; i++ {
-		cmd := f.PrevField()
-		if cmd == nil {
-			break
-		}
-		f = settleForm(f, cmd())
 	}
 	return f
 }
@@ -1777,21 +1735,29 @@ func (cf *capForm) stillRefused() {
 	maps.DeleteFunc(cf.refusals, func(name string, r refusal) bool { return now[name] != r.held })
 }
 
-// refused is what the form says under a box it does not accept, and "" for one it
-// does. The sentence names the box, by the name on its row: a rule about a number is
-// written for any number ("must be an integer").
-//
-// Cleaned like the bar's messages were, since a validator can quote what was typed.
+// refused is what the form says under box i when it does not accept it, by the box's
+// own rule before what a call was refused for.
 func (cf *capForm) refused(i int) string {
-	why := cf.refusals[cf.fields[i].Name].why
-	if err := cf.widgets[i].Error(); err != nil {
-		why = err.Error()
+	err := cf.widgets[i].Error()
+	if r, ok := cf.refusals[cf.fields[i].Name]; ok && err == nil {
+		err = errors.New(r.why)
 	}
-	name := fieldTitle(cf.fields[i].Name)
-	if why == "" || saysWord(why, name) {
-		return textclean.Terminal(why)
+	return refusedWords(fieldTitle(cf.fields[i].Name), err)
+}
+
+// refusedWords is err as the form says it under the box called name, and "" for none.
+// The sentence names the box, by the name on its row: a rule about a number is written
+// for any number ("must be an integer").
+//
+// Cleaned as a flash is, since a validator can quote what was typed or pasted.
+func refusedWords(name string, err error) string {
+	if err == nil {
+		return ""
 	}
-	return textclean.Terminal(name + ": " + why)
+	if why := textclean.Terminal(err.Error()); saysWord(why, name) {
+		return why
+	}
+	return name + ": " + textclean.Terminal(err.Error())
 }
 
 // saysWord reports whether text says word, and not only a longer one it is part of.

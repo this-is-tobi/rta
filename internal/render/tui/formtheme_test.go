@@ -33,8 +33,11 @@ func TestEveryFormTheTUIBuildsIsDrawnInThePalette(t *testing.T) {
 			t.Fatal(err)
 		}
 		forms += strings.Count(string(b), "huh.NewForm(")
-		// capForm's own is formTheme with what the model learned of the terminal.
-		themed += strings.Count(string(b), "WithTheme(formTheme())") + strings.Count(string(b), "WithTheme(cf.theme())")
+		// A form drawn a box to a row has the same look less the frames, and
+		// capForm's own what the model learned of the terminal.
+		for _, look := range []string{"formTheme()", "rowTheme()", "cf.theme()"} {
+			themed += strings.Count(string(b), "WithTheme("+look+")")
+		}
 	}
 	if forms == 0 {
 		t.Fatal("found no form; the scan reads the wrong files")
