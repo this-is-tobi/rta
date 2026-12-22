@@ -29,10 +29,19 @@ import (
 // rules (unknown fields ignored, unknown enum values refused by name), which
 // is why the wire package returns "unknown" lists rather than errors.
 //
-// A new kind of view is additive too, and is the one addition an rta cannot
-// pass over: ignored, it is a call that answered nothing. So an answer in a form
-// this rta does not know is the failure of its call, which says that a newer rta
-// reads it, and in a page it takes the place of its own section alone.
+// Two additions an rta cannot pass over. A new kind of view is one: ignored, it
+// is a call that answered nothing. So an answer in a form this rta does not know
+// is the failure of its call, which says that a newer rta reads it, and in a page
+// it takes the place of its own section alone.
+//
+// A restriction is the other: ignored, the call it forbids is made. So a
+// declaration names the restrictions it makes beside making them (requires,
+// which Serve fills), and an rta that does not know one, or the value one is
+// given, or the safety class of a capability or the type of an input, refuses to
+// run that capability and says what stopped it. The rest of the plugin runs. A
+// field added to a declaration is therefore one of two things, a restriction or
+// something a host loses nothing by missing, and a test in the wire package asks
+// which.
 var Handshake = goplugin.HandshakeConfig{
 	ProtocolVersion:  1,
 	MagicCookieKey:   "RTA_PLUGIN",

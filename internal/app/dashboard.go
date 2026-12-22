@@ -365,6 +365,9 @@ func refuseUnhonouredDashboard() *view.Error {
 func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryRun bool) (view.View, *view.Error) {
 	c, ok := reg.Capability(id)
 	if !ok {
+		if f, ok := reg.RefusedCapability(id); ok {
+			return nil, f.Refusal()
+		}
 		hint := "`rta explain` lists every one"
 		if missing, ok := missingPluginHint(reg.Capabilities(), id); ok {
 			hint = missing

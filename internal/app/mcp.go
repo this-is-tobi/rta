@@ -684,7 +684,7 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 						// Secrets: kv.Reveal is below. Preparation
 						// additionally requires the machine's guard in remote
 						// mode, checked per call.
-						Prepare: grantcap.PrepareRemote(agentName, reg.Capabilities, reg.Artifact),
+						Prepare: grantcap.PrepareRemote(agentName, reg.Capabilities, reg.Artifact, reg.RefusedBy),
 						Revoke:  grantcap.RevokeRemote(agentName, reg.Capabilities),
 						Pending: agentcap.PendingRemote(agentName),
 						Answer:  agentcap.AnswerRemote(agentName),

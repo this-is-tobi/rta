@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -117,6 +118,9 @@ type Registry struct {
 	plugins map[string]plugin.Plugin
 	origins map[string]Origin
 	caps    map[string]plugin.Capability
+	// refused is what the plugins declare and this rta will not run, by ID:
+	// beside caps and sharing no ID with it (Refused).
+	refused map[string]Refused
 }
 
 func New() *Registry {
@@ -124,6 +128,7 @@ func New() *Registry {
 		plugins: map[string]plugin.Plugin{},
 		origins: map[string]Origin{},
 		caps:    map[string]plugin.Capability{},
+		refused: map[string]Refused{},
 	}
 }
 
@@ -139,8 +144,15 @@ func (r *Registry) Register(p plugin.Plugin) error {
 // Two entry points rather than one with a parameter every built-in would pass
 // the zero value to, because the distinction is the point: a caller has to
 // have an origin in hand to claim one, and `Register` reads as what it is.
-func (r *Registry) RegisterFrom(p plugin.Plugin, origin Origin) error {
+//
+// refused is the rest of what the plugin declares: the capabilities this rta
+// will not run, which are not in p and are kept to be named (Refused). A
+// built-in has none, since it is compiled with the contract it is read by.
+func (r *Registry) RegisterFrom(p plugin.Plugin, origin Origin, refused ...Refused) error {
 	if err := p.Validate(); err != nil {
+		return fmt.Errorf("registering plugin: %w", err)
+	}
+	if err := checkRefused(p, refused); err != nil {
 		return fmt.Errorf("registering plugin: %w", err)
 	}
 	if _, exists := r.plugins[p.Name]; exists {
@@ -183,6 +195,26 @@ func (r *Registry) RegisterFrom(p plugin.Plugin, origin Origin) error {
 	p.Capabilities = caps
 	r.plugins[p.Name] = p
 	r.origins[p.Name] = origin
+	for _, f := range refused {
+		r.refused[f.Capability.ID] = f
+	}
+	return nil
+}
+
+// checkRefused holds what p's plugin declares and this rta will not run to the
+// two things a surface asks of it: that it is under the plugin's own namespace,
+// and that nothing by its ID runs. A declaration naming one ID twice, once in a
+// form this rta reads, would otherwise have the capability it says is refused.
+func checkRefused(p plugin.Plugin, refused []Refused) error {
+	for _, f := range refused {
+		id := f.Capability.ID
+		if plugin.Namespace(id) != p.Name {
+			return fmt.Errorf("capability %q: ID must start with plugin namespace %q", id, p.Name)
+		}
+		if slices.ContainsFunc(p.Capabilities, func(c plugin.Capability) bool { return c.ID == id }) {
+			return fmt.Errorf("duplicate capability ID %q", id)
+		}
+	}
 	return nil
 }
 
@@ -223,13 +255,16 @@ var ErrBuiltIn = errors.New("is built into rta")
 // A declaration that fails Validate displaces nothing: it is checked before
 // the namespace is touched, so a plugin that cannot be registered does not
 // leave its namespace empty on the way to saying so.
-func (r *Registry) RegisterOver(p plugin.Plugin, origin Origin) (Origin, error) {
+func (r *Registry) RegisterOver(p plugin.Plugin, origin Origin, refused ...Refused) (Origin, error) {
 	if err := p.Validate(); err != nil {
+		return Origin{}, fmt.Errorf("registering plugin: %w", err)
+	}
+	if err := checkRefused(p, refused); err != nil {
 		return Origin{}, fmt.Errorf("registering plugin: %w", err)
 	}
 	held, taken := r.origins[p.Name]
 	if !taken {
-		return Origin{}, r.RegisterFrom(p, origin)
+		return Origin{}, r.RegisterFrom(p, origin, refused...)
 	}
 	if !held.External() {
 		return Origin{}, fmt.Errorf("namespace %q %w", p.Name, ErrBuiltIn)
@@ -237,9 +272,12 @@ func (r *Registry) RegisterOver(p plugin.Plugin, origin Origin) (Origin, error) 
 	for _, c := range r.plugins[p.Name].Capabilities {
 		delete(r.caps, c.ID)
 	}
+	for _, f := range r.RefusedBy(p.Name) {
+		delete(r.refused, f.Capability.ID)
+	}
 	delete(r.plugins, p.Name)
 	delete(r.origins, p.Name)
-	return held, r.RegisterFrom(p, origin)
+	return held, r.RegisterFrom(p, origin, refused...)
 }
 
 // settled is run, capability id's handler, with what it returned read through

@@ -52,7 +52,7 @@ func isolate(t *testing.T) {
 
 func capability(t *testing.T, id string) plugin.Capability {
 	t.Helper()
-	for _, c := range Plugin(catalog, builtIn).Capabilities {
+	for _, c := range Plugin(catalog, builtIn, noneRefused).Capabilities {
 		if c.ID == id {
 			return c
 		}
@@ -85,7 +85,7 @@ func park(t *testing.T, capID string, scopes ...string) consent.Request {
 // bridge honours the flag by never registering the tool; this pins that every
 // capability here carries it.
 func TestNothingHereAnswersAnAgent(t *testing.T) {
-	for _, c := range Plugin(catalog, builtIn).Capabilities {
+	for _, c := range Plugin(catalog, builtIn, noneRefused).Capabilities {
 		if !c.HumanOnly {
 			t.Errorf("%s is reachable over MCP", c.ID)
 		}
@@ -322,7 +322,7 @@ func TestAllowWithATTLOnAPluginCapabilityIssuesAGrantThatCoversTheNextCall(t *te
 	answering := func(ns string) (string, bool) { return build, ns == "hello" }
 	withHello := func() []plugin.Capability { return append(catalog(), hello) }
 	var allow plugin.Capability
-	for _, c := range Plugin(withHello, answering).Capabilities {
+	for _, c := range Plugin(withHello, answering, noneRefused).Capabilities {
 		if c.ID == "agent.approve" {
 			allow = c
 		}

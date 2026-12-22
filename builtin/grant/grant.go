@@ -21,6 +21,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/guard"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	profiles "github.com/this-is-tobi/rta/internal/profile"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"golang.org/x/term"
 
 	"github.com/this-is-tobi/rta/internal/stdio"
@@ -30,15 +31,21 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// RefusedBy is what a plugin declares and this rta refuses to run, by the name of
+// the plugin: registry.Registry.RefusedBy.
+type RefusedBy = func(namespace string) []registry.Refused
+
 // Plugin returns the grant plugin declaration.
 //
 // It takes the catalogue it governs, because this is the one plugin that is
 // about the others: what may be granted is whatever the registry holds that
 // needs a grant, and a hand-maintained list would be wrong the day a plugin
 // is added. It takes the artifact lookup beside it because a grant binds to
-// a binary and not to a name — see core.Grant.Digest. Both accessors are
-// lazy: the registry is still being filled when this is called.
-func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, bool)) plugin.Plugin {
+// a binary and not to a name — see core.Grant.Digest. And it takes what the
+// plugins declare and this rta refuses to run, which is not in the catalogue and
+// is not a name nobody has heard of either. The accessors are lazy: the registry
+// is still being filled when this is called.
+func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) plugin.Plugin {
 	suggestGatedTargets := func(_ context.Context, req plugin.Request) []string {
 		var out []string
 		seen := map[string]bool{}
@@ -132,7 +139,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 							"the grant under its own policy, you sign it with your operator key"},
 				},
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
-					return runApprove(ctx, req, catalog, artifact)
+					return runApprove(ctx, req, catalog, artifact, refused)
 				},
 			},
 			{
@@ -179,7 +186,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					guard.PassphraseField,
 				},
 				Run: func(_ context.Context, req plugin.Request) (view.View, error) {
-					return runIssue(req, catalog, artifact)
+					return runIssue(req, catalog, artifact, refused)
 				},
 			},
 			{
@@ -700,7 +707,7 @@ func profileHint(cfg config.Config, ns string) string {
 }
 
 func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability,
-	artifact func(string) (string, bool),
+	artifact func(string) (string, bool), refused RefusedBy,
 ) (view.View, error) {
 	if server := req.String("server"); server != "" {
 		return remoteAllow(ctx, req, server, catalog)
@@ -721,7 +728,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	if verr != nil {
 		return nil, verr.WithInput("agent")
 	}
-	g, notes, verr := buildGrant(req.Surface(), catalog, artifact, operatorid.IssueSpec{
+	g, notes, verr := buildGrant(req.Surface(), catalog, artifact, refused, operatorid.IssueSpec{
 		Target:  req.String("target"),
 		Scope:   req.String("scope"),
 		Profile: req.String("profile"),
@@ -802,7 +809,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// grant wasted. Said on a dry run too: finding this out is what the dry
 	// run was for.
 	for _, n := range append(append([]string{cappedNote(notes)}, reachNotes(catalog, g)...),
-		credentialNote(catalog, g), inactiveProfileNote(g), unusableProfileNote(catalog, artifact, g),
+		credentialNote(catalog, g), inactiveProfileNote(g), unusableProfileNote(catalog, artifact, refused, g),
 		profilelessNote(catalog, g), unknownAgentNote(seen, g.Agent), olderServerNote()) {
 		if n != "" {
 			msg += "\n" + n

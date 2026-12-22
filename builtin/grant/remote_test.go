@@ -105,7 +105,7 @@ func TestRemoteListRefusesDetail(t *testing.T) {
 
 func listCap(t *testing.T) plugin.Capability {
 	t.Helper()
-	for _, c := range Plugin(func() []plugin.Capability { return nil }, builtIn).Capabilities {
+	for _, c := range Plugin(func() []plugin.Capability { return nil }, builtIn, noneRefused).Capabilities {
 		if c.ID == "grant.list" {
 			return c
 		}
@@ -146,7 +146,7 @@ func TestRemoteAllowThenRevokeEndToEnd(t *testing.T) {
 	}
 	srv := httptest.NewUnstartedServer(mcp.NewOperatorHandler(mcp.OperatorConfig{
 		Roster: roster, URL: base, Agent: "lab-agent",
-		Prepare: PrepareRemote("lab-agent", catalog, builtIn),
+		Prepare: PrepareRemote("lab-agent", catalog, builtIn, noneRefused),
 		Revoke:  RevokeRemote("lab-agent", catalog),
 	}))
 	srv.Listener.Close()
@@ -367,7 +367,7 @@ func TestAWholePluginGrantOnAServerIsAskedAboutToo(t *testing.T) {
 	}
 	srv := httptest.NewUnstartedServer(mcp.NewOperatorHandler(mcp.OperatorConfig{
 		Roster: roster, URL: base, Agent: "lab-agent",
-		Prepare: PrepareRemote("lab-agent", storeCatalog, builtIn),
+		Prepare: PrepareRemote("lab-agent", storeCatalog, builtIn, noneRefused),
 		Revoke:  RevokeRemote("lab-agent", storeCatalog),
 	}))
 	srv.Listener.Close()
@@ -393,7 +393,7 @@ func TestAWholePluginGrantOnAServerIsAskedAboutToo(t *testing.T) {
 		cards = append(cards, card)
 		return false
 	})
-	_, err = runApprove(context.Background(), no, storeCatalog, builtIn)
+	_, err = runApprove(context.Background(), no, storeCatalog, builtIn, noneRefused)
 	if verr := view.AsError(err, "x"); verr.Code != "core.confirm.required" {
 		t.Errorf("a no answered %v, want core.confirm.required", err)
 	}
@@ -405,7 +405,7 @@ func TestAWholePluginGrantOnAServerIsAskedAboutToo(t *testing.T) {
 	}
 
 	yes := plugin.NewRequest(values(nil), false, false).WithSurface(plugin.SurfaceTUI).WithConfirmer(func(string) bool { return true })
-	if _, err := runApprove(context.Background(), yes, storeCatalog, builtIn); err != nil {
+	if _, err := runApprove(context.Background(), yes, storeCatalog, builtIn, noneRefused); err != nil {
 		t.Fatalf("a yes: %v", err)
 	}
 	if held := standing(t); len(held) != 1 {

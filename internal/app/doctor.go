@@ -999,6 +999,14 @@ func doctorProfiles(reg *registry.Registry, add func(check, status, detail strin
 				if pluginConfig == nil || len(pluginConfig.For(ns)) == 0 {
 					continue
 				}
+				// A profile can also be for the part of the plugin this rta
+				// refuses to run, and no call is refused for not naming one that
+				// what does run does not take.
+				if !slices.ContainsFunc(reg.Capabilities(), func(c plugin.Capability) bool {
+					return plugin.Namespace(c.ID) == ns && !c.HumanOnly && plugin.Profilable(c)
+				}) {
+					continue
+				}
 				add("profile", "info", fmt.Sprintf(
 					"agents must now name a profile for %s — `plugins.%s` still serves the CLI, "+
 						"but an MCP call that names no profile is refused", ns, ns))
@@ -1538,10 +1546,15 @@ func doctorLoadedPlugins(add func(check, status, detail string)) {
 				p.Identity.Path, format.Count(len(p.Declared.Capabilities), "capability", "capabilities"),
 				p.Identity.Short())
 			status := "ok"
-			for id, fields := range p.Unknown {
-				status = "info"
-				detail += fmt.Sprintf(" — %s declares %s, which this rta does not understand; "+
-					"it may have been built against a newer one", id, strings.Join(fields, ", "))
+			// What it declares and this rta will not run. A warning, as an
+			// artifact nothing approved is: it is something the operator
+			// installed and is not getting, and the fix is theirs.
+			if len(p.Refused) > 0 {
+				status = "warn"
+				for _, f := range p.Refused {
+					detail += " — " + f.Refusal().Message
+				}
+				detail += "; " + registry.UpgradeHint
 			}
 			// A credential location it asked for and has not been given.
 			//

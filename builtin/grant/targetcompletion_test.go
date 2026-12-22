@@ -41,7 +41,7 @@ profiles:
 func offered(t *testing.T, values map[string]any) []string {
 	t.Helper()
 	var target plugin.Field
-	for _, c := range Plugin(completionCatalog, builtIn).Capabilities {
+	for _, c := range Plugin(completionCatalog, builtIn, noneRefused).Capabilities {
 		if c.ID != "grant.allow" {
 			continue
 		}

@@ -42,6 +42,37 @@ type Report struct {
 	Digest   string // computed by rta from the binary
 	Path     string
 	Declared plugin.Plugin
+	// Refused is what the artifact also declares and this rta will not run
+	// (registry.Refused). It is installed with the rest, since a newer rta runs
+	// it from these bytes.
+	Refused []registry.Refused
+}
+
+// declaration is what an artifact declares: what this rta runs of it, and what
+// it refuses to.
+type declaration struct {
+	plugin.Plugin
+	refused []registry.Refused
+}
+
+// whole is all of it, for what is decided about the artifact and not about this
+// rta: whether an index told the truth, and what an upgrade would hand the
+// plugin. A capability refused here runs on the day rta is upgraded, and nothing
+// is weighed again on that day.
+func (d declaration) whole() plugin.Plugin {
+	p := d.Plugin
+	p.Capabilities = registry.Declared(p.Capabilities, d.refused)
+	return p
+}
+
+// unknown is what this rta does not know of each capability it refuses, by ID: the
+// one thing about them that whole does not say.
+func (d declaration) unknown() map[string][]string {
+	out := make(map[string][]string, len(d.refused))
+	for _, f := range d.refused {
+		out[f.Capability.ID] = f.Unknown
+	}
+	return out
 }
 
 // Install resolves spec ("name" or "index/name"), verifies, and places.
@@ -88,7 +119,7 @@ func install(ctx context.Context, spec string, dryRun bool) (Report, *view.Error
 // yet, so a refusal costs the operator nothing. Install passes nil — an
 // operator naming a plugin has nothing to compare it against.
 func installFrom(ctx context.Context, listed Listed, dryRun bool,
-	gate func(declared plugin.Plugin) *view.Error) (Report, *view.Error) {
+	gate func(declared declaration) *view.Error) (Report, *view.Error) {
 	m := listed.Manifest
 	plat, ok := m.PlatformFor(runtime.GOOS, runtime.GOARCH)
 	if !ok {
@@ -192,11 +223,11 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 		return Report{}, verr
 	}
 
-	declared, verr := Describe(ctx, staged)
+	declared, verr := describe(ctx, staged)
 	if verr != nil {
 		return Report{}, verr
 	}
-	if verr := verifyClaims(listed, declared); verr != nil {
+	if verr := verifyClaims(listed, declared.whole()); verr != nil {
 		return Report{}, verr
 	}
 	if gate != nil {
@@ -212,7 +243,7 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 		dest := filepath.Join(StoreDir(), m.Name, digest, pluginhost.BinaryName(m.Name))
 		return Report{
 			Name: m.Name, Version: m.Version, Index: listed.Index, URL: plat.URL,
-			Digest: digest, Path: dest, Declared: declared,
+			Digest: digest, Path: dest, Declared: declared.Plugin, Refused: declared.refused,
 		}, nil
 	}
 
@@ -250,7 +281,7 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 	}
 	return Report{
 		Name: m.Name, Version: m.Version, Index: listed.Index, URL: plat.URL,
-		Digest: digest, Path: dest, Declared: declared,
+		Digest: digest, Path: dest, Declared: declared.Plugin, Refused: declared.refused,
 	}, nil
 }
 
@@ -260,12 +291,31 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 // fresh download with fewer guards than the plugin it is vetting. The one way
 // rta learns anything about a plugin, whether to check an index's claims,
 // write a manifest, or document it.
+//
+// A declaration this rta refuses a part of is refused here, naming the part.
+// What asks for one writes it down for other people, as a manifest or a page,
+// and neither has a place to say that a capability declares something the rta
+// that wrote it could not read: it would be published as if it did not.
 func Describe(ctx context.Context, path string) (plugin.Plugin, *view.Error) {
+	d, verr := describe(ctx, path)
+	if verr != nil {
+		return plugin.Plugin{}, verr
+	}
+	if len(d.refused) > 0 {
+		refusal := d.refused[0].Refusal()
+		return plugin.Plugin{}, view.Errorf(refusal.Code, "%s cannot be described whole: %s", d.Name, refusal.Message).
+			WithHint(refusal.Hint)
+	}
+	return d.Plugin, nil
+}
+
+// describe is Describe for a caller that keeps the two halves apart.
+func describe(ctx context.Context, path string) (declaration, *view.Error) {
 	host := pluginhost.New()
 	defer host.CloseAll()
 	client, err := host.Open(ctx, path)
 	if verr := launchRefusal(err); verr != nil {
-		return plugin.Plugin{}, verr
+		return declaration{}, verr
 	}
 	if err != nil {
 		// Neutrally coded, because this is reached from install and from
@@ -278,15 +328,15 @@ func Describe(ctx context.Context, path string) (plugin.Plugin, *view.Error) {
 		// the command wants. The general hint below is about a binary that ran
 		// and could not answer, and tells that person nothing of the mistake.
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
-			return plugin.Plugin{}, verr.WithHint("this takes the plugin's executable itself: a path to it " +
+			return declaration{}, verr.WithHint("this takes the plugin's executable itself: a path to it " +
 				"(`./rta-plugin-mytool`), or its file name `rta-plugin-<name>` when that is on $PATH; " +
 				"an installed plugin is read with `rta explain <capability>`")
 		}
-		return plugin.Plugin{}, verr.WithHint("rta learns what a plugin declares by running it and asking, which is " +
+		return declaration{}, verr.WithHint("rta learns what a plugin declares by running it and asking, which is " +
 			"how an index's claims get checked and how a manifest gets written; " +
 			"a binary that cannot answer is not one rta will use")
 	}
-	return client.Declared, nil
+	return declaration{Plugin: client.Declared, refused: client.Refused}, nil
 }
 
 // launchRefusal is the refusal a failed launch already carries, coded by the
@@ -311,7 +361,7 @@ func launchRefusal(err error) *view.Error {
 // become a path.
 var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// describeStored is describeBinary for bytes that are already installed, and
+// describeStored is describe for bytes that are already installed, and
 // it is the admission check Upgrade was missing.
 //
 // The store path *states* a digest and rta.lock *records* one; neither is the
@@ -340,9 +390,9 @@ var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // The launch names the Identity that was checked, not the path — hashing once
 // to decide and again to run is two reads of a file that can change in
 // between, which is the window pluginhost's own split exists to close.
-func describeStored(ctx context.Context, name, want string) (plugin.Plugin, *view.Error) {
+func describeStored(ctx context.Context, name, want string) (declaration, *view.Error) {
 	if !hexDigest.MatchString(want) {
-		return plugin.Plugin{}, view.Errorf("plugin.upgrade.lock",
+		return declaration{}, view.Errorf("plugin.upgrade.lock",
 			"rta.lock records %q as %s's digest, which is not a digest", want, name).
 			WithHint("the lockfile has been edited by hand or corrupted; `rta plugin rm " +
 				name + "` and a fresh install rewrite it")
@@ -350,19 +400,19 @@ func describeStored(ctx context.Context, name, want string) (plugin.Plugin, *vie
 	path := filepath.Join(StoreDir(), name, want, pluginhost.BinaryName(name))
 	id, err := pluginhost.Identify(path)
 	if err != nil {
-		return plugin.Plugin{}, view.Errorf("plugin.upgrade.old",
+		return declaration{}, view.Errorf("plugin.upgrade.old",
 			"the installed %s cannot be read: %v", name, err).
 			WithHint("`rta plugin rm " + name + "` and a fresh install replace it")
 	}
 	if id.Digest != want {
-		return plugin.Plugin{}, view.Errorf("plugin.upgrade.drift",
+		return declaration{}, view.Errorf("plugin.upgrade.drift",
 			"the installed %s hashes to %s and rta.lock records %s — refusing to run it",
 			name, registry.ShortDigest(id.Digest), registry.ShortDigest(want)).
 			WithHint("something rewrote the store after rta placed it there; `rta plugin rm " +
 				name + "` and a fresh install replace it")
 	}
 	if !plugintrust.Load().Trusts(id.Digest) {
-		return plugin.Plugin{}, view.Errorf("plugin.upgrade.untrusted",
+		return declaration{}, view.Errorf("plugin.upgrade.untrusted",
 			"%s (%s) is installed and not trusted — refusing to run it to read its declaration",
 			name, registry.ShortDigest(id.Digest)).
 			WithHint("`rta plugin trust " + name + "` restores the approval, or `rta plugin rm " +
@@ -372,14 +422,14 @@ func describeStored(ctx context.Context, name, want string) (plugin.Plugin, *vie
 	defer host.CloseAll()
 	client, err := host.OpenIdentified(ctx, id)
 	if verr := launchRefusal(err); verr != nil {
-		return plugin.Plugin{}, verr
+		return declaration{}, verr
 	}
 	if err != nil {
-		return plugin.Plugin{}, view.Errorf("plugin.upgrade.old",
+		return declaration{}, view.Errorf("plugin.upgrade.old",
 			"the installed %s cannot describe itself: %v", name, err).
 			WithHint("`rta plugin rm " + name + "` and a fresh install replace it")
 	}
-	return client.Declared, nil
+	return declaration{Plugin: client.Declared, refused: client.Refused}, nil
 }
 
 // verifyClaims is the check no opaque-executable manager can perform:
@@ -418,6 +468,10 @@ func verifyClaims(listed Listed, declared plugin.Plugin) *view.Error {
 			}
 			extra = append(extra, line+")")
 			continue
+		}
+		if c.Safety == "" {
+			return view.Errorf(registry.CodeRefused, "%s declares a safety class for %s that this rta does not know, "+
+				"so what index %q claims of it cannot be checked", m.Name, c.ID, listed.Index).WithHint(registry.UpgradeHint)
 		}
 		if string(c.Safety) != claim.Safety {
 			return lied("%s is %s, not %s", c.ID, c.Safety, claim.Safety)
@@ -665,9 +719,9 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 	}
 
 	var grew []string
-	var gate func(plugin.Plugin) *view.Error
+	var gate func(declaration) *view.Error
 	if guard {
-		gate = func(declared plugin.Plugin) *view.Error {
+		gate = func(declared declaration) *view.Error {
 			grew = widenings(oldDecl, declared)
 			if len(grew) == 0 {
 				return nil
@@ -691,7 +745,7 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 		// never placed, which is the point.
 		return Upgraded{
 			Report: Report{Name: name, Version: listed.Manifest.Version,
-				Index: listed.Index, Declared: oldDecl},
+				Index: listed.Index, Declared: oldDecl.Plugin, Refused: oldDecl.refused},
 			FromDigest: locked.Digest, FromVersion: locked.Version,
 			Widenings: grew,
 		}, verr
@@ -702,7 +756,8 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 	}
 	return Upgraded{
 		Report: report, FromDigest: locked.Digest, FromVersion: locked.Version,
-		Diff: declarationDiff(oldDecl, report.Declared), Older: older, FromDeclared: oldDecl,
+		Diff:  declarationDiff(oldDecl, declaration{report.Declared, report.Refused}),
+		Older: older, FromDeclared: oldDecl.Plugin,
 	}, nil
 }
 

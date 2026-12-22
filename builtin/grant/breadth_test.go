@@ -57,7 +57,7 @@ func TestTheReceiptCountsWhatTheProfiledGrantCovers(t *testing.T) {
 	envSetup(t)
 	v, err := runApprove(context.Background(), plugin.NewRequest(map[string]any{
 		"target": "db", "profile": "staging", "ttl": "1h", "agent": "test",
-	}, true, true).WithSurface(plugin.SurfaceCLI), envCatalog, builtIn)
+	}, true, true).WithSurface(plugin.SurfaceCLI), envCatalog, builtIn, noneRefused)
 	if err != nil {
 		t.Fatal(err)
 	}

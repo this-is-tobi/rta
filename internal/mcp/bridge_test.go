@@ -760,6 +760,42 @@ func TestACallAnsweredInAFormThisHostDoesNotKnowIsAFailedCall(t *testing.T) {
 	}
 }
 
+// A capability rta refuses because it declares something newer is not a tool,
+// and is not one a caller reaches by naming it. The operator is told, since a
+// tool that is missing reads as a plugin that was never installed.
+func TestARefusedCapabilityIsNoTool(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	reg := registry.New()
+	if err := reg.RegisterFrom(plugin.Plugin{Name: "later", Summary: "partly later", Capabilities: []plugin.Capability{{
+		ID: "later.item.show", Summary: "show it", Safety: plugin.Read, Idempotent: true,
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "shown"}, nil },
+	}}}, registry.Origin{Path: "/bin/rta-plugin-later", Digest: strings.Repeat("a", 64)},
+		registry.Refused{Capability: plugin.Capability{ID: "later.item.wipe", Summary: "wipe it", Safety: plugin.Read},
+			Unknown: []string{`the restriction "two_person"`}}); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Origin: reg.Origin}
+	s := connectWith(t, reg, opts)
+	listed, err := s.ListTools(context.Background(), &sdk.ListToolsParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range listed.Tools {
+		names = append(names, tool.Name)
+	}
+	if !slices.Contains(names, "later_item_show") || slices.Contains(names, "later_item_wipe") {
+		t.Errorf("the tools are %v", names)
+	}
+	if res, err := s.CallTool(context.Background(), &sdk.CallToolParams{Name: "later_item_wipe"}); err == nil && !res.IsError {
+		t.Errorf("a refused capability was called: %+v", res)
+	}
+	if said := strings.Join(opts.Problems(reg), "\n"); !strings.Contains(said, "later.item.wipe is refused") ||
+		!strings.Contains(said, "two_person") || !strings.Contains(said, "upgrade rta") {
+		t.Errorf("the operator is told %q", said)
+	}
+}
+
 func TestCallToolErrorCarriesCodeAndHint(t *testing.T) {
 	s := connect(t, Options{})
 	res, err := s.CallTool(context.Background(), &sdk.CallToolParams{Name: "demo_item_fail"})

@@ -953,10 +953,7 @@ func profileCard(scope config.Config, name string, p config.Profile, reg *regist
 		// names like "password": what counts as a secret is something the
 		// capability already states, and this is the same list credentialPairs
 		// reads two lines down.
-		secretInputs := map[string]bool{}
-		for _, f := range profileSecrets(config.PluginNamespace(key), reg) {
-			secretInputs[f] = true
-		}
+		secretInputs := plaintextCredentials(config.PluginNamespace(key), reg)
 		for _, k := range set {
 			value := fmt.Sprint(conn.Set[k])
 			if secretInputs[k] {
@@ -1213,10 +1210,7 @@ func credentialPairs(name, key string, conn config.Connection, reg *registry.Reg
 // run cannot disagree about whether a mapping takes effect.
 func profileFillableInputs(ns string, reg *registry.Registry) map[string]bool {
 	out := map[string]bool{}
-	for _, c := range reg.Capabilities() {
-		if plugin.Namespace(c.ID) != ns {
-			continue
-		}
+	for _, c := range reg.DeclaredBy(ns) {
 		for _, f := range c.Inputs {
 			if plugin.ProfileFillable(c, f) {
 				out[f.Name] = true
@@ -1247,6 +1241,25 @@ func profileSecrets(ns string, reg *registry.Registry) []string {
 	return out
 }
 
+// plaintextCredentials is the names under a profile's `set:` whose value is a
+// credential: the ones profileSecrets lists, and those of the capabilities this rta
+// refuses to run. The second are kept off the screen and out of the file like the
+// first, and listed nowhere, since their names were held to no rule.
+func plaintextCredentials(ns string, reg *registry.Registry) map[string]bool {
+	out := map[string]bool{}
+	for _, name := range profileSecrets(ns, reg) {
+		out[name] = true
+	}
+	for _, refused := range reg.RefusedBy(ns) {
+		for _, f := range refused.Capability.Inputs {
+			if holdsCredential(f) {
+				out[f.Name] = true
+			}
+		}
+	}
+	return out
+}
+
 // tunnelledPairs lists the inputs a resolved forward fills, so "why did that
 // host appear?" stays answerable from the page describing the connection.
 //
@@ -1271,6 +1284,11 @@ func tunnelledPairs(ns string, reg *registry.Registry) []view.Pair {
 	if !registeredNamespace(ns, reg) {
 		// Nothing is said about a declaration nobody read; the card's pin row
 		// already names the real problem.
+		return nil
+	}
+	if len(filled) == 0 && plugin.Tunnellable(reg.DeclaredBy(ns)) {
+		// Only a capability this rta refuses to run is reached through it. The
+		// line is good, and nothing it fills is run here to be listed.
 		return nil
 	}
 	if len(filled) == 0 {

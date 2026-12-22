@@ -96,10 +96,13 @@ type Origin func(namespace string) (registry.Origin, bool)
 
 // Catalogue is what Resolve reads of what is installed: where each plugin
 // came from, to match a section's pin, and what each declares, to hold a
-// section to the keys something reads. *registry.Registry is one.
+// section to the keys something reads: the capabilities this rta runs, and the
+// ones it refuses, whose keys an operator has as much reason to state (Unused).
+// *registry.Registry is one.
 type Catalogue interface {
 	Origin(namespace string) (registry.Origin, bool)
 	Plugins() []plugin.Plugin
+	RefusedBy(namespace string) []registry.Refused
 }
 
 // Resolve matches every stated section to the artifact it names, and applies
@@ -116,6 +119,10 @@ type Catalogue interface {
 // was likely meant as (NearestKey). One stray key stopping the whole plugin
 // is the blast radius a profile already had, and the price of the operator's
 // file meaning what it says.
+//
+// A key that only a capability this rta refuses reads is read: by the plugin,
+// under an rta new enough to run it. It is no typo and no rename, so it is left
+// where it stands and used by nothing until then (Unused).
 func Resolve(cfg config.Config, cat Catalogue) (*Resolver, []Problem) {
 	r := &Resolver{sections: map[string]map[string]any{}, headings: map[string]string{},
 		withheld: map[string]Problem{}, displaced: map[string]bool{}}
@@ -187,8 +194,9 @@ func Resolve(cfg config.Config, cat Catalogue) (*Resolver, []Problem) {
 				readers = readersIn(p.Capabilities, ns)
 			}
 		}
+		unused := Unused(cat.RefusedBy(ns), readers)
 		for _, key := range slices.Sorted(maps.Keys(flat)) {
-			if len(readers[key]) > 0 {
+			if _, waits := unused[key]; waits || len(readers[key]) > 0 {
 				continue
 			}
 			hint := NearestKey(RenamedIn(declared, ns), readers, key).Hint(ns, Quoted)
@@ -464,8 +472,10 @@ func (r *Resolver) Check(reg *registry.Registry) []Problem {
 	sort.Strings(namespaces)
 
 	for _, ns := range namespaces {
-		// Every key of an applied section has a reader: Resolve withheld any
-		// section stating one that does not.
+		// A key of an applied section with no reader here is one only a refused
+		// capability reads: Resolve withheld any section stating another. What
+		// that capability takes was written to rules this rta may be too old to
+		// have, so the value is not judged.
 		readers := Readers(reg, ns)
 		for _, key := range slices.Sorted(maps.Keys(r.sections[ns])) {
 			if len(readers[key]) == 0 {
@@ -528,6 +538,27 @@ func Readers(reg *registry.Registry, ns string) map[string][]plugin.Field {
 // ReadersOf is Readers for one plugin's declaration, which need not be the one
 // registered: the build an upgrade moved to, before a run registers it.
 func ReadersOf(p plugin.Plugin) map[string][]plugin.Field { return readersIn(p.Capabilities, p.Name) }
+
+// Unused is the config keys that only capabilities this rta refuses to run read,
+// of a plugin whose other readers are readers: what an operator stated for the
+// whole of a plugin and nothing here uses yet. Every surface that says a key is
+// read by nothing asks this first, since "remove it" is the wrong thing to say of
+// a line the next rta reads.
+//
+// Each comes with the type the refused capability declares, "" when that is newer
+// than this rta too, and with nothing else: its help, its options and its bounds
+// are held to no rule (registry.Declared), and a value is not judged by them.
+func Unused(refused []registry.Refused, readers map[string][]plugin.Field) map[string]plugin.Field {
+	unused := map[string]plugin.Field{}
+	for _, f := range refused {
+		for _, in := range f.Capability.Inputs {
+			if in.Config != "" && len(readers[in.Config]) == 0 {
+				unused[in.Config] = plugin.Field{Name: in.Config, Config: in.Config, Type: in.Type}
+			}
+		}
+	}
+	return unused
+}
 
 // readersIn is Readers over a list of capabilities, ns's among them.
 func readersIn(caps []plugin.Capability, ns string) map[string][]plugin.Field {

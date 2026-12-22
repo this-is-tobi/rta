@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	core "github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -21,6 +22,10 @@ import (
 // builtIn answers the way the registry does for a namespace that ships
 // inside the rta binary: registered, with no separate artifact to pin.
 func builtIn(string) (string, bool) { return "", true }
+
+// noneRefused is the rest of what a plugin declares, for a catalogue this rta
+// reads whole.
+func noneRefused(string) []registry.Refused { return nil }
 
 // setup is a machine with one client wired up, which is what every rta
 // install looks like: `rta mcp serve` requires --as, so an agent is always
@@ -118,11 +123,11 @@ func revokeH(ctx context.Context, req plugin.Request) (view.View, error) {
 // lookup in this package) to the plugin.Handler shape the rest of this file
 // drives its capabilities through.
 func allowH(ctx context.Context, req plugin.Request) (view.View, error) {
-	return runApprove(ctx, req, catalog, builtIn)
+	return runApprove(ctx, req, catalog, builtIn, noneRefused)
 }
 
 func TestPluginValidates(t *testing.T) {
-	if err := Plugin(catalog, builtIn).Validate(); err != nil {
+	if err := Plugin(catalog, builtIn, noneRefused).Validate(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -226,7 +231,7 @@ func TestARecordHoldingATabIsNotOfferedAsAnother(t *testing.T) {
 
 func inputOf(t *testing.T, capID, field string) plugin.Field {
 	t.Helper()
-	for _, c := range Plugin(catalog, builtIn).Capabilities {
+	for _, c := range Plugin(catalog, builtIn, noneRefused).Capabilities {
 		if c.ID != capID {
 			continue
 		}
@@ -360,7 +365,7 @@ func TestUnscopedGrantSaysAny(t *testing.T) {
 // agent may do. Nothing in this namespace is a tool — the guard verbs
 // included, since whether the guard stands is part of that map.
 func TestNothingHereAnswersAnAgent(t *testing.T) {
-	for _, c := range Plugin(nil, builtIn).Capabilities {
+	for _, c := range Plugin(nil, builtIn, noneRefused).Capabilities {
 		if !c.HumanOnly {
 			t.Errorf("%s is reachable over MCP", c.ID)
 		}

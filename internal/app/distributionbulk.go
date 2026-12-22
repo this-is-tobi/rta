@@ -116,6 +116,10 @@ func upgradeAllView(outcomes []plugindist.UpgradeOutcome, left []view.Pair, dryR
 			t.Rows = append(t.Rows, []string{o.Name,
 				o.FromVersion + " → " + o.Version,
 				registry.ShortDigest(o.FromDigest) + " → " + registry.ShortDigest(o.Digest), moved})
+			// What the build it moved to declares and this rta will not run, which
+			// the receipt of `upgrade <name>` says: a capability somebody used
+			// yesterday may be one of them, and the row reads as done.
+			warnings = append(warnings, refusedWarnings(o.Refused)...)
 		}
 	}
 

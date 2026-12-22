@@ -45,7 +45,7 @@ func checkOnly(name, key string, conn config.Connection, ns string, inst Install
 		return nil
 	}
 	readers := fillableReaders(ns, inst)
-	reach := reachOfKeys(ns, inst)
+	reach := reachOfKeys(declaredIn(ns, inst))
 	keys := make([]string, 0, len(conn.Only))
 	for k := range conn.Only {
 		keys = append(keys, k)
@@ -58,7 +58,9 @@ func checkOnly(name, key string, conn config.Connection, ns string, inst Install
 	}
 	for _, k := range keys {
 		if len(readers[k]) == 0 {
-			problems = append(problems, unreadKey(name, key, k, ns, "only", readers, reach, renamedOf(inst, ns)))
+			if !reach[k].waits() {
+				problems = append(problems, unreadKey(name, key, k, ns, "only", readers, reach, renamedOf(inst, ns)))
+			}
 			continue
 		}
 		f := pluginconf.SharedField(readers[k])
@@ -191,10 +193,7 @@ func fencedSecretMappings(name, key string, conn config.Connection, readers map[
 func fencedWideners(name, key string, conn config.Connection, ns string, inst Installed) []Problem {
 	var problems []Problem
 	seen := map[string]bool{}
-	for _, c := range capabilitiesOf(inst) {
-		if plugin.Namespace(c.ID) != ns {
-			continue
-		}
+	for _, c := range runningIn(ns, inst) {
 		for _, w := range c.Inputs {
 			if w.Widens == "" || w.Config == "" || !plugin.ProfileFillable(c, w) {
 				continue

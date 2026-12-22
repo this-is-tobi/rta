@@ -1170,6 +1170,9 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 	for _, c := range reg.Capabilities() {
 		attach(nsCmds[c.Words()[0]], c, opts)
 	}
+	for _, f := range reg.Refused() {
+		attachRefused(nsCmds[f.Capability.Words()[0]], f)
+	}
 	root.AddCommand(newMCPCommand(reg, version, opts))
 	root.AddCommand(newHookCommand(opts))
 	root.AddCommand(newExplainCommand(reg, opts))

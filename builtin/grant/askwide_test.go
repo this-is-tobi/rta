@@ -30,7 +30,7 @@ func TestAWholePluginGrantAsksBeforeAnythingIsIssued(t *testing.T) {
 		stood = len(standing(t))
 		return true
 	})
-	if _, err := runApprove(context.Background(), r, storeCatalog, builtIn); err != nil {
+	if _, err := runApprove(context.Background(), r, storeCatalog, builtIn, noneRefused); err != nil {
 		t.Fatal(err)
 	}
 	if len(cards) != 1 {
@@ -54,7 +54,7 @@ func TestAWholePluginGrantAsksBeforeAnythingIsIssued(t *testing.T) {
 func TestANoToTheQuestionIssuesNothing(t *testing.T) {
 	setup(t)
 	r := asked(map[string]any{"target": "kv", "agent": "test"}, func(string) bool { return false })
-	_, err := runApprove(context.Background(), r, storeCatalog, builtIn)
+	_, err := runApprove(context.Background(), r, storeCatalog, builtIn, noneRefused)
 	verr, ok := err.(*view.Error)
 	if !ok || verr.Code != "core.confirm.required" {
 		t.Fatalf("err = %v, want core.confirm.required", err)
@@ -97,7 +97,7 @@ func TestOnlyAWideGrantWithSomebodyToAnswerIsAsked(t *testing.T) {
 				t.Errorf("asked:\n%s", card)
 				return false
 			})
-			if _, err := runApprove(context.Background(), r, tc.catalog, builtIn); err != nil {
+			if _, err := runApprove(context.Background(), r, tc.catalog, builtIn, noneRefused); err != nil {
 				t.Fatal(err)
 			}
 			if got := len(standing(t)) == 1; got != tc.issued {
@@ -118,7 +118,7 @@ func TestAWindowStartsWhenThePersonSaysYes(t *testing.T) {
 		answered = time.Now()
 		return true
 	})
-	if _, err := runApprove(context.Background(), r, storeCatalog, builtIn); err != nil {
+	if _, err := runApprove(context.Background(), r, storeCatalog, builtIn, noneRefused); err != nil {
 		t.Fatal(err)
 	}
 	if answered.IsZero() {
@@ -143,7 +143,7 @@ func TestTheQuestionComesBeforeTheGuardsPassphrase(t *testing.T) {
 	guardOn(t, "correct horse battery staple")
 	for answer, want := range map[bool]string{false: "core.confirm.required", true: "core.guard.passphrase.required"} {
 		r := asked(map[string]any{"target": "kv", "agent": "test"}, func(string) bool { return answer })
-		_, err := runApprove(context.Background(), r, storeCatalog, builtIn)
+		_, err := runApprove(context.Background(), r, storeCatalog, builtIn, noneRefused)
 		if verr, ok := err.(*view.Error); !ok || verr.Code != want {
 			t.Errorf("answered %v: err = %v, want %s", answer, err, want)
 		}

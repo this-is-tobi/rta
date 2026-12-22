@@ -52,9 +52,10 @@ import (
 const maxRows = 500
 
 // Plugin returns the agent plugin declaration.
-// Plugin takes the catalogue and the artifact lookup for one verb: answering
-// a parked call with a whole role goes through grant's own issue flow.
-func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, bool)) plugin.Plugin {
+// Plugin takes the catalogue, the artifact lookup and what the plugins declare
+// that this rta refuses, for one verb: answering a parked call with a grant or a
+// whole role goes through grant's own issue flow.
+func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, bool), refused rtagrant.RefusedBy) plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "agent",
 		Summary: "What AI agents asked rta for and got, what is waiting on you, and what your AI CLIs did",
@@ -288,7 +289,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				},
 				HumanOnly: true,
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
-					return runApprove(ctx, req, catalog, artifact)
+					return runApprove(ctx, req, catalog, artifact, refused)
 				},
 			},
 			{
@@ -1684,7 +1685,7 @@ func answeredBy(req plugin.Request) string {
 // in it, and one a test cannot reach in time by waiting out a deadline.
 var decide = consent.Decide
 
-func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool)) (view.View, error) {
+func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused rtagrant.RefusedBy) (view.View, error) {
 	// As given, never trimmed, in show and deny too: the id is the one value
 	// in an answer that says which question it answers, and approve and deny
 	// declare it their record. An id is eight hex digits, so one with white
@@ -1751,7 +1752,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		sub := plugin.NewRequest(map[string]any{
 			"role": roleName, "agent": r.Agent, "passphrase": req.String("passphrase"),
 		}, req.DryRun, req.Yes).WithSurface(req.Surface())
-		v, err := rtagrant.IssueRole(sub, catalog, artifact)
+		v, err := rtagrant.IssueRole(sub, catalog, artifact, refused)
 		if err != nil {
 			return nil, err
 		}
@@ -1797,7 +1798,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		// clause: a pty can still fake `terminal`, and detection of the
 		// ordinary case is still the point.
 		from := grant.Origin(req.Surface(), term.IsTerminal(int(stdio.Real().Fd())))
-		prepared, capped, unissued = answerGrants(req.Surface(), catalog, artifact, r, ttl, from)
+		prepared, capped, unissued = answerGrants(req.Surface(), catalog, artifact, refused, r, ttl, from)
 	}
 	var signer *guard.Signer
 	if ttl != "" && unissued == nil && guard.Enabled() {
@@ -2048,12 +2049,12 @@ func noNarrowGrant(sf plugin.Surface, r consent.Request, ttl string) *view.Error
 // refuse, or from a plugin's name a forged request put where the capability
 // goes, it handed the operator a call that would be refused in turn or one
 // wider than the call they were shown.
-func answerGrants(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool),
+func answerGrants(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused rtagrant.RefusedBy,
 	r consent.Request, ttl, from string) ([]grant.Grant, string, *view.Error) {
 	var prepared []grant.Grant
 	capped := ""
 	for _, scope := range records(r) {
-		g, note, verr := rtagrant.BuildAnswered(sf, catalog, artifact, operatorid.IssueSpec{
+		g, note, verr := rtagrant.BuildAnswered(sf, catalog, artifact, refused, operatorid.IssueSpec{
 			Target: r.Cap,
 			Scope:  scope,
 			// The name and, below, the connection behind it, as the call was

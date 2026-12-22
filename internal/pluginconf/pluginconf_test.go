@@ -27,6 +27,8 @@ func (c catalogue) Origin(ns string) (registry.Origin, bool) {
 
 func (c catalogue) Plugins() []plugin.Plugin { return c.plugins }
 
+func (c catalogue) RefusedBy(string) []registry.Refused { return nil }
+
 // origins is a catalogue of m that declares nothing: every key a section
 // states is one nothing reads.
 func origins(m map[string]registry.Origin) catalogue { return catalogue{origins: m} }

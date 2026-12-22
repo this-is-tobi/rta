@@ -148,7 +148,7 @@ func TestTheOperatorChannelsRefusalsNameTheRemoteCallsInput(t *testing.T) {
 	setup(t)
 	run(t, allowH, map[string]any{"target": "kv.get", "agent": "claude"})
 	allow, revoke := guardCap(t, "grant.allow"), guardCap(t, "grant.revoke")
-	prepare := PrepareRemote("claude", catalog, builtIn)
+	prepare := PrepareRemote("claude", catalog, builtIn, noneRefused)
 	for _, c := range []struct {
 		spec        operatorid.IssueSpec
 		code, input string
@@ -217,7 +217,7 @@ func TestIssueNamesTheInputItRefuses(t *testing.T) {
 		return []plugin.Capability{{ID: "ops.restart", Safety: plugin.Write,
 			Inputs: []plugin.Field{{Name: "dsn", Type: plugin.String, Config: "dsn"}}}}
 	}
-	_, err := runIssue(issueReq(map[string]any{"profile": "ops"}, false, false), writes, builtIn)
+	_, err := runIssue(issueReq(map[string]any{"profile": "ops"}, false, false), writes, builtIn, noneRefused)
 	namesInput(t, issue, refusal(t, err), "grant.issue.empty", "safety")
 
 	roles := guardCapIn(t, "grant.roles")

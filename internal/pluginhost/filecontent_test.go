@@ -30,9 +30,9 @@ func TestACertificateTheHostReadReachesAPluginProcessAsAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Unknown) != 0 || len(c.Declared.Capabilities) != 1 ||
+	if len(c.Refused) != 0 || len(c.Declared.Capabilities) != 1 ||
 		c.Declared.Capabilities[0].Inputs[0].File != plugin.FileCertificates {
-		t.Fatalf("the declaration came back as %+v (unknown %v)", c.Declared.Capabilities, c.Unknown)
+		t.Fatalf("the declaration came back as %+v (refused %v)", c.Declared.Capabilities, c.Refused)
 	}
 
 	certificate := "-----BEGIN CERTIFICATE-----\nMIIBdemo\n-----END CERTIFICATE-----\n"

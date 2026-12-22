@@ -534,6 +534,15 @@ func (o Options) Problems(reg *registry.Registry) []string {
 			"plugin %s is installed and was not run, so none of its capabilities are exposed"+
 				" — `rta plugin trust %s` approves it, and the next server start loads it", name, name))
 	}
+	// A capability a loaded plugin declares and rta refuses to run, for the
+	// reason the artifact above is said: it is not in tools/list, and an agent
+	// can only report that there is no such tool.
+	for _, f := range reg.Refused() {
+		if o.inAreas(f.Capability) {
+			verr := f.Refusal()
+			out = append(out, verr.Message+", so it is not exposed; "+verr.Hint)
+		}
+	}
 	out = append(out, o.areaProblems(reg)...)
 
 	return out

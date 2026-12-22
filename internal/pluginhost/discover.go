@@ -411,7 +411,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 				Prefix, c.Declared.Name, f.Name))
 			continue
 		}
-		if err := reg.RegisterFrom(c.Declared, c.Origin()); err != nil {
+		if err := reg.RegisterFrom(c.Declared, c.Origin(), c.Refused...); err != nil {
 			// Registered nowhere, so the process is of no further use. Left
 			// running it would hold a subprocess for capabilities nothing can
 			// reach.
@@ -428,7 +428,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 // Loaded returns the plugins currently registered from this host, so that
 // `rta doctor` can report on them.
 //
-// Unknown declaration elements are reported there and not from LoadInto,
+// What a plugin declares and this rta refuses is reported there and not from LoadInto,
 // which was the first shape and was wrong: LoadInto's return value is printed
 // at startup, so a plugin built against a newer rta printed a warning before
 // *every single command* the user ran. A forward-compatible plugin working

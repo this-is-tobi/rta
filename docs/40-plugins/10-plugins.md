@@ -204,6 +204,19 @@ plugin cnpg   ok   ~/.local/bin/rta-plugin-cnpg (5 capabilities, 24757826bbf5)
 
 A plugin's write and destructive capabilities cost a grant, exactly like a built-in's, and that grant is pinned to the plugin's artifact. Nothing about being a plugin buys extra reach.
 
+### A plugin newer than your rta
+
+A plugin may be built for a newer rta than the one you run, and declare something yours has never heard of. rta runs what it can read and refuses the rest by name, because the part it cannot read may be what its author relies on to keep a call from being made. A capability declared with a restriction, a [safety class](../95-reference/10-glossary.md#terms) or a type of input this rta does not know, or with a restriction it knows in a value it does not, is not run on any surface and not offered to an agent. Its command says which:
+
+```
+ERROR plugin.declaration.unknown demo.thing.wipe is refused: it declares the restriction "two_person", which this rta does not know
+HINT a newer rta reads it — upgrade rta
+```
+
+`rta plugin list`, `rta doctor`, `rta explain` and the receipt of an install or an upgrade, a sweep's included, name each one, and the TUI's plugin pane counts them on the plugin's row. A grant for one, or a dashboard tile of one, is refused in the same words. The plugin's other capabilities run as before. An answer in a form your rta does not know is a failed call in the same way, `plugin.view.unknown`, and never an empty one.
+
+**A setting only a refused capability reads stays where you wrote it.** One in the plugin's `plugins:` section or in a [profile](../20-using/40-profiles.md) is accepted, does nothing until the rta that reads it, and never stops the rest of the plugin, where a key nothing reads does. `rta config show` marks it `read by a capability this rta refuses to run`.
+
 ## Configuring one
 
 Plugin configuration is a declared input, so it is validated the same way a flag is:

@@ -80,7 +80,11 @@ func pluginSchema(reg *registry.Registry, p plugin.Plugin) map[string]any {
 		return nil
 	}
 	keys := slices.Sorted(maps.Keys(readers))
-	root := schemaBlock(p.Summary)
+	// Closed, so an editor flags a key nothing reads, unless a capability this rta
+	// refuses to run reads one more: what the schema would say of that key is text
+	// held to no rule, and flagging it would tell the person to take it out.
+	closed := len(pluginconf.Unused(reg.RefusedBy(p.Name), readers)) == 0
+	root := schemaBlock(p.Summary, closed)
 	props := root["properties"].(map[string]any)
 	// Every key as one key, the way `rta explain` prints it and every writer
 	// writes it.
@@ -107,7 +111,7 @@ func pluginSchema(reg *registry.Registry, p plugin.Plugin) map[string]any {
 			props := cur["properties"].(map[string]any)
 			next, ok := props[seg].(map[string]any)
 			if !ok || next["properties"] == nil {
-				next = schemaBlock("")
+				next = schemaBlock("", closed)
 				props[seg] = next
 			}
 			cur = next
@@ -123,10 +127,10 @@ func pluginSchema(reg *registry.Registry, p plugin.Plugin) map[string]any {
 	return root
 }
 
-func schemaBlock(description string) map[string]any {
+func schemaBlock(description string, closed bool) map[string]any {
 	block := map[string]any{
 		"type":                 "object",
-		"additionalProperties": false,
+		"additionalProperties": !closed,
 		"properties":           map[string]any{},
 	}
 	if description != "" {

@@ -7,6 +7,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/plugindist"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -23,15 +24,22 @@ type unreadKey struct {
 // and only: of each profile's connections to it, in that order and sorted.
 // renamed is what the build reads in place of an old key (NearestKey).
 //
+// refused is the rest of the build, which this rta will not run. What only that
+// part reads is not listed: the build does read it, the line stops nothing, and
+// the row that names the refused capability is the one that says what to do.
+//
 // Each one stops the plugin, or the profile, until it is fixed
 // (pluginconf.Resolve, profile.Lookup). This is for the two moments the
 // operator is already reading what changed for the plugin, a move between
 // builds and a repin, so the key and what to write instead are named there
 // rather than at the next call.
-func unreadKeysFor(cfg config.Config, ns string, readers map[string][]plugin.Field, renamed map[string]string) []unreadKey {
+func unreadKeysFor(cfg config.Config, ns string, readers map[string][]plugin.Field, refused []registry.Refused,
+	renamed map[string]string,
+) []unreadKey {
 	var out []unreadKey
+	unused := pluginconf.Unused(refused, readers)
 	add := func(where, key string) {
-		if len(readers[key]) > 0 {
+		if _, waits := unused[key]; waits || len(readers[key]) > 0 {
 			return
 		}
 		out = append(out, unreadKey{where: where, key: key,
@@ -88,7 +96,7 @@ func unreadKeyPairs(up plugindist.Upgraded, dryRun bool) []view.Pair {
 		verb = "will not read"
 	}
 	var pairs []view.Pair
-	for _, u := range unreadKeysFor(cfg, up.Name, pluginconf.ReadersOf(up.Declared), renamed) {
+	for _, u := range unreadKeysFor(cfg, up.Name, pluginconf.ReadersOf(up.Declared), up.Refused, renamed) {
 		pairs = append(pairs, view.Pair{Key: "not read", Value: u.sentence(up.Name+" "+up.Version, verb)})
 	}
 	return pairs

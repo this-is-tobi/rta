@@ -162,12 +162,14 @@ func New() *Host {
 // Client is one running plugin process.
 type Client struct {
 	Identity Identity
+	// Declared is what the plugin declares and this rta runs.
 	Declared plugin.Plugin
-	// Unknown lists declaration elements this host could not interpret,
-	// keyed by capability ID. A plugin built against a newer proto is not an
-	// error — that is what forward compatibility is for — but it is also not
-	// nothing, and the caller decides.
-	Unknown map[string][]string
+	// Refused is the rest of what it declares: the capabilities that say
+	// something added to the contract after this rta was built, which it would
+	// run without (split). A plugin built on a later SDK is not an error — that
+	// is what forward compatibility is for — but what it says is also not
+	// nothing.
+	Refused []registry.Refused
 
 	// mu guards the fields below, which revive replaces in place. The
 	// capabilities handed to the registry close over this *Client, so
@@ -961,7 +963,6 @@ func (c *Client) describe(ctx context.Context) error {
 // being two paths that agree until one of them is changed.
 func (c *Client) adopt(raw *rtav1.Plugin) error {
 	decl, unknown := wire.PluginFromProto(raw)
-	c.Unknown = unknown
 
 	caps := raw.GetCapabilities()
 	if len(caps) != len(decl.Capabilities) {
@@ -973,12 +974,17 @@ func (c *Client) adopt(raw *rtav1.Plugin) error {
 			c.Identity.Path, len(caps), len(decl.Capabilities))
 	}
 	for i := range decl.Capabilities {
-		c.attach(&decl.Capabilities[i], caps[i])
+		// Never wired up for one this rta refuses, so that there is no handler to
+		// reach whoever asks.
+		if len(unknown[decl.Capabilities[i].ID]) == 0 {
+			c.attach(&decl.Capabilities[i], caps[i])
+		}
 	}
-	if err := decl.ValidateOutOfProcess(); err != nil {
+	decl, refused := split(decl, unknown)
+	if err := checked(decl, refused); err != nil {
 		return fmt.Errorf("plugin %s declared something rta cannot accept: %w", c.Identity.Path, err)
 	}
-	c.Declared = decl
+	c.Declared, c.Refused = decl, refused
 	c.raw = raw
 	return nil
 }

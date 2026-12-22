@@ -62,7 +62,9 @@ func envSetup(t *testing.T) (configDir, repo string) {
 	return configDir, repo
 }
 
-func bundleHandler(req plugin.Request) (view.View, error) { return runIssue(req, envCatalog, builtIn) }
+func bundleHandler(req plugin.Request) (view.View, error) {
+	return runIssue(req, envCatalog, builtIn, noneRefused)
+}
 
 func bundleIssue(t *testing.T, values map[string]any) view.Sections {
 	t.Helper()
@@ -472,7 +474,7 @@ func TestAGrantOnAnUnusableProfileSaysWhyEveryCallIsRefused(t *testing.T) {
 	allow := func(profile string) string {
 		t.Helper()
 		v, err := runApprove(context.Background(), issueReq(map[string]any{
-			"target": "db.query", "profile": profile, "agent": "test", "ttl": "1h"}, false, false), envCatalog, builtIn)
+			"target": "db.query", "profile": profile, "agent": "test", "ttl": "1h"}, false, false), envCatalog, builtIn, noneRefused)
 		if err != nil {
 			t.Fatalf("allow on %s: %v", profile, err)
 		}
@@ -485,7 +487,7 @@ func TestAGrantOnAnUnusableProfileSaysWhyEveryCallIsRefused(t *testing.T) {
 		t.Errorf("a usable profile is warned about: %q", body)
 	}
 
-	prepared, verr := PrepareRemote("test", envCatalog, builtIn)(operatorid.IssueSpec{
+	prepared, verr := PrepareRemote("test", envCatalog, builtIn, noneRefused)(operatorid.IssueSpec{
 		Target: "db.query", Profile: "stale", Agent: "test", TTL: "1h"}, "alice")
 	if verr != nil || !slices.Contains(prepared.Notes, cannot) {
 		t.Errorf("the draft for an operator carries %q (%v), want %q", prepared.Notes, verr, cannot)
@@ -694,7 +696,7 @@ func TestTheRevokeOfABundleNamesTheCallThatIssuedItAndKeepsTheNote(t *testing.T)
 }
 
 func allowEnvH(ctx context.Context, req plugin.Request) (view.View, error) {
-	return runApprove(ctx, req, envCatalog, builtIn)
+	return runApprove(ctx, req, envCatalog, builtIn, noneRefused)
 }
 
 // The passphrase is asked for once however many grants are signed with it, and
@@ -791,7 +793,7 @@ func TestABundleIssuedFromAFormIsSignedByTheOneValue(t *testing.T) {
 // has nothing to build.
 func TestABundleCannotBeIssuedToARemoteServer(t *testing.T) {
 	envSetup(t)
-	for _, c := range Plugin(envCatalog, builtIn).Capabilities {
+	for _, c := range Plugin(envCatalog, builtIn, noneRefused).Capabilities {
 		if c.ID != "grant.issue" {
 			continue
 		}
@@ -804,7 +806,7 @@ func TestABundleCannotBeIssuedToARemoteServer(t *testing.T) {
 			t.Errorf("the help does not say a bundle is local: %q", c.Description)
 		}
 	}
-	prepare := PrepareRemote("test", envCatalog, builtIn)
+	prepare := PrepareRemote("test", envCatalog, builtIn, noneRefused)
 	_, verr := prepare(operatorid.IssueSpec{Profile: "staging", Agent: "test"}, "alice")
 	if verr == nil || verr.Code != "grant.notarget" {
 		t.Fatalf("a server asked to prepare an environment = %v, want it to find no capability named", verr)
@@ -843,7 +845,7 @@ func TestTheNewInputsCompleteSensibly(t *testing.T) {
 
 func guardCapIn(t *testing.T, id string) plugin.Capability {
 	t.Helper()
-	for _, c := range Plugin(envCatalog, builtIn).Capabilities {
+	for _, c := range Plugin(envCatalog, builtIn, noneRefused).Capabilities {
 		if c.ID == id {
 			return c
 		}

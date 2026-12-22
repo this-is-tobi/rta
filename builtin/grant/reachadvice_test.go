@@ -67,7 +67,7 @@ func TestARoleSaysHowFarItReachesBeforeAfterAndInsteadOfIssuing(t *testing.T) {
 	ownRole(t, configDir, "  oncall:\n    grants: [kv, kv.get db-password]\n")
 	issueKV := func(values map[string]any, dry bool) view.Sections {
 		t.Helper()
-		v, err := runIssue(issueReq(values, dry, false), reachCatalog, builtIn)
+		v, err := runIssue(issueReq(values, dry, false), reachCatalog, builtIn, noneRefused)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +93,7 @@ func TestARoleSaysHowFarItReachesBeforeAfterAndInsteadOfIssuing(t *testing.T) {
 	if verr != nil {
 		t.Fatal(verr)
 	}
-	prepared, notes, verr := iss.build(plugin.SurfaceCLI, reachCatalog, builtIn, "test")
+	prepared, notes, verr := iss.build(plugin.SurfaceCLI, reachCatalog, builtIn, noneRefused, "test")
 	if verr != nil {
 		t.Fatal(verr)
 	}
@@ -110,7 +110,7 @@ func TestARoleSaysHowFarItReachesBeforeAfterAndInsteadOfIssuing(t *testing.T) {
 // catalogue's count.
 func TestTheReceiptOfARemoteGrantSaysHowFarItReaches(t *testing.T) {
 	setup(t)
-	p, verr := PrepareRemote("work", reachCatalog, builtIn)(operatorid.IssueSpec{Target: "kv", Agent: "work"}, "alice")
+	p, verr := PrepareRemote("work", reachCatalog, builtIn, noneRefused)(operatorid.IssueSpec{Target: "kv", Agent: "work"}, "alice")
 	if verr != nil {
 		t.Fatal(verr)
 	}
@@ -120,7 +120,7 @@ func TestTheReceiptOfARemoteGrantSaysHowFarItReaches(t *testing.T) {
 			t.Errorf("the prepared grant's notes read\n%s\nwant %q", got, want)
 		}
 	}
-	one, verr := PrepareRemote("work", reachCatalog, builtIn)(operatorid.IssueSpec{Target: "kv.get", Scope: "db-password", Agent: "work"}, "alice")
+	one, verr := PrepareRemote("work", reachCatalog, builtIn, noneRefused)(operatorid.IssueSpec{Target: "kv.get", Scope: "db-password", Agent: "work"}, "alice")
 	if verr != nil {
 		t.Fatal(verr)
 	}

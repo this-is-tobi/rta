@@ -172,7 +172,7 @@ func TestWideningsNameEveryGrowthAndNothingElse(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := widenings(tc.old, tc.next)
+			got := widenings(declaration{Plugin: tc.old}, declaration{Plugin: tc.next})
 			if len(got) != len(tc.want) {
 				t.Fatalf("widenings = %q, want %q", got, tc.want)
 			}
@@ -197,7 +197,7 @@ func TestTheDeclarationDiffNamesCredentialNeeds(t *testing.T) {
 		Needs:        []plugin.Need{plugin.NeedAWS, plugin.NeedSSH}}
 
 	want := []string{"+ asks to read aws", "+ asks to read ssh", "- asks to read kubeconfig"}
-	diff := declarationDiff(old, next)
+	diff := declarationDiff(declaration{Plugin: old}, declaration{Plugin: next})
 	if len(diff) != len(want) {
 		t.Fatalf("diff = %q, want %q", diff, want)
 	}
@@ -218,10 +218,10 @@ func TestADeclaredProgramIsListedNotHeld(t *testing.T) {
 		Runs: []plugin.Program{{Name: "pg_restore"}, {Name: "pg_dump"}}}
 
 	want := []string{"+ runs pg_dump", "+ runs pg_restore", "- runs psql"}
-	if diff := declarationDiff(old, next); !slices.Equal(diff, want) {
+	if diff := declarationDiff(declaration{Plugin: old}, declaration{Plugin: next}); !slices.Equal(diff, want) {
 		t.Errorf("diff = %q, want %q", diff, want)
 	}
-	if held := widenings(old, next); len(held) != 0 {
+	if held := widenings(declaration{Plugin: old}, declaration{Plugin: next}); len(held) != 0 {
 		t.Errorf("a declared program was held as a widening: %q", held)
 	}
 }
@@ -249,8 +249,8 @@ func TestARefusedGateLeavesNoBytesNoTrustAndNoRecord(t *testing.T) {
 	}
 	digest := sha256Of(t, bin)
 
-	var saw plugin.Plugin
-	refuse := func(declared plugin.Plugin) *view.Error {
+	var saw declaration
+	refuse := func(declared declaration) *view.Error {
 		saw = declared
 		return view.Errorf("plugin.upgrade.authority", "not on my watch")
 	}
