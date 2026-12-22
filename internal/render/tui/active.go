@@ -546,7 +546,9 @@ func (m *Model) notePins(s stamps) []string {
 	var start []string
 	named := map[string]bool{}
 	for i, t := range m.tiles {
-		if t.profile == "" {
+		// Nor for a tile that will not run: a bind reads the store, for credentials
+		// nothing would use.
+		if t.profile == "" || t.refusal != nil {
 			continue
 		}
 		named[t.profile] = true

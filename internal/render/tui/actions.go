@@ -130,8 +130,7 @@ func (m Model) toggleFor(key string) (viewToggle, bool) {
 //
 // Validate admits a target only when the same plugin declares it, so a
 // target the registry cannot find is a capability the host refused after
-// the declaration was read — its action simply does not appear, the way a
-// tile for a refused capability does not.
+// the declaration was read — its action simply does not appear.
 func capActions(reg *registry.Registry, capID string) []capAction {
 	c, ok := reg.Capability(capID)
 	if !ok {

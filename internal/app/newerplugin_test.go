@@ -606,6 +606,34 @@ func TestAGrantOnWhatIsRefusedNowIsSaidToWait(t *testing.T) {
 	}
 }
 
+// A tile the configuration states of one is listed as what the screen draws of it, and
+// doctor says the same.
+func TestATileStatedOfARefusedCapabilityIsListedAsThat(t *testing.T) {
+	run := repinSession(t)
+	writeConfig(t, "dashboard:\n  tiles:\n    - id: demo.thing.show\n    - id: demo.thing.wipe\n")
+	reg, _ := partly(t)
+	stdout, _, err := run(reg, "dashboard", "list", "-o", "json")
+	var got struct {
+		Rows     [][]string   `json:"rows"`
+		Warnings []view.Error `json:"warnings"`
+	}
+	if uerr := json.Unmarshal([]byte(stdout), &got); err != nil || uerr != nil {
+		t.Fatalf("%v, %v: %s", err, uerr, stdout)
+	}
+	if len(got.Rows) != 2 || got.Rows[1][0] != "demo.thing.wipe" || got.Rows[1][5] != "never, it is refused" || got.Rows[0][5] == got.Rows[1][5] {
+		t.Errorf("the list is %q", got.Rows)
+	}
+	if len(got.Warnings) != 1 || got.Warnings[0].Message != wipeRefused || got.Warnings[0].Hint != registry.UpgradeHint {
+		t.Errorf("beside the list it says %+v", got.Warnings)
+	}
+
+	var rows []string
+	doctorDashboardTiles(reg, func(_, status, detail string) { rows = append(rows, status+" "+detail) })
+	if len(rows) != 1 || !strings.HasPrefix(rows[0], "warn tile demo.thing.wipe draws an error: "+wipeRefused) {
+		t.Errorf("doctor says %q", rows)
+	}
+}
+
 // A capability the config names that this rta refuses is refused by name there as
 // well. "No capability named" is what a typo is told, with another one offered.
 func TestATileOfARefusedCapabilityIsRefusedByName(t *testing.T) {

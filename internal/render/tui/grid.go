@@ -834,6 +834,8 @@ func (m Model) dashOwnItems() []hintItem {
 		}
 	case m.selected == 0:
 		open = alias(labelled(bindOpen, "search"), bindSearch.keys...)
+	case m.selected < len(m.tiles) && m.tiles[m.selected].refusal != nil:
+		open = labelled(bindOpen, "why")
 	}
 	items := []hintItem{
 		leads(open), item(bindSelect),
