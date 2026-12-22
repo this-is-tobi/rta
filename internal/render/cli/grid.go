@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -26,6 +27,27 @@ import (
 type segment struct {
 	text  string
 	style lipgloss.Style
+}
+
+// grid is a table laid out to be drawn as one: what is worked out once from the
+// whole of it, and every row is drawn from.
+type grid struct {
+	t     view.Table
+	plan  Plan
+	st    styles
+	cells [][]string
+	cut   *cuts
+	band  int
+
+	gap   segment
+	blank string
+	// What a line is built in. A segment carries a whole style, which is a good
+	// deal to copy, so every line of the grid reuses one slice and the cells of a
+	// row are not each given a slice of their own to be thrown away.
+	segs []segment
+	// verdicts is what is left to colour of each status cell's verdict, line by
+	// line.
+	verdicts []string
 }
 
 // drawGrid draws t as plan lays it out. highlight is the 1-based row the
@@ -52,18 +74,18 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 	band := max(st.width, span)
 	top := st.rec.line()
 
-	// A segment carries a whole style, which is a good deal to copy, so a line
-	// is built in one slice that every line of the grid reuses and the cells of
-	// a row are not each given a slice of their own to be thrown away.
-	gap := segment{text: strings.Repeat(" ", columnGap)}
-	blank := strings.Repeat(" ", plan.Lead)
-	segs := make([]segment, 0, 1+3*len(plan.Cols))
-	// What is left to colour of each status cell's verdict, line by line.
-	verdicts := verdictSlots(t, plan, st)
-	head := append(segs, segment{text: blank})
+	g := &grid{
+		t: t, plan: plan, st: st, cells: cells, band: band,
+		// Told apart among the rows that are drawn, which are the ones there are to
+		// mistake for each other.
+		cut: newCuts(t, cells, st.ascii),
+		gap: segment{text: strings.Repeat(" ", columnGap)}, blank: strings.Repeat(" ", plan.Lead),
+		segs: make([]segment, 0, 1+3*len(plan.Cols)), verdicts: verdictSlots(t, plan, st),
+	}
+	head := append(g.segs, segment{text: g.blank})
 	for n, c := range plan.Cols {
 		if n > 0 {
-			head = append(head, gap)
+			head = append(head, g.gap)
 		}
 		// Cut to the column where a tile gave it less than the heading says: a
 		// page's floors are never under one, so there it is the heading whole.
@@ -81,17 +103,11 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 		st.rec.mark(st.section, HeadingRow, top)
 	}
 
-	// Told apart among the rows that are drawn, which are the ones there are to
-	// mistake for each other.
-	cut := newCuts(t, cells, st.ascii)
 	drawn := make([][][]string, len(cells))
 	several := false
-	for r, row := range cells {
-		drawn[r] = make([][]string, len(plan.Cols))
-		for n, c := range plan.Cols {
-			drawn[r][n] = st.cellLines(row[c.Index], c.Width, c.Index, cut)
-			several = several || len(drawn[r][n]) > 1
-		}
+	for r := range cells {
+		drawn[r] = g.lines(r)
+		several = several || slices.ContainsFunc(drawn[r], func(lines []string) bool { return len(lines) > 1 })
 	}
 	// A rule between the rows when any of them takes more than one line.
 	//
@@ -112,49 +128,67 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 				return err
 			}
 		}
-		marked := highlight > 0 && r == highlight-1
-		height := 1
-		for _, lines := range drawn[r] {
-			height = max(height, len(lines))
+		if err := g.row(w, r, drawn[r], r == highlight-1); err != nil {
+			return err
 		}
-		for n, c := range plan.Cols {
-			if verdicts != nil && t.Columns[c.Index].Kind == view.KindStatus {
-				verdicts[n] = st.verdictOf(t.Rows[r][c.Index])
-			}
-		}
-		first := st.rec.line()
-		for l := range height {
-			lead := blank
-			// The marker as well as the band: a band is colour, which NO_COLOR
-			// and --no-color leave as nothing at all, and the cursor is the one
-			// thing on the screen a person is steering. On the row's first line
-			// only, where a list's cursor is looked for.
-			if marked && l == 0 && plan.Lead > 0 {
-				lead = pad(st.glyphs.marker, plan.Lead)
-			}
-			segs = append(segs[:0], segment{text: lead})
-			for n, c := range plan.Cols {
-				if n > 0 {
-					segs = append(segs, gap)
-				}
-				text := ""
-				if l < len(drawn[r][n]) {
-					text = drawn[r][n][l]
-				}
-				styled := len(text)
-				if st.color && t.Columns[c.Index].Kind == view.KindStatus {
-					var painted string
-					painted, verdicts[n] = st.verdictOnLine(text, verdicts[n])
-					styled = len(painted)
-				}
-				segs = aligned(segs, text, c, st.cellStyle(t, r, c.Index), styled)
-			}
-			if _, err := fmt.Fprintln(w, st.line(segs, marked && st.color, band)); err != nil {
-				return err
-			}
-		}
-		st.rec.mark(st.section, r, first)
 	}
+	return nil
+}
+
+// lines is the cells of row r, each as the lines it is drawn on in its column.
+func (g *grid) lines(r int) [][]string {
+	out := make([][]string, len(g.plan.Cols))
+	for n, c := range g.plan.Cols {
+		out[n] = g.st.cellLines(g.cells[r][c.Index], c.Width, c.Index, g.cut)
+	}
+	return out
+}
+
+// row draws row r, its cells as lines says and in the band where the cursor is on
+// it, and marks where it is.
+func (g *grid) row(w io.Writer, r int, lines [][]string, marked bool) error {
+	t, plan, st := g.t, g.plan, &g.st
+	height := 1
+	for _, cell := range lines {
+		height = max(height, len(cell))
+	}
+	for n, c := range plan.Cols {
+		if g.verdicts != nil && t.Columns[c.Index].Kind == view.KindStatus {
+			g.verdicts[n] = st.verdictOf(t.Rows[r][c.Index])
+		}
+	}
+	first := st.rec.line()
+	for l := range height {
+		lead := g.blank
+		// The marker as well as the band: a band is colour, which NO_COLOR
+		// and --no-color leave as nothing at all, and the cursor is the one
+		// thing on the screen a person is steering. On the row's first line
+		// only, where a list's cursor is looked for.
+		if marked && l == 0 && plan.Lead > 0 {
+			lead = pad(st.glyphs.marker, plan.Lead)
+		}
+		segs := append(g.segs[:0], segment{text: lead})
+		for n, c := range plan.Cols {
+			if n > 0 {
+				segs = append(segs, g.gap)
+			}
+			text := ""
+			if l < len(lines[n]) {
+				text = lines[n][l]
+			}
+			styled := len(text)
+			if st.color && t.Columns[c.Index].Kind == view.KindStatus {
+				var painted string
+				painted, g.verdicts[n] = st.verdictOnLine(text, g.verdicts[n])
+				styled = len(painted)
+			}
+			segs = aligned(segs, text, c, st.cellStyle(t, r, c.Index), styled)
+		}
+		if _, err := fmt.Fprintln(w, st.line(segs, marked && st.color, g.band)); err != nil {
+			return err
+		}
+	}
+	st.rec.mark(st.section, r, first)
 	return nil
 }
 
