@@ -146,14 +146,14 @@ rta agent log
 ```
 
 ```
-AT        CAPABILITY    RESULT
-01:31:07  sys.overview  ran
-01:31:12  note.add      ran · you approved
+SEQ  AT        CAPABILITY    RESULT
+  1  01:31:07  sys.overview  ran
+  2  01:31:12  note.add      ran · you approved
 ```
 
 `rta agent approve 0a5df861 --ttl 15m` also issues the grant you would have typed, so the same question is not asked again for fifteen minutes, and `rta agent deny 0a5df861` refuses it. A server registered with `--no-consent` refuses the call instead, and the refusal carries the line that lets it through: `rta grant allow note.add --agent claude --ttl 15m`.
 
-That loop is the whole product: the agent asks, rta asks you for what it was never given, you decide in one line, and everything is written down. At a terminal the record is one line per call, with a column for the agent only once there is more than one to tell apart and one for the record a call named only once a call named one; `rta agent log --detail`, a pipe or `-o json` gives every field of every call, the arguments and the reason a refusal gave included. `rta grant list` shows what is allowed right now, and a grant is gone by itself when its time is up.
+That loop is the whole product: the agent asks, rta asks you for what it was never given, you decide in one line, and everything is written down. At a terminal the record is one line per call, with a column for the agent only once there is more than one to tell apart and one for the record a call named only once a call named one. `rta agent log 2` opens the second call, with its arguments and the reason a refusal gave; `rta agent log --detail`, a pipe or `-o json` gives every field of every call. `rta grant list` shows what is allowed right now, and a grant is gone by itself when its time is up.
 
 ### What the agent can reach now
 

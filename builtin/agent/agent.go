@@ -101,7 +101,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					"exactly as the call spelled them, the arguments (secrets masked), the profile, " +
 					"what happened, and how it was authorized — no " +
 					"grant needed, a standing grant, or you answering live. At a terminal each call " +
-					"is one line — when, what, the record, what became of it; `detail`, a pipe or a " +
+					"is one line — its number, when, what, the record, what became of it; `seq` opens " +
+					"the call of that number as a page of its own, and `detail`, a pipe or a " +
 					"machine format gives every field of every call. The file is chained, so " +
 					"an edited or missing line is visible: `detail` verifies it and says where it " +
 					"breaks. A call that handed the agent a stored value says `revealed`, never the " +
@@ -133,9 +134,14 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 						Help: "only calls after this: `today`, `yesterday`, a span like `2h` or `3d`, or a date like 2026-08-30"},
 					{Name: "after", Type: plugin.Int, Min: 0,
 						Help: "only calls after this `seq` — an exact cursor, for shipping the record somewhere"},
+					{Name: "seq", Type: plugin.Int, Positional: true, Min: 1, Suggest: suggestCalls,
+						Help: "one call, by its number: what was asked, what became of it and why"},
 				},
 				HumanOnly: true,
-				Run:       runLog,
+				Actions: []plugin.Action{
+					{Key: "enter", Label: "show", Target: "agent.log", Source: plugin.ActionRow, Bare: true},
+				},
+				Run: runLog,
 			},
 			{
 				ID:      "agent.metrics",
@@ -971,12 +977,16 @@ func (f logFilter) any() bool {
 	return f.picks() || f.after > 0 || !f.since.IsZero()
 }
 
+// keeps reports whether e passes every filter given. An agent and a session are
+// matched as the list shows them too, so that a filter copied from a row, or
+// filled from one, keeps that row: a server started without a name is shown by
+// what its client called itself, in parentheses.
 func (f logFilter) keeps(e agentlog.Entry) bool {
 	switch {
 	case f.refused && e.Outcome != agentlog.Refused:
 	case f.revealed && !e.Revealed:
-	case f.agent != "" && e.Agent != f.agent:
-	case f.session != "" && e.Session != f.session:
+	case f.agent != "" && e.Agent != f.agent && whoCalled(e) != f.agent:
+	case f.session != "" && sessionCell(e) != f.session:
 	case f.role != "" && !roleCovers(e.Role, f.role):
 	case e.Seq <= f.after:
 	case !f.since.IsZero() && e.At.Before(f.since):
@@ -1003,6 +1013,9 @@ func runLog(_ context.Context, req plugin.Request) (view.View, error) {
 		role:     strings.TrimSpace(req.String("role")),
 		since:    since,
 		after:    int64(req.Int("after")),
+	}
+	if seq := req.Int("seq"); seq > 0 {
+		return runLogEntry(int64(seq), f, req)
 	}
 	// Read more than asked for when filtering, so `--refused --limit 10`
 	// answers with ten refusals rather than the refusals among the last ten
@@ -1237,13 +1250,13 @@ func (c logColumn) valued(e agentlog.Entry, stamp string) view.Cell {
 // package — who is connected, what is waiting — carry no such contract and are
 // in Title Case with the rest.
 //
-// **Two shapes.** The compact one is what a person scans on a terminal: when,
-// what, the record it named and what became of it, in a row that fits eighty
-// cells. Its columns that say who — agent, credential, session — join it only
-// when the rows shown have more than one to tell apart, because a column of
-// one constant value says nothing and takes a fifth of the width, and a column
-// of em dashes on the screen an operator opens in a hurry is a column they
-// learn to skip.
+// **Two shapes.** The compact one is what a person scans on a terminal: the
+// number that opens the call (runLogEntry), when, what, the record it named and
+// what became of it, in a row that fits eighty cells. Its columns that say who —
+// agent, credential, session — join it only when the rows shown have more than
+// one to tell apart, because a column of one constant value says nothing and
+// takes a fifth of the width, and a column of em dashes on the screen an
+// operator opens in a hurry is a column they learn to skip.
 //
 // The whole table, every field of the entry, is what a script and `--detail`
 // read, and its columns are the record's own. **It is the same columns in the
@@ -1269,6 +1282,8 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 	}
 	recorded := has(func(e agentlog.Entry) bool { return len(e.Records) > 0 })
 
+	seq := logColumn{view.Column{Name: "seq", Kind: view.KindNumber, Role: view.RoleID},
+		func(e agentlog.Entry, _ string) string { return strconv.FormatInt(e.Seq, 10) }}
 	at := logColumn{view.Column{Name: "at", Kind: view.KindTimestamp},
 		func(e agentlog.Entry, stamp string) string { return e.At.Local().Format(stamp) }}
 	atUTC := logColumn{view.Column{Name: "at", Kind: view.KindTimestamp},
@@ -1285,7 +1300,7 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 		func(e agentlog.Entry, _ string) string { return recordsCell(e.Records) }}
 
 	if terse {
-		cols := []logColumn{at, capability}
+		cols := []logColumn{seq, at, capability}
 		if several(whoCalled) {
 			cols = append(cols, agent)
 		}
@@ -1306,10 +1321,7 @@ func logColumns(shown []agentlog.Entry, terse, detail bool) []logColumn {
 	// the em dash the roster gives a name nobody set, and seq is a number: the
 	// shipping recipe's `jq '.records[]'` met "—" in two fields, "" in profile
 	// and "-" in revealed, and a seq of "1" it had to cast before comparing.
-	cols := []logColumn{
-		{view.Column{Name: "seq", Kind: view.KindNumber, Role: view.RoleID}, func(e agentlog.Entry, _ string) string { return strconv.FormatInt(e.Seq, 10) }},
-		atUTC, capability, agent,
-	}
+	cols := []logColumn{seq, atUTC, capability, agent}
 	// What the client called itself, beside the name the operator gave it: the
 	// pair the docs describe, one a person chose and one that only the client
 	// asserts. Only on the full page, so that the exact rows a log shipper reads
@@ -2193,10 +2205,10 @@ func argValue(v any) string {
 
 // argsLine renders arguments for one table cell: compact, ordered, and
 // never wider than a person will read.
-func argsLine(args map[string]any) string {
-	if len(args) == 0 {
-		return ""
-	}
+func argsLine(args map[string]any) string { return clip(strings.Join(argsGiven(args), " ")) }
+
+// argsGiven is each argument with its value, whole and in the arguments' order.
+func argsGiven(args map[string]any) []string {
 	keys := make([]string, 0, len(args))
 	for k := range args {
 		keys = append(keys, k)
@@ -2206,7 +2218,7 @@ func argsLine(args map[string]any) string {
 	for _, k := range keys {
 		parts = append(parts, k+"="+argValue(args[k]))
 	}
-	return clip(strings.Join(parts, " "))
+	return parts
 }
 
 // clip bounds one table cell.

@@ -39,7 +39,7 @@ func TestTheAgentListsSayWhatARowIsReadByAndKeyedOn(t *testing.T) {
 		title, id string
 	}{
 		"queue":        {pendingTable(plugin.SurfaceCLI, nil, nil), "Capability", "ID"},
-		"log":          {logColumnsTable(true, false), "capability", ""},
+		"log":          {logColumnsTable(true, false), "capability", "seq"},
 		"log, whole":   {logColumnsTable(false, true), "capability", "seq"},
 		"sessions":     {sessionTable(nil, projectNames{}, nil, nil, time.Now(), false), "Project", "Session"},
 		"a session":    {timeline(plugin.SurfaceCLI, activity.Session{}, 0, false, nil, nil), "Subject", ""},
