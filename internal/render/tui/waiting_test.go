@@ -175,3 +175,19 @@ func TestAWaitingCallThatNamesNoRecordIsSaidWithoutOne(t *testing.T) {
 		}
 	}
 }
+
+// A server started with no name asks for nobody, and the line drew its empty name as a pair of
+// quotes that asked.
+func TestACallToAServerWithNoNameNamesNobody(t *testing.T) {
+	w := callOf(consent.Request{Cap: "note.rm", Scopes: []string{"2"}})
+	for got, want := range map[string]string{
+		w.describe():     "note.rm 2",
+		w.approveLine():  "approve note.rm 2 once",
+		w.approvedLine(): "approved note.rm 2 once",
+		w.deniedLine():   "denied note.rm 2",
+	} {
+		if got != want {
+			t.Errorf("the screen says %q, want %q", got, want)
+		}
+	}
+}

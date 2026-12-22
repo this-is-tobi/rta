@@ -115,7 +115,16 @@ func callOf(r consent.Request) waitingCall {
 		call += " " + records
 	}
 	would, _, _ := strings.Cut(strings.TrimSpace(r.Preview), "\n")
-	return waitingCall{agent: textclean.Name(r.Agent), call: call, would: textclean.Terminal(would), capID: r.Cap, identical: r.Identical()}
+	return waitingCall{agent: nameOrNone(r.Agent), call: call, would: textclean.Terminal(would), capID: r.Cap, identical: r.Identical()}
+}
+
+// nameOrNone is a name as a line says it, and nothing for the name of a server that was
+// given none, which textclean.Name draws as a pair of quotes.
+func nameOrNone(name string) string {
+	if name == "" {
+		return ""
+	}
+	return textclean.Name(name)
 }
 
 // pollWaiting reads the queue after delay and says what it found.
