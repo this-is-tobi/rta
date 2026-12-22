@@ -276,6 +276,20 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 				}
 			}
 		}
+		// A mark is there to be found, and one that is not drawn says nothing at
+		// all of why: the author pointed at a cell by a position that is not one,
+		// or at a chart of a kind that draws none.
+		if m := t2.Mark; m != nil {
+			switch {
+			case t2.Kind != view.ChartHeat:
+				t.Errorf("sdktest: %s: %s marks a cell of a %s chart, and only a heat chart draws a mark", RuleViews, c.ID, t2.Kind)
+			case m.Series < 0 || m.Series >= len(t2.Series) || m.Point < 0 || m.Point >= len(t2.Series[m.Series].Points):
+				t.Errorf("sdktest: %s: %s marks point %d of series %d, which the chart does not have; both are counted from 0",
+					RuleViews, c.ID, m.Point, m.Series)
+			case strings.TrimSpace(m.Label) == "":
+				t.Errorf("sdktest: %s: %s marks a cell and gives it no label, which is what the legend calls it", RuleViews, c.ID)
+			}
+		}
 		// Ignored, so a note and not an error, as a priority on a title is: the
 		// chart still draws. Labels no point has are what labels written for
 		// another chart look like, and a bar chart draws none.

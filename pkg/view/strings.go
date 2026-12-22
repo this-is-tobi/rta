@@ -150,9 +150,15 @@ func mapStrings(v View, f, next func(string) string) (View, bool) {
 		series, sc := mapSeries(t.Series, f)
 		unit := f(t.Unit)
 		labels, lc := mapNames(t.Labels, f)
+		mark, mc := t.Mark, false
+		if t.Mark != nil {
+			if label := f(t.Mark.Label); label != t.Mark.Label {
+				mark, mc = &Mark{Series: t.Mark.Series, Point: t.Mark.Point, Label: label}, true
+			}
+		}
 		warns, wc := mapErrors(t.Warnings, f)
-		if sc || lc || wc || unit != t.Unit {
-			t.Series, t.Unit, t.Labels, t.Warnings = series, unit, labels, warns
+		if sc || lc || mc || wc || unit != t.Unit {
+			t.Series, t.Unit, t.Labels, t.Mark, t.Warnings = series, unit, labels, mark, warns
 			return t, true
 		}
 	case Tree:

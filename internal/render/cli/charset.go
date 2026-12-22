@@ -80,6 +80,9 @@ type glyphs struct {
 	// where there is no colour, so no two are alike in either charset.
 	shades []string
 	zero   string
+	// mark is the sign on the one cell a heat chart points at (view.Mark), like
+	// no shade and not the cell of nothing.
+	mark string
 	// marker points at the selected record, and is as wide as its absence. opened stands
 	// in for it on the heading of a section that is open: the marker is the sign a screen
 	// puts before something folded (sectionHeading).
@@ -123,6 +126,7 @@ var unicodeGlyphs = glyphs{
 	levels:    []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"},
 	shades:    []string{"░", "▒", "▓", "█"},
 	zero:      "·",
+	mark:      "◆",
 	marker:    "▸ ",
 	opened:    "▾ ",
 	ellipsis:  "…",
@@ -145,6 +149,7 @@ var asciiGlyphs = glyphs{
 	full: "#", empty: ".",
 	shades:    []string{"-", "+", "*", "#"},
 	zero:      ".",
+	mark:      "@",
 	marker:    "> ",
 	opened:    "v ",
 	ellipsis:  "...",

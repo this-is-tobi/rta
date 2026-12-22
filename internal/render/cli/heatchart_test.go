@@ -109,7 +109,7 @@ func TestEveryCharsetHasADistinctGlyphForEachHeatLevel(t *testing.T) {
 		if len(g.shades) != heatLevels {
 			t.Errorf("%s has %d shades, want %d", name, len(g.shades), heatLevels)
 		}
-		seen := map[string]bool{g.zero: true}
+		seen := map[string]bool{g.zero: true, g.mark: true}
 		for _, shade := range g.shades {
 			if seen[shade] {
 				t.Errorf("%s draws two levels as %q", name, shade)
@@ -291,6 +291,75 @@ func TestAHeatChartsLegendFitsTheWidth(t *testing.T) {
 	lines := drawChart(t, heatWeek(), Options{NoColor: true, Width: 40, Screen: true})
 	if last := lines[len(lines)-1]; !strings.Contains(last, "peak 48 calls (Tue 14)") || strings.Contains(last, "less") {
 		t.Errorf("at 40 columns the legend is %q, want the peak and not the key", last)
+	}
+}
+
+// The marked cell is found by looking at the grid and not by counting to it: it
+// ends in a sign no shade is, beside as much of its shade as there is room for,
+// and the legend says what the sign is and where it stands. The sign is a glyph
+// for the reason the shades are, so it is there without colour and in ASCII.
+func TestAHeatChartMarksTheCellItIsToldTo(t *testing.T) {
+	week := heatWeek()
+	week.Mark = &view.Mark{Series: 1, Point: 14, Label: "now"}
+	quiet := heatWeek()
+	quiet.Mark = &view.Mark{Series: 6, Point: 2, Label: "now"}
+	for _, c := range []struct {
+		name  string
+		chart view.Chart
+		opts  Options
+		row   string
+		at    string
+		said  string
+	}{
+		{"beside its shade", week, Options{NoColor: true, Width: 100}, "Tue", "█◆", "◆ now (Tue 14)"},
+		{"on a cell of nothing", quiet, Options{NoColor: true, Width: 100}, "Sun", "·◆", "◆ now (Sun 2)"},
+		{"in ASCII", week, Options{NoColor: true, ASCII: true, Width: 100}, "Tue", "#@", "@ now (Tue 14)"},
+	} {
+		lines := drawChart(t, c.chart, c.opts)
+		row := []rune(gridRow(t, lines, c.row))
+		at := len("Mon ") + 2*c.chart.Mark.Point
+		if got := string(row[at : at+2]); got != c.at {
+			t.Errorf("%s: the cell is %q, want %q:\n%s", c.name, got, c.at, strings.Join(lines, "\n"))
+		}
+		if last := lines[len(lines)-1]; !strings.Contains(last, c.said) || !strings.Contains(last, "peak 48 calls (Tue 14)") {
+			t.Errorf("%s: the legend is %q, want it to say %q and the peak", c.name, last, c.said)
+		}
+		bare := c.chart
+		bare.Mark = nil
+		without := drawChart(t, bare, c.opts)
+		for i := range len(lines) - 1 {
+			want := []rune(without[i])
+			if i == 1+c.chart.Mark.Series {
+				want[at+1] = row[at+1]
+			}
+			if lines[i] != string(want) {
+				t.Errorf("%s: the mark moved line %d from %q to %q", c.name, i, without[i], lines[i])
+			}
+		}
+	}
+	// One cell wide there is room for the sign alone, and the legend keeps what
+	// it means over the peak and the key.
+	narrow := drawChart(t, week, Options{NoColor: true, Width: 28})
+	if row := []rune(gridRow(t, narrow, "Tue")); row[len("Tue ")+14] != []rune("◆")[0] {
+		t.Errorf("at 28 columns the row is %q", string(row))
+	}
+	if last := narrow[len(narrow)-1]; !strings.Contains(last, "◆ now (Tue 14)") || widest(narrow) > 28 {
+		t.Errorf("at 28 columns the legend is %q", last)
+	}
+}
+
+// A mark on a cell the grid does not have is no mark: nothing is drawn for it,
+// and the legend does not name a sign that is nowhere.
+func TestAHeatChartDrawsNoMarkWhereThereIsNoCell(t *testing.T) {
+	grid := view.Chart{Kind: view.ChartHeat, Unit: "calls", Series: []view.Series{
+		{Name: "Mon", Points: []float64{1, math.NaN(), 3}}, {Name: "Tue", Points: []float64{2}}}}
+	want := drawChart(t, grid, Options{NoColor: true, Width: 80})
+	for _, m := range []view.Mark{{Series: -1}, {Series: 2}, {Point: -1}, {Point: 3}, {Point: 1}, {Series: 1, Point: 1}} {
+		m.Label = "now"
+		grid.Mark = &m
+		if got := drawChart(t, grid, Options{NoColor: true, Width: 80}); !slices.Equal(got, want) {
+			t.Errorf("marked at %d, %d it is drawn\n%s\nwant\n%s", m.Series, m.Point, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
 	}
 }
 

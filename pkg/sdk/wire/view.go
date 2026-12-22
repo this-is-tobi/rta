@@ -353,7 +353,7 @@ func ViewToProto(v view.View) *rtav1.View {
 			Series: mapSlice(t.Series, func(s view.Series) *rtav1.Series {
 				return &rtav1.Series{Name: s.Name, Points: s.Points}
 			}),
-			Unit: t.Unit, Max: t.Max, Labels: t.Labels,
+			Unit: t.Unit, Max: t.Max, Labels: t.Labels, Mark: markToProto(t.Mark),
 			Warnings: warningsToProto(t.Warnings),
 		}}}
 	case view.Sections:
@@ -375,6 +375,23 @@ func ViewToProto(v view.View) *rtav1.View {
 	// kind is what the host reads as the answer it cannot name, which is what
 	// this is.
 	return &rtav1.View{}
+}
+
+// markToProto and markFromProto carry a chart's mark. One that names no cell is
+// the renderer's to leave out, as a label no point has is, so nothing is
+// checked here.
+func markToProto(m *view.Mark) *rtav1.Mark {
+	if m == nil {
+		return nil
+	}
+	return &rtav1.Mark{Series: int32Of(m.Series), Point: int32Of(m.Point), Label: m.Label}
+}
+
+func markFromProto(m *rtav1.Mark) *view.Mark {
+	if m == nil {
+		return nil
+	}
+	return &view.Mark{Series: int(m.GetSeries()), Point: int(m.GetPoint()), Label: m.GetLabel()}
 }
 
 func nodesToProto(in []view.Node) []*rtav1.Node {
@@ -435,6 +452,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 			Unit:     k.Chart.GetUnit(),
 			Max:      scaleTop(k.Chart.GetMax()),
 			Labels:   k.Chart.GetLabels(),
+			Mark:     markFromProto(k.Chart.GetMark()),
 			Warnings: warningsFromProto(k.Chart.GetWarnings()),
 		}
 	case *rtav1.View_Sections:

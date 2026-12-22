@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -31,8 +32,9 @@ const heatGutter = 1
 // thousands is exactly what a grid like this is looked at to find.
 //
 // The names of the columns go on a line over the grid, each over its column
-// (heatLabels), and a line under it says how to read the shades and where the
-// peak is. Rows do not stretch to a pane's height: the grid is its size, and
+// (heatLabels), and a line under it says how to read the shades, where the peak
+// is and which cell is the one the chart points at (view.Mark), whose sign
+// stands in the grid. Rows do not stretch to a pane's height: the grid is its size, and
 // the legend is the last line of it.
 func prettyHeat(w io.Writer, c view.Chart, st styles) error {
 	columns := 0
@@ -77,10 +79,15 @@ func prettyHeat(w io.Writer, c view.Chart, st styles) error {
 	if head := heatLabels(c.Labels, columns, offset, cell, st); head != "" {
 		lines = append(lines, head)
 	}
+	marked := heatMarkOf(c)
 	for i, s := range c.Series {
-		lines = append(lines, heatRow(names[i], nameWidth, s, columns, cell, top, st))
+		at := -1
+		if marked != nil && marked.Series == i {
+			at = marked.Point
+		}
+		lines = append(lines, heatRow(names[i], nameWidth, s, columns, cell, at, top, st))
 	}
-	lines = append(lines, heatLegend(c, peak, offset, st))
+	lines = append(lines, heatLegend(c, peak, marked, offset, st))
 	_, err := fmt.Fprintln(w, strings.Join(lines, "\n"))
 	return err
 }
@@ -132,11 +139,27 @@ func heatPeakOf(c view.Chart) heatPeak {
 	return peak
 }
 
+// heatMarkOf is the cell the chart points at, and nil where it points at none or
+// at one there is nothing in to draw: a sign on a blank would be a cell the row
+// does not have.
+func heatMarkOf(c view.Chart) *view.Mark {
+	m := c.Mark
+	if m == nil || m.Series < 0 || m.Series >= len(c.Series) || m.Point < 0 {
+		return nil
+	}
+	if _, ok := heatCell(c.Series[m.Series], m.Point); !ok {
+		return nil
+	}
+	return m
+}
+
 // heatRow is one row of the grid: its name, left-aligned in the width of the
 // widest, a gutter, and a cell for each position, each repeated to the cell's
 // width. A row's blank cells at its end are not written, so a short row ends
-// where its cells do.
-func heatRow(name string, nameWidth int, s view.Series, columns, cell int, top float64, st styles) string {
+// where its cells do. The cell at marked, -1 for a row with none, ends in the
+// mark's sign and keeps what is left of its shade, which in a cell one wide is
+// nothing.
+func heatRow(name string, nameWidth int, s view.Series, columns, cell, marked int, top float64, st styles) string {
 	levels := make([]int, columns)
 	for col := range levels {
 		levels[col] = -1
@@ -155,8 +178,13 @@ func heatRow(name string, nameWidth int, s view.Series, columns, cell int, top f
 		row.WriteString(st.muted.Render(pad(name, nameWidth)) + strings.Repeat(" ", heatGutter))
 	}
 	for start := 0; start < len(levels); {
+		if start == marked {
+			row.WriteString(st.shade(levels[start], cell-1) + st.mark().Render(st.glyphs.mark))
+			start++
+			continue
+		}
 		end := start
-		for end < len(levels) && levels[end] == levels[start] {
+		for end < len(levels) && end != marked && levels[end] == levels[start] {
 			end++
 		}
 		row.WriteString(st.shade(levels[start], (end-start)*cell))
@@ -165,11 +193,22 @@ func heatRow(name string, nameWidth int, s view.Series, columns, cell int, top f
 	return row.String()
 }
 
+// mark is what the sign on a heat chart's marked cell is drawn in: the accent, so
+// that it is not one more cell of the grid's own hue.
+func (st styles) mark() lipgloss.Style {
+	if !st.color {
+		return theme.Plain
+	}
+	return theme.AccentTxt.Bold(true)
+}
+
 // shade is n cells of the level a heat chart's cell is at: blank where there is
 // no cell, a muted dot for nothing, and the level's glyph in the hue a chart's
 // first series has above that.
 func (st styles) shade(level, n int) string {
 	switch {
+	case n <= 0:
+		return ""
 	case level < 0:
 		return strings.Repeat(" ", n)
 	case level == 0:
@@ -224,34 +263,48 @@ func heatLabels(labels []string, columns, offset, cell int, st styles) string {
 // the dot for nothing to the darkest, and the peak, which is the largest cell
 // with the row and the column it is in, written in the unit and the names the
 // chart gave and not in words of the renderer's. A grid with nothing above zero
-// has no peak to say.
+// has no peak to say. The marked cell is named the same way, after its sign and
+// the word the chart has for it: "now (Tue 15)".
 //
 // It sits under the grid, and gives way to the width before the grid does: the
-// peak, which is a figure, over the key, which is a convention.
-func heatLegend(c view.Chart, peak heatPeak, offset int, st styles) string {
+// peak, which is a figure, over the key, which is a convention, and the mark
+// over both, since a sign in the grid that nothing explains is a riddle.
+func heatLegend(c view.Chart, peak heatPeak, marked *view.Mark, offset int, st styles) string {
 	hue := st.series(0)
 	shades := make([]string, len(st.glyphs.shades))
 	for i, glyph := range st.glyphs.shades {
 		shades[i] = hue.Render(glyph)
 	}
-	key := st.muted.Render("less "+st.glyphs.zero) + " " + strings.Join(shades, " ") + st.muted.Render(" more")
-	if peak.value == 0 {
-		return heatFitted(offset, st, key)
+	join := st.muted.Render(st.glyphs.join)
+	parts := []string{st.muted.Render("less "+st.glyphs.zero) + " " + strings.Join(shades, " ") + st.muted.Render(" more")}
+	if peak.value > 0 {
+		// A count is written whole, and a figure that is not one with the
+		// decimals the line chart's are written with.
+		shown := strconv.FormatFloat(peak.value, 'f', 0, 64)
+		if peak.value != math.Trunc(peak.value) {
+			shown = figure(peak.value, chartPrecision(peak.value))
+		}
+		parts = append(parts, st.muted.Render("peak "+withUnit(shown, c.Unit)+" ("+heatCellName(c, peak.row, peak.col)+")"))
 	}
-	where := axisLabel(c.Series[peak.row].Name)
-	column := pointLabel(c.Labels, peak.col)
+	if marked != nil {
+		parts = append(parts, st.mark().Render(st.glyphs.mark)+
+			st.muted.Render(" "+strings.TrimSpace(axisLabel(marked.Label)+" ("+heatCellName(c, marked.Series, marked.Point)+")")))
+	}
+	shorter := make([]string, len(parts))
+	for i := range parts {
+		shorter[i] = strings.Join(parts[i:], join)
+	}
+	return heatFitted(offset, st, shorter...)
+}
+
+// heatCellName is a cell by the names the chart gives its row and its column,
+// "Tue 15", and by the column's number where it has none.
+func heatCellName(c view.Chart, row, col int) string {
+	column := pointLabel(c.Labels, col)
 	if column == "" {
-		column = "column " + strconv.Itoa(peak.col+1)
+		column = "column " + strconv.Itoa(col+1)
 	}
-	where = strings.TrimSpace(where + " " + column)
-	// A count is written whole, and a figure that is not one with the decimals
-	// the line chart's are written with.
-	shown := strconv.FormatFloat(peak.value, 'f', 0, 64)
-	if peak.value != math.Trunc(peak.value) {
-		shown = figure(peak.value, chartPrecision(peak.value))
-	}
-	said := st.muted.Render("peak " + withUnit(shown, c.Unit) + " (" + where + ")")
-	return heatFitted(offset, st, key+st.muted.Render(st.glyphs.join)+said, said)
+	return strings.TrimSpace(axisLabel(c.Series[row].Name) + " " + column)
 }
 
 // heatFitted is the first of the parts that fits the width, indented under the
