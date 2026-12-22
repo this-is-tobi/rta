@@ -554,14 +554,22 @@ func (m Model) commandKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			l.narrow()
 		}
 	}
+	// Before the rows are counted: the bar under the box says what enter does to
+	// the highlighted entry, so counting them reads it.
+	l.clamp()
 	m.commands = &l
 	m.commands.settle(m.commandRows())
 	return m, nil, true
 }
 
+// clamp keeps the highlight on an entry.
+func (l *commandList) clamp() {
+	l.highlight = max(min(l.highlight, len(l.shown)-1), 0)
+}
+
 // settle keeps the highlight on an entry and in the rows the box shows.
 func (l *commandList) settle(rows int) {
-	l.highlight = max(min(l.highlight, len(l.shown)-1), 0)
+	l.clamp()
 	if l.highlight < l.scroll {
 		l.scroll = l.highlight
 	}
@@ -673,9 +681,10 @@ func (m Model) commandsSubject() string {
 	return ""
 }
 
-// highlighted is the entry the cursor is on, false in a list that shows none.
+// highlighted is the entry the cursor is on, false in a list that shows none and
+// for a highlight on no entry, which nothing may end the program over.
 func (l *commandList) highlighted() (command, bool) {
-	if len(l.shown) == 0 {
+	if l.highlight < 0 || l.highlight >= len(l.shown) {
 		return command{}, false
 	}
 	return l.entries[l.shown[l.highlight]], true
