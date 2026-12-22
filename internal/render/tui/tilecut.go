@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
@@ -19,6 +20,40 @@ type tileDrawing struct {
 	marks []cli.Mark
 	// most is the bound its lists were drawn under (tileRenderOptions).
 	most int
+}
+
+// within is the lines a box with room for so many holds: all of them, or the first
+// and how much is left out (cut).
+func (d tileDrawing) within(t tile, room int) []string {
+	if len(d.lines) <= room {
+		return d.lines
+	}
+	d = d.countedOnce()
+	shown := min(max(room-1, 0), len(d.lines))
+	return append(d.lines[:shown:shown], d.cut(t, shown))
+}
+
+// countedOnce is a drawing that is cut, without the line in which a list says how
+// much of it was sent, `15 of 540 rows`. The cut says it as well, `… 525 more`, and
+// says it at every height, so of the two it is the one that stays, and a warning of
+// the list has the line the other had.
+//
+// A listing that goes on and does not say of how many keeps its line, `more rows
+// after deploy-04`: with every row drawn the cut has none to count, and counts the
+// lines under it. So does a list in a page of parts, where the cut counts lines.
+func (d tileDrawing) countedOnce() tileDrawing {
+	list, ok := d.view.(view.Table)
+	at := slices.IndexFunc(d.marks, func(m cli.Mark) bool { return m.Row == cli.CountRow })
+	if !ok || at < 0 || list.Total <= len(list.Rows) {
+		return d
+	}
+	count := d.marks[at]
+	d.lines = slices.Concat(d.lines[:count.Line], d.lines[count.Line+count.Lines:])
+	d.marks = slices.Concat(d.marks[:at], d.marks[at+1:])
+	for i := range d.marks[at:] {
+		d.marks[at+i].Line -= count.Lines
+	}
+	return d
 }
 
 // cut is the last line of a tile whose box holds the first shown lines of it and
@@ -126,10 +161,9 @@ func (c *cutWalk) answer(v view.View) {
 	case view.KeyValue:
 		c.items(len(v.Pairs), 0)
 	case view.Table:
-		if len(c.marks) > 0 && c.marks[0].Row == cli.HeadingRow {
-			c.marks = c.marks[1:]
-		}
+		c.pass(cli.HeadingRow)
 		written, above := c.items(len(v.Rows), 0)
+		c.pass(cli.CountRow)
 		c.rows += above
 		if written < len(v.Rows) {
 			c.unwritten += max(v.Total, len(v.Rows)) - written
@@ -143,6 +177,14 @@ func (c *cutWalk) answer(v view.View) {
 	}
 	if len(view.WarningsOf(v)) > 0 {
 		c.items(1, cli.WarningsRow)
+	}
+}
+
+// pass takes the mark of a line that is no line or row of the answer, where it is
+// the next one.
+func (c *cutWalk) pass(row int) {
+	if len(c.marks) > 0 && c.marks[0].Row == row {
+		c.marks = c.marks[1:]
 	}
 }
 

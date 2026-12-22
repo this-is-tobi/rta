@@ -153,7 +153,7 @@ func TestACutTileSaysWhatItLeftOut(t *testing.T) {
 		"rows it did not send":       {deploys(41, map[int]string{9: "failed"}), "… 35 more · 1 failed"},
 		"a listing that goes on":     {continues, "… 21+ more"},
 		"a list with a gap":          {partial, "… 21 more · 2 partial"},
-		"rows and their footer":      {view.WithWarnings(footed, partial.Warnings), "… 35 more · 2 partial"},
+		"rows and their footer":      {view.WithWarnings(footed, partial.Warnings), "… 35 more"}, // and the first warning is drawn
 		"every row, and a gap":       {fits, "… 2 more · 2 partial"},
 		"lines that are fine":        {facts("a", "b", "c", "d", "e", "f", "g", "h", "i", "j"), "… 3 more"},
 		"lines that are not":         {facts("a", "b", "c", "d", "e", "f", "g", "warn — x", "did not answer", "unreachable — x"), "… 3 more · 1 did not answer"},
@@ -178,6 +178,83 @@ func TestACutTileSaysWhatItLeftOut(t *testing.T) {
 	inside := insideOf(renderTile(down, 40, 6, false, false))
 	if last := inside[len(inside)-1]; !strings.HasPrefix(last, "… ") || !strings.HasSuffix(last, " more") {
 		t.Errorf("a failed tile that is cut ends with %q", last)
+	}
+}
+
+// A list that was sent in part says so under its rows, and a tile cut below that
+// said it again on its last line, in a box of a few lines. The cut line is the one
+// that is there at every height the rest is, so the other gives its line to what
+// follows it, and the tile is as tall as it was.
+func TestATileSaysOnceHowManyRowsItIsMissing(t *testing.T) {
+	list := statusTable()
+	for i := range 5 {
+		list.Rows = append(list.Rows, []string{fmt.Sprintf("deploy-%02d", i), "ok"})
+	}
+	list.Warnings = []view.Error{
+		{Code: "x.partial", Message: "one cluster was not listed"}, {Code: "x.partial", Message: "nor another"}, {Code: "x.partial", Message: "nor a third"},
+	}
+	sent, goesOn, both := list, list, list
+	sent.Total, both.Total = 540, 540
+	goesOn.Page, both.Page = &view.Cursor{Next: "deploy-04"}, &view.Cursor{Next: "deploy-04"}
+	for name, tc := range map[string]struct {
+		v    view.View
+		said string
+		// again is whether the cut line says it too, once every row is drawn.
+		again bool
+	}{
+		"a count":              {sent, "5 of 540 rows", true},
+		"a count and a cursor": {both, "5 of 540 rows · more rows after deploy-04", true},
+		// It has no number to say, so the cut line counts the lines under it.
+		"a cursor alone": {goesOn, "more rows after deploy-04", false},
+		// The cut line of a page of parts counts lines, whichever part they are of.
+		"a list in a page": {view.Sections{Items: []view.Section{{Title: "Deploys", View: sent}}}, "5 of 540 rows", false},
+	} {
+		tl := tileOf(tc.v)
+		whole := drawTile(tl, 60, false, everyLine).lines
+		at := slices.IndexFunc(whole, func(line string) bool { return plain(line) == tc.said })
+		if at < 0 || len(whole) != at+4 {
+			t.Fatalf("%s: the fixture draws %q, want %q and three warnings at its end", name, whole, tc.said)
+		}
+		for height := tileMinHeight; height <= len(whole)+3; height++ {
+			inside := insideOf(renderTile(tl, 60, height, false, false))
+			if want := min(height-2, len(whole)); len(inside) != want {
+				t.Errorf("%s, %d lines tall, holds %d lines, want %d:\n%s", name, height, len(inside), want, strings.Join(inside, "\n"))
+			}
+			cut, last := len(whole) > height-2, inside[len(inside)-1]
+			if cut != strings.HasPrefix(last, "… ") {
+				t.Errorf("%s, %d lines tall, is cut %v and ends with %q", name, height, cut, last)
+			}
+			said := slices.Contains(inside, tc.said)
+			if want := !cut || !tc.again && at < height-3; said != want {
+				t.Errorf("%s, %d lines tall, draws %q %v, want %v:\n%s", name, height, tc.said, said, want, strings.Join(inside, "\n"))
+			}
+			if tc.again && cut && at <= height-3 && !strings.HasPrefix(last, "… 535 more") {
+				t.Errorf("%s, %d lines tall, does not say how many rows it is missing:\n%s", name, height, strings.Join(inside, "\n"))
+			}
+			if gap := slices.ContainsFunc(inside, func(line string) bool { return strings.HasPrefix(line, "! ") }); cut && gap == strings.HasSuffix(last, " · 3 partial") {
+				t.Errorf("%s, %d lines tall, draws a warning %v and ends with %q", name, height, gap, last)
+			}
+			// Without the line, what follows it is a line further up.
+			if tc.again && cut && at < height-3 && inside[at] != plain(whole[at+1]) {
+				t.Errorf("%s, %d lines tall, has %q after its rows, want %q", name, height, inside[at], plain(whole[at+1]))
+			}
+		}
+	}
+}
+
+// A cursor is a service's own text and can be of several lines, and the count is then
+// of as many: taken out, it can leave fewer lines than the box holds.
+func TestACountOfSeveralLinesIsTakenOutWhole(t *testing.T) {
+	list := statusTable([]string{"deploy-00", "ok"})
+	list.Total, list.Page = 540, &view.Cursor{Next: "a\nb\nc\nd"}
+	list.Warnings = []view.Error{{Code: "x.partial", Message: "one cluster was not listed"}, {Code: "x.partial", Message: "nor another"}}
+	for height, want := range map[int][]string{
+		6: {"NAME       STATUS", "deploy-00  ok", "! x.partial  one cluster was not listed", "… 539 more"},
+		9: {"NAME       STATUS", "deploy-00  ok", "! x.partial  one cluster was not listed", "! x.partial  nor another", "… 539 more"},
+	} {
+		if inside := insideOf(renderTile(tileOf(list), 60, height, false, false)); !slices.Equal(inside, want) {
+			t.Errorf("%d lines tall it holds %q, want %q", height, inside, want)
+		}
 	}
 }
 

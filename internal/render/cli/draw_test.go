@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -322,5 +323,46 @@ func TestATilesDrawingMarksItsLinesAndItsWarnings(t *testing.T) {
 		if m.Section != "rows" || m.Row == WarningsRow {
 			t.Errorf("a page's drawing holds a mark that is no table's: %+v", m)
 		}
+	}
+}
+
+// How much of a list was sent is said under its rows, and a host that cuts a tile
+// says that on its last line: it has to know which line to leave out.
+func TestATilesDrawingMarksTheLineThatCountsItsRows(t *testing.T) {
+	list := view.Table{Columns: []view.Column{{Name: "id"}}, Rows: [][]string{{"1"}, {"2"}},
+		Warnings: []view.Error{{Code: "x.partial", Message: "one row was not read"}}}
+	counted, goesOn, both := list, list, list
+	counted.Total, both.Total = 40, 40
+	goesOn.Page, both.Page = &view.Cursor{Next: "2"}, &view.Cursor{Next: "2"}
+	for text, tbl := range map[string]view.Table{"2 of 40 rows": counted, "more rows after 2": goesOn, "2 of 40 rows · more rows after 2": both} {
+		page := view.Sections{Items: []view.Section{{ID: "rows", Title: "Rows", View: tbl}}}
+		for section, v := range map[string]view.View{"": tbl, "rows": page} {
+			opts := tileOpts(60)
+			d, err := Draw(v, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := len(d.Marks) - 2
+			if at < 0 || d.Marks[at].Row != CountRow || d.Marks[at].Section != section || d.Marks[at].Lines != 1 {
+				t.Fatalf("%q in section %q: the marks are %+v, want the count's before the warnings'", text, section, d.Marks)
+			}
+			if got := drawnLine(d, d.Marks[at].Line); got != text {
+				t.Errorf("the count is marked on %q, want it on %q", got, text)
+			}
+			opts.Tile = false
+			if d, err = Draw(v, opts); err != nil {
+				t.Fatal(err)
+			}
+			if slices.ContainsFunc(d.Marks, func(m Mark) bool { return m.Row == CountRow }) {
+				t.Errorf("%q: a page's drawing marks the count: %+v", text, d.Marks)
+			}
+		}
+	}
+	d, err := Draw(list, tileOpts(60))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(d.Marks, func(m Mark) bool { return m.Row == CountRow }) {
+		t.Errorf("a list that was sent whole has a count: %+v", d.Marks)
 	}
 }

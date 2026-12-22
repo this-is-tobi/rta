@@ -27,11 +27,12 @@ import (
 // and where one key names two tables of a page, the first of them is the one a
 // host acts on, as it is the one Options.Highlight and Options.Sorted reach.
 //
-// A tile's drawing (Options.Tile) marks two things more, for a host that cuts it
+// A tile's drawing (Options.Tile) marks three things more, for a host that cuts it
 // at the lines its box holds and says what is under the cut: each line of a page
-// of facts, its Row the pair it draws, and the warnings of a view as one mark of
-// all of them (WarningsRow). A page has no use for them, and is walked by the
-// marks of its tables.
+// of facts, its Row the pair it draws, what a table that was sent in part says of
+// that under its rows (CountRow), and the warnings of a view as one mark of all of
+// them (WarningsRow). A page has no use for them, and is walked by the marks of its
+// tables.
 type Mark struct {
 	Section     string
 	Row         int
@@ -43,6 +44,9 @@ const (
 	HeadingRow = -1
 	// WarningsRow is the Row of the mark of a view's warnings, in a tile's drawing.
 	WarningsRow = -2
+	// CountRow is the Row of the mark of the line that says how much of a table the
+	// rows are, or where the listing continues, in a tile's drawing.
+	CountRow = -3
 )
 
 // Drawing is a view drawn as pretty text, and where the tables in it are.
