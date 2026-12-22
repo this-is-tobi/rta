@@ -3,9 +3,11 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 )
 
@@ -28,6 +30,28 @@ func TestTheLockFormNamesWhomItWillLock(t *testing.T) {
 	}
 	if title := plain(form.formView()); !strings.Contains(title, "lock agent claude") {
 		t.Errorf("the form's title does not say whom it locks:\n%s", firstLine(title))
+	}
+}
+
+// The page of one call is drawn in sections, the call first and then what it was sent with,
+// and L on it opened the form with nothing filled in, on the page that says who asked. The
+// agent is read from the call and never from its arguments, which the agent chose.
+func TestTheLockKeyOnACallsOwnPageKnowsWhoAsked(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	parked, err := consent.Ask(consent.Call{
+		Cap: "note.add", Safety: "write", Agent: "claude", Why: "no grant",
+		Args: map[string]any{"agent": "somebody-else", "title": "a note"},
+	}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parked.Close()
+	form := press(t, screenOf(t, "agent.show", map[string]any{"id": parked.Request.ID}), "L")
+	if form.mode != modeForm || form.current.ID != lockCapability {
+		t.Fatalf("L left %v on %q, want the lock form", form.mode, form.current.ID)
+	}
+	if got := form.formAbout(); got != "lock agent claude" {
+		t.Errorf("the form is about %q, want the agent that made the call", got)
 	}
 }
 
