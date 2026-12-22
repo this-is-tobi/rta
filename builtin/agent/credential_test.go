@@ -9,6 +9,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -232,6 +233,35 @@ func TestApprovingNamesEveryLockTheCallIsHeldTo(t *testing.T) {
 		}
 		if got := pairMap(t, v)["but"]; got != want {
 			t.Errorf("but = %q, want %q", got, want)
+		}
+	}
+}
+
+// A shell offers the ids of the waiting calls to a person who has to pick one, and the same
+// call from two credentials was offered twice in the same words. A call to a server that was
+// given no name says what it always said.
+func TestCompletingARequestSaysWhoAsked(t *testing.T) {
+	isolate(t)
+	want := map[string]string{
+		parkWith(t, "alice-laptop").ID: "note.rm 3  (gateway (alice-laptop), ",
+		parkWith(t, "ci-bot").ID:       "note.rm 3  (gateway (ci-bot), ",
+		parkAs(t, "claude", "").ID:     "note.rm 3  (claude, ",
+	}
+	unnamed := parkAs(t, "", "").ID
+	offered := suggestPending(t.Context(), plugin.Request{})
+	if len(offered) != len(want)+1 {
+		t.Fatalf("%d calls are offered, want %d:\n%s", len(offered), len(want)+1, strings.Join(offered, "\n"))
+	}
+	for _, entry := range offered {
+		id, said, _ := strings.Cut(entry, "\t")
+		if id == unnamed {
+			if said != "note.rm 3" {
+				t.Errorf("a call that named nobody is offered as %q", said)
+			}
+			continue
+		}
+		if !strings.HasPrefix(said, want[id]) {
+			t.Errorf("a call is offered as %q, want it to start with %q", said, want[id])
 		}
 	}
 }

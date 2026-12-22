@@ -340,7 +340,7 @@ func suggestPending(context.Context, plugin.Request) []string {
 	}
 	out := make([]string, 0, len(reqs))
 	for _, r := range reqs {
-		out = append(out, r.ID+"\t"+callNamed(r.Cap, r.Scopes))
+		out = append(out, r.ID+"\t"+choiceNamed(r))
 	}
 	return out
 }
@@ -2319,6 +2319,18 @@ func callNamed(capID string, records []string) string {
 		return capID + " " + shown
 	}
 	return capID
+}
+
+// choiceNamed is a waiting call beside its id where a person picks one of several: the
+// call, who asked and how long ago. The same call from two clients of one server is two
+// entries, and who asked is what tells them apart. One wording for the list a command
+// answers with and for what a shell completes, which are the same choice.
+func choiceNamed(r consent.Request) string {
+	said := callNamed(r.Cap, r.Scopes)
+	if who := r.Who(); who != "" {
+		said += "  (" + who + ", " + format.Ago(r.AskedAt) + ")"
+	}
+	return said
 }
 
 // argValue is one argument as a person reads it beside the record: a string
