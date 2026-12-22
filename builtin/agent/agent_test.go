@@ -723,7 +723,7 @@ func TestATTLGrantsWindowStartsWhenItIsIssued(t *testing.T) {
 	built := time.Now().Add(-10 * time.Minute)
 	prepared := []grant.Grant{{Target: "kv.get", Scope: "db-password", TTL: "15m",
 		Issued: built, Expires: built.Add(15 * time.Minute)}}
-	note, verr := alsoGrant(prepared, "", nil)
+	_, note, verr := alsoGrant(prepared, "", nil)
 	if verr != nil {
 		t.Fatal(verr)
 	}

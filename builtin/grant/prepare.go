@@ -666,6 +666,12 @@ func exactArgs(g core.Grant) []plugin.Arg {
 	return append(args, plugin.Arg{Name: "exact", Value: true})
 }
 
+// TakeBack is the call that revokes g and nothing else, as sf makes it, for an
+// answer that issued g and could not do the rest of what was asked.
+func TakeBack(sf plugin.Surface, g core.Grant) string {
+	return sf.Call("grant.revoke", exactArgs(g)...)
+}
+
 // revokeSelector is the selector a revoke's spec names.
 func revokeSelector(spec operatorid.RevokeSpec) selector {
 	return selector{all: spec.All, target: spec.Target, scope: spec.Scope, profile: spec.Profile,
