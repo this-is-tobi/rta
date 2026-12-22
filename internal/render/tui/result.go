@@ -295,10 +295,13 @@ type pinned struct {
 // it is scrolled to top, one for each line covered and none where nothing is:
 // the heading of what the pane's top is in, once its own first line is above the
 // pane and while a line of what it heads is still under it.
+//
+// None that would cover the pane whole: a pane of one line under a heading of
+// one showed the heading alone, and the row the cursor was on was nowhere.
 func (m Model) pinnedAt(top int) []int {
 	var over []int
 	for _, p := range m.heads {
-		if k := p.body - p.at; p.at < top && top+k <= p.end {
+		if k := p.body - p.at; p.at < top && top+k <= p.end && k < m.viewport.Height() {
 			for at := p.at; at < p.body; at++ {
 				over = append(over, at)
 			}
@@ -466,7 +469,9 @@ func (m Model) rowLine(opts cli.Options) int {
 // where the answer ends there: a grid has no border under its last row, so
 // with the pane at the bottom of a list the last row is on the last line, and
 // read as off the pane, the wheel and the page keys turned a pane that could
-// not move and never walked the cursor back up.
+// not move and never walked the cursor back up. Nor where the pane has one line
+// left for the answer, which is the row's: read as off the pane there, a row's
+// key said at every press that the row was back and to press again.
 //
 // A row the drawing has no mark for is not hidden: there is nothing to bring
 // back onto the pane.
@@ -476,11 +481,12 @@ func (m Model) rowShown() bool {
 		return true
 	}
 	line, top, h := span.first, m.viewport.YOffset(), m.viewport.Height()
+	covered := len(m.pinnedAt(top))
 	below := top + h - 1
-	if m.viewport.AtBottom() {
+	if m.viewport.AtBottom() || h-covered < 2 {
 		below = top + h
 	}
-	return line >= top+len(m.pinnedAt(top)) && line < below
+	return line >= top+covered && line < below
 }
 
 // resultMeta is the context line under the panel title: safety class in the
