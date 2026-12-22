@@ -896,3 +896,22 @@ func TestTheLatestSessionIsReadWhole(t *testing.T) {
 		}
 	}
 }
+
+// An id made from the clock starts as every other of its minute does, so it is
+// shown to the end of its time: the page's own hint has to open its session.
+func TestASessionIsShownByAStartOfItsOwn(t *testing.T) {
+	isolate(t)
+	const one, two = "019b2f4e-7c1a-7d33-9e0f-5a8b6c2d1e40", "019b2f4e-9d02-7b20-8c3d-4e5f6a7b8c9d"
+	for id, want := range map[string]string{one: "019b2f4e-7c1a", "7f3a9c21-0b1e-4c7d-9a55-0123456789ab": "7f3a9c21", "019b2f4e-7c1a-7": "019b2f4e", "é2345678901": "é2345678"} {
+		if got := short(id); got != want {
+			t.Errorf("%s is shown as %q, want %q", id, got, want)
+		}
+	}
+	at := recent().Add(-time.Hour)
+	recordActivity(t, slices.Concat(reported(at, one, "t1", activity.KindShell, "echo one", "none", ""),
+		reported(at.Add(time.Second), two, "t1", activity.KindShell, "echo two", "none", ""))...)
+	page := showSections(t, map[string]any{"session": short(two)})
+	if got := cellOf(t, page["timeline"].(view.Table), 0, "Subject"); got != "echo two" {
+		t.Errorf("%s opens the session of %q, want its own", short(two), got)
+	}
+}
