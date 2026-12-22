@@ -62,10 +62,10 @@ func TestPanelEmbedsTitleAndRight(t *testing.T) {
 	}
 }
 
-// TestTilesOnSameRowAreUniform is the regression the panel exists for:
-// content that wraps or overflows must never change a tile's footprint, so
-// neighbors on one row always align.
-func TestTilesOnSameRowAreUniform(t *testing.T) {
+// TestATileIsExactlyItsBox is the regression the panel exists for:
+// content that wraps or overflows must never change a tile's footprint, or it is
+// drawn over the lines the canvas gave to another.
+func TestATileIsExactlyItsBox(t *testing.T) {
 	longLine := strings.Repeat("0123456789abcdef:", 20) // unbreakable overflow
 	overflowing := tile{
 		cap:  plugin.Capability{ID: "x.long"},

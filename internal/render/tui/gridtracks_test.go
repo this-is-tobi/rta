@@ -27,9 +27,9 @@ func TestWithNoWidthStatedTheTerminalMakesTheColumns(t *testing.T) {
 	}
 }
 
-// A row is exactly the screen wide however the tracks divide into cells, and
-// tiles of one width differ by no more than a cell: the remainder falls at the
-// right edge and not in the middle of the row.
+// A row that is not cut short by the end of the tiles is exactly the screen wide
+// however the tracks divide into cells, and tiles of one width differ by no more than
+// a cell: the remainder falls at the right edge and not in the middle of the row.
 func TestEveryRowIsExactlyTheScreenWideAtEveryWidth(t *testing.T) {
 	for width := 40; width <= 250; width++ {
 		m := sectioned(t, config.Dashboard{Width: 4, Tiles: []config.Tile{
@@ -39,7 +39,7 @@ func TestEveryRowIsExactlyTheScreenWideAtEveryWidth(t *testing.T) {
 		for r, row := range m.tileRows() {
 			total := len(row.cells) - 1
 			for _, i := range row.cells {
-				total += m.tileWidth(i)
+				total += placed(t, m, i).w
 			}
 			if total != width {
 				t.Fatalf("%d cells: row %d draws %d", width, r, total)
@@ -56,7 +56,7 @@ func TestTilesOfOneWidthAreAsAlikeAsTheirCellsAllow(t *testing.T) {
 		}}, width, 60)
 		lo, hi := 1<<30, 0
 		for _, i := range m.tileRows()[0].cells {
-			w := m.tileWidth(i)
+			w := placed(t, m, i).w
 			lo, hi = min(lo, w), max(hi, w)
 		}
 		if hi-lo > 1 {
@@ -100,7 +100,7 @@ func TestAWidthTooNarrowForTheTerminalIsTheLeastThatReads(t *testing.T) {
 		t.Errorf("a quarter on 80 cells is %d twelfths, want half", got)
 	}
 	for _, i := range []int{1, 2} {
-		if w := m.tileWidth(i); w < minTileCells {
+		if w := placed(t, m, i).w; w < minTileCells {
 			t.Errorf("tile %d is %d cells wide, under the %d no tile is drawn at", i, w, minTileCells)
 		}
 	}
@@ -120,27 +120,68 @@ func TestWidthsThatAddToTwelveShareARow(t *testing.T) {
 	if got := shape(m); got != "[1 2] [3 4 5]" {
 		t.Fatalf("rows = %s", got)
 	}
-	if a, b := m.tileWidth(1), m.tileWidth(2); a*2 > b || b > a*2+3 {
+	if a, b := placed(t, m, 1).w, placed(t, m, 2).w; a*2 > b || b > a*2+3 {
 		t.Errorf("a third and two thirds are %d and %d cells", a, b)
 	}
 }
 
-// A row that does not fill the grid shares the rest out, and the share is even.
+// A row a wide tile closed early shares the rest out, and the share is even. So does
+// the only row there is, of a dashboard or of a section.
 func TestAShortRowSharesWhatIsLeftEvenly(t *testing.T) {
 	m := sectioned(t, config.Dashboard{Tiles: []config.Tile{
-		{ID: "alpha.status"}, {ID: "beta.status"}, {ID: "gamma.status"}, {ID: "delta.status"}, {ID: "epsilon.status"},
-	}}, 132, 60) // three to a row: the second row holds two
-	if got := shape(m); got != "[1 2 3] [4 5]" {
+		{ID: "alpha.status"}, {ID: "beta.status"}, {ID: "gamma.status", Width: 12},
+		{ID: "delta.status", Section: "two"}, {ID: "epsilon.status", Section: "two"},
+	}}, 132, 60) // three to a row
+	if got := shape(m); got != "[1 2] [3] #two [4 5]" {
 		t.Fatalf("rows = %s", got)
 	}
-	if a, b := m.tileWidth(4), m.tileWidth(5); a-b > 1 || b-a > 1 {
-		t.Errorf("the two tiles of the short row are %d and %d cells: a leftover third went to one of them", a, b)
+	for _, row := range [][]int{{1, 2}, {4, 5}} {
+		if a, b := placed(t, m, row[0]).w, placed(t, m, row[1]).w; a+1+b != 132 || a-b > 1 || b-a > 1 {
+			t.Errorf("the two tiles of the row %v are %d and %d cells, want the 132 shared evenly", row, a, b)
+		}
 	}
 }
 
-// `height:` sets a row's height, and a row takes its tallest tile. A row that
-// states none takes what its tiles need, as far as the screen has room.
-func TestAStatedHeightLiftsTheCapAndTheRowTakesTheTallest(t *testing.T) {
+// The last row of several is short because the tiles ran out, and its tiles stay as
+// wide as the ones above them, in the same columns: one line about a clock was drawn
+// over the whole of a wide screen for being the last. What the widths leave over where
+// they do not add to twelve is shared as it is in the rows above, so the columns go on
+// lining up.
+func TestTheLastRowOfSeveralIsNotStretched(t *testing.T) {
+	tiles := func(widths ...int) (out []config.Tile) {
+		for i, w := range widths {
+			out = append(out, config.Tile{ID: "alpha.status", Profile: string(rune(97 + i)), Width: w})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		screen int
+		tiles  []config.Tile
+		// spans are the tracks each tile is drawn over.
+		spans []int
+	}{
+		"one left of three to a row":    {132, tiles(0, 0, 0, 0), []int{4, 4, 4, 4}},
+		"two left of four to a row":     {200, tiles(0, 0, 0, 0, 0, 0), []int{3, 3, 3, 3, 3, 3}},
+		"widths that leave two tracks":  {200, tiles(5, 5, 5, 5, 5), []int{6, 6, 6, 6, 6}},
+		"a last row as full as it gets": {200, tiles(12, 5, 5), []int{12, 6, 6}},
+		"room for no other tile":        {80, tiles(12, 8), []int{12, 12}},
+		"room for a narrower tile":      {200, tiles(12, 8), []int{12, 8}},
+		"a wider one after another":     {120, tiles(0, 0, 0, 0, 6), []int{4, 4, 4, 4, 6}},
+		"two widths and three tracks":   {120, tiles(0, 0, 0, 5, 4), []int{4, 4, 4, 5, 4}},
+		"all of them on one row":        {200, tiles(0, 0), []int{6, 6}},
+	} {
+		m := sectioned(t, config.Dashboard{Tiles: c.tiles}, c.screen, 60)
+		for i, want := range c.spans {
+			if got := placed(t, m, i+1); got.span != want {
+				t.Errorf("%s: tile %d is over %d tracks, want %d: %s", name, i+1, got.span, want, canvasOf(m))
+			}
+		}
+	}
+}
+
+// `height:` is the height of the tile that states it and of no other, whatever the
+// tile has to say and whatever room is left under it.
+func TestAStatedHeightIsThatTilesAlone(t *testing.T) {
 	build := func(tall, other int) Model {
 		m := New(heightRegistry(t), config.Dashboard{Width: 6, Tiles: []config.Tile{
 			{ID: "tall.info", Height: tall}, {ID: "short.info", Height: other},
@@ -151,25 +192,25 @@ func TestAStatedHeightLiftsTheCapAndTheRowTakesTheTallest(t *testing.T) {
 		sm.tiles[2].view = view.Text{Body: "short"}
 		return sm
 	}
-	if got, want := build(0, 0).rowHeights()[0], 40+2; got != want {
-		t.Fatalf("with none stated a row is %d lines, want the %d its forty lines need", got, want)
+	for _, c := range []struct{ tall, other, wantTall, wantOther int }{
+		{0, 0, tileMostHeight, tileMinHeight}, // the forty lines grow into the screen, as far as a tile does
+		{26, 0, 26, tileMinHeight},
+		{0, 20, tileMostHeight, 20},
+		{8, 14, 8, 14},
+		{config.MinHeight, config.MinHeight, config.MinHeight, config.MinHeight},
+	} {
+		m := build(c.tall, c.other)
+		if got := placed(t, m, 1).h; got != c.wantTall {
+			t.Errorf("forty lines with height %d stated, beside %d, are %d lines tall, want %d", c.tall, c.other, got, c.wantTall)
+		}
+		if got := placed(t, m, 2).h; got != c.wantOther {
+			t.Errorf("one line with height %d stated, beside %d, is %d lines tall, want %d", c.other, c.tall, got, c.wantOther)
+		}
 	}
-	if got := build(20, 0).rowHeights()[0]; got != 20 {
-		t.Errorf("a tile that says 20 draws its row at %d", got)
-	}
-	if got := build(0, 20).rowHeights()[0]; got != 20 {
-		t.Errorf("a short tile that says 20 does not set its row: %d", got)
-	}
-	if got := build(8, 14).rowHeights()[0]; got != 14 {
-		t.Errorf("the taller of two stated heights is %d, want 14", got)
-	}
-	// A small one is as small as it says, where the floor is otherwise six.
-	small := New(heightRegistry(t), config.Dashboard{Width: 6, Tiles: []config.Tile{
-		{ID: "tall.info", Height: config.MinHeight}, {ID: "short.info", Height: config.MinHeight},
-	}}, nil)
-	sized, _ := small.Update(tea.WindowSizeMsg{Width: 100, Height: 60})
-	if got := sized.(Model).rowHeights()[0]; got != config.MinHeight {
-		t.Errorf("two tiles that say %d draw their row at %d", config.MinHeight, got)
+	// Before it has answered as after.
+	waiting := New(heightRegistry(t), config.Dashboard{Tiles: []config.Tile{{ID: "tall.info", Height: 14}}}, nil)
+	if got := placed(t, sizedModel(t, waiting, 100, 60), 1).h; got != 14 {
+		t.Errorf("a tile that states 14 lines and has not answered is %d", got)
 	}
 }
 
@@ -192,11 +233,11 @@ func TestHeightFollowsTheSameCascadeAsWidth(t *testing.T) {
 	}
 }
 
-// A stated height is held to the screen it is drawn on: a row never outgrows it.
+// A stated height is held to the screen it is drawn on: a tile never outgrows it.
 func TestAStatedHeightNeverOutgrowsTheScreen(t *testing.T) {
 	m := sectioned(t, config.Dashboard{Tiles: []config.Tile{{ID: "alpha.status", Height: config.MaxHeight}}}, 100, 24)
-	if got, room := m.rowHeights()[0], m.tilesRoom(); got > room {
-		t.Errorf("a row of %d lines on a screen with room for %d", got, room)
+	if got, room := placed(t, m, 1).h, m.tilesRoom(); got > room || got < room-footerMaxLines {
+		t.Errorf("a tile that asks for more than the screen is %d lines, on one with room for %d", got, room)
 	}
 }
 

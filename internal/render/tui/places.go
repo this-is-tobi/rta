@@ -31,6 +31,9 @@ type place struct {
 	stop        stop
 	x, y, w, h  int
 	track, span int
+	// block is which part of the canvas it is in: a header is one of its own, and so
+	// are the tiles of a section and each run of tiles in none.
+	block int
 }
 
 // bottom is the first line under the place.
@@ -74,32 +77,193 @@ func (m Model) maxScroll() int { return max(m.canvasHeight()-m.tilesRoom(), 0) }
 // places are the headers and the tiles on the canvas, in the order they are read. The
 // members of a folded section are not there, so the arrows pass through the header of
 // one and skip what it holds.
+//
+// Which columns a tile is in comes first and from the arrangement alone (columns), then
+// each is as tall as it needs, and rises to the bottom of the one above it. The other
+// way to pack a page gives each tile to whichever column is shortest, and is better
+// balanced; but which is shortest depends on what the tiles say, so a line more in one
+// would send every tile after it to another column, and `[` and `]` would move a tile
+// to where nobody could tell beforehand. Here a column can end well above another, and
+// moving a tile mends that for good.
 func (m Model) places() []place {
 	if m.layout != nil && m.layout.places != nil {
 		return *m.layout.places
 	}
-	out := make([]place, 0, len(m.tiles))
-	y, heights := 0, m.rowHeights()
-	for r, row := range m.tileRows() {
-		if row.isHeader() {
-			out = append(out, place{stop: stop{header: row.header.name}, y: y, w: m.width, h: heights[r], span: config.GridTracks})
-			y += heights[r]
-			continue
-		}
-		track := 0
-		for k, span := range m.rowSpans(row.cells) {
-			x := m.edge(track)
-			out = append(out, place{
-				stop: stop{tile: row.cells[k]}, x: x, y: y, w: max(m.edge(track+span)-x-1, 1), h: heights[r], track: track, span: span,
-			})
-			track += span
-		}
-		y += heights[r]
+	out := m.columns()
+	want, most := make([]int, len(out)), m.mostLines(out)
+	for i, p := range out {
+		out[i].h, want[i] = m.boxHeight(p, most)
+	}
+	if rest := m.restingRoom(); rise(out) < rest {
+		lend(out, want, rest)
 	}
 	if m.layout != nil {
 		m.layout.places = &out
 	}
 	return out
+}
+
+// columns is everything on the canvas with the tracks and the cells it has across it,
+// and no line yet. **Nothing in here reads an answer**, so nothing a tile says sends it
+// or another to a different column: only the arrangement, the terminal's width and a
+// fold do.
+func (m Model) columns() []place {
+	out := make([]place, 0, len(m.tiles))
+	block, first := 0, true
+	for _, row := range m.tileRows() {
+		if row.isHeader() {
+			out = append(out, place{stop: stop{header: row.header.name}, w: m.width, span: config.GridTracks, block: block})
+			block, first = block+1, true
+			continue
+		}
+		track := 0
+		for k, span := range m.rowSpans(row.cells, row.last && !first) {
+			x := m.edge(track)
+			out = append(out, place{
+				stop: stop{tile: row.cells[k]}, x: x, w: max(m.edge(track+span)-x-1, 1), track: track, span: span, block: block,
+			})
+			track += span
+		}
+		first = row.last
+		if row.last {
+			block++
+		}
+	}
+	return out
+}
+
+// rowSpans is how many tracks each tile of a row is drawn over: its own (span), and its
+// share of what the row leaves, so that a row a wide tile closed early reads as a
+// deliberate arrangement and not as a hole beside it. What does not divide goes to the
+// last tile, and a row always ends where every other does.
+//
+// ending says the row ends a block of several, which is short because the tiles ran
+// out, and what it leaves is left: three lines about a clock were drawn over the whole
+// of a wide screen for being the ninth tile of nine. Its tiles are as wide as they are
+// in the rows above, so that they are under them and in their columns. Where they are
+// all of one width that does not divide the grid, 5 of twelve, that is their share of
+// a full row of them.
+func (m Model) rowSpans(cells []int, ending bool) []int {
+	spans := make([]int, len(cells))
+	left, alike := config.GridTracks, true
+	for k, i := range cells {
+		spans[k] = m.span(i)
+		left -= spans[k]
+		alike = alike && spans[k] == spans[0]
+	}
+	sharing := len(cells)
+	if ending {
+		sharing, left = config.GridTracks/spans[0], config.GridTracks%spans[0]
+		// A row of more than one width has no such share, and one with the room for a
+		// tile yet is not full.
+		if !alike || left >= m.minTracks() {
+			return spans
+		}
+	}
+	for k := range spans {
+		spans[k] += left / sharing
+	}
+	if sharing == len(cells) {
+		spans[len(spans)-1] += left % sharing
+	}
+	return spans
+}
+
+// boxHeight is how many lines p is, what it has to say with its borders from tileMinHeight
+// to heightCap, and how many it has something for, up to most: the ones it would be lent
+// (lend).
+//
+// A height that is stated is not held to that cap, which is a guess, and a person who
+// wrote `height: 20` has said how much room the tile gets: it is held to the screen, so
+// that the whole of it can be in the window at once. It is this tile's and nobody
+// else's, since no tile shares its lines with the one beside it.
+func (m Model) boxHeight(p place, most int) (h, want int) {
+	if p.stop.header != "" {
+		return sectionHeaderHeight, sectionHeaderHeight
+	}
+	t := m.tiles[p.stop.tile]
+	if t.height > 0 {
+		h = min(t.height, max(m.restingRoom(), tileMinHeight))
+		return h, h
+	}
+	want = tileWaitHeight
+	if t.answered() {
+		want = min(wholeHeight(m.asReturned(p.stop.tile), p.w), most)
+	}
+	return min(want, m.heightCap()), want
+}
+
+// mostLines is the most any tile is given for what it says: tileMostHeight, and heightCap
+// until every tile on the canvas has answered, when what is on the screen is no measure yet
+// of how much of it they will want.
+func (m Model) mostLines(places []place) int {
+	waits := func(p place) bool { return p.stop.header == "" && !m.tiles[p.stop.tile].settled() }
+	if slices.ContainsFunc(places, waits) {
+		return m.heightCap()
+	}
+	return tileMostHeight
+}
+
+// wholeHeight is how many lines t takes to say all it has to at width, its borders with
+// them. It is counted no further than anything asks, which is tileMostHeight.
+func wholeHeight(t tile, width int) int {
+	return len(drawTile(t, width, false, tileMostHeight).lines) + 2
+}
+
+// heightCap is the most lines a tile takes for what it says: tileHeight, and no more
+// than half the room there is, so that a column shows two tiles and not one and the top
+// of the next. Two cut at "… 18 more" say twice what one drawn whole does, and enter
+// opens the rest of either. An odd line goes to the tile, since the footer is most often
+// a line shorter than restingRoom takes it for. Never under tileWaitHeight, or a tile on
+// a short terminal would be its borders and the line that says there is more.
+func (m Model) heightCap() int {
+	return min(tileHeight, max((m.restingRoom()+1)/2, tileWaitHeight))
+}
+
+// rise gives each place its line: right under the lowest of what is above it in any of
+// the tracks it takes, so a tile two columns wide rests on both. A block starts under
+// the whole of the one before. It returns how many lines all of them take.
+func rise(places []place) int {
+	var bottoms [config.GridTracks]int
+	for i := range places {
+		p := &places[i]
+		if i > 0 && p.block != places[i-1].block {
+			lowest := slices.Max(bottoms[:])
+			for track := range bottoms {
+				bottoms[track] = lowest
+			}
+		}
+		under := bottoms[p.track : p.track+p.span]
+		p.y = slices.Max(under)
+		for track := range under {
+			under[track] = p.bottom()
+		}
+	}
+	return slices.Max(bottoms[:])
+}
+
+// lend gives the lines the screen has left under the canvas to the tiles that are cut, a
+// line to each in turn: a list ended in "… 18 more" above an empty band, by a cap that is
+// there to leave room for the tiles under it. want is how many lines each place has
+// something for, and room how many all of them may take.
+func lend(places []place, want []int, room int) {
+	for lent := true; lent; {
+		lent = false
+		for i := range places {
+			if places[i].h >= want[i] {
+				continue
+			}
+			places[i].h++
+			if rise(places) > room {
+				// There is no more for this one: the others only ever take lines from it.
+				places[i].h--
+				want[i] = places[i].h
+				continue
+			}
+			lent = true
+		}
+	}
+	rise(places)
 }
 
 // canvasHeight is how many lines the canvas has.
@@ -330,8 +494,9 @@ func (m *Model) aimFrom(here place) {
 // aimed for: the tile there, or the header of a section, which is in every column.
 // Over the first is the search bar, and under the last is nothing.
 func (m *Model) moveSelection(dx, dy int) {
+	defer m.holdLayout()()
 	defer m.clampScroll()
-	places := m.withLayout().places()
+	places := m.places()
 	if m.selected == 0 {
 		if (dy > 0 || dx > 0) && len(places) > 0 {
 			m.selectStop(places[0].stop)
@@ -358,7 +523,7 @@ func (m *Model) moveSelection(dx, dy int) {
 		case ok:
 			m.selectStop(next.stop)
 		case dy < 0:
-			m.selected, m.header = 0, ""
+			m.selectStop(stop{})
 		}
 	}
 }
@@ -385,12 +550,14 @@ func (m *Model) moveBack() {
 	if m.selected == 0 {
 		return
 	}
-	if at := placeIndex(m.withLayout().places(), m.currentStop()); at > 0 {
+	defer m.holdLayout()()
+	if at := placeIndex(m.places(), m.currentStop()); at > 0 {
 		m.moveSelection(-1, 0)
 		return
 	}
-	defer m.clampScroll()
-	m.selected, m.header, m.goalCol = 0, "", 0
+	m.selectStop(stop{})
+	m.goalCol = 0
+	m.clampScroll()
 }
 
 // selectEdge is home and end: the selection goes to the first place it rests, or
@@ -404,8 +571,8 @@ func (m *Model) moveBack() {
 // tile declares for its own actions, and a capability can still ask for those
 // two. Home and end are no letter of anything, so they cannot collide with one.
 func (m *Model) selectEdge(last bool) {
-	defer m.clampScroll()
-	places := m.withLayout().places()
+	defer m.holdLayout()()
+	places := m.places()
 	if len(places) == 0 {
 		return
 	}
@@ -415,6 +582,7 @@ func (m *Model) selectEdge(last bool) {
 	}
 	m.selectStop(edge.stop)
 	m.goalCol = edge.track
+	m.clampScroll()
 }
 
 // currentStop is the stop that holds the selection, whether or not it is on the

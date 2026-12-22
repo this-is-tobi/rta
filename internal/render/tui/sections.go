@@ -149,13 +149,16 @@ func SectionNames(reg *registry.Registry, dash config.Dashboard, cfg config.Conf
 }
 
 // gridRow is one line of the grid: a section's header, or the tiles that share a
-// row of it. Which tile sits on which row, and where a header is, is decided here
+// row of it. Which tile is on which row, and where a header is, is decided here
 // and nowhere else.
 type gridRow struct {
 	// header is the section this row is the header of, the zero run for a row of tiles.
 	header sectionRun
 	// cells are the tile indexes of a row of tiles.
 	cells []int
+	// last says this row ends its block: the tiles of a section, or of a run of
+	// tiles in none.
+	last bool
 }
 
 func (r gridRow) isHeader() bool { return r.header.name != "" }

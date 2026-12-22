@@ -222,7 +222,7 @@ func widthKey() configKey {
 
 func heightKey() configKey {
 	return gridKey("dashboard.height", "how tall a tile is, in lines of its box", "14",
-		"what each tile has to say, up to eleven lines", config.MinHeight, config.MaxHeight,
+		"what each tile has to say, up to ten lines", config.MinHeight, config.MaxHeight,
 		func(c *config.Config) *int { return &c.Dashboard.Height })
 }
 

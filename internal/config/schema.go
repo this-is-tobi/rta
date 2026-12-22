@@ -602,8 +602,8 @@ func widthSchema(what, inherits string) map[string]any {
 func heightSchema(what, inherits string) map[string]any {
 	return map[string]any{
 		"description": "How tall " + what + ", in lines, borders included. Left out, it is " + inherits +
-			" — the nearest one wins. A tile with more to show than eleven lines is lifted past that cap by " +
-			"saying so; a row is as tall as the tallest of its tiles.",
+			" — the nearest one wins. A tile that states none is what it has to say, up to ten lines; one that " +
+			"does is that tall whatever it says, held to the screen, and the tiles beside it keep theirs.",
 		"type":    "integer",
 		"minimum": 0,
 		"maximum": MaxHeight,

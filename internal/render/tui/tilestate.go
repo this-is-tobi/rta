@@ -88,6 +88,14 @@ func (t tile) deferred(now time.Time) bool {
 	return t.lastFired.IsZero() && now.Before(t.notBefore)
 }
 
+// answered is whether the tile has something to show for a run, the answer or why there
+// is none.
+func (t tile) answered() bool { return t.view != nil || t.err != nil }
+
+// settled is whether the tile shows all it is going to until something asks it again:
+// it has answered, or it was left unrun and says so.
+func (t tile) settled() bool { return t.answered() || t.deferred(time.Now()) }
+
 // notRunYet is what a deferred tile says, in the voice of a tile with nothing to
 // report: muted, since nothing is wrong, and naming the key that runs it.
 const notRunYet = "not run yet — r runs it"
@@ -161,7 +169,7 @@ func (k keptAnswer) says(now time.Time) (forms [3]string, least string) {
 // answer that is not current does not get to be green.
 //
 // An empty line is left empty. Coloured, it is an escape sequence, so the
-// newline a table's body ends in was no longer the end tileLines trims off,
+// newline a table's body ends in was no longer the end drawAnswer trims off,
 // and the tile was drawn a line taller from the moment its answer was kept.
 func dimmed(body string) string {
 	lines := strings.Split(body, "\n")

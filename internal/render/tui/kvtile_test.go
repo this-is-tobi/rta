@@ -215,7 +215,7 @@ func TestTheKvTileShowsHowTheStoreIsLockedAtTheNarrowestWidth(t *testing.T) {
 	c, _ := reg.Capability("kv.overview")
 	tl := tile{cap: c, view: kvTile(t, tilePassphrase)}
 	for _, width := range []int{36, 60, 80} {
-		drawn := ansi.Strip(renderTile(tl, width, tileRowHeight(tl, width), false, false))
+		drawn := ansi.Strip(renderTile(tl, width, min(wholeHeight(tl, width), tileHeight), false, false))
 		for _, want := range []string{"locked with", "unlocks here"} {
 			if !strings.Contains(drawn, want) {
 				t.Errorf("width %d: the tile does not say %q:\n%s", width, want, drawn)

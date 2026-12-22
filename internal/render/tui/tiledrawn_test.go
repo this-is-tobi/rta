@@ -90,8 +90,8 @@ func TestAKeptDrawingIsTheOneThereWouldBeWithoutIt(t *testing.T) {
 						if got, want := renderTile(keeping, width, height, selected, false), renderTile(plain, width, height, selected, false); got != want {
 							t.Fatalf("%s, %s, at %dx%d, selected %v, is\n%s\nand not\n%s", name, state, width, height, selected, got, want)
 						}
-						if got, want := tileRowHeight(keeping, width), tileRowHeight(plain, width); got != want {
-							t.Fatalf("%s, %s, at a width of %d asks for a row of %d, want %d", name, state, width, got, want)
+						if got, want := min(wholeHeight(keeping, width), tileMostHeight), min(wholeHeight(plain, width), tileMostHeight); got != want {
+							t.Fatalf("%s, %s, at a width of %d asks for %d lines, want %d", name, state, width, got, want)
 						}
 					}
 				}

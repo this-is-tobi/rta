@@ -364,37 +364,38 @@ func heightRegistry(t *testing.T) *registry.Registry {
 	return reg
 }
 
-// A row whose only tile has one line of content shrinks well below the old
-// fixed tileHeight — the whole point of the change.
-func TestAShortTileShrinksItsRow(t *testing.T) {
+// A tile that says one thing is three lines: its borders and that.
+func TestATileThatSaysOneThingIsThreeLines(t *testing.T) {
 	m := New(heightRegistry(t), config.Dashboard{Tiles: []config.Tile{{ID: "short.info"}}}, nil)
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	sm := sized.(Model)
 	sm.tiles[1].view = view.Text{Body: "one line"}
-	heights := sm.rowHeights()
-	if len(heights) != 1 || heights[0] != tileMinHeight {
-		t.Fatalf("heights = %v, want a single row at the %d floor", heights, tileMinHeight)
+	if got := placed(t, sm, 1).h; got != tileMinHeight {
+		t.Fatalf("a tile of one line is %d lines tall, want %d", got, tileMinHeight)
 	}
 }
 
-// A tile whose content overflows the cap takes the room the screen leaves
-// under the grid, up to what it needs: one row of thirty lines on a 40-line
-// terminal is drawn whole, where it used to stop at the cap and say there is more
-// above an empty band of screen. While the rows do not all fit, the cap holds.
-func TestATallTileTakesTheRoomTheScreenLeaves(t *testing.T) {
+// A tile that is cut takes the lines the screen has to spare, up to what
+// it needs and no more than twenty: thirteen lines on a 40-line terminal are drawn
+// whole, where they used to stop at the cap and say there is more above an empty band
+// of screen. While the canvas is longer than the screen, the cap holds.
+func TestATallTileTakesTheRoomTheScreenLeavesUnderIt(t *testing.T) {
 	m := New(heightRegistry(t), config.Dashboard{Tiles: []config.Tile{{ID: "tall.info"}}}, nil)
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	sm := sized.(Model)
-	// rowHeights reads each tile's already-fetched content; a bare
+	// A height is read off what a tile was answered; a bare
 	// WindowSizeMsg never runs the async refresh command, so simulate one
 	// having completed rather than asserting on the "loading…" placeholder.
-	sm.tiles[1].view = view.Text{Body: strings.Repeat("line\n", 30)}
-	heights := sm.rowHeights()
-	if want := 30 + 2; len(heights) != 1 || heights[0] != want {
-		t.Fatalf("heights = %v, want a single row of %d, the thirty lines and two borders", heights, want)
+	sm.tiles[1].view = view.Text{Body: strings.Repeat("line\n", 13)}
+	if got, want := placed(t, sm, 1).h, 13+2; got != want {
+		t.Fatalf("a tile of thirteen lines alone on the screen is %d tall, want %d with its borders", got, want)
 	}
 	if strings.Contains(plain(sm.View().Content), " more ") {
 		t.Errorf("a tile with the room for all of itself still says there is more:\n%s", plain(sm.View().Content))
+	}
+	sm.tiles[1].view = view.Text{Body: strings.Repeat("line\n", 30)}
+	if got := placed(t, sm, 1).h; got != tileMostHeight {
+		t.Errorf("a tile of thirty lines alone on the screen is %d tall, want the most a tile is given, %d", got, tileMostHeight)
 	}
 
 	four := make([]config.Tile, 4)
@@ -409,51 +410,41 @@ func TestATallTileTakesTheRoomTheScreenLeaves(t *testing.T) {
 			sm.tiles[i].view = view.Text{Body: strings.Repeat("line\n", 30)}
 		}
 	}
-	for r, h := range sm.rowHeights() {
-		if h != tileHeight {
-			t.Errorf("row %d of four that do not fit is %d lines, want the cap of %d", r, h, tileHeight)
+	for i := 1; i <= 4; i++ {
+		if got := placed(t, sm, i).h; got != tileHeight {
+			t.Errorf("tile %d of four that do not fit is %d lines, want the cap of %d", i, got, tileHeight)
 		}
 	}
 }
 
-// Two tiles sharing a row must render at the same height even when their
-// natural content length differs wildly — the taller one sets the row.
-func TestTilesSharingARowMatchTheTallestOne(t *testing.T) {
+// Two tiles that start on one line are each as tall as what they say. The taller one
+// used to set the height of both, and the shorter was a box of blank lines.
+func TestATileIsNoTallerForTheOneBesideIt(t *testing.T) {
 	m := New(heightRegistry(t), config.Dashboard{Tiles: []config.Tile{{ID: "short.info"}, {ID: "tall.info"}}}, nil)
 	// Wide enough for a 2-column grid (>= 80).
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	sm := sized.(Model)
 	sm.tiles[1].view = view.Text{Body: "one line"}
 	sm.tiles[2].view = view.Text{Body: strings.Repeat("line\n", 30)}
-	heights := sm.rowHeights()
-	if want := 30 + 2; len(heights) != 1 || heights[0] != want {
-		t.Fatalf("heights = %v, want one row of %d, set by the tall tile", heights, want)
-	}
-	shortPanel := renderTile(sm.tiles[1], sm.tileWidth(1), heights[0], false, false)
-	tallPanel := renderTile(sm.tiles[2], sm.tileWidth(2), heights[0], false, false)
-	shortLines, tallLines := strings.Count(shortPanel, "\n"), strings.Count(tallPanel, "\n")
-	if shortLines != tallLines {
-		t.Fatalf("row neighbors have different heights: short=%d tall=%d lines", shortLines, tallLines)
+	short, tall := placed(t, sm, 1), placed(t, sm, 2)
+	if short.y != 0 || tall.y != 0 || short.h != tileMinHeight || tall.h != tileMostHeight {
+		t.Fatalf("one line beside thirty: %s", canvasOf(sm))
 	}
 }
 
-// Mouse hit-testing has to walk cumulative row heights now instead of
-// dividing by one constant — the riskiest part of making rows responsive,
-// and otherwise uncovered: nothing else in this package drives tileAt.
-func TestTileAtWalksVariableRowHeights(t *testing.T) {
+// Mouse hit-testing reads tiles of any height, one under the other.
+func TestTileAtReadsTilesOfAnyHeight(t *testing.T) {
 	m := New(heightRegistry(t), config.Dashboard{Tiles: []config.Tile{{ID: "short.info"}, {ID: "tall.info"}}}, nil)
-	// 60 cols -> 1 column grid, so short.info and tall.info land in separate
-	// rows rather than sharing one: the short one at the floor, the tall one
-	// at whatever the screen leaves it.
+	// 60 cols -> 1 column grid, so tall.info is under short.info: the short one at
+	// the floor, the tall one at whatever the screen leaves it.
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 30})
 	sm := sized.(Model)
 	sm.tiles[1].view = view.Text{Body: "one line"}
 	sm.tiles[2].view = view.Text{Body: strings.Repeat("line\n", 30)}
-	heights := sm.rowHeights()
-	if len(heights) != 2 || heights[0] != tileMinHeight || heights[1] <= tileMinHeight {
-		t.Fatalf("heights = %v, want the floor of %d and a taller row", heights, tileMinHeight)
+	short, tall := placed(t, sm, 1).h, placed(t, sm, 2).h
+	if short != tileMinHeight || tall <= tileMinHeight {
+		t.Fatalf("heights = %d and %d, want the floor of %d and a taller one", short, tall, tileMinHeight)
 	}
-	short, tall := heights[0], heights[1]
 
 	// Row 0 (short.info) starts right after the search band.
 	row0Start := sm.gridTop()
@@ -1003,33 +994,30 @@ func TestAWideTileTakesARowOfItsOwnAtFullWidth(t *testing.T) {
 		t.Fatalf("rows = %v, want %v — the wide tile must break the row it falls in", got, want)
 	}
 	// And it must actually be drawn at the full width, not a column of it.
-	if w := m.tileWidth(3); w != m.width {
+	if w := placed(t, m, 3).w; w != m.width {
 		t.Errorf("wide tile is %d cells, want the full %d", w, m.width)
 	}
 	// The row the wide tile broke early is short, and its tiles share out
-	// what is left rather than leaving a hole beside them. Every row is
-	// exactly the screen wide, so the right-hand edge does not wobble.
-	for r, row := range cellRows(m) {
-		total := len(row) - 1
-		for _, i := range row {
-			total += m.tileWidth(i)
-		}
-		if total != m.width {
-			t.Errorf("row %d draws %d cells, want exactly %d", r, total, m.width)
-		}
+	// what is left rather than leaving a hole beside them.
+	if a, b := placed(t, m, 1), placed(t, m, 2); a.w+1+b.w != m.width {
+		t.Errorf("the row the wide tile broke draws %d and %d cells, want %d with the gap", a.w, b.w, m.width)
+	}
+	// The last one is short because the tiles ran out, and its tiles are as wide as
+	// they are in any column.
+	if a, b := placed(t, m, 4), placed(t, m, 5); a.w != 39 || b.x != 40 || b.w != 39 {
+		t.Errorf("the last row draws %d cells and %d from cell %d, want two columns of three", a.w, b.w, b.x)
 	}
 }
 
 // Reading down a column and back up has to return you to the column you
-// started in. Rows are not all the same length — a wide tile closes the row
-// before it early — and taking the column from the current position let the
-// short row swallow it: from the right-hand column, four presses down and
-// four back up landed on the left-hand one, silently, with nothing on screen
-// to say a column had been lost.
+// started in. A tile the whole screen wide is in every column, and taking the
+// column from the current position let it swallow the one the reader came from:
+// from the right-hand column, three presses down and three back up landed on the
+// left-hand one, silently, with nothing on screen to say a column had been lost.
 func TestVerticalMovementKeepsItsColumn(t *testing.T) {
 	m := Model{width: 120, height: 44}
 	m.tiles = []tile{{search: true}}
-	for i, minW := range []int{0, 0, 0, 0, 0, 0, 100, 0} {
+	for i, minW := range []int{0, 0, 0, 0, 0, 0, 100, 0, 0, 0} {
 		m.tiles = append(m.tiles, tile{
 			cap:  plugin.Capability{ID: fmt.Sprintf("p%d.show", i), MinWidth: minW},
 			view: view.Text{Body: "a\nb"},
@@ -1046,6 +1034,9 @@ func TestVerticalMovementKeepsItsColumn(t *testing.T) {
 	depth := len(rows) - 1
 	for range depth {
 		m.moveSelection(0, 1)
+	}
+	if end := rows[depth][len(rows[depth])-1]; m.selected != end {
+		t.Errorf("down %d from tile %d is tile %d, want %d, under it at the end of its column:\n%s", depth, start, m.selected, end, canvasOf(m))
 	}
 	for range depth {
 		m.moveSelection(0, -1)
@@ -1065,21 +1056,12 @@ func TestClickingAnywhereOnAWideRowHitsThatTile(t *testing.T) {
 	m := sectioned(t, config.Dashboard{Tiles: []config.Tile{
 		{ID: "alpha.status"}, {ID: "beta.status"}, {ID: "gamma.status", Width: config.GridTracks}, {ID: "delta.status"},
 	}}, 120, 44)
-	rows := cellRows(m)
-	heights := m.rowHeights()
-	wideRow, wideIdx := -1, -1
-	for r, row := range rows {
-		if len(row) == 1 && m.span(row[0]) == config.GridTracks {
-			wideRow, wideIdx = r, row[0]
-		}
+	wideIdx := 3
+	wide := placed(t, m, wideIdx)
+	if wide.w != m.width || wide.y == 0 {
+		t.Fatalf("the third tile of the fixture is not a full-width one under others: %s", canvasOf(m))
 	}
-	if wideRow < 0 {
-		t.Fatalf("no row of the fixture is one full-width tile: %v", rows)
-	}
-	y := m.gridTop()
-	for r := 0; r < wideRow; r++ {
-		y += heights[r]
-	}
+	y := m.gridTop() + wide.y
 	for _, x := range []int{0, m.width / 2, m.width - 1} {
 		if got := m.tileAt(x, y); got != wideIdx {
 			t.Errorf("tileAt(%d, %d) = %d, want the wide tile %d", x, y, got, wideIdx)

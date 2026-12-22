@@ -8,7 +8,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/this-is-tobi/rta/internal/config"
-	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // scrollTiles is a dashboard whose tiles are not all one height: tall ones first,
@@ -179,13 +178,10 @@ func TestAnAnswerAboveDoesNotMoveWhatIsBeingRead(t *testing.T) {
 	for i := range 8 {
 		tiles = append(tiles, config.Tile{ID: "short.info", Profile: fmt.Sprintf("p%d", i)})
 	}
-	base := filled(t, New(heightRegistry(t), config.Dashboard{Tiles: tiles}, nil), 60, 30)
-	answer := func(m Model, i, lines int) Model {
-		v := view.KeyValue{}
-		for n := range lines {
-			v.Pairs = append(v.Pairs, view.Pair{Key: fmt.Sprint("line", n), Value: "x"})
-		}
-		return sent(t, m, tileMsg{key: m.tiles[i].key(), idx: i, v: v})
+	base := sizedModel(t, New(heightRegistry(t), config.Dashboard{Tiles: tiles}, nil), 60, 30)
+	answer := func(m Model, i, lines int) Model { return answeredBy(t, m, i, linesOf(lines)) }
+	for i := range tiles {
+		base = answer(base, i+1, 4)
 	}
 	line := func(m Model, s stop) int {
 		p, _ := m.placeOf(s)
@@ -242,7 +238,7 @@ func TestAnAnswerAboveDoesNotMoveWhatIsBeingRead(t *testing.T) {
 	m.clampScroll()
 	m.scroll = 0
 	if !selectionIsWhole(m) {
-		t.Fatalf("four short tiles do not fit: %s", canvasOf(m))
+		t.Fatalf("four tiles of six lines do not fit: %s", canvasOf(m))
 	}
 	if m = answer(m, 1, 7); !selectionIsWhole(m) {
 		t.Errorf("the first tile grew and pushed the selected one out of the window: %s", canvasOf(m))

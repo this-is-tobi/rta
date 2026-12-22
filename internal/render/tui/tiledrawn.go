@@ -15,8 +15,8 @@ import (
 // tileDrawings is what a tile's answer has been drawn as, kept with the answer
 // (returned.drawings) so that it is drawn when it arrives and not at every paint.
 //
-// A paint draws each tile up to three times: for what its row needs, for the
-// lines the screen has to spare, and to show it. An arrow key lays the grid out
+// A paint draws each tile up to three times: for how tall it is, for the
+// lines the screen has to spare, and to show it. An arrow key lays the canvas out
 // twice, once to scroll and once to paint. Every one of them measured every row
 // of every list on the dashboard, to show again what the last paint showed.
 //
@@ -60,15 +60,15 @@ var answersDrawn atomic.Int64
 // drawTile is a tile's body at width, with what a cut made in it is counted by
 // (tileDrawing.cut): the answer it holds, or what it says while it has none.
 //
-// selected matters to one sentence (keyPromised). The row's height is sized
-// from the tile unselected, which is the longer of the two, so selecting a tile
-// never asks its row for room it was not given.
+// selected matters to one sentence (keyPromised). A tile's height is read off it
+// unselected, which is the longer of the two, so selecting a tile never asks for
+// lines it was not given.
 func drawTile(t tile, width int, selected bool, most int) tileDrawing {
 	inner := width - 4
 	if t.kept == nil && t.err == nil && t.view == nil {
 		return tileDrawing{lines: strings.Split(theme.Subtle.Render(t.waitsFor(inner)), "\n")}
 	}
-	// At the most the screen could ask for, so that a row given more lines by the
+	// At the most the screen could ask for, so that a box given more lines by the
 	// next paint is cut from what is here.
 	most = max(most, t.room)
 	if t.drawings == nil {

@@ -203,7 +203,7 @@ func TestAPausedTileKeepsItsPauseWordingAndNotItsOldAnswer(t *testing.T) {
 		t.Fatal("the fixture's tile is not paused")
 	}
 	// The box wraps a sentence where it likes, so what it says is read as words.
-	text := strings.Join(strings.Fields(plain(strings.Join(tileLines(m.asReturned(1), 60, false, everyLine), "\n"))), " ")
+	text := strings.Join(strings.Fields(plain(strings.Join(drawTile(m.asReturned(1), 60, false, everyLine).lines, "\n"))), " ")
 	if !strings.Contains(text, "paused — credentials refused") {
 		t.Errorf("a paused tile:\n%s", text)
 	}
@@ -254,7 +254,7 @@ func TestAKeptAnswerDoesNotResizeTheRow(t *testing.T) {
 	}
 	for name, answer := range map[string]view.View{"text": nil, "a table": table} {
 		current := answered(t, &scriptedRuns{errs: []*view.Error{nil}, answer: answer}, 0)
-		want := tileRowHeight(current.asReturned(1), 60)
+		want := wholeHeight(current.asReturned(1), 60)
 		failed := askedAgain(t, answered(t, &scriptedRuns{errs: []*view.Error{nil, timedOut()}, answer: answer}, 0))
 		ageAnswer(current, time.Hour)
 		for state, m := range map[string]Model{"after a failed run": failed, "gone old": current} {
@@ -262,7 +262,7 @@ func TestAKeptAnswerDoesNotResizeTheRow(t *testing.T) {
 			if kept.kept == nil {
 				t.Fatalf("%s: the answer is not kept %s", name, state)
 			}
-			if got := tileRowHeight(kept, 60); got != want {
+			if got := wholeHeight(kept, 60); got != want {
 				t.Errorf("%s: the row is %d lines tall with the answer current and %d with it kept %s", name, want, got, state)
 			}
 		}
@@ -285,11 +285,11 @@ func TestATileThatDeclaresAnHourOrMoreIsNotRunWhenTheTUIOpens(t *testing.T) {
 		t.Error("the launch refresh dispatched a run of a tile that declares two hours")
 	}
 
-	body := plain(strings.Join(tileLines(m.asReturned(1), 38, false, everyLine), "\n"))
+	body := plain(strings.Join(drawTile(m.asReturned(1), 38, false, everyLine).lines, "\n"))
 	if !strings.Contains(body, "not run yet — r runs it") || strings.Contains(body, "loading") {
 		t.Errorf("the deferred tile says:\n%s", body)
 	}
-	if got, want := fgBefore(t, strings.Join(tileLines(m.asReturned(1), 38, false, everyLine), "\n"), "not run yet"), colourOf(t, theme.Subtle); got != want {
+	if got, want := fgBefore(t, strings.Join(drawTile(m.asReturned(1), 38, false, everyLine).lines, "\n"), "not run yet"), colourOf(t, theme.Subtle); got != want {
 		t.Errorf("the sentence is drawn in %s, want the muted %s", got, want)
 	}
 
@@ -309,7 +309,7 @@ func TestATileWithAShorterPaceLaunchesAsToday(t *testing.T) {
 		if !m.tiles[1].due(time.Now()) {
 			t.Errorf("%s: the tile is not run at launch", name)
 		}
-		if body := plain(strings.Join(tileLines(m.asReturned(1), 38, false, everyLine), "\n")); strings.Contains(body, "not run yet") {
+		if body := plain(strings.Join(drawTile(m.asReturned(1), 38, false, everyLine).lines, "\n")); strings.Contains(body, "not run yet") {
 			t.Errorf("%s: the tile says it was not run:\n%s", name, body)
 		}
 	}

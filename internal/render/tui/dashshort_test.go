@@ -42,10 +42,10 @@ func TestATerminalTooSmallForATileSaysSoAndDrawsNone(t *testing.T) {
 			// What is left under the header, the strip, the search and the footer: the room
 			// for the tiles, and the lines to spare for a note where they are not.
 			room := height - lipgloss.Height(m.dashFooter()) - m.gridTop()
-			if m.tilesFit() != (room >= tileClipHeight) {
+			if m.tilesFit() != (room >= tileMinHeight) {
 				t.Errorf("%dx%d: %d lines of room and the layout says the tiles fit: %v", width, height, room, m.tilesFit())
 			}
-			if room >= tileClipHeight {
+			if room >= tileMinHeight {
 				if strings.Contains(out, "terminal too small") {
 					t.Errorf("%dx%d: the tiles fit and the dashboard says they do not:\n%s", width, height, out)
 				}

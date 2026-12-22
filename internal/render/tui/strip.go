@@ -480,7 +480,7 @@ func (m Model) quietWords() string {
 			continue
 		}
 		switch tiles++; {
-		case t.view != nil || t.err != nil:
+		case t.answered():
 		case t.deferred(time.Now()):
 			unrun++
 		default:

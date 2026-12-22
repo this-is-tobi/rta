@@ -69,8 +69,7 @@ func TestAnIdleSearchIsOneLineAndOpensToTheBox(t *testing.T) {
 
 // The first screen is the point of the dashboard, and a short terminal is where
 // a newcomer is most likely to open it. On 80x24 the machine, the agents, the
-// grants and the network are all there, in that order, and none of them is
-// drawn short of the "… 18 more" line that says there is more.
+// grants and the network are all there, and they are the first four of its tiles.
 func TestTheLandingDashboardShowsFourTilesOnEightyByTwentyFour(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	m, _ := realModel(t, 80, 24)
@@ -90,22 +89,21 @@ func TestTheLandingDashboardShowsFourTilesOnEightyByTwentyFour(t *testing.T) {
 			})...)
 		}
 	}
-	want := []string{"sys.overview", "agent.overview", "grant.list", "net.overview"}
-	if len(titles) < len(want) {
-		t.Fatalf("the first screen shows %v, want at least %v:\n%s", titles, want, strings.Join(frame, "\n"))
-	}
-	for i, w := range want {
-		if titles[i] != w {
-			t.Errorf("tile %d on the first screen is %s, want %s (all: %v)", i+1, titles[i], w, titles)
+	for i, want := range []string{"sys.overview", "agent.overview", "grant.list", "net.overview"} {
+		if got := m.tiles[i+1].cap.ID; got != want {
+			t.Errorf("tile %d is %s, want %s", i+1, got, want)
+		}
+		if !slices.Contains(titles, want) {
+			t.Errorf("the first screen shows %v and not %s:\n%s", titles, want, strings.Join(frame, "\n"))
 		}
 	}
 }
 
-// A row has always been allowed up to tileHeight lines, so on a terminal 24
-// lines high the first row took eleven of the twenty that were left and the
-// second did not fit. Two rows clipped at "… 18 more" show twice the tiles
-// of one drawn whole, and enter opens the rest of any of them.
-func TestAShortTerminalGivesEachOfTwoRowsHalfTheRoom(t *testing.T) {
+// A tile takes no more than half the room, so a column shows two of them: at a cap of
+// its own the first took more than half of a terminal 24 lines high and the second did
+// not fit. Two cut at "… 18 more" show twice the tiles of one drawn whole, and enter
+// opens the rest of either.
+func TestAShortTerminalShowsTwoTilesInAColumn(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	tiles := make([]config.Tile, 4)
 	for i := range tiles {
@@ -116,27 +114,37 @@ func TestAShortTerminalGivesEachOfTwoRowsHalfTheRoom(t *testing.T) {
 	m = filled(t, m, 80, 24)
 	short := plain(m.View().Content)
 	if got := strings.Count(short, "╭"); got != 4 {
-		t.Errorf("a 24-line terminal shows %d tiles of four tall ones, want both rows (4):\n%s", got, short)
+		t.Errorf("a 24-line terminal shows %d tiles of four tall ones, want all 4:\n%s", got, short)
 	}
 	if got := strings.Count(short, " more "); got != 4 {
 		t.Errorf("%d tiles say how much more there is, want 4:\n%s", got, short)
 	}
 
-	// A tall one has room for more than the cap, and the two rows share it.
+	// One shorter still gives each of them less than the cap, and the second is a line past
+	// the screen at most, where the footer needs both of its lines.
+	m = filled(t, m, 60, 20)
+	if first, second := placed(t, m, 1), placed(t, m, 2); first.h >= tileHeight || second.bottom() > m.tilesRoom()+1 {
+		t.Errorf("a 20-line terminal does not hold two tall tiles: %s", canvasOf(m))
+	}
+
+	// A tall one has lines to spare, and the tiles that are cut take them.
 	m = filled(t, m, 80, 60)
 	tall := plain(m.View().Content)
-	if h := m.rowHeights(); len(h) != 2 || h[0] <= tileHeight || h[0]-h[1] > 1 || h[1]-h[0] > 1 {
-		t.Errorf("the rows of a 60-line terminal are %v, want two sharing the room above the cap of %d", h, tileHeight)
+	for i, want := range map[int]int{1: tileMostHeight, 2: tileMostHeight, 3: tileMostHeight, 4: tileMostHeight} {
+		if got := placed(t, m, i).h; got != want {
+			t.Errorf("on a 60-line terminal tile %d is %d lines, want %d", i, got, want)
+		}
 	}
 	if got := strings.Count(tall, "╭"); got != 4 {
 		t.Errorf("a 60-line terminal shows %d tiles, want 4:\n%s", got, tall)
 	}
 }
 
-// The geometry the idle search line, the half-room rows and the glanced tables
+// The geometry the idle search line, the capped tiles and the glanced tables
 // all lean on has to hold at every size, not at the three the tests above name:
 // a frame never taller than the terminal, the footer kept where there is room
-// for it, and no tile drawn with a border that does not close. Answers are taken
+// for it, and no tile drawn with a border that does not close or in any other
+// place than a click finds it. Answers are taken
 // once from the real tiles and delivered to a model at each size, so the sweep
 // is of the layout and not of how fast sys.overview reads the machine.
 func TestTheLandingDashboardHoldsTogetherAtEverySize(t *testing.T) {
@@ -149,7 +157,6 @@ func TestTheLandingDashboardHoldsTogetherAtEverySize(t *testing.T) {
 			answers[tl.key()] = tileMsg{key: tl.key(), idx: i, v: seed.tileReturned(i), err: tl.err}
 		}
 	}
-	closed := map[string]string{"╭": "╮", "│": "│", "╰": "╯"}
 	for _, searching := range []bool{false, true} {
 		for w := 40; w <= 200; w += 20 {
 			for h := 8; h <= 60; h += 4 {
@@ -174,20 +181,8 @@ func TestTheLandingDashboardHoldsTogetherAtEverySize(t *testing.T) {
 				if h >= 9 && !strings.Contains(strings.Join(frame, "\n"), "ctrl+k commands") {
 					t.Errorf("%s: the footer is gone", where)
 				}
-				for n, line := range frame {
-					if line == "" {
-						continue
-					}
-					first := string([]rune(line)[:1])
-					want, boxed := closed[first]
-					if !boxed {
-						continue
-					}
-					runes := []rune(strings.TrimRight(line, " "))
-					if last := string(runes[len(runes)-1]); last != want {
-						t.Errorf("%s line %d opens with %s and ends with %s: %q", where, n, first, last, line)
-						break
-					}
+				if m.tilesFit() {
+					assertWholeFrame(t, where, m, w, h)
 				}
 			}
 		}
