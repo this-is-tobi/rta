@@ -682,6 +682,17 @@ type Field struct {
 	// One to 24 printable ASCII characters, lowercase, with no space at either
 	// end — refused at registration otherwise.
 	Group string
+
+	// service is this input as a Service's Fields declared it, nil for one the
+	// plugin declares itself, which is how the conformance suite tells the two
+	// apart (serviceField).
+	//
+	// Unexported, so a connection written by hand cannot carry it, a copy of a
+	// Service's settings letter for letter among them, and so that it is no part
+	// of the declaration: it crosses no wire, and the host never has it. In the
+	// input rather than in a list beside it, so it goes wherever a plugin puts the
+	// input and whatever is edited around it.
+	service *Field
 }
 
 // Handler executes a capability. Implementations must honor ctx cancellation.
