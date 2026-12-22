@@ -65,7 +65,7 @@ func (m Model) startForm(c plugin.Capability, prev map[string]any) (tea.Model, t
 	case c.Prefill != nil && len(keys) == 0:
 		defaults, err := prefill(c, nil)
 		if err != nil {
-			return m.formError(c, err)
+			return m.formError(c, prev, err)
 		}
 		m.form = m.runForm(c, withoutSessionUnlock(c, c.Inputs, carry), over(shown, defaults), carry)
 	default:
@@ -93,7 +93,7 @@ func (m Model) startFormWith(c plugin.Capability, base, prev map[string]any) (te
 		d, err := prefill(c, base)
 		if err != nil {
 			m.refreshPending = false
-			return m.formError(c, err)
+			return m.formError(c, over(prev, base), err)
 		}
 		defaults = over(prev, d)
 	}
@@ -341,12 +341,16 @@ func redraw(f *huh.Form) tea.Cmd {
 	return cmd
 }
 
-// formError surfaces a staging failure (e.g. unknown id) as a result pane.
-func (m Model) formError(c plugin.Capability, err error) (tea.Model, tea.Cmd) {
+// formError surfaces a staging failure (e.g. unknown id) as a result pane:
+// why the form of c on values never opened. Those are what `e` opens it on
+// again, where the values of the screen before it, which c was never given,
+// named another record.
+func (m Model) formError(c plugin.Capability, values map[string]any, err error) (tea.Model, tea.Cmd) {
 	m.form = nil
 	m.current = c
-	m.refusedInPlace(c, m.lastValues)
-	m.result = resultMsg{cap: c, err: view.AsError(err, c.ID+".failed")}
+	m.refusedInPlace(c, values)
+	m.lastValues, m.lastYes = values, false
+	m.result = resultMsg{cap: c, err: view.AsError(err, c.ID+".failed"), unsent: true}
 	m.mode = modeResult
 	m.renderResult()
 	m.viewport.GotoTop()
@@ -417,7 +421,7 @@ func (m Model) afterFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 				if nm, cmd, ok := m.refusedAtStageOne(err, base); ok {
 					return nm, cmd
 				}
-				return m.formError(m.current, err)
+				return m.formError(m.current, base, err)
 			}
 			// The first write makes the store, and when nothing has chosen its
 			// lock it is asked here, after the key and before the value, where

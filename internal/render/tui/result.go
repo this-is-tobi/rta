@@ -57,6 +57,9 @@ type resultMsg struct {
 	// as refreshInPlace does a resolve failure, which this was until the fetch
 	// moved off the update loop into the run (runCmd).
 	unfilled bool
+	// unsent marks why a form could not open (formError): its call was never
+	// sent, so there is none for r to run again (canRerun).
+	unsent bool
 	// preview marks a dry run's answer, on screen under the question of whether
 	// to run it (showConfirm): the run's own is not it read again (again).
 	preview bool
@@ -1392,8 +1395,11 @@ func rowKey(f plugin.Field, raw string) (any, error) {
 // one changes nothing more, which is the server's promise and not one rta can
 // check: the key the footer calls "refresh" would send it again, asking
 // nothing. A failed one is still retried on that yes, as any failure is.
+//
+// Nor is a form that could not open, which sent nothing: `r` made the call
+// there, a write among them, on inputs nobody had confirmed.
 func (m Model) canRerun() bool {
-	if m.current.Run == nil || (m.result.view == nil && m.result.err == nil) {
+	if m.current.Run == nil || m.result.unsent || (m.result.view == nil && m.result.err == nil) {
 		return false
 	}
 	if m.result.err == nil && m.current.Safety != plugin.Read &&

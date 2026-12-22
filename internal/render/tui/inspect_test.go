@@ -1008,7 +1008,7 @@ func TestThePageOfARowComesBackToItsRecord(t *testing.T) {
 		}
 		// Nor does a page refused, asked for again, open with the keys in one.
 		show, _ := m.reg.Capability("relay.show")
-		refused, _ := m.formError(show, view.Errorf("relay.refused", "no such deploy"))
+		refused, _ := m.formError(show, nil, view.Errorf("relay.refused", "no such deploy"))
 		if again := answer(t, refused.(Model), "relay.show", procs(3)); again.mode != modeResult || again.inspect.focus {
 			t.Errorf("at %d a page nobody has stood in has the keys in a record", w)
 		}
