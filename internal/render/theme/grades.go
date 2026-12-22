@@ -146,6 +146,12 @@ var cues = map[string]StatusKind{
 // says it, and not a status that begins with it. A cue keeps its colour under
 // every way of drawing status, because it is a statement about what a call may do
 // or whether code is trusted, and not about how well anything is (Grades).
+//
+// A word a producer declared for a cell (view.Status) is asked in the place of its
+// text, and says which of the two the cell is. Declared "write", a call said as
+// "reveal" is a write and keeps the colour of one; declared "fail", a text that reads
+// "failed to start" is a grade and is quieted as one; and declared "touched",
+// "untrusted" is no trust state of a plugin, which only its producer can know.
 func Cue(s string) (lipgloss.Style, bool) {
 	k, ok := cues[strings.ToLower(strings.TrimSpace(s))]
 	if !ok {

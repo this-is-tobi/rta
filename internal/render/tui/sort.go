@@ -663,7 +663,7 @@ func keyOf(t view.Table, i, col int) sortKey {
 	if cells := t.Rows[i]; col < len(cells) {
 		text = strings.TrimSpace(cells[col])
 	}
-	k := sortKey{text: text, missing: text == "" || text == "-" || text == "—"}
+	k := sortKey{text: text, missing: holdsNothing(text)}
 	switch t.Columns[col].Kind {
 	case view.KindNumber, view.KindBytes, view.KindPercent, view.KindUsage, view.KindDuration:
 		n, err := strconv.ParseFloat(t.Value(i, col), 64)
@@ -672,14 +672,20 @@ func keyOf(t view.Table, i, col int) sortKey {
 		at, ok := view.TimeOf(t.Value(i, col))
 		k.by, k.at, k.missing = byTime, at, !ok
 	case view.KindStatus:
-		grade := theme.ClassifyStatus(text)
+		// By the word it is graded by and not the text, so that the order is the one
+		// its colours give.
+		word := t.GradeWord(i, col)
+		grade := theme.ClassifyStatus(word)
 		// What is over and done with (done, closed, disabled) is what neither
 		// order is for: last either way, beside what has nothing to sort by.
 		// Ranked above good, "best first" opened on the done to-dos.
-		k.by, k.rank, k.missing = byGrade, gradeRank(grade), k.missing || grade == theme.StatusMuted
+		k.by, k.rank, k.missing = byGrade, gradeRank(grade), holdsNothing(strings.TrimSpace(word)) || grade == theme.StatusMuted
 	}
 	return k
 }
+
+// holdsNothing is whether a cell has nothing to sort by: empty, or a dash for none.
+func holdsNothing(cell string) bool { return cell == "" || cell == "-" || cell == "—" }
 
 // gradeRank orders the grades worst first: what is failing, then what wants a
 // look, then what the theme cannot read, then what is fine.

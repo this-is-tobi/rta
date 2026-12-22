@@ -147,7 +147,7 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 					painted, verdicts[n] = st.verdictOnLine(text, verdicts[n])
 					styled = len(painted)
 				}
-				segs = aligned(segs, text, c, st.cellStyle(t.Columns[c.Index], t.Rows[r][c.Index]), styled)
+				segs = aligned(segs, text, c, st.cellStyle(t, r, c.Index), styled)
 			}
 			if _, err := fmt.Fprintln(w, st.line(segs, marked && st.color, band)); err != nil {
 				return err
@@ -212,19 +212,20 @@ func (st styles) line(segs []segment, banded bool, band int) string {
 	return b.String()
 }
 
-// cellStyle is how a cell of column c is coloured: a grade by its word, on
-// the verdict alone (styles.verdictOnLine), a usage by its figure, and an id muted,
-// since it is what a program keys the row on and the words beside it are what a
-// person reads. Nothing without colour.
-func (st styles) cellStyle(c view.Column, cell string) lipgloss.Style {
+// cellStyle is how the cell of t at row and col is coloured: a status by the word it
+// is graded by (view.Table.GradeWord), on the verdict of its text alone
+// (styles.verdictOnLine), a usage by its figure, and an id muted, since it is what a
+// program keys the row on and the words beside it are what a person reads. Nothing
+// without colour.
+func (st styles) cellStyle(t view.Table, row, col int) lipgloss.Style {
 	if !st.color {
 		return theme.Plain
 	}
-	switch {
+	switch c := t.Columns[col]; {
 	case c.Kind == view.KindStatus:
-		return theme.StatusStyle(cell)
+		return theme.StatusStyle(t.GradeWord(row, col))
 	case c.Kind == view.KindUsage:
-		return theme.UsageStyle(cell)
+		return theme.UsageStyle(t.Rows[row][col])
 	case c.Role == view.RoleID:
 		return st.muted
 	}

@@ -175,10 +175,17 @@ func Date(text string, t time.Time) Cell {
 
 // Status is a status shown as text says, valued as the word it grades by, for
 // a KindStatus column whose text does not lead with that word: "did not
-// answer", which is three, or "Init:CrashLoopBackOff", valued
-// "crashloopbackoff". A status that leads with its word ("WARN soon · Oct 31")
-// needs no Status, since the encoder values it as that word already
-// (leadingWord). A word outside ValueOK's grammar for a status has no value.
+// answer", which is three, "Init:CrashLoopBackOff", valued
+// "crashloopbackoff", or a source's own word for a state, "timed out", valued
+// "fail". A status that leads with its word ("WARN soon · Oct 31") needs no
+// Status, since the encoder values it as that word already (leadingWord). A
+// word outside ValueOK's grammar for a status has no value.
+//
+// The word is what every renderer grades the cell by, its colour, its place in a
+// sorted list and what a tile says is wrong, and the text is what each of them
+// writes (Table.GradeWord). It wins over the text, so a word the theme draws plain
+// takes the colour off a text that would have had one, and one that names a safety
+// class ("write") is drawn as that class is.
 func Status(text, word string) Cell {
 	if !statusWord.MatchString(word) {
 		return Cell{Text: text}
@@ -393,6 +400,43 @@ func (t Table) Value(row, col int) string {
 	return ""
 }
 
+// GradeWord is what the status at row and col is graded by: the word its producer
+// declared for it (Status), where that is one a status is valued as, and otherwise
+// the cell's text as it is drawn, which is graded by the word it leads with
+// (theme.ClassifyStatus). "" for a cell that is not there.
+//
+// **A declared word wins, whatever the text says and whatever the word is.** A
+// producer declares one because the text does not say it: GitHub's "success" is no
+// word of rta's, "untrusted" of a page a call read is the state of a plugin, and
+// "failed" of a job allowed to fail is not a failure. So a word the theme has no
+// colour for ("touched", "idle") is not a reason to fall back on the text: it says the
+// cell grades nothing, and the text read instead would be the misreading it was
+// declared against.
+//
+// Not Value, which is the word a program reads: that one is cut from the text where
+// none was declared, and is none at all for a text that leads with no word or a
+// declared word that is malformed, where a person still sees the text and its colour.
+//
+// A masked cell is graded by its mask in a table that has yet to be masked as well
+// (Redact), since the colour of a word is as good as the word. One that draws nothing
+// is graded by nothing: there would be a tile in red with no word on it to say why.
+func (t Table) GradeWord(row, col int) string {
+	if row < 0 || row >= len(t.Rows) || col < 0 || col >= min(len(t.Columns), len(t.Rows[row])) {
+		return ""
+	}
+	if t.IsRedacted(t.Columns[col].Name) {
+		return Mask
+	}
+	text := t.Rows[row][col]
+	if t.Columns[col].Kind != KindStatus || strings.TrimSpace(text) == "" || row >= len(t.Values) || col >= len(t.Values[row]) {
+		return text
+	}
+	if word := t.Values[row][col]; ValueOK(KindStatus, word) {
+		return word
+	}
+	return text
+}
+
 // ValueBeside is the value of the cell at row and col written to stand beside
 // its text, with its kind's unit, and whether it says more than the text does:
 // `48.2 MiB` over `50541363 bytes`, `4m 12s` over `252 s`, `1h ago` over the
@@ -402,10 +446,10 @@ func (t Table) Value(row, col int) string {
 //
 // For a reader that draws a row whole, where the second line of a cell is the
 // exact figure behind the rounded one. A status is left out because its value
-// is the word its text leads with, which the text already shows and a drawing
-// of both would only repeat; a name because its text is how a list draws it and
-// its value what a row's action takes, and a quoted spelling beside the raw one
-// is two names where there is one.
+// is the word it is graded by, which its colour already says and its text says in
+// its own words; a name because its text is how a list draws it and its value what
+// a row's action takes, and a quoted spelling beside the raw one is two names where
+// there is one.
 //
 // A text already gives its value where textValue reads it back, and where the
 // figure it begins with is the value: `512 B` over 512, `72.4% of the limit`

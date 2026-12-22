@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,13 @@ func TestEachKindSortsByWhatItsCellsAre(t *testing.T) {
 		t.Errorf("statuses worst first: %v", got)
 	}
 
+	jobs := declaredStatuses([3]string{"success", "success", "ok"}, [3]string{"merged", "merged", "info"},
+		[3]string{"none", "—", ""}, [3]string{"let be", "failed", "touched"}, [3]string{"allowed", "failed (allowed)", "warn"},
+		[3]string{"late", "timed out", "fail"})
+	if got := firstColumn(first(sortTable(jobs, 1, false))); !slices.Equal(got, []string{"late", "allowed", "let be", "success", "merged", "none"}) {
+		t.Errorf("statuses with a declared word, worst first: %v", got)
+	}
+
 	times := view.Table{Columns: []view.Column{{Name: "At", Kind: view.KindTimestamp}},
 		Rows: [][]string{{"2026-03-04T06:00:00+01:00"}, {"2026-03-04T05:30:00Z"}, {"never"}, {"2026-03-04T04:00:00Z"}}}
 	if got := firstColumn(first(sortTable(times, 0, true))); !slices.Equal(got, []string{"2026-03-04T05:30:00Z", "2026-03-04T06:00:00+01:00", "2026-03-04T04:00:00Z", "never"}) {
@@ -86,6 +94,33 @@ func TestEachKindSortsByWhatItsCellsAre(t *testing.T) {
 }
 
 func first(t view.Table, _ []int) view.Table { return t }
+
+// A row takes the word declared for its status with it wherever a person moves it:
+// sorted, filtered and with a column turned off, and into the copy of what is in view.
+func TestARowKeepsItsDeclaredWordInEveryLens(t *testing.T) {
+	jobs := declaredStatuses([3]string{"lint job", "success", "ok"}, [3]string{"unit", "timed out", "fail"},
+		[3]string{"docs job", "skipped", "warn"}, [3]string{"ship job", "timed out", "fail"})
+	jobs.Columns = append([]view.Column{{Name: "ID"}}, jobs.Columns...)
+	for i := range jobs.Rows {
+		jobs.Rows[i] = append([]string{strconv.Itoa(i)}, jobs.Rows[i]...)
+		jobs.Values[i] = append([]string{""}, jobs.Values[i]...)
+	}
+	r := resultMsg{view: jobs, raw: jobs, returned: jobs}.inLens(lens{
+		order:   tableOrder{column: "Status"},
+		filters: map[string]string{"": "job"},
+		off:     map[string][]string{"": {"ID"}},
+	})
+	for name, v := range map[string]view.View{"as sorted": r.raw, "as drawn": r.view} {
+		got := r.columns.Project(v).(view.Table)
+		words := []string{}
+		for i, row := range got.Rows {
+			words = append(words, row[0]+": "+got.GradeWord(i, 1))
+		}
+		if want := []string{"ship job: fail", "docs job: warn", "lint job: ok"}; !slices.Equal(words, want) {
+			t.Errorf("%s the rows are graded %q, want %q", name, words, want)
+		}
+	}
+}
 
 // A database's DATETIME and DATE carry no zone, and a time was valued only in
 // RFC 3339, so the picker left a query's time columns out and nothing put a

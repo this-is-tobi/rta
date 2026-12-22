@@ -149,6 +149,11 @@ func holdsAnything(v view.View) bool {
 // may do. A fold is a claim about every row of a list, made to somebody who will not see
 // them, and "ok" is the one word that makes it.
 //
+// A producer makes it as well by declaring the word for a cell that says it otherwise,
+// "success" (view.Table.GradeWord), and takes it back by declaring another for a cell
+// that says "ok". Not for a cell that goes on after its verdict: "ok — 3 of 5 replicas
+// missing" is there to be read whatever it was declared.
+//
 // So a row with no status, or a masked one, keeps its list open as well, and a usage
 // nobody can read does.
 func allFine(v view.View) bool {
@@ -157,10 +162,11 @@ func allFine(v view.View) bool {
 		return false
 	}
 	shown, _ := view.Redact(t).(view.Table)
-	for _, row := range shown.Rows {
+	for r, row := range shown.Rows {
 		said := false
 		for i, c := range shown.Columns {
-			if i >= len(row) || cli.NoValue(row[i]) {
+			word := textclean.Terminal(shown.GradeWord(r, i))
+			if cli.NoValue(word) {
 				continue
 			}
 			cell := textclean.Terminal(row[i])
@@ -170,7 +176,7 @@ func allFine(v view.View) bool {
 					return false
 				}
 			case view.KindStatus:
-				if !onlyOK(cell) {
+				if _, more := theme.SplitVerdict(strings.TrimSpace(cell)); more != "" || !onlyOK(word) {
 					return false
 				}
 				said = true
