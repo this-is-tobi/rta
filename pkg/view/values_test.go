@@ -66,6 +66,7 @@ func TestTheCellHelpersSpellTheirValues(t *testing.T) {
 		{KindNumber, Number("∞", math.Inf(1)), ""},
 		{KindDuration, Duration("1h30m", 90*time.Minute), "5400"},
 		{KindDuration, Duration("250ms", 250*time.Millisecond), "0.25"},
+		{KindDuration, Duration("4s", 3964173*time.Microsecond), "3.964173"},
 		{KindTimestamp, Time("Oct 31", when), "2026-10-31T13:02:00Z"},
 		{KindTimestamp, Time("never", time.Time{}), ""},
 		// The clock a time with no zone reads, and not its location: the
