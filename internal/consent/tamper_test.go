@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,10 +123,12 @@ func TestEveryDisplayedFieldIsPartOfTheBinding(t *testing.T) {
 		"safety":     func(r *Request) { r.Safety = "read" },
 		"record":     func(r *Request) { r.Scopes = []string{"something-harmless"} },
 		"no record":  func(r *Request) { r.Scopes = nil },
-		"connection": func(r *Request) { r.Profile = "staging" },
-		"pin":        func(r *Request) { r.Pin = "0000" },
-		"agent":      func(r *Request) { r.Agent = "somebody-else" },
-		"credential": func(r *Request) { r.Credential = "somebody-else" },
+		// A rename names the record it takes and then the one it makes, and is shown so.
+		"order of the records": func(r *Request) { slices.Reverse(r.Scopes) },
+		"connection":           func(r *Request) { r.Profile = "staging" },
+		"pin":                  func(r *Request) { r.Pin = "0000" },
+		"agent":                func(r *Request) { r.Agent = "somebody-else" },
+		"credential":           func(r *Request) { r.Credential = "somebody-else" },
 		// A name is one field and not the other, whatever it says.
 		"credential for agent": func(r *Request) { r.Agent, r.Credential = r.Credential, r.Agent },
 		"no credential":        func(r *Request) { r.Credential = "" },
@@ -142,6 +145,7 @@ func TestEveryDisplayedFieldIsPartOfTheBinding(t *testing.T) {
 			isolate(t)
 			call := aCall()
 			call.Agent, call.Credential = "gateway", "ci-bot"
+			call.Scopes = []string{"prod/db-password", "old/db-password"}
 			parked, err := Ask(call, 5*time.Second)
 			if err != nil {
 				t.Fatal(err)

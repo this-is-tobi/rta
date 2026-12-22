@@ -276,9 +276,9 @@ func (c Call) Digest() string {
 	// The credential for the same reason, and because an answer is to the client the
 	// person was shown: the same call with another credential is another question.
 	field("credential", c.Credential)
-	scopes := append([]string(nil), c.Scopes...)
-	sort.Strings(scopes)
-	for _, s := range scopes {
+	// In the order the call names them, which is the one they are shown in: a rename names
+	// the record it takes and then the one it makes, so the two swapped are another call.
+	for _, s := range c.Scopes {
 		field("scope", s)
 	}
 	keys := make([]string, 0, len(c.Args))
