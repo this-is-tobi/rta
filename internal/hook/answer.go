@@ -18,6 +18,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/textclean"
 )
 
 // What an answer does: AnswerAsk puts the question in the CLI's prompt, and
@@ -272,12 +273,40 @@ func TryRules(c CLI, rules config.HookRules, kind, subject string, place Place, 
 // so that the whole sentence stays under 300.
 const saidSubject = 56
 
+// quoted is a call's subject as a rule's words quote it.
+//
+// **Cleaned here, and not left to whoever draws it.** The record keeps what
+// the CLI sent, and rta's own pages clean it on the way to a terminal; a
+// rule's words go to another program instead, which prints them as it was
+// handed them, and the agent chose what the subject holds. A sequence that
+// clears the line would take the rule's sentence with it, and one that turns
+// the text around would have the person read another command than the one
+// they are told of. So it goes through the cleaning every page has, with a
+// line break written out rather than obeyed, since the words of each rule are
+// a line, and is cut only then: what was taken out is not counted against
+// what is shown.
+//
+// What begins a sequence is written out too, before the cleaning. One that opens
+// a string, a title's or a clipboard's, and never closes it takes the text after
+// it along: `git reset --hard`, such a sequence and `; rm -rf ~` were quoted as
+// a reset, with nothing to say that there was more of the call.
+func quoted(subject string) string {
+	return clip(textclean.Terminal(writtenOut.Replace(subject)), saidSubject, false)
+}
+
+// writtenOut writes out what a terminal or a message box starts a new line at,
+// or goes back over this one at, and what begins an escape sequence: the escape
+// character, and those of the C1 controls that open one alone.
+var writtenOut = strings.NewReplacer("\r", `\r`, "\n", `\n`, "\t", " ",
+	"\u2028", `\u2028`, "\u2029", `\u2029`, "\x1b", `\x1b`,
+	"\u0090", `\x90`, "\u0098", `\x98`, "\u009b", `\x9b`, "\u009d", `\x9d`, "\u009e", `\x9e`, "\u009f", `\x9f`)
+
 // ruleOfTwoSaid is the rule of two's sentence: what the session read, what
 // secret it touched — nil when the secret is in the send itself — and when.
 // It is what the person reads in the CLI's prompt, with nothing to look up.
 func ruleOfTwoSaid(untrusted Leg, secret *Leg, loc *time.Location) string {
 	leg := func(l Leg) string {
-		return l.Kind + " · " + clip(l.Subject, saidSubject, false) + ", " + l.At.In(loc).Format("15:04")
+		return l.Kind + " · " + quoted(l.Subject) + ", " + l.At.In(loc).Format("15:04")
 	}
 	if secret == nil {
 		return "rta · rule of two: this send carries a secret, and the session read untrusted input before it (" +

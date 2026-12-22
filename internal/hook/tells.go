@@ -24,7 +24,7 @@ func secretSays(s *State, c call) (Said, bool) {
 }
 
 func secretSaid(kind, subject string) string {
-	return "rta · secret: this call touches a secret (" + kind + " · " + clip(subject, saidSubject, false) +
+	return "rta · secret: this call touches a secret (" + kind + " · " + quoted(subject) +
 		"); what it shows the agent stays in its context for the rest of the session."
 }
 
@@ -58,10 +58,10 @@ func destructiveSays(s *State, c call) (Said, bool) {
 }
 
 func destructiveSaid(does []string, subject string) string {
-	return "rta · destructive: this " + format.And(does) + " (shell · " + clip(subject, saidSubject, false) + ")."
+	return "rta · destructive: this " + format.And(does) + " (shell · " + quoted(subject) + ")."
 }
 
 func rtaCommandSaid(command, subject string) string {
 	return "rta · rta command: `" + command + "` decides what agents may do, so it is the person's to run, " +
-		"not an agent's (shell · " + clip(subject, saidSubject, false) + ")."
+		"not an agent's (shell · " + quoted(subject) + ")."
 }

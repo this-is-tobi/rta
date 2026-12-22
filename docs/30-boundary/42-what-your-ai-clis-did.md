@@ -370,6 +370,8 @@ Each CLI shows what it can of a sentence before a call:
 - **Claude Code** and **Codex** show each to whom it is for: to you as a message beside the call, to the agent in its context.
 - **GitHub Copilot CLI** and **Antigravity** show nothing a hook says before a call they let run. There `secret`, `destructive` and `rta_commands` are kept in rta's views only, and `nudge`, which is for the agent alone, does nothing.
 
+What a sentence quotes of a call is the agent's to write, and your CLI prints it as rta hands it over. So the quote goes through the cleaning everything on rta's own pages has: control characters are taken out, a line break, a character that turns the text around and the one that begins an escape sequence are written out and not obeyed (`\r`, `\u202e`, `\x1b`), so that no sequence hides the words after it, and what is left is cut at 56 characters. The rule of two's question is cleaned the same way.
+
 `rta hook rules` says the same, CLI by CLI, and for the nudge what it still needs. Here is its nudge on a machine where rta's MCP server is not yet added to Claude Code or Codex, on a screen narrow enough to give each rule a block of its own:
 
 ```

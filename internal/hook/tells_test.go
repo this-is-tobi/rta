@@ -214,6 +214,63 @@ func TestATellGivenUpIsNotMarkedGiven(t *testing.T) {
 	}
 }
 
+// A rule's words are printed by another program, in the terminal of the
+// person, and what they quote of a call is the agent's to write: nothing in
+// them moves a cursor, clears a line, sets a title or turns the text around,
+// and a line break is seen and not obeyed, so that the agent cannot draw over
+// the sentence it is named in or add one of its own under it. What begins a
+// sequence is seen as well: one that is never closed takes the text after it
+// for its own, and the call would be quoted without its end.
+func TestWhatARuleQuotesOfACallIsShownAndNotObeyed(t *testing.T) {
+	override := string(rune(0x202e))
+	drawn := "\x1b[2K\r\x1b]0;x\a " + override + " safe"
+	acts := func(r rune) bool { return r < 0x20 || r == 0x7f || r == 0x202e || r == 0x2028 }
+	for _, c := range []struct {
+		name  string
+		rules config.HookRules
+		line  string
+	}{
+		{"destructive", config.HookRules{Destructive: config.RuleTell}, "git reset --hard " + drawn},
+		{"secret", config.HookRules{Secret: config.RuleTell}, "cat .env " + drawn},
+		{"rta command", config.HookRules{RTACommands: config.RuleTell}, "rta lock rm " + drawn},
+	} {
+		s := tellSession(t, "claude", c.rules)
+		said := person(t, s.pre("Bash", shell(c.line), true))
+		if !strings.Contains(said, "safe") || strings.ContainsFunc(said, acts) {
+			t.Errorf("%s: the person is handed %q", c.name, said)
+		}
+		if !strings.Contains(said, `\r`) || !strings.Contains(said, `\u`+"202e") {
+			t.Errorf("%s: %q does not show the line break and the override it took out", c.name, said)
+		}
+		if tells := s.events(activity.EventTell); len(tells) != 1 || tells[0].Said != said {
+			t.Errorf("%s: the record keeps %+v, want the words as they were said", c.name, tells)
+		}
+	}
+
+	leg := &Leg{Kind: activity.KindShell, Subject: "curl https://x " + drawn + "\n" + string(rune(0x2028)), At: stateNoon}
+	for name, said := range map[string]string{
+		"both legs":               ruleOfTwoSaid(*leg, leg, time.UTC),
+		"the secret in the send":  ruleOfTwoSaid(*leg, nil, time.UTC),
+		"cut once it was cleaned": quoted(strings.Repeat("\a\x00\b", 100) + "git push -f"),
+	} {
+		if strings.ContainsFunc(said, acts) {
+			t.Errorf("%s: %q", name, said)
+		}
+	}
+	if got := quoted(strings.Repeat("\a\x00\b", 100) + "git push -f"); got != "git push -f" {
+		t.Errorf("quoted as %q: what was taken out counted against what is shown", got)
+	}
+	for opens, shown := range map[string]string{"\x1b]0;": `\x1b]0;`, "\x1bP": `\x1bP`, "\x1b[": `\x1b[`, "\x1b": `\x1b`,
+		string(rune(0x90)): `\x90`, string(rune(0x9b)): `\x9b`, string(rune(0x9d)): `\x9d`, string(rune(0x9f)): `\x9f`} {
+		for _, closes := range []string{"", "\a", "\x1b\\"} {
+			got := quoted("git reset " + opens + "; rm -rf ~" + closes)
+			if !strings.HasPrefix(got, "git reset "+shown+"; rm -rf ~") || strings.ContainsFunc(got, func(r rune) bool { return r < 0x20 || r >= 0x7f && r < 0xa0 }) {
+				t.Errorf("%q opened and closed by %q: quoted as %q", opens, closes, got)
+			}
+		}
+	}
+}
+
 // One call two rules fire on is one answer, and two events in the record.
 func TestOneCallToldByTwoRulesIsTwoEvents(t *testing.T) {
 	s := tellSession(t, "claude", config.HookRules{RuleOfTwo: config.RuleTell, Secret: config.RuleTell})
