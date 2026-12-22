@@ -10,10 +10,11 @@ It is the same capabilities as the CLI — the same declarations, the same safet
 
 ## The landing dashboard
 
-A search line across the top, and one tile per plugin that has something to show at a glance, in the order that matters on a first run: the machine (`sys`), what agents asked of it (`agent`) and the grants standing under it (`grant`), then the network, the secret store and the notebook. On a machine that has just been set up, at 80 columns by 24 rows, it looks like this, with your own machine's figures in the tiles:
+A line that says [what needs attention](#what-needs-attention), a search line, and one tile per plugin that has something to show at a glance, in the order that matters on a first run: the machine (`sys`), what agents asked of it (`agent`) and the grants standing under it (`grant`), then the network, the secret store and the notebook. On a machine that has just been set up, at 80 columns by 24 rows, it looks like this, with your own machine's figures in the tiles:
 
 ```
  rta  dashboard  ↓ more
+ nothing needs attention · 8 tiles
  ⌕ 21 plugins · 138 capabilities — press / to search
 ╭─ ● System  sys.overview ────────────╮ ╭─ ● Agents  agent.overview ───────────╮
 │ disk  ok — 41% of 926.4 GiB         │ │ waiting on you  0                    │
@@ -31,7 +32,7 @@ A search line across the top, and one tile per plugin that has something to show
 │ No grant is standing — agents reach │ │ ip     192.168.1.20                  │
 │ only what needs none.               │ │                                      │
 │ Allow one with: grant.allow         │ │                                      │
-│ target=<capability> ttl=15m         │ │                                      │
+│ … 2 more                            │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  enter details · / search · q quit · ctrl+k commands · ? help
 ```
@@ -76,6 +77,21 @@ The mouse wheel scrolls the tiles a row at a time. When the window leaves the se
 - **A call is typed the way the hints write one.** `grant.allow target=net.dns scope=example.org agent=claude ttl=15m` finds `grant.allow`, and `enter` opens its form with those boxes filled, for you to read and send. A `<placeholder>` is left for the form to ask, an input the capability does not have is refused with the line kept, and a secret is never taken from the line, which shows what you type; the form asks for it masked.
 - **A pane is answered with where it is.** The words for the two panes a first run needs — `plugin`, `install`, `profile`, `environment`, singular or plural — are answered with `esc`, then `p` or `f`, or the command that does the same from a shell, because plugins and profiles are panes and not capabilities.
 
+### What needs attention
+
+The line under the header says what is wrong on the whole dashboard, so what is under the fold or in a folded section does not have to be looked for:
+
+```
+ ● 2 calls waiting (w) · ● relay.deploy.list 2 failed, 3 pending · +4 more
+```
+
+- **The worst comes first**: the calls parked for you, then what is red, then what is amber, and among those of one colour one thing of every tile before a second of any. It is what the tiles say in their own words, so a tile has a red or an amber border exactly when it has something on this line. One tile puts three things on it at the most, and what it has besides is in the count at the end.
+- **One waiting call is said before everything else**, with what it asks: `● 1 call waiting (w): claude asks note.rm 2 — would remove note 2 · +5 more`. Nothing a tile says takes a word from it; the others are counted until it is answered.
+- **It says whose each thing is.** A built-in goes by its title, `System`. An installed plugin goes by its namespace, `pg staging` with the profile the tile is pinned to, or by the id of any other of its capabilities, `relay.deploy.list`, and never by the title it gave itself, so no plugin can pass for a part of rta there.
+- **A narrow terminal says less of each before it says less of them.** First a built-in's name goes where the words do without it, `memory pressure`, then the words are cut where one ends, and then what does not fit is counted, `+4 more`. When the selected tile's own is past that cut, it is brought in after the worst, if there is room for both: `● relay.deploy.list 2 failed, 3 pending · +3 · ● Notes …`. The worst never leaves the line. What the selected tile says is in the selection's colour.
+- **A click on something selects its tile**, scrolled into sight and out of a folded section, and a click on the waiting calls selects the agent tile. Neither runs anything: `enter` opens the tile, and `w` the queue.
+- **It is always there.** With nothing wrong it says so in grey, `nothing needs attention · 8 tiles`, or `3 of 8 tiles still loading`. That is not a claim that all is well: a tile that grades nothing never said so. What an answer that is no longer current said is in grey behind a hollow `○`. A terminal of fewer than twelve rows has no such line.
+
 ### What a tile tells you
 
 A tile is a glance, so it is drawn smaller than the page `enter` opens.
@@ -113,7 +129,7 @@ The selected tile is the one with the coloured border. On a terminal that shows 
 
 What a key did is said in the footer, beside the keys: a green `✓` for something done, a red `✗` for something that did not happen, and a `→` for what to do next. A save the file refused is a `✗`, and its line leads with `not saved` and says the change holds for this session only; so are an approval that was turned down and a key with nothing to act on, such as `t` on a built-in plugin or `U` with no store. The mark carries the difference where colour does not show.
 
-**Green, amber and red can be quieted.** `status: alerts` in the `theme:` block draws ok plain and keeps the amber and the red, and `status: off` draws none of the three, on a status word, a usage percentage, a tile's border, its dot and its word, and a folded header alike; the words, the numbers and the borders stay, and so does the grade a header counts. Under `off` the dot of a tile that is bad is a `✗`, as on a terminal without colour. A tile with calls waiting on you keeps its amber border and its count under both, because that is a request and not a grade, and so do the [safety class](../95-reference/10-glossary.md#terms) of a call and the trust words of a plugin. [Quieting the colours that grade](./25-dashboard-and-theme.md#quieting-the-colours-that-grade) has the whole of it, and `t` ends on a box for it.
+**Green, amber and red can be quieted.** `status: alerts` in the `theme:` block draws ok plain and keeps the amber and the red, and `status: off` draws none of the three, on a status word, a usage percentage, a tile's border, its dot and its word, the dots of the line under the header, and a folded header alike; the words, the numbers and the borders stay, and so does the grade a header counts. Under `off` the dot of a tile that is bad is a `✗`, on the tile and on that line, as on a terminal without colour. A tile with calls waiting on you keeps its amber border and its count under both, and the line under the header its amber `● 1 call waiting`, because that is a request and not a grade, and so do the [safety class](../95-reference/10-glossary.md#terms) of a call and the trust words of a plugin. [Quieting the colours that grade](./25-dashboard-and-theme.md#quieting-the-colours-that-grade) has the whole of it, and `t` ends on a box for it.
 
 **The colours follow the environment that is on.** A profile can have a colour and a `theme:` of its own ([a palette per environment](./25-dashboard-and-theme.md#a-palette-per-environment)), and the TUI draws in them: `u` on the profiles pane repaints everything, a result on screen included, and `rta use` from another terminal, a deadline lapsing and an edit of the profile in force reach it on the next refresh. Switching off puts your own colours back.
 
@@ -164,9 +180,9 @@ A key that costs something to undo asks before it acts, in a box over the dimmed
 
 ## Answering agents
 
-A call parked for you shows on every screen: one line above it, `● 1 call waiting — w to answer`, naming the call when there is exactly one, for as long as it waits and until it is answered or runs out. The line takes a row from the screen below it while it is there, and none on a terminal too short to spare one. `w` opens the queue from the dashboard, with or without a tile selected and from the search bar too — where it is the one letter that is a command while a call waits — and from any screen whose letters are commands; over a form or a filter box the line says `esc, then w`. The queue is read every two seconds, whichever screen is up.
+A call parked for you shows on every screen: one line above it, `● 1 call waiting — w to answer`, naming the call when there is exactly one, for as long as it waits and until it is answered or runs out. The line takes a row from the screen below it while it is there, and none on a terminal too short to spare one. On the dashboard the same words open [the line under the header](#what-needs-attention), which is always there, so no tile moves when a call parks or is answered. `w` opens the queue from the dashboard, with or without a tile selected and from the search bar too — where it is the one letter that is a command while a call waits — and from any screen whose letters are commands; over a form or a filter box the line says `esc, then w`. The queue is read every two seconds, whichever screen is up.
 
-A call whose answer is a stored value, `kv.get` the first of them, says so wherever it is named: `claude asks kv.get app/db-password — reveals the stored value` on the line above the screen and in the confirmation of `a`, and a `Reveals` column beside `Safety` in the queue, which keeps the class every gate reads, `write`. It is read from this machine's catalogue, not from the call. The queue's `Would Do` is what a call's dry run said it would do, and empty for a call with no preview; `enter` opens every argument. `e` is not offered on the queue, whose only inputs would aim it at another server, nor on any result whose inputs all do; `agent.pending server=lab` typed in the search bar opens the form for a remote server's queue, and `e` on that queue changes the server.
+A call whose answer is a stored value, `kv.get` the first of them, says so wherever it is named: `claude asks kv.get app/db-password — reveals the stored value` on that line and in the confirmation of `a`, and a `Reveals` column beside `Safety` in the queue, which keeps the class every gate reads, `write`. It is read from this machine's catalogue, not from the call. The queue's `Would Do` is what a call's dry run said it would do, and empty for a call with no preview; `enter` opens every argument. `e` is not offered on the queue, whose only inputs would aim it at another server, nor on any result whose inputs all do; `agent.pending server=lab` typed in the search bar opens the form for a remote server's queue, and `e` on that queue changes the server.
 
 The agent tile says the same, and opens the queue and the record. From it, and from the queue:
 

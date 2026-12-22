@@ -261,13 +261,13 @@ func TestTheSearchBoxHoldsAsManyMatchesAsTheTerminalCanSpare(t *testing.T) {
 		}
 
 		frame := frameLines(m)
-		if len(frame) > tc.h || !strings.HasPrefix(frame[1+m.searchHeight()], "╭") {
+		if len(frame) > tc.h || !strings.HasPrefix(frame[m.gridTop()], "╭") {
 			t.Errorf("%dx%d: the first tile is not drawn right under the box (%d lines, frame %d):\n%s", tc.w, tc.h, m.searchHeight(), len(frame), strings.Join(frame, "\n"))
 		}
-		if got := m.tileAt(5, m.searchHeight()); got != 0 {
+		if got := m.tileAt(5, m.gridTop()-1); got != 0 {
 			t.Errorf("%dx%d: a click on the box's last line lands on tile %d, want the search", tc.w, tc.h, got)
 		}
-		if got := m.tileAt(5, 1+m.searchHeight()); got != 1 {
+		if got := m.tileAt(5, m.gridTop()); got != 1 {
 			t.Errorf("%dx%d: a click on the first tile's border lands on tile %d, want 1", tc.w, tc.h, got)
 		}
 

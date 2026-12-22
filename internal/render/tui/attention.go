@@ -36,6 +36,12 @@ type fact struct {
 	at []int
 	// gap says it is what a warning tells of, which is no line of the answer.
 	gap bool
+	// table is which table of the answer it is from, counted from 1, and 0 for a line
+	// of a page; calls says that line is the count of calls waiting; and told that its
+	// words are those of the `status` line about it (settled). What a phrase is made
+	// by (phrasesOf).
+	table       int
+	calls, told bool
 }
 
 // reading is what one answer says of itself, worked out once, when the answer
@@ -48,6 +54,10 @@ type fact struct {
 // of five hundred pods was walked for each of them on every arrow key.
 type reading struct {
 	facts []fact
+	// phrases are the facts as the strip says them, and calls how many of them, the
+	// last ones, are of calls waiting (phrasesOf).
+	phrases []phrase
+	calls   int
 	// grade is the worst of the facts, and nothing else decides it: a tile that is
 	// amber or red has a fact that says why, and one with such a fact is.
 	grade grade
@@ -91,6 +101,7 @@ func gradedFacts(v view.View) *reading {
 	var w factWalk
 	w.answer(view.Redact(v))
 	r, repeats := w.settled()
+	r.phrases, r.calls = phrasesOf(r.facts)
 	if kv, ok := v.(view.KeyValue); ok && repeats && len(kv.Pairs) > 1 {
 		r.leaveOut(w.statuses[0].line)
 	}
@@ -115,8 +126,9 @@ func (r *reading) leaveOut(n int) {
 type factWalk struct {
 	facts    []fact
 	statuses []statusLine
-	// next is the number of the next line or row (fact.at).
-	next int
+	// next is the number of the next line or row (fact.at), and tables how many
+	// tables there have been.
+	next, tables int
 }
 
 // statusKey is the key of the line an overview opens with, which names the worst
@@ -172,6 +184,7 @@ func (w *factWalk) table(t view.Table) {
 		grade grade
 		word  string
 	}
+	w.tables++
 	from, seen := len(w.facts), map[verdict]int{}
 	for i, row := range t.Rows {
 		g, word, says := rowVerdict(t.Columns, graded, row)
@@ -183,7 +196,7 @@ func (w *factWalk) table(t view.Table) {
 		if !ok {
 			n = len(w.facts)
 			seen[key] = n
-			w.facts = append(w.facts, fact{grade: g, word: word, says: says})
+			w.facts = append(w.facts, fact{grade: g, word: word, says: says, table: w.tables})
 		}
 		w.facts[n].count++
 		if g >= gradeWarn {
@@ -255,7 +268,7 @@ func (w *factWalk) lines(kv view.KeyValue) {
 		if n := callsIn(value); key == waitingKey && n > 0 {
 			f.grade, f.count = gradeWarn, n
 			_, value, _ = strings.Cut(value, " ")
-			f.word, f.says = "waiting", afterVerdict(value)
+			f.word, f.says, f.calls = "waiting", afterVerdict(value), true
 		} else if f.grade >= gradeWarn {
 			f.word, f.says = verdictOf(value)
 		}
@@ -338,7 +351,7 @@ func (w *factWalk) settled() (r *reading, repeats bool) {
 			continue
 		}
 		if lines == 1 && words != "" {
-			w.facts[other].label, w.facts[other].says = "", words
+			w.facts[other].label, w.facts[other].says, w.facts[other].told = "", words, true
 		}
 		told, repeats = append(told, s.at), true
 	}
@@ -469,5 +482,6 @@ func failedReading(t tile) *reading {
 	case t.kept != nil:
 		f.says = "refresh failed"
 	}
-	return &reading{facts: []fact{f}, grade: f.grade, summary: summary}
+	said := phrase{grade: f.grade, says: stripText(cmp.Or(f.says, f.word)), count: 1}
+	return &reading{facts: []fact{f}, phrases: []phrase{said}, grade: f.grade, summary: summary}
 }

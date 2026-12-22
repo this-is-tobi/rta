@@ -523,14 +523,16 @@ func TestTheCommandListIsDrawnAt80x24And60Columns(t *testing.T) {
 		m, _ := realModel(t, width, 24)
 		m.selected = 1
 		lines := listFrame(t, openList(t, m))
-		if !strings.Contains(plain(lines[1]), "commands") {
-			t.Errorf("%d: the box's top border is not under the header: %q", width, plain(lines[1]))
+		// Under the header and the strip, which is where a waiting call is said.
+		box := lines[stripRow+1:]
+		if !strings.Contains(plain(box[0]), "commands") {
+			t.Errorf("%d: the box's top border is not under the strip: %q", width, plain(box[0]))
 		}
-		if !strings.Contains(plain(lines[2]), "› ") {
-			t.Errorf("%d: no query line under the border: %q", width, plain(lines[2]))
+		if !strings.Contains(plain(box[1]), "› ") {
+			t.Errorf("%d: no query line under the border: %q", width, plain(box[1]))
 		}
-		if !strings.Contains(plain(lines[4]), "▸ ") {
-			t.Errorf("%d: the first entry is not marked: %q", width, plain(lines[4]))
+		if !strings.Contains(plain(box[3]), "▸ ") {
+			t.Errorf("%d: the first entry is not marked: %q", width, plain(box[3]))
 		}
 		if bar := plain(lines[len(lines)-1]); !strings.Contains(bar, "enter run") || !strings.Contains(bar, "esc close") {
 			t.Errorf("%d: the bar is not the list's: %q", width, bar)

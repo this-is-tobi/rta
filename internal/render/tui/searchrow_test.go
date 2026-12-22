@@ -25,44 +25,45 @@ func TestAnIdleSearchIsOneLineAndOpensToTheBox(t *testing.T) {
 	m := New(heightRegistry(t), config.Dashboard{Tiles: []config.Tile{{ID: "short.info"}}}, nil)
 	m = filled(t, m, 80, 30)
 
+	const row = stripRow + 1 // the search is under the strip
 	idle := frameLines(m)
-	if !strings.Contains(idle[1], "press / to search") {
-		t.Errorf("the line under the header does not say how to search: %q", idle[1])
+	if !strings.Contains(idle[row], "press / to search") {
+		t.Errorf("the line under the strip does not say how to search: %q", idle[row])
 	}
-	if !strings.HasPrefix(idle[2], "╭") {
-		t.Errorf("the first tile does not start right under the one-line search: %q", idle[2])
+	if !strings.HasPrefix(idle[row+1], "╭") {
+		t.Errorf("the first tile does not start right under the one-line search: %q", idle[row+1])
 	}
 	if strings.Contains(strings.Join(idle, "\n"), "⌕ search") {
 		t.Errorf("the idle search draws its box:\n%s", strings.Join(idle, "\n"))
 	}
-	if got := m.tileAt(5, 1); got != 0 {
+	if got := m.tileAt(5, row); got != 0 {
 		t.Errorf("a click on the one-line search lands on tile %d, want the search (0)", got)
 	}
-	if got := m.tileAt(5, 2); got != 1 {
+	if got := m.tileAt(5, row+1); got != 1 {
 		t.Errorf("a click on the first tile's border lands on tile %d, want 1", got)
 	}
 
 	m = press(t, m, "/")
 	open := frameLines(m)
-	if !strings.Contains(open[1], "⌕ search") {
-		t.Errorf("the box did not open when the search took the keyboard: %q", open[1])
+	if !strings.Contains(open[row], "⌕ search") {
+		t.Errorf("the box did not open when the search took the keyboard: %q", open[row])
 	}
-	if !strings.HasPrefix(open[1+m.searchTileHeight()], "╭") {
-		t.Errorf("the first tile is not under the open box (%d lines): %q", m.searchTileHeight(), open[1+m.searchTileHeight()])
+	if !strings.HasPrefix(open[row+m.searchTileHeight()], "╭") {
+		t.Errorf("the first tile is not under the open box (%d lines): %q", m.searchTileHeight(), open[row+m.searchTileHeight()])
 	}
-	if got := m.tileAt(5, 1+m.searchTileHeight()); got != 1 {
+	if got := m.tileAt(5, row+m.searchTileHeight()); got != 1 {
 		t.Errorf("a click under the open box lands on tile %d, want 1", got)
 	}
 
 	m = press(t, m, "esc")
 	closed := frameLines(m)
-	if !strings.Contains(closed[1], "press / or enter to search") || !strings.HasPrefix(closed[2], "╭") {
+	if !strings.Contains(closed[row], "press / or enter to search") || !strings.HasPrefix(closed[row+1], "╭") {
 		t.Errorf("leaving the search did not give its lines back:\n%s", strings.Join(closed, "\n"))
 	}
 
 	m = press(t, m, "down")
-	if away := frameLines(m); !strings.Contains(away[1], "press / to search") {
-		t.Errorf("with a tile selected the line does not say that a letter is its command: %q", away[1])
+	if away := frameLines(m); !strings.Contains(away[row], "press / to search") {
+		t.Errorf("with a tile selected the line does not say that a letter is its command: %q", away[row])
 	}
 }
 

@@ -220,7 +220,8 @@ func TestAFoldedSectionIsOneHeaderRow(t *testing.T) {
 	if heights[0] != 1 || len(heights) != 5 {
 		t.Errorf("heights = %v, want the header one line", heights)
 	}
-	frame := plain(m.View().Content)
+	// Of the tiles and their headers: what a folded tile says is still on the strip.
+	frame := strings.Join(strings.Split(plain(m.View().Content), "\n")[m.gridTop():], "\n")
 	for _, want := range []string{"▸ databases", "2 tiles"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("the folded header does not say %q:\n%s", want, frame)
@@ -263,7 +264,7 @@ func TestAFoldedHeaderSaysTheWorstOfItsTiles(t *testing.T) {
 				Tiles:    tiles,
 				Sections: map[string]config.DashboardSection{"group": {Collapsed: true}},
 			}, 120, 40)
-			header := strings.Split(plain(m.View().Content), "\n")[2]
+			header := strings.Split(plain(m.View().Content), "\n")[m.gridTop()]
 			if !strings.Contains(header, tc.want) || strings.Contains(header, tc.not) {
 				t.Errorf("the header = %q, want %q and not %q", header, tc.want, tc.not)
 			}
@@ -342,13 +343,13 @@ func TestAHeaderSaysItIsStillWaitingForTilesToAnswer(t *testing.T) {
 		Sections: map[string]config.DashboardSection{"g": {Collapsed: true}},
 	}, nil)
 	m = sizedModel(t, m, 120, 40)
-	if header := strings.Split(plain(m.View().Content), "\n")[2]; !strings.Contains(header, "2 loading") || strings.Contains(header, "ok") {
+	if header := strings.Split(plain(m.View().Content), "\n")[m.gridTop()]; !strings.Contains(header, "2 loading") || strings.Contains(header, "ok") {
 		t.Errorf("before any answer the header = %q", header)
 	}
 	// One answers, with a warning: that is said now, and the other is still pending.
 	next, _ := m.Update(tileCmd(2, m.tiles[2], statedConfig{}, "", nil, config.Connection{})())
 	m = next.(Model)
-	if header := strings.Split(plain(m.View().Content), "\n")[2]; !strings.Contains(header, "● 1 warn") || !strings.Contains(header, "1 loading") {
+	if header := strings.Split(plain(m.View().Content), "\n")[m.gridTop()]; !strings.Contains(header, "● 1 warn") || !strings.Contains(header, "1 loading") {
 		t.Errorf("after the warning answered the header = %q", header)
 	}
 }
@@ -443,7 +444,7 @@ func TestASectionCanStateItsOwnWidth(t *testing.T) {
 }
 
 // Every frame of a sectioned dashboard is the shape the model says it is: a line
-// for the header, the search bar, each row at its own height, the footer.
+// for the header, the strip, the search bar, each row at its own height, the footer.
 func TestASectionedFrameIsWholeAtEverySize(t *testing.T) {
 	for _, size := range layoutSizes {
 		for _, collapsed := range []bool{false, true} {
@@ -460,14 +461,14 @@ func TestASectionedFrameIsWholeAtEverySize(t *testing.T) {
 			rows := m.tileRows()
 			first, last := m.rowWindow(len(rows))
 			heights := m.drawnHeights(first, last)
-			want := 1 + m.searchHeight() + lipgloss.Height(m.dashFooter())
+			want := m.gridTop() + lipgloss.Height(m.dashFooter())
 			for _, h := range heights {
 				want += h
 			}
 			if len(lines) != want {
 				t.Fatalf("%s: frame is %d lines, the geometry says %d:\n%s", name, len(lines), want, strings.Join(lines, "\n"))
 			}
-			y := 1 + m.searchHeight()
+			y := m.gridTop()
 			for r := first; r < last; r++ {
 				row := lines[y]
 				switch {
@@ -490,7 +491,7 @@ func TestAClickLandsOnTheTileUnderItAndNeverOnAHeader(t *testing.T) {
 	m := sectioned(t, grouped(), 120, 60)
 	heights := m.rowHeights()
 	rows := m.tileRows()
-	y := 1 + m.searchHeight()
+	y := m.gridTop()
 	for r, row := range rows {
 		for x := 0; x < m.width; x += 7 {
 			got := m.tileAt(x, y)

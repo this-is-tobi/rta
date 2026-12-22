@@ -233,8 +233,8 @@ func (m Model) dialogGeometry() dialogGeometry {
 	// gives way first: the question is already in the title. What the body has
 	// is the screen less the bar, which overlayDialog keeps clear, and less the
 	// box's own four lines: two borders, the gap above the buttons, the buttons.
-	bar := lipgloss.Height(m.footerFor(m.mode))
-	if room := m.height - bar - 4; room > 0 && len(body) > room {
+	bar, top := lipgloss.Height(m.footerFor(m.mode)), m.overStrip(0)
+	if room := m.height - bar - top - 4; room > 0 && len(body) > room {
 		body = append(body[:max(room-1, 0)], "…")
 	}
 	rows := append(append(body, ""), buttonLine)
@@ -247,7 +247,7 @@ func (m Model) dialogGeometry() dialogGeometry {
 	lines := strings.Split(box, "\n")
 	g := dialogGeometry{lines: lines, boxWidth: width}
 	g.x = max((m.width-width)/2, 0)
-	g.y = max((m.height-bar-len(lines))/2, 0)
+	g.y = max((m.height-bar-len(lines))/2, top)
 	g.buttonRow = g.y + 1 + len(body) + 1
 	g.confirm = [2]int{g.x + 2 + pad, g.x + 2 + pad + lipgloss.Width(confirm)}
 	g.cancel = [2]int{g.confirm[1] + dialogGap, g.confirm[1] + dialogGap + lipgloss.Width(cancel)}
@@ -305,6 +305,10 @@ func (m Model) overlayDialog(base string) string {
 	for i, line := range lines {
 		plain := ansi.Strip(line)
 		inBox := i >= g.y && i < g.y+len(g.lines)
+		if i == stripRow && m.stripShown() {
+			lines[i] = m.behindBox()
+			continue
+		}
 		if !inBox {
 			lines[i] = dim(plain)
 			continue

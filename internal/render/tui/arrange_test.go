@@ -456,7 +456,7 @@ func TestTileAtWalksVariableRowHeights(t *testing.T) {
 	short, tall := heights[0], heights[1]
 
 	// Row 0 (short.info) starts right after the search band.
-	row0Start := 1 + sm.searchHeight()
+	row0Start := sm.gridTop()
 	row1Start := row0Start + short
 	for _, y := range []int{row0Start, row0Start + short - 1} {
 		if got := sm.tileAt(5, y); got != 1 {
@@ -1080,7 +1080,7 @@ func TestClickingAnywhereOnAWideRowHitsThatTile(t *testing.T) {
 	if wideRow < 0 {
 		t.Fatalf("no row of the fixture is one full-width tile: %v", rows)
 	}
-	y := 1 + m.searchHeight()
+	y := m.gridTop()
 	for r := 0; r < wideRow; r++ {
 		y += heights[r]
 	}
