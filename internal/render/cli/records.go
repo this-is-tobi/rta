@@ -128,19 +128,32 @@ func prettyRecords(w io.Writer, t view.Table, headers []string, rows [][]string,
 
 	rs.cuts = newCuts(t, rows, st.ascii)
 	keyW := labelGutter(t, headers, rows, st, func(cell string) bool { return strings.TrimSpace(cell) != "" })
-	for n, row := range rows {
+	// A block is marked once it is drawn, and the blank line between two is no part
+	// of either.
+	block := func(w io.Writer, n int, st styles, rs recordStyle) error {
+		from := st.rec.line()
+		if _, err := drawRecord(w, t, headers, rows[n], n, keyW, st, rs); err != nil {
+			return err
+		}
+		st.rec.mark(st.section, n, from)
+		return nil
+	}
+	for n := range rows {
 		if n > 0 {
 			if _, err := fmt.Fprintln(w); err != nil {
 				return err
 			}
 		}
-		// A block is marked once it is drawn, and the blank line between two is
-		// no part of either.
-		from := st.rec.line()
-		if _, err := drawRecord(w, t, headers, row, n, keyW, st, rs); err != nil {
+		if err := block(w, n, st, rs); err != nil {
 			return err
 		}
-		st.rec.mark(st.section, n, from)
+	}
+	if st.steered {
+		st.rec.keep(part{section: st.section, rows: len(rows), draw: func(rec *recorder, n int) error {
+			alone, marked := st, rs
+			alone.rec, marked.highlight = rec, n+1
+			return block(rec, n, alone, marked)
+		}})
 	}
 	return nil
 }

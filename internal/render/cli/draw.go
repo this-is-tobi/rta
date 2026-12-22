@@ -59,6 +59,51 @@ const (
 type Drawing struct {
 	Text  string
 	Marks []Mark
+	parts []part
+}
+
+// part is what of a drawing a highlight can be on, to be drawn again with it: the
+// rows of the table of section, or, where item says which counted from 1, the heading
+// of a section of the page (RowMark). Its marks are the rows of them from first on.
+type part struct {
+	section     string
+	item        int
+	first, rows int
+	draw        func(rec *recorder, row int) error
+}
+
+// Highlighted is what of d a highlight on at changes (Options.Highlight): the lines of
+// the row or of the heading it names, drawn with it, and the mark in d whose lines they
+// take the place of, as many. False where d has nothing there, and the drawing with
+// that highlight is d.
+//
+// d is a drawing with no highlight. For a host that moves one over a long list: a step
+// changes the row it leaves, which is in d as it is without it, and the row it comes to,
+// which is this. The others would be drawn again to come out the same, at a cost that
+// grows with the list.
+//
+// **Drawn by what drew it in d, from all that was measured there.** A table of the one
+// row would be drawn otherwise: a value is cut beside the others of its column (cuts),
+// a bar's number is padded to the widest of them, and a column is as wide as its cells
+// make it. So a drawing holds on to the tables it was made from, for as long as its host
+// holds on to it.
+func (d Drawing) Highlighted(at RowMark) (Drawing, Mark, bool) {
+	row := at.Row - 1
+	if at.Item > 0 {
+		at.Section, row = "", 0
+	}
+	for _, p := range d.parts {
+		if p.item != at.Item || p.section != at.Section || row < 0 || row >= p.rows {
+			continue
+		}
+		var buf bytes.Buffer
+		rec := &recorder{w: &buf}
+		if err := p.draw(rec, row); err != nil {
+			break
+		}
+		return Drawing{Text: buf.String(), Marks: rec.marks}, d.Marks[p.first+row], true
+	}
+	return Drawing{}, Mark{}, false
 }
 
 // Draw draws v as Render draws it for the pretty format, and says where in it
@@ -77,7 +122,8 @@ type Drawing struct {
 // the marker is drawn in is reserved before every row under Options.Cursor,
 // and the band and the marker take no line of their own, so a host measures a
 // drawing once and moves the cursor over its marks. What the highlight does
-// change is the text, which is why a host draws again for it.
+// change is the text of the lines it is on, which a host can have drawn alone
+// (Drawing.Highlighted).
 //
 // What was drawn before a failure is returned with it.
 //
@@ -90,9 +136,9 @@ func Draw(v view.View, o Options) (Drawing, error) {
 	var buf bytes.Buffer
 	rec := &recorder{w: &buf}
 	st := stylesFor(o)
-	st.rec = rec
+	st.rec, st.steered = rec, true
 	err := renderPretty(rec, sanitize(v), o, st)
-	return Drawing{Text: buf.String(), Marks: rec.marks}, err
+	return Drawing{Text: buf.String(), Marks: rec.marks, parts: rec.parts}, err
 }
 
 // recorder is the writer a drawing is written through: it counts the lines
@@ -103,6 +149,7 @@ type recorder struct {
 	w     io.Writer
 	lines int
 	marks []Mark
+	parts []part
 }
 
 func (r *recorder) Write(p []byte) (int, error) {
@@ -123,5 +170,14 @@ func (r *recorder) line() int {
 func (r *recorder) mark(section string, row, from int) {
 	if r != nil {
 		r.marks = append(r.marks, Mark{Section: section, Row: row, Line: from, Lines: r.lines - from})
+	}
+}
+
+// keep keeps what draws a part of the drawing again, once its rows are drawn and the
+// marks of them are the last ones made.
+func (r *recorder) keep(p part) {
+	if r != nil {
+		p.first = len(r.marks) - p.rows
+		r.parts = append(r.parts, p)
 	}
 }
