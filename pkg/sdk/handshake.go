@@ -28,6 +28,11 @@ import (
 // Additive changes inside rta.v1 are proto's problem and travel under proto's
 // rules (unknown fields ignored, unknown enum values refused by name), which
 // is why the wire package returns "unknown" lists rather than errors.
+//
+// A new kind of view is additive too, and is the one addition an rta cannot
+// pass over: ignored, it is a call that answered nothing. So an answer in a form
+// this rta does not know is the failure of its call, which says that a newer rta
+// reads it, and in a page it takes the place of its own section alone.
 var Handshake = goplugin.HandshakeConfig{
 	ProtocolVersion:  1,
 	MagicCookieKey:   "RTA_PLUGIN",

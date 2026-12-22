@@ -259,16 +259,61 @@ func ErrorFromProto(e *rtav1.Error) *view.Error {
 	}
 }
 
-// ViewToProto encodes a view.
+// AnswerToProto encodes the view a call came back with.
 //
-// A nil view encodes as a View with no kind set, which is legal and means
-// "nothing to show" — a handler that returned no view, or a section with a
-// heading and nothing under it. It is not an error and no renderer treats it
-// as one.
+// A call with nothing to show answers with no result at all, rather than with a
+// View that says nothing: see ViewToProto.
+func AnswerToProto(v view.View) *rtav1.CallResponse {
+	pb := ViewToProto(v)
+	if pb == nil {
+		return &rtav1.CallResponse{}
+	}
+	return &rtav1.CallResponse{Result: &rtav1.CallResponse_View{View: pb}}
+}
+
+// AnswerFromProto decodes the view a call came back with: nil for a call with
+// nothing to show, and an *view.Error for one that answered in a form this host
+// does not know, whether the form is a kind of view or a kind of result.
+func AnswerFromProto(r *rtav1.CallResponse) view.View {
+	if r.GetResult() == nil && len(r.ProtoReflect().GetUnknown()) > 0 {
+		return unknownForm(true)
+	}
+	return ViewFromProto(r.GetView())
+}
+
+// unknownForm is what stands in for a view this host cannot read.
+//
+// **An error, and never nothing.** Nothing is what a handler with nothing to
+// show returns, so a host that decoded a newer kind to it printed nothing and
+// exited 0, and told an agent the call had succeeded with an empty answer. Both
+// readers get the one thing that is true: there was an answer, and it is this
+// rta that cannot read it. The hint names no command, since an agent reads it
+// and has no terminal.
+//
+// declared says the plugin sent something under a tag this host does not have,
+// which is the newer kind. Without it the plugin sent a View with nothing in it,
+// which no plugin built on this SDK does (ViewToProto) and one built on an older
+// SDK does for a handler with nothing to show, so the hint says that too.
+func unknownForm(declared bool) *view.Error {
+	hint := "a newer rta reads it, and upgrading rta is the operator's to do"
+	if !declared {
+		hint += "; a plugin built on an older SDK also answers this way when it has nothing to show, and building it again on a current one settles it"
+	}
+	return view.Errorf("plugin.view.unknown", "the plugin answered in a form this rta does not know").WithHint(hint)
+}
+
+// ViewToProto encodes a view. nil in, nil out.
+//
+// Nothing to show — a handler that returned no view, or a section with a
+// heading and nothing under it — crosses as the absence of a View, and a View
+// with no kind set is never sent for it. That one is what a kind this host does
+// not know decodes to, so the two have to stay apart: while they were one, a
+// host could only read an answer it did not understand as an answer with
+// nothing in it.
 func ViewToProto(v view.View) *rtav1.View {
 	switch t := v.(type) {
 	case nil:
-		return &rtav1.View{}
+		return nil
 	case view.Text:
 		return &rtav1.View{Kind: &rtav1.View_Text{Text: &rtav1.Text{
 			Body: t.Body, Markdown: t.Markdown, Empty: t.Empty, Warnings: warningsToProto(t.Warnings),
@@ -320,12 +365,15 @@ func ViewToProto(v view.View) *rtav1.View {
 			Empty:    t.Empty,
 		}}}
 	case *view.Error:
+		if t == nil {
+			return nil
+		}
 		return &rtav1.View{Kind: &rtav1.View_Error{Error: ErrorToProto(t)}}
 	}
 	// A type outside the union. The Go interface is closed by an unexported
-	// method so this is unreachable from outside pkg/view, and encoding it as
-	// "nothing to show" is the same thing every renderer already does with a
-	// view it cannot name.
+	// method so this is unreachable from outside pkg/view, and a View with no
+	// kind is what the host reads as the answer it cannot name, which is what
+	// this is.
 	return &rtav1.View{}
 }
 
@@ -335,8 +383,10 @@ func nodesToProto(in []view.Node) []*rtav1.Node {
 	})
 }
 
-// ViewFromProto decodes a view. An unset kind decodes to nil, which every
-// renderer treats as "nothing to show".
+// ViewFromProto decodes a view. nil in, nil out, which every renderer treats as
+// "nothing to show"; a View of a kind this host does not know decodes to the
+// error saying so (unknownForm), at the top of an answer and in a section's
+// place alike.
 func ViewFromProto(v *rtav1.View) view.View {
 	if v == nil {
 		return nil
@@ -398,7 +448,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 	case *rtav1.View_Error:
 		return ErrorFromProto(k.Error)
 	}
-	return nil
+	return unknownForm(len(v.ProtoReflect().GetUnknown()) > 0)
 }
 
 func warningsToProto(in []view.Error) []*rtav1.Error {

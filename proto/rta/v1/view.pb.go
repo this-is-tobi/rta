@@ -1175,9 +1175,12 @@ type Section struct {
 	// Stable identifier a script or an agent addresses the section by.
 	// Optional; the host falls back to title. It exists so that rewording a
 	// heading is UX work rather than a silent breaking change.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	View          *View  `protobuf:"bytes,3,opt,name=view,proto3" json:"view,omitempty"`
+	Id    string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Absent for a heading with nothing under it. A View of a kind the host does
+	// not know is not that: it takes this section's place as an error, and the
+	// sections beside it are drawn.
+	View          *View `protobuf:"bytes,3,opt,name=view,proto3" json:"view,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1302,9 +1305,13 @@ func (x *Sections) GetEmpty() string {
 
 // View is the closed union of result types a capability can return.
 //
-// An unset oneof is legal and means "nothing to show" — a handler returning
-// no view, or a Section carrying a title and nothing under it. Every renderer
-// skips it rather than treating it as an error.
+// Nothing to show — a handler returning no view, or a Section carrying a title
+// and nothing under it — is said by leaving the View out, and never by a View
+// with no kind set. A View with no kind set is how a kind added after a host was
+// built arrives at that host, so it is an answer the host cannot read: it is
+// reported as one, by name, and the call that came back with it has failed. A
+// new kind may therefore be added here without an older host mistaking it for
+// silence.
 type View struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Kind:

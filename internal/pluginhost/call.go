@@ -76,7 +76,7 @@ func (c *Client) call(ctx context.Context, id string, req plugin.Request) (view.
 	if e := resp.GetError(); e != nil {
 		return nil, failure(id, req.Surface(), e)
 	}
-	return wire.ViewFromProto(resp.GetView()), nil
+	return wire.AnswerFromProto(resp), nil
 }
 
 // overLimit is the refusal of an answer gRPC would not receive for being over

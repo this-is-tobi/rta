@@ -22,7 +22,9 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
+	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
 
 func testRegistry(t *testing.T) *registry.Registry {
@@ -727,6 +729,34 @@ func TestACallThatReturnsNoViewIsAnExplicitEmptyText(t *testing.T) {
 	}
 	if body, has := m["body"]; m["type"] != "text" || !has || body != "" {
 		t.Errorf("no view was sent as %v, want an empty text", m)
+	}
+}
+
+// An answer in a form this rta does not know is not a call with nothing to show:
+// the model is told the call failed and why, rather than handed the empty text
+// above as a success.
+func TestACallAnsweredInAFormThisHostDoesNotKnowIsAFailedCall(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "later", Summary: "answers in a later form", Capabilities: []plugin.Capability{{
+		ID: "later.item.show", Summary: "Return a later view", Safety: plugin.Read, Idempotent: true,
+		Run: func(context.Context, plugin.Request) (view.View, error) {
+			return wire.ViewFromProto(&rtav1.View{}), nil
+		},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	s := connectWith(t, reg, Options{})
+	res, err := s.CallTool(context.Background(), &sdk.CallToolParams{Name: "later_item_show"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(res.Content[0].(*sdk.TextContent).Text), &m); err != nil {
+		t.Fatalf("content is not a JSON envelope: %v", err)
+	}
+	if !res.IsError || m["type"] != "error" || m["code"] != "plugin.view.unknown" {
+		t.Errorf("an answer nobody here can read was sent as isError=%v %v", res.IsError, m)
 	}
 }
 
