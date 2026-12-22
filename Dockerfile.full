@@ -115,7 +115,7 @@ COPY --from=release /usr/local/bin/rta /usr/local/bin/rta
 # architecture it builds for: build-docker.yml builds each architecture on
 # its own runner.
 FROM tools AS plugins
-ARG RTA_INDEXES="official@4e727c5ae10d58f1856eeb2171119f2d14f07be7"
+ARG RTA_INDEXES="official@c9163ab79a62a45c44c3c99abfcc26b216faf81a"
 ARG RTA_PLUGINS=""
 RUN set -eux; \
     export RTA_DATA_DIR=/usr/local/lib/rta RTA_CONFIG=/nonexistent/config.yaml; \
