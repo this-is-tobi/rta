@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -464,5 +466,296 @@ func TestTheFirstAnswerSetsTheHeight(t *testing.T) {
 		if got := placed(t, m, i+1).h; got != want {
 			t.Errorf("tile %d is %d lines, want %d", i+1, got, want)
 		}
+	}
+}
+
+// Whatever the tiles come to say once each of them has answered, no box gets shorter
+// than the cap or than it was under it, none starts further up unless one gave back lines
+// it was lent, none changes columns, and one that nobody gave a height is never past the
+// most a tile takes, nor past the cap on a canvas that is longer than the screen. What is
+// selected stays on its line of the screen while the ones above it grow, as long as there
+// is canvas left to move the window over.
+func TestABoxNeverShrinksWhileTheScreenIsUp(t *testing.T) {
+	overCanvases(t, func(t *testing.T, name string, m Model) {
+		r := rand.New(rand.NewPCG(uint64(len(m.tiles)*m.width), 3))
+		for i := 1; i < len(m.tiles); i++ {
+			m = answeredBy(t, m, i, linesOf(r.IntN(30)))
+		}
+		if len(m.tiles) < 2 {
+			return
+		}
+		for range 40 {
+			if places := m.places(); r.IntN(3) == 0 {
+				m.selectStop(places[r.IntN(len(places))].stop)
+				m.clampScroll()
+			} else if r.IntN(4) == 0 {
+				m = wheeled(t, m, tea.MouseWheelDown)
+			}
+			before, top, whole := m.places(), m.windowTop(), selectionIsWhole(m)
+			held, isOn := m.placeOf(m.currentStop())
+
+			i := 1 + r.IntN(len(m.tiles)-1)
+			if r.IntN(8) == 0 {
+				m = sent(t, m, tileMsg{key: m.tiles[i].key(), idx: i, err: &view.Error{Code: "alpha.away", Message: "nobody answers", Hint: "wait"}})
+			} else {
+				m = answeredBy(t, m, i, linesOf(r.IntN(30)))
+			}
+
+			after, gaveBack := m.places(), false
+			for k, p := range after {
+				gaveBack = gaveBack || p.h < before[k].h
+			}
+			for k, p := range after {
+				was := before[k]
+				if p.stop != was.stop || p.x != was.x || p.w != was.w || p.track != was.track || p.span != was.span {
+					t.Fatalf("%s: tile %d answered and %+v became %+v", name, i, was, p)
+				}
+				if p.y < was.y && !gaveBack || p.h < min(was.h, m.heightCap()) {
+					t.Fatalf("%s: tile %d answered and %+v went up or got shorter: %+v", name, i, was, p)
+				}
+				if p.stop.header != "" || m.tiles[p.stop.tile].height > 0 {
+					continue
+				}
+				if p.h > tileMostHeight || p.h > m.heightCap() && m.canvasHeight() > m.restingRoom() {
+					t.Fatalf("%s: %+v is taller than a tile may be: %s", name, p, canvasOf(m))
+				}
+			}
+			if !isOn || top == 0 || !whole || held.h > m.tilesRoom() || m.windowTop() == m.maxScroll() {
+				continue
+			}
+			if now, _ := m.placeOf(held.stop); now.h == held.h && now.y-m.windowTop() != held.y-top {
+				t.Fatalf("%s: tile %d answered and %+v went from line %d of the screen to %d", name, i, held.stop, held.y-top, now.y-m.windowTop())
+			}
+		}
+	})
+}
+
+// The lines a tile was lent past the cap go back where another one needs them, so that a
+// dashboard which was all on the screen still is, and no more of them than it needs. What
+// is left of the loan is kept as any line is, through an answer that has no use for it.
+func TestLentLinesGoBackWhereTheyAreNeeded(t *testing.T) {
+	heights := func(m Model) [2]int { return [2]int{placed(t, m, 1).h, placed(t, m, 2).h} }
+	m := laidOut(t, tilesOf(2, nil), 60, 30, 1, 40)
+	for _, step := range []struct {
+		what        string
+		tile, lines int
+		want        [2]int
+	}{
+		{"nothing yet", 1, 1, [2]int{3, tileMostHeight}},
+		{"the short one has a line more, and there is room for it", 1, 2, [2]int{4, tileMostHeight}},
+		{"it has eight, and there is not", 1, 8, [2]int{10, 15}},
+		{"it is short again, in the box it was given", 1, 1, [2]int{10, 15}},
+		{"the long one says less than it was lent lines for", 2, 12, [2]int{10, 15}},
+		{"and is long again", 2, 40, [2]int{10, 15}},
+	} {
+		if m = answeredBy(t, m, step.tile, linesOf(step.lines)); heights(m) != step.want {
+			t.Errorf("%s: the tiles are %v lines, want %v: %s", step.what, heights(m), step.want, canvasOf(m))
+		}
+		if m.canvasHeight() > m.restingRoom() {
+			t.Errorf("%s: the dashboard is past the screen: %s", step.what, canvasOf(m))
+		}
+	}
+}
+
+// emptied is a dashboard with a section, a second view and an environment to switch to,
+// whose first tile had eight lines to say and now has one: its box has the ten lines it
+// was given, and wants three. The last tile is pinned to a profile, and it and the
+// second are slow, so a refresh does not ask them again.
+func emptied(t *testing.T) Model {
+	t.Helper()
+	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	dash := config.Dashboard{Tiles: []config.Tile{
+		{ID: "alpha.status"}, {ID: "beta.status", Refresh: "10m"},
+		{ID: "gamma.status", Section: "one"}, {ID: "delta.status", Section: "one"},
+		{ID: "epsilon.status", Profile: "stage", Refresh: "10m"},
+	}}
+	cfg := config.Config{Dashboard: dash, Profiles: map[string]config.Profile{
+		"prod":  {Plugins: map[string]config.Connection{"alpha": {}}},
+		"stage": {Plugins: map[string]config.Connection{"epsilon": {}}},
+	}}
+	cfg.SetBlock("other", dash)
+	if err := config.Write(cfg); err != nil {
+		t.Fatal(err)
+	}
+	m := sizedModel(t, New(sectionRegistry(t), dash, nil), 80, 60)
+	for i := range m.tiles {
+		m.tiles[i].lastFired = time.Now()
+	}
+	for i := 1; i < len(m.tiles); i++ {
+		m = answeredBy(t, m, i, linesOf(8))
+	}
+	m = answeredBy(t, m, 1, linesOf(1))
+	m.selected = 1
+	if h := placed(t, m, 1).h; h != 10 {
+		t.Fatalf("the box is %d lines, want the 10 it had: %s", h, canvasOf(m))
+	}
+	return m
+}
+
+func ticked(t *testing.T, m Model) Model {
+	t.Helper()
+	return sent(t, m, tickMsg{gen: m.tickGen})
+}
+
+// The lines a box has kept are let go when what is on the screen changes for a reason
+// that is not an answer: another size, a fold, another view or environment, a tile that
+// is moved or taken down, and the dashboard opened again after another page.
+func TestTheHeightsAreLetGoWhenTheScreenChanges(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, Model) Model{
+		"a narrower terminal": func(t *testing.T, m Model) Model { return sizedModel(t, m, 60, 60) },
+		"a shorter terminal":  func(t *testing.T, m Model) Model { return sizedModel(t, m, 80, 50) },
+		"a section folded": func(t *testing.T, m Model) Model {
+			m.selectStop(stop{header: "one"})
+			return press(t, m, "z")
+		},
+		"every section folded": func(t *testing.T, m Model) Model { return press(t, m, "Z") },
+		"another view":         func(t *testing.T, m Model) Model { return press(t, m, "V") },
+		"an environment switched on": func(t *testing.T, m Model) Model {
+			saveActive(t, "prod")
+			return ticked(t, m)
+		},
+		"a tile moved": func(t *testing.T, m Model) Model {
+			m = press(t, m, "]")
+			if m.selected != 2 {
+				t.Fatalf("the tile did not move: %d is selected, %q", m.selected, m.flashBad)
+			}
+			return press(t, m, "[")
+		},
+		"a tile hidden": func(t *testing.T, m Model) Model {
+			m.selected = 2
+			return press(t, m, "H")
+		},
+		"the dashboard opened again": func(t *testing.T, m Model) Model {
+			m = press(t, m, "enter")
+			if m.mode == modeDashboard {
+				t.Fatal("enter did not leave the dashboard")
+			}
+			return press(t, m, "esc")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := change(t, emptied(t))
+			if m.mode != modeDashboard {
+				t.Fatalf("the dashboard is not on the screen: mode %v", m.mode)
+			}
+			if h := placed(t, m, 1).h; h != 3 {
+				t.Errorf("the box is %d lines, want the 3 it has something for: %s", h, canvasOf(m))
+			}
+		})
+	}
+}
+
+// And they are kept through everything that goes over the dashboard or moves the window
+// or the selection on it, or the lists would close up under the hand that is on them.
+func TestTheHeightsAreKeptWhileTheScreenStays(t *testing.T) {
+	keys := func(keys ...string) func(*testing.T, Model) Model {
+		return func(t *testing.T, m Model) Model {
+			for _, key := range keys {
+				m = press(t, m, key)
+			}
+			return m
+		}
+	}
+	for name, pass := range map[string]func(*testing.T, Model) Model{
+		"the keys opened and closed":     keys("?", "esc"),
+		"the commands opened and closed": keys("ctrl+k", "esc"),
+		"a search and out of it":         keys("/", "a", "esc"),
+		"the arrows":                     keys("down", "right", "up", "left"),
+		"end and home":                   keys("end", "home"),
+		"a tile asked again":             keys("r"),
+		"a move that goes nowhere":       keys("["),
+		"the wheel":                      func(t *testing.T, m Model) Model { return wheeled(t, m, tea.MouseWheelDown) },
+		"the refresh":                    func(t *testing.T, m Model) Model { return ticked(t, m) },
+		"a call that waits":              func(t *testing.T, m Model) Model { return learn(t, m, oneCall()) },
+		"the same size told again":       func(t *testing.T, m Model) Model { return sizedModel(t, m, 80, 60) },
+		"the same size over a call that waits": func(t *testing.T, m Model) Model {
+			return sizedModel(t, learn(t, m, oneCall()), 80, 60)
+		},
+		"another tile's answer": func(t *testing.T, m Model) Model { return answeredBy(t, m, 2, linesOf(2)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := pass(t, emptied(t))
+			if m.mode != modeDashboard {
+				t.Fatalf("the dashboard is not on the screen: mode %v", m.mode)
+			}
+			if h := placed(t, m, 1).h; h != 10 {
+				t.Errorf("the box is %d lines, want the 10 it had: %s", h, canvasOf(m))
+			}
+		})
+	}
+}
+
+// Once the heights are let go a box is as tall as the answer it holds, and that is kept
+// at once: the next answer that is a line shorter closes nothing up. Except where that
+// answer is not current, and is on the screen until the one that is comes: the one a
+// tile is being asked for as the dashboard opens, or the ones about the environment
+// that was switched off.
+func TestAHeightIsKeptAgainFromTheAnswerThatIsCurrent(t *testing.T) {
+	resized := func(t *testing.T, m Model) Model { return sizedModel(t, m, 80, 50) }
+	switched := func(t *testing.T, m Model) Model {
+		saveActive(t, "prod")
+		if m = ticked(t, m); m.active != "prod" || m.tiles[2].inFlight || m.tiles[5].inFlight {
+			t.Fatalf("on %q, the slow tiles being asked: %v and %v", m.active, m.tiles[2].inFlight, m.tiles[5].inFlight)
+		}
+		return m
+	}
+	for name, c := range map[string]struct {
+		change func(*testing.T, Model) Model
+		tile   int
+		want   int
+	}{
+		"another size": {resized, 2, 10},
+		"another size while the tile is asked": {func(t *testing.T, m Model) Model {
+			m.tiles[2].inFlight = true
+			return resized(t, m)
+		}, 2, 3},
+		"another environment": {switched, 2, 3},
+		"another environment while something else answers": {func(t *testing.T, m Model) Model {
+			return answeredBy(t, switched(t, m), 1, linesOf(1))
+		}, 2, 3},
+		"another environment under a pinned tile": {switched, 5, 10},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := c.change(t, emptied(t))
+			if h := placed(t, m, c.tile).h; h != 10 {
+				t.Fatalf("the box is %d lines, want the 10 its answer has: %s", h, canvasOf(m))
+			}
+			if h := placed(t, answeredBy(t, m, c.tile, linesOf(1)), c.tile).h; h != c.want {
+				t.Errorf("a shorter answer makes the box %d lines, want %d", h, c.want)
+			}
+		})
+	}
+}
+
+// A tile whose answer is taken away says that it is loading in the box it had.
+func TestATileThatLosesItsAnswerKeepsItsBox(t *testing.T) {
+	for _, lines := range []int{1, 8} {
+		m := laidOut(t, tilesOf(4, nil), 80, 60, lines, 1, 1, 1)
+		m.tiles[1].view = nil
+		if h := placed(t, m, 1).h; h != lines+2 {
+			t.Errorf("the box of a tile that had %d lines is %d while it loads, want %d", lines, h, lines+2)
+		}
+	}
+}
+
+// Letting the heights go closes up what is above the tile being read, and the window
+// goes with it, as it does when an answer opens them.
+func TestLettingTheHeightsGoDoesNotMoveWhatIsBeingRead(t *testing.T) {
+	m := sizedModel(t, emptied(t), 60, 20)
+	m = answeredBy(t, m, 1, linesOf(8))
+	m = answeredBy(t, m, 1, linesOf(1))
+	m.selected = 3
+	m.clampScroll()
+	line := placed(t, m, 3).y - m.windowTop()
+	if m.windowTop() == 0 || line == 0 || m.windowTop() == m.maxScroll() {
+		t.Fatalf("the window is at an end of the canvas, which holds it by itself: %s", canvasOf(m))
+	}
+	m = press(t, press(t, m, "enter"), "esc")
+	if h := placed(t, m, 1).h; h != 3 {
+		t.Fatalf("the first box is still %d lines", h)
+	}
+	if now := placed(t, m, 3).y - m.windowTop(); now != line {
+		t.Errorf("the tile went from line %d of the screen to %d: %s", line, now, canvasOf(m))
 	}
 }

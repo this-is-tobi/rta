@@ -722,6 +722,7 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
+		nm.settleBoxes(m)
 		fitted, fit := nm.forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().fitForms()
 		return fitted, tea.Batch(cmd, fit)
 	}
@@ -888,9 +889,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			raw[rawKey(m.tiles[idx])] = answeredWith(m.tileRaw[rawKey(m.tiles[idx])], msg.v, msg.err, time.Now())
 			m.tileRaw = raw
-			// An answer can make its tile taller, and moves what is under it. Nobody
-			// pressed a key for that, so the window goes with what is being read.
-			m.letGo(reading)
+			m.settleAnswer(idx, reading)
 		}
 		return m, nil
 

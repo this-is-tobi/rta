@@ -72,14 +72,14 @@ func TestATileThatShrinksPullsTheWindowBackToFillTheScreen(t *testing.T) {
 	}
 	m := New(heightRegistry(t), config.Dashboard{Tiles: tiles}, nil)
 	// At sixty cells the grid is one column, so one under the other. Eighteen lines
-	// under the bar hold two of them at the nine a short terminal draws a tall tile at
-	// (heightCap), or six at tileMinHeight.
-	m = filled(t, m, 60, 30)
-	m = filled(t, m, 60, m.gridTop()+lipgloss.Height(m.dashFooter())+18)
+	// under the bar hold three of them at the six of a tile that has not answered, or
+	// six at tileMinHeight.
+	m = sizedModel(t, m, 60, 30)
+	m = sizedModel(t, m, 60, m.gridTop()+lipgloss.Height(m.dashFooter())+18)
 	m.selected = 6
 	m.clampScroll()
-	if m.windowTop() != 4*9 || m.windowTop() != m.maxScroll() {
-		t.Fatalf("the window is not on the last two tiles before the answers: %s", canvasOf(m))
+	if m.windowTop() != 3*tileWaitHeight || m.windowTop() != m.maxScroll() {
+		t.Fatalf("the window is not on the last three tiles before the answers: %s", canvasOf(m))
 	}
 	for i := 1; i <= 6; i++ {
 		next, _ := m.Update(tileMsg{key: "tall.info", idx: i, v: view.Text{Body: "one line"}})
