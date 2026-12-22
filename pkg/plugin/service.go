@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -201,7 +202,10 @@ func (s Service) problem() string {
 // and neither a user nor a password, its path's trailing slash cut so a path
 // joins it whole; otherwise a URL holding only Host, host:port, with Port
 // given to an address that names none. A setting that is none of those is
-// refused as <ns>.<setting>.invalid, named the way the reader changes it.
+// refused as <ns>.<setting>.invalid, by its name, the way the reader changes
+// it, and by what is wrong with it, and never by its value: what makes it wrong
+// is as often a password or a signed query typed into it, and a refusal is
+// printed, sent to an agent and recorded.
 func (s Service) Target(req Request) (*url.URL, *view.Error) {
 	switch s.Reach {
 	case EndpointURL:
@@ -214,29 +218,60 @@ func (s Service) Target(req Request) (*url.URL, *view.Error) {
 		return nil, view.Errorf(s.Namespace+".host.invalid", "no %s host named", s.Product).
 			WithHint(req.Surface().SettingName("host") + " names the server").WithInput("host")
 	}
-	return &url.URL{Host: net.JoinHostPort(host, strconv.Itoa(s.port(req)))}, nil
+	var why string
+	switch {
+	// A leading @ is a socket's name and no user: libpq spells an abstract one so.
+	case strings.Contains(host, "://") || strings.LastIndex(host, "@") > 0:
+		why = "it holds a scheme, a user or a password"
+	// A socket is a path, and holds what a path may.
+	case !strings.HasPrefix(host, "/") && !strings.HasPrefix(host, "@") && runsOn(host):
+		why = "it holds more than a host"
+	default:
+		return &url.URL{Host: net.JoinHostPort(host, strconv.Itoa(s.port(req)))}, nil
+	}
+	setting := req.Surface().SettingName("host")
+	return nil, view.Errorf(s.Namespace+".host.invalid", "%s is not a %s host: %s", setting, s.Product, why).
+		WithHint(setting + " names the server alone: its port and the credential are settings of their own").
+		WithInput("host")
+}
+
+// runsOn reports whether what should name a host holds what no name or address
+// of one does: a path, a query, a fragment, or a setting beside it. A connection
+// string pasted without its scheme is that, its password after the host, and
+// taken for a name it was repeated by the refusal of a name nothing resolves.
+func runsOn(host string) bool {
+	return strings.ContainsAny(host, "/?#=;") || strings.ContainsFunc(host, unicode.IsSpace)
 }
 
 func (s Service) targetURL(req Request) (*url.URL, *view.Error) {
 	raw := strings.TrimSpace(req.String("url"))
-	sf := req.Surface()
+	setting := req.Surface().SettingName("url")
+	invalid := func(what, hint string) *view.Error {
+		return view.Errorf(s.Namespace+".url.invalid", "%s %s", setting, what).WithHint(setting + hint).WithInput("url")
+	}
+	shape := " is http:// or https://, a host, and its port when it is not the scheme's" + s.byDefault()
+	scheme, _, _ := strings.Cut(raw, "://")
 	u, err := url.Parse(raw)
 	switch {
-	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Opaque != "":
-		return nil, view.Errorf(s.Namespace+".url.invalid", "%q is not a %s URL", raw, s.Product).
-			WithHint(sf.SettingName("url") + " is http:// or https://, a host, and its port when it is not the " +
-				"scheme's" + s.byDefault()).WithInput("url")
+	case !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https"):
+		return nil, invalid("is not an http:// or https:// URL", shape)
+	// Not in Go's words, which quote the part that did not parse: a password
+	// holding a slash ends the host early, and is quoted as its port.
+	case err != nil:
+		return nil, invalid("does not parse as a URL", shape)
+	case u.Host == "":
+		return nil, invalid("names no host", shape)
+	case runsOn(u.Hostname()):
+		return nil, invalid("holds a setting beside its host", shape)
 	// A user or a password in the URL is a credential in the one setting every
 	// refusal, receipt and record names: the credential has its own input,
 	// which nothing prints.
 	case u.User != nil:
-		return nil, view.Errorf(s.Namespace+".url.invalid", "%s holds a user or a password", u.Redacted()).
-			WithHint(sf.SettingName("url") + " names where the call goes, and every refusal and record repeats it: " +
-				"the credential is a setting of its own").WithInput("url")
+		return nil, invalid("holds a user or a password", " names where the call goes, and every refusal and record "+
+			"repeats it: the credential is a setting of its own")
 	case u.RawQuery != "" || u.Fragment != "":
-		return nil, view.Errorf(s.Namespace+".url.invalid", "%q carries a query or a fragment", raw).
-			WithHint(sf.SettingName("url") + " is the base every request's path is joined to, which ends before ? and #").
-			WithInput("url")
+		return nil, invalid("carries a query or a fragment", " is the base every request's path is joined to, which ends "+
+			"before ? and #")
 	}
 	u.Path, u.RawPath = strings.TrimRight(u.Path, "/"), strings.TrimRight(u.RawPath, "/")
 	return u, nil
@@ -244,13 +279,18 @@ func (s Service) targetURL(req Request) (*url.URL, *view.Error) {
 
 func (s Service) targetAddress(req Request) (*url.URL, *view.Error) {
 	raw := strings.TrimSpace(req.String("address"))
+	setting := req.Surface().SettingName("address")
 	invalid := func(why string) *view.Error {
-		return view.Errorf(s.Namespace+".address.invalid", "%q is not a %s address: %s", raw, s.Product, why).
-			WithHint(req.Surface().SettingName("address") + " is host[:port]" + s.byDefault()).
-			WithInput("address")
+		return view.Errorf(s.Namespace+".address.invalid", "%s is not a %s address: %s", setting, s.Product, why).
+			WithHint(setting + " is host[:port]" + s.byDefault()).WithInput("address")
 	}
-	if strings.Contains(raw, "://") {
+	switch {
+	case strings.Contains(raw, "://"):
 		return nil, invalid("an address names no scheme, and TLS is the tls setting's to switch")
+	case strings.Contains(raw, "@"):
+		return nil, invalid("it holds a user or a password, and the credential is a setting of its own")
+	case runsOn(raw):
+		return nil, invalid("it holds more than a host and a port")
 	}
 	host, p, err := net.SplitHostPort(raw)
 	if err != nil {
@@ -297,8 +337,13 @@ func (s Service) setting() string {
 	return "host"
 }
 
-// endpoint is where a call goes as its settings say it, for a sentence.
+// endpoint is where a call goes as its settings say it, for a sentence: the
+// setting's name alone when Target would refuse what it holds, which is then
+// not to be repeated.
 func (s Service) endpoint(req Request) string {
+	if _, verr := s.Target(req); verr != nil {
+		return "the address in " + req.Surface().SettingName(s.setting())
+	}
 	if s.Reach == EndpointHost {
 		return net.JoinHostPort(strings.TrimSpace(req.String("host")), strconv.Itoa(s.port(req)))
 	}
