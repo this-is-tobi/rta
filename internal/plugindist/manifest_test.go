@@ -107,6 +107,31 @@ func TestAManifestStatingASignatureIsRefused(t *testing.T) {
 	}
 }
 
+// A class or a location this rta does not have is a misspelling or one a later rta
+// added, and the reader cannot tell which. The refusal gave the first reading only, so
+// somebody whose rta was old was told nothing they could do. In the message, since a
+// search and an index update print that and not the hint, and clipped: the value is
+// the index's and may be as long as the manifest.
+func TestAClaimALaterRtaMayKnowSaysToUpgrade(t *testing.T) {
+	mutate := func(from, to string) string { return strings.Replace(goodManifest, from, to, 1) }
+	long := strings.Repeat("x", 4000)
+	for _, tc := range []struct{ name, doc, want string }{
+		{"a safety class", mutate("safety: write", "safety: sealed"), `pg.query states safety "sealed"`},
+		{"a location", mutate("platforms:", "needs: [passkeys]\nplatforms:"), `asks for "passkeys"`},
+		{"a class as long as a page", mutate("safety: write", "safety: "+long), "pg.query states safety"},
+		{"a location as long as a page", mutate("platforms:", "needs: ["+long+"]\nplatforms:"), "asks for"},
+	} {
+		_, verr := ParseManifest([]byte(tc.doc))
+		if verr == nil || verr.Code != "plugin.index.manifest" {
+			t.Fatalf("%s: %v", tc.name, verr)
+		}
+		if !strings.Contains(verr.Message, tc.want) || len(verr.Message) > 400 ||
+			!strings.HasSuffix(verr.Message, "if it is not a misspelling, a newer rta reads it — upgrade rta") {
+			t.Errorf("%s: the refusal reads %.500q", tc.name, verr.Message)
+		}
+	}
+}
+
 // Every refusal a hostile or sloppy index can earn, one per rule. The index
 // is somebody else's repository read on every search: nothing in it may
 // traverse a path, print a control sequence, or claim outside its own name.
