@@ -148,9 +148,6 @@ type Model struct {
 	// state.
 	pluginCfg PluginConfig
 	list      list.Model
-	// cols carries the catalogue column widths, measured once so the
-	// header above the list and the rows inside it agree.
-	cols      capDelegate
 	viewport  viewport.Model
 	spinner   spinner.Model
 	form      *capForm
@@ -327,6 +324,9 @@ type Model struct {
 	// marked. Cached beside the name and for the same reason: paint runs on
 	// every keystroke and must not read a file.
 	activeColor string
+	// connected is the profiles that connect each plugin, by its namespace, which is
+	// what an agent has to name one of (needOf). Cached for the same reason.
+	connected map[string][]string
 	// speaksOf is whether that environment states anything of a namespace, nil where
 	// that cannot be told (coveredBy). Cached beside the name, for the same reason.
 	speaksOf func(namespace string) bool
@@ -376,7 +376,8 @@ type Model struct {
 	// screen, so the running screen can say so rather than "running".
 	previewing bool
 
-	// tickGen names the current dashboard refresh chain. Every return to the
+	// tickGen names the refresh chain in force: the dashboard's, a live
+	// result's, or the catalogue's (watchProfiles). Every return to the
 	// dashboard restarts refreshing (a tile can be stale after any amount of
 	// time away) — which, without a generation to check, meant every return
 	// left its predecessor's tea.Tick armed and about to re-arm itself
@@ -483,8 +484,7 @@ func WithFailed(fs []pluginhost.Failed) Option {
 func New(reg *registry.Registry, dash config.Dashboard,
 	pluginCfg PluginConfig, opts ...Option) Model {
 	items := catalogueItems(reg)
-	cols := newCapDelegate(items)
-	l := list.New(items, cols, 0, 0)
+	l := list.New(items, newCapDelegate(items, Model{}.needOf), 0, 0)
 	// Strip the list's own chrome: its help line speaks a different
 	// vocabulary from the rest of the app ("↑/k up", "/ filter"), and its
 	// title and status bar put four lines between the column header and the
@@ -522,7 +522,6 @@ func New(reg *registry.Registry, dash config.Dashboard,
 		reg:        reg,
 		pluginCfg:  pluginCfg,
 		list:       l,
-		cols:       cols,
 		viewport:   viewport.New(),
 		spinner:    sp,
 		tiles:      buildTiles(reg, dash),
@@ -548,7 +547,9 @@ func New(reg *registry.Registry, dash config.Dashboard,
 	m.rebuildTiles()
 	m.selected = m.startingTile()
 	deferSlowLaunches(m.tiles, time.Now())
-	m.notePins(readStamps())
+	s := readStamps()
+	m.noteConnected(s)
+	m.notePins(s)
 	return m
 }
 
@@ -749,8 +750,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
 		nm.settleBoxes(m)
+		nm, watch := nm.watchProfiles(m.mode)
 		fitted, fit := nm.forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().fitForms()
-		return fitted, tea.Batch(cmd, fit)
+		return fitted, tea.Batch(cmd, watch, fit)
 	}
 	return next, cmd
 }
@@ -1008,6 +1010,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == modeResult && msg.gen == m.tickGen && m.current.Live {
 			m.tickGen++
 			return m, m.refreshInPlace(m.current, m.lastValues, m.lastYes)
+		}
+		// The catalogue says what an agent needs for each row, and a profile
+		// written meanwhile changes that. The file is all that is read again:
+		// no tile is on the screen, so none is run.
+		if m.mode == modeBrowse && msg.gen == m.tickGen {
+			m.noteConnected(readStamps())
+			return m, m.liveTick()
 		}
 		// Refresh only while the dashboard is visible, and only the chain
 		// currently in force — anything else is a return trip's predecessor,

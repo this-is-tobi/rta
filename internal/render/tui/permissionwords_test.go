@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -58,15 +59,18 @@ func TestTheCataloguesHelpSaysWhatThePermissionWordsMean(t *testing.T) {
 	}
 }
 
+// needAlone is what an agent needs for c on a machine where nothing is configured.
+func needAlone(c plugin.Capability) toolcall.Need { return toolcall.NeedOf(c, nil) }
+
 // Every word the column can have is on that page: a new one is a word nobody explains.
 func TestEveryPermissionWordIsExplained(t *testing.T) {
 	_, reg := realModel(t, 80, 24)
 	explained := map[string]bool{}
 	for _, c := range permissionKinds {
-		explained[permissionText(c)] = true
+		explained[permissionText(c, needAlone(c))] = true
 	}
 	for _, c := range reg.Capabilities() {
-		text := permissionText(c)
+		text := permissionText(c, needAlone(c))
 		if class, yours := strings.CutSuffix(text, " · yours"); yours {
 			text = "write · yours"
 			if class == "" {

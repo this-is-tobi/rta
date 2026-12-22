@@ -8,7 +8,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/internal/registry"
-	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -95,7 +94,7 @@ func TestThePermissionSentenceSaysWhatAnAgentCanDoWithTheRow(t *testing.T) {
 		{plugin.Capability{ID: "a.b", Safety: plugin.Write, NeedsGrant: true, Inputs: []plugin.Field{onlyFromATerminal}},
 			"write · never for an agent — yours alone"},
 	} {
-		if got := permissionSentence(tc.c); got != tc.want {
+		if got := permissionSentence(tc.c, needAlone(tc.c)); got != tc.want {
 			t.Errorf("permissionSentence(%s %s) = %q, want %q", tc.c.ID, tc.c.Safety, got, tc.want)
 		}
 	}
@@ -133,15 +132,15 @@ func TestThePermissionOnTheLineIsNeverCutInTwo(t *testing.T) {
 			switch {
 			case !joined:
 				said["none"]++
-			case tail == permissionSentence(c):
+			case tail == permissionSentence(c, needAlone(c)):
 				said["sentence"]++
-			case tail == needSentence(toolcall.NeedOf(c, nil)):
+			case tail == needSentence(needAlone(c)):
 				said["sentence without the class"]++
-			case tail == needWords(toolcall.NeedOf(c, nil)):
+			case tail == needWords(needAlone(c)):
 				said["words"]++
 			default:
 				t.Errorf("width %d: the line for %s ends %q, which is none of the ways to say %q",
-					width, id, tail, permissionSentence(c))
+					width, id, tail, permissionSentence(c, needAlone(c)))
 			}
 		}
 		// The three are all reached: wide enough for the sentence, for the words,

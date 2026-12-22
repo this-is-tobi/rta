@@ -610,9 +610,11 @@ func (m Model) runHighlighted() (tea.Model, tea.Cmd) {
 
 // runCommand does what the entry is.
 //
-// A key entry is the key, pressed through Update as the keyboard presses it, so
+// A key entry is the key, pressed through update as the keyboard presses it, so
 // the flash is reset and the press goes to the handler the key goes to, gate and
-// guard included. A capability is opened as a name typed into the search bar
+// guard included. Update is around this already, and what it does after every
+// message is done once: a page that arms a tick as it opens (watchProfiles) armed
+// two. A capability is opened as a name typed into the search bar
 // opens one, with a fresh trail and nothing of the page under the list carried:
 // the trail and the last run's values are also what aim a row's actions at
 // another server, and a capability picked by name must never inherit an aim
@@ -643,7 +645,7 @@ func (m Model) runCommand(c command) (tea.Model, tea.Cmd) {
 		m.lastValues, m.lastYes = nil, false
 		return m.openByName(c.cap, c.values)
 	}
-	return m.Update(pressFor(c.key))
+	return m.update(pressFor(c.key))
 }
 
 // commandsSubject is what the list acts on, for the right of its border: the

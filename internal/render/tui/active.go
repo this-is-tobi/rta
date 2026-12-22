@@ -405,6 +405,7 @@ type pinBind struct {
 // switch, and the pins are noted over the tiles that result.
 func (m *Model) syncTiles() tea.Cmd {
 	s := readStamps()
+	m.noteConnected(s)
 	m.syncPalette(s)
 	if m.syncDashboard(s) || m.pinsMoved(s) {
 		m.rebuildTiles()

@@ -666,7 +666,8 @@ func (m Model) formAbout() string {
 
 // liveTick arms the refresh of a live result, which stops being re-run in place
 // while another screen is up (the tick that finds the mode changed ends its
-// chain). A new chain, so the one left running is the only one in force.
+// chain), and that of the catalogue. A new chain, so the one left running is the
+// only one in force.
 func (m *Model) liveTick() tea.Cmd {
 	m.tickGen++
 	gen := m.tickGen

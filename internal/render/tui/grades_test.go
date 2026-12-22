@@ -266,10 +266,10 @@ func TestTheSafetyClassOfTheCatalogueAndTheReachKeepsItsColourUnderEverySetting(
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		for safety, colour := range want {
 			c := plugin.Capability{ID: "x.y", Safety: safety}
-			if got := themetest.ColourBefore(t, permissionLabel(c), string(safety)); got != colour {
+			if got := themetest.ColourBefore(t, permissionLabel(c, needAlone(c)), string(safety)); got != colour {
 				t.Errorf("the permission column draws %s in %q under status: %s, want %q", safety, got, mode, colour)
 			}
-			if got := themetest.ColourBefore(t, permissionCell(c, 40), string(safety)); got != colour {
+			if got := themetest.ColourBefore(t, permissionCell(c, needAlone(c), 40), string(safety)); got != colour {
 				t.Errorf("the catalogue's cell draws %s in %q under status: %s, want %q", safety, got, mode, colour)
 			}
 			row := pluginRow{plugin: plugin.Plugin{Name: "x", Capabilities: []plugin.Capability{c}}}
