@@ -18,7 +18,7 @@ What it runs is worth knowing before you point it at a connection. Each `Read` c
 
 ### A connection comes from a Service
 
-A capability that declares a connection takes it from a [`plugin.Service`](./21-declaring-inputs.md#a-connection-declared-once), and one that does not fails `RuleService`. The rule reads the endpoint role of each input, `Endpoint: plugin.EndpointURL` and the others, whatever you call the input: every one has to come out of the `Fields()` of a `Service`. A connection written by hand works against the server you tried it on, and says less than a `Service` does on the day an operator's fails: a route that is down reads as a port nobody listens on, and a proxy's certificate as the server's.
+A capability that declares a connection takes it from a [`plugin.Service`](./21-declaring-inputs.md#a-connection-declared-once), and one that does not fails `RuleService`. The rule reads the endpoint role of each input, `Endpoint: plugin.EndpointURL` and the others, whatever you call the input: every one has to come out of the `Fields()` of a `Service`. A connection written by hand works against the server you tried it on, and says less than a `Service` does on the day an operator's fails: a route that is down reads as a port nobody listens on, and a proxy's certificate as the server's. What `rta plugin new --reaches` writes passes the rule as it stands.
 
 Do what you like with the inputs `Fields()` returns, in any order and beside any others, and reword their `Help`. Only `Name`, `Type`, `Config`, `Local` and `Endpoint` have to stay: the `Service` reads its settings by them, and one you rename is a setting nothing reads. A copy of the declaration does not pass, however exact, since the methods that go with it are what the rule is about.
 

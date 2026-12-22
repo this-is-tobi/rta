@@ -417,7 +417,13 @@ func TestNoFileOfAScaffoldKeepsAMark(t *testing.T) {
 	base := scaffold{Name: "hello", Binary: "rta-plugin-hello", Module: "example.com/hello", RtaMod: rtaModule}
 	local, released := base, base
 	local.RtaPath, released.RtaVersion = "/somewhere/rta", "v0.18.0"
-	for shape, s := range map[string]scaffold{"a checkout": local, "a release": released, "neither": base} {
+	shapes := map[string]scaffold{"a checkout": local, "a release": released, "neither": base}
+	for _, role := range scaffoldRoles() {
+		reached := base
+		reached.Reaches = role
+		shapes["neither, reaches "+string(role)] = reached
+	}
+	for shape, s := range shapes {
 		dir := t.TempDir()
 		files, err := s.write(dir, false)
 		if err != nil {

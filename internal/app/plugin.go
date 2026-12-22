@@ -928,7 +928,7 @@ func trustInventory() view.View {
 }
 
 func newPluginNewCommand(version string, opts *globalOpts) *cobra.Command {
-	var dir, module, rtaSource string
+	var dir, module, rtaSource, reach string
 	cmd := &cobra.Command{
 		Use:   "new <name>",
 		Short: "Scaffold a working plugin",
@@ -936,7 +936,10 @@ func newPluginNewCommand(version string, opts *globalOpts) *cobra.Command {
 			"skeleton with TODOs in it — so the first run works, and every edit\n" +
 			"after it is a change to something known-good.\n\n" +
 			"<name> is the namespace: it becomes `rta <name> ...`, the prefix of\n" +
-			"every capability ID, and part of the binary filename.",
+			"every capability ID, and part of the binary filename.\n\n" +
+			"With --reaches, the plugin connects to a service: its settings, TLS,\n" +
+			"the credential and the words for a connection that fails are in place,\n" +
+			"and its one capability says whether the service answers.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -960,6 +963,13 @@ func newPluginNewCommand(version string, opts *globalOpts) *cobra.Command {
 				Binary: pluginhost.Prefix + name,
 				Module: module,
 				RtaMod: rtaModule,
+			}
+			if cmd.Flags().Changed("reaches") {
+				role, verr := checkReaches(reach)
+				if verr != nil {
+					return verr
+				}
+				s.Reaches = role
 			}
 			if s.Module == "" {
 				s.Module = s.Binary
@@ -1010,6 +1020,9 @@ func newPluginNewCommand(version string, opts *globalOpts) *cobra.Command {
 			return renderView(cmd, opts, scaffoldAnswer(s, dir, names, opts.dryRun))
 		},
 	}
+	cmd.Flags().StringVar(&reach, "reaches", "", "write a plugin that connects to a service, reached by its url, "+
+		"address or host (default: one that connects to nothing)")
+	completeFlag(cmd, "reaches", completeReaches)
 	cmd.Flags().StringVar(&dir, "dir", "", "where to write it (default: the binary name)")
 	cmd.Flags().StringVar(&module, "module", "", "go module path (default: the binary name)")
 	cmd.Flags().StringVar(&rtaSource, "rta-source", "",

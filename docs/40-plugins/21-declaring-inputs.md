@@ -140,7 +140,7 @@ A profile can only name a plugin that is installed — `rta profile set` refuses
 
 ## A connection, declared once
 
-Every plugin that talks to a service declares the same settings — where the service is, whether the connection is TLS, the CA its certificate is checked against — and reads them back the same way, and every first-party plugin once wrote its own copy, each drifting from the others. `plugin.Service` declares them once, under the names every first-party plugin spells alike, and reads them for your handlers:
+Every plugin that talks to a service declares the same settings — where the service is, whether the connection is TLS, the CA its certificate is checked against — and reads them back the same way, and every first-party plugin once wrote its own copy, each drifting from the others. `plugin.Service` declares them once, under the names every first-party plugin spells alike, and reads them for your handlers. `rta plugin new weather --reaches url` [writes a plugin](./20-writing-a-plugin.md#a-plugin-that-connects-to-a-service) that has one:
 
 ```go
 var weather = plugin.Service{

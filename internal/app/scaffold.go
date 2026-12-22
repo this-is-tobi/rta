@@ -95,6 +95,10 @@ type scaffold struct {
 	// unknown — a build nobody stamped — and `go mod tidy` then resolves the
 	// import to the latest release on its own.
 	RtaVersion string
+	// Reaches is how the plugin reaches the service it is for, one of the
+	// settings a plugin.Service has for that, and EndpointNone for the greeting,
+	// which connects to nothing.
+	Reaches plugin.EndpointRole
 	// GoVersion is the go directive, the running toolchain's own version:
 	// what `go mod init` would write, and never older than what the rta
 	// module itself requires, since that toolchain built this rta.
@@ -105,11 +109,15 @@ const rtaModule = "github.com/this-is-tobi/rta"
 
 // scaffoldFiles is the fixed shape returned by write's --dry-run preview
 // and rendered by write itself — named once so the two cannot disagree
-// about which files a scaffold consists of.
-func scaffoldFiles() map[string]string {
+// about which files a scaffold consists of, whichever plugin it is.
+func scaffoldFiles(reaches plugin.EndpointRole) map[string]string {
+	code, test := mainTemplate, testTemplate
+	if reaches != plugin.EndpointNone {
+		code, test = connectionFiles(reaches)
+	}
 	return map[string]string{
-		"main.go":      mainTemplate,
-		"main_test.go": testTemplate,
+		"main.go":      code,
+		"main_test.go": test,
 		"go.mod":       goModTemplate,
 		"README.md":    readmeTemplate,
 		".gitignore":   binaryIgnoreTemplate,
@@ -120,7 +128,7 @@ func scaffoldFiles() map[string]string {
 // dryRun it runs every check a real write would and returns the files it
 // would have created, sorted, without creating dir or writing any of them.
 func (s scaffold) write(dir string, dryRun bool) ([]string, error) {
-	files := scaffoldFiles()
+	files := scaffoldFiles(s.Reaches)
 	// Every file is checked before any is written. A scaffold that creates
 	// three files and then refuses on the fourth leaves a directory that is
 	// neither empty nor a plugin, and the author has to work out which half
@@ -159,14 +167,27 @@ func (s scaffold) write(dir string, dryRun bool) ([]string, error) {
 // keep every exported method of every type the binary can reach, megabytes of
 // code nothing calls, for the sake of a handful of marks.
 func (s scaffold) marks() *strings.Replacer {
-	return strings.NewReplacer(
+	call, flag := s.example()
+	return strings.NewReplacer(append([]string{
 		"{{.Name}}", s.Name,
 		"{{.Binary}}", s.Binary,
 		"{{.Module}}", s.Module,
 		"{{.RtaMod}}", s.RtaMod,
 		"{{.GoVersion}}", s.GoVersion,
 		"{{.Requires}}", s.requires(),
-	)
+		"{{.Call}}", call,
+		"{{.Flag}}", flag,
+	}, s.connectionMarks()...)...)
+}
+
+// example is the call an author tries first, after the plugin's name, and a flag
+// it takes.
+func (s scaffold) example() (call, flag string) {
+	if s.Reaches == plugin.EndpointNone {
+		return "greet world", "--shout"
+	}
+	setting, at := s.connection()
+	return "status", "--" + setting + " " + at
 }
 
 // requires is how the scaffold's go.mod says which rta it builds against, and
@@ -316,8 +337,12 @@ func scaffoldAnswer(s scaffold, dir string, files []string, dryRun bool) view.Ke
 	if strings.HasPrefix(to, "-") {
 		to = "./" + to
 	}
+	call, flag := s.example()
+	if s.Reaches != plugin.EndpointNone {
+		call += " " + flag
+	}
 	label, next := "created", "`cd "+plugin.ShellWord(to)+"`, then `rta plugin dev` builds it and shows what rta "+
-		"sees, `rta plugin dev -- "+s.Name+" greet world` runs it, and `go test -v` runs the "+
+		"sees, `rta plugin dev -- "+s.Name+" "+call+"` runs it, and `go test -v` runs the "+
 		"conformance suite and prints its notes, which a plain `go test` leaves out"
 	if dryRun {
 		label, next = "would create", "run without --dry-run to write it"
@@ -409,19 +434,7 @@ import (
 	"{{.RtaMod}}/pkg/view"
 )
 
-func main() { sdk.Serve(Plugin()) }
-
-// version is what this build claims to be, and an index entry carries it
-// verbatim. Stamp it from your release rather than editing this line:
-//
-//	go build -ldflags "-X main.version=$(git describe --tags)" .
-//
-// which is also GoReleaser's own default, so a release stamps it for free.
-// A build nobody stamped says "dev" instead of claiming a version that was
-// never cut.
-var version = "dev"
-
-// Plugin returns the declaration. This is the whole contract with rta: you
+` + serveTemplate + `// Plugin returns the declaration. This is the whole contract with rta: you
 // return data, and rta renders it as a CLI command, a TUI form, an MCP tool
 // and JSON. Nothing below mentions which one is asking.
 func Plugin() plugin.Plugin {
@@ -483,7 +496,7 @@ An [rta](https://github.com/this-is-tobi/rta) plugin.
 ## Try it
 
     rta plugin dev                        # build and check what rta sees
-    rta plugin dev -- {{.Name}} greet world     # build and run it
+    rta plugin dev -- {{.Name}} {{.Call}}     # build and run it
     go test -v                            # the conformance suite, and its notes
 
 A passing ` + "`" + `go test` + "`" + ` prints only ` + "`" + `ok` + "`" + `. What the suite advises without failing — a verb
@@ -501,11 +514,11 @@ exact build with ` + "`" + `rta plugin trust` + "`" + ` (a rebuild needs approvi
 the prefix is only a filename; the namespace comes from what the plugin
 declares, so rta validates it and refuses a collision with an existing one.
 
-## What you get for free
+{{.Connection}}## What you get for free
 
 One declaration in ` + "`" + `main.go` + "`" + ` becomes:
 
-- a CLI command — ` + "`" + `rta {{.Name}} greet world --shout` + "`" + `
+- a CLI command — ` + "`" + `rta {{.Name}} {{.Call}} {{.Flag}}` + "`" + `
 - a TUI form, with completion for any input that declares ` + "`" + `Options` + "`" + ` or ` + "`" + `Suggest` + "`" + `
 - an MCP tool for AI agents, gated by the capability's ` + "`" + `Safety` + "`" + `
 - ` + "`" + `-o json|yaml|csv|md` + "`" + `, from the same ` + "`" + `view.View` + "`" + ` you returned
