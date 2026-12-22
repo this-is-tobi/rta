@@ -396,6 +396,13 @@ func TestAManifestThatDoesNotParseIsNotRepeated(t *testing.T) {
 	}
 }
 
+func TestAManifestOfTwoDocumentsIsRefused(t *testing.T) {
+	_, verr := ParseManifest([]byte(goodManifest + "---\n" + goodManifest))
+	if verr == nil || verr.Code != "plugin.index.manifest" || !strings.Contains(verr.Message, "second document") {
+		t.Fatalf("a manifest of two documents: %v, want plugin.index.manifest saying so", verr)
+	}
+}
+
 // A search reads every manifest of an index again, so one that nests thousands
 // of lists cost each search what parsing that costs. It is refused before it is
 // parsed.

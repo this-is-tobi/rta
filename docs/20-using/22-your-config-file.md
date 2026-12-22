@@ -119,7 +119,7 @@ It opens the file in `$VISUAL`, then `$EDITOR`, then `vi`, and holds what you sa
 #     timeout: 10s              # `rta explain http.get` names each key a plugin reads
 ```
 
-A file that does not parse reopens the editor with the reason and its line at the top, and leaving it as it is cancels. A key rta ignores is saved and named, with its line. `rta config edit` also keeps `config.schema.json` beside the file and points the file's first lines at it, so an editor that speaks yaml-language-server completes each key, flags an unknown one and explains it on hover; `rta config schema` prints the same JSON Schema for a file somewhere else. It needs a terminal (without one it says so and names `rta config set` and `rta config path` instead), and an editor that returns before you have saved loses the edit, so a windowed one needs its wait flag: `EDITOR='code --wait'`.
+A file that does not parse reopens the editor with the reason and its line at the top, and leaving it as it is cancels. So does one that holds a second YAML document, after a `---` line: rta reads one from a file, and [`config.d`](#split-it-across-files) is how to have several. A key rta ignores is saved and named, with its line. `rta config edit` also keeps `config.schema.json` beside the file and points the file's first lines at it, so an editor that speaks yaml-language-server completes each key, flags an unknown one and explains it on hover; `rta config schema` prints the same JSON Schema for a file somewhere else. It needs a terminal (without one it says so and names `rta config set` and `rta config path` instead), and an editor that returns before you have saved loses the edit, so a windowed one needs its wait flag: `EDITOR='code --wait'`.
 
 ## Check it
 

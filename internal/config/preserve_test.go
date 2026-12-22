@@ -1,10 +1,13 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // handWritten is a config somebody has lived in: a header of their own, a
@@ -244,6 +247,17 @@ func TestAListAtTheKeysOwnColumnBelongsToTheKey(t *testing.T) {
 	seed(t, "dashboard:\n  hidden:\n  - git.overview\n  - net.overview\noutput: json\n")
 	got := mutate(t, func(c *Config) { c.Output = "yaml" })
 	mustContain(t, got, "  hidden:\n  - git.overview\n  - net.overview\noutput: yaml")
+}
+
+// Half of such a file is read by nobody, and a write that added to it would leave
+// it looking as if all of it were.
+func TestAFileOfTwoDocumentsIsNotWritten(t *testing.T) {
+	old := "output: json\n---\nconfine: strict\n"
+	got, err := spliceText([]byte(old), Config{Output: "yaml"})
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr.Code != "config.invalid" || !strings.Contains(verr.Message, "second document on line 2") {
+		t.Fatalf("wrote %q, %v; want config.invalid naming the line of the second document", got, err)
+	}
 }
 
 // A document that is not a block mapping at the top has no blocks to keep. It

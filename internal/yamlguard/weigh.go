@@ -87,9 +87,9 @@ var (
 		"and the YAML parser drops the key or the bracket that follows; write the anchor first, and one tag")
 	// ErrTokens is a document of more words and marks than its caller takes.
 	ErrTokens = errors.New("holds too many words and marks")
-	// ErrDocuments is a file of so many documents that nobody meant it to be read
-	// for the first of them.
-	ErrDocuments = fmt.Errorf("holds more than %d documents, and rta reads only the first; keep that one", maxDocuments)
+	// ErrDocuments is a file of a second document (only), or of so many markers
+	// that they are not worth looking behind.
+	ErrDocuments = fmt.Errorf("holds more than %d documents, and rta reads one from a file; put what they say in one", maxDocuments)
 )
 
 // refusal is one of the errors above in the words of the document it is about,

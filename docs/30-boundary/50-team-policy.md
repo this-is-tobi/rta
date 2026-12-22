@@ -38,6 +38,7 @@ Read that table again and notice what it is about: a forged **line**. It says no
 | --- | --- |
 | A line is added or tightened | refuses more — safe, and the point |
 | It is corrupted so it will not parse | **every grant load fails**, loudly |
+| It holds a second YAML document, after a `---` line | **every grant load fails**, and names the line: what stands there would otherwise be dropped |
 | It is deleted | *(without the setting below)* runs with no ceiling |
 | Its contents are replaced with `{}` | *(without the setting below)* runs with no ceiling |
 

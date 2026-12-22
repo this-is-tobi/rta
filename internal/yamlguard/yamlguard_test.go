@@ -70,11 +70,31 @@ func TestParseRefuses(t *testing.T) {
 // makes a document of each.
 func TestTheFirstDocumentThatSaysSomethingIsTheOneRead(t *testing.T) {
 	for text, want := range map[string]int{
-		"a: 1\n": 1, "---\na: 1\n": 1, "%YAML 1.2\n---\na: 1\n": 1, "# c\n---\n---\na: 1\n---\na: 2\n": 1, "": 0, "# c\n": 0, "---\n---\n": 0,
+		"a: 1\n": 1, "---\na: 1\n": 1, "%YAML 1.2\n---\na: 1\n": 1, "# c\n---\n---\na: 1\n---\n# d\n---\n": 1, "a: 1\n...\n": 1, "": 0, "# c\n": 0, "---\n---\n": 0,
 	} {
 		var v struct{ A int }
 		if err := Unmarshal([]byte(text), &v); err != nil || v.A != want {
 			t.Errorf("%q: a = %d, %v; want %d", text, v.A, err, want)
+		}
+	}
+}
+
+// What a second document says would be dropped without a word, and in a policy
+// that is a limit somebody wrote. It is refused, by the line it begins on.
+func TestASecondDocumentIsRefused(t *testing.T) {
+	for text, line := range map[string]int{
+		"a: 1\n---\na: 2\n":                 2,
+		"---\na: 1\n--- # more\nb: 2\n":     3,
+		"a: 1\n---\n---\n# c\n---\nb: 2\n":  5,
+		"a: 1\n...\nb: 2\n":                 3,
+		"a: 1\n...\n%YAML 1.2\n---\nb: 2\n": 4,
+		"a: 1\n---\nnull\n":                 2,
+		"~\n---\na: 1\n":                    2,
+	} {
+		var v struct{ A int }
+		err := Unmarshal([]byte(text), &v)
+		if !errors.Is(err, ErrDocuments) || !Refused(err) || !strings.Contains(err.Error(), fmt.Sprintf("on line %d", line)) {
+			t.Errorf("%q: %v, want the document that begins on line %d refused", text, err, line)
 		}
 	}
 }

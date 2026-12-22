@@ -310,7 +310,7 @@ func TestEachLimitIsTheNumberItsRefusalNames(t *testing.T) {
 	}{
 		"words and marks": {func(n int) string { return strings.Repeat("- ", n%2) + strings.Repeat("- 1\n", n/2) },
 			maxTokens, maxTokens + 1, ErrTokens, fmt.Sprintf("more than %d words and marks", maxTokens)},
-		"documents": {func(n int) string { return strings.Repeat("---\n1\n", n) },
+		"documents": {func(n int) string { return strings.Repeat("---\n", n) },
 			maxDocuments, maxDocuments + 1, ErrDocuments, fmt.Sprintf("more than %d documents", maxDocuments)},
 		"blank lines": {func(n int) string { return "a: 1\n" + strings.Repeat("\n", n) + "b: 1\n" },
 			maxBlankLines, maxBlankLines + 1, ErrRuns, fmt.Sprintf("more than %d blank lines", maxBlankLines)},
