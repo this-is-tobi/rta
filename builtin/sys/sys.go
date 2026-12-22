@@ -207,14 +207,6 @@ func detailedOverview(ctx context.Context, req plugin.Request) (view.View, error
 // useful, short enough to stay one screen.
 const detailTopN = 5
 
-// partitions and usage are how sys reads the mount table and a filesystem's
-// figures, vars so a test can hand it the table of a platform it is not
-// running on, and the readings that go with it.
-var (
-	partitions = disk.PartitionsWithContext
-	usage      = disk.UsageWithContext
-)
-
 // realPartitions lists the filesystems worth reporting: what the platform
 // calls real storage, minus rta's own noise filter, plus the root filesystem
 // whenever the first two lost it.
@@ -540,10 +532,18 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Name: "Status", Kind: view.KindStatus},
 	}}
 	// realPartitions has already dropped the noise; --all keeps the raw list.
+	answers := mounts.ask(ctx, parts)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var lost lostMounts
 	var unread []string
-	for _, p := range parts {
-		u, err := usage(ctx, p.Mountpoint)
-		if err != nil {
+	for _, a := range answers {
+		p, u := a.part, a.stat
+		if lost.add(a) {
+			continue
+		}
+		if a.err != nil {
 			// **A mount that could not be statted is not a mount with no
 			// size.** These two conditions shared one `continue`, so a
 			// permission-denied mount, a stale NFS handle or a device that
@@ -562,10 +562,19 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 			view.Number(cell, u.UsedPercent), view.Plain(status))
 	}
 	t.Total = len(t.Rows)
-	if len(unread) > 0 {
-		w := partialWarning("sys.disk.partial", "mount point", "", len(unread))
-		w.Hint = "could not be statted: " + strings.Join(unread, ", ")
-		t.Warnings = append(t.Warnings, w)
+	if missing := lost.count() + len(unread); missing > 0 {
+		// Told apart, because they are two things to do: a lost mount is a server
+		// or a device to look at, and one the system refused is most often a
+		// permission.
+		var why []string
+		if lost.count() > 0 {
+			why = append(why, lost.reason(patience(ctx)).Error())
+		}
+		if len(unread) > 0 {
+			why = append(why, "could not be statted: "+strings.Join(unread, ", "))
+		}
+		t.Warnings = append(t.Warnings,
+			partialWarning("sys.disk.partial", "mount point", strings.Join(why, "; "), missing))
 	}
 	return t, nil
 }
