@@ -436,10 +436,9 @@ func metric(b *strings.Builder, name, kind, help string, samples []sample) {
 // a capability id comes from a plugin, and either could carry a quote or a
 // backslash. One unescaped quote does not corrupt one series, it makes the
 // whole file unparseable and the dashboard goes blank.
-func escapeLabel(v string) string {
-	r := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n")
-	return r.Replace(v)
-}
+func escapeLabel(v string) string { return labelEscapes.Replace(v) }
+
+var labelEscapes = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n")
 
 type callKey struct{ cap, agent, outcome, auth string }
 

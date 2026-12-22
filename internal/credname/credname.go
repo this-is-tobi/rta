@@ -211,9 +211,11 @@ func example(words []string) bool {
 	return false
 }
 
-func fold(name string) string {
-	return strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(name))
-}
+func fold(name string) string { return separators.Replace(strings.ToLower(name)) }
+
+// separators is made once: a replacer builds its table on its first use, which
+// is more memory than all the names of a long command.
+var separators = strings.NewReplacer("-", "", "_", "")
 
 func containsAny(s string, words []string) bool {
 	for _, w := range words {
