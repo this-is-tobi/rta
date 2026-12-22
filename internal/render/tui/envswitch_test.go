@@ -47,11 +47,32 @@ func siteBoard(t *testing.T, runs *siteRuns) Model {
 	}}, config.Dashboard{Tiles: []config.Tile{{ID: "site.status"}, {ID: "site.clock"}}}, runs.plugin())
 }
 
+// siteModel is that dashboard with prod switched on and its answers delivered.
+func siteModel(t *testing.T) Model {
+	t.Helper()
+	m := siteBoard(t, &siteRuns{})
+	switchTo(t, "prod")
+	m = tickedOver(t, m)
+	if got := siteSays(t, m); got != "prod.internal" {
+		t.Fatalf("with prod switched on the tile says %q", got)
+	}
+	return m
+}
+
 func switchTo(t *testing.T, name string) {
 	t.Helper()
 	if verr := profile.SaveSelection(profile.Selection{Active: name}); verr != nil {
 		t.Fatal(verr)
 	}
+}
+
+func siteSays(t *testing.T, m Model) string {
+	t.Helper()
+	text, ok := m.tiles[1].view.(view.Text)
+	if !ok {
+		t.Fatalf("the tile holds %T (%v), want its text", m.tiles[1].view, m.tiles[1].err)
+	}
+	return text.Body
 }
 
 // tickHeld is one refresh tick and what it started, not delivered.
@@ -142,5 +163,20 @@ func TestATileOfAnEnvironmentThatCannotBeBoundSaysWhy(t *testing.T) {
 				t.Errorf("the tile no environment speaks to fails too: %v", err)
 			}
 		})
+	}
+}
+
+// Turning the environment off binds nothing, and the landing of a bind was the
+// only thing that asked the tiles again: this one went on showing prod for the
+// rest of its ten minutes, under a header that no longer named it.
+func TestSwitchingTheEnvironmentOffAsksItsTilesAgain(t *testing.T) {
+	m := siteModel(t)
+	switchTo(t, "")
+	m = tickedOver(t, m)
+	if m.active != "" {
+		t.Fatalf("the fixture still has %q switched on", m.active)
+	}
+	if got := siteSays(t, m); got != "localhost" {
+		t.Errorf("with the environment off the tile says %q, want its base configuration's host", got)
 	}
 }
