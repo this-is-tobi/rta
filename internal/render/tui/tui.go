@@ -678,7 +678,8 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
-		return nm.forgetLeft().fitCatalogue().fitResult().fitInspect(), cmd
+		fitted, fit := nm.forgetLeft().fitCatalogue().fitResult().fitInspect().fitForms()
+		return fitted, tea.Batch(cmd, fit)
 	}
 	return next, cmd
 }

@@ -54,8 +54,8 @@ func processes(n int) view.Table {
 // most.
 func TestMShowsMoreRowsOfACutTable(t *testing.T) {
 	m, asked := moreModel(t)
-	if bar := plain(m.footerFor(m.mode)); !strings.Contains(bar, "M more rows") {
-		t.Fatalf("a cut table's bar does not offer more rows:\n%s", bar)
+	if keys := plainFooter(m); !strings.Contains(keys, "M more rows") {
+		t.Fatalf("a cut table does not offer more rows:\n%s", keys)
 	}
 	m = pump(t, m, pressFor("M"))
 	m = pump(t, m, pressFor("M"))
@@ -65,7 +65,7 @@ func TestMShowsMoreRowsOfACutTable(t *testing.T) {
 	if _, offered := m.moreRows(); offered {
 		t.Error("more rows is offered with the limit at its most")
 	}
-	if bar := plain(m.footerFor(m.mode)); strings.Contains(bar, "more rows") {
-		t.Errorf("the bar offers more rows it cannot give:\n%s", bar)
+	if keys := plainFooter(m); strings.Contains(keys, "more rows") {
+		t.Errorf("a table offers more rows it cannot give:\n%s", keys)
 	}
 }

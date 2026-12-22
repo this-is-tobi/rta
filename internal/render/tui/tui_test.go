@@ -437,8 +437,16 @@ func TestResultFooterOffersRerunAndCopy(t *testing.T) {
 	waitFor(t, tm, "demo.hello")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown}) // -> demo.hello
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
-	waitFor(t, tm, "HELLO-FROM-CAPABILITY", "re-run", "copy json")
+	waitFor(t, tm, "HELLO-FROM-CAPABILITY")
 	quit(t, tm)
+	// Read off the screen and not the stream, which sends what changed between
+	// two bars and no whole word of the second.
+	bar := barOf(tm.FinalModel(t).(Model))
+	for _, want := range []string{"r re-run", "y copy json"} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the bar of a result lacks %q:\n%s", want, bar)
+		}
+	}
 }
 
 func TestCopyShowsFlash(t *testing.T) {
@@ -615,9 +623,9 @@ func TestDashboardScrollFollowsSelection(t *testing.T) {
 	tiles := []config.Tile{{ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}, {ID: "note.list"}}
 	m := New(reg, config.Dashboard{Tiles: tiles}, nil)
 	// 60 cols -> 1 column grid. note.list's content here is one line ("ok"),
-	// so each row shrinks to tileMinHeight; height 15 -> one visible tile row
-	// at that floor (avail 7, one 6-row band fits and a second does not).
-	sized, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 15})
+	// so each row shrinks to tileMinHeight; height 14 -> one visible tile row
+	// at that floor (one 6-row band fits and a second does not).
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
 	sm := onSearchLine(sized.(Model))
 	if sm.dashRowsVisible() != 1 {
 		t.Fatalf("visible rows = %d, want 1", sm.dashRowsVisible())

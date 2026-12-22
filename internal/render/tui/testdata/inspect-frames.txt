@@ -38,7 +38,7 @@
 ┃                                                                                              ┃│                                                              │
 ┃                                                                                              ┃│                                                              │
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛╰──────────────────────────────────────────────────────────────╯
- ↑↓ row · tab fields · r refresh · S sort · C columns · W wrap · y copy json · space close · q quit · ctrl+k commands · ? help
+ ↑↓ row · tab fields · space close · ctrl+k commands · ? help
 === 160x40 beside the list, with the keys ===
 ╭─ relay.deploys  Deployments, newest first ───────────────────────────────────────────────────╮┏━ notifications-dispatcher ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 │  read · idempotent · 30 of 30 rows · row 3/30                                                │┃ enter show · p promote ✎ · x roll back ⚠                     ┃
@@ -79,7 +79,7 @@
 │                                                                                              │┃                                                              ┃
 │                                                                                              │┃                                                              ┃
 ╰──────────────────────────────────────────────────────────────────────────────────────────────╯┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
- ↑↓ field · ←→ row · c copy · r refresh · S sort · C columns · W wrap · y copy… · tab list · esc close · q quit · ctrl+k commands · ? help
+ ←→ row · c copy · esc close · ctrl+k commands · ? help
 === 80x24 over the list ===
 ┏━ notifications-dispatcher  relay.deploys ━━━━━━━━━━━━━━━━━━━━━━━━ 3/30 · 0% ━┓
 ┃ enter show · p promote ✎ · x roll back ⚠                                     ┃
@@ -101,14 +101,15 @@
 ┃       /srv/relay/releases/2026-12-21/notifications-dispatcher/               ┃
 ┃       values.staging-eu.yaml                                                 ┃
 ┃   + size      48.2 MiB · 50541363 bytes                                      ┃
-┃   ↓ started, took, rollout below                                             ┃
+┃     started   1h ago · 2026-12-21T13:02:05Z                                  ┃
+┃   ↓ took, rollout below                                                      ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
- ↑↓ field · ←→ row · c copy · r refresh · S sort · C columns · W wrap · y copy…
- pgup/pgdn page · esc close · q quit · ctrl+k commands · ? help
+ ←→ row · c copy · esc close · ctrl+k commands · ? help
 === 80x24 over the list, at its end ===
 ┏━ notifications-dispatcher  relay.deploys ━━━━━━━━━━━━━━━━━━━━━━ 3/30 · 100% ━┓
 ┃ enter show · p promote ✎ · x roll back ⚠                                     ┃
 ┃                                                                              ┃
+┃       notifications-dispatcher@sha256:4f0c9e1d7a02                           ┃
 ┃   + commit    9c41e702                                                       ┃
 ┃   + message   feat(dispatch): batch outbound webhooks per tenant and retry   ┃
 ┃               429s with backoff                                              ┃
@@ -128,5 +129,4 @@
 ┃                                                                              ┃
 ┃   + not in the list · … cut there                                            ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
- ↑↓ field · ←→ row · c copy · r refresh · S sort · C columns · W wrap · y copy…
- pgup/pgdn page · esc close · q quit · ctrl+k commands · ? help
+ ←→ row · c copy · esc close · ctrl+k commands · ? help

@@ -8,18 +8,17 @@ import (
 )
 
 // `?` is the key a k9s or lazygit hand reaches for first, and the footer,
-// however honest, is two lines: on a narrow terminal it has already dropped
-// something and said so with "…", and it never has room for the aliases.
-// The overlay lists every key the screen under it answers, from the same
-// footerItems the bar packs — so the two cannot disagree — including what
-// the bar had no room for.
+// however honest, is five hints of the many a screen answers, and never has room
+// for the aliases. The overlay lists every key the screen under it answers, from
+// the same footerItems the bar is picked from — so the two cannot disagree —
+// including what the bar does not show.
 func TestQuestionMarkListsEveryKeyTheScreenAnswers(t *testing.T) {
 	m, _ := realModel(t, 40, 30)
 	m.selected = 1
-	if bar := plain(fitHintBar(m.width, footerMaxLines, m.footerItems(m.mode)...)); !strings.HasSuffix(strings.TrimSpace(bar), "…") {
-		t.Fatalf("premise: a 40-column bar drops nothing:\n%s", bar)
-	}
 	items := m.footerItems(m.mode)
+	if bar := m.barItems(m.mode); len(bar) >= len(items) {
+		t.Fatalf("premise: the bar shows all %d keys of the screen", len(items))
+	}
 
 	m = press(t, m, "?")
 	if !m.help {

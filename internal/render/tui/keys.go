@@ -42,10 +42,11 @@ type binding struct {
 	keys []string
 	// label is the verb, in the same words everywhere.
 	label string
-	// rank decides what survives a narrow footer. Lower stays longer. It is
-	// deliberately not the display order: `q quit` is shown last because it
-	// is where the eye expects it, and dropped late because being unable to
-	// leave is worse than being unable to reorder.
+	// rank decides what survives a bar that is too narrow for its hints. Lower
+	// stays longer. It is deliberately not the display order: how to leave is
+	// shown after what the screen is for, which is where the eye expects it, and
+	// outlasts it, because being unable to leave is worse than being unable to
+	// find a verb.
 	rank int
 	// group is where the `?` overlay lists the binding.
 	group group
@@ -57,10 +58,9 @@ type binding struct {
 	// matched as a capability's keywords are: "yank" is how a vim hand says copy.
 	words []string
 	// verbs are the acts of a binding whose keys do two different things, each
-	// with its own keys and word. The bar shows `[ ]` as one hint, having no room
-	// for two that answer in the same places; the command list replays one key,
-	// and has to say which way it goes. Aliases of one act (q and ctrl+c) are
-	// not two verbs.
+	// with its own keys and word. The overlay shows `[ ]` as one entry, since the
+	// two answer in the same places; the command list replays one key, and has to
+	// say which way it goes. Aliases of one act (q and ctrl+c) are not two verbs.
 	verbs []verb
 }
 
@@ -71,17 +71,23 @@ type verb struct {
 }
 
 // Ranks, lowest survives longest. They are ordered by what a person cannot do
-// without. A confirmation or a refusal comes first because it answers the key
+// without. The key that answers a waiting call outlasts everything: an agent is
+// blocked on it, and at twenty columns the dashboard's bar said how to leave and
+// not that. A confirmation or a refusal comes next because it answers the key
 // just pressed, and a bar that dropped it said nothing about a save that had
-// happened. How to leave comes next, with "? help": at forty columns a pane
-// whose own actions and navigation filled both lines dropped esc and q along
-// with the rest of the tail, which left a screen that did not say how to get
-// out of it, and a "…" without "? help" points at keys nobody can find. The
-// three hints cost about twenty cells. The zero value stays rankAction so a
+// happened. Then how to leave, with the two keys that find what is not on the
+// bar: at forty columns a pane whose own actions and navigation filled both
+// lines dropped esc and q along with the rest of the tail, which left a screen
+// that did not say how to get out of it. The zero value stays rankAction so a
 // hint built without a rank is the common case.
+//
+// What a screen's bar holds is picked before any of it is ranked (barItems), so
+// past rankLeave the ranks tell apart only the hints of the bars that show every
+// key they have: a question, an armed answer, the command list.
 const (
-	rankNotice  = iota - 2 // the answer to the key just pressed
-	rankLeave              // how to leave a screen, and how to list what the bar dropped
+	rankAnswer  = iota - 3 // the key that answers a call an agent is blocked on
+	rankNotice             // the answer to the key just pressed
+	rankLeave              // how to leave a screen, and how to find what is not on its bar
 	rankAction             // context-specific: learnable on this screen and nowhere else
 	rankPrimary            // the thing this screen is for, and how to move around it
 	rankExtra              // everything else the screen can also do
@@ -148,8 +154,8 @@ var (
 	bindHide = binding{display: "H", keys: []string{"H"}, label: "hide", rank: rankExtra, group: groupArrange}
 	// The dashboard's screens: V walks them forward and v the other way round.
 	// One hint for the pair, as [ ] is for moving a tile either way, since the
-	// two answer in exactly the same situations and a bar that spent two
-	// entries on them would lose both sooner on a narrow terminal.
+	// two answer in exactly the same situations and read as one idea; the
+	// command list has an entry for each (verbs).
 	bindView = binding{
 		display: "V/v", keys: []string{"V", "v"}, label: "view", rank: rankExtra, group: groupArrange,
 		verbs: []verb{{keys: []string{"V"}, label: "next view"}, {keys: []string{"v"}, label: "previous view"}},
@@ -246,14 +252,13 @@ var (
 	// kill to the end of the line, which boxes this short rarely need. `:` is
 	// the way in wherever letters are commands — where k9s and vim put theirs —
 	// and the only one where a multiplexer or an editor's terminal keeps ctrl+k
-	// for itself. Ranked with the ways out: on a bar that had to drop something,
-	// it is where the dropped keys still are, by name.
+	// for itself. Ranked with the ways out: it is where every key that is not on
+	// the bar is, by name.
 	bindCommands = binding{display: "ctrl+k", keys: []string{"ctrl+k", ":"}, label: "commands", rank: rankLeave, group: groupOpen}
 	// The catalogue's and the search bar's way onto the dashboard: what
 	// `rta dashboard add` does from a shell; on the dashboard itself it
 	// opens the catalogue to pick from. `+` rather than `a`, which the
-	// plugin pane already spends on allow. rankExtra like H and [ ]: the
-	// arrangement keys give way to running things when the bar is short.
+	// plugin pane already spends on allow.
 	bindAdd = binding{display: "+", keys: []string{"+"}, label: "add tile", rank: rankExtra, group: groupArrange}
 	// The same key inside the open search box, where it adds the highlighted
 	// match and does not open the catalogue: two actions, so two words.
@@ -317,8 +322,7 @@ var (
 
 	// z folds the section of the selected tile or header and Z every section, on a
 	// dashboard that has some. Letters rather than enter alone, which opens a
-	// tile, and rank extra like H and V: what the arrangement looks like gives way
-	// to running things when the bar is short.
+	// tile.
 	bindFold    = binding{display: "z", keys: []string{"z"}, label: "fold", rank: rankExtra, group: groupArrange}
 	bindFoldAll = binding{display: "Z", keys: []string{"Z"}, label: "fold all", rank: rankExtra, group: groupArrange}
 
@@ -391,6 +395,10 @@ type hintItem struct {
 	// one: the bar's notices (a flash, a form's refusal) carry a style and are
 	// never listed there.
 	group group
+	// lead says the bar shows the entry, when it has the room (barItems). It is
+	// said where the entry is made (leads) and not in a list of keys per screen,
+	// which could name one the screen no longer offers.
+	lead bool
 	// typed says the entry teaches typing: every printable key the screen has
 	// not claimed for something else is a letter of a text. No list of keys can
 	// say that, and a test that held a footer to its keys needs to be told.
@@ -415,9 +423,8 @@ type hintItem struct {
 	safety plugin.Safety
 	onRow  bool
 	// inPane says the record beside the bar already teaches the entry
-	// (actionLines): the bar does not draw it, nor count it among what it had no
-	// room for, and everything else that reads the entries, the `?` overlay
-	// and the command list, still has it.
+	// (actionLines): it never leads the bar, and everything else that reads the
+	// entries, the `?` overlay and the command list, still has it.
 	inPane bool
 }
 
@@ -427,9 +434,8 @@ func item(b binding) hintItem {
 	return it
 }
 
-// action is a per-capability shortcut — `a add` on the note tile. It outranks
-// everything: it is the one thing on the screen that cannot be guessed from
-// any other screen, so it is the last thing that should be dropped. It is an
+// action is a per-capability shortcut — `a add` on the note tile: the one kind
+// of thing on a screen that cannot be guessed from any other screen. It is an
 // act, which is what a declared action is, and a key of this shape that is
 // something else says so (inGroup).
 func action(key, label string) hintItem {
@@ -451,6 +457,15 @@ func labelled(b binding, label string) hintItem {
 // screen of its own, and the overlay sorts by what it does here.
 func inGroup(g group, it hintItem) hintItem {
 	it.group = g
+	return it
+}
+
+// leads is the entry as one of those the bar shows: what a person came to the
+// screen for, or could not guess. A screen marks more than its bar has room for,
+// and the first of them it offers are the ones shown, so the order it lists them
+// in is the order of what matters most there.
+func leads(it hintItem) hintItem {
+	it.lead = true
 	return it
 }
 
@@ -486,18 +501,15 @@ func without(it hintItem, taken []string) hintItem {
 // fitHintBar lays the hints out in at most maxLines lines of the given
 // width, dropping the least important only when even that will not hold.
 //
-// The previous behaviour was all-or-nothing: measure the whole bar on one
-// line, and if it did not fit, swap in a hardcoded three-hint minimum. So
-// selecting a tile that had actions of its own silently cost the reader five
-// navigation hints at once, on a terminal with thirty-six columns to spare.
-// That is what made "[ ] move" appear on some tiles and not others — nothing
-// about moving changed, the bar just gave up. Wrapping to a second line is
-// what lets every screen offer the same navigation regardless of how much
-// else it has to say, which is the point: a key that is there should be
-// advertised, and advertised in the same place every time.
+// One at a time, and not the whole bar for a shorter one: that is how "[ ] move"
+// came to be on some tiles' bars and not on others', when nothing about moving
+// changed and the bar just gave up.
 //
 // A bar that still had to drop something ends in "…", because a footer that
-// quietly shows less than the truth is how a key becomes undiscoverable.
+// quietly shows less than the truth is how a key becomes undiscoverable. It
+// says that of what the width took and of nothing else: a hint that was never
+// among the bar's five (barItems) was not dropped, and `ctrl+k` and `?`, which
+// end the bar, are where it is.
 func fitHintBar(width, maxLines int, items ...hintItem) string {
 	return fitBar(width, maxLines, false, items...)
 }
@@ -505,7 +517,6 @@ func fitHintBar(width, maxLines int, items ...hintItem) string {
 // fitBar is fitHintBar, and for the bars of the forms, whose rows are shared
 // out: see layout.
 func fitBar(width, maxLines int, balance bool, items ...hintItem) string {
-	items = slices.DeleteFunc(slices.Clone(items), func(it hintItem) bool { return it.inPane })
 	if len(items) == 0 {
 		return ""
 	}
@@ -525,7 +536,7 @@ func fitBar(width, maxLines int, balance bool, items ...hintItem) string {
 		// bar shortens from its tail, which is where the eye stops looking. A
 		// sentence is not in the running: it is what the bar is saying, and it
 		// has already been fitted to the rows the bar has.
-		victim, worst := -1, -1
+		victim, worst := -1, rankAnswer
 		for i, k := range keep {
 			if k && !items[i].wrap && items[i].rank >= worst {
 				victim, worst = i, items[i].rank
@@ -751,8 +762,9 @@ func elide(text string, w, maxLines, reserve int) string {
 // would start eating the content the footer exists to explain.
 const footerMaxLines = 2
 
-// footerItems is what the screen currently on show advertises — every screen,
-// in one table.
+// footerItems is every key the screen currently on show answers — every screen,
+// in one table. The bar shows the few of them that matter most (barItems), and
+// the `?` overlay and the command list have them all.
 //
 // It used to be seven expressions written at the seven places a bar was
 // painted, and the profiles pane is what that cost: `f` opened it from the day
@@ -762,22 +774,33 @@ const footerMaxLines = 2
 // One table also makes the guarantee testable. Every entry carries the keys it
 // teaches, so a test can put the model in each screen, press everything, and
 // fail on anything that does something without appearing here — which is the
-// only way this stops drifting again the next time a pane gains an action.
+// only way this stops drifting again the next time a pane gains an action. And
+// a key that is off the bar is still in it, so that shortening the bar takes no
+// key away from anybody who looks for one.
 func (m Model) footerItems(screen mode) []hintItem {
 	if m.dialog != nil && screen == m.mode {
 		return m.dialogItems()
 	}
 	items := m.screenItems(screen)
 	// A call waiting is the one thing every screen that can answer it leads
-	// with: the line above says it, and this is the key that answers. The agent
-	// tile's own `w waiting` already is that, and says it once.
-	if screen == m.mode && m.answersWaiting() && !teachesKey(items, "w") {
-		answer := action("w", "answer")
-		answer.target = queueCapability
-		items = append([]hintItem{answer}, items...)
+	// with, and gives up last: the line above says it, and this is the key that
+	// answers. The agent tile's own `w waiting`, and its page's, already is that,
+	// and says it once.
+	if screen == m.mode && len(m.waiting) > 0 {
+		own := slices.IndexFunc(items, func(it hintItem) bool {
+			return it.target == queueCapability && slices.Contains(it.keys, "w")
+		})
+		switch {
+		case own >= 0:
+			items[own].rank = rankAnswer
+		case m.answersWaiting():
+			answer := action("w", "answer")
+			answer.target, answer.rank = queueCapability, rankAnswer
+			items = append([]hintItem{answer}, items...)
+		}
 	}
 	// The list's key at the end the ways out are at, before `?`: both are where
-	// a key the bar had no room for is found, the one by name and the other by
+	// a key that is not on the bar is found, the one by name and the other by
 	// group. `:` is one of its keys only where letters are commands.
 	if m.commandsOffered(screen) {
 		commands := item(bindCommands)
@@ -787,12 +810,95 @@ func (m Model) footerItems(screen mode) []hintItem {
 		items = append(items, commands)
 	}
 	// The overlay's key is advertised on exactly the screens that answer it
-	// (help.go), last so the bar drops it first: it is the fallback for a
-	// bar that had to drop something, not a thing to keep at their expense.
+	// (help.go), last so that of the three that share its rank it is the first to
+	// go: it is the fallback for what is not on the bar, not a thing to keep at
+	// their expense.
 	if m.helpOffered(screen) {
 		items = append(items, item(bindHelp))
 	}
 	return items
+}
+
+// barHeads is how many entries a bar has room for before the three that end it:
+// the way out, the command list and `?`.
+const barHeads = 2
+
+// barItems is the bar of a screen: of the keys it answers (footerItems), five at
+// most. A person reads five words at the foot of a screen and searches a dozen,
+// and a bar of two full lines ended in "…" on the screens that had the most to
+// say, so what it did show was whatever had been ranked over the rest.
+//
+// The key that answers a waiting call and the notice of a row that left come
+// first, wherever they apply. Then the screen's leads, in the order it lists
+// them, while there is room among the heads. Then the way out, and the two keys
+// that find everything else: by name in the command list, and by group in the
+// overlay, where a box does not type `?`. A form's bar has no `?` and shows one
+// lead more.
+//
+// A screen that offers no command list is a question, an armed answer or a call
+// that runs (commandsOffered). There nothing else would find a key that was left
+// off, so nothing is.
+func (m Model) barItems(screen mode) []hintItem {
+	items := m.footerItems(screen)
+	var bar []hintItem
+	if left, ok := m.leftItem(screen); ok {
+		bar = append(bar, left)
+	}
+	if !m.commandsOffered(screen) {
+		return append(bar, items...)
+	}
+	heads := barHeads
+	if !m.helpOffered(screen) {
+		heads++
+	}
+	for _, it := range items {
+		if it.rank < rankLeave {
+			bar = append(bar, it)
+		}
+	}
+	for _, it := range items {
+		if it.lead && !it.inPane && it.rank > rankLeave && len(bar) < heads {
+			// Every lead gives way as an act does, whatever its binding's rank, so
+			// that a narrow bar loses the last of them first.
+			it.rank = rankAction
+			bar = append(bar, it)
+		}
+	}
+	leaves := false
+	for _, it := range items {
+		if it.rank != rankLeave {
+			continue
+		}
+		if finds := slices.Contains(it.keys, bindCommands.keys[0]) || slices.Contains(it.keys, bindHelp.keys[0]); !finds {
+			// One way out: `esc back` where there is somewhere to go back to, with
+			// `q quit` found where the rest is.
+			if leaves {
+				continue
+			}
+			leaves = true
+		}
+		bar = append(bar, it)
+	}
+	return bar
+}
+
+// leftItem is the notice of a row that left on a refresh (leftNotice), said in
+// the bar where the flash is and ranked with it, in the warning colour since it
+// is not an answer to any key. After the flash, which answers the key just
+// pressed: a write cancelled at its question says "nothing ran" first, and the
+// row that went on the reload went by somebody else's hand. It stands in a
+// lead's place, as the key that answers a call does. Not beside a record, which
+// says it over the row that took the place (recordHead).
+func (m Model) leftItem(screen mode) (hintItem, bool) {
+	if screen != modeResult || !m.leftHere() || m.inspecting() {
+		return hintItem{}, false
+	}
+	warn := theme.WarnText
+	said := m.left.text
+	if m.width > 0 {
+		said = ansi.Truncate(said, max(m.width-3, 8), "…")
+	}
+	return hintItem{display: "⚠", label: said, rank: rankNotice, style: &warn}, true
 }
 
 // pressFor is the press the keyboard sends for a key named as a handler names
@@ -900,11 +1006,13 @@ func (m Model) screenItems(screen mode) []hintItem {
 		// An environment holding no plugin says "Press n to add one", and the
 		// bar offered to configure, set a credential for and delete nothing.
 		if row, ok := m.openProfile(); ok && len(row.conns) == 0 {
-			return []hintItem{item(bindNew), alias(item(bindBack), "left", "h"), item(bindQuit)}
+			return []hintItem{leads(item(bindNew)), alias(item(bindBack), "left", "h"), item(bindQuit)}
 		}
+		// What the row under the cursor is for. Another plugin is `n`, which leads
+		// where there is no row.
 		return []hintItem{
-			item(bindColumn), alias(item(bindConfig), "enter", "e"), item(bindNew),
-			item(bindSecret), item(bindRemove),
+			item(bindColumn), leads(alias(item(bindConfig), "enter", "e")), item(bindNew),
+			leads(item(bindSecret)), item(bindRemove),
 			alias(item(bindBack), "left", "h"), item(bindQuit),
 		}
 	case modeBrowse:
@@ -918,16 +1026,21 @@ func (m Model) screenItems(screen mode) []hintItem {
 			back = labelled(bindBack, "clear filter")
 		}
 		return []hintItem{
-			item(bindColumn), item(bindPage), item(bindEnds), enterActs("run"), item(bindAdd),
-			labelled(bindSearch, "filter"), back, item(bindQuit),
+			item(bindColumn), item(bindPage), item(bindEnds), leads(enterActs("run")), item(bindAdd),
+			leads(labelled(bindSearch, "filter")), back, item(bindQuit),
 		}
 	case modeForm:
 		var hints []hintItem
 		escWord, fastWord := "cancel", "submit"
 		if m.form != nil {
 			hints = fieldHints(m.form.form, len(m.form.fields), m.form.completes)
+			// In the place of what the box itself answers: nothing on screen but the
+			// bar says that the environment above is a press away.
 			if m.form.environmentAbove() {
-				hints = append(hints, item(bindEnvironment))
+				for i := range hints {
+					hints[i].lead = false
+				}
+				hints = append(hints, leads(item(bindEnvironment)))
 			}
 			escWord = escLabel(m.form.form)
 			if escWord == "cancel" && m.form.firstStage != nil {
@@ -939,19 +1052,25 @@ func (m Model) screenItems(screen mode) []hintItem {
 				fastWord = "next step"
 			}
 		}
-		enter := enterActs(m.formEnterWord())
+		enter := leads(enterActs(m.formEnterWord()))
 		// Where enter and the fast keys do the same, one entry teaches both
 		// (alias): the last box of a first stage read "enter next ·
 		// ctrl+s next".
 		if enter.label == fastWord {
 			return append(hints, alias(enter, bindFastSubmit.keys...), labelled(bindBack, escWord))
 		}
-		return append(hints, enter, labelled(bindFastSubmit, fastWord), labelled(bindBack, escWord))
+		// And where enter submits under the word for what that does, the bar has no
+		// need of a second key for it.
+		fast := labelled(bindFastSubmit, fastWord)
+		if !m.enterSubmits() {
+			fast = leads(fast)
+		}
+		return append(hints, enter, fast, labelled(bindBack, escWord))
 	case modeTheme:
 		var hints []hintItem
 		if m.themePick != nil {
 			return append(fieldHints(m.themePick.form, 1, nil),
-				enterActs("edit"), item(bindFastSubmit), labelled(bindBack, escLabel(m.themePick.form)),
+				leads(enterActs("edit")), item(bindFastSubmit), labelled(bindBack, escLabel(m.themePick.form)),
 			)
 		}
 		if m.themeForm != nil {
@@ -960,13 +1079,11 @@ func (m Model) screenItems(screen mode) []hintItem {
 			hints = fieldHints(m.themeForm.form, len(themeFieldOrder), func(*huh.Input) bool { return true })
 		}
 		// The editor ends in a save, which is what enter does on its last box.
-		word := "next"
+		word, fast := "next", leads(item(bindFastSubmit))
 		if m.themeForm != nil && onLastField(m.themeForm.form) {
-			word = "save"
+			word, fast = "save", item(bindFastSubmit)
 		}
-		return append(hints,
-			enterActs(word), item(bindFastSubmit), labelled(bindBack, "cancel"),
-		)
+		return append(hints, leads(enterActs(word)), fast, labelled(bindBack, "cancel"))
 	case modePick:
 		var hints []hintItem
 		verb, esc := "choose", "cancel"
@@ -975,7 +1092,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 			verb, esc = m.pick.kind.verb(), escLabel(m.pick.form)
 		}
 		return append(hints,
-			enterActs(verb), item(bindFastSubmit), labelled(bindBack, esc),
+			leads(enterActs(verb)), item(bindFastSubmit), labelled(bindBack, esc),
 		)
 	case modeRunning:
 		// "stop it" over "cancel": cancel is already this binding's label
@@ -1000,8 +1117,8 @@ func (m Model) screenItems(screen mode) []hintItem {
 // and "esc back" over a box that typed one and cancelled the other.
 func filteringItems() []hintItem {
 	return []hintItem{
-		{display: "↑↓", label: "select", rank: rankPrimary, keys: []string{"up", "down"}, group: groupNavigate},
-		enterActs("apply"), labelled(bindBack, "clear"),
+		leads(hintItem{display: "↑↓", label: "select", rank: rankPrimary, keys: []string{"up", "down"}, group: groupNavigate}),
+		leads(enterActs("apply")), labelled(bindBack, "clear"),
 		{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate},
 	}
 }
@@ -1051,7 +1168,7 @@ func (m Model) footerFor(screen mode) string {
 	if m.armed != nil && screen == m.mode {
 		return fitHintBar(m.width, footerMaxLines, m.armedItems()...)
 	}
-	items := m.footerItems(screen)
+	items := m.barItems(screen)
 	// A form's validation errors, in the bar rather than under the fields.
 	// huh's own error line is off (form.go says why: it grew the form into a
 	// clipped panel), and this is where the message lands instead — beside
@@ -1074,20 +1191,6 @@ func (m Model) footerFor(screen mode) string {
 		}
 		items = append(refusals, items...)
 	}
-	// A row that left on a refresh (leftNotice), said where the flash is and
-	// ranked with it, in the warning colour since it is not an answer to any
-	// key. After the flash, which answers the key just pressed: a write cancelled
-	// at its question says "nothing ran" first, and the row that went on the
-	// reload went by somebody else's hand. Not beside a record, which says it over
-	// the row that took the place (recordHead).
-	if screen == modeResult && m.leftHere() && !m.inspecting() {
-		warn := theme.WarnText
-		said := m.left.text
-		if m.width > 0 {
-			said = ansi.Truncate(said, max(m.width-3, 8), "…")
-		}
-		items = append([]hintItem{{display: "⚠", label: said, rank: rankNotice, style: &warn}}, items...)
-	}
 	if m.flash != "" {
 		// Packed with everything else rather than appended after it, which is
 		// the whole fix: it used to be glued on past the width fitHintBar had
@@ -1097,10 +1200,10 @@ func (m Model) footerFor(screen mode) string {
 		// the terminal drew two. A saved-profile message stole a row the grid
 		// had already given to a tile and scrolled the header off the top.
 		//
-		// rankNotice, so it is the last thing dropped: it is the answer to the
-		// key just pressed, which is more use in that moment than any hint
-		// beside it, esc and q included. Both fit: the flash is cut to one line
-		// and the bar has two.
+		// rankNotice, so nothing but the key that answers a waiting call outlasts
+		// it: it is the answer to the key just pressed, which is more use in that
+		// moment than any hint beside it, the way out included. Both fit: the flash
+		// is cut to one line and the bar has two.
 		//
 		// And first rather than last. A long flash fills its line, and the
 		// ellipsis of a bar that dropped something is packed after the final

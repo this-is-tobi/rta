@@ -827,7 +827,7 @@ func (m Model) openProfile() (profileRow, bool) {
 
 func (m Model) profileFooter() string { return m.footerFor(modeProfiles) }
 
-// profileFooterItems is the profiles pane's bar.
+// profileFooterItems is every key the profiles pane answers.
 //
 // **`y export lines` was the one hint in the app that named an artifact
 // instead of an action.** Every other entry reads as a verb — `u use`, `n
@@ -838,14 +838,12 @@ func (m Model) profileFooter() string { return m.footerFor(modeProfiles) }
 // It is also conditional now, on the same reasoning the panes already apply to
 // a column: the key copies `export VAR=…` for credentials nothing has set, so
 // on an environment where nothing is unset it advertised an action whose whole
-// answer was "nothing to export". Offered only when there is something to
-// copy, its presence is the news — and it lands directly under the band that
-// has just said "2 credentials · 1 not set".
+// answer was "nothing to export".
 func (m Model) profileFooterItems() []hintItem {
 	// With nothing configured the pane says "Press n to make one", and the bar
 	// offered to select, use, configure and delete what is not there.
 	if len(m.profiles) == 0 {
-		return []hintItem{item(bindNew), alias(item(bindBack), "f"), item(bindQuit)}
+		return []hintItem{leads(item(bindNew)), alias(item(bindBack), "f"), item(bindQuit)}
 	}
 	// u on the environment that is on switches it off (useSelectedProfile),
 	// and a bar that called it "use" there was read as `rta use`, which renews
@@ -858,7 +856,7 @@ func (m Model) profileFooterItems() []hintItem {
 		use = labelled(bindUse, "switch off")
 	}
 	items := []hintItem{
-		item(bindColumn), use, alias(labelled(bindOpen, "plugins"), "right", "l"),
+		item(bindColumn), leads(use), leads(alias(labelled(bindOpen, "plugins"), "right", "l")),
 		alias(item(bindConfig), "e"), item(bindNew), item(bindRemove),
 	}
 	if m.selectedProfileHasUnsetCredential() {
@@ -891,8 +889,10 @@ func (m Model) selectedProfileHasUnsetCredential() bool {
 	return false
 }
 
-func (m Model) profileBodyHeight() int {
-	return max(m.height-1-lipgloss.Height(m.profileFooter())-2, bandHeight)
+// profileBodyHeight is the room the bands of one of the two panes have, which is
+// what that pane's own bar leaves.
+func (m Model) profileBodyHeight(screen mode) int {
+	return max(m.height-1-lipgloss.Height(m.footerFor(screen))-2, bandHeight)
 }
 
 func (m *Model) clampProfileScroll(bodyHeight int) {
@@ -950,8 +950,8 @@ func (m Model) profilesView() string {
 
 	bands := profileBands(m.profiles)
 	inner := width - 4
-	scroll := min(max(m.profileScroll, 0), maxBandScroll(bands, m.profileBodyHeight(), inner))
-	visible := bandsFit(bands, scroll, m.profileBodyHeight(), inner)
+	scroll := min(max(m.profileScroll, 0), maxBandScroll(bands, m.profileBodyHeight(modeProfiles), inner))
+	visible := bandsFit(bands, scroll, m.profileBodyHeight(modeProfiles), inner)
 
 	right := fmt.Sprintf("%d configured", len(m.profiles))
 	if scroll > 0 || scroll+visible < len(m.profiles) {
@@ -1152,8 +1152,8 @@ func (m Model) connsView() string {
 
 	bands := connBands(row)
 	inner := width - 4
-	scroll := min(max(m.connScroll, 0), maxBandScroll(bands, m.profileBodyHeight(), inner))
-	visible := bandsFit(bands, scroll, m.profileBodyHeight(), inner)
+	scroll := min(max(m.connScroll, 0), maxBandScroll(bands, m.profileBodyHeight(modeProfilePlugins), inner))
+	visible := bandsFit(bands, scroll, m.profileBodyHeight(modeProfilePlugins), inner)
 
 	right := fmt.Sprintf("%d configured", len(row.conns))
 	if scroll > 0 || scroll+visible < len(row.conns) {

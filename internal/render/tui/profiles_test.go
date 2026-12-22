@@ -1150,14 +1150,14 @@ func TestTheProfilesPaneScrollsByTheLinesItDrawsWhenABandIsTaller(t *testing.T) 
 		}
 		m.profiles = append(m.profiles, row)
 	}
-	m.width, m.height, m.mode = 60, 16, modeProfiles
-	if got, want := m.profileBodyHeight(), 11; got != want {
+	m.width, m.height, m.mode = 60, 15, modeProfiles
+	if got, want := m.profileBodyHeight(modeProfiles), 11; got != want {
 		t.Fatalf("the body is %d lines, want %d, which holds three plain bands and not six", got, want)
 	}
 
 	for sel, row := range m.profiles {
 		m.profileSel = sel
-		m.clampProfileScroll(m.profileBodyHeight())
+		m.clampProfileScroll(m.profileBodyHeight(modeProfiles))
 		out := plain(m.profilesView())
 		if !strings.Contains(out, strings.ToUpper(row.name)) {
 			t.Errorf("env %d selected and its band is not on screen (scroll %d):\n%s", sel, m.profileScroll, out)
@@ -1172,7 +1172,7 @@ func TestTheProfilesPaneScrollsByTheLinesItDrawsWhenABandIsTaller(t *testing.T) 
 	// The end of the list is reached with the window full, not with the last
 	// band alone above dead space.
 	m.profileSel = len(m.profiles) - 1
-	m.clampProfileScroll(m.profileBodyHeight())
+	m.clampProfileScroll(m.profileBodyHeight(modeProfiles))
 	out := plain(m.profilesView())
 	if !strings.Contains(out, "ENV-F") || !strings.Contains(out, "ENV-E") || !strings.Contains(out, "of 6") {
 		t.Errorf("the last band is alone, or the border does not count the list:\n%s", out)

@@ -53,16 +53,19 @@ func TestTheFormFooterSpeaksForTheFocusedField(t *testing.T) {
 			if fm.mode != modeForm {
 				t.Fatalf("mode = %v, want a form", fm.mode)
 			}
-			footer := plain(fm.footerFor(modeForm))
+			keys := plainFooter(fm)
 			for _, w := range tc.want {
-				if !strings.Contains(footer, w) {
-					t.Errorf("footer lacks %q:\n  %s", w, footer)
+				if !strings.Contains(keys, w) {
+					t.Errorf("the form does not offer %q:\n  %s", w, keys)
 				}
 			}
 			for _, n := range tc.never {
-				if strings.Contains(footer, n) {
-					t.Errorf("footer promises %q for a field that cannot do it:\n  %s", n, footer)
+				if strings.Contains(keys, n) {
+					t.Errorf("the form promises %q for a field that cannot do it:\n  %s", n, keys)
 				}
+			}
+			if bar := plain(fm.footerFor(modeForm)); !strings.HasPrefix(strings.TrimSpace(bar), tc.want[0]) {
+				t.Errorf("the bar does not lead with %q:\n  %s", tc.want[0], bar)
 			}
 			// And only one bar: huh's bullet-separated help must not be in
 			// the frame above it.

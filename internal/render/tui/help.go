@@ -15,14 +15,13 @@ import (
 // The key overlay: `?` on any screen where a bare key is a command lists
 // every key that screen answers.
 //
-// The footer is honest but small. It is two lines, it drops the least
-// important hints on a narrow terminal and says so with "…", and it never
-// has room for aliases — `q` also answers to ctrl+c on every screen, `esc`
-// to the letter that opened a pane, the arrows to hjkl. A k9s or lazygit
-// hand reaches for `?` before reading a footer at all. What it finds here is
-// generated from the same footerItems the bar packs, so the overlay cannot
-// disagree with the bar, and a key added to a screen's bar is listed here
-// without anybody remembering to.
+// The footer is honest but small. It shows five of the keys a screen answers
+// at most (barItems), and it never has room for aliases — `q` also answers to
+// ctrl+c on every screen, `esc` to the letter that opened a pane, the arrows to
+// hjkl. A k9s or lazygit hand reaches for `?` before reading a footer at all.
+// What it finds here is generated from the same footerItems the bar is picked
+// from, so the overlay cannot disagree with the bar, and a key added to a screen
+// is listed here without anybody remembering to.
 //
 // It lists them in groups (Act, Navigate, Open, Arrange), the order of which is
 // a decision and not a sort: the act keys differ from screen to screen and are

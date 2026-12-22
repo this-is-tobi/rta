@@ -367,7 +367,7 @@ func (m Model) profilesKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.flash = m.deleteSelectedProfile()
 			m.profiles = m.profileRows()
 			m.profileSel = min(m.profileSel, max(len(m.profiles)-1, 0))
-			m.clampProfileScroll(m.profileBodyHeight())
+			m.clampProfileScroll(m.profileBodyHeight(modeProfiles))
 			return m, m.syncActive(), true
 		}
 		return m, nil, true
@@ -380,11 +380,11 @@ func (m Model) profilesKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return nm, cmd, true
 	case "up", "k":
 		m.profileSel = max(m.profileSel-1, 0)
-		m.clampProfileScroll(m.profileBodyHeight())
+		m.clampProfileScroll(m.profileBodyHeight(modeProfiles))
 		return m, nil, true
 	case "down", "j":
 		m.profileSel = min(m.profileSel+1, max(len(m.profiles)-1, 0))
-		m.clampProfileScroll(m.profileBodyHeight())
+		m.clampProfileScroll(m.profileBodyHeight(modeProfiles))
 		return m, nil, true
 	case "u":
 		// The switch is the one action here that changes what every
@@ -445,7 +445,7 @@ func (m Model) profilePluginsKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 			m.profiles = m.profileRows()
 			row, _ := m.openProfile()
 			m.connSel = min(m.connSel, max(len(row.conns)-1, 0))
-			m.clampConnScroll(m.profileBodyHeight())
+			m.clampConnScroll(m.profileBodyHeight(modeProfilePlugins))
 			return m, m.syncActive(), true
 		}
 		return m, nil, true
@@ -460,11 +460,11 @@ func (m Model) profilePluginsKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool
 		return m, nil, true
 	case "up", "k":
 		m.connSel = max(m.connSel-1, 0)
-		m.clampConnScroll(m.profileBodyHeight())
+		m.clampConnScroll(m.profileBodyHeight(modeProfilePlugins))
 		return m, nil, true
 	case "down", "j":
 		m.connSel = min(m.connSel+1, max(len(row.conns)-1, 0))
-		m.clampConnScroll(m.profileBodyHeight())
+		m.clampConnScroll(m.profileBodyHeight(modeProfilePlugins))
 		return m, nil, true
 	case "n":
 		nm, cmd := m.startConnForm("")
@@ -949,7 +949,7 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		case tea.MouseWheelDown:
 			m.profileSel = min(m.profileSel+1, max(len(m.profiles)-1, 0))
 		}
-		m.clampProfileScroll(m.profileBodyHeight())
+		m.clampProfileScroll(m.profileBodyHeight(modeProfiles))
 		return m, nil
 	case modeProfilePlugins:
 		row, _ := m.openProfile()
@@ -959,7 +959,7 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		case tea.MouseWheelDown:
 			m.connSel = min(m.connSel+1, max(len(row.conns)-1, 0))
 		}
-		m.clampConnScroll(m.profileBodyHeight())
+		m.clampConnScroll(m.profileBodyHeight(modeProfilePlugins))
 		return m, nil
 	}
 	return m, nil

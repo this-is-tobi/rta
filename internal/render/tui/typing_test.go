@@ -129,14 +129,18 @@ func TestTheFooterOnTheSearchLineTeachesTheKeysItAnswers(t *testing.T) {
 	m, _ := realModel(t, 160, 40)
 	m = onSearchLine(m)
 	bar := footerOf(m.dashboardView(), footerMaxLines)
+	if !strings.Contains(bar, "enter search · b browse · q quit") {
+		t.Errorf("the bar on the search line does not lead with the two ways to a capability:\n%s", bar)
+	}
+	keys := plainFooter(m)
 	for _, want := range []string{"enter search", "p plugins", "f profiles", "t theme", "U unlock", "q quit"} {
-		if !strings.Contains(bar, want) {
-			t.Errorf("the footer on the search line lacks %q:\n%s", want, bar)
+		if !strings.Contains(keys, want) {
+			t.Errorf("the search line does not offer %q:\n%s", want, keys)
 		}
 	}
 	for _, not := range []string{"type to search", "p f t", "move", "hide"} {
-		if strings.Contains(bar, not) {
-			t.Errorf("the footer on the search line still says %q, which it does not do:\n%s", not, bar)
+		if strings.Contains(keys, not) {
+			t.Errorf("the search line still offers %q, which it does not do:\n%s", not, keys)
 		}
 	}
 	line := m.renderSearchBar(120, true)

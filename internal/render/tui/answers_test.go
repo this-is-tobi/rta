@@ -73,19 +73,19 @@ func TestTheQueueLinesSayACallRevealsAValue(t *testing.T) {
 func TestTheQueueOffersNoEditOfInputsThatPointElsewhere(t *testing.T) {
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	queue := screenOf(t, "agent.pending", nil)
-	if bar := barOf(queue); strings.Contains(bar, "edit inputs") {
-		t.Errorf("the local queue offers e:\n%s", bar)
+	if keys := plainFooter(queue); strings.Contains(keys, "edit inputs") {
+		t.Errorf("the local queue offers e:\n%s", keys)
 	}
 	if pressed := press(t, queue, "e"); pressed.form != nil {
 		t.Error("e on the local queue opened a form")
 	}
 	queue.lastValues = map[string]any{"server": "lab"}
-	if bar := barOf(queue); !strings.Contains(bar, "edit inputs") {
-		t.Errorf("a queue aimed at a server does not offer e to change it:\n%s", bar)
+	if keys := plainFooter(queue); !strings.Contains(keys, "edit inputs") {
+		t.Errorf("a queue aimed at a server does not offer e to change it:\n%s", keys)
 	}
 	notes := screenOf(t, "note.list", nil)
-	if bar := barOf(notes); !strings.Contains(bar, "edit inputs") {
-		t.Errorf("a listing with inputs of its own lost e:\n%s", bar)
+	if keys := plainFooter(notes); !strings.Contains(keys, "edit inputs") {
+		t.Errorf("a listing with inputs of its own lost e:\n%s", keys)
 	}
 }
 

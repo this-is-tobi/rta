@@ -53,6 +53,8 @@ type capForm struct {
 	// lists is every multi-select on the form, with what its height is
 	// measured from: huh does not size one to show its options (wholeList).
 	lists []wholeList
+	// rows is the height the form was last given (fitForms).
+	rows int
 	// inputs is each free-text widget by field name, kept so a handler can
 	// reach one after the form is built — the cluster completion sets a
 	// fetched suggestion list on exactly one of them (complete.go), which no
@@ -1009,8 +1011,9 @@ func (s *syncString) Set(value string) {
 }
 
 // completionHint says so under a field that has one. An affordance nobody
-// knows about is not an affordance, and this is the one place a person can be
-// told — the footer speaks for the screen, not for the field under the cursor.
+// knows about is not an affordance, and this is the one place a person can
+// always be told — the footer has room for one key of the box's, and gives it to
+// the way up to the environment on every box below one (environmentAbove).
 func completionHint(f plugin.Field, desc string) string {
 	if f.Suggest == nil {
 		return desc

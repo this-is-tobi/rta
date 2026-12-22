@@ -796,7 +796,7 @@ func reachLabel(row pluginRow, text string) string {
 	return safetyStyle(row.reach()).Render(text)
 }
 
-// pluginFooterItems is the pane's bar, for the row the cursor is on.
+// pluginFooterItems is every key the pane answers, for the row the cursor is on.
 //
 // **What t does is the row's, so the bar says the row's word.** One bar for
 // every row taught "t approve" over a plugin that is approved and running, and
@@ -809,16 +809,24 @@ func (m Model) pluginFooterItems() []hintItem {
 	if m.pluginSel < len(m.plugins) {
 		row = m.plugins[m.pluginSel]
 	}
-	items := []hintItem{item(bindColumn), item(bindToggle)}
+	items := []hintItem{item(bindColumn)}
 	if word := row.trustWord(); word != "" {
-		items = append(items, labelled(bindTrust, word))
+		trust := labelled(bindTrust, word)
+		// A plugin that waits runs nothing until somebody answers, so that comes
+		// before anything else its row can do. Taking an approval back is on every
+		// other row, and is nothing to lead with.
+		if row.waiting {
+			trust = leads(trust)
+		}
+		items = append(items, trust)
 	}
+	items = append(items, leads(item(bindToggle)))
 	if row.allowable() {
 		items = append(items, item(bindAllow))
 	}
 	items = append(items, item(bindConfig))
 	if row.usable() {
-		items = append(items, labelled(bindOpen, "capabilities"))
+		items = append(items, leads(labelled(bindOpen, "capabilities")))
 	}
 	// The key that opened the pane closes it — the habit every pane with a
 	// letter shortcut trains, and one nobody needs told.
