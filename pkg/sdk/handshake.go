@@ -41,7 +41,7 @@ import (
 // run that capability and says what stopped it. The rest of the plugin runs. A
 // field added to a declaration is therefore one of two things, a restriction or
 // something a host loses nothing by missing, and a test in the wire package asks
-// which.
+// which. The second is passed over, and rta doctor says that something was.
 var Handshake = goplugin.HandshakeConfig{
 	ProtocolVersion:  1,
 	MagicCookieKey:   "RTA_PLUGIN",

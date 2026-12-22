@@ -1536,6 +1536,10 @@ func sandboxDetail(deny pluginhost.DenySet, detail bool) string {
 		format.Count(len(deny.NoMove), "directory", "directories"))
 }
 
+// declaresUnread is a variable so a test can have a plugin that says more than
+// this rta reads without building one.
+var declaresUnread = (*pluginhost.Client).Unread
+
 // SDK plugins actually loaded, and anything about them worth knowing but
 // not worth printing before every command.
 func doctorLoadedPlugins(add func(check, status, detail string)) {
@@ -1555,6 +1559,12 @@ func doctorLoadedPlugins(add func(check, status, detail string)) {
 					detail += " — " + f.Refusal().Message
 				}
 				detail += "; " + registry.UpgradeHint
+			} else if declaresUnread(p) {
+				// What it declares and this rta passes over, which restricts
+				// nothing or it would be above: a note, and only where the row
+				// does not already send the operator to a newer rta.
+				status = "info"
+				detail += " — declares something this rta does not read, and runs without it; a newer rta reads it"
 			}
 			// A credential location it asked for and has not been given.
 			//

@@ -196,6 +196,8 @@ Your plugin is built against one version of the SDK and run by whatever rta its 
 
 **A restriction you drop is one the operator is asked about.** An rta that refused the capability for it runs the capability in the build without it, so the diff of `rta plugin upgrade` says so and a sweep holds the build back until its operator names your plugin.
 
+**Anything else it does not know is passed over.** A title, a key a result offers, a pace: the capability runs without it, and `rta doctor` notes on your plugin's row that it declares something this rta does not read. It is never a failure and never stands in the way of a call.
+
 An rta released before this rule reads neither the names nor what they stand for, and drops both. If a restriction must hold everywhere your plugin may run, say in its README which rta it needs.
 
 ## Related

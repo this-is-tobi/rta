@@ -96,6 +96,11 @@ func TestACapabilityWithARestrictionThisRtaDoesNotKnowIsRefusedAndTheRestLoads(t
 		if len(c.Refused) != 1 || c.Refused[0].Capability.Safety != plugin.Destructive {
 			t.Errorf("from %s: the client says %+v is refused", from, c.Refused)
 		}
+		// The listing carries a field added since that restricts nothing, which is
+		// passed over and still said.
+		if !c.Unread() {
+			t.Errorf("from %s: nothing says the declaration holds a field this rta does not read", from)
+		}
 		// The key that opened it is not offered, and the one beside it is.
 		list, _ := reg.Capability("newer.item.list")
 		if len(list.Actions) != 1 || list.Actions[0].Target != "newer.item.map" {
@@ -138,6 +143,14 @@ func TestAnAnswerFromANewerPluginIsTheFailureItIs(t *testing.T) {
 	}
 	if text, _ := page.Items[2].View.(view.Text); text.Body != "after it" {
 		t.Errorf("the section after it came back as %#v", page.Items[2])
+	}
+}
+
+// A plugin built on the same SDK as this rta says nothing it does not read.
+func TestAPluginOfThisSDKIsReadWhole(t *testing.T) {
+	c, err := adopted(demo(), func(*rtav1.Plugin) {})
+	if err != nil || c.Unread() {
+		t.Errorf("it came back as (%v, unread %v)", err, c.Unread())
 	}
 }
 
