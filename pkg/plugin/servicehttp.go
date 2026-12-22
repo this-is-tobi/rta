@@ -1,11 +1,14 @@
 package plugin
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -56,6 +59,12 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // through an https:// proxy with every one of those settings where NO_PROXY
 // names url's host and not that one. Such a call fails before the proxy is
 // dialled, with this same refusal, which Refusal answers as it is.
+//
+// So does an https:// call that a proxy took and did not carry
+// (<ns>.proxy.auth.missing, .proxy.auth.failed, .proxy.refused), which Go says in
+// the proxy's own words and with nothing of whose they are. An http:// call's
+// answer is the plugin's to read, a proxy's 407 among them: nothing but a
+// transport of another type could look at it first.
 func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 	if s.Reach != EndpointURL {
 		return nil, view.Errorf(s.Namespace+".conn.invalid", "%s is not reached over HTTP, so it has no HTTP client", s.Product).
@@ -79,7 +88,38 @@ func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 		}
 		return proxyFromEnvironment(r)
 	}
+	transport.OnProxyConnectResponse = func(_ context.Context, proxy *url.URL, connect *http.Request, resp *http.Response) error {
+		if resp.StatusCode == http.StatusOK {
+			return nil
+		}
+		return s.notCarried(proxy, &url.URL{Scheme: "https", Host: connect.Host}, resp.StatusCode)
+	}
 	return &http.Client{Transport: transport, CheckRedirect: s.Redirects.CheckRedirect}, nil
+}
+
+// notCarried is the refusal of a call to target that proxy answered with status in
+// place of carrying it. By the status and never by the words beside it, which are
+// the proxy's to choose, and with nothing of what the environment signs in with.
+//
+// **A sign-in the proxy did not take ends .auth.failed**, so that a tile stops
+// asking: a proxy's accounts are as often a directory's, which locks one after a
+// few wrong passwords. One that was not given is no such thing
+// (view.Error.CredentialRefused).
+func (s Service) notCarried(proxy, target *url.URL, status int) *view.Error {
+	named, without := proxyNamed(proxy, target), s.withoutProxy(target)
+	if status == http.StatusProxyAuthRequired {
+		held := proxyVariable(target) + " holds them before the proxy's host, as http://user:password@host:port, each " +
+			"percent-encoded; and " + without
+		if proxy.User == nil {
+			return view.Errorf(s.Namespace+".proxy.auth.missing", "%s wants a user and a password, and was given none", named).
+				WithHint(held)
+		}
+		return view.Errorf(s.Namespace+".proxy.auth.failed", "%s did not accept the user and the password it was given", named).
+			WithHint(held)
+	}
+	answered := strings.TrimSpace(strconv.Itoa(status) + " " + http.StatusText(status))
+	return view.Errorf(s.Namespace+".proxy.refused", "%s answered %s and did not carry the call", named, answered).
+		WithHint("what the proxy lets through, and its way to " + target.Hostname() + ", are what to check; and " + without)
 }
 
 // transport is the transport an HTTP API's calls go through, with cfg as its
