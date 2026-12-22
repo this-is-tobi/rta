@@ -831,7 +831,9 @@ func (h hookCondition) statusOf(env hook.Env, dataDir string) (state, next strin
 
 // statusTable is status's rows. A terminal too narrow for them gives up the
 // count first, then when the CLI was used, then when it was heard: the state
-// says what the times add up to, and the next step is the reason to look.
+// says what the times add up to, and the next step is the reason to look. That is
+// wrapped and never cut (view.Column.Whole), since it is copied and run, and with
+// its middle left out it is a command for another data directory.
 func statusTable(env hook.Env, conds []hookCondition, p hook.Params) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "CLI"},
@@ -840,7 +842,7 @@ func statusTable(env hook.Env, conds []hookCondition, p hook.Params) view.Table 
 		{Name: "Last Heard", Kind: view.KindTimestamp, Priority: 1},
 		{Name: "Today", Kind: view.KindNumber, Priority: 3},
 		{Name: "Status Line", Kind: view.KindStatus, Priority: 2},
-		{Name: "Next"},
+		{Name: "Next", Whole: true},
 	}}
 	for _, h := range conds {
 		state, next, warning := h.statusOf(env, p.DataDir)
