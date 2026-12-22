@@ -30,6 +30,27 @@ func TestADocumentThatCrashesTheDecoderIsAnError(t *testing.T) {
 	}
 }
 
+// The library's parser panics on some of what the decoder never gets to see, and
+// reads the same files: a tag with no value, where the document has given `!!`
+// another meaning. Every way in answers it.
+func TestADocumentThatCrashesTheParserIsAnError(t *testing.T) {
+	for _, doc := range []string{"%TAG !! !x\n---\na: !!int\n", "%TAG !! !x\n---\n[!!int\n", "a: 1\n...\n%TAG !! !x\n---\n!!str\n"} {
+		var v any
+		_, one := Parse([]byte(doc))
+		_, all := ParseWithAliases([]byte(doc), unbounded)
+		for way, err := range map[string]error{
+			"Parse":                 one,
+			"ParseWithAliases":      all,
+			"Unmarshal":             Unmarshal([]byte(doc), &v),
+			"UnmarshalWithComments": UnmarshalWithComments([]byte(doc), &v, yaml.CommentMap{}),
+		} {
+			if !errors.Is(err, ErrDecoder) || Refused(err) {
+				t.Errorf("%s(%q) = %v, want ErrDecoder", way, doc, err)
+			}
+		}
+	}
+}
+
 // The person reading the refusal is told what crashed and what is known to
 // crash it, so they can find the line without a stack trace.
 func TestADecoderCrashSaysWhatCrashedAndAKnownCause(t *testing.T) {
