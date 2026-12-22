@@ -450,3 +450,17 @@ func TestAJWTSegmentThatIsNotAnObjectIsRefused(t *testing.T) {
 		t.Errorf("a token with an empty but well-formed header was refused: %v", err)
 	}
 }
+
+// The group that is no hex is named by its start: whole, a megabyte of it came
+// back quoted, and a control character quoted is four characters.
+func TestAHexRefusalQuotesTheStartOfALongGroup(t *testing.T) {
+	for name, value := range map[string]string{
+		"an odd number of digits": strings.Repeat("a", 100<<10+1),
+		"no digits":               strings.Repeat("\x01", 100<<10),
+	} {
+		_, verr := refusalOf(t, "codec.hex", map[string]any{"value": value, "decode": true})
+		if verr.Code != "codec.hex.invalid" || len(verr.Message) > 1<<10 {
+			t.Errorf("%s: %s in %d bytes", name, verr.Code, len(verr.Message))
+		}
+	}
+}

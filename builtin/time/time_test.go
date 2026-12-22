@@ -390,3 +390,25 @@ func TestTheClockIsRerunAtTheTimersTick(t *testing.T) {
 		t.Error("time.at is not Detailed, so the rows a tile drops have no page to be on")
 	}
 }
+
+// A refusal quotes what it could not read so that the person sees it, and the
+// start of it is enough for that. Whole, a megabyte that is no instant came
+// back quoted, and a control character quoted is four characters.
+func TestARefusalQuotesTheStartOfALongValue(t *testing.T) {
+	long := strings.Repeat("\x01", 100<<10)
+	for name, values := range map[string]map[string]any{
+		"no instant":             {"when": "x" + long},
+		"a length of time":       {"when": strings.Repeat("0", 100<<10) + "1h"},
+		"a date that is not one": {"when": "2026-13-01" + strings.Repeat(" ", 100<<10) + "x"},
+		"no zone":                {"when": "now", "zone": "x" + long},
+	} {
+		_, err := runAt(context.Background(), req(values))
+		if err == nil {
+			t.Errorf("%s: answered, want a refusal", name)
+			continue
+		}
+		if verr := view.AsError(err, "test"); len(verr.Message)+len(verr.Hint) > 1<<10 {
+			t.Errorf("%s: %s is %d bytes and its hint %d", name, verr.Code, len(verr.Message), len(verr.Hint))
+		}
+	}
+}

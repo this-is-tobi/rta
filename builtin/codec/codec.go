@@ -284,7 +284,7 @@ func decodeHex(s string) ([]byte, error) {
 			digits = digits[2:]
 		}
 		if len(digits)%2 != 0 {
-			return nil, fmt.Errorf("%q is %s, which is not whole bytes", g, format.CountOf(len(digits), "digit"))
+			return nil, fmt.Errorf("%q is %s, which is not whole bytes", brief(g), format.CountOf(len(digits), "digit"))
 		}
 		raw, err := hex.DecodeString(digits)
 		// encoding/hex names itself in its errors ("encoding/hex: invalid
@@ -292,7 +292,7 @@ func decodeHex(s string) ([]byte, error) {
 		// which group of the value it was in.
 		var bad hex.InvalidByteError
 		if errors.As(err, &bad) {
-			return nil, fmt.Errorf("%q holds %q, which is not a hex digit", g, rune(bad))
+			return nil, fmt.Errorf("%q holds %q, which is not a hex digit", brief(g), rune(bad))
 		}
 		if err != nil {
 			return nil, err
