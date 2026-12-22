@@ -15,20 +15,19 @@ import (
 // that reason, not merely for the syscall's name.
 const ufImmutable = 0x2
 
-// E1. A lock confirmed dead — stale, same identity, not renewed since
+// A lock confirmed dead — stale, same identity, not renewed since
 // judging — that still cannot be removed must be a named error, not silent
 // continued spinning: the old code skipped straight past both the deadline
 // check and the retry sleep on this exact path, measured still running at
 // 19s against a 2s timeout.
 //
 // chflags uchg on the lock file itself is the reproduction, not a read-only
-// directory: removing a file needs write on its directory, and a directory
-// that cannot be written to also fails the CreateTemp call breakStale's own
-// Link-based identity check makes first — a different, earlier failure that
-// never reaches the Remove this test is about. uchg protects the file, not
-// the directory, so creating other names there — including that same
-// temporary link — still works, and only the operations that target this
-// one file, link(2) and unlink(2), come back EPERM.
+// directory: removing a file needs write on its directory, and in a directory
+// that cannot be written to the caller's own publish fails first — a different,
+// earlier failure that never reaches the breaking this test is about. uchg
+// protects the file, not the directory, so creating other names there still
+// works, and only the operations that target this one file, open(2) for writing
+// and unlink(2), come back EPERM.
 func TestBreakStaleReportsAnUnremovableLock(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "resource.lock")
@@ -51,7 +50,7 @@ func TestBreakStaleReportsAnUnremovableLock(t *testing.T) {
 	// registered after TempDir's, unwinds ahead of it.
 	t.Cleanup(func() { _ = syscall.Chflags(path, 0) })
 
-	verr := breakStale(dir, path, judged)
+	verr := breakStale(path, judged)
 	if verr == nil {
 		t.Fatal("an unremovable lock was reported as broken")
 	}
