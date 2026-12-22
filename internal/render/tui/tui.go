@@ -185,6 +185,9 @@ type Model struct {
 	// that tile's index would have handed it.
 	selected int
 	header   string
+	// sought is what the attention line brought the selection to that tile for, which
+	// the page of the tile opens on (sought.go).
+	sought soughtRow
 	// layout is where everything on the dashboard is, for one paint or one move of the
 	// window, and nil the rest of the time (grid.go, layoutMemo).
 	layout *layoutMemo
@@ -1159,7 +1162,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				was.lens = m.readingOpen(was.lens)
 			}
 		}
-		msg = msg.inLens(was.lens)
+		aim, aimed := rowCursor{}, false
+		if m.sought.run != 0 && msg.seq == m.sought.run {
+			aim, aimed = msg.soughtIn(m.sought.row)
+			m.sought.run = 0
+		}
+		if aimed {
+			msg = msg.showing(was.lens, aim)
+		} else {
+			msg = msg.inLens(was.lens)
+		}
 		m.result = msg
 		m.enterTrail(msg.cap, m.lastValues)
 		// A run with no form behind it — `r`, a refresh, a live tick — is
@@ -1201,6 +1213,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.row = max(flatIndex(tables, lists[0].section, len(lists[0].table.Rows)-1), 0)
 			tail = true
 		}
+		// Nor any of these where the attention line named a row of this page: that is
+		// the one it was opened for.
+		if aimed {
+			m = m.standOn(aim.section, aim.row)
+			was.resting, tail = false, false
+		}
 		// A row that left is said (leftNotice), and a notice already said is
 		// kept on the row it was about where this refresh found that row. On
 		// the same list asked the same thing, a refresh, a live tick or the way
@@ -1211,7 +1229,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// write's.
 		m.left = leftNotice{}
 		switch {
-		case tail || own || !back && !refresh:
+		case tail || own || aimed || !back && !refresh:
 		case left:
 			// Gone from the rows shown, and still in the answer where a filter
 			// is what no longer finds it.
@@ -1364,7 +1382,11 @@ func (m Model) openTile(idx int) (tea.Model, tea.Cmd) {
 	m.lastValues, m.lastYes = values, false
 	m.trail = nil
 	m.toFirstRow()
-	return m, m.startRun(t.cap, values, false)
+	run := m.startRun(t.cap, values, false)
+	if m.sought.tile == rawKey(t) && m.sought.row.held {
+		m.sought.run = m.runSeq
+	}
+	return m, run
 }
 
 // open decides what Enter does for a capability: a read with nothing it must

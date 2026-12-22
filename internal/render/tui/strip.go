@@ -187,7 +187,8 @@ type strip struct {
 type stripSpot struct {
 	from, to int
 	kind     spotKind
-	tile     int
+	// tile is whose item it is, and nth which of the things that tile says.
+	tile, nth int
 }
 
 type spotKind int
@@ -199,11 +200,12 @@ const (
 	spotNext                  // the key that goes to the next, as the key does
 )
 
-// put adds text at the end of the strip, as something that answers a click.
-func (s *strip) put(text string, kind spotKind, tile int) {
-	from := s.cells
+// put adds text at the end of the strip, as something that answers a click as spot does.
+func (s *strip) put(text string, spot stripSpot) {
+	spot.from = s.cells
 	s.add(text)
-	s.spots = append(s.spots, stripSpot{from: from, to: s.cells, kind: kind, tile: tile})
+	spot.to = s.cells
+	s.spots = append(s.spots, spot)
 }
 
 func (s *strip) add(text string) {
@@ -227,7 +229,7 @@ func (m Model) strip() strip {
 	s, hint := m.stripWords(), m.nextHint()
 	if gap := m.width - s.cells - ansi.StringWidth(hint); hint != "" && gap >= 2 {
 		s.add(strings.Repeat(" ", gap))
-		s.put(hint, spotNext, 0)
+		s.put(hint, stripSpot{kind: spotNext})
 	}
 	return s
 }
@@ -277,21 +279,21 @@ func (m Model) stripAs(f stripForm, items []stripItem, lo, hi int) strip {
 	}
 	put := func(it stripItem) {
 		s.part()
-		s.put(m.drawItem(it, f), spotItem, it.tile)
+		s.put(m.drawItem(it, f), stripSpot{kind: spotItem, tile: it.tile, nth: it.nth})
 	}
 	if lo > 0 {
 		put(items[0])
 	}
 	if lo > 1 {
 		s.part()
-		s.put(moreItems(items[1:lo], ""), spotMore, 0)
+		s.put(moreItems(items[1:lo], ""), stripSpot{kind: spotMore})
 	}
 	for _, it := range items[lo:hi] {
 		put(it)
 	}
 	if hi < len(items) {
 		s.part()
-		s.put(moreItems(items[hi:], " more"), spotMore, 0)
+		s.put(moreItems(items[hi:], " more"), stripSpot{kind: spotMore})
 	}
 	return s
 }
@@ -309,7 +311,7 @@ func (s *strip) putCalls(said waitingWords, brief bool) {
 	case said.call != "":
 		text += theme.Subtle.Render(" · " + said.call)
 	}
-	s.put(text, spotCalls, 0)
+	s.put(text, stripSpot{kind: spotCalls})
 	s.calls = s.cells
 }
 
@@ -342,7 +344,7 @@ func (m Model) stripOfCall(items []stripItem) (strip, bool) {
 		s.putCalls(said, true)
 		if more != "" {
 			s.part()
-			s.put(more, spotMore, 0)
+			s.put(more, stripSpot{kind: spotMore})
 		}
 		return s, true
 	}
@@ -528,6 +530,7 @@ func (m Model) stripClick(x int) Model {
 		switch spot.kind {
 		case spotItem:
 			m.bringTo(spot.tile)
+			m.seek(spot.tile, spot.nth)
 		case spotCalls:
 			m.bringToCalls()
 		case spotNext:

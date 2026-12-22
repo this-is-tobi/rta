@@ -126,8 +126,8 @@ func (r *reading) leaveOut(n int) {
 type factWalk struct {
 	facts    []fact
 	statuses []statusLine
-	// next is the number of the next line or row (fact.at), and tables how many
-	// tables there have been.
+	// next is the number of the first line or row of the part being read (fact.at),
+	// and tables how many tables there have been.
 	next, tables int
 }
 
@@ -145,38 +145,70 @@ type statusLine struct {
 }
 
 func (w *factWalk) answer(v view.View) {
-	switch v := v.(type) {
-	case view.Table:
-		w.table(v)
-		w.next += len(v.Rows)
-	case view.KeyValue:
-		w.lines(v)
-		w.next += len(v.Pairs)
-	case view.Sections:
-		for _, s := range v.Items {
-			if s.View != nil {
-				w.answer(s.View)
-			}
+	for _, p := range partsOf(v) {
+		w.next = p.first
+		switch v := p.view.(type) {
+		case view.Table:
+			w.table(v)
+		case view.KeyValue:
+			w.lines(v)
+		default:
+			w.gap(p.warnings)
 		}
 	}
-	// Every kind carries warnings, and a value or a tree that says a part of it is
-	// missing is as partial on a tile as a table that does.
-	if warnings := view.WarningsOf(v); len(warnings) > 0 {
-		w.gap(warnings)
-		w.next++
+}
+
+// part is a table of an answer or a page of facts in it, or the warnings of a view,
+// where view is nil: first is the number of its first row or line (fact.at), and
+// section the key of the section of the page it is in, "" where the answer is no page.
+type part struct {
+	first    int
+	view     view.View
+	warnings []view.Error
+	section  string
+}
+
+// partsOf are the parts of v, in the order its rows and its lines are numbered in:
+// everything inside a composite, and the warnings of a view as one after what is in it.
+//
+// One walk for both ways across, from a row to what is said of it (factWalk) and from
+// what is said back to the row (rowSaid): counted apart, a number of the one is another
+// row of the other the day a kind of view is added to either.
+func partsOf(v view.View) []part {
+	var parts []part
+	next := 0
+	var walk func(v view.View, section string)
+	walk = func(v view.View, section string) {
+		switch v := v.(type) {
+		case view.Table:
+			parts = append(parts, part{first: next, view: v, section: section})
+			next += len(v.Rows)
+		case view.KeyValue:
+			parts = append(parts, part{first: next, view: v, section: section})
+			next += len(v.Pairs)
+		case view.Sections:
+			for _, s := range v.Items {
+				if s.View != nil {
+					walk(s.View, cmp.Or(section, drawnKey(s)))
+				}
+			}
+		}
+		// Every kind carries warnings, and a value or a tree that says a part of it is
+		// missing is as partial on a tile as a table that does.
+		if warnings := view.WarningsOf(v); len(warnings) > 0 {
+			parts = append(parts, part{first: next, warnings: warnings, section: section})
+			next++
+		}
 	}
+	walk(v, "")
+	return parts
 }
 
 // table adds the facts of a table, one for each word its rows grade by and the
 // worst first: a list of thirty deploys with two that failed says one thing, "2
 // failed". A row is one row, whatever it holds to grade it by.
 func (w *factWalk) table(t view.Table) {
-	var graded []int
-	for i, c := range t.Columns {
-		if c.Kind == view.KindStatus || c.Kind == view.KindUsage {
-			graded = append(graded, i)
-		}
-	}
+	graded := gradedColumns(t.Columns)
 	if len(graded) == 0 {
 		return
 	}
@@ -217,8 +249,19 @@ func (w *factWalk) table(t view.Table) {
 	slices.SortStableFunc(facts, func(a, b fact) int { return cmp.Compare(b.grade, a.grade) })
 }
 
+// gradedColumns are the places of the columns a row is graded by.
+func gradedColumns(columns []view.Column) []int {
+	var graded []int
+	for i, c := range columns {
+		if c.Kind == view.KindStatus || c.Kind == view.KindUsage {
+			graded = append(graded, i)
+		}
+	}
+	return graded
+}
+
 // rowVerdict is the worst a row of a table says of itself, in its own words: the
-// graded columns are the ones of columns that graded holds. Between two cells that
+// graded columns are the ones of columns that graded holds (gradedColumns). Between two cells that
 // say the same the first counts, and a status before a usage, since a disk that is
 // "ERROR >90%" beside its 93% has said it in a word already.
 func rowVerdict(columns []view.Column, graded []int, row []string) (worst grade, word, says string) {

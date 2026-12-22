@@ -670,10 +670,14 @@ func (m Model) currentStop() stop {
 
 // selectStop puts the selection on s. A header is selected as -1 with the section
 // named beside it, so that everything that reads a tile's index off the selection
-// finds none rather than a tile that is not the one in front of the reader.
+// finds none rather than a tile that is not the one in front of the reader. What the
+// attention line brought it to a tile for is over once it leaves that tile (sought.go).
 func (m *Model) selectStop(s stop) {
 	if m.layout != nil {
 		m.layout.room = nil
+	}
+	if s.header != "" || s.tile < 0 || s.tile >= len(m.tiles) || rawKey(m.tiles[s.tile]) != m.sought.tile {
+		m.sought = soughtRow{}
 	}
 	if s.header == "" {
 		m.selected, m.header = s.tile, ""
