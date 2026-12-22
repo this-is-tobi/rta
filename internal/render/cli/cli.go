@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -1275,8 +1276,8 @@ func prettyBars(w io.Writer, c view.Chart, st styles) error {
 	scale := c.Max
 	nameWidth := 0
 	for _, s := range c.Series {
-		if c.Max <= 0 && len(s.Points) > 0 && s.Points[0] > scale {
-			scale = s.Points[0]
+		if v, ok := barValue(s); ok && c.Max <= 0 && v > scale {
+			scale = v
 		}
 		nameWidth = max(nameWidth, lipgloss.Width(s.Name))
 	}
@@ -1286,21 +1287,29 @@ func prettyBars(w io.Writer, c view.Chart, st styles) error {
 	// Label + two gaps + value ("100.0%") share the row with the bar.
 	width := plotWidth(st, barWidth, nameWidth+lipgloss.Width(c.Unit)+10)
 	for _, s := range c.Series {
-		v := 0.0
-		if len(s.Points) > 0 {
-			v = s.Points[0]
-		}
-		filled := int(v / scale * float64(width))
-		filled = min(max(filled, 0), width)
+		v, known := barValue(s)
+		filled := int(min(max(v/scale, 0), 1) * float64(width))
 		bar := st.key.Render(strings.Repeat(st.glyphs.full, filled)) +
 			st.faint.Render(strings.Repeat(st.glyphs.empty, width-filled))
 		label := pad(s.Name, nameWidth)
-		value := withUnit(strconv.FormatFloat(v, 'f', 1, 64), c.Unit)
+		value := st.muted.Render(strings.TrimSpace(st.glyphs.dash))
+		if known {
+			value = withUnit(figure(v, 1), c.Unit)
+		}
 		if _, err := fmt.Fprintf(w, "%s  %s  %s\n", st.muted.Render(label), bar, value); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// barValue is the figure a bar is as long as, and false for a series that has
+// none.
+func barValue(s view.Series) (float64, bool) {
+	if len(s.Points) == 0 || math.IsNaN(s.Points[0]) || math.IsInf(s.Points[0], 0) {
+		return 0, false
+	}
+	return s.Points[0], true
 }
 
 // RenderError writes a coded error with its hint. Meant for stderr.

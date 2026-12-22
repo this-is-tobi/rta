@@ -10,6 +10,8 @@
 package view
 
 import (
+	"encoding/json"
+	"math"
 	"slices"
 	"sort"
 )
@@ -398,9 +400,28 @@ const (
 // cells, left to right, each one shaded by how large it is beside the rest of
 // the chart's. A cell at zero or below is a cell of nothing, and one that is not a
 // number is blank, as a cell the row does not have is.
+//
+// For ChartLine a point that is not a number is a gap, which is how a sample that
+// was not taken is said: the line stops and starts again after it, and the
+// points on either side keep their places and their labels. In json it is null.
 type Series struct {
 	Name   string    `json:"name"`
 	Points []float64 `json:"points"`
+}
+
+// MarshalJSON writes a point json has no number for, NaN or an infinity, as
+// null. One of them failed the whole answer it was part of.
+func (s Series) MarshalJSON() ([]byte, error) {
+	points := make([]any, len(s.Points))
+	for i, p := range s.Points {
+		if !math.IsNaN(p) && !math.IsInf(p, 0) {
+			points[i] = p
+		}
+	}
+	return json.Marshal(struct {
+		Name   string `json:"name"`
+		Points []any  `json:"points"`
+	}{s.Name, points})
 }
 
 // Chart is numeric data with a drawing hint. Like every view it stays pure

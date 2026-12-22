@@ -265,14 +265,14 @@ func TestAFailedValidateIsReportedAndStopsTheRun(t *testing.T) {
 	}
 }
 
-// A NaN in a series is the realistic way a view stops encoding, and it fails
+// A NaN in a page's numbers is the realistic way a view stops encoding, and it fails
 // inside `-o json` and inside the MCP server's per-call goroutine rather than
 // in the handler that produced it.
 func TestAViewThatCannotEncodeIsRejected(t *testing.T) {
 	nan := func() float64 { var z float64; return z / z }()
 	c := ok()
 	c.Run = func(context.Context, plugin.Request) (view.View, error) {
-		return view.Chart{Kind: view.ChartBar, Series: []view.Series{{Name: "x", Points: []float64{nan}}}}, nil
+		return view.KeyValue{Pairs: []view.Pair{{Key: "load", Value: "?"}}, Numbers: map[string]float64{"load": nan}}, nil
 	}
 	rec := &recorder{}
 	p := plugin.Plugin{Name: "demo", Capabilities: []plugin.Capability{c}}
@@ -290,7 +290,7 @@ func TestAViewBesideANilViewErrorIsStillChecked(t *testing.T) {
 	var none *view.Error
 	c := ok()
 	c.Run = func(context.Context, plugin.Request) (view.View, error) {
-		return view.Chart{Kind: view.ChartBar, Series: []view.Series{{Name: "x", Points: []float64{nan}}}}, none
+		return view.KeyValue{Pairs: []view.Pair{{Key: "load", Value: "?"}}, Numbers: map[string]float64{"load": nan}}, none
 	}
 	rec := &recorder{}
 	p := plugin.Plugin{Name: "demo", Capabilities: []plugin.Capability{c}}

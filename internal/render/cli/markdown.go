@@ -249,11 +249,11 @@ func markdownChart(b *strings.Builder, c view.Chart) {
 	if c.Kind == view.ChartBar {
 		rows := make([][]string, 0, len(c.Series))
 		for _, s := range c.Series {
-			v := ""
-			if len(s.Points) > 0 {
-				v = unit(s.Points[0])
+			cell := ""
+			if v, ok := barValue(s); ok {
+				cell = unit(v)
 			}
-			rows = append(rows, []string{s.Name, v})
+			rows = append(rows, []string{s.Name, cell})
 		}
 		writeMarkdownGrid(b, []string{"Series", "Value"}, rows)
 		return
@@ -274,29 +274,15 @@ func markdownChart(b *strings.Builder, c view.Chart) {
 	}
 	rows := make([][]string, 0, len(c.Series))
 	for _, s := range c.Series {
-		if len(s.Points) == 0 {
-			row := []string{s.Name, "", "", "", "0"}
-			if named {
-				row = append(row, "", "")
-			}
-			rows = append(rows, row)
-			continue
+		row := []string{s.Name, "", "", "", strconv.Itoa(len(s.Points))}
+		if low, high, ok := extent(s.Points); ok {
+			row[1], row[2], row[3] = unit(low), unit(high), unit(last(s.Points))
 		}
-		min, max := s.Points[0], s.Points[0]
-		for _, p := range s.Points[1:] {
-			if p < min {
-				min = p
-			}
-			if p > max {
-				max = p
-			}
-		}
-		row := []string{
-			s.Name, unit(min), unit(max), unit(s.Points[len(s.Points)-1]),
-			strconv.Itoa(len(s.Points)),
-		}
-		if named {
+		switch {
+		case named && len(s.Points) > 0:
 			row = append(row, pointLabel(c.Labels, 0), pointLabel(c.Labels, len(s.Points)-1))
+		case named:
+			row = append(row, "", "")
 		}
 		rows = append(rows, row)
 	}
