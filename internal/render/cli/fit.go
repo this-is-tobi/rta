@@ -544,8 +544,8 @@ func idNeed(natural, floor int) int {
 // reach. And last the optional columns, which were let in at their floors and are
 // owed nothing past them.
 //
-// Ahead of all of them, where values are cut rather than wrapped, a column of
-// names or ids whose values a cut would make alike, up to the width that tells
+// Ahead of all of them, where values are cut rather than wrapped, a column that
+// rows are told apart by (tellsRows) whose values a cut would make alike, up to the width that tells
 // them apart (apartAt): two files cut to one text are one file on the screen,
 // and the row a person acts on is the one they read. Ahead of the title's half
 // of the line too, and for an optional id as for a required name: it is the one
@@ -596,7 +596,7 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 	apart := make([]int, len(t.Columns))
 	var alike []int
 	for _, i := range kept {
-		if st.wraps(t.Columns[i]) || !names(t.Columns[i], i == title) || floor[i] >= natural[i] {
+		if st.wraps(t.Columns[i]) || !tellsRows(t.Columns, i, title) || floor[i] >= natural[i] {
 			continue
 		}
 		if apart[i] = apartAt(t.Rows, i, t.Columns[i], floor[i], natural[i], st.ascii); apart[i] > floor[i] {
@@ -612,6 +612,14 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 	grow([]int{title}, natural)
 	grow(extra, natural)
 	return widths
+}
+
+// tellsRows reports whether rows are told apart by column i of a table titled by the
+// column title: one that names them, or the first, which a reader begins each row
+// with. Two pods of one name are told apart by the namespace in front of it, which
+// is no title and which its producer may declare no name of the row either.
+func tellsRows(columns []view.Column, i, title int) bool {
+	return i == 0 || names(columns[i], i == title)
 }
 
 // names reports whether c is a column a row is told from the others by, whose
