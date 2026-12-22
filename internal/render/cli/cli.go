@@ -288,7 +288,7 @@ type Options struct {
 	// CLI runs once.
 	//
 	// A pointer, so that Options stays comparable: a result page keys the
-	// marks it keeps on them (tui's drawnMarks), and a map in this struct is
+	// drawing it keeps on them (tui's keptDrawing), and a map in this struct is
 	// a compile error there, or, behind an interface, a panic at run time.
 	Trends *Trends
 	// Notes is where the renderer reports things that must not pollute the

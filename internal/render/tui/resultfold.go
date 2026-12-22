@@ -553,7 +553,7 @@ func foldSaid(fold bool, n int) string {
 // have put away, and an answer waiting for its key was asked of a row.
 func (m Model) refolded(l lens) Model {
 	m.result = m.result.foldedAs(l)
-	m.result.drawn = &drawnMarks{}
+	m.result.drawn = &keptDrawing{}
 	m.left, m.result.hidden, m.inspect.focus = leftNotice{}, hiddenRow{}, false
 	if m.armed != nil {
 		m = m.disarm()

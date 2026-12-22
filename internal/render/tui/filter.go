@@ -116,7 +116,7 @@ func (r resultMsg) shownRow(section string, row int) int {
 // longer has, is dropped; a filter of a section it no longer has is kept for the
 // answer that has it again, which a toggle can bring back.
 func (r resultMsg) arranged(l lens) resultMsg {
-	r.raw, r.rows, r.hidden, r.drawn = r.returned, map[string]arrangement{}, hiddenRow{}, &drawnMarks{}
+	r.raw, r.rows, r.hidden, r.drawn = r.returned, map[string]arrangement{}, hiddenRow{}, &keptDrawing{}
 	r.lens.order, r.lens.filters = tableOrder{}, l.filters
 	if v, perm, ok := ordered(r.returned, l.order); ok {
 		r.raw, r.lens.order, r.rows[l.order.section] = v, l.order, arrangement{perm, perm}

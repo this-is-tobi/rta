@@ -76,18 +76,18 @@ type resultMsg struct {
 	// columns are the columns lens leaves each table, as the pane is drawn
 	// with them (lens.columnsOf), nil for every column. Made once for each
 	// lens and kept, because the pane's drawing is kept by its options
-	// (drawnMarks): a choice made anew for each drawing would be a pointer
+	// (keptDrawing): a choice made anew for each drawing would be a pointer
 	// unlike the last one, and every step of the cursor would draw the
-	// answer twice.
+	// whole answer.
 	columns *cli.ColumnChoice
 	// folds are the sections lens folds, as the pane is drawn with them, nil for an
 	// answer that has none to fold, and steered the ones whose heading the cursor stays
 	// on with the section open (foldedAs). Made once for each lens, for columns' reason.
 	folds   *cli.Folds
 	steered map[int]bool
-	// drawn is where raw's rows are drawn, a fresh one for each raw (cleaned,
-	// arranged): see drawnMarks.
-	drawn *drawnMarks
+	// drawn is raw as the pane draws it, a fresh one for each raw (cleaned,
+	// arranged) and for each way of folding it (refolded): see keptDrawing.
+	drawn *keptDrawing
 }
 
 // again reports whether an answer of capability id is r read again: a re-run, a
@@ -95,33 +95,48 @@ type resultMsg struct {
 // left in.
 func (r resultMsg) again(id string) bool { return r.cap.ID == id && !r.preview }
 
-// drawnMarks is where a result's tables and rows are in its drawing at the
-// pane's options, kept with the result so that the pane does not draw the
-// answer to look for a row it has already drawn.
+// keptDrawing is a result's answer as the pane draws it, kept with the result: its
+// lines, and where its tables and rows are in them.
 //
-// Keyed by the options with no row highlighted, because the highlight changes
-// what the drawing looks like and not where anything is in it (cli.Draw): the
-// drawing made for the cursor's row says where every other row is as well, so a
-// step of the cursor costs the one drawing it is shown with, and a key that
-// asks where the row it moves to is — a page key, the wheel — asks the marks
-// and not another drawing.
-type drawnMarks struct {
-	opts  cli.Options
-	marks []cli.Mark
-	kept  bool
-	// draws is how many drawings were made, which is what a test counts a
+// **Kept with no row highlighted.** A highlight changes how the row it is on looks and
+// not where anything is (cli.Draw), so a step of the cursor draws the row it comes to
+// over the lines kept, and the row it leaves is in them as it was. And a key that asks
+// where the row it moves to is, a page key or the wheel, asks the marks. Drawn whole
+// for each step, a list of a few thousand rows fell behind a key held down.
+//
+// Nothing here says which answer it is of. One read again, in another order, under
+// another filter or folded otherwise comes with a keptDrawing of its own (cleaned,
+// arranged, refolded), and all else a drawing depends on is in drawnUnder.
+type keptDrawing struct {
+	under   drawnUnder
+	kept    bool
+	drawing cli.Drawing
+	lines   []string
+	// rows is how many rows of tables were drawn, which is what a test counts a
 	// step's cost by.
-	draws int
-	// plan is the plan of one of the answer's tables, kept as the marks are: the
+	rows int
+	// plan is the plan of one of the answer's tables, kept as the lines are: the
 	// record beside the list is marked by it at every step (planFor), and a plan
 	// measures every cell of the table.
 	plan keptPlan
 }
 
-// keptPlan is the plan the table of a section is drawn with under opts, and that
-// table as the plan measured it (cli.PlanFor).
-type keptPlan struct {
+// drawnUnder is what an answer is drawn under: the pane's options with no row
+// highlighted, and the palette in force (theme.Generation).
+type drawnUnder struct {
 	opts    cli.Options
+	palette int
+}
+
+func underOf(opts cli.Options) drawnUnder {
+	opts.Highlight = cli.RowMark{}
+	return drawnUnder{opts: opts, palette: theme.Generation()}
+}
+
+// keptPlan is the plan the table of a section is drawn with, and that table as the
+// plan measured it (cli.PlanFor).
+type keptPlan struct {
+	under   drawnUnder
 	section string
 	plan    cli.Plan
 	table   view.Table
@@ -131,44 +146,64 @@ type keptPlan struct {
 // planFor is cli.PlanFor for the table of raw under section, kept for the next
 // step of the cursor. The highlight is no part of a plan, as it is none of the
 // marks.
-func (d *drawnMarks) planFor(raw view.View, section string, opts cli.Options) (cli.Plan, view.Table, bool) {
-	opts.Highlight = cli.RowMark{}
+func (d *keptDrawing) planFor(raw view.View, section string, opts cli.Options) (cli.Plan, view.Table, bool) {
 	if d == nil {
-		return cli.PlanFor(raw, section, opts)
+		d = &keptDrawing{}
 	}
-	if !d.plan.ok || d.plan.section != section || d.plan.opts != opts {
-		plan, table, ok := cli.PlanFor(raw, section, opts)
-		d.plan = keptPlan{opts: opts, section: section, plan: plan, table: table, ok: ok}
+	if as := underOf(opts); !d.plan.ok || d.plan.section != section || d.plan.under != as {
+		plan, table, ok := cli.PlanFor(raw, section, as.opts)
+		d.plan = keptPlan{under: as, section: section, plan: plan, table: table, ok: ok}
 	}
 	return d.plan.plan, d.plan.table, d.plan.ok
 }
 
-// draw is raw drawn under opts, with where its tables and rows are kept.
-func (d *drawnMarks) draw(raw view.View, opts cli.Options) (cli.Drawing, error) {
-	d.draws++
-	drawing, err := cli.Draw(raw, opts)
-	if err == nil {
-		opts.Highlight = cli.RowMark{}
-		d.opts, d.marks, d.kept = opts, drawing.Marks, true
+// draw brings d to raw drawn under opts, whichever row opts highlights: where it was
+// last drawn under others the whole of it is drawn, and it is here already otherwise.
+// What was drawn before a failure is kept with the failure said under it.
+func (d *keptDrawing) draw(raw view.View, opts cli.Options) {
+	as := underOf(opts)
+	if d.kept && d.under == as {
+		return
 	}
-	return drawing, err
+	drawing, err := cli.Draw(raw, as.opts)
+	d.count(drawing)
+	text := drawing.Text
+	if err != nil {
+		var said bytes.Buffer
+		_ = cli.RenderError(&said, view.AsError(err, "core.render.failed"), as.opts)
+		text += said.String()
+	}
+	d.under, d.kept, d.drawing, d.lines = as, true, drawing, strings.Split(text, "\n")
 }
 
-// marksFor is where the tables and rows of raw are drawn under opts: what the
-// last drawing at them kept, or a drawing now where there was none. A nil d, a
-// result nothing was kept with, draws and forgets.
-func (d *drawnMarks) marksFor(raw view.View, opts cli.Options) []cli.Mark {
-	if d == nil {
-		drawing, _ := cli.Draw(raw, opts)
-		return drawing.Marks
+// shown is the lines of raw drawn under opts, the caller's own, and its marks.
+func (d *keptDrawing) shown(raw view.View, opts cli.Options) ([]string, []cli.Mark) {
+	d.draw(raw, opts)
+	lines := slices.Clone(d.lines)
+	if row, at, ok := d.drawing.Highlighted(opts.Highlight); ok {
+		d.count(row)
+		copy(lines[at.Line:at.Line+at.Lines], strings.Split(row.Text, "\n"))
 	}
-	opts.Highlight = cli.RowMark{}
-	if !d.kept || d.opts != opts {
-		if _, err := d.draw(raw, opts); err != nil {
-			return nil
+	return lines, d.drawing.Marks
+}
+
+// count adds the rows of drawing to the ones drawn.
+func (d *keptDrawing) count(drawing cli.Drawing) {
+	for _, mark := range drawing.Marks {
+		if mark.Row >= 0 {
+			d.rows++
 		}
 	}
-	return d.marks
+}
+
+// marksFor is where the tables and rows of raw are drawn under opts. A nil d, a
+// result nothing was kept with, draws and forgets.
+func (d *keptDrawing) marksFor(raw view.View, opts cli.Options) []cli.Mark {
+	if d == nil {
+		d = &keptDrawing{}
+	}
+	d.draw(raw, opts)
+	return d.drawing.Marks
 }
 
 // lineSpan is a run of lines of the answer, first to last.
@@ -218,7 +253,7 @@ func headingsOf(marks []cli.Mark, above int) []pinned {
 // for view is the TUI's own drawing around the pane: the meta line's section
 // titles, a flashed one-liner.
 func (r resultMsg) cleaned() resultMsg {
-	r.raw, r.returned, r.drawn = r.view, r.view, &drawnMarks{}
+	r.raw, r.returned, r.drawn = r.view, r.view, &keptDrawing{}
 	r.view = view.MapStrings(r.view, textclean.Terminal)
 	return r
 }
@@ -235,33 +270,35 @@ func (m *Model) renderResult() {
 		m.viewport.SetWidth(listW - 4)
 	}
 	m.drawnW = m.viewport.Width()
-	var buf bytes.Buffer
+	lines, above := []string{""}, 0
 	var marks []cli.Mark
 	opts := m.resultOptions()
 	switch {
 	case m.result.err != nil:
-		_ = cli.RenderError(&buf, m.result.err, opts)
+		var said bytes.Buffer
+		_ = cli.RenderError(&said, m.result.err, opts)
+		lines = strings.Split(said.String(), "\n")
 	case m.result.raw != nil:
 		if m.result.drawn == nil {
-			m.result.drawn = &drawnMarks{}
+			m.result.drawn = &keptDrawing{}
 		}
-		drawing, err := m.result.drawn.draw(m.result.raw, opts)
-		buf.WriteString(drawing.Text)
-		if err != nil {
-			_ = cli.RenderError(&buf, view.AsError(err, "core.render.failed"), opts)
-		}
-		marks = drawing.Marks
+		lines, marks = m.result.drawn.shown(m.result.raw, opts)
 	}
-	content, above := strings.TrimRight(buf.String(), "\n"), 0
+	// Off the lines with the cursor's row in them, and not off the ones kept: a last
+	// row whose values end in lines of nothing has the band on those lines while the
+	// cursor is on it.
+	for len(lines) > 1 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
 	m.held = nil
 	if meta := m.resultMeta(); meta != "" {
 		filter := m.filterLine()
 		if filter != "" {
 			m.held = m.heldLines()
 		}
-		content, above = meta+"\n"+filter+"\n"+content, metaLines
+		lines, above = append(strings.Split(meta+"\n"+filter, "\n"), lines...), metaLines
 	}
-	m.viewport.SetContent(content)
+	m.viewport.SetContentLines(lines)
 	m.heads = headingsOf(marks, above)
 	if !m.walked() {
 		return

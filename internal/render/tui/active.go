@@ -467,8 +467,9 @@ func (m *Model) paint(cfg config.Config) []theme.Problem {
 // are drawn. What does not follow is what was made from a colour once and kept:
 // the spinner's style, built when the model was, and the text a result pane
 // holds, rendered when the result landed and not since. Those are redone here,
-// which is the whole list — what the dashboard's tiles were drawn as says which
-// palette it was in (tileDrawings), and the lists, forms and panes draw each time.
+// which is the whole list — what the dashboard's tiles and a result's answer were
+// drawn as says which palette it was in (tileDrawings, keptDrawing), and the lists,
+// forms and panes draw each time.
 func (m *Model) repaint() {
 	m.spinner.Style = spinnerStyle()
 	if m.mode == modeResult || m.mode == modeConfirm {
