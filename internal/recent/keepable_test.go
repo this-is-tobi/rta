@@ -1,6 +1,10 @@
 package recent
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +14,10 @@ import (
 // notAKey is a value shaped like a credential, put together here so that no
 // file holds one whole.
 var notAKey = strings.Join([]string{"sk", "live", "notreal"}, "_")
+
+// aToken is a value of the shape a provider gives its tokens, put together here
+// for the same reason.
+var aToken = "gh" + "p_" + strings.Repeat("n0", 18)
 
 // Whether a value may be written to the file at all is one question, whichever
 // list it is for, and it is asked apart from whether the value is worth
@@ -36,6 +44,9 @@ func TestWhatMayBeKeptIsAskedApartFromWhatIsWorthOffering(t *testing.T) {
 		"a header that is one":   {str("header"), "X-Api-Key: " + notAKey, false, true},
 		"a URL with a password":  {str("url"), "https://user:pw@example.com", false, true},
 		"a URL with a signature": {str("url"), "https://example.com/?sig=" + notAKey, false, true},
+		"a provider's token":     {str("name"), aToken, false, true},
+		"a token in a sentence":  {str("name"), "use " + aToken + " here", false, true},
+		"an assignment of one":   {str("name"), "DB_PASSWORD=" + "notreal", false, true},
 		"text drawn as another":  {str("name"), "we\u202elcome", false, true},
 		"two lines":              {str("name"), "one\ntwo", false, true},
 		"nothing":                {str("name"), "", false, true},
@@ -48,5 +59,49 @@ func TestWhatMayBeKeptIsAskedApartFromWhatIsWorthOffering(t *testing.T) {
 		if got := worthOffering(tc.field); tc.keep && got != tc.offering {
 			t.Errorf("%s: worthOffering = %v, want %v", name, got, tc.offering)
 		}
+	}
+}
+
+// A value written before there was a rule against it is offered to nobody, and is
+// gone from the file with the next thing written to it, whichever input that is
+// for: the token somebody once pasted into the wrong box, and what another program
+// put there to be drawn as something it is not.
+func TestAValueKeptBeforeTheRuleIsNeitherOfferedNorLeftInTheFile(t *testing.T) {
+	isolated(t)
+	c := capWith("demo.run", str("name"), str("other"))
+	planted := file{
+		Inputs: Values{
+			Key("", c.ID, "name"):  {"mine", aToken, "we\u202elcome", "yours"},
+			Key("", c.ID, "other"): {aToken},
+		},
+		Order: []string{Key("", c.ID, "name"), Key("", c.ID, "other")},
+	}
+	data, err := json.Marshal(planted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	used := Load()
+	if got := used.For("", c.ID, "name"); !slices.Equal(got, []string{"mine", "yours"}) {
+		t.Errorf("what is offered is %q, want only the two ordinary values", got)
+	}
+	if got := used.For("", c.ID, "other"); len(got) != 0 {
+		t.Errorf("a token is offered back: %q", got)
+	}
+	Record(plugin.SurfaceCLI, capWith("demo.other", str("id")), "", map[string]any{"id": "7"})
+	raw, err := os.ReadFile(Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), aToken) || strings.Contains(string(raw), "lcome") {
+		t.Errorf("the next write left it in the file: %s", raw)
+	}
+	if got := Load(); !slices.Equal(got.For("", c.ID, "name"), []string{"mine", "yours"}) || got.Used(c.ID, "other") {
+		t.Errorf("after the next write the shortlists are %v", got)
 	}
 }
