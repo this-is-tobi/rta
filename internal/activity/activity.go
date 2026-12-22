@@ -27,6 +27,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/atomicfile"
 )
 
 // Event is one thing a CLI reported. Field names are short because a line is
@@ -165,14 +167,20 @@ var errTooLong = errors.New("activity: an event longer than a line")
 
 // Append writes e as one line to the file of its local day.
 //
-// **No lock file, on purpose.** One write of at most MaxLine bytes to a file
-// opened O_APPEND is not interleaved with another writer's on Linux or macOS:
-// both hold the file's lock for the whole write to a regular file, so two
-// hooks writing at the same moment land as two whole lines, which
-// TestParallelAppendsNeverTearALine holds on both. A lock file would buy
-// nothing over that and cost the record events: Claude Code kills its
-// background hooks when a session in print mode ends, and a lock left behind
-// by a killed hook makes every hook after it wait out the staleness window.
+// **No lock file, on purpose.** One write to a file opened O_APPEND is not
+// interleaved with another writer's on Linux or macOS: both hold the file's
+// lock for the whole write to a regular file, so two hooks writing at the same
+// moment land as two whole lines, which TestParallelAppendsNeverTearALine
+// holds on both. A lock file would buy nothing over that and cost the record
+// events: Claude Code kills its background hooks when a session in print mode
+// ends, and a lock left behind by a killed hook makes every hook after it wait
+// out the staleness window.
+//
+// A hook killed inside its write, or a disk that fills in one, does leave a
+// line cut short, and atomicfile.AppendLine starts the next on a line of its
+// own, in that same one write. Two hooks that find the same cut line each do,
+// which leaves a blank line that every reader here skips and none counts among
+// the lines it could not read.
 //
 // The optional fields go, longest-lived first, before a line is refused: the
 // event is the record, and its subject is what can be spared.
@@ -184,7 +192,7 @@ func Append(dataDir string, e Event) error {
 		func(e *Event) { e.History = "" },
 		func(e *Event) { e.Cwd = "" },
 	} {
-		if err != nil || len(line) <= MaxLine {
+		if err != nil || len(line)+1 <= MaxLine {
 			break
 		}
 		drop(&e)
@@ -193,25 +201,17 @@ func Append(dataDir string, e Event) error {
 	if err != nil {
 		return err
 	}
-	if len(line) > MaxLine {
+	if len(line)+1 > MaxLine {
 		return errTooLong
 	}
 	if err := os.MkdirAll(Dir(dataDir), 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(dayFile(dataDir, e.At), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(line)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	return werr
+	return atomicfile.AppendLine(dayFile(dataDir, e.At), line, 0o600)
 }
 
-// encode is one line with its newline. HTML is not escaped: the file is read
-// by people as well as by rta, and `a > b` reads better as itself.
+// encode is one line, without its newline. HTML is not escaped: the file is
+// read by people as well as by rta, and `a > b` reads better as itself.
 func encode(e Event) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -219,7 +219,7 @@ func encode(e Event) ([]byte, error) {
 	if err := enc.Encode(e); err != nil {
 		return nil, err
 	}
-	return b.Bytes(), nil
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 // Read returns the events from from to now, oldest first, and how many lines

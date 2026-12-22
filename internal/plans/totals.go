@@ -129,16 +129,8 @@ func RecordTotals(dataDir, cli string, at time.Time, r Reading) error {
 	if err := os.MkdirAll(TotalsDir(dataDir), 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(TotalsFile(dataDir, at), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
+	if err := atomicfile.AppendLine(TotalsFile(dataDir, at), data, 0o600); err != nil {
 		return err
-	}
-	_, werr := f.Write(append(data, '\n'))
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		return werr
 	}
 	last = append(last, lastTotals{CLI: cli, Session: r.Session, At: at.UTC(), Totals: now})
 	slices.SortStableFunc(last, func(a, b lastTotals) int { return a.At.Compare(b.At) })

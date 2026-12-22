@@ -52,6 +52,7 @@ func TestEveryOpenOfAStateFileRefusesANamedPipe(t *testing.T) {
 		"Open":       func(p string) error { f, err := Open(p); closeIf(f); return err },
 		"ReadFile":   func(p string) error { _, err := ReadFile(p); return err },
 		"OpenAppend": func(p string) error { f, err := OpenAppend(p, 0o600); closeIf(f); return err },
+		"AppendLine": func(p string) error { return AppendLine(p, []byte("line"), 0o600) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "state")

@@ -176,3 +176,34 @@ func TestRecordTotalsKeepsTheFilesPrivate(t *testing.T) {
 		}
 	}
 }
+
+// A line cut short by a full disk has no newline, and a session's totals
+// written on the end of it would be lost with it: for good when they are the
+// last that session gives.
+func TestTotalsAfterALineCutShortAreOnALineOfTheirOwn(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	if err := RecordTotals(dir, "antigravity", at, totalsReading("c-1", 100, 10, 0.5)); err != nil {
+		t.Fatal(err)
+	}
+	path := TotalsFile(dir, at)
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(whole, whole[:len(whole)/2]...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordTotals(dir, "antigravity", at.Add(time.Minute), totalsReading("c-2", 30, 3, 0.1)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	var last TotalsLine
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil || last.Session != "c-2" || last.Totals != (Totals{In: 30, Out: 3, USD: 0.1}) {
+		t.Errorf("the last line is %q (%v), want c-2's totals alone", lines[len(lines)-1], err)
+	}
+}
