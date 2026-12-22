@@ -154,7 +154,7 @@ func TestPathFieldCompletesWhileTyping(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	waitFor(t, tm, "demo.save")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
-	waitFor(t, tm, "tab completes paths")
+	waitFor(t, tm, "tab/↑↓ complete")
 
 	for _, r := range dir + string(filepath.Separator) + "cert" {
 		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})

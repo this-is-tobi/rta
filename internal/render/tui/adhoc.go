@@ -220,7 +220,7 @@ func (m Model) startAdHocForm(from *capForm, seed map[string]any) (tea.Model, te
 		Name: adHocKubeField, Type: plugin.String,
 		// Short on purpose: help wraps at the form's width and every wrapped
 		// line pushes a field off a small screen.
-		Help: "a Service or Pod: context/namespace/kind/name:port — tab completes each segment",
+		Help: "a Service or Pod: context/namespace/kind/name:port",
 	}
 	inputs := m.credentialInputs(ns)
 	fields := make([]plugin.Field, 0, 1+len(inputs))
@@ -250,7 +250,7 @@ func (m Model) startAdHocForm(from *capForm, seed map[string]any) (tea.Model, te
 			},
 			// The listing of a Secret's keys is a real read of it, which is why
 			// it is on tab and never on typing; the profile form says the same.
-			Help: "kube:<secret>/<key> or kv:<entry> — tab completes, and listing keys reads the Secret; blank when none",
+			Help: "kube:<secret>/<key> or kv:<entry> — listing keys reads the Secret; blank when none",
 		})
 	}
 

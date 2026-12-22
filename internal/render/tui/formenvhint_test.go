@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +30,29 @@ func TestTheFooterNamesTheKeyThatReachesTheEnvironmentPicker(t *testing.T) {
 	if bar := plain(back.footerFor(modeForm)); strings.Contains(bar, "⇧tab environment") {
 		t.Errorf("on the picker the bar still points at it:\n%s", bar)
 	}
+}
+
+// A box with a key of its own keeps its place on the bar: the picker is on the
+// screen above it, and what completes the box is said nowhere else.
+func TestABoxThatCompletesUnderThePickerSaysSo(t *testing.T) {
+	c := cfgOnlyCompleting()
+	m := pastThePicker(t, openFormOn(t, adHocModel(t, c), c.Capabilities[0]))
+	if bar := plain(m.footerFor(modeForm)); !strings.Contains(bar, "tab/↑↓ complete") {
+		t.Errorf("the bar does not say how the box is completed:\n%s", bar)
+	}
+	if !slices.ContainsFunc(m.footerItems(modeForm), func(it hintItem) bool { return it.label == bindEnvironment.label }) {
+		t.Error("the way to the picker is not even in the command list")
+	}
+}
+
+// cfgOnlyCompleting is adHocPlugin with a first box that offers something.
+func cfgOnlyCompleting() plugin.Plugin {
+	p := adHocPlugin(nil)
+	first := p.Capabilities[0]
+	first.Inputs = append([]plugin.Field{{Name: "schema", Type: plugin.String,
+		Suggest: func(context.Context, plugin.Request) []string { return []string{"app"} }}}, first.Inputs...)
+	p.Capabilities = []plugin.Capability{first}
+	return p
 }
 
 // On the picker itself there is nothing above, and a form whose plugin has no

@@ -28,12 +28,12 @@ func TestTheFormFooterSpeaksForTheFocusedField(t *testing.T) {
 		"a picker": {
 			first: plugin.Field{Name: "kind", Type: plugin.String, Options: []string{"a", "b"}},
 			want:  []string{"↑↓ pick", "/ filter", "enter next", "esc cancel"},
-			never: []string{"tab complete"},
+			never: []string{"complete"},
 		},
 		"a box that completes": {
 			first: plugin.Field{Name: "tag", Type: plugin.String,
 				Suggest: func(context.Context, plugin.Request) []string { return []string{"x"} }},
-			want:  []string{"tab complete", "↑↓ browse", "enter next"},
+			want:  []string{"tab/↑↓ complete", "enter next"},
 			never: []string{"filter"},
 		},
 		"a plain box": {

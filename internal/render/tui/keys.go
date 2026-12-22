@@ -1049,14 +1049,15 @@ func (m Model) screenItems(screen mode) []hintItem {
 		var hints []hintItem
 		escWord, fastWord := "cancel", "submit"
 		if m.form != nil {
-			hints = fieldHints(m.form.form, len(m.form.fields), m.form.completes)
-			// In the place of what the box itself answers: nothing on screen but the
-			// bar says that the environment above is a press away.
+			hints = fieldHints(m.form.form, len(m.form.fields), m.offering)
+			// A box with a key of its own keeps the bar for it: what completes a box
+			// is said nowhere else, and the picker is a row on the screen above.
 			if m.form.environmentAbove() {
-				for i := range hints {
-					hints[i].lead = false
+				up := item(bindEnvironment)
+				if len(hints) == 0 {
+					up = leads(up)
 				}
-				hints = append(hints, leads(item(bindEnvironment)))
+				hints = append(hints, up)
 			}
 			escWord = escLabel(m.form.form)
 			if escWord == "cancel" && m.form.firstStage != nil {
@@ -1092,7 +1093,7 @@ func (m Model) screenItems(screen mode) []hintItem {
 		if m.themeForm != nil {
 			// Every box in the theme editor completes — the palette names
 			// and the current values — so the predicate is a constant.
-			hints = fieldHints(m.themeForm.form, len(themeFieldOrder), func(*huh.Input) bool { return true })
+			hints = fieldHints(m.themeForm.form, len(themeFieldOrder), func(*huh.Input) offering { return offersList })
 		}
 		// The editor ends in a save, which is what enter does on its last box.
 		word, fast := "next", leads(item(bindFastSubmit))

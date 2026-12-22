@@ -93,8 +93,8 @@ func TestABoxIsDescribedInThePersonsWordsNotGos(t *testing.T) {
 		"how long it lasts",
 		"say more",
 		"request header as 'Key: Value', repeatable (list, comma-separated)",
-		"request body (multi-line) — ctrl+e opens $EDITOR",
-		"what to list (space to toggle)",
+		"request body (multi-line)",
+		"what to list",
 		"how many (int)",
 		"tokens to try (secret list, comma-separated)",
 	} {
@@ -111,7 +111,7 @@ func TestABoxIsDescribedInThePersonsWordsNotGos(t *testing.T) {
 }
 
 // A string with no help had nothing to say but its type, and now has nothing:
-// no empty parentheses, no dangling dash before a completion hint.
+// no empty parentheses, and no word about the keys, which are the footer's.
 func TestAStringWithNoHelpHasNoDescriptionRow(t *testing.T) {
 	c := plugin.Capability{
 		ID: "demo.bare", Summary: "s", Safety: plugin.Write,
@@ -122,8 +122,8 @@ func TestAStringWithNoHelpHasNoDescriptionRow(t *testing.T) {
 		}},
 	}
 	rows := boxRows(tallForm(newCapForm(c, c.Inputs, nil, true, nil)))
-	if !hasLine(rows, "tab completes, ↑↓ browse") {
-		t.Errorf("a completing box with no help should say how it completes, and only that:\n%s", strings.Join(rows, "\n"))
+	if joined := strings.Join(rows, "\n"); strings.Contains(joined, "tab") || strings.Contains(joined, "↑↓") {
+		t.Errorf("a completing box with no help says how it completes, which the footer does:\n%s", joined)
 	}
 	for _, r := range rows {
 		if strings.HasPrefix(r, "—") || strings.HasPrefix(r, "(") {

@@ -16,9 +16,9 @@ import (
 // they work — once something is typed. It matches suggestions only against
 // non-empty text (textinput.updateSuggestions), so an untouched box has no
 // matches to cycle, and the arrows are dead exactly where somebody presses
-// them first: on a box whose help says what it completes to and shows none
-// of it. Tab answers that box by listing the names (tabLists); this is the
-// other half, walking them one at a time in the box itself.
+// them first: on a box that has a list behind it and shows none of it. Tab
+// answers that box by listing the names (tabLists); this is the other half,
+// walking them one at a time in the box itself.
 //
 // The widget owns its text and huh's Input has no way to set it, so a
 // candidate goes in the way any text does: as a paste, after the previous
@@ -177,13 +177,4 @@ func (m Model) browseInTheme(msg tea.KeyPressMsg, down bool) (tea.Model, tea.Cmd
 	}
 	nm.flash = browseFlash(at, len(offered))
 	return nm, cmd
-}
-
-// browseHint is what a field's help says once it can be browsed as well as
-// completed.
-func browseHint(desc string) string {
-	if strings.Contains(desc, "↑↓") {
-		return desc
-	}
-	return desc + ", ↑↓ browse"
 }

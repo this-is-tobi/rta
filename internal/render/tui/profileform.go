@@ -317,7 +317,7 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 	fields := []plugin.Field{
 		{Name: profilePluginField, Type: plugin.String, Required: true,
 			Suggest: func(context.Context, plugin.Request) []string { return m.installedPlugins() },
-			Help:    "which plugin, pinned to its artifact — press tab"},
+			Help:    "which plugin, pinned to its artifact"},
 		// Below the plugin, above everything the plugin's declaration
 		// contributes: the label is part of *which entry* this form edits,
 		// not part of what the entry says. Optional, because one connection
@@ -335,17 +335,17 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 			// Short on purpose: help wraps at the form's width and every
 			// wrapped line pushes a field off a small screen. No example —
 			// tab completes each segment from the cluster, so the field
-			// produces real ones. The either/or and the "or neither" now live
+			// produces real ones, and the bar says so (fieldHints). The either/or and the "or neither" now live
 			// in the heading above both boxes, where they are said once
 			// instead of half in each.
-			Help: "a port-forward: context/namespace/kind/name:port — tab completes each segment"},
+			Help: "a port-forward: context/namespace/kind/name:port"},
 		{Name: profileSSHField, Type: plugin.String,
 			// The suggestions are the aliases in the operator's own ssh config
 			// — a local file, so per-keystroke is fine — because
 			// an alias is the case this is best at: one word carrying the
 			// user, port, key and ProxyJump the config already states.
 			Suggest: func(context.Context, plugin.Request) []string { return tunnel.SSHHosts() },
-			Help:    "an ssh host: [user@]host[:port]/desthost:destport — tab suggests your ssh aliases"},
+			Help:    "an ssh host: [user@]host[:port]/desthost:destport"},
 		// Below both boxes, not beside either: it is a fact about whichever one
 		// is filled, not a third destination. Named apart from a plugin's own
 		// `set.tls`/`set.sslmode` box below (etcd, pg, mysql, mariadb, qdrant,
@@ -1271,7 +1271,7 @@ func (m Model) startCredentialForm() (tea.Model, tea.Cmd) {
 			// listing is a real `get secret` in the cluster's audit log —
 			// which is why it happens on tab and never as typing.
 			// The values stay in kubectl's process either way.
-			Help: "which Secret and key, as <secret>/<key> — tab completes; " +
+			Help: "which Secret and key, as <secret>/<key> — " +
 				"listing keys reads the Secret from the coordinate's namespace",
 		})
 	}
