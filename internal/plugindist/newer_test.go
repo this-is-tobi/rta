@@ -20,7 +20,7 @@ import (
 // contract, once for all the tests here.
 func newerBuild(ldflags string) func() (string, error) {
 	return sync.OnceValues(func() (string, error) {
-		dir, err := os.MkdirTemp("", "rta-dist-newer-*")
+		dir, err := os.MkdirTemp(builtDir, "newer-*")
 		if err != nil {
 			return "", err
 		}

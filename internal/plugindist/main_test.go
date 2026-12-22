@@ -7,6 +7,12 @@ import (
 	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
+// builtDir holds the plugins the helpers build once for the whole package.
+// t.TempDir would take one away with the first test that asked for it, so
+// TestMain removes them all: each is megabytes, and what one run leaves behind
+// the next one adds to.
+var builtDir string
+
 // A data directory of this binary's own, for the whole package.
 //
 // Describe launches the plugin through a host, and every launch records what
@@ -35,8 +41,12 @@ func TestMain(m *testing.M) {
 	if err := testenv.Isolate(dir); err != nil {
 		panic(err)
 	}
+	if builtDir, err = os.MkdirTemp("", "rta-plugindist-built"); err != nil {
+		panic(err)
+	}
 	os.Setenv("RTA_DATA_DIR", dir)
 	code := m.Run()
 	os.RemoveAll(dir)
+	os.RemoveAll(builtDir)
 	os.Exit(code)
 }

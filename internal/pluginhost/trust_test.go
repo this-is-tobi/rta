@@ -66,7 +66,7 @@ var (
 func canaryBinary(t *testing.T) string {
 	t.Helper()
 	canaryOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "rta-canary-*")
+		dir, err := os.MkdirTemp(builtDir, "canary-*")
 		if err != nil {
 			canaryErr = err
 			return

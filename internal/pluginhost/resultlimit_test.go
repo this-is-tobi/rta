@@ -23,7 +23,7 @@ var (
 func big(t *testing.T) string {
 	t.Helper()
 	bigOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "rta-plugin-big-*")
+		dir, err := os.MkdirTemp(builtDir, "big-*")
 		if err != nil {
 			bigErr = err
 			return

@@ -29,7 +29,7 @@ var (
 func newer(t *testing.T) string {
 	t.Helper()
 	newerOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "rta-plugin-newer-*")
+		dir, err := os.MkdirTemp(builtDir, "newer-*")
 		if err != nil {
 			newerErr = err
 			return
