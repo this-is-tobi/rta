@@ -181,7 +181,7 @@ require-repo-policy  yes
 `rta doctor` carries the same fact in one line — **including when there is nothing in force**, which is the case that needs saying:
 
 ```
-team policy   info   none in force — no .rta-policy.yaml found from /home/you, and no
+team policy   info   none in force — no .rta-policy.yaml found from ~/shop, and no
                      policy beside your config. `rta policy require` makes a missing one
                      an error instead of silence
 ```

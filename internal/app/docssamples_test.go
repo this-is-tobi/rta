@@ -60,7 +60,10 @@ func realDoctorRows(t *testing.T) map[string][2]string {
 	return rows
 }
 
-var sampleRow = regexp.MustCompile(`^(\S.*?)\s{2,}(ok|info|warn|error)\s{2,}(\S.*)$`)
+var (
+	sampleRow    = regexp.MustCompile(`^(\S.*?)\s{2,}(ok|info|warn|error)\s{2,}(\S.*)$`)
+	samplePassed = regexp.MustCompile(`^\d+ checks? passed: (.*); --detail`)
+)
 
 // The installation page shows what `rta doctor` says on a machine that has
 // never run rta, and what its kv row says once a store unlocks from the
@@ -73,8 +76,21 @@ func TestTheInstallationPageQuotesTheRowsDoctorPrintsOnAFreshMachine(t *testing.
 
 	isolate(t)
 	fresh := realDoctorRows(t)
-	quoted := 0
-	for _, line := range codeBlockAfter(t, page, "these are the rows that matter, abridged") {
+	quoted, passed := 0, 0
+	for _, line := range codeBlockAfter(t, page, "this is what matters of it, abridged") {
+		if m := samplePassed.FindStringSubmatch(line); m != nil {
+			names := strings.Split(m[1], ", ")
+			passed = len(names)
+			if want := passedLine(names); line != want {
+				t.Errorf("%s quotes %q, doctor would say %q", rel, line, want)
+			}
+			for _, name := range names {
+				if got := fresh[name]; got[0] != "ok" {
+					t.Errorf("%s says that %q passes on a fresh machine, and its row is %q", rel, name, got)
+				}
+			}
+			continue
+		}
 		m := sampleRow.FindStringSubmatch(line)
 		if m == nil {
 			continue
@@ -89,8 +105,8 @@ func TestTheInstallationPageQuotesTheRowsDoctorPrintsOnAFreshMachine(t *testing.
 			t.Errorf("%s quotes %q as %q %q, doctor prints %q %q", rel, m[1], m[2], m[3], got[0], got[1])
 		}
 	}
-	if quoted < 4 {
-		t.Fatalf("read %d rows out of the fresh-machine sample; has its shape changed?", quoted)
+	if quoted < 2 || passed < 4 {
+		t.Fatalf("read %d rows and %d passed checks out of the fresh-machine sample; has its shape changed?", quoted, passed)
 	}
 
 	isolate(t)

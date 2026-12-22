@@ -169,7 +169,7 @@ That is the default with no configuration, no flags, and no decisions from you.
 rta doctor
 ```
 
-The rows that need you come first (`error`, then `warn`, then `info`, then `ok`), and the line under the table counts the notes and names the one that bears most on what an agent can reach. Read the `info` rows rather than skipping to the failures. Lines like *"the store unlocks from this environment — an MCP server started here can read secrets, bounded only by grants"* are the ones that tell you what an agent started from this shell inherits.
+The rows that need you come first (`error`, then `warn`, then `info`), the checks that passed are one line under them, and the last line counts the notes and names the one that bears most on what an agent can reach. Read the `info` rows rather than skipping to the failures. Lines like *"the store unlocks from this environment — an MCP server started here can read secrets, bounded only by grants"* are the ones that tell you what an agent started from this shell inherits.
 
 ## Where to go next
 

@@ -50,14 +50,14 @@ func put(t *testing.T, dir string, names ...string) {
 // from what they wrote. The row names what is there, where rta looks now, and
 // the command that moves it; it is a diagnostic, and nothing is moved for them.
 func TestDoctorNamesAConfigLeftAtTheOldMacOSLocation(t *testing.T) {
-	_, old, own := macOSMachine(t)
+	_, old, _ := macOSMachine(t)
 	put(t, old, "config.yaml", "kv.identity")
 
 	row := report(t)["old config"]
 	if row[0] != "warn" {
 		t.Fatalf("old config status = %q, want warn: %q", row[0], row[1])
 	}
-	for _, want := range []string{old, own, "config.yaml, kv.identity", "mv -n", "mkdir -p -m 700"} {
+	for _, want := range []string{"~/Library/Application Support/rta", "rta reads ~/.config/rta", "config.yaml, kv.identity", "mv -n", "mkdir -p -m 700"} {
 		if !strings.Contains(row[1], want) {
 			t.Errorf("the row does not say %q: %s", want, row[1])
 		}
