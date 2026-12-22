@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"slices"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/plugindist"
-	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -786,13 +784,15 @@ type returned struct {
 	// read is what the last good answer says of itself (gradedFacts), read as it
 	// arrives and never again.
 	read *reading
+	// drawings is what this answer has been drawn as, a fresh one for each.
+	drawings *tileDrawings
 }
 
 // answeredWith is what a tile holds once an answer arrives, given what it held
 // before: the answer itself, and the last good one, which an error leaves alone
 // with the readings that led to it.
 func answeredWith(prev returned, v view.View, err *view.Error, now time.Time) returned {
-	r := returned{view: v, err: err, at: now, good: prev.good, goodAt: prev.goodAt, trend: prev.trend, read: prev.read}
+	r := returned{view: v, err: err, at: now, good: prev.good, goodAt: prev.goodAt, trend: prev.trend, read: prev.read, drawings: &tileDrawings{}}
 	if err == nil && v != nil {
 		r.good, r.goodAt = v, now
 		r.trend, r.read = trendWith(prev.trend, v), gradedFacts(v)
@@ -866,6 +866,7 @@ func (m Model) asReturned(i int) tile {
 		t.view, t.err = r.view, r.err
 		t.kept = keepAnswer(t, r, time.Now())
 		t.trend, t.read = r.trend, r.read
+		t.drawings, t.room = r.drawings, m.height
 	}
 	return t
 }
@@ -890,48 +891,8 @@ func (m Model) tileReturned(i int) view.View {
 // both how tall its row needs to be (tileRowHeight) and what renderTile then
 // clamps to whatever height that row settled on — and no table row past most,
 // the most either of them reads (tileRenderOptions).
-//
-// selected matters to one sentence (keyPromised). The row's height is sized
-// from the tile unselected, which is the longer of the two, so selecting a tile
-// never asks its row for room it was not given.
 func tileLines(t tile, width int, selected bool, most int) []string {
 	return drawTile(t, width, selected, most).lines
-}
-
-// drawTile is tileLines with what a cut made in them is counted by (tileDrawing.cut).
-func drawTile(t tile, width int, selected bool, most int) tileDrawing {
-	inner := width - 4
-	var drawn tileDrawing
-	body := ""
-	switch {
-	case t.kept != nil:
-		// The answer the tile last had, as a tile that has lost touch with its
-		// source draws it: every colour off, so that an old green is not read as a
-		// current one, and the panel's border says when it was current.
-		kept := t
-		kept.view = t.kept.view
-		drawn.view = kept.glance(selected)
-		answer := tileBody(drawn.view, inner, most, t.trend)
-		body, drawn.marks = dimmed(answer.Text), answer.Marks
-	case t.err != nil:
-		if say, quiet := quietSentence(t); quiet {
-			body = theme.Subtle.Render(ansi.Wordwrap(say, max(inner, 1), ""))
-			break
-		}
-		var buf bytes.Buffer
-		_ = cli.RenderError(&buf, pausedAs(t), cli.Options{Format: cli.Pretty, Width: inner})
-		body = buf.String()
-	case t.view != nil:
-		drawn.view = t.glance(selected)
-		answer := tileBody(drawn.view, inner, most, t.trend)
-		body, drawn.marks = answer.Text, answer.Marks
-	case t.deferred(time.Now()):
-		body = theme.Subtle.Render(ansi.Wordwrap(notRunYet, max(inner, 1), ""))
-	default:
-		body = theme.Subtle.Render("loading…")
-	}
-	drawn.lines = strings.Split(strings.TrimRight(body, "\n"), "\n")
-	return drawn
 }
 
 // keyPromised is the tile's view with one sentence made true while the tile is

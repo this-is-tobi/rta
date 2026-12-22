@@ -17,6 +17,8 @@ type tileDrawing struct {
 	// or an error in its place.
 	view  view.View
 	marks []cli.Mark
+	// most is the bound its lists were drawn under (tileRenderOptions).
+	most int
 }
 
 // cut is the last line of a tile whose box holds the first shown lines of it and

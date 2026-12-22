@@ -38,18 +38,25 @@ func podList(n int) view.Table {
 	return t
 }
 
-// largeDashboard is a stated dashboard of twelve tiles, every fourth a list of
+// largeDashboard is a stated dashboard of twelve tiles, every third a list of
 // five hundred pods, all of them answered.
 func largeDashboard(tb testing.TB) Model {
+	tb.Helper()
+	return dashboardOf(tb, 12, 500, 160, 50)
+}
+
+// dashboardOf is a stated dashboard of count tiles on a screen of that size, every
+// third a list of so many pods, all of them answered.
+func dashboardOf(tb testing.TB, count, rows, width, height int) Model {
 	tb.Helper()
 	dir := tb.TempDir()
 	tb.Setenv("RTA_CONFIG", filepath.Join(dir, "config.yaml"))
 	tb.Setenv("RTA_DATA_DIR", dir)
-	pods := podList(500)
+	pods := podList(rows)
 	small := view.KeyValue{Pairs: []view.Pair{{Key: "cpu", Value: "12%"}, {Key: "mem", Value: "40%"}, {Key: "load", Value: "0.4"}}}
 	var caps []plugin.Capability
 	var tiles []config.Tile
-	for i := range 12 {
+	for i := range count {
 		v := view.View(small)
 		if i%3 == 0 {
 			v = pods
@@ -63,7 +70,7 @@ func largeDashboard(tb testing.TB) Model {
 	if err := reg.Register(plugin.Plugin{Name: "perf", Summary: "perf", Capabilities: caps}); err != nil {
 		tb.Fatal(err)
 	}
-	sized, _ := New(reg, config.Dashboard{Tiles: tiles}, nil).Update(tea.WindowSizeMsg{Width: 160, Height: 50})
+	sized, _ := New(reg, config.Dashboard{Tiles: tiles}, nil).Update(tea.WindowSizeMsg{Width: width, Height: height})
 	m := sized.(Model)
 	for i, t := range m.tiles {
 		if t.search {
@@ -170,8 +177,33 @@ func BenchmarkALargeDashboardClick(b *testing.B) {
 	}
 }
 
-func BenchmarkALargeDashboardArrowKey(b *testing.B) {
+// An answer arriving, and the paint after it: what a dashboard on a timer costs
+// while nobody touches it.
+func BenchmarkALargeDashboardAnswer(b *testing.B) {
 	m := largeDashboard(b)
+	answer := tileMsg{key: m.tiles[1].key(), idx: 1, v: podList(500)}
+	for b.Loop() {
+		next, _ := m.Update(answer)
+		_ = next.(Model).View()
+	}
+}
+
+// The arrow key on a wall screen of twenty-four tiles, over long lists and over
+// short ones: what the lists hold is nothing to a key that changes none of it, so
+// the two are to cost the same.
+func BenchmarkAWallDashboardArrowKey(b *testing.B) {
+	for _, rows := range []int{10, 500} {
+		b.Run(fmt.Sprintf("rows=%d", rows), func(b *testing.B) {
+			arrowKeys(b, dashboardOf(b, 24, rows, 200, 60))
+		})
+	}
+}
+
+func BenchmarkALargeDashboardArrowKey(b *testing.B) { arrowKeys(b, largeDashboard(b)) }
+
+// arrowKeys presses down and up in turn, each with its paint.
+func arrowKeys(b *testing.B, m Model) {
+	b.Helper()
 	down := tea.KeyPressMsg{Code: tea.KeyDown}
 	up := tea.KeyPressMsg{Code: tea.KeyUp}
 	for b.Loop() {

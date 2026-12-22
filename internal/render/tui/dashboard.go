@@ -137,6 +137,11 @@ type tile struct {
 	// read is what the answer it is drawn from says of itself (returned.read), set
 	// the same way: nil for a tile whose answer has not been read (tile.reading).
 	read *reading
+	// drawings is what the answer has been drawn as (returned.drawings), set the
+	// same way: nil for a tile whose drawings nothing keeps. room is the lines of the
+	// screen it is drawn on, which no box in it is taller than.
+	drawings *tileDrawings
+	room     int
 }
 
 // credentialRefusals is how many answers in a row that refuse a tile's
@@ -1327,7 +1332,7 @@ func (m *Model) connectionChanged(profile string) {
 	}
 	for _, t := range m.tiles {
 		if r, ok := raw[rawKey(t)]; ok && t.profile == profile {
-			r.good, r.goodAt = nil, time.Time{}
+			r.good, r.goodAt, r.drawings = nil, time.Time{}, &tileDrawings{}
 			if r.err != nil {
 				r.read = nil // the reading of the answer let go of
 			}

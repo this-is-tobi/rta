@@ -96,11 +96,10 @@ func cutWhole(v view.View) view.View {
 // tileRenderOptions is how a tile's view is drawn. Fill is for a line chart,
 // which a tile draws at the grid's width whether its content wants it or not,
 // so that the slack belongs to the content rather than to the space beside it;
-// a table is never filled. most is a bound on the rows of a table, which every
-// tile draws more than once a frame: a list of five hundred pods drew every row
-// each time to show nine of them, which a held arrow key felt. Every row is
-// still measured, so a column is as wide, and kept or dropped, as it would be
-// with the whole table drawn.
+// a table is never filled. most is a bound on the rows of a table: a list of five
+// hundred pods is not drawn in full to show nine of them. Every row is still
+// measured, so a column is as wide, and kept or dropped, as it would be with the
+// whole table drawn.
 func tileRenderOptions(inner, most int) cli.Options {
 	return cli.Options{Format: cli.Pretty, Width: inner, Fill: true, Screen: true, Tile: true, MaxRows: most}
 }
