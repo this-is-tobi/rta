@@ -27,15 +27,18 @@ import (
 // the code.
 //
 // In the order the plugins settled on, each reading only what it names: a
-// refused redirect; a deadline; a name that did not resolve; a certificate
-// other than the one trusted for the server on first use, one nothing here
-// trusts, one for another name — through a forward, ForwardNameRefusal — and
-// any other verdict, each carrying the chain the server presented when no CA
-// the operator named was the judge (presenting); the proxy the call goes through
-// not taking it; no route; nothing listening; a timeout; plain HTTP to a
-// server that speaks only TLS. The certificate is asked before the dial,
-// since the dial's questions read words where no errno is, and a
-// certificate's names are the server's to choose.
+// refused redirect; a deadline; a name that did not resolve; a TLS handshake
+// that failed with the proxy the call goes through (proxyHandshake); a
+// certificate other than the one trusted for the server on first use, one
+// nothing here trusts, one for another name — through a forward,
+// ForwardNameRefusal — and any other verdict, each carrying the chain the
+// server presented when no CA the operator named was the judge (presenting);
+// the proxy not taking the call, whatever stopped it; no route; nothing
+// listening; a timeout; plain HTTP to a server that speaks only TLS. The
+// certificate is asked before the dial, since the dial's questions read words
+// where no errno is, and a certificate's names are the server's to choose; and
+// whose it is before what is wrong with it, since every answer after that one is
+// about the server.
 func (s Service) Refusal(req Request, err error) *view.Error {
 	if err == nil {
 		return nil
@@ -69,6 +72,9 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		}
 		return view.Errorf(s.Namespace+".host.unknown", "no address for %q", name).
 			WithHint(sf.DNSHint(name) + through(proxy, target))
+	}
+	if verr := s.proxyHandshake(req, err, proxy, target); verr != nil {
+		return verr
 	}
 	// The handshake's verdict, when there is one, carries what the server
 	// presented, which each refusal of a certificate below hands the host
@@ -144,17 +150,21 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 			"it was issued for, as well as for who issued it"), verifyErr)
 	}
 	unroutable, refused := DialUnroutable(err), DialRefused(err)
-	// Through a proxy, a dial that failed is the proxy's: the server is the
-	// proxy's to reach, and "nothing is listening" about the server sent its
-	// reader to check a server the call never got near.
-	if proxy != nil && atProxy(err) && (unroutable || refused) {
-		code := s.Namespace + ".conn.refused"
-		if unroutable {
+	var netErr net.Error
+	late := errors.As(err, &netErr) && netErr.Timeout()
+	// Through a proxy, a dial that failed is the proxy's, whatever it failed
+	// for: the server is the proxy's to reach, and "nothing is listening" about
+	// the server sent its reader to check a server the call never got near.
+	if AtProxy(err) && !late {
+		code := s.Namespace + ".conn.failed"
+		switch {
+		case unroutable:
 			code = s.Namespace + ".conn.unreachable"
+		case refused:
+			code = s.Namespace + ".conn.refused"
 		}
-		return view.Errorf(code, "the proxy %s names, %s, did not take the call: %v", proxyVariable(target),
-			proxy.Host, dialReason(err)).
-			WithHint("is the proxy up? NO_PROXY naming " + target.Hostname() + " reaches " + s.Product + " without it")
+		return view.Errorf(code, "%s did not take the call: %v", proxyNamed(proxy, target), dialReason(err)).
+			WithHint("is the proxy up? " + s.withoutProxy(req))
 	}
 	// Short of the host, before the port: a dial that found no way there
 	// reached nothing that could refuse it, and read as refused, a server
@@ -173,8 +183,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		}
 		return view.Errorf(s.Namespace+".conn.refused", "nothing is listening on %s", endpoint).WithHint(hint)
 	}
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
+	if late {
 		return s.timedOut(endpoint, proxy, target)
 	}
 	if TLSExpected(err) && s.plain(req) {
@@ -182,6 +191,93 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 			req.Reached(endpoint)).WithHint(s.toTLS(req))
 	}
 	return nil
+}
+
+// proxyHandshake is the refusal of a call whose TLS handshake failed with the
+// https:// proxy on the way to the server, or nil for one that failed anywhere
+// else, a proxy that could not be dialled among them.
+//
+// **Asked before any verdict on a certificate, since each of those is worded as
+// the server's and hands the host what was presented (presenting).** Read the
+// other way round, a proxy's certificate was offered to be trusted as the
+// server's, and once somebody said yes it vouched for the proxy in both places:
+// the proxy was let through, answered as the server, and was sent the
+// credential. So nothing of it is handed over, and no hint names a setting that
+// is the server's: what vouches for a proxy the machine's environment names is
+// the machine's own trust store.
+func (s Service) proxyHandshake(req Request, err error, proxy, target *url.URL) *view.Error {
+	if !AtProxy(err) || !handshook(err) && !hungUp(proxy, err) {
+		return nil
+	}
+	named, without := proxyNamed(proxy, target), s.withoutProxy(req)
+	var verifyErr *tls.CertificateVerificationError
+	if !errors.As(err, &verifyErr) {
+		return view.Errorf(s.Namespace+".proxy.tls", "%s did not complete a TLS handshake: %v", named, proxyReason(err)).
+			WithHint("an https:// proxy is spoken to over TLS itself, whatever the call it carries: one that speaks " +
+				"plain HTTP is named with http://, and " + without)
+	}
+	refusal := view.Errorf(s.Namespace+".proxy.tls", "%s presented a certificate that does not verify: %v", named, verifyErr.Err)
+	// Only a client a plugin built for itself gets here with them: HTTPClient
+	// refuses the pair before anything is dialled.
+	if s.checksProxy(req) != "" {
+		return refusal.WithHint(sharedTLS + ", and " + without)
+	}
+	hint := "what the proxy presents has to be renewed, or reissued for the name the environment gives it"
+	if policy := CertPolicyHint(err); policy != "" {
+		hint = policy
+	} else if CertUntrusted(err) {
+		hint = "the CA that issued it belongs in this machine's own trust store, which is what an https:// proxy is " +
+			"checked against"
+	}
+	// Not said of a plain call: its credential crosses to an https:// proxy
+	// inside the proxy's TLS, and to an http:// one with nothing around it.
+	if target != nil && target.Scheme == "https" {
+		hint += "; an http:// proxy carries the call with its TLS still end to end"
+	}
+	return refusal.WithHint(hint + "; and " + without)
+}
+
+// hungUp reports whether err, which AtProxy says is the proxy's, is an https://
+// proxy that closed or reset the connection in the middle of the handshake. Go
+// words that as the read that failed, with nothing of TLS in it. Not a dial that
+// failed nor a wait that ran out, which have refusals of their own.
+func hungUp(proxy *url.URL, err error) bool {
+	var at, dial *net.OpError
+	var netErr net.Error
+	if proxy == nil || proxy.Scheme != "https" || !errors.As(err, &at) || errors.As(err, &netErr) && netErr.Timeout() {
+		return false
+	}
+	return !errors.As(at.Err, &dial) || dial.Op != "dial"
+}
+
+// proxyNamed is the proxy a call goes through, for a sentence: by the variable
+// that names it and its address, or as no more than that for a service reached
+// by no URL, whose driver chose its own.
+func proxyNamed(proxy, target *url.URL) string {
+	if proxy == nil {
+		return "the proxy the call goes through"
+	}
+	return "the proxy " + proxyVariable(target) + " names, " + proxy.Host + ","
+}
+
+// withoutProxy is how the operator reaches the server without the proxy.
+func (s Service) withoutProxy(req Request) string {
+	server := "it"
+	if target, verr := s.Target(req); verr == nil {
+		server = target.Hostname()
+	}
+	return "NO_PROXY naming " + server + " reaches " + s.Product + " without the proxy"
+}
+
+// proxyReason is what failed at the proxy, without the words Go's transport
+// puts before it, nor the two addresses of a connection that was read from. An
+// alert keeps who sent it, which Go says the same way and with no address.
+func proxyReason(err error) error {
+	var opErr *net.OpError
+	for errors.As(err, &opErr) && opErr.Err != nil && (opErr.Op == "proxyconnect" || opErr.Addr != nil) {
+		err = opErr.Err
+	}
+	return err
 }
 
 // presenting is verr carrying the chain the server presented (view.Error.
@@ -284,13 +380,6 @@ func (s Service) toTLS(req Request) string {
 		return sf.SettingTo("tls", true) + " connects over TLS"
 	}
 	return sf.SettingTo("tls", TLSVerifyFull) + " connects over TLS and checks the server's certificate"
-}
-
-// atProxy reports whether err is a failure to reach the proxy a request went
-// through, which Go's transport says as a proxyconnect *net.OpError.
-func atProxy(err error) bool {
-	var opErr *net.OpError
-	return errors.As(err, &opErr) && opErr.Op == "proxyconnect"
 }
 
 // dialReason is what the operating system said of a failed dial, without the
