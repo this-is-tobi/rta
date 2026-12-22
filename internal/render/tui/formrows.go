@@ -426,6 +426,7 @@ func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int)
 		}
 		w.Title(listTitle(row))
 		w.Height(most(l.listRows(b, cols), over+1) + 1)
+		toItsCursor(w)
 		answer = led(held(choiceLead), strings.Split(w.View(), "\n"))
 	case *huh.Confirm:
 		answer = led(held(choiceLead), append([]string{row}, strings.Split(w.View(), "\n")...))
@@ -436,6 +437,19 @@ func (l *formLayout) open(f *huh.Form, i int, cols boxColumns, spare, above int)
 		under = under[:max(room, 0)]
 	}
 	return l.beside(b, cols, i, slices.Concat(answer, under), true)
+}
+
+// toItsCursor scrolls a list to the option its cursor is on. huh does it for a list of one
+// answer as its height is set, and for one of several only once a key is pressed in it: the
+// first of those, a space most often, was pressed on a row nobody could see. So it is given
+// a key that says nothing, and asked again what it refuses, which any key makes it forget.
+func toItsCursor(list *huh.MultiSelect[string]) {
+	refused := list.Error() != nil
+	list.Update(tea.KeyPressMsg{})
+	if refused {
+		list.Blur()
+		list.Focus()
+	}
 }
 
 // closed is a box the cursor is not in: its answer, cut to its row.
