@@ -114,11 +114,11 @@ func onlyForYou(caps []plugin.Capability) bool {
 // reimplementing all three to gain nothing the columns below do not already
 // give. What was asked for was a table to read, not a table type.
 type capDelegate struct {
-	// idW is the ID column width, measured once from the whole catalogue so
-	// the columns do not shift as the list scrolls or filters.
-	idW int
-	// permW is the permission column width.
-	permW int
+	// idW is the longest ID of the rows that are listed and permW the longest
+	// permission, headings included. Of the whole list and not of the page on
+	// screen, so the columns do not shift as it scrolls; and of what a filter
+	// left, so a list of short IDs gives its summaries what the long ones took.
+	idW, permW int
 	// need is what an agent needs for a capability here, with the profiles and the
 	// policy this machine has (Model.needOf).
 	need func(plugin.Capability) agentNeed
@@ -145,43 +145,65 @@ func newCapDelegate(items []list.Item, need func(plugin.Capability) agentNeed) c
 	return d
 }
 
-// catalogueColumns is the table the catalogue is drawn as, measured from what the list
-// holds and with what the gate says of it now. Asked at every drawing and not kept: the
-// words are this machine's, and a profile or a policy written while the TUI is open
-// changes them.
-func (m Model) catalogueColumns() capDelegate { return newCapDelegate(m.list.Items(), m.needOf) }
+// catalogueColumns is the table the catalogue is drawn as, measured from the rows
+// that are listed and with what the gate says of them now. Measured for each frame and
+// not kept: a filter changes the rows, and a profile or a policy written while the TUI
+// is open changes the words. Once for the frame, and passed to what draws a part of it
+// (browseView), since it reads every row there is.
+func (m Model) catalogueColumns() capDelegate {
+	return newCapDelegate(m.list.VisibleItems(), m.needOf)
+}
 
 func (capDelegate) Height() int                         { return 1 }
 func (capDelegate) Spacing() int                        { return 0 }
 func (capDelegate) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
 
-// columns resolves the three column widths for the available width. The ID
-// and permission columns get what they measured; the summary takes the rest
-// and is the only one that gives ground, because a truncated summary still
-// reads and a truncated ID is not something you can type.
+// columns resolves the three column widths for the available width, all of which
+// they use. The ID and the permission have what they measured, and the summary
+// everything else.
 //
-// The permission column is the last to go, not the first. It used to be
-// dropped as soon as the summary fell under a comfortable sentence, on the
-// grounds that its values are a closed set learned once — and at eighty
-// columns, the width this pane is most often opened at, that dropped the one
-// column the pane's own opening comment says it is for: "what could an agent
-// do here?" is answered by looking down it. So the summary gives way first,
-// down to a floor where a truncated one still starts a sentence, and only
-// below that does the permission go.
+// The summary gives ground first, because one that is cut still reads, down to a
+// floor where it still starts a sentence. Then the ID does, down to a floor of its
+// own, and the permission goes last: "what could an agent do here?" is what the
+// pane is for, and answered by looking down that column.
+//
+// Two things are measured and not followed. An ID can be sixty-four characters,
+// and the column is never more than two fifths of the table, or one plugin with a
+// long name took the summary of every row there is; the row that is cut keeps
+// both its ends (cutID) and is whole on the line above the bar. And a permission
+// longer than the rest has a column of its length only where the summaries can
+// spare it: elsewhere its own row alone starts its summary later (Render), since
+// what it says cannot be cut.
 func (d capDelegate) columns(width int) (id, perm, summary int) {
-	id, perm = d.idW, d.permW
-	summary = width - marker - id - gutter - perm - gutter
-	if summary < minSummary {
-		perm = 0
-		summary = width - marker - id - gutter
+	room := width - marker - gutter
+	id, perm = min(d.idW, max(minID, width*2/5)), d.permW
+	if room-id-perm-gutter < easySummary {
+		perm = min(perm, maxPermission)
 	}
-	return id, perm, max(summary, 0)
+	if left := room - perm - gutter - minSummary; left >= min(id, minID) {
+		id = min(id, left)
+		return id, perm, room - id - perm - gutter
+	}
+	// Too narrow for the three: what is left is a name and as much of what it does
+	// as there is, which is never less than its heading.
+	id = min(d.idW, max(room-lipgloss.Width(headSummary), 1))
+	return id, 0, room - id
 }
 
+// tableWidth is the cells the catalogue's rows and its headings are drawn in, on a
+// screen of width cells. The one sum: the count used to be right-aligned against the
+// full width while the columns resolved against two cells less, so it floated past the
+// edge of the table it counts.
+func tableWidth(width int) int { return max(width-2, 20) }
+
 const (
-	marker     = 4  // "  ❯ " / "    "
-	gutter     = 2  // between columns
-	minSummary = 16 // below this even the start of a summary stops reading
+	marker = 4 // "  ❯ " / "    "
+	gutter = 2 // between columns
+
+	minSummary    = 16 // below this even the start of a summary stops reading
+	easySummary   = 40 // and from this on it has cells to spare
+	minID         = 20 // the fewest an ID column is cut to for the permission beside it
+	maxPermission = 14 // "reveal · yours", the longest but one
 
 	// The headings, named once so the column widths and the header line
 	// cannot disagree about how much room a heading needs.
@@ -191,65 +213,79 @@ const (
 )
 
 func (d capDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
-	width := max(m.Width()-2, 20)
+	width := tableWidth(m.Width())
 	selected := index == m.Index()
 
 	switch it := item.(type) {
 	case pluginHeader:
 		// A band rather than a heading: at one line per row the group needs
 		// to be visible at a glance, not merely present.
-		label := " " + strings.ToUpper(it.p.Name) + " "
 		count := fmt.Sprintf(" %d ", len(it.p.Capabilities))
+		label := ansi.Truncate(" "+strings.ToUpper(it.p.Name), width-lipgloss.Width(count)-3, "…") + " "
 		rule := max(width-lipgloss.Width(label)-lipgloss.Width(count)-2, 0)
 		fmt.Fprint(w, theme.Subtle.Render("─")+theme.Title.Render(label)+
 			theme.Subtle.Render(strings.Repeat("─", rule)+count+"─"))
 	case capItem:
 		idW, permW, sumW := d.columns(width)
-		mark, id := "    ", theme.Key.Render(cell(it.c.ID, idW))
+		mark, style := "    ", theme.Key
 		if selected {
-			mark, id = theme.AccentTxt.Render("  ❯ "), theme.Title.Render(cell(it.c.ID, idW))
+			mark, style = theme.AccentTxt.Render("  ❯ "), theme.Title
 		}
-		line := mark + id
+		line := mark + style.Render(cell(cutID(it.c.ID, idW), idW))
 		if permW > 0 {
-			line += strings.Repeat(" ", gutter) + permissionCell(it.c, d.need(it.c), permW)
+			need := d.need(it.c)
+			line += strings.Repeat(" ", gutter) + permissionCell(it.c, need, permW)
+			sumW -= max(lipgloss.Width(permissionText(it.c, need))-permW, 0)
 		}
-		if sumW > 0 {
-			line += strings.Repeat(" ", gutter) +
-				theme.Subtle.Render(ansi.Truncate(it.c.Summary, sumW, "…"))
-		}
-		fmt.Fprint(w, line)
+		fmt.Fprint(w, line+strings.Repeat(" ", gutter)+theme.Subtle.Render(cutWords(it.c.Summary, sumW)))
 	}
 }
 
 // browseHeader is the column header, drawn above the list so it does not
 // scroll away. A table whose headings leave the screen on the first page is
 // a table you have to remember the shape of.
-func (m Model) browseHeader(width int) string {
-	// One expression for the content width, shared with the row renderer
-	// (capDelegate.Render): the count used to be right-aligned against the
-	// full width while the columns resolved against two cells less, so it
-	// floated past the edge of the table it counts.
-	inner := max(width-2, 20)
-	idW, permW, sumW := m.catalogueColumns().columns(inner)
+func (m Model) browseHeader(width int, cols capDelegate) string {
+	inner := tableWidth(width)
+	idW, permW, _ := cols.columns(inner)
 	line := strings.Repeat(" ", marker) + cell(headID, idW)
 	if permW > 0 {
 		line += strings.Repeat(" ", gutter) + cell(headPermission, permW)
 	}
-	if sumW > 0 {
-		// Unpadded: the count sits on the right of this same line, and a
-		// SUMMARY heading stretched to the full column would push it off.
-		line += strings.Repeat(" ", gutter) + headSummary
-	}
+	// Unpadded: the count sits on the right of this same line, and a SUMMARY
+	// heading stretched to the full column would push it off.
+	line += strings.Repeat(" ", gutter) + headSummary
 	// The count rides on the same line rather than in a status bar of its
 	// own: it is one number, and a line spent on one number is a row of the
-	// catalogue nobody gets to see.
-	return rightAlign(theme.Subtle.Render(line), theme.Subtle.Render(m.catalogueCount()), inner)
+	// catalogue nobody gets to see. It has what the headings leave, in the
+	// longest form that fits, and no form of it takes a heading's place: it
+	// stood where SUMMARY belongs at eighty columns, over the one column
+	// nobody could then name.
+	count := m.catalogueCount(inner - lipgloss.Width(line) - gutter)
+	if count == "" {
+		return theme.Subtle.Render(line)
+	}
+	return rightAlign(theme.Subtle.Render(line), theme.Subtle.Render(count), inner)
 }
 
 // catalogueCount says how much of the catalogue is in front of you, which
 // during a filter is the only honest way to read a short list: "3 of 78" is
 // a filter working, an unqualified "3" is a catalogue that lost something.
-func (m Model) catalogueCount() string {
+// In the longest way of saying it that room cells hold, each shorter one giving
+// up what is missed least, and "" where they hold none.
+func (m Model) catalogueCount(room int) string {
+	for _, form := range m.catalogueCounts(room) {
+		if lipgloss.Width(form) <= room {
+			return form
+		}
+	}
+	return ""
+}
+
+// minTerm is the fewest cells of what the filter holds that still say what it was.
+const minTerm = 5
+
+// catalogueCounts is the ways of saying it, the longest first.
+func (m Model) catalogueCounts(room int) []string {
 	total := 0
 	for _, it := range m.list.Items() {
 		if _, isCap := it.(capItem); isCap {
@@ -263,13 +299,22 @@ func (m Model) catalogueCount() string {
 				shown++
 			}
 		}
+		found := fmt.Sprintf("%d of %d ", shown, total)
 		// The term itself, because once the filter is applied its box is gone
-		// and nothing else on the screen says what the rows were narrowed by.
-		term := ""
-		if q := strings.TrimSpace(m.list.FilterValue()); q != "" {
-			term = "filter: " + ansi.Truncate(textclean.Terminal(q), 24, "…") + " · "
+		// and nothing else on the screen says what the rows were narrowed by. So
+		// it is cut to the room there is before it is left out, and the word in
+		// front of it and the total go first.
+		var counts []string
+		if q := strings.TrimSpace(textclean.Terminal(m.list.FilterValue())); q != "" {
+			for _, around := range [][2]string{
+				{"filter: ", " · " + found}, {"", " · " + found}, {"", fmt.Sprintf(" · %d ", shown)},
+			} {
+				if left := room - lipgloss.Width(around[0]+around[1]); left >= min(minTerm, lipgloss.Width(q)) {
+					counts = append(counts, around[0]+cutWords(q, min(left, 24))+around[1])
+				}
+			}
 		}
-		return fmt.Sprintf("%s%d of %d ", term, shown, total)
+		return append(counts, found)
 	}
 	// Where you are, not just how much there is.
 	//
@@ -280,10 +325,15 @@ func (m Model) catalogueCount() string {
 	// saying a second page existed, which is what makes a catalogue that
 	// moves perfectly well read as one that is stuck.
 	if pages := m.list.Paginator.TotalPages; pages > 1 {
-		return fmt.Sprintf("%d capabilities · page %d/%d ",
-			total, m.list.Paginator.Page+1, pages)
+		page := fmt.Sprintf("%d/%d ", m.list.Paginator.Page+1, pages)
+		return []string{
+			fmt.Sprintf("%d capabilities · page %s", total, page),
+			fmt.Sprintf("%d · page %s", total, page),
+			"page " + page,
+			page,
+		}
 	}
-	return fmt.Sprintf("%d capabilities ", total)
+	return []string{fmt.Sprintf("%d capabilities ", total), fmt.Sprintf("%d ", total)}
 }
 
 // catalogueFilter is the catalogue's filter box: the dashboard search's rule,
@@ -323,10 +373,11 @@ func (m Model) browseView() string {
 	if m.height > 0 {
 		m.list.SetSize(width, rows)
 	}
-	m.list.SetDelegate(m.catalogueColumns())
-	frame := m.browseHeader(width) + "\n" + m.list.View() + "\n"
+	cols := m.catalogueColumns()
+	m.list.SetDelegate(cols)
+	frame := m.browseHeader(width, cols) + "\n" + m.list.View() + "\n"
 	if line {
-		frame += m.selectedLine(width) + "\n"
+		frame += m.selectedLine(width, cols) + "\n"
 	}
 	return frame + footer
 }
@@ -351,30 +402,43 @@ func (m Model) catalogueRows(footer string) (rows int, line bool) {
 }
 
 // selectedLine is the one line above the bar that says the row under the cursor
-// in full: its summary, which the list cuts to what the columns leave it
-// (some thirty cells at 80 columns, where the ID and the permission take the rest),
-// and what an agent needs for it. Muted, and cut at the width with the ellipsis
-// like everything else that is drawn in one. Blank when the cursor is on
-// nothing, which a filter that found no match leaves it on: the row is reserved
-// either way, so the list does not jump as the matches come and go.
+// in full: its summary, which the list cuts to what the other columns leave it
+// (some thirty-five cells at 80 columns, where the ID and the permission take the
+// rest), and what an agent needs for it. Muted, and cut after a word like
+// everything else that is drawn in one line. Blank when the cursor is on nothing,
+// which a filter that found no match leaves it on: the row is reserved either way,
+// so the list does not jump as the matches come and go.
 //
 // What an agent needs follows the summary, in the longest way of saying it that
-// fits whole (waysToSay). Never a sentence cut in two: "an agent
-// needs…" says less than the column, and the summary is what the line is for, so
-// one that leaves no room for any of them has the line to itself.
-func (m Model) selectedLine(width int) string {
+// fits whole (waysToSay). Never a sentence cut in two: "an agent needs…" says less
+// than the column, and the summary is what the line is for, so one that leaves no
+// room for any of them has the line to itself.
+//
+// An ID the list had to cut leads it, whole: it is what the row is called, and
+// nothing else on the screen has it.
+func (m Model) selectedLine(width int, cols capDelegate) string {
 	it, ok := m.list.SelectedItem().(capItem)
 	if !ok {
 		return ""
 	}
-	line := strings.Repeat(" ", marker) + textclean.Terminal(it.c.Summary)
+	const between = "  ·  "
+	line := strings.Repeat(" ", marker)
+	summary := textclean.Terminal(it.c.Summary)
+	if idW, _, _ := cols.columns(tableWidth(width)); lipgloss.Width(it.c.ID) > idW {
+		line += cutID(it.c.ID, width-marker)
+		if width-lipgloss.Width(line)-lipgloss.Width(between) < min(lipgloss.Width(summary), minSummary) {
+			return theme.Subtle.Render(line)
+		}
+		line += between
+	}
+	line += cutWords(summary, width-lipgloss.Width(line))
 	for _, said := range waysToSay(it.c, m.needOf(it.c)) {
-		if joined := line + "  ·  " + said; lipgloss.Width(joined) <= width {
+		if joined := line + between + said; lipgloss.Width(joined) <= width {
 			line = joined
 			break
 		}
 	}
-	return theme.Subtle.Render(ansi.Truncate(line, width, "…"))
+	return theme.Subtle.Render(line)
 }
 
 // browseFooter is the catalogue's hint bar, in the app's own vocabulary.
@@ -493,6 +557,20 @@ func (m Model) watchGate(from mode) (Model, tea.Cmd) {
 	}
 	m.noteGate(readStamps())
 	return m, m.liveTick()
+}
+
+// cutID is an ID in cells at the most, cut in its middle: the start says which plugin it
+// is of and the last segment what it does. Cut at their end, the capabilities of a plugin
+// with a long name were one row drawn as many times as there are of them.
+func cutID(id string, cells int) string {
+	wide := lipgloss.Width(id)
+	if wide <= cells {
+		return id
+	}
+	room := max(cells-1, 0)
+	leaf := id[strings.LastIndexByte(id, '.')+1:]
+	end := min(lipgloss.Width(leaf), room*2/3)
+	return ansi.Truncate(id, room-end, "") + "…" + ansi.TruncateLeft(id, wide-end, "")
 }
 
 // permissionText is the permission column's value, unstyled — what the

@@ -42,7 +42,7 @@ func TestAHeadingIsNeverCutToFitItsColumn(t *testing.T) {
 	m := New(shortCatalogue(t), config.Dashboard{}, nil)
 	m.width, m.height = 100, 30
 	for _, width := range []int{120, 100, 80} {
-		head := plain(m.browseHeader(width))
+		head := plain(m.browseHeader(width, m.catalogueColumns()))
 		for _, want := range []string{headID, headPermission} {
 			if !strings.Contains(head, want) {
 				t.Errorf("at %d columns the heading is %q, missing %q", width, strings.TrimSpace(head), want)
@@ -56,7 +56,7 @@ func TestTheCatalogueCountStaysInsideTheTable(t *testing.T) {
 	m := New(shortCatalogue(t), config.Dashboard{}, nil)
 	m.width, m.height = 100, 30
 	for _, width := range []int{120, 100, 80} {
-		if got := lipgloss.Width(plain(m.browseHeader(width))); got > width-2 {
+		if got := lipgloss.Width(plain(m.browseHeader(width, m.catalogueColumns()))); got > width-2 {
 			t.Errorf("at %d columns the header line is %d wide, past the table's own edge", width, got)
 		}
 	}

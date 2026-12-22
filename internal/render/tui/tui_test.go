@@ -2045,7 +2045,7 @@ func TestTheCatalogueSaysWhichPageYouAreOn(t *testing.T) {
 	m := New(testRegistry(t), config.Dashboard{}, nil)
 	// Tall enough for everything: no pages, so no page counter to read.
 	tall, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 200})
-	if got := tall.(Model).catalogueCount(); strings.Contains(got, "page") {
+	if got := tall.(Model).catalogueCount(80); strings.Contains(got, "page") {
 		t.Errorf("a catalogue that fits on one screen has no pages to report: %q", got)
 	}
 	// Short enough to paginate: say so, and say where.
@@ -2055,7 +2055,7 @@ func TestTheCatalogueSaysWhichPageYouAreOn(t *testing.T) {
 		t.Fatalf("expected the catalogue to paginate at height 6, got %d page(s) for %d items",
 			sm.list.Paginator.TotalPages, len(sm.list.Items()))
 	}
-	if got := sm.catalogueCount(); !strings.Contains(got, "page 1/") {
+	if got := sm.catalogueCount(80); !strings.Contains(got, "page 1/") {
 		t.Errorf("a paginated catalogue must say so: %q", got)
 	}
 }

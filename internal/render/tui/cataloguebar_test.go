@@ -24,7 +24,7 @@ func TestTheCatalogueSaysWhichFilterIsAppliedAndWhatEscDoesToIt(t *testing.T) {
 		t.Fatal("enter did not apply the filter")
 	}
 
-	head := plain(applied.browseHeader(100))
+	head := plain(applied.browseHeader(100, applied.catalogueColumns()))
 	if !strings.Contains(head, "filter: demo · ") || !strings.Contains(head, " of ") {
 		t.Errorf("the header does not name the applied filter:\n%s", head)
 	}
@@ -34,8 +34,8 @@ func TestTheCatalogueSaysWhichFilterIsAppliedAndWhatEscDoesToIt(t *testing.T) {
 	}
 
 	cleared := pump(t, applied, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if cleared.mode != modeBrowse || strings.Contains(plain(cleared.browseHeader(100)), "filter:") {
-		t.Errorf("the first esc left mode %v and the header %q", cleared.mode, plain(cleared.browseHeader(100)))
+	if cleared.mode != modeBrowse || strings.Contains(plain(cleared.browseHeader(100, cleared.catalogueColumns())), "filter:") {
+		t.Errorf("the first esc left mode %v and the header %q", cleared.mode, plain(cleared.browseHeader(100, cleared.catalogueColumns())))
 	}
 	if bar := plain(cleared.browseFooter()); !strings.Contains(bar, "esc back") {
 		t.Errorf("after the filter is cleared the bar reads:\n%s", bar)
@@ -47,7 +47,7 @@ func TestTheCatalogueSaysWhichFilterIsAppliedAndWhatEscDoesToIt(t *testing.T) {
 func TestAFilterTermInTheCatalogueHeaderIsCutAndCleaned(t *testing.T) {
 	m := browsing(t)
 	m.list.SetFilterText(strings.Repeat("x", 80) + "\x1b[31m")
-	head := plain(m.browseHeader(100))
+	head := plain(m.browseHeader(100, m.catalogueColumns()))
 	if strings.ContainsRune(head, '\x1b') {
 		t.Errorf("the header carries an escape sequence: %q", head)
 	}
