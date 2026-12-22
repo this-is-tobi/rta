@@ -40,7 +40,8 @@ const (
 )
 
 // Said is one rule's words before a call: the rule, AnswerAsk or AnswerTell,
-// the words, and who they are for.
+// the words, and who they are for. Rule is "" for the one sentence that is no
+// rule's: that the rules did not read the whole call (readInPart).
 type Said struct {
 	Rule, Kind, Text string
 	To               Audience
@@ -219,7 +220,8 @@ type call struct {
 // decide is every rule's answer before the call c in the session s, the
 // rule of two first: its question leads the answer, and the rules that tell
 // follow it, the person's own commands before what the call destroys or
-// touches, and the word to the agent last.
+// touches, and the word to the agent last. After them, where a rule had
+// nothing to say of a call that was not read whole, comes that it was not.
 func decide(s *State, c call) Answer {
 	var a Answer
 	if said, ok := ruleOfTwo(s, c.reach); ok {
@@ -229,6 +231,9 @@ func decide(s *State, c call) Answer {
 		if said, ok := rule(s, c); ok {
 			a.Says = append(a.Says, said)
 		}
+	}
+	if said, ok := readInPart(s, c); ok {
+		a.Says = append(a.Says, said)
 	}
 	return a
 }

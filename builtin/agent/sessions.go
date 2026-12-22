@@ -642,8 +642,9 @@ func subcommand(word string) bool {
 // refused says so, which its CLI saw only as an error: rows are rta's record
 // of the calls, by their index in the timeline. In a session that touched any
 // of untrusted input, a secret or a reach outward, each call says which, from
-// per by the same index, then the rules that told of it before it ran; a
-// session no call of which touched anything has the column for a tell alone.
+// per by the same index, that it was read in part where it was longer than the
+// hook reads, then the rules that told of it before it ran; a session no call
+// of which touched anything has the column for either of those alone.
 // It is the first column a narrow screen gives up, since the page's rule of
 // two section cites the calls that matter and What it did counts the tells.
 func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, rows map[int]agentlog.Brief, per map[int]hook.Reach) view.Table {
@@ -655,7 +656,7 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 		{Name: "Took", Kind: view.KindDuration},
 	}
 	told, _ := tellsOf(s)
-	marked := len(per) > 0 || told > 0
+	marked := len(per) > 0 || told > 0 || slices.ContainsFunc(s.Timeline, activity.Entry.ReadInPart)
 	if marked {
 		columns = append(columns, view.Column{Name: "Touched", Priority: 1})
 	}
@@ -717,6 +718,9 @@ func timeline(sf plugin.Surface, s activity.Session, limit int, detail bool, row
 			var reach []string
 			if r := per[i]; r != 0 {
 				reach = append(reach, r.String())
+			}
+			if e.ReadInPart() {
+				reach = append(reach, "read in part")
 			}
 			if words := toldCell(e); words != "" {
 				reach = append(reach, words)

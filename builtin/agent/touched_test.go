@@ -302,6 +302,26 @@ func TestSessionPageSaysWhatItTouchedAndInWhatOrder(t *testing.T) {
 	}
 }
 
+// A call the hook read a part of says so beside what was found in the part, and
+// where nothing was: "nothing" would be said of what nobody read.
+func TestTheTimelineSaysACallWasReadInPart(t *testing.T) {
+	isolate(t)
+	at := recent().Add(-time.Hour)
+	touching := func(n int, touched string) activity.Event {
+		e := hookCall(at.Add(time.Duration(n)*time.Second), "claude", "p4rt", activity.KindShell, "set -e", activity.OutcomeOK, 10)
+		e.Touched = touched
+		return e
+	}
+	for i, touched := range []string{"partial", "secret outbound partial", "none"} {
+		recordActivity(t, touching(i, touched))
+		timeline := showSections(t, map[string]any{"session": "p4rt"})["timeline"].(view.Table)
+		want := []string{"read in part", "secret · outbound · read in part", ""}[i]
+		if got := cellOf(t, timeline, i, "Touched"); got != want {
+			t.Errorf("a call that touched %q: the timeline says %q, want %q", touched, got, want)
+		}
+	}
+}
+
 // A secret rta handed over is cited by the call that asked for it, with the
 // name of the stored value as rta's record has it.
 func TestTheRuleOfTwoCitesWhatRtaHandedOver(t *testing.T) {

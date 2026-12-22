@@ -404,6 +404,20 @@ func TestHookRulesCheckSaysWhatEveryRuleAnswers(t *testing.T) {
 	}
 }
 
+// A command longer than the rules read is said to be, once and as no rule's
+// answer: it is no rule, and has no setting to turn on.
+func TestHookRulesCheckSaysACommandWasReadInPart(t *testing.T) {
+	hookMachine(t)
+	args := []string{"--", strings.Repeat("true; ", 5000)}
+	if rows := answersOf(t, args...); len(rows) != 2 {
+		t.Errorf("the rows are %q, want the rule of two's alone", rows)
+	}
+	out, _, err := hookRun(t, append([]string{"hook", "rules", "check", "--no-color"}, args...)...)
+	if err != nil || strings.Count(out, "read in part") != 1 {
+		t.Errorf("the check says it read in part %d times (%v), want once", strings.Count(out, "read in part"), err)
+	}
+}
+
 // The nudge is tried as the hook would try it: where the CLI starts rta's
 // server, and for an area rta has.
 func TestHookRulesCheckNudgesWhereRtasServerIs(t *testing.T) {

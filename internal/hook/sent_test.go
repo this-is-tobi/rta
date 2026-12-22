@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/config"
@@ -323,5 +325,60 @@ func TestTryingACallReadsEveryLineOfIt(t *testing.T) {
 		"set -e\ngit push origin main\ngit reset --hard", place, true, now)
 	if len(a.Says) != 2 {
 		t.Errorf("the rules say %+v, want the send asked about and the reset told", a.Says)
+	}
+}
+
+// Past the bound a rule cannot tell nothing from nothing seen, and the person
+// is told so where a rule that is on said nothing: in a line of theirs alone,
+// and never for a call read to its end or one the rules spoke of.
+func TestACallReadInPartIsSaidWhereARuleIsSilent(t *testing.T) {
+	long := strings.Repeat("true\n", shellCommands+1)
+	letter := "cat > notes.txt <<'EOF'\n" + strings.Repeat("a line of the letter\n", 3*shellBytes/20) + "EOF\n"
+	tells := config.HookRules{Secret: config.RuleTell, Destructive: config.RuleTell, RTACommands: config.RuleTell}
+	for _, c := range []struct {
+		name  string
+		rules config.HookRules
+		read  bool // whether the session took in untrusted input
+		call  string
+		says  []string
+	}{
+		{"nothing found", tells, false, long, []string{"read in part"}},
+		{"one rule of three spoke", tells, false, "cat .env\n" + long, []string{"secret", "read in part"}},
+		{"the one rule on spoke", config.HookRules{Secret: config.RuleTell}, false, "cat .env\n" + long, []string{"secret"}},
+		{"a send with nothing to hold it against", config.HookRules{RuleOfTwo: config.RuleTell}, false, long, nil},
+		{"a send after untrusted input", config.HookRules{RuleOfTwo: config.RuleTell}, true, long, []string{"read in part"}},
+		{"the nudge alone", config.HookRules{Nudge: config.RuleTell}, false, long, nil},
+		{"every rule off", config.HookRules{Secret: config.RuleOff}, false, long, nil},
+		{"a long letter", tells, true, letter, nil},
+	} {
+		s := tellSession(t, "claude", c.rules)
+		if c.read {
+			s.call("WebFetch", page)
+		}
+		reply := s.call("Bash", shell(c.call))
+		var says []string
+		for _, line := range strings.Split(person(t, reply), "\n") {
+			if rule, _, ok := strings.Cut(strings.TrimPrefix(line, "rta · "), ":"); ok {
+				says = append(says, rule)
+			}
+			if n := utf8.RuneCountInString(line); n > 300 {
+				t.Errorf("%s: a line of %d characters, over 300", c.name, n)
+			}
+		}
+		if !slices.Equal(says, c.says) {
+			t.Errorf("%s: the person was told of %q, want %q", c.name, says, c.says)
+		}
+		if strings.Contains(agent(t, reply), "read in part") {
+			t.Errorf("%s: the agent was told %q", c.name, agent(t, reply))
+		}
+		for _, e := range s.events(activity.EventTell) {
+			if e.Reason == "" {
+				t.Errorf("%s: a tell of no rule was recorded: %+v", c.name, e)
+			}
+		}
+		partial := c.call != letter
+		if e := s.events(activity.EventCall); strings.HasSuffix(e[len(e)-1].Touched, activity.TouchedInPart) != partial {
+			t.Errorf("%s: the record says the call touched %q, want it read in part: %v", c.name, e[len(e)-1].Touched, partial)
+		}
 	}
 }
