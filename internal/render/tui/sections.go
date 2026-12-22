@@ -262,11 +262,7 @@ func (m *Model) foldAll() string {
 	}
 	m.keepSelection()
 	m.clampScroll()
-	verb := "unfolded"
-	if fold {
-		verb = "folded"
-	}
-	return verb + " " + format.Count(len(runs), "section", "sections")
+	return foldSaid(fold, len(runs))
 }
 
 // keepSelection puts the selection back on something that is drawn, for the

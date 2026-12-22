@@ -63,11 +63,17 @@ import (
 // is passed over, and let go of the next time that table's columns are chosen.
 // Never written to in place: a lens is copied onto the trail, and a map shared
 // with it would change the columns of a list somebody left.
+//
+// folds is what a person folded and opened of the page, and quiet the sections folded
+// for having nothing to report, nil until that has been asked of the page
+// (resultfold.go).
 type lens struct {
 	order   tableOrder
 	filters map[string]string
 	on      map[string][]string
 	off     map[string][]string
+	folds   map[sectionSpot]handFold
+	quiet   map[sectionSpot]bool
 }
 
 // tableOrder is how a result's table is sorted: by the column named, either
@@ -290,12 +296,12 @@ func (m Model) sortable() bool {
 // its order to keep for the rows it hides.
 func (m Model) sortOptions() []pickOption {
 	options := orderOptions(m.result.returned)
-	cur, onRow := m.cursorIn(m.result.raw)
-	if !onRow || len(walkedTables(m.result.raw)) < 2 {
+	section, ok := m.listHere()
+	if !ok || len(walkedTables(m.result.raw)) < 2 {
 		return options
 	}
 	return slices.DeleteFunc(options, func(o pickOption) bool {
-		return o.value != "" && orderOfPick(o.value).section != cur.section
+		return o.value != "" && orderOfPick(o.value).section != section
 	})
 }
 
@@ -306,15 +312,20 @@ func (m Model) startSortPick() (tea.Model, tea.Cmd) {
 
 // sortResult puts the result's table in order o, the cursor staying on the row
 // it was on rather than on whatever row moved under it: the row an action acts
-// on is the one the cursor shows (viewedIn).
+// on is the one the cursor shows (viewedIn). A list that was folded opens, since
+// the order of its rows is what was asked about.
 func (m Model) sortResult(o tableOrder) Model {
 	l := m.result.lens
 	l.order = o
+	if o.column != "" {
+		l = m.openedByHand(l, o.section)
+	}
 	return m.viewedIn(l)
 }
 
 // inLens is r as lens l has it: its rows in l's order and under its filters, their
-// values with them (arranged), and drawn with the columns l leaves (columnsOf).
+// values with them (arranged), drawn with the columns l leaves (columnsOf) and the
+// sections it folds (foldedAs).
 // raw keeps every column: a row's action reads a cell by its column's name, and a
 // column nobody looks at is still the row's. A failure, which returned nothing,
 // keeps none of it.
@@ -327,7 +338,7 @@ func (r resultMsg) inLens(l lens) resultMsg {
 	}
 	r.lens.on, r.lens.off = l.on, l.off
 	r.columns = l.columnsOf(r.raw)
-	return r
+	return r.foldedAs(l)
 }
 
 // heldState is the lens a result of capability id lands in, the row its cursor
@@ -357,7 +368,7 @@ func (m *Model) heldState(id string) (was runRef, back bool) {
 // asLeft is what the reader has the result on screen in. No record has the keys
 // on one with no row, a refusal among them, whatever had them before it.
 func (m Model) asLeft() runRef {
-	tables, in := walkedTables(m.result.view), m.inspect
+	tables, in := m.result.stopsIn(m.result.view), m.inspect
 	in.focus = in.focus && walkedRowCount(tables) > 0
 	return runRef{lens: m.result.lens, cursor: holdAt(tables, m.row), hidden: m.hiddenHold(), inspect: in,
 		resting: m.resting, top: m.viewport.YOffset()}
@@ -400,6 +411,11 @@ func (m *Model) keepOnTrail() {
 // lists after it, for where the cursor goes when its own list went; and whether
 // the list was the whole result, for an answer of the other shape, which has
 // none of the lists the cursor knew.
+//
+// A cursor on the heading of a section is held as on the first row of its list, which
+// is where it goes when the answer that replaces this one opens it, and named by
+// nothing. bare says the section is no list, and nth which of its key it is, since
+// nothing but the section is there to be found again.
 type rowHold struct {
 	held    bool
 	whole   bool
@@ -409,6 +425,14 @@ type rowHold struct {
 	masked  bool // the table masks column: cell finds the row and is never shown
 	row     int
 	after   []string
+	bare    bool
+	nth     int
+}
+
+// of reports whether t is the list, or the heading, h was held in.
+func (h rowHold) of(t rowCursor) bool {
+	bare := t.heading && !t.list
+	return t.section == h.section && bare == h.bare && (!bare || t.nth == h.nth)
 }
 
 // holdAt is the hold of the walked row at the cursor's index i, and holds
@@ -416,16 +440,20 @@ type rowHold struct {
 func holdAt(tables []rowCursor, i int) rowHold {
 	offset := 0
 	for k, t := range tables {
-		if j := i - offset; j >= 0 && j < len(t.table.Rows) {
+		if j := i - offset; j >= 0 && j < t.stops() {
 			h := rowHold{held: true, whole: t.at < 0, section: t.section, row: j}
-			h.column, h.cell = rowName(t.table, j)
-			h.masked = t.table.IsRedacted(h.column.Name)
+			if t.heading {
+				h.bare, h.nth = !t.list, t.nth
+			} else {
+				h.column, h.cell = rowName(t.table, j)
+				h.masked = t.table.IsRedacted(h.column.Name)
+			}
 			for _, next := range tables[k+1:] {
 				h.after = append(h.after, next.section)
 			}
 			return h
 		}
-		offset += len(t.table.Rows)
+		offset += t.stops()
 	}
 	return rowHold{}
 }
@@ -469,9 +497,12 @@ func rowNamedIn(tables []rowCursor, h rowHold, i int) (int, bool) {
 	gone := h.cell != "" && rows > 0
 	offset := 0
 	for _, t := range tables {
-		if t.section != h.section {
-			offset += len(t.table.Rows)
+		if !h.of(t) {
+			offset += t.stops()
 			continue
+		}
+		if t.heading {
+			return offset, false
 		}
 		col := -1
 		if h.cell != "" {

@@ -357,6 +357,17 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 		"a list filtered to nothing": func(t *testing.T) (Model, mode) {
 			return send(t, filterRows(t, deploysOn(t, 60, 100, 14), "nowhere"), "enter"), modeResult
 		},
+		// A page whose sections fold, with the cursor on a row and on the heading of
+		// a folded one, where enter and space fold and no key of a row answers.
+		"a page of sections": func(t *testing.T) (Model, mode) {
+			return machineOn(t, machinePage(), 100, 14), modeResult
+		},
+		"a page on a heading": func(t *testing.T) (Model, mode) {
+			return send(t, machineOn(t, machinePage(), 100, 14), "home"), modeResult
+		},
+		"a page on a heading beside its record": func(t *testing.T) (Model, mode) {
+			return keysOn(t, machineOn(t, machinePage(), 140, 14), "space", "home"), modeResult
+		},
 		// The record of a row, in its three states: beside the list with the list
 		// keeping the keys, beside it with the keys in the record, and over it
 		// where the terminal has no room for both. Short enough for the list and

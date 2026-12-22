@@ -93,6 +93,15 @@ func (r resultMsg) returnedRow(section string, i int) int {
 	return i
 }
 
+// firstInOrder is the first row of the table of section in the order it is read in, by
+// its index as returned.
+func (r resultMsg) firstInOrder(section string) int {
+	if a, ok := r.rows[section]; ok && len(a.sorted) > 0 {
+		return a.sorted[0]
+	}
+	return 0
+}
+
 // shownRow is where row of the table of section as returned is shown, or the
 // nearest one shown (arrangement.near), -1 where the filter leaves none.
 func (r resultMsg) shownRow(section string, row int) int {
@@ -193,19 +202,23 @@ func (l lens) filteredWith(section, text string) lens {
 }
 
 // viewedIn is the result in lens l, the cursor on the row it was on, or on the
-// nearest one shown where the filter hides it.
+// nearest one shown where the filter hides it. From the heading of a list that opens
+// for it, on the first of its rows; back on it where the list folds again.
 //
 // Through the arrangement and by the row's place in the table as returned: an
 // index into the rows shown is another row after every key typed in the box, and
 // the row an action acts on is the one the cursor is on.
 func (m Model) viewedIn(l lens) Model {
 	cur, on := m.cursorIn(m.result.raw)
-	section, row := cur.section, m.result.returnedRow(cur.section, cur.row)
+	section, row, heading := cur.section, m.result.returnedRow(cur.section, cur.row), cur.heading
 	if was := m.result.hidden; was.held && was.at == m.row {
-		section, row, on = was.section, was.row, true
+		section, row, on, heading = was.section, was.row, true, false
 	}
 	m.result, m.resting = m.result.inLens(l), false
-	if on {
+	switch {
+	case on && heading:
+		m = m.standAt(cur.at, 0)
+	case on:
 		m = m.standOn(section, row)
 	}
 	m.renderResult()
@@ -216,7 +229,7 @@ func (m Model) viewedIn(l lens) Model {
 // nearest one shown, or, where the filter of that table shows none, on the first
 // row of the next list that has one.
 func (m Model) standOn(section string, row int) Model {
-	tables := walkedTables(m.result.raw)
+	tables := m.result.stopsIn(m.result.raw)
 	i := m.result.shownRow(section, row)
 	at := flatIndex(tables, section, i)
 	if at < 0 {
@@ -276,8 +289,10 @@ func (m Model) filterTable() (placedTable, bool) {
 	if m.result.returned == nil {
 		return placedTable{}, false
 	}
-	if cur, ok := m.cursorIn(m.result.raw); ok {
-		return tableAt(m.result.returned, cur.section)
+	if section, ok := m.listHere(); ok {
+		if p, ok := tableAt(m.result.returned, section); ok && len(p.table.Rows) > 0 {
+			return p, true
+		}
 	}
 	tables := tablesOf(m.result.returned)
 	i := slices.IndexFunc(tables, func(p placedTable) bool { return len(p.table.Rows) > 0 })
@@ -562,7 +577,7 @@ func (m Model) heldLines() []int {
 // catalogue's.
 func (m Model) filterItems() []hintItem {
 	var keys []hintItem
-	if cur, ok := m.cursorIn(m.result.raw); ok && cur.section == m.filter.section {
+	if cur, ok := m.cursorIn(m.result.raw); ok && !cur.heading && cur.section == m.filter.section {
 		keys = append(keys, leads(hintItem{display: "↑↓", label: "row", rank: rankPrimary, keys: []string{"up", "down"}, group: groupNavigate}))
 	}
 	return append(keys, leads(enterActs("keep")), labelled(bindBack, "clear"),

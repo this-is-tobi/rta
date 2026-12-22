@@ -38,10 +38,24 @@ import (
 // rowCursor is a table the cursor walks, and a row of it: the section the
 // table is in ("" for a result that is the table), its title, its place among
 // the page's sections (-1 for a result that is the table), and the row.
+//
+// Or it is the heading of a section, which is one place with no row and no table on it,
+// so that nothing asked of the row under the cursor finds one there (stopsIn): list says
+// the section is the list its key names, and nth which section of that key it is.
 type rowCursor struct {
 	table          view.Table
 	section, title string
 	at, row        int
+	heading, list  bool
+	nth            int
+}
+
+// stops is how many places t has for the cursor.
+func (t rowCursor) stops() int {
+	if t.heading {
+		return 1
+	}
+	return len(t.table.Rows)
 }
 
 // walkedTables are the tables of v the cursor walks, in page order, each at
@@ -78,21 +92,21 @@ func walkedTables(v view.View) []rowCursor {
 // row.
 func drawnKey(it view.Section) string { return textclean.Terminal(it.Key()) }
 
-// cursorIn is the table of v the cursor is in and its row there. A cursor past
-// the last row stands on the last row, as a list's cursor always has.
+// cursorIn is the table of v the cursor is in and its row there, or the heading it is
+// on. A cursor past the last row stands on the last row, as a list's cursor always has.
 //
 // v is the answer as drawn (m.result.view) or as returned (m.result.raw), and
 // the walk is the same in both, keys and titles read as drawn: only the cells
 // differ, and a row's action reads them as returned (actionSeed).
 func (m Model) cursorIn(v view.View) (rowCursor, bool) {
-	tables := walkedTables(v)
+	tables := m.result.stopsIn(v)
 	return cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
 }
 
 // toFirstRow is the cursor where an answer opens, on its first row with the pane
 // at its top.
 func (m *Model) toFirstRow() {
-	m.row, m.resting = 0, true
+	m.row, m.resting = firstRow(m.result.stopsIn(m.result.view)), true
 	m.viewport.GotoTop()
 }
 
@@ -149,9 +163,12 @@ func (m Model) rests() bool {
 // table sits in that section; the plain one on a table that is the whole
 // result, which no section names. With no row to stand on, the one that could
 // read this answer says so.
+//
+// The heading of a folded section is in that section for this, so that a row's key
+// says why there is no row there to act on, and not that it acts somewhere else.
 func (m Model) actionsHere() []capAction {
 	tables := walkedTables(m.result.raw)
-	cur, onRow := cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
+	cur, onRow := m.cursorIn(m.result.raw)
 	all := capActions(m.reg, m.current.ID)
 	several := len(tables) > 0 && severalTables(m.result.raw)
 	// The list a row action naming no section reads, by the section it is in:
@@ -209,9 +226,19 @@ func (m Model) keyElsewhere(key string) (string, bool) {
 		return fmt.Sprintf("%s %s acts on a row of a page's only list, and this page holds several", key, bound[0].label), true
 	}
 	tables := walkedTables(m.result.raw)
-	cur, _ := cursorAt(tables, min(m.row, walkedRowCount(tables)-1))
+	cur, _ := m.cursorIn(m.result.raw)
 	return fmt.Sprintf("%s acts on %s; the cursor is in %s",
 		keyWithLabel(key, bound), rowsOfLists(listsOf(tables, bound)), cmp.Or(cur.title, cur.section)), true
+}
+
+// headingRefusal is what a row's key says on the heading of a section, where there is no
+// row for it: which one it is on, and how to have its rows where it has any.
+func headingRefusal(a capAction, at rowCursor) string {
+	said := fmt.Sprintf("%s %s acts on a highlighted row, and the cursor is on the heading of %s", a.key, a.label, cmp.Or(at.title, at.section))
+	if at.list {
+		said += " — enter unfolds it"
+	}
+	return said
 }
 
 // noRowSaid is what a's key says on a page of lists none of which has a row:
@@ -287,17 +314,18 @@ func orJoined(words []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
 }
 
-// lastWalkedRow is the index of the last row the cursor can stand on in v, 0
-// when it has none.
+// lastWalkedRow is the index of the last place the cursor can stand in v, 0 when
+// it has none.
 func (m Model) lastWalkedRow(v view.View) int {
-	return max(walkedRowCount(walkedTables(v))-1, 0)
+	return max(walkedRowCount(m.result.stopsIn(v))-1, 0)
 }
 
-// walkedRowCount is how many rows the cursor can stand on.
+// walkedRowCount is how many places the cursor can stand in, the headings of
+// folded sections (stopsIn) counted with the rows.
 func walkedRowCount(tables []rowCursor) int {
 	n := 0
 	for _, t := range tables {
-		n += len(t.table.Rows)
+		n += t.stops()
 	}
 	return n
 }
@@ -309,24 +337,27 @@ func cursorAt(tables []rowCursor, i int) (rowCursor, bool) {
 		return rowCursor{}, false
 	}
 	for _, t := range tables {
-		if i < len(t.table.Rows) {
-			t.row = i
+		if i < t.stops() {
+			if !t.heading {
+				t.row = i
+			}
 			return t, true
 		}
-		i -= len(t.table.Rows)
+		i -= t.stops()
 	}
 	return rowCursor{}, false
 }
 
 // flatIndex is the cursor's index of row of the table in section, the row
-// kept inside that table; -1 when no walked table is in section.
+// kept inside that table, or of its heading while it is folded; -1 when no walked
+// table is in section.
 func flatIndex(tables []rowCursor, section string, row int) int {
 	offset := 0
 	for _, t := range tables {
-		if t.section == section {
-			return offset + min(max(row, 0), max(len(t.table.Rows)-1, 0))
+		if t.section == section && (!t.heading || t.list) {
+			return offset + min(max(row, 0), max(t.stops()-1, 0))
 		}
-		offset += len(t.table.Rows)
+		offset += t.stops()
 	}
 	return -1
 }

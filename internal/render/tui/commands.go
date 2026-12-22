@@ -149,6 +149,7 @@ type screenStamp struct {
 	searchSel           int
 	held                bool
 	section, cell       string
+	heading, folded     bool
 	filters             string
 	filtering           filterBox
 	inspected           inspectShape
@@ -171,9 +172,11 @@ func (m Model) stampNow() screenStamp {
 		}
 		s.searching, s.query, s.searchSel = m.searchEditing, m.query, m.searchSel
 	case modeResult, modeConfirm:
-		tables := walkedTables(m.result.raw)
+		tables := m.result.stopsIn(m.result.raw)
 		h := holdAt(tables, min(m.row, walkedRowCount(tables)-1))
 		s.held, s.section, s.cell = h.held, h.section, h.cell
+		cur, _ := m.onHeading()
+		s.heading, s.folded = cur.heading, m.result.folded(cur.at)
 		s.filters, s.filtering = fmt.Sprint(m.result.lens.filters), m.filter
 		s.inspected, _, _ = m.inspectLayout()
 		s.keyed, s.field = m.inspect.focus, m.inspect.field
@@ -655,7 +658,10 @@ func (m Model) commandsSubject() string {
 		return m.header
 	case modeResult:
 		if cur, ok := m.cursorIn(m.result.view); ok && m.walked() {
-			return fmt.Sprintf("row %d · %s", m.row+1, rowTitle(cur.table, cur.row))
+			if cur.heading {
+				return cmp.Or(oneLine(cur.title), cur.section)
+			}
+			return fmt.Sprintf("row %d · %s", cur.row+1, rowTitle(cur.table, cur.row))
 		}
 		return m.current.ID
 	case modeBrowse:

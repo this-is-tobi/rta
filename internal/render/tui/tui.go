@@ -608,7 +608,16 @@ func (m Model) atTop() bool { return m.isTop(m.current) }
 // (showConfirm): a table there is what a call would do, read before it is
 // allowed, and no key of that screen walks it. atTop kept the cursor off it
 // while the cursor came with an action, and is no longer asked.
+//
+// The heading of a folded section is such a place and no row (stopsIn); onRow is
+// what asks for a row.
 func (m Model) walked() bool {
+	return m.mode != modeConfirm && walkedRowCount(m.result.stopsIn(m.result.view)) > 0
+}
+
+// listed reports whether the answer on screen has a list with a row in it, folded or
+// not: what the cells before every row are kept for, whatever is folded just now.
+func (m Model) listed() bool {
 	return m.mode != modeConfirm && walkedRowCount(walkedTables(m.result.view)) > 0
 }
 
@@ -1141,6 +1150,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		refresh := sameInputs(m.asked, m.lastValues)
 		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)
 		was, back := m.heldState(msg.cap.ID)
+		if !refresh && !back {
+			// Another question of the same page, which is not asked whether it is
+			// folded as the last answer was, but for what a person folded and the list
+			// they are in.
+			was.lens.quiet = nil
+			if again {
+				was.lens = m.readingOpen(was.lens)
+			}
+		}
 		msg = msg.inLens(was.lens)
 		m.result = msg
 		m.enterTrail(msg.cap, m.lastValues)
@@ -1156,12 +1174,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// as it stands: a row action's drill-down leaves m.row alone for that,
 		// and the page it opened stood on the row its list had been on, which
 		// nothing showed while a capability with no actions had no cursor.
-		if !again && !back {
+		//
+		// And a page asked afresh what of it is folded, that nobody has moved in:
+		// its first row last time may be behind a fold now, and is no place the
+		// person chose to be brought back to.
+		_, folds := foldable(msg.returned)
+		if !back && (!again || folds && was.resting && was.lens.quiet == nil) {
 			m.toFirstRow()
-			was.resting = true
+			was.resting, was.cursor = true, rowHold{}
 		}
 		tail, left := false, false
-		tables := walkedTables(msg.view)
+		tables := msg.stopsIn(msg.view)
 		m.row, left = rowNamedIn(tables, was.cursor, m.row)
 		m = m.backOnHidden(was.hidden)
 		// A log opens where things are now — its last row — and is walked
@@ -1171,9 +1194,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// sorted newest first, its last row is the oldest, and the row
 		// somebody opened is the one they return to. A log that is the one
 		// list walked: on a page of several, its last row is the middle of
-		// the page, and the pane would open on that and not on the top.
-		if len(tables) == 1 && tables[0].table.Tail && was.lens.order == (tableOrder{}) && !back {
-			m.row, tail = max(len(tables[0].table.Rows)-1, 0), true
+		// the page, and the pane would open on that and not on the top. And one
+		// that is open: folded, it has no newest row on screen to go to.
+		if lists := walkedTables(msg.view); len(lists) == 1 && lists[0].table.Tail && !msg.folded(lists[0].at) &&
+			was.lens.order == (tableOrder{}) && !back {
+			m.row = max(flatIndex(tables, lists[0].section, len(lists[0].table.Rows)-1), 0)
+			tail = true
 		}
 		// A row that left is said (leftNotice), and a notice already said is
 		// kept on the row it was about where this refresh found that row. On
@@ -1194,7 +1220,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case again && said.text != "" && walkedRowCount(tables) > 0:
 			m.left = leftNotice{text: said.text, row: m.row}
 		}
-		m.inspect = m.inspect.landed(was.inspect, walkedRowCount(tables) > 0)
+		m.inspect = m.inspect.landed(was.inspect, m.onRow())
 		// An answer is drawn from its top, and scrolled to the cursor's row
 		// where that is further down: renderResult keeps it in view from
 		// wherever the pane is. But for a page nobody has moved the cursor of
@@ -1296,6 +1322,9 @@ func (m Model) closeToOrigin() (tea.Model, tea.Cmd) {
 	// saving an edit and the screen behind the form agreeing with it does.
 	bind := tea.Batch(m.syncActive(), m.syncTiles())
 	m.mode = m.origin
+	// A page closed is read afresh the next time it opens, so what it folds for having
+	// nothing to report is asked again then; what a person folded stays with it.
+	m.result.lens.quiet = nil
 	if m.origin == modeDashboard && m.backQuery != "" {
 		m.searchEditing, m.query, m.searchSel = true, m.backQuery, m.backSel
 	}
