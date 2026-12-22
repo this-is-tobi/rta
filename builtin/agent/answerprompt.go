@@ -132,12 +132,13 @@ func askLine(in io.Reader, out io.Writer, card, prompt string) (string, error) {
 //
 // Anything but y or yes is no, a closed input included: the call stays parked,
 // and the person is told how to refuse it now or leave it to expire.
-func confirmApprove(r consent.Request, question string, reveals bool) bool {
+func confirmApprove(r consent.Request, role, ttl string, reveals bool) bool {
 	// Written to the terminal directly, past the renderer that cleans everything
 	// else a person reads here, so the card is cleaned on the way out: a record or
 	// a preview carrying a cursor movement must not be able to redraw the card
 	// above the question it is the subject of.
-	answer, _ := putQuestion(textclean.Terminal(allowCard(r, reveals)), question+" [y/N] ")
+	card := allowCard(r, reveals, role != "" || ttl != "")
+	answer, _ := putQuestion(textclean.Terminal(card), approveQuestion(r, role, ttl)+" [y/N] ")
 	switch strings.ToLower(answer) {
 	case "y", "yes":
 		return true
@@ -175,8 +176,13 @@ func agentOr(agent string) string {
 	return agent
 }
 
-// allowCard is what the question is about, in lines.
-func allowCard(r consent.Request, reveals bool) string {
+// allowCard is what the question is about, in lines. granting says that a yes
+// issues a grant as well.
+//
+// How many identical calls wait is the last of them, right above the question: the
+// arguments and the preview are the agent's to make long, and what they scroll off
+// a short terminal is the top.
+func allowCard(r consent.Request, reveals, granting bool) string {
 	var b strings.Builder
 	head := callNamed(r.Cap, r.Scopes)
 	if r.Agent != "" {
@@ -217,6 +223,13 @@ func allowCard(r consent.Request, reveals bool) string {
 	}
 	if w := kvWarning(r); w != "" {
 		row("warning", w)
+	}
+	switch n := r.Identical(); {
+	case n == "":
+	case granting:
+		row("identical", n+" of this call wait: approving runs one of them, and the grant the others it covers")
+	default:
+		row("identical", n+" of this call wait, and approving runs one of them")
 	}
 	return b.String()
 }

@@ -66,16 +66,21 @@ func theQuestion(t *testing.T) consent.Request {
 	return consent.Request{}
 }
 
-// theOneQuestion is theQuestion once every call sent has had the time to reach
-// it: identical calls are one row however many there are.
-func theOneQuestion(t *testing.T) consent.Request {
+// theOneQuestion is theQuestion once all of the sent calls wait on it: identical
+// calls are one row, which says how many there are.
+func theOneQuestion(t *testing.T, sent int) consent.Request {
 	t.Helper()
-	question := theQuestion(t)
-	time.Sleep(time.Second)
-	if waiting, err := consent.Pending(); err != nil || len(waiting) != 1 {
-		t.Fatalf("%d questions wait, %v; want one for every identical call", len(waiting), err)
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		waiting, err := consent.Pending()
+		if err != nil || len(waiting) > 1 {
+			t.Fatalf("%d questions wait, %v; want one for every identical call", len(waiting), err)
+		}
+		if len(waiting) == 1 && waiting[0].Calls == sent {
+			return waiting[0]
+		}
 	}
-	return question
+	t.Fatalf("no question ever said that %d calls wait on it", sent)
+	return consent.Request{}
 }
 
 func decideOn(t *testing.T, r consent.Request, allow bool) {
@@ -117,7 +122,7 @@ func TestOneApprovalRunsOneOfTheIdenticalCallsThatWait(t *testing.T) {
 	s := connect(t, Options{Consent: true, ConsentWait: 20 * time.Second})
 	const sent = 8
 	answered := identicalCalls(t, s, sent)
-	question := theOneQuestion(t)
+	question := theOneQuestion(t, sent)
 	decideOn(t, question, true)
 
 	results := answered()
@@ -166,7 +171,7 @@ func TestOneApprovalRunsOneOfTheIdenticalCallsThatWait(t *testing.T) {
 func TestADenialRefusesEveryIdenticalCallThatWaits(t *testing.T) {
 	s := connect(t, Options{Consent: true, ConsentWait: 20 * time.Second})
 	answered := identicalCalls(t, s, 4)
-	decideOn(t, theOneQuestion(t), false)
+	decideOn(t, theOneQuestion(t, 4), false)
 	if results := answered(); holding(results, "core.consent.declined") != 4 {
 		t.Fatalf("the calls were answered %q, want each of them declined", results)
 	}
@@ -179,7 +184,7 @@ func TestTheOtherIdenticalCallsGoOnUnderAGrantIssuedWithTheAnswer(t *testing.T) 
 	s := connect(t, Options{Consent: true, ConsentWait: 20 * time.Second})
 	const sent, uses = 5, 2
 	answered := identicalCalls(t, s, sent)
-	question := theOneQuestion(t)
+	question := theOneQuestion(t, sent)
 	now := time.Now()
 	if verr := grant.Save([]grant.Grant{{
 		Target: "demo.item.reveal", Scope: "db-password", Role: "dev", MaxUses: uses, Issued: now, Expires: now.Add(time.Hour),
@@ -214,7 +219,7 @@ func TestTheOtherIdenticalCallsGoOnUnderAGrantIssuedWithTheAnswer(t *testing.T) 
 func TestALockPlacedWhileIdenticalCallsWaitStopsThemAll(t *testing.T) {
 	s := connect(t, Options{Consent: true, ConsentWait: 20 * time.Second, Agent: "claude"})
 	answered := identicalCalls(t, s, 3)
-	question := theOneQuestion(t)
+	question := theOneQuestion(t, 3)
 	now := time.Now()
 	if verr := grant.Save([]grant.Grant{{
 		Target: "demo.item.reveal", Scope: "db-password", Agent: "claude", Issued: now, Expires: now.Add(time.Hour),
@@ -247,7 +252,7 @@ func TestTheRetryOfACallItsClientGaveUpOnIsTheOneThatRuns(t *testing.T) {
 	}()
 	theQuestion(t)
 	retried := identicalCalls(t, s, 1)
-	theOneQuestion(t)
+	theOneQuestion(t, 2)
 	giveUp()
 	<-left
 	recorded(t, 1)
@@ -430,7 +435,7 @@ func TestACallItsClientWithdrewDoesNotRunUnderTheGrantIssuedWithTheAnswer(t *tes
 	question := theQuestion(t)
 	asked.Store(&question)
 	newest := a.send(t.Context(), func() {})
-	approveWithAGrant(t, theOneQuestion(t))
+	approveWithAGrant(t, theOneQuestion(t, 2))
 
 	if res := <-newest; res.IsError {
 		t.Fatalf("the newest call was refused: %s", contentText(t, res))
@@ -456,7 +461,7 @@ func TestACallCancelledOnceAGrantLetItThroughDoesNotStart(t *testing.T) {
 	older := a.send(ctx, hangUp)
 	theQuestion(t)
 	newest := a.send(t.Context(), func() {})
-	approveWithAGrant(t, theOneQuestion(t))
+	approveWithAGrant(t, theOneQuestion(t, 2))
 
 	if res := <-newest; res.IsError {
 		t.Fatalf("the newest call was refused: %s", contentText(t, res))
@@ -528,7 +533,7 @@ profiles:
 		t.Run(tc.profile, func(t *testing.T) {
 			before, _ := agentlog.Read(0)
 			answered := identicalCallsOf(t, s, 2, "app_status", map[string]any{"profile": tc.profile, "namespace": "asked"})
-			question := theOneQuestion(t)
+			question := theOneQuestion(t, 2)
 			decideOn(t, question, true)
 			answered()
 			stopped := 0

@@ -155,10 +155,10 @@ func TestTheQueueSaysWouldDoOnlyForAPreview(t *testing.T) {
 func TestTheAnswerCardSaysWhenTheCallRevealsAValue(t *testing.T) {
 	isolate(t)
 	r := park(t, "vault.item.get", "prod/db")
-	if card := allowCard(r, true); !strings.Contains(card, "reveals") || !strings.Contains(card, "stored value itself") {
+	if card := allowCard(r, true, false); !strings.Contains(card, "reveals") || !strings.Contains(card, "stored value itself") {
 		t.Errorf("the card of a reveal does not say so:\n%s", card)
 	}
-	if card := allowCard(r, false); strings.Contains(card, "reveals") {
+	if card := allowCard(r, false, false); strings.Contains(card, "reveals") {
 		t.Errorf("the card of a plain call says it reveals:\n%s", card)
 	}
 }
