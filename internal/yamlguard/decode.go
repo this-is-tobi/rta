@@ -42,6 +42,9 @@ const maxMoves = 1 << 28
 // them as they are, with nothing filled in, and does what Unmarshal spares it.
 // What that comes to is known once the text has been judged, and a document it
 // comes to too much for is refused here, where it is read without its comments.
+//
+// It reads the first document and says nothing of a second, so it is for a text
+// that Parse has not refused.
 func UnmarshalWithComments(data []byte, v any, comments yaml.CommentMap) (err error) {
 	judged, err := lex(data, maxTokens, maxDocuments)
 	if err != nil {

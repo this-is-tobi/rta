@@ -13,6 +13,7 @@ package yamlguard
 
 import (
 	"errors"
+	"fmt"
 	"math"
 
 	"github.com/goccy/go-yaml/ast"
@@ -25,7 +26,12 @@ var ErrAnchors = errors.New(
 	"uses a YAML anchor or alias (&name / *name), which this file does not support")
 
 // Parse is the syntax tree of a document that is not refused: the body of the
-// first one in the file that says something, and nil when none does.
+// one in the file that says something, and nil when none does.
+//
+// A second one that does is refused too. The files this guards are one document
+// each, so what follows it would be read by nobody and dropped without a word,
+// and the file goes on looking as if it said both: in a policy, a limit that
+// holds nothing.
 //
 // It is refused when it would cost far more to read than it does to store: when
 // parsing alone would make gigabytes of it (see weigh.go), and when it uses a
@@ -63,13 +69,29 @@ func Parse(data []byte) (ast.Node, error) {
 	if anchored(file) {
 		return nil, ErrAnchors
 	}
+	return only(file)
+}
+
+// only is the body of the one document of file that has one.
+func only(file *ast.File) (ast.Node, error) {
+	var body ast.Node
 	for _, doc := range file.Docs {
 		// The parser makes a document of a directive, too.
-		if _, directive := doc.Body.(*ast.DirectiveNode); doc.Body != nil && !directive {
-			return doc.Body, nil
+		if _, directive := doc.Body.(*ast.DirectiveNode); doc.Body == nil || directive {
+			continue
 		}
+		if body == nil {
+			body = doc.Body
+			continue
+		}
+		begins := doc.Start
+		if begins == nil {
+			begins = doc.Body.GetToken()
+		}
+		return nil, refusal{ErrDocuments, fmt.Sprintf("begins a second document on line %d, and rta reads one from a file; "+
+			"put what both say in one, with no --- or ... line between them", begins.Position.Line)}
 	}
-	return nil, nil
+	return body, nil
 }
 
 // Refused tells what this package will not read from what the parser could not.

@@ -258,6 +258,15 @@ func TestAPolicyThatCrashesTheDecoderIsRefused(t *testing.T) {
 	}
 }
 
+// A bound written after a `---` line was dropped while the file still looked
+// like it constrained, as one under a misspelled key would be.
+func TestAPolicyOfTwoDocumentsIsRefused(t *testing.T) {
+	_, verr := Parse("p.yaml", []byte("max-ttl: 1h\n---\nnever: [kv.get]\n"))
+	if verr == nil || verr.Code != "policy.malformed" || !strings.Contains(verr.Message, "second document on line 2") {
+		t.Fatalf("a policy of two documents: %v, want policy.malformed naming the line of the second", verr)
+	}
+}
+
 // Brackets alone do what aliases do, and to the parser: a policy that nests
 // deeper than any policy does is refused before either has read it.
 func TestAPolicyThatNestsTooDeepIsRefused(t *testing.T) {
