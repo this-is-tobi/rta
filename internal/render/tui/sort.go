@@ -366,10 +366,13 @@ func (m *Model) heldState(id string) (was runRef, back bool) {
 }
 
 // asLeft is what the reader has the result on screen in. No record has the keys
-// on one with no row, a refusal among them, whatever had them before it.
+// on one with no row, a refusal among them, whatever had them before it. The
+// drawing the record was laid out from is not in it: it is as long as the list,
+// and the answer it was made of is not kept either.
 func (m Model) asLeft() runRef {
 	tables, in := m.result.stopsIn(m.result.view), m.inspect
 	in.focus = in.focus && walkedRowCount(tables) > 0
+	in.laid.drawn = nil
 	return runRef{lens: m.result.lens, cursor: holdAt(tables, m.row), hidden: m.hiddenHold(), inspect: in,
 		resting: m.resting, adrift: m.adrift, top: m.viewport.YOffset()}
 }

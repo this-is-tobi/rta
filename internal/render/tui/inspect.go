@@ -86,7 +86,7 @@ func (f fieldRef) column(t view.Table) int {
 
 // laidRecord is a record as it was laid out: which row, in which room.
 type laidRecord struct {
-	drawn                 *drawnMarks
+	drawn                 *keptDrawing
 	row                   int
 	section, column, cell string
 	w, room               int
