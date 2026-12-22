@@ -151,16 +151,13 @@ func TestTheFloorsOfALineARow(t *testing.T) {
 			t.Errorf("ASCII %v: floors %v, want %v", tc.ascii, got, tc.want)
 		}
 	}
-	// And drawn at them, the verdict is whole and so are the figures. An id is
-	// one a page may give up, so it is drawn here as the column the rows are
-	// sorted by, which a page never gives up.
+	// And drawn at them, the verdict is whole and so are the figures.
 	row := tbl.Rows[0]
 	drawn := view.Table{
 		Columns: []view.Column{tbl.Columns[0], tbl.Columns[1], tbl.Columns[2], tbl.Columns[4], tbl.Columns[5]},
 		Rows:    [][]string{{row[0], row[1], row[2], row[4], row[5]}},
 	}
-	out, _ := renderWidth(t, drawn, Options{Width: minTitle + minID + 12 + 11 + 6 + 4*columnGap, Screen: true,
-		Sorted: SortMark{Column: "Run"}})
+	out, _ := renderWidth(t, drawn, Options{Width: minTitle + minID + 12 + 11 + 6 + 4*columnGap, Screen: true})
 	if !isGrid(out) {
 		t.Fatalf("records at the floors:\n%s", out)
 	}

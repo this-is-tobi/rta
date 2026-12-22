@@ -187,7 +187,7 @@ func TestInspectNamesARowThatHasNoTitle(t *testing.T) {
 // and held to it by column: the marks are the plan's, whatever the mode.
 func TestInspectMarksWhatTheListDidWithEachField(t *testing.T) {
 	page := deployPage()
-	plan, table, ok := PlanFor(page, "deploys", Options{Width: 120, Screen: true})
+	plan, table, ok := PlanFor(page, "deploys", Options{Width: 100, Screen: true})
 	if !ok {
 		t.Fatal("no table found")
 	}
@@ -201,7 +201,7 @@ func TestInspectMarksWhatTheListDidWithEachField(t *testing.T) {
 	}
 	for _, f := range []Fate{FateWhole, FateCut, FateHidden} {
 		if !seen[f] {
-			t.Fatalf("a list at 120 cells gives no field the fate %d: %v", f, fates)
+			t.Fatalf("a list at 100 cells gives no field the fate %d: %v", f, fates)
 		}
 	}
 

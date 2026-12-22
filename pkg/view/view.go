@@ -194,7 +194,8 @@ type Column struct {
 	// is drawn muted, shortened in the middle where it must be cut, and it never
 	// heads a block: the name is what a person came for and the id follows it.
 	// It is given up only by a Priority of its own, so declaring one never makes
-	// a column disappear that was there before.
+	// a column disappear that was there before. A host whose keys act on the row
+	// under its cursor may give up a long one sooner: nobody types it there.
 	//
 	// Not a Kind, because a Kind is encoded and a note's id has to stay a
 	// number to sort and align as one; not a negative Priority, because that is

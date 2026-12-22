@@ -201,7 +201,9 @@ func TestPlanForHandsBackTheTableCleanedAndMasked(t *testing.T) {
 func TestAFieldsFateIsWhatTheListDrew(t *testing.T) {
 	page := deployPage()
 	seen := map[Fate]bool{}
-	for width := 50; width <= 200; width += 2 {
+	// From the narrowest that the title, the id, the status and the time fit in
+	// side by side, under which the list is records.
+	for width := 58; width <= 200; width += 2 {
 		opts := Options{Width: width, NoColor: true, Screen: true, Cursor: true}
 		plan, table, ok := PlanFor(page, "deploys", opts)
 		if !ok {
