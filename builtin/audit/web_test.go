@@ -8,10 +8,13 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"fmt"
+	"io"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -67,6 +70,117 @@ func TestTheAuditGoesThroughTheProxyTheEnvironmentNames(t *testing.T) {
 	if tr.Proxy == nil || tr.TLSHandshakeTimeout == 0 || tr.TLSClientConfig == nil {
 		t.Errorf("transport: proxy %v, handshake timeout %v, tls %v; want the default transport's with inspection TLS",
 			tr.Proxy != nil, tr.TLSHandshakeTimeout, tr.TLSClientConfig != nil)
+	}
+}
+
+// throughTLSProxy has every request of the test go through an https:// proxy
+// that serves answer, and returns how many requests it read and the settings
+// under which its certificate verifies. The proxy's address carries a
+// credential, as one in the environment does.
+func throughTLSProxy(t *testing.T, answer http.HandlerFunc) (read *atomic.Int32, trusted *tls.Config) {
+	t.Helper()
+	read = new(atomic.Int32)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		read.Add(1)
+		answer(w, r)
+	}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	at, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at.User = url.UserPassword("audit", strings.Repeat("x", 12))
+	old := proxyFor
+	proxyFor = http.ProxyURL(at)
+	t.Cleanup(func() { proxyFor = old })
+	return read, srv.Client().Transport.(*http.Transport).TLSClientConfig
+}
+
+// The host is inspected and the proxy in front of it is trusted, with the
+// request and with its own credential, so an https:// proxy whose certificate
+// does not verify is sent neither, and the audit says that it stopped there.
+func TestAnHTTPSProxyIsCheckedAndNotInspected(t *testing.T) {
+	read, _ := throughTLSProxy(t, func(http.ResponseWriter, *http.Request) {})
+	for target, variable := range map[string]string{
+		"https://host.example": "HTTPS_PROXY",
+		"http://host.example":  "HTTP_PROXY",
+	} {
+		// Whoever has no other way out than that proxy is told what lets it be
+		// used: NO_PROXY is no way there. An http:// one carries an https:// call
+		// with its TLS still whole, and a plain call in the clear.
+		tunnel := strings.HasPrefix(target, "https://")
+		_, err := runWeb(t.Context(), req(map[string]any{"host": target, "timeout": "20s"}))
+		if err == nil {
+			t.Errorf("%s: audited through a proxy nothing vouches for", target)
+			continue
+		}
+		verr := view.AsError(err, "audit.test")
+		if verr.Code != "audit.web.unreachable" ||
+			!strings.Contains(verr.Hint, "got no further than the proxy "+variable) ||
+			!strings.Contains(verr.Hint, "the certificate that did not pass is the proxy's, and the CA that issued it belongs in this machine's own trust store") ||
+			!strings.Contains(verr.Hint, "NO_PROXY naming host.example") {
+			t.Errorf("%s: %s, hint %q, want the proxy said to be where it stopped and the ways past it", target, verr.Code, verr.Hint)
+		}
+		if strings.Contains(verr.Hint, "an http:// proxy carries the request with its TLS still end to end") != tunnel {
+			t.Errorf("%s: hint %q, want an http:// proxy offered: %v", target, verr.Hint, tunnel)
+		}
+	}
+	if n := read.Load(); n != 0 {
+		t.Errorf("the proxy read %d requests, each with its credential", n)
+	}
+}
+
+// An audit follows a host from http:// to https://, which is from one proxy to
+// the other when the environment names two. The one that failed is the one said,
+// and so is where the request had got to, since the other answered.
+func TestTheProxyThatFailedIsTheOneNamed(t *testing.T) {
+	upgrades := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://host.example/?state=SECRET", http.StatusMovedPermanently)
+	}))
+	t.Cleanup(upgrades.Close)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	old := proxyFor
+	proxyFor = func(r *http.Request) (*url.URL, error) {
+		if r.URL.Scheme == "https" {
+			return url.Parse(gone.URL)
+		}
+		return url.Parse(upgrades.URL)
+	}
+	t.Cleanup(func() { proxyFor = old })
+
+	_, err := runWeb(t.Context(), req(map[string]any{"host": "http://host.example", "timeout": "20s"}))
+	if err == nil {
+		t.Fatal("audited through a proxy that is not there")
+	}
+	verr := view.AsError(err, "audit.test")
+	if !strings.HasPrefix(verr.Message, "requesting http://host.example: redirected to https://host.example: proxyconnect") ||
+		!strings.Contains(verr.Hint, "got no further than the proxy HTTPS_PROXY names") || strings.Contains(verr.Message+verr.Hint, "SECRET") {
+		t.Errorf("%s — %s, want HTTPS_PROXY's proxy said to be the one that failed", verr.Message, verr.Hint)
+	}
+}
+
+// A plain http:// host behind an https:// proxy has no certificate: the one on
+// the connection is the proxy's, and the report is about the host.
+func TestAPlainHostIsNotGradedOnTheProxysCertificate(t *testing.T) {
+	read, trusted := throughTLSProxy(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	old := proxyTLS
+	proxyTLS = trusted
+	t.Cleanup(func() { proxyTLS = old })
+
+	v, err := runWeb(t.Context(), req(map[string]any{"host": "http://host.example", "timeout": "20s"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Load() != 1 {
+		t.Fatalf("the proxy read %d requests, want the audit's one", read.Load())
+	}
+	for _, r := range v.(view.Table).Rows {
+		if strings.HasPrefix(r[0], "tls-") || strings.HasPrefix(r[0], "cert") {
+			t.Errorf("a plain host is graded on %v", r)
+		}
 	}
 }
 

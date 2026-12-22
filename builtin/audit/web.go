@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/builtin/internal/viaproxy"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -165,7 +166,7 @@ func runWeb(ctx context.Context, req plugin.Request) (view.View, error) {
 		// host would spend the operator's authorization somewhere they never
 		// named — see followSameHost.
 		CheckRedirect: followSameHost(u),
-		Transport:     inspectionTransport(),
+		Transport:     newInspector(),
 	}
 	httpReq, err := stdhttp.NewRequestWithContext(ctx, stdhttp.MethodGet, target, nil)
 	if err != nil {
@@ -223,9 +224,50 @@ func auditTLSConfig() *tls.Config { return x509check.InspectionTLS("") }
 // report says of it is unchanged.
 func inspectionTransport() *stdhttp.Transport {
 	t := stdhttp.DefaultTransport.(*stdhttp.Transport).Clone()
-	t.Proxy = stdhttp.ProxyFromEnvironment
+	t.Proxy = proxyFor
 	t.TLSClientConfig = auditTLSConfig()
 	return t
+}
+
+// proxyFor names the proxy a request goes through, and proxyTLS is how an
+// https:// one is checked: as any client of this machine checks a server. Vars
+// only so that a test can put a proxy in front of itself, since net/http reads
+// the environment once in a process.
+var (
+	proxyFor = stdhttp.ProxyFromEnvironment
+	proxyTLS *tls.Config
+)
+
+// inspector is the audit's transport, which inspects the host and trusts the
+// proxy in front of it. net/http has one TLS setting for both hops, so the one
+// that verifies nothing, right for a host whose certificate is the question,
+// gave an https:// proxy's credential, and the request, to whoever answered at
+// the proxy's address.
+type inspector struct {
+	direct, proxied *stdhttp.Transport
+}
+
+func newInspector() inspector {
+	proxied := inspectionTransport()
+	// Behind a proxy the one connection the transport dials is the proxy's; the
+	// host's own handshake runs inside it, under the inspection settings.
+	proxied.DialTLSContext = (&tls.Dialer{Config: proxyTLS}).DialContext
+	return inspector{direct: inspectionTransport(), proxied: proxied}
+}
+
+func (i inspector) RoundTrip(req *stdhttp.Request) (*stdhttp.Response, error) {
+	proxy, err := proxyFor(req)
+	if err != nil || proxy == nil || proxy.Scheme != "https" {
+		return i.direct.RoundTrip(req)
+	}
+	resp, err := i.proxied.RoundTrip(req)
+	if err == nil && req.URL.Scheme == "http" {
+		// What net/http reports is the connection's, which is the proxy's: the
+		// host was asked in the clear, and its report graded the proxy's
+		// protocol and certificate as its own.
+		resp.TLS = nil
+	}
+	return resp, err
 }
 
 // detailedWeb is the full-page report: the same findings, grouped into the
@@ -879,6 +921,10 @@ func auditCookies(r *findings.Report, resp *stdhttp.Response) {
 // right. host is the name the request was for.
 func webUnreachable(sf plugin.Surface, target, host string, err error) *view.Error {
 	verr := view.Errorf("audit.web.unreachable", "requesting %s: %v", target, redirect.Cause(target, err))
+	// First, since what follows answers for the host, which was not asked.
+	if plugin.AtProxy(err) {
+		return verr.WithHint(viaproxy.Hint(sf, target, err))
+	}
 	var dnsErr *stdnet.DNSError
 	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, host) {
 		return verr.WithHint(host + " does not exist in DNS: check its spelling — `" +

@@ -25,6 +25,7 @@ import (
 	"golang.org/x/net/http/httpguts"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
+	"github.com/this-is-tobi/rta/builtin/internal/viaproxy"
 	"github.com/this-is-tobi/rta/internal/credname"
 	"github.com/this-is-tobi/rta/internal/headerlist"
 	"github.com/this-is-tobi/rta/internal/redirect"
@@ -250,7 +251,7 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 	// names: a certificate, a name and a refused port are the proxy's when the
 	// request stopped there, and the host is not the one to ask about them.
 	if plugin.AtProxy(err) {
-		return verr.WithHint(proxyHint(sf, url, err))
+		return verr.WithHint(viaproxy.Hint(sf, url, err))
 	}
 	if hint := plugin.CertPolicyHint(err); hint != "" {
 		return verr.WithHint(hint)
@@ -320,32 +321,6 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 		return verr.WithHint("check the URL is reachable; " + sf.InputName("timeout") + " extends the deadline")
 	}
 	return verr.WithHint("check the URL is reachable")
-}
-
-// proxyHint is the hint for a request that stopped at the proxy the environment
-// names: which variable names it, what stopped it there when the host's own
-// failure would read the same, and the way round it.
-func proxyHint(sf plugin.Surface, url string, err error) string {
-	variable, host := "HTTPS_PROXY", "the host"
-	if parsed, perr := neturl.Parse(url); perr == nil && parsed.Hostname() != "" {
-		host = parsed.Hostname()
-		if parsed.Scheme == "http" {
-			variable = "HTTP_PROXY"
-		}
-	}
-	hint := "the request got no further than the proxy " + variable + " names in the environment rta runs in"
-	var unverified *tls.CertificateVerificationError
-	var netErr stdnet.Error
-	switch {
-	case errors.As(err, &unverified):
-		hint += ": the certificate that did not pass is the proxy's"
-		if policy := plugin.CertPolicyHint(err); policy != "" {
-			hint += ", and " + policy
-		}
-	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
-		hint += "; " + sf.InputName("timeout") + " extends the deadline"
-	}
-	return hint + "; NO_PROXY naming " + host + " there as well sends it directly"
 }
 
 // blockedRefusal is the refusal for a request err says was stopped by the

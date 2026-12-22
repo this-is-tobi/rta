@@ -76,8 +76,8 @@ func TestARequestRefusedForAnUntrustedCertificatePointsAtWhatTheServerPresented(
 // the host's, with a command that shows the host's, and its name as the host's,
 // to be looked up in the host's place.
 func TestARequestThatStoppedAtTheProxyIsNotTheHostsToAnswerFor(t *testing.T) {
-	at := func(err error) error {
-		return &url.Error{Op: "Get", URL: "https://api.example/x", Err: &stdnet.OpError{Op: "proxyconnect", Net: "tcp", Err: err}}
+	at := func(target string, err error) error {
+		return &url.Error{Op: "Get", URL: target, Err: &stdnet.OpError{Op: "proxyconnect", Net: "tcp", Err: err}}
 	}
 	for name, tc := range map[string]struct {
 		err  error
@@ -89,7 +89,7 @@ func TestARequestThatStoppedAtTheProxyIsNotTheHostsToAnswerFor(t *testing.T) {
 		"nothing listening": {errors.New("dial tcp 192.0.2.1:3128: connect: connection refused"), "HTTPS_PROXY names"},
 		"the deadline":      {context.DeadlineExceeded, "--timeout extends the deadline"},
 	} {
-		verr := requestFailed(plugin.SurfaceCLI, "GET", "https://api.example/x", at(tc.err))
+		verr := requestFailed(plugin.SurfaceCLI, "GET", "https://api.example/x", at("https://api.example/x", tc.err))
 		if verr.Code != "http.request.failed" || verr.Input != "" || !strings.Contains(verr.Hint, tc.says) ||
 			!strings.Contains(verr.Hint, "got no further than the proxy") ||
 			!strings.Contains(verr.Hint, "NO_PROXY naming api.example") {
@@ -99,7 +99,7 @@ func TestARequestThatStoppedAtTheProxyIsNotTheHostsToAnswerFor(t *testing.T) {
 			t.Errorf("%s: hint %q asks after the host, which was not reached", name, verr.Hint)
 		}
 	}
-	plain := requestFailed(plugin.SurfaceCLI, "GET", "http://api.example/x", at(errors.New("EOF")))
+	plain := requestFailed(plugin.SurfaceCLI, "GET", "http://api.example/x", at("http://api.example/x", errors.New("EOF")))
 	if !strings.Contains(plain.Hint, "HTTP_PROXY names") {
 		t.Errorf("a plain request: hint %q, want the variable that names its proxy", plain.Hint)
 	}
