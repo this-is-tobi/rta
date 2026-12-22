@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.76.0](https://github.com/this-is-tobi/rta/compare/v0.75.0...v0.76.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **agent:** in the machine formats, the rows `but`, `grant` and `next` of the answer of `rta agent approve` are gone. What they said is in `warnings`, with a code: `agent.approve.locked` for a lock, and the code of the refusal for a grant that was not issued.
+* **agent:** a call parked by an earlier rta reads as rewritten in this one, and the other way round, because the digest that binds an answer to its call now holds the credential. Restart the MCP servers after the update, by reconnecting their clients, and run the same release on both sides of an operator's --server.
+* **consent:** a call parked by an earlier rta reads as rewritten in this one, and the other way round. Restart the MCP servers after the update, by reconnecting their clients, and run the same release on both sides of an operator's --server.
+* **agent:** in the output of agent.session.show, the pair in order of the rule of two is now verdict, and the section is there for every session that made a call. It comes before what the session did, which moves the paths of the csv format. Its pairs untrusted, secret and outbound begin with how many calls did. The pair touched of what it did is gone: untrusted_calls, secret_calls and outbound_calls count the same. An asked call that rta's record says was refused or declined is counted and valued as that, and asked_failed no longer counts it. An outcome that was empty is no result or running, the timeline has a Call column, and the list's rule of two is followed by how many calls reached outward after the other two, or tried to.
+
+### Features
+
+* **agent:** say first whether a session broke the rule of two, and open its calls ([77aba39](https://github.com/this-is-tobi/rta/commit/77aba3986ea210c53cfef853c75abf590f023696))
+* **agent:** say which credential a waiting call came with ([47340d7](https://github.com/this-is-tobi/rta/commit/47340d73980d522009353408f9121dd8715d7819))
+* **hook:** keep the line of a script that does something ([a5dc049](https://github.com/this-is-tobi/rta/commit/a5dc04913d2b6423cd6975df0440c61d2bc8498e))
+* **hook:** say what a shell line does and which part of it touched something ([8cbea6c](https://github.com/this-is-tobi/rta/commit/8cbea6c4e16ec59ecd5ea994e9fff0fc479c2916))
+* **plugin:** say which layer a resolved value came from ([8db6fa7](https://github.com/this-is-tobi/rta/commit/8db6fa73db7303dd66611493e07caceb3dafa51c))
+* **tui:** draw a form a box to a row ([52bbb21](https://github.com/this-is-tobi/rta/commit/52bbb2138a24d36d54febc1b1d308296efcfffcf))
+* **tui:** draw the palette editor as the forms are drawn ([79deb07](https://github.com/this-is-tobi/rta/commit/79deb078bfb4bc73cdb1e3a8871198cb5b4e184b))
+* **tui:** put the cursor in the box that is clicked ([432066c](https://github.com/this-is-tobi/rta/commit/432066c2515db850aa52a3a120b33a38f3d34eb4))
+* **tui:** say beside a box who filled it ([bc7e655](https://github.com/this-is-tobi/rta/commit/bc7e65583b04c9e021023e0ec2a5a4522027e97d))
+* **tui:** say what a form refuses under the box it is about ([be4656d](https://github.com/this-is-tobi/rta/commit/be4656d7058dfe1751c6cbf7cfd2841fc8308a52))
+* **tui:** say what tab and the arrows do in a box in the footer alone ([8d2e883](https://github.com/this-is-tobi/rta/commit/8d2e883fbb4364a5360a508cab9c1e269a1f49b0))
+
+
+### Bug Fixes
+
+* **activity:** count a torn line that may have been a session's own ([7db690b](https://github.com/this-is-tobi/rta/commit/7db690b49a95d7c9fece3fe5ba6c9cc5165d35a9))
+* **activity:** keep the result of a call that was interrupted with it ([ef5c943](https://github.com/this-is-tobi/rta/commit/ef5c9430a42b7c9fae7c54875906cf7db0d004ff))
+* **activity:** say that a session resumed after its end is running ([ef14ec4](https://github.com/this-is-tobi/rta/commit/ef14ec44790618d82c5c3144ea9f47fbf0240450))
+* **agent:** date the end of a session that ran past midnight ([648491d](https://github.com/this-is-tobi/rta/commit/648491d56b6bc103d8cd4a204bbc7a88afeff90d))
+* **agent:** give a row of rta's record to the call that was answered ([bc11015](https://github.com/this-is-tobi/rta/commit/bc11015b928526592d71b20f231b47b729b4966a))
+* **agent:** grade a call rta refused as refused where a rule asked about it too ([ea6a8d4](https://github.com/this-is-tobi/rta/commit/ea6a8d4f2557a78ceb1e3d810fa8d5203212f5bb))
+* **agent:** read the latest session from its first call ([ba5b47c](https://github.com/this-is-tobi/rta/commit/ba5b47cbd6c974f41bcdec5fd369ca8b5cfb5c5e))
+* **agent:** say who asked where a shell completes the id of a waiting call ([9246654](https://github.com/this-is-tobi/rta/commit/9246654421fa76009423492382f3510ceffcb007))
+* **agent:** show enough of a Codex session's id to name it ([007dc30](https://github.com/this-is-tobi/rta/commit/007dc303b3aa8ade3140817327de63983ad8667a))
+* **agent:** warn of what an approval could not do ([8397093](https://github.com/this-is-tobi/rta/commit/839709328d5245d722618c3e0ccf751fbb38939c))
+* **consent:** bind an answer to the order a call names its records in ([0eb47af](https://github.com/this-is-tobi/rta/commit/0eb47afb11dee1591726289233a75cb1285d3db8))
+* **consent:** write every field of a waiting call's digest with its length ([c7988be](https://github.com/this-is-tobi/rta/commit/c7988be3a4c527c19077bf0c65807df32f41d35d))
+* **hook:** judge the command after zsh's noglob and nocorrect ([ba12d33](https://github.com/this-is-tobi/rta/commit/ba12d33d1f7d12233475938f867290fcf44704b8))
+* **hook:** keep the first line of a command that says something ([c837685](https://github.com/this-is-tobi/rta/commit/c83768582090279d19ce7b3f8e4e4d0ea75752f4))
+* **hook:** read the escapes of a $'…' string as the shell does ([b33c557](https://github.com/this-is-tobi/rta/commit/b33c5577debc28b90dd696d19b559a035912abf3))
+* **lock:** hand on a command that lifts the lock where it stands ([d582453](https://github.com/this-is-tobi/rta/commit/d5824530f851e935aadccafe9a1e0f1505d8c650))
+* mask a credential in a quoted argument, and past a quote in it ([bbdd429](https://github.com/this-is-tobi/rta/commit/bbdd4298facaa6693efbcc05815c8ad92f20c143))
+* **operator:** name the locks that hold a call approved over the channel ([4ecfd95](https://github.com/this-is-tobi/rta/commit/4ecfd95ba10be22d985f8b669766e2862c6ce817))
+* **render:** grade a status by the word its producer declared ([68a7756](https://github.com/this-is-tobi/rta/commit/68a7756de503c3c6121f5bb39851ced778769866))
+* **render:** tell rows apart by their first column too when a table is cut ([68821d3](https://github.com/this-is-tobi/rta/commit/68821d383504a97f334445b21c71268d958760a9))
+* **tui:** do not end when a key moves along a list whose filter finds nothing ([c942cf5](https://github.com/this-is-tobi/rta/commit/c942cf5bf5f64815a3c2c3db7c10fcc3a9c166ef))
+* **tui:** fill in the lock form from a waiting call's own page ([fba7a3e](https://github.com/this-is-tobi/rta/commit/fba7a3e624e436637613b809b2a8f01b8ab26c92))
+* **tui:** keep a form where it is when the bar says something ([35191af](https://github.com/this-is-tobi/rta/commit/35191af65c5307a8e6fe0772defac0102a648212))
+* **tui:** keep in a form the value a file holds, and who holds it ([25a26a5](https://github.com/this-is-tobi/rta/commit/25a26a5463095c66c6752e5d341b46b178d968dc))
+* **tui:** keep what was typed in a connection whose save is refused ([a52f142](https://github.com/this-is-tobi/rta/commit/a52f14224d51ca57257f05d8cef0a3a2e6ff796e))
+* **tui:** let go of a filter that found nothing when a key goes on from it ([5705760](https://github.com/this-is-tobi/rta/commit/570576001142da3197e33ec5591a039a36801f71))
+* **tui:** name nobody for a call to a server that was given no name ([c75d5cf](https://github.com/this-is-tobi/rta/commit/c75d5cfe3555368500a4098af4b83c198327b35f))
+* **tui:** offer the lock of each name a waiting call came with ([fee3f50](https://github.com/this-is-tobi/rta/commit/fee3f50e3c01cdfc3f8a085deff92213472489ec))
+* **tui:** open a list of several answers at the option its cursor is on ([8731faa](https://github.com/this-is-tobi/rta/commit/8731faa256e11255ffce6f848d6b711b957aae31))
+
 ## [0.75.0](https://github.com/this-is-tobi/rta/compare/v0.74.0...v0.75.0) (2026-12-22)
 
 
