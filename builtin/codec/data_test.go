@@ -2,7 +2,6 @@ package codec
 
 import (
 	"context"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -179,14 +178,12 @@ func TestDataHTMLCharactersAreNotEscaped(t *testing.T) {
 // every level: kilobytes of brackets were gigabytes of them.
 func TestDataRefusesYAMLThatNestsTooDeep(t *testing.T) {
 	for _, value := range []string{strings.Repeat("- ", 20_000), "a: " + strings.Repeat("[", 20_000)} {
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		_, err := convert(t, value, map[string]any{"from": "yaml"})
-		runtime.ReadMemStats(&after)
+		var err error
+		got := allocated(func() { _, err = convert(t, value, map[string]any{"from": "yaml"}) })
 		if dataCode(err) != "codec.data.invalid" || !strings.Contains(err.Error(), "more than 1000 deep") {
 			t.Errorf("%.10q over and over: %v", value, err)
 		}
-		if got := after.TotalAlloc - before.TotalAlloc; got > 64<<20 {
+		if got > 64<<20 {
 			t.Errorf("%.10q over and over: %d MiB allocated for %d KiB", value, got>>20, len(value)>>10)
 		}
 	}
