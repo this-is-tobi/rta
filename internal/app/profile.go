@@ -347,8 +347,7 @@ func newUseCommand(opts *globalOpts) *cobra.Command {
 			renderOpts := renderOptions(cmd, format, opts.noColor)
 			v, verr := runUse(cmd, args, opts.dryRun)
 			if verr != nil {
-				_ = cli.RenderError(cmd.ErrOrStderr(), verr, renderOpts)
-				return Rendered(verr)
+				return refuse(cmd, verr, renderOpts)
 			}
 			// The receipt of a switch is drawn in the colours of where it
 			// switched to — or back to the operator's own when it switched

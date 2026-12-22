@@ -21,7 +21,7 @@ func executeRoot(t *testing.T, args ...string) (stdout, stderr string, err error
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(args)
-	err = Execute(context.Background(), root, "1.2.3", "0123456789abcdef")
+	err = Execute(context.Background(), root, "1.2.3", "0123456789abcdef", nil)
 	return out.String(), errOut.String(), err
 }
 
