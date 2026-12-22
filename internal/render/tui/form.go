@@ -870,10 +870,8 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 				Title(cf.label(f)).
 				Placeholder(cf.placeholder(f)).
 				// ctrl+e opens $EDITOR on the body, which is how a note gets
-				// written in the tool you write in. It works by default; it
-				// is said here because an affordance nobody knows about is
-				// not an affordance.
-				Description(fieldDescription(f)+" — ctrl+e opens $EDITOR").
+				// written in the tool you write in; the bar says so (fieldHints).
+				Description(fieldDescription(f)).
 				ExternalEditor(true).
 				Lines(5).
 				Accessor(cf.bind(f.Name, defaultString(f))).
@@ -886,7 +884,7 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 			fields = append(fields, cf.record(f.Name, cf.completing(huh.NewInput().
 				Title(cf.label(f)).
 				Placeholder(cf.placeholder(f)).
-				Description(completionHint(f, fieldDescription(f))).
+				Description(fieldDescription(f)).
 				Accessor(typed).
 				Validate(cf.validator(f)), f, typed, lastItem)))
 		case plugin.Path:
@@ -897,7 +895,7 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 			fields = append(fields, cf.record(f.Name, cf.completing(huh.NewInput().
 				Title(cf.label(f)).
 				Placeholder(cf.placeholder(f)).
-				Description(fieldDescription(f)+" — tab completes paths").
+				Description(fieldDescription(f)).
 				Accessor(typed).
 				Validate(cf.validator(f)), f, typed, walkingDisk)))
 		case plugin.Secret, plugin.SecretSlice:
@@ -924,7 +922,7 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 			fields = append(fields, cf.record(f.Name, cf.completing(huh.NewInput().
 				Title(cf.label(f)).
 				Placeholder(cf.placeholder(f)).
-				Description(completionHint(f, fieldDescription(f))).
+				Description(fieldDescription(f)).
 				Accessor(typed).
 				Validate(cf.validator(f)), f, typed, wholeBox)))
 		}
@@ -955,8 +953,7 @@ func newCapForm(c plugin.Capability, fs []plugin.Field, defaults map[string]any,
 // longer also the key that leaves the field.
 //
 // huh binds AcceptSuggestion to ctrl+e (charm.land/huh/v2, keymap.go). rta has
-// been telling people to press tab since the first Path field — "tab completes
-// paths" under one, "press tab" under the plugin picker — so every completion
+// been telling people to press tab since the first Path field, so every completion
 // this app computes was reachable only by a key nothing mentions. Tab is the
 // completion key in every shell and every editor, which is why the
 // documentation kept saying so.
@@ -1013,20 +1010,6 @@ func (s *syncString) Set(value string) {
 	s.value = value
 	s.mu.Unlock()
 	*s.mirror = value
-}
-
-// completionHint says so under a field that has one. An affordance nobody
-// knows about is not an affordance, and this is the one place a person can
-// always be told — the footer has room for one key of the box's, and gives it to
-// the way up to the environment on every box below one (environmentAbove).
-func completionHint(f plugin.Field, desc string) string {
-	if f.Suggest == nil {
-		return desc
-	}
-	if desc == "" {
-		return browseHint("tab completes")
-	}
-	return browseHint(desc + " — tab completes")
 }
 
 // defaultString renders a field's default the way its widget shows it: a
@@ -1348,7 +1331,7 @@ func (cf *capForm) multiSelect(f plugin.Field) huh.Field {
 	for _, o := range cf.fence.Filter(f, f.Options) {
 		opts = append(opts, huh.NewOption(o, o).Selected(slices.Contains(v, o)))
 	}
-	title, description := cf.label(f), strings.TrimSpace(fieldDescription(f)+" (space to toggle)")
+	title, description := cf.label(f), fieldDescription(f)
 	field := huh.NewMultiSelect[string]().
 		Title(title).
 		Description(description).

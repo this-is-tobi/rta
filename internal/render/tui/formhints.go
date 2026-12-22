@@ -30,22 +30,29 @@ import (
 // without: space on a list that takes several, where the arrows are a guess
 // anybody makes and the column picker says nowhere else what ticks a row.
 //
-// completes says whether a free-text box has anything on offer; nil means no
-// box does. A form with no field to focus yields nothing.
-func fieldHints(f *huh.Form, fields int, completes func(*huh.Input) bool) []hintItem {
+// offers says what a free-text box can be completed from; nil means that no box
+// can. A form with no field to focus yields nothing.
+func fieldHints(f *huh.Form, fields int, offers func(*huh.Input) offering) []hintItem {
 	if f == nil || fields == 0 {
 		return nil
 	}
 	pick := hintItem{display: "↑↓", label: "pick", rank: rankAction, keys: []string{"up", "down", "k", "j"}, group: groupNavigate}
 	switch field := f.GetFocusedField().(type) {
 	case *huh.Input:
-		if completes != nil && completes(field) {
-			// The arrows browse the offer from an empty box (browse.go); k
-			// and j type letters here, so only the arrows are advertised.
-			return []hintItem{
-				leads(action("tab", "complete")),
-				{display: "↑↓", label: "browse", rank: rankAction, keys: []string{"up", "down"}, group: groupNavigate},
-			}
+		if offers == nil {
+			return nil
+		}
+		switch offers(field) {
+		case offersOnTab:
+			return []hintItem{leads(action("tab", "complete"))}
+		case offersList:
+			// Tab and the arrows are two ways through one list, and the bar has
+			// room for one hint of the box's, so one names both. The arrows walk
+			// the offer from an empty box (offerbrowse.go); k and j type letters
+			// here, so only the arrows are advertised.
+			complete := alias(action("tab", "complete"), "up", "down")
+			complete.display = "tab/↑↓"
+			return []hintItem{leads(complete)}
 		}
 	case *huh.Select[string]:
 		return []hintItem{leads(pick), inGroup(groupOpen, action("/", "filter"))}
@@ -62,6 +69,18 @@ func fieldHints(f *huh.Form, fields int, completes func(*huh.Input) bool) []hint
 	}
 	return nil
 }
+
+// offering is what a free-text box can be completed from.
+type offering int
+
+const (
+	offersNothing offering = iota
+	// offersOnTab is a box a press of tab asks the cluster about, which has
+	// nothing to walk until it has answered.
+	offersOnTab
+	// offersList is a box with a list behind it.
+	offersList
+)
 
 // onLastField is whether enter on the field under the cursor completes the form
 // instead of moving on. It is huh's own knowledge: a field's Submit binding is
@@ -243,13 +262,17 @@ func (m Model) enterSubmits() bool {
 	return m.form != nil && (onLastField(m.form.form) || m.form.enterFinishes())
 }
 
-// completes reports whether in is one of this form's boxes with something on
-// offer — a declared list, a path walk, or values the operator used before.
-func (cf *capForm) completes(in *huh.Input) bool {
-	for name, widget := range cf.inputs {
-		if widget == in {
-			return cf.offers[name] != nil
+// offering is what in, one of the open form's boxes, can be completed from: a
+// declared list, a path walk or values the operator used before, or the cluster a
+// coordinate is in.
+func (m Model) offering(in *huh.Input) offering {
+	for name, widget := range m.form.inputs {
+		if widget == in && m.form.offers[name] != nil {
+			return offersList
 		}
 	}
-	return false
+	if _, _, ok := m.completionTarget(); ok {
+		return offersOnTab
+	}
+	return offersNothing
 }

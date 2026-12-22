@@ -204,15 +204,34 @@ func TestEnterStillMovesToTheNextField(t *testing.T) {
 	}
 }
 
-// A field that completes says so, because the footer speaks for the screen and
-// not for the box under the cursor.
-func TestACompletingFieldSaysSo(t *testing.T) {
+// A box that completes says so once, in the bar, which speaks for the box the
+// cursor is in: a help line said it under every such box of the form at once.
+func TestTheBarSaysABoxCompletesAndItsHelpDoesNot(t *testing.T) {
 	noHistory(t)
-	c := completingCap()
-	cf := newCapForm(c, c.Inputs, nil, true, nil)
-	out := startedForm(cf).View()
-	if !strings.Contains(out, "tab completes") {
-		t.Errorf("the field does not say it completes:\n%s", out)
+	m := sizedForm(t, completingCap(), 100, 30)
+	if bar := plain(m.footerFor(modeForm)); !strings.Contains(bar, "tab/↑↓ complete") {
+		t.Errorf("the bar does not say how the box is completed:\n%s", bar)
+	}
+	if form := plain(m.form.form.View()); strings.Contains(form, "tab completes") || strings.Contains(form, "browse") {
+		t.Errorf("a help line says it too:\n%s", form)
+	}
+}
+
+// A coordinate is completed a segment at a time from the cluster, by tab and by
+// nothing else until something has come back: the bar offers the one key.
+func TestTheBarSaysTabCompletesACoordinate(t *testing.T) {
+	noHistory(t)
+	m := profileModel(t, config.Config{Profiles: map[string]config.Profile{
+		"staging": {Plugins: map[string]config.Connection{"db": {}}},
+	}})
+	m.profileOpen, m.width, m.height = "staging", 100, 40
+	next, _ := m.startConnForm("db")
+	m = next.(Model)
+	if !m.form.focusField(profileKubeField) {
+		t.Fatal("premise: the connection editor has a coordinate")
+	}
+	if bar := plain(m.footerFor(modeForm)); !strings.Contains(bar, "tab complete ·") {
+		t.Errorf("the bar does not say what tab does there:\n%s", bar)
 	}
 }
 

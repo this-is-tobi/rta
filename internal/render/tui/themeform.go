@@ -256,8 +256,7 @@ func newThemeForm(target themeTarget) *themeForm {
 		tf.offers[key] = offersFor(key, live)
 		in := huh.NewInput().
 			Title(key).
-			Description(fmt.Sprintf("%s (currently %s) — tab completes, ↑↓ browse",
-				fieldHelp(key), live[key])).
+			Description(fmt.Sprintf("%s (currently %s)", fieldHelp(key), live[key])).
 			Suggestions(tf.offers[key]).
 			Value(&v).
 			Validate(tf.validator(key))
@@ -277,9 +276,9 @@ func newThemeForm(target themeTarget) *themeForm {
 //
 // Every box here starts empty — an empty box means "no override" — which is
 // precisely the state bubbles will not match a suggestion against, so this is
-// the screen where listing on the first press earns its keep: "tab completes"
-// is written under all ten fields, and until the list was said out loud the
-// only way to find out what it offered was to guess a prefix.
+// the screen where listing on the first press earns its keep: the bar says that tab
+// completes on all ten fields, and until the list was said out loud the only way to
+// find out what it offered was to guess a prefix.
 func (m Model) tabInTheme(msg tea.Msg) (tea.Model, tea.Cmd) {
 	tf := m.themeForm
 	name, ok := tf.focusedInput()

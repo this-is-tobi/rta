@@ -200,7 +200,7 @@ func TestTheHintsEachScreenLeadsWith(t *testing.T) {
 		"dialog":         "enter lock store · n/esc cancel · tab switch · ctrl+c quit",
 
 		"a form on a plain box":          "enter next · ctrl+s submit · esc cancel · ctrl+k commands",
-		"a form on a box that completes": "tab complete · enter next · ctrl+s submit · esc cancel · ctrl+k commands",
+		"a form on a box that completes": "tab/↑↓ complete · enter next · ctrl+s submit · esc cancel · ctrl+k commands",
 		"a form on a picker":             "↑↓ pick · enter next · ctrl+s submit · esc cancel · ctrl+k commands",
 		"a form on a multi-picker":       "space toggle · enter next · ctrl+s submit · esc cancel · ctrl+k commands",
 		"a form on a yes or no":          "←→ choose · enter next · ctrl+s submit · esc cancel · ctrl+k commands",
@@ -208,7 +208,7 @@ func TestTheHintsEachScreenLeadsWith(t *testing.T) {
 		// Enter submits there, and a second key for it is the list's to teach.
 		"the last box of a form": "enter run · esc cancel · ctrl+k commands",
 		"a connection picker":    "↑↓ pick · enter add · esc cancel · ctrl+k commands",
-		"the theme editor":       "tab complete · enter next · ctrl+s submit · esc cancel · ctrl+k commands",
+		"the theme editor":       "tab/↑↓ complete · enter next · ctrl+s submit · esc cancel · ctrl+k commands",
 	}
 	states := barStates()
 	if missing := slices.DeleteFunc(slices.Collect(maps.Keys(states)), func(name string) bool { return want[name] != "" }); len(missing) > 0 {
