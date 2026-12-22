@@ -130,6 +130,28 @@ func TestTheCommandOfARefusedCapabilitySaysWhy(t *testing.T) {
 	}
 }
 
+// An ID is asked for by whoever read it in the plugin's own README. That there is
+// another capability under it is no answer to them: the list of that one alone, and
+// exit 0, read as a plugin that has never had the one they named.
+func TestExplainingARefusedCapabilityWithAnotherUnderItSaysWhy(t *testing.T) {
+	reg := registry.New()
+	if err := reg.RegisterFrom(plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{{
+		ID: "demo.show.all", Summary: "show them all", Safety: plugin.Read, Idempotent: true,
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
+	}}}, registry.Origin{}, registry.Refused{Capability: plugin.Capability{ID: "demo.show", Summary: "show it"},
+		Unknown: []string{`the restriction "two_person"`}}); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _, err := run(t, reg, "explain", "demo.show")
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr.Code != registry.CodeRefused || ExitCode(err) != 1 || stdout != "" {
+		t.Errorf("explain demo.show exited %d with %v and printed:\n%s", ExitCode(err), err, stdout)
+	}
+	if stdout, _, err := run(t, reg, "explain", "demo.show.all"); err != nil || !strings.Contains(stdout, "show them all") {
+		t.Errorf("explain demo.show.all: %v\n%s", err, stdout)
+	}
+}
+
 // Every listing of what is installed names what is refused, with the reason and
 // the way out: a capability left out in silence reads as one the plugin does not
 // have.
