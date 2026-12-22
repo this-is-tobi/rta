@@ -53,7 +53,7 @@ func TestUptimeIsTheTwoUnitsAPersonSteersBy(t *testing.T) {
 	}
 }
 
-// The days are in mid-July because clockAt reads them in the machine's own
+// The days are in mid-July because ClockAt reads them in the machine's own
 // zone, and the table steps in whole days of 24 hours: across a change of
 // the clocks one of those lands an hour off the time it was written for.
 // Early September put Chile's spring forward inside the table, and under
@@ -65,15 +65,111 @@ func TestClockSaysWhichDayOnceItIsNotToday(t *testing.T) {
 		at   time.Time
 		want string
 	}{
-		{now.Add(15 * time.Minute), "06:35:32"},
-		{now.Add(24 * time.Hour), "Mon 06:20:32"},
-		{now.Add(5 * 24 * time.Hour), "Fri 06:20:32"},
+		{now.Add(15 * time.Minute), "06:35"},
+		{now.Add(-15 * time.Minute), "06:05"},
+		{now.Add(24 * time.Hour), "Mon 06:20"},
+		{now.Add(5 * 24 * time.Hour), "Fri 06:20"},
 		{now.Add(10 * 24 * time.Hour), "2026-07-22 06:20"},
 		{now.Add(-24 * time.Hour), "2026-07-11 06:20"},
 	}
 	for _, c := range cases {
-		if got := clockAt(c.at, now); got != c.want {
-			t.Errorf("clockAt(%v) = %q, want %q", c.at, got, c.want)
+		if got := ClockAt(c.at, now); got != c.want {
+			t.Errorf("ClockAt(%v) = %q, want %q", c.at, got, c.want)
 		}
+	}
+}
+
+// A moment about to come carries its seconds: a grant of 45 seconds issued at
+// 06:20:10 stands "until 06:20" for most of its life, which is the minute it is
+// already in and reads as one that is over. Past the last two minutes, and for a
+// moment that has gone by, nobody steers by them.
+func TestClockCarriesSecondsOnlyInTheLastTwoMinutes(t *testing.T) {
+	now := time.Date(2026, time.July, 12, 6, 20, 10, 0, time.Local)
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{
+		{now.Add(45 * time.Second), "06:20:55"},
+		{now.Add(2*time.Minute - time.Second), "06:22:09"},
+		{now.Add(2 * time.Minute), "06:22"},
+		{now.Add(-45 * time.Second), "06:19"},
+		{now, "06:20"},
+	} {
+		if got := ClockAt(c.at, now); got != c.want {
+			t.Errorf("ClockAt(%v) = %q, want %q", c.at.Sub(now), got, c.want)
+		}
+	}
+	// Seconds before midnight the moment is tomorrow's, and says so.
+	night := time.Date(2026, time.July, 12, 23, 59, 30, 0, time.Local)
+	if got := ClockAt(night.Add(time.Minute), night); got != "Mon 00:00:30" {
+		t.Errorf("a minute past midnight = %q, want Mon 00:00:30", got)
+	}
+}
+
+// How much of a window is left, in two units at most and with seconds only at
+// the end of it. "39m11s" beside "1h54m" read as the more urgent of two that
+// were only written differently.
+func TestLeftCountsDownInTheUnitsThatStillMatter(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, c := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{89*day + 20*time.Hour, "89d"},
+		{7 * day, "7d"},
+		{6*day + 4*time.Hour + 50*time.Minute, "6d4h"},
+		{2 * day, "2d"},
+		{day + 5*time.Hour, "1d5h"},
+		{23*time.Hour + 59*time.Minute, "23h59m"},
+		{time.Hour + 54*time.Minute + 10*time.Second, "1h54m"},
+		{time.Hour, "1h"},
+		{39*time.Minute + 11*time.Second, "39m"},
+		{2 * time.Minute, "2m"},
+		{2*time.Minute - time.Second, "1m59s"},
+		{time.Minute, "1m"},
+		{45 * time.Second, "45s"},
+		{300 * time.Millisecond, "1s"},
+		{0, "0s"},
+		{-time.Minute, "0s"},
+		// A window read as it opens is the window that was asked for.
+		{2*time.Hour - 40*time.Millisecond, "2h"},
+		{15*time.Minute - time.Second, "15m"},
+		{90*day - time.Second, "90d"},
+	} {
+		if got := Left(c.d); got != c.want {
+			t.Errorf("Left(%v) = %q, want %q", c.d, got, c.want)
+		}
+	}
+}
+
+// What Left writes is a length ParseDuration reads, as what Duration writes is:
+// a profile offers the same words to type.
+func TestLeftIsReadBack(t *testing.T) {
+	for _, d := range []time.Duration{89 * 24 * time.Hour, 29 * time.Hour, 114 * time.Minute, 39 * time.Minute, 119 * time.Second, time.Second} {
+		if got, err := ParseDuration(Left(d)); err != nil || got != d {
+			t.Errorf("ParseDuration(Left(%v)) = %v, %v", d, got, err)
+		}
+	}
+}
+
+// A moment in a detail says when, and how far that is: the list it was opened
+// from said only how far.
+func TestWhenSaysTheMomentAndTheDistance(t *testing.T) {
+	now := time.Date(2026, time.July, 12, 15, 37, 40, 0, time.Local)
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{
+		{now.Add(-16 * time.Minute), "2026-07-12 15:21 (16m ago)"},
+		{now.Add(39 * time.Minute), "2026-07-12 16:16 (in 39m)"},
+		{now.Add(-200 * time.Millisecond), "2026-07-12 15:37 (just now)"},
+		{now.Add(-3 * 24 * time.Hour).UTC(), "2026-07-09 15:37 (3d ago)"},
+	} {
+		if got := whenAt(c.at, now); got != c.want {
+			t.Errorf("whenAt(%v) = %q, want %q", c.at, got, c.want)
+		}
+	}
+	if got := When(time.Time{}); got != "never" {
+		t.Errorf("When(zero) = %q, want never", got)
 	}
 }

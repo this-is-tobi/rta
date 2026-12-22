@@ -738,11 +738,11 @@ func TestTheOverviewSaysHowOldTheValuesAre(t *testing.T) {
 		"new": {Value: []byte("v"), Updated: now.Add(-3 * 24 * time.Hour)},
 		"old": {Value: []byte("v"), Updated: now.Add(-400 * 24 * time.Hour)},
 	}})
-	if got := inv.setLine(); got != "newest "+format.Ago(inv.newest)+", oldest "+format.Ago(inv.oldest) || !strings.Contains(got, "3 days ago") {
+	if got := inv.setLine(); got != "newest "+format.Ago(inv.newest)+", oldest "+format.Ago(inv.oldest) || !strings.Contains(got, "3d ago") {
 		t.Errorf("last set = %q", got)
 	}
 	same := inventoryOf(store{Entries: map[string]entry{"one": {Value: []byte("v"), Updated: now.Add(-3 * 24 * time.Hour)}}})
-	if got := same.setLine(); got != "3 days ago" {
+	if got := same.setLine(); got != "3d ago" {
 		t.Errorf("last set = %q for one key", got)
 	}
 	undated := inventoryOf(store{Entries: map[string]entry{"one": {Value: []byte("v")}}})

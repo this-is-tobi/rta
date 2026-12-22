@@ -139,6 +139,15 @@ func Time(text string, t time.Time) Cell {
 	return Cell{Text: text, Value: t.UTC().Format(time.RFC3339Nano)}
 }
 
+// Ago is a moment as a list says it, by how far it is: "6m ago" on a screen, and
+// the moment itself wherever the table is read later (Dated), for a
+// KindTimestamp column. "never" for the zero time.
+//
+// The way to fill a column of times that is scanned for what is recent. A column
+// whose question is when, the end of a certificate or the day of a release, is a
+// Date or a Time worded by its producer.
+func Ago(t time.Time) Cell { return Time(format.Ago(t), t) }
+
 // Zoneless is a time whose source gives no zone shown as text says, valued as
 // the clock it reads with no offset (2026-10-31T14:02:05), for a
 // KindTimestamp column: a database's DATETIME or `timestamp without time

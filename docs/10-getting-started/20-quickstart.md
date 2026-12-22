@@ -131,7 +131,7 @@ rta agent approve 0a5df861
 It shows you the call first and asks; `y` releases it:
 
 ```
-note.add — claude asked 35 seconds ago
+note.add — claude asked 35s ago
   arguments   title="remember the milk"
   would do    no preview — a write call, so the capability and arguments above are all of it
 Approve once? [y/N] y

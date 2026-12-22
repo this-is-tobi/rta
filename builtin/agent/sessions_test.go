@@ -142,7 +142,7 @@ func TestSessionListShowsNewestFirst(t *testing.T) {
 	}
 	for column, want := range map[string]string{
 		"Session": "7f3a9c21", "CLI": "Claude Code", "Project": "rta", "Turns": "1", "Calls": "5",
-		"Failed": "1", "Did": "3 shell · 1 edit · 1 web", "Mode": "default", "Touched": "untrusted", "Last": "3 hours ago",
+		"Failed": "1", "Did": "3 shell · 1 edit · 1 web", "Mode": "default", "Touched": "untrusted", "Last": "3h ago",
 	} {
 		if got := cellOf(t, table, 1, column); got != want {
 			t.Errorf("the older session's %s = %q, want %q", column, got, want)
@@ -817,7 +817,7 @@ func TestOverviewHooksRowSaysACLIThatRanUnheard(t *testing.T) {
 
 	kv := overviewKV(t, nil)
 	row, ok := pairOf(kv, "hooks")
-	if !ok || !strings.HasPrefix(row.Value, "warn — ") || !strings.Contains(row.Value, "Codex was used 20 minutes ago") ||
+	if !ok || !strings.HasPrefix(row.Value, "warn — ") || !strings.Contains(row.Value, "Codex was used 20m ago") ||
 		!strings.Contains(row.Value, "trust rta's") {
 		t.Errorf("hooks = %q (%v), want a warning that Codex ran unheard and where to look", row.Value, ok)
 	}
