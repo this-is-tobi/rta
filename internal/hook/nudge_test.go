@@ -64,7 +64,7 @@ func TestNudgeOf(t *testing.T) {
 		"git status":                 nil,
 		"echo psql":                  nil,
 	} {
-		if got := nudgeOf(line); !slices.Equal(got, want) {
+		if got := nudgeOf(commands(line)); !slices.Equal(got, want) {
 			t.Errorf("nudgeOf(%q) = %+v, want %+v", line, got, want)
 		}
 	}

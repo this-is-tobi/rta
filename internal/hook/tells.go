@@ -35,7 +35,7 @@ func rtaCommandSays(s *State, c call) (Said, bool) {
 	if s.Rules.RTACommands != config.RuleTell || c.kind != activity.KindShell {
 		return Said{}, false
 	}
-	command := rtaCommandOf(c.subject)
+	command := rtaCommandOf(commands(c.subject))
 	if command == "" {
 		return Said{}, false
 	}
@@ -50,7 +50,7 @@ func destructiveSays(s *State, c call) (Said, bool) {
 	if s.Rules.Destructive != config.RuleTell || c.kind != activity.KindShell {
 		return Said{}, false
 	}
-	does := c.place.destructiveOf(c.subject)
+	does := c.place.destructiveOf(commands(c.subject))
 	if len(does) == 0 {
 		return Said{}, false
 	}

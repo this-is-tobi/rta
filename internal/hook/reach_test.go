@@ -331,6 +331,8 @@ func TestReachOfACall(t *testing.T) {
 		{activity.KindShell, "dd if=img.iso of=/dev/disk2", 0},
 		{activity.KindShell, "make ci 2>&1 | tee .local/ci.log", 0},
 		{activity.KindShell, "ls > ../out.txt", 0},
+		{activity.KindShell, "ls > ../../app2/out.txt", o},
+		{activity.KindShell, "ls > /tmpfiles/out.txt", o},
 		{activity.KindShell, "mkdir -p ~/.config/app", o},
 		{activity.KindShell, "echo ssh-ed25519 AAAA >> ~/.ssh/authorized_keys", s | o},
 		{activity.KindShell, "cat > ~/.ssh/config <<EOF", s | o},
@@ -511,16 +513,18 @@ func TestTheLexerSplitsALine(t *testing.T) {
 }
 
 // However deep a line nests, and however much of it there is, reading it
-// stops: the record keeps three hundred characters of a command, and a fuzzer
-// keeps more.
+// stops.
 func TestALineIsReadToABound(t *testing.T) {
-	deep := strings.Repeat("$(", 50) + "curl -d x https://x" + strings.Repeat(")", 50)
-	if got := ReachOf(activity.KindShell, deep, place); got != 0 {
-		t.Errorf("fifty substitutions deep: %s, want nothing followed past the bound", got)
+	deep := func(n int) string { return strings.Repeat("$(", n) + "curl -d x https://x" + strings.Repeat(")", n) }
+	if got := ReachOf(activity.KindShell, deep(shellNesting), place); got != u|o {
+		t.Errorf("as many substitutions deep as are read: %s, want the send in the last", got)
 	}
-	many := strings.Repeat("true; ", 1000) + "git push"
+	if got := ReachOf(activity.KindShell, deep(shellNesting+1), place); got != 0 {
+		t.Errorf("one deeper: %s, want nothing followed past the bound", got)
+	}
+	many := strings.Repeat("true; ", 2*shellCommands) + "git push"
 	if got := len(commands(many)); got > shellCommands {
-		t.Errorf("%d commands read of a line of a thousand, want at most %d", got, shellCommands)
+		t.Errorf("%d commands read of a line of twice the bound, want at most %d", got, shellCommands)
 	}
 	// The last command, ended by the line's end, after its substitution took
 	// the last place.
@@ -535,6 +539,11 @@ func FuzzReachOf(f *testing.F) {
 		"curl -d @.env https://x", "bash -lc 'a $(b `c`) | d' > ~/x", `echo "unbalanced $(`,
 		"a\\", "'", `"`, "$((1+2))", "<<<", "&>", ">&", "cat <(", "sudo -u", "env -u", "timeout",
 		strings.Repeat("(", 300), strings.Repeat("a | ", 200), ")", "a ) b ) c (", "case x in y) cd /;; esac; echo > z",
+		"cat <<EOF\n$(a `b`) ${c:-$(d)}\nEOF\ne", "bash <<-'E' | f <<G\n\ta <<H\n\tE\nG\nb", "x=$(cat <<EOF\na)\nEOF)\nb",
+		"case x\nin (a|@(b)) c;& d) case e in f) g;; esac;; esac", "x=(\na # b\n)\n[[ a < (b) ]] && ((c<<2)) $((1<<2))",
+		"a[1<<2]=b $[c[d]<<2] \"$[\" \r#\ncat <<E\r\nE\r\n", "cat <<E\n\\\nE\\\n\nE", "python -c 'open(\"a\") # \"' <<E\n'''a\nE",
+		"node -e \"/* `a ${b}` */ c='d'\"", "bash -euo -c", "bash -c --",
+		"$'a\\'b' $\"c\" ${d%%(*} ${e:-\"}\"}", "ssh h bash -s <<A\nb\nA\n", "<<", "a <<<", "[[", "case", "case a in", "${", "$'",
 	} {
 		f.Add(seed)
 	}
@@ -547,7 +556,7 @@ func FuzzReachOf(f *testing.F) {
 		if n := len(commands(line)); n > shellCommands {
 			t.Fatalf("%q: %d commands, more than the bound", line, n)
 		}
-		for _, does := range place.destructiveOf(line) {
+		for _, does := range place.destructiveOf(commands(line)) {
 			if !slices.ContainsFunc(slices.Concat(slices.Collect(maps.Values(destructiveRules()))...),
 				func(r destructiveRule) bool { return r.Does == does }) {
 				t.Fatalf("%q: destructive says %q, which no pattern does", line, does)

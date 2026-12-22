@@ -12,6 +12,7 @@ func TestAVariableIsNamedForACredential(t *testing.T) {
 		"GOOGLE_APPLICATION_CREDENTIALS": true, "aws_secret_access_key": true,
 		"PATH": false, "HOME": false, "SSH_AUTH_SOCK": false, "GIT_AUTHOR_NAME": false, "GIT_AUTHOR_EMAIL": false,
 		"AWS_SHARED_CREDENTIALS_FILE": false, "KEYCHAIN_PATH": false, "TOKEN_URL": false, "VAULT_ADDR": false,
+		"author": false, "CO_AUTHORS": false, "AUTHOR_TOKEN": true, "AUTHORIZATION": true, "PROXY_AUTHORIZATION": true,
 		"SESSION_TIMEOUT": false, "TOKEN_TTL": false, "GNUPG_SOCKET": false, "SECRETS_DIR": false, "": false,
 	} {
 		if got := Env(name); got != want {

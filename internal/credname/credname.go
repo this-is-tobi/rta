@@ -83,7 +83,8 @@ var placeSuffixes = []string{
 }
 
 // Env reports whether an environment variable named name holds a credential:
-// named as a header that carries one is, but for the names placeSuffixes end.
+// named as a header that carries one is, but for the names placeSuffixes end
+// and an author, whose name begins as authorization does.
 // Narrower than the record's masking (internal/textclean), which holds a
 // variable to the header list: a value masked for nothing costs nothing there,
 // where a mark set for nothing (internal/hook) costs a warning nobody can
@@ -95,8 +96,12 @@ func Env(name string) bool {
 			return false
 		}
 	}
-	return Header(name)
+	return Header(author.Replace(upper))
 }
+
+// author takes an author out of a variable's name, and leaves the start of
+// authorization and authority as it is.
+var author = strings.NewReplacer("AUTHORI", "AUTHORI", "AUTHOR", "")
 
 // HomeLocations are where in a home directory the standard tools keep their
 // credentials, relative to it.

@@ -117,7 +117,7 @@ func TestDestructivePatterns(t *testing.T) {
 		"docker volume ls": nil,
 		"echo git push -f": nil,
 	} {
-		if got := place.destructiveOf(line); !slices.Equal(got, want) {
+		if got := place.destructiveOf(commands(line)); !slices.Equal(got, want) {
 			t.Errorf("destructiveOf(%q) = %q, want %q", line, got, want)
 		}
 	}
