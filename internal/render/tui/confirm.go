@@ -79,7 +79,7 @@ func (m *Model) startConfirm(c plugin.Capability, values map[string]any) tea.Cmd
 	if verr != nil {
 		m.runSeq++
 		m.mode = modeResult
-		m.keepOnTrail()
+		m.refusedInPlace(c, values)
 		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq}
 		m.renderResult()
 		m.viewport.GotoTop()
