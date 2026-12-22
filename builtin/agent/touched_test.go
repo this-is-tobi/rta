@@ -70,6 +70,24 @@ func TestTouchedFollowsTheOrderOfTheCalls(t *testing.T) {
 	}
 }
 
+// The page draws what the hook wrote a call touched, which it judged from the
+// whole of it: read again from the line the record keeps, a script that sent a
+// secret out from its last line would touch nothing here, after the person was
+// asked about it.
+func TestTouchedIsWhatTheHookWrote(t *testing.T) {
+	said := func(n int, subject, touched string) activity.Event {
+		e := call(n, activity.KindShell, subject)
+		e.Touched = touched
+		return e
+	}
+	s := activity.Sessions([]activity.Event{said(0, "set -e", "untrusted"), said(1, "set -e", "secret outbound"),
+		said(2, "cat .env", "none"), said(3, "cat .env", "")})[0]
+	m := touchedBy(s, rtaPart{}, touchedPlace)
+	if m.per[0] != hook.Untrusted || m.per[1] != hook.Secret|hook.Outbound || m.per[2] != 0 || m.per[3] != hook.Secret || !m.inOrder {
+		t.Errorf("per call %v, in order %v: want each call as its words say, and the one without by its line", m.per, m.inOrder)
+	}
+}
+
 // rta's own calls are judged by its gates and its sealed record, and count as
 // a secret when their row says they handed the agent a stored value, and for
 // nothing else: by its name, every session that used rta would have taken in

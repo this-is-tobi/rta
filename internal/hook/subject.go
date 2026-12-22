@@ -32,17 +32,7 @@ const window = 4 << 10
 // terminal, and the record keeps what the CLI sent.
 func shapeText(s string, max int, lines bool) string {
 	line, more := firstLine(s)
-	cut := false
-	if limit := max*utf8.UTFMax + window; len(line) > limit {
-		line = line[:limit]
-		if i := strings.LastIndexAny(line, " \t"); i >= 0 {
-			line = line[:i]
-		} else {
-			line = ""
-		}
-		cut = true
-	}
-	line = clip(textclean.Secrets(line), max, cut)
+	line = maskedStart(line, max, " \t")
 	if lines && more > 0 {
 		noun := "lines"
 		if more == 1 {
@@ -51,6 +41,17 @@ func shapeText(s string, max int, lines bool) string {
 		line += fmt.Sprintf(" (+%d more %s)", more, noun)
 	}
 	return line
+}
+
+// maskedStart is line masked in the window of its start, which ends where one
+// of ends does, and cut to max characters.
+func maskedStart(line string, max int, ends string) string {
+	cut := len(line) > max*utf8.UTFMax+window
+	if cut {
+		line = line[:max*utf8.UTFMax+window]
+		line = line[:strings.LastIndexAny(line, ends)+1]
+	}
+	return clip(textclean.Secrets(line), max, cut)
 }
 
 // firstLine is the first line of s that holds anything, and how many lines
@@ -93,7 +94,7 @@ func shapePath(p, cwd, home string, max int) string {
 			}
 		}
 	}
-	return clip(textclean.Secrets(p), max, false)
+	return maskedStart(p, max, "/")
 }
 
 // patchHeads begin the lines of an apply_patch patch that name a file. Every
@@ -101,28 +102,46 @@ func shapePath(p, cwd, home string, max int) string {
 // or a -, so no line of an edit is taken for a header.
 var patchHeads = []string{"*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "}
 
-// shapePatch is an apply_patch call's subject: the files its patch names, in
-// order and once each, every one as a path is shown. Reading stops once the
-// subject is full, so a patch of a thousand files is not read to its end.
-func shapePatch(patch, cwd, home string, max int) string {
-	var shown []string
-	length := 0
-	for rest := patch; rest != "" && length <= max; {
+// patchFiles are the files an apply_patch patch names, in order and once each,
+// as it names them, and whether it names more than patchFilesRead.
+func patchFiles(patch string) (files []string, more bool) {
+	seen := map[string]bool{}
+	for rest := patch; rest != ""; {
 		var line string
 		line, rest, _ = strings.Cut(rest, "\n")
 		for _, head := range patchHeads {
-			p, ok := strings.CutPrefix(line, head)
+			f, ok := strings.CutPrefix(line, head)
 			if !ok {
 				continue
 			}
-			if p = shapePath(strings.TrimSpace(p), cwd, home, max); p != "" && !slices.Contains(shown, p) {
-				if len(shown) > 0 {
-					length += len(", ")
+			if f = strings.TrimSpace(f); f != "" && !seen[f] {
+				if len(files) == patchFilesRead {
+					return files, true
 				}
-				shown = append(shown, p)
-				length += utf8.RuneCountInString(p)
+				seen[f] = true
+				files = append(files, f)
 			}
 			break
+		}
+	}
+	return files, false
+}
+
+// shapePatch is an apply_patch call's subject: the files its patch names,
+// every one as a path is shown and once each, until the subject is full.
+func shapePatch(files []string, cwd, home string, max int) string {
+	var shown []string
+	length := 0
+	for _, f := range files {
+		if length > max {
+			break
+		}
+		if p := shapePath(f, cwd, home, max); p != "" && !slices.Contains(shown, p) {
+			if len(shown) > 0 {
+				length += len(", ")
+			}
+			shown = append(shown, p)
+			length += utf8.RuneCountInString(p)
 		}
 	}
 	return clip(strings.Join(shown, ", "), max, false)
@@ -148,5 +167,5 @@ func shapeURL(raw string, max int) string {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return shapeText(raw, max, false)
 	}
-	return clip(textclean.Secrets(u.Scheme+"://"+u.Host+u.EscapedPath()), max, false)
+	return maskedStart(u.Scheme+"://"+u.Host+u.EscapedPath(), max, "/")
 }

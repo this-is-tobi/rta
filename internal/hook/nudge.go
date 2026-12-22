@@ -108,7 +108,7 @@ func nudgeSays(s *State, c call) (Said, bool) {
 	if s.Rules.Nudge != config.RuleTell || c.kind != activity.KindShell || c.offers == nil {
 		return Said{}, false
 	}
-	for _, n := range nudgeOf(commands(c.subject)) {
+	for _, n := range nudgeOf(c.commands) {
 		if s.wasGiven(config.RuleNudge, n.Program) || !c.offers(n) {
 			continue
 		}

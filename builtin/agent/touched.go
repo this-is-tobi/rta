@@ -1,7 +1,7 @@
 package agent
 
 // This file marks what each call of an AI CLI's session touched — input it
-// cannot trust, a secret, a reach outward, as internal/hook judges a call —
+// cannot trust, a secret, a reach outward, as internal/hook judged the call —
 // and whether the session had the three in the order that makes them one
 // risk. Meta's Agents Rule of Two keeps a session to two of them without a
 // person deciding; Simon Willison calls the three together the lethal
@@ -105,7 +105,7 @@ func touchedBy(s activity.Session, part rtaPart, p hook.Place) touched {
 // rta's when its record matched it, or when the CLI named rta's server.
 func reachOf(i int, e activity.Entry, part rtaPart, p hook.Place) hook.Reach {
 	rtas := part.Entries[i] || hook.CallsRTA(e.Kind, e.Subject)
-	return hook.JudgeCall(e.Kind, e.Subject, p, rtas, rtas && part.Rows[i].Revealed)
+	return hook.JudgeCall(e.Kind, e.Subject, e.Touched, p, rtas, rtas && part.Rows[i].Revealed)
 }
 
 // cell is what the session list says a session touched: "rule of two" for

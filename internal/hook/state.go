@@ -28,7 +28,7 @@ import (
 
 // stateVersion is the shape of a state file. One of another shape is read as
 // none, and rebuilt from the record.
-const stateVersion = 2
+const stateVersion = 3
 
 // What a state file may hold, and how long its lock waits.
 const (
@@ -87,8 +87,9 @@ type State struct {
 	Servers *Served `json:"servers,omitempty"`
 }
 
-// givenKey is the mark of a rule's words on what — a file, a program — in a
-// state: a digest, since what is a call's subject and may be long.
+// givenKey is the mark of a rule's words on what — a call, a program — in a
+// state: a digest, since a call may be long, and none of its text past the line
+// the record keeps is written down.
 func givenKey(rule, what string) string {
 	sum := sha256.Sum256([]byte(what))
 	return rule + ":" + hex.EncodeToString(sum[:8])
@@ -118,13 +119,16 @@ func (s *State) give(key string, at time.Time) {
 }
 
 // askKey is how an ask is paired with the result of its call: the call's id,
-// and the tool and subject for a CLI that names no call (Copilot CLI), whose
-// result is the next one of the same tool on the same subject.
-func askKey(call, tool, subject string) string {
-	if call != "" {
-		return call
+// and what the call is like for a CLI that names none (Copilot CLI), whose
+// result is the next one of the same tool on the same subject that touched
+// the same. The subject is a line of the call: a script that sends and one
+// that does not may start alike, and the second having run is no yes to the
+// first.
+func askKey(e activity.Event) string {
+	if e.Call != "" {
+		return e.Call
 	}
-	return tool + "\x00" + subject
+	return e.Tool + "\x00" + e.Subject + "\x00" + e.Touched
 }
 
 // Observe takes a result into the state, r being what its call reached for
@@ -132,8 +136,8 @@ func askKey(call, tool, subject string) string {
 // the call brought back counts after that yes, so a send that also read a
 // page leaves the session holding untrusted input again.
 func (s *State) Observe(e activity.Event, r Reach) {
-	if _, asked := s.Asked[askKey(e.Call, e.Tool, e.Subject)]; asked {
-		delete(s.Asked, askKey(e.Call, e.Tool, e.Subject))
+	if _, asked := s.Asked[askKey(e)]; asked {
+		delete(s.Asked, askKey(e))
 		s.Yes = e.At
 		s.Untrusted = nil
 	}

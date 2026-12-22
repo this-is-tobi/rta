@@ -14,13 +14,18 @@ import (
 // said to the person once a session for each file or command: what the
 // agent read stays in its context, and hearing it again at every read would
 // say nothing new. A call to rta's own server is never one — what rta
-// reveals is its gates' decision, and its record keeps it.
+// reveals is its gates' decision, and its record keeps it — since it is not
+// judged (Sent.judge).
 func secretSays(s *State, c call) (Said, bool) {
-	if s.Rules.Secret != config.RuleTell || c.rtas || c.reach&Secret == 0 || s.wasGiven(config.RuleSecret, c.subject) {
+	if s.Rules.Secret != config.RuleTell || c.reach&Secret == 0 {
+		return Said{}, false
+	}
+	what := c.sent.mark(c.place)
+	if s.wasGiven(config.RuleSecret, what) {
 		return Said{}, false
 	}
 	return Said{Rule: config.RuleSecret, Kind: AnswerTell, To: ToPerson, Text: secretSaid(c.kind, c.subject),
-		once: givenKey(config.RuleSecret, c.subject)}, true
+		once: givenKey(config.RuleSecret, what)}, true
 }
 
 func secretSaid(kind, subject string) string {
@@ -35,7 +40,7 @@ func rtaCommandSays(s *State, c call) (Said, bool) {
 	if s.Rules.RTACommands != config.RuleTell || c.kind != activity.KindShell {
 		return Said{}, false
 	}
-	command := rtaCommandOf(commands(c.subject))
+	command := rtaCommandOf(c.commands)
 	if command == "" {
 		return Said{}, false
 	}
@@ -50,11 +55,10 @@ func destructiveSays(s *State, c call) (Said, bool) {
 	if s.Rules.Destructive != config.RuleTell || c.kind != activity.KindShell {
 		return Said{}, false
 	}
-	does := c.place.destructiveOf(commands(c.subject))
-	if len(does) == 0 {
+	if len(c.destroys) == 0 {
 		return Said{}, false
 	}
-	return Said{Rule: config.RuleDestructive, Kind: AnswerTell, To: ToPerson, Text: destructiveSaid(does, c.subject)}, true
+	return Said{Rule: config.RuleDestructive, Kind: AnswerTell, To: ToPerson, Text: destructiveSaid(c.destroys, c.subject)}, true
 }
 
 func destructiveSaid(does []string, subject string) string {

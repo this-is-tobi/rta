@@ -7,13 +7,12 @@ package hook
 // a page somebody else wrote, holds a credential, and can send, has been one
 // prompt injection away from sending the credential.
 //
-// **A heuristic, read from what the record keeps.** A call's subject is the
-// first line of a command, cut to three hundred characters, a path, an MCP
-// tool's name: what the judgement can see. It leans to marking — a `curl`
-// with a body is outbound whatever its address — and it says nothing of what
-// it cannot see: a script's contents, a program it has no rule for, a call
-// whose CLI names no tool. A mark on a page, never a gate: nothing is allowed
-// or refused by it.
+// **A heuristic, read from what the call says.** A command, a path, an MCP
+// tool's name, as the CLI sent it to the hook (sent.go): what the judgement
+// can see. It leans to marking — a `curl` with a body is outbound whatever its
+// address — and it says nothing of what it cannot see: what a script's file
+// holds, a program it has no rule for, a call whose CLI names no tool. A mark
+// on a page, never a gate: nothing is allowed or refused by it.
 //
 // **rta's own calls are not judged by ReachOf.** Its gates decide them and
 // its sealed record says what they did, which JudgeCall is handed instead: a
@@ -127,35 +126,47 @@ func TempDirs() []string {
 	return dirs
 }
 
-// ReachOf is what a call of kind reached for, judged by its subject as the
-// record keeps it.
+// ReachOf is what a call of kind reached for, judged by its subject alone: the
+// line the record keeps, for an event that says nothing of what its call
+// touched, or a call a person names (rta hook rules check).
 func ReachOf(kind, subject string, p Place) Reach {
 	switch kind {
 	case activity.KindWeb:
 		return Untrusted
 	case activity.KindRead:
-		if credname.Path(p.named(subject, p.Cwd)) {
-			return Secret
-		}
+		return p.readReach([]string{subject})
 	case activity.KindEdit:
 		// One file, or the files an apply_patch named, as shapePatch joins
 		// them.
-		var r Reach
-		for _, f := range strings.Split(subject, ", ") {
-			if credname.Path(p.named(f, p.Cwd)) {
-				r |= Secret
-			}
-			if p.outside(f, p.Cwd) {
-				r |= Outbound
-			}
-		}
-		return r
+		return p.editReach(strings.Split(subject, ", "))
 	case activity.KindMCP:
 		return Untrusted | mcpReach(subject)
 	case activity.KindShell:
 		return p.shellReach(commands(subject))
 	}
 	return 0
+}
+
+// readReach is what a read of files touches: a secret where one is kept.
+func (p Place) readReach(files []string) Reach {
+	for _, f := range files {
+		if credname.Path(p.named(f, p.Cwd)) {
+			return Secret
+		}
+	}
+	return 0
+}
+
+// editReach is what an edit of files touches: a secret as a read of one does,
+// and the way out for one outside the project.
+func (p Place) editReach(files []string) Reach {
+	r := p.readReach(files)
+	for _, f := range files {
+		if p.outside(f, p.Cwd) {
+			r |= Outbound
+		}
+	}
+	return r
 }
 
 // shellReach is what a command reached for, its simple commands judged in

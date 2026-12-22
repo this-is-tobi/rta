@@ -29,6 +29,9 @@ type Entry struct {
 	At                                         time.Time
 	Event, Tool, Kind, Subject, Title, Outcome string
 	Agent, Reason                              string
+	// Touched is what the call did, in the hook's words (Event.Touched): the
+	// call's own, or its result's when the call was recorded without.
+	Touched string
 	// Answers are what the rules said before the call, one per rule that
 	// answered, in the order the hook gave them.
 	Answers []Answered
@@ -80,6 +83,8 @@ func (s Session) Live(now time.Time) bool { return !s.Ended && now.Sub(s.Last) <
 // are that call's: by its id, or, from Copilot CLI, which names none, they
 // stand for the call — those of one moment, tool and subject being one
 // call's — and the next result of the same tool and subject is its outcome.
+// What the call touched is part of that likeness: the subject is a line, and
+// two scripts that start alike are two calls.
 // One whose call never ran stays a call with no outcome. A prompt reported
 // before each model call (ReasonEachCall) that repeats the open turn's words is
 // that turn's, neither counted nor shown again. An event that names no session
@@ -89,7 +94,7 @@ func Sessions(events []Event) []Session {
 		s    *Session
 		open map[string]int // call id → index in the timeline
 		// asked are the calls a rule answered with no id to find them by, by
-		// tool and subject, until a result of the same is theirs.
+		// what they are like (likeness), until a result of the same is theirs.
 		asked map[string]int
 		// words are the open turn's prompt title, and inTurn whether a turn
 		// is open: a prompt seen and no turn end since.
@@ -127,7 +132,7 @@ func Sessions(events []Event) []Session {
 			s.Modes = append(s.Modes, e.Mode)
 		}
 		entry := Entry{At: e.At, Event: e.Event, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject,
-			Title: e.Title, Outcome: e.Outcome, Agent: e.Agent, Reason: e.Reason, Millis: e.Millis}
+			Title: e.Title, Outcome: e.Outcome, Agent: e.Agent, Reason: e.Reason, Millis: e.Millis, Touched: e.Touched}
 		switch e.Event {
 		case EventPrompt:
 			// The words decide with the open turn, so that a turn whose end
@@ -152,7 +157,7 @@ func Sessions(events []Event) []Session {
 			// Copilot CLI's answers of one pre-call share its moment, its tool
 			// and its subject: they are one call, which an earlier answer of
 			// the same call at another moment is not.
-			if i, ok := b.asked[e.Tool+"\x00"+e.Subject]; ok && e.Call == "" && s.Timeline[i].At.Equal(e.At) {
+			if i, ok := b.asked[likeness(e)]; ok && e.Call == "" && s.Timeline[i].At.Equal(e.At) {
 				s.Timeline[i].Answers = append(s.Timeline[i].Answers, answer)
 				continue
 			}
@@ -161,18 +166,21 @@ func Sessions(events []Event) []Session {
 			if e.Call != "" {
 				b.open[e.Call] = len(s.Timeline)
 			} else {
-				b.asked[e.Tool+"\x00"+e.Subject] = len(s.Timeline)
+				b.asked[likeness(e)] = len(s.Timeline)
 			}
 		case EventResult:
 			i, ok := b.open[e.Call]
 			if e.Call == "" {
-				i, ok = b.asked[e.Tool+"\x00"+e.Subject]
-				delete(b.asked, e.Tool+"\x00"+e.Subject)
+				i, ok = b.asked[likeness(e)]
+				delete(b.asked, likeness(e))
 			}
 			if ok {
 				s.Timeline[i].Outcome = e.Outcome
 				s.Timeline[i].Millis = e.Millis
 				s.Timeline[i].Ended = e.At
+				if s.Timeline[i].Touched == "" {
+					s.Timeline[i].Touched = e.Touched
+				}
 				delete(b.open, e.Call)
 				continue
 			}
@@ -210,3 +218,7 @@ func Sessions(events []Event) []Session {
 	slices.SortStableFunc(out, func(a, b Session) int { return b.Started.Compare(a.Started) })
 	return out
 }
+
+// likeness is what an answer and the result of its call are paired by where
+// the CLI names no call.
+func likeness(e Event) string { return e.Tool + "\x00" + e.Subject + "\x00" + e.Touched }

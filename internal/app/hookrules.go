@@ -304,7 +304,7 @@ const (
 func checkView(kind, subject string, place hook.Place, rules config.HookRules, now time.Time) view.Sections {
 	call := view.KeyValue{Pairs: []view.Pair{{Key: "call", Value: kind + " · " + subject}}}
 	reaches := "nothing the rules count"
-	if r := hook.JudgeCall(kind, subject, place, hook.CallsRTA(kind, subject), false); r != 0 {
+	if r := hook.JudgeCall(kind, subject, "", place, hook.CallsRTA(kind, subject), false); r != 0 {
 		reaches = r.String()
 	}
 	call.Pairs = append(call.Pairs, view.Pair{Key: "reaches", Value: reaches})

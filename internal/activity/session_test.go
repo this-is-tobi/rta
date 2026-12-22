@@ -319,3 +319,32 @@ func TestCopilotsAnswersOfOnePreCallAreOneEntry(t *testing.T) {
 		t.Errorf("the call made again: %+v", second)
 	}
 }
+
+// What a call touched is the call's own, or its result's where the call was
+// recorded without; and it is part of what tells two calls of a CLI that names
+// none apart, whose subjects are a line of each.
+func TestAnEntryKeepsWhatItsCallTouched(t *testing.T) {
+	script := func(touched string) func(*Event) {
+		return func(e *Event) { e.Tool = "bash"; e.Kind = KindShell; e.Subject = "cd src"; e.Touched = touched }
+	}
+	named := func(call, touched string) func(*Event) {
+		return func(e *Event) { script(touched)(e); e.Call = call }
+	}
+	s := Sessions([]Event{
+		ev(at(19, 10, 0), "claude", "a", EventCall, named("t1", TouchedSecret)),
+		ev(at(19, 10, 1), "claude", "a", EventResult, named("t1", TouchedSecret)),
+		ev(at(19, 10, 2), "claude", "a", EventCall, named("t2", "")),
+		ev(at(19, 10, 3), "claude", "a", EventResult, named("t2", TouchedOutbound)),
+	})[0]
+	if len(s.Timeline) != 2 || s.Timeline[0].Touched != TouchedSecret || s.Timeline[1].Touched != TouchedOutbound {
+		t.Errorf("the timeline is %+v, want a secret touched, then a send", s.Timeline)
+	}
+	s = Sessions([]Event{
+		ev(at(19, 10, 0), "copilot", "b", EventAsk, script(TouchedOutbound)),
+		ev(at(19, 10, 1), "copilot", "b", EventResult, script(TouchedNothing)),
+		ev(at(19, 10, 2), "copilot", "b", EventResult, script(TouchedOutbound)),
+	})[0]
+	if len(s.Timeline) != 2 || !s.Timeline[0].Ended.Equal(at(19, 10, 2)) || len(s.Timeline[1].Answers) != 0 {
+		t.Errorf("the timeline is %+v, want the asked send ended by its own result, and the other script beside it", s.Timeline)
+	}
+}
