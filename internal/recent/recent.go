@@ -273,7 +273,7 @@ func offerable(c plugin.Capability, profile string, values map[string]any) map[s
 			// that would display as something other than what it is simply
 			// does not get remembered.
 			s := strings.TrimSpace(raw)
-			if s == "" || len(s) > maxValue || textclean.Deceives(s) || credentialHeader(s) || urlCarriesCredential(s) {
+			if !keepable(f, s) {
 				continue
 			}
 			key := Key(profile, c.ID, f.Name)
@@ -283,25 +283,42 @@ func offerable(c plugin.Capability, profile string, values map[string]any) map[s
 	return out
 }
 
-// worthOffering decides by declared type, not by inspecting the value.
+// keepable reports whether one value of a field may be written to this file at
+// all. It is the half of what a list keeps that is about safety, and the only
+// half: whether a value is of any use on a completion list is worthOffering's
+// question, asked beside this one, so that a list kept for another purpose
+// cannot leave this one out with it.
 //
-// Secret is the one that matters and it is refused outright: a credential must
-// not reach a file rta writes for convenience, whatever else is true about it.
-// Text is a body written in an editor and Bool is a question with two answers,
-// neither of which anybody completes.
+// By declared type first. Secret is the one that matters and it is refused
+// outright: a credential must not reach a file rta writes for convenience,
+// whatever else is true about it. Text is a body written in an editor, with
+// anything in it.
+//
+// Then a toggle and a closed set are kept whatever the input is called, since a
+// yes, a no and a word the declaration itself lists are no credential. Any other
+// input named for one is refused, as a backstop to the type: declared a plain
+// String, it is one a plugin got wrong (credname).
+//
+// And last the value, for the shapes that are a credential on any input, and
+// for what a screen would draw as something other than it is.
+func keepable(f plugin.Field, value string) bool {
+	switch {
+	case value == "" || f.Type.Sensitive() || f.Type == plugin.Text:
+		return false
+	case f.Type == plugin.Bool || len(f.Options) > 0:
+		return true
+	case credname.Field(f.Name) || credname.Field(f.Config):
+		return false
+	}
+	return len(value) <= maxValue && !textclean.Deceives(value) &&
+		!credentialHeader(value) && !urlCarriesCredential(value)
+}
+
+// worthOffering reports whether a field's values are any use on a completion
+// list. Nobody completes a question with two answers, and a closed set is
+// already offered in full: three of its members again above the list is noise.
 func worthOffering(f plugin.Field) bool {
-	switch f.Type {
-	case plugin.Secret, plugin.SecretSlice, plugin.Text, plugin.Bool:
-		return false
-	}
-	// A backstop to the type: a field named for a credential and declared a
-	// plain String is one a plugin got wrong (credname).
-	if credname.Field(f.Name) || credname.Field(f.Config) {
-		return false
-	}
-	// A closed set is already offered in full, and offering three of its
-	// members again above the list is noise.
-	return len(f.Options) == 0
+	return f.Type != plugin.Bool && len(f.Options) == 0
 }
 
 // credentialHeader reports whether a value is a header that carries a
