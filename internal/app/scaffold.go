@@ -6,10 +6,13 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/pluginhost"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -40,6 +43,44 @@ func checkName(name string) *view.Error {
 		WithHint("lower-case letters, digits and dashes, starting with a letter — " +
 			"it becomes `rta " + "<name>" + " ...`, the prefix of every capability ID, " +
 			"and part of the binary filename")
+}
+
+// modulePattern is the grammar of a module path, which golang.org/x/mod/module
+// documents: elements of letters, digits and -._~+, where none is empty and none
+// ends in a dot.
+var modulePattern = regexp.MustCompile(`^([A-Za-z0-9._~+-]*[A-Za-z0-9_~+-]/)*[A-Za-z0-9._~+-]*[A-Za-z0-9_~+-]$`)
+
+// notModules are the paths of that grammar the go command refuses all the same, or
+// takes and then builds no package at.
+var notModules = []*regexp.Regexp{
+	// An import path opens with none of these, and neither does the folder of a
+	// main package, which its last element names.
+	regexp.MustCompile(`^[~+-]|/[~+-][^/]*$`),
+	// A file no Windows has, and what a Windows short name looks like.
+	regexp.MustCompile(`(?i)(^|/)(con|prn|aux|nul|com[1-9]|lpt[1-9]|[^./]*~[0-9]+)([./]|$)`),
+	// A major version is written from v2 on, and is a number alone.
+	regexp.MustCompile(`/v(0[0-9.]*|1|[0-9]*\.[0-9.]*)$`),
+	// Words go.mod and the go command keep for themselves.
+	regexp.MustCompile(`^(go|toolchain|std|cmd|all|tool|work|C)$`),
+}
+
+// gopkgVersion ends every path of gopkg.in, which writes the major version after a
+// dot, and writes v0 and v1 too.
+var gopkgVersion = regexp.MustCompile(`\.v(0|[1-9][0-9]*(-unstable)?)$`)
+
+// checkModule holds --module to a path the go command takes and builds a plugin
+// at. It is written into go.mod as it is given, where a space leaves a file no go
+// command reads and a line break starts a directive of its own.
+func checkModule(module string) *view.Error {
+	refused := func(not *regexp.Regexp) bool { return not.MatchString(module) }
+	if modulePattern.MatchString(module) && !slices.ContainsFunc(notModules, refused) &&
+		(!strings.HasPrefix(module, "gopkg.in/") || gopkgVersion.MatchString(module)) {
+		return nil
+	}
+	return view.Errorf("plugin.badmodule", "%q is not a Go module path", module).
+		WithHint("one that `go mod init` takes: letters, digits and -._~+ between slashes, " +
+			"such as github.com/you/rta-plugin-weather, with no scheme, " +
+			"and with a major version at its end from /v2 on only")
 }
 
 type scaffold struct {
@@ -136,12 +177,25 @@ func (s scaffold) requires() string {
 	case s.RtaPath != "":
 		return "\n// Built against a local rta checkout rather than a release. Remove this line\n" +
 			"// to build against the released module instead.\n" +
-			"replace " + s.RtaMod + " => " + s.RtaPath + "\n\n" +
+			"replace " + s.RtaMod + " => " + goModWord(s.RtaPath) + "\n\n" +
 			"require " + s.RtaMod + " v0.0.0\n"
 	case s.RtaVersion != "":
 		return "\nrequire " + s.RtaMod + " " + s.RtaVersion + "\n"
 	}
 	return ""
+}
+
+// goModPlain is a path go.mod reads whole with nothing around it.
+var goModPlain = regexp.MustCompile(`^[A-Za-z0-9/._~@+:=%-]+$`)
+
+// goModWord is path as one word of a go.mod line, in quotes where the go command
+// would end it early or refuse it: at a space, at a bracket, or at //, which opens
+// a comment. A checkout under "My Projects" is an ordinary one.
+func goModWord(path string) string {
+	if goModPlain.MatchString(path) && !strings.Contains(path, "//") {
+		return path
+	}
+	return strconv.Quote(path)
 }
 
 // localRta finds an rta source tree to point a `replace` directive at.
@@ -257,7 +311,12 @@ func scaffoldAnswer(s scaffold, dir string, files []string, dryRun bool) view.Ke
 	if abs, err := filepath.Abs(dir); err == nil {
 		full = abs
 	}
-	label, next := "created", "`cd "+dir+"`, then `rta plugin dev` builds it and shows what rta "+
+	// The steps are pasted into a shell, so a path in one is a word of it.
+	to := dir
+	if strings.HasPrefix(to, "-") {
+		to = "./" + to
+	}
+	label, next := "created", "`cd "+plugin.ShellWord(to)+"`, then `rta plugin dev` builds it and shows what rta "+
 		"sees, `rta plugin dev -- "+s.Name+" greet world` runs it, and `go test -v` runs the "+
 		"conformance suite and prints its notes, which a plain `go test` leaves out"
 	if dryRun {
@@ -273,7 +332,7 @@ func scaffoldAnswer(s scaffold, dir string, files []string, dryRun bool) view.Ke
 	if !dryRun {
 		install := filepath.Join(os.Getenv("HOME"), ".local", "bin", s.Binary)
 		pairs = append(pairs, view.Pair{Key: "to install it",
-			Value: "`go build -o " + install + " .` in it, then `rta plugin trust " + s.Name +
+			Value: "`go build -o " + plugin.ShellWord(install) + " .` in it, then `rta plugin trust " + s.Name +
 				"` — anything named " + pluginhost.Prefix + "* in a directory on $PATH is a plugin every " +
 				"rta finds once you approve it (" + filepath.Dir(install) + " has to be one); the part " +
 				"after the prefix is only a filename, and the namespace comes from what the plugin declares"})
