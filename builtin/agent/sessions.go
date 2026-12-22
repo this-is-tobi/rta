@@ -448,6 +448,10 @@ func sessionHead(s activity.Session, now time.Time, detail bool) string {
 		end, until = "now", now
 	} else if sameDay(s.Started, s.Last) {
 		end = s.Last.Local().Format("15:04")
+	} else if sameDay(s.Last, now) {
+		// A time alone is today's everywhere else, and beside a start on another
+		// day it reads as that day's.
+		end = s.Last.Local().Format("Jan 2 15:04")
 	}
 	line += " · " + format.ClockAt(s.Started, now) + " to " + end + " (" + format.Duration(until.Sub(s.Started)) + ")"
 	if modes := modesOf(s); modes != "" {
