@@ -343,6 +343,124 @@ func TestAnOCIPlatformTakesItsDigestFromTheRegistry(t *testing.T) {
 	}
 }
 
+// An answer that is no download is the host's that gave it. A blob and an asset
+// are served from another one than was asked, and what a registry means by 401,
+// 403 and 404 is not what a storage, or a proxy in front of it, does: a storage
+// that answered 403 was a registry that would not serve the artifact to anybody.
+func TestAnAnswerIsToldAsTheHostsThatGaveIt(t *testing.T) {
+	overHTTP(t)
+	for _, status := range []int{http.StatusForbidden, http.StatusNotFound, http.StatusBadGateway} {
+		reg := newFakeRegistry(t, []byte("bytes"))
+		reg.blobs.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+		dst, err := os.Create(filepath.Join(t.TempDir(), "artifact"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = dst.Close() })
+		_, verr := Fetch(t.Context(), reg.ref(), dst)
+		if verr == nil {
+			t.Fatalf("%d was taken for a blob", status)
+		}
+		want := fmt.Sprintf("fetching %s/v2/%s/blobs/%s: redirected to %s: %d %s", reg.URL, reg.repo, reg.digest,
+			reg.blobs.URL, status, http.StatusText(status))
+		if verr.Message != want || verr.Hint != "" {
+			t.Errorf("message = %q, hint %q, want %q", verr.Message, verr.Hint, want)
+		}
+	}
+
+	storage := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(storage.Close)
+	release := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gone" {
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, storage.URL+"/asset?sig=SECRET", http.StatusFound)
+	}))
+	t.Cleanup(release.Close)
+	old := http.DefaultTransport
+	http.DefaultTransport = release.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	for path, says := range map[string]string{"/asset": "redirected to " + storage.URL + ": 404 Not Found", "/gone": "404 Not Found"} {
+		dst, err := os.Create(filepath.Join(t.TempDir(), "asset"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = dst.Close() })
+		_, verr := Fetch(t.Context(), release.URL+path, dst)
+		if verr == nil || verr.Message != "fetching "+release.URL+path+": "+says {
+			t.Errorf("%s: %v, want it told as %q", path, verr, says)
+		}
+	}
+}
+
+// So is a body that stops on the way: the first host had answered, with where to
+// go. A body cut by the host that was asked names no other.
+func TestABodyThatStopsIsToldAsTheHostsThatWasSendingIt(t *testing.T) {
+	overHTTP(t)
+	cut := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, `{"part":`)
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	})
+	fetch := func(address string) string {
+		t.Helper()
+		dst, err := os.Create(filepath.Join(t.TempDir(), "artifact"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dst.Close()
+		_, verr := Fetch(t.Context(), address, dst)
+		if verr == nil {
+			t.Fatalf("%s: a body cut short was taken whole", address)
+		}
+		return verr.Message
+	}
+
+	reg := newFakeRegistry(t, []byte("bytes"))
+	reg.blobs.Config.Handler = cut
+	if got, want := fetch(reg.ref()), "reading "+reg.ref()+": redirected to "+reg.blobs.URL+": unexpected EOF"; got != want {
+		t.Errorf("a blob: message = %q, want %q", got, want)
+	}
+	tokens := httptest.NewServer(cut)
+	t.Cleanup(tokens.Close)
+	reg = newFakeRegistry(t, []byte("bytes"))
+	serve := reg.Config.Handler
+	reg.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			http.Redirect(w, r, tokens.URL+"/token?sig=SECRET", http.StatusFound)
+			return
+		}
+		serve.ServeHTTP(w, r)
+	})
+	if got, want := fetch(reg.ref()), reg.URL+"/token: redirected to "+tokens.URL+": unexpected EOF"; got != want {
+		t.Errorf("a token: message = %q, want %q", got, want)
+	}
+	tokens.Config.Handler = http.NotFoundHandler()
+	if got, want := fetch(reg.ref()), "for "+reg.repo+": redirected to "+tokens.URL+": 404 Not Found"; !strings.HasSuffix(got, want) {
+		t.Errorf("a token refused: message = %q, want it to end %q", got, want)
+	}
+
+	storage := httptest.NewTLSServer(cut)
+	t.Cleanup(storage.Close)
+	release := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/own" {
+			cut(w, r)
+		}
+		http.Redirect(w, r, storage.URL+r.URL.Path+"?sig=SECRET", http.StatusFound)
+	}))
+	t.Cleanup(release.Close)
+	old := http.DefaultTransport
+	http.DefaultTransport = release.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	for path, says := range map[string]string{"/asset": "redirected to " + storage.URL + ": unexpected EOF", "/own": "unexpected EOF"} {
+		if got, want := fetch(release.URL+path), "reading "+release.URL+path+": "+says; got != want {
+			t.Errorf("%s: message = %q, want %q", path, got, want)
+		}
+	}
+}
+
 // An asset is served from another host than the release, at an address that
 // carries the signature it is read with. A download that fails there is told by
 // the address the index gave and by that host, and not by the rest: behind a

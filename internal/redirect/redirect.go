@@ -84,14 +84,15 @@ func Cause(asked string, err error) error {
 		cause = errGarbled
 	}
 	var refused refusal
-	if at := elsewhere(asked, failed.URL); at != "" && !errors.As(cause, &refused) {
+	if at := Elsewhere(asked, failed.URL); at != "" && !errors.As(cause, &refused) {
 		return fmt.Errorf("redirected to %s: %w", at, cause)
 	}
 	return cause
 }
 
-// elsewhere is where last is when that is not where asked is, or "".
-func elsewhere(asked, last string) string {
+// Elsewhere is the scheme, host and port of last, the address a request for
+// asked ended at, when they are not asked's, or "".
+func Elsewhere(asked, last string) string {
 	from, ferr := url.Parse(asked)
 	to, terr := url.Parse(last)
 	if ferr != nil || terr != nil || strings.EqualFold(origin(from), origin(to)) {

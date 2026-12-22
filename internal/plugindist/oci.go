@@ -342,20 +342,25 @@ func ociClient(registry string) *http.Client {
 // unauthorized read with 401 or 404 more or less as it pleases, depending on
 // whether it will admit the repository exists — so the naive reading reports
 // "no such plugin" when the truth is "you may not see this one", and sends
-// somebody to debug an index that is correct.
+// somebody to debug an index that is correct. Each reading is the registry's own
+// answer's: a blob is served from another host, whose 403 says nothing of what
+// the registry admits to.
 func ociBody(resp *http.Response, target string, ref ociRef) (io.ReadCloser, *view.Error) {
 	if resp.StatusCode == http.StatusOK {
-		return resp.Body, nil
+		return arriving{resp.Body, sentTo(target, resp)}, nil
 	}
 	_ = resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusUnauthorized, http.StatusForbidden:
+	code := resp.StatusCode
+	switch {
+	case redirect.Elsewhere(target, resp.Request.URL.String()) != "":
+		return nil, view.Errorf("plugin.install.oci", "fetching %s: %s", target, answered(target, resp))
+	case code == http.StatusUnauthorized, code == http.StatusForbidden:
 		return nil, view.Errorf("plugin.install.oci",
 			"%s will not serve %s anonymously", ref.host, ref.repo).
 			WithHint("rta sends no credential to a registry, so it reads public " +
 				"artifacts only — a private one has to be mirrored somewhere this " +
 				"machine may read, or published publicly")
-	case http.StatusNotFound:
+	case code == http.StatusNotFound:
 		return nil, view.Errorf("plugin.install.oci",
 			"%s has no %s at %s", ref.host, ref.repo, ref.ref).
 			WithHint("registries answer an unauthorized read with 404 as readily as " +
@@ -405,7 +410,7 @@ func ociToken(ctx context.Context, challenge string, ref ociRef) (string, *view.
 	if resp.StatusCode != http.StatusOK {
 		return "", view.Errorf("plugin.install.oci",
 			"%s will not issue an anonymous pull token for %s: %s",
-			ref.host, ref.repo, resp.Status).
+			ref.host, ref.repo, answered(realm, resp)).
 			WithHint("rta sends no credential to a registry, so it reads public " +
 				"artifacts only")
 	}
@@ -413,7 +418,7 @@ func ociToken(ctx context.Context, challenge string, ref ociRef) (string, *view.
 		Token       string `json:"token"`
 		AccessToken string `json:"access_token"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, ociManifestCap)).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(arriving{resp.Body, sentTo(realm, resp)}, ociManifestCap)).Decode(&body); err != nil {
 		return "", view.Errorf("plugin.install.oci", "%s: %v", realm, err)
 	}
 	// Two spellings of the same field: the distribution spec says `token`,

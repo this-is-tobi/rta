@@ -38,6 +38,36 @@ const fetchTimeout = 5 * time.Minute
 // which net/http's default client followed as readily.
 var downloads = redirect.Client()
 
+// answered is the status a request for asked ended with, after the host that
+// gave it when a redirect was followed to another one: an asset and a blob are
+// served from one by design, and the status read as the first host's.
+func answered(asked string, resp *http.Response) string { return sentTo(asked, resp) + resp.Status }
+
+// sentTo is the clause that names the host resp came from, "" when it is the one
+// that was asked.
+func sentTo(asked string, resp *http.Response) string {
+	if at := redirect.Elsewhere(asked, resp.Request.URL.String()); at != "" {
+		return "redirected to " + at + ": "
+	}
+	return ""
+}
+
+// arriving is an answer's body, which tells a read that failed as answered tells
+// a status: the host that stopped sending is the one that was asked only when
+// from is "".
+type arriving struct {
+	io.ReadCloser
+	from string
+}
+
+func (a arriving) Read(p []byte) (int, error) {
+	n, err := a.ReadCloser.Read(p)
+	if err != nil && a.from != "" && !errors.Is(err, io.EOF) {
+		err = fmt.Errorf("%s%w", a.from, err)
+	}
+	return n, err
+}
+
 // Fetch downloads an https URL into dst, hashing as it writes, and returns
 // the hex sha256 of what landed. The hash is computed by rta from the bytes —
 // never trusted from anywhere — and the caller compares it against the
@@ -72,9 +102,9 @@ func Fetch(ctx context.Context, rawURL string, dst *os.File) (string, *view.Erro
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			return "", view.Errorf("plugin.install.fetch", "fetching %s: %s", rawURL, resp.Status)
+			return "", view.Errorf("plugin.install.fetch", "fetching %s: %s", rawURL, answered(rawURL, resp))
 		}
-		body = resp.Body
+		body = arriving{resp.Body, sentTo(rawURL, resp)}
 	case "file":
 		f, err := os.Open(u.Path)
 		if err != nil {
