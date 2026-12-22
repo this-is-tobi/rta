@@ -40,7 +40,7 @@ func TestTheCursorsRowStaysInViewFromItsMark(t *testing.T) {
 			if want := lineHolding(t, m, fmt.Sprintf("row-%03d", m.row)); line != want {
 				t.Fatalf("width %d, step %d (%s): row %d's mark says line %d, and the row is drawn on line %d", width, step, key, m.row, line, want)
 			}
-			_, covered := m.pinnedAt(m.viewport.YOffset())
+			covered := len(m.pinnedAt(m.viewport.YOffset()))
 			if top, h := m.viewport.YOffset(), m.viewport.Height(); line < top+covered || line >= top+h {
 				t.Fatalf("width %d, step %d (%s): row %d is on line %d, and the pane shows lines %d to %d under %d of heading", width, step, key, m.row, line, top, top+h-1, covered)
 			}
