@@ -28,11 +28,15 @@ import (
 // dashboard showing the old one would be worse than no switch at all, because
 // the screen would be quietly answering a question about somewhere else.
 
-// boundMsg carries a finished bind back onto the update loop.
+// boundMsg carries a finished bind back onto the update loop: what the profile
+// contributes, or err, the reason the profile as a whole could not be read. Never
+// neither, which is how a bind that has not landed is told from one that has
+// (awaitsBind).
 type boundMsg struct {
 	name  string
 	stamp string
 	bound map[string]envBind
+	err   *view.Error
 }
 
 // envBind is what an environment contributes to one capability: the values it
@@ -104,7 +108,7 @@ func (m *Model) syncActive() tea.Cmd {
 		}
 		return nil
 	}
-	m.active, m.bound, m.activeUntil, m.boundStamp = name, nil, nil, stamp
+	m.active, m.bound, m.bindErr, m.activeUntil, m.boundStamp = name, nil, nil, nil, stamp
 	m.activeColor = profileColor(name)
 	// The screen follows the switch too: the environment's own view, unless
 	// this session picked one, which a switch undoes.
@@ -228,18 +232,15 @@ func bindCmd(reg *registry.Registry, name, stamp string) tea.Cmd {
 		// else would ever cancel it.
 		ctx, cancel := context.WithTimeout(context.Background(), bindTimeout)
 		defer cancel()
-		cfg, err := config.LoadFile()
-		if err != nil {
-			return boundMsg{name: name, stamp: stamp}
+		s := readStamps()
+		if _, verr := s.of(name); verr != nil {
+			return boundMsg{name: name, stamp: stamp, err: verr}
 		}
 		// By the name half: a pinned tile binds a reference, `staging` or
 		// `staging/analytics`, and Lookup below is what resolves the
 		// instance. A switch is always a bare name, so this is the same
 		// line for the environment.
-		p, ok := cfg.Profiles[config.RefName(name)]
-		if !ok {
-			return boundMsg{name: name, stamp: stamp}
-		}
+		cfg, p := s.cfg, s.cfg.Profiles[config.RefName(name)]
 		read := memoRead(kv.RevealAs(plugin.SurfaceTUI))
 		out := map[string]envBind{}
 		for _, c := range reg.Capabilities() {
@@ -296,15 +297,14 @@ func memoRead(read profile.Reader) profile.Reader {
 // and a refusal, never silently absorbed, when the environment names this
 // capability but resolving it failed (envBind.err).
 //
-// Reads the cache directly rather than through currentBind. A tile refresh is
-// a display on a five-second timer, and the two answers available when the
-// cache is stale are both wrong in a way this cannot fix here: showing the
-// previous connection's values, or running the tile *unprofiled* against the
-// plugin's base configuration, which is a real connection to a possibly
-// different server. The window is bounded instead — by the tick, and by
-// closeToOrigin syncing on the way out of every editor — and the paths where
-// the answer becomes a command the operator asked for go through currentBind,
-// which is exact.
+// Reads the cache directly rather than through currentBind: a tile refresh is
+// a display on a five-second timer, and an environment edited in place is
+// noticed by the tick, and by closeToOrigin on the way out of every editor,
+// before the tiles are run. The paths where the answer becomes a command the
+// operator asked for go through currentBind, which is exact.
+//
+// Only for a bind that has landed. An empty cache reads here as an environment
+// silent about every plugin, so connFor asks awaitsBind first.
 func (m Model) profileFor(c plugin.Capability) (string, map[string]any, config.Connection, *view.Error) {
 	b, ok := m.bound[c.ID]
 	if !ok {
@@ -314,6 +314,20 @@ func (m Model) profileFor(c plugin.Capability) (string, map[string]any, config.C
 		return "", nil, config.Connection{}, b.err
 	}
 	return m.active, b.values, b.conn, nil
+}
+
+// awaitsBind says a call to c cannot be placed yet: an environment is switched
+// on that could state where c goes, and its bind has not landed, or landed with
+// the reason there is none (bindErr).
+//
+// A tile run in that window went to the plugin's base configuration, which is a
+// real connection to a possibly different server, at every launch and every
+// switch, under a header that already named the environment. Holding it costs
+// nothing either: the landing runs every one of these tiles (the boundMsg arm of
+// Update), so the run it is spared is one whose answer was thrown away. The tiles
+// no environment can speak to do not wait for a bind that is not about them.
+func (m Model) awaitsBind(c plugin.Capability) bool {
+	return m.active != "" && m.bound == nil && plugin.Profilable(c)
 }
 
 // pinBind is one pinned profile's binding: what m.bound is for the
@@ -555,6 +569,9 @@ func takeDown(verr *view.Error, t tile) *view.Error {
 // title would name prod while the numbers came from localhost.
 func (m Model) connFor(t tile) tileConn {
 	if t.profile == "" {
+		if m.awaitsBind(t.cap) {
+			return tileConn{pending: m.bindErr == nil, err: m.bindErr}
+		}
 		name, filled, conn, verr := m.profileFor(t.cap)
 		return tileConn{name: name, filled: filled, conn: conn, err: verr}
 	}

@@ -1355,8 +1355,9 @@ type tileConn struct {
 	filled map[string]any
 	conn   config.Connection
 	err    *view.Error
-	// pending says the tile's pinned profile is still being bound, off the
-	// update loop. The tile keeps saying "loading…" rather than showing an
+	// pending says the profile the tile is about, its own or the switched-on
+	// environment, is still being bound, off the update loop. The tile keeps
+	// what it says, "loading…" when that is nothing, rather than showing an
 	// error for a state that resolves itself, and is not stamped as fired,
 	// so the bind landing runs it at once.
 	pending bool
