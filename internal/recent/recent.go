@@ -141,8 +141,13 @@ func Behind(f plugin.Field) bool { return f.Suggest == nil || f.Live }
 
 // For is what has been used for one input of one capability under one profile,
 // "" for none.
+//
+// Held to what a value has to be to be written (keepableValue), since the file
+// is an ordinary one: an entry in it may be older than a rule, or another
+// program's. Asked here and not of the whole file as it is read, which every
+// command does, most of them to complete nothing.
 func (v Values) For(profile, capID, input string) []string {
-	return v[Key(profile, capID, input)]
+	return slices.DeleteFunc(slices.Clone(v[Key(profile, capID, input)]), notKeepable)
 }
 
 // Used reports whether anything has been remembered for an input under any
@@ -299,8 +304,7 @@ func offerable(c plugin.Capability, profile string, values map[string]any) map[s
 // input named for one is refused, as a backstop to the type: declared a plain
 // String, it is one a plugin got wrong (credname).
 //
-// And last the value, for the shapes that are a credential on any input, and
-// for what a screen would draw as something other than it is.
+// And last the value (keepableValue).
 func keepable(f plugin.Field, value string) bool {
 	switch {
 	case value == "" || f.Type.Sensitive() || f.Type == plugin.Text:
@@ -310,9 +314,25 @@ func keepable(f plugin.Field, value string) bool {
 	case credname.Field(f.Name) || credname.Field(f.Config):
 		return false
 	}
-	return len(value) <= maxValue && !textclean.Deceives(value) &&
-		!credentialHeader(value) && !urlCarriesCredential(value)
+	return keepableValue(value)
 }
+
+// keepableValue is the part of keepable that is about the value and not the
+// input it was given to: that it is one short line, that a screen draws it as
+// what it is, and that it is no credential in one of the shapes that are one on
+// any input.
+//
+// Those are a header and a URL named for one, and then whatever the agent
+// record would mask in a command line (textclean.Secrets): a provider's token, a
+// JWT, `PASSWORD=…`. The last is a heuristic and is no reason to declare an input
+// anything but Secret, but a token pasted into the wrong box is one it knows, and
+// it was written down here and offered back on the next form.
+func keepableValue(value string) bool {
+	return len(value) <= maxValue && !textclean.Deceives(value) &&
+		!credentialHeader(value) && !urlCarriesCredential(value) && textclean.Secrets(value) == value
+}
+
+func notKeepable(value string) bool { return !keepableValue(value) }
 
 // worthOffering reports whether a field's values are any use on a completion
 // list. Nobody completes a question with two answers, and a closed set is
@@ -421,6 +441,14 @@ func prune(f *file) {
 		}
 	}
 	f.Order = slices.DeleteFunc(f.Order, func(key string) bool { return !current(key) })
+	// And so is a value that would not be written now, or a token kept before
+	// there was a rule against it would stay in the file for as long as nothing
+	// newer pushed it out.
+	for key, list := range f.Inputs {
+		if f.Inputs[key] = slices.DeleteFunc(list, notKeepable); len(f.Inputs[key]) == 0 {
+			delete(f.Inputs, key)
+		}
+	}
 	// Anything in the map but not in the order is from a file written before
 	// the order existed, or by a writer that lost a race. Ordered first so
 	// pruning has something to go on.
