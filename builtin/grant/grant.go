@@ -270,16 +270,22 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				// is the one `grant renew --help` warns turns a one-time grant into an
 				// unlimited one.
 				//
-				// Each twice: naming no section for the roster on its own, which
-				// the tile refreshes, and naming "granted" for the same roster on
-				// the detail page, where it sits beside the tables of what needs
-				// no grant and a key naming no list reads none of them.
+				// In the order of what somebody opens the roster for, which is the
+				// order the TUI offers them in: taking an access back, then
+				// keeping one. A new one is `a`, last, since an access is asked for
+				// from the call that lacked it and rarely from the list of those
+				// that stand.
+				//
+				// Each row action twice: naming no section for the roster on its
+				// own, which the tile refreshes, and naming "granted" for the same
+				// roster on the detail page, where it sits beside the tables of
+				// what needs no grant and a key naming no list reads none of them.
 				Actions: []plugin.Action{
-					{Key: "a", Label: "allow", Target: "grant.allow"},
-					{Key: "n", Label: "renew", Target: "grant.renew", Source: plugin.ActionRow},
 					{Key: "x", Label: "revoke", Target: "grant.revoke", Source: plugin.ActionRow},
-					{Key: "n", Label: "renew", Target: "grant.renew", Source: plugin.ActionRow, Section: grantedSection},
 					{Key: "x", Label: "revoke", Target: "grant.revoke", Source: plugin.ActionRow, Section: grantedSection},
+					{Key: "n", Label: "renew", Target: "grant.renew", Source: plugin.ActionRow},
+					{Key: "n", Label: "renew", Target: "grant.renew", Source: plugin.ActionRow, Section: grantedSection},
+					{Key: "a", Label: "allow", Target: "grant.allow"},
 				},
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return runList(ctx, req, catalog, artifact)
