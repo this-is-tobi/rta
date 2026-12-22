@@ -367,6 +367,9 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form.retype(name, msg)
 		msg = pastedLine(msg)
 	}
+	if offTheList(m.form.form, msg) {
+		return m, nil
+	}
 	model, cmd := m.form.form.Update(msg)
 	if f, ok := model.(*huh.Form); ok {
 		m.form.form = f

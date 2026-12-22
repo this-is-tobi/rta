@@ -3,6 +3,8 @@ package tui
 import (
 	"slices"
 
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
 	huh "charm.land/huh/v2"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -114,6 +116,33 @@ func filterHoldsEsc(f *huh.Form) bool {
 		}
 	}
 	return false
+}
+
+// offTheList is whether msg moves the cursor of a list with nothing in it, which is what
+// a filter that finds nothing leaves. The form must not see it.
+//
+// huh counts the cursor down to the last row there is, and in a list of one answer up
+// from the first row to it, and of no rows that is the row before the first. It stays
+// there when the filter is cleared and the rows are back, and the next space ticks option
+// -1, which ends the program. The keys that go to an end are left alone while a filter is
+// typed, and a letter that also moves the cursor is one of the filter's.
+func offTheList(f *huh.Form, msg tea.Msg) bool {
+	k, pressed := msg.(tea.KeyPressMsg)
+	if !pressed || k.Text != "" || f.State != huh.StateNormal {
+		return false
+	}
+	var moves []key.Binding
+	switch keys := huh.NewDefaultKeyMap(); list := f.GetFocusedField().(type) {
+	case *huh.Select[string]:
+		if _, on := list.Hovered(); !on {
+			moves = []key.Binding{keys.Select.Up, keys.Select.Down, keys.Select.HalfPageUp, keys.Select.HalfPageDown}
+		}
+	case *huh.MultiSelect[string]:
+		if _, on := list.Hovered(); !on {
+			moves = []key.Binding{keys.MultiSelect.Up, keys.MultiSelect.Down, keys.MultiSelect.HalfPageUp, keys.MultiSelect.HalfPageDown}
+		}
+	}
+	return key.Matches(k, moves...)
 }
 
 // enterFinishes is whether enter on the box under the cursor finishes the form
