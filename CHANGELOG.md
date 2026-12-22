@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.77.0](https://github.com/this-is-tobi/rta/compare/v0.76.0...v0.77.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** a request made with the client of Service.HTTPClient to another host than the one in url fails as <ns>.proxy.tls when an https:// proxy would carry it beside ca-file, tls-server-name, cert-file or a certificate trusted on first use.
+* **sdk:** Service.HTTPClient refuses an https:// proxy beside cert-file as <ns>.proxy.tls, for a Service with ClientCert that is reached by a URL.
+* **sdk:** RedirectRefusal.Refusal reads the value of the setting it is given from the request, and offers a url with its base path, or none when the redirect does not say it. A setting that holds no url is offered none, and so is a call that did not go to the address it holds. A To that a plugin gave a path is offered as it is.
+* **sdk:** Service.Target refuses an address or a host that holds a user, a password, a path, a query or a setting beside it, and a host that holds a scheme, as <ns>.address.invalid and <ns>.host.invalid, and a url that holds a setting beside its host as <ns>.url.invalid. The path of a socket is still taken for a host. The message of every <ns>.url.invalid, <ns>.address.invalid and <ns>.host.invalid names the setting and no longer the value.
+* **sdk:** Service.Refusal answers a failed TLS handshake with an https:// proxy as <ns>.proxy.tls, where it answered <ns>.tls.untrusted, .tls.changed, .tls.name or .tls.rejected, and with no chain to trust. It leaves no failure on the way to a proxy to the plugin: a handshake that failed with no verdict on a certificate has the same code, and a dial that no other code names is <ns>.conn.failed.
+* **yamlguard:** a config, a policy, a list of servers or a plugin's manifest with more than one YAML document is refused. Before, only the first one was read. Put what they say in one document, and split a config with config.d.
+* **debug:** a text over 1 MiB given as an argument is refused, and one that makes more than 50000 rows is explained up to there.
+* **codec:** codec.jwt refuses a token of more than 1000 signatures or recipients, and codec.jwt and codec.jwk a key set of more than 1000 keys.
+* **codec:** a mapping's own key overrides the one a merge key gives it, where the document was refused for giving it twice. An alias inside the value it names, and a list or a mapping used as a key, are refused. Numbers keep the digits they were given when they are written as YAML.
+* **yamlguard:** a YAML file is refused when it nests lists and mappings more than 1000 deep, holds more than 500000 words and marks or more than 100 documents, has more than 1000 blank lines in a row, gives a name twice on its own in braces, leaves out more than 1000 values of aliases, of tags or of ? keys, has a tag like !!str before an anchor or another tag with no text after the two on that line, or has text beside the `...` that ends a document. The refusal of a limit names it and what to change.
+
+### Bug Fixes
+
+* **audit:** check an https:// proxy instead of inspecting it ([3dee0e4](https://github.com/this-is-tobi/rta/commit/3dee0e4ff1d59a828b924fcf3bba807434eaadf9))
+* **cli:** say once that the config file cannot be read ([e5b6d6e](https://github.com/this-is-tobi/rta/commit/e5b6d6ef7827ac7a232f76dd582e535502f92836))
+* **codec:** codec.data gives a yaml !!binary value as its base64 ([f4f8af3](https://github.com/this-is-tobi/rta/commit/f4f8af3f0ee84c85d852d620233d749f7b7f6d08))
+* **codec:** codec.data stops at its bounds while it reads and writes ([b21362b](https://github.com/this-is-tobi/rta/commit/b21362bf9a189ade4cffec1905d97cf574576111))
+* **codec:** codec.jwt and codec.jwk bound the entries they read and what a refusal repeats ([eeb4333](https://github.com/this-is-tobi/rta/commit/eeb43338277011e4d6e940191b7aaa0347c929db))
+* **debug:** debug.ansi holds an argument to the bound of a pipe, and its rows to one of their own ([1c3a72c](https://github.com/this-is-tobi/rta/commit/1c3a72c1345ace140d89ce2a656b66982a157147))
+* **http:** a request that stopped at the proxy is said to have stopped there ([167db76](https://github.com/this-is-tobi/rta/commit/167db76c9a98878084edf3e42da5c5c1c629b817))
+* **plugin:** name the host whose answer ended a download ([3d67257](https://github.com/this-is-tobi/rta/commit/3d67257c9f51511574a4f5ce11c493262b36670a))
+* **policy:** cut a long name in what a policy or a role is refused with ([4bc7e89](https://github.com/this-is-tobi/rta/commit/4bc7e898449b5921185ad01dc083bc03f0f1a073))
+* refuse an answer with a header that does not parse without quoting it ([44cad85](https://github.com/this-is-tobi/rta/commit/44cad855696e973fee460ca0e9dbf71d5513bb84))
+* **sdk:** give the whole url a refused redirect leads to, or none ([289fa6b](https://github.com/this-is-tobi/rta/commit/289fa6b7b680d3eadd6b0e0da473b9c6fbd6ea93))
+* **sdk:** know nginx's and Apache's answer to plain HTTP on a TLS port ([85f29c2](https://github.com/this-is-tobi/rta/commit/85f29c2fc2ce2b67f2625e9f58f153c01a0ad7f9))
+* **sdk:** name the proxy that the failed request went through ([e0d2059](https://github.com/this-is-tobi/rta/commit/e0d2059d9899d9e00ee7bd1ac2871b621bdb5fe6))
+* **sdk:** refuse a redirect to an address that does not parse without quoting it ([d0d0d9c](https://github.com/this-is-tobi/rta/commit/d0d0d9c08666ea7c5e58a472078ed2d4d7e32561))
+* **sdk:** refuse a setting that cannot be used without repeating it ([b4ca9f8](https://github.com/this-is-tobi/rta/commit/b4ca9f899b609d747e80f70ddc65d8883eafe0f1))
+* **sdk:** refuse an https:// proxy beside a certificate trusted for the server ([23d191d](https://github.com/this-is-tobi/rta/commit/23d191d756b0b354a20e86f0bbc8ac36be563056))
+* **sdk:** refuse an https:// proxy beside a client certificate meant for the server ([d9521cd](https://github.com/this-is-tobi/rta/commit/d9521cd06b10d525644121f918b5afd01ff8cc5c))
+* **sdk:** refuse an https:// proxy for whichever host a client calls ([d5f42a1](https://github.com/this-is-tobi/rta/commit/d5f42a1e918e25aa3362d7879fb5d6d6ffc3118c))
+* **sdk:** say that an https:// proxy's certificate is the proxy's ([96ba663](https://github.com/this-is-tobi/rta/commit/96ba6631141eef7b9d3e617ed6c90d1d2897928d))
+* tell a failed request without the address a redirect sent it to ([3bd20cc](https://github.com/this-is-tobi/rta/commit/3bd20ccf7c532338dd2d7f479e92956c3fd0f5b9))
+* time.at and codec.hex quote the start of a value they refuse ([b462d87](https://github.com/this-is-tobi/rta/commit/b462d87d4e289eadaeb9802653da31f2af650bc0))
+* **yamlguard:** judge a YAML document before the parser runs ([671f0a2](https://github.com/this-is-tobi/rta/commit/671f0a2c3bb759ac7f1b30904d17bfb01aec4d5b))
+* **yamlguard:** refuse a file that crashes the YAML parser ([2166fbd](https://github.com/this-is-tobi/rta/commit/2166fbd2c74a6a457372a32af5bc17e20d38162d))
+* **yamlguard:** refuse a file that holds a second YAML document ([afaf4d4](https://github.com/this-is-tobi/rta/commit/afaf4d473d3fd88d18e34f9f9c76b6723ebde9e5))
+
 ## [0.76.0](https://github.com/this-is-tobi/rta/compare/v0.75.0...v0.76.0) (2026-12-22)
 
 
