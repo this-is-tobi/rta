@@ -145,6 +145,11 @@ var respelled = map[string]string{
 	"requireRepoPolicy": "require-repo-policy",
 }
 
+// maxNamed is how much of what a policy file names a refusal repeats. It answers
+// every gated call made below the file, and a cloned repository chooses how long
+// the name is. No role has a longer one.
+const maxNamed = 64
+
 // unknownKey refuses a policy file stating key, which no policy reads, naming
 // the spelling it has now or the key it was likely meant as.
 //
@@ -153,7 +158,7 @@ var respelled = map[string]string{
 // the other, so the hint says so rather than letting one member's upgrade read
 // as the file breaking.
 func unknownKey(path, key string) *view.Error {
-	refusal := view.Errorf("policy.unknownkey", "%s: %q is not a key a policy file has", path, key)
+	refusal := view.Errorf("policy.unknownkey", "%s: %q is not a key a policy file has", path, format.Clip(key, maxNamed))
 	if now, ok := respelled[key]; ok {
 		return refusal.WithHint("`" + key + "` is spelled `" + now + "` now, like every key rta reads; a team that " +
 			"shares this file upgrades rta together, since an rta that reads one spelling refuses the other")
@@ -455,7 +460,7 @@ func Parse(path string, data []byte) (Ceiling, *view.Error) {
 		d, err := format.ParseDuration(c.RawTTL)
 		if err != nil || d <= 0 {
 			return Ceiling{}, view.Errorf("policy.badttl",
-				"%s: max-ttl %q is not a duration", path, c.RawTTL).
+				"%s: max-ttl %q is not a duration", path, format.Clip(c.RawTTL, maxNamed)).
 				WithHint("15m, 1h, 30s")
 		}
 		c.MaxTTL = d
@@ -467,6 +472,7 @@ func Parse(path string, data []byte) (Ceiling, *view.Error) {
 		// is that an edit here can only subtract, and a role that picked
 		// its own agent would be an edit that chooses who gets authority.
 		if r.Agent != "" {
+			name = format.Clip(name, maxNamed)
 			return Ceiling{}, view.Errorf("policy.roleagent", "%s: role %q names an agent, and a policy file may not", path, name).
 				WithHint("the agent is the operator's to give — `rta grant issue " + name + " --agent <name>`, or `agent:` on a role in their own config")
 		}

@@ -26,6 +26,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/policy"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -40,6 +41,10 @@ type Line struct {
 	Rate    string
 	MaxUses int
 }
+
+// maxSaid is how much of a role line, or of its name, a refusal repeats: a line is
+// the file's to write, and a repository's file is somebody else's.
+const maxSaid = 200
 
 // Parse reads one role line: a target, an optional record, and the flags
 // `grant allow` takes for the grant itself. What it does not take is who
@@ -58,16 +63,17 @@ func Parse(raw string) (Line, error) {
 	fs.StringVar(&l.Note, "note", "", "")
 	fs.StringVar(&l.Rate, "rate", "", "")
 	fs.IntVar(&l.MaxUses, "max-uses", 0, "")
+	said := format.Clip(l.Raw, maxSaid)
 	if err := fs.Parse(words); err != nil {
-		return Line{}, fmt.Errorf("%q: %v — a role line is a target, an optional record, and "+
-			"--profile, --ttl, --max-uses, --rate or --note; the agent is given at issue", l.Raw, err)
+		return Line{}, fmt.Errorf("%q: %s — a role line is a target, an optional record, and "+
+			"--profile, --ttl, --max-uses, --rate or --note; the agent is given at issue", said, format.Clip(err.Error(), maxSaid))
 	}
 	args := fs.Args()
 	switch {
 	case len(args) == 0:
-		return Line{}, fmt.Errorf("%q names no target", l.Raw)
+		return Line{}, fmt.Errorf("%q names no target", said)
 	case len(args) > 2:
-		return Line{}, fmt.Errorf("%q: more than a target and a record — %v", l.Raw, args)
+		return Line{}, fmt.Errorf("%q: more than a target and a record — %s", said, format.Clip(fmt.Sprint(args), maxSaid))
 	}
 	l.Target = args[0]
 	if len(args) == 2 {
@@ -134,7 +140,8 @@ func Available() ([]Source, *view.Error) {
 	}
 	for _, s := range out {
 		if !nameRe.MatchString(s.Name) {
-			return nil, view.Errorf("role.badname", "%s names a role %q; a role name is lowercase letters, digits and dashes", s.From, s.Name)
+			return nil, view.Errorf("role.badname", "%s names a role %q; a role name is lowercase letters, digits and dashes",
+				s.From, format.Clip(s.Name, maxSaid))
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {

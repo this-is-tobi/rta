@@ -127,3 +127,19 @@ func TestAFileTheOperatorNamedIsNotTheTeams(t *testing.T) {
 		t.Fatalf("roles = %+v, want one of the operator's own", all)
 	}
 }
+
+// A role line and a role's name are the file's to choose, and a repository's is
+// somebody else's: a refusal names either, and is no longer for how long it is.
+func TestARefusalNamesALongRoleAndDoesNotRepeatIt(t *testing.T) {
+	long := strings.Repeat("k", 1<<20)
+	for _, raw := range []string{"--ttl 1h --note " + long, "kv.get --" + long, "kv.get a " + long, long + " a b", "kv.get --max-uses " + long} {
+		if _, err := Parse(raw); err == nil || len(err.Error()) > 1000 || !strings.Contains(err.Error(), raw[:20]) {
+			t.Errorf("%.40q: %.200v", raw, err)
+		}
+	}
+	_, _, repo := isolate(t)
+	write(t, filepath.Join(repo, ".rta-policy.yaml"), "roles:\n  "+long[:1<<15]+":\n    grants: [kv.get]\n")
+	if _, verr := Available(); verr == nil || verr.Code != "role.badname" || len(verr.Message) > 600 || !strings.Contains(verr.Message, long[:20]) {
+		t.Errorf("a long name: %.300v", verr)
+	}
+}

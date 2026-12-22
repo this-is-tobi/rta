@@ -58,3 +58,23 @@ func TestAnOldSpellingIsToldItsNewOneAndATypoItsNearestKey(t *testing.T) {
 		}
 	}
 }
+
+// The refusal is the answer to every gated call made below the file, an agent's
+// included, and a cloned repository chooses how long what it names is.
+func TestARefusedPolicyIsNamedAndNotRepeated(t *testing.T) {
+	long := strings.Repeat("k", 1<<20)
+	for code, body := range map[string]string{
+		"policy.unknownkey": long + ": 1\n",
+		"policy.badttl":     "max-ttl: " + long + "\n",
+		"policy.roleagent":  "roles:\n  " + long + ":\n    agent: a\n    grants: [kv.get]\n",
+	} {
+		_, verr := Parse(RepoFile, []byte(body))
+		if verr == nil || verr.Code != code {
+			t.Errorf("%.200v, want %s", verr, code)
+			continue
+		}
+		if says := verr.Message + verr.Hint; len(says) > 600 || !strings.Contains(verr.Message, long[:20]) {
+			t.Errorf("%s says %d bytes: %.300q", code, len(says), says)
+		}
+	}
+}
