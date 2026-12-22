@@ -86,7 +86,7 @@ func (s Session) Live(now time.Time) bool { return !s.Ended && now.Sub(s.Last) <
 // result with its id are one entry, at the call's time; a result with no call
 // before it is an entry of its own (Copilot CLI reports no call id, and rta
 // records only its results); a call never answered is left without an
-// outcome unless an interrupt ended its turn. The rules' answers before a call
+// outcome unless an interrupt ended the turn it was made in. The rules' answers before a call
 // are that call's: by its id, or, from Copilot CLI, which names none, they
 // stand for the call — those of one moment, tool and subject being one
 // call's — and the next result of the same tool and subject is its outcome.
@@ -107,6 +107,9 @@ func Sessions(events []Event) []Session {
 		// is open: a prompt seen and no turn end since.
 		words  string
 		inTurn bool
+		// turn is where in the timeline the open turn begins, after the last
+		// prompt or turn's end.
+		turn int
 	}
 	byKey := map[string]*building{}
 	var order []*building
@@ -155,7 +158,7 @@ func Sessions(events []Event) []Session {
 				continue
 			}
 			s.Turns++
-			b.words, b.inTurn = e.Title, true
+			b.words, b.inTurn, b.turn = e.Title, true, len(s.Timeline)
 		case EventCall:
 			entry.Outcome = ""
 			if e.Call != "" {
@@ -188,7 +191,9 @@ func Sessions(events []Event) []Session {
 				delete(b.asked, likeness(e))
 			}
 			if ok {
-				s.Timeline[i].Outcome = e.Outcome
+				if s.Timeline[i].Outcome != OutcomeStopped {
+					s.Timeline[i].Outcome = e.Outcome
+				}
 				s.Timeline[i].Millis = e.Millis
 				s.Timeline[i].Ended = e.At
 				if s.Timeline[i].Touched == "" {
@@ -201,11 +206,16 @@ func Sessions(events []Event) []Session {
 		case EventTurnEnd:
 			b.inTurn = false
 			if e.Reason == ReasonInterrupt {
-				for id, i := range b.open {
-					s.Timeline[i].Outcome = OutcomeStopped
-					delete(b.open, id)
+				// Left open: the hook of a call's result can be slower than the
+				// interrupt's, and what it says is still that call's. One of an
+				// earlier turn was over before the interrupt, declined most often.
+				for _, i := range b.open {
+					if i >= b.turn {
+						s.Timeline[i].Outcome = OutcomeStopped
+					}
 				}
 			}
+			b.turn = len(s.Timeline)
 		case EventSessionEnd:
 			s.Ended = true
 		}

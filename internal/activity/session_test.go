@@ -94,6 +94,26 @@ func TestSessionsClosesOpenCallsOnInterrupt(t *testing.T) {
 	}
 }
 
+// An interrupt stops what the turn it ended had in hand. A call left open by an
+// earlier turn, which most often was declined at the CLI's own prompt, was over
+// before it: how it ended is still not known.
+func TestAnInterruptStopsOnlyItsOwnTurnsCalls(t *testing.T) {
+	open := func(minute int, id string) Event {
+		return ev(at(19, 10, minute), "claude", "a", EventCall, func(e *Event) { e.Kind, e.Subject, e.Call = KindShell, id, id })
+	}
+	interrupt := ev(at(19, 10, 9), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt })
+	for name, between := range map[string]Event{
+		"the turn's end": ev(at(19, 10, 2), "claude", "a", EventTurnEnd, nil),
+		"a prompt":       ev(at(19, 10, 2), "claude", "a", EventPrompt, nil),
+	} {
+		s := Sessions([]Event{open(1, "before"), between, open(3, "after"), interrupt})[0]
+		if first, second := s.Timeline[0], s.Timeline[len(s.Timeline)-2]; first.Outcome != "" || second.Outcome != OutcomeStopped {
+			t.Errorf("%s between them: %q is %q and %q is %q, want the second alone stopped",
+				name, first.Subject, first.Outcome, second.Subject, second.Outcome)
+		}
+	}
+}
+
 // Codex says that a call ended and not how: such a call is neither ok nor
 // failed, and the session counts it apart from both.
 func TestACallThatOnlyEndedIsNeitherOKNorFailed(t *testing.T) {
@@ -368,5 +388,25 @@ func TestASessionResumedAfterItsEndIsRunning(t *testing.T) {
 		if s.Ended || !s.Live(at(19, 11, 1)) {
 			t.Errorf("a %s after its end: ended %v, want it running", event, s.Ended)
 		}
+	}
+}
+
+// The hooks run in the background, so what a call says of its own end can come
+// after the interrupt that cut it short: it is that call's still, and no second
+// one, and the call stays stopped, which is what the person did to it.
+func TestAResultAfterTheInterruptIsItsCalls(t *testing.T) {
+	s := Sessions([]Event{
+		ev(at(19, 10, 0), "claude", "a", EventCall, func(e *Event) { e.Kind = KindShell; e.Subject = "git push"; e.Call = "t1" }),
+		ev(at(19, 10, 5), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt }),
+		ev(at(19, 10, 6), "claude", "a", EventResult, func(e *Event) {
+			e.Kind, e.Subject, e.Call, e.Outcome, e.Millis = KindShell, "git push", "t1", OutcomeFailed, 5000
+		}),
+		ev(at(19, 10, 7), "claude", "a", EventTurnEnd, func(e *Event) { e.Reason = ReasonInterrupt }),
+	})[0]
+	if s.Calls != 1 || s.Failed != 0 {
+		t.Fatalf("%d calls, %d failed, want the one that was stopped", s.Calls, s.Failed)
+	}
+	if e := s.Timeline[0]; e.Outcome != OutcomeStopped || e.Millis != 5000 || !e.Ended.Equal(at(19, 10, 6)) {
+		t.Errorf("the call is %+v, want it stopped, with the time its result gave it", e)
 	}
 }
