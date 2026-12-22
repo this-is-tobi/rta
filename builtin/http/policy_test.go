@@ -68,6 +68,40 @@ func TestARequestRefusedForAnUntrustedCertificatePointsAtWhatTheServerPresented(
 	}
 }
 
+// A request that got no further than the proxy the environment names is said to
+// have stopped there, whatever stopped it. The proxy's certificate was read as
+// the host's, with a command that shows the host's, and its name as the host's,
+// to be looked up in the host's place.
+func TestARequestThatStoppedAtTheProxyIsNotTheHostsToAnswerFor(t *testing.T) {
+	at := func(err error) error {
+		return &url.Error{Op: "Get", URL: "https://api.example/x", Err: &stdnet.OpError{Op: "proxyconnect", Net: "tcp", Err: err}}
+	}
+	for name, tc := range map[string]struct {
+		err  error
+		says string
+	}{
+		"its certificate": {&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "the certificate that did not pass is the proxy's"},
+		"its name": {&stdnet.OpError{Op: "dial", Err: &stdnet.DNSError{Err: "no such host", Name: "proxy.corp", IsNotFound: true}},
+			"HTTPS_PROXY names"},
+		"nothing listening": {errors.New("dial tcp 192.0.2.1:3128: connect: connection refused"), "HTTPS_PROXY names"},
+		"the deadline":      {context.DeadlineExceeded, "--timeout extends the deadline"},
+	} {
+		verr := requestFailed(plugin.SurfaceCLI, "GET", "https://api.example/x", at(tc.err))
+		if verr.Code != "http.request.failed" || verr.Input != "" || !strings.Contains(verr.Hint, tc.says) ||
+			!strings.Contains(verr.Hint, "got no further than the proxy") ||
+			!strings.Contains(verr.Hint, "NO_PROXY naming api.example") {
+			t.Errorf("%s: %s, hint %q, want the proxy said to be where it stopped and %q", name, verr.Code, verr.Hint, tc.says)
+		}
+		if strings.Contains(verr.Hint, "cert chain") || strings.Contains(verr.Hint, "net dns") || strings.Contains(verr.Hint, "reachable") {
+			t.Errorf("%s: hint %q asks after the host, which was not reached", name, verr.Hint)
+		}
+	}
+	plain := requestFailed(plugin.SurfaceCLI, "GET", "http://api.example/x", at(errors.New("EOF")))
+	if !strings.Contains(plain.Hint, "HTTP_PROXY names") {
+		t.Errorf("a plain request: hint %q, want the variable that names its proxy", plain.Hint)
+	}
+}
+
 // A name that did not resolve is told as that, with the tool that asks the
 // resolver; a deadline is offered only to a request that ran out of time. Both
 // were "check the URL is reachable; --timeout extends the deadline", and a
