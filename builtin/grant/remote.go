@@ -74,7 +74,7 @@ func remoteList(ctx context.Context, req plugin.Request, server string) (view.Vi
 	// roster's column and sentences, since the operator is deciding the same
 	// things about these rows.
 	t := grantsTable(grants, nil, states, false, compact.For(req))
-	t.Warnings = append(t.Warnings, artifactWarnings(req.Surface(), grants, states, server)...)
+	t.Warnings = append(t.Warnings, artifactWarnings(req.Surface(), grants, states, nil, server)...)
 	// The table even when the server holds nothing, with the sentence beside
 	// it for a person (view.Table.Empty), as the local listing answers: the
 	// sentence alone was a text view `jq '.rows[]'` could not iterate.

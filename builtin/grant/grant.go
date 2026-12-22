@@ -239,7 +239,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					guard.PassphraseField,
 				},
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
-					return runRenew(ctx, req, artifact)
+					return runRenew(ctx, req, artifact, refused)
 				},
 			},
 			{
@@ -295,7 +295,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					{Key: "a", Label: "allow", Target: "grant.allow"},
 				},
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
-					return runList(ctx, req, catalog, artifact)
+					return runList(ctx, req, catalog, artifact, refused)
 				},
 			},
 			{
@@ -1029,7 +1029,7 @@ func subject(g core.Grant) string {
 // chain of renewals at 24h from the moment a person first said yes — the
 // ceiling survives for free, and consent cannot be made perpetual one quarter
 // hour at a time.
-func runRenew(_ context.Context, req plugin.Request, artifact func(string) (string, bool)) (view.View, error) {
+func runRenew(_ context.Context, req plugin.Request, artifact func(string) (string, bool), refused RefusedBy) (view.View, error) {
 	target := core.Normalize(req.String("target"))
 	// As given (givenRecord): the grant extended is the one on the record
 	// named, byte for byte, as the gate reads it.
@@ -1056,7 +1056,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 
 	now := time.Now()
 	var renewed, kept []string
-	var stale, unbound []string
+	var stale, unbound, waits []string
 	// The renewed grants on a changed connection, counted apart from the
 	// connections stale names once each: the note is about the grants.
 	var staleGrants int
@@ -1084,7 +1084,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 	}
 	if verr := core.Mutate(func(stored []core.Grant) ([]core.Grant, bool) {
 		renewed, kept = nil, nil
-		stale, unbound = nil, nil
+		stale, unbound, waits = nil, nil, nil
 		staleGrants = 0
 		clear(seenStale)
 		capped = false
@@ -1172,7 +1172,11 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 			// against, for the same reason: renewing moves the deadline and
 			// never rebinds a grant, so a renewal after an upgrade printed a
 			// fresh deadline on a grant that covers no call.
-			if bound != nil && bound(g) != core.ArtifactCurrent {
+			switch {
+			case bound == nil || bound(g) == core.ArtifactCurrent:
+			case refusedTarget(refused, g.Target) != nil:
+				waits = append(waits, g.Named())
+			default:
 				unbound = append(unbound, g.Named())
 			}
 		}
@@ -1222,6 +1226,12 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 			format.Plural(n, "it still authorizes", "they still authorize"),
 			req.Surface().CapabilityName("grant.allow"), format.Plural(n, "it", "them"))
 	}
+	if n := len(waits); n > 0 {
+		body += fmt.Sprintf("\nnote: %d of these %s bound to a plugin build that no longer answers (%s), "+
+			"so the deadline moved and %s nothing — %s",
+			n, format.Plural(n, "is", "are"), strings.Join(waits, ", "),
+			format.Plural(n, "it still authorizes", "they still authorize"), core.RefusedFix(n))
+	}
 	if capped {
 		// Named by the rule that did the capping: the team's ceiling when it
 		// is the lower one, and the file it came from, since "the 24h maximum"
@@ -1245,7 +1255,7 @@ func runRenew(_ context.Context, req plugin.Request, artifact func(string) (stri
 // consent state belongs to whoever is deciding it, not to whoever is
 // currently allowed or denied.
 func runList(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability,
-	artifact func(string) (string, bool),
+	artifact func(string) (string, bool), refused RefusedBy,
 ) (view.View, error) {
 	if server := req.String("server"); server != "" {
 		return remoteList(ctx, req, server)
@@ -1254,7 +1264,7 @@ func runList(ctx context.Context, req plugin.Request, catalog func() []plugin.Ca
 		role: strings.TrimSpace(req.String("role")), agent: strings.TrimSpace(req.String("agent")),
 		detail: req.Bool("detail"), terse: compact.For(req),
 	}
-	r, verr := heldRoster(req.Surface(), opts, artifact)
+	r, verr := heldRoster(req.Surface(), opts, artifact, refused)
 	if verr != nil {
 		return nil, verr
 	}
@@ -1385,7 +1395,7 @@ type roster struct {
 // json` has one shape that a script written on the first day still reads on
 // the day a role is issued.
 func heldTable(sf plugin.Surface, opts rosterOpts, artifact func(string) (string, bool)) (view.View, *view.Error) {
-	r, verr := heldRoster(sf, opts, artifact)
+	r, verr := heldRoster(sf, opts, artifact, nil)
 	if verr != nil {
 		return nil, verr
 	}
@@ -1401,8 +1411,8 @@ func heldTable(sf plugin.Surface, opts rosterOpts, artifact func(string) (string
 // the artifact every grant is bound to. sf is the surface showing it, for
 // the calls its sentences offer; artifact is the registry's lookup of the
 // plugin answering for a namespace now (registry.Artifact), which a grant's
-// Digest is judged against.
-func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (string, bool)) (roster, *view.Error) {
+// Digest is judged against, and refused what this rta will not run of it.
+func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (string, bool), refused RefusedBy) (roster, *view.Error) {
 	grants, verr := core.Load()
 	standing := len(grants)
 	if verr == nil && (opts.role != "" || opts.agent != "") {
@@ -1459,7 +1469,7 @@ func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (strin
 	// The remedy, beside the rows it is about, for the reason the one for a
 	// changed connection is here: the refusal an agent gets says only what
 	// an ungranted call is told.
-	t.Warnings = append(t.Warnings, artifactWarnings(sf, grants, states, "")...)
+	t.Warnings = append(t.Warnings, artifactWarnings(sf, grants, states, refused, "")...)
 	if w := switchWarning(grants, profiles.Fence()); w != nil {
 		t.Warnings = append(t.Warnings, *w)
 	}
@@ -1886,19 +1896,27 @@ func switchWarning(grants []core.Grant, active string) *view.Error {
 // On a remote roster the fix is issued there, and renew is not named: it
 // takes no server.
 //
+// refused is what this rta will not run of a plugin, nil for a server's roster,
+// which its own rta answers for. A grant on such a capability is a warning of its
+// own: issuing it again is refused until rta is upgraded.
+//
 // Advisory (view.Error.Advisory): the rows they are about are all on the
 // roster, marked, and a surface heads the roster as partial only for what
 // is missing from it.
-func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.ArtifactState, server string) []view.Error {
+func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.ArtifactState, refused RefusedBy, server string) []view.Error {
 	if states == nil {
 		return nil
 	}
-	var replaced, gone []string
+	var replaced, waits, gone []string
 	unknown := 0
 	unbound := false
 	for i, g := range grants {
 		switch states[i] {
 		case core.ArtifactReplaced:
+			if refusedTarget(refused, g.Target) != nil {
+				waits = append(waits, g.Named())
+				continue
+			}
 			replaced = append(replaced, g.Named())
 			unbound = unbound || g.Digest == ""
 		case core.ArtifactGone:
@@ -1939,6 +1957,16 @@ func artifactWarnings(sf plugin.Surface, grants []core.Grant, states []core.Arti
 				format.Count(n, "grant"+on+" was issued", "grants"+on+" were issued"), there,
 				format.Plural(n, "authorizes", "authorize"), strings.Join(replaced, ", ")),
 			Hint:     hint,
+			Advisory: true,
+		})
+	}
+	if n := len(waits); n > 0 {
+		out = append(out, view.Error{
+			Code: "grant.artifact.refused",
+			Message: fmt.Sprintf("%s on a plugin that has been replaced since, and %s nothing now: %s",
+				format.Count(n, "grant was issued", "grants were issued"),
+				format.Plural(n, "authorizes", "authorize"), strings.Join(waits, ", ")),
+			Hint:     core.RefusedFix(n),
 			Advisory: true,
 		})
 	}

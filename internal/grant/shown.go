@@ -6,6 +6,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -224,6 +225,14 @@ func (g Grant) ArtifactNow(current string, known bool) ArtifactState {
 		return ArtifactReplaced
 	}
 	return ArtifactCurrent
+}
+
+// RefusedFix is what there is to do about n grants left on a replaced build, on
+// capabilities this rta refuses to run in the new one (registry.Refused). Issuing
+// them again is the fix for every other grant left there, and is refused for these.
+func RefusedFix(n int) string {
+	return "this rta refuses to run what " + format.Plural(n, "it names", "they name") + " in the new build, so " +
+		"upgrade rta first and then issue " + format.Plural(n, "it", "each") + " again"
 }
 
 // RosterArtifact is a grant's Artifact cell: the short digest of the plugin

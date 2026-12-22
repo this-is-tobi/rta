@@ -49,7 +49,7 @@ func TestARefusalAsNeedlessSaysWhereAGrantDoesApply(t *testing.T) {
 func tierTitles(t *testing.T, cat func() []plugin.Capability) map[string]string {
 	t.Helper()
 	completionSetup(t)
-	v, err := runList(context.Background(), req(map[string]any{"detail": true}), cat, builtIn)
+	v, err := runList(context.Background(), req(map[string]any{"detail": true}), cat, builtIn, noneRefused)
 	if err != nil {
 		t.Fatal(err)
 	}

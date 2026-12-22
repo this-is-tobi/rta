@@ -606,7 +606,7 @@ func leftBehind(up plugindist.Upgraded, dryRun bool) []view.Pair {
 	pairs := stalePinPairs(up.Name, up.FromDigest, up.Digest, dryRun, move)
 	pairs = append(pairs, unreadKeyPairs(up, dryRun)...)
 	pairs = append(pairs, lostAccessPairs(up, dryRun, move)...)
-	return append(pairs, replacedGrantPairs(up.Name, up.FromDigest, up.Digest, dryRun, move)...)
+	return append(pairs, replacedGrantPairs(up, dryRun, move)...)
 }
 
 // lostAccessPairs says what the operator let the old build read that the new
@@ -672,34 +672,50 @@ func lostAccessPairs(up plugindist.Upgraded, dryRun bool, move string) []view.Pa
 // its window, and authorizes nothing: the calls it was issued for are refused
 // in the words an ungranted call gets. `rta grant list` marks them and rta
 // doctor warns of them; this is where they became so.
-func replacedGrantPairs(name, from, to string, dryRun bool, move string) []view.Pair {
+//
+// The ones on what this rta refuses of the new build are a line of their own.
+// `rta grant allow` answers for them with the refusal, so naming it there sends the
+// operator to a command that cannot do what the line says.
+func replacedGrantPairs(up plugindist.Upgraded, dryRun bool, move string) []view.Pair {
 	grants, verr := grant.Load()
 	if verr != nil {
 		return nil
 	}
-	n := 0
-	var named []string
+	from, to := up.Name+"@"+registry.ShortDigest(up.FromDigest), up.Name+"@"+registry.ShortDigest(up.Digest)
+	var again, waits []grant.Grant
 	for _, g := range grants {
-		if grant.Namespace(g.Target) != name || g.Digest != from {
+		if grant.Namespace(g.Target) != up.Name || g.Digest != up.FromDigest {
 			continue
 		}
-		n++
-		if !slices.Contains(named, g.Named()) {
-			named = append(named, g.Named())
+		if slices.ContainsFunc(up.Refused, func(f registry.Refused) bool { return f.Capability.ID == g.Target }) {
+			waits = append(waits, g)
+		} else {
+			again = append(again, g)
 		}
 	}
-	if n == 0 {
-		return nil
+	var pairs []view.Pair
+	say := func(grants []grant.Grant, fix string) {
+		n := len(grants)
+		if n == 0 {
+			return
+		}
+		note := format.Count(n, "grant", "grants") + " issued against " + from
+		if dryRun {
+			note += " will authorize nothing after the " + move + ": "
+		} else {
+			note += " " + format.Plural(n, "authorizes", "authorize") + " nothing now: "
+		}
+		var named []string
+		for _, g := range grants {
+			if !slices.Contains(named, g.Named()) {
+				named = append(named, g.Named())
+			}
+		}
+		pairs = append(pairs, view.Pair{Key: "your grants", Value: note + strings.Join(named, ", ") + " — " + fix})
 	}
-	note := format.Count(n, "grant", "grants") + " issued against " + name + "@" + registry.ShortDigest(from)
-	if dryRun {
-		note += " will authorize nothing after the " + move + ": "
-	} else {
-		note += " " + format.Plural(n, "authorizes", "authorize") + " nothing now: "
-	}
-	note += strings.Join(named, ", ") + " — `rta grant allow` issues " + format.Plural(n, "it", "each") +
-		" again for " + name + "@" + registry.ShortDigest(to)
-	return []view.Pair{{Key: "your grants", Value: note}}
+	say(again, "`rta grant allow` issues "+format.Plural(len(again), "it", "each")+" again for "+to)
+	say(waits, grant.RefusedFix(len(waits)))
+	return pairs
 }
 
 // completeInstallable offers the names the attached indexes claim and that are

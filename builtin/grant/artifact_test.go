@@ -49,7 +49,7 @@ func helloGrants(t *testing.T) {
 
 func listWith(t *testing.T, artifact func(string) (string, bool), detail bool) view.Table {
 	t.Helper()
-	v, err := runList(context.Background(), req(map[string]any{"detail": detail}), catalog, artifact)
+	v, err := runList(context.Background(), req(map[string]any{"detail": detail}), catalog, artifact, noneRefused)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestARemoteRosterWithNoVerdictSaysUnknown(t *testing.T) {
 func TestRenewSaysWhichGrantsNoLongerMatchTheirPlugin(t *testing.T) {
 	setup(t)
 	helloGrants(t)
-	v, err := runRenew(context.Background(), req(nil), answering(helloRebuilt))
+	v, err := runRenew(context.Background(), req(nil), answering(helloRebuilt), noneRefused)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestRenewSaysWhichGrantsNoLongerMatchTheirPlugin(t *testing.T) {
 			t.Errorf("renew said %q, want it to say %q", body, want)
 		}
 	}
-	if v, _ := runRenew(context.Background(), req(nil), answering(helloBuild)); strings.Contains(v.(view.Text).Body, "no longer answers") {
+	if v, _ := runRenew(context.Background(), req(nil), answering(helloBuild), noneRefused); strings.Contains(v.(view.Text).Body, "no longer answers") {
 		t.Errorf("renew warned with every build answering: %q", v.(view.Text).Body)
 	}
 }

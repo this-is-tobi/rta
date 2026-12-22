@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
@@ -175,8 +177,9 @@ func TestWhatIsRefusedIsListedWhereverThePluginIs(t *testing.T) {
 // partlyConfigured is a registry holding demo with settings: demo.show, which
 // reads `host`, runs, and demo.wipe is refused. It reads `host`, `window`, `addr`,
 // which a forward fills, and `keep`, whose type was added since, and takes a
-// credential of a type there is and one of a type added since. The build renamed
-// `span` to `retention.window`.
+// credential of a type there is and one of a type added since. No profile fills
+// `pin`, a credential, or `code`, of a type added since. The build renamed `span` to
+// `retention.window`.
 func partlyConfigured(t *testing.T) (*registry.Registry, plugin.Plugin, []registry.Refused) {
 	t.Helper()
 	host := plugin.Field{Name: "host", Type: plugin.String, Config: "host", Help: "host"}
@@ -192,6 +195,8 @@ func partlyConfigured(t *testing.T) (*registry.Registry, plugin.Plugin, []regist
 				{Name: "addr", Type: plugin.String, Config: "addr", Local: true, Endpoint: plugin.EndpointAddress},
 				{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true},
 				{Name: "seal", Local: true, EnvFallback: true},
+				{Name: "pin", Type: plugin.Secret},
+				{Name: "code"},
 			}},
 		Unknown: []string{`the restriction "two_person"`},
 	}}
@@ -415,6 +420,96 @@ func TestACredentialOfARefusedCapabilityIsStillOne(t *testing.T) {
 		if !errors.As(err, &verr) || verr.Code != "core.profile.set.secret" {
 			t.Errorf("profile set --set %s answers %v", input, err)
 		}
+	}
+}
+
+// And one no profile fills is not said to be mapped with `--secret`, which would be
+// refused in turn: it is given on a call, and rta makes none of this one. What is
+// said is that.
+func TestAnInputOnlyARefusedCapabilityTakesIsNotAdvisedAsASecret(t *testing.T) {
+	run := repinSession(t)
+	reg, _, _ := partlyConfigured(t)
+	for _, input := range []string{"pin", "code"} {
+		for _, args := range [][]string{
+			{"config", "set", "plugins.demo." + input, "123"},
+			{"profile", "set", "dev", "--plugin", "demo", "--set", input + "=123"},
+			{"profile", "set", "dev", "--plugin", "demo", "--only", input + "=123"},
+		} {
+			_, _, err := run(reg, args...)
+			var verr *view.Error
+			if !errors.As(err, &verr) || verr.Code != registry.CodeRefused ||
+				!strings.Contains(verr.Message, `"`+input+`" is an input of demo.wipe`) || strings.Contains(verr.Message, "123") ||
+				!strings.Contains(verr.Message, `the restriction "two_person"`) || verr.Hint != registry.UpgradeHint {
+				t.Errorf("%v answers %v (%+v)", args, err, verr)
+			}
+		}
+	}
+	// The one a profile fills is stored and mapped, today, for the rta that takes it.
+	for _, input := range []string{"token", "seal"} {
+		_, _, err := run(reg, "config", "set", "plugins.demo."+input, "123")
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != "core.config.key.secret" || !strings.Contains(verr.Hint, "--secret "+input+"=kv:") {
+			t.Errorf("config set of %s answers %v", input, err)
+		}
+	}
+}
+
+// A grant on what the new build has refused is not issued again by the command that
+// issues the others: that answers with the refusal. It is said apart, in the receipt
+// of the move, in a sweep, which prints the same lines, and in doctor.
+func TestAGrantOnWhatIsRefusedNowIsSaidToWait(t *testing.T) {
+	isolate(t)
+	reg, c := partly(t)
+	old := strings.Repeat("a", 64)
+	now := time.Now()
+	stand := func(targets ...string) {
+		var grants []grant.Grant
+		for _, target := range targets {
+			grants = append(grants, grant.Grant{Target: target, Agent: "claude", Digest: old, Issued: now, Expires: now.Add(time.Hour)})
+		}
+		if verr := grant.Save(grants); verr != nil {
+			t.Fatal(verr)
+		}
+	}
+	up := plugindist.Upgraded{Report: plugindist.Report{Name: "demo", Version: "2.0.0", Digest: c.Identity.Digest,
+		Declared: c.Declared, Refused: c.Refused}, FromVersion: "1.0.0", FromDigest: old}
+
+	stand("demo.thing.show", "demo.thing.wipe", "demo.burn")
+	for dryRun, tense := range map[bool]string{false: "authorize nothing now: ", true: "will authorize nothing after the upgrade: "} {
+		var rows []string
+		for _, p := range leftBehind(up, dryRun) {
+			if p.Key == "your grants" {
+				rows = append(rows, p.Value)
+			}
+		}
+		if len(rows) != 2 || !strings.HasPrefix(rows[0], "1 grant issued against demo@aaaaaaaaaaaa ") ||
+			!strings.HasSuffix(rows[0], ": demo.thing.show — `rta grant allow` issues it again for demo@dddddddddddd") {
+			t.Fatalf("dry run %v: the receipt says %q", dryRun, rows)
+		}
+		if !strings.HasPrefix(rows[1], "2 grants issued against demo@aaaaaaaaaaaa "+tense+"demo.thing.wipe, demo.burn — ") ||
+			!strings.Contains(rows[1], "upgrade rta") || strings.Contains(rows[1], "grant allow") {
+			t.Errorf("dry run %v: of the refused ones the receipt says %q", dryRun, rows[1])
+		}
+	}
+
+	var rows []string
+	doctorGrants(reg, func(_, status, detail string) {
+		if status == "warn" {
+			rows = append(rows, detail)
+		}
+	})
+	if len(rows) != 2 || !strings.Contains(rows[0], "nothing: demo.thing.show — ") || !strings.Contains(rows[0], "`rta grant allow` issues it again") {
+		t.Fatalf("doctor says %q", rows)
+	}
+	if !strings.Contains(rows[1], "nothing: demo.thing.wipe, demo.burn — ") || !strings.Contains(rows[1], "upgrade rta") ||
+		strings.Contains(rows[1], "grant allow") {
+		t.Errorf("of the refused ones doctor says %q", rows[1])
+	}
+
+	// With none left to issue, nothing says to.
+	stand("demo.burn")
+	if got := pairText(leftBehind(up, false)); strings.Contains(got, "grant allow") || strings.Count(got, "your grants") != 1 {
+		t.Errorf("with the refused one alone the receipt says %q", got)
 	}
 }
 

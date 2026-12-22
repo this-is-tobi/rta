@@ -94,7 +94,12 @@ type answered struct{ pin string }
 // is one rta has: it is, and "did you mean" would offer the grant of another
 // capability for the one the operator named correctly. Every call of it is
 // answered with the same refusal, so a grant on it could not be spent.
+//
+// Nil refused refuses nothing: whoever asks has no declaration to ask about.
 func refusedTarget(refused RefusedBy, target string) *view.Error {
+	if refused == nil {
+		return nil
+	}
 	for _, f := range refused(core.Namespace(target)) {
 		if f.Capability.ID == target {
 			return f.Refusal().WithInput("target")

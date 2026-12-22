@@ -128,6 +128,9 @@ func resolvePluginKey(reg *registry.Registry, rest string) (configKey, *view.Err
 		}
 		for name := range plaintextCredentials(ns, reg) {
 			if name == key || strings.HasSuffix(key, "."+name) {
+				if verr := refusedInput(ns, name, reg); verr != nil {
+					return configKey{}, verr
+				}
 				return configKey{}, view.Errorf("core.config.key.secret",
 					"%s is a credential, and a config file is plaintext that is read on every call", name).
 					WithHint("store it with `rta kv set " + ns + "-" + name + " --file <path>` and map it with " +
