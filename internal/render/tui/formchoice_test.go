@@ -189,6 +189,31 @@ func TestAFilterThatFindsNothingIsLetGoBeforeTheFormIsSent(t *testing.T) {
 	asSaid(t, "sent after the filter", before, m.lastValues)
 }
 
+// An option a file spells in another case is the option all the same: the box is as the
+// form opened it, says who filled it, and is not sent as the caller's.
+func TestAnOptionInAnotherCaseIsStillTheFiles(t *testing.T) {
+	noHistory(t)
+	c := choiceCap()
+	m := New(fastFormRegistry(t, c), config.Dashboard{}, nil)
+	m.width, m.height, m.current, m.mode = 80, 40, c, modeForm
+	config := map[string]string{"mode": "from the config", "kinds": "from the config"}
+	m.form = newCapForm(c, c.Inputs, map[string]any{"target": "x", "mode": "SOFT", "kinds": []any{"View", "INDEX"}}, true, nil, withOrigins(config, nil))
+	m.form.derived = map[string]bool{"mode": true, "kinds": true}
+	m.form.form = startedForm(m.form)
+	m.fitForm()
+	for name, want := range map[string]string{"mode": "soft (from the config)", "kinds": "view, index (from the config)"} {
+		if row, _ := rowNamed(formLines(m), name); !strings.Contains(row, "▾ "+want) {
+			t.Errorf("the row reads %q, want %q on it", row, want)
+		}
+		if v, sent := m.form.values()[name]; sent {
+			t.Errorf("%s nobody touched is sent as the caller's %v", name, v)
+		}
+	}
+	if m.form.touched() {
+		t.Error("a form nobody touched says it was")
+	}
+}
+
 // A box holds what the list has ticked, from the moment it opens: each once, in the
 // order they are offered, whatever a file wrote.
 func TestAListOfSeveralReadsAsItIsSentBeforeTheCursorHasBeenThere(t *testing.T) {
