@@ -140,7 +140,7 @@ func TestAllowingALockedAgentsCallSaysItIsRefusedAnyway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := pairValue(v, "but"); !strings.Contains(got, "claude is locked") {
+	if got := warned(t, v).Message; !strings.Contains(got, "claude is locked") {
 		t.Fatalf("answer = %+v, want the lock named", v)
 	}
 }

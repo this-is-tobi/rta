@@ -91,11 +91,7 @@ func TestTheFolderAnAnswerDeclinedToGrantOnSaysWhatItsHostResolvesAs(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	pairs := map[string]string{}
-	for _, p := range v.(view.KeyValue).Pairs {
-		pairs[p.Key] = p.Value
-	}
-	if want := host + " (xn--gthub-n2e.com) ends in a slash"; !strings.Contains(pairs["grant"], want) {
-		t.Errorf("the answer says %q, want it to say %q", pairs["grant"], want)
+	if want := host + " (xn--gthub-n2e.com) ends in a slash"; !strings.Contains(warned(t, v).Message, want) {
+		t.Errorf("the answer warns %q, want it to say %q", warned(t, v).Message, want)
 	}
 }

@@ -1938,29 +1938,24 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	}
 	locks, _ := lockdown.NewPin().Covering(r.Agent, r.Credential)
 	here := func(l lockdown.Lock) string { return "`" + l.LiftCall(req.Surface()) + "`" }
-	if but := lockedNote(req.Surface(), locks, here); but != "" {
-		pairs = append(pairs, view.Pair{Key: "but", Value: but})
-	}
+	warnings := lockedWarnings(req.Surface(), locks, here)
 	if w := kvWarning(r); w != "" {
 		pairs = append(pairs, view.Pair{Key: "warning", Value: w})
 	}
 	if ttl != "" {
 		if unissued != nil {
 			// The call is already approved; a bad --ttl must not read as if
-			// nothing happened. The hint beside it, since the grant that was
-			// not issued is often one the operator can still issue on
-			// purpose, and the hint is how. A note beside a failure is the
-			// grants issued before one failed, which stand.
-			failed := "not issued: "
+			// nothing happened. With its hint, since the grant that was not
+			// issued is often one the operator can still issue on purpose, and
+			// the hint is how. A note beside a failure is the grants issued
+			// before one failed, which stand.
+			failed := *unissued
+			failed.Message = "no grant was issued: " + unissued.Message
 			if note != "" {
 				pairs[1] = view.Pair{Key: "for", Value: note}
-				failed = "not all issued: "
+				failed.Message = "not every grant was issued: " + unissued.Message
 			}
-			pairs = append(pairs, view.Pair{Key: "grant", Value: failed + unissued.Message})
-			if unissued.Hint != "" {
-				pairs = append(pairs, view.Pair{Key: "next", Value: unissued.Hint})
-			}
-			return view.KeyValue{Pairs: pairs}, nil //nolint:nilerr // the call is already approved; the grant that failed is reported in the answer, not as one
+			return view.KeyValue{Pairs: pairs, Warnings: append(warnings, failed)}, nil //nolint:nilerr // the call is already approved; the grant that failed is reported in the answer, not as one
 		}
 		pairs[1] = view.Pair{Key: "for", Value: note}
 	}
@@ -1970,9 +1965,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		if s, ok := issued.(view.Sections); ok {
 			items = append(items, s.Items...)
 		}
-		return view.Sections{Items: items}, nil
+		return view.Sections{Items: items, Warnings: warnings}, nil
 	}
-	return view.KeyValue{Pairs: pairs}, nil
+	return view.KeyValue{Pairs: pairs, Warnings: warnings}, nil
 }
 
 // unreleased is the refusal of an answer whose grants were issued and whose call
