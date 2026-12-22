@@ -58,7 +58,7 @@ func TestARowTallerThanTheScreenIsDrawnAtTheHeightThatFits(t *testing.T) {
 	if above := lines[len(lines)-1-footer]; !strings.Contains(above, "╰") {
 		t.Errorf("the line above the footer is not the tile's bottom border: %q", above)
 	}
-	if !strings.Contains(content, "enter for details") {
+	if !strings.Contains(content, "│ … ") {
 		t.Errorf("the clipped tile does not say it was clipped:\n%s", content)
 	}
 }

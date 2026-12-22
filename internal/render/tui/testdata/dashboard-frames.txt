@@ -113,7 +113,7 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ … enter for details                                      │
+│ … 25 more                                                │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -193,7 +193,7 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ … enter for details                                      │
+│ … 25 more                                                │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
  t theme · [ ] move · q quit · ctrl+k commands · ? help · …
@@ -223,7 +223,7 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ … enter for details                                      │
+│ … 25 more                                                │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────╮
 │ one line                                                 │
@@ -269,7 +269,7 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ … enter for details                                      │
+│ … 25 more                                                │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins
  t theme · [ ] move · q quit · ctrl+k commands · ? help · …
@@ -286,7 +286,7 @@
 │ line                                                     │
 │ line                                                     │
 │ line                                                     │
-│ … enter for details                                      │
+│ … 27 more                                                │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear
  ctrl+c quit · ctrl+k commands
@@ -294,15 +294,13 @@
  rta  dashboard  ↓ more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ─────────────── memory pressure ─╮
-│ status  warn — memory pressure                           │
-│ disk    ok — 61% of 1.0 TB                               │
-│ mem     warn — 29.8/32.0 GiB                             │
-│ load    ok — 38%/core                                    │
-│ cpu     31.4% of 10 cores                                │
-│ host    laptop.example · up 12d 4h                       │
+│ disk  ok — 61% of 1.0 TB                                 │
+│ mem   warn — 29.8/32.0 GiB                               │
+│ load  ok — 38%/core                                      │
+│ cpu   31.4% of 10 cores                                  │
+│ host  laptop.example · up 12d 4h                         │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ ● Agents  agent.overview ───────────────── ● 2 waiting ─╮
-│ status          warn — 2 waiting                         │
 │ waiting on you  2 — w to answer                          │
 │ needs grant     warn — 4 refused                         │
 │ connected now   none                                     │
@@ -314,7 +312,6 @@
  rta  dashboard  ↕ more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● Agents  agent.overview ───────────────── ● 2 waiting ─╮
-│ status          warn — 2 waiting                         │
 │ waiting on you  2 — w to answer                          │
 │ needs grant     warn — 4 refused                         │
 │ connected now   none                                     │
@@ -326,7 +323,7 @@
 │ service-02  ok       24m ago                             │
 │ service-03  ok       36m ago                             │
 │ service-04  ok       48m ago                             │
-│ … enter for details                                      │
+│ … 37 more · 2 failed                                     │
 ╰──────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details
  f profiles · q quit · ctrl+k commands · ? help · …
@@ -357,10 +354,10 @@
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ ● System  sys.overview ─────────────── memory pressure ─╮
-│ status  warn — memory pressure                           │
-│ disk    ok — 61% of 1.0 TB                               │
-│ mem     warn — 29.8/32.0 GiB                             │
-│ … enter for details                                      │
+│ disk  ok — 61% of 1.0 TB                                 │
+│ mem   warn — 29.8/32.0 GiB                               │
+│ load  ok — 38%/core                                      │
+│ … 2 more                                                 │
 ╰──────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear
  ctrl+c quit · ctrl+k commands
@@ -474,7 +471,7 @@
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
-│                                     │ │ … enter for details                  │
+│                                     │ │ … 23 more                            │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
  H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
@@ -497,7 +494,7 @@
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
-│                                     │ │ … enter for details                  │
+│                                     │ │ … 23 more                            │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins
  t theme · [ ] move · H remove · q quit · ctrl+k commands · ? help · …
@@ -512,7 +509,7 @@
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
-│                                     │ │ … enter for details                  │
+│                                     │ │ … 23 more                            │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────╮
 │ one line                                                                     │
@@ -536,14 +533,14 @@
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
-│                                     │ │ … enter for details                  │
+│                                     │ │ … 2 more                             │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ short.info ────────────────────────╮ ╭─ tall.info ──────────────────────────╮
 │ one line                            │ │ line                                 │
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
 │                                     │ │ line                                 │
-│                                     │ │ … enter for details                  │
+│                                     │ │ … 26 more                            │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === spanned 80x24 initial ===
@@ -601,7 +598,7 @@
 │ line                                                                         │
 │ line                                                                         │
 │ line                                                                         │
-│ … enter for details                                                          │
+│ … 23 more                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
  H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
@@ -625,7 +622,7 @@
 │ line                                │ │                                      │
 │ line                                │ │                                      │
 │ line                                │ │                                      │
-│ … enter for details                 │ │                                      │
+│ … 2 more                            │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === hidden-ordered-added 80x24 initial ===
@@ -639,7 +636,7 @@
 │ line                                │ │                                      │
 │ line                                │ │                                      │
 │ line                                │ │                                      │
-│ … enter for details                 │ │                                      │
+│ … 23 more                           │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────╮
 │ line                                                                         │
@@ -662,7 +659,7 @@
 │ line                                │ │                                      │
 │ line                                │ │                                      │
 │ line                                │ │                                      │
-│ … enter for details                 │ │                                      │
+│ … 23 more                           │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────╮
 │ line                                                                         │
@@ -693,7 +690,7 @@
 │ line                                                                         │
 │ line                                                                         │
 │ line                                                                         │
-│ … enter for details                                                          │
+│ … 23 more                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
  H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
@@ -711,36 +708,35 @@
 │ line                                │ │                                      │
 │ line                                │ │                                      │
 │ line                                │ │                                      │
-│ … enter for details                 │ │                                      │
+│ … 26 more                           │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────╮
 │ line                                                                         │
 │ line                                                                         │
 │ line                                                                         │
 │ line                                                                         │
-│ … enter for details                                                          │
+│ … 2 more                                                                     │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === graded 80x24 initial ===
  rta  dashboard  ↓ more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───── warn ─╮ ╭─ ● agent.overview ───── ● 2 waiting ─╮
-│ status  warn — memory pressure      │ │ status          warn — 2 waiting     │
-│ disk    ok — 61% of 1.0 TB          │ │ waiting on you  2 — w to answer      │
-│ mem     warn — 29.8/32.0 GiB        │ │ needs grant     warn — 4 refused     │
-│ load    ok — 38%/core               │ │ connected now   none                 │
-│ cpu     31.4% of 10 cores           │ │ last hour       41                   │
-│ host    laptop.example · up 12d 4h  │ │                                      │
+│ disk  ok — 61% of 1.0 TB            │ │ waiting on you  2 — w to answer      │
+│ mem   warn — 29.8/32.0 GiB          │ │ needs grant     warn — 4 refused     │
+│ load  ok — 38%/core                 │ │ connected now   none                 │
+│ cpu   31.4% of 10 cores             │ │ last hour       41                   │
+│ host  laptop.example · up 12d 4h    │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ ● relay.deploy.list ────── failed ─╮ ╭─ ● Network  net.overview ────────────╮
-│ SERVICE     STATUS   STARTED        │ │ status  ok                           │
-│ service-01  ok       12m ago        │ │ route   via 192.0.2.1 on en0         │
-│ service-02  ok       24m ago        │ │ dns     192.0.2.53 (+2)              │
+│ SERVICE     STATUS   STARTED        │ │ route  via 192.0.2.1 on en0          │
+│ service-01  ok       12m ago        │ │ dns    192.0.2.53 (+2)               │
+│ service-02  ok       24m ago        │ │                                      │
 │ service-03  ok       36m ago        │ │                                      │
 │ service-04  ok       48m ago        │ │                                      │
 │ service-05  pending  60m ago        │ │                                      │
 │ service-06  ok       72m ago        │ │                                      │
-│ … enter for details                 │ │                                      │
+│ … 35 more · 2 failed                │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
  H remove · V/v view · + add tile · q quit · ctrl+k commands · ? help · …
@@ -748,22 +744,21 @@
  rta  dashboard  ↓ more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───── warn ─╮ ╭─ ● agent.overview ───── ● 2 waiting ─╮
-│ status  warn — memory pressure      │ │ status          warn — 2 waiting     │
-│ disk    ok — 61% of 1.0 TB          │ │ waiting on you  2 — w to answer      │
-│ mem     warn — 29.8/32.0 GiB        │ │ needs grant     warn — 4 refused     │
-│ load    ok — 38%/core               │ │ connected now   none                 │
-│ cpu     31.4% of 10 cores           │ │ last hour       41                   │
-│ host    laptop.example · up 12d 4h  │ │                                      │
+│ disk  ok — 61% of 1.0 TB            │ │ waiting on you  2 — w to answer      │
+│ mem   warn — 29.8/32.0 GiB          │ │ needs grant     warn — 4 refused     │
+│ load  ok — 38%/core                 │ │ connected now   none                 │
+│ cpu   31.4% of 10 cores             │ │ last hour       41                   │
+│ host  laptop.example · up 12d 4h    │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ ● relay.deploy.list ────── failed ─╮ ╭─ ● Network  net.overview ────────────╮
-│ SERVICE     STATUS   STARTED        │ │ status  ok                           │
-│ service-01  ok       12m ago        │ │ route   via 192.0.2.1 on en0         │
-│ service-02  ok       24m ago        │ │ dns     192.0.2.53 (+2)              │
+│ SERVICE     STATUS   STARTED        │ │ route  via 192.0.2.1 on en0          │
+│ service-01  ok       12m ago        │ │ dns    192.0.2.53 (+2)               │
+│ service-02  ok       24m ago        │ │                                      │
 │ service-03  ok       36m ago        │ │                                      │
 │ service-04  ok       48m ago        │ │                                      │
 │ service-05  pending  60m ago        │ │                                      │
 │ service-06  ok       72m ago        │ │                                      │
-│ … enter for details                 │ │                                      │
+│ … 35 more · 2 failed                │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins
  t theme · [ ] move · H remove · q quit · ctrl+k commands · ? help · …
@@ -794,18 +789,18 @@
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─ ● System  sys.overview ───── warn ─╮ ╭─ ● agent.overview ───── ● 2 waiting ─╮
-│ status  warn — memory pressure      │ │ status          warn — 2 waiting     │
-│ disk    ok — 61% of 1.0 TB          │ │ waiting on you  2 — w to answer      │
-│ mem     warn — 29.8/32.0 GiB        │ │ needs grant     warn — 4 refused     │
-│ load    ok — 38%/core               │ │ connected now   none                 │
-│ … enter for details                 │ │ last hour       41                   │
+│ disk  ok — 61% of 1.0 TB            │ │ waiting on you  2 — w to answer      │
+│ mem   warn — 29.8/32.0 GiB          │ │ needs grant     warn — 4 refused     │
+│ load  ok — 38%/core                 │ │ connected now   none                 │
+│ cpu   31.4% of 10 cores             │ │ last hour       41                   │
+│ host  laptop.example · up 12d 4h    │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
 ╭─ ● relay.deploy.list ────── failed ─╮ ╭─ ● Network  net.overview ────────────╮
-│ SERVICE     STATUS   STARTED        │ │ status  ok                           │
-│ service-01  ok       12m ago        │ │ route   via 192.0.2.1 on en0         │
-│ service-02  ok       24m ago        │ │ dns     192.0.2.53 (+2)              │
+│ SERVICE     STATUS   STARTED        │ │ route  via 192.0.2.1 on en0          │
+│ service-01  ok       12m ago        │ │ dns    192.0.2.53 (+2)               │
+│ service-02  ok       24m ago        │ │                                      │
 │ service-03  ok       36m ago        │ │                                      │
-│ … enter for details                 │ │                                      │
+│ … 38 more · 2 failed                │ │                                      │
 ╰─────────────────────────────────────╯ ╰──────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === automatic 100x30 initial ===
@@ -928,7 +923,7 @@
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
-│                                               │ │ … enter for details                            │
+│                                               │ │ … 21 more                                      │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -959,7 +954,7 @@
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
-│                                               │ │ … enter for details                            │
+│                                               │ │ … 21 more                                      │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -990,7 +985,7 @@
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
-│                                               │ │ … enter for details                            │
+│                                               │ │ … 21 more                                      │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                         │
@@ -1026,7 +1021,7 @@
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
 │                                               │ │ line                                           │
-│                                               │ │ … enter for details                            │
+│                                               │ │ … 24 more                                      │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === spanned 100x30 initial ===
@@ -1055,7 +1050,7 @@
 │ line                                          │ │ line                                           │
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 22 more                                     │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
  + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
@@ -1085,7 +1080,7 @@
 │ line                                          │ │ line                                           │
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 22 more                                     │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move
  H remove · V/v view · + add tile · U unlock store · q quit · ctrl+k commands · ? help · …
@@ -1107,7 +1102,7 @@
 │ line                                                                                             │
 │ line                                                                                             │
 │ line                                                                                             │
-│ … enter for details                                                                              │
+│ … 22 more                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
  + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
@@ -1149,7 +1144,7 @@
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 22 more                                     │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                             │
@@ -1173,7 +1168,7 @@
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 22 more                                     │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                             │
@@ -1205,7 +1200,7 @@
 │ line                                                                                             │
 │ line                                                                                             │
 │ line                                                                                             │
-│ … enter for details                                                                              │
+│ … 22 more                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
  + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
@@ -1227,7 +1222,7 @@
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
 │ line                                          │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 24 more                                     │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ mid.info  prod ─────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                             │
@@ -1242,23 +1237,22 @@
  rta  dashboard  ↓ more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ─────── ● 2 waiting ─╮
-│ status  warn — memory pressure                │ │ status          warn — 2 waiting               │
-│ disk    ok — 61% of 1.0 TB                    │ │ waiting on you  2 — w to answer                │
-│ mem     warn — 29.8/32.0 GiB                  │ │ needs grant     warn — 4 refused               │
-│ load    ok — 38%/core                         │ │ connected now   none                           │
-│ cpu     31.4% of 10 cores                     │ │ last hour       41                             │
-│ host    laptop.example · up 12d 4h            │ │                                                │
+│ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer                │
+│ mem   warn — 29.8/32.0 GiB                    │ │ needs grant     warn — 4 refused               │
+│ load  ok — 38%/core                           │ │ connected now   none                           │
+│ cpu   31.4% of 10 cores                       │ │ last hour       41                             │
+│ host  laptop.example · up 12d 4h              │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
-│ SERVICE     STATUS   STARTED                  │ │ status  ok                                     │
-│ service-01  ok       12m ago                  │ │ route   via 192.0.2.1 on en0                   │
-│ service-02  ok       24m ago                  │ │ dns     192.0.2.53 (+2)                        │
+│ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
+│ service-01  ok       12m ago                  │ │ dns    192.0.2.53 (+2)                         │
+│ service-02  ok       24m ago                  │ │                                                │
 │ service-03  ok       36m ago                  │ │                                                │
 │ service-04  ok       48m ago                  │ │                                                │
 │ service-05  pending  60m ago                  │ │                                                │
 │ service-06  ok       72m ago                  │ │                                                │
 │ service-07  ok       84m ago                  │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 34 more · 2 failed                          │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ ● Postgres  pg.overview  staging ─── failed ─╮ ╭─ Grants  grant.list ───────────────────────────╮
 │  ERROR  pg.conn.timeout                       │ │ CAPABILITY  EXPIRES IN                         │
@@ -1272,23 +1266,22 @@
  rta  dashboard  ↓ more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ─────── ● 2 waiting ─╮
-│ status  warn — memory pressure                │ │ status          warn — 2 waiting               │
-│ disk    ok — 61% of 1.0 TB                    │ │ waiting on you  2 — w to answer                │
-│ mem     warn — 29.8/32.0 GiB                  │ │ needs grant     warn — 4 refused               │
-│ load    ok — 38%/core                         │ │ connected now   none                           │
-│ cpu     31.4% of 10 cores                     │ │ last hour       41                             │
-│ host    laptop.example · up 12d 4h            │ │                                                │
+│ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer                │
+│ mem   warn — 29.8/32.0 GiB                    │ │ needs grant     warn — 4 refused               │
+│ load  ok — 38%/core                           │ │ connected now   none                           │
+│ cpu   31.4% of 10 cores                       │ │ last hour       41                             │
+│ host  laptop.example · up 12d 4h              │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
-│ SERVICE     STATUS   STARTED                  │ │ status  ok                                     │
-│ service-01  ok       12m ago                  │ │ route   via 192.0.2.1 on en0                   │
-│ service-02  ok       24m ago                  │ │ dns     192.0.2.53 (+2)                        │
+│ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
+│ service-01  ok       12m ago                  │ │ dns    192.0.2.53 (+2)                         │
+│ service-02  ok       24m ago                  │ │                                                │
 │ service-03  ok       36m ago                  │ │                                                │
 │ service-04  ok       48m ago                  │ │                                                │
 │ service-05  pending  60m ago                  │ │                                                │
 │ service-06  ok       72m ago                  │ │                                                │
 │ service-07  ok       84m ago                  │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 34 more · 2 failed                          │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ ● Postgres  pg.overview  staging ─── failed ─╮ ╭─ Grants  grant.list ───────────────────────────╮
 │  ERROR  pg.conn.timeout                       │ │ CAPABILITY  EXPIRES IN                         │
@@ -1302,15 +1295,15 @@
  rta  dashboard  ↑ more
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
-│ SERVICE     STATUS   STARTED                  │ │ status  ok                                     │
-│ service-01  ok       12m ago                  │ │ route   via 192.0.2.1 on en0                   │
-│ service-02  ok       24m ago                  │ │ dns     192.0.2.53 (+2)                        │
+│ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
+│ service-01  ok       12m ago                  │ │ dns    192.0.2.53 (+2)                         │
+│ service-02  ok       24m ago                  │ │                                                │
 │ service-03  ok       36m ago                  │ │                                                │
 │ service-04  ok       48m ago                  │ │                                                │
 │ service-05  pending  60m ago                  │ │                                                │
 │ service-06  ok       72m ago                  │ │                                                │
 │ service-07  ok       84m ago                  │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 34 more · 2 failed                          │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ ● Postgres  pg.overview  staging ─── failed ─╮ ╭─ Grants  grant.list ───────────────────────────╮
 │  ERROR  pg.conn.timeout                       │ │ CAPABILITY  EXPIRES IN                         │
@@ -1338,21 +1331,20 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ─────── ● 2 waiting ─╮
-│ status  warn — memory pressure                │ │ status          warn — 2 waiting               │
-│ disk    ok — 61% of 1.0 TB                    │ │ waiting on you  2 — w to answer                │
-│ mem     warn — 29.8/32.0 GiB                  │ │ needs grant     warn — 4 refused               │
-│ load    ok — 38%/core                         │ │ connected now   none                           │
-│ cpu     31.4% of 10 cores                     │ │ last hour       41                             │
-│ host    laptop.example · up 12d 4h            │ │                                                │
+│ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer                │
+│ mem   warn — 29.8/32.0 GiB                    │ │ needs grant     warn — 4 refused               │
+│ load  ok — 38%/core                           │ │ connected now   none                           │
+│ cpu   31.4% of 10 cores                       │ │ last hour       41                             │
+│ host  laptop.example · up 12d 4h              │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
-│ SERVICE     STATUS   STARTED                  │ │ status  ok                                     │
-│ service-01  ok       12m ago                  │ │ route   via 192.0.2.1 on en0                   │
-│ service-02  ok       24m ago                  │ │ dns     192.0.2.53 (+2)                        │
+│ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
+│ service-01  ok       12m ago                  │ │ dns    192.0.2.53 (+2)                         │
+│ service-02  ok       24m ago                  │ │                                                │
 │ service-03  ok       36m ago                  │ │                                                │
 │ service-04  ok       48m ago                  │ │                                                │
 │ service-05  pending  60m ago                  │ │                                                │
-│ … enter for details                           │ │                                                │
+│ … 36 more · 2 failed                          │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === automatic 132x45 initial ===
@@ -1611,7 +1603,7 @@
 │ line                                                          │ │                                                                │
 │ line                                                          │ │                                                                │
 │ line                                                          │ │                                                                │
-│ … enter for details                                           │ │                                                                │
+│ … 10 more                                                     │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === spanned 132x45 initial ===
@@ -1640,7 +1632,7 @@
 │ line                                                          │ │ line                                                           │
 │ line                                                          │ │                                                                │
 │ line                                                          │ │                                                                │
-│ … enter for details                                           │ │                                                                │
+│ … 22 more                                                     │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                         │
@@ -1676,7 +1668,7 @@
 │ line                                                          │ │ line                                                           │
 │ line                                                          │ │                                                                │
 │ line                                                          │ │                                                                │
-│ … enter for details                                           │ │                                                                │
+│ … 22 more                                                     │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                         │
@@ -1706,7 +1698,7 @@
 │ line                                                          │ │ line                                                           │
 │ line                                                          │ │                                                                │
 │ line                                                          │ │                                                                │
-│ … enter for details                                           │ │                                                                │
+│ … 22 more                                                     │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                         │
@@ -1723,7 +1715,7 @@
 │ line                                                                                                                             │
 │ line                                                                                                                             │
 │ line                                                                                                                             │
-│ … enter for details                                                                                                              │
+│ … 22 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store
  b browse · / search · q quit · ctrl+k commands · ? help
@@ -1764,7 +1756,7 @@
 │ line                                                          │ │ line                                                           │
 │ line                                                          │ │                                                                │
 │ line                                                          │ │                                                                │
-│ … enter for details                                           │ │                                                                │
+│ … 22 more                                                     │ │                                                                │
 ╰───────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                         │
@@ -1795,7 +1787,7 @@
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
-│ … enter for details                     │ │                                         │ │                                          │
+│ … 12 more                               │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                             │
@@ -1815,7 +1807,7 @@
 │ line                                                                                                                             │
 │ line                                                                                                                             │
 │ line                                                                                                                             │
-│ … enter for details                                                                                                              │
+│ … 13 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile · U unlock store
  b browse · / search · q quit · ctrl+k commands · ? help
@@ -1841,7 +1833,7 @@
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
-│ … enter for details                     │ │                                         │ │                                          │
+│ … 12 more                               │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                             │
@@ -1861,7 +1853,7 @@
 │ line                                                                                                                             │
 │ line                                                                                                                             │
 │ line                                                                                                                             │
-│ … enter for details                                                                                                              │
+│ … 13 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view
  + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
@@ -1887,7 +1879,7 @@
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
-│ … enter for details                     │ │                                         │ │                                          │
+│ … 12 more                               │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                             │
@@ -1907,7 +1899,7 @@
 │ line                                                                                                                             │
 │ line                                                                                                                             │
 │ line                                                                                                                             │
-│ … enter for details                                                                                                              │
+│ … 13 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store
  b browse · / search · q quit · ctrl+k commands · ? help
@@ -1939,7 +1931,7 @@
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
 │ line                                    │ │                                         │ │                                          │
-│ … enter for details                     │ │                                         │ │                                          │
+│ … 17 more                               │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                             │
@@ -1954,19 +1946,19 @@
 │ line                                                                                                                             │
 │ line                                                                                                                             │
 │ line                                                                                                                             │
-│ … enter for details                                                                                                              │
+│ … 18 more                                                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === graded 132x45 initial ===
  rta  dashboard
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
-│ status  warn — memory pressure          │ │ status          warn — 2 waiting        │ │ SERVICE     STATUS   STARTED             │
-│ disk    ok — 61% of 1.0 TB              │ │ waiting on you  2 — w to answer         │ │ service-01  ok       12m ago             │
-│ mem     warn — 29.8/32.0 GiB            │ │ needs grant     warn — 4 refused        │ │ service-02  ok       24m ago             │
-│ load    ok — 38%/core                   │ │ connected now   none                    │ │ service-03  ok       36m ago             │
-│ cpu     31.4% of 10 cores               │ │ last hour       41                      │ │ service-04  ok       48m ago             │
-│ host    laptop.example · up 12d 4h      │ │                                         │ │ service-05  pending  60m ago             │
+│ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
+│ mem   warn — 29.8/32.0 GiB              │ │ needs grant     warn — 4 refused        │ │ service-01  ok       12m ago             │
+│ load  ok — 38%/core                     │ │ connected now   none                    │ │ service-02  ok       24m ago             │
+│ cpu   31.4% of 10 cores                 │ │ last hour       41                      │ │ service-03  ok       36m ago             │
+│ host  laptop.example · up 12d 4h        │ │                                         │ │ service-04  ok       48m ago             │
+│                                         │ │                                         │ │ service-05  pending  60m ago             │
 │                                         │ │                                         │ │ service-06  ok       72m ago             │
 │                                         │ │                                         │ │ service-07  ok       84m ago             │
 │                                         │ │                                         │ │ service-08  ok       96m ago             │
@@ -1987,12 +1979,12 @@
 │                                         │ │                                         │ │ service-23  ok       276m ago            │
 │                                         │ │                                         │ │ service-24  ok       288m ago            │
 │                                         │ │                                         │ │ service-25  ok       300m ago            │
-│                                         │ │                                         │ │ … enter for details                      │
+│                                         │ │                                         │ │ … 16 more · 1 failed                     │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Network  net.overview ───────────────╮ ╭─ ● pg.overview  staging ─────── failed ─╮ ╭─ Grants  grant.list ─────────────────────╮
-│ status  ok                              │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
-│ route   via 192.0.2.1 on en0            │ │         db.example:5432 did not answer  │ │ note.add    38m                          │
-│ dns     192.0.2.53 (+2)                 │ │         in 5s                           │ │ kv.get      1h 52m                       │
+│ route  via 192.0.2.1 on en0             │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
+│ dns    192.0.2.53 (+2)                  │ │         db.example:5432 did not answer  │ │ note.add    38m                          │
+│                                         │ │         in 5s                           │ │ kv.get      1h 52m                       │
 │                                         │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Reconciler  reconciler.overview  production ───────────────────────────────────────────────────────────────── did not answer ─╮
@@ -2007,12 +1999,12 @@
  rta  dashboard
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
-│ status  warn — memory pressure          │ │ status          warn — 2 waiting        │ │ SERVICE     STATUS   STARTED             │
-│ disk    ok — 61% of 1.0 TB              │ │ waiting on you  2 — w to answer         │ │ service-01  ok       12m ago             │
-│ mem     warn — 29.8/32.0 GiB            │ │ needs grant     warn — 4 refused        │ │ service-02  ok       24m ago             │
-│ load    ok — 38%/core                   │ │ connected now   none                    │ │ service-03  ok       36m ago             │
-│ cpu     31.4% of 10 cores               │ │ last hour       41                      │ │ service-04  ok       48m ago             │
-│ host    laptop.example · up 12d 4h      │ │                                         │ │ service-05  pending  60m ago             │
+│ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
+│ mem   warn — 29.8/32.0 GiB              │ │ needs grant     warn — 4 refused        │ │ service-01  ok       12m ago             │
+│ load  ok — 38%/core                     │ │ connected now   none                    │ │ service-02  ok       24m ago             │
+│ cpu   31.4% of 10 cores                 │ │ last hour       41                      │ │ service-03  ok       36m ago             │
+│ host  laptop.example · up 12d 4h        │ │                                         │ │ service-04  ok       48m ago             │
+│                                         │ │                                         │ │ service-05  pending  60m ago             │
 │                                         │ │                                         │ │ service-06  ok       72m ago             │
 │                                         │ │                                         │ │ service-07  ok       84m ago             │
 │                                         │ │                                         │ │ service-08  ok       96m ago             │
@@ -2033,12 +2025,12 @@
 │                                         │ │                                         │ │ service-23  ok       276m ago            │
 │                                         │ │                                         │ │ service-24  ok       288m ago            │
 │                                         │ │                                         │ │ service-25  ok       300m ago            │
-│                                         │ │                                         │ │ … enter for details                      │
+│                                         │ │                                         │ │ … 16 more · 1 failed                     │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Network  net.overview ───────────────╮ ╭─ ● pg.overview  staging ─────── failed ─╮ ╭─ Grants  grant.list ─────────────────────╮
-│ status  ok                              │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
-│ route   via 192.0.2.1 on en0            │ │         db.example:5432 did not answer  │ │ note.add    38m                          │
-│ dns     192.0.2.53 (+2)                 │ │         in 5s                           │ │ kv.get      1h 52m                       │
+│ route  via 192.0.2.1 on en0             │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
+│ dns    192.0.2.53 (+2)                  │ │         db.example:5432 did not answer  │ │ note.add    38m                          │
+│                                         │ │         in 5s                           │ │ kv.get      1h 52m                       │
 │                                         │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Reconciler  reconciler.overview  production ───────────────────────────────────────────────────────────────── did not answer ─╮
@@ -2053,12 +2045,12 @@
  rta  dashboard
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
-│ status  warn — memory pressure          │ │ status          warn — 2 waiting        │ │ SERVICE     STATUS   STARTED             │
-│ disk    ok — 61% of 1.0 TB              │ │ waiting on you  2 — w to answer         │ │ service-01  ok       12m ago             │
-│ mem     warn — 29.8/32.0 GiB            │ │ needs grant     warn — 4 refused        │ │ service-02  ok       24m ago             │
-│ load    ok — 38%/core                   │ │ connected now   none                    │ │ service-03  ok       36m ago             │
-│ cpu     31.4% of 10 cores               │ │ last hour       41                      │ │ service-04  ok       48m ago             │
-│ host    laptop.example · up 12d 4h      │ │                                         │ │ service-05  pending  60m ago             │
+│ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
+│ mem   warn — 29.8/32.0 GiB              │ │ needs grant     warn — 4 refused        │ │ service-01  ok       12m ago             │
+│ load  ok — 38%/core                     │ │ connected now   none                    │ │ service-02  ok       24m ago             │
+│ cpu   31.4% of 10 cores                 │ │ last hour       41                      │ │ service-03  ok       36m ago             │
+│ host  laptop.example · up 12d 4h        │ │                                         │ │ service-04  ok       48m ago             │
+│                                         │ │                                         │ │ service-05  pending  60m ago             │
 │                                         │ │                                         │ │ service-06  ok       72m ago             │
 │                                         │ │                                         │ │ service-07  ok       84m ago             │
 │                                         │ │                                         │ │ service-08  ok       96m ago             │
@@ -2079,12 +2071,12 @@
 │                                         │ │                                         │ │ service-23  ok       276m ago            │
 │                                         │ │                                         │ │ service-24  ok       288m ago            │
 │                                         │ │                                         │ │ service-25  ok       300m ago            │
-│                                         │ │                                         │ │ … enter for details                      │
+│                                         │ │                                         │ │ … 16 more · 1 failed                     │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Network  net.overview ───────────────╮ ╭─ ● pg.overview  staging ─────── failed ─╮ ╭─ Grants  grant.list ─────────────────────╮
-│ status  ok                              │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
-│ route   via 192.0.2.1 on en0            │ │         db.example:5432 did not answer  │ │ note.add    38m                          │
-│ dns     192.0.2.53 (+2)                 │ │         in 5s                           │ │ kv.get      1h 52m                       │
+│ route  via 192.0.2.1 on en0             │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
+│ dns    192.0.2.53 (+2)                  │ │         db.example:5432 did not answer  │ │ note.add    38m                          │
+│                                         │ │         in 5s                           │ │ kv.get      1h 52m                       │
 │                                         │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Reconciler  reconciler.overview  production ───────────────────────────────────────────────────────────────── did not answer ─╮
@@ -2110,12 +2102,12 @@
 │                                                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ ● System  sys.overview ───────── warn ─╮ ╭─ ● agent.overview ──────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ─────────── failed ─╮
-│ status  warn — memory pressure          │ │ status          warn — 2 waiting        │ │ SERVICE     STATUS   STARTED             │
-│ disk    ok — 61% of 1.0 TB              │ │ waiting on you  2 — w to answer         │ │ service-01  ok       12m ago             │
-│ mem     warn — 29.8/32.0 GiB            │ │ needs grant     warn — 4 refused        │ │ service-02  ok       24m ago             │
-│ load    ok — 38%/core                   │ │ connected now   none                    │ │ service-03  ok       36m ago             │
-│ cpu     31.4% of 10 cores               │ │ last hour       41                      │ │ service-04  ok       48m ago             │
-│ host    laptop.example · up 12d 4h      │ │                                         │ │ service-05  pending  60m ago             │
+│ disk  ok — 61% of 1.0 TB                │ │ waiting on you  2 — w to answer         │ │ SERVICE     STATUS   STARTED             │
+│ mem   warn — 29.8/32.0 GiB              │ │ needs grant     warn — 4 refused        │ │ service-01  ok       12m ago             │
+│ load  ok — 38%/core                     │ │ connected now   none                    │ │ service-02  ok       24m ago             │
+│ cpu   31.4% of 10 cores                 │ │ last hour       41                      │ │ service-03  ok       36m ago             │
+│ host  laptop.example · up 12d 4h        │ │                                         │ │ service-04  ok       48m ago             │
+│                                         │ │                                         │ │ service-05  pending  60m ago             │
 │                                         │ │                                         │ │ service-06  ok       72m ago             │
 │                                         │ │                                         │ │ service-07  ok       84m ago             │
 │                                         │ │                                         │ │ service-08  ok       96m ago             │
@@ -2126,12 +2118,12 @@
 │                                         │ │                                         │ │ service-13  ok       156m ago            │
 │                                         │ │                                         │ │ service-14  ok       168m ago            │
 │                                         │ │                                         │ │ service-15  ok       180m ago            │
-│                                         │ │                                         │ │ … enter for details                      │
+│                                         │ │                                         │ │ … 26 more · 2 failed                     │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Network  net.overview ───────────────╮ ╭─ ● pg.overview  staging ─────── failed ─╮ ╭─ Grants  grant.list ─────────────────────╮
-│ status  ok                              │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
-│ route   via 192.0.2.1 on en0            │ │         db.example:5432 did not answer  │ │ note.add    38m                          │
-│ dns     192.0.2.53 (+2)                 │ │         in 5s                           │ │ kv.get      1h 52m                       │
+│ route  via 192.0.2.1 on en0             │ │  ERROR  pg.conn.timeout                 │ │ CAPABILITY  EXPIRES IN                   │
+│ dns    192.0.2.53 (+2)                  │ │         db.example:5432 did not answer  │ │ note.add    38m                          │
+│                                         │ │         in 5s                           │ │ kv.get      1h 52m                       │
 │                                         │ │                                         │ │                                          │
 ╰─────────────────────────────────────────╯ ╰─────────────────────────────────────────╯ ╰──────────────────────────────────────────╯
 ╭─ ● Reconciler  reconciler.overview  production ───────────────────────────────────────────────────────────────── did not answer ─╮
@@ -2387,7 +2379,7 @@
 │                                               │ │                                               │ │                                               │ │ line                                           │
 │                                               │ │                                               │ │                                               │ │ line                                           │
 │                                               │ │                                               │ │                                               │ │ line                                           │
-│                                               │ │                                               │ │                                               │ │ … enter for details                            │
+│                                               │ │                                               │ │                                               │ │ … 4 more                                       │
 ╰───────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2425,7 +2417,7 @@
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
-│ … enter for details                                                                             │ │                                                                                                  │
+│ … 19 more                                                                                       │ │                                                                                                  │
 ╰─────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2444,7 +2436,7 @@
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
-│ … enter for details                                                                                                                                                                                  │
+│ … 20 more                                                                                                                                                                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === spanned 200x50 third-tile-and-a-flash ===
@@ -2475,7 +2467,7 @@
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
-│ … enter for details                                                                             │ │                                                                                                  │
+│ … 20 more                                                                                       │ │                                                                                                  │
 ╰─────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2494,7 +2486,7 @@
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
-│ … enter for details                                                                                                                                                                                  │
+│ … 20 more                                                                                                                                                                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands
  ? help
@@ -2527,7 +2519,7 @@
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
-│ … enter for details                                                                             │ │                                                                                                  │
+│ … 19 more                                                                                       │ │                                                                                                  │
 ╰─────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2546,7 +2538,7 @@
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
-│ … enter for details                                                                                                                                                                                  │
+│ … 20 more                                                                                                                                                                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === spanned 200x50 search-open ===
@@ -2587,7 +2579,7 @@
 │ line                                                                                            │ │ line                                                                                             │
 │ line                                                                                            │ │                                                                                                  │
 │ line                                                                                            │ │                                                                                                  │
-│ … enter for details                                                                             │ │                                                                                                  │
+│ … 22 more                                                                                       │ │                                                                                                  │
 ╰─────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ short.info ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ one line                                                                                                                                                                                             │
@@ -2621,7 +2613,7 @@
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
-│ … enter for details                                            │ │                                                                │ │                                                                │
+│ … 9 more                                                       │ │                                                                │ │                                                                │
 ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                                                                                                 │
@@ -2644,7 +2636,7 @@
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
-│ … enter for details                                                                                                                                                                                  │
+│ … 10 more                                                                                                                                                                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H hide · V/v view · + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 200x50 third-tile-and-a-flash ===
@@ -2671,7 +2663,7 @@
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
-│ … enter for details                                            │ │                                                                │ │                                                                │
+│ … 10 more                                                      │ │                                                                │ │                                                                │
 ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                                                                                                 │
@@ -2694,7 +2686,7 @@
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
-│ … enter for details                                                                                                                                                                                  │
+│ … 10 more                                                                                                                                                                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ✓ saved the new order · ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands
  ? help
@@ -2723,7 +2715,7 @@
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
-│ … enter for details                                            │ │                                                                │ │                                                                │
+│ … 9 more                                                       │ │                                                                │ │                                                                │
 ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                                                                                                 │
@@ -2746,7 +2738,7 @@
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
-│ … enter for details                                                                                                                                                                                  │
+│ … 10 more                                                                                                                                                                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓←→ select · enter details · f profiles · p plugins · t theme · [ ] move · H remove · V/v view · + add tile · U unlock store · b browse · / search · q quit · ctrl+k commands · ? help
 === hidden-ordered-added 200x50 search-open ===
@@ -2780,7 +2772,7 @@
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
 │ line                                                           │ │                                                                │ │                                                                │
-│ … enter for details                                            │ │                                                                │ │                                                                │
+│ … 15 more                                                      │ │                                                                │ │                                                                │
 ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────╯
 ╭─ tall.info  staging ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ line                                                                                                                                                                                                 │
@@ -2797,19 +2789,19 @@
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
 │ line                                                                                                                                                                                                 │
-│ … enter for details                                                                                                                                                                                  │
+│ … 16 more                                                                                                                                                                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ↑↓ pick · enter run · + add as tile · esc clear · ctrl+c quit · ctrl+k commands
 === graded 200x50 initial ===
  rta  dashboard
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
-│ status  warn — memory pressure                │ │ status          warn — 2 waiting              │ │ SERVICE     STATUS   STARTED                  │ │ status  ok                                     │
-│ disk    ok — 61% of 1.0 TB                    │ │ waiting on you  2 — w to answer               │ │ service-01  ok       12m ago                  │ │ route   via 192.0.2.1 on en0                   │
-│ mem     warn — 29.8/32.0 GiB                  │ │ needs grant     warn — 4 refused              │ │ service-02  ok       24m ago                  │ │ dns     192.0.2.53 (+2)                        │
-│ load    ok — 38%/core                         │ │ connected now   none                          │ │ service-03  ok       36m ago                  │ │                                                │
-│ cpu     31.4% of 10 cores                     │ │ last hour       41                            │ │ service-04  ok       48m ago                  │ │                                                │
-│ host    laptop.example · up 12d 4h            │ │                                               │ │ service-05  pending  60m ago                  │ │                                                │
+│ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
+│ mem   warn — 29.8/32.0 GiB                    │ │ needs grant     warn — 4 refused              │ │ service-01  ok       12m ago                  │ │ dns    192.0.2.53 (+2)                         │
+│ load  ok — 38%/core                           │ │ connected now   none                          │ │ service-02  ok       24m ago                  │ │                                                │
+│ cpu   31.4% of 10 cores                       │ │ last hour       41                            │ │ service-03  ok       36m ago                  │ │                                                │
+│ host  laptop.example · up 12d 4h              │ │                                               │ │ service-04  ok       48m ago                  │ │                                                │
+│                                               │ │                                               │ │ service-05  pending  60m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-06  ok       72m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-07  ok       84m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-08  ok       96m ago                  │ │                                                │
@@ -2845,12 +2837,12 @@
  rta  dashboard
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
-│ status  warn — memory pressure                │ │ status          warn — 2 waiting              │ │ SERVICE     STATUS   STARTED                  │ │ status  ok                                     │
-│ disk    ok — 61% of 1.0 TB                    │ │ waiting on you  2 — w to answer               │ │ service-01  ok       12m ago                  │ │ route   via 192.0.2.1 on en0                   │
-│ mem     warn — 29.8/32.0 GiB                  │ │ needs grant     warn — 4 refused              │ │ service-02  ok       24m ago                  │ │ dns     192.0.2.53 (+2)                        │
-│ load    ok — 38%/core                         │ │ connected now   none                          │ │ service-03  ok       36m ago                  │ │                                                │
-│ cpu     31.4% of 10 cores                     │ │ last hour       41                            │ │ service-04  ok       48m ago                  │ │                                                │
-│ host    laptop.example · up 12d 4h            │ │                                               │ │ service-05  pending  60m ago                  │ │                                                │
+│ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
+│ mem   warn — 29.8/32.0 GiB                    │ │ needs grant     warn — 4 refused              │ │ service-01  ok       12m ago                  │ │ dns    192.0.2.53 (+2)                         │
+│ load  ok — 38%/core                           │ │ connected now   none                          │ │ service-02  ok       24m ago                  │ │                                                │
+│ cpu   31.4% of 10 cores                       │ │ last hour       41                            │ │ service-03  ok       36m ago                  │ │                                                │
+│ host  laptop.example · up 12d 4h              │ │                                               │ │ service-04  ok       48m ago                  │ │                                                │
+│                                               │ │                                               │ │ service-05  pending  60m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-06  ok       72m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-07  ok       84m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-08  ok       96m ago                  │ │                                                │
@@ -2887,12 +2879,12 @@
  rta  dashboard
  ⌕ 7 plugins · 7 capabilities — press / to search
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
-│ status  warn — memory pressure                │ │ status          warn — 2 waiting              │ │ SERVICE     STATUS   STARTED                  │ │ status  ok                                     │
-│ disk    ok — 61% of 1.0 TB                    │ │ waiting on you  2 — w to answer               │ │ service-01  ok       12m ago                  │ │ route   via 192.0.2.1 on en0                   │
-│ mem     warn — 29.8/32.0 GiB                  │ │ needs grant     warn — 4 refused              │ │ service-02  ok       24m ago                  │ │ dns     192.0.2.53 (+2)                        │
-│ load    ok — 38%/core                         │ │ connected now   none                          │ │ service-03  ok       36m ago                  │ │                                                │
-│ cpu     31.4% of 10 cores                     │ │ last hour       41                            │ │ service-04  ok       48m ago                  │ │                                                │
-│ host    laptop.example · up 12d 4h            │ │                                               │ │ service-05  pending  60m ago                  │ │                                                │
+│ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
+│ mem   warn — 29.8/32.0 GiB                    │ │ needs grant     warn — 4 refused              │ │ service-01  ok       12m ago                  │ │ dns    192.0.2.53 (+2)                         │
+│ load  ok — 38%/core                           │ │ connected now   none                          │ │ service-02  ok       24m ago                  │ │                                                │
+│ cpu   31.4% of 10 cores                       │ │ last hour       41                            │ │ service-03  ok       36m ago                  │ │                                                │
+│ host  laptop.example · up 12d 4h              │ │                                               │ │ service-04  ok       48m ago                  │ │                                                │
+│                                               │ │                                               │ │ service-05  pending  60m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-06  ok       72m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-07  ok       84m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-08  ok       96m ago                  │ │                                                │
@@ -2940,12 +2932,12 @@
 │                                                                                                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ ● System  sys.overview ──── memory pressure ─╮ ╭─ ● Agents  agent.overview ────── ● 2 waiting ─╮ ╭─ ● relay.deploy.list ──────────────── failed ─╮ ╭─ ● Network  net.overview ──────────────────────╮
-│ status  warn — memory pressure                │ │ status          warn — 2 waiting              │ │ SERVICE     STATUS   STARTED                  │ │ status  ok                                     │
-│ disk    ok — 61% of 1.0 TB                    │ │ waiting on you  2 — w to answer               │ │ service-01  ok       12m ago                  │ │ route   via 192.0.2.1 on en0                   │
-│ mem     warn — 29.8/32.0 GiB                  │ │ needs grant     warn — 4 refused              │ │ service-02  ok       24m ago                  │ │ dns     192.0.2.53 (+2)                        │
-│ load    ok — 38%/core                         │ │ connected now   none                          │ │ service-03  ok       36m ago                  │ │                                                │
-│ cpu     31.4% of 10 cores                     │ │ last hour       41                            │ │ service-04  ok       48m ago                  │ │                                                │
-│ host    laptop.example · up 12d 4h            │ │                                               │ │ service-05  pending  60m ago                  │ │                                                │
+│ disk  ok — 61% of 1.0 TB                      │ │ waiting on you  2 — w to answer               │ │ SERVICE     STATUS   STARTED                  │ │ route  via 192.0.2.1 on en0                    │
+│ mem   warn — 29.8/32.0 GiB                    │ │ needs grant     warn — 4 refused              │ │ service-01  ok       12m ago                  │ │ dns    192.0.2.53 (+2)                         │
+│ load  ok — 38%/core                           │ │ connected now   none                          │ │ service-02  ok       24m ago                  │ │                                                │
+│ cpu   31.4% of 10 cores                       │ │ last hour       41                            │ │ service-03  ok       36m ago                  │ │                                                │
+│ host  laptop.example · up 12d 4h              │ │                                               │ │ service-04  ok       48m ago                  │ │                                                │
+│                                               │ │                                               │ │ service-05  pending  60m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-06  ok       72m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-07  ok       84m ago                  │ │                                                │
 │                                               │ │                                               │ │ service-08  ok       96m ago                  │ │                                                │
@@ -2966,7 +2958,7 @@
 │                                               │ │                                               │ │ service-23  ok       276m ago                 │ │                                                │
 │                                               │ │                                               │ │ service-24  ok       288m ago                 │ │                                                │
 │                                               │ │                                               │ │ service-25  ok       300m ago                 │ │                                                │
-│                                               │ │                                               │ │ … enter for details                           │ │                                                │
+│                                               │ │                                               │ │ … 16 more · 1 failed                          │ │                                                │
 ╰───────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯ ╰───────────────────────────────────────────────╯ ╰────────────────────────────────────────────────╯
 ╭─ ● Postgres  pg.overview  staging ──────────────────── failed ─╮ ╭─ Grants  grant.list ───────────────────────────────────────────╮ ╭─ ● reconciler.overview  production ─────────── did not answer ─╮
 │  ERROR  pg.conn.timeout db.example:5432 did not answer         │ │ CAPABILITY  EXPIRES IN                                         │ │ queue   12                                                     │

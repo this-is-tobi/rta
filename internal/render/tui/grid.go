@@ -284,7 +284,7 @@ func (m Model) rowHeights() []int {
 // rows the limit cut, a line at a time across them, and never past what a row
 // needs to be drawn whole. The limit caps a row while the screen may not hold
 // every row; on one tall enough for all of them — a wide terminal packs the
-// tiles into few rows — a tile ending "… enter for details" above an empty
+// tiles into few rows — a tile ending "… 18 more" above an empty
 // band of screen was that cap cutting for nothing. Shared out evenly, so one
 // long list does not take all of it. A row with a stated height keeps it, as
 // rowHeight says, and nothing is shared while the rows do not all fit: a
@@ -354,9 +354,9 @@ func (m Model) rowHeight(row gridRow, limit int) int {
 // the search bar holds less than two of them, in which case half of it. A row
 // has always been allowed up to tileHeight lines, so on a terminal 24 lines
 // high the first row took eleven of the twenty that were left and the second
-// did not fit at all; two rows clipped at "… enter for details" show twice the
-// tiles of one drawn whole, and the clipped line is where enter goes for the
-// rest. Never under tileMinHeight, which is the least a panel reads as one.
+// did not fit at all; two rows clipped at "… 18 more" show twice the tiles of
+// one drawn whole, and enter opens the rest of any of them. Never under
+// tileMinHeight, which is the least a panel reads as one.
 func (m Model) rowLimit() int {
 	if m.height <= 0 {
 		return tileHeight
@@ -895,7 +895,13 @@ func (m Model) tileReturned(i int) view.View {
 // from the tile unselected, which is the longer of the two, so selecting a tile
 // never asks its row for room it was not given.
 func tileLines(t tile, width int, selected bool, most int) []string {
+	return drawTile(t, width, selected, most).lines
+}
+
+// drawTile is tileLines with what a cut made in them is counted by (tileDrawing.cut).
+func drawTile(t tile, width int, selected bool, most int) tileDrawing {
 	inner := width - 4
+	var drawn tileDrawing
 	body := ""
 	switch {
 	case t.kept != nil:
@@ -904,7 +910,9 @@ func tileLines(t tile, width int, selected bool, most int) []string {
 		// current one, and the panel's border says when it was current.
 		kept := t
 		kept.view = t.kept.view
-		body = dimmed(tileBody(keyPromised(kept, selected), inner, most, t.trend))
+		drawn.view = kept.glance(selected)
+		answer := tileBody(drawn.view, inner, most, t.trend)
+		body, drawn.marks = dimmed(answer.Text), answer.Marks
 	case t.err != nil:
 		if say, quiet := quietSentence(t); quiet {
 			body = theme.Subtle.Render(ansi.Wordwrap(say, max(inner, 1), ""))
@@ -914,13 +922,16 @@ func tileLines(t tile, width int, selected bool, most int) []string {
 		_ = cli.RenderError(&buf, pausedAs(t), cli.Options{Format: cli.Pretty, Width: inner})
 		body = buf.String()
 	case t.view != nil:
-		body = tileBody(keyPromised(t, selected), inner, most, t.trend)
+		drawn.view = t.glance(selected)
+		answer := tileBody(drawn.view, inner, most, t.trend)
+		body, drawn.marks = answer.Text, answer.Marks
 	case t.deferred(time.Now()):
 		body = theme.Subtle.Render(ansi.Wordwrap(notRunYet, max(inner, 1), ""))
 	default:
 		body = theme.Subtle.Render("loading…")
 	}
-	return strings.Split(strings.TrimRight(body, "\n"), "\n")
+	drawn.lines = strings.Split(strings.TrimRight(body, "\n"), "\n")
+	return drawn
 }
 
 // keyPromised is the tile's view with one sentence made true while the tile is
@@ -1038,11 +1049,11 @@ func tileRowHeight(t tile, width int) int {
 // exact width × height cells, so overflowing content can never make one tile
 // taller than its row.
 func renderTile(t tile, width, height int, selected, heavy bool) string {
-	lines := tileLines(t, width, selected, height)
-	preview := height - 2
-	if len(lines) > preview {
-		lines = lines[:max(preview-1, 0)]
-		lines = append(lines, theme.Subtle.Render("… enter for details"))
+	drawn := drawTile(t, width, selected, height)
+	lines := drawn.lines
+	if preview := height - 2; len(lines) > preview {
+		shown := max(preview-1, 0)
+		lines = append(lines[:shown:shown], drawn.cut(t, shown))
 	}
 	// The profile beside the capability, not in a corner the panel drops
 	// when it is short of room: two tiles of one capability against two

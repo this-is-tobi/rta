@@ -266,3 +266,61 @@ func TestRenderWritesWhatDrawDraws(t *testing.T) {
 		t.Errorf("Render wrote\n%q\nand Draw drew\n%q", out.String(), d.Text)
 	}
 }
+
+// A host that cuts a tile at the lines its box holds says what is under the cut,
+// so a tile's drawing says where each line of a page of facts is and where the
+// warnings are, beside the rows of its tables. Only a tile's: a page is read by
+// the tables in it, and a mark that is no table's would be one more to step over.
+func TestATilesDrawingMarksItsLinesAndItsWarnings(t *testing.T) {
+	facts := view.KeyValue{
+		Pairs:    []view.Pair{{Key: "host", Value: "laptop.example"}, {Key: "cert", Value: "-----BEGIN\nabc\nEND-----"}, {Key: "load", Value: "38%"}},
+		Warnings: []view.Error{{Code: "x.partial", Message: "one disk was not read"}, {Code: "x.partial", Message: "nor another"}},
+	}
+	rows := view.Table{Columns: []view.Column{{Name: "id"}}, Rows: [][]string{{"1"}, {"2"}, {"3"}},
+		Warnings: []view.Error{{Code: "x.partial", Message: "one row was not read"}}}
+	page := view.Sections{
+		Items:    []view.Section{{ID: "facts", Title: "Facts", View: facts}, {ID: "note", Title: "Note", View: view.Text{Body: "said"}}, {ID: "rows", Title: "Rows", View: rows}},
+		Warnings: []view.Error{{Code: "x.partial", Message: "a section is missing"}},
+	}
+	opts := tileOpts(60)
+	d, err := Draw(page, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Mark{
+		{Section: "facts", Row: 0, Line: 1, Lines: 1},
+		{Section: "facts", Row: 1, Line: 2, Lines: 3},
+		{Section: "facts", Row: 2, Line: 5, Lines: 1},
+		{Section: "facts", Row: WarningsRow, Line: 6, Lines: 2},
+		{Section: "rows", Row: HeadingRow, Line: 13, Lines: 1},
+		{Section: "rows", Row: 0, Line: 14, Lines: 1},
+		{Section: "rows", Row: 1, Line: 15, Lines: 1},
+		{Section: "rows", Row: 2, Line: 16, Lines: 1},
+		{Section: "rows", Row: WarningsRow, Line: 17, Lines: 1},
+		{Section: "", Row: WarningsRow, Line: 19, Lines: 1},
+	}
+	if !reflect.DeepEqual(d.Marks, want) {
+		t.Fatalf("marks %+v, want %+v\n%s", d.Marks, want, d.Text)
+	}
+
+	// Rows past the bound are not drawn, and neither is what follows them.
+	opts.MaxRows = 2
+	bounded, err := Draw(rows, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := want[4:7]; len(bounded.Marks) != len(want) || bounded.Marks[2].Row != 1 {
+		t.Errorf("a list bounded at two rows is marked %+v", bounded.Marks)
+	}
+
+	opts.Tile, opts.MaxRows = false, 0
+	asPage, err := Draw(page, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range asPage.Marks {
+		if m.Section != "rows" || m.Row == WarningsRow {
+			t.Errorf("a page's drawing holds a mark that is no table's: %+v", m)
+		}
+	}
+}

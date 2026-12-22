@@ -26,14 +26,24 @@ import (
 // "outer/inner", so that no table of a page of its own can be mistaken for it;
 // and where one key names two tables of a page, the first of them is the one a
 // host acts on, as it is the one Options.Highlight and Options.Sorted reach.
+//
+// A tile's drawing (Options.Tile) marks two things more, for a host that cuts it
+// at the lines its box holds and says what is under the cut: each line of a page
+// of facts, its Row the pair it draws, and the warnings of a view as one mark of
+// all of them (WarningsRow). A page has no use for them, and is walked by the
+// marks of its tables.
 type Mark struct {
 	Section     string
 	Row         int
 	Line, Lines int
 }
 
-// HeadingRow is the Row of the mark of a grid's heading.
-const HeadingRow = -1
+const (
+	// HeadingRow is the Row of the mark of a grid's heading.
+	HeadingRow = -1
+	// WarningsRow is the Row of the mark of a view's warnings, in a tile's drawing.
+	WarningsRow = -2
+)
 
 // Drawing is a view drawn as pretty text, and where the tables in it are.
 type Drawing struct {

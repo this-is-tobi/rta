@@ -69,7 +69,7 @@ func TestAnIdleSearchIsOneLineAndOpensToTheBox(t *testing.T) {
 // The first screen is the point of the dashboard, and a short terminal is where
 // a newcomer is most likely to open it. On 80x24 the machine, the agents, the
 // grants and the network are all there, in that order, and none of them is
-// drawn short of the "… enter for details" line that says there is more.
+// drawn short of the "… 18 more" line that says there is more.
 func TestTheLandingDashboardShowsFourTilesOnEightyByTwentyFour(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	m, _ := realModel(t, 80, 24)
@@ -102,9 +102,8 @@ func TestTheLandingDashboardShowsFourTilesOnEightyByTwentyFour(t *testing.T) {
 
 // A row has always been allowed up to tileHeight lines, so on a terminal 24
 // lines high the first row took eleven of the twenty that were left and the
-// second did not fit. Two rows clipped at "… enter for details" show twice the
-// tiles of one drawn whole, and the clipped line is where enter goes for the
-// rest.
+// second did not fit. Two rows clipped at "… 18 more" show twice the tiles
+// of one drawn whole, and enter opens the rest of any of them.
 func TestAShortTerminalGivesEachOfTwoRowsHalfTheRoom(t *testing.T) {
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	tiles := make([]config.Tile, 4)
@@ -118,8 +117,8 @@ func TestAShortTerminalGivesEachOfTwoRowsHalfTheRoom(t *testing.T) {
 	if got := strings.Count(short, "╭"); got != 4 {
 		t.Errorf("a 24-line terminal shows %d tiles of four tall ones, want both rows (4):\n%s", got, short)
 	}
-	if got := strings.Count(short, "… enter for details"); got != 4 {
-		t.Errorf("%d tiles say there is more behind enter, want 4:\n%s", got, short)
+	if got := strings.Count(short, " more "); got != 4 {
+		t.Errorf("%d tiles say how much more there is, want 4:\n%s", got, short)
 	}
 
 	// A tall one has room for more than the cap, and the two rows share it.

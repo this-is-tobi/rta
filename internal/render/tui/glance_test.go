@@ -40,7 +40,7 @@ func notebook() view.Table {
 // line wider than the tile.
 func glanced(t *testing.T, v view.View, inner int) []string {
 	t.Helper()
-	lines := strings.Split(strings.TrimRight(plain(tileBody(v, inner, everyLine, nil)), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(plain(tileBody(v, inner, everyLine, nil).Text), "\n"), "\n")
 	for i, l := range lines {
 		if w := lipgloss.Width(l); w > inner {
 			t.Errorf("line %d is %d cells in a %d-cell tile: %q", i, w, inner, l)
@@ -245,13 +245,13 @@ func TestATileTooNarrowForAColumnIsStillOneLinePerRow(t *testing.T) {
 // What is not a table is left to the renderer as it was, and a table with no
 // rows says its sentence where its rows would be.
 func TestATileOfAnEmptyTableSaysItsSentence(t *testing.T) {
-	if body := plain(tileBody(view.Text{Body: "not a table"}, 35, everyLine, nil)); !strings.Contains(body, "not a table") {
+	if body := plain(tileBody(view.Text{Body: "not a table"}, 35, everyLine, nil).Text); !strings.Contains(body, "not a table") {
 		t.Errorf("a text view is not drawn as it was: %q", body)
 	}
 	empty := notebook()
 	empty.Rows = nil
 	empty.Empty = "Nothing here yet"
-	if body := plain(tileBody(empty, 35, everyLine, nil)); !strings.Contains(body, "Nothing here yet") || strings.Contains(body, "NOTE") {
+	if body := plain(tileBody(empty, 35, everyLine, nil).Text); !strings.Contains(body, "Nothing here yet") || strings.Contains(body, "NOTE") {
 		t.Errorf("an empty table does not say its sentence in place of its headings:\n%s", body)
 	}
 }
@@ -281,7 +281,7 @@ func TestAPathTooLongForItsTileIsCutInTheMiddle(t *testing.T) {
 		t.Error("the view the capability returned was edited in place; the copy key reads it")
 	}
 
-	body := plain(tileBody(kv, 36, everyLine, nil))
+	body := plain(tileBody(kv, 36, everyLine, nil).Text)
 	if n := strings.Count(strings.TrimRight(body, "\n"), "\n") + 1; n != len(kv.Pairs) {
 		t.Errorf("the tile takes %d lines for %d pairs:\n%s", n, len(kv.Pairs), body)
 	}
@@ -445,7 +445,7 @@ func TestAValueTooLongForItsTileEndsInAnEllipsisOnOneLine(t *testing.T) {
 			t.Errorf("%s = %q ends on a separator before its ellipsis", p.Key, p.Value)
 		}
 	}
-	body := plain(tileBody(kv, inner, everyLine, nil))
+	body := plain(tileBody(kv, inner, everyLine, nil).Text)
 	if lines := strings.Split(strings.TrimRight(body, "\n"), "\n"); len(lines) != len(kv.Pairs) {
 		t.Errorf("%d pairs drew %d lines:\n%s", len(kv.Pairs), len(lines), body)
 	}
@@ -480,7 +480,7 @@ func TestAValueUnderItsKeyIsCutToTheLineUnderIt(t *testing.T) {
 		{Key: "connected now", Value: "none — no client has an rta server open right now"},
 	}}
 	const inner = 26
-	lines := strings.Split(strings.TrimRight(plain(tileBody(kv, inner, everyLine, nil)), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(plain(tileBody(kv, inner, everyLine, nil).Text), "\n"), "\n")
 	if len(lines) != 2 || !strings.HasPrefix(strings.TrimSpace(lines[1]), "none — no client") || !strings.HasSuffix(strings.TrimRight(lines[1], " "), "…") {
 		t.Errorf("want the key, then the value cut to one line under it:\n%s", strings.Join(lines, "\n"))
 	}
@@ -549,7 +549,7 @@ func TestAGlancedTableIsCleanedOfTerminalEscapes(t *testing.T) {
 	tbl.Columns[4].Name = "Note\x1b]0;owned\x07"
 	for _, body := range []string{
 		strings.Join(glanced(t, tbl, 35), "\n"),
-		plain(tileBody(tbl, 35, everyLine, nil)),
+		plain(tileBody(tbl, 35, everyLine, nil).Text),
 	} {
 		if strings.ContainsAny(body, "\x1b\a\r") {
 			t.Errorf("a control character reached the screen through a glanced table: %q", body)
@@ -560,7 +560,7 @@ func TestAGlancedTableIsCleanedOfTerminalEscapes(t *testing.T) {
 	}
 
 	kv := view.KeyValue{Pairs: []view.Pair{{Key: "store", Value: "/home/somebody/\x1b]52;c;aGk=\x07/a/long/path/to/the/file.age"}}}
-	if body := plain(tileBody(kv, 30, everyLine, nil)); strings.ContainsAny(body, "\x1b\a") {
+	if body := plain(tileBody(kv, 30, everyLine, nil).Text); strings.ContainsAny(body, "\x1b\a") {
 		t.Errorf("a control character reached the screen through a cut path: %q", body)
 	}
 }
@@ -603,7 +603,7 @@ func TestATileCutsAColumnAskedToBeReadWhole(t *testing.T) {
 	cut.Columns = []view.Column{{Name: "Role"}, {Name: "TTL"}, {Name: "Grants"}}
 	plainly := view.Sections{Items: []view.Section{{ID: "roles", Title: "Roles", View: cut}}}
 	const inner = 40
-	if got, want := plain(tileBody(asked, inner, everyLine, nil)), plain(tileBody(plainly, inner, everyLine, nil)); got != want {
+	if got, want := plain(tileBody(asked, inner, everyLine, nil).Text), plain(tileBody(plainly, inner, everyLine, nil).Text); got != want {
 		t.Errorf("the tile drew the column whole:\n%s\nwhere it draws any column\n%s", got, want)
 	}
 	var page strings.Builder
@@ -685,7 +685,7 @@ func TestAGradedColumnTooWideIsCutBeforeItIsDropped(t *testing.T) {
 // cell, so a red ERROR stays red, and its reason, cut short, is plain.
 func TestACutVerdictKeepsItsColour(t *testing.T) {
 	tbl := certExpiry()
-	lines := strings.Split(strings.TrimRight(tileBody(tbl, 34, everyLine, nil), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(tileBody(tbl, 34, everyLine, nil).Text, "\n"), "\n")
 	dead := plain(lines[3])
 	cut := strings.TrimSpace(dead[strings.Index(dead, "ERROR"):])
 	if !strings.HasSuffix(cut, "…") {
