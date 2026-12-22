@@ -1194,7 +1194,7 @@ func newPluginDevCommand(reg *registry.Registry, version string, opts *globalOpt
 func registerDev(reg *registry.Registry, c *pluginhost.Client, stderr io.Writer) *view.Error {
 	origin := c.Origin()
 	origin.Dev = true
-	displaced, err := reg.RegisterOver(c.Declared, origin)
+	displaced, err := reg.RegisterOver(c.Declared, origin, c.Refused...)
 	switch {
 	case errors.Is(err, registry.ErrBuiltIn):
 		return view.Errorf("plugin.dev.register", "%v", err).
@@ -1407,12 +1407,7 @@ func devReport(reg *registry.Registry, c *pluginhost.Client) view.View {
 		{ID: "capabilities", Title: "capabilities", View: caps},
 	}
 
-	warnings := make([]view.Error, 0, len(c.Unknown))
-	for id, fields := range c.Unknown {
-		warnings = append(warnings, *view.Errorf("plugin.dev.unknown",
-			"%s declares %s, which this rta does not understand", id, strings.Join(fields, ", ")).
-			WithHint("the plugin may have been built against a newer rta"))
-	}
+	warnings := refusedWarnings(c.Refused)
 	for _, c := range p.Capabilities {
 		warnings = append(warnings, agentSurfaceNotes(c)...)
 	}

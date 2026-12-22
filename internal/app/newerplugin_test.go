@@ -2,9 +2,17 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/pluginconf"
+	"github.com/this-is-tobi/rta/internal/plugindist"
+	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
@@ -58,6 +66,395 @@ func TestASectionInAFormThisRtaDoesNotKnowLeavesThePage(t *testing.T) {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("-o %s: the page does not say %q:\n%s", format, want, stdout)
 			}
+		}
+	}
+}
+
+// partly is a registry holding demo as it is loaded when it declares more than
+// this rta knows: demo.thing.show runs, and demo.thing.wipe, which declares a
+// restriction added since, and demo.burn, whose class was, are refused.
+func partly(t *testing.T) (*registry.Registry, *pluginhost.Client) {
+	t.Helper()
+	c := &pluginhost.Client{
+		Identity: pluginhost.Identity{Path: "/bin/rta-plugin-demo", Digest: strings.Repeat("d", 64)},
+		Declared: plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{{
+			ID: "demo.thing.show", Summary: "show it", Safety: plugin.Read, Idempotent: true,
+			Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "shown"}, nil },
+		}}},
+		Refused: []registry.Refused{
+			{Capability: plugin.Capability{ID: "demo.thing.wipe", Summary: "wipe it", Safety: plugin.Destructive},
+				Unknown: []string{`the restriction "two_person"`}},
+			{Capability: plugin.Capability{ID: "demo.burn", Summary: "burn it"}, Unknown: []string{"a safety class"}},
+		},
+	}
+	reg := registry.New()
+	if err := reg.RegisterFrom(c.Declared, c.Origin(), c.Refused...); err != nil {
+		t.Fatal(err)
+	}
+	return reg, c
+}
+
+const wipeRefused = `demo.thing.wipe is refused: it declares the restriction "two_person", which this rta does not know`
+
+// A command somebody types for a refused capability is answered with why, and
+// not as a word rta has never heard: whatever they typed after it, since this
+// rta may not know its inputs either. Nothing beside it changes.
+func TestTheCommandOfARefusedCapabilitySaysWhy(t *testing.T) {
+	for _, args := range [][]string{
+		{"demo", "thing", "wipe"},
+		{"demo", "thing", "wipe", "a-key", "--force", "--yes", "--with=two"},
+		{"explain", "demo.thing.wipe"},
+	} {
+		reg, _ := partly(t)
+		stdout, stderr, err := run(t, reg, args...)
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != registry.CodeRefused || ExitCode(err) != 1 {
+			t.Errorf("%v exited %d with %v", args, ExitCode(err), err)
+			continue
+		}
+		if !strings.Contains(verr.Message, wipeRefused) || !strings.Contains(verr.Hint, "upgrade rta") {
+			t.Errorf("%v says %+v (%s%s)", args, *verr, stdout, stderr)
+		}
+	}
+	reg, _ := partly(t)
+	if stdout, _, err := run(t, reg, "demo", "thing", "show"); err != nil || !strings.Contains(stdout, "shown") {
+		t.Errorf("the capability beside it answered %q, %v", stdout, err)
+	}
+	if stdout, _, _ := run(t, reg, "demo", "--help"); !strings.Contains(stdout, "burn") || !strings.Contains(stdout, "needs a newer rta") {
+		t.Errorf("the plugin's help does not list what is refused:\n%s", stdout)
+	}
+	if stdout, _, err := run(t, reg, "demo", "burn", "--help"); err != nil || !strings.Contains(stdout, "a safety class") {
+		t.Errorf("the refused command's help says %q, %v", stdout, err)
+	}
+}
+
+// Every listing of what is installed names what is refused, with the reason and
+// the way out: a capability left out in silence reads as one the plugin does not
+// have.
+func TestWhatIsRefusedIsListedWhereverThePluginIs(t *testing.T) {
+	reg, c := partly(t)
+	for _, args := range [][]string{
+		{"plugin", "list", "-o", "json"}, {"explain", "-o", "json"}, {"explain", "demo", "-o", "json"},
+		{"explain", "demo.thing", "-o", "json"},
+	} {
+		stdout, _, err := run(t, reg, args...)
+		var got struct {
+			Warnings []view.Error `json:"warnings"`
+		}
+		if uerr := json.Unmarshal([]byte(stdout), &got); err != nil || uerr != nil {
+			t.Errorf("%v: %v, %v: %s", args, err, uerr, stdout)
+			continue
+		}
+		if !slices.ContainsFunc(got.Warnings, func(w view.Error) bool {
+			return w.Code == registry.CodeRefused && w.Message == wipeRefused && strings.Contains(w.Hint, "upgrade rta")
+		}) {
+			t.Errorf("%v does not say what is refused: %+v", args, got.Warnings)
+		}
+	}
+	// A list of something else says nothing about it.
+	if stdout, _, _ := run(t, reg, "explain", "demo.thing.show", "-o", "json"); strings.Contains(stdout, "two_person") {
+		t.Errorf("the card of another capability speaks of the refused one: %s", stdout)
+	}
+
+	prev := loadedPlugins
+	t.Cleanup(func() { SetLoadedPlugins(prev) })
+	SetLoadedPlugins([]*pluginhost.Client{c})
+	var rows []string
+	doctorLoadedPlugins(func(check, status, detail string) { rows = append(rows, check+" "+status+" "+detail) })
+	if len(rows) != 1 || !strings.HasPrefix(rows[0], "plugin demo warn ") || !strings.Contains(rows[0], wipeRefused) ||
+		!strings.Contains(rows[0], "demo.burn is refused") || !strings.Contains(rows[0], "upgrade rta") {
+		t.Errorf("doctor says %q", rows)
+	}
+
+	report := view.WarningsOf(devReport(reg, c))
+	if !slices.ContainsFunc(report, func(w view.Error) bool { return w.Message == wipeRefused }) {
+		t.Errorf("the plugin's author is told %+v", report)
+	}
+}
+
+// partlyConfigured is a registry holding demo with settings: demo.show, which
+// reads `host`, runs, and demo.wipe is refused. It reads `host`, `window`, `addr`,
+// which a forward fills, and `keep`, whose type was added since, and takes a
+// credential of a type there is and one of a type added since.
+func partlyConfigured(t *testing.T) (*registry.Registry, plugin.Plugin, []registry.Refused) {
+	t.Helper()
+	host := plugin.Field{Name: "host", Type: plugin.String, Config: "host", Help: "host"}
+	runs := plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{{
+		ID: "demo.show", Summary: "show it", Safety: plugin.Read, Inputs: []plugin.Field{host},
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "shown"}, nil },
+	}}}
+	refused := []registry.Refused{{
+		Capability: plugin.Capability{ID: "demo.wipe", Summary: "wipe it", Safety: plugin.Destructive,
+			Inputs: []plugin.Field{host,
+				{Name: "window", Type: plugin.Int, Config: "retention.window", Min: 1, Max: 9, Help: "\x1b[31mred"},
+				{Name: "keep", Config: "keep", Help: "\x1b[31mred"},
+				{Name: "addr", Type: plugin.String, Config: "addr", Local: true, Endpoint: plugin.EndpointAddress},
+				{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true},
+				{Name: "seal", Local: true, EnvFallback: true},
+			}},
+		Unknown: []string{`the restriction "two_person"`},
+	}}
+	reg := registry.New()
+	if err := reg.RegisterFrom(runs, registry.Origin{Path: "/bin/rta-plugin-demo", Digest: strings.Repeat("d", 64)},
+		refused...); err != nil {
+		t.Fatal(err)
+	}
+	return reg, runs, refused
+}
+
+// What the operator states for a capability this rta refuses is stated, and is
+// used by the rta that runs it. No surface says that nothing reads it: the advice
+// after those words is to remove the line.
+func TestASettingOfARefusedCapabilityIsNotCalledUnread(t *testing.T) {
+	run := repinSession(t)
+	reg, declared, refused := partlyConfigured(t)
+	const body = "plugins:\n  demo@%[1]s:\n    host: db.internal\n    retention.window: 5\n    keep: 3w\n" +
+		"profiles:\n  staging:\n    plugins:\n      demo@%[1]s:\n        set:\n          host: s.internal\n" +
+		"          keep: 2w\n        only:\n          retention.window: [1, 2]\n" +
+		"  tunnelled:\n    plugins:\n      demo@%[1]s:\n        kube: lab/app/svc/demo:5432\n" +
+		"        secrets:\n          seal: kv:demo-seal\n"
+	stale, now := fmt.Sprintf(body, "111111111111"), fmt.Sprintf(body, "dddddddddddd")
+
+	writeConfig(t, stale)
+	up := plugindist.Upgraded{Report: plugindist.Report{Name: "demo", Version: "2.0.0", Declared: declared,
+		Refused: refused}, FromDeclared: declared}
+	if got := unreadKeyPairs(up, false); len(got) != 0 {
+		t.Errorf("the receipt of the move says %+v", got)
+	}
+	for _, args := range [][]string{
+		{"config", "repin", "--plugin", "demo"}, {"profile", "repin", "staging", "--plugin", "demo"},
+	} {
+		if out, errOut, err := run(reg, append(args, "-o", "json")...); err != nil ||
+			!strings.Contains(out, "repinned to demo@dddddddddddd") || strings.Contains(out, "not read") {
+			t.Errorf("%v: %v %s\n%s", args, err, errOut, out)
+		}
+	}
+
+	writeConfig(t, now)
+	var rows []string
+	doctorPluginConfig(reg, func(check, status, detail string) { rows = append(rows, check+" "+status+" "+detail) })
+	if len(rows) != 1 || rows[0] != "plugin config ok 1 configured" {
+		t.Errorf("doctor says %q", rows)
+	}
+	if problems := configProblems(reg, config.Path(), []byte(now)); len(problems) != 0 {
+		t.Errorf("the check of the file says %+v", problems)
+	}
+	out, _, err := run(reg, "config", "show", "-o", "json")
+	if err != nil || strings.Contains(out, "nothing in demo reads it") || strings.Contains(out, "(nothing reads it)") {
+		t.Errorf("config show (%v) says:\n%s", err, out)
+	}
+	if out, _, _ := run(reg, "config", "show", "-o", "md"); strings.Count(out, "read by a capability this rta refuses to run") != 2 {
+		t.Errorf("config show does not say what the two settings wait for:\n%s", out)
+	}
+	for _, name := range []string{"staging", "tunnelled"} {
+		if out, errOut, err := run(reg, "profile", "show", name, "-o", "json"); err != nil || strings.Contains(out, "problem") {
+			t.Errorf("profile show %s (%v %s) says:\n%s", name, err, errOut, out)
+		}
+	}
+}
+
+// And what writes a setting writes it, by the type the refused capability gives it
+// where this rta knows the type, and prints none of that declaration's own text: it
+// was held to no rule.
+func TestASettingOfARefusedCapabilityIsWritten(t *testing.T) {
+	run := repinSession(t)
+	reg, _, _ := partlyConfigured(t)
+	for _, args := range [][]string{
+		{"config", "set", "plugins.demo.retention.window", "5"},
+		{"config", "set", "plugins.demo.keep", "3w"},
+		{"profile", "set", "staging", "--plugin", "demo", "--set", "host=s", "--set", "retention.window=6", "--set", "keep=2w"},
+		{"profile", "set", "staging", "--plugin", "demo", "--only", "retention.window=6"},
+	} {
+		if out, errOut, err := run(reg, args...); err != nil || strings.Contains(out+errOut, "\x1b[31mred") {
+			t.Errorf("%v: %v %s%s", args, err, out, errOut)
+		}
+	}
+	cfg, err := config.LoadFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	section, conn := cfg.Plugins["demo@dddddddddddd"], cfg.Profiles["staging"].Plugins["demo@dddddddddddd"]
+	for name, got := range map[string]any{"section": section["retention.window"], "set": conn.Set["retention.window"]} {
+		if text := fmt.Sprintf("%T", got); !strings.Contains(text, "int") {
+			t.Errorf("%s: the window is written as %T %v", name, got, got)
+		}
+	}
+	if section["keep"] != "3w" || conn.Set["keep"] != "2w" {
+		t.Errorf("a value of a type this rta does not know is not kept as typed: %+v, %+v", section, conn.Set)
+	}
+	if _, _, err := run(reg, "config", "unset", "plugins.demo.keep"); err != nil {
+		t.Errorf("config unset: %v", err)
+	}
+
+	// The schema an editor holds the file to says nothing of them, and flags
+	// nothing in the section for it. Without a refused capability it is closed.
+	open := func(reg *registry.Registry) bool {
+		_, declared, _ := partlyConfigured(t)
+		return pluginSchema(reg, declared)["additionalProperties"] != false
+	}
+	whole := registry.New()
+	_, declared, _ := partlyConfigured(t)
+	if err := whole.Register(declared); err != nil {
+		t.Fatal(err)
+	}
+	if !open(reg) || open(whole) {
+		t.Errorf("the schema of the section is open: %v for a plugin read in part, %v for one read whole", open(reg), open(whole))
+	}
+}
+
+// A plugin all of whose keys are read by the part of it this rta refuses does read
+// keys, and a slip in one of them is not told that it has none.
+func TestAPluginWhoseKeysAreAllRefusedIsNotSaidToReadNone(t *testing.T) {
+	_, runs, refused := partlyConfigured(t)
+	runs.Capabilities[0].Inputs = nil
+	for name, tc := range map[string]struct {
+		refused []registry.Refused
+		want    string
+	}{
+		"read in part": {refused, "upgrade rta"}, "read whole": {nil, "demo reads no config keys at all"},
+	} {
+		reg := registry.New()
+		if err := reg.RegisterFrom(runs, registry.Origin{Path: "/bin/rta-plugin-demo", Digest: strings.Repeat("d", 64)},
+			tc.refused...); err != nil {
+			t.Fatal(err)
+		}
+		_, verr := resolveConfigKey(reg, "plugins.demo.windw")
+		if verr == nil || verr.Code != "core.config.key.unknown" || !strings.Contains(verr.Hint, tc.want) ||
+			(tc.refused != nil && strings.Contains(verr.Hint, "no config keys")) {
+			t.Errorf("of a plugin %s: %+v", name, verr)
+		}
+	}
+}
+
+// A profile written for the part of a plugin this rta refuses is no reason for an
+// agent to name one: what runs takes none, so no call of it is refused for that.
+func TestAProfileForThePartRefusedAsksNothingOfAnAgent(t *testing.T) {
+	reg, runs, refused := partlyConfigured(t)
+	runs.Capabilities[0].Inputs = nil
+	takesNone := registry.New()
+	if err := takesNone.RegisterFrom(runs, registry.Origin{Path: "/bin/rta-plugin-demo", Digest: strings.Repeat("d", 64)},
+		refused...); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { SetPluginConfig(nil, nil) })
+	cfg := trustedConfig(t, config.Config{
+		Plugins: map[string]map[string]any{"demo@dddddddddddd": {"host": "db.internal"}},
+		Profiles: map[string]config.Profile{"staging": {Plugins: map[string]config.Connection{
+			"demo@dddddddddddd": {Set: map[string]any{"host": "s.internal"}}}}},
+	})
+	for reg, want := range map[*registry.Registry]bool{reg: true, takesNone: false} {
+		SetPluginConfig(pluginconf.Resolve(cfg, reg))
+		var rows []string
+		doctorProfiles(reg, func(_, _, detail string) { rows = append(rows, detail) })
+		if said := strings.Contains(strings.Join(rows, " "), "agents must now name a profile for demo"); said != want {
+			t.Errorf("a capability that takes a profile runs: %v, and doctor says %q", want, rows)
+		}
+	}
+}
+
+// A credential of a refused capability is one: typed where a file is read on every
+// call, it is not printed back and not written.
+func TestACredentialOfARefusedCapabilityIsStillOne(t *testing.T) {
+	run := repinSession(t)
+	reg, _, _ := partlyConfigured(t)
+	value := strings.Repeat("s3", 6)
+	for _, input := range []string{"token", "seal"} {
+		writeConfig(t, "plugins:\n  demo@dddddddddddd:\n    host: h\n    "+input+": "+value+"\n"+
+			"profiles:\n  staging:\n    plugins:\n      demo@dddddddddddd:\n        set:\n          "+input+": "+value+"\n")
+		for _, args := range [][]string{
+			{"config", "show"}, {"config", "get", "plugins"}, {"config", "get", "plugins.demo@dddddddddddd." + input},
+			{"profile", "show", "staging"},
+		} {
+			if out, errOut, _ := run(reg, args...); strings.Contains(out+errOut, value) {
+				t.Errorf("%v prints the credential:\n%s%s", args, out, errOut)
+			}
+		}
+		_, _, err := run(reg, "profile", "set", "dev", "--plugin", "demo", "--set", input+"="+value)
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != "core.profile.set.secret" {
+			t.Errorf("profile set --set %s answers %v", input, err)
+		}
+	}
+}
+
+// A capability the config names that this rta refuses is refused by name there as
+// well. "No capability named" is what a typo is told, with another one offered.
+func TestATileOfARefusedCapabilityIsRefusedByName(t *testing.T) {
+	for _, args := range [][]string{
+		{"dashboard", "add", "demo.thing.wipe"},
+		{"config", "set", "dashboard.hidden", "demo.thing.wipe"},
+		{"config", "set", "dashboard.order", "demo.thing.wipe@staging"},
+	} {
+		reg, _ := partly(t)
+		_, _, err := run(t, reg, args...)
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != registry.CodeRefused || !strings.Contains(verr.Message, wipeRefused) {
+			t.Errorf("%v answers %v", args, err)
+		}
+	}
+}
+
+// The receipt of an install or an upgrade is what whoever chose the plugin reads
+// before they use it, so what this rta will not run of it is a row there.
+func TestTheReceiptsSayWhatIsRefused(t *testing.T) {
+	_, c := partly(t)
+	rep := plugindist.Report{Name: "demo", Version: "2.0.0", Index: "lab", URL: "file:///x",
+		Digest: c.Identity.Digest, Path: "/store/demo", Declared: c.Declared, Refused: c.Refused}
+	for name, receipt := range map[string]view.View{
+		"install":           installView(rep, false),
+		"install --dry-run": installView(rep, true),
+		"upgrade":           upgradeAnswer(plugindist.Upgraded{Report: rep, FromVersion: "1.0.0", FromDigest: c.Identity.Digest}, false),
+		"upgrade --dry-run": upgradeAnswer(plugindist.Upgraded{Report: rep, FromVersion: "1.0.0", FromDigest: c.Identity.Digest}, true),
+	} {
+		var rows []string
+		for _, p := range receipt.(view.KeyValue).Pairs {
+			if p.Key == "refused" {
+				rows = append(rows, p.Value)
+			}
+		}
+		said := strings.Join(rows, "\n")
+		if len(rows) != 2 || !strings.Contains(said, `demo.thing.wipe — it declares the restriction "two_person"`) ||
+			!strings.Contains(said, "demo.burn — it declares a safety class") || !strings.Contains(said, "upgrade rta") {
+			t.Errorf("%s says %q of what is refused", name, rows)
+		}
+	}
+	rep.Refused = nil
+	for _, p := range installView(rep, false).(view.KeyValue).Pairs {
+		if p.Key == "refused" {
+			t.Errorf("a plugin this rta reads whole has a refused row: %+v", p)
+		}
+	}
+}
+
+// A sweep is one page for every plugin it moved, and is as much the moment to learn
+// that something stopped running as the receipt of one plugin is. A plugin that did
+// not move has nothing new to say.
+func TestTheSweepSaysWhatIsRefused(t *testing.T) {
+	_, c := partly(t)
+	up := plugindist.Upgraded{Report: plugindist.Report{Name: "demo", Version: "2.0.0", Digest: c.Identity.Digest,
+		Declared: c.Declared, Refused: c.Refused}, FromVersion: "1.0.0", FromDigest: strings.Repeat("a", 64)}
+	still := up
+	still.UpToDate = true
+	for name, tc := range map[string]struct {
+		up     plugindist.Upgraded
+		dryRun bool
+		want   int
+	}{
+		"moved": {up, false, 2}, "would move": {up, true, 2}, "up to date": {still, false, 0},
+	} {
+		v, verr := upgradeAllView([]plugindist.UpgradeOutcome{{Upgraded: tc.up}}, nil, tc.dryRun)
+		if verr != nil {
+			t.Errorf("%s: the sweep failed: %v", name, verr)
+		}
+		warnings := view.WarningsOf(v)
+		if len(warnings) != tc.want {
+			t.Errorf("%s: the page says %+v", name, warnings)
+			continue
+		}
+		if tc.want > 0 && !slices.ContainsFunc(warnings, func(w view.Error) bool {
+			return w.Code == registry.CodeRefused && w.Message == wipeRefused && strings.Contains(w.Hint, "upgrade rta")
+		}) {
+			t.Errorf("%s: the page does not name what is refused: %+v", name, warnings)
 		}
 	}
 }

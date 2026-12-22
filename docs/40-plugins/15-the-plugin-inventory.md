@@ -15,7 +15,7 @@
 | `c` | Configure it |
 | `enter` | Its capabilities, in the search bar |
 
-Each key is offered on the rows it acts on, in the list `ctrl+k` opens and in `?`, and `t` says which way it goes there: `t approve` on a row that is not run, where it leads the footer, and `t take back` on one your own record approves. A plugin the system root alone trusts, as every plugin of the full image is, offers no `t`: that trust is the image's or the package's, and rta reads it without writing it. A built-in or failed row offers neither `t` nor `a`, an approved plugin offers `a` only when it asks to read something, and `enter` is offered where there are capabilities to open.
+Each key is offered on the rows it acts on, in the list `ctrl+k` opens and in `?`, and `t` says which way it goes there: `t approve` on a row that is not run, where it leads the footer, and `t take back` on one your own record approves. A plugin the system root alone trusts, as every plugin of the full image is, offers no `t`: that trust is the image's or the package's, and rta reads it without writing it. A plugin that declares a capability this rta is too old to run says so on its row: how many need a newer rta, then which and why ([a plugin newer than your rta](./10-plugins.md#a-plugin-newer-than-your-rta)). A built-in or failed row offers neither `t` nor `a`, an approved plugin offers `a` only when it asks to read something, and `enter` is offered where there are capabilities to open.
 
 ### Grouped by where the bytes came from
 

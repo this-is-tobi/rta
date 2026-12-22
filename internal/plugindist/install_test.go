@@ -657,7 +657,7 @@ func TestTheDeclarationDiffSpeaksInSafetyTerms(t *testing.T) {
 		{ID: "pg.table.drop", Safety: plugin.Destructive, NeedsGrant: true},
 		{ID: "pg.vacuum", Safety: plugin.Write},
 	}}
-	diff := declarationDiff(old, next)
+	diff := declarationDiff(declaration{Plugin: old}, declaration{Plugin: next})
 	want := []string{
 		"! pg.query  read → write",
 		"! pg.vacuum  no longer needs a grant",

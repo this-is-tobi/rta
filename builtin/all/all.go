@@ -82,8 +82,8 @@ func RegistryWith(conf func(plugin.Capability) map[string]any,
 		// they are asking for; grant is the standing policy beside it, and
 		// is handed the catalogue so what can be granted is derived from
 		// what is registered, never listed twice.
-		rtaagent.Plugin(reg.Capabilities, reg.Artifact),
-		grant.Plugin(reg.Capabilities, reg.Artifact),
+		rtaagent.Plugin(reg.Capabilities, reg.Artifact, reg.RefusedBy),
+		grant.Plugin(reg.Capabilities, reg.Artifact, reg.RefusedBy),
 		// operator is the person's other half of the same story: the identity
 		// with which they manage rta servers that are not this machine.
 		rtaoperator.Plugin(),

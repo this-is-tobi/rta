@@ -120,7 +120,13 @@ func resolvePluginKey(reg *registry.Registry, rest string) (configKey, *view.Err
 	readers := pluginconf.Readers(reg, ns)
 	cfgKey, ok := declaredConfigKey(reg, ns, key, readers)
 	if !ok {
-		for _, name := range profileSecrets(ns, reg) {
+		// Read by a capability this rta refuses to run: written for the rta that
+		// runs it, by the type that capability gives it and by no other word of
+		// its declaration (pluginconf.Unused).
+		if f, waits := pluginconf.Unused(reg.RefusedBy(ns), readers)[key]; waits {
+			return pluginKey(reg, ns, heading, key, f), nil
+		}
+		for name := range plaintextCredentials(ns, reg) {
 			if name == key || strings.HasSuffix(key, "."+name) {
 				return configKey{}, view.Errorf("core.config.key.secret",
 					"%s is a credential, and a config file is plaintext that is read on every call", name).
@@ -256,6 +262,11 @@ func unknownPluginKey(reg *registry.Registry, ns, key string, readers map[string
 	}
 	sort.Strings(keys)
 	if len(keys) == 0 {
+		// That there are some is said and which ones is not: the names a refused
+		// capability gives its keys are held to no rule (pluginconf.Unused).
+		if len(pluginconf.Unused(reg.RefusedBy(ns), readers)) > 0 {
+			return verr.WithHint("every key " + ns + " has is read by a capability this rta refuses to run — upgrade rta")
+		}
 		return verr.WithHint(ns + " reads no config keys at all")
 	}
 	spell := func(k string) string { return "`plugins." + ns + "." + k + "`" }

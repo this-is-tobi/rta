@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -26,11 +27,12 @@ type declChange struct {
 // declarationDiff lists what changed between two declarations, in the
 // dimensions an authorization hangs off: each capability's safety class and
 // grant, whether it reveals a value a masked view withholds, who it is offered
-// to (an agent at all, a remote caller), the credential locations the
-// plugin asks to read, and the programs it says it runs. A capability changing safety class,
-// or a destructive one appearing, is the supply-chain event that matters —
-// and precisely what a signature does not tell you.
-func declarationDiff(old, next plugin.Plugin) []string {
+// to (an agent at all, a remote caller), what it declares that this rta does not
+// know and refuses it for, the credential locations the plugin asks to read, and
+// the programs it says it runs. A capability changing safety class, or a
+// destructive one appearing, is the supply-chain event that matters — and
+// precisely what a signature does not tell you.
+func declarationDiff(old, next declaration) []string {
 	changes := declarationChanges(old, next)
 	lines := make([]string, len(changes))
 	for i, c := range changes {
@@ -41,7 +43,7 @@ func declarationDiff(old, next plugin.Plugin) []string {
 
 // widenings is the half of the diff a gate can act on: the changes that would
 // hand the plugin authority the operator has not weighed.
-func widenings(old, next plugin.Plugin) []string {
+func widenings(old, next declaration) []string {
 	var lines []string
 	for _, c := range declarationChanges(old, next) {
 		if c.widens {
@@ -55,16 +57,17 @@ func widenings(old, next plugin.Plugin) []string {
 // masked view elsewhere withholds (plugin.Capability.Reveals).
 const revealsText = "reveals a masked value"
 
-func declarationChanges(old, next plugin.Plugin) []declChange {
+func declarationChanges(old, next declaration) []declChange {
 	was := map[string]plugin.Capability{}
-	for _, c := range old.Capabilities {
+	for _, c := range old.whole().Capabilities {
 		was[c.ID] = c
 	}
+	wasRefused, isRefused := old.unknown(), next.unknown()
 	var caps []declChange
-	for _, c := range next.Capabilities {
+	for _, c := range next.whole().Capabilities {
 		prev, existed := was[c.ID]
 		if !existed {
-			line := "+ " + c.ID + "  " + string(c.Safety)
+			line := "+ " + c.ID + "  " + classText(c.Safety)
 			if c.NeedsGrant {
 				line += ", needs a grant"
 			}
@@ -82,9 +85,10 @@ func declarationChanges(old, next plugin.Plugin) []declChange {
 		}
 		if prev.Safety != c.Safety {
 			caps = append(caps, declChange{
-				line:   "! " + c.ID + "  " + string(prev.Safety) + " → " + string(c.Safety),
+				line:   "! " + c.ID + "  " + classText(prev.Safety) + " → " + classText(c.Safety),
 				widens: harmRank(c.Safety) > harmRank(prev.Safety)})
 		}
+		caps = append(caps, unknownChanges(c.ID, wasRefused[c.ID], isRefused[c.ID])...)
 		if !prev.NeedsGrant && c.NeedsGrant {
 			caps = append(caps, declChange{line: "! " + c.ID + "  now needs a grant"})
 		}
@@ -195,6 +199,51 @@ func declarationChanges(old, next plugin.Plugin) []declChange {
 	sortChanges(runs)
 	sortChanges(removed)
 	return slices.Concat(caps, needs, runs, removed)
+}
+
+// unknownChanges is what became of the part of a capability's declaration that this
+// rta does not know, and so of whether it runs here at all (registry.Refused).
+//
+// **What it no longer says is growth**, even when nothing else about it moved. An
+// unknown restriction is the strongest there is on this rta: the capability is
+// refused to everybody. A build that leaves it out is a build in which an agent
+// calls what it could not, and the rest of the two declarations can be word for
+// word the same, so without this line the receipt called them unchanged and a
+// sweep landed it. It is growth as well when something else still has the
+// capability refused, since the rta that reads the rest will run it under one
+// restriction less, and nobody is asked again on that day.
+//
+// What it says now and did not is a restriction gained. Listed, since a capability
+// somebody ran stops running, and nothing to agree to.
+func unknownChanges(id string, was, is []string) []declChange {
+	without := func(from, other []string) []string {
+		return slices.DeleteFunc(slices.Clone(from), func(name string) bool { return slices.Contains(other, name) })
+	}
+	var out []declChange
+	if lost := without(was, is); len(lost) > 0 {
+		line := "! " + id + "  no longer " + registry.Refused{Unknown: lost}.Declares()
+		if len(is) == 0 {
+			line += "; runs, where it was refused"
+		}
+		out = append(out, declChange{line, true})
+	}
+	if gained := without(is, was); len(gained) > 0 {
+		line := "! " + id + "  now " + registry.Refused{Unknown: gained}.Declares()
+		if len(was) == 0 {
+			line += "; refused, where it ran"
+		}
+		out = append(out, declChange{line: line})
+	}
+	return out
+}
+
+// classText is a safety class as the diff prints it. A blank one is a class added
+// to the contract after this rta was built (registry.Refused).
+func classText(s plugin.Safety) string {
+	if s == "" {
+		return "a class this rta does not know"
+	}
+	return string(s)
 }
 
 func sortChanges(cs []declChange) {

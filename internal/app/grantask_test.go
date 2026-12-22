@@ -18,7 +18,7 @@ import (
 func wideRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := registry.New()
-	if err := reg.Register(grantbuiltin.Plugin(reg.Capabilities, reg.Artifact)); err != nil {
+	if err := reg.Register(grantbuiltin.Plugin(reg.Capabilities, reg.Artifact, reg.RefusedBy)); err != nil {
 		t.Fatal(err)
 	}
 	ran := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ran"}, nil }

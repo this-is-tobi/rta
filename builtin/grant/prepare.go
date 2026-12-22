@@ -43,9 +43,9 @@ type buildNotes struct {
 // exactly as it would be stored — unsigned; signing is the caller's step,
 // because who signs is precisely what differs between the flows. sf is the
 // surface asking, for the names a refusal gives inputs and calls.
-func buildGrant(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool),
+func buildGrant(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
 	spec operatorid.IssueSpec, from string) (core.Grant, buildNotes, *view.Error) {
-	return build(sf, catalog, artifact, spec, from, nil)
+	return build(sf, catalog, artifact, refused, spec, from, nil)
 }
 
 // BuildAnswered is buildGrant for the third way a grant is asked for: the
@@ -70,12 +70,15 @@ func buildGrant(sf plugin.Surface, catalog func() []plugin.Capability, artifact 
 //     since makes this grant cover nothing rather than follow the name.
 //   - an empty agent is the server launched with no name, which asked, and
 //     not a name nobody typed: it is still held to CheckAgent like any other.
-func BuildAnswered(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool),
+func BuildAnswered(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
 	spec operatorid.IssueSpec, from, pin string) (core.Grant, string, *view.Error) {
+	if verr := refusedTarget(refused, spec.Target); verr != nil {
+		return core.Grant{}, "", verr
+	}
 	if verr := answeredTarget(sf, catalog, spec.Target); verr != nil {
 		return core.Grant{}, "", verr
 	}
-	g, notes, verr := build(sf, catalog, artifact, spec, from, &answered{pin: pin})
+	g, notes, verr := build(sf, catalog, artifact, refused, spec, from, &answered{pin: pin})
 	if verr != nil {
 		return core.Grant{}, "", verr
 	}
@@ -85,6 +88,20 @@ func BuildAnswered(sf plugin.Surface, catalog func() []plugin.Capability, artifa
 // answered is what an answer to a parked call brings that a typed grant
 // reads for itself; see BuildAnswered.
 type answered struct{ pin string }
+
+// refusedTarget is the refusal of a grant on a capability its plugin declares and
+// this rta will not run, nil for every other target. Asked before whether the name
+// is one rta has: it is, and "did you mean" would offer the grant of another
+// capability for the one the operator named correctly. Every call of it is
+// answered with the same refusal, so a grant on it could not be spent.
+func refusedTarget(refused RefusedBy, target string) *view.Error {
+	for _, f := range refused(core.Namespace(target)) {
+		if f.Capability.ID == target {
+			return f.Refusal().WithInput("target")
+		}
+	}
+	return nil
+}
 
 // answeredTarget refuses an answer's grant on anything but a capability ID in
 // the catalog, compared as given and never normalized.
@@ -110,7 +127,7 @@ func answeredTarget(sf plugin.Surface, catalog func() []plugin.Capability, targe
 			sf.Call("grant.allow") + "`'s to issue, on purpose")
 }
 
-func build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool),
+func build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
 	spec operatorid.IssueSpec, from string, answer *answered) (core.Grant, buildNotes, *view.Error) {
 	var notes buildNotes
 	target := core.Normalize(spec.Target)
@@ -118,6 +135,9 @@ func build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(
 		return core.Grant{}, notes, view.Errorf("grant.notarget", "name what to allow").
 			WithHint("for example `" + sf.Call("grant.allow", plugin.Arg{Name: "target", Value: "kv.get", Positional: true},
 				plugin.Arg{Name: "scope", Value: "db-password", Positional: true}, plugin.Arg{Name: "ttl", Value: "15m"}) + "`").WithInput("target")
+	}
+	if verr := refusedTarget(refused, target); verr != nil {
+		return core.Grant{}, notes, verr
 	}
 	// A grant that authorizes nothing is worse than an error: `grant list`
 	// shows it looking exactly like a working one, so a typo — kv.gett for
@@ -137,6 +157,12 @@ func build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(
 			WithHint(hint).WithInput("target")
 	}
 	if verr := grantNeeded(sf, catalog, target, spec.Profile); verr != nil {
+		// Said of the capabilities this rta runs. A plugin has more to it when
+		// some of what it declares is refused, and that part may need a grant.
+		if n := len(refused(target)); n > 0 {
+			verr.Hint += fmt.Sprintf("; this rta refuses %s of %s that it cannot read whole — upgrade rta",
+				format.Count(n, "capability", "capabilities"), target)
+		}
 		return core.Grant{}, notes, verr
 	}
 	// The artifact behind the plugin this target names, recorded now so the
@@ -1188,18 +1214,22 @@ func inactiveProfileNote(g core.Grant) string {
 }
 
 // registryView is the registry as profile.Lookup reads it, rebuilt from the
-// two accessors this plugin is handed: the catalogue, and the artifact behind
-// a namespace. Lookup asks a registry two things — what a plugin declares, and
-// whether it is external and which build — and those are exactly the two.
+// three accessors this plugin is handed: the catalogue, the artifact behind a
+// namespace, and what the plugin declares that this rta refuses to run. Lookup
+// asks a registry those three things — what a plugin declares, all of it, and
+// whether it is external and which build.
 // Origin.Path is only ever asked whether it is set, which is what a digest
 // stands for here: Registry.Artifact answers a digest for an external plugin
 // and nothing for a built-in, so the two cannot disagree.
 type registryView struct {
 	catalog  func() []plugin.Capability
 	artifact func(string) (string, bool)
+	refused  RefusedBy
 }
 
 func (r registryView) Capabilities() []plugin.Capability { return r.catalog() }
+
+func (r registryView) RefusedBy(namespace string) []registry.Refused { return r.refused(namespace) }
 
 func (r registryView) Origin(namespace string) (registry.Origin, bool) {
 	digest, known := r.artifact(namespace)
@@ -1222,7 +1252,7 @@ func (r registryView) Origin(namespace string) (registry.Origin, bool) {
 // capability the grant reaches: what `profile list` calls invalid is what that
 // refuses, and a note that disagreed with the gate would be a second opinion
 // about a call.
-func unusableProfileNote(catalog func() []plugin.Capability, artifact func(string) (string, bool), g core.Grant) string {
+func unusableProfileNote(catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy, g core.Grant) string {
 	if g.Profile == "" {
 		return ""
 	}
@@ -1235,7 +1265,7 @@ func unusableProfileNote(catalog func() []plugin.Capability, artifact func(strin
 		if core.Namespace(c.ID) != ns || c.HumanOnly || !plugin.Profilable(c) || (g.Target != ns && g.Target != c.ID) {
 			continue
 		}
-		_, verr := profiles.Lookup(cfg, c, g.Profile, registryView{catalog, artifact})
+		_, verr := profiles.Lookup(cfg, c, g.Profile, registryView{catalog, artifact, refused})
 		if verr == nil {
 			return ""
 		}
@@ -1262,7 +1292,7 @@ func unusableProfileNote(catalog func() []plugin.Capability, artifact func(strin
 // prod's agent through staging's channel. The name is still never filled in,
 // for buildGrant's reason: the operator types it, and this only checks it.
 func PrepareRemote(agent string, catalog func() []plugin.Capability,
-	artifact func(string) (string, bool)) func(spec operatorid.IssueSpec, label string) (operatorid.Prepared, *view.Error) {
+	artifact func(string) (string, bool), refused RefusedBy) func(spec operatorid.IssueSpec, label string) (operatorid.Prepared, *view.Error) {
 	return func(spec operatorid.IssueSpec, label string) (operatorid.Prepared, *view.Error) {
 		if asked := strings.TrimSpace(spec.Agent); asked != "" && asked != agent {
 			return operatorid.Prepared{}, elsewhere(asked, agent)
@@ -1270,7 +1300,7 @@ func PrepareRemote(agent string, catalog func() []plugin.Capability,
 		// No surface crosses the operator channel, so the draft's refusals
 		// are worded for the command line most operators issue from — the
 		// known limit pkg/plugin/naming.go records.
-		g, notes, verr := buildGrant(plugin.SurfaceUnknown, catalog, artifact, spec, core.FromOperatorPrefix+label)
+		g, notes, verr := buildGrant(plugin.SurfaceUnknown, catalog, artifact, refused, spec, core.FromOperatorPrefix+label)
 		if verr != nil {
 			return operatorid.Prepared{}, verr
 		}
@@ -1285,7 +1315,7 @@ func PrepareRemote(agent string, catalog func() []plugin.Capability,
 		if n := inactiveProfileNote(g); n != "" {
 			p.Notes = append(p.Notes, n)
 		}
-		if n := unusableProfileNote(catalog, artifact, g); n != "" {
+		if n := unusableProfileNote(catalog, artifact, refused, g); n != "" {
 			p.Notes = append(p.Notes, n)
 		}
 		if n := profilelessNote(catalog, g); n != "" {

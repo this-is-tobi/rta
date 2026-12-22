@@ -9,7 +9,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/plugintrust"
-	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -162,7 +161,7 @@ func TestARecordThatStopsParsingMidInstallStillLandsNothing(t *testing.T) {
 		t.Fatal(verr)
 	}
 	var doc string
-	breakIt := func(plugin.Plugin) *view.Error {
+	breakIt := func(declaration) *view.Error {
 		doc = breakLock(t, `{"name":"pg","digest":"bbb","index":"official"}`)
 		return nil
 	}

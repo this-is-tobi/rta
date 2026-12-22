@@ -304,7 +304,7 @@ func repinnedUnread(reg *registry.Registry, ns string, rows []repinRow) []view.E
 		}
 		one := config.Config{Profiles: map[string]config.Profile{
 			r.profile: {Plugins: map[string]config.Connection{key: p.Plugins[key]}}}}
-		for _, u := range unreadKeysFor(one, ns, pluginconf.ReadersOf(build), build.Renamed) {
+		for _, u := range unreadKeysFor(one, ns, pluginconf.ReadersOf(build), reg.RefusedBy(ns), build.Renamed) {
 			out = append(out, *view.Errorf("core.profile.unread", "%s", u.sentence("the installed "+ns, "does not read")).
 				WithHint("the profile is refused until it is fixed"))
 		}

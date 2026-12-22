@@ -161,8 +161,8 @@ func RolesInForce() (string, *view.Error) {
 // IssueRole is the issue flow for another built-in: agent.approve answers a
 // parked call with the whole role its line belongs to. Same lines printed,
 // same ceiling per line, same one passphrase, same team-role rule.
-func IssueRole(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool)) (view.View, error) {
-	return runIssue(req, catalog, artifact)
+func IssueRole(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) (view.View, error) {
+	return runIssue(req, catalog, artifact, refused)
 }
 
 // SuggestRoles completes a role name, for agent.approve's --role.
@@ -176,7 +176,7 @@ func EffectiveWindow(r role.Source) string { return windowWords(r) }
 // with the one key it returns — the point of issuing a list at all.
 var unlockPrompted = guard.UnlockPrompted
 
-func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool)) (view.View, error) {
+func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) (view.View, error) {
 	iss, verr := planIssue(req, catalog)
 	if verr != nil {
 		return nil, verr
@@ -186,7 +186,7 @@ func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact f
 		return nil, verr
 	}
 	from := core.Origin(sf, term.IsTerminal(int(stdio.Real().Fd())))
-	prepared, notes, verr := iss.build(sf, catalog, artifact, from)
+	prepared, notes, verr := iss.build(sf, catalog, artifact, refused, from)
 	if verr != nil {
 		return nil, verr
 	}
@@ -471,7 +471,7 @@ func (i issuance) where(l role.Line) string {
 }
 
 // build makes the grants, each exactly as a typed one is made and checked.
-func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool),
+func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
 	from string,
 ) ([]core.Grant, []string, *view.Error) {
 	var prepared []core.Grant
@@ -489,7 +489,7 @@ func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, a
 				lineTTL = l.TTL
 			}
 		}
-		g, n, verr := buildGrant(sf, catalog, artifact, operatorid.IssueSpec{
+		g, n, verr := buildGrant(sf, catalog, artifact, refused, operatorid.IssueSpec{
 			Target: l.Target, Scope: l.Scope, Profile: l.Profile, Agent: i.agent,
 			TTL: lineTTL, Note: l.Note, MaxUses: l.MaxUses, Rate: l.Rate,
 		}, from)
@@ -507,7 +507,7 @@ func (i issuance) build(sf plugin.Surface, catalog func() []plugin.Capability, a
 		if i.role != nil {
 			g.Role = i.role.Name
 		}
-		said := []string{cappedNote(n), inactiveProfileNote(g), unusableProfileNote(catalog, artifact, g)}
+		said := []string{cappedNote(n), inactiveProfileNote(g), unusableProfileNote(catalog, artifact, refused, g)}
 		// How far a line reaches, said for a role's as it is for a typed grant: a
 		// role is read as a list of words, and `kv` among them is every capability
 		// of the store. A bundle's rows each name one capability.

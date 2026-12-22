@@ -47,7 +47,7 @@ func kvCatalog() []plugin.Capability {
 
 func allowReceipt(t *testing.T, catalog func() []plugin.Capability, values map[string]any) string {
 	t.Helper()
-	v, err := runApprove(context.Background(), req(values), catalog, builtIn)
+	v, err := runApprove(context.Background(), req(values), catalog, builtIn, noneRefused)
 	if err != nil {
 		t.Fatalf("allow %v: %v", values, err)
 	}
@@ -157,7 +157,7 @@ func TestTheOperatorChannelWarnsOfAKeptCredentialToo(t *testing.T) {
 	configDir, _ := roleSetup(t)
 	writeFile(t, filepath.Join(configDir, "config.yaml"), hiddenCredentials)
 
-	p, verr := PrepareRemote("claude", kvCatalog, builtIn)(operatorid.IssueSpec{Target: "kv.get", Scope: "staging-db-password", Agent: "claude"}, "alice")
+	p, verr := PrepareRemote("claude", kvCatalog, builtIn, noneRefused)(operatorid.IssueSpec{Target: "kv.get", Scope: "staging-db-password", Agent: "claude"}, "alice")
 	if verr != nil {
 		t.Fatal(verr)
 	}

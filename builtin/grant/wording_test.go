@@ -23,7 +23,7 @@ func TestCompletionOffersOnlyWhatAGrantCanCover(t *testing.T) {
 		}
 	}
 	var target plugin.Field
-	for _, c := range Plugin(cat, builtIn).Capabilities {
+	for _, c := range Plugin(cat, builtIn, noneRefused).Capabilities {
 		if c.ID != "grant.allow" {
 			continue
 		}
@@ -99,7 +99,7 @@ func TestTheAgentIsTheSubjectOfTheAllowMessage(t *testing.T) {
 // the person for whom 1 is the shape of a value read exactly once.
 func TestMaxUsesSaysThatACallThatRunsAndFailsStillCounts(t *testing.T) {
 	seen := 0
-	for _, c := range Plugin(func() []plugin.Capability { return nil }, builtIn).Capabilities {
+	for _, c := range Plugin(func() []plugin.Capability { return nil }, builtIn, noneRefused).Capabilities {
 		for _, f := range c.Inputs {
 			if f.Name != "max-uses" {
 				continue

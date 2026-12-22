@@ -130,6 +130,7 @@ func configTable(reg *registry.Registry, file config.Config) view.Table {
 		ns, _, _ := strings.Cut(h, "@")
 		_, registered := reg.Origin(ns)
 		readers := pluginconf.Readers(reg, ns)
+		unused := pluginconf.Unused(reg.RefusedBy(ns), readers)
 		credentials := credentialInputs(reg, ns)
 		for _, leaf := range config.SectionLeaves(file.Plugins[h]) {
 			value := strings.Join(configValueLines(leaf.Value), ", ")
@@ -141,6 +142,10 @@ func configTable(reg *registry.Registry, file config.Config) view.Table {
 			case !registered:
 				source += " (no plugin named " + ns + " is registered)"
 			case len(readers[leaf.Key]) == 0:
+				if _, waits := unused[leaf.Key]; waits {
+					source += " (read by a capability this rta refuses to run)"
+					break
+				}
 				source += " (nothing in " + ns + " reads it)"
 			}
 			add("plugins."+h+"."+leaf.Key, value, source)
@@ -230,23 +235,26 @@ const redactedCredential = "(redacted — a credential does not belong in this f
 
 // credentialInputs is the name of every input of a plugin that holds a
 // credential, whether or not a profile could fill it: a bearer token typed into
-// a `plugins:` section is as much a credential on a screen as a passphrase is.
+// a `plugins:` section is as much a credential on a screen as a passphrase is, and
+// so is one of a capability this rta refuses to run.
 func credentialInputs(reg *registry.Registry, ns string) map[string]bool {
 	out := map[string]bool{}
-	for _, name := range profileSecrets(ns, reg) {
-		out[name] = true
-	}
-	for _, c := range reg.Capabilities() {
-		if plugin.Namespace(c.ID) != ns {
-			continue
-		}
+	for _, c := range reg.DeclaredBy(ns) {
 		for _, f := range c.Inputs {
-			if f.Type.Sensitive() {
+			if holdsCredential(f) {
 				out[f.Name] = true
 			}
 		}
 	}
 	return out
+}
+
+// holdsCredential reports whether f's value is one a screen and a file must not
+// carry. An input of a type this rta does not know may be a new kind of
+// credential, and only one that offers a config key says it is not: a credential
+// never has one (plugin.Plugin.Validate).
+func holdsCredential(f plugin.Field) bool {
+	return f.Type.Sensitive() || (f.Type == "" && f.Config == "")
 }
 
 // redactCredentials is the block `rta config get` prints with every credential

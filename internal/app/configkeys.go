@@ -446,6 +446,9 @@ func capabilityListKey(reg *registry.Registry, name, help, def string, field fun
 					out = append(out, v)
 					continue
 				}
+				if f, ok := reg.RefusedCapability(id); ok {
+					return nil, f.Refusal()
+				}
 				verr := view.Errorf("core.config.set.capability", "no capability named %q", id)
 				all := reg.Capabilities()
 				ids := make([]string, 0, len(all))

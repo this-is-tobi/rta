@@ -12,6 +12,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/consent"
 	core "github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/registry"
 	presence "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -31,6 +32,10 @@ func catalog() []plugin.Capability {
 }
 
 func builtIn(string) (string, bool) { return "", true }
+
+// noneRefused is the rest of what a plugin declares, for a catalogue this rta
+// reads whole.
+func noneRefused(string) []registry.Refused { return nil }
 
 // roleSetup isolates the config and the policy walk beside the data dir.
 func roleSetup(t *testing.T) (configDir string) {

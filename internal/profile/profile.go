@@ -61,9 +61,16 @@ type Origin func(namespace string) (registry.Origin, bool)
 // A nil Installed resolves nothing and therefore refuses every external
 // plugin's profiles, which is the right zero for a gate: a caller who forgets
 // to wire it loses profiles rather than losing the check.
+//
+// RefusedBy is what the plugin declares and this rta refuses to run. Required,
+// where the interfaces below are optional, because it does not word a refusal: it
+// decides whether there is one. A profile names a connection to the whole of a
+// plugin, and an Installed that kept quiet about a part of it would have every
+// line written for that part refused as one nothing reads.
 type Installed interface {
 	Origin(namespace string) (registry.Origin, bool)
 	Capabilities() []plugin.Capability
+	RefusedBy(namespace string) []registry.Refused
 }
 
 // Declared is implemented by an Installed that also holds the plugins'
@@ -484,6 +491,29 @@ func capabilitiesOf(inst Installed) []plugin.Capability {
 		return nil
 	}
 	return inst.Capabilities()
+}
+
+// runningIn is the capabilities of ns this rta runs.
+func runningIn(ns string, inst Installed) []plugin.Capability {
+	var out []plugin.Capability
+	for _, c := range capabilitiesOf(inst) {
+		if plugin.Namespace(c.ID) == ns {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// declaredIn is every capability of ns, the ones this rta refuses to run among
+// them: what decides whether a line of a profile means anything to the plugin. A
+// profile that is good with a newer rta is good with this one, and what is said
+// for a refused capability alone is left unused rather than held against the ones
+// beside it. A line that nothing in the plugin could use is refused by both.
+func declaredIn(ns string, inst Installed) []plugin.Capability {
+	if inst == nil {
+		return nil
+	}
+	return registry.Declared(runningIn(ns, inst), inst.RefusedBy(ns))
 }
 
 // InstanceRefs renders a profile's entries for one namespace the way a call
@@ -959,19 +989,21 @@ type keyReach struct {
 	fills, scoped []string
 }
 
-// reachOfKeys is every config key the namespace declares on any input, a profile
+// waits reports whether a profile's value for the key goes somewhere, asked of a
+// key no capability this rta runs lets a profile fill: only a refused one does, so
+// the line is left unused and its value unjudged (pluginconf.Unused).
+func (r keyReach) waits() bool { return len(r.fills) > 0 }
+
+// reachOfKeys is every config key caps declare on any input, a profile
 // may fill it or not, and where each lands. What separates "nothing reads that"
 // from "that is a key, and a profile may not have it" — and, for the second,
 // from "a profile may have it for some of what reads it, and not for the rest".
 //
 // A key declared only by a Path is in the map and in neither list: it is refused
 // for another reason, and unreadKey words it.
-func reachOfKeys(ns string, inst Installed) map[string]keyReach {
+func reachOfKeys(caps []plugin.Capability) map[string]keyReach {
 	out := map[string]keyReach{}
-	for _, c := range capabilitiesOf(inst) {
-		if plugin.Namespace(c.ID) != ns {
-			continue
-		}
+	for _, c := range caps {
 		for _, f := range c.Inputs {
 			if f.Config == "" {
 				continue
@@ -1033,7 +1065,7 @@ func scopeClause(n int, one, many string) string {
 // the box that states one (the TUI's connection editor), so the two cannot say
 // different things about the same key.
 func ScopeNote(ns string, inst Installed, key string) string {
-	r := reachOfKeys(ns, inst)[key]
+	r := reachOfKeys(runningIn(ns, inst))[key]
 	if len(r.scoped) == 0 {
 		return ""
 	}
@@ -1066,7 +1098,7 @@ func noteInertSet(name, key string, conn config.Connection, ns string, inst Inst
 	if len(conn.Set) == 0 {
 		return nil
 	}
-	reach := reachOfKeys(ns, inst)
+	reach := reachOfKeys(runningIn(ns, inst))
 	keys := make([]string, 0, len(conn.Set))
 	for k := range conn.Set {
 		keys = append(keys, k)
@@ -1090,10 +1122,7 @@ func noteInertSet(name, key string, conn config.Connection, ns string, inst Inst
 // need not agree about what it takes (pluginconf.SharedField has the cases).
 func fillableReaders(ns string, inst Installed) map[string][]plugin.Field {
 	readers := map[string][]plugin.Field{}
-	for _, c := range capabilitiesOf(inst) {
-		if plugin.Namespace(c.ID) != ns {
-			continue
-		}
+	for _, c := range runningIn(ns, inst) {
 		for _, f := range c.Inputs {
 			if f.Config != "" && plugin.ProfileFillable(c, f) {
 				readers[f.Config] = append(readers[f.Config], f)
@@ -1252,10 +1281,7 @@ const tunnelTLSUnusedHint = "remove it: a plugin that takes an address turns TLS
 // takesURL reports whether any capability in ns declares an input that holds a
 // URL (plugin.EndpointURL), the one input `tunnel-tls` fills.
 func takesURL(ns string, inst Installed) bool {
-	for _, c := range capabilitiesOf(inst) {
-		if plugin.Namespace(c.ID) != ns {
-			continue
-		}
+	for _, c := range declaredIn(ns, inst) {
 		for _, f := range c.Inputs {
 			if f.Endpoint == plugin.EndpointURL {
 				return true
@@ -1283,12 +1309,7 @@ func takesURL(ns string, inst Installed) bool {
 // coordinate is correct, the pin is not, and the advice was to destroy the
 // correct half.
 func tunnellable(ns string, inst Installed) (fillable, known bool) {
-	var mine []plugin.Capability
-	for _, c := range capabilitiesOf(inst) {
-		if plugin.Namespace(c.ID) == ns {
-			mine = append(mine, c)
-		}
-	}
+	mine := declaredIn(ns, inst)
 	if len(mine) == 0 {
 		return false, false
 	}
@@ -1318,7 +1339,7 @@ func checkSet(name, key string, conn config.Connection, ns string, inst Installe
 	// one capability offers it — made Lookup refuse the whole profile for
 	// every capability, the one offering it included.
 	readers := fillableReaders(ns, inst)
-	reach := reachOfKeys(ns, inst)
+	reach := reachOfKeys(declaredIn(ns, inst))
 	set := make([]string, 0, len(conn.Set))
 	for k := range conn.Set {
 		set = append(set, k)
@@ -1328,7 +1349,9 @@ func checkSet(name, key string, conn config.Connection, ns string, inst Installe
 	var problems []Problem
 	for _, k := range set {
 		if len(readers[k]) == 0 {
-			problems = append(problems, unreadKey(name, key, k, ns, "", readers, reach, renamedOf(inst, ns)))
+			if !reach[k].waits() {
+				problems = append(problems, unreadKey(name, key, k, ns, "", readers, reach, renamedOf(inst, ns)))
+			}
 			continue
 		}
 		f := pluginconf.SharedField(readers[k])
@@ -1432,10 +1455,7 @@ func unreadKey(name, key, k, ns, block string, readers map[string][]plugin.Field
 // here: there is nothing semantic to say about a ref that names no source.
 func checkSecretRefs(name, key string, conn config.Connection, ns string, inst Installed) []Problem {
 	fillable := map[string]plugin.Field{}
-	for _, c := range capabilitiesOf(inst) {
-		if plugin.Namespace(c.ID) != ns {
-			continue
-		}
+	for _, c := range runningIn(ns, inst) {
 		for _, f := range c.Inputs {
 			if !plugin.ProfileFillable(c, f) {
 				continue
@@ -1444,6 +1464,17 @@ func checkSecretRefs(name, key string, conn config.Connection, ns string, inst I
 			// tunnellable's "any capability declares" reading of roles.
 			if cur, ok := fillable[f.Name]; !ok || cur.Endpoint == plugin.EndpointNone {
 				fillable[f.Name] = f
+			}
+		}
+	}
+	// The inputs a profile may fill of what this rta refuses to run: a credential
+	// mapped onto one of those is for that capability, and what it delivers is not
+	// held to a declaration this rta reads in part.
+	waits := map[string]bool{}
+	for _, c := range declaredIn(ns, inst) {
+		for _, f := range c.Inputs {
+			if _, runs := fillable[f.Name]; !runs && plugin.ProfileFillable(c, f) {
+				waits[f.Name] = true
 			}
 		}
 	}
@@ -1456,7 +1487,7 @@ func checkSecretRefs(name, key string, conn config.Connection, ns string, inst I
 			problems = append(problems, Problem{Name: name, Plugin: key, Reason: reason, Hint: hint})
 		}
 		f, ok := fillable[ref.Input]
-		if !ok {
+		if !ok && !waits[ref.Input] {
 			at(fmt.Sprintf("maps a secret onto %q, which %s does not offer", ref.Input, ns),
 				"`rta explain` on one of its capabilities lists the inputs it declares")
 			continue

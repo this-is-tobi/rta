@@ -93,7 +93,7 @@ func TestAServersChannelTakesBackItsOwnAgentsGrantsAlone(t *testing.T) {
 // signed and honoured.
 func TestAServersChannelPreparesForItsOwnAgentAlone(t *testing.T) {
 	setup(t)
-	prepare := PrepareRemote("staging", catalog, builtIn)
+	prepare := PrepareRemote("staging", catalog, builtIn, noneRefused)
 	if _, verr := prepare(operatorid.IssueSpec{Target: "kv.get", Agent: "prod", TTL: "15m"}, "tobi"); verr == nil ||
 		verr.Code != "grant.agent.elsewhere" {
 		t.Errorf("a draft for prod's agent through staging: %v, want grant.agent.elsewhere", verr)

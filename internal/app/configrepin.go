@@ -157,7 +157,7 @@ func repinUnreadPairs(ns, stated, heading string) []view.Pair {
 	}
 	only := config.Config{Plugins: map[string]map[string]any{heading: cfg.Plugins[stated]}}
 	var pairs []view.Pair
-	for _, u := range unreadKeysFor(only, ns, pluginconf.ReadersOf(build), build.Renamed) {
+	for _, u := range unreadKeysFor(only, ns, pluginconf.ReadersOf(build), installed.RefusedBy(ns), build.Renamed) {
 		pairs = append(pairs, view.Pair{Key: "not read", Value: u.sentence("the installed "+ns, "does not read")})
 	}
 	if len(pairs) > 0 {

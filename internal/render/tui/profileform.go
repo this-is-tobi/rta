@@ -15,6 +15,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/tunnel"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -306,7 +307,11 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 	// Offered while the plugin is unknown, because the picker completes to
 	// `name@digest` and every prefix on the way there names nothing. The save
 	// refuses what this cannot yet judge.
-	forwardable := !known || plugin.Tunnellable(decl.Capabilities)
+	//
+	// Asked of all the plugin declares, the part rta refuses to run included: a
+	// forward for that part is what the resolver accepts, and without the box the
+	// save would write the entry back without its line.
+	forwardable := !known || plugin.Tunnellable(m.reg.DeclaredBy(decl.Name))
 
 	fields := []plugin.Field{
 		{Name: profilePluginField, Type: plugin.String, Required: true,
@@ -671,7 +676,7 @@ func (m Model) saveConnForm() (tea.Model, tea.Cmd) {
 		// its endpoint roles. Refused rather than repaired — unlike a shadowed
 		// endpoint key there is nothing to salvage, and writing it would save a
 		// profile every run then refuses.
-		if (kube != "" || ssh != "") && known && !plugin.Tunnellable(decl.Capabilities) {
+		if (kube != "" || ssh != "") && known && !plugin.Tunnellable(m.reg.DeclaredBy(decl.Name)) {
 			refusal = decl.Name + " declares no input a tunnel can fill — empty the coordinate"
 			return cfg, false
 		}
@@ -746,9 +751,16 @@ func (m Model) saveConnForm() (tea.Model, tea.Cmd) {
 			// by a plugin rebuilt without it. Removing it is the same
 			// repair-at-save the endpoint keys get, and the receipt below is
 			// what keeps it from being a mystery.
+			//
+			// Not one a capability rta refuses to run reads: it has no box either,
+			// because what that capability says of it is held to no rule, and it is
+			// the file's own statement (pluginconf.Unused).
+			unused := pluginconf.Unused(m.reg.RefusedBy(decl.Name), pluginconf.ReadersOf(decl))
 			stale := make([]string, 0, len(prior))
-			for k := range prior {
-				if !declared[k] {
+			for k, v := range prior {
+				if _, waits := unused[k]; waits {
+					conn.Set[k] = v
+				} else if !declared[k] {
 					stale = append(stale, k)
 				}
 			}

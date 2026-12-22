@@ -1,0 +1,82 @@
+package pluginhost
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// split is a declaration as this rta can use it, and the capabilities of it
+// that this rta will not run: those unknown names something of, by ID
+// (wire.PluginFromProto).
+//
+// **One capability at a time, and not the plugin.** A plugin is built once and
+// run by whichever rta its operator has, so refusing all of it for the newest
+// thing one capability says would take away everything else it does, on the rta
+// that ran it the day before. What is newer is said by one capability and is
+// about that one.
+//
+// What the rest of the declaration says about a refused one goes with it: the
+// keys that opened it from another's result, and a program named only by a
+// setting that it alone reads. Both are checked against the capabilities that
+// are there, and would have the plugin refused whole for pointing at one that is
+// not.
+func split(decl plugin.Plugin, unknown map[string][]string) (plugin.Plugin, []registry.Refused) {
+	if len(unknown) == 0 {
+		return decl, nil
+	}
+	var refused []registry.Refused
+	kept := make([]plugin.Capability, 0, len(decl.Capabilities))
+	for _, c := range decl.Capabilities {
+		if names := unknown[c.ID]; len(names) > 0 {
+			refused = append(refused, registry.Refused{Capability: c, Unknown: names})
+			continue
+		}
+		kept = append(kept, c)
+	}
+	for i := range kept {
+		kept[i].Actions = slices.DeleteFunc(kept[i].Actions, func(a plugin.Action) bool {
+			return len(unknown[a.Target]) > 0
+		})
+	}
+	decl.Capabilities = kept
+	decl.Runs = slices.DeleteFunc(decl.Runs, func(r plugin.Program) bool {
+		return r.Setting != "" && !slices.ContainsFunc(kept, func(c plugin.Capability) bool {
+			return slices.ContainsFunc(c.Inputs, func(f plugin.Field) bool { return f.Config == r.Setting })
+		})
+	})
+	return decl, refused
+}
+
+// checked is the validation of a declaration in both halves.
+//
+// What runs is held to every rule. What does not is held to the ones about what
+// a surface still does with it, look it up by its ID and print its summary, as a
+// capability with nothing else to it: the rest of it was written to rules this
+// rta may be too old to have.
+func checked(decl plugin.Plugin, refused []registry.Refused) error {
+	whole := decl
+	whole.Capabilities = slices.Clone(decl.Capabilities)
+	for _, f := range refused {
+		whole.Capabilities = append(whole.Capabilities, plugin.Capability{
+			ID: f.Capability.ID, Summary: f.Capability.Summary, Safety: plugin.Read,
+			Run: func(context.Context, plugin.Request) (view.View, error) { return nil, f.Refusal() },
+		})
+	}
+	if err := whole.ValidateOutOfProcess(); err != nil {
+		return err
+	}
+	if len(decl.Capabilities) > 0 || len(refused) == 0 {
+		return nil
+	}
+	more := ""
+	if n := len(refused) - 1; n > 0 {
+		more = fmt.Sprintf(" (and %d more like it)", n)
+	}
+	return view.Errorf(registry.CodeRefused, "%s declares nothing this rta can run: %s%s",
+		decl.Name, refused[0].Refusal().Message, more).WithHint(registry.UpgradeHint)
+}

@@ -41,7 +41,9 @@ func newPluginListCommand(reg *registry.Registry, opts *globalOpts) *cobra.Comma
 			"each came from: built in, installed by rta from an index, in the system root\n" +
 			"an image or a package filled, or found on your $PATH.\n\n" +
 			"A plugin that is installed and not running has a row too, saying which\n" +
-			"way: waiting for your approval, or approved and unable to start.\n\n" +
+			"way: waiting for your approval, or approved and unable to start. Under the\n" +
+			"list, a capability of a plugin built for a newer rta is named when this one\n" +
+			"refuses to run it.\n\n" +
 			"Use `rta explain` for the capabilities themselves, and the TUI's `p`\n" +
 			"pane to choose which plugins appear on the dashboard. What the attached\n" +
 			"indexes offer, installed or not, is `rta plugin search` with no term.",
@@ -132,6 +134,7 @@ func pluginsView(reg *registry.Registry) view.View {
 		t.Add(row...)
 	}
 	t.Total = len(t.Rows)
+	t.Warnings = refusedWarnings(reg.Refused())
 	return t
 }
 

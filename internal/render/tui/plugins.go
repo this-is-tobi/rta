@@ -129,6 +129,10 @@ type pluginRow struct {
 	// that revokes something the screen never shows is a control with no
 	// referent: you cannot point at what you are removing.
 	granted []plugin.Need
+	// refused is what this plugin declares and rta will not run, because it says
+	// something this rta does not know (registry.Refused). It is in no list the
+	// app draws, so the row of its plugin is where a person learns of it.
+	refused []registry.Refused
 }
 
 // The two decisions a row can carry from this session.
@@ -321,7 +325,7 @@ func pluginRows(reg *registry.Registry, dash config.Dashboard, untrusted []plugi
 	rows := make([]pluginRow, 0, len(reg.Plugins())+len(untrusted))
 	for _, p := range reg.Plugins() {
 		origin, _ := reg.Origin(p.Name)
-		row := pluginRow{plugin: p, origin: origin, withdrawable: own[p.Name]}
+		row := pluginRow{plugin: p, origin: origin, withdrawable: own[p.Name], refused: reg.RefusedBy(p.Name)}
 		records := locked
 		if row.group() == groupSystem {
 			records = rooted
@@ -492,6 +496,22 @@ func failedNote(row pluginRow) string {
 	return note
 }
 
+// refusedNote is what a row says of the capabilities rta refuses to run. It is
+// drawn on one line and cut at the edge of the pane, so it starts with how many
+// there are and what to do about it, and ends with which ones and why, which is
+// what a person can go and read elsewhere (`rta plugin list`).
+func refusedNote(refused []registry.Refused) string {
+	needs := "capabilities need"
+	if len(refused) == 1 {
+		needs = "capability needs"
+	}
+	each := make([]string, len(refused))
+	for i, f := range refused {
+		each[i] = f.Capability.ID + " " + f.Declares()
+	}
+	return fmt.Sprintf("%d %s a newer rta — upgrade rta: %s", len(refused), needs, strings.Join(each, "; "))
+}
+
 // pluginRowHeight is how many lines one plugin occupies: a band naming it,
 // then what it is, then where it came from.
 const pluginRowHeight = 3
@@ -652,6 +672,11 @@ func (m Model) pluginsView() string {
 
 		indent := strings.Repeat(" ", pluginTextAt)
 		summary := theme.Subtle.Render(row.plugin.Summary)
+		// Ahead of the missing access, which takes the line from it: that one is
+		// answered by a key on this pane, and the detail line counts this.
+		if len(row.refused) > 0 {
+			summary = theme.WarnText.Render(refusedNote(row.refused))
+		}
 		if len(row.ungranted) > 0 {
 			summary = theme.WarnText.Render("needs " + needList(row.ungranted) +
 				" and has no access to it — `rta plugin access add " + row.plugin.Name + "`")
@@ -767,6 +792,9 @@ func pluginDetail(row pluginRow) string {
 	}
 	detail := origin + " · " + fmt.Sprintf("%d %s", len(row.plugin.Capabilities),
 		format.PluralOf(len(row.plugin.Capabilities), "capability"))
+	if n := len(row.refused); n > 0 {
+		detail += fmt.Sprintf(", %d refused", n)
+	}
 	// What this binary has actually been handed, named on the row rather than
 	// implied by the absence of a warning. A plugin reading a kubeconfig and
 	// one reading nothing at all were previously the same line.

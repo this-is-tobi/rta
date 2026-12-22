@@ -53,7 +53,7 @@ func issueReq(values map[string]any, dryRun, yes bool) plugin.Request {
 }
 
 func issueH(_ context.Context, req plugin.Request) (view.View, error) {
-	return runIssue(req, catalog, builtIn)
+	return runIssue(req, catalog, builtIn, noneRefused)
 }
 
 func issue(t *testing.T, values map[string]any) view.Sections {

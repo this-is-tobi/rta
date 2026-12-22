@@ -1191,11 +1191,17 @@ func declaredFor(ns string, reg *registry.Registry) (map[string]plugin.Field, ma
 	for key, fields := range readers {
 		byConfig[key] = pluginconf.SharedField(fields)
 	}
-	secrets := map[string]bool{}
-	for _, f := range profileSecrets(ns, reg) {
-		secrets[f] = true
+	// A key only a capability this rta refuses to run lets a profile fill is
+	// written by its type and judged by nothing else (pluginconf.Unused).
+	unused := pluginconf.Unused(reg.RefusedBy(ns), readers)
+	for _, refused := range reg.RefusedBy(ns) {
+		for _, f := range refused.Capability.Inputs {
+			if bare, waits := unused[f.Config]; waits && plugin.ProfileFillable(refused.Capability, f) {
+				byConfig[f.Config] = bare
+			}
+		}
 	}
-	return byConfig, secrets
+	return byConfig, plaintextCredentials(ns, reg)
 }
 
 // pinKey is the plugins: key a profile entry must carry for what the operator

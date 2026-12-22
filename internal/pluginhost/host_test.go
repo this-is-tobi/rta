@@ -74,8 +74,8 @@ func TestAPluginProcessLooksLikeABuiltIn(t *testing.T) {
 	if len(c.Declared.Capabilities) != 2 {
 		t.Fatalf("capabilities = %d, want 2", len(c.Declared.Capabilities))
 	}
-	if len(c.Unknown) != 0 {
-		t.Errorf("host could not interpret parts of the declaration: %v", c.Unknown)
+	if len(c.Refused) != 0 {
+		t.Errorf("host refuses parts of the declaration: %v", c.Refused)
 	}
 	// The declaration passed the same Validate a built-in passes. If it had
 	// not, describe would have refused it.

@@ -41,7 +41,7 @@ func TestAGrantNothingCouldSpendIsRefusedWhateverItNames(t *testing.T) {
 		}
 	}
 	allow := func(target string) error {
-		_, err := runApprove(context.Background(), req(map[string]any{"target": target}), cat, builtIn)
+		_, err := runApprove(context.Background(), req(map[string]any{"target": target}), cat, builtIn, noneRefused)
 		return err
 	}
 	for _, target := range []string{"sys", "grant.list", "grant"} {

@@ -48,7 +48,7 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 			}
 			renderOpts := renderOptions(cmd, format, opts.noColor)
 			if len(args) == 0 {
-				return cli.Render(cmd.OutOrStdout(), catalogView(reg.Capabilities()), renderOpts)
+				return cli.Render(cmd.OutOrStdout(), listingView(reg.Capabilities(), reg.Refused()), renderOpts)
 			}
 			c, ok := reg.Capability(args[0])
 			if !ok {
@@ -56,8 +56,8 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 				// in this command: what is under it. It was "unknown
 				// capability" over three suggestions out of however many there
 				// were, in no order a reader could use.
-				if under := capabilitiesUnder(reg, args[0]); len(under) > 0 {
-					return cli.Render(cmd.OutOrStdout(), catalogView(under), renderOpts)
+				if under, refused := capabilitiesUnder(reg, args[0]); len(under)+len(refused) > 0 {
+					return cli.Render(cmd.OutOrStdout(), listingView(under, refused), renderOpts)
 				}
 				ve := capabilityNotFound(reg, args[0])
 				_ = cli.RenderError(cmd.ErrOrStderr(), ve, renderOpts)
@@ -73,11 +73,12 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 
 // capabilitiesUnder is the capabilities whose ID is prefix or begins with it
 // and a dot — a plugin's name, or the start of a nested one (`net.hosts`) — in
-// the registry's order. A trailing dot is the same prefix.
-func capabilitiesUnder(reg *registry.Registry, prefix string) []plugin.Capability {
+// the registry's order, and the ones of them rta refuses to run. A trailing dot
+// is the same prefix.
+func capabilitiesUnder(reg *registry.Registry, prefix string) ([]plugin.Capability, []registry.Refused) {
 	prefix = strings.TrimSuffix(prefix, ".")
 	if prefix == "" {
-		return nil
+		return nil, nil
 	}
 	var under []plugin.Capability
 	for _, c := range reg.Capabilities() {
@@ -85,7 +86,16 @@ func capabilitiesUnder(reg *registry.Registry, prefix string) []plugin.Capabilit
 			under = append(under, c)
 		}
 	}
-	return under
+	refused := slices.DeleteFunc(reg.Refused(), func(f registry.Refused) bool {
+		return !strings.HasPrefix(f.Capability.ID, prefix+".")
+	})
+	return under, refused
+}
+
+// listingView is catalogView, and what the list leaves out because rta refuses
+// to run it.
+func listingView(capabilities []plugin.Capability, refused []registry.Refused) view.View {
+	return view.WithWarnings(catalogView(capabilities), refusedWarnings(refused))
 }
 
 func catalogView(capabilities []plugin.Capability) view.View {
@@ -564,6 +574,9 @@ func valuePlaceholder(f plugin.Field) string {
 
 // capabilityNotFound returns a coded error with closest-match suggestions.
 func capabilityNotFound(reg *registry.Registry, id string) *view.Error {
+	if f, ok := reg.RefusedCapability(id); ok {
+		return f.Refusal()
+	}
 	caps := reg.Capabilities()
 	e := view.Errorf("core.capability.unknown", "unknown capability %q", id)
 	if hint, ok := missingPluginHint(caps, id); ok {
