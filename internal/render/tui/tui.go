@@ -931,6 +931,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == modeResult {
 			return m.resultClick(msg), nil
 		}
+		if l := m.boxesOnScreen(); l != nil {
+			return m.formClick(l, msg)
+		}
 		if m.mode == modeDashboard && msg.Button == tea.MouseLeft {
 			if m.stripShown() && msg.Y == stripRow {
 				return m.stripClick(msg.X), nil
@@ -1272,9 +1275,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if nm, ok := m.pasteIntoFilter(msg); ok {
 			return nm, nil
 		}
+		if l := m.boxesOnScreen(); l != nil {
+			l.follow()
+		}
 
 	case tea.KeyPressMsg:
 		m.flash = ""
+		if l := m.boxesOnScreen(); l != nil {
+			l.follow()
+		}
 		// Routed per pane (dispatch.go). A key the pane did not consume falls
 		// through to its passthrough below — the embedded list, form or
 		// viewport — exactly as the unmatched switch arms used to.
@@ -1472,6 +1481,7 @@ func (m Model) screen() tea.View {
 		v.MouseMode = tea.MouseModeCellMotion // clickable tiles
 	case modeForm:
 		v = tea.NewView(m.formView())
+		v.MouseMode = tea.MouseModeCellMotion // a box can be clicked, and the wheel scrolls
 	case modeRunning:
 		verb := "running"
 		if m.previewing {
@@ -1489,6 +1499,9 @@ func (m Model) screen() tea.View {
 		v = tea.NewView(m.connsView())
 	case modeTheme:
 		v = tea.NewView(m.themeView())
+		if m.boxesOnScreen() != nil {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
 	case modePick:
 		v = tea.NewView(m.pickView())
 	case modeResult:

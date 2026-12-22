@@ -589,11 +589,17 @@ func (m Model) formView() string {
 // one: a flash that takes the bar to a second line takes that row and not the
 // form's last, which is where the box it is about can be.
 func (m Model) formPanel(head panelHead, form, footer string) string {
-	room := m.height - lipgloss.Height(footer)
-	if m.height <= 0 || lipgloss.Height(form)+3 <= room {
-		form = "\n" + form
+	bar := lipgloss.Height(footer)
+	form = strings.Repeat("\n", m.formLead(lipgloss.Height(form), bar)) + form
+	return panel(head, form, m.width, m.height-bar, true) + "\n" + footer
+}
+
+// formLead is how many blank rows formPanel puts over a form of rows on a bar of bar.
+func (m Model) formLead(rows, bar int) int {
+	if m.height <= 0 || rows+3 <= m.height-bar {
+		return 1
 	}
-	return panel(head, form, m.width, room, true) + "\n" + footer
+	return 0
 }
 
 // formRight is the right of the form's head: what class of call this is when it

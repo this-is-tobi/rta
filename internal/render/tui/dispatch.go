@@ -907,6 +907,16 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 			m.scrollNotch(msg.Button == tea.MouseWheelDown)
 		}
 		return m, nil
+	case modeForm, modeTheme:
+		if l := m.boxesOnScreen(); l != nil {
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				l.scroll(-wheelStep)
+			case tea.MouseWheelDown:
+				l.scroll(wheelStep)
+			}
+		}
+		return m, nil
 	case modeResult, modeConfirm:
 		if nm, ok := m.wheelRecord(msg); ok {
 			return nm, nil
