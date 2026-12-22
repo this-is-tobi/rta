@@ -16,6 +16,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -682,6 +683,53 @@ func TestHookStatusFitsANarrowTerminalByGivingUpTheTimesFirst(t *testing.T) {
 	}
 	if strings.Contains(header, "TODAY") || !strings.Contains(out, "hidden to fit") || !strings.Contains(out, "Today") {
 		t.Errorf("status at 90 columns:\n%s\nwant Today given up first, and named", out)
+	}
+}
+
+// What to do about a hook is run or looked for as it is read, and one that records
+// elsewhere is fixed by a command that names the directory: with its middle left out
+// it is a command for another directory, or for another CLI. So all of it is there at
+// any width, on more lines where the column is narrower than it.
+func TestHookStatusSaysAllOfWhatToDoAtAnyWidth(t *testing.T) {
+	env := hook.Env{Home: t.TempDir(), Getenv: func(string) string { return "" },
+		LookPath: func(string) (string, error) { return "", fs.ErrNotExist }}
+	dirs := map[string]string{"codex": "/Users/ada/work/customers/exports/.rta", "copilot": "/Users/ada/work/customers/imports/.rta"}
+	var conds []hookCondition
+	var want []string
+	for _, c := range installableCLIs() {
+		cond := hook.Condition{CLI: c, Found: true, States: []hook.FileState{hook.StateInstalled}}
+		if dir, ok := dirs[c.Name]; ok {
+			cond.States, cond.RecordsTo = []hook.FileState{hook.StateOutdated}, dir
+			want = append(want, "RTA_DATA_DIR="+dir+" rta hook uninstall "+c.Name)
+		}
+		conds = append(conds, hookCondition{Condition: cond, used: time.Now().Add(-3 * time.Hour),
+			heard: activity.Heard{Last: time.Now().Add(-2 * time.Hour), Today: 41}})
+	}
+	if len(want) != len(dirs) {
+		t.Fatalf("the hooks that record elsewhere are %q, want one of each of %v", want, dirs)
+	}
+	// The warnings under the table say the commands again.
+	rows := statusTable(env, conds, hook.Params{})
+	rows.Warnings = nil
+	for _, width := range []int{60, 80, 95, 96, 100, 104, 120, 160} {
+		var b bytes.Buffer
+		if err := cli.Render(&b, rows, cli.Options{
+			Format: cli.Pretty, NoColor: true, Screen: true, Width: width}); err != nil {
+			t.Fatal(err)
+		}
+		from, next := 0, ""
+		for _, line := range strings.Split(b.String(), "\n") {
+			if at := strings.Index(line, "NEXT"); at >= 0 {
+				from = at
+			}
+			cells := []rune(line)
+			next += strings.Join(strings.Fields(string(cells[min(from, len(cells)):])), "")
+		}
+		for _, command := range want {
+			if !strings.Contains(next, strings.ReplaceAll(command, " ", "")) {
+				t.Errorf("status at %d columns does not say all of `%s`:\n%s", width, command, b.String())
+			}
+		}
 	}
 }
 
