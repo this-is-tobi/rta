@@ -1,0 +1,148 @@
+package tui
+
+import (
+	"fmt"
+	"time"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/this-is-tobi/rta/internal/textclean"
+)
+
+// tileHead is all a tile has to say in its top border, before the border's width
+// decides how much of it is said (fit):
+//
+//	╭─ ● System  sys.overview  prod ──────── memory pressure ─╮
+type tileHead struct {
+	// grade is the dot in front: the grade of the whole answer, the lines the tile
+	// has no room for included. None for an answer that grades nothing, which is
+	// not the same as one that is fine.
+	grade grade
+	// title is what a person calls it (plugin.Capability.Title), "" for a
+	// capability that states none, whose id is its name.
+	title, id, profile string
+	// notes are what may be said on the right, the fullest first and "" where there
+	// is no other form, and least is what is said once the title has gone and the
+	// room is still short.
+	notes [3]string
+	least string
+	// verdict says the notes are words for the grade. Otherwise they are the state
+	// of the tile, which keeps its place: when its answer was current, and how many
+	// calls wait.
+	verdict bool
+}
+
+// head is what the tile has to say in its top border. The right-hand side is one
+// thing, in this order: when the answer it is drawn from was current, how many
+// calls say they are waiting, and from a warning up the word for how it is, which
+// is what carries the grade where colour does not and on the selected tile, whose
+// border is the selection's.
+//
+// The word is the answer's own: those of its `status` line, "memory pressure",
+// where they are about the worst thing in it, and otherwise the verdict of its
+// worst fact, "failed" or "soon". Never "bad", which is rta's name for a grade and
+// nothing any tool says.
+func (t tile) head(now time.Time) tileHead {
+	r := t.reading()
+	h := tileHead{grade: r.grade, title: oneLine(textclean.Terminal(t.cap.Title)), id: t.cap.ID, profile: textclean.Terminal(t.profile)}
+	switch n := waitingCalls(t.view); {
+	case t.kept != nil:
+		h.notes, h.least = t.kept.says(now)
+	case n > 0:
+		h.least = fmt.Sprintf("● %d waiting", n)
+		h.notes[0] = h.least
+	case r.grade >= gradeWarn:
+		h.verdict, h.least = true, r.worst().word
+		h.notes = [3]string{r.summary, h.least}
+	}
+	return h
+}
+
+const (
+	// profileEnd is the fewest cells of a profile that are still worth a word on the
+	// right: what is left of `production` in them says which environment it is.
+	profileEnd = 8
+	// profileLetter is the fewest that say anything of it, its first letter and an
+	// ellipsis.
+	profileLetter = 2
+)
+
+// fit is the head as a border width cells wide has room for it. What it says goes
+// in this order: the longer words on the right, the title, the time in them, and
+// the end of the profile.
+//
+// **The id and the profile outlive the title.** They say which plugin this is and
+// which environment, and the title is a plugin's own text, which may call its tile
+// "Agents": it is drawn beside a whole id and a whole profile or not at all, and
+// never cut, since half a name is a different one. The id then loses no cell it
+// had when it was all a head said, to the dot and the word no more than to the
+// title: a word for the grade gives way to it, and then the dot.
+func (h tileHead) fit(width int) panelHead {
+	head := panelHead{Title: h.title, ID: h.id, Note: h.profile, Dot: h.grade}
+	if h.title == "" {
+		head.Title, head.ID = h.id, ""
+	}
+	say := func(note string) panelHead {
+		if head.Right = note; h.verdict && note != "" {
+			head.RightGrade = h.grade
+		}
+		return head
+	}
+	dot, id, titled, profile := 0, lipgloss.Width(h.id), 0, 0
+	if h.grade != gradeNone {
+		dot = 2
+	}
+	if h.title != "" {
+		titled = lipgloss.Width(h.title) + 2
+	}
+	if h.profile != "" {
+		profile = lipgloss.Width(h.profile) + 2
+	}
+	named := dot + id + profile
+	last := ""
+	for _, note := range h.notes {
+		if note == "" {
+			continue
+		}
+		if room, ok := nameRoom(width, note); ok && room >= titled+named {
+			return say(note)
+		}
+		last = note
+	}
+	all, _ := nameRoom(width, "")
+	if last == "" && all >= titled+named {
+		return say("")
+	}
+
+	// From here on the id is the head's name, as it is for a capability that states
+	// no title.
+	head.Title, head.ID = h.id, ""
+	if room, ok := nameRoom(width, last); ok && room >= named {
+		return say(last)
+	}
+	if room, ok := nameRoom(width, h.least); ok && room >= dot+id+min(profile, profileEnd+2) {
+		return say(h.least)
+	}
+	if _, ok := nameRoom(width, last); ok && last != "" && !h.verdict {
+		// The state of the tile had its place in a border this narrow, over the end
+		// of the id: in fewer cells it leaves the id more of them.
+		room, _ := nameRoom(width, h.least)
+		head.Dot = gradeNone
+		if room <= id {
+			head.Note = ""
+		}
+		return say(h.least)
+	}
+	if h.title != "" && all >= titled+named {
+		// Only the words were too long, and with none of them there is room again.
+		head.Title, head.ID = h.title, h.id
+		return say("")
+	}
+	if all < dot+id {
+		head.Dot, dot = gradeNone, 0
+	}
+	if all < dot+id+min(profile, profileLetter+2) {
+		head.Note = "" // the ellipsis it is down to would be read as the end of the id
+	}
+	return say("")
+}

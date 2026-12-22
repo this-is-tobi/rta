@@ -109,6 +109,7 @@ var layoutSizes = []struct{ w, h int }{
 	{80, 24},  // classic
 	{100, 30}, // comfortable
 	{132, 45}, // wide
+	{200, 50}, // a full screen, four tiles to a row
 }
 
 func TestFramesFitTerminalWidth(t *testing.T) {

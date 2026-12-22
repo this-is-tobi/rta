@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,10 +80,13 @@ func TestTheLandingDashboardShowsFourTilesOnEightyByTwentyFour(t *testing.T) {
 	}
 	var titles []string
 	for _, line := range frame {
-		for _, field := range strings.Split(line, "╭─ ") {
-			if name, _, ok := strings.Cut(field, " "); ok && strings.Contains(name, ".") {
-				titles = append(titles, name)
-			}
+		// The id is the one word of a head with a dot in it, whatever the tile has
+		// room to say beside it.
+		for _, head := range strings.Split(line, "╭─ ")[1:] {
+			name, _, _ := strings.Cut(head, " ─")
+			titles = append(titles, slices.DeleteFunc(strings.Fields(name), func(word string) bool {
+				return !strings.Contains(word, ".")
+			})...)
 		}
 	}
 	want := []string{"sys.overview", "agent.overview", "grant.list", "net.overview"}

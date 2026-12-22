@@ -1032,15 +1032,6 @@ func tileRowHeight(t tile, width int) int {
 	return min(max(h, tileMinHeight), tileHeight)
 }
 
-// noteWidth is the cells a panel's note takes in its top border, with the two
-// spaces that set it off from the title.
-func noteWidth(note string) int {
-	if note == "" {
-		return 0
-	}
-	return 2 + lipgloss.Width(note)
-}
-
 // renderTile draws one preview panel at the given height — its row's height,
 // shared by every tile in that row so neighbors still align exactly the way
 // they did under the old fixed tileHeight. The panel primitive guarantees
@@ -1057,31 +1048,29 @@ func renderTile(t tile, width, height int, selected, heavy bool) string {
 	// when it is short of room: two tiles of one capability against two
 	// clusters are the same panel twice without it, and a tile about
 	// production is the one panel whose name must not be the first thing
-	// to go.
-	head := panelHead{Title: t.cap.ID, Note: t.profile, NoteColor: t.color, Heavy: heavy}
+	// to go (tileHead.fit).
+	head := t.head(time.Now()).fit(width)
+	head.NoteColor, head.Heavy = t.color, heavy
 	// The border says how bad the tile's answer is, in the two colours a folded
 	// section's header uses for the same grade and for the same reason: the row
 	// that carries the verdict is not always one the tile has room for, and a
 	// border that was one grey in every state left the person reading each tile
 	// to find out. It is the grade of the whole answer, cut rows included, and
-	// the words stay in the cells for a terminal that shows no colour. A grade the
-	// theme's `status:` setting quiets leaves the border grey: the grade is the
-	// same, and the cells and the header still say it.
+	// the head and the cells say it in words for a terminal that shows no colour. A
+	// grade the theme's `status:` setting quiets leaves the border grey: the grade
+	// is the same, and the words still say it.
 	if g, _ := tileGrade(t); g >= gradeWarn && theme.Coloured(g.kind()) {
 		head.Attention, head.Severe = true, g == gradeBad
 	}
 	// A tile that says calls are parked is the one panel on the screen with a
 	// clock on it, and it is not always on the first row of a dashboard somebody
 	// arranged: the badge is in the border, where the eye is on the way past, and
-	// not only in a line the tile has to be read to find.
-	if n := waitingCalls(t.view); n > 0 {
-		head.Right, head.Attention = fmt.Sprintf("● %d waiting", n), true
+	// not only in a line the tile has to be read to find. It is a request and no
+	// grade, so the setting leaves it its colour.
+	if waitingCalls(t.view) > 0 {
+		head.Attention = true
 	}
-	// A tile drawn from an answer it already had says when that was current, over
-	// the badge of a count that is no longer current either.
-	if t.kept != nil {
-		head.Right = t.kept.says(time.Now(), lipgloss.Width(head.Title)+noteWidth(head.Note), width)
-	}
+	head.Old = t.kept != nil && !t.kept.failed
 	return panel(head, strings.Join(lines, "\n"), width, height, selected)
 }
 
