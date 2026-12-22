@@ -843,3 +843,18 @@ func TestOverviewHooksRowSaysACLIThatRanUnheard(t *testing.T) {
 		t.Errorf("heard since it was used: hooks = %q, want no row", row.Value)
 	}
 }
+
+// A session that ran past midnight gives the day of its end as it does its
+// start's: the time alone read as the start's own day.
+func TestTheHeadDatesAnEndOnAnotherDay(t *testing.T) {
+	now := time.Date(2026, 12, 22, 18, 0, 0, 0, time.Local)
+	s := activity.Session{CLI: "claude", ID: "h3ad", Ended: true,
+		Started: time.Date(2026, 12, 21, 1, 57, 0, 0, time.Local), Last: time.Date(2026, 12, 22, 15, 57, 0, 0, time.Local)}
+	if got := sessionHead(s, now, false); !strings.Contains(got, " to Dec 22 15:57 (38h)") {
+		t.Errorf("the head is %q, want the day the session ended", got)
+	}
+	s.Started = time.Date(2026, 12, 22, 9, 5, 0, 0, time.Local)
+	if got := sessionHead(s, now, false); !strings.Contains(got, " to 15:57 (") {
+		t.Errorf("the head is %q, want the time alone within a day", got)
+	}
+}
