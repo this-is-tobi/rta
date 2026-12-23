@@ -399,14 +399,21 @@ func renderFiles(cmd *cobra.Command, opts *globalOpts, env hook.Env, shown []sho
 func newHookInstallCommand(opts *globalOpts) *cobra.Command {
 	var show, noTitles bool
 	names := cliNames(installableCLIs())
+	var own, theirs []string
+	for _, c := range installableCLIs() {
+		if c.Install.Merge == "" {
+			own = append(own, c.Install.Into)
+		} else {
+			theirs = append(theirs, c.Label+" ("+c.Install.Into+")")
+		}
+	}
 	cmd := &cobra.Command{
 		Use:   "install [cli...]",
 		Short: "Put rta's hooks into the AI CLIs found here, or the ones named (" + strings.Join(names, ", ") + ")",
 		Long: "Puts rta's hooks into each AI CLI found on this machine, or into the ones named, " +
 			"so that each reports its sessions, prompts and tool calls into rta's record.\n\n" +
-			"Only files of rta's own are written: a Claude Code plugin under ~/.claude/skills/rta-hooks, " +
-			"a hooks file in ~/.copilot/hooks, and the hooks file Codex (~/.codex/hooks.json) or " +
-			"Antigravity (~/.gemini/config/hooks.json) reads where there is none yet. No CLI's settings " +
+			"Only files of rta's own are written: " + strings.Join(own, ", ") + ", and the hooks file " +
+			format.Or(theirs) + " reads where there is none yet. No CLI's settings " +
 			"file is touched, and a file somebody edited since rta wrote it is left as it is. A hooks " +
 			"file of yours is never written: --show prints rta's entries for you to add, and status " +
 			"reads them there once you have. Each hook names this rta's path and its data directory, " +

@@ -17,7 +17,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/hook"
-	"github.com/this-is-tobi/rta/internal/plans"
 )
 
 // lockWait is how long a catch-up queues behind another one before it shows
@@ -28,13 +27,6 @@ const lockWait = 50 * time.Millisecond
 // lockTally takes the tally's lock: Lock, but for a test that has to give a
 // lock back at a moment no real wait can be timed to.
 var lockTally = Lock
-
-// Roots are the configuration directories of the CLIs whose history is read,
-// as each resolves its own (CLAUDE_CONFIG_DIR, CODEX_HOME, COPILOT_HOME): ""
-// is a CLI that is not read.
-type Roots struct {
-	Claude, Codex, Copilot string
-}
 
 // Options are how a catch-up spends its time, and what it keeps.
 //
@@ -202,12 +194,7 @@ func CatchUp(dataDir string, r Roots, o Options) (*Tally, Progress, error) {
 		deadline = time.Now().Add(o.Budget)
 	}
 	l := &listing{deadline: deadline}
-	todo, unlisted := resolveAll(t, []source{
-		{claudeReader{}, r.Claude},
-		{codexReader{}, r.Codex},
-		{copilotReader{}, r.Copilot},
-		{statusLineReader{}, plans.TotalsDir(dataDir)},
-	}, l)
+	todo, unlisted := resolveAll(t, sourcesOf(r, dataDir), l)
 	resolved := make(map[string]bool, len(todo))
 	for _, f := range todo {
 		resolved[f.file.Path] = true

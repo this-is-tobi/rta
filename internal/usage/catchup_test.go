@@ -27,7 +27,7 @@ func fixtureRoots(t *testing.T) Roots {
 		}
 		return dst
 	}
-	return Roots{Claude: cp("claude"), Codex: cp("codex"), Copilot: cp("copilot")}
+	return Roots{"claude": cp("claude"), "codex": cp("codex"), "copilot": cp("copilot")}
 }
 
 func catchUpOptions(budget time.Duration) Options {
@@ -74,7 +74,7 @@ func TestCatchUpReadsOnlyWhatWasAppended(t *testing.T) {
 		t.Fatal("the fixtures counted no call")
 	}
 
-	transcript := filepath.Join(roots.Claude, "projects", "-work-app", claudeSession+".jsonl")
+	transcript := filepath.Join(roots["claude"], "projects", "-work-app", claudeSession+".jsonl")
 	appendTo(t, transcript, claudeReply("z", "claude-opus-5-5", `{"input_tokens":5,"output_tokens":9}`))
 	second, _ := mustCatchUp(t, data, roots, catchUpOptions(time.Minute))
 	after := totalOf(second)
@@ -165,7 +165,7 @@ func TestABudgetLeavesTheRestForNextTime(t *testing.T) {
 // under 100% for good.
 func TestProgressIsOfTheFilesThisCatchUpFound(t *testing.T) {
 	data, other, roots := t.TempDir(), fixtureRoots(t), fixtureRoots(t)
-	if _, p := mustCatchUp(t, data, Roots{Claude: other.Claude}, catchUpOptions(time.Nanosecond)); p.Done() {
+	if _, p := mustCatchUp(t, data, Roots{"claude": other["claude"]}, catchUpOptions(time.Nanosecond)); p.Done() {
 		t.Fatalf("progress %+v: a budget spent before the first file read it all", p)
 	}
 	_, p := mustCatchUp(t, data, roots, catchUpOptions(time.Minute))
@@ -180,7 +180,7 @@ func TestARecentSaveIsNotRedoneWithinEvery(t *testing.T) {
 	o.Every = 15 * time.Second
 	first, _ := mustCatchUp(t, data, roots, o)
 
-	transcript := filepath.Join(roots.Claude, "projects", "-work-app", claudeSession+".jsonl")
+	transcript := filepath.Join(roots["claude"], "projects", "-work-app", claudeSession+".jsonl")
 	appendTo(t, transcript, claudeReply("z", "claude-opus-5-5", `{"input_tokens":5,"output_tokens":9}`))
 	soon, p := mustCatchUp(t, data, roots, o)
 	if totalOf(soon) != totalOf(first) {
@@ -199,7 +199,7 @@ func TestARecentSaveIsNotRedoneWithinEvery(t *testing.T) {
 func TestACatchUpBehindAnotherShowsWhatThatOneSaved(t *testing.T) {
 	data, roots := t.TempDir(), fixtureRoots(t)
 	saved, _ := mustCatchUp(t, data, roots, catchUpOptions(time.Minute))
-	transcript := filepath.Join(roots.Claude, "projects", "-work-app", claudeSession+".jsonl")
+	transcript := filepath.Join(roots["claude"], "projects", "-work-app", claudeSession+".jsonl")
 	appendTo(t, transcript, claudeReply("z", "claude-opus-5-5", `{"input_tokens":5,"output_tokens":9}`))
 
 	release, err := Lock(data, time.Second)
@@ -259,8 +259,8 @@ func TestAMovedRolloutKeepsWhatItCounted(t *testing.T) {
 	data, roots := t.TempDir(), fixtureRoots(t)
 	before, _ := mustCatchUp(t, data, roots, catchUpOptions(time.Minute))
 	name := "rollout-2026-12-20T10-00-00-5a6b7c8d-3333-4e5f-a0b1-000000000003.jsonl"
-	from := filepath.Join(roots.Codex, "sessions", "2026", "12", "20", name)
-	if err := os.Rename(from, filepath.Join(roots.Codex, "archived_sessions", name)); err != nil {
+	from := filepath.Join(roots["codex"], "sessions", "2026", "12", "20", name)
+	if err := os.Rename(from, filepath.Join(roots["codex"], "archived_sessions", name)); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := mustCatchUp(t, data, roots, catchUpOptions(time.Minute))
@@ -276,7 +276,7 @@ func TestAMovedRolloutKeepsWhatItCounted(t *testing.T) {
 func TestAHomeAwayForACatchUpIsCountedOnce(t *testing.T) {
 	data, roots := t.TempDir(), fixtureRoots(t)
 	whole, _ := mustCatchUp(t, data, roots, catchUpOptions(time.Minute))
-	for _, home := range []string{roots.Claude, roots.Codex, roots.Copilot} {
+	for _, home := range []string{roots["claude"], roots["codex"], roots["copilot"]} {
 		if err := os.Rename(home, home+".away"); err != nil {
 			t.Fatal(err)
 		}
@@ -285,7 +285,7 @@ func TestAHomeAwayForACatchUpIsCountedOnce(t *testing.T) {
 	if got, want := totalOf(away), totalOf(whole); got != want {
 		t.Fatalf("with the homes away: %+v, want %+v", got, want)
 	}
-	for _, home := range []string{roots.Claude, roots.Codex, roots.Copilot} {
+	for _, home := range []string{roots["claude"], roots["codex"], roots["copilot"]} {
 		if err := os.Rename(home+".away", home); err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +299,7 @@ func TestAHomeAwayForACatchUpIsCountedOnce(t *testing.T) {
 func TestAPrunedTranscriptStaysCounted(t *testing.T) {
 	data, roots := t.TempDir(), fixtureRoots(t)
 	before, _ := mustCatchUp(t, data, roots, catchUpOptions(time.Minute))
-	if err := os.RemoveAll(filepath.Join(roots.Claude, "projects")); err != nil {
+	if err := os.RemoveAll(filepath.Join(roots["claude"], "projects")); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := mustCatchUp(t, data, roots, catchUpOptions(time.Minute))
@@ -387,7 +387,7 @@ func TestATallyANewerRtaWroteIsLeftAsItIs(t *testing.T) {
 
 func TestACLIWithNoHomeIsNoError(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "none")
-	_, p, err := CatchUp(t.TempDir(), Roots{Claude: missing, Codex: missing, Copilot: missing}, catchUpOptions(time.Minute))
+	_, p, err := CatchUp(t.TempDir(), Roots{"claude": missing, "codex": missing, "copilot": missing}, catchUpOptions(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,9 +405,9 @@ func TestWhatCouldNotBeReadIsCounted(t *testing.T) {
 	}
 	data, roots := t.TempDir(), fixtureRoots(t)
 	closed := []string{
-		filepath.Join(roots.Claude, "projects", "-work-app", claudeSession+".jsonl"),
-		filepath.Join(roots.Codex, "sessions"),
-		filepath.Join(roots.Copilot, "session-state"),
+		filepath.Join(roots["claude"], "projects", "-work-app", claudeSession+".jsonl"),
+		filepath.Join(roots["codex"], "sessions"),
+		filepath.Join(roots["copilot"], "session-state"),
 	}
 	for _, path := range closed {
 		if err := os.Chmod(path, 0); err != nil {

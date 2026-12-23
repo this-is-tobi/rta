@@ -452,11 +452,11 @@ func TestMetricsCopilotCreditsHaveARatioOnlyAgainstAnAllowance(t *testing.T) {
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	rows := []usage.Row{{Hour: now.Add(-time.Hour), Key: usage.Key{CLI: "copilot"}, Counts: usage.Counts{NanoAIU: 250e9}}}
 
-	without, _ := creditsRow(rows, nil, now)
+	without, _ := creditsRow(theCLI(t, "copilot"), rows, nil, now)
 	if used, _, _ := planSamples([]planRow{without}); len(used) != 0 {
 		t.Errorf("a ratio with no allowance: %+v", used)
 	}
-	with, _ := creditsRow(rows, map[string]config.Allowance{"copilot": {N: 1000, Unit: config.AllowanceCredits}}, now)
+	with, _ := creditsRow(theCLI(t, "copilot"), rows, map[string]config.Allowance{"copilot": {N: 1000, Unit: config.AllowanceCredits}}, now)
 	used, resets, _ := planSamples([]planRow{with})
 	if len(used) != 1 || used[0].value != 0.25 || used[0].labels[0].value != "copilot" || used[0].labels[1].value != "credits" {
 		t.Errorf("used %+v, want a quarter of the credits", used)
