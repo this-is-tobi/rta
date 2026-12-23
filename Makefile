@@ -349,8 +349,9 @@ lint: $(GOLANGCI) ## golangci-lint, with .golangci.yml's linters, as the host an
 # reference, the token file, the roster, the YAML anchor check, the mail
 # domain a grant is written from, the mail grader that reads a third party's
 # zone and the terminal output debug.ansi explains — the hook receiver, which
-# reads whatever an AI CLI sends it, and the terminal UI, which is sent
-# whatever a keyboard can, each with a Fuzz target beside its tests.
+# reads whatever an AI CLI sends it, the scanner that colours whatever text an
+# answer holds, and the terminal UI, which is sent whatever a keyboard can, each
+# with a Fuzz target beside its tests.
 # `go test` runs their seed corpora on every ordinary run; this is the
 # mutating run, which a pull request does not pay for and the scheduled scan
 # does. FUZZTIME is per target.
@@ -363,7 +364,8 @@ FUZZ_TARGETS := internal/textclean:FuzzTerminal internal/textclean:FuzzModel \
 	internal/yamlguard:FuzzParse \
 	builtin/audit:FuzzGradeMail builtin/audit:FuzzMailDomain \
 	builtin/debug:FuzzExplainAnsi internal/render/tui:FuzzFormKeys \
-	internal/render/tui:FuzzAppKeys
+	internal/render/tui:FuzzAppKeys \
+	internal/render/syntax:FuzzEveryByteIsInOneRun
 
 # FUZZMINIMIZETIME bounds how long each new input is minimized. Go's default
 # is 60 s for every input that finds new coverage, during which nothing is
