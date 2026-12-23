@@ -193,6 +193,36 @@ func TestATileCountsTheWorkingTreeInFewWords(t *testing.T) {
 	}
 }
 
+// The age ended the line and the subject before it is as long as its author made
+// it, so a tile cut the age off nearly every commit there is, after eight cells of
+// a hash nobody reads off a tile. The author is on the page and a terminal's line.
+func TestOnATileTheLastCommitOpensWithItsAge(t *testing.T) {
+	dir, repo := testRepo(t)
+	made := time.Now().Add(-3 * time.Hour)
+	commitFileAt(t, repo, dir, "a.txt", "v1\n", "feat: a subject far longer than the line of a tile\n\nand a body", made)
+	if got := tileValue(t, dir, "commit"); got != "3h ago · feat: a subject far longer than the line of a tile" {
+		t.Errorf("tile: commit = %q", got)
+	}
+	head, err := repo.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := shortHash(head.Hash()) + " feat: a subject far longer than the line of a tile by Ada Lovelace, 3h ago"
+	if got := overviewValue(t, dir, "last commit"); got != want {
+		t.Errorf("CLI: last commit = %q, want %q", got, want)
+	}
+}
+
+// A commit may have no subject, which --allow-empty-message makes, and the age is
+// then all there is to say.
+func TestACommitWithNoSubjectIsItsAgeOnATile(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFileAt(t, repo, dir, "a.txt", "v1\n", "", time.Now().Add(-3*time.Hour))
+	if got := tileValue(t, dir, "commit"); got != "3h ago" {
+		t.Errorf("commit = %q", got)
+	}
+}
+
 // Every line of a tile fits beside its key: the key column is as wide as the
 // longest key, and at "working tree" the values had twenty-one cells left.
 func TestEveryLineOfATileFitsBesideItsKey(t *testing.T) {

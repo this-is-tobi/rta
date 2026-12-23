@@ -154,7 +154,8 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 
 	if head != nil {
 		if commit, err := repo.CommitObject(head.Hash()); err == nil {
-			p.line("last commit", lastCommit(commit, tile), "")
+			// A subject somebody wrote, whose words are no state of the repository's.
+			p.line("last commit", lastCommit(commit, tile), view.StatusPlain)
 		}
 	}
 	return p.answer(), nil
@@ -400,14 +401,19 @@ func repoDir(repo *git.Repository) (dir string, onDisk bool) {
 }
 
 // lastCommit is the commit as a row says it: its hash, subject and author, and
-// when it was made. A tile has no room for who wrote it, and what a glance wants
-// of the author is that it is not a surprise.
+// when it was made. On a tile it is when it was made and the subject: the line is
+// cut where the tile ends, which was in the subject, before the age that says
+// whether anybody has worked here lately. The hash and the author are for whoever
+// goes on to do something with the commit, and that is not done on a tile.
 func lastCommit(c *object.Commit, tile bool) string {
-	line := fmt.Sprintf("%s %s", shortHash(c.Hash), firstLine(c.Message))
-	if !tile {
-		line += " by " + c.Author.Name
+	subject, made := firstLine(c.Message), format.Ago(c.Author.When)
+	switch {
+	case !tile:
+		return fmt.Sprintf("%s %s by %s, %s", shortHash(c.Hash), subject, c.Author.Name, made)
+	case subject == "":
+		return made
 	}
-	return line + ", " + format.Ago(c.Author.When)
+	return made + " · " + subject
 }
 
 func detailedOverview(ctx context.Context, req plugin.Request) (view.View, error) {
