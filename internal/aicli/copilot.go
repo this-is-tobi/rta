@@ -16,11 +16,15 @@ var copilot = Client{
 	HomeEnv: "COPILOT_HOME", HomeDir: ".copilot",
 	Configs: []Config{{Path: "mcp-config.json"}},
 	MCP: &MCP{
-		// No command: copilot manages MCP from an interactive /mcp prompt, so
-		// there is nothing for rta to run.
-		Key:   "mcpServers",
-		AddTo: "~/.copilot/mcp-config.json, or mcp-config.json in $COPILOT_HOME when it is set",
-		Note:  "Copilot can also do this from its own prompt: run `copilot`, then `/mcp`.",
+		// Declared from its documentation on MCP and not verified, as codex. A
+		// release without the command leaves the block, which its /mcp prompt takes
+		// as well.
+		Add:        addAfterDashes,
+		Remove:     removeNamed,
+		Everywhere: "every project — `copilot mcp add` writes your own mcp-config.json",
+		Key:        "mcpServers",
+		AddTo:      "~/.copilot/mcp-config.json, or mcp-config.json in $COPILOT_HOME when it is set",
+		Note:       "Copilot can also do this from its own prompt: run `copilot`, then `/mcp`.",
 		// Read in a server's env values, and any other form taken literally;
 		// its headers are read the same way, which its documentation does not
 		// state.

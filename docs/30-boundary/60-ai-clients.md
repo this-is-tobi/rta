@@ -23,12 +23,12 @@ On a new machine, `rta init` does this for every client it finds: one question e
 | Claude Code | runs `claude mcp add` | `.mcp.json`, or `~/.claude.json` (in `CLAUDE_CONFIG_DIR` when it is set) | ✅ against the real CLI |
 | VS Code | runs `code --add-mcp` | VS Code's user `mcp.json` | ✅ against the real CLI |
 | Cursor | prints the block | `~/.cursor/mcp.json`, or `.cursor/mcp.json` per project | block only — Cursor has no CLI for this |
-| GitHub Copilot CLI | prints the block | `~/.copilot/mcp-config.json` (in `COPILOT_HOME` when it is set) | block only — Copilot configures MCP from its own `/mcp` prompt |
+| GitHub Copilot CLI | runs `copilot mcp add` | `~/.copilot/mcp-config.json` (in `COPILOT_HOME` when it is set) | ⚠ command declared, not verified |
 | Codex | runs `codex mcp add` | `~/.codex/config.toml` (in `CODEX_HOME` when it is set), or `.codex/config.toml` per trusted project | ⚠ command declared, not verified |
 | Gemini CLI | runs `gemini mcp add` | `~/.gemini/settings.json`, or `.gemini/settings.json` per project | ⚠ command declared, not verified |
 | Antigravity | runs `agy mcp add` | `~/.gemini/config/mcp_config.json`, or `.agents/mcp_config.json` per workspace | ⚠ command declared, not verified |
 
-The "verified" column is honest rather than reassuring. Three of these commands were written from their documentation or their source and have not been run against the tool itself, so if one has moved, rta falls back to printing the block instead of failing — which is the whole reason the fallback exists.
+The "verified" column is honest rather than reassuring. Four of these commands were written from their documentation or their source and have not been run against the tool itself, so if one has moved, rta falls back to printing the block instead of failing — which is the whole reason the fallback exists.
 
 `--show` prints the block without running anything, for any client:
 
@@ -131,7 +131,7 @@ Put it in `~/.cursor/mcp.json` for every project, or `.cursor/mcp.json` for one.
 rta mcp install copilot
 ```
 
-Copilot manages MCP from an interactive prompt, so there is nothing for rta to run. Either add the printed block to `~/.copilot/mcp-config.json`, or to `mcp-config.json` in `COPILOT_HOME` when you set it, where rta reads it too, or run `copilot` and then `/mcp` and add it there.
+Tries `copilot mcp add`, which writes `~/.copilot/mcp-config.json`, or `mcp-config.json` in `COPILOT_HOME` when you set it, where rta reads it too. A release without that command leaves you the block to add to the file, or to its own prompt: run `copilot` and then `/mcp`.
 
 ## Codex
 
