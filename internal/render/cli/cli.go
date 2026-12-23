@@ -755,7 +755,7 @@ func prettyText(w io.Writer, t view.Text, st styles, notes io.Writer) error {
 		if err := drawEmpty(w, t.Empty, st); err != nil {
 			return err
 		}
-	case t.Markdown:
+	case t.Markdown && st.laidOut():
 		if err := prettyMarkdown(w, t.Body, st); err != nil {
 			return err
 		}
@@ -782,6 +782,13 @@ func prettyText(w io.Writer, t view.Text, st styles, notes io.Writer) error {
 	}
 	return prettyWarnings(w, t.Warnings, st)
 }
+
+// laidOut reports whether markdown is drawn, its tables in columns and its marks in
+// styles, or written as its source. A body that is the whole answer is data in a pipe,
+// for the reason prettyText gives: `rta convert text page.html > page.md` is owed a
+// markdown file, and was written the drawing of one, its lists under bullets and its
+// tables without their rules. In a page it is a part of what a person reads.
+func (st styles) laidOut() bool { return st.screen || st.section != "" }
 
 // warningNote is a warning as the notes stream says it: its code, its message,
 // and its hint, which is the part a warning about a call says what to call

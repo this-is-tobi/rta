@@ -534,7 +534,7 @@ func TestCSVErrorsFallBackToProseOnPurpose(t *testing.T) {
 func TestMarkdownTextIsRendered(t *testing.T) {
 	md := view.Text{Body: "# Title\n\nsome *emphasis* here", Markdown: true}
 	var buf bytes.Buffer
-	if err := Render(&buf, md, Options{Format: Pretty}); err != nil { // color on
+	if err := Render(&buf, md, Options{Format: Pretty, Screen: true}); err != nil { // color on
 		t.Fatal(err)
 	}
 	styled := buf.String()
@@ -567,7 +567,7 @@ func TestMarkdownTextIsRendered(t *testing.T) {
 func TestMarkdownWrapsToWidth(t *testing.T) {
 	long := view.Text{Body: strings.Repeat("word ", 40), Markdown: true}
 	var buf bytes.Buffer
-	if err := Render(&buf, long, Options{Format: Pretty, NoColor: true, Width: 40}); err != nil {
+	if err := Render(&buf, long, Options{Format: Pretty, NoColor: true, Width: 40, Screen: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, line := range strings.Split(buf.String(), "\n") {
