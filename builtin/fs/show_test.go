@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/png"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -138,6 +141,70 @@ func TestAFileThatIsNotTextIsDescribed(t *testing.T) {
 		if begins, ok := page.Items[1].View.(view.Text); !ok || !strings.HasPrefix(begins.Body, "00000000  ") {
 			t.Errorf("%s does not show how it begins", c.name)
 		}
+	}
+}
+
+// aPicture is a PNG of noise, which does not compress: its file is as large as the pixels.
+func aPicture(t *testing.T, side int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, side, side))
+	source := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // noise, and the same on every run
+	for i := range img.Pix {
+		img.Pix[i] = uint8(source.Uint32() >> 24) //nolint:gosec // the top byte
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// What says that a file is a picture is what it holds, and all of it is read: one that is
+// cut at what is read of a text is no picture.
+func TestAPictureIsShownAsOne(t *testing.T) {
+	small, large := aPicture(t, 8), aPicture(t, 700)
+	if len(large) <= maxShown {
+		t.Fatalf("a picture of %d bytes is read whole as a text is", len(large))
+	}
+	for name, body := range map[string][]byte{"small.png": small, "large.png": large, "no-name-for-it": small, "notes.txt": small} {
+		path := write(t, name, body)
+		img, ok := run(t, runShow, map[string]any{"path": path}).(view.Image)
+		if !ok || !bytes.Equal(img.Data, body) || img.Alt != path || len(img.Warnings) > 0 {
+			t.Errorf("%s: %v, %d bytes of %d, %q, %v", name, ok, len(img.Data), len(body), img.Alt, img.Warnings)
+		}
+	}
+}
+
+// One that cannot be drawn is described as any file that is not text is, and why.
+func TestAPictureThatCannotBeDrawnIsDescribedAndSaidWhy(t *testing.T) {
+	whole := aPicture(t, 8)
+	sized := func(name string, size int64) string {
+		path := write(t, name, whole)
+		if err := os.Truncate(path, size); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if _, ok := run(t, runShow, map[string]any{"path": sized("at-the-bound.png", maxPicture)}).(view.Image); !ok {
+		t.Error("a picture as large as may be is not shown")
+	}
+	for _, c := range []struct{ path, code, says string }{
+		{sized("large.png", maxPicture+1), "fs.show.picture", "larger than 64.0 MiB"},
+		{write(t, "cut.png", whole[:20]), "core.image.unreadable", "cut short"},
+	} {
+		page, ok := run(t, runShow, map[string]any{"path": c.path}).(view.Sections)
+		if !ok || len(page.Items) != 2 {
+			t.Fatalf("%s is not described", c.path)
+		}
+		if w := page.Warnings; len(w) != 1 || w[0].Code != c.code || !strings.Contains(w[0].Message, c.says) || w[0].Hint == "" {
+			t.Errorf("%s says %+v", c.path, w)
+		}
+		if facts, _ := page.Items[0].View.(view.KeyValue); pair(facts, "kind") != "a PNG picture" {
+			t.Errorf("%s is %+v", c.path, facts)
+		}
+	}
+	if page, _ := run(t, runShow, map[string]any{"path": write(t, "a.zip", []byte("PK\x03\x04\x00"))}).(view.Sections); len(page.Warnings) > 0 {
+		t.Errorf("a file that is no picture says %v", page.Warnings)
 	}
 }
 

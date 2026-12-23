@@ -101,7 +101,7 @@ A picture is said in words, what it shows and under it what it is, `PNG · 1240x
 
 Markdown is drawn too, a note's body or an advisory's: headings, lists, links with their address beside them, a block of code in the colours of the language it is labelled with, and a table as rta draws its own, fitted to the terminal. A body that is the whole answer goes into a pipe as it was written, so what `>` makes of it is a markdown file. In a page it is laid out there too, and a table keeps its `|`, since another program may read it as one.
 
-`rta fs show <path>` draws a file of this machine the same way: a manifest, a script or a patch in its colours, and markdown laid out. A file that is not text is described by what it is, its size and its first bytes, and a directory is listed, hidden entries included. No more than the first MiB of a text is read, and what was left out is said. It answers you and never an agent, whose own client has a way to read files and its own rules about which.
+`rta fs show <path>` draws a file of this machine the same way: a manifest, a script or a patch in its colours, markdown laid out, and a PNG, a JPEG or a GIF as a picture. Any other file is described by what it is, its size and its first bytes, and a directory is listed, hidden entries included. No more than the first MiB of a text is read, and what was left out is said. It answers you and never an agent, whose own client has a way to read files and its own rules about which.
 
 Colour is never the only signal. `sys disk` states the same band as a word in a `Status` column beside its `Use%`, which is the half that survives `--no-color`, a pipe and `-o json`.
 
