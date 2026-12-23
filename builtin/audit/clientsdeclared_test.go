@@ -241,3 +241,58 @@ func TestOnlyRtaStartedHereByItselfIsRtasOwn(t *testing.T) {
 		}
 	}
 }
+
+// A server is the same one with rta in front of it, and with another of its entries.
+func TestAServerIsKnownBehindWhatHandsItAnEntry(t *testing.T) {
+	plain := aicli.Server{Command: "npx", Args: []string{"-y", "svc"}, Env: []string{"MODE=x"}}
+	held := aicli.Server{Command: "/usr/local/bin/rta", Args: []string{"kv", "exec", "T=one", "--", "npx", "-y", "svc"}}
+	other := aicli.Server{Command: "/opt/rta", Args: []string{"kv", "exec", "T=two", "--", "npx", "-y", "svc"}}
+	remote := aicli.Server{URL: "https://x/mcp"}
+	for _, s := range []aicli.Server{plain, held, other} {
+		if !SameServer(plain, s) || !SameServer(s, held) {
+			t.Errorf("%+v is told apart from itself", s)
+		}
+		if got := Starts("svc", s); got != "npx -y svc" {
+			t.Errorf("%+v is said to start %q", s, got)
+		}
+	}
+	for _, s := range []aicli.Server{
+		remote, {Command: "npx", Args: []string{"-y", "svc2"}}, {Command: "npm", Args: []string{"-y", "svc"}}, {Command: "npx"},
+	} {
+		if SameServer(plain, s) || SameServer(s, held) {
+			t.Errorf("%+v is taken for it", s)
+		}
+	}
+	if !SameServer(remote, aicli.Server{URL: "https://x/mcp", Headers: "rta kv headers 'A: {b}'"}) || SameServer(remote, aicli.Server{URL: "https://y/mcp"}) {
+		t.Error("a remote server is known by something else than its address")
+	}
+}
+
+// What somebody else wrote in a client's file is shown before it is replaced, and a
+// credential in it is not.
+func TestAServerIsShownWithoutTheCredentialsInIt(t *testing.T) {
+	token := "ghp_" + strings.Repeat("aB3d", 9)
+	for _, tc := range []struct {
+		s    aicli.Server
+		want string
+	}{
+		{aicli.Server{Command: "my server", Args: []string{"a b", "--x"}}, "'my server' 'a b' --x"},
+		{aicli.Server{Command: "svc", Args: []string{"--token", token}}, "svc …"},
+		{aicli.Server{Command: "sh", Args: []string{"-c", "svc --token " + token}}, "sh …"},
+		{aicli.Server{URL: "https://x.example/mcp?profile=y"}, "https://x.example/mcp?profile=y"},
+		{aicli.Server{URL: "https://x.example/mcp?api_key=" + token}, "https://x.example/…"},
+		{aicli.Server{URL: "https://me:hunter2@x.example/mcp"}, "https://x.example/…"},
+		{aicli.Server{URL: "https://x.example/" + token + "/mcp"}, "https://x.example/…"},
+		{aicli.Server{URL: "https://" + token + "@x.example/mcp"}, "https://x.example/…"},
+		{aicli.Server{URL: "https://x.example/mcp?q=" + token}, "https://x.example/…"},
+		{aicli.Server{URL: "https://" + token + ".example/mcp"}, "a remote server"},
+		{aicli.Server{Command: token}, "a command with a token in it"},
+		{aicli.Server{Command: "svc --token hunter2", Args: []string{"x"}}, "a command with --token in it"},
+		{aicli.Server{Command: "svc", Args: []string{"", "x"}}, "svc '' x"},
+		{aicli.Server{}, "an entry with no command and no url"},
+	} {
+		if got := Starts("svc", tc.s); got != tc.want {
+			t.Errorf("%+v is shown as %q, want %q", tc.s, got, tc.want)
+		}
+	}
+}

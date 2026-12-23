@@ -38,6 +38,9 @@ var rtaCommands = sync.OnceValue(func() []RTACommand {
 		{"grant guard", "on off remote"},
 		{"agent", "approve deny"},
 		{"lock", "add rm"},
+		// A server an agent registers is handed an entry of the store, and its
+		// answers go to that agent.
+		{"mcp", "add"},
 		{"kv", "copy edit expose init rekey rename restore rm set unexpose"},
 		{"plugin", "trust untrust install upgrade rm"},
 		{"plugin access", "add rm"},

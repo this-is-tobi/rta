@@ -350,6 +350,15 @@ func TestTheEditOffersToKeepTheValueInTheStore(t *testing.T) {
 	}
 }
 
+// The command is one to paste: the key in it is the key, quoted for a shell.
+func TestTheCommandForAnEntryNamesTheKeyItself(t *testing.T) {
+	for key, want := range map[string]string{"db/password": "db/password", "La b": "'La b'", "it's": `'it'"'"'s'`} {
+		if got := storeCall(key); !strings.Contains(got, " "+want+" ") && !strings.HasSuffix(got, " "+want) {
+			t.Errorf("%s: %s", key, got)
+		}
+	}
+}
+
 // A client passes on few of the variables a shell sets, and an rta that is not told
 // where its files were moved to finds no store.
 func TestTheEditSaysWhereRtasFilesWereMovedTo(t *testing.T) {

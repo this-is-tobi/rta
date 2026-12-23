@@ -33,7 +33,20 @@ A service starts with a short environment, so give it the whole path of `rta` an
 
 ### A server your editor or AI client starts
 
-An [MCP](../95-reference/10-glossary.md#acronyms) server that takes a token takes it in its environment, and its declaration is a command line. Put `rta kv exec` in front of it, and the token is in no settings file and not in the environment of the client:
+An [MCP](../95-reference/10-glossary.md#acronyms) server that takes a token takes it in its environment, and most of them end up with it in the settings file of the client that starts them. `rta mcp add` registers the server with the name of an entry there instead:
+
+```bash
+rta mcp add claude argocd --secret ARGOCD_API_TOKEN=argocd-token \
+    --env ARGOCD_BASE_URL=https://argocd.example.com -- npx -y argocd-mcp@0.9.0 stdio
+```
+
+`--secret KEY` hands an entry over as the variable its key gives, and `--secret VARIABLE=KEY` as the one the server reads. `--env` is for what is no secret, and a token written there, or in the server's own arguments, is refused. It works with [every client rta knows](../30-boundary/60-ai-clients.md#a-token-of-another-server): through the client's own command where there is one, and by printing what to add and where otherwise. `--dry-run` shows what it would do, and `--show` the block to add by hand.
+
+- **An entry that is not exposed yet** is exposed on the way: at a terminal it says what that means and asks first, and `--yes` there is your answer. With nobody at a terminal it refuses, `--yes` or not, since any script could pass that.
+- **A server the client has under that name already** is replaced. What would be lost with it is named first and asked about: a variable or an entry the new line does not have, a token of the old one's that may be the only copy, a setting the client's command has no flag for. If the client refuses the new one, the old one is put back, or the answer says what it was.
+- **To take it back**, the `undo` line of the answer says how to take the server out of that client, and has the command that locks the entry again.
+
+What the client's file then holds is `rta kv exec` in front of the server, which you can write yourself for an editor or a client rta does not know. The token is in no settings file, and not in the environment of the client either:
 
 ```json
 {
@@ -47,7 +60,7 @@ An [MCP](../95-reference/10-glossary.md#acronyms) server that takes a token take
 }
 ```
 
-The whole path of `rta` again, since a client started from a dock or a menu has a `PATH` that is not your shell's. For a token that is in the file now, `rta audit clients --fix` prints these lines for that server, in the syntax of the client whose file it is, and the command that puts the value in the store. It reports a value that stands where the name of an entry goes as well.
+The whole path of `rta` again, since a client started from a dock or a menu has a `PATH` that is not your shell's. `rta mcp add` writes that one, makes a relative path to the server's command whole, and sets `RTA_DATA_DIR` or `RTA_CONFIG` where yours are not the usual ones. A bare name such as `npx` stays as you typed it, for the client to find: give its whole path to a client that does not. For a token that is in the file now, `rta audit clients --fix` prints these lines for that server, in the syntax of the client whose file it is, and the command that puts the value in the store. It reports a value that stands where the name of an entry goes as well.
 
 A client says no more of a server that is not handed its entry than that it failed. `rta doctor` says which entry is not exposed and the server that waits for it.
 
@@ -60,7 +73,11 @@ rta kv headers 'Authorization: Bearer {api-token}'
 curl -H @<(rta kv headers --format lines 'X-Api-Key: {api-token}') https://api.example.com/v1/jobs
 ```
 
-The second keeps the token out of `ps`, where one written on curl's own command line is. Claude Code asks for the headers of a remote server this way, with `headersHelper`, and Codex with `http_headers_helper`:
+The second keeps the token out of `ps`, where one written on curl's own command line is. Claude Code asks for the headers of a remote server this way, with `headersHelper`, and Codex with `http_headers_helper`, which its own command has no flag for, so rta prints the block for it:
+
+```bash
+rta mcp add claude billing --url https://mcp.example.com/mcp --header 'Authorization: Bearer {api-token}'
+```
 
 ```json
 {

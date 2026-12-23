@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,8 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/handover"
+	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // Declared is what one of a client's files has under a server's name: read before a
@@ -131,8 +134,46 @@ func OwnServer(s aicli.Server) bool {
 	return !fetches && len(d.args) >= 2 && d.args[0] == "mcp" && d.args[1] == "serve"
 }
 
+// SameServer reports whether a and b are one server in the end, whatever rta is asked
+// to hand it on the way.
+func SameServer(a, b aicli.Server) bool {
+	inA, inB := behind("", a), behind("", b)
+	return inA.command == inB.command && slices.Equal(inA.args, inB.args) && inA.url == inB.url
+}
+
 func behind(name string, s aicli.Server) serverDecl {
 	return handedOver(serverDecl{name: name, command: s.Command, args: s.Args, url: s.URL})
+}
+
+// Starts is the server s is for, as a page can show it: the command that runs in the
+// end, or the address. A file somebody else wrote may have a credential in either,
+// and of one that does only the beginning is shown.
+func Starts(name string, s aicli.Server) string {
+	d := behind(name, s)
+	if d.url != "" {
+		if len(inURL(d.url)) == 0 {
+			return d.url
+		}
+		if u, err := url.Parse(d.url); err == nil && u.Host != "" && !textclean.HasToken(u.Host) {
+			return u.Scheme + "://" + u.Host + "/…"
+		}
+		return "a remote server"
+	}
+	if d.command == "" {
+		return "an entry with no command and no url"
+	}
+	inCommand, _ := inArgs(name, strings.Fields(d.command))
+	if len(inCommand) > 0 {
+		return "a command with " + strings.Join(inCommand, ", ") + " in it"
+	}
+	words := []string{plugin.ShellWord(d.command)}
+	if held, _ := credentialsOf(d); len(held) > 0 {
+		return words[0] + " …"
+	}
+	for _, arg := range d.args {
+		words = append(words, plugin.ShellWord(arg))
+	}
+	return strings.Join(words, " ")
 }
 
 // DeclaredAs is what c's files have under name for a session in dir, the entry that

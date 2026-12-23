@@ -3,7 +3,6 @@ package kv
 import (
 	"context"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/audit"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/handover"
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -39,9 +39,6 @@ const exposeID = "kv.expose"
 // entry to every program running as the person from then on, which is more than
 // the reveals the session is already kept away from (plugin.Capability.Reveals).
 func AsksEachTime(id string) bool { return id == exposeID }
-
-// variableName is what every shell takes for the name of an environment variable.
-var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func exposeCapability() plugin.Capability {
 	return plugin.Capability{
@@ -128,7 +125,7 @@ func runExpose(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("kv.expose.env", "%s names the variable of one entry, and %s given",
 			sf.InputName("env"), format.Count(len(keys), "key is", "keys are")).
 			WithHint("expose the ones that need a name of their own one at a time").WithInput("env")
-	case env != "" && !variableName.MatchString(env):
+	case env != "" && !handover.IsVariable(env):
 		return nil, view.Errorf("kv.expose.env", "%s is not a name a variable can have", textclean.Record(env)).
 			WithHint("letters, digits and underscores, with no digit first").WithInput("env")
 	}

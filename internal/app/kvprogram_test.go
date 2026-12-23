@@ -23,6 +23,12 @@ import (
 func openTo(t *testing.T, exposed map[string]string) {
 	t.Helper()
 	isolate(t)
+	keep(t, exposed)
+}
+
+// keep makes that store in the directories the test has already.
+func keep(t *testing.T, exposed map[string]string) {
+	t.Helper()
 	t.Setenv("RTA_KV_PASSPHRASE", "correct horse battery staple")
 	store := map[string]string{"locked": "never handed over"}
 	for name, value := range exposed {
@@ -249,9 +255,10 @@ func TestHeadersThatCannotBeAreRefused(t *testing.T) {
 		args       []string
 		code, says string
 	}{
-		"no colon":             {[]string{"Authorization"}, CodeUsage, "Authorization is no header"},
-		"a name with a space":  {[]string{"My Header: {api-token}"}, CodeUsage, "is no header"},
-		"a name of two lines":  {[]string{"A\nB: {api-token}"}, CodeUsage, "is no header"},
+		"no colon":             {[]string{"Authorization"}, CodeUsage, "the header does not begin with a name and a colon"},
+		"one of several":       {[]string{"X-A: {api-token}", "Authorization Bearer hunter2"}, CodeUsage, "header 2 of 2 does not begin with"},
+		"a name with a space":  {[]string{"My Header: {api-token}"}, CodeUsage, "a name and a colon"},
+		"a name of two lines":  {[]string{"A\nB: {api-token}"}, CodeUsage, "a name and a colon"},
 		"one header twice":     {[]string{"X-A: {api-token}", "x-a: 1"}, CodeUsage, "given twice"},
 		"a brace left open":    {[]string{"X-A: {api-token"}, CodeUsage, "braces"},
 		"no entry":             {[]string{"Authorization: Bearer api-token"}, CodeUsage, "no entry is named"},
@@ -263,7 +270,7 @@ func TestHeadersThatCannotBeAreRefused(t *testing.T) {
 		"a break in the value": {[]string{"X-A: a\r\nX-B: {api-token}"}, CodeUsage, "line break"},
 	} {
 		stdout, _, err := line(t, append([]string{"kv", "headers"}, c.args...)...)
-		if verr := refusedWith(t, err, c.code); !strings.Contains(verr.Message, c.says) || stdout != "" {
+		if verr := refusedWith(t, err, c.code); !strings.Contains(verr.Message, c.says) || strings.Contains(verr.Error()+verr.Hint, "hunter2") || stdout != "" {
 			t.Errorf("%s: %q and %q on stdout, want %q", name, verr.Message, stdout, c.says)
 		}
 	}

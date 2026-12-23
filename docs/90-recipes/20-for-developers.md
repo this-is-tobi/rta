@@ -72,6 +72,16 @@ rta kv history staging-db-password          # when each earlier value was set, n
 
 A value pasted over the wrong key is undone by name, and `rta kv status` answers without unlocking anything. [Undoing a mistake](../20-using/50-secrets.md#undoing-a-mistake).
 
+What runs with nobody there to type a passphrase, a cron job or another MCP server of your agent's, is handed one entry and no more:
+
+```bash
+rta kv expose backup-token                          # programs read this one, the rest stays locked
+rta kv exec backup-token -- ./backup.sh             # as BACKUP_TOKEN, in that command alone
+rta mcp add claude issues --secret ISSUES_TOKEN=issues-token -- npx -y issues-mcp@2.1.0
+```
+
+[Secrets for programs](../20-using/51-secrets-for-programs.md).
+
 ## Keep the TUI open
 
 ```bash

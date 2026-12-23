@@ -1170,8 +1170,14 @@ func HumanOnlyVerbs(catalog func() []plugin.Capability) []string {
 // that admit a plugin's bytes, move what an upgrade resolves to, or open a
 // location to one, which are commands rather than capabilities. An upgrade
 // trusts the new build as an install does, and an index is where it is read
-// from, so leaving either out left the way round the two that were named.
-var handDenied = []string{"kv", "plugin trust", "plugin access", "plugin install", "plugin upgrade", "plugin index"}
+// from, so leaving either out left the way round the two that were named. A server
+// registered with an entry of the store is a program that is handed it, as
+// `rta kv exec` starts one.
+var handDenied = []string{"kv", "mcp add", "plugin trust", "plugin access", "plugin install", "plugin upgrade", "plugin index"}
+
+// HandDenied are those commands, for the tests that hold the docs and the command
+// tree to them.
+func HandDenied() []string { return slices.Clone(handDenied) }
 
 func denyBlock(catalog func() []plugin.Capability) string {
 	names := append(append(HumanOnlyPlugins(catalog), handDenied...), HumanOnlyVerbs(catalog)...)
