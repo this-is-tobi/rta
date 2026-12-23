@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
@@ -37,17 +39,18 @@ func overviewCapability() plugin.Capability {
 		Description: "A one-line answer to \"what state is this repository in\": a verdict (warn when a " +
 			"merge or rebase is half done, paths are unmerged or the upstream is gone), which repository " +
 			"it is, by its path, or by its name alone on a dashboard tile and to an agent, which branch is " +
-			"checked out (or that HEAD is detached), what it tracks as the last fetch left it, with " +
-			"that fetch's age once it is a day old, whether the working tree is clean, the stash, and " +
-			"the latest commit. With `detail` it expands into the same " +
+			"checked out (or that HEAD is detached), with what git is in the middle of doing to it, what it " +
+			"tracks as the last fetch left it, with that fetch's age once it is a day old, the command that " +
+			"goes on with what is half done, whether the working tree is clean, the stash and the age of " +
+			"its newest, and the latest commit. With `detail` it expands into the same " +
 			"status, log and branches views their own capabilities return — one shape, not a " +
 			"second implementation of each. The working tree is read as `git.status` reads it, and past its " +
 			"two seconds the overview is refused as git.status.timeout.",
 		Agent: "A verdict (warn when a merge or rebase is half done, paths are unmerged or the upstream is " +
-			"gone), the repository's name, the branch checked out (or a detached HEAD), what it tracks as of the " +
-			"last fetch, with its age once over a day, whether the tree is clean, the stash and the latest " +
-			"commit. `detail` adds the status, log, branches and remotes. Past two seconds of reading the tree it " +
-			"is refused as git.status.timeout.",
+			"gone), the repository's name, the branch (or a detached HEAD) and what git is doing to it, what it " +
+			"tracks as of the last fetch, with its age once over a day, how to go on with what is half done, " +
+			"whether the tree is clean, the stash and the latest commit. `detail` adds the status, log, branches " +
+			"and remotes. Past two seconds of reading the tree it is refused as git.status.timeout.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
@@ -90,140 +93,216 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 		return nil, verr
 	}
 	defer done()
-	kv := view.KeyValue{}
-	addAs := func(key, value, status string) {
-		if short, ok := tileKeys[key]; ok && tile {
-			key = short
-		}
-		if value != "" {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: key, Value: value, Status: status})
-		}
+	p := &overviewPage{tile: tile}
+	op := operationOf(repo)
+	if op.name != "" {
+		// Noted first, since it explains the unmerged paths it left, and both come
+		// before an upstream that is gone.
+		p.found.Warn(op.name + " in progress")
 	}
-	add := func(key, value string) { addAs(key, value, "") }
-	// What the verdict is made of, noted in the order it outranks: an operation
-	// half done explains the unmerged paths it left, and both come before the
-	// upstream that is gone.
-	var op string
-	var unmerged int
-	var treeUnreadable, upstreamGone bool
 
 	// Before anything said of it, since that is only as good as knowing what it is
 	// said of: two tiles pinned to two checkouts have the same head and the same
 	// rows, and a tile is cut from the bottom.
-	addAs("repo", repoLine(req, repo, tile), view.StatusPlain)
+	p.line("repo", repoLine(req, repo, tile), view.StatusPlain)
 
-	head, herr := repo.Head()
-	switch {
-	case herr != nil:
-		add("branch", "no commits yet")
-	case head.Name().IsBranch():
-		// A name somebody chose, and "failover" is no failure.
-		addAs("branch", head.Name().Short(), view.StatusPlain)
-	default:
-		add("branch", "detached at "+shortHash(head.Hash()))
+	head, err := repo.Head()
+	if err != nil {
+		head = nil
 	}
+	// A name somebody chose, and "failover" is no failure.
+	p.line("branch", branchLine(head, op), view.StatusPlain)
 
-	// **Second, because it is the first thing that changes what to do next.**
+	// **Third, because it is the first thing that changes what to do next.**
 	// A tile that says "main, clean, last commit an hour ago" and does not say
 	// "4 ahead of origin/main" has answered the easy half: the reason to look
 	// at a repository's state is almost always to decide whether to push,
 	// pull, or carry on.
-	if herr == nil {
-		tracks, err := branchUpstreams(ctx, req, repo)
-		if verr := refusedByTheGate(err); verr != nil {
+	upstreamGone := false
+	if head != nil {
+		if upstreamGone, verr = p.tracking(ctx, req, repo, head); verr != nil {
 			return nil, verr
-		}
-		if err != nil {
-			return nil, view.Errorf("git.overview.failed", "reading what the branch tracks: %v", err)
-		}
-		tracked := trackingOf(repo, tracks, head)
-		said := tracked.String()
-		if tile {
-			said = tracked.onTile()
-		}
-		switch {
-		case tracked.gone:
-			upstreamGone = true
-			add("tracking", "warn — "+said)
-		case tracked.upstream == "" && head.Name().IsBranch():
-			// Said, where it was left out: a row that is not there reads as a
-			// repository with nothing to say about it, and "am I about to push
-			// to nothing" is what the row is for.
-			add("tracking", "none — never pushed")
-		default:
-			// Plain, since what it opens with is no status: a remote's name or a
-			// branch's, which somebody chose, and "up to date", whose first word
-			// is one for a server that is.
-			addAs("tracking", said, view.StatusPlain)
 		}
 	}
 	// And before anything about files, because it changes what a file list
-	// even means. An interrupted rebase is invisible in a branch name and in a
-	// commit; `git status` puts it first for the same reason.
-	if op = inProgress(repo); op != "" {
-		add("state", "warn — "+op+" in progress")
+	// even means. An interrupted rebase is invisible in a commit; `git status`
+	// puts it first for the same reason, and says the way on as this does.
+	//
+	// Not on a tile, where the branch above says what is being done to it and the
+	// verdict that it is half done: a third row for it is one fewer for the rest,
+	// and the way on is a sentence for the page.
+	if op.name != "" && !tile {
+		p.warn("state", op.name+" in progress: "+op.next)
+	}
+	if verr := p.workingTree(ctx, req, repo); verr != nil {
+		return nil, verr
+	}
+	if upstreamGone {
+		p.found.Warn("upstream gone")
 	}
 
-	if wt, err := repo.Worktree(); err == nil {
-		status, ignored, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
-		var refused *view.Error
-		switch {
-		case errors.As(err, &refused):
-			// Refused as git.status refuses it, past the call's time: the
-			// part of the tree it had read would summarise as a cleaner one.
-			return nil, refused
-		case err == nil:
-			pairRenames(repo, status)
-			counts := countTree(status)
-			summary := counts.String()
-			switch {
-			case tile:
-				summary = counts.onTile()
-			case len(ignored) > 0:
-				summary += ", " + format.CountOf(len(ignored), "ignore file") + " not applied"
-			}
-			// Paths a merge left undecided lead with the word the theme draws as
-			// a warning: the next step is to resolve something, not to commit.
-			if unmerged = counts.unmerged; unmerged > 0 {
-				summary = "warn — " + summary
-			}
-			add("working tree", summary)
-		default:
-			// Said, where it was left out: a tile with no working-tree line
-			// reads as a repository with nothing to report on, which is the
-			// answer for a bare one and not for a checkout whose status could
-			// not be read.
-			treeUnreadable = true
-			add("working tree", view.CouldNotRead(statusFailed("git.status.failed", err).Message))
-		}
+	switch kept, err := stashOf(repo); {
+	case err != nil:
+		p.unread("stash", withoutPath(err))
+	case kept.entries > 0:
+		p.line("stash", kept.String(), view.StatusPlain)
 	}
 
-	if n := stashCount(repo); n > 0 {
-		add("stash", strconv.Itoa(n))
-	}
-
-	if herr == nil {
+	if head != nil {
 		if commit, err := repo.CommitObject(head.Hash()); err == nil {
-			add("last commit", lastCommit(commit, tile))
+			p.line("last commit", lastCommit(commit, tile), "")
 		}
 	}
+	return p.answer(), nil
+}
 
-	if len(kv.Pairs) == 0 {
-		return nil, view.Errorf("git.overview.unavailable", "nothing to report")
+// overviewPage is the compact answer while it is put together: its lines, and the
+// verdict they come to.
+type overviewPage struct {
+	tile  bool
+	pairs []view.Pair
+	found view.Verdict
+}
+
+// key is what a line is called where the page is read (tileKeys).
+func (p *overviewPage) key(key string) string {
+	if short, ok := tileKeys[key]; ok && p.tile {
+		return short
 	}
-	var found view.Verdict
+	return key
+}
+
+// line adds a line graded by status, and by its text where that is "".
+func (p *overviewPage) line(key, value, status string) {
+	p.pairs = append(p.pairs, view.Pair{Key: p.key(key), Value: value, Status: status})
+}
+
+// warn adds a line that is what the next command depends on, with the word
+// declared and written both, as the verdict's is (view.StatusLine).
+func (p *overviewPage) warn(key, value string) { p.line(key, "warn — "+value, "warn") }
+
+// unread adds a line that could not be read, and says so in the verdict where
+// nothing that was read is wrong. A tile leaves the reason to the page.
+func (p *overviewPage) unread(key, why string) {
+	if p.tile {
+		why = ""
+	}
+	p.line(key, view.CouldNotRead(why), "warn")
+	p.found.Unread(p.key(key))
+}
+
+func (p *overviewPage) answer() view.KeyValue {
+	return view.KeyValue{Pairs: slices.Insert(p.pairs, 0, p.found.Line())}
+}
+
+// tracking adds what the checked-out branch tracks, and reports whether that is
+// gone. A detached HEAD is on no branch, and has no line.
+func (p *overviewPage) tracking(ctx context.Context, req plugin.Request, repo *git.Repository,
+	head *plumbing.Reference,
+) (gone bool, _ *view.Error) {
+	tracks, err := branchUpstreams(ctx, req, repo)
+	if verr := refusedByTheGate(err); verr != nil {
+		return false, verr
+	}
+	if err != nil {
+		return false, view.Errorf("git.overview.failed", "reading what the branch tracks: %v", err)
+	}
+	tracked := trackingOf(repo, tracks, head)
+	said := tracked.String()
+	if p.tile {
+		said = tracked.onTile()
+	}
 	switch {
-	case op != "":
-		found.Warn(op + " in progress")
-	case unmerged > 0:
-		found.Warn(strconv.Itoa(unmerged) + " unmerged")
-	case treeUnreadable:
-		found.Warn("working tree could not be read")
-	case upstreamGone:
-		found.Warn("upstream gone")
+	case !head.Name().IsBranch():
+	case tracked.gone:
+		p.warn("tracking", said)
+	case tracked.upstream == "":
+		// Said, where it was left out: a row that is not there reads as a
+		// repository with nothing to say about it, and "am I about to push
+		// to nothing" is what the row is for.
+		p.line("tracking", "none — never pushed", "")
+	default:
+		// Plain, since what it opens with is no status: a remote's name or a
+		// branch's, which somebody chose, and "up to date", whose first word
+		// is one for a server that is.
+		p.line("tracking", said, view.StatusPlain)
 	}
-	kv.Pairs = slices.Insert(kv.Pairs, 0, found.Line())
-	return kv, nil
+	return tracked.gone, nil
+}
+
+// workingTree adds what is changed, unless there is no working tree to say it of.
+func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo *git.Repository) *view.Error {
+	wt, err := repo.Worktree()
+	if err != nil {
+		return nil //nolint:nilerr // a bare repository has no working tree, and a line saying so would be about nothing
+	}
+	status, ignored, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
+	var refused *view.Error
+	if errors.As(err, &refused) {
+		// Refused as git.status refuses it, past the call's time: the
+		// part of the tree it had read would summarise as a cleaner one.
+		return refused
+	}
+	if err != nil {
+		// Said, where it was left out: a tile with no working-tree line
+		// reads as a repository with nothing to report on, which is the
+		// answer for a bare one and not for a checkout whose status could
+		// not be read.
+		p.unread("working tree", statusFailed("git.status.failed", err).Message)
+		return nil
+	}
+	pairRenames(repo, status)
+	counts := countTree(status)
+	said := counts.String()
+	switch {
+	case p.tile:
+		said = counts.onTile()
+	case len(ignored) > 0:
+		said += ", " + format.CountOf(len(ignored), "ignore file") + " not applied"
+	}
+	if counts.unmerged == 0 {
+		p.line("working tree", said, "")
+		return nil
+	}
+	// A warning, where a merge left paths undecided: the next step is to resolve
+	// something, not to commit.
+	p.warn("working tree", said)
+	p.found.Warn(strconv.Itoa(counts.unmerged) + " unmerged")
+	return nil
+}
+
+// branchLine is the branch the repository is on, nil for one with no commit, with
+// what git is in the middle of doing to it: "topic, rebasing 1 of 2".
+//
+// **A rebase takes HEAD off the branch it moves,** and the line said `detached at
+// c7427ef` until it was over: a commit nobody chose, for whoever had to remember
+// whose work was half moved. git writes the branch down, and a bisect's too.
+func branchLine(head *plumbing.Reference, op operation) string {
+	on := op.branch
+	switch {
+	case on != "":
+	case head == nil:
+		on = "no commits yet"
+	case head.Name().IsBranch():
+		on = head.Name().Short()
+	default:
+		on = "detached at " + shortHash(head.Hash())
+	}
+	if op.name != "" {
+		on += ", " + op.said()
+	}
+	return on
+}
+
+// withoutPath is why a file of the repository could not be read, without the path
+// an error of the operating system's opens with: the line it is said on names what
+// was read, and the path in full is one an agent was not given (repoLine).
+func withoutPath(err error) string {
+	var at *iofs.PathError
+	if errors.As(err, &at) {
+		err = at.Err
+	}
+	return err.Error()
 }
 
 // repoLine names the repository the answer is about: its path, with the home

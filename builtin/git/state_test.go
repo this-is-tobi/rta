@@ -143,8 +143,8 @@ func TestAnInterruptedOperationIsReported(t *testing.T) {
 			if err := os.WriteFile(marker, []byte("x\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if got := overviewValue(t, dir, "state"); got != c.want {
-				t.Errorf("state = %q, want %q", got, c.want)
+			if got := overviewValue(t, dir, "state"); !strings.HasPrefix(got, c.want+": ") {
+				t.Errorf("state = %q, want %q and how to go on", got, c.want)
 			}
 		})
 	}
@@ -162,7 +162,7 @@ func TestARebaseStoppedOnAConflictReportsTheRebase(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".git", "MERGE_HEAD"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := overviewValue(t, dir, "state"); got != "warn — rebase in progress" {
+	if got := overviewValue(t, dir, "state"); !strings.HasPrefix(got, "warn — rebase in progress: git rebase ") {
 		t.Errorf("state = %q, want the rebase", got)
 	}
 }

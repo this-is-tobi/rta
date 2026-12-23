@@ -3,9 +3,12 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -189,35 +193,80 @@ func lastFetch(repo *git.Repository) (time.Time, bool) {
 	return info.ModTime(), true
 }
 
-// stashLogLimit is how much of the stash's reflog is counted. A line is some
+// stashLogLimit is how much of the stash's reflog is read. A line is some
 // hundred bytes, so a mebibyte is thousands of entries, and the count is a floor
 // past it, which nobody keeps a stash that long for.
 const stashLogLimit = 1 << 20
 
-// stashCount is how many entries `git stash list` would show: the lines of the
-// reflog of refs/stash, which git keeps in the common directory and removes with
-// the last entry. The file is opened through the repository's own handle, which
-// opens nothing that is not a regular file, and read no further than
-// stashLogLimit.
-func stashCount(repo *git.Repository) int {
+// stash is what `git stash list` would show, counted.
+type stash struct {
+	entries int
+	// more says the file goes on past what is read of it, so entries is a floor.
+	more bool
+	// newest is when the last of them was put there, zero where the file does not
+	// say or its end was not read.
+	newest time.Time
+}
+
+// String is the count and how old the newest is. A stash is where work is put
+// down and forgotten, and "2" is a fact about yesterday and about last year.
+func (s stash) String() string {
+	said := strconv.Itoa(s.entries)
+	switch {
+	case s.more:
+		return said + "+"
+	case s.newest.IsZero():
+		return said
+	case s.entries > 1:
+		said += ", newest"
+	default:
+		said += ","
+	}
+	return said + " " + format.Ago(s.newest)
+}
+
+// stashOf counts the lines of the reflog of refs/stash, one an entry with the
+// newest last, which git keeps in the common directory and removes with the last
+// entry. The file is opened through the repository's own handle, which opens
+// nothing that is not a regular file, and read no further than stashLogLimit. One
+// that is there and cannot be read is an error: it was no stash at all, and the
+// row that would have said there is one was left out.
+func stashOf(repo *git.Repository) (stash, error) {
 	fs, ok := repo.Storer.(*filesystem.Storage)
 	if !ok {
-		return 0
+		return stash{}, nil
 	}
 	f, err := fs.Filesystem().Open("logs/refs/stash")
+	if errors.Is(err, iofs.ErrNotExist) {
+		return stash{}, nil
+	}
 	if err != nil {
-		return 0
+		return stash{}, err
 	}
 	defer func() { _ = f.Close() }()
-	n, buf := 0, make([]byte, 32<<10)
-	r := io.LimitReader(f, stashLogLimit)
-	for {
-		read, err := r.Read(buf)
-		n += bytes.Count(buf[:read], []byte{'\n'})
-		if err != nil {
-			return n
-		}
+	log, err := io.ReadAll(io.LimitReader(f, stashLogLimit+1))
+	if err != nil {
+		return stash{}, err
 	}
+	if len(log) > stashLogLimit {
+		return stash{entries: bytes.Count(log[:stashLogLimit], []byte{'\n'}), more: true}, nil
+	}
+	lines := strings.Split(strings.TrimSuffix(string(log), "\n"), "\n")
+	return stash{entries: bytes.Count(log, []byte{'\n'}), newest: reflogTime(lines[len(lines)-1])}, nil
+}
+
+// reflogTime is when a line of a reflog was written, the zero time where it does
+// not say: `<old> <new> <name> <<email>> <seconds> <zone>`, then a tab and the
+// message, which holds whatever the person wrote and is not looked in.
+func reflogTime(line string) time.Time {
+	entry, _, _ := strings.Cut(line, "\t")
+	_, stamp, found := strings.Cut(entry[strings.LastIndexByte(entry, '>')+1:], " ")
+	seconds, _, _ := strings.Cut(stamp, " ")
+	at, err := strconv.ParseInt(seconds, 10, 64)
+	if !found || err != nil || at <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(at, 0)
 }
 
 // upstreamOf reads branch.<name>.remote and branch.<name>.merge, as tracks
@@ -663,47 +712,6 @@ func reachable(repo *git.Repository, h plumbing.Hash, limit int) (map[plumbing.H
 		queue = append(queue, c.ParentHashes...)
 	}
 	return seen, complete
-}
-
-// operations maps the marker git leaves in the repository directory to the
-// operation it is in the middle of.
-//
-// Ordered, because more than one can be present: a rebase that stopped on a
-// conflict has both a rebase directory and MERGE_HEAD, and the useful word is
-// the outer one — "continue the rebase", not "finish the merge".
-var operations = []struct{ marker, name string }{
-	{"rebase-merge", "rebase"},
-	{"rebase-apply", "rebase"},
-	{"CHERRY_PICK_HEAD", "cherry-pick"},
-	{"REVERT_HEAD", "revert"},
-	{"MERGE_HEAD", "merge"},
-	{"BISECT_LOG", "bisect"},
-}
-
-// inProgress names the operation this repository is in the middle of, if any.
-//
-// It is the fact most worth surfacing and the one least visible: an
-// interrupted rebase changes what every other command means, and nothing about
-// a branch name, a commit or a file list says it is happening. `git status`
-// puts it first for that reason.
-//
-// Read from the repository directory through go-git's own filesystem handle,
-// which is how it stays correct for a worktree or a submodule — where the
-// markers are not under the `.git` beside the checkout — and absent for a
-// repository cloned into memory, which has no directory and no operation
-// either.
-func inProgress(repo *git.Repository) string {
-	fs, ok := repo.Storer.(*filesystem.Storage)
-	if !ok {
-		return ""
-	}
-	dir := fs.Filesystem()
-	for _, op := range operations {
-		if _, err := dir.Stat(op.marker); err == nil {
-			return op.name
-		}
-	}
-	return ""
 }
 
 // treeCounts is a status by what a person would do about it: what is staged and
