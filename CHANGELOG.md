@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.78.0](https://github.com/this-is-tobi/rta/compare/v0.77.0...v0.78.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** sdktest.Check fails a sdktest.Skip or a sdktest.Preview whose reason is empty. Say why the rule does not hold there.
+* **sdk:** sdktest.Check fails a plugin that declares a connection by hand. Take the settings from the Fields() of a plugin.Service, or say why not for the whole plugin with sdktest.Skip(sdktest.RuleService, "<plugin>", "<why>").
+
+### Features
+
+* **audit:** offer the store for a credential in a client's file ([e90d941](https://github.com/this-is-tobi/rta/commit/e90d941481f49101326fd599d46c5d835775d570))
+* **doctor:** name the entries that open with no passphrase ([5b49dbf](https://github.com/this-is-tobi/rta/commit/5b49dbf9da2f7a59287ff0839e10a670d06285b6))
+* **kv:** hand entries of the store to a program ([e8dec97](https://github.com/this-is-tobi/rta/commit/e8dec97eff5ff68b68082f864f868fabbdefbd07))
+* **kv:** let programs read chosen entries with no passphrase ([fa6169d](https://github.com/this-is-tobi/rta/commit/fa6169da917ece0283dbfe9211c433f11109e9a9))
+* **kv:** say when a value read from a file ends with a line break ([5daceb7](https://github.com/this-is-tobi/rta/commit/5daceb75ca538cdcaf826da11a085e9b3e9efb3a))
+* **kv:** say which servers an entry is handed to ([c427344](https://github.com/this-is-tobi/rta/commit/c427344649dd2e7aaccf2ae6781bee8922c096eb))
+* **match:** say which characters of a text a query matched ([81da442](https://github.com/this-is-tobi/rta/commit/81da4425a4803da78c4793bb70976168d017eead))
+* **plugin:** scaffold a plugin that connects to a service ([6ec8e96](https://github.com/this-is-tobi/rta/commit/6ec8e96e78a18128157a449b00ab7008e9014709))
+* **sdk:** hold a plugin's connection to plugin.Service in the conformance suite ([c23cacb](https://github.com/this-is-tobi/rta/commit/c23cacb0a801d863683ad03442dd04cd82b3260c))
+* **tui:** give the catalogue's summary the room the other columns leave ([7653e6a](https://github.com/this-is-tobi/rta/commit/7653e6a29dac23d9022731809145b5e02693f5a8))
+* **tui:** mark what a query matched in the lists it narrows ([d72ba6c](https://github.com/this-is-tobi/rta/commit/d72ba6cfc2789d0c968c86da38bbac5ab3ab27e2))
+* **tui:** say what an agent needs in two short words in the catalogue ([b292485](https://github.com/this-is-tobi/rta/commit/b2924850b85890d6c3cf2d2a4f1f484abcd83ebf))
+* **tui:** show what the policy leaves no grant for in the catalogue ([3c28ebb](https://github.com/this-is-tobi/rta/commit/3c28ebb70ae9a16f3e06d9324232f8356a98d0ab))
+
+
+### Bug Fixes
+
+* **activity:** a line cut short no longer costs the event written after it ([b65bdcd](https://github.com/this-is-tobi/rta/commit/b65bdcd2754990e66db7d78f15902b76af4e42d5))
+* **agentlog:** a line cut short is no longer reported as a removed entry ([2b88f44](https://github.com/this-is-tobi/rta/commit/2b88f442e14a455cc67c6a691818724072b9eeb8))
+* **agentlog:** the newest calls are the newest past a line that does not read ([09d0cbe](https://github.com/this-is-tobi/rta/commit/09d0cbeb49c43507df90fb3a52e5d757bc34f8c5))
+* **audit:** find a client's credentials in arguments and urls too ([cb4e8e6](https://github.com/this-is-tobi/rta/commit/cb4e8e61ee046817270e9b9aa0b4e18eceee9a28))
+* **audit:** grade a server that rta starts by what it is ([82c8f99](https://github.com/this-is-tobi/rta/commit/82c8f99991d38fd54ab3c6d994e28a3644f9301d))
+* **credname:** a passphrase and a shortened password name a credential ([d14b753](https://github.com/this-is-tobi/rta/commit/d14b753ecedb0e9b4c20866d0a70fc1470a058d0))
+* **explain:** name no grant for a capability only a person can call ([a21cb7d](https://github.com/this-is-tobi/rta/commit/a21cb7d86ca678b903ccfd03cb02ac172c9338e0))
+* **filelock:** a lock is given up by its silence, not by its date ([b6c4dc0](https://github.com/this-is-tobi/rta/commit/b6c4dc04abfc282c8b7ad7cbfc0f1158ce589a6c))
+* **filelock:** of the waiters that find one lock abandoned, one breaks it ([e7e1d34](https://github.com/this-is-tobi/rta/commit/e7e1d34d11d86981a7fd46ef297fc16d5899257b))
+* **hook:** a flag before a subcommand no longer hides what it runs ([3767cea](https://github.com/this-is-tobi/rta/commit/3767cea216263ebd5994847009ebe61293ca2316))
+* **mcp:** refuse a path argument what rta keeps beside a config file named elsewhere ([da45b6d](https://github.com/this-is-tobi/rta/commit/da45b6d1781c611104073b77ffc95cb2b6d8a504))
+* **plugin:** scaffold a plugin whose paths hold a space or a quote ([1b0f251](https://github.com/this-is-tobi/rta/commit/1b0f25151d7447351e3d2d3f256bd12c21ea6db2))
+* **sdk:** fail an exemption from the conformance suite that gives no reason ([8252fe4](https://github.com/this-is-tobi/rta/commit/8252fe4e569c29f0c67356d12ab91ea4963ab8d0))
+* **sdk:** name the proxy that takes a call and does not carry it ([9270aa8](https://github.com/this-is-tobi/rta/commit/9270aa8a4c1de5d41c3544817eed9777d89166ba))
+* **sdk:** word a refusal with no article before the product's name ([291631c](https://github.com/this-is-tobi/rta/commit/291631cbbf821f47e139d0db3d52cc0661d2f359))
+* **sys:** a mount that stops answering no longer holds the page or piles up reads ([f44b0be](https://github.com/this-is-tobi/rta/commit/f44b0bef60cfa5542bf5af2379fbe37a5e3b8521))
+* **sys:** listing every filesystem no longer mounts the ones mounted on use ([ce2f70a](https://github.com/this-is-tobi/rta/commit/ce2f70a42eaa26bb73fb191ef6909a3266e68415))
+* **textclean:** know the tokens of more services by their prefix ([26f5212](https://github.com/this-is-tobi/rta/commit/26f52121398dd446bcbfe5fe866dbfd734ae8d78))
+* **tui:** carry a tile over only when it asks the same thing ([f18f678](https://github.com/this-is-tobi/rta/commit/f18f678fb89e577dfbd54afe595869df5b8a7c91))
+* **tui:** keep a record in its place when the cursor comes to it ([0613762](https://github.com/this-is-tobi/rta/commit/06137624b292488410e83eea0bbb628f26ddf581))
+* **tui:** never start a tile's run while its last one has not come back ([b6f8f25](https://github.com/this-is-tobi/rta/commit/b6f8f255f42c8ae6a54663f8c24965c1bf464849))
+* **tui:** show that a read needs a grant once a profile names its connection ([348f187](https://github.com/this-is-tobi/rta/commit/348f1877814cceeafd2c93d95a1f19c9f1a00386))
+* **tui:** the command list's columns stay where they are as it scrolls ([04e5864](https://github.com/this-is-tobi/rta/commit/04e5864c537dbdb9b603f98ca4809de4fa54f041))
+* **usage:** the token totals are never written larger than they are read ([797028f](https://github.com/this-is-tobi/rta/commit/797028f9ff5ea758205dab2cdae23e17c13c09f1))
+
+
+### Performance Improvements
+
+* **cli:** draw the row under a highlight without the rest of the list ([72a6d0e](https://github.com/this-is-tobi/rta/commit/72a6d0e4494deaefb0d0135ca18bea86bd95df0a))
+* **tui:** draw the row the cursor comes to and not the whole list ([805e816](https://github.com/this-is-tobi/rta/commit/805e816a88fb6bbf683599d234cf44b82bb292da))
+* **tui:** keep a list's drawing when its pane takes or gives up a line ([6b7cc9e](https://github.com/this-is-tobi/rta/commit/6b7cc9eb616a8780dcae04a33c70835ac5e4f552))
+
+
+### Code Refactoring
+
+* **cli:** draw a row of a grid in a function of its own ([2ee0f50](https://github.com/this-is-tobi/rta/commit/2ee0f5095f2fb39dfbbddb4a1d5c5305fd74484a))
+* **hook:** keep what rta knows of each AI client in one registry ([e1ce790](https://github.com/this-is-tobi/rta/commit/e1ce7907f77e834ca196d871d6c92739ddc45a1e))
+* **mcp:** read registrations and client files from the one registry ([7e3b45e](https://github.com/this-is-tobi/rta/commit/7e3b45ebc4f38628730bedba744bcf196d3ec542))
+* **toolcall:** one function says what an agent needs for a capability ([b9eb7c0](https://github.com/this-is-tobi/rta/commit/b9eb7c0217d76d4ad155eae225821c0a5b0c8568))
+* **usage:** read each CLI's plan and history through the one registry ([6a89b53](https://github.com/this-is-tobi/rta/commit/6a89b533d4b23f2772ab9ee3d8a80d3b8258a25e))
+
 ## [0.77.0](https://github.com/this-is-tobi/rta/compare/v0.76.0...v0.77.0) (2026-12-22)
 
 
