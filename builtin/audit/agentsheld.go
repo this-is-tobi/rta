@@ -62,8 +62,9 @@ func written(value string) bool {
 	return !named
 }
 
-// inURL names what holds a credential in raw: the password before its host, and the
-// parameters of its query that are named for one. nil for what is not a URL.
+// inURL names what holds a credential in raw: the password before its host, the
+// parameters of its query that are named for one, or anywhere else a token by its
+// shape. nil for what is not a URL.
 func inURL(raw string) []string {
 	scheme, rest, ok := strings.Cut(raw, "://")
 	if !ok || strings.ContainsAny(scheme, " /?#") {
@@ -89,6 +90,10 @@ func inURL(raw string) []string {
 		if credname.Param(name) && written(value) && credentialIn(name, value) {
 			held = append(held, textclean.Record(name))
 		}
+	}
+	if len(held) == 0 && textclean.HasToken(raw) {
+		// In its path, as a webhook has one, or before its host.
+		held = append(held, "a token")
 	}
 	return held
 }
@@ -137,7 +142,7 @@ func inArgs(server string, args []string) (held []string, first string) {
 		}
 		if name, value, ok := strings.Cut(word, ":"); ok && variableName.MatchString(strings.ReplaceAll(name, "-", "_")) {
 			value = strings.TrimSpace(value)
-			if credentialNamed(name, true) && written(value) && credentialIn(name, value) {
+			if credentialNamed(name, true) && written(value) && credentialIn(name, value) && !authSchemes[strings.ToLower(value)] {
 				add("the header "+name, token)
 				continue
 			}
@@ -155,11 +160,18 @@ func inArgs(server string, args []string) (held []string, first string) {
 	return held, first
 }
 
+// credentialsOf is inArgs for the whole line the file starts d with. The command is of
+// it: some write their server there in one string.
+func credentialsOf(d serverDecl) (held []string, first string) {
+	return inArgs(d.name, slices.Concat(strings.Fields(d.command), launchArgs(d)))
+}
+
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // shellWords is args with the command line a shell is given (`sh -c "…"`) taken
 // apart. By its blanks and without its quotes, which is enough to see a name and
-// what comes after it.
+// what comes after it, but for a header in its quotes: that is one word, or its name
+// and its value come apart.
 func shellWords(args []string) []string {
 	var words []string
 	for i, a := range args {
@@ -167,19 +179,21 @@ func shellWords(args []string) []string {
 			words = append(words, a)
 			continue
 		}
-		for _, w := range strings.Fields(a) {
+		for _, w := range shellWord.FindAllString(a, -1) {
 			words = append(words, strings.Trim(w, `"';`))
 		}
 	}
 	return words
 }
 
+var shellWord = regexp.MustCompile(`["'][A-Za-z][A-Za-z0-9-]*:\s[^"']*["']|\S+`)
+
 var shellCommand = regexp.MustCompile(`^-[a-z]*c$`)
 
 // gradeArguments reports a credential written in a server's arguments, by where it
 // stands and never by its value, as gradeHeld does.
 func gradeArguments(r *agentReport, f agentFile, name string, d serverDecl) {
-	held, variable := inArgs(d.name, launchArgs(d))
+	held, variable := credentialsOf(d)
 	if len(held) == 0 {
 		return
 	}

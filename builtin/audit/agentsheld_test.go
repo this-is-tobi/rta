@@ -52,14 +52,22 @@ func TestACredentialIsFoundWhereverADeclarationHoldsIt(t *testing.T) {
 		"a command for a shell":                {launched("-lc", "exec server --token '"+tokenValue+"'"), "launched with --token in its"},
 		"a quoted word of one":                 {launched("-c", `docker run -e "GITHUB_TOKEN=hunter2" image`), "launched with GITHUB_TOKEN in its"},
 		"a flag whose value says so by itself": {launched("--api-key", "ghp_"+strings.Repeat("a1B2", 9)), "launched with --api-key in its"},
+		"a header in the quotes of one":        {launched("-c", `curl -H 'X-Api-Key: hunter2' https://h/`), "launched with the header X-Api-Key in its"},
 		"two at once": {launched("--api-key", tokenValue, "-e", "DB_PASS=hunter2"),
 			"launched with --api-key, DB_PASS in its"},
 		"a variable that is a URL": {map[string]any{"command": "/opt/server",
 			"env": map[string]string{"DATABASE_URL": "postgresql://app:hunter2@db/app"}}, "launched with DATABASE_URL in its env block"},
+		"a token whatever its variable is called": {map[string]any{"command": "/opt/server",
+			"env": map[string]string{"SETTING": "ghp_" + strings.Repeat("a1B2", 9)}}, "launched with SETTING in its env block"},
+		"a token whatever its header is called": {map[string]any{"url": "https://mcp.example.com/mcp",
+			"headers": map[string]string{"X-Setting": "ghp_" + strings.Repeat("a1B2", 9)}}, "called with X-Setting in its headers"},
 		"a parameter of the address": {map[string]any{"url": "https://mcp.example.com/mcp?exaApiKey=" + tokenValue},
 			"called with exaApiKey in its url"},
 		"a password in the address": {map[string]any{"type": "http", "url": "https://me:hunter2@mcp.example.com/mcp"},
 			"called with a password in its url"},
+		"a token in its path": {map[string]any{"type": "http", "url": "https://mcp.example.com/ghp_" + strings.Repeat("a1B2", 9) + "/mcp"},
+			"called with a token in its url"},
+		"a command of one string": {map[string]any{"command": "/opt/server --api-key " + tokenValue}, "launched with --api-key in its"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rows, fix := failedRows(t, tc.server)
