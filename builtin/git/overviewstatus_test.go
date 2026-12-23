@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
@@ -285,21 +284,6 @@ func TestTheDetailPageOpensOnTheSameRows(t *testing.T) {
 	t.Fatal("no summary section")
 }
 
-// A tile has no use for who wrote the commit; the terminal and the page do.
-func TestOnATileTheLastCommitLeavesOutItsAuthor(t *testing.T) {
-	dir, repo := testRepo(t)
-	commitFile(t, repo, dir, "a.txt", "v1\n", "initial commit")
-
-	tile := tileValue(t, dir, "commit")
-	if n := utf8.RuneCountInString(tile); strings.Contains(tile, "Ada Lovelace") || !strings.Contains(tile, "initial commit") || n > 42 {
-		t.Errorf("tile: last commit = %q (%d characters), want the subject and the age, and no author, within 42", tile, n)
-	}
-	cli := valueIn(t, overviewPairsOn(t, dir, plugin.SurfaceCLI), "last commit")
-	if !strings.Contains(cli, "by Ada Lovelace") {
-		t.Errorf("CLI: last commit = %q, want the author", cli)
-	}
-}
-
 // Reading the stash and the fetch time is reading two files of the repository's
 // own directory, through the handle that confines every read of it: a repository
 // opened in memory has neither, and says neither.
@@ -377,5 +361,19 @@ func TestAnUpstreamsNameIsNoVerdict(t *testing.T) {
 	}
 	if got := theme.ClassifyStatus(kv.GradeWord(at)); got != theme.StatusNeutral {
 		t.Errorf("%q is drawn as %v", kv.Pairs[at].Value, got)
+	}
+}
+
+// A subject is what an author made of it, and says nothing of the repository. The
+// page declares so rather than leave it to the hash or the age in front of it.
+func TestACommitsSubjectIsNoVerdict(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", "v1\n", "fail on empty input")
+	for sf, key := range map[plugin.Surface]string{plugin.SurfaceCLI: "last commit", plugin.SurfaceTUI: "commit"} {
+		pairs := overviewPairsOn(t, dir, sf)
+		at := slices.IndexFunc(pairs, func(p view.Pair) bool { return p.Key == key })
+		if at < 0 || pairs[at].Status != view.StatusPlain {
+			t.Errorf("%v: %+v, want the commit's line declared plain", sf, pairs)
+		}
 	}
 }

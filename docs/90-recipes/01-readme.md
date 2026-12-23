@@ -222,7 +222,7 @@ rta git blame internal/grant/grant.go
 
 For a script, `-o json` carries the counts under `numbers`: `ahead`, `behind`, `unmerged`, `staged`, `modified`, `untracked` and `stash`. One that is not known is not there, so `null` is a branch with nothing to compare it with or a tree that could not be read, and `0` is that there are none. `ahead` and `behind` are counted to 500, so 500 is that many or more.
 
-A dashboard tile says the same in fewer words, what decides the next command first: `1 ahead, 1 behind origin`. It works against a local checkout or a remote URL cloned in memory, and it is read-only.
+A dashboard tile says the same in fewer words, what decides the next command first: `1 ahead, 1 behind origin`, and `3h ago · fix: the subject` for the last commit, whose hash and author are on the page the tile opens. It works against a local checkout or a remote URL cloned in memory, and it is read-only.
 
 **A remote URL is a person's affordance, and rta refuses one over MCP.** Every `git` capability is read-only and needs no grant, which is what puts it on an agent's tool list with nothing asked — and a URL an agent composes is an outbound request on the way there and a stranger's commit messages arriving in the model's context on the way back. That is `http.get`, which is gated. Point an agent at a checkout you made.
 
