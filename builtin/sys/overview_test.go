@@ -34,7 +34,7 @@ func calm() overviewFacts {
 		mem:   memFact{used: 24 * gib, total: 36 * gib, percent: 66.7, pressure: pressureNormal},
 		swap:  swapFact{used: 2 * gib, total: 4 * gib, percent: 50},
 		load:  loadFact{load1: 4.41, load5: 4.48, load15: 4.73},
-		disk:  diskFact{mount: "/", used: 200 * gib, total: 500 * gib, percent: 40},
+		disk:  diskFact{mount: "/", used: 200 * gib, total: 500 * gib, free: 300 * gib, percent: 40},
 	}
 }
 
@@ -82,7 +82,7 @@ func TestTheCompactOverviewLeadsWithTheVerdictAndEndsWithTheHost(t *testing.T) {
 // that is cut at eight, so this renders instead of counting pairs.
 func TestTheCompactOverviewIsOneLinePerRowAtEightyColumns(t *testing.T) {
 	worst := calm()
-	worst.disk = diskFact{mount: "/System/Volumes/Data", used: 470 * gib, total: 500 * gib, percent: 94}
+	worst.disk = diskFact{mount: "/System/Volumes/Data", used: 470 * gib, total: 500 * gib, free: 30 * gib, percent: 94}
 	worst.mem = memFact{used: 35 * gib, total: 36 * gib, percent: 97, pressure: pressureCritical}
 	worst.load = loadFact{load1: 21.7, load5: 18, load15: 12}
 	worst.swap = swapFact{used: 3 * gib, total: 4 * gib, percent: 75}
@@ -106,10 +106,11 @@ func TestTheCompactOverviewIsOneLinePerRowAtEightyColumns(t *testing.T) {
 // `disk  ok — 42% of / (11.7 of` then `926.4 GiB)` took two of the eight lines
 // a tile has, and a disk named for its data volume would take more. A tile says
 // each row in a few words, one line each however bad the machine is, and the
-// mount, the window an average is over and the reason are the page's.
+// window an average is over, the reason and the mount of a disk that is fine are
+// the page's.
 func TestTheTileSaysEachRowInAFewWords(t *testing.T) {
 	worst := calm()
-	worst.disk = diskFact{mount: "/System/Volumes/Data", used: 470 * gib, total: 500 * gib, percent: 94}
+	worst.disk = diskFact{mount: "/System/Volumes/Data", used: 470 * gib, total: 500 * gib, free: 30 * gib, percent: 94}
 	worst.mem = memFact{used: 35 * gib, total: 36 * gib, percent: 97, pressure: pressureCritical}
 	worst.load = loadFact{load1: 21.7, load5: 18, load15: 12}
 	worst.swap = swapFact{used: 233 * gib / 10, total: 24 * gib, percent: 97}
@@ -135,7 +136,7 @@ func TestTheTileSaysEachRowInAFewWords(t *testing.T) {
 		}},
 		{"everything wrong", worst, map[string]string{
 			"status": "fail — disk 94%",
-			"disk":   "fail — 94% of 500.0 GiB",
+			"disk":   "fail — 94%, 30.0 GiB free",
 			"mem":    "fail — pressure, 97% used",
 			"load":   "overloaded — 129%/core",
 			"swap":   "warn — 23.3/24.0 GiB (97%)",
@@ -170,7 +171,7 @@ func TestTheTileSaysEachRowInAFewWords(t *testing.T) {
 	}
 
 	page, _ := worst.page(false)
-	if got := page.Pairs[1].Value; got != "fail — 94% of /System/Volumes/Data (470.0 of 500.0 GiB)" {
+	if got := page.Pairs[1].Value; got != "fail — 94% of /System/Volumes/Data, 30.0 GiB free (470.0 of 500.0 GiB)" {
 		t.Errorf("the page lost its sentence: disk = %q", got)
 	}
 }

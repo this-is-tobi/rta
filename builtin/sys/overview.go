@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -100,13 +101,23 @@ type loadFact struct {
 }
 
 // diskFact is the fullest of the filesystems that gave their figures, beside the
-// mounts nothing can be read from, one of which may be fuller.
+// one that has used the most of its inodes, which need not be the same, and the
+// mounts nothing can be read from, one of which may be fuller. free is what may
+// still be written, which is not always the rest of total.
 type diskFact struct {
-	mount       string
-	used, total uint64
-	percent     float64
+	mount             string
+	used, total, free uint64
+	percent           float64
+	inodes            inodeFact
 	lostMounts
 	err error
+}
+
+// inodeFact with no mount is a host whose filesystems have no number of inodes to
+// run out of (inodeShare).
+type inodeFact struct {
+	mount   string
+	percent float64
 }
 
 // row is one line of the page and what it adds to the verdict.
@@ -199,17 +210,21 @@ func fullestDisk(ctx context.Context) diskFact {
 	}
 	best := diskFact{percent: -1}
 	var lost lostMounts
+	var inodes inodeFact
 	for _, a := range answers {
 		if lost.add(a) || a.err != nil || a.stat.Total == 0 {
 			continue
 		}
 		if u := a.stat; u.UsedPercent > best.percent {
-			best = diskFact{mount: a.part.Mountpoint, used: u.Used, total: u.Total, percent: u.UsedPercent}
+			best = diskFact{mount: a.part.Mountpoint, used: u.Used, total: u.Total, free: u.Free, percent: u.UsedPercent}
+		}
+		if share, counted := inodeShare(a.part.Fstype, a.stat); counted && (inodes.mount == "" || share > inodes.percent) {
+			inodes = inodeFact{mount: a.part.Mountpoint, percent: share}
 		}
 	}
 	switch {
 	case best.percent >= 0:
-		best.lostMounts = lost
+		best.inodes, best.lostMounts = inodes, lost
 		return best
 	case lost.count() > 0:
 		return diskFact{err: lost.reason(patience(ctx))}
@@ -226,8 +241,8 @@ func fullestDisk(ctx context.Context) diskFact {
 // to say; anything less is a page whose unreadable rows say so.
 //
 // A tile says each row in a few words (isTile): the figure and what it is out
-// of, and not the mount it was read on, the window an average is over or why a
-// reading failed. A tile is about thirty-five cells wide, and the sentences
+// of, and not the mount of a disk that is fine, the window an average is over or why
+// a reading failed. A tile is about thirty-five cells wide, and the sentences
 // wrapped there, two lines a row, out of the eight a tile has.
 func (f overviewFacts) page(tile bool) (view.KeyValue, bool) {
 	if f.host.err != nil && f.cpu.err != nil && f.mem.err != nil && f.load.err != nil && f.disk.err != nil {
@@ -321,9 +336,93 @@ func held(used, total uint64) string {
 	return strings.Replace(sizes(used, total), " of ", "/", 1)
 }
 
-// diskRow names the mount on the page only. A tile has no room for one: the
-// fullest filesystem on a Mac is the data volume, /System/Volumes/Data, twenty
-// cells of a value that has twenty-seven.
+// usageGrade is how a share of something that fills up stands, graded on the whole
+// percent that is printed: diskUsage says why.
+func usageGrade(percent float64) grade {
+	switch shown := math.Round(percent); {
+	case shown >= view.UsageBad:
+		return gradeFail
+	case shown >= view.UsageWarn:
+		return gradeWarn
+	}
+	return gradeOK
+}
+
+// fullness is one way a filesystem fills up, as the disk row says it: how bad it
+// is, the few words the status row has of it, and the row's own.
+type fullness struct {
+	grade            grade
+	headline, detail string
+	figure           string
+}
+
+// space is the bytes of the fullest filesystem. Once it is not fine the mount and
+// what is left are what somebody has to know, which of several and whether it is
+// tonight's work, so a tile says both, and leaves out the size it says of a disk
+// that is well.
+//
+// The data volume of a Mac is not named on a tile: /System/Volumes/Data is twenty
+// cells of a value that has twenty-nine, and it is the one disk most Macs have.
+func (d diskFact) space(tile bool) fullness {
+	s := fullness{grade: usageGrade(d.percent)}
+	free := format.Bytes(d.free) + " free"
+	if !tile {
+		s.headline = fmt.Sprintf("%.0f%% of %s", d.percent, d.mount)
+		s.detail = s.headline
+		if s.grade > gradeOK {
+			s.detail += ", " + free
+		}
+		s.detail += " (" + sizes(d.used, d.total) + ")"
+		return s
+	}
+	if s.grade == gradeOK {
+		s.detail = fmt.Sprintf("%.0f%% of %s", d.percent, format.Bytes(d.total))
+		return s
+	}
+	which := fmt.Sprintf("%.0f%%", d.percent)
+	if d.mount != dataVolume {
+		which = mountOnTile(d.mount) + " " + which
+	}
+	s.headline, s.detail = "disk "+which, which+", "+free
+	return s
+}
+
+// files is the inodes of the filesystem that has used the most of them, and says
+// nothing while there are plenty: it is the other way a disk is full, and not a
+// second figure to read on every host that is fine.
+func (d diskFact) files(tile bool) fullness {
+	s := fullness{grade: usageGrade(d.inodes.percent), figure: "disk_inodes_percent"}
+	if d.inodes.mount == "" || s.grade == gradeOK {
+		return fullness{}
+	}
+	mount := d.inodes.mount
+	if tile {
+		mount = mountOnTile(mount)
+	}
+	s.detail = fmt.Sprintf("%s inodes %.0f%%", mount, d.inodes.percent)
+	s.headline = s.detail
+	return s
+}
+
+// tileMountCells is the longest a mount is on a tile: what is left of the
+// twenty-nine cells the disk row's value has there by "fail — " and " inodes 97%",
+// the longer of the two things said after a mount that must not be cut.
+const tileMountCells = 11
+
+// mountOnTile is a mount cut at its front to what a tile has room for. Its last
+// folders are what tells it from the others.
+func mountOnTile(mount string) string {
+	r := []rune(mount)
+	if len(r) <= tileMountCells {
+		return mount
+	}
+	end := r[len(r)-tileMountCells+1:]
+	return "…" + string(end[max(slices.Index(end, '/'), 0):])
+}
+
+// diskRow leads with the worse of the two ways a disk is full, and with the bytes
+// where they are as bad as each other. The page says the other one after it, and a
+// tile, which has room for one, does not.
 //
 // A lost mount is a warning of its own, and leads a row that is otherwise fine
 // or filling up: nothing on it can be read or written, and a row that spoke of
@@ -334,36 +433,26 @@ func (f overviewFacts) diskRow(tile bool) row {
 	if d.err != nil {
 		return unreadable("disk", d.err, tile)
 	}
-	fact := fmt.Sprintf("%.0f%% of %s", d.percent, d.mount)
-	r := row{key: "disk", headline: fact}
-	detail := fact + " (" + sizes(d.used, d.total) + ")"
-	if tile {
-		r.headline = fmt.Sprintf("disk %.0f%%", d.percent)
-		detail = fmt.Sprintf("%.0f%% of %s", d.percent, format.Bytes(d.total))
+	worse, other := d.space(tile), d.files(tile)
+	if other.grade > worse.grade {
+		worse, other = other, worse
 	}
-	// Graded on the whole percent that is printed: diskUsage says why.
-	switch shown := math.Round(d.percent); {
-	case shown >= view.UsageBad:
-		r.value, r.grade = led("fail", detail), gradeFail
-	case shown >= view.UsageWarn:
-		r.value, r.grade = led("warn", detail), gradeWarn
-	default:
-		r.value, r.grade = led("ok", detail), gradeOK
+	r := row{key: "disk", grade: worse.grade, headline: worse.headline, figure: worse.figure}
+	said := []string{worse.detail}
+	if !tile && other.detail != "" {
+		said = append(said, other.detail)
 	}
-	if d.count() == 0 {
-		return r
-	}
-	said := d.said()
-	if r.grade == gradeFail {
-		if !tile {
-			r.value += " · " + said
+	if d.count() > 0 {
+		switch lost := d.said(); {
+		case tile && r.grade != gradeFail:
+			r.grade, r.headline = gradeWarn, "mount "+d.how()
+		case r.grade != gradeFail:
+			r.grade, r.headline, said = gradeWarn, lost, slices.Insert(said, 0, lost)
+		case !tile:
+			said = append(said, lost)
 		}
-		return r
 	}
-	r.grade, r.headline, r.value = gradeWarn, said, led("warn", said+" · "+detail)
-	if tile {
-		r.headline, r.value = "mount "+d.how(), led("warn", detail)
-	}
+	r.value = led(r.grade.word(), strings.Join(said, " · "))
 	return r
 }
 
@@ -512,6 +601,10 @@ func (f overviewFacts) numbers() map[string]float64 {
 		n["disk_percent"] = f.disk.percent
 		n["disk_used_bytes"] = float64(f.disk.used)
 		n["disk_total_bytes"] = float64(f.disk.total)
+		n["disk_free_bytes"] = float64(f.disk.free)
+		if f.disk.inodes.mount != "" {
+			n["disk_inodes_percent"] = f.disk.inodes.percent
+		}
 	}
 	if f.mem.err == nil {
 		n["mem_percent"] = f.mem.percent

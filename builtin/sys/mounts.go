@@ -289,6 +289,28 @@ func (l lostMounts) reason(within time.Duration) error {
 	return errors.New(strings.Join(each, "; "))
 }
 
+// inodeShare is how much of its inodes a filesystem of type fstype has used, in
+// percent, and false for one that has no number of them to run out of.
+//
+// **A disk can be full with half of its bytes free.** ext4 and its like make their
+// inodes when they are formatted, one for each file there will ever be, and a
+// queue of small mails or a cache of small images uses them up first. Every new
+// file then fails with "no space left on device", on a disk whose bytes read as
+// fine.
+//
+// Not every count is of such a table. A Mac's own filesystems have none: macOS
+// makes APFS's from the space that is left, so its share is the bytes' said again,
+// and of an exFAT drive it says that it has one, used, which is 100% for good on
+// every USB stick. Only the count an NFS server sends is one there. On Linux a
+// filesystem that keeps no such table says zero, or that more are free than there
+// are.
+func inodeShare(fstype string, u *disk.UsageStat) (percent float64, counted bool) {
+	if kernel == "darwin" && fstype != "nfs" || u.InodesTotal == 0 || u.InodesFree > u.InodesTotal {
+		return 0, false
+	}
+	return u.InodesUsedPercent, true
+}
+
 // mountedOnUse reports whether p is an autofs mount point: a place where a
 // filesystem is mounted when somebody first asks for it.
 //

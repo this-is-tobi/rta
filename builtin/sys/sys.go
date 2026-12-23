@@ -56,17 +56,17 @@ func Plugin() plugin.Plugin {
 				Idempotent:   true,
 				Detailed:     true,
 				Description: "The host's health as a verdict and one line per subsystem, worst first: " +
-					"`status` (ok, or the worst fact), the fullest filesystem, memory by the kernel's " +
-					"pressure level (used memory where the kernel publishes none), load per core, cpu, " +
-					"swap, then the host's name and uptime. A line that cannot be read says so, and so " +
+					"`status` (ok, or the worst fact), the fullest filesystem by its bytes or its inodes, " +
+					"memory by the kernel's pressure level (used memory where the kernel publishes none), " +
+					"load per core, cpu, swap, then the host's name and uptime. A line that cannot be read says so, and so " +
 					"does the status. `numbers` carries the figures behind the lines for a program. " +
 					"With `detail` it expands into a full report: identity, per-core usage, " +
 					"memory and swap breakdown, every filesystem, sensors and top processes.",
-				Agent: "A verdict and one line per subsystem, worst first: `status` (ok, or the worst fact), the " +
-					"fullest filesystem, memory by the kernel's pressure level (used memory where it publishes " +
-					"none), load per core, cpu, swap, then the host's name and uptime. A line that cannot be read " +
-					"says so, and so does the status. `numbers` carries the figures. `detail` expands into " +
-					"identity, per-core usage, memory and swap, every filesystem, sensors and top processes.",
+				Agent: "One line per subsystem, worst first: `status` (ok, or the worst fact), the fullest " +
+					"filesystem by bytes or inodes, memory by the kernel's pressure level (else by use), load per " +
+					"core, cpu, swap, host and uptime. A line that cannot be read says so, as does `status`. " +
+					"`numbers` has the figures. `detail` adds identity, every core, filesystem and sensor and " +
+					"the top processes.",
 				Run: runOverview,
 			},
 			{
@@ -99,6 +99,10 @@ func Plugin() plugin.Plugin {
 				HostSpecific: true,
 				Idempotent:   true,
 				Refresh:      localRead,
+				Description: "One row per filesystem, its Status graded by the share of it that is used. A filesystem " +
+					"also takes no more files once it has no inodes left, however many bytes are free, so when " +
+					"one is short of them the table has an `Inodes%` column and the Status is the worse of the two.",
+				Agent: "Status is the worse of bytes and inodes used.",
 				Inputs: []plugin.Field{
 					{Name: "all", Type: plugin.Bool, Config: "disk.all", Help: "include pseudo, duplicate and zero-size filesystems"},
 				},
@@ -523,15 +527,6 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 	} else if parts, err = realPartitions(ctx); err != nil {
 		return nil, err
 	}
-	t := view.Table{Columns: []view.Column{
-		{Name: "Mount"},
-		{Name: "FS"},
-		{Name: "Size", Kind: view.KindBytes},
-		{Name: "Used", Kind: view.KindBytes},
-		{Name: "Free", Kind: view.KindBytes},
-		{Name: "Use%", Kind: view.KindUsage},
-		{Name: "Status", Kind: view.KindStatus},
-	}}
 	// realPartitions has already dropped the noise; --all keeps the raw list.
 	answers := mounts.ask(ctx, parts)
 	if err := ctx.Err(); err != nil {
@@ -539,6 +534,7 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	var lost lostMounts
 	var unread []string
+	var sized []mountAnswer
 	for _, a := range answers {
 		p, u := a.part, a.stat
 		if lost.add(a) {
@@ -557,12 +553,9 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 		if u.Total == 0 {
 			continue
 		}
-		cell, status := diskUsage(u.UsedPercent)
-		t.Add(view.Plain(p.Mountpoint), view.Plain(p.Fstype),
-			view.Bytes(u.Total), view.Bytes(u.Used), view.Bytes(u.Free),
-			view.Number(cell, u.UsedPercent), view.Plain(status))
+		sized = append(sized, a)
 	}
-	t.Total = len(t.Rows)
+	t := diskRows(sized)
 	if missing := lost.count() + len(unread); missing > 0 {
 		// Told apart, because they are two things to do: a lost mount is a server
 		// or a device to look at, and one the system refused is most often a
@@ -578,6 +571,57 @@ func runDisk(ctx context.Context, req plugin.Request) (view.View, error) {
 			partialWarning("sys.disk.partial", "mount point", strings.Join(why, "; "), missing))
 	}
 	return t, nil
+}
+
+// diskRows is the table of the filesystems that gave their figures. The inodes are
+// a column only on a host where one of them is short of inodes: anywhere else it is
+// a second share beside each disk's own, small and never about to matter.
+func diskRows(sized []mountAnswer) view.Table {
+	short := slices.ContainsFunc(sized, func(a mountAnswer) bool {
+		share, counted := inodeShare(a.part.Fstype, a.stat)
+		return counted && usageGrade(share) > gradeOK
+	})
+	t := view.Table{Columns: []view.Column{
+		{Name: "Mount"},
+		{Name: "FS"},
+		{Name: "Size", Kind: view.KindBytes},
+		{Name: "Used", Kind: view.KindBytes},
+		{Name: "Free", Kind: view.KindBytes},
+		{Name: "Use%", Kind: view.KindUsage},
+	}}
+	if short {
+		t.Columns = append(t.Columns, view.Column{Name: "Inodes%", Kind: view.KindUsage})
+	}
+	t.Columns = append(t.Columns, view.Column{Name: "Status", Kind: view.KindStatus})
+	for _, a := range sized {
+		p, u := a.part, a.stat
+		cell, _ := diskUsage(u.UsedPercent)
+		row := []view.Cell{view.Plain(p.Mountpoint), view.Plain(p.Fstype),
+			view.Bytes(u.Total), view.Bytes(u.Used), view.Bytes(u.Free), view.Number(cell, u.UsedPercent)}
+		share, counted := inodeShare(p.Fstype, u)
+		switch cell, _ := diskUsage(share); {
+		case short && counted:
+			row = append(row, view.Number(cell, share))
+		case short:
+			row = append(row, view.Plain("—"))
+		}
+		t.Add(append(row, view.Plain(fullerStatus(u.UsedPercent, share)))...)
+	}
+	t.Total = len(t.Rows)
+	return t
+}
+
+// fullerStatus is the status of a filesystem that has used these shares of its
+// bytes and its inodes: the worse of the two, and the bytes' where they are as
+// bad. It says when it is about the inodes, since the share beside it that a
+// reader looks at first is the other one.
+func fullerStatus(bytes, inodes float64) string {
+	_, status := diskUsage(bytes)
+	if usageGrade(inodes) <= usageGrade(bytes) {
+		return status
+	}
+	_, status = diskUsage(inodes)
+	return strings.Replace(status, " >", " inodes >", 1)
 }
 
 // pseudoFS lists filesystem types that are not storage.
