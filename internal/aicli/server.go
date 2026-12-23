@@ -85,6 +85,12 @@ func (f Form) TurnedOff(entry map[string]any, older bool) (off bool, unread stri
 	return false, unread
 }
 
+// OffSetting is what turns a server off for a client that goes by one setting, as its
+// file has it.
+func (f Form) OffSetting(older bool) string {
+	return fmt.Sprintf("%q: %t", f.offBy(older), f.offBy(older) == offSettings[0].key)
+}
+
 func (f Form) offBy(older bool) string {
 	if older {
 		return f.OlderOff

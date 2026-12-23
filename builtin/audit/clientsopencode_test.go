@@ -31,6 +31,35 @@ func has(rows [][]string, status string, parts ...string) bool {
 	})
 }
 
+// OpenCode goes by disabled where it keeps its servers today and by enabled where an
+// older release did. A server somebody turned off with the other is one it uses.
+func TestAServerTurnedOffInAWordOpenCodeDoesNotReadIsSaidToBeOn(t *testing.T) {
+	openCodeAt(t, map[string]string{"opencode.json": `{"mcp": {
+	  "servers": {
+	    "wrong": {"type": "local", "command": ["svc"], "enabled": false},
+	    "wrong-url": {"type": "remote", "url": "https://x.example/mcp", "enabled": false},
+	    "right": {"type": "local", "command": ["svc"], "disabled": true},
+	    "both": {"type": "local", "command": ["svc"], "disabled": true, "enabled": false}},
+	  "older-wrong": {"type": "local", "command": ["svc"], "disabled": true},
+	  "older-right": {"type": "local", "command": ["svc"], "enabled": false}}}`})
+	rows := agentRowList(t)
+	for name, want := range map[string][]string{
+		"wrong":       {"`\"enabled\": false`", "off there is `\"disabled\": true`"},
+		"wrong-url":   {"`\"enabled\": false`", "off there is `\"disabled\": true`"},
+		"older-wrong": {"`\"disabled\": true`", "off there is `\"enabled\": false`"},
+	} {
+		of := slices.DeleteFunc(slices.Clone(rows), func(row []string) bool { return row[0] != name })
+		if len(of) != 1 || !has(of, findings.Warn, append(want, "on, though")...) {
+			t.Errorf("%s has %v, want a row that says it is on", name, of)
+		}
+	}
+	for _, row := range rows {
+		if slices.Contains([]string{"right", "both", "older-right"}, row[0]) {
+			t.Errorf("a server that is off is said to be on: %v", row)
+		}
+	}
+}
+
 // What is graded in the others' files is graded in OpenCode's, in the words its file
 // has for it, wherever in it a server is declared.
 func TestOpenCodesServersAreGraded(t *testing.T) {
