@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.80.0](https://github.com/this-is-tobi/rta/compare/v0.79.0...v0.80.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **git:** git.overview no longer fails as git.status.timeout. It answers, its `status` says `warn — working tree could not be read`, and so does its `working tree` row.
+
+### Features
+
+* **agent:** a line of a tile opens with how long ago, not with what happened ([085d81d](https://github.com/this-is-tobi/rta/commit/085d81d420920e4437652ea97cb9ec0db40d63af))
+* **agent:** a tile says when a plan near its limit comes back ([9f19c41](https://github.com/this-is-tobi/rta/commit/9f19c41be9d548499b9e4fff78921000a10280e4))
+* **agent:** the overview says how long is left to answer a call that waits ([4be8c6a](https://github.com/this-is-tobi/rta/commit/4be8c6a3b4d13d633ae9ba204d12cc64ad0268df))
+* **agent:** the overview says what each live session is doing ([5b67b58](https://github.com/this-is-tobi/rta/commit/5b67b58a858ff8ffec477a8fbc2c5964dd2b8bf5))
+* **agent:** the overview's page answers what waits, and fills in the grant a refusal needs ([634bef8](https://github.com/this-is-tobi/rta/commit/634bef89f31c96c8ca34e90ba5564e60361176cd))
+* **git:** on the repository tile the last commit opens with its age ([b47c86b](https://github.com/this-is-tobi/rta/commit/b47c86b173bb9b1255362e13351d49704b76b590))
+* **git:** the overview carries its counts as numbers ([2865809](https://github.com/this-is-tobi/rta/commit/286580971bfa4db5658c9e166587d303166a49cc))
+* **git:** the overview says what is half done to which branch, and how to go on ([29e7705](https://github.com/this-is-tobi/rta/commit/29e7705188d27f8091bffa24629a87ca90e89009))
+* **git:** the overview says which repository it is about ([2941661](https://github.com/this-is-tobi/rta/commit/29416617211cc576a971413ed14ec9ff8c61cbd6))
+* **git:** the repository tile says whether to push or to pull before the upstream's name ([da5bc09](https://github.com/this-is-tobi/rta/commit/da5bc09d7d41c9d5e923802dfd9402d7ee56ea08))
+* **grant:** a tile of the roster says who holds each grant ([326352d](https://github.com/this-is-tobi/rta/commit/326352d2aabc5e1ce9336491069658f4a11d69b5))
+* **http:** a response's status is graded by its class ([4f8bac6](https://github.com/this-is-tobi/rta/commit/4f8bac6306d248090a86b36ed413a0c7181cfd37))
+* name the language of patches, bodies, files and settings ([ac2acb6](https://github.com/this-is-tobi/rta/commit/ac2acb648ab63e6f36b9bce7a304166a5905aee2))
+* **net:** the report lists what this machine listens on, and folds its idle interfaces ([e25c2e6](https://github.com/this-is-tobi/rta/commit/e25c2e6f0c5895c1a8288fd7e50c035b0d1e0fb1))
+* **note:** a tile of the notebook says how late a note is, and what it is ([7c55a23](https://github.com/this-is-tobi/rta/commit/7c55a2337e0718933ca4ac598547c788d2dc6ac4))
+* **render:** -o md writes a text as a code block under its language ([099241b](https://github.com/this-is-tobi/rta/commit/099241b9a84677b2ea5af64bb99938ab11b97fcc))
+* **render:** a column its table can do without takes nothing from a tile's title ([2b6f832](https://github.com/this-is-tobi/rta/commit/2b6f832d8a89fb804acc791914bec49d0a8e6562))
+* **render:** a line is drawn in the colour of the word declared for it ([ecf9224](https://github.com/this-is-tobi/rta/commit/ecf9224126aff34a2b7ef2330947d76d82d58c8c))
+* **render:** a text is drawn in the colours of its language ([f9e81ea](https://github.com/this-is-tobi/rta/commit/f9e81ea0e4d012129ca301bd875afc6208f44b76))
+* **render:** find the parts of a text by the language it is in ([ba0b9eb](https://github.com/this-is-tobi/rta/commit/ba0b9eb40de1032a6350febfdfe38345cfebb5ba))
+* **render:** markdown draws its tables, and its code in colour ([cc13fce](https://github.com/this-is-tobi/rta/commit/cc13fce0370edb3a0cd1ce97550006d1d58c24d1))
+* **sdk:** a text says what language it is written in ([11fe3c4](https://github.com/this-is-tobi/rta/commit/11fe3c4ea81a778d218dbd3124ce07bc710b2d6b))
+* **sys:** a disk line that is not ok names the disk and what is left, and counts inodes ([cfa9821](https://github.com/this-is-tobi/rta/commit/cfa9821199700fc2d34f3e6e0b89e5c5ac24e7a1))
+* **sys:** the report opens with the verdict, then with the processes behind it ([119897c](https://github.com/this-is-tobi/rta/commit/119897c77171b501bd08fdf259c7be1fa5cf8a12))
+* **tui:** a list's own keys lead the bar, and from a tile open the page that has its rows ([5613265](https://github.com/this-is-tobi/rta/commit/5613265c09be60cc43492e6b24f04cb16f5b98f2))
+* **tui:** y copies a text as the text ([bdc0c6b](https://github.com/this-is-tobi/rta/commit/bdc0c6b669f039e35448ebd9e436c02576cb956b))
+* **view:** a line of a page can declare the word it is graded by ([bdf580f](https://github.com/this-is-tobi/rta/commit/bdf580f21c659789877b4fd29c8e6f59a30e303c))
+* **view:** the verdict an overview opens with is for every plugin ([642c3c4](https://github.com/this-is-tobi/rta/commit/642c3c40235499ec4180807433af87b959110408))
+
+
+### Bug Fixes
+
+* a name, a title or a setting is not graded by the word it begins with ([748f039](https://github.com/this-is-tobi/rta/commit/748f0399478277df4c785f82f3c0ef1e7141c6c5))
+* **agent:** a call past its deadline is not said to be waiting ([982a338](https://github.com/this-is-tobi/rta/commit/982a338bcd2bb842b16922a21f0ab0819a0fe79c))
+* **agent:** a folder's name cannot add a line to a page about a session ([8d1e07f](https://github.com/this-is-tobi/rta/commit/8d1e07fe60f8c10c5c29124f64aeacf31d03b70a))
+* **agent:** nothing an agent wrote is coloured as a verdict where a person approves it ([0f71af5](https://github.com/this-is-tobi/rta/commit/0f71af51877d79fd66fc6cfa8045d3c0f67a7878))
+* **agent:** the overview opens with a record that no longer verifies ([dd2f8e1](https://github.com/this-is-tobi/rta/commit/dd2f8e1f9c5232417db5c4dd90cfe5231cec483c))
+* **agent:** the overview says that a waiting request was rewritten ([8dfc959](https://github.com/this-is-tobi/rta/commit/8dfc959978929804dd815fc1c23c49e43bfc3eea))
+* **git:** a branch far behind, or of a shallow clone, is not said to be ahead ([c1b5e82](https://github.com/this-is-tobi/rta/commit/c1b5e829c838f92bc121ee8b9bdd7a206e5bd3da))
+* **git:** a tree too slow to read is one line of the overview and not all of it ([b47e165](https://github.com/this-is-tobi/rta/commit/b47e1657688396f7910fe4c6e8cc2007f9781e62))
+* **net:** the report says which of its lines could not be read, and survives its interfaces ([d094214](https://github.com/this-is-tobi/rta/commit/d0942146da3534adea46343908f96ac6cdd06413))
+* **note:** a due date is counted in days of the calendar ([4597537](https://github.com/this-is-tobi/rta/commit/45975375f4e9971b4b437955e7e31dfc94ae3f96))
+* **sys:** a memory line in amber says it is the pressure, and swap on a Mac is an amount ([11a7b8d](https://github.com/this-is-tobi/rta/commit/11a7b8df279b3a81e2ddd9a635f5f79888a55d13))
+* **tui:** a name spelled like the mark for none is still a name ([4b54f14](https://github.com/this-is-tobi/rta/commit/4b54f14ae20f45217129ceef48c9c1bbeca951d1))
+
+
+### Code Refactoring
+
+* **git:** the name of a repository is the last part of its path as it is shown ([026b3ec](https://github.com/this-is-tobi/rta/commit/026b3ec46dab43a7a77f75842902eda960ebf883))
+* one test says whether an answer is drawn in a tile ([667849a](https://github.com/this-is-tobi/rta/commit/667849a5f83de766ce6b007e9b2df52cfbcbf171))
+
 ## [0.79.0](https://github.com/this-is-tobi/rta/compare/v0.78.0...v0.79.0) (2026-12-23)
 
 
