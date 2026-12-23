@@ -59,7 +59,10 @@ const (
 type Drawing struct {
 	Text  string
 	Marks []Mark
-	parts []part
+	// Pictures are what goes on the lines left for them, where the host lays pictures
+	// over the text (Pictures.Cell).
+	Pictures []PlacedPicture
+	parts    []part
 }
 
 // part is what of a drawing a highlight can be on, to be drawn again with it: the
@@ -138,7 +141,7 @@ func Draw(v view.View, o Options) (Drawing, error) {
 	st := stylesFor(o)
 	st.rec, st.steered = rec, true
 	err := renderPretty(rec, sanitize(v), o, st)
-	return Drawing{Text: buf.String(), Marks: rec.marks, parts: rec.parts}, err
+	return Drawing{Text: buf.String(), Marks: rec.marks, Pictures: rec.pictures, parts: rec.parts}, err
 }
 
 // recorder is the writer a drawing is written through: it counts the lines
@@ -150,6 +153,8 @@ type recorder struct {
 	lines int
 	marks []Mark
 	parts []part
+
+	pictures []PlacedPicture
 }
 
 func (r *recorder) Write(p []byte) (int, error) {
@@ -170,6 +175,13 @@ func (r *recorder) line() int {
 func (r *recorder) mark(section string, row, from int) {
 	if r != nil {
 		r.marks = append(r.marks, Mark{Section: section, Row: row, Line: from, Lines: r.lines - from})
+	}
+}
+
+// place keeps what goes on the lines the next write leaves for it.
+func (r *recorder) place(p PlacedPicture) {
+	if r != nil {
+		r.pictures = append(r.pictures, p)
 	}
 }
 

@@ -2,12 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"image"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/internal/render/viewtest"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -62,6 +64,52 @@ func TestAPictureInAPageIsDrawnUnderItsHeading(t *testing.T) {
 			t.Fatalf("%q is not after what comes before it:\n%s", want, plain)
 		}
 		at = next
+	}
+}
+
+// A host that lays pictures over the text is told where each goes, and the text has as
+// many lines there with nothing on them.
+func TestADrawingLeavesTheLinesOfAPictureBlank(t *testing.T) {
+	small, tall := aPicture(), view.Image{Data: viewtest.PNG(300, 600), Alt: "a tower"}
+	page := view.Sections{Items: []view.Section{
+		{ID: "of", Title: "Of", View: view.Text{Body: "before"}}, {ID: "page", Title: "Page", View: small},
+		{ID: "again", Title: "Again", View: small}, {ID: "tall", Title: "Tall", View: tall},
+	}}
+	opts := Options{Width: 60, Pictures: Pictures{Held: picture.ReadAll(page), Rows: 10, Cell: image.Pt(8, 16)}}
+	drawn, err := Draw(page, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(drawn.Pictures) != 3 {
+		t.Fatalf("%d pictures on\n%s", len(drawn.Pictures), ansi.Strip(drawn.Text))
+	}
+	lines := strings.Split(ansi.Strip(drawn.Text), "\n")
+	// 64 by 48 pixels are few enough to be drawn twice as large, which is 16 cells of 8 by 6
+	// of 16, and 300 by 600 in ten lines are 80 by 160.
+	for i, want := range []image.Point{{16, 6}, {16, 6}, {10, 10}} {
+		p := drawn.Pictures[i]
+		if p.Size != want || p.Pixels.Rect.Size() != image.Pt(want.X*8, want.Y*16) {
+			t.Errorf("picture %d is %v cells of %v pixels, want %v cells", i, p.Size, p.Pixels.Rect.Size(), want)
+		}
+		if said := lines[p.Line-2]; !strings.Contains(said, "PNG") {
+			t.Errorf("picture %d has %q over it, and not what it is", i, said)
+		}
+		for _, line := range lines[p.Line : p.Line+p.Size.Y] {
+			// Of something, though: a host takes off the empty lines an answer ends in.
+			if line == "" || strings.TrimSpace(line) != "" {
+				t.Errorf("a line left for picture %d holds %q", i, line)
+			}
+		}
+	}
+	if drawn.Pictures[0].Key != drawn.Pictures[1].Key || drawn.Pictures[0].Key == drawn.Pictures[2].Key {
+		t.Error("the same pixels do not go by the same name, or others do")
+	}
+	opts.Pictures.Cell = image.Pt(4, 8)
+	if finer, err := Draw(page, opts); err != nil || finer.Pictures[0].Key == drawn.Pictures[0].Key {
+		t.Errorf("other pixels go by the same name (%v)", err)
+	}
+	if words, err := Draw(page, Options{Width: 60}); err != nil || len(words.Pictures) != 0 {
+		t.Errorf("a drawing nobody asked a picture of has %d (%v)", len(words.Pictures), err)
 	}
 }
 

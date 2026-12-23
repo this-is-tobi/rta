@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"maps"
 	"time"
 
@@ -822,6 +823,11 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			// copyInView does, before it narrows the copy to the
 			// columns shown.
 			inView, what := m.copyInView()
+			// Without the file of a picture, which is megabytes of base64 in a
+			// clipboard and, through a terminal's own (OSC 52), more than most take.
+			if m.result.pictures != nil {
+				inView, what = view.WithoutImageData(inView), cmp.Or(what, "the answer")+" without its pictures"
+			}
 			raw, err := view.MarshalIndent(view.Envelope{View: inView}, "", "  ")
 			if err == nil {
 				// Both ways at once. OSC 52 alone is silent when the

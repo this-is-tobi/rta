@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -40,6 +41,8 @@ type previewMsg struct {
 	view    view.View
 	err     *view.Error
 	elapsed time.Duration
+	// pictures are resultMsg's.
+	pictures *picture.Set
 	// seq identifies the run this preview belongs to, exactly as
 	// resultMsg.seq does: a preview from a run the user walked away from
 	// must not become a confirmation screen over whatever they walked to.

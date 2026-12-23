@@ -430,6 +430,8 @@ Markdown bodies — notes, `audit` findings, anything returning prose — are re
 
 A text in a language, such as a patch, a manifest or the body of a response, is drawn in its colours too, and the line over it says which language that is. A line wider than the pane is wrapped, and `y` copies the text itself, without the colours and without those breaks.
 
+A picture, such as a photograph, a diagram or a page of a document, is drawn in the pane under its words: what it shows, and what it is, `PNG · 1240x1754 · 312.4 KiB`. The whole of it fits the pane, smaller than it is where it has to be and larger only where it would be too small to see. A terminal that draws pixels, by the Kitty, iTerm2 or Sixel protocol, is asked to, and any other with 256 colours or more gets it in half blocks, two pixels to a character. With fewer colours, and with `NO_COLOR` set, the words are all there is, as they are on a dashboard tile. It scrolls with the page and is cut at the edges of the pane, folds with its section, whose heading then says `PNG 1240x1754`, and is hidden while the keys, the commands, a question or a record is open over it. `y` copies the answer as JSON with what the picture shows and what it is, and not the picture; [a redirection](./10-cli.md) saves the file.
+
 ## Related
 
 - [Your config file](./22-your-config-file.md) — where it lives and the commands that change it
