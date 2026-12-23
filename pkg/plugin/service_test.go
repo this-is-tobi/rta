@@ -860,3 +860,44 @@ func TestAnAnswerThatIsNotTheServicesIsWorded(t *testing.T) {
 		}
 	}
 }
+
+// What the next call takes to reach the same server, checked the same way: no less, or
+// it reaches another, and nothing that is gone once this call is over.
+func TestReachArgsReachTheSameServerAgain(t *testing.T) {
+	pg := map[string]any{"host": "db.lan", "port": 5433, "tls": "verify-full", "ca-file": "/ca", "tls-server-name": " ",
+		"cert-file": "/c", "key-file": "/k", "user": "me", "database": ""}
+	for _, tc := range []struct {
+		name    string
+		service Service
+		req     Request
+		want    string
+	}{
+		{"a url", vaultService, asked(map[string]any{"url": " https://vault.lan ", "ca-file": "/ca", "tls-server-name": "v"}),
+			"url=https://vault.lan ca-file=/ca tls-server-name=v"},
+		{"an address and a switch", redisService, asked(map[string]any{"address": "r:1", "tls": true, "cert-file": "/c", "key-file": "/k"}),
+			"address=r:1 tls=true cert-file=/c key-file=/k"},
+		{"a switch that is off", redisService, asked(map[string]any{"address": "r:1"}), "address=r:1"},
+		{"a host, a port and a mode", pgService, asked(pg), "host=db.lan port=5433 tls=verify-full ca-file=/ca cert-file=/c key-file=/k user=me"},
+		{"no mode", pgService, asked(map[string]any{"host": "db.lan"}), "host=db.lan port=5432"},
+		{"the mode nobody chose", pgService, asked(map[string]any{"host": "db.lan", "tls": "prefer"}), "host=db.lan port=5432"},
+		{"a profile", pgService, asked(pg).WithProfile("prod", TunnelNone),
+			"profile=prod host=db.lan port=5433 tls=verify-full ca-file=/ca cert-file=/c key-file=/k user=me"},
+		{"a forward, whose end and mode are gone with it", pgService, forwarded(map[string]any{"host": "127.0.0.1", "port": 5000,
+			"tls": "disable", "tls-server-name": "db", "user": "me"}), "profile=lab tls-server-name=db user=me"},
+		{"a CA written for this call", vaultService, asked(map[string]any{"url": "https://vault.lan", "ca-file": "/tmp/x"}).
+			WithProfile("prod", TunnelNone).WithTemporary("ca-file"), "profile=prod url=https://vault.lan"},
+		{"half a pair written for this call", redisService, asked(map[string]any{"address": "r:1", "cert-file": "/tmp/x", "key-file": "/k"}).
+			WithProfile("prod", TunnelNone).WithTemporary("cert-file"), "profile=prod address=r:1"},
+		{"a password in the address", vaultService, asked(map[string]any{"url": "https://me:hunter2@vault.lan"}), ""},
+		{"an agent, which can give the profile alone", pgService, asked(pg).WithSurface(SurfaceMCP).WithProfile("prod", TunnelNone),
+			"profile=prod"},
+	} {
+		var got []string
+		for _, a := range tc.service.ReachArgs(tc.req, "user", "database") {
+			got = append(got, fmt.Sprintf("%s=%v", a.Name, a.Value))
+		}
+		if joined := strings.Join(got, " "); joined != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, joined, tc.want)
+		}
+	}
+}
