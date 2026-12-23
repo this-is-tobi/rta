@@ -34,6 +34,7 @@ func handedOver(d serverDecl) serverDecl {
 		if _, fetches := fetchRunners[filepath.Base(d.command)]; !ok || fetches {
 			return d
 		}
+		d.through = orElse(d.through, d.command)
 		d.before = append(d.before, d.args[:len(d.args)-len(command)+1]...)
 		d.entries = append(d.entries, entries...)
 		d.command, d.args = command[0], command[1:]
@@ -168,15 +169,17 @@ func keepInStore(f agentFile, d serverDecl, variables []string) string {
 		return how + plugin.ShellWord(rtaPath()) + " kv exec " + strings.Join(words, " ") + " -- <its command, without the value>\n\n"
 	}
 	// One that is started so already is handed one more entry by the same rta.
-	before := d.before
+	program, before := d.program(), d.before
 	if len(before) == 0 {
-		how += f.setting("command", rtaPath()) + f.between() + "\n  "
-		before = []string{"kv", "exec", "--", d.command}
+		program, before = rtaPath(), []string{"kv", "exec", "--", d.command}
+		if !f.client.MCP.Form.OneList {
+			how += f.setting("command", program) + f.between() + "\n  "
+		}
 	}
 	at := slices.Index(before, "--")
-	how += f.setting("args", slices.Concat(before[:at], words, before[at:], d.args)) + "\n\n"
+	how += f.arguments(program, slices.Concat(before[:at], words, before[at:], d.args)) + "\n\n"
 	if moved := paths.Moved(); len(moved) > 0 {
-		how += "Its env block then says where rta keeps its files here, `" + strings.Join(moved, "` and `") +
+		how += "Its " + f.client.MCP.Form.EnvKey() + " block then says where rta keeps its files here, `" + strings.Join(moved, "` and `") +
 			"`: a client may not pass on what your shell sets. "
 	}
 	return how

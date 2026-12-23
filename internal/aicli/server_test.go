@@ -1,6 +1,7 @@
 package aicli
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -101,6 +102,37 @@ func TestTheBlockIsInTheClientsOwnFormat(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s:\n%s\nwant\n%s", tc.client, got, want)
+		}
+	}
+}
+
+// Where the clients differ in how a file writes one server is said by its Form alone.
+func TestABlockFollowsTheFormAndTheKeysOfItsClient(t *testing.T) {
+	m := &MCP{Key: "tools.mcp.servers", Form: Form{Local: "here", Remote: "there", OneList: true, Env: "variables"}}
+	local := Server{Command: "/opt/x", Args: []string{"-a"}, Env: []string{"MODE=1"}}
+	for _, tc := range []struct {
+		s    Server
+		want string
+	}{
+		{local, `{"type":"here","command":["/opt/x","-a"],"variables":{"MODE":"1"}}`},
+		{Server{Command: "x"}, `{"type":"here","command":["x"]}`},
+		{Server{URL: "https://x/mcp"}, `{"type":"there","url":"https://x/mcp"}`},
+	} {
+		var out bytes.Buffer
+		if err := json.Compact(&out, []byte(m.Block("svc", tc.s))); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := out.String(), `{"tools":{"mcp":{"servers":{"svc":`+tc.want+`}}}}`; got != want {
+			t.Errorf("%s\nwant\n%s", got, want)
+		}
+	}
+}
+
+func TestAReferenceIsSpelledAsItsFormHasIt(t *testing.T) {
+	for ref, want := range map[Ref]string{RefBraces: "${X}", RefBracesOnly: "${X}", RefEnv: "${env:X}", RefInput: "${input:X}",
+		RefBare: "$X", RefPlainEnv: "{env:X}", RefPlainFile: "{file:X}"} {
+		if got := ref.Spell("X"); got != want {
+			t.Errorf("%d: %s, want %s", ref, got, want)
 		}
 	}
 }

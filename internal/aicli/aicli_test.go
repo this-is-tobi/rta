@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -83,6 +84,86 @@ func TestAConfigIsReadWhereItIsPlaced(t *testing.T) {
 		if got := c.PathIn(tc.env, project, Config{Path: "f.json", Place: tc.place}); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.what, got, tc.want)
 		}
+	}
+}
+
+// A client that follows the XDG variables is moved by them, and by its own variable
+// before them, and keeps what it writes in a place of its own.
+func TestADirectoryIsMovedByTheVariableOfWhatItIsIn(t *testing.T) {
+	c := &Client{HomeDir: ".config/thing", HomeEnv: "THING_DIR", HomeBase: "XDG_CONFIG_HOME",
+		DataDir: ".local/share/thing", DataBase: "XDG_DATA_HOME"}
+	config, data, own := t.TempDir(), t.TempDir(), t.TempDir()
+	still := machineIn(t, nil)
+	for _, tc := range []struct {
+		what       string
+		env        Env
+		home, data string
+	}{
+		{"nothing set", still, filepath.Join(still.Home, ".config", "thing"), filepath.Join(still.Home, ".local", "share", "thing")},
+		{"the variables of what they are in", machineIn(t, map[string]string{"XDG_CONFIG_HOME": config, "XDG_DATA_HOME": data}),
+			filepath.Join(config, "thing"), filepath.Join(data, "thing")},
+		{"its own variable too", machineIn(t, map[string]string{"THING_DIR": own, "XDG_CONFIG_HOME": config, "XDG_DATA_HOME": data}),
+			own, filepath.Join(data, "thing")},
+		{"no home directory", Env{}, "", ""},
+	} {
+		if got := c.HomeIn(tc.env); got != tc.home {
+			t.Errorf("%s: its files are in %q, want %q", tc.what, got, tc.home)
+		}
+		if got := c.DataIn(tc.env); got != tc.data {
+			t.Errorf("%s: it writes in %q, want %q", tc.what, got, tc.data)
+		}
+	}
+	if got := (&Client{HomeDir: ".thing"}).DataIn(still); got != "" {
+		t.Errorf("a client with one directory writes in %q", got)
+	}
+
+	if c.Found(still) {
+		t.Error("found on a machine with nothing of it")
+	}
+	if err := os.MkdirAll(c.DataIn(still), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Found(still) {
+		t.Error("not found where it has run and has no configuration")
+	}
+}
+
+// Every directory's files come before those of the next one down, and one a variable
+// names is there only when the variable is set.
+func TestTheFilesOfASessionAreInTheOrderTheClientLayersThem(t *testing.T) {
+	c := &Client{HomeDir: ".config/thing", Configs: []Config{
+		{Path: "a.json"}, {Path: "b.json"}, {Env: "THING_FILE"},
+		{Path: "a.json", Place: InProject, Above: true}, {Path: "b.json", Place: InProject, Above: true},
+		{Path: ".thing/a.json", Place: InProject, Above: true},
+		{Path: "one.json", Place: InProject},
+	}}
+	at := func(env Env, dir string) []string {
+		var out []string
+		for _, f := range c.FilesIn(env, dir) {
+			out = append(out, f.At)
+		}
+		return out
+	}
+	same := func(what string, got, want []string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s:\n%q\nwant\n%q", what, got, want)
+		}
+	}
+	env := machineIn(t, map[string]string{"THING_FILE": "/srv/thing.json"})
+	home := filepath.Join(env.Home, ".config", "thing")
+	same("in a project", at(env, "/work/here"), []string{filepath.Join(home, "a.json"), filepath.Join(home, "b.json"), "/srv/thing.json",
+		"/a.json", "/b.json", "/work/a.json", "/work/b.json", "/work/here/a.json", "/work/here/b.json",
+		"/.thing/a.json", "/work/.thing/a.json", "/work/here/.thing/a.json", "/work/here/one.json"})
+	env.Getenv = nil
+	same("in no directory", at(env, ""), []string{filepath.Join(home, "a.json"), filepath.Join(home, "b.json")})
+	for _, f := range c.FilesIn(env, home) {
+		if f.At == filepath.Join(home, "a.json") && f.Place != InHome {
+			t.Error("the user's own file is a project's, seen from its directory")
+		}
+	}
+	if n := len(at(env, home)); n != len(slices.Compact(slices.Sorted(slices.Values(at(env, home))))) {
+		t.Errorf("a file is there twice: %q", at(env, home))
 	}
 }
 

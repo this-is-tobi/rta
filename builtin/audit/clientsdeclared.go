@@ -192,6 +192,8 @@ func DeclaredAs(c *aicli.Client, env aicli.Env, dir, name string) (found []Decla
 		d.Scope, d.File = at.scope, at.file
 		found = append(found, d)
 	}
+	// Of two in one scope the later is what the client goes by (aicli.Client.Configs).
+	slices.Reverse(found)
 	slices.SortStableFunc(found, func(a, b Declared) int { return rank(a.Scope) - rank(b.Scope) })
 	return found, unread
 }
@@ -210,11 +212,11 @@ type serverMap struct {
 
 func serverMaps(c *aicli.Client, env aicli.Env, dir string, unread *[]string) []serverMap {
 	var out []serverMap
-	for _, f := range c.Configs {
-		file := clientFile(c, f, env, dir)
-		if f.NoServers || dir == "" && file.project {
+	for _, f := range c.FilesIn(env, dir) {
+		if f.NoServers {
 			continue
 		}
+		file := clientFile(c, f)
 		data, err := pathin.ReadFile(file.path, maxAgentConfigBytes)
 		if os.IsNotExist(err) {
 			continue
@@ -231,7 +233,10 @@ func serverMaps(c *aicli.Client, env aicli.Env, dir string, unread *[]string) []
 		if file.project {
 			scope = aicli.ScopeProject
 		}
-		out = append(out, serverMap{scope, file.path, childMap(doc, c.MCP.Key)})
+		if c.MCP.OlderKey != "" {
+			out = append(out, serverMap{scope, file.path, typed(childAt(doc, c.MCP.OlderKey), c.MCP.Form)})
+		}
+		out = append(out, serverMap{scope, file.path, childAt(doc, c.MCP.Key)})
 		if c.MCP.ByScope {
 			out = append(out, serverMap{aicli.ScopeLocal, file.path, childMap(ownDirectory(childMap(doc, "projects"), dir), c.MCP.Key)})
 		}
@@ -259,27 +264,46 @@ func childMap(m map[string]any, key string) map[string]any {
 	return child
 }
 
+// childAt is childMap down a dotted path.
+func childAt(m map[string]any, path string) map[string]any {
+	for key := range strings.SplitSeq(path, ".") {
+		m = childMap(m, key)
+	}
+	return m
+}
+
+// typed are the entries that say which form of a server they are, out of an object
+// that has the client's settings beside them (aicli.MCP.OlderKey).
+func typed(entries map[string]any, form aicli.Form) map[string]any {
+	servers := map[string]any{}
+	for name, entry := range entries {
+		obj, _ := entry.(map[string]any)
+		if kind := obj["type"]; kind == form.Local || kind == form.Remote {
+			servers[name] = entry
+		}
+	}
+	return servers
+}
+
 // declaredIn reads one entry, sorted into what a registration makes again and what it
 // does not.
 func declaredIn(entry map[string]any, m *aicli.MCP) Declared {
 	d := Declared{helper: m.HeadersHelper}
-	d.Server.URL, _ = remoteServer(entry, true)
+	d.Server.URL, _ = remoteServer(entry, m.Form, true)
+	d.Server.Command, d.Server.Args, _ = startedBy(entry, m.Form, true)
 	for key, value := range entry {
 		text, _ := value.(string)
 		switch key {
-		case "command":
-			d.Server.Command = text
-		case "args":
-			raw, _ := value.([]any)
-			if d.Server.Args = stringsOf(raw); len(d.Server.Args) != len(raw) {
+		case "command", "args":
+			if raw, _ := value.([]any); len(stringsOf(raw)) != len(raw) {
 				d.holds = append(d.holds, "an argument that is no text")
 			}
-		case "env":
+		case m.Form.EnvKey():
 			d.readEnv(value)
 		case m.HeadersHelper:
 			d.Server.Headers = text
 		case "type":
-			if kind := strings.ToLower(strings.TrimSpace(text)); d.Server.URL != "" && !strings.HasSuffix(kind, "http") {
+			if kind := strings.ToLower(strings.TrimSpace(text)); d.Server.URL != "" && kind != m.Form.Remote && !strings.HasSuffix(kind, "http") {
 				d.Server.Transport = named(kind)
 			}
 		default:

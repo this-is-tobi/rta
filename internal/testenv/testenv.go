@@ -57,7 +57,8 @@ import (
 // behaviour sets the variable itself.
 //
 // **And where the AI CLIs keep their files.** Some read a variable that moves their
-// files out of HOME (aicli.Client.HomeEnv), and rta reads it where that CLI does, so a
+// files out of HOME (aicli.Client.HomeEnv) or that names one more of them
+// (aicli.Config.Env), and rta reads it where that CLI does, so a
 // test of the doctor, the audit or the hooks run where one is set read the person's own
 // configuration and not the fixture under the home the test made.
 func Isolate(dir string) error {
@@ -112,12 +113,17 @@ var gitRepositoryVariables = []string{
 // terminalVariables are the variables rta reads to decide what the terminal can draw.
 var terminalVariables = []string{"TERM", "LC_ALL", "LC_CTYPE", "LANG"}
 
-// agentCLIVariables are the variables that move an AI CLI's files out of HOME.
+// agentCLIVariables are the variables that put an AI CLI's files elsewhere than in HOME.
 func agentCLIVariables() []string {
 	var names []string
 	for _, c := range aicli.Clients() {
 		if c.HomeEnv != "" {
 			names = append(names, c.HomeEnv)
+		}
+		for _, f := range c.Configs {
+			if f.Env != "" {
+				names = append(names, f.Env)
+			}
 		}
 	}
 	return names

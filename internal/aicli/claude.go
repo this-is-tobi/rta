@@ -34,7 +34,7 @@ var claude = Client{
 				flags = []string{"--scope", string(scope)}
 			}
 			if s.URL != "" {
-				return append([]string{"mcp", "add-json", name, object(s.fields("headersHelper", false)...)}, flags...)
+				return append([]string{"mcp", "add-json", name, object(Form{}.fields(s, "headersHelper", false)...)}, flags...)
 			}
 			return addLocal(name, s, flags...)
 		},

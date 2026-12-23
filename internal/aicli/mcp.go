@@ -23,10 +23,18 @@ type MCP struct {
 	// with scopes, and for one where rta does not know which it writes and
 	// would only be guessing.
 	Everywhere string
-	// Key is what the client's file keeps its servers under, and TOML says that
-	// the file is TOML rather than JSON.
+	// Key is what the client's file keeps its servers under, a dotted path when that is
+	// in an object of its own (`mcp.servers`), and TOML says that the file is TOML
+	// rather than JSON.
 	Key  string
 	TOML bool
+	// OlderKey is where an older release kept them, for a client that reads that still;
+	// "" for one with one place. Beside the servers there, the client has settings of
+	// its own, so that only what says which of the two forms it has (Form.Local,
+	// Form.Remote) is one. Of a name that is under both, Key's is what it goes by.
+	OlderKey string
+	// Form is how the file writes each of them.
+	Form Form
 	// AddTo is the file a person adds the block to, and AddToUser the one for
 	// every project when AddTo names another beside it.
 	AddTo, AddToUser string
@@ -73,6 +81,8 @@ const (
 	RefEnv                   // ${env:NAME}
 	RefInput                 // ${input:id}, a value the client asks for
 	RefBare                  // $NAME
+	RefPlainEnv              // {env:NAME}
+	RefPlainFile             // {file:path}, what is in a file
 )
 
 // Spell is a reference to name in the form r.
@@ -84,6 +94,10 @@ func (r Ref) Spell(name string) string {
 		return "${input:" + name + "}"
 	case RefBare:
 		return "$" + name
+	case RefPlainEnv:
+		return "{env:" + name + "}"
+	case RefPlainFile:
+		return "{file:" + name + "}"
 	}
 	return "${" + name + "}"
 }
