@@ -64,6 +64,10 @@ message Text {
   // What a reader should know beside the text — see Table.warnings. Never
   // part of body, which is what a pipe writes to a file.
   repeated Error warnings = 4;
+  // The language body is written in, by the word a fenced code block is labelled
+  // with, "" for prose (view.Text.Syntax). Held to that word's grammar on the way
+  // in, and drawn plain by a host that does not know the language.
+  string syntax = 5;
 }
 
 // Pair is one labelled value.
@@ -77,6 +81,9 @@ message Pair {
   // one graded by its text (view.Pair.Status). Held to a status word's grammar on
   // the way in.
   string status = 4;
+  // The language value is written in, "" for a value that is a fact and not a
+  // document (view.Pair.Syntax). Held to the grammar Text.syntax is.
+  string syntax = 5;
 }
 
 // KeyValue is a flat set of labelled values.

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // marked is text's runs as "kind:text", the plain ones left out: what a reader would
@@ -214,6 +216,25 @@ func TestTheWorkIsInTheLengthOfTheText(t *testing.T) {
 		for _, open := range openings {
 			checkWork(t, word, strings.Repeat(open, size/len(open)))
 			checkWork(t, word, "a: '"+strings.Repeat(open, size/len(open)))
+		}
+	}
+}
+
+// Every word that goes by here is one the contract carries, and every file the contract
+// knows by its name is drawn: a word on one side alone is a text that stays plain with
+// nothing to say why.
+func TestTheContractAndTheScannersKnowTheSameWords(t *testing.T) {
+	for _, word := range Words() {
+		if !view.SyntaxOK(word) {
+			t.Errorf("%q cannot be declared", word)
+		}
+	}
+	for _, name := range strings.Fields("a.json a.jsonc a.json5 a.ndjson a.jsonl a.webmanifest a.yaml a.yml a.toml a.properties a.env a.ini a.cfg " +
+		"a.conf a.service a.timer a.socket a.desktop a.tf a.tfvars a.hcl a.dockerfile a.sh a.bash a.zsh a.sql a.diff a.patch a.xml a.xsd a.xsl " +
+		"a.plist a.html a.htm a.xhtml a.go a.py a.pyi a.rs a.java a.kt a.cs a.js a.mjs a.cjs a.jsx a.ts a.mts a.tsx a.c a.h a.cc a.cpp a.hpp " +
+		"Dockerfile Containerfile .env .gitignore .dockerignore .gitconfig .editorconfig .npmrc .bashrc .zshrc .envrc") {
+		if word := view.SyntaxOf(name); !Known(word) {
+			t.Errorf("%s is in %q, which nothing here reads", name, word)
 		}
 	}
 }

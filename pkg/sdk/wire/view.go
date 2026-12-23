@@ -147,6 +147,15 @@ func lineStatus(s string) string {
 	return s
 }
 
+// syntaxWord is the language a text says it is written in, as the word may cross, or ""
+// for one that names none, which leaves the text drawn plain (view.SyntaxOK).
+func syntaxWord(s string) string {
+	if !view.SyntaxOK(s) {
+		return ""
+	}
+	return s
+}
+
 // maxNumberName bounds a number's name: the longest rta's own pages use is a
 // third of it.
 const maxNumberName = 64
@@ -325,12 +334,12 @@ func ViewToProto(v view.View) *rtav1.View {
 		return nil
 	case view.Text:
 		return &rtav1.View{Kind: &rtav1.View_Text{Text: &rtav1.Text{
-			Body: t.Body, Markdown: t.Markdown, Empty: t.Empty, Warnings: warningsToProto(t.Warnings),
+			Body: t.Body, Markdown: t.Markdown, Syntax: t.Syntax, Empty: t.Empty, Warnings: warningsToProto(t.Warnings),
 		}}}
 	case view.KeyValue:
 		return &rtav1.View{Kind: &rtav1.View_KeyValue{KeyValue: &rtav1.KeyValue{
 			Pairs: mapSlice(t.Pairs, func(p view.Pair) *rtav1.Pair {
-				return &rtav1.Pair{Key: p.Key, Value: p.Value, Figure: p.Figure, Status: p.Status}
+				return &rtav1.Pair{Key: p.Key, Value: p.Value, Figure: p.Figure, Status: p.Status, Syntax: p.Syntax}
 			}),
 			Redacted: t.Redacted,
 			Numbers:  t.Numbers,
@@ -419,12 +428,12 @@ func ViewFromProto(v *rtav1.View) view.View {
 	}
 	switch k := v.Kind.(type) {
 	case *rtav1.View_Text:
-		return view.Text{Body: k.Text.GetBody(), Markdown: k.Text.GetMarkdown(), Empty: k.Text.GetEmpty(),
+		return view.Text{Body: k.Text.GetBody(), Markdown: k.Text.GetMarkdown(), Syntax: syntaxWord(k.Text.GetSyntax()), Empty: k.Text.GetEmpty(),
 			Warnings: warningsFromProto(k.Text.GetWarnings())}
 	case *rtav1.View_KeyValue:
 		return view.KeyValue{
 			Pairs: mapSlice(k.KeyValue.GetPairs(), func(p *rtav1.Pair) view.Pair {
-				return view.Pair{Key: p.GetKey(), Value: p.GetValue(), Figure: figureName(p.GetFigure()), Status: lineStatus(p.GetStatus())}
+				return view.Pair{Key: p.GetKey(), Value: p.GetValue(), Figure: figureName(p.GetFigure()), Status: lineStatus(p.GetStatus()), Syntax: syntaxWord(p.GetSyntax())}
 			}),
 			Redacted: k.KeyValue.GetRedacted(),
 			Numbers:  wellFormedNumbers(k.KeyValue.GetNumbers()),

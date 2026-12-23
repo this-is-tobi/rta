@@ -16,6 +16,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/mcp"
 	"github.com/this-is-tobi/rta/internal/plugindist"
+	"github.com/this-is-tobi/rta/internal/render/syntax"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	agentsession "github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -524,6 +525,16 @@ func TestThePluginChaptersNameEveryFieldAPluginDeclares(t *testing.T) {
 					typ.Name(), name, typ.Name())
 			}
 		}
+	}
+}
+
+// An author declares the language of a text by its word, and the chapter lists the words
+// that are drawn in colours: one left out is a language nobody knows they can name, and
+// one the scanner has lost is a text drawn plain with nothing to say why.
+func TestThePluginChapterListsEveryLanguageATextIsDrawnIn(t *testing.T) {
+	page := readDoc(t, repoRoot(t), filepath.Join("docs", "40-plugins", "20-writing-a-plugin.md"))
+	if want := "The words rta draws are `" + strings.Join(syntax.Words(), "`, `") + "`;"; !strings.Contains(page, want) {
+		t.Errorf("the chapter does not say %q", want)
 	}
 }
 
