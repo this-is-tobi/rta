@@ -1,0 +1,121 @@
+package aicli
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func clientNamed(t *testing.T, name string) *Client {
+	t.Helper()
+	c, ok := Find(name)
+	if !ok || c.MCP == nil {
+		t.Fatalf("no client %s that takes MCP servers", name)
+	}
+	return c
+}
+
+// Each client's own command, with what it reads as its own flags kept apart from the
+// server's.
+func TestAServerIsRegisteredInTheClientsOwnWords(t *testing.T) {
+	plain := Server{Command: "/bin/rta", Args: []string{"kv", "exec", "k", "--", "svc", "-s"}}
+	withEnv := plain
+	withEnv.Env = []string{"MODE=a b", "N=1"}
+	remote := Server{URL: "https://x/mcp", Headers: "rta kv headers 'A: {k}'"}
+	const line = "/bin/rta|kv|exec|k|--|svc|-s"
+	for client, want := range map[string]struct{ plain, withEnv, remote string }{
+		"claude": {
+			"mcp|add|svc|--scope|user|--|" + line,
+			"mcp|add|svc|--env|MODE=a b|--env|N=1|--scope|user|--|" + line,
+			`mcp|add-json|svc|{"type":"http","url":"https://x/mcp","headersHelper":"rta kv headers 'A: {k}'"}|--scope|user`,
+		},
+		"codex":       {"mcp|add|svc|--|" + line, "mcp|add|svc|--env|MODE=a b|--env|N=1|--|" + line, ""},
+		"antigravity": {"mcp|add|svc|--|" + line, "", ""},
+		"gemini": {
+			"mcp|add|--scope|user|svc|/bin/rta|--|kv|exec|k|--|svc|-s",
+			"mcp|add|--scope|user|-e|MODE=a b|-e|N=1|svc|/bin/rta|--|kv|exec|k|--|svc|-s", "",
+		},
+		"vscode": {
+			`--add-mcp|{"name":"svc","command":"/bin/rta","args":["kv","exec","k","--","svc","-s"]}`,
+			`--add-mcp|{"name":"svc","command":"/bin/rta","args":["kv","exec","k","--","svc","-s"],"env":{"MODE":"a b","N":"1"}}`, "",
+		},
+	} {
+		add := clientNamed(t, client).MCP.Add
+		for _, tc := range []struct {
+			s    Server
+			want string
+		}{{plain, want.plain}, {withEnv, want.withEnv}, {remote, want.remote}} {
+			if got := strings.Join(add(ScopeUser, "svc", tc.s), "|"); got != tc.want {
+				t.Errorf("%s: %q, want %q", client, got, tc.want)
+			}
+		}
+	}
+	for _, c := range Clients() {
+		if c.MCP != nil && c.MCP.Add != nil && c.MCP.Remove == nil && c.Name != "vscode" && c.Name != "antigravity" {
+			t.Errorf("%s has a command that adds a server and none that takes one out", c.Name)
+		}
+	}
+}
+
+// Gemini CLI drops a variable with no value and cuts one at its second =, and says
+// nothing of either.
+func TestGeminiIsNotHandedAVariableItWouldChange(t *testing.T) {
+	add := clientNamed(t, "gemini").MCP.Add
+	for _, line := range []string{"EMPTY=", "QUERY=a=b"} {
+		if got := add(ScopeUser, "svc", Server{Command: "svc", Env: []string{line}}); got != nil {
+			t.Errorf("%s: %q", line, got)
+		}
+	}
+}
+
+func TestTheBlockIsInTheClientsOwnFormat(t *testing.T) {
+	local := Server{Command: "/opt/my \"rta\"", Args: []string{"kv", "exec"}, Env: []string{"MODE=a=b", "E="}}
+	remote := Server{URL: "https://x/mcp", Headers: "rta kv headers 'A: {k}'"}
+	for _, tc := range []struct {
+		client string
+		s      Server
+		want   string
+	}{
+		{"claude", local, `{"mcpServers":{"svc":{"command":"/opt/my BSQrtaBSQ","args":["kv","exec"],"env":{"MODE":"a=b","E":""}}}}`},
+		{"vscode", local, `{"servers":{"svc":{"command":"/opt/my BSQrtaBSQ","args":["kv","exec"],"env":{"MODE":"a=b","E":""}}}}`},
+		{"claude", remote, `{"mcpServers":{"svc":{"type":"http","url":"https://x/mcp","headersHelper":"rta kv headers 'A: {k}'"}}}`},
+		{"claude", Server{URL: "https://x/mcp", Transport: "sse"}, `{"mcpServers":{"svc":{"type":"sse","url":"https://x/mcp"}}}`},
+		{"codex", local, "[mcp_servers.svc]\ncommand = `/opt/my BSQrtaBSQ`\nargs = [`kv`, `exec`]\nenv = { `MODE` = `a=b`, `E` = `` }\n"},
+		{"codex", remote, "[mcp_servers.svc]\nurl = `https://x/mcp`\nhttp_headers_helper = `rta kv headers 'A: {k}'`\n"},
+	} {
+		want := strings.ReplaceAll(tc.want, "BSQ", string(rune(0x5c))+`"`)
+		got := clientNamed(t, tc.client).MCP.Block("svc", tc.s)
+		if strings.HasPrefix(want, "[") {
+			want = strings.ReplaceAll(want, "`", `"`)
+		} else {
+			var tree any
+			if err := json.Unmarshal([]byte(got), &tree); err != nil || !strings.Contains(got, "\n  ") {
+				t.Errorf("%s: not JSON a person reads (%v):\n%s", tc.client, err, got)
+			}
+			got = strings.Join(strings.Split(strings.ReplaceAll(got, `": `, `":`), "\n"), "")
+			for strings.Contains(got, "  ") {
+				got = strings.ReplaceAll(got, "  ", "")
+			}
+		}
+		if got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", tc.client, got, want)
+		}
+	}
+}
+
+// What JSON and TOML have for a character a terminal does not show is not what Go
+// writes for it.
+func TestAWordIsQuotedAsTheFileReadsIt(t *testing.T) {
+	word := "a" + string(rune(0x1b)) + "b" + string(rune(0xe0001)) + `c"\d`
+	var back string
+	if err := json.Unmarshal([]byte(Quote(word, false)), &back); err != nil || back != word {
+		t.Errorf("read back as %q (%v)", back, err)
+	}
+	if got, want := Quote(word, true), `"aESCu001bbESCU000e0001cESC"ESCESCd"`; got != strings.ReplaceAll(want, "ESC", string(rune(0x5c))) {
+		t.Errorf("in TOML it is %s", got)
+	}
+	if slices.ContainsFunc([]rune(Quote(word, true)), func(r rune) bool { return r < ' ' || r > 0xe0000 }) {
+		t.Error("a character that does not show is written as it is")
+	}
+}

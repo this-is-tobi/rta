@@ -74,6 +74,9 @@ type Config struct {
 	// Deny says the file holds the rules of what the agent may run, which is
 	// where a person denies it rta's own commands.
 	Deny bool
+	// NoServers says the client takes no MCP server from the file: what looks like one
+	// there is started by nobody.
+	NoServers bool
 }
 
 // Place is the directory a Config is under.

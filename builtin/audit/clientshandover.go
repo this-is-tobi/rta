@@ -206,12 +206,18 @@ func headersFromStore(f agentFile, d serverDecl, names []string) string {
 	how, also := storeFirst(keys)+f.client.Label+" asks rta for the header:\n\n  ", ""
 	line, more := handover.AddHeaders(d.helper, headers...)
 	if held, _ := inHelper(d); !more || len(held) > 0 || !quotable(d) {
-		line = strings.Join(slices.Concat(movedWords(), []string{plugin.ShellWord(rtaPath()), "kv headers"}, headers), " ")
+		line = headersLine(rtaPath(), headers)
 		if d.helper != "" {
 			also = "It takes the place of the command that is there now: the headers that one prints have to be in it as well. "
 		}
 	}
 	return how + f.setting(helper, line) + "\n\n" + also
+}
+
+// headersLine is the command a client asks for the headers of a remote server, rta
+// being the path of this binary and headers each a word for a shell.
+func headersLine(rta string, headers []string) string {
+	return strings.Join(slices.Concat(movedWords(), []string{plugin.ShellWord(rta), "kv headers"}, headers), " ")
 }
 
 // movedWords are what goes before a command for a shell so that rta finds its files.

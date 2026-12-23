@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
@@ -21,7 +20,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/handover"
 	"github.com/this-is-tobi/rta/internal/textclean"
-	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -350,6 +348,10 @@ var remoteTransports = map[string]bool{
 	"http": true, "sse": true, "streamable-http": true, "streamablehttp": true, "streamable_http": true,
 }
 
+// addressKeys are what the clients call the address of a remote server, the one that is
+// read first where an entry has two of them.
+var addressKeys = []string{"httpUrl", "serverUrl", "url"}
+
 // remoteServer reports whether an object is the remote form of a declaration,
 // and it is deliberately stricter than the `command` rule above it.
 //
@@ -371,7 +373,7 @@ var remoteTransports = map[string]bool{
 // place, which went unfound the same way.
 func remoteServer(obj map[string]any, among bool) (string, bool) {
 	var raw string
-	for _, key := range []string{"httpUrl", "serverUrl", "url"} {
+	for _, key := range addressKeys {
 		if raw, _ = obj[key].(string); raw != "" {
 			break
 		}
@@ -831,32 +833,11 @@ func (f agentFile) setting(key string, value any) string {
 
 func (f agentFile) toml() bool { return strings.EqualFold(filepath.Ext(f.path), ".toml") }
 
-// quoted is each of words as a string of the client's file. Not strconv's: Go writes
-// what a terminal does not show as \x1b or \U000e0001, which JSON has not, and TOML
-// not the first.
+// quoted is each of words as a string of the client's file.
 func (f agentFile) quoted(words ...string) string {
 	quoted := make([]string, len(words))
 	for i, word := range words {
-		var b strings.Builder
-		b.WriteByte('"')
-		for _, r := range word {
-			switch {
-			case r == '"' || r == '\\':
-				b.WriteByte('\\')
-				b.WriteRune(r)
-			case glyph.Seen(r):
-				b.WriteRune(r)
-			case r <= 0xffff:
-				fmt.Fprintf(&b, `\u%04x`, r)
-			case f.toml():
-				fmt.Fprintf(&b, `\U%08x`, r)
-			default:
-				high, low := utf16.EncodeRune(r)
-				fmt.Fprintf(&b, `\u%04x\u%04x`, high, low)
-			}
-		}
-		b.WriteByte('"')
-		quoted[i] = b.String()
+		quoted[i] = aicli.Quote(word, f.toml())
 	}
 	return strings.Join(quoted, ", ")
 }

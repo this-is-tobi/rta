@@ -34,7 +34,7 @@ func (o initOffer) explain() string {
 // later is the command that makes this registration by hand.
 func (o initOffer) later() string {
 	line := "rta mcp install " + o.client.Name
-	if o.req.global && o.client.MCP.Scoped() {
+	if o.req.global && o.client.MCP.ByScope {
 		line += " --global"
 	}
 	return line
@@ -87,7 +87,7 @@ func planInit(ctx context.Context) initPlan {
 		// person setting a machine up, and a registration that holds only in the
 		// directory they happened to run init from is not what they asked for.
 		// With consent on, as `rta mcp install` registers it (serveOptions).
-		req := installRequest{client: c, as: c.Name, global: everyProject(c), dryRun: true,
+		req := installRequest{client: c, as: c.Name, global: true, dryRun: true,
 			serve: serveOptions{consent: true}}
 		shown, err := installClient(ctx, io.Discard, req)
 		if err != nil || shown.block {
@@ -161,7 +161,7 @@ func (p *initPlan) setNote(key, value string) {
 // registeredWith says whether rta is already registered with a client, by the
 // same reading `rta doctor` and `rta audit clients` do.
 func registeredWith(c *aicli.Client, home, wd string) bool {
-	if c.MCP.Scoped() {
+	if c.MCP.ByScope {
 		return len(scopedRegistrations(c, home, wd)) > 0
 	}
 	found, _ := audit.Registrations(home, wd)

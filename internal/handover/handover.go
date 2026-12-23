@@ -26,6 +26,10 @@ type Entry struct {
 
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// IsVariable reports whether name is what every shell takes for the name of an
+// environment variable.
+func IsVariable(name string) bool { return variableName.MatchString(name) }
+
 // ParseEntry reads a word of `kv exec`, key or var=key, and false for one that has
 // a = and is neither.
 func ParseEntry(word string) (Entry, bool) {
@@ -33,7 +37,7 @@ func ParseEntry(word string) (Entry, bool) {
 	if !named {
 		return Entry{Key: word}, word != ""
 	}
-	return Entry{Variable: variable, Key: key}, variableName.MatchString(variable) && key != ""
+	return Entry{Variable: variable, Key: key}, IsVariable(variable) && key != ""
 }
 
 // IsValue reports whether key is no name but a secret itself, by its shape: a token,
@@ -153,4 +157,65 @@ func Headers(line string) []Entry {
 		}
 	}
 	return entries
+}
+
+// HeadersCall reads line, one for a shell, as rta's `kv headers` and nothing beside
+// it: the variables it sets for that, NAME=value each, and the headers it asks for as
+// they are written. False for a line that does anything else, or that only a shell
+// can read.
+func HeadersCall(line string) (set, headers []string, ok bool) {
+	words, ok := shellWords(line)
+	if !ok {
+		return nil, nil, false
+	}
+	for len(words) > 0 {
+		if name, _, assigns := strings.Cut(words[0], "="); !assigns || !IsVariable(name) {
+			break
+		}
+		set, words = append(set, words[0]), words[1:]
+	}
+	if len(words) < 3 || words[1] != "kv" || words[2] != "headers" {
+		return nil, nil, false
+	}
+	headers, _ = split(words[3:])
+	return set, headers, true
+}
+
+// shellWords is line as a shell takes it apart, and false for one with something in it
+// that a shell does more with: another command, a variable, a substitution.
+func shellWords(line string) (words []string, ok bool) {
+	var word strings.Builder
+	started := false
+	end := func() {
+		if started {
+			words = append(words, word.String())
+		}
+		word.Reset()
+		started = false
+	}
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == ' ' || c == '\t':
+			end()
+			continue
+		case c == '\'' || c == '"':
+			length := strings.IndexByte(line[i+1:], c)
+			if length < 0 {
+				return nil, false
+			}
+			quoted := line[i+1 : i+1+length]
+			if c == '"' && strings.ContainsAny(quoted, "$`\\") {
+				return nil, false
+			}
+			word.WriteString(quoted)
+			i += length + 1
+		case strings.IndexByte("$`\\;|&<>()#*?[~\n\r", c) >= 0:
+			return nil, false
+		default:
+			word.WriteByte(c)
+		}
+		started = true
+	}
+	end()
+	return words, true
 }
