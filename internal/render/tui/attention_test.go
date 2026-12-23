@@ -156,6 +156,28 @@ func TestAStatusLineIsASummaryAndNotASecondFact(t *testing.T) {
 	assertFacts(t, "a state that is its own reason", pairsOf("status", "sealed — 0 of 1 key shares given"),
 		`bad ×1 "" "sealed" "0 of 1 key shares given"`)
 
+	// What the system tile answers when memory is short, on a Mac, whose swap line
+	// has no grade, and on Linux, where a full swap has one. The cause is said on the
+	// line under the dashboard's header and in the tile's head either way.
+	mac := pairsOf("status", "warn — memory pressure", "mem", "warn — pressure, 76% used", "swap", "16.6 GiB used")
+	linux := pairsOf("status", "warn — memory pressure", "mem", "warn — pressure, 76% used", "swap", "warn — 3.5/4.0 GiB (88%)")
+	for name, tc := range map[string]struct {
+		v     view.View
+		strip []string
+	}{
+		"a Mac": {mac, []string{"memory pressure"}},
+		"Linux": {linux, []string{"mem pressure, 76% used", "swap 3.5/4.0 GiB (88%)"}},
+	} {
+		r := gradedFacts(tc.v)
+		var said []string
+		for _, p := range r.phrases {
+			said = append(said, p.cut(40))
+		}
+		if !slices.Equal(said, tc.strip) || r.summary != "memory pressure" {
+			t.Errorf("%s: the strip says %q and the head %q, want %q and memory pressure", name, said, r.summary, tc.strip)
+		}
+	}
+
 	// A gap in the answer is said beside the page and is no line of it, so it
 	// cannot be what the summary is about.
 	partial := pairsOf("status", "warn — memory pressure")

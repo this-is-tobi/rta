@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/mem"
+
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -134,7 +136,7 @@ func TestTheTileSaysEachRowInAFewWords(t *testing.T) {
 		{"everything wrong", worst, map[string]string{
 			"status": "fail — disk 94%",
 			"disk":   "fail — 94% of 500.0 GiB",
-			"mem":    "critical — 35.0/36.0 GiB",
+			"mem":    "fail — pressure, 97% used",
 			"load":   "overloaded — 129%/core",
 			"swap":   "warn — 23.3/24.0 GiB (97%)",
 		}},
@@ -345,6 +347,101 @@ func TestSwapIsAWarningOnlyWhenItIsHighAndMemoryIsUnderPressure(t *testing.T) {
 			t.Errorf("%s: swap = %q, warning = %v, want %v", tc.name, v["swap"], got, tc.warn)
 		}
 	}
+}
+
+// "mem  warn — 27.5/36.0 GiB" is three quarters of the memory in amber, and
+// nothing on a tile said why: the `status` line that names the pressure is left
+// out where another line has its grade. The line that is graded by the pressure
+// says so, and the share, on a tile and on the page.
+func TestAMemoryLineThatIsNotOKSaysItIsThePressure(t *testing.T) {
+	f := calm()
+	f.mem = memFact{used: 275 * gib / 10, total: 36 * gib, percent: 76.4}
+	for _, tc := range []struct {
+		pressure            pressureLevel
+		tile, page, summary string
+	}{
+		{pressureNormal, "ok — 27.5/36.0 GiB", "ok — 27.5 of 36.0 GiB", "ok"},
+		{pressureWarn, "warn — pressure, 76% used", "warn — pressure, 76% used (27.5 of 36.0 GiB)", "warn — memory pressure"},
+		{pressureCritical, "fail — pressure, 76% used", "critical — pressure, 76% used (27.5 of 36.0 GiB)", "fail — memory pressure critical"},
+	} {
+		f.mem.pressure = tc.pressure
+		tile, _ := f.page(true)
+		if got := pairIn(tile, "mem").Value; got != tc.tile {
+			t.Errorf("a tile at pressure %d says mem = %q, want %q", tc.pressure, got, tc.tile)
+		}
+		_, page := rowsOf(t, f)
+		if page["mem"] != tc.page || page["status"] != tc.summary {
+			t.Errorf("a page at pressure %d says mem = %q under status %q, want %q under %q",
+				tc.pressure, page["mem"], page["status"], tc.page, tc.summary)
+		}
+	}
+}
+
+// macOS adds swap files as they fill and takes them away as they empty, so the
+// share of them in use is about the same whatever the machine does: 98% of 17
+// GiB beside a normal pressure and beside a warning. The amount moves, so on a
+// Mac the amount is what the line says and what its trend is drawn from, and
+// it has no grade to give.
+func TestSwapOnAMacIsAnAmountAndIsNotGraded(t *testing.T) {
+	f := calm()
+	f.mem.pressure = pressureCritical
+	f.swap = swapFact{used: 166 * gib / 10, total: 17 * gib, percent: 97.6, grows: true}
+	for _, tile := range []bool{true, false} {
+		kv, _ := f.page(tile)
+		p := pairIn(kv, "swap")
+		if p.Value != "16.6 GiB used" || p.Status != view.StatusPlain {
+			t.Errorf("tile %v: swap = %q graded %q, want the amount alone and no grade", tile, p.Value, p.Status)
+		}
+		if p.Figure != "swap_used_bytes" {
+			t.Errorf("tile %v: the swap line names %q, want the number it prints", tile, p.Figure)
+		}
+		if kv.Numbers["swap_percent"] != 97.6 || kv.Numbers["swap_total_bytes"] != 17*gib {
+			t.Errorf("tile %v: a script lost swap's share or its total: %v", tile, kv.Numbers)
+		}
+		if n := numberOfWarnings(kv); n != 0 {
+			t.Errorf("tile %v: %d lines warn beside the pressure that is critical, want none", tile, n)
+		}
+	}
+}
+
+// numberOfWarnings is how many lines under the status line are amber.
+func numberOfWarnings(kv view.KeyValue) (n int) {
+	for i, p := range kv.Pairs {
+		if p.Key != view.StatusKey && theme.ClassifyStatus(kv.GradeWord(i)) == theme.StatusWarn {
+			n++
+		}
+	}
+	return n
+}
+
+// Which of the two a swap is, is the kernel's to say and not the figures'.
+func TestSwapGrowsWithItsUseOnAMacAlone(t *testing.T) {
+	for name, want := range map[string]bool{"darwin": true, "linux": false} {
+		onKernel(t, name)
+		got := swapFactOf(&mem.SwapMemoryStat{Used: 3 * gib, Total: 4 * gib, UsedPercent: 75})
+		if want := (swapFact{used: 3 * gib, total: 4 * gib, percent: 75, grows: want}); got != want {
+			t.Errorf("%s: swap = %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+// onKernel has the package read its figures as the kernel named does, for the
+// length of a test.
+func onKernel(t *testing.T, name string) {
+	t.Helper()
+	before := kernel
+	kernel = name
+	t.Cleanup(func() { kernel = before })
+}
+
+// pairIn is the line of kv under key, and the zero line where there is none.
+func pairIn(kv view.KeyValue, key string) view.Pair {
+	for _, p := range kv.Pairs {
+		if p.Key == key {
+			return p
+		}
+	}
+	return view.Pair{}
 }
 
 func TestAHostWithNoSwapHasNoSwapRow(t *testing.T) {

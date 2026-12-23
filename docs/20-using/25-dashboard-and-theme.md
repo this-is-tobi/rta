@@ -126,7 +126,7 @@ dashboard:
 
 A value takes a unit, `30s`, `5m`, `1h30m`, and at most `24h`; nothing below the five-second tick is possible and nothing below a declared pace is accepted. `rta dashboard add pg.status --profile prod/orders --refresh 10s` writes the same entry and refuses a pace the capability cannot run at, `rta config set dashboard.refresh 1m` sets the screen's, and `rta dashboard list` prints each tile's pace with where it was stated, `every 10s (tile)`, and `rta dashboard sections` each section's. Switching environments re-runs every tile that follows the switch, since its inputs just changed ([until it has answered it says whose answer it shows](./20-tui.md#what-a-tile-tells-you)), and leaves a pinned tile inside its pace, since its did not.
 
-**A tile keeps what its runs said, and draws how it moved.** A line of a key/value tile that names its figure keeps that figure's last 60 readings, one per run, and draws as many of the latest as fit in a column after the values: `sys.overview`'s disk, memory, CPU and swap shares, and its load per core.
+**A tile keeps what its runs said, and draws how it moved.** A line of a key/value tile that names its figure keeps that figure's last 60 readings, one per run, and draws as many of the latest as fit in a column after the values: `sys.overview`'s disk, memory and CPU shares, its swap (a share on Linux, an amount on macOS), and its load per core.
 
 ```
 mem   ok — 24.0/36.0 GiB  ▅▅▅▅▅▆▆▆▆▇▇
