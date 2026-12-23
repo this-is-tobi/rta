@@ -30,7 +30,7 @@ func overviewCost(fig spendFigures, err error, tile bool, now time.Time) (activi
 		if err == nil {
 			return activityRow{}, 0, false
 		}
-		return activityRow{Pair: view.Pair{Key: costKey, Value: view.CouldNotRead(err.Error())}, spare: true}, 0, true
+		return activityRow{Pair: view.Pair{Key: costKey, Value: view.CouldNotRead(err.Error())}, spare: spareCost}, 0, true
 	}
 	return costRow(tile, fig.tally.Rows(now.AddDate(0, 0, -8)), fig.prices, fig.progress, now)
 }
@@ -74,7 +74,7 @@ func costRow(tile bool, rows []usage.Row, p usage.Prices, prog usage.Progress, n
 	if !counted {
 		return activityRow{}, 0, false
 	}
-	row := activityRow{Pair: view.Pair{Key: costKey}, spare: true}
+	row := activityRow{Pair: view.Pair{Key: costKey}, spare: spareCost}
 	switch {
 	case !priced && ownKeyOnly && tile:
 		row.Value = "own key only"
