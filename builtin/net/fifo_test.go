@@ -24,18 +24,18 @@ func TestTheOverviewsResolverLineDoesNotWaitOnAFIFO(t *testing.T) {
 	resolvConf = fifo
 	defer func() { resolvConf = orig }()
 
-	done := make(chan string, 1)
-	go func() { done <- dnsServers() }()
+	done := make(chan dnsFact, 1)
+	go func() { done <- readDNS() }()
 	select {
 	case got := <-done:
-		if got != "unknown" {
-			t.Errorf("dnsServers() = %q, want unknown", got)
+		if got.err == nil {
+			t.Errorf("readDNS() = %+v, want it refused", got)
 		}
 	case <-time.After(5 * time.Second):
 		if w, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
 			_ = w.Close()
 		}
-		t.Fatal("dnsServers on a FIFO with no writer did not return")
+		t.Fatal("readDNS on a FIFO with no writer did not return")
 	}
 }
 

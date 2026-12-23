@@ -664,8 +664,8 @@ func TestDNSServersParsesResolvConf(t *testing.T) {
 	resolvConf = fixture
 	defer func() { resolvConf = orig }()
 
-	if got := dnsServers(); got != "192.168.1.1 · 9.9.9.9" {
-		t.Errorf("dnsServers() = %q", got)
+	if got := readDNS(); got.err != nil || !slices.Equal(got.servers, []string{"192.168.1.1", "9.9.9.9"}) {
+		t.Errorf("readDNS() = %+v", got)
 	}
 }
 
@@ -682,8 +682,8 @@ func TestDNSServersReadsNoFurtherThanTheResolverCap(t *testing.T) {
 	resolvConf = fixture
 	defer func() { resolvConf = orig }()
 
-	if got := dnsServers(); got != "unknown" {
-		t.Errorf("dnsServers() = %q, want unknown for a file past the cap", got)
+	if got := readDNS(); got.err == nil {
+		t.Errorf("readDNS() = %+v, want a file past the cap refused", got)
 	}
 }
 
@@ -784,10 +784,8 @@ func TestThePortScanDoesNotSpawnAGoroutinePerPort(t *testing.T) {
 func TestTheDetailedInfoPageSaysWhenTheHostsFileCouldNotBeRead(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "no-such-hosts")
 
-	v, err := detailedOverview(context.Background(), req(map[string]any{"file": missing, "detail": true}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	asked := req(map[string]any{"file": missing, "detail": true})
+	v := overviewPage(t.Context(), asked, Plugin(), calm(), cards())
 	s, ok := v.(view.Sections)
 	if !ok {
 		t.Fatalf("detailed info is %s, want Sections", view.TypeOf(v))
@@ -945,7 +943,7 @@ func TestThroughputNamesWhatItLeavesOut(t *testing.T) {
 			t.Errorf("the description of %s does not say the throughput leaves out the loopback: %q", c.ID, c.Description)
 		}
 	}
-	for _, p := range calm().summary().Pairs {
+	for _, p := range calm().summary(cards()).Pairs {
 		if strings.HasPrefix(p.Key, "throughput") {
 			if p.Key != throughputKey || !strings.Contains(p.Key, "loopback") {
 				t.Errorf("row = %q, want %q", p.Key, throughputKey)

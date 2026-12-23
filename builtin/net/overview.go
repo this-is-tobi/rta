@@ -1,6 +1,7 @@
 package net
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -108,6 +109,13 @@ func readNetFacts(ctx context.Context, req plugin.Request) netFacts {
 	return f
 }
 
+// readDNS reads the configured resolvers. On macOS resolv.conf mirrors the
+// primary resolver, which is enough for an overview.
+//
+// Read as a file nobody named (pathin.ReadFile) and to net.resolver.list's
+// cap: it was the one read of the file left whole and blocking, on the
+// overview every surface opens, so a pipe in its place held the call for
+// good and a file of any size was read to its end.
 func readDNS() dnsFact {
 	data, err := pathin.ReadFile(resolvConf, maxResolvBytes)
 	if err != nil {
@@ -121,17 +129,6 @@ func readDNS() dnsFact {
 		}
 	}
 	return dnsFact{servers: servers}
-}
-
-// text is the resolvers as the detailed page lists them, all of them.
-func (d dnsFact) text() string {
-	switch {
-	case d.err != nil:
-		return "unknown"
-	case len(d.servers) == 0:
-		return "none configured"
-	}
-	return strings.Join(d.servers, " · ")
 }
 
 func readHostsFact(req plugin.Request) hostsFact {
@@ -245,14 +242,6 @@ func sampleTraffic(ctx context.Context, ifs []stdnet.Interface) trafficFact {
 	return trafficFact{rx: rx, tx: tx}
 }
 
-// text is the throughput as the detailed page words it.
-func (t trafficFact) text() string {
-	if t.err != nil {
-		return "unreadable"
-	}
-	return fmt.Sprintf("rx %s/s · tx %s/s", format.Bytes(t.rx), format.Bytes(t.tx))
-}
-
 // rates is the throughput at the compact page's width: the unit said once when
 // both directions are in it, and each direction named unless the row's key
 // names them.
@@ -292,7 +281,7 @@ func (f netFacts) page(tile bool) view.KeyValue {
 		kv.Pairs = append(kv.Pairs, r.line())
 	}
 	if f.proxy != "" {
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: "proxy", Value: proxyOn(f.proxy, tile)})
+		kv.Pairs = append(kv.Pairs, row{key: "proxy", value: proxyOn(f.proxy, tile)}.line())
 	}
 	return kv
 }
@@ -329,19 +318,27 @@ func withMore(first string, more int) string {
 // every fact the tile used to show — all the interfaces with both address
 // families, every resolver, the proxy whether or not one is set, and the
 // throughput under the key that says what it leaves out.
-func (f netFacts) summary() view.KeyValue {
+//
+// What a line says when it has nothing to list, a resolver missing or a reading
+// refused, is the compact page's row and not a second wording of it: the verdict
+// above both is made from those rows, and "unknown" under "dns could not be read"
+// was drawn like any fact.
+func (f netFacts) summary(ifs ifacesFact) view.KeyValue {
 	rows := f.rows(false)
 	kv := view.KeyValue{Numbers: f.numbers(), Pairs: []view.Pair{statusOf(rows), rows[0].line()}}
-	kv.Pairs = append(kv.Pairs, ifacePairs()...)
-	proxy := f.proxy
-	if proxy == "" {
-		proxy = "none"
+	kv.Pairs = append(kv.Pairs, ifs.lines()...)
+
+	dns := f.dnsRow(false)
+	if len(f.dns.servers) > 0 {
+		dns.value = strings.Join(f.dns.servers, " · ")
 	}
-	kv.Pairs = append(kv.Pairs,
-		view.Pair{Key: "dns", Value: f.dns.text()},
-		view.Pair{Key: "proxy", Value: proxy},
-		view.Pair{Key: throughputKey, Value: f.traffic.text()},
-	)
+	throughput := f.trafficRow(false)
+	throughput.key = throughputKey
+	if t := f.traffic; t.err == nil {
+		throughput.value = fmt.Sprintf("rx %s/s · tx %s/s", format.Bytes(t.rx), format.Bytes(t.tx))
+	}
+	proxy := row{key: "proxy", value: cmp.Or(f.proxy, "none")}
+	kv.Pairs = append(kv.Pairs, dns.line(), proxy.line(), throughput.line())
 	return kv
 }
 

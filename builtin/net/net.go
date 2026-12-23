@@ -987,26 +987,59 @@ func isTile(req plugin.Request) bool {
 // dashboard tile, which must never phone home).
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if req.Bool("detail") {
-		return detailedOverview(ctx, req)
+		return detailedOverview(ctx, req), nil
 	}
 	return readNetFacts(ctx, req).page(isTile(req)), nil
 }
 
-// ifacePairs lists active non-loopback interfaces with their addresses,
-// IPv4 first, capped so VPN/tunnel clutter cannot flood the view.
-func ifacePairs() []view.Pair {
+// ifacesFact is the interfaces of this machine as the report says them, read
+// once and kept apart from the words, as netFacts is.
+type ifacesFact struct {
+	list []ifaceFact
+	err  error
+}
+
+// ifaceFact is one interface, its addresses, and what it has carried since it
+// came up: nil where the system gave no counters for it, which is not the same
+// as nothing carried.
+type ifaceFact struct {
+	in       stdnet.Interface
+	addrs    []stdnet.Addr
+	counters *gnet.IOCountersStat
+}
+
+func readIfaces(ctx context.Context) ifacesFact {
 	ifs, err := stdnet.Interfaces()
 	if err != nil {
-		return []view.Pair{{Key: "interfaces", Value: "unreadable: " + err.Error()}}
+		return ifacesFact{err: err}
+	}
+	counters := map[string]*gnet.IOCountersStat{}
+	if stats, err := gnet.IOCountersWithContext(ctx, true); err == nil {
+		for _, s := range stats {
+			counters[s.Name] = &s
+		}
+	}
+	f := ifacesFact{list: make([]ifaceFact, 0, len(ifs))}
+	for _, in := range ifs {
+		addrs, _ := in.Addrs()
+		f.list = append(f.list, ifaceFact{in: in, addrs: addrs, counters: counters[in.Name]})
+	}
+	return f
+}
+
+// lines are the active non-loopback interfaces with their addresses, IPv4 first,
+// capped so VPN/tunnel clutter cannot flood the view.
+func (f ifacesFact) lines() []view.Pair {
+	if f.err != nil {
+		return []view.Pair{couldNotRead("interfaces", f.err, false).line()}
 	}
 	var pairs []view.Pair
-	for _, in := range ifs {
-		if in.Flags&stdnet.FlagUp == 0 || in.Flags&stdnet.FlagLoopback != 0 {
+	for _, i := range f.list {
+		if i.in.Flags&stdnet.FlagUp == 0 || i.in.Flags&stdnet.FlagLoopback != 0 {
 			continue
 		}
-		addrs, _ := in.Addrs()
 		var v4, v6 []string
-		for _, a := range addrs {
+		for _, a := range i.addrs {
 			ipn, ok := a.(*stdnet.IPNet)
 			if !ok || ipn.IP.IsLinkLocalUnicast() {
 				continue
@@ -1024,26 +1057,16 @@ func ifacePairs() []view.Pair {
 		if len(vals) > 2 {
 			vals = vals[:2]
 		}
-		pairs = append(pairs, view.Pair{Key: in.Name, Value: strings.Join(vals, " · ")})
+		pairs = append(pairs, row{key: i.in.Name, value: strings.Join(vals, " · ")}.line())
 		if len(pairs) == 4 {
 			break
 		}
 	}
 	if len(pairs) == 0 {
-		return []view.Pair{{Key: "interfaces", Value: "none active"}}
+		return []view.Pair{row{key: "interfaces", value: "none active"}.line()}
 	}
 	return pairs
 }
-
-// dnsServers is the configured resolvers as the detailed page lists them. On
-// macOS resolv.conf mirrors the primary resolver, which is enough for an
-// overview.
-//
-// Read as a file nobody named (pathin.ReadFile) and to net.resolver.list's
-// cap: it was the one read of the file left whole and blocking, on the
-// overview every surface opens, so a pipe in its place held the call for
-// good and a file of any size was read to its end.
-func dnsServers() string { return readDNS().text() }
 
 // proxyEnvVars in the order net/http consults them; both cases are honored.
 var proxyEnvVars = []string{"https_proxy", "http_proxy", "all_proxy", "no_proxy"}
@@ -1132,51 +1155,46 @@ func containerPlumbing(name string) bool {
 	return err == nil && strings.Contains("\n"+string(uevent), "\nDEVTYPE=veth\n")
 }
 
-// detailedOverview is the full-page network report, composed from parts: the
-// same summary the tile shows, the interface detail tree, and the hosts-file
+// detailedOverview is the full-page network report of this machine.
+func detailedOverview(ctx context.Context, req plugin.Request) view.View {
+	return overviewPage(ctx, req, Plugin(), readNetFacts(ctx, req), readIfaces(ctx))
+}
+
+// overviewPage is the report of a machine with these facts, composed from parts:
+// the same summary the tile shows, the interface detail tree, and the hosts-file
 // table that net.hosts.list already produces. Reusing capabilities keeps one
 // implementation per fact (pkg/view Sections).
-func detailedOverview(ctx context.Context, req plugin.Request) (view.View, error) {
-	tree, err := interfaceTree(ctx)
-	if err != nil {
-		return nil, err
-	}
+//
+// Interfaces that cannot be listed are one section missing, and said to be: they
+// used to be the whole page, the verdict that names a missing route with it.
+func overviewPage(ctx context.Context, req plugin.Request, declared plugin.Plugin, f netFacts, ifs ifacesFact) view.View {
 	p := plugin.NewPage(ctx, req)
-	p.PutAs("summary", "summary", readNetFacts(ctx, req).summary())
-	p.PutAs("interfaces", "interfaces", tree)
+	p.PutAs("summary", "summary", f.summary(ifs))
+	if ifs.err != nil {
+		p.Warn(view.Errorf("net.overview.interfaces", "listing interfaces: %v", ifs.err))
+	} else {
+		p.PutAs("interfaces", "interfaces", ifs.tree())
+	}
 	// The hosts file is local network truth: worth a section when non-empty.
 	// Page.Run rather than AddAs precisely so a failure can be decided on
 	// instead of dropping the section — and the failure was dropped anyway.
 	// A hosts file that could not be read left the page one heading shorter,
 	// which reads exactly like a machine whose hosts file has nothing in it,
 	// on the page somebody opens to find out why a name resolves oddly.
-	if v, err := p.Run(Plugin().Capability("net.hosts.list"), nil); err != nil {
+	if v, err := p.Run(declared.Capability("net.hosts.list"), nil); err != nil {
 		p.Warn(view.AsError(err, "net.hosts.unreadable"))
 	} else if t, ok := v.(view.Table); ok && len(t.Rows) > 0 {
 		p.PutAs("hosts", "hosts file", t)
 	}
-	return p.View(), nil
+	return p.View()
 }
 
-// interfaceTree details every interface: hardware, flags, addresses, counters.
-func interfaceTree(ctx context.Context) (view.View, error) {
-	var roots []view.Node
-
-	// Per-interface traffic counters, keyed by name.
-	counters := map[string]gnet.IOCountersStat{}
-	if stats, err := gnet.IOCountersWithContext(ctx, true); err == nil {
-		for _, s := range stats {
-			counters[s.Name] = s
-		}
-	}
-
-	ifs, err := stdnet.Interfaces()
-	if err != nil {
-		return nil, view.Errorf("net.overview.interfaces", "listing interfaces: %v", err)
-	}
-	var up, down []view.Node
+// tree details every interface: hardware, flags, addresses, counters.
+func (f ifacesFact) tree() view.Tree {
+	var roots, up, down []view.Node
 	addressed := map[string]bool{}
-	for _, in := range ifs {
+	for _, i := range f.list {
+		in := i.in
 		node := view.Node{Label: in.Name}
 		var kids []view.Node
 		if in.HardwareAddr != nil {
@@ -1184,13 +1202,11 @@ func interfaceTree(ctx context.Context) (view.View, error) {
 		}
 		kids = append(kids, view.Node{Label: "mtu", Detail: strconv.Itoa(in.MTU)})
 		kids = append(kids, view.Node{Label: "flags", Detail: in.Flags.String()})
-		if addrs, err := in.Addrs(); err == nil {
-			for _, a := range addrs {
-				kids = append(kids, view.Node{Label: "addr", Detail: a.String()})
-				addressed[in.Name] = true
-			}
+		for _, a := range i.addrs {
+			kids = append(kids, view.Node{Label: "addr", Detail: a.String()})
+			addressed[in.Name] = true
 		}
-		if c, ok := counters[in.Name]; ok && (c.BytesRecv > 0 || c.BytesSent > 0) {
+		if c := i.counters; c != nil && (c.BytesRecv > 0 || c.BytesSent > 0) {
 			kids = append(kids, view.Node{Label: "traffic", Detail: fmt.Sprintf(
 				"rx %s (%d pkts) · tx %s (%d pkts)",
 				format.Bytes(c.BytesRecv), c.PacketsRecv, format.Bytes(c.BytesSent), c.PacketsSent)})
@@ -1220,5 +1236,5 @@ func interfaceTree(ctx context.Context) (view.View, error) {
 		roots = append(roots, view.Node{Label: "inactive", Detail: fmt.Sprintf("%d down", len(down)), Children: down})
 	}
 
-	return view.Tree{Roots: roots}, nil
+	return view.Tree{Roots: roots}
 }
