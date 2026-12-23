@@ -190,11 +190,16 @@ func allFine(v view.View) bool {
 }
 
 // factsFine reports whether a page of facts sums itself up as fine, in the line an
-// overview opens with and in the word allFine takes for it.
+// overview opens with and in the word allFine takes for it: written, or declared for a
+// line that says nothing after it.
 func factsFine(kv view.KeyValue) bool {
 	shown, _ := view.Redact(kv).(view.KeyValue)
-	i := slices.IndexFunc(shown.Pairs, func(p view.Pair) bool { return textclean.Terminal(p.Key) == statusKey })
-	return i >= 0 && onlyOK(textclean.Terminal(shown.Pairs[i].Value))
+	i := slices.IndexFunc(shown.Pairs, func(p view.Pair) bool { return textclean.Terminal(p.Key) == view.StatusKey })
+	if i < 0 {
+		return false
+	}
+	_, more := theme.SplitVerdict(strings.TrimSpace(textclean.Terminal(shown.Pairs[i].Value)))
+	return more == "" && onlyOK(textclean.Terminal(shown.GradeWord(i)))
 }
 
 // foldedSaid is what the heading of a folded section says of what is in it: how much

@@ -90,7 +90,7 @@ var answersRead atomic.Int64
 
 // gradedFacts reads v for what it grades: each status or usage cell of a table,
 // by the words (view.Table.GradeWord) and the bands the table colours them by; each
-// line of a page that leads with a word for trouble; the calls the agent tile says
+// line of a page whose word is one for trouble; the calls the agent tile says
 // are waiting; a warning that says the answer is partial; and everything inside a
 // composite.
 //
@@ -131,10 +131,6 @@ type factWalk struct {
 	// and tables how many tables there have been.
 	next, tables int
 }
-
-// statusKey is the key of the line an overview opens with, which names the worst
-// of what the lines under it say.
-const statusKey = "status"
 
 // statusLine is where the fact of a `status` line is among the facts, the facts of
 // the page it opens, from lo up to hi, the number of the line (fact.at), and
@@ -302,18 +298,18 @@ func rowVerdict(t view.Table, graded []int, i int) (worst grade, word, says stri
 const usageWord = "high"
 
 // lines adds the facts of a key/value page, one a line. A page has no status
-// column, but the line that says its backend is down is drawn red by the word it
-// leads with, and what is red on a tile is a fact of it. Only the bad and the
-// partial: "up 3 days" is a good word and a fact, and a page says it is fine on
-// the one line that is for saying so.
+// column, but the line that says its backend is down is drawn red by the word it is
+// graded by (view.KeyValue.GradeWord), and what is red on a tile is a fact of it. Only
+// the bad and the partial: "up 3 days" is a good word and a fact, and a page says it is
+// fine on the one line that is for saying so.
 func (w *factWalk) lines(kv view.KeyValue) {
 	lo, at := len(w.facts), -1
 	var status statusLine
 	for i, p := range kv.Pairs {
 		key, value := textclean.Terminal(p.Key), textclean.Terminal(p.Value)
 		// The first such line is the page's summary; a second is a line like any other.
-		summary := key == statusKey && at < 0
-		kind := theme.ClassifyStatus(value)
+		summary := key == view.StatusKey && at < 0
+		kind := theme.ClassifyStatus(textclean.Terminal(kv.GradeWord(i)))
 		f := fact{grade: gradeOf(kind), count: 1}
 		if n := callsIn(value); key == waitingKey && n > 0 {
 			f.grade, f.count = gradeWarn, n
@@ -333,7 +329,7 @@ func (w *factWalk) lines(kv view.KeyValue) {
 		}
 		if summary {
 			at = len(w.facts)
-			status = statusLine{at: at, lo: lo, line: w.next + i, ok: onlyOK(value)}
+			status = statusLine{at: at, lo: lo, line: w.next + i, ok: f.grade == gradeGood && onlyOK(value)}
 		}
 		w.facts = append(w.facts, f)
 	}
