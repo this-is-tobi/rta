@@ -901,3 +901,19 @@ func TestReachArgsReachTheSameServerAgain(t *testing.T) {
 		}
 	}
 }
+
+// Thirty seconds unless the service says another, and none at all for work nobody can
+// bound, whose end is the request's own.
+func TestHowLongAnAnswerIsWaitedForIsTheServices(t *testing.T) {
+	for declared, want := range map[time.Duration]time.Duration{0: 30 * time.Second, time.Hour: time.Hour, NoTimeout: 0} {
+		s := vaultService
+		s.ResponseTimeout = declared
+		client, verr := s.HTTPClient(asked(map[string]any{"url": "https://vault.lan"}))
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		if got := client.Transport.(*http.Transport).ResponseHeaderTimeout; got != want {
+			t.Errorf("%v: waits %v, want %v", declared, got, want)
+		}
+	}
+}

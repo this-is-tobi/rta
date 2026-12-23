@@ -126,8 +126,11 @@ func (s Service) notCarried(proxy, target *url.URL, status int) *view.Error {
 // TLS settings.
 func (s Service) transport(cfg *tls.Config) *http.Transport {
 	wait := s.ResponseTimeout
-	if wait == 0 {
+	switch {
+	case wait == 0:
 		wait = defaultResponseTimeout
+	case wait < 0:
+		wait = 0
 	}
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	return &http.Transport{
