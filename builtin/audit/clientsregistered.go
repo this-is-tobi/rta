@@ -11,6 +11,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/handover"
 	"github.com/this-is-tobi/rta/internal/jsonc"
 )
 
@@ -300,9 +301,9 @@ func dirsDown(root, dir string) []string {
 	return up
 }
 
-// registrationsIn is the declarations one client file holds that start rta,
-// and false for a file that is there and could not be read.
-func registrationsIn(f agentFile) ([]Registration, bool) {
+// serversIn is the servers one client file declares, and false for a file that is
+// there and could not be read.
+func serversIn(f agentFile) ([]serverDecl, bool) {
 	data, err := pathin.ReadFile(f.path, maxAgentConfigBytes)
 	if err != nil {
 		return nil, os.IsNotExist(err)
@@ -313,6 +314,16 @@ func registrationsIn(f agentFile) ([]Registration, bool) {
 	}
 	var servers []serverDecl
 	collectServers(doc, &servers)
+	return servers, true
+}
+
+// registrationsIn is the declarations one client file holds that start rta,
+// and false for a file that is there and could not be read.
+func registrationsIn(f agentFile) ([]Registration, bool) {
+	servers, ok := serversIn(f)
+	if !ok {
+		return nil, false
+	}
 	var found []Registration
 	for _, s := range servers {
 		if s.command != "" && launchesRta(s) {
@@ -370,7 +381,9 @@ type ScopedRegistration struct {
 	Args    []string
 	// Env is the names of the variables the entry sets, and never their
 	// values: rta registers none, so any that are there are the operator's,
-	// and a value is as likely to be a credential as a data directory.
+	// and a value is as likely to be a credential as a data directory. One that
+	// has `rta kv exec` set it is the operator's as well, and is named by its
+	// entry in the store when the line gives it no name.
 	Env []string
 }
 
@@ -460,10 +473,12 @@ func claudeEntry(servers any) (ScopedRegistration, bool) {
 		cmd, _ := entry["command"].(string)
 		raw, _ := entry["args"].([]any)
 		args := stringsOf(raw)
-		if name != "rta" && !strings.HasSuffix(cmd, "/rta") && cmd != "rta" && !ServesMCP(args) {
+		starts := handedOver(serverDecl{name: name, command: cmd, args: args})
+		if !launchesRta(starts) {
 			continue
 		}
-		found := ScopedRegistration{Name: name, Command: cmd, Args: args, Env: envNames(entry["env"])}
+		found := ScopedRegistration{Name: name, Command: cmd, Args: args,
+			Env: append(envNames(entry["env"]), handedNames(starts)...)}
 		if name == "rta" {
 			return found, true
 		}
@@ -485,6 +500,22 @@ func stringsOf(raw []any) []string {
 		}
 	}
 	return out
+}
+
+// handedNames names the variables rta sets for a server it starts, by the entry for
+// one that only the store names.
+func handedNames(d serverDecl) []string {
+	names := make([]string, len(d.entries))
+	for i, e := range d.entries {
+		switch names[i] = e.Variable; {
+		case e.Variable != "":
+		case handover.IsValue(e.Key):
+			names[i] = "a variable"
+		default:
+			names[i] = "the variable of " + e.Key
+		}
+	}
+	return names
 }
 
 // envNames is the sorted names of the variables an entry's env object sets.

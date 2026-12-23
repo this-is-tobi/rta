@@ -178,7 +178,7 @@ var shellCommand = regexp.MustCompile(`^-[a-z]*c$`)
 // gradeArguments reports a credential written in a server's arguments, by where it
 // stands and never by its value, as gradeHeld does.
 func gradeArguments(r *agentReport, f agentFile, name string, d serverDecl) {
-	held, variable := inArgs(d.name, d.args)
+	held, variable := inArgs(d.name, launchArgs(d))
 	if len(held) == 0 {
 		return
 	}
