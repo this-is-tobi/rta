@@ -38,7 +38,7 @@ func fakeHome(t *testing.T, files map[string]struct {
 		}
 	}
 	t.Setenv("HOME", home)
-	for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_API_URL", "OPENAI_BASE_URL",
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_URL", "OPENAI_BASE_URL",
 		"OPENAI_API_BASE", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"} {
 		t.Setenv(k, "")
 	}

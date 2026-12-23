@@ -27,6 +27,11 @@ type Declared struct {
 	Lost []string
 	// Off is an entry the client keeps and does not start.
 	Off bool
+	// Older is one in the place an older release of the client kept them, which its own
+	// command writes beside (aicli.MCP.OlderKey). Over is one in a file of the user's
+	// after the one that command writes in, so that what it writes is not what the client
+	// goes by.
+	Older, Over bool
 	// Entries are the variables rta hands it from the store.
 	Entries []string
 	// holds names the credentials in its command line, its url or the command it asks
@@ -55,6 +60,11 @@ func (d Declared) Drops(s aicli.Server, given ...string) []string {
 	for i, e := range was.entries {
 		if !slices.ContainsFunc(next.entries, func(n handover.Entry) bool { return n == e || e.Variable == "" && n.Key == e.Key }) {
 			lose(d.Entries[i])
+		}
+	}
+	for _, line := range d.Server.Sent {
+		if !slices.Contains(s.Sent, line) {
+			lose("the header " + headerOf(line))
 		}
 	}
 	if d.Server.Headers != s.Headers {
@@ -106,7 +116,11 @@ func headerOf(line string) string {
 
 // Runs reports whether the entry is s already, whatever else it sets.
 func (d Declared) Runs(s aicli.Server) bool {
-	return d.startedAs(s) && !slices.ContainsFunc(s.Env, func(line string) bool { return !slices.Contains(d.Server.Env, line) })
+	return d.startedAs(s) && hasAll(d.Server.Env, s.Env) && hasAll(d.Server.Sent, s.Sent)
+}
+
+func hasAll(lines, of []string) bool {
+	return !slices.ContainsFunc(of, func(line string) bool { return !slices.Contains(lines, line) })
 }
 
 func (d Declared) startedAs(s aicli.Server) bool {
@@ -183,19 +197,35 @@ func DeclaredAs(c *aicli.Client, env aicli.Env, dir, name string) (found []Decla
 	if env.Home == "" || c.MCP == nil {
 		return nil, nil
 	}
+	writes := WrittenIn(c, env)
 	for _, at := range serverMaps(c, env, dir, &unread) {
 		entry, ok := at.servers[name].(map[string]any)
 		if !ok {
 			continue
 		}
 		d := declaredIn(entry, c.MCP)
-		d.Scope, d.File = at.scope, at.file
+		d.Scope, d.File, d.Older = at.scope, at.file, at.older
+		d.Over = at.scope == aicli.ScopeUser && at.file != writes
 		found = append(found, d)
 	}
 	// Of two in one scope the later is what the client goes by (aicli.Client.Configs).
 	slices.Reverse(found)
 	slices.SortStableFunc(found, func(a, b Declared) int { return rank(a.Scope) - rank(b.Scope) })
 	return found, unread
+}
+
+// WrittenIn is the file of the user's own that c's command writes a server in: the first
+// that is there, and none that a variable names. "" while c has none.
+func WrittenIn(c *aicli.Client, env aicli.Env) string {
+	for _, f := range c.FilesIn(env, "") {
+		if f.NoServers || f.Env != "" || f.Place == aicli.InProject {
+			continue
+		}
+		if _, err := os.Stat(f.At); err == nil {
+			return f.At
+		}
+	}
+	return ""
 }
 
 // rank orders the scopes as the clients do, the nearest first.
@@ -207,9 +237,11 @@ func rank(s aicli.Scope) int {
 type serverMap struct {
 	scope   aicli.Scope
 	file    string
+	older   bool
 	servers map[string]any
 }
 
+// serverMaps are the servers c reads for a session in dir, in the order it layers them.
 func serverMaps(c *aicli.Client, env aicli.Env, dir string, unread *[]string) []serverMap {
 	var out []serverMap
 	for _, f := range c.FilesIn(env, dir) {
@@ -234,11 +266,11 @@ func serverMaps(c *aicli.Client, env aicli.Env, dir string, unread *[]string) []
 			scope = aicli.ScopeProject
 		}
 		if c.MCP.OlderKey != "" {
-			out = append(out, serverMap{scope, file.path, typed(childAt(doc, c.MCP.OlderKey), c.MCP.Form)})
+			out = append(out, serverMap{scope, file.path, true, typed(childAt(doc, c.MCP.OlderKey), c.MCP.Form)})
 		}
-		out = append(out, serverMap{scope, file.path, childAt(doc, c.MCP.Key)})
+		out = append(out, serverMap{scope, file.path, false, childAt(doc, c.MCP.Key)})
 		if c.MCP.ByScope {
-			out = append(out, serverMap{aicli.ScopeLocal, file.path, childMap(ownDirectory(childMap(doc, "projects"), dir), c.MCP.Key)})
+			out = append(out, serverMap{aicli.ScopeLocal, file.path, false, childMap(ownDirectory(childMap(doc, "projects"), dir), c.MCP.Key)})
 		}
 	}
 	return out
@@ -316,6 +348,7 @@ func declaredIn(entry map[string]any, m *aicli.MCP) Declared {
 	d.Entries = handedNames(server)
 	d.readHeld(server)
 	sort.Strings(d.Server.Env)
+	sort.Strings(d.Server.Sent)
 	return d
 }
 
@@ -356,14 +389,26 @@ func (d *Declared) readEnv(value any) {
 	}
 }
 
+// readHeaders is readEnv for the headers a remote server is called with, which a client
+// that asks a command for them has another place for in a registration.
+func (d *Declared) readHeaders(set map[string]any) {
+	for name, v := range set {
+		text, isText := v.(string)
+		if d.helper != "" || !isText || handover.IsValue(name) || handover.IsValue(text) ||
+			credentialNamed(name, true) && credentialIn(name, text) && written(text) {
+			d.Lost = append(d.Lost, "the header "+named(name))
+			continue
+		}
+		d.Server.Sent = append(d.Server.Sent, name+": "+text)
+	}
+}
+
 func (d *Declared) readOther(key string, value any) {
 	set, isMap := value.(map[string]any)
 	list, isList := value.([]any)
 	switch {
 	case slices.Contains(headerKeys, key):
-		for name := range set {
-			d.Lost = append(d.Lost, "the header "+named(name))
-		}
+		d.readHeaders(set)
 	case value == nil, isMap && len(set) == 0, isList && len(list) == 0,
 		// What a client writes itself for a server that is on and has all its tools.
 		key == "enabled" && value == true, key == "disabled" && value == false,

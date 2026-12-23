@@ -59,7 +59,7 @@ func TestATypoOfAKnownClientIsAnsweredWithTheOneItWasNear(t *testing.T) {
 	if !errors.As(err, &ve) || ve.Code != CodeUsage || !strings.Contains(ve.Message, `"claude"`) {
 		t.Fatalf("err = %#v, want a usage refusal naming claude", err)
 	}
-	for _, name := range []string{"antigravity", "claude", "codex", "copilot", "cursor", "gemini", "vscode"} {
+	for _, name := range []string{"antigravity", "claude", "codex", "copilot", "cursor", "gemini", "opencode", "vscode"} {
 		if !strings.Contains(ve.Hint, name) {
 			t.Errorf("%q is not offered in %q", name, ve.Hint)
 		}

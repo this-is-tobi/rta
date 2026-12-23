@@ -81,15 +81,23 @@ func TestEveryFileAnEntryListsIsGraded(t *testing.T) {
 		for _, f := range c.Configs {
 			env, wd := machine(fakeHome(t, nil)), t.TempDir()
 			t.Chdir(wd)
-			body := launchedWithEnv(tokenValue)
-			if filepath.Ext(f.Path) == ".toml" {
-				body = "[mcp_servers.svc]\ncommand = \"/usr/local/bin/svc-server\"\nenv = { API_TOKEN = \"" + tokenValue + "\" }\n"
+			if f.Env != "" {
+				t.Setenv(f.Env, filepath.Join(env.Home, "named.json"))
 			}
+			body := c.MCP.Block("svc", aicli.Server{Command: "/usr/local/bin/svc-server", Env: []string{"API_TOKEN=" + tokenValue}})
 			path := c.PathIn(env, wd, f)
 			writeClientFile(t, path, body)
 
 			shown := env.Shown(path)
-			if f.Place == aicli.InProject {
+			switch {
+			case f.Env != "":
+				shown = "$" + f.Env
+				t.Setenv(f.Env, "")
+				if slices.ContainsFunc(agentRowList(t), func(row []string) bool { return row[0] == "svc" }) {
+					t.Errorf("%s: %s is read with %s not set", c.Label, path, f.Env)
+				}
+				t.Setenv(f.Env, path)
+			case f.Place == aicli.InProject:
 				shown = f.Path
 			}
 			graded[shown] = slices.ContainsFunc(agentRowList(t), func(row []string) bool {
@@ -103,6 +111,8 @@ func TestEveryFileAnEntryListsIsGraded(t *testing.T) {
 	for _, path := range []string{
 		".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml",
 		".agents/mcp_config.json", ".cursor/mcp.json", "~/.claude/settings.local.json",
+		"opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc",
+		"~/.config/opencode/opencode.json", "~/.config/opencode/opencode.jsonc", "$OPENCODE_CONFIG",
 	} {
 		if !graded[path] {
 			t.Errorf("no client's entry lists %s, so the audit reads no credential in it", path)

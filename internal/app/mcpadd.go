@@ -373,9 +373,7 @@ func (a *addition) remote(f addFlags) *view.Error {
 		}
 	}
 	if c.MCP.HeadersHelper == "" {
-		return view.Errorf("core.mcp.add.header",
-			"%s asks no command for the headers of a remote server, so rta has no place to hand it one", c.Label).
-			WithHint(a.fromItsOwnEnvironment())
+		return a.named(f.url, templates)
 	}
 	self, verr := a.self()
 	if verr != nil {
@@ -385,15 +383,66 @@ func (a *addition) remote(f addFlags) *view.Error {
 	return nil
 }
 
+// named is the server of an address with a client that asks no command for its headers
+// and whose own command takes one that names a variable: the entry is in the client's
+// environment, where rta puts it, and its name in the file.
+func (a *addition) named(address string, templates []header) *view.Error {
+	c := a.client
+	refuse := view.Errorf("core.mcp.add.header",
+		"%s asks no command for the headers of a remote server, so rta has no place to hand it one", c.Label).
+		WithHint(a.fromItsOwnEnvironment())
+	if len(c.MCP.Refs) == 0 || c.MCP.Add == nil {
+		return refuse
+	}
+	holds := map[string]string{}
+	for _, key := range a.keys() {
+		variable := kv.VariableOf(key)
+		if other, taken := holds[variable]; taken {
+			return serveUsage(textclean.Record(other)+" and "+textclean.Record(key)+" are both "+variable+" to a program, and it has one of a name",
+				"`rta kv rename` gives one of them another name")
+		}
+		holds[variable] = key
+	}
+	server := aicli.Server{URL: address}
+	for _, h := range templates {
+		value := handover.InHeader.ReplaceAllStringFunc(h.value, func(at string) string {
+			return c.MCP.Refs[0].Spell(kv.VariableOf(strings.Trim(at, "{}")))
+		})
+		server.Sent = append(server.Sent, h.name+": "+value)
+	}
+	if c.MCP.Add(scopeOf(c, a.global), a.name, server) == nil {
+		return refuse
+	}
+	a.server = server
+	return nil
+}
+
+// throughItself reports whether the server has its entries from the client, which has to
+// be started with them, and not from an rta that the client starts.
+func (a addition) throughItself() bool { return len(a.server.Sent) > 0 }
+
+// launch is the line that starts the client with the entries in its environment.
+func (a addition) launch() string {
+	words := make([]string, len(a.keys()))
+	for i, key := range a.keys() {
+		words[i] = plugin.ShellWord(kv.ExecWord(key))
+	}
+	return "`rta kv exec " + strings.Join(words, " ") + " -- " + a.client.Launch() + "`"
+}
+
 // fromItsOwnEnvironment is the way left for a header with a client that reads one from
 // its environment and nowhere else: started by rta, it has the entry there.
 func (a addition) fromItsOwnEnvironment() string {
-	c, key := a.client, a.handed[0].key
+	c := a.client
 	if len(c.MCP.Refs) == 0 || c.Bin == "" {
 		return "a server that runs on this machine takes its secrets in variables: --secret VARIABLE=KEY, and its command after --"
 	}
-	return "it reads one from its own environment: start it with `rta kv exec " + plugin.ShellWord(kv.ExecWord(key)) + " -- " + c.Bin +
-		"`, and write " + c.MCP.Refs[0].Spell(kv.VariableOf(key)) + " in the header, in " + c.MCP.AddTo
+	refs := a.keys()
+	for i, key := range refs {
+		refs[i] = c.MCP.Refs[0].Spell(kv.VariableOf(key))
+	}
+	return "it reads one from its own environment: start it with " + a.launch() +
+		", and write " + format.And(refs) + " in the " + format.Plural(len(refs), "header", "headers") + ", in " + c.MCP.AddTo
 }
 
 // grade refuses a server `rta audit clients` would fail once it is registered, and
@@ -424,8 +473,11 @@ func (a addition) register(cmd *cobra.Command, opts *globalOpts) (installOutcome
 	wd, _ := os.Getwd()
 	r := addReceipt{addition: a, wd: wd}
 	var verr *view.Error
-	r.lacking, verr = kv.NotExposed(a.keys())
-	r.problem = verr
+	if !a.throughItself() {
+		// Otherwise it is a person at a terminal who starts the client with them.
+		r.lacking, verr = kv.NotExposed(a.keys())
+		r.problem = verr
+	}
 	if a.show || c.MCP.Add == nil {
 		return r.block(""), nil
 	}
@@ -497,8 +549,15 @@ func (r *addReceipt) planned() *view.Error {
 		r.plan.steps = []installStep{{args: c.MCP.Add(target, r.name, r.server), scope: target}}
 	case !declared[at].Runs(r.server) || looksElsewhere(declared[at], r.server):
 		was := &declared[at]
+		if was.Over {
+			return shadowed("core.mcp.add.shadowed", c, r.name, was, home)
+		}
 		r.plan = replacing(c, r.name, r.server, was)
-		r.losing(was)
+		if was.Older {
+			r.left = stillThere(c, was, home)
+		} else {
+			r.losing(was)
+		}
 	default:
 		r.plan.same, r.plan.also = &declared[at], declared[at].Drops(r.server, r.given()...)
 	}
@@ -574,9 +633,10 @@ type addReceipt struct {
 	line string
 	verb string
 	// lost names what goes with the entry that is replaced, keep says how some of it
-	// need not, and overridden what the client goes by here in place of this one.
-	lost             []string
-	keep, overridden string
+	// need not, left that the entry itself stays, and overridden what the client goes by
+	// here in place of this one.
+	lost                   []string
+	keep, left, overridden string
 	// lacking are the entries no program can read yet, exposed the ones this made
 	// readable, and problem is what keeps a program from reading any.
 	lacking, exposed []string
@@ -668,6 +728,9 @@ func (r addReceipt) answer() view.KeyValue {
 		if len(r.lost) > 0 {
 			pairs = append(pairs, view.Pair{Key: pick("would lose", "lost"), Value: format.And(r.lost) + pick(r.keep, "")})
 		}
+		if r.left != "" {
+			pairs = append(pairs, view.Pair{Key: "left there", Value: r.left})
+		}
 	}
 	if len(r.plan.also) > 0 {
 		pairs = append(pairs, view.Pair{Key: "also has", Value: format.And(r.plan.also)})
@@ -697,12 +760,20 @@ func (r addReceipt) answer() view.KeyValue {
 		lock += ", unless something else reads " + format.Plural(len(r.keys()), "it", "one of them")
 	}
 	next := "restart " + c.Label + where + " — `rta doctor` says when a server waits for an entry it cannot read"
+	if r.throughItself() {
+		lock, next = "`"+c.Launch()+"` has "+c.Label+" forget the entry", r.handIt()
+	}
 	if r.plan.isOff() {
 		next = turnOn(c)
 	}
 	return view.KeyValue{Pairs: append(pairs,
 		view.Pair{Key: "undo", Value: "take it out " + takeOut(c, r.name, scopeOf(c, r.global)) + "; " + lock},
 		view.Pair{Key: "next", Value: next})}
+}
+
+// handIt is how the client comes to have the entries that the server's headers name.
+func (r addReceipt) handIt() string {
+	return r.launch() + ", now and whenever it starts again, has the header filled in. " + r.client.MCP.Environment
 }
 
 // readable says what exposing keys means, since is when it begins: now, or then.
@@ -764,6 +835,9 @@ func (r addReceipt) block(why string) installOutcome {
 	if c.MCP.Note != "" {
 		pairs = append(pairs, view.Pair{Key: "note", Value: c.MCP.Note})
 	}
-	return installOutcome{block: true, answer: view.KeyValue{Pairs: append(pairs,
-		view.Pair{Key: "next", Value: "add the block to that file yourself — rta writes nothing there — and restart " + c.Label})}}
+	next := "add the block to that file yourself — rta writes nothing there — and restart " + c.Label
+	if r.throughItself() {
+		next = "add the block to that file yourself — rta writes nothing there. Then " + r.handIt()
+	}
+	return installOutcome{block: true, answer: view.KeyValue{Pairs: append(pairs, view.Pair{Key: "next", Value: next})}}
 }

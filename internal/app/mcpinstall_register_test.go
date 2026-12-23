@@ -572,7 +572,8 @@ func TestNoClientsEntryIsReplacedWithWhatItHeld(t *testing.T) {
 				if !errors.As(err, &ve) || ve.Code != code || !strings.Contains(ve.Message, names) {
 					t.Errorf("err = %#v, want %s naming %q", err, code, names)
 				}
-				if takes := takeOut(c, "rta", aicli.ScopeUser); ve == nil || !strings.Contains(ve.Hint, takes) {
+				takes := takeOutOf(c, "rta", &audit.Declared{Scope: aicli.ScopeUser, File: path}, home)
+				if ve == nil || !strings.Contains(ve.Hint, takes) {
 					t.Errorf("the hint does not say to take it out %s: %#v", takes, ve)
 				}
 				if got := calls(); len(got) != 0 {

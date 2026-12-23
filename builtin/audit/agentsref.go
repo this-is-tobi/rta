@@ -210,12 +210,16 @@ func gradeEmptied(r *agentReport, f agentFile, name string, d serverDecl) {
 }
 
 // Each form captures the variable in "name", and a default in "default"
-// where the form has one.
+// where the form has one. What it captures in "not" makes of it no reference: a
+// dollar before {env:NAME}, which is another client's ${env:NAME} and to the clients
+// that read the first a dollar and then the value.
 var (
 	refBraces     = regexp.MustCompile(`\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?::-(?P<default>[^}]*))?\}`)
 	refBracesOnly = regexp.MustCompile(`\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)\}`)
 	refEnvColon   = regexp.MustCompile(`\$\{env:(?P<name>[A-Za-z_][A-Za-z0-9_]*)\}`)
 	refInput      = regexp.MustCompile(`\$\{input:(?P<name>[A-Za-z0-9_.-]+)\}`)
+	refPlainEnv   = regexp.MustCompile(`(?P<not>\$)?\{env:(?P<name>[A-Za-z_][A-Za-z0-9_]*)\}`)
+	refPlainFile  = regexp.MustCompile(`(?P<not>\$)?\{file:(?P<name>[^}]+)\}`)
 	// A bare $NAME only in the upper case variables are named in: a
 	// password that begins with a dollar is plausible, and read as a
 	// reference it would lose its failure.
@@ -224,13 +228,13 @@ var (
 
 // anyRef is every form some client expands: a value written only in these is
 // a reference, whether or not the client whose file holds it reads it.
-var anyRef = []*regexp.Regexp{refBraces, refEnvColon, refInput, refBare}
+var anyRef = []*regexp.Regexp{refBraces, refEnvColon, refInput, refBare, refPlainEnv, refPlainFile}
 
 // envBraced are the forms that name a variable of the environment in braces,
 // the only ones a report repeats a name from: no credential is spelled like
 // one, where a bare $NAME can be a password (gradeMisnamed), and an input's id
 // names no variable at all.
-var envBraced = []*regexp.Regexp{refBraces, refEnvColon}
+var envBraced = []*regexp.Regexp{refBraces, refEnvColon, refPlainEnv}
 
 // formOf is how r reads in a file.
 func formOf(r aicli.Ref) *regexp.Regexp {
@@ -243,6 +247,10 @@ func formOf(r aicli.Ref) *regexp.Regexp {
 		return refInput
 	case aicli.RefBare:
 		return refBare
+	case aicli.RefPlainEnv:
+		return refPlainEnv
+	case aicli.RefPlainFile:
+		return refPlainFile
 	}
 	return refBraces
 }
@@ -266,9 +274,12 @@ func onlyReferences(value string, forms []*regexp.Regexp) ([]string, bool) {
 	var names []string
 	rest := value
 	for _, form := range forms {
-		name, def := form.SubexpIndex("name"), form.SubexpIndex("default")
+		name, def, not := form.SubexpIndex("name"), form.SubexpIndex("default"), form.SubexpIndex("not")
 		rest = form.ReplaceAllStringFunc(rest, func(ref string) string {
 			m := form.FindStringSubmatch(ref)
+			if not > 0 && m[not] != "" {
+				return ref
+			}
 			names = append(names, m[name])
 			if def > 0 {
 				return " " + m[def] + " "

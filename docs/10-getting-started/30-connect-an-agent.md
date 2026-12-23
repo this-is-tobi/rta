@@ -6,7 +6,7 @@ If your agent can run shell commands, read [What rta actually bounds](../30-boun
 
 ## How an agent reaches rta
 
-An [MCP](../95-reference/10-glossary.md#acronyms) client — Claude Code, VS Code, Cursor, Codex, Gemini, Antigravity, Copilot — launches `rta mcp serve` and gets every capability as a tool, with typed schemas, safety annotations and structured results. Over stdio, the default, there is no daemon, no port and nothing to start: the server is a child process of the client, speaking JSON-RPC over its own stdin and stdout, and it lives exactly as long as the client does. Two clients mean two processes and one set of grants:
+An [MCP](../95-reference/10-glossary.md#acronyms) client — Claude Code, VS Code, Cursor, Codex, Gemini, Antigravity, OpenCode, Copilot — launches `rta mcp serve` and gets every capability as a tool, with typed schemas, safety annotations and structured results. Over stdio, the default, there is no daemon, no port and nothing to start: the server is a child process of the client, speaking JSON-RPC over its own stdin and stdout, and it lives exactly as long as the client does. Two clients mean two processes and one set of grants:
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,7 @@ Restarting a server changes none of what you allowed, and running one somewhere 
 rta mcp install claude
 ```
 
-Supported clients: `claude`, `vscode`, `codex`, `gemini`, `antigravity`, `cursor`, `copilot`. `rta mcp install` with none named exits `2` and lists them, marking the ones found on this machine. Anything else that speaks MCP works too — [Connecting your AI tool](../30-boundary/60-ai-clients.md) has the per-client detail, including where each keeps its configuration.
+Supported clients: `claude`, `vscode`, `codex`, `gemini`, `antigravity`, `opencode`, `cursor`, `copilot`. `rta mcp install` with none named exits `2` and lists them, marking the ones found on this machine. Anything else that speaks MCP works too — [Connecting your AI tool](../30-boundary/60-ai-clients.md) has the per-client detail, including where each keeps its configuration.
 
 Where a client ships its own command for editing its own configuration, rta runs that. Where it does not, rta prints what to add and where, and stops:
 

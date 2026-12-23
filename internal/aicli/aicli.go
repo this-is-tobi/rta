@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 )
 
 // Client is one AI client rta knows.
@@ -128,11 +129,20 @@ type Plan struct {
 }
 
 // clients is every entry, in the order pages list them.
-var clients = []*Client{&claude, &vscode, &copilot, &codex, &gemini, &antigravity, &cursor, &grok}
+var clients = []*Client{&claude, &vscode, &copilot, &codex, &gemini, &antigravity, &opencode, &cursor, &grok}
 
 // Clients is every client rta knows, in the order pages list them. They are
 // the package's own: read, never written.
 func Clients() []*Client { return clients }
+
+// Launch is the command that has the client read the environment it is run in, for
+// whoever hands it a variable (MCP.Restart).
+func (c *Client) Launch() string {
+	if c.MCP == nil {
+		return c.Bin
+	}
+	return strings.Join(append([]string{c.Bin}, c.MCP.Restart...), " ")
+}
 
 // Find is the client named name.
 func Find(name string) (*Client, bool) {

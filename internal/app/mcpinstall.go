@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -350,19 +351,21 @@ func otherClient(name string) *aicli.Client {
 const standardKey = "mcpServers"
 
 // otherShapes names the clients whose file has another shape than the standard
-// one, and what shows each: "VS Code keeps its servers under `servers` instead,
+// one, and what shows each: "VS Code keeps its servers under `servers` instead
 // and Codex reads TOML (`rta mcp install vscode --show`, …)".
 func otherShapes() string {
 	others := slices.DeleteFunc(mcpClients(), func(c *aicli.Client) bool { return c.MCP.Key == standardKey })
 	says, shows := make([]string, len(others)), make([]string, len(others))
 	for i, c := range others {
-		says[i] = c.Label + " keeps its servers under `" + c.MCP.Key + "` instead"
-		if c.MCP.TOML {
+		switch says[i] = c.Label + " keeps its servers under `" + c.MCP.Key + "` instead"; {
+		case c.MCP.TOML:
 			says[i] = c.Label + " reads TOML"
+		case c.MCP.Form.Typed():
+			says[i] += ", each in a form of its own"
 		}
 		shows[i] = "`rta mcp install " + c.Name + " --show`"
 	}
-	return strings.Join(says, ", and ") + " (" + strings.Join(shows, ", ") + ")"
+	return format.And(says) + " (" + strings.Join(shows, ", ") + ")"
 }
 
 // clientChoices lists the clients a person can name, the ones found on this
@@ -727,9 +730,34 @@ func (r *clientRun) restore() bool {
 // or from the file where the client has none.
 func takeOut(c *aicli.Client, name string, scope aicli.Scope) string {
 	if c.MCP.Remove == nil {
-		return "of " + c.MCP.AddTo + " by hand"
+		home, _ := os.UserHomeDir()
+		return "of " + cmp.Or(plugin.ShortHome(audit.WrittenIn(c, machine(home)), home), c.MCP.AddToUser, c.MCP.AddTo) + " by hand"
 	}
 	return "with `" + c.Bin + " " + shellJoin(c.MCP.Remove(scope, name)) + "`"
+}
+
+// takeOutOf is takeOut for an entry rta has read, whose file it can name.
+func takeOutOf(c *aicli.Client, name string, d *audit.Declared, home string) string {
+	if c.MCP.Remove == nil {
+		return "of " + plugin.ShortHome(d.File, home) + " by hand"
+	}
+	return takeOut(c, name, d.Scope)
+}
+
+// shadowed is the refusal to register name where the client goes by was, an entry of
+// that name its own command does not write over: the new one would be there, and
+// started by nobody.
+func shadowed(code string, c *aicli.Client, name string, was *audit.Declared, home string) *view.Error {
+	file := plugin.ShortHome(was.File, home)
+	return view.Errorf(code, "%s goes by the server named %s in %s, and its own command writes in another file, which that one goes before",
+		c.Label, name, file).
+		WithHint("take it out of " + file + " by hand, then run this again; with --show, this prints what to write there instead")
+}
+
+// stillThere says that was, which the new entry goes before, is still in its file.
+func stillThere(c *aicli.Client, was *audit.Declared, home string) string {
+	return "the one of that name under `" + c.MCP.OlderKey + "` in " + plugin.ShortHome(was.File, home) + ", where an older " + c.Label +
+		" kept them: " + c.Label + " goes by the new one, and its command does not take the old one out"
 }
 
 // ownName is the name rta registers itself under.
@@ -840,10 +868,10 @@ func planInstall(req installRequest, server aicli.Server, env aicli.Env, wd stri
 		return installPlan{refuse: cannotTell("core.mcp.install.unread", c, ownName, plugin.ShortHome(unread[0], env.Home))}
 	}
 	for _, d := range declared {
-		switch d.Scope {
-		case target:
+		switch {
+		case d.Scope == target && here == nil:
 			here = &d
-		case aicli.ScopeLocal:
+		case d.Scope == aicli.ScopeLocal && target != aicli.ScopeLocal:
 			local = &d
 		}
 	}
@@ -856,7 +884,9 @@ func planInstall(req installRequest, server aicli.Server, env aicli.Env, wd stri
 	case !audit.OwnServer(here.Server):
 		plan.refuse = view.Errorf("core.mcp.install.exists",
 			"%s holds a server named rta that `rta mcp install` did not register", c.Label).
-			WithHint("take it out " + takeOut(c, ownName, target) + ", or give it another name, then run this again")
+			WithHint("take it out " + takeOutOf(c, ownName, here, env.Home) + ", or give it another name, then run this again")
+	case here.Over:
+		plan.refuse = shadowed("core.mcp.install.shadowed", c, ownName, here, env.Home)
 	case len(here.Drops(server)) > 0:
 		// Taking an entry out and adding it again makes a new entry from what rta
 		// passes it: the variables the operator set on the old one do not come back,
@@ -867,7 +897,7 @@ func planInstall(req installRequest, server aicli.Server, env aicli.Env, wd stri
 		plan.refuse = view.Errorf("core.mcp.install.env",
 			"the registration %s holds has %s, which replacing it would drop",
 			c.Label, format.And(here.Drops(server))).
-			WithHint("take it out " + takeOut(c, ownName, target) + " and add it again with the " +
+			WithHint("take it out " + takeOutOf(c, ownName, here, env.Home) + " and add it again with the " +
 				"options you want and your own variables, or leave it as it is")
 	default:
 		plan = replacing(c, ownName, server, here)
@@ -971,6 +1001,10 @@ func (r installReceipt) answer() view.KeyValue {
 	pairs = append(pairs, view.Pair{Key: "scope", Value: scopeLine(c, r.req.global, r.wd)})
 	if r.plan.replaces() {
 		pairs = append(pairs, view.Pair{Key: "changed", Value: r.plan.changed})
+		if r.plan.was.Older {
+			home, _ := os.UserHomeDir()
+			pairs = append(pairs, view.Pair{Key: "left there", Value: stillThere(c, r.plan.was, home)})
+		}
 	}
 	if red := r.plan.redundant; red != nil {
 		drop := "removed"

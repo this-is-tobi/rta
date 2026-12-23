@@ -2,6 +2,7 @@ package audit
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/handover"
@@ -17,7 +18,11 @@ func Unsafe(c *aicli.Client, name string, s aicli.Server) []findings.Finding {
 		d.env[variable] = line[min(len(variable)+1, len(line)):]
 	}
 	if s.URL != "" {
-		d.entries = handover.Headers(s.Headers)
+		d.entries, d.headers = handover.Headers(s.Headers), map[string]string{}
+		for _, line := range s.Sent {
+			name, value, _ := strings.Cut(line, ": ")
+			d.headers[name] = value
+		}
 	} else {
 		d = handedOver(d)
 	}
