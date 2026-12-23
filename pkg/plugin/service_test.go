@@ -727,6 +727,31 @@ func TestACertificateThatNamesNoHostIsNotAnsweredWithANameToGive(t *testing.T) {
 	}
 }
 
+// What a refused certificate is said to have been checked for is what it was: no
+// name under verify-ca, and through a forward none but the one given, since the host
+// there is the forward's end and no setting of the reader's.
+func TestARefusedCertificateIsSaidToHaveBeenCheckedForWhatItWas(t *testing.T) {
+	expired := &tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.Expired}}
+	for _, tc := range []struct {
+		name    string
+		req     Request
+		checked string
+	}{
+		{"verify-full", asked(map[string]any{"host": "db", "tls": "verify-full"}), "the host in --host, its dates"},
+		{"a name", asked(map[string]any{"host": "db", "tls": "verify-full", "tls-server-name": "db.lan"}),
+			"the name in --tls-server-name, its dates"},
+		{"verify-ca", asked(map[string]any{"host": "db", "tls": "verify-ca", "ca-file": "/ca.pem"}), "its dates"},
+		{"a forward", forwarded(map[string]any{"host": "127.0.0.1", "tls": "disable", "ca-file": "/ca.pem"}), "its dates"},
+		{"a forward and a name", forwarded(map[string]any{"host": "127.0.0.1", "tls": "disable", "tls-server-name": "db.lan"}),
+			"the name in --tls-server-name, its dates"},
+	} {
+		verr := pgService.Refusal(tc.req, expired)
+		if codeOf(verr) != "pg.tls.rejected" || !strings.HasPrefix(verr.Hint, "a certificate is checked for "+tc.checked) {
+			t.Errorf("%s: %+v, want it checked for %s", tc.name, verr, tc.checked)
+		}
+	}
+}
+
 // Through a proxy, a dial that failed is the proxy's, and every refusal that
 // may be the proxy's answer names it and NO_PROXY.
 func TestARefusalNamesTheProxyTheCallWentThrough(t *testing.T) {
