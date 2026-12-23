@@ -727,6 +727,20 @@ func TestACertificateThatNamesNoHostIsNotAnsweredWithANameToGive(t *testing.T) {
 	}
 }
 
+// A port that nothing listens on is a port to look at, which a service reached by a
+// host has a setting of its own for.
+func TestAPortNothingListensOnNamesEverySettingThatChoseIt(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	for want, verr := range map[string]*view.Error{
+		"are --host and --port right? PostgreSQL listens on 5432 by default": pgService.Refusal(asked(map[string]any{"host": "db"}), refused),
+		"is --address right? Redis listens on 6379 by default":               redisService.Refusal(asked(map[string]any{"address": "r:1"}), refused),
+	} {
+		if verr == nil || !strings.HasSuffix(verr.Hint, want) {
+			t.Errorf("%+v, want a hint that ends %q", verr, want)
+		}
+	}
+}
+
 // What a refused certificate is said to have been checked for is what it was: no
 // name under verify-ca, and through a forward none but the one given, since the host
 // there is the forward's end and no setting of the reader's.
