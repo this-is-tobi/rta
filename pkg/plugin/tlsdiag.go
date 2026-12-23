@@ -1,8 +1,11 @@
 package plugin
 
 import (
+	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,6 +85,22 @@ func TLSExpected(err error) bool {
 	}
 	text := err.Error()
 	return slices.ContainsFunc(tlsExpectedWords, func(said string) bool { return strings.Contains(text, said) })
+}
+
+// TLSUnexpected reports whether err says the opposite of TLSExpected: a TLS
+// handshake was answered in the clear, by a server that has no TLS on that port.
+//
+// Typed on both ways it arrives. Go's HTTP client names a server that answered in
+// HTTP (http.ErrSchemeMismatch), and its TLS the first bytes of any other
+// (tls.RecordHeaderError). Those bytes are asked, since the same error is what a
+// TLS server gets that sends a record of a version, or of a length, Go does not
+// take, and that one does speak TLS: a TLS record opens on its type, 20 to 23.
+func TLSUnexpected(err error) bool {
+	if errors.Is(err, http.ErrSchemeMismatch) {
+		return true
+	}
+	var record tls.RecordHeaderError
+	return errors.As(err, &record) && (record.RecordHeader[0] < 20 || record.RecordHeader[0] > 23)
 }
 
 // tlsExpectedWords are what a call in the clear to a TLS port is answered with.

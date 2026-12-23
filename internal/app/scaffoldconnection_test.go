@@ -210,9 +210,11 @@ func asksAService(t *testing.T, role plugin.EndpointRole, status plugin.Capabili
 	if role == plugin.EndpointURL {
 		refused("plain HTTP to a server that speaks TLS", "tls.expected", direct,
 			map[string]any{"url": "http://" + secure.Listener.Addr().String()})
+		refused("TLS to a server that speaks none", "tls.unexpected", direct,
+			map[string]any{"url": "https://" + plain.Listener.Addr().String()})
 		return
 	}
-	refused("TLS to a server that speaks none", "conn.failed", direct, at(role, plain), map[string]any{"tls": true})
+	refused("TLS to a server that speaks none", "tls.unexpected", direct, at(role, plain), map[string]any{"tls": true})
 	// It says so once the handshake is done, which reads as a service that hung up.
 	exacting := httptest.NewUnstartedServer(http.NotFoundHandler())
 	exacting.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS13}

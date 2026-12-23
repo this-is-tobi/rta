@@ -757,3 +757,76 @@ func TestAHostThatDoesNotExistIsTheSettingsToCorrect(t *testing.T) {
 		}
 	}
 }
+
+// A server that answers TLS in the clear is said to be one, and what to change is the
+// port first: the way without TLS sends the credential as it is.
+func TestATLSCallAnsweredInTheClearSaysSo(t *testing.T) {
+	http1 := &url.Error{Op: "Get", URL: "https://vault.internal:8200", Err: http.ErrSchemeMismatch}
+	record := &net.OpError{Op: "remote error", Err: tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake",
+		RecordHeader: [5]byte{'-', 'E', 'R', 'R', ' '}}}
+	for _, tc := range []struct {
+		name    string
+		service Service
+		req     Request
+		err     error
+		hint    string
+	}{
+		{"a url", vaultService, asked(map[string]any{"url": "https://vault.internal:8200"}), http1,
+			"--url names the port: the one Vault serves HTTPS on, or, where it serves none, an http:// URL, which sends the credential in the clear"},
+		{"a url through a forward", vaultService, forwarded(map[string]any{"url": "https://127.0.0.1:5000"}), http1,
+			"the profile's connection says that its far end speaks TLS: forward the port Vault serves HTTPS on, or, where it serves none, take " +
+				"`tunnel-tls: true` off that connection"},
+		{"a switch", redisService, asked(map[string]any{"address": "redis.lan", "tls": true}), record,
+			"--address names the port: the one Redis serves TLS on, or, where it serves none, a call without --tls, which sends the credential in the clear"},
+		{"a file that turned it on", redisService, asked(map[string]any{"address": "redis.lan", "tls-server-name": "r", "cert-file": "/c"}), record,
+			"a call without --tls-server-name and --cert-file, which"},
+		{"a mode", pgService, asked(map[string]any{"host": "db.lan", "port": 5432, "tls": "require"}), record,
+			"--host and --port name the port: the one PostgreSQL serves TLS on, or, where it serves none, --tls disable, which"},
+		{"a file through a forward", redisService, forwarded(map[string]any{"address": "127.0.0.1:5000", "tls-server-name": "r"}), record,
+			"forward the port Redis serves TLS on, or, where it serves none, take --tls-server-name off that connection"},
+	} {
+		verr := tc.service.Refusal(tc.req, tc.err)
+		if codeOf(verr) != tc.service.Namespace+".tls.unexpected" || !strings.Contains(verr.Message, "over TLS, and it answers in the clear") ||
+			!strings.Contains(verr.Hint, tc.hint) {
+			t.Errorf("%s: %+v, want %q", tc.name, verr, tc.hint)
+		}
+	}
+	for name, tc := range map[string]struct {
+		values map[string]any
+		err    error
+	}{
+		"a call that was in the clear": {map[string]any{"url": "http://vault.internal:8200"}, http1},
+		"a record of TLS": {map[string]any{"url": "https://vault.internal:8200"},
+			tls.RecordHeaderError{Msg: "received record with version 303 when expecting version 304", RecordHeader: [5]byte{22, 3, 3, 0, 1}}},
+		"the first kind of record": {map[string]any{"url": "https://vault.internal:8200"}, tls.RecordHeaderError{RecordHeader: [5]byte{20, 3, 3, 0, 1}}},
+		"the last kind of record":  {map[string]any{"url": "https://vault.internal:8200"}, tls.RecordHeaderError{RecordHeader: [5]byte{23, 3, 3, 0, 1}}},
+	} {
+		if verr := vaultService.Refusal(asked(tc.values), tc.err); verr != nil {
+			t.Errorf("%s: %+v", name, verr)
+		}
+	}
+	useProxy(t, "http://proxy.corp:3128")
+	verr := vaultService.Refusal(asked(map[string]any{"url": "https://vault.internal:8200"}), http1)
+	if codeOf(verr) != "vault.tls.unexpected" || !strings.Contains(verr.Hint, "the proxy at proxy.corp:3128") {
+		t.Errorf("through a proxy, which may be what answered: %+v", verr)
+	}
+}
+
+// The real thing: Go's own client against a server that has no TLS.
+func TestAPlainServerSpokenToOverTLSIsWorded(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	req := asked(map[string]any{"url": strings.Replace(server.URL, "http://", "https://", 1)})
+	client, verr := vaultService.HTTPClient(req)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	resp, err := client.Get(req.String("url"))
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("a plain server answered over TLS")
+	}
+	if verr := vaultService.Refusal(req, err); codeOf(verr) != "vault.tls.unexpected" {
+		t.Errorf("%+v", verr)
+	}
+}

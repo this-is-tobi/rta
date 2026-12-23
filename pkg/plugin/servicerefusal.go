@@ -45,8 +45,8 @@ import (
 // ForwardNameRefusal — and any other verdict, each carrying the chain the
 // server presented when no CA the operator named was the judge (presenting);
 // the proxy not taking the call, whatever stopped it; no route; nothing
-// listening; a timeout; plain HTTP to a server that speaks only TLS. The
-// certificate is asked before the dial, since the dial's questions read words
+// listening; a timeout; plain HTTP to a server that speaks only TLS, and TLS
+// to one that answers in the clear. The certificate is asked before the dial, since the dial's questions read words
 // where no errno is, and a certificate's names are the server's to choose; and
 // whose it is before what is wrong with it, since every answer after that one is
 // about the server.
@@ -216,6 +216,10 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	if TLSExpected(err) && s.plain(req) {
 		return view.Errorf(s.Namespace+".tls.expected", "this call reached %s in the clear, and it speaks only TLS",
 			req.Reached(endpoint)).WithHint(s.toTLS(req) + through(proxy, target))
+	}
+	if TLSUnexpected(err) && !s.plain(req) {
+		return view.Errorf(s.Namespace+".tls.unexpected", "this call reached %s over TLS, and it answers in the clear",
+			req.Reached(endpoint)).WithHint(s.toPlain(req) + through(proxy, target))
 	}
 	return nil
 }
@@ -412,6 +416,53 @@ func (s Service) toTLS(req Request) string {
 		return sf.SettingTo("tls", true) + " connects over TLS"
 	}
 	return sf.SettingTo("tls", TLSVerifyFull) + " connects over TLS and checks the server's certificate"
+}
+
+// toPlain is what to change for a call that went out over TLS to a server that
+// answers in the clear. The port first, since a server that has TLS often serves
+// it on a port of its own, and the way without TLS with what it costs: a server
+// that answers in the clear where TLS was asked of it is also what somebody
+// between the two looks like.
+func (s Service) toPlain(req Request) string {
+	const none, cost = ", or, where it serves none, ", ", which sends the credential in the clear"
+	sf := req.Surface()
+	forward := req.Tunnel() != TunnelNone
+	switch {
+	case s.Switch == TLSByScheme && forward:
+		return "the profile's connection says that its far end speaks TLS: forward the port " + s.Product +
+			" serves HTTPS on" + none + "take `tunnel-tls: true` off that connection" + cost
+	case s.Switch == TLSByScheme:
+		return sf.SettingName("url") + " names the port: the one " + s.Product + " serves HTTPS on" + none +
+			"an http:// URL" + cost
+	case forward:
+		return "forward the port " + s.Product + " serves TLS on" + none + "take " + sf.SettingName(s.turnedOn(req)...) +
+			" off that connection" + cost
+	}
+	names := sf.SettingName("address") + " names"
+	if s.Reach == EndpointHost {
+		names = sf.SettingName("host", "port") + " name"
+	}
+	off := "a call without " + sf.SettingName(s.turnedOn(req)...)
+	if s.Switch == TLSModes {
+		off = sf.SettingTo("tls", TLSDisable)
+	}
+	return names + " the port: the one " + s.Product + " serves TLS on" + none + off + cost
+}
+
+// turnedOn is the settings that made a call TLS, for a service whose scheme does
+// not: the switch, and each setting that means something only over TLS, any one of
+// which turns it on.
+func (s Service) turnedOn(req Request) []string {
+	var on []string
+	if s.Switch == TLSOnOff && req.Bool("tls") {
+		on = append(on, "tls")
+	}
+	for _, name := range s.tlsInputs() {
+		if strings.TrimSpace(req.String(name)) != "" {
+			on = append(on, name)
+		}
+	}
+	return on
 }
 
 // dialReason is what the operating system said of a failed dial, without the
