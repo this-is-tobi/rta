@@ -1,11 +1,13 @@
 package sys
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -83,10 +85,12 @@ type memFact struct {
 }
 
 // swapFact with a zero total and no error is a host without swap, which has no
-// row; it is not a failure to read.
+// row; it is not a failure to read. grows says the total is made as swap is used
+// (swapFactOf), so that the share of it means nothing.
 type swapFact struct {
 	used, total uint64
 	percent     float64
+	grows       bool
 	err         error
 }
 
@@ -112,6 +116,9 @@ type row struct {
 	// headline is the fact in a few words, for the status row when this is the
 	// worst row: "88% of /", not the sentence the row itself is.
 	headline string
+	// figure is the number the line prints, where it is not the one the lines of
+	// its key do (figures).
+	figure string
 }
 
 // The per-core load lines, shared with sys.load so the two cannot disagree about
@@ -143,7 +150,7 @@ func readOverview(ctx context.Context) overviewFacts {
 	if sw, err := mem.SwapMemoryWithContext(ctx); err != nil {
 		f.swap.err = err
 	} else {
-		f.swap = swapFact{used: sw.Used, total: sw.Total, percent: sw.UsedPercent}
+		f.swap = swapFactOf(sw)
 	}
 	if avg, err := load.AvgWithContext(ctx); err != nil {
 		f.load.err = err
@@ -152,6 +159,21 @@ func readOverview(ctx context.Context) overviewFacts {
 	}
 	f.disk = fullestDisk(ctx)
 	return f
+}
+
+// kernel is the operating system whose figures these are, a var so a test can
+// read them as the one it is not running on.
+var kernel = runtime.GOOS
+
+// swapFactOf is a reading of the swap as the kernel that gave it means it.
+//
+// **On macOS the total is not a size somebody chose.** The kernel makes swap
+// files as it needs them and removes them as they empty, so the total follows the
+// use, and the share of it in use is nearly the same on a Mac at rest and on one
+// that is out of memory: 98% of 17 GiB. On Linux the swap is a partition or a
+// file of a size, and a share of it is how much of it is left.
+func swapFactOf(sw *mem.SwapMemoryStat) swapFact {
+	return swapFact{used: sw.Used, total: sw.Total, percent: sw.UsedPercent, grows: kernel == "darwin"}
 }
 
 func readHostFact(ctx context.Context) hostFact {
@@ -216,7 +238,8 @@ func (f overviewFacts) page(tile bool) (view.KeyValue, bool) {
 	kv.Pairs = append(kv.Pairs, statusRow(rows))
 	for _, r := range rows {
 		if r.key != "" {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: r.key, Value: r.value, Figure: figureOf(kv.Numbers, r.key), Status: r.grade.word()})
+			figure := cmp.Or(r.figure, figureOf(kv.Numbers, r.key))
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: r.key, Value: r.value, Figure: figure, Status: r.grade.word()})
 		}
 	}
 	return kv, true
@@ -344,9 +367,15 @@ func (f overviewFacts) diskRow(tile bool) row {
 	return r
 }
 
-// memRow says "pressure" on the page only: on a tile the word that leads the
-// row is the pressure's, and the status row names it. A tile's critical
-// headline drops the word too, since "fail" before it already says so.
+// memRow says that it is the pressure wherever the pressure is what grades it, and
+// the share of the memory in use beside it. A tile used to leave the word to the
+// status row, but a tile draws no status row beside a row of the same grade, so
+// what it said of a machine short of memory was "warn — 27.5/36.0 GiB": three
+// quarters full, in amber, and no reason. The amounts are what gives way, since
+// they are not what is wrong; a memory that is fine says them, as it did. A tile
+// says "fail" for the kernel's "critical", four cells shorter and the word the
+// other rows have, and its headline drops the word, since "fail" before it already
+// says so.
 func (f overviewFacts) memRow(tile bool) row {
 	m := f.mem
 	if m.err != nil {
@@ -359,15 +388,18 @@ func (f overviewFacts) memRow(tile bool) row {
 		return row{key: "mem", value: fmt.Sprintf("%s / %s (%.1f%%) · pressure not available",
 			format.Bytes(m.used), format.Bytes(m.total), m.percent)}
 	}
-	amount, why, critical := sizes(m.used, m.total), "pressure, ", "memory pressure critical"
+	amount, short := sizes(m.used, m.total), fmt.Sprintf("pressure, %.0f%% used", m.percent)
+	word, critical := "critical", "memory pressure critical"
 	if tile {
-		amount, why, critical = held(m.used, m.total), "", "memory pressure"
+		amount, word, critical = held(m.used, m.total), "fail", "memory pressure"
+	} else {
+		short += " (" + amount + ")"
 	}
 	switch m.pressure {
 	case pressureCritical:
-		return row{key: "mem", value: led("critical", why+amount), grade: gradeFail, headline: critical}
+		return row{key: "mem", value: led(word, short), grade: gradeFail, headline: critical}
 	case pressureWarn:
-		return row{key: "mem", value: led("warn", why+amount), grade: gradeWarn, headline: "memory pressure"}
+		return row{key: "mem", value: led("warn", short), grade: gradeWarn, headline: "memory pressure"}
 	}
 	return row{key: "mem", value: led("ok", amount), grade: gradeOK}
 }
@@ -417,9 +449,16 @@ func (f overviewFacts) cpuRow(tile bool) row {
 }
 
 // swapRow is a plain fact unless it is high while the kernel says memory is
-// short. Swap in use alone is what every Mac has — 31 of 32 GiB beside a normal
-// pressure — and a line on it would paint a healthy machine red; high swap
-// beside pressure is a machine paging.
+// short. Swap in use alone is what a healthy machine has, pages nobody asked for
+// again since they were written, and a line on it would paint that machine red;
+// high swap beside pressure is a machine paging, and about to have nowhere to page
+// to.
+//
+// Where the swap grows as it is used (swapFactOf) there is no high: the share is a
+// constant, and graded beside a pressure it was a second amber line that said
+// nothing the first had not, and took the place of what the first one is about in
+// the line under the dashboard's header. There it is the amount that moves, so the
+// amount is the line and its figure.
 func (f overviewFacts) swapRow(tile bool) row {
 	s := f.swap
 	if s.err != nil {
@@ -427,6 +466,9 @@ func (f overviewFacts) swapRow(tile bool) row {
 	}
 	if s.total == 0 {
 		return row{}
+	}
+	if s.grows {
+		return row{key: "swap", value: format.Bytes(s.used) + " used", figure: "swap_used_bytes"}
 	}
 	amount := sizes(s.used, s.total)
 	if tile {
