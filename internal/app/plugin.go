@@ -16,7 +16,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/this-is-tobi/rta/internal/config"
-	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
@@ -25,6 +24,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/tui"
 	"github.com/this-is-tobi/rta/internal/shutdown"
+	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -1469,27 +1469,27 @@ func quotedInputs(fields []plugin.Field) string {
 // blast radius and it is easy to write Read for something that reveals a
 // secret.
 func agentReach(_ *registry.Registry, c plugin.Capability) string {
-	// The second kind of "no" is the author's to notice and nobody else's: the
-	// tool is listed to every agent and every call is refused, so "yes, by
-	// default" read as a capability an agent can use.
-	if f, stuck := c.OperatorOnlyInput(); stuck && !c.HumanOnly {
-		return "no — needs " + f.Name + ", which only the person at the terminal can give"
-	}
-	switch {
-	case c.HumanOnly:
+	switch toolcall.NeedOf(c, nil) {
+	case toolcall.NeverAgents:
+		// The second kind of "no" is the author's to notice and nobody else's: the
+		// tool is listed to every agent and every call is refused, so "yes, by
+		// default" read as a capability an agent can use.
+		if f, stuck := c.OperatorOnlyInput(); stuck && !c.HumanOnly {
+			return "no — needs " + f.Name + ", which only the person at the terminal can give"
+		}
 		return "no — for the person at the terminal, never an agent"
-	case grant.Required(c, ""):
+	case toolcall.NeedsGrant:
 		return "with a grant a person issues"
-	case plugin.Profilable(c):
+	}
+	if plugin.Profilable(c) {
 		// A read is free on the base connection only: a call naming a
 		// profile needs a grant whatever its class (grant.Required), and a
 		// tool whose area has a profile requires the call to name one. "yes,
 		// by default" read as a capability an agent keeps once the operator
 		// has configured the service, which is how one is nearly always used.
 		return "yes, until a profile names its connection — then with a grant for that profile"
-	default:
-		return "yes, by default"
 	}
+	return "yes, by default"
 }
 
 // confinementLine describes the sandbox a plugin is actually running under.
