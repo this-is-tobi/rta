@@ -595,7 +595,8 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	if err != nil {
 		return nil, view.Errorf("agent.log.unreadable", "%v", err)
 	}
-	waiting, pendingErr := consent.Pending()
+	queue, pendingErr := consent.Scan()
+	waiting := queue.Waiting
 	if agent != "" {
 		entries = slices.DeleteFunc(entries, func(e agentlog.Entry) bool { return e.Agent != agent })
 		waiting = slices.DeleteFunc(waiting, func(r consent.Request) bool { return r.Agent != agent })
@@ -627,9 +628,14 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 
 	sf, tile, screen := req.Surface(), isTile(req), compact.Screen(req)
 	var found view.Verdict
-	// Ahead of everything the page goes on to say, most of which is read from it.
+	// Ahead of everything the page goes on to say, most of which is read from this
+	// record or from this queue.
 	rep, recordErr := verdictOnRecord(req.Bool("detail"))
 	rows := recordRows(rep, recordErr, tile, &found)
+	if n := len(queue.Tampered); n > 0 {
+		rows = append(rows, activityRow{Pair: view.Pair{Key: "rewritten", Value: rewrittenLine(n, tile, sf)}})
+		found.Warn(format.CountOf(n, "waiting call") + " rewritten")
+	}
 	// The one line on this tile that is about the present rather than the
 	// past, and the only one that asks for anything. A bare count reads as
 	// another statistic beside the other three; the number and the key to
@@ -988,6 +994,17 @@ func recordRows(rep agentlog.Report, err error, tile bool, found *view.Verdict) 
 // brokenLine is where the record breaks and why, for the lines that say it.
 func brokenLine(rep agentlog.Report) string {
 	return fmt.Sprintf("fail — broken at entry %d: %s", rep.Broken, rep.Why)
+}
+
+// rewrittenLine is the requests on the queue that do not describe the call they are
+// bound to, which no screen offers for an answer.
+func rewrittenLine(n int, tile bool, sf plugin.Surface) string {
+	line := "warn — " + format.CountOf(n, "request")
+	if tile {
+		return line + ", not offered"
+	}
+	return line + " changed after rta parked " + format.Plural(n, "it", "them") + ", and not offered for an answer — " +
+		sf.CapabilityName("audit.doctor") + " names " + format.Plural(n, "it", "them") + OtherBuildParks()
 }
 
 func recordPairs(rep agentlog.Report, verr error) []view.Pair {
