@@ -142,6 +142,23 @@ func TestATextThatIsNotTheOneSaidIsLeftAlone(t *testing.T) {
 	}
 }
 
+// Every log GitHub stores begins with a byte-order mark, which is not a character anybody
+// sees and must not cost the log its colours.
+func TestALogIsDrawnByHowBadItsLinesAre(t *testing.T) {
+	log := "\ufeff2026-12-23T10:20:01Z ##[error]no such file\n2026-12-23T10:20:02Z WARN slow\n2026-12-23T10:20:03Z done, 0 errors\n"
+	for name, v := range map[string]view.View{
+		"a text": view.Text{Body: log, Syntax: "log"},
+		"a line": view.KeyValue{Pairs: []view.Pair{{Key: "log", Value: log, Syntax: "log"}}},
+	} {
+		got := shownAs(t, v, Options{Screen: true, Width: 100})
+		for _, part := range []string{theme.BadText.Render("##[error]no such file"), penOf(theme.WarnText).down + "WARN", "done, 0 errors"} {
+			if !strings.Contains(got, part) {
+				t.Errorf("%s does not hold %q:\n%q", name, part, got)
+			}
+		}
+	}
+}
+
 func TestAMaskedLineIsAMask(t *testing.T) {
 	got := shownAs(t, view.KeyValue{Pairs: []view.Pair{{Key: "body", Value: `{"a": 1}`, Syntax: "json"}}, Redacted: []string{"body"}},
 		Options{Screen: true, Width: 100})

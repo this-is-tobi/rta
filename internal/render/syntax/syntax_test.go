@@ -65,6 +65,31 @@ func TestWhatEachLanguageMarks(t *testing.T) {
 			[]string{"key:a#b", "key:c:d", "value:1", "key:x"}},
 		{"yaml, a comma after a list has closed", "yaml", "a: [1]\nb: x, 2\n", []string{"key:a", "value:1", "key:b"}},
 
+		{"log, a time, a level and a message", "log",
+			"2026-12-23T10:20:01.123Z ERROR db: gone\n2026-12-23 10:20:01,456 [main] WARN slow\n2026/12/23 10:20:01 listening on :80\n[10:20:01] INFO up\n10:20:01+02:00 DEBUG x",
+			[]string{"comment:2026-12-23T10:20:01.123Z", "fault:ERROR", "comment:2026-12-23 10:20:01,456", "warning:WARN",
+				"comment:2026/12/23 10:20:01", "comment:[10:20:01]", "comment:INFO", "comment:10:20:01+02:00", "comment:DEBUG"}},
+		{"log, a level that a key is given", "log",
+			"time=2026-12-23T10:20:01Z level=error msg=\"no error\"\n{\"level\":\"warn\",\"msg\":\"ERROR\"}\nseverity: critical\nlevel up error\nlevel error rate\nlevel=information error",
+			[]string{"fault:error", "warning:warn", "fault:critical"}},
+		{"log, a level between brackets", "log", "2026/12/23 10:20:01 [error] 7#7: refused\n[WARNING] old\n[notice] a\n[error log] b",
+			[]string{"comment:2026/12/23 10:20:01", "fault:error", "warning:WARNING", "comment:notice"}},
+		{"log, a line that opens with its level", "log", "fatal: not a repository\nWarning: unused\n2026-12-23T10:20:01Z Error: it broke\nNote: ERR_X\ninfo: up\n",
+			[]string{"fault:fatal: not a repository", "warning:Warning: unused", "comment:2026-12-23T10:20:01Z", "fault:Error: it broke"}},
+		{"log, a runner's own marks", "log", "##[group]Run make\n##[command]make\n##[error]Process completed with exit code 1.\n##[warning]old\n##[endgroup]\n##[other]ERROR",
+			[]string{"title:##[group]Run make", "keyword:##[command]make", "fault:##[error]Process completed with exit code 1.",
+				"warning:##[warning]old", "comment:##[endgroup]", "fault:ERROR"}},
+		{"log, a letter and a day", "log", "E1223 10:20:01.123456   1 a.go:3] lost ERROR\nI1223 10:20:01 ok\nE1223 later\nX1223 10:20:01 ERROR\nElfin 10:20:01 a",
+			[]string{"fault:E1223 10:20:01.123456", "comment:I1223 10:20:01", "fault:ERROR"}},
+		{"log, a test's own word", "log", "=== RUN   TestX\n--- FAIL: TestX (0.00s)\nFAIL\tpkg\t0.1s\nok  \tpkg", []string{"fault:FAIL", "fault:FAIL"}},
+		{"log, a sentence that has a level's word", "log",
+			"0 errors, 0 warnings\nno error found\nERROR_COUNT=0\nretry-ERROR-path\nINFO handled ERROR\nif this fails: error\n10:20 noon\n2026-12-23 a day",
+			[]string{"comment:INFO"}},
+		{"log, a mark of its byte order", "log", "\ufeff2026-12-23T10:20:01Z ##[error]no\n\ufeffERROR a",
+			[]string{"comment:2026-12-23T10:20:01Z", "fault:##[error]no", "fault:ERROR"}},
+		{"log, a time that is not whole", "log", "[10:20:01 INFO up\n2026-12-23T\n10:20:01.\n10:20:01.x\n2026-12/23 10:20:01\n2026-12-23_10:20:01\n##[error",
+			[]string{"comment:INFO", "comment:10:20:01", "comment:10:20:01"}},
+
 		{"toml, a list of lists", "toml", "a = [\n  [1],\n  [2]\n]\n[b]\n", []string{"key:a", "value:1", "value:2", "title:[b]"}},
 		{"toml, a word that is not ASCII", "toml", "cl\u00e9 = 1\n", []string{"key:cl\u00e9", "value:1"}},
 		{"toml", "toml", "# c\n[server]\nport = 8080 # p\nname = \"a # b\"\nsite.x = 1979-05-27\n[[item]]\nt = { a = 1 }\n",
@@ -170,6 +195,7 @@ var awkward = []string{
 	"", "\n", " ", "\"", "'", "`", "\\", "\"\\", "'\\\n'", "/*", "/* *", "<!--", "<", "</", "<a", "<a b", "<a b=", "<a b='",
 	"<<", "<<-", "<<EOF", "<<EOF\n", "<<EOF\nx", "<<'", "$", "${", "${a", "a:", "a: ", "- ", "-", "---", "--- ", "? a", ": b",
 	"a: |", "a: |\n", "a: |\n\n", "a: >-2 # c\n  x", "a: 'b", "{", "[", "{a", "{a:", "[[", "[a", "@@", "@@ ", "@@ -", "@@ -1 +1", "@@ -99999999999999999999,1 +1 @@\n-a",
+	"2026-12-23T10:20:01Z ", "[10:20:01] ", "[2026-12-23 10:20:01", "10:20:01.", "2026-12-23T", "##[", "##[error]", "E1223 10:20:01", "level=", "[error", "ERROR",
 	"-", "+", "\\", "é: è", "\"é\": 1", "a = é", "\xff\xfe", "\xff: \xff", "a\tb", "\r\n", "#", "a #", "!", "&", "*", "&a", "%", "..", "0x", "1.", "-", "-a", "=", "a=", "a==b",
 }
 
@@ -210,7 +236,7 @@ func checkWork(t *testing.T, word, text string) {
 // closes, so each is repeated here.
 func TestTheWorkIsInTheLengthOfTheText(t *testing.T) {
 	openings := []string{"\"", "'", "`", "\"\\", "/*", "/* ", "<!--", "<", "<a ", "<a b='", "<![CDATA[", "<?", "<<A\n", "<<A ", "${", "$", "'''", "\"\"\"",
-		"a: |\n", "- ", "{", "[", "a", "a:", "a ", "a=", "@@ -1 +1 @@\n", "@@ ", "-", "&", " ", "\n", "\\\n", "[[", "a {", "a \"", "'a' "}
+		"a: |\n", "- ", "{", "[", "a", "a:", "a ", "a=", "@@ -1 +1 @@\n", "@@ ", "##[", "level=", "10:20:01 ", "[10:20:01", "A ", "[a", "-", "&", " ", "\n", "\\\n", "[[", "a {", "a \"", "'a' "}
 	const size = 1 << 16
 	for _, word := range Words() {
 		for _, open := range openings {
@@ -230,7 +256,7 @@ func TestTheContractAndTheScannersKnowTheSameWords(t *testing.T) {
 		}
 	}
 	for _, name := range strings.Fields("a.json a.jsonc a.json5 a.ndjson a.jsonl a.webmanifest a.yaml a.yml a.toml a.properties a.env a.ini a.cfg " +
-		"a.conf a.service a.timer a.socket a.desktop a.tf a.tfvars a.hcl a.dockerfile a.sh a.bash a.zsh a.sql a.diff a.patch a.xml a.xsd a.xsl " +
+		"a.conf a.service a.timer a.socket a.desktop a.tf a.tfvars a.hcl a.dockerfile a.sh a.bash a.zsh a.sql a.diff a.patch a.log a.xml a.xsd a.xsl " +
 		"a.plist a.html a.htm a.xhtml a.go a.py a.pyi a.rs a.java a.kt a.cs a.js a.mjs a.cjs a.jsx a.ts a.mts a.tsx a.c a.h a.cc a.cpp a.hpp " +
 		"Dockerfile Containerfile .env .gitignore .dockerignore .gitconfig .editorconfig .npmrc .bashrc .zshrc .envrc") {
 		if word := view.SyntaxOf(name); !Known(word) {
