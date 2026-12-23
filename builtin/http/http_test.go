@@ -804,3 +804,61 @@ func TestStatusReferenceIsOfflineAndComplete(t *testing.T) {
 		t.Errorf("unknown code = %+v", ve)
 	}
 }
+
+// The status line is graded by its class, which its text cannot say: it opens with
+// a number, and a tile on a health check looked the same at 503 as at 200. What the
+// server wrote is never graded, whatever it begins with.
+func TestAResponseIsGradedByItsClassAndNotByItsBody(t *testing.T) {
+	for code, want := range map[int]string{
+		200: "ok", 204: "ok", 301: view.StatusPlain, 304: view.StatusPlain, 404: "warn", 429: "warn", 500: "fail", 503: "fail",
+	} {
+		srv := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
+			w.Header().Set("Content-Type", "text/plain")
+			if code/100 == 3 {
+				w.Header().Set("Location", "/failover")
+			}
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte("failed over an hour ago"))
+		}))
+		v, err := doRequest(context.Background(), "GET", req(map[string]any{"url": srv.URL}))
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		kv := v.(view.KeyValue)
+		for i, p := range kv.Pairs {
+			switch p.Key {
+			case "status":
+				if got := kv.GradeWord(i); got != want {
+					t.Errorf("%d is graded by %q, want %q", code, got, want)
+				}
+			case "body", "content-type", "location (not followed)":
+				if got := kv.GradeWord(i); p.Value != "" && got != view.StatusPlain {
+					t.Errorf("%d: %s %q is graded by %q", code, p.Key, p.Value, got)
+				}
+			}
+		}
+	}
+}
+
+// A dry run quotes the request it would send.
+func TestADryRunGradesNothingItWouldSend(t *testing.T) {
+	v, err := doRequest(context.Background(), "POST", plugin.NewRequest(map[string]any{
+		"url": "https://rta-dry-run.invalid/x", "header": []string{"X-Mode: failover"}, "data": "ok"}, true, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv, quoted := v.(view.KeyValue), 0
+	for i, p := range kv.Pairs {
+		if p.Value != "failover" && p.Value != "ok" {
+			continue
+		}
+		quoted++
+		if got := kv.GradeWord(i); got != view.StatusPlain {
+			t.Errorf("%s %q is graded by %q", p.Key, p.Value, got)
+		}
+	}
+	if quoted != 2 {
+		t.Errorf("%d of the header and the body are shown: %+v", quoted, kv.Pairs)
+	}
+}
