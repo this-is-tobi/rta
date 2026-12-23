@@ -440,7 +440,7 @@ func keyView(o object) view.View {
 		{"kid", k.kid}, {"alg", k.alg}, {"use", k.use}, {"key_ops", strings.Join(k.ops, ", ")},
 	} {
 		if m.value != "" {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: m.key, Value: visible(m.value)})
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: m.key, Value: visible(m.value), Status: view.StatusPlain})
 		}
 	}
 	switch {

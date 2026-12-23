@@ -611,7 +611,7 @@ func showSections(sf plugin.Surface, s itemstore.Store, it itemstore.Item) view.
 // metaPairs is everything about a note that is not its prose.
 func metaPairs(s itemstore.Store, it itemstore.Item) view.KeyValue {
 	kv := view.KeyValue{Pairs: []view.Pair{
-		{Key: "title", Value: it.Title},
+		{Key: "title", Value: it.Title, Status: view.StatusPlain},
 		{Key: "id", Value: "#" + strconv.Itoa(it.ID)},
 		{Key: "status", Value: statusOf(it)},
 	}}

@@ -389,7 +389,7 @@ func probe(ctx context.Context, req plugin.Request, send string) (view.View, err
 		if len(state.PeerCertificates) > 0 {
 			leaf := state.PeerCertificates[0]
 			pairs = append(pairs,
-				view.Pair{Key: "certificate", Value: leaf.Subject.CommonName},
+				view.Pair{Key: "certificate", Value: leaf.Subject.CommonName, Status: view.StatusPlain},
 				view.Pair{Key: "expires", Value: leaf.NotAfter.Format("2006-01-02")})
 		}
 		stream = tc

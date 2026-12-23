@@ -2168,3 +2168,24 @@ func TestADeclaredProgramIsNamedAndLookedUpWhereItWillRun(t *testing.T) {
 		t.Errorf("the dev report does not say which program is missing:\n%s", buf.String())
 	}
 }
+
+// The report quotes a plugin's name and summary as its author wrote them.
+func TestTheDevReportQuotesTheAuthorsWords(t *testing.T) {
+	p := plugin.Plugin{Name: "failover", Summary: "Write a failover plan", Capabilities: []plugin.Capability{
+		{ID: "failover.plan", Summary: "plan", Safety: plugin.Read,
+			Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }},
+	}}
+	reg := registry.New()
+	if err := reg.RegisterFrom(p, registry.Origin{Path: "/tmp/rta-plugin-failover", Digest: "sha256:failover"}); err != nil {
+		t.Fatal(err)
+	}
+	kv := devReport(reg, &pluginhost.Client{Declared: p}).(view.Sections).Items[0].View.(view.KeyValue)
+	for i, pair := range kv.Pairs {
+		if pair.Value != p.Name && pair.Value != p.Summary {
+			continue
+		}
+		if got := kv.GradeWord(i); got != view.StatusPlain {
+			t.Errorf("%s %q is graded by %q", pair.Key, pair.Value, got)
+		}
+	}
+}

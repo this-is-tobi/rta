@@ -9,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -702,5 +703,37 @@ func TestExplainCardSaysWhichBlockEachInputIsShownIn(t *testing.T) {
 	}
 	if line := inputLine(out, "limit"); strings.Contains(line, "group") {
 		t.Errorf("a call's own input with no group declared is placed in one: %q", line)
+	}
+}
+
+// A card is prose about a capability, and the one line of it that is a status is
+// what the capability does: a summary that opens with "Write" was half amber, and
+// the key that opens the page revealing a value drew its own label as a warning.
+// Read over every capability there is, since the words are each author's.
+// Grey is no verdict: it is how "none" is drawn, for a call no agent has a tool for.
+func TestACardGradesOnlyWhatItsCapabilityDoes(t *testing.T) {
+	reg := documentedRegistry(t)
+	if err := reg.Register(plugin.Plugin{Name: "forge", Summary: "Failing jobs", Capabilities: []plugin.Capability{{
+		ID: "forge.list", Summary: "Pending jobs", Safety: plugin.Read, Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
+		Inputs:  []plugin.Field{{Name: "failed", Type: plugin.Bool, Help: "h"}},
+		Toggles: []plugin.Toggle{{Key: "f", Label: "failed only", Input: "failed"}},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	graded := 0
+	for _, c := range reg.Capabilities() {
+		kv := cardOf(reg, c)
+		for i, p := range kv.Pairs {
+			switch kind := theme.ClassifyStatus(kv.GradeWord(i)); {
+			case kind == theme.StatusNeutral, kind == theme.StatusMuted:
+			case p.Key == "safety":
+				graded++
+			default:
+				t.Errorf("%s: %s %q is drawn as %v", c.ID, p.Key, p.Value, kind)
+			}
+		}
+	}
+	if graded != len(reg.Capabilities()) {
+		t.Errorf("%d of %d cards grade what the capability does", graded, len(reg.Capabilities()))
 	}
 }

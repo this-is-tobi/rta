@@ -265,3 +265,18 @@ func TestAQuestionStopsWaitingWhenTheCommandIsInterrupted(t *testing.T) {
 		t.Errorf("an interrupted question: exit %d, stderr %q, ran %v", ExitCode(err), errOut, ran)
 	}
 }
+
+// The question before a plugin's destructive call quotes what was typed, and a
+// record called "ok" is not one that was checked.
+func TestTheInputsAQuestionIsAskedOnAreNoVerdict(t *testing.T) {
+	c := plugin.Capability{Inputs: []plugin.Field{{Name: "name", Type: plugin.String}, {Name: "mode", Type: plugin.String}}}
+	kv := inputsOnly(c, map[string]any{"name": "ok", "mode": "valid"}).(view.KeyValue)
+	if len(kv.Pairs) != 2 {
+		t.Fatalf("pairs = %+v", kv.Pairs)
+	}
+	for i, p := range kv.Pairs {
+		if got := kv.GradeWord(i); got != view.StatusPlain {
+			t.Errorf("%s %q is graded by %q", p.Key, p.Value, got)
+		}
+	}
+}

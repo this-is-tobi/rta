@@ -332,7 +332,7 @@ func lockedView(sf plugin.Surface, l lockdown.Lock, server, unknown string) view
 		pairs = append(pairs, view.Pair{Key: "note", Value: unknown})
 	}
 	if l.Note != "" {
-		pairs = append(pairs, view.Pair{Key: "shown to them", Value: l.Note})
+		pairs = append(pairs, view.Pair{Key: "shown to them", Value: l.Note, Status: view.StatusPlain})
 	}
 	if !l.Expires.IsZero() {
 		pairs = append(pairs, view.Pair{Key: "lifts itself", Value: format.When(l.Expires)})

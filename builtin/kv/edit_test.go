@@ -399,3 +399,26 @@ func TestEditRefusesWhenTheSameKeyChangedUnderneath(t *testing.T) {
 		t.Errorf("the refusal still wrote something: token = %q", got)
 	}
 }
+
+// A key's name and its description are whatever the person called them.
+func TestAKeysNameAndDescriptionAreNoVerdict(t *testing.T) {
+	setup(t)
+	text(t, runSet, map[string]any{"key": "failover", "value": "x", "description": "expired in the old cluster"}, false)
+	v, err := runShow(context.Background(), req(map[string]any{"key": "failover"}, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv, quoted := v.(view.KeyValue), 0
+	for i, p := range kv.Pairs {
+		if p.Key != "key" && p.Key != "description" {
+			continue
+		}
+		quoted++
+		if got := kv.GradeWord(i); got != view.StatusPlain {
+			t.Errorf("%s %q is graded by %q", p.Key, p.Value, got)
+		}
+	}
+	if quoted != 2 {
+		t.Errorf("%d of the key and its description are on the page: %+v", quoted, kv.Pairs)
+	}
+}

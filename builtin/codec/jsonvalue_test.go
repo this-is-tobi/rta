@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // An object of distinct names each given twice cost time quadratic in their
@@ -124,5 +126,26 @@ func TestNestingDeeperThanTheBoundIsRefusedRatherThanFollowed(t *testing.T) {
 	}
 	if got := compactJSON(obj.values["a"]); got != `{"b":[[],{}]}` {
 		t.Errorf("a = %s", got)
+	}
+}
+
+// A claim is what whoever signed the token wrote, and a key's member what whoever
+// made the key did: a subject called "failover" was drawn as a failure.
+func TestADocumentsValuesAreNoVerdict(t *testing.T) {
+	claims, _ := decode(t, `{"sub":"failover","status":"ok"}`)
+	key, _ := findSection(jwk(t, `{"kty":"OKP","crv":"Ed25519","kid":"expired","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}`), "key")
+	for name, page := range map[string]view.View{"claims": claims, "key": key} {
+		kv, ok := page.(view.KeyValue)
+		if !ok {
+			t.Fatalf("%s is a %s", name, view.TypeOf(page))
+		}
+		for i, p := range kv.Pairs {
+			if p.Value != "failover" && p.Value != "ok" && p.Value != "expired" {
+				continue
+			}
+			if got := kv.GradeWord(i); got != view.StatusPlain {
+				t.Errorf("%s: %s %q is graded by %q", name, p.Key, p.Value, got)
+			}
+		}
 	}
 }

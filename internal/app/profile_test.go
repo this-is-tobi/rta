@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -499,5 +502,37 @@ func TestDoctorAsksALabeledInstanceForAMappingNotAVariable(t *testing.T) {
 	}
 	if strings.Contains(row, "db/mapped password") || strings.Contains(row, "set $") {
 		t.Errorf("the row asks for what is already there, or for a variable nothing reads:\n%s", row)
+	}
+}
+
+// A profile's page quotes the configuration: its name, its note and its settings
+// are what the operator called them, on the page and in what `rta use` prints.
+func TestAProfilesOwnWordsAreNoVerdict(t *testing.T) {
+	p := config.Profile{Note: "expired in March", Plugins: map[string]config.Connection{
+		"note": {Set: map[string]any{"mode": "failover"}, Only: map[string]any{"mode": []any{"ready", "ok"}}},
+	}}
+	cfg := config.Config{Profiles: map[string]config.Profile{"open": p}}
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := 0
+	for _, page := range []view.View{
+		profileCard(cfg, "open", p, reg),
+		currentView(cfg, profile.Selection{Active: "open"}, time.Now()),
+	} {
+		kv := page.(view.KeyValue)
+		for i, pair := range kv.Pairs {
+			switch strings.TrimSpace(pair.Key) {
+			case "profile", "on", "note", "set:mode", "only:mode":
+				quoted++
+				if got := kv.GradeWord(i); got != view.StatusPlain {
+					t.Errorf("%s %q is graded by %q", pair.Key, pair.Value, got)
+				}
+			}
+		}
+	}
+	if quoted != 6 {
+		t.Errorf("%d of the six lines that quote the configuration are shown", quoted)
 	}
 }

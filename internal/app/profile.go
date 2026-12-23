@@ -875,9 +875,9 @@ func alongside(scope config.Config, name string, p config.Profile) config.Config
 // block, and whether a profile's own screen has a name that is taken is in the
 // views that configuration states under `dashboard: views:`, not in the profile.
 func profileCard(scope config.Config, name string, p config.Profile, reg *registry.Registry) view.KeyValue {
-	pairs := []view.Pair{{Key: "profile", Value: name}}
+	pairs := []view.Pair{{Key: "profile", Value: name, Status: view.StatusPlain}}
 	if p.Note != "" {
-		pairs = append(pairs, view.Pair{Key: "note", Value: p.Note})
+		pairs = append(pairs, view.Pair{Key: "note", Value: p.Note, Status: view.StatusPlain})
 	}
 	if p.Color != "" {
 		what := p.Color + " — the badge every command prints while this is switched on, and the screen's primary colour"
@@ -960,7 +960,7 @@ func profileCard(scope config.Config, name string, p config.Profile, reg *regist
 			if secretInputs[k] {
 				value = "(redacted — a secret under `set:` is inert; map it with `secrets:` instead)"
 			}
-			pairs = append(pairs, view.Pair{Key: "  set:" + k, Value: value})
+			pairs = append(pairs, view.Pair{Key: "  set:" + k, Value: value, Status: view.StatusPlain})
 		}
 		pairs = append(pairs, fencePairs(conn)...)
 		pairs = append(pairs, credentialPairs(name, key, conn, reg)...)
@@ -1007,7 +1007,7 @@ func fencePairs(conn config.Connection) []view.Pair {
 			}
 			value = strings.Join(entries, ", ") + " (and nothing else)"
 		}
-		pairs = append(pairs, view.Pair{Key: "  only:" + k, Value: value})
+		pairs = append(pairs, view.Pair{Key: "  only:" + k, Value: value, Status: view.StatusPlain})
 	}
 	return pairs
 }
@@ -1359,9 +1359,9 @@ func currentView(cfg config.Config, s profile.Selection, now time.Time) view.Vie
 		return view.Text{Body: body}
 	}
 	p := cfg.Profiles[name]
-	pairs := []view.Pair{{Key: "on", Value: name}}
+	pairs := []view.Pair{{Key: "on", Value: name, Status: view.StatusPlain}}
 	if p.Note != "" {
-		pairs = append(pairs, view.Pair{Key: "note", Value: p.Note})
+		pairs = append(pairs, view.Pair{Key: "note", Value: p.Note, Status: view.StatusPlain})
 	}
 	pairs = append(pairs, view.Pair{Key: "covers", Value: strings.Join(p.Namespaces(), ", ")})
 	if _, deadline := s.Left(now); deadline {

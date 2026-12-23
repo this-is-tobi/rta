@@ -1118,3 +1118,28 @@ func TestConcurrentAddsDoNotLoseAWrite(t *testing.T) {
 		seen[item.ID] = true
 	}
 }
+
+// A title is a person's own words, and "ready the release" is no state of a note.
+func TestATitleIsNoVerdict(t *testing.T) {
+	setup(t)
+	text(t, runAdd, map[string]any{"title": "ready the release"}, false)
+	v, err := runShow(context.Background(), req(map[string]any{"id": 1}, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv, ok := v.(view.KeyValue)
+	if s, sections := v.(view.Sections); sections {
+		kv, ok = s.Items[0].View.(view.KeyValue)
+	}
+	if !ok {
+		t.Fatalf("a note is a %s", view.TypeOf(v))
+	}
+	for i, p := range kv.Pairs {
+		if p.Key == "title" && kv.GradeWord(i) != view.StatusPlain {
+			t.Errorf("the title is graded by %q", kv.GradeWord(i))
+		}
+	}
+	if got := pair(t, kv, "title"); got != "ready the release" {
+		t.Errorf("title = %q", got)
+	}
+}

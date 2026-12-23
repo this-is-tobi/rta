@@ -175,12 +175,12 @@ func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, notFound(req.Surface(), s, key, callOn(req.Surface(), "kv.show"))
 	}
 	pairs := []view.Pair{
-		{Key: "key", Value: key},
+		{Key: "key", Value: key, Status: view.StatusPlain},
 		{Key: "kind", Value: e.Kind},
 		{Key: "size", Value: format.Bytes(len(e.Value))},
 	}
 	if e.Description != "" {
-		pairs = append(pairs, view.Pair{Key: "description", Value: e.Description})
+		pairs = append(pairs, view.Pair{Key: "description", Value: e.Description, Status: view.StatusPlain})
 	}
 	if o := e.origin(); o != "" {
 		pairs = append(pairs, view.Pair{Key: "source", Value: o})
