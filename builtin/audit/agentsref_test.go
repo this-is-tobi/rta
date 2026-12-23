@@ -120,6 +120,7 @@ func TestAReferenceToTheLaunchingEnvironmentIsGradedByWhatTheClientExpands(t *te
 		{"claude default", ".claude.json", launchedWithEnv("${API_TOKEN:-" + tokenValue + "}"), true, "${API_TOKEN}"},
 		{"claude empty default", ".claude.json", remoteWithHeader("Bearer ${API_TOKEN:-}"), false, ""},
 		{"claude, cursor's form", ".claude.json", remoteWithHeader("Bearer ${env:API_TOKEN}"), true, "${API_TOKEN}"},
+		{"claude, opencode's form", ".claude.json", remoteWithHeader("Bearer {env:API_TOKEN}"), true, "${API_TOKEN}"},
 		{"claude, a literal beside it", ".claude.json", remoteWithHeader("Bearer sk-live-${SUFFIX}"), true, "${"},
 		{"cursor header", ".cursor/mcp.json", remoteWithHeader("Bearer ${env:API_TOKEN}"), false, ""},
 		{"cursor, claude's form", ".cursor/mcp.json", remoteWithHeader("Bearer ${API_TOKEN}"), true, "${env:API_TOKEN}"},
