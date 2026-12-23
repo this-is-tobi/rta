@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 
@@ -76,10 +77,16 @@ func CAPool(req Request, namespace, setting string) (*x509.CertPool, *view.Error
 		return nil, nil
 	}
 	sf := req.Surface()
+	// The setting rather than the path, for a file written for this call alone:
+	// the path names nothing once the call returns.
+	where, readFrom := path, " is a path on this machine, read here rather than by the server"
+	if req.Temporary(setting) {
+		where, readFrom = sf.SettingName(setting), readPerCall
+	}
 	pem, err := readTLSFile(path)
 	if err != nil {
-		return nil, view.Errorf(namespace+".tls.ca.unreadable", "%v", err).
-			WithHint(sf.SettingName(setting) + " is a path on this machine, read here rather than by the server").
+		return nil, view.Errorf(namespace+".tls.ca.unreadable", "%s", strings.ReplaceAll(err.Error(), path, where)).
+			WithHint(sf.SettingName(setting) + readFrom).
 			WithInput(PathInput(setting, err))
 	}
 	pool := x509.NewCertPool()
@@ -88,7 +95,7 @@ func CAPool(req Request, namespace, setting string) (*x509.CertPool, *view.Error
 	// key or a DER-encoded certificate among them. A self-signed server's own
 	// certificate is exactly what belongs here.
 	if !pool.AppendCertsFromPEM(pem) {
-		return nil, view.Errorf(namespace+".tls.ca.invalid", "%s holds no PEM certificate", path).
+		return nil, view.Errorf(namespace+".tls.ca.invalid", "%s holds no PEM certificate", where).
 			WithHint(sf.SettingName(setting) + " wants a PEM certificate, the CA's or a self-signed server's own; " +
 				"a private key or a DER-encoded certificate is not one").
 			WithInput(setting)
@@ -102,18 +109,16 @@ func CAPool(req Request, namespace, setting string) (*x509.CertPool, *view.Error
 	// date and not its subject: a CA's subject can name a cluster and a
 	// namespace, which a refusal handed to an agent does not.
 	if last := lastExpiry(pem); !last.IsZero() && time.Now().After(last) {
-		// The setting rather than the path, for a file written for this call
-		// alone: the path names nothing once the call returns.
-		where := path
-		if req.Temporary(setting) {
-			where = sf.SettingName(setting)
-		}
 		return nil, view.Errorf(namespace+".tls.ca.expired", "every certificate in %s has expired, the last on %s",
 			where, last.UTC().Format(time.DateOnly)).
 			WithHint(staleCopy(req, setting)).WithInput(setting)
 	}
 	return pool, nil
 }
+
+// readPerCall is what is said of a setting whose file was written for the call
+// alone (Request.Temporary).
+const readPerCall = " is read for each call from where the CA is kept"
 
 // staleCopy is the way out of a CA copy that has gone stale: the copy is
 // exported again from where the CA is kept — or, when what expired is a
@@ -127,8 +132,8 @@ func CAPool(req Request, namespace, setting string) (*x509.CertPool, *view.Error
 func staleCopy(req Request, setting string) string {
 	sf := req.Surface()
 	if req.Temporary(setting) {
-		return sf.SettingName(setting) + " is read for each call from where the CA is kept, and what is kept " +
-			"there has expired: whoever renews that CA is the one to ask"
+		return sf.SettingName(setting) + readPerCall + ", and what is kept there has expired: whoever renews that CA " +
+			"is the one to ask"
 	}
 	return sf.SettingName(setting) + " names a copy, and a CA that renews in place leaves its copies behind: " +
 		"export the one in use again — or, when a server's own self-signed certificate is what expired, renew it there"
