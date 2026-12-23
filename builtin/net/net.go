@@ -9,6 +9,7 @@ import (
 	stdnet "net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,15 +56,16 @@ func Plugin() plugin.Plugin {
 					"loopback and, on Linux, the bridges and veth pairs of a container host. A proxy shows " +
 					"when one is set, with its credentials masked. A line that cannot be read says so, and " +
 					"so does the status. `numbers` carries the figures behind the lines for a program. " +
-					"With `detail`: every interface with MAC, MTU, flags and addresses of both families, " +
-					"per-interface traffic counters, the full resolver list, the proxy environment and " +
-					"the hosts file.",
-				Agent: "Local network state, read from this host alone. `status` is ok, or fail for no default " +
-					"route or no resolver; then `route` (gateway and interface), `traffic` (rx and tx per " +
-					"second over 500ms), `dns` (first resolver, how many fall back), `hosts` (names the hosts " +
-					"file adds, how many are parked), `ip` (IPv4 addresses) and `proxy` when set, credentials " +
-					"masked. A line that cannot be read says so; `numbers` has the figures. `detail` adds every " +
-					"interface, IPv6 addresses, every resolver and the hosts file.",
+					"With `detail`: the same verdict with the full resolver list and the proxy environment, " +
+					"every socket this machine listens on as net.listen lists them, each interface with MAC, MTU, " +
+					"flags, addresses of both families and traffic counters (the ones that are up with neither an " +
+					"address nor traffic are one line), and the hosts file.",
+				Agent: "Read from this host alone. `status` is ok, or fail for no default route or resolver; then " +
+					"`route` (gateway and interface), `traffic` (rx and tx per second over 500ms), `dns` (first " +
+					"resolver, how many fall back), `hosts` (names the file adds, how many parked), `ip` (IPv4) " +
+					"and `proxy` when set, credentials masked. A line that cannot be read says so; `numbers` has " +
+					"the figures. `detail` adds every socket this machine listens on, every resolver, " +
+					"the interfaces with IPv6 and the hosts file.",
 				Run: runOverview,
 			},
 			{
@@ -1005,7 +1007,21 @@ type ifacesFact struct {
 type ifaceFact struct {
 	in       stdnet.Interface
 	addrs    []stdnet.Addr
+	addrErr  error
 	counters *gnet.IOCountersStat
+}
+
+func (f ifaceFact) up() bool { return f.in.Flags&stdnet.FlagUp != 0 }
+
+func (f ifaceFact) carried() bool {
+	return f.counters != nil && (f.counters.BytesRecv > 0 || f.counters.BytesSent > 0)
+}
+
+// idle reports an interface that is up and that the system says has no address
+// and has carried nothing. One whose addresses or counters could not be read is
+// not known to have none.
+func (f ifaceFact) idle() bool {
+	return f.up() && f.addrErr == nil && len(f.addrs) == 0 && f.counters != nil && !f.carried()
 }
 
 func readIfaces(ctx context.Context) ifacesFact {
@@ -1021,8 +1037,8 @@ func readIfaces(ctx context.Context) ifacesFact {
 	}
 	f := ifacesFact{list: make([]ifaceFact, 0, len(ifs))}
 	for _, in := range ifs {
-		addrs, _ := in.Addrs()
-		f.list = append(f.list, ifaceFact{in: in, addrs: addrs, counters: counters[in.Name]})
+		addrs, err := in.Addrs()
+		f.list = append(f.list, ifaceFact{in: in, addrs: addrs, addrErr: err, counters: counters[in.Name]})
 	}
 	return f
 }
@@ -1035,7 +1051,7 @@ func (f ifacesFact) lines() []view.Pair {
 	}
 	var pairs []view.Pair
 	for _, i := range f.list {
-		if i.in.Flags&stdnet.FlagUp == 0 || i.in.Flags&stdnet.FlagLoopback != 0 {
+		if !i.up() || i.in.Flags&stdnet.FlagLoopback != 0 {
 			continue
 		}
 		var v4, v6 []string
@@ -1161,15 +1177,22 @@ func detailedOverview(ctx context.Context, req plugin.Request) view.View {
 }
 
 // overviewPage is the report of a machine with these facts, composed from parts:
-// the same summary the tile shows, the interface detail tree, and the hosts-file
-// table that net.hosts.list already produces. Reusing capabilities keeps one
-// implementation per fact (pkg/view Sections).
+// the same summary the tile shows, what net.listen lists, the interface detail
+// tree, and the hosts-file table that net.hosts.list already produces. Reusing
+// capabilities keeps one implementation per fact (pkg/view Sections).
+//
+// What this machine exposes comes before the interfaces, because it is what
+// somebody can act on: a service bound to every address is a thing to know, and an
+// interface's MTU is a thing to look up. It is on this page and not on the tile.
+// Reading the sockets runs lsof on macOS, which a tile refreshed every few seconds
+// cannot, and no line of a tile could say which of them is wrong (reachAll).
 //
 // Interfaces that cannot be listed are one section missing, and said to be: they
 // used to be the whole page, the verdict that names a missing route with it.
 func overviewPage(ctx context.Context, req plugin.Request, declared plugin.Plugin, f netFacts, ifs ifacesFact) view.View {
 	p := plugin.NewPage(ctx, req)
 	p.PutAs("summary", "summary", f.summary(ifs))
+	p.AddAs("listen", "listening", declared.Capability("net.listen"), nil)
 	if ifs.err != nil {
 		p.Warn(view.Errorf("net.overview.interfaces", "listing interfaces: %v", ifs.err))
 	} else {
@@ -1189,12 +1212,36 @@ func overviewPage(ctx context.Context, req plugin.Request, declared plugin.Plugi
 	return p.View()
 }
 
-// tree details every interface: hardware, flags, addresses, counters.
+// namedIdle is how many idle interfaces the line that stands for them names.
+const namedIdle = 3
+
+// idleLine is the interfaces that are up with neither an address nor traffic, in
+// one line of the tree: ports with nothing plugged in and the ends of features
+// nobody uses. A laptop has a dozen, and four lines of hardware for each hid the
+// interface that is the network. A few names are enough to say what kind they are.
+//
+// An ordinary node, and not one a cut leaves (view.CutLabel): nothing went
+// unread, and a program would be told the listing is partial.
+func idleLine(names []string) view.Node {
+	label := format.CountOf(len(names), "other")
+	if rest := len(names) - namedIdle; rest > 0 {
+		names = append(slices.Clone(names[:namedIdle]), fmt.Sprintf("%d more", rest))
+	}
+	return view.Node{Label: label, Detail: "up, no address or traffic: " + format.And(names)}
+}
+
+// tree details the interfaces: hardware, flags, addresses, counters. Those that
+// are up and idle are one line, after the others.
 func (f ifacesFact) tree() view.Tree {
 	var roots, up, down []view.Node
+	var idle []string
 	addressed := map[string]bool{}
 	for _, i := range f.list {
 		in := i.in
+		if i.idle() {
+			idle = append(idle, in.Name)
+			continue
+		}
 		node := view.Node{Label: in.Name}
 		var kids []view.Node
 		if in.HardwareAddr != nil {
@@ -1206,7 +1253,10 @@ func (f ifacesFact) tree() view.Tree {
 			kids = append(kids, view.Node{Label: "addr", Detail: a.String()})
 			addressed[in.Name] = true
 		}
-		if c := i.counters; c != nil && (c.BytesRecv > 0 || c.BytesSent > 0) {
+		if i.addrErr != nil {
+			kids = append(kids, view.Node{Label: "addr", Detail: view.CouldNotRead(i.addrErr.Error())})
+		}
+		if c := i.counters; i.carried() {
 			kids = append(kids, view.Node{Label: "traffic", Detail: fmt.Sprintf(
 				"rx %s (%d pkts) · tx %s (%d pkts)",
 				format.Bytes(c.BytesRecv), c.PacketsRecv, format.Bytes(c.BytesSent), c.PacketsSent)})
@@ -1216,7 +1266,7 @@ func (f ifacesFact) tree() view.Tree {
 			}
 		}
 		node.Children = kids
-		if in.Flags&stdnet.FlagUp != 0 {
+		if i.up() {
 			node.Detail = "up"
 			up = append(up, node)
 		} else {
@@ -1224,13 +1274,16 @@ func (f ifacesFact) tree() view.Tree {
 			down = append(down, node)
 		}
 	}
-	if len(up) > 0 {
+	if count := len(up) + len(idle); count > 0 {
 		// Interfaces that actually carry an address first — the rest are
 		// hardware that happens to be up.
 		sort.SliceStable(up, func(i, j int) bool {
 			return addressed[up[i].Label] && !addressed[up[j].Label]
 		})
-		roots = append(roots, view.Node{Label: "interfaces", Detail: fmt.Sprintf("%d up", len(up)), Children: up})
+		if len(idle) > 0 {
+			up = append(up, idleLine(idle))
+		}
+		roots = append(roots, view.Node{Label: "interfaces", Detail: fmt.Sprintf("%d up", count), Children: up})
 	}
 	if len(down) > 0 {
 		roots = append(roots, view.Node{Label: "inactive", Detail: fmt.Sprintf("%d down", len(down)), Children: down})

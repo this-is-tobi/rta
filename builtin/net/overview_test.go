@@ -2,6 +2,7 @@ package net
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"math"
 	stdnet "net"
@@ -482,6 +483,7 @@ func TestEveryPlainLineOfThePagesDeclaresThatItIsPlain(t *testing.T) {
 // the whole of it, the route and the hosts file with it.
 func TestTheReportSurvivesInterfacesThatCannotBeRead(t *testing.T) {
 	hostsFixture(t, "192.0.2.7 build.test\n")
+	useSockets(t, nil, tcp("LISTEN", "127.0.0.1", 6379))
 	page := reportOf(t, calm(), ifacesFact{err: errors.New("denied")}, plugin.SurfaceCLI)
 	if got := sectionsOf(page); !slices.Contains(got, "summary") || !slices.Contains(got, "hosts") || slices.Contains(got, "interfaces") {
 		t.Errorf("the sections are %v, want all but the interfaces", got)
@@ -492,6 +494,12 @@ func TestTheReportSurvivesInterfacesThatCannotBeRead(t *testing.T) {
 }
 
 func TestTheLiveOverviewHasTheVerdictFirst(t *testing.T) {
+	was := socketTable
+	t.Cleanup(func() { socketTable = was })
+	socketTable = func(context.Context, string) ([]gnet.ConnectionStat, error) {
+		t.Error("the compact page, which a tile runs every few seconds, read the socket table")
+		return nil, nil
+	}
 	v, err := runOverview(t.Context(), req(nil))
 	if err != nil {
 		t.Fatal(err)

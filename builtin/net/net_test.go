@@ -783,6 +783,7 @@ func TestThePortScanDoesNotSpawnAGoroutinePerPort(t *testing.T) {
 // why a name resolves the way it does.
 func TestTheDetailedInfoPageSaysWhenTheHostsFileCouldNotBeRead(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "no-such-hosts")
+	useSockets(t, nil)
 
 	asked := req(map[string]any{"file": missing, "detail": true})
 	v := overviewPage(t.Context(), asked, Plugin(), calm(), cards())

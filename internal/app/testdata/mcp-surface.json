@@ -1838,7 +1838,7 @@
   },
   {
     "name": "net_overview",
-    "description": "Local network overview: default route, traffic, DNS, hosts file, addresses\n\nLocal network state, read from this host alone. `status` is ok, or fail for no default route or no resolver; then `route` (gateway and interface), `traffic` (rx and tx per second over 500ms), `dns` (first resolver, how many fall back), `hosts` (names the hosts file adds, how many are parked), `ip` (IPv4 addresses) and `proxy` when set, credentials masked. A line that cannot be read says so; `numbers` has the figures. `detail` adds every interface, IPv6 addresses, every resolver and the hosts file.\n\nSafety: read.",
+    "description": "Local network overview: default route, traffic, DNS, hosts file, addresses\n\nRead from this host alone. `status` is ok, or fail for no default route or resolver; then `route` (gateway and interface), `traffic` (rx and tx per second over 500ms), `dns` (first resolver, how many fall back), `hosts` (names the file adds, how many parked), `ip` (IPv4) and `proxy` when set, credentials masked. A line that cannot be read says so; `numbers` has the figures. `detail` adds every socket this machine listens on, every resolver, the interfaces with IPv6 and the hosts file.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
