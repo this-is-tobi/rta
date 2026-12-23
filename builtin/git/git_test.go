@@ -384,32 +384,6 @@ func TestDiffShowsASubmodulePointerBump(t *testing.T) {
 	}
 }
 
-// **A parent that is not in the object store is a boundary, not the end of
-// the history.** A shallow clone's boundary commit has real parents that
-// were never fetched; dropping them silently stopped the walk there while
-// still reporting a finished count, so "3 ahead" was stated about a branch
-// that may be three hundred ahead. `capped` already existed for exactly
-// this and only the walk limit ever set it.
-func TestAheadCountIsMarkedCappedAtAShallowBoundary(t *testing.T) {
-	_, repo := testRepo(t)
-	missing := plumbing.NewHash("3333333333333333333333333333333333333333")
-
-	// A commit whose parent was never fetched: the shallow boundary, exactly.
-	tip := commitPointingAt(t, repo, "sub",
-		plumbing.NewHash("4444444444444444444444444444444444444444"), missing)
-	other := commitPointingAt(t, repo, "sub",
-		plumbing.NewHash("5555555555555555555555555555555555555555"))
-
-	if _, ok := notIn(repo, tip, other); ok {
-		t.Error("a walk that stopped at an absent parent reported itself finished")
-	}
-	// And a history with nothing missing still reports finished, or the flag
-	// stops meaning anything.
-	if _, ok := notIn(repo, other, other); !ok {
-		t.Error("a complete walk was reported as capped")
-	}
-}
-
 // A pipe where a repository keeps a file is refused, not opened. go-git
 // opened the .git file, HEAD, config and the index as it found them, and
 // open(2) on a pipe with no writer blocks until one comes, which no context

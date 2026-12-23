@@ -201,7 +201,7 @@ func (p *overviewPage) unread(key, why string) {
 // has one: 0 is that there is none, and a script that asks whether anything is
 // behind takes it for that, so a branch that was compared with nothing and a tree
 // that could not be read have no number at all. One whose line ends its figure with
-// a "+" (walkLimit, stashLogLimit) is the least there are.
+// a "+" (distanceLimit, stashLogLimit) is the least there are.
 //
 // None is the figure of a line (view.Pair.Figure). A tile draws the trend of one
 // beside it, and what is ahead, what is changed and what is stashed go up and down
@@ -248,8 +248,12 @@ func (p *overviewPage) tracking(ctx context.Context, req plugin.Request, repo *g
 		// branch's, which somebody chose, and "up to date", whose first word
 		// is one for a server that is.
 		p.line("tracking", said, view.StatusPlain)
-		p.count("ahead", tracked.ahead)
-		p.count("behind", tracked.behind)
+		if !tracked.cut && known(tracked.ahead, tracked.aheadMore) {
+			p.count("ahead", tracked.ahead)
+		}
+		if !tracked.cut && known(tracked.behind, tracked.behindMore) {
+			p.count("behind", tracked.behind)
+		}
 	}
 	return tracked.gone, nil
 }

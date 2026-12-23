@@ -2,7 +2,6 @@ package git
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -160,7 +159,7 @@ func branchRefs(repo *git.Repository) (locals, remotes []*plumbing.Reference, er
 // that a never-pushed clone still reports one, and that fallback would turn a
 // deleted remote branch into "no upstream" — the one case this column exists
 // to make visible. The counts are what `git branch -vv` prints, from the same
-// bounded walks the overview tile uses.
+// bounded walk the overview tile uses (distanceOf).
 func upstreamStatus(repo *git.Repository, tracks map[string]upstream, branch string, tip plumbing.Hash) (
 	upstream, status string,
 ) {
@@ -187,17 +186,16 @@ func upstreamStatus(repo *git.Repository, tracks map[string]upstream, branch str
 }
 
 func drift(repo *git.Repository, tip, upstream plumbing.Hash) string {
-	if tip == upstream {
-		return "up to date"
+	d := distanceOf(repo, tip, upstream)
+	if d.cut {
+		return "differs, shallow clone"
 	}
-	ahead, aok := notIn(repo, tip, upstream)
-	behind, bok := notIn(repo, upstream, tip)
 	var parts []string
-	if ahead > 0 {
-		parts = append(parts, fmt.Sprintf("ahead %s", plus(ahead, !aok)))
+	if d.ahead > 0 {
+		parts = append(parts, "ahead "+atLeast(d.ahead, d.aheadMore))
 	}
-	if behind > 0 {
-		parts = append(parts, fmt.Sprintf("behind %s", plus(behind, !bok)))
+	if d.behind > 0 {
+		parts = append(parts, "behind "+atLeast(d.behind, d.behindMore))
 	}
 	if len(parts) == 0 {
 		return "up to date"

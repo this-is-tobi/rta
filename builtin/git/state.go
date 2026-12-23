@@ -30,27 +30,14 @@ import (
 // three were invisible until somebody dropped to a shell, which is the thing a
 // dashboard tile exists to save.
 
-// walkLimit bounds both halves of the ahead/behind count.
-//
-// A divergence measured against a remote-tracking ref is a walk over history,
-// and history has no bound. Five hundred is far past any branch a person is
-// deciding about — "500+ ahead" and "1200 ahead" lead to the same next
-// command — and it keeps a tile that redraws on a timer from walking a
-// hundred thousand commits on a repository somebody left open.
-const walkLimit = 500
-
 // tracking is where a branch pushes and how far it has drifted from it.
 type tracking struct {
 	upstream string // "origin/main", or empty when the branch tracks nothing
 	// short is as much of upstream as says which it is beside the branch's own
 	// name: "origin" on main, and the whole of it where the branch there has
 	// another name or the upstream is a branch of this repository.
-	short  string
-	ahead  int
-	behind int
-	// capped says the walk stopped at walkLimit, so the counts are floors
-	// rather than answers.
-	capped bool
+	short string
+	distance
 	// gone is an upstream configured for the branch that this repository has
 	// no remote-tracking ref for, so nothing was counted.
 	gone bool
@@ -79,12 +66,15 @@ func (t tracking) String() string {
 
 // drift is the counts in words, or that there are none.
 func (t tracking) drift() string {
+	if t.cut {
+		return "differs, a shallow clone cannot say by how much"
+	}
 	var parts []string
 	if t.ahead > 0 {
-		parts = append(parts, plus(t.ahead, t.capped)+" ahead")
+		parts = append(parts, atLeast(t.ahead, t.aheadMore)+" ahead")
 	}
 	if t.behind > 0 {
-		parts = append(parts, plus(t.behind, t.capped)+" behind")
+		parts = append(parts, atLeast(t.behind, t.behindMore)+" behind")
 	}
 	if len(parts) == 0 {
 		return "up to date"
@@ -111,6 +101,8 @@ func (t tracking) onTile() string {
 		return "gone from " + t.short
 	case t.gone:
 		return t.upstream + " gone"
+	case t.cut:
+		return "differs from " + t.short
 	case t.staleDays > 0:
 		return fmt.Sprintf("%s %dd ago, %s", t.drift(), t.staleDays, t.short)
 	case t.behind > 0:
@@ -119,13 +111,6 @@ func (t tracking) onTile() string {
 		return t.drift() + " of " + t.short
 	}
 	return t.drift() + " with " + t.short
-}
-
-func plus(n int, capped bool) string {
-	if capped && n >= walkLimit {
-		return fmt.Sprintf("%d+", n)
-	}
-	return fmt.Sprintf("%d", n)
 }
 
 // trackingOf reports what the checked-out branch tracks and how far it has
@@ -160,9 +145,7 @@ func trackingOf(repo *git.Repository, tracks map[string]upstream, head *plumbing
 		t.gone = true
 		return t
 	}
-	ahead, aok := notIn(repo, head.Hash(), ref.Hash())
-	behind, bok := notIn(repo, ref.Hash(), head.Hash())
-	t.ahead, t.behind, t.capped = ahead, behind, !aok || !bok
+	t.distance = distanceOf(repo, head.Hash(), ref.Hash())
 	if at, fetched := lastFetch(repo); fetched && time.Since(at) > staleAfter {
 		t.staleDays = int(time.Since(at) / (24 * time.Hour))
 	}
@@ -643,75 +626,6 @@ func branchUpstreams(ctx context.Context, req plugin.Request, repo *git.Reposito
 		return nil, err
 	}
 	return configuredUpstreams(pieces), nil
-}
-
-// notIn counts the commits reachable from `tip` and not from `other`, and
-// reports whether it finished.
-//
-// Two bounded walks rather than a merge base: `MergeBase` is itself a walk
-// with no bound, and the answer wanted here is a small number or the word
-// "many". The reachable set is collected first so that a commit on both sides
-// is excluded however many merges it arrives through — counting by walking
-// until the base is met gets criss-cross histories wrong, quietly.
-func notIn(repo *git.Repository, tip, other plumbing.Hash) (int, bool) {
-	common, ok := reachable(repo, other, walkLimit*2)
-	n := 0
-	seen := make(map[plumbing.Hash]bool, walkLimit)
-	queue := []plumbing.Hash{tip}
-	for len(queue) > 0 {
-		h := queue[0]
-		queue = queue[1:]
-		if seen[h] || common[h] {
-			continue
-		}
-		seen[h] = true
-		n++
-		if n >= walkLimit {
-			return n, false
-		}
-		c, err := repo.CommitObject(h)
-		if err != nil {
-			// **A parent that is not in the object store is a boundary, not
-			// the end of the history.** A shallow clone's boundary commit
-			// has real parents that were never fetched, and dropping them
-			// silently stopped the walk there while still reporting a
-			// finished count — so "3 ahead" was stated about a branch that
-			// may be three hundred ahead. `capped` already exists for
-			// exactly this and only the walk limit ever set it.
-			ok = false
-			continue
-		}
-		queue = append(queue, c.ParentHashes...)
-	}
-	return n, ok
-}
-
-// reachable collects the commits reachable from h, up to limit.
-func reachable(repo *git.Repository, h plumbing.Hash, limit int) (map[plumbing.Hash]bool, bool) {
-	seen := make(map[plumbing.Hash]bool, limit/8)
-	complete := true
-	queue := []plumbing.Hash{h}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		if seen[cur] {
-			continue
-		}
-		seen[cur] = true
-		if len(seen) >= limit {
-			return seen, false
-		}
-		c, err := repo.CommitObject(cur)
-		if err != nil {
-			// Same boundary, same consequence: a common-set this could not
-			// finish collecting makes the count on the other side an
-			// over-count, and the caller has to be told it is a floor.
-			complete = false
-			continue
-		}
-		queue = append(queue, c.ParentHashes...)
-	}
-	return seen, complete
 }
 
 // treeCounts is a status by what a person would do about it: what is staged and

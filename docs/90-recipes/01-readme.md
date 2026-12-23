@@ -216,7 +216,7 @@ rta git blame internal/grant/grant.go
 
 - `repo` is where the repository is, or its name alone on a dashboard tile and to an agent over MCP.
 - `branch` says what git is in the middle of doing to it, `topic, rebasing 1 of 2`, and `state` the command that goes on with that and the one that gives it up.
-- `tracking` is what the branch tracks and how far it has drifted: `none — never pushed` for one with no upstream, and `fetched 9d ago` inside the brackets once the last fetch is more than a day old, since `up to date` is only the picture that fetch left. The fetch age is the modification time of the repository's `FETCH_HEAD`, so a clone nobody has fetched since shows none, and nothing here reaches the network.
+- `tracking` is what the branch tracks and how far it has drifted: `none — never pushed` for one with no upstream, and `fetched 9d ago` inside the brackets once the last fetch is more than a day old, since `up to date` is only the picture that fetch left. In a shallow clone, whose history can end before the two meet, it says that they differ and gives no count. The fetch age is the modification time of the repository's `FETCH_HEAD`, so a clone nobody has fetched since shows none, and nothing here reaches the network.
 - `working tree` tells staged, modified and untracked apart. One that takes more than two seconds to read is `could not be read`, with no count and a verdict that warns, and the other rows are answered all the same.
 - `stash` says how many there are and how old the newest is, and `last commit` ends with its age.
 
