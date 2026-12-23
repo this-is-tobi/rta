@@ -286,17 +286,15 @@ type Connection struct {
 	// `https://` instead of the tunnel's ordinary `http://`.
 	//
 	// **Named apart from every plugin's own TLS field on purpose.** etcd,
-	// pg, mysql, mariadb, qdrant and s3 each declare their own `tls` or
-	// `sslmode` — a plugin.EndpointTLS-role field naming *that plugin's*
-	// on/off spelling in its own client library's vocabulary (libpq's
-	// `sslmode`, go-sql-driver's `tls=`), forced to "off" by the host over a
-	// tunnel. This is a different fact at a different layer: not a plugin's
-	// own setting, but what the host must know about the *coordinate itself*
-	// to fill plugin.EndpointURL correctly, before any plugin config is even
-	// read. Sharing the word "tls" with those would read as one concept and
-	// mean two, right where a profile stacks a connection's own `set: {tls:
-	// ...}` beside `kube:`/`ssh:` — etcd's `tls` and qdrant's are exactly this
-	// shape one level down.
+	// redis, pg, mysql and mariadb each declare a `tls` of their own — a
+	// plugin.EndpointTLS-role field, a switch in the first two and a mode in
+	// the databases, forced to "off" by the host over a tunnel. This is a
+	// different fact at a different layer: not a plugin's own setting, but what
+	// the host must know about the *coordinate itself* to fill
+	// plugin.EndpointURL correctly, before any plugin config is even read.
+	// Sharing the word "tls" with those would read as one concept and mean two,
+	// right where a profile stacks a connection's own `set: {tls: ...}` beside
+	// `kube:`/`ssh:` — etcd's `tls` is exactly this shape one level down.
 	//
 	// **A statement about the destination, never about the hop that carries
 	// it.** `kubectl port-forward` and `ssh -L` are both a raw byte pipe from

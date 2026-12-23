@@ -440,9 +440,9 @@ func (s Surface) SettingName(names ...string) string {
 }
 
 // SettingTo is SettingName for one setting given value, the way the reader
-// gives it: `--sslmode disable` as a command line takes it, a switch as Call
+// gives it: `--tls disable` as a command line takes it, a switch as Call
 // spells one (--tls, --tls=false), and elsewhere the setting with the value
-// beside it — the operator's `sslmode` set to disable, the sslmode box set to
+// beside it — the operator's `tls` set to disable, the tls box set to
 // disable. Any Local input's, a path only the operator may name as much as a
 // connection's; an input an agent gives as an argument is InputTo's.
 //
@@ -463,7 +463,7 @@ func (s Surface) SettingTo(name string, value any) string {
 }
 
 // flagTo is flag name given value as a command line takes it, the way Call
-// spells an argument that is no Positional one: --sslmode disable, a switch
+// spells an argument that is no Positional one: --tls disable, a switch
 // bare when on and joined to its flag when off, and a list as the flag once
 // per element.
 //

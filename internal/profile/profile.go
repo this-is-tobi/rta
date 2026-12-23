@@ -1563,7 +1563,7 @@ func checkSecretRefs(name, key string, conn config.Connection, ns string, inst I
 //
 // **Refused, not overridden, and not let through.** The forward's value
 // cannot simply win: the caller asked for TLS, and running the call without
-// it on that person's behalf is the downgrade `sslmode` is Local to keep an
+// it on that person's behalf is the downgrade `tls` is Local to keep an
 // agent from making. Nor can the caller's value simply win, the way it
 // beats every other layer: the host turns TLS off through a forward because
 // the hop off this machine already runs inside the API server's TLS or the

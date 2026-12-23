@@ -15,11 +15,11 @@ import (
 // The three ways a command line gets TLS wrong that the flag parser answers
 // with a sentence about something else.
 //
-// TLS is where the plugins disagree most about what the switch is called: etcd
-// takes a `--tls` switch, mysql and mariadb a `--tls` that takes one of five
-// words, postgres `--sslmode`, and vault and keycloak no switch at all, the
-// scheme of the address they are given being what decides. A person who knows
-// one reaches for it on another, and each of the three mistakes below was
+// TLS is where the plugins differ in kind: etcd and redis take a `--tls` switch,
+// pg, mysql and mariadb a `--tls` that takes one of five words, and one whose
+// address is a URL (vault, keycloak, s3) no switch at all, the scheme being what
+// decides. A plugin of somebody else's may call its own anything. A person who
+// knows one reaches for it on another, and each of the three mistakes below was
 // answered with the parser's own report: a guess at a neighbouring flag that does
 // nothing without TLS, an argument it has no place for, and the same again
 // after a flag swallowed the next one.
@@ -35,9 +35,9 @@ var tlsWords = []string{"tls", "ssl", "https"}
 // on. "" for any other flag or a capability with neither, which keeps the guess
 // at the nearest spelling.
 //
-// The guess was the problem. `rta pg status --tls` was answered "did you mean
-// --tls-server-name?", the name of the input that says what to call the server
-// once TLS is on and does nothing before.
+// The guess was the problem. `--tls` on a capability that has no such flag was
+// answered "did you mean --tls-server-name?", the name of the input that says
+// what to call the server once TLS is on and does nothing before.
 func tlsFlagHint(c plugin.Capability, typed string) string {
 	if !slices.Contains(tlsWords, strings.ToLower(typed)) {
 		return ""
