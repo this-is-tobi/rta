@@ -167,13 +167,10 @@ func TestARenewalThroughAForwardIsHeldToTheNameStated(t *testing.T) {
 			"tls-server-name": "db.internal"}), "db.internal", "db.internal"},
 	} {
 		set := redisService.tlsSettings(tc.req)
-		name, renewal, verr := redisService.trustNames(tc.req, TLSVerifyFull, set)
+		name, renewal, verr := redisService.trustNames(tc.req, set)
 		if verr != nil || name != tc.name || renewal != tc.renewal {
 			t.Errorf("%s: name %q, renewal %q, %v; want %q and %q", tc.what, name, renewal, verr, tc.name, tc.renewal)
 		}
-	}
-	if name, renewal, _ := pgService.trustNames(asked(map[string]any{"host": "db"}), TLSVerifyCA, tlsSettings{}); name != "" || renewal != "" {
-		t.Errorf("verify-ca checked a name: %q, %q", name, renewal)
 	}
 }
 

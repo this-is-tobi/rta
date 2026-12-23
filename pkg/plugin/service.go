@@ -166,7 +166,7 @@ func (s Service) Fields() []Field {
 			Help: "TLS mode: disable, prefer (TLS when the server offers it, unverified), require (TLS, unverified), " +
 				"verify-ca (the chain checked) or verify-full (the chain and the name checked)"})
 		forward := "; through a kube: or ssh: forward it turns TLS on, at verify-full"
-		caClause = " — read by verify-ca and verify-full" + forward
+		caClause = " — read by verify-ca, which needs one, and verify-full" + forward
 		nameClause = " — read by verify-full" + forward
 		certClause = " — sent under any mode but disable" + forward
 	}

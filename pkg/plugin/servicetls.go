@@ -21,11 +21,11 @@ type TLSPlan struct {
 	// Config is nil for a plain connection. Otherwise TLS 1.2 at least, the
 	// ServerName tls-server-name gives, the RootCAs ca-file holds — in place
 	// of the system's roots, as Surface.CAHint tells the operator — and the
-	// client pair. verify-ca checks the chain in VerifyConnection, without
-	// the name; require and prefer check nothing, which only a mode the
-	// operator stated asks for. With certificates the operator trusted for
-	// the server on first use (Request.Trusted), VerifyConnection makes Go's
-	// own check and, only when it fails, takes what was trusted
+	// client pair. verify-ca checks the chain in VerifyConnection, against
+	// ca-file and without the name; require and prefer check nothing, which
+	// only a mode the operator stated asks for. With certificates the operator
+	// trusted for the server on first use (Request.Trusted), VerifyConnection
+	// makes Go's own check and, only when it fails, takes what was trusted
 	// (verifyTrusting) — so a driver handed the files rather than this Config
 	// cannot take a trusted certificate.
 	Config *tls.Config
@@ -39,8 +39,8 @@ type TLSPlan struct {
 // then comes before the server is reached, rather than as a handshake that
 // failed for a reason it cannot say. <ns>.tls.ca.unreadable, .ca.invalid,
 // .ca.expired, .cert.missing, .key.missing, .cert.unreadable, .key.unreadable
-// and .pair.invalid; and .ca.unused, .name.unused and .cert.unused for a
-// setting the mode would not read.
+// and .pair.invalid; .ca.unused, .name.unused and .cert.unused for a
+// setting the mode would not read; and .ca.missing for verify-ca with no CA.
 func (s Service) TLS(req Request) (*TLSPlan, *view.Error) {
 	set := s.tlsSettings(req)
 	mode, verr := s.mode(req, set)
@@ -49,6 +49,9 @@ func (s Service) TLS(req Request) (*TLSPlan, *view.Error) {
 	}
 	if verr := s.unread(req, mode, set); verr != nil {
 		return nil, verr
+	}
+	if mode == TLSVerifyCA && set.ca == "" {
+		return nil, s.anyIssuer(req)
 	}
 	plan := &TLSPlan{Mode: mode, CAFile: set.ca, CertFile: set.cert, KeyFile: set.key, ServerName: set.name}
 	if mode == TLSDisable {
@@ -74,7 +77,7 @@ func (s Service) TLS(req Request) (*TLSPlan, *view.Error) {
 		cfg.InsecureSkipVerify = true //nolint:gosec // checking nothing is what require and prefer say, and only the operator states either
 	}
 	if trusted := s.trustedFor(req, mode, set); len(trusted) > 0 {
-		name, renewal, verr := s.trustNames(req, mode, set)
+		name, renewal, verr := s.trustNames(req, set)
 		if verr != nil {
 			return nil, verr
 		}
@@ -87,13 +90,13 @@ func (s Service) TLS(req Request) (*TLSPlan, *view.Error) {
 
 // trustedFor is the certificates the operator trusted for the server this
 // call reaches (Request.Trusted), parsed, when they are the ones to stand in
-// for this machine's roots: under a mode that checks the server's
-// certificate, and with no CA named for it. Nil otherwise. A CA the operator
-// named is the only issuer they vouch for on that connection, so a server it
-// does not vouch for is refused as ever, and a mode that checks nothing has
-// nothing for a trusted certificate to stand in for.
+// for this machine's roots: under verify-full, and with no CA named for it. Nil
+// otherwise. A CA the operator named is the only issuer they vouch for on that
+// connection, so a server it does not vouch for is refused as ever: verify-ca
+// always has one (anyIssuer), and a mode that checks nothing has nothing for a
+// trusted certificate to stand in for.
 func (s Service) trustedFor(req Request, mode string, set tlsSettings) []*x509.Certificate {
-	if set.ca != "" || (mode != TLSVerifyFull && mode != TLSVerifyCA) {
+	if set.ca != "" || mode != TLSVerifyFull {
 		return nil
 	}
 	var trusted []*x509.Certificate
@@ -114,19 +117,15 @@ func (s Service) trusts(req Request) bool {
 	return verr == nil && len(s.trustedFor(req, mode, set)) > 0
 }
 
-// trustNames is the name Go's own check holds a certificate to — none under
-// verify-ca, which checks the chain alone — and the one a renewal signed by a
-// trusted CA is held to: the same name, except through a forward with no
-// tls-server-name, where the host is 127.0.0.1 and which server answers is the
-// coordinate's to say, which nothing at the far end can change.
+// trustNames is the name Go's own check holds a certificate to, and the one a
+// renewal signed by a trusted CA is held to: the same name, except through a
+// forward with no tls-server-name, where the host is 127.0.0.1 and which server
+// answers is the coordinate's to say, which nothing at the far end can change.
 //
 // The name is spelled here rather than left to the transport, which fills a
 // tls.Config's ServerName from the host it dials only when it checks the
 // certificate itself, and with a trusted certificate VerifyConnection does.
-func (s Service) trustNames(req Request, mode string, set tlsSettings) (name, renewal string, verr *view.Error) {
-	if mode == TLSVerifyCA {
-		return "", "", nil
-	}
+func (s Service) trustNames(req Request, set tlsSettings) (name, renewal string, verr *view.Error) {
 	name = set.name
 	if name == "" {
 		target, verr := s.Target(req)
@@ -256,6 +255,22 @@ func (s Service) mode(req Request, set tlsSettings) (string, *view.Error) {
 	return mode, nil
 }
 
+// anyIssuer refuses verify-ca with no CA named.
+//
+// **Checked against this machine's own store it is no check at all.** Every
+// public CA in it issues a certificate to anyone for a name they control, so a
+// chain that ends there and a name nobody looked at are what any server can
+// present, while the setting reads as a server that was checked. libpq and MySQL's
+// own client refuse it too.
+func (s Service) anyIssuer(req Request) *view.Error {
+	sf := req.Surface()
+	return view.Errorf(s.Namespace+".tls.ca.missing", "%s checks the server's chain against the CA %s names, "+
+		"and it names none", sf.SettingTo("tls", TLSVerifyCA), sf.SettingName("ca-file")).
+		WithHint(sf.SettingName("ca-file") + " names it: the CA that issued the server's certificate, or the " +
+			"certificate itself when it is self-signed. " + sf.SettingTo("tls", TLSVerifyFull) +
+			" checks against this machine's own CAs instead, the server's name included").WithInput("ca-file")
+}
+
 // unread refuses a TLS setting the call's mode would not read.
 //
 // An operator who names a CA, a name or a client certificate expects it
@@ -371,7 +386,7 @@ func (s Service) clientPair(req Request, set tlsSettings) (*tls.Certificate, *vi
 }
 
 // verifyChain is the check verify-ca makes in place of Go's: the server's
-// chain against roots, the system's when nil, and not its name. In
+// chain against roots, and not its name. In
 // VerifyConnection rather than VerifyPeerCertificate, which Go skips for a
 // resumed session.
 func verifyChain(roots *x509.CertPool) func(tls.ConnectionState) error {
