@@ -26,7 +26,7 @@ func TestAnOfferedMacOSUpdateIsNotARebootOwed(t *testing.T) {
 		{Title: "Safari", Version: "27.2", Label: "Safari27.2TahoeAuto-27.2"},
 	}})
 
-	pairs := compact(t, plugin.SurfaceCLI)
+	pairs := compactOn(t, plugin.SurfaceCLI)
 	if got := valueOf(t, pairs, "status"); got != "warn — 2 OS updates offered" {
 		t.Errorf("status = %q, want the offered updates as what is behind", got)
 	}

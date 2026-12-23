@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -233,13 +234,6 @@ func overviewCapability() plugin.Capability {
 // a command is given. A var for the tests.
 var tileDeadline = 25 * time.Second
 
-// isTile reports whether this is the dashboard's run of the overview: the
-// compact answer on the TUI, which refreshes on a timer. The page enter opens is
-// the detailed one, and is not on the dashboard's clock.
-func isTile(req plugin.Request) bool {
-	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
-}
-
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return overviewWith(ctx, req, newRegistryClient())
 }
@@ -274,7 +268,7 @@ func overviewWith(ctx context.Context, req plugin.Request, c *registryClient) (v
 	if _, verr := parseTools(raw); verr != nil {
 		return nil, verr
 	}
-	if isTile(req) {
+	if compact.Tile(req) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, tileDeadline)
 		defer cancel()

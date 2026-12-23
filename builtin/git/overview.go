@@ -16,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -60,13 +61,6 @@ func overviewCapability() plugin.Capability {
 	}
 }
 
-// isTile reports whether this is the dashboard's run of the overview: the
-// compact answer on the TUI, in a box a third of the screen wide. The page enter
-// opens is the detailed one, and a terminal has its width to spend.
-func isTile(req plugin.Request) bool {
-	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
-}
-
 // tileKeys are the shorter words a tile calls the keys that are long. The key
 // column is as wide as the longest key, and a tile has about thirty-five cells:
 // beside "working tree" a value had twenty-one of them, and `1 modified, 2
@@ -77,7 +71,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if req.Bool("detail") {
 		return detailedOverview(ctx, req)
 	}
-	return compactOverview(ctx, req, isTile(req))
+	return compactOverview(ctx, req, compact.Tile(req))
 }
 
 // compactOverview answers "what state is this repository in", verdict first, then
