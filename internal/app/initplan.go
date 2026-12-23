@@ -5,9 +5,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/this-is-tobi/rta/builtin/audit"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -17,13 +17,13 @@ import (
 // initOffer is one registration init can make: which client, and the command
 // that makes it, shown before anybody is asked.
 type initOffer struct {
-	client mcpClient
+	client *aicli.Client
 	req    installRequest
 	line   string
 	scope  string
 }
 
-func (o initOffer) question() string { return "Register rta with " + o.client.label + "?" }
+func (o initOffer) question() string { return "Register rta with " + o.client.Label + "?" }
 
 // explain is where it registers and the command it runs: the answer to "what
 // does yes do", on the page that asks.
@@ -33,8 +33,8 @@ func (o initOffer) explain() string {
 
 // later is the command that makes this registration by hand.
 func (o initOffer) later() string {
-	line := "rta mcp install " + o.client.name
-	if o.req.global && o.client.globalArgs != nil {
+	line := "rta mcp install " + o.client.Name
+	if o.req.global && o.client.MCP.Scoped() {
 		line += " --global"
 	}
 	return line
@@ -68,31 +68,31 @@ func planInit(ctx context.Context) initPlan {
 	home, _ := os.UserHomeDir()
 	wd, _ := os.Getwd()
 	plan := initPlan{noClient: true}
-	for _, seen := range seenClients(home) {
-		if !seen.present() {
+	env := machine(home)
+	for _, c := range mcpClients() {
+		if !c.Found(env) {
 			continue
 		}
 		plan.noClient = false
-		c := seen.client
 		if registeredWith(c, home, wd) {
-			plan.already = append(plan.already, c.label)
+			plan.already = append(plan.already, c.Label)
 			continue
 		}
-		if c.bin == "" || !seen.cli {
-			plan.notes = append(plan.notes, view.Pair{Key: c.name, Value: c.label + " is here and rta runs " +
-				"nothing for it — `rta mcp install " + c.name + "` prints what to add to " + c.file})
+		if c.MCP.Add == nil || !c.OnPath(env) {
+			plan.notes = append(plan.notes, view.Pair{Key: c.Name, Value: c.Label + " is here and rta runs " +
+				"nothing for it — `rta mcp install " + c.Name + "` prints what to add to " + c.MCP.AddTo})
 			continue
 		}
 		// For every project where the client has a flag for that: this is a
 		// person setting a machine up, and a registration that holds only in the
 		// directory they happened to run init from is not what they asked for.
 		// With consent on, as `rta mcp install` registers it (serveOptions).
-		req := installRequest{client: c, as: c.name, global: c.globalArgs != nil || c.alwaysGlobal, dryRun: true,
+		req := installRequest{client: c, as: c.Name, global: everyProject(c), dryRun: true,
 			serve: serveOptions{consent: true}}
 		shown, err := installClient(ctx, io.Discard, req)
 		if err != nil || shown.block {
-			plan.notes = append(plan.notes, view.Pair{Key: c.name, Value: "`rta mcp install " + c.name +
-				"` says what is in the way of registering it with " + c.label})
+			plan.notes = append(plan.notes, view.Pair{Key: c.Name, Value: "`rta mcp install " + c.Name +
+				"` says what is in the way of registering it with " + c.Label})
 			continue
 		}
 		plan.offers = append(plan.offers, initOffer{client: c, req: req,
@@ -160,13 +160,13 @@ func (p *initPlan) setNote(key, value string) {
 
 // registeredWith says whether rta is already registered with a client, by the
 // same reading `rta doctor` and `rta audit clients` do.
-func registeredWith(c mcpClient, home, wd string) bool {
-	if c.name == "claude" {
-		return len(claudeRegistrationsAt(home, wd)) > 0
+func registeredWith(c *aicli.Client, home, wd string) bool {
+	if c.MCP.Scoped() {
+		return len(scopedRegistrations(c, home, wd)) > 0
 	}
 	found, _ := audit.Registrations(home, wd)
 	for _, r := range found {
-		if strings.HasPrefix(r.Label, c.auditLabel) {
+		if r.Client == c.Name {
 			return true
 		}
 	}

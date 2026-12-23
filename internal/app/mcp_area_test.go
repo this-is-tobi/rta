@@ -15,7 +15,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/this-is-tobi/rta/builtin/audit"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -129,7 +129,7 @@ func TestMCPInstallRefusesAnAreaThatListsNothing(t *testing.T) {
 // order its areas are typed in.
 func TestAnIdenticalRegistrationWithAreasIsLeftAlone(t *testing.T) {
 	calls := loggingClient(t, "claude", "exit 0")
-	claudeHas(t, audit.ScopeLocal, "mcp", "serve", "--as", "claude", "--consent", "--area", "kube", "--area", "vault")
+	claudeHas(t, aicli.ScopeLocal, "mcp", "serve", "--as", "claude", "--consent", "--area", "kube", "--area", "vault")
 
 	out, errOut, err := run(t, areaRegistry(t), "mcp", "install", "claude", "--area", "vault", "--area", "kube", "-o", "json")
 	if err != nil {

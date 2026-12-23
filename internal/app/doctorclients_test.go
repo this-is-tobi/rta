@@ -3,20 +3,22 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/audit"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	agentsession "github.com/this-is-tobi/rta/internal/session"
 )
 
 // A scope is said as where it reaches, not as claude's flag names it.
 func TestEachScopeIsSaidAsWhereItReaches(t *testing.T) {
-	for scope, want := range map[audit.ClaudeScope]string{
-		audit.ScopeProject: "this project (.mcp.json)",
-		audit.ScopeLocal:   "this directory only",
-		audit.ScopeUser:    "every project",
+	for scope, want := range map[aicli.Scope]string{
+		aicli.ScopeProject: "this project (.mcp.json)",
+		aicli.ScopeLocal:   "this directory only",
+		aicli.ScopeUser:    "every project",
 	} {
 		if got := scopeWhere(scope); got != want {
 			t.Errorf("scopeWhere(%s) = %q, want %q", scope, got, want)
@@ -41,13 +43,11 @@ func TestTheClientsAreReadWhereTheirVariablesPutThem(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := claudeRegistrationsAt(home, wd); len(got) != 1 || got[0].As() != "claude-there" {
+	if got := scopedRegistrations(theClient(t, "claude"), home, wd); len(got) != 1 || got[0].As() != "claude-there" {
 		t.Errorf("registrations = %+v, want the one in CLAUDE_CONFIG_DIR", got)
 	}
-	for _, seen := range seenClients(home) {
-		if seen.client.name == "codex" && !seen.dir {
-			t.Error("Codex is not seen, with its files in CODEX_HOME")
-		}
+	if !theClient(t, "codex").Found(machine(home)) {
+		t.Error("Codex is not seen, with its files in CODEX_HOME")
 	}
 }
 
@@ -70,7 +70,7 @@ func TestAConnectedServerOnAnotherBuildIsCalledOut(t *testing.T) {
 		}
 	}
 	var warn string
-	for _, row := range clientRows(false, "v0.22.0", false) {
+	for _, row := range connectedRows("v0.22.0", false) {
 		if row[0] == "agents connected" && row[1] == "warn" {
 			warn = row[2]
 		}
@@ -104,7 +104,7 @@ func TestServersOnThisBuildDrawNoWarning(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range clientRows(false, "v0.22.0", false) {
+	for _, row := range connectedRows("v0.22.0", false) {
 		if row[0] == "agents connected" && row[1] == "warn" {
 			t.Errorf("warned about a server on this very build: %s", row[2])
 		}
@@ -132,7 +132,7 @@ func TestAgentsConnectedWarnsWhenItCannotCheck(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(agentsession.Dir(), 0o700) })
 
 	var row [3]string
-	for _, r := range clientRows(false, "v0.22.0", false) {
+	for _, r := range connectedRows("v0.22.0", false) {
 		if r[0] == "agents connected" {
 			row = r
 		}
@@ -146,24 +146,25 @@ func TestAgentsConnectedWarnsWhenItCannotCheck(t *testing.T) {
 // claude's own long spelling of it, and stops nagging about a directory-only
 // registration once an every-project one stands beside it.
 func TestTheClaudeRowsNameTheCommandThatFixesThem(t *testing.T) {
-	rows := claudeRows(true, nil)
+	claude := theClient(t, "claude")
+	rows := scopedRows(claude, true, nil)
 	if len(rows) != 1 || rows[0][1] != "info" || !strings.Contains(rows[0][2], "`rta mcp install claude --global`") {
 		t.Fatalf("not registered = %v, want one info row naming rta mcp install claude --global", rows)
 	}
-	if rows := claudeRows(false, nil); len(rows) != 0 {
+	if rows := scopedRows(claude, false, nil); len(rows) != 0 {
 		t.Errorf("no claude and nothing registered = %v, want no row about a client that is not here", rows)
 	}
 
 	serveAs := func(name string) []string { return []string{"mcp", "serve", "--as", name} }
-	local := audit.ClaudeRegistration{Scope: audit.ScopeLocal, Name: "rta", Args: serveAs("claude")}
-	rows = claudeRows(true, []audit.ClaudeRegistration{local})
+	local := audit.ScopedRegistration{Scope: aicli.ScopeLocal, Name: "rta", Args: serveAs("claude")}
+	rows = scopedRows(claude, true, []audit.ScopedRegistration{local})
 	if len(rows) != 1 || rows[0][1] != "info" || !strings.Contains(rows[0][2], "`rta mcp install claude --global`") ||
 		strings.Contains(rows[0][2], "claude mcp add") {
 		t.Errorf("directory only = %v, want the nag with rta's own command", rows)
 	}
 
-	user := audit.ClaudeRegistration{Scope: audit.ScopeUser, Name: "rta", Args: serveAs("claude")}
-	rows = claudeRows(true, []audit.ClaudeRegistration{user, local})
+	user := audit.ScopedRegistration{Scope: aicli.ScopeUser, Name: "rta", Args: serveAs("claude")}
+	rows = scopedRows(claude, true, []audit.ScopedRegistration{user, local})
 	for _, r := range rows {
 		if r[1] != "ok" || strings.Contains(r[2], "a session opened elsewhere") {
 			t.Errorf("both scopes, same name = %v, want ok rows and no nag", r)
@@ -172,12 +173,12 @@ func TestTheClaudeRowsNameTheCommandThatFixesThem(t *testing.T) {
 
 	elsewhere := local
 	elsewhere.Args = serveAs("claude-here")
-	rows = claudeRows(true, []audit.ClaudeRegistration{user, elsewhere})
+	rows = scopedRows(claude, true, []audit.ScopedRegistration{user, elsewhere})
 	if len(rows) != 2 || rows[1][1] != "info" || !strings.Contains(rows[1][2], "overrides the every-project registration") {
 		t.Errorf("both scopes, two names = %v, want the override said", rows)
 	}
 
-	rows = claudeRows(true, []audit.ClaudeRegistration{{Scope: audit.ScopeUser, Name: "rta"}})
+	rows = scopedRows(claude, true, []audit.ScopedRegistration{{Scope: aicli.ScopeUser, Name: "rta"}})
 	if len(rows) != 1 || rows[0][1] != "warn" || !strings.Contains(rows[0][2], "refuses to start without one") {
 		t.Errorf("no --as = %v, want a warning: rta mcp serve refuses to start without a name", rows)
 	}
@@ -263,5 +264,47 @@ func TestAntigravityIsFoundByTheDirectoriesItsAppsKeep(t *testing.T) {
 	}
 	if r := rows["antigravity"]; r[1] != "ok" || !strings.Contains(r[2], "starts rta as antigravity") {
 		t.Errorf("antigravity = %v, want a registered row", r)
+	}
+}
+
+// The doctor and init go through the clients in one order, the one the hooks'
+// pages and the audit list them in, so a person who reads two of them finds a
+// client in the same place.
+func TestTheClientsComeInOneOrder(t *testing.T) {
+	home, _ := hookMachine(t)
+	env, wd := machine(home), t.TempDir()
+	t.Chdir(wd)
+	for _, c := range mcpClients() {
+		if c.HomeEnv != "" {
+			t.Setenv(c.HomeEnv, "")
+		}
+		for _, dir := range append([]string{"."}, c.Signs...) {
+			if err := os.MkdirAll(filepath.Join(c.HomeIn(env), dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := []string{"claude", "vscode", "copilot", "codex", "gemini", "antigravity", "cursor"}
+
+	// init has a line of its own for each client it has no command for.
+	var asked []string
+	for _, note := range planInit(t.Context()).notes {
+		if slices.Contains(want, note.Key) {
+			asked = append(asked, note.Key)
+		}
+	}
+	if !slices.Equal(asked, want) {
+		t.Errorf("init lists %v, want %v", asked, want)
+	}
+
+	var checked []string
+	for _, row := range otherClientRows(home, wd) {
+		if slices.Contains(want, row[0]) {
+			checked = append(checked, row[0])
+		}
+	}
+	// Claude Code has rows of its own above these.
+	if !slices.Equal(checked, want[1:]) {
+		t.Errorf("the doctor lists %v, want %v", checked, want[1:])
 	}
 }

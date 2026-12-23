@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -92,22 +92,32 @@ func TestAClientRtaDoesNotKnowGetsTheStandardBlock(t *testing.T) {
 	}
 }
 
+// theClient is the client of the registry named name.
+func theClient(t *testing.T, name string) *aicli.Client {
+	t.Helper()
+	c, ok := findClient(name)
+	if !ok {
+		t.Fatalf("no client %s in the registry", name)
+	}
+	return c
+}
+
 func TestEveryClientIsRegisteredUnderAName(t *testing.T) {
 	for _, c := range mcpClients() {
-		t.Run(c.name, func(t *testing.T) {
-			self := "/opt/rta"
-			if c.bin != "" {
-				got := strings.Join(c.args(self, serveArgs(c.name, serveOptions{})), " ")
-				if !strings.Contains(got, "--as "+c.name) &&
-					!strings.Contains(got, `"--as","`+c.name+`"`) {
+		t.Run(c.Name, func(t *testing.T) {
+			server := aicli.Server{Command: "/opt/rta", Args: serveArgs(c.Name, serveOptions{})}
+			if c.MCP.Add != nil {
+				got := strings.Join(c.MCP.Add("", server), " ")
+				if !strings.Contains(got, "--as "+c.Name) &&
+					!strings.Contains(got, `"--as","`+c.Name+`"`) {
 					t.Errorf("the command rta would run does not name the agent: %s", got)
 				}
 			}
-			if block := c.block(self, serveArgs(c.name, serveOptions{})); !strings.Contains(block, "--as") ||
-				!strings.Contains(block, c.name) {
+			if block := clientBlock(c.MCP, server); !strings.Contains(block, "--as") ||
+				!strings.Contains(block, c.Name) {
 				t.Errorf("the block rta would print does not name the agent:\n%s", block)
 			}
-			if c.file == "" {
+			if c.MCP.AddTo == "" {
 				t.Error("no config file named, so the printed block says nothing about where it goes")
 			}
 		})
@@ -238,7 +248,7 @@ func TestMCPInstallDrawsTheBlockAsItIsOnANarrowTerminal(t *testing.T) {
 	t.Setenv("COLUMNS", "30")
 	t.Setenv("PATH", t.TempDir())
 	for _, name := range []string{"codex", "cursor"} {
-		client, _ := findClient(name)
+		server := aicli.Server{Command: self, Args: serveArgs(name, serveOptions{consent: true})}
 		out, errOut, err := run(t, testRegistry(t), "mcp", "install", name, "--show", "--no-color")
 		if err != nil {
 			t.Fatalf("%s: %v %q", name, err, errOut)
@@ -247,7 +257,7 @@ func TestMCPInstallDrawsTheBlockAsItIsOnANarrowTerminal(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: no block after the pairs:\n%s", name, out)
 		}
-		if want := strings.TrimRight(client.block(self, serveArgs(name, serveOptions{consent: true})), "\n"); strings.TrimRight(drawnBlock, "\n") != want {
+		if want := strings.TrimRight(clientBlock(theClient(t, name).MCP, server), "\n"); strings.TrimRight(drawnBlock, "\n") != want {
 			t.Errorf("%s: the block was reshaped on a 30-column terminal:\n%s\nwant:\n%s", name, drawnBlock, want)
 		}
 		if strings.Contains(pairsDrawn, "mcpServers") || strings.Contains(pairsDrawn, "mcp_servers") {
@@ -471,6 +481,23 @@ func TestAntigravityIsRegisteredThroughAgyForEveryProject(t *testing.T) {
 	}
 }
 
+// `gemini mcp add` takes the server's command as its next argument, with no --
+// before it, which is how its documentation shows it.
+func TestGeminiIsRegisteredWithNoDashesBeforeTheCommand(t *testing.T) {
+	self, err := paths.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := fakeClient(t, "gemini", 0)
+	if _, errOut, err := run(t, testRegistry(t), "mcp", "install", "gemini"); err != nil {
+		t.Fatalf("%v %q", err, errOut)
+	}
+	got := strings.Join(argvOf(t, argv), " ")
+	if want := "mcp add rta " + self + " mcp serve --as gemini"; !strings.HasPrefix(got, want) {
+		t.Errorf("gemini was run as %q, want it to start %q", got, want)
+	}
+}
+
 // VS Code's own command already writes to the one user-level file it has —
 // --global changes nothing about what runs, and must not be refused as
 // though it asked for something rta cannot do.
@@ -490,28 +517,29 @@ func TestInstallGlobalIsANoOpForVSCode(t *testing.T) {
 	}
 }
 
-// Cursor has no command, so --global steers which file rta recommends
-// instead of which command it runs.
-func TestInstallGlobalPicksTheUserPathForCursor(t *testing.T) {
+// Where nothing runs, --global steers which file rta recommends instead of
+// which command it runs: the user's alone, for the two clients that keep one
+// for a project as well.
+func TestInstallGlobalPicksTheUserPath(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	out, _, err := run(t, testRegistry(t), "mcp", "install", "cursor", "--global")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "~/.cursor/mcp.json") {
-		t.Errorf("output does not name the user path: %q", out)
-	}
-	if strings.Contains(out, "for one project") {
-		t.Errorf("output still mentions the project path under --global: %q", out)
-	}
-
-	// Without --global, the existing combined recommendation is unchanged.
-	out2, _, err := run(t, testRegistry(t), "mcp", "install", "cursor")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out2, "for one project") {
-		t.Errorf("the default recommendation regressed: %q", out2)
+	for name, file := range map[string]struct{ user, project string }{
+		"cursor":      {"~/.cursor/mcp.json", "(or .cursor/mcp.json for one project)"},
+		"antigravity": {"~/.gemini/config/mcp_config.json", "(or .agents/mcp_config.json for one workspace)"},
+	} {
+		addTo := func(args ...string) string {
+			t.Helper()
+			out, errOut, err := run(t, testRegistry(t), append([]string{"mcp", "install", name, "-o", "json"}, args...)...)
+			if err != nil {
+				t.Fatalf("%s: %v %q", name, err, errOut)
+			}
+			return answerPairs(t, out)["add to"]
+		}
+		if got := addTo("--global"); got != file.user {
+			t.Errorf("%s, for every project: add it to %q, want %q alone", name, got, file.user)
+		}
+		if got, want := addTo(), file.user+" "+file.project; got != want {
+			t.Errorf("%s: add it to %q, want %q", name, got, want)
+		}
 	}
 }
 
@@ -557,8 +585,8 @@ func TestInstallWritesNoFileOfItsOwn(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
 	for _, c := range mcpClients() {
-		if _, _, err := run(t, testRegistry(t), "mcp", "install", c.name); err != nil {
-			t.Fatalf("%s: %v", c.name, err)
+		if _, _, err := run(t, testRegistry(t), "mcp", "install", c.Name); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
 		}
 	}
 
@@ -579,6 +607,7 @@ func TestInstallWritesNoFileOfItsOwn(t *testing.T) {
 // `servers`, everything else inherited Claude Desktop's `mcpServers`, and
 // getting that wrong writes a config that silently registers nothing.
 func TestEachClientGetsItsOwnShape(t *testing.T) {
+	server := aicli.Server{Command: "/opt/rta", Args: serveArgs("x", serveOptions{})}
 	for _, tc := range []struct{ client, wantKey string }{
 		{"claude", "mcpServers"},
 		{"vscode", "servers"},
@@ -588,12 +617,8 @@ func TestEachClientGetsItsOwnShape(t *testing.T) {
 		{"copilot", "mcpServers"},
 	} {
 		t.Run(tc.client, func(t *testing.T) {
-			c, ok := findClient(tc.client)
-			if !ok {
-				t.Fatalf("no such client")
-			}
 			var parsed map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(c.block("/opt/rta", serveArgs("x", serveOptions{}))), &parsed); err != nil {
+			if err := json.Unmarshal([]byte(clientBlock(theClient(t, tc.client).MCP, server)), &parsed); err != nil {
 				t.Fatalf("the block is not valid JSON: %v", err)
 			}
 			if _, ok := parsed[tc.wantKey]; !ok {
@@ -602,8 +627,7 @@ func TestEachClientGetsItsOwnShape(t *testing.T) {
 		})
 	}
 	// Codex is TOML, alone among them, so it is checked for what it is.
-	c, _ := findClient("codex")
-	block := c.block("/opt/rta", serveArgs("x", serveOptions{}))
+	block := clientBlock(theClient(t, "codex").MCP, server)
 	if !strings.Contains(block, "[mcp_servers.rta]") || !strings.Contains(block, `"--as", "x"`) {
 		t.Errorf("codex's block is not the TOML it needs:\n%s", block)
 	}
@@ -639,41 +663,11 @@ func TestInstallWithNoClientListsTheClientsAndMarksTheOnesFound(t *testing.T) {
 		t.Errorf("hint = %q, want cursor first and marked", verr.Hint)
 	}
 	for _, c := range mcpClients() {
-		if !strings.Contains(verr.Hint, c.name) {
-			t.Errorf("hint = %q, does not name %s", verr.Hint, c.name)
+		if !strings.Contains(verr.Hint, c.Name) {
+			t.Errorf("hint = %q, does not name %s", verr.Hint, c.Name)
 		}
-		if c.name != "cursor" && strings.Contains(verr.Hint, c.name+" (found here)") {
-			t.Errorf("hint = %q, marks %s found when it is not here", verr.Hint, c.name)
+		if c.Name != "cursor" && strings.Contains(verr.Hint, c.Name+" (found here)") {
+			t.Errorf("hint = %q, marks %s found when it is not here", verr.Hint, c.Name)
 		}
-	}
-}
-
-// The hooks, the audit and the registration describe the same AI CLIs, and a
-// variable that moves one's directory moves it for all three. The hooks' table
-// names that variable, so it is what the others are held to: read where it does
-// not point, a server registered there is "not registered" in doctor and init,
-// and its file is one `rta audit clients` never opens.
-func TestEveryClientIsLookedForWhereItsVariablePutsIt(t *testing.T) {
-	moved := 0
-	for _, c := range hook.CLIs() {
-		if c.HomeEnv == "" {
-			continue
-		}
-		client, ok := findClient(c.Name)
-		if !ok {
-			continue
-		}
-		moved++
-		home, there := t.TempDir(), t.TempDir()
-		if got, want := client.dir(home), filepath.Join(home, c.HomeDir); got != want {
-			t.Errorf("%s with %s not set is looked for in %s, want %s", c.Name, c.HomeEnv, got, want)
-		}
-		t.Setenv(c.HomeEnv, there)
-		if got := client.dir(home); got != there {
-			t.Errorf("%s with %s set is looked for in %s, want %s", c.Name, c.HomeEnv, got, there)
-		}
-	}
-	if moved < 3 {
-		t.Errorf("held %d clients to their variable, want at least Claude Code, Codex and Copilot CLI", moved)
 	}
 }

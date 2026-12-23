@@ -147,13 +147,17 @@ func TestIsolateForgetsWhereTheAICLIsKeepTheirFiles(t *testing.T) {
 	} {
 		t.Setenv(name, os.Getenv(name))
 	}
-	for _, name := range []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
+	moving := agentCLIVariables()
+	if len(moving) < 3 {
+		t.Fatalf("the variables that move an AI CLI's files are %v, want at least Claude Code's, Codex's and Copilot CLI's", moving)
+	}
+	for _, name := range moving {
 		t.Setenv(name, t.TempDir())
 	}
 	if err := Isolate(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
+	for _, name := range moving {
 		if got, set := os.LookupEnv(name); set {
 			t.Errorf("%s = %q survived Isolate", name, got)
 		}

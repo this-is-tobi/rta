@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
@@ -61,16 +61,29 @@ import (
 // agentFile is one configuration worth reading, and how to say where it came
 // from when a finding names it.
 type agentFile struct {
-	label string // "Claude Code", "VS Code"
-	path  string
+	label   string // "VS Code", "Cursor (this project)"
+	path    string
+	client  *aicli.Client
+	project bool // under the working directory, and not the user's own
 }
 
+// clientFile is f, one of c's files, for a session in dir.
+func clientFile(c *aicli.Client, f aicli.Config, env aicli.Env, dir string) agentFile {
+	out := agentFile{label: c.Label, path: c.PathIn(env, dir, f), client: c, project: f.Place == aicli.InProject}
+	if out.project {
+		out.label += " (this project)"
+	}
+	return out
+}
+
+// machine is where the clients of the account whose home directory is home keep
+// their files, with the variables of this process.
+func machine(home string) aicli.Env { return aicli.Env{Home: home, Getenv: os.Getenv} }
+
 // agentFiles are the files each client actually keeps, resolved for this
-// machine. Deliberately separate from mcpinstall.go's table, which holds a
-// sentence for a human to read ("~/.cursor/mcp.json (or .cursor/mcp.json for
-// one project)") rather than a path to open — one of them has to be prose and
-// one has to be openable, and conflating them would make the install output
-// worse to keep this shorter.
+// machine: the paths of its entry (aicli.Client.Configs), and not the sentence
+// beside them that a person reads in the install's answer ("~/.cursor/mcp.json
+// (or .cursor/mcp.json for one project)").
 func agentFiles(home, wd string) []agentFile {
 	var out []agentFile
 	// The home list and the project list overlap whenever the audit runs from
@@ -85,88 +98,18 @@ func agentFiles(home, wd string) []agentFile {
 	// it is rather than as "(this project)", which would be true only by
 	// accident of where the command was run.
 	seen := map[string]bool{}
-	add := func(label string, parts ...string) {
-		path := filepath.Join(parts...)
-		if seen[path] {
-			return
+	env := machine(home)
+	for _, c := range aicli.Clients() {
+		for _, f := range c.Configs {
+			file := clientFile(c, f, env, wd)
+			if seen[file.path] {
+				continue
+			}
+			seen[file.path] = true
+			out = append(out, file)
 		}
-		seen[path] = true
-		out = append(out, agentFile{label: label, path: path})
-	}
-	claude := ClaudeHome(home, os.Getenv)
-	add("Claude Code", claude, "settings.json")
-	add("Claude Code", claude, "settings.local.json")
-	add("Claude Code", ClaudeJSONDir(home, os.Getenv), ".claude.json")
-	add("Claude Code (this project)", wd, ".mcp.json")
-	add("Claude Code (this project)", wd, ".claude", "settings.json")
-	add("Claude Code (this project)", wd, ".claude", "settings.local.json")
-	add("Cursor", home, ".cursor", "mcp.json")
-	add("Cursor (this project)", wd, ".cursor", "mcp.json")
-	add("Gemini CLI", home, ".gemini", "settings.json")
-	// Antigravity's CLI, app and IDE read one user-level file, beside Gemini
-	// CLI's in ~/.gemini and not the same one, and a workspace can carry its
-	// own, which Antigravity reads once the workspace is trusted.
-	add(antigravityLabel, home, ".gemini", "config", "mcp_config.json")
-	add(antigravityLabel+" (this project)", wd, ".agents", "mcp_config.json")
-	add("GitHub Copilot CLI", CopilotHome(home, os.Getenv), "mcp-config.json")
-	add(codexLabel, CodexHome(home, os.Getenv), "config.toml")
-	// A project's own scopes Codex's servers to it, and Codex reads it once
-	// the project is trusted; graded whether or not it is, since it is made
-	// to be committed and a credential in it travels with the repository.
-	add(codexProjectLabel, wd, ".codex", "config.toml")
-	if runtime.GOOS == "darwin" {
-		add("VS Code", home, "Library", "Application Support", "Code", "User", "mcp.json")
-	} else {
-		add("VS Code", home, ".config", "Code", "User", "mcp.json")
 	}
 	return out
-}
-
-// codexLabel is Codex's, the one client whose file is TOML.
-const codexLabel = "Codex CLI"
-
-// codexProjectLabel is a Codex project's own file's.
-const codexProjectLabel = codexLabel + " (this project)"
-
-// antigravityLabel is Antigravity's, whose fix for a header differs from
-// every other client's (clientRefs.referWith).
-const antigravityLabel = "Antigravity"
-
-// ClaudeHome is the directory Claude Code keeps what ~/.claude holds in: its
-// CLAUDE_CONFIG_DIR when that is set, and ~/.claude otherwise.
-func ClaudeHome(home string, getenv func(string) string) string {
-	return clientDir(getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude"))
-}
-
-// ClaudeJSONDir is the directory Claude Code keeps .claude.json in, where its
-// registrations for the user and for each directory are: CLAUDE_CONFIG_DIR as
-// well when that is set, and the home directory beside ~/.claude otherwise.
-func ClaudeJSONDir(home string, getenv func(string) string) string {
-	return clientDir(getenv("CLAUDE_CONFIG_DIR"), home)
-}
-
-// CodexHome is the directory Codex keeps config.toml in: its CODEX_HOME when
-// that is set, and ~/.codex otherwise.
-func CodexHome(home string, getenv func(string) string) string {
-	return clientDir(getenv("CODEX_HOME"), filepath.Join(home, ".codex"))
-}
-
-// CopilotHome is the directory Copilot CLI keeps mcp-config.json in: its
-// COPILOT_HOME when that is set, and ~/.copilot otherwise.
-func CopilotHome(home string, getenv func(string) string) string {
-	return clientDir(getenv("COPILOT_HOME"), filepath.Join(home, ".copilot"))
-}
-
-// clientDir is the directory a client's variable names, read from where rta
-// runs as the client reads it from where it runs, and otherwise when the
-// variable is not set.
-func clientDir(set, otherwise string) string {
-	if set != "" {
-		if abs, err := filepath.Abs(set); err == nil {
-			return abs
-		}
-	}
-	return otherwise
 }
 
 // Groups order the detail page.
@@ -240,7 +183,7 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 
 	r := &agentReport{}
 	var found int
-	var claudeSeen bool
+	var clients []*aicli.Client
 	var unreadable []string
 	for _, f := range agentFiles(home, wd) {
 		info, err := os.Stat(f.path)
@@ -259,8 +202,8 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 			continue
 		}
 		found++
-		if strings.HasPrefix(f.label, "Claude Code") {
-			claudeSeen = true
+		if !slices.Contains(clients, f.client) {
+			clients = append(clients, f.client)
 		}
 		auditFileMode(r, f, info.Mode().Perm())
 		switch strings.ToLower(filepath.Ext(f.path)) {
@@ -280,7 +223,7 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 			"no agent configuration found in the usual places — nothing to grade", findings.Reference{})
 	}
 	auditModelEndpoint(&r.Report)
-	auditRtaReach(r, claudeSeen, catalog)
+	auditRtaReach(r, clients, home, catalog)
 
 	if req.Bool("fix") {
 		return fixPage(req.Surface(), r), nil
@@ -1055,7 +998,7 @@ func endpointForDisplay(raw string) string {
 //
 // What it can do is stop the misunderstanding, which is the one that makes
 // people trust a boundary further than it goes.
-func auditRtaReach(r *agentReport, claudeSeen bool, catalog func() []plugin.Capability) {
+func auditRtaReach(r *agentReport, clients []*aicli.Client, home string, catalog func() []plugin.Capability) {
 	// The path is last and the point is first, because the compact table
 	// clips: "an agent that can run commands can run /very/long/path…" would
 	// spend the whole row on a path and lose the sentence it is there for.
@@ -1073,21 +1016,26 @@ func auditRtaReach(r *agentReport, claudeSeen bool, catalog func() []plugin.Capa
 		detail += " (" + shortPath(self) + ")"
 	}
 	r.Add(grpAgentTools, "rta itself", findings.Info, detail, refExcessivePriv)
-	// Only where there is a file for the paste to land in: Claude Code is the
-	// one client whose permission rules live somewhere this audit reads, and
-	// handing another client's user an edit for a file they do not have is a
-	// fix that fixes nothing.
-	if claudeSeen {
-		r.addFix("rta-deny", "Claude Code — deny rta's own authority-expanding commands",
-			"The ordinary shape of an agent reaching past rta's gates is a handful of its own "+
-				"commands: issuing itself a grant, answering its own parked request, reading the "+
-				"store, trusting a plugin. Deny them by name, in ~/.claude/settings.json:\n\n"+
-				denyBlock(catalog)+
-				"A string match is a seatbelt and not a wall — a shell can reach the same commands "+
-				"other ways, and rta's own gates stay where they are precisely because of that. "+
-				"What it refuses is the ordinary reach, and the ordinary reach is what happens. "+
-				"The agent keeps every capability you granted it over MCP, where calls are "+
-				"consented, bounded and recorded.")
+	// Only where there is a file for the paste to land in, a client here whose
+	// permission rules live somewhere this audit reads: handing another
+	// client's user an edit for a file they do not have is a fix that fixes
+	// nothing.
+	for _, c := range clients {
+		for _, f := range c.Configs {
+			if !f.Deny {
+				continue
+			}
+			r.addFix("rta-deny", c.Label+" — deny rta's own authority-expanding commands",
+				"The ordinary shape of an agent reaching past rta's gates is a handful of its own "+
+					"commands: issuing itself a grant, answering its own parked request, reading the "+
+					"store, trusting a plugin. Deny them by name, in "+shortPath(c.PathIn(machine(home), "", f))+":\n\n"+
+					denyBlock(catalog)+
+					"A string match is a seatbelt and not a wall — a shell can reach the same commands "+
+					"other ways, and rta's own gates stay where they are precisely because of that. "+
+					"What it refuses is the ordinary reach, and the ordinary reach is what happens. "+
+					"The agent keeps every capability you granted it over MCP, where calls are "+
+					"consented, bounded and recorded.")
+		}
 	}
 }
 

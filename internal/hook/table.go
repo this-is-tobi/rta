@@ -114,7 +114,7 @@ func withCode(c *aicli.Client) CLI {
 func claudeServers(env Env, dirs []string) [][]string {
 	out := make([][]string, 0, len(dirs))
 	for _, dir := range dirs {
-		for _, r := range audit.ClaudeRegistrations(audit.ClaudeJSONDir(env.Home, env.Getenv), dir) {
+		for _, r := range audit.ClaudeRegistrations(env, dir) {
 			out = append(out, r.Args)
 		}
 	}
@@ -125,10 +125,9 @@ func claudeServers(env Env, dirs []string) [][]string {
 // first of which is where it runs: its config.toml's, and those of the
 // project's own .codex/config.toml layers when the project is trusted.
 func codexServers(env Env, dirs []string) [][]string {
-	home := audit.CodexHome(env.Home, env.Getenv)
-	found := audit.CodexRegistrations(home)
+	found := audit.CodexRegistrations(env)
 	if len(dirs) > 0 {
-		found = append(found, audit.CodexProjectRegistrations(home, dirs[0])...)
+		found = append(found, audit.CodexProjectRegistrations(env, dirs[0])...)
 	}
 	out := make([][]string, 0, len(found))
 	for _, r := range found {

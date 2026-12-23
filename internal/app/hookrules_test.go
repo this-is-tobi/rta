@@ -483,7 +483,7 @@ func TestThePlanNamesEachRuleThatIsOn(t *testing.T) {
 func TestEveryCLIWhoseServersTheNudgeReadsHasAnMCPClient(t *testing.T) {
 	var clients []string
 	for _, c := range mcpClients() {
-		clients = append(clients, c.name)
+		clients = append(clients, c.Name)
 	}
 	for _, c := range hook.CLIs() {
 		if c.Servers != nil && !slices.Contains(clients, c.Name) {

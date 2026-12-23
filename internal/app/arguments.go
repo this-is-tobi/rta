@@ -141,7 +141,7 @@ func documentArguments(root *cobra.Command) {
 	known := mcpClients()
 	clients := make([]string, 0, len(known))
 	for _, c := range known {
-		clients = append(clients, c.name)
+		clients = append(clients, c.Name)
 	}
 	sort.Strings(clients)
 

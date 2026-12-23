@@ -2,8 +2,12 @@ package audit
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/aicli"
+	"github.com/this-is-tobi/rta/pkg/findings"
 )
 
 // **Run the audit from your home directory and every finding arrived twice.**
@@ -58,6 +62,50 @@ func TestASharedPathKeepsItsUserScopeLabel(t *testing.T) {
 		if strings.HasSuffix(f.path, filepath.Join(".cursor", "mcp.json")) &&
 			strings.Contains(f.label, "this project") {
 			t.Errorf("a shared path kept the project label: %s -> %s", f.path, f.label)
+		}
+	}
+}
+
+// Every file an entry lists is graded: a credential in it is a failing row,
+// whichever client the file is and wherever it sits. The files a repository
+// can bring with it are named here as well, since one that is dropped from its
+// entry would only leave this walk shorter, and the audit silent about it.
+func TestEveryFileAnEntryListsIsGraded(t *testing.T) {
+	for _, c := range aicli.Clients() {
+		if c.HomeEnv != "" {
+			t.Setenv(c.HomeEnv, "")
+		}
+	}
+	graded := map[string]bool{}
+	for _, c := range aicli.Clients() {
+		for _, f := range c.Configs {
+			env, wd := machine(fakeHome(t, nil)), t.TempDir()
+			t.Chdir(wd)
+			body := launchedWithEnv(tokenValue)
+			if filepath.Ext(f.Path) == ".toml" {
+				body = "[mcp_servers.svc]\ncommand = \"/usr/local/bin/svc-server\"\nenv = { API_TOKEN = \"" + tokenValue + "\" }\n"
+			}
+			path := c.PathIn(env, wd, f)
+			writeClientFile(t, path, body)
+
+			shown := env.Shown(path)
+			if f.Place == aicli.InProject {
+				shown = f.Path
+			}
+			graded[shown] = slices.ContainsFunc(agentRowList(t), func(row []string) bool {
+				return row[0] == "svc" && row[1] == findings.Fail && strings.Contains(row[2], "API_TOKEN")
+			})
+			if !graded[shown] {
+				t.Errorf("%s: a credential in %s is no finding", c.Label, shown)
+			}
+		}
+	}
+	for _, path := range []string{
+		".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml",
+		".agents/mcp_config.json", ".cursor/mcp.json", "~/.claude/settings.local.json",
+	} {
+		if !graded[path] {
+			t.Errorf("no client's entry lists %s, so the audit reads no credential in it", path)
 		}
 	}
 }

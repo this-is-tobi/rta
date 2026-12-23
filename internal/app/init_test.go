@@ -141,7 +141,7 @@ func TestInitFormErrorsAreCoded(t *testing.T) {
 func TestAQuestionAtATerminalThatCannotRedrawShowsWhatYesDoes(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 	offer := initOffer{
-		client: mcpClient{name: "claude", label: "Claude Code"},
+		client: theClient(t, "claude"),
 		scope:  "every project (Claude Code's user scope)",
 		line:   "/usr/local/bin/claude mcp add rta --scope user -- /usr/local/bin/rta mcp serve --as claude",
 	}

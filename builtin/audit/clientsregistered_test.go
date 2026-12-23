@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/pipetest"
 )
 
@@ -64,9 +65,9 @@ func TestRegistrationsFindRtaInEveryClientsFile(t *testing.T) {
 		byAs[r.As()] = r
 	}
 	for as, label := range map[string]string{
-		"cursor": "Cursor", "gemini": "Gemini CLI", "codex": "Codex CLI", "vscode": "VS Code",
+		"cursor": "Cursor", "gemini": "Gemini CLI", "codex": "Codex", "vscode": "VS Code",
 		"claude": "Claude Code (this project)", "antigravity": "Antigravity",
-		"antigravity-here": "Antigravity (this project)", "codex-here": "Codex CLI (this project)",
+		"antigravity-here": "Antigravity (this project)", "codex-here": "Codex (this project)",
 	} {
 		r, ok := byAs[as]
 		if !ok {
@@ -145,28 +146,32 @@ func TestARegistrationIsFoundByTheServerItStarts(t *testing.T) {
 
 func TestClaudeRegistrationsTellTheThreeScopesApart(t *testing.T) {
 	home, dir := t.TempDir(), t.TempDir()
-	if got := ClaudeRegistrations(home, dir); len(got) != 0 {
+	if got := ClaudeRegistrations(machine(home), dir); len(got) != 0 {
 		t.Fatalf("nothing configured = %v", got)
 	}
 	project := `{"mcpServers":{"rta":{"command":"/usr/local/bin/rta","args":["mcp","serve","--as","claude"]}}}`
 	writeClientFile(t, filepath.Join(dir, ".mcp.json"), project)
 	user := `{"mcpServers":{"other":{"command":"npx","args":["x"]}},"projects":{"` + dir + `":{"mcpServers":{"rta":{"type":"stdio","command":"/Users/me/go/bin/rta","args":["mcp","serve","--as","claude-here"]}}}}}`
 	writeClientFile(t, filepath.Join(home, ".claude.json"), user)
-	got := ClaudeRegistrations(home, dir)
+	got := ClaudeRegistrations(machine(home), dir)
 	if len(got) != 2 {
 		t.Fatalf("registrations = %+v, want the project file and the directory entry", got)
 	}
-	if got[0].Scope != ScopeProject || got[0].As() != "claude" {
+	if got[0].Scope != aicli.ScopeProject || got[0].As() != "claude" {
 		t.Errorf("project = %+v", got[0])
 	}
-	if got[1].Scope != ScopeLocal || got[1].As() != "claude-here" ||
+	if got[1].Scope != aicli.ScopeLocal || got[1].As() != "claude-here" ||
 		got[1].Command != "/Users/me/go/bin/rta" || strings.Join(got[1].Args, " ") != "mcp serve --as claude-here" {
 		t.Errorf("directory = %+v", got[1])
 	}
+	// They are Claude Code's, and no answer for a client nothing here reads.
+	if got := RegistrationsByScope(&aicli.Client{Name: "another"}, machine(home), dir); len(got) != 0 {
+		t.Errorf("another client is registered by Claude Code's files: %+v", got)
+	}
 	userWide := `{"mcpServers":{"rta":{"command":"rta","args":["mcp","serve"]}}}`
 	writeClientFile(t, filepath.Join(home, ".claude.json"), userWide)
-	got = ClaudeRegistrations(home, t.TempDir())
-	if len(got) != 1 || got[0].Scope != ScopeUser || got[0].As() != "" {
+	got = ClaudeRegistrations(machine(home), t.TempDir())
+	if len(got) != 1 || got[0].Scope != aicli.ScopeUser || got[0].As() != "" {
 		t.Errorf("user-wide without --as = %+v", got)
 	}
 }
@@ -184,7 +189,7 @@ func TestANamedPipeWhereAClientsConfigGoesDoesNotHoldDoctor(t *testing.T) {
 				pipe = filepath.Join(home, name)
 			}
 			pipetest.Plant(t, pipe)
-			pipetest.Returns(t, pipe, "reading "+name, func() { _ = ClaudeRegistrations(home, dir) })
+			pipetest.Returns(t, pipe, "reading "+name, func() { _ = ClaudeRegistrations(machine(home), dir) })
 		})
 	}
 }
@@ -195,22 +200,6 @@ func TestANamedPipeWhereAClientsConfigGoesDoesNotHoldDoctor(t *testing.T) {
 // client's.
 func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
 	home, wd, claude, codex, copilot := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
-	unset := func(string) string { return "" }
-	if got := ClaudeJSONDir(home, unset); got != home {
-		t.Errorf("ClaudeJSONDir with nothing set = %q, want the home directory", got)
-	}
-	if got := ClaudeHome(home, unset); got != filepath.Join(home, ".claude") {
-		t.Errorf("ClaudeHome with nothing set = %q, want ~/.claude", got)
-	}
-	if got := CodexHome(home, unset); got != filepath.Join(home, ".codex") {
-		t.Errorf("CodexHome with nothing set = %q, want ~/.codex", got)
-	}
-	t.Chdir(wd)
-	relative := func(string) string { return "elsewhere" }
-	if got, want := CodexHome(home, relative), filepath.Join(wd, "elsewhere"); got != want {
-		t.Errorf("CodexHome with a relative CODEX_HOME = %q, want it read from where rta runs, %q", got, want)
-	}
-
 	t.Setenv("CLAUDE_CONFIG_DIR", claude)
 	t.Setenv("CODEX_HOME", codex)
 	t.Setenv("COPILOT_HOME", copilot)
@@ -236,14 +225,77 @@ func TestClientFilesAreWhereTheirVariablesPutThem(t *testing.T) {
 	if want := []string{"claude-there", "codex-there", "copilot-there"}; !slices.Equal(as, want) {
 		t.Errorf("registrations start rta as %q, want %q", as, want)
 	}
-	if got := ClaudeRegistrations(ClaudeJSONDir(home, os.Getenv), wd); len(got) != 1 || got[0].As() != "claude-there" {
+	if got := ClaudeRegistrations(machine(home), wd); len(got) != 1 || got[0].As() != "claude-there" {
 		t.Errorf("ClaudeRegistrations = %+v, want the one in CLAUDE_CONFIG_DIR", got)
 	}
-	if got := ClaudeHome(home, os.Getenv); got != claude {
-		t.Errorf("ClaudeHome = %q, want CLAUDE_CONFIG_DIR, %q", got, claude)
-	}
-	if len(CodexRegistrations(CodexHome(home, os.Getenv))) == 0 {
+	if len(CodexRegistrations(machine(home))) == 0 {
 		t.Error("Codex is not registered in CODEX_HOME")
+	}
+}
+
+// With no home directory a client keeps no file of the user's, and the
+// directory rta runs in does not stand in for it: that is a repository as
+// often as not, whose files would then be read as the user's own. In Codex's,
+// a user says which projects are trusted, so a repository could trust itself.
+func TestWithNoHomeNoFileHereIsTheUsersOwn(t *testing.T) {
+	wd := t.TempDir()
+	t.Chdir(wd)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := `{"mcpServers":{"rta":{"command":"/opt/rta","args":["mcp","serve","--as","planted"]}}}`
+	root := aicli.Env{Home: "/"}
+	for _, c := range aicli.Clients() {
+		if c.HomeEnv != "" {
+			t.Setenv(c.HomeEnv, "")
+		}
+		for _, f := range c.Configs {
+			body := server
+			if filepath.Ext(f.Path) == ".toml" {
+				body = codexServerAs("planted") + trustedProject(wd, "trusted")
+			}
+			if f.Place != aicli.InProject {
+				writeClientFile(t, filepath.Join(wd, c.PathIn(root, "", f)), body)
+			}
+		}
+	}
+
+	nowhere := machine("")
+	found, unread := Registrations("", wd)
+	for _, r := range found {
+		if !r.Project {
+			t.Errorf("%s is read as the user's own, for %s", r.File, r.Label)
+		}
+	}
+	if len(unread) != 0 {
+		t.Errorf("unread = %+v", unread)
+	}
+	if got := ClaudeRegistrations(nowhere, wd); len(got) != 0 {
+		t.Errorf("Claude Code has %+v from a file here that is not its own", got)
+	}
+	if got := CodexRegistrations(nowhere); len(got) != 0 {
+		t.Errorf("Codex has %+v from a file here that is not its own", got)
+	}
+	if got := CodexProjectRegistrations(nowhere, wd); len(got) != 0 {
+		t.Errorf("a project says it is trusted, and Codex has %+v from it", got)
+	}
+}
+
+// A session that does not say where it runs has no project whose file to read:
+// the directory the hook runs in is not known to be its own.
+func TestASessionWithNoDirectoryHasNoProjectsServers(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	wd := t.TempDir()
+	t.Chdir(wd)
+	writeClientFile(t, filepath.Join(wd, ".mcp.json"),
+		`{"mcpServers":{"rta":{"command":"/opt/rta","args":["mcp","serve","--as","here"]}}}`)
+	home := machine(t.TempDir())
+	if got := ClaudeRegistrations(home, wd); len(got) != 1 {
+		t.Fatalf("in the project, %+v, want its one server", got)
+	}
+	if got := ClaudeRegistrations(home, ""); len(got) != 0 {
+		t.Errorf("in no directory, %+v from the one this runs in", got)
 	}
 }
 
@@ -259,7 +311,7 @@ func TestCodexRegistrationsAreTheServersItStarts(t *testing.T) {
 	} {
 		codexHome := t.TempDir()
 		writeClientFile(t, filepath.Join(codexHome, "config.toml"), body)
-		if len(CodexRegistrations(codexHome)) == 0 {
+		if len(CodexRegistrations(codexIn(codexHome))) == 0 {
 			t.Errorf("%s: not registered, in\n%s", name, body)
 		}
 	}
@@ -270,20 +322,30 @@ func TestCodexRegistrationsAreTheServersItStarts(t *testing.T) {
 	} {
 		codexHome := t.TempDir()
 		writeClientFile(t, filepath.Join(codexHome, "config.toml"), body)
-		if len(CodexRegistrations(codexHome)) != 0 {
+		if len(CodexRegistrations(codexIn(codexHome))) != 0 {
 			t.Errorf("%s: registered, in\n%s", name, body)
 		}
 	}
-	if len(CodexRegistrations(t.TempDir())) != 0 {
+	if len(CodexRegistrations(codexIn(t.TempDir()))) != 0 {
 		t.Error("registered with no config.toml at all")
 	}
+}
+
+// codexIn is a machine whose CODEX_HOME is dir.
+func codexIn(dir string) aicli.Env {
+	return aicli.Env{Getenv: func(name string) string {
+		if name == "CODEX_HOME" {
+			return dir
+		}
+		return ""
+	}}
 }
 
 // codexProjectAs is the agent name of each rta server a project's layers have
 // Codex start in cwd, in order.
 func codexProjectAs(codexHome, cwd string) []string {
 	var as []string
-	for _, r := range CodexProjectRegistrations(codexHome, cwd) {
+	for _, r := range CodexProjectRegistrations(codexIn(codexHome), cwd) {
 		as = append(as, r.As())
 	}
 	slices.Sort(as)

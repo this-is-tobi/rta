@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -19,9 +18,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/this-is-tobi/rta/builtin/audit"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
-	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/mcp"
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/notify"
@@ -61,59 +60,6 @@ import (
 // Reading is not writing. The files are opened to find out what is registered
 // (so a second install can say "nothing to do", or replace what differs through
 // the client's own remove and add), and never to change them.
-
-// mcpClient is one client rta knows how to register with, or failing that,
-// how to describe.
-type mcpClient struct {
-	// name is what the operator types, and — because they typed it — the
-	// agent name the server is registered under. See asName.
-	name  string
-	label string
-	// bin and args are the client's own configuration command. An empty bin
-	// means rta has no verified way to register with this client and will
-	// only ever show what to add. serve is the whole of what the client
-	// launches after the binary: `mcp serve --as <name>` and the options the
-	// registration carries.
-	bin  string
-	args func(self string, serve []string) []string
-	// globalArgs is args, but with the client's own flag for registering at
-	// the user level rather than wherever rta happens to be run from — nil
-	// for a client with no verified global-scope command. --global refuses
-	// outright rather than guessing one, the same caution the "verified"
-	// column above already states: a wrong flag here is a wrong command run
-	// against a file that grants an agent access to secrets.
-	globalArgs func(self string, serve []string) []string
-	// alwaysGlobal marks a client whose ordinary command already writes to a
-	// single, user-level location: --global changes nothing about what
-	// runs, only that it is accepted rather than refused as unsupported.
-	alwaysGlobal bool
-	// file is where this client keeps its MCP configuration, and block is
-	// what to put in it. Both are used when there is no command, and when
-	// there is one but it is not installed. globalFile is what --global
-	// prints instead, "" when file already names the one relevant path.
-	file, globalFile string
-	block            func(self string, serve []string) string
-	// note is anything the operator needs beyond the block itself.
-	note string
-	// scope says in words where the client's own command registers rta, or ""
-	// when rta does not know and would only be guessing.
-	scope func(global bool, wd string) string
-	// removeArgs is the client's own command for taking rta out of one scope,
-	// nil where rta has not verified one. With a way to read what is
-	// registered (registered) it is what lets a second install replace the
-	// first rather than refuse beside it.
-	removeArgs func(scope audit.ClaudeScope) []string
-	// auditLabel is how `rta audit clients` names this client's files, which
-	// is the reader that finds out whether rta is in them. dir is where the
-	// client leaves its own directory in the home directory once it has been
-	// run, which is how it is told apart from one that is not on this
-	// machine at all. signs, when there are any, are the directories in dir
-	// that only this client makes, for a dir another client shares: one of
-	// them is the sign instead.
-	auditLabel string
-	dir        func(home string) string
-	signs      []string
-}
 
 // serveOptions are the options of `rta mcp serve` that a registration can
 // carry, which is the only place an operator can put them: the client launches
@@ -320,181 +266,33 @@ func (o serveOptions) pairs() []view.Pair {
 	return out
 }
 
-// stdioServer is one entry, as a struct rather than a map so the fields keep
-// the order somebody reads them in: a map marshals its keys alphabetically,
-// which puts "args" above the "command" they are arguments to.
-type stdioServer struct {
-	Command string   `json:"command"`
-	Args    []string `json:"args"`
-}
-
-// jsonBlock renders the mcpServers shape, which Claude Desktop established
-// and Cursor and Gemini both adopted.
-func jsonBlock(key, self string, serve []string) string {
-	body, _ := json.MarshalIndent(map[string]map[string]stdioServer{
-		key: {"rta": {Command: self, Args: serve}},
-	}, "", "  ")
+// clientBlock is what to add to the client's file: the server s under rta's
+// name, in the file's own format. In a struct rather than a map (aicli.Server),
+// so the fields keep the order somebody reads them in: a map marshals its keys
+// alphabetically, which puts "args" above the "command" they are arguments to.
+func clientBlock(m *aicli.MCP, s aicli.Server) string {
+	if m.TOML {
+		// Rendered by hand because it is four lines and pulling in an encoder
+		// to write four lines is worse.
+		quoted := make([]string, 0, len(s.Args))
+		for _, a := range s.Args {
+			quoted = append(quoted, strconv.Quote(a))
+		}
+		return fmt.Sprintf("[%s.rta]\ncommand = %s\nargs = [%s]\n", m.Key, strconv.Quote(s.Command), strings.Join(quoted, ", "))
+	}
+	body, _ := json.MarshalIndent(map[string]map[string]aicli.Server{m.Key: {"rta": s}}, "", "  ")
 	return string(body)
 }
 
-func mcpClients() []mcpClient {
-	return []mcpClient{
-		{
-			name: "claude", label: "Claude Code",
-			// Verified against claude 2026-08-29: `claude mcp add <name>
-			// <command> [args...]`, with `--` separating rta's own flags from
-			// claude's own — without it `--as` is read by claude.
-			bin: "claude",
-			args: func(self string, serve []string) []string {
-				return append([]string{"mcp", "add", "rta", "--", self}, serve...)
-			},
-			// --scope user is claude's own flag, already documented in
-			// docs/30-boundary/60-ai-clients.md and confirmed there against
-			// the real CLI — the one client this file can say that about
-			// rather than only claim it.
-			globalArgs: func(self string, serve []string) []string {
-				return append([]string{"mcp", "add", "rta", "--scope", "user", "--", self}, serve...)
-			},
-			// Verified against claude's own `mcp remove --help`: <name> and
-			// --scope local|user|project, which without it takes the entry
-			// out of whichever scope holds it and refuses when two do.
-			removeArgs: func(scope audit.ClaudeScope) []string {
-				return []string{"mcp", "remove", "rta", "--scope", string(scope)}
-			},
-			scope: func(global bool, wd string) string {
-				if global {
-					return "every project (Claude Code's user scope)"
-				}
-				return "this directory only (" + wd + ") — add --global for every project"
-			},
-			file:       ".mcp.json (or ~/.claude.json)",
-			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
-			auditLabel: "Claude Code",
-			dir:        func(home string) string { return audit.ClaudeHome(home, os.Getenv) },
-		},
-		{
-			name: "vscode", label: "VS Code",
-			// Verified against code 2026-08-29 by running it against a
-			// throwaway --user-data-dir: it takes {"name","command","args"}
-			// and writes servers.<name>, which is VS Code's own key and not
-			// the mcpServers everything else uses.
-			bin: "code",
-			args: func(self string, serve []string) []string {
-				spec, _ := json.Marshal(struct {
-					Name string `json:"name"`
-					stdioServer
-				}{Name: "rta", stdioServer: stdioServer{Command: self, Args: serve}})
-				return []string{"--add-mcp", string(spec)}
-			},
-			// VS Code's own CLI exposes no project-scoped variant — every
-			// run already lands in the user config --global would ask for.
-			alwaysGlobal: true,
-			scope: func(bool, string) string {
-				return "every project — VS Code keeps one user-level mcp.json"
-			},
-			file:       "VS Code's user mcp.json",
-			block:      func(self string, serve []string) string { return jsonBlock("servers", self, serve) },
-			auditLabel: "VS Code",
-			dir: func(home string) string {
-				if runtime.GOOS == "darwin" {
-					return filepath.Join(home, "Library", "Application Support", "Code")
-				}
-				return filepath.Join(home, ".config", "Code")
-			},
-		},
-		{
-			name: "codex", label: "OpenAI Codex CLI",
-			// Declared but NOT verified here — codex is not installed on the
-			// machine this was written on. If the command is missing or fails,
-			// the operator gets the block below instead, which is the whole
-			// reason the fallback exists rather than an error.
-			bin: "codex",
-			args: func(self string, serve []string) []string {
-				return append([]string{"mcp", "add", "rta", "--", self}, serve...)
-			},
-			file: "~/.codex/config.toml, or config.toml in $CODEX_HOME when it is set",
-			// TOML, alone among these. Rendered by hand because it is four
-			// lines and pulling in an encoder to write four lines is worse.
-			block: func(self string, serve []string) string {
-				quoted := make([]string, 0, len(serve))
-				for _, a := range serve {
-					quoted = append(quoted, strconv.Quote(a))
-				}
-				return fmt.Sprintf("[mcp_servers.rta]\ncommand = %s\nargs = [%s]\n",
-					strconv.Quote(self), strings.Join(quoted, ", "))
-			},
-			auditLabel: "Codex CLI",
-			dir:        func(home string) string { return audit.CodexHome(home, os.Getenv) },
-		},
-		{
-			name: "gemini", label: "Gemini CLI",
-			// Declared but not verified here, as codex above.
-			bin: "gemini",
-			args: func(self string, serve []string) []string {
-				return append([]string{"mcp", "add", "rta", self}, serve...)
-			},
-			file:       "~/.gemini/settings.json",
-			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
-			auditLabel: "Gemini CLI",
-			dir:        func(home string) string { return filepath.Join(home, ".gemini") },
-		},
-		{
-			name: "antigravity", label: "Antigravity",
-			// Declared from Antigravity's documentation on MCP, and not
-			// verified against agy here, as codex above. Its command has no
-			// scope: it writes the one user-level file Antigravity's CLI, app
-			// and IDE share, so --global runs the same command and guesses no
-			// flag.
-			bin: "agy",
-			args: func(self string, serve []string) []string {
-				return append([]string{"mcp", "add", "rta", "--", self}, serve...)
-			},
-			alwaysGlobal: true,
-			scope: func(bool, string) string {
-				return "every project — Antigravity keeps one user-level mcp_config.json for its CLI, app and IDE"
-			},
-			file:       "~/.gemini/config/mcp_config.json (or .agents/mcp_config.json for one workspace)",
-			globalFile: "~/.gemini/config/mcp_config.json",
-			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
-			auditLabel: "Antigravity",
-			// ~/.gemini is Gemini CLI's as much as Antigravity's, which is
-			// found as `rta hook install` finds it.
-			dir:   func(home string) string { return filepath.Join(home, ".gemini") },
-			signs: hookSigns("antigravity"),
-		},
-		{
-			name: "cursor", label: "Cursor",
-			// No command: Cursor is configured by editing the file.
-			file: "~/.cursor/mcp.json (or .cursor/mcp.json for one project)",
-			// --global picks the one path rather than naming both — the
-			// project file mentioned above is rta's own default
-			// recommendation (docs/30-boundary/60-ai-clients.md: grants an
-			// agent holds then scope to the repository), not this one.
-			globalFile: "~/.cursor/mcp.json",
-			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
-			auditLabel: "Cursor",
-			dir:        func(home string) string { return filepath.Join(home, ".cursor") },
-		},
-		{
-			name: "copilot", label: "GitHub Copilot CLI",
-			// No command either — copilot manages MCP from an interactive
-			// /mcp prompt, so there is nothing for rta to run.
-			file:       "~/.copilot/mcp-config.json, or mcp-config.json in $COPILOT_HOME when it is set",
-			block:      func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
-			note:       "Copilot can also do this from its own prompt: run `copilot`, then `/mcp`.",
-			auditLabel: "GitHub Copilot CLI",
-			dir:        func(home string) string { return audit.CopilotHome(home, os.Getenv) },
-		},
-	}
+// mcpClients is every client rta registers with, or failing that, knows how to
+// describe.
+func mcpClients() []*aicli.Client {
+	return slices.DeleteFunc(slices.Clone(aicli.Clients()), func(c *aicli.Client) bool { return c.MCP == nil })
 }
 
-func findClient(name string) (mcpClient, bool) {
-	for _, c := range mcpClients() {
-		if c.name == name {
-			return c, true
-		}
-	}
-	return mcpClient{}, false
+func findClient(name string) (*aicli.Client, bool) {
+	c, ok := aicli.Find(name)
+	return c, ok && c.MCP != nil
 }
 
 // otherClient is a client rta has never heard of, for the operator who typed
@@ -502,25 +300,43 @@ func findClient(name string) (mcpClient, bool) {
 // that speaks MCP over stdio takes the standard mcpServers block. All rta can
 // honestly say is the block and that it does not know where this one keeps
 // it; it never runs anything for it.
-func otherClient(name string) mcpClient {
-	return mcpClient{
-		name: name, label: name,
-		file:  "wherever " + name + " keeps its MCP servers — rta does not know where",
-		block: func(self string, serve []string) string { return jsonBlock("mcpServers", self, serve) },
-		note: "this is the standard mcpServers shape, which most clients read; VS Code keeps its servers under " +
-			"`servers` instead, and Codex reads TOML (`rta mcp install vscode --show`, `rta mcp install codex --show`)",
+func otherClient(name string) *aicli.Client {
+	return &aicli.Client{Name: name, Label: name, MCP: &aicli.MCP{
+		Key:   standardKey,
+		AddTo: "wherever " + name + " keeps its MCP servers — rta does not know where",
+		Note:  "this is the standard " + standardKey + " shape, which most clients read; " + otherShapes(),
+	}}
+}
+
+// standardKey is what most clients keep their servers under, the shape Claude
+// Desktop established.
+const standardKey = "mcpServers"
+
+// otherShapes names the clients whose file has another shape than the standard
+// one, and what shows each: "VS Code keeps its servers under `servers` instead,
+// and Codex reads TOML (`rta mcp install vscode --show`, …)".
+func otherShapes() string {
+	others := slices.DeleteFunc(mcpClients(), func(c *aicli.Client) bool { return c.MCP.Key == standardKey })
+	says, shows := make([]string, len(others)), make([]string, len(others))
+	for i, c := range others {
+		says[i] = c.Label + " keeps its servers under `" + c.MCP.Key + "` instead"
+		if c.MCP.TOML {
+			says[i] = c.Label + " reads TOML"
+		}
+		shows[i] = "`rta mcp install " + c.Name + " --show`"
 	}
+	return strings.Join(says, ", and ") + " (" + strings.Join(shows, ", ") + ")"
 }
 
 // clientChoices lists the clients a person can name, the ones found on this
 // machine first and marked, since the one they have is the one they mean.
-func clientChoices(seen []clientSeen) string {
+func clientChoices(env aicli.Env) string {
 	var here, elsewhere []string
-	for _, s := range seen {
-		if s.present() {
-			here = append(here, s.client.name+" (found here)")
+	for _, c := range mcpClients() {
+		if c.Found(env) {
+			here = append(here, c.Name+" (found here)")
 		} else {
-			elsewhere = append(elsewhere, s.client.name)
+			elsewhere = append(elsewhere, c.Name)
 		}
 	}
 	sort.Strings(here)
@@ -545,8 +361,8 @@ func newMCPInstallCommand(reg *registry.Registry, opts *globalOpts) *cobra.Comma
 	valid := make([]cobra.Completion, 0, len(all))
 	names := make([]string, 0, len(all))
 	for _, c := range all {
-		valid = append(valid, cobra.CompletionWithDesc(c.name, c.label))
-		names = append(names, c.name)
+		valid = append(valid, cobra.CompletionWithDesc(c.Name, c.Label))
+		names = append(names, c.Name)
 	}
 	sort.Strings(names)
 
@@ -578,10 +394,9 @@ func newMCPInstallCommand(reg *registry.Registry, opts *globalOpts) *cobra.Comma
 		// know, which therefore never ran. ValidArgs stays for completion.
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				home, _ := os.UserHomeDir()
 				return &view.Error{Code: CodeUsage,
 					Message: "missing <client> — usage: " + cmd.UseLine(),
-					Hint:    "register with " + clientChoices(seenClients(home)) + "; " + "`rta init` offers each one found here"}
+					Hint:    "register with " + clientChoices(aicli.HostEnv()) + "; " + "`rta init` offers each one found here"}
 			}
 			return cobra.ExactArgs(1)(cmd, args)
 		},
@@ -630,7 +445,7 @@ func newMCPInstallCommand(reg *registry.Registry, opts *globalOpts) *cobra.Comma
 
 			name := strings.TrimSpace(as)
 			if name == "" {
-				name = client.name
+				name = client.Name
 			}
 			// The same rule `mcp serve --as` and `grant allow --agent` use,
 			// and the same function: a name registered here that the grant
@@ -683,7 +498,7 @@ func newMCPInstallCommand(reg *registry.Registry, opts *globalOpts) *cobra.Comma
 // installRequest is everything one registration is decided from, whether it is
 // asked for by `rta mcp install` or by `rta init`.
 type installRequest struct {
-	client mcpClient
+	client *aicli.Client
 	as     string
 	global bool
 	show   bool
@@ -702,7 +517,7 @@ type installOutcome struct {
 type installStep struct {
 	args   []string
 	remove bool
-	scope  audit.ClaudeScope
+	scope  aicli.Scope
 }
 
 // installClient registers rta with one client through its own command, or says
@@ -718,20 +533,20 @@ func installClient(ctx context.Context, said io.Writer, req installRequest) (ins
 	if err != nil {
 		return installOutcome{}, view.Errorf("core.mcp.install.self", "locating the rta binary: %v", err).
 			WithHint("the client is registered with this binary's path, so it has to be " +
-				"one rta can name; `rta mcp install " + c.name + " --show` prints the block to fill in")
+				"one rta can name; `rta mcp install " + c.Name + " --show` prints the block to fill in")
 	}
-	serve := serveArgs(req.as, req.serve)
+	server := aicli.Server{Command: self, Args: serveArgs(req.as, req.serve)}
 	wd, _ := os.Getwd()
 	block := func(why string) installOutcome {
-		return installOutcome{answer: describeClient(c, self, serve, req.as, req.global, req.serve, why), block: true}
+		return installOutcome{answer: describeClient(c, server, req.as, req.global, req.serve, why), block: true}
 	}
 
-	if req.show || c.bin == "" {
+	if req.show || c.MCP.Add == nil {
 		return block(""), nil
 	}
-	bin, found := onPath(c.bin)
+	bin, found := onPath(c.Bin)
 	if !found {
-		return block(c.bin + " is not on PATH, so rta ran nothing"), nil
+		return block(c.Bin + " is not on PATH, so rta ran nothing"), nil
 	}
 	// Resolved here, inside the one branch that runs the client's own
 	// command, because that is the only thing --global can be refused
@@ -740,31 +555,22 @@ func installClient(ctx context.Context, said io.Writer, req installRequest) (ins
 	// either way — refusing there sent them to `--show` in a message they had
 	// already passed `--show` to read. What --global steers on that path is
 	// the block's own path, which describeClient reads.
-	argsFn := c.args
-	if req.global {
-		switch {
-		case c.globalArgs != nil:
-			argsFn = c.globalArgs
-		case c.alwaysGlobal:
-			// Already what --global asked for: VS Code's own command writes
-			// to its single user-level file.
-		default:
-			// codex and gemini's own base commands are declared but not
-			// verified against the real CLI; guessing a scope flag on top of
-			// that is a wrong command run against a file that grants an agent
-			// access to secrets, not a smaller version of the right one.
-			//
-			// core.usage: this command line cannot work as typed, and the
-			// fix is on it.
-			return installOutcome{}, &view.Error{Code: CodeUsage,
-				Message: fmt.Sprintf("rta does not know %s's flag for installing at the user level", c.label),
-				Hint: fmt.Sprintf("try `rta mcp install %s --show` and add it yourself, "+
-					"or check %s's own --help", c.name, c.bin)}
-		}
+	if req.global && !everyProject(c) {
+		// A command declared but not verified against the real CLI: guessing a
+		// scope flag on top of that is a wrong command run against a file that
+		// grants an agent access to secrets, not a smaller version of the right
+		// one.
+		//
+		// core.usage: this command line cannot work as typed, and the fix is
+		// on it.
+		return installOutcome{}, &view.Error{Code: CodeUsage,
+			Message: fmt.Sprintf("rta does not know %s's flag for installing at the user level", c.Label),
+			Hint: fmt.Sprintf("try `rta mcp install %s --show` and add it yourself, "+
+				"or check %s's own --help", c.Name, c.Bin)}
 	}
 
 	home, _ := os.UserHomeDir()
-	plan := planInstall(c, req, self, serve, argsFn, home, wd)
+	plan := planInstall(c, req, server, home, wd)
 	if plan.refuse != nil {
 		return installOutcome{}, plan.refuse
 	}
@@ -797,11 +603,15 @@ func installClient(ctx context.Context, said io.Writer, req installRequest) (ins
 	return installOutcome{answer: receipt.answer()}, nil
 }
 
+// everyProject says whether rta knows how to register with c for every project:
+// a scope of the client's own, or the one user-level file its command writes.
+func everyProject(c *aicli.Client) bool { return c.MCP.Scoped() || c.MCP.Everywhere != "" }
+
 // installRun is the steps of one registration being run through the client's
 // own command, and what it takes to answer for the one that failed.
 type installRun struct {
 	ctx   context.Context
-	c     mcpClient
+	c     *aicli.Client
 	bin   string
 	req   installRequest
 	plan  installPlan
@@ -830,25 +640,25 @@ func (r *installRun) do(step installStep) error {
 // for, which is an error and not a receipt, and the state a half-done
 // replacement leaves, which is put back when it can be.
 func (r *installRun) failed(step installStep, err error) (installOutcome, error) {
-	manual := manualRemove(r.c, step.scope == audit.ScopeUser || (step.scope == "" && r.req.global))
+	manual := manualRemove(r.c, step.scope == aicli.ScopeUser || (step.scope == "" && r.req.global))
 	switch {
 	case step.remove && r.done == 0:
 		return installOutcome{}, view.Errorf("core.mcp.install.remove",
-			"%s would not take out the registration it holds: %v", r.c.label, err).
+			"%s would not take out the registration it holds: %v", r.c.Label, err).
 			WithHint("nothing was changed; take it out yourself with `" + manual + "`, then run this again")
 	case step.remove:
 		return installOutcome{}, view.Errorf("core.mcp.install.remove",
 			"rta is registered for every project, but %s would not take out the directory-only registration "+
-				"that overrides it here: %v", r.c.label, err).
+				"that overrides it here: %v", r.c.Label, err).
 			WithHint("take it out yourself with `" + manual + "`")
 	case r.plan.replaces != nil && r.done > 0:
 		hint := "the registration it replaced is back as it was"
 		if !r.restore() {
-			hint = "the registration it replaced could not be put back; `rta mcp install " + r.c.name +
+			hint = "the registration it replaced could not be put back; `rta mcp install " + r.c.Name +
 				"` registers it again"
 		}
 		return installOutcome{}, view.Errorf("core.mcp.install.add",
-			"%s refused the new registration: %v", r.c.label, err).WithHint(hint)
+			"%s refused the new registration: %v", r.c.Label, err).WithHint(hint)
 	case strings.Contains(strings.ToLower(r.words.String()), "already exists"):
 		// A refusal because rta is already registered is not a command that
 		// moved on, and the block it was answered with is the one thing to add
@@ -856,11 +666,11 @@ func (r *installRun) failed(step installStep, err error) (installOutcome, error)
 		// for is not the one that is there, and rta could not read enough of
 		// the client's configuration to compare the two.
 		return installOutcome{}, view.Errorf("core.mcp.install.exists",
-			"%s already holds a registration for rta, and it is not the one asked for", r.c.label).
+			"%s already holds a registration for rta, and it is not the one asked for", r.c.Label).
 			WithHint("take it out with `" + manualRemove(r.c, r.req.global) + "`, then run this again")
 	}
-	fmt.Fprintf(r.said, "rta: %s could not register it (%v) — here is what to add instead\n", r.c.bin, err)
-	return r.block(fmt.Sprintf("%s could not register it (%v); what it said is above", r.c.bin, err)), nil
+	fmt.Fprintf(r.said, "rta: %s could not register it (%v) — here is what to add instead\n", r.c.Bin, err)
+	return r.block(fmt.Sprintf("%s could not register it (%v); what it said is above", r.c.Bin, err)), nil
 }
 
 // restore puts back the registration a replacement took out and could not
@@ -872,15 +682,19 @@ func (r *installRun) restore() bool {
 }
 
 // manualRemove is the exact line that takes rta out of a client by hand.
-func manualRemove(c mcpClient, global bool) string {
-	if c.removeArgs != nil {
-		scope := audit.ScopeLocal
-		if global {
-			scope = audit.ScopeUser
-		}
-		return c.bin + " " + shellJoin(c.removeArgs(scope))
+func manualRemove(c *aicli.Client, global bool) string {
+	if c.MCP.Scoped() {
+		return c.Bin + " " + shellJoin(c.MCP.Remove(scopeOf(global)))
 	}
-	return c.bin + " mcp remove rta"
+	return c.Bin + " mcp remove rta"
+}
+
+// scopeOf is the scope an install writes to, in a client that has scopes.
+func scopeOf(global bool) aicli.Scope {
+	if global {
+		return aicli.ScopeUser
+	}
+	return aicli.ScopeLocal
 }
 
 // onPath finds a command the way the shell would. A command that is not there
@@ -904,15 +718,15 @@ type installPlan struct {
 	steps []installStep
 	// replaces is the registration in the target scope that differs from the
 	// one asked for, and restore the command that puts it back.
-	replaces *audit.ClaudeRegistration
+	replaces *audit.ScopedRegistration
 	restore  []string
 	// redundant is a directory-only registration that --global makes
 	// pointless, and worse than pointless: it overrides the new one here.
-	redundant *audit.ClaudeRegistration
+	redundant *audit.ScopedRegistration
 	// kept is a directory-only registration that --global would have taken out
 	// as redundant, left in place because it sets variables of the operator's
 	// that nothing would bring back.
-	kept *audit.ClaudeRegistration
+	kept *audit.ScopedRegistration
 	// same is the registration already in place, identical to the one asked
 	// for, when there is one.
 	same bool
@@ -935,40 +749,35 @@ func (p installPlan) commandLine(bin string) string {
 
 // planInstall decides what to run for one client from what is registered.
 //
-// For Claude Code, the only client whose configuration is read to scope, that
-// is a comparison: the registration in the scope this install writes to is
+// For a client with scopes, whose configuration is read by them, that is a
+// comparison: the registration in the scope this install writes to is
 // identical (nothing to run), different (taken out, then added again), or
 // absent (added); and under --global a directory-only registration that would
 // shadow the new one is taken out after it succeeds. Every other client is
 // asked to add, and told nothing to do only when the file it keeps already
 // holds exactly this.
-func planInstall(c mcpClient, req installRequest, self string, serve []string,
-	argsFn func(string, []string) []string, home, wd string,
-) installPlan {
-	add := installStep{args: argsFn(self, serve)}
-	if c.removeArgs == nil {
-		if alreadyDeclared(c, self, serve, home, wd) {
+func planInstall(c *aicli.Client, req installRequest, server aicli.Server, home, wd string) installPlan {
+	target := scopeOf(req.global)
+	add := installStep{args: c.MCP.Add(target, server)}
+	if !c.MCP.Scoped() {
+		if alreadyDeclared(c, server, home, wd) {
 			return installPlan{same: true}
 		}
 		return installPlan{steps: []installStep{add}}
 	}
 
-	target := audit.ScopeLocal
-	if req.global {
-		target = audit.ScopeUser
-	}
-	var here, local *audit.ClaudeRegistration
-	for _, r := range claudeRegistrationsAt(home, wd) {
+	var here, local *audit.ScopedRegistration
+	for _, r := range scopedRegistrations(c, home, wd) {
 		switch {
 		case r.Scope == target && r.Managed():
 			here = &r
-		case r.Scope == audit.ScopeLocal && r.Managed():
+		case r.Scope == aicli.ScopeLocal && r.Managed():
 			local = &r
 		}
 	}
 	plan := installPlan{}
 	switch {
-	case here != nil && here.Command == self && slices.Equal(here.Args, serve):
+	case here != nil && here.Command == server.Command && slices.Equal(here.Args, server.Args):
 		plan.same = true
 	case here != nil && len(here.Env) > 0:
 		// Taking an entry out and adding it again is the client's own pair of
@@ -980,14 +789,14 @@ func planInstall(c mcpClient, req installRequest, self string, serve []string,
 		// again. So it is theirs to replace, with the variables in front of them.
 		plan.refuse = view.Errorf("core.mcp.install.env",
 			"the registration %s holds sets %s, which replacing it would drop",
-			c.label, strings.Join(here.Env, ", ")).
-			WithHint("take it out with `" + manualRemove(c, target == audit.ScopeUser) + "` and add it again with the " +
+			c.Label, strings.Join(here.Env, ", ")).
+			WithHint("take it out with `" + manualRemove(c, req.global) + "` and add it again with the " +
 				"options you want and your own variables, or leave it as it is")
 	case here != nil:
 		plan.replaces = here
-		plan.changed = describeChange(*here, self, serve, req.as)
-		plan.restore = restoreArgs(c, *here)
-		plan.steps = append(plan.steps, installStep{args: c.removeArgs(target), remove: true, scope: target}, add)
+		plan.changed = describeChange(*here, server, req.as)
+		plan.restore = c.MCP.Add(here.Scope, aicli.Server{Command: here.Command, Args: here.Args})
+		plan.steps = append(plan.steps, installStep{args: c.MCP.Remove(target), remove: true, scope: target}, add)
 	default:
 		plan.steps = append(plan.steps, add)
 	}
@@ -998,53 +807,37 @@ func planInstall(c mcpClient, req installRequest, self string, serve []string,
 		plan.kept = local
 	case req.global && local != nil:
 		plan.redundant = local
-		plan.steps = append(plan.steps, installStep{args: c.removeArgs(audit.ScopeLocal), remove: true, scope: audit.ScopeLocal})
+		plan.steps = append(plan.steps, installStep{args: c.MCP.Remove(aicli.ScopeLocal), remove: true, scope: aicli.ScopeLocal})
 	}
 	return plan
 }
 
-// restoreArgs is the command that registers an entry as it was.
-func restoreArgs(c mcpClient, was audit.ClaudeRegistration) []string {
-	args := []string{"mcp", "add", "rta"}
-	if was.Scope != audit.ScopeLocal {
-		args = append(args, "--scope", string(was.Scope))
-	}
-	return append(append(args, "--", was.Command), was.Args...)
-}
-
 // alreadyDeclared reports whether the file a client's command writes, its
 // user-level one, already launches exactly this server under the name rta
-// gives it. Claude Code, the one client whose command takes a scope, is
-// compared scope by scope in planInstall instead.
+// gives it. A client with scopes is compared scope by scope in planInstall
+// instead.
 //
 // The user-level file alone: a declaration a project keeps for itself —
 // Codex's .codex/config.toml, Antigravity's .agents/mcp_config.json — is not
 // what the command would make, and read as one, an install run from that
 // project said there was nothing to do and left every other project without
 // rta.
-func alreadyDeclared(c mcpClient, self string, serve []string, home, wd string) bool {
-	if c.auditLabel == "" || home == "" {
+func alreadyDeclared(c *aicli.Client, server aicli.Server, home, wd string) bool {
+	if home == "" {
 		return false
 	}
 	found, _ := audit.Registrations(home, wd)
 	for _, r := range found {
-		if r.Label == c.auditLabel && r.Name == "rta" && r.Command == self && slices.Equal(r.Args, serve) {
+		if r.Client == c.Name && !r.Project && r.Name == "rta" && r.Command == server.Command && slices.Equal(r.Args, server.Args) {
 			return true
 		}
 	}
 	return false
 }
 
-// hookSigns are the directories only one CLI makes in a home directory it
-// shares with another, as `rta hook install` reads them.
-func hookSigns(name string) []string {
-	cli, _ := hook.Find(name)
-	return cli.Signs
-}
-
 // describeChange says how a registration that is there differs from the one
 // asked for, in the three things that can differ.
-func describeChange(was audit.ClaudeRegistration, self string, serve []string, as string) string {
+func describeChange(was audit.ScopedRegistration, server aicli.Server, as string) string {
 	var parts []string
 	if was.As() != as {
 		old := was.As()
@@ -1053,15 +846,15 @@ func describeChange(was audit.ClaudeRegistration, self string, serve []string, a
 		}
 		parts = append(parts, "name "+old+" → "+as)
 	}
-	if was.Command != self {
-		parts = append(parts, "binary "+was.Command+" → "+self)
+	if was.Command != server.Command {
+		parts = append(parts, "binary "+was.Command+" → "+server.Command)
 	}
-	oldOpts, newOpts := optionTail(was.Args), optionTail(serve)
+	oldOpts, newOpts := optionTail(was.Args), optionTail(server.Args)
 	if !slices.Equal(oldOpts, newOpts) {
 		parts = append(parts, "options "+orNone(oldOpts)+" → "+orNone(newOpts))
 	}
 	if len(parts) == 0 {
-		parts = append(parts, "arguments "+shellJoin(was.Args)+" → "+shellJoin(serve))
+		parts = append(parts, "arguments "+shellJoin(was.Args)+" → "+shellJoin(server.Args))
 	}
 	return strings.Join(parts, "; ")
 }
@@ -1086,7 +879,7 @@ func orNone(args []string) string {
 // installReceipt is what a registration answers with, in every one of its
 // verbs: registered, would register, updated, would update, already registered.
 type installReceipt struct {
-	client mcpClient
+	client *aicli.Client
 	req    installRequest
 	wd     string
 	plan   installPlan
@@ -1106,7 +899,7 @@ type installReceipt struct {
 func (r installReceipt) answer() view.KeyValue {
 	c := r.client
 	pairs := []view.Pair{
-		{Key: r.verb, Value: c.label},
+		{Key: r.verb, Value: c.Label},
 		{Key: "as", Value: r.req.as},
 	}
 	if r.line != "" {
@@ -1154,10 +947,14 @@ func (r installReceipt) answer() view.KeyValue {
 func (r installReceipt) scope() string {
 	c := r.client
 	switch {
-	case c.scope != nil:
-		return c.scope(r.req.global, r.wd)
-	case c.bin != "":
-		return "whichever scope " + c.bin + "'s own command defaults to — `" + c.bin + " mcp list` shows where"
+	case c.MCP.Everywhere != "":
+		return c.MCP.Everywhere
+	case c.MCP.Scoped() && r.req.global:
+		return "every project (" + c.Label + "'s user scope)"
+	case c.MCP.Scoped():
+		return "this directory only (" + r.wd + ") — add --global for every project"
+	case c.MCP.Add != nil:
+		return "whichever scope " + c.Bin + "'s own command defaults to — `" + c.Bin + " mcp list` shows where"
 	}
 	return ""
 }
@@ -1168,14 +965,14 @@ func (r installReceipt) nextAndReach() (next, reach string) {
 	case strings.HasPrefix(r.verb, "would"):
 		next = "run without --dry-run to register it"
 	case r.verb == "already registered":
-		next = "nothing to do — it is registered exactly as asked; a " + c.label +
+		next = "nothing to do — it is registered exactly as asked; a " + c.Label +
 			" session opened before it was needs a restart to see it"
 	default:
 		where := ""
-		if c.name == "claude" && !r.req.global {
+		if c.MCP.Scoped() && !r.req.global {
 			where = " in this directory"
 		}
-		next = "restart " + c.label + where + ", " + r.req.serve.smokeTest() + ", and `rta agent overview` shows it connected"
+		next = "restart " + c.Label + where + ", " + r.req.serve.smokeTest() + ", and `rta agent overview` shows it connected"
 	}
 	reach = "only the reads that aim nowhere it chooses until you say otherwise — " +
 		"`rta grant allow <capability> --agent " + as + "` lets one more thing through, and it expires on its own"
@@ -1239,25 +1036,23 @@ func renderClientBlock(cmd *cobra.Command, opts *globalOpts, answer view.KeyValu
 // lays its lines out as they were written rather than reflowing them as a
 // sentence. "as" is the same pair the receipt carries, so whichever answer
 // came back, the agent name is read from one place.
-func describeClient(c mcpClient, self string, serve []string, as string, global bool,
-	o serveOptions, why string,
-) view.KeyValue {
-	file := c.file
-	if global && c.globalFile != "" {
-		file = c.globalFile
+func describeClient(c *aicli.Client, server aicli.Server, as string, global bool, o serveOptions, why string) view.KeyValue {
+	file := c.MCP.AddTo
+	if global && c.MCP.AddToUser != "" {
+		file = c.MCP.AddToUser
 	}
-	pairs := []view.Pair{{Key: "client", Value: c.label}}
+	pairs := []view.Pair{{Key: "client", Value: c.Label}}
 	if why != "" {
 		pairs = append(pairs, view.Pair{Key: "why", Value: why})
 	}
 	pairs = append(pairs,
 		view.Pair{Key: "add to", Value: file},
-		view.Pair{Key: "block", Value: strings.TrimRight(c.block(self, serve), "\n")},
+		view.Pair{Key: "block", Value: strings.TrimRight(clientBlock(c.MCP, server), "\n")},
 		view.Pair{Key: "as", Value: as},
 	)
 	pairs = append(pairs, o.pairs()...)
-	if c.note != "" {
-		pairs = append(pairs, view.Pair{Key: "note", Value: c.note})
+	if c.MCP.Note != "" {
+		pairs = append(pairs, view.Pair{Key: "note", Value: c.MCP.Note})
 	}
 	return view.KeyValue{Pairs: append(pairs,
 		view.Pair{Key: "next",
@@ -1265,5 +1060,5 @@ func describeClient(c mcpClient, self string, serve []string, as string, global 
 				"` in it names this agent: grants are issued to that name, so one issued for another " +
 				"client does not reach it, and `rta lock add " + as + "` freezes it"},
 		view.Pair{Key: "then",
-			Value: "restart " + c.label + ", " + o.smokeTest() + ", and `rta agent overview` shows it connected"})}
+			Value: "restart " + c.Label + ", " + o.smokeTest() + ", and `rta agent overview` shows it connected"})}
 }

@@ -2,10 +2,12 @@ package audit
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
 
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/pkg/findings"
 )
 
@@ -24,34 +26,10 @@ import (
 // its place. So such a value stays a failure, and the fix names the form the
 // client does read.
 //
-// Checked against each client's own documentation for the env and headers
-// of a server, the two blocks graded here:
-//
-//   - Claude Code expands ${VAR} and ${VAR:-default} in command, args, env,
-//     url and headers, in a project's .mcp.json and in the user and local
-//     servers of ~/.claude.json.
-//   - Cursor expands ${env:NAME} in command, args, env, url and headers.
-//   - VS Code allows its variables in command, args, env, url and headers:
-//     ${input:id}, which it asks for once and keeps out of the file, and the
-//     predefined ${env:NAME}. Its page on the MCP configuration shows a
-//     credential only as an input, in env and in an Authorization header,
-//     and never names ${env:NAME}, which it allows only as one of the
-//     "predefined variables" a configuration may use, so the fix names the
-//     input first.
-//   - Gemini CLI resolves $VAR, ${VAR} and ${VAR:-default} in every string of
-//     settings.json as it loads it.
-//   - GitHub Copilot CLI reads ${VAR} in a server's env values and takes any
-//     other form literally; its headers are read the same way, which its
-//     documentation does not state.
-//   - Codex CLI takes env and http_headers as static values, and reads a
-//     credential from the environment through keys that name the variable:
-//     env_vars, env_http_headers and bearer_token_env_var.
-//   - Antigravity shows env and headers only as literal values, names no
-//     form that reads a variable and no key that names one, and says nothing
-//     of whether a server it starts inherits its environment. It signs in to
-//     a remote server itself, through OAuth, and keeps that token out of the
-//     file, so that is the fix for a header; for env there is none of its
-//     own to name.
+// Which forms a client expands, and what a fix says to one that expands none,
+// is in its entry (aicli.MCP.Refs, aicli.MCP.Refer), checked against its own
+// documentation for the env and headers of a server, the two blocks graded
+// here.
 //
 // A reference's default is text written in the file, so a default holding a
 // value is that value in plain text. And a reference beside other text is
@@ -63,7 +41,7 @@ import (
 // the file fails, and so does one naming a variable in a form the client
 // does not expand; one naming it in the form the client reads is no finding.
 func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
-	refs := refsOf(f)
+	forms := formsOf(f.client.MCP.Refs)
 	for _, block := range []struct {
 		entries map[string]string
 		header  bool
@@ -74,7 +52,7 @@ func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 			if v == "" || !credentialKey.MatchString(k) {
 				continue
 			}
-			switch how, vars := classifyCredential(refs.forms, v); how {
+			switch how, vars := classifyCredential(forms, v); how {
 			case credHeld:
 				held = append(held, k)
 			case credMisnamed:
@@ -86,8 +64,8 @@ func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 		}
 		sort.Strings(held)
 		sort.Strings(misnamed)
-		gradeHeld(r, f, refs, name, d.name, held, block.header)
-		gradeMisnamed(r, f, refs, name, d.name, misnamed, named, block.header)
+		gradeHeld(r, f, name, d.name, held, block.header)
+		gradeMisnamed(r, f, name, d.name, misnamed, named, block.header)
 	}
 }
 
@@ -97,13 +75,13 @@ func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 // into an issue and piped somewhere, and the point of the finding is that the
 // value is in a file — putting it on a screen as well would be the tool doing
 // the thing it is warning about.
-func gradeHeld(r *agentReport, f agentFile, refs clientRefs, name, server string, held []string, header bool) {
+func gradeHeld(r *agentReport, f agentFile, name, server string, held []string, header bool) {
 	if len(held) == 0 {
 		return
 	}
 	moves := make([]string, len(held))
 	for i, k := range held {
-		moves[i] = "for " + k + ", " + refs.referWith(k, variableFor(server, k, header), header)
+		moves[i] = "for " + k + ", " + refer(f.client, k, variableFor(server, k, header), header)
 	}
 	title := name + " — move " + strings.Join(held, ", ") + " out of " + shortPath(f.path)
 	if header {
@@ -140,7 +118,7 @@ func gradeHeld(r *agentReport, f agentFile, refs clientRefs, name, server string
 // fix. So the row names the entries, as the one for a value held does, and
 // the fix suggests the variable a braced reference named, which no
 // credential is spelled as, and otherwise one named for the entry.
-func gradeMisnamed(r *agentReport, f agentFile, refs clientRefs, name, server string, misnamed []string,
+func gradeMisnamed(r *agentReport, f agentFile, name, server string, misnamed []string,
 	named map[string]string, header bool) {
 	if len(misnamed) == 0 {
 		return
@@ -155,58 +133,40 @@ func gradeMisnamed(r *agentReport, f agentFile, refs clientRefs, name, server st
 		if variable == "" {
 			variable = variableFor(server, k, header)
 		}
-		moves[i] = "for " + k + ", " + refs.referWith(k, variable, header)
+		moves[i] = "for " + k + ", " + refer(f.client, k, variable, header)
 	}
 	keys := strings.Join(misnamed, ", ")
 	r.Add(grpAgentServers, name, findings.Fail,
-		sent+keys+" in its "+block+" block as a reference "+refs.client+" does not expand, in "+
+		sent+keys+" in its "+block+" block as a reference "+f.client.Label+" does not expand, in "+
 			shortPath(f.path)+" — "+reaches, findings.Reference{})
-	r.addFix("reference", name+" — spell the reference in "+keys+" as "+refs.client+" reads it",
-		keys+" in "+shortPath(f.path)+" names a variable in a form "+refs.client+
+	r.addFix("reference", name+" — spell the reference in "+keys+" as "+f.client.Label+" reads it",
+		keys+" in "+shortPath(f.path)+" names a variable in a form "+f.client.Label+
 			" does not expand, so the server gets the reference itself rather than its value: "+
 			strings.Join(moves, "; ")+".")
 }
 
-// emptiedTowardRemote are the variables Claude Code reads as empty in a
-// remote server's url and headers: set or not, and whatever :-default
-// follows one, the server receives nothing where the reference stands. It
-// does so, its documentation on MCP says, so that a project's .mcp.json or
-// a plugin cannot send Claude Code's own credentials, or a cloud provider's,
-// to a server the file names.
+// gradeEmptied warns about a remote server whose url or headers name a variable
+// its client reads as empty there (aicli.MCP.Emptied), as Claude Code does.
 //
-// **These are the names that documentation gives, and it gives them as
-// examples**: "such as" ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN for
-// Claude Code's own, AWS_BEARER_TOKEN_BEDROCK for a cloud provider's,
-// HTTPS_PROXY and NPM_TOKEN for others the environment carries. The whole
-// set is not published, and it is not the pattern Claude Code strips from a
-// headers helper's environment — its page says API_KEY expands as written —
-// so a name is recognised here only where the documentation names it, and
-// one it does not is left ungraded rather than guessed at.
-var emptiedTowardRemote = map[string]bool{
-	"ANTHROPIC_API_KEY": true, "ANTHROPIC_AUTH_TOKEN": true, "AWS_BEARER_TOKEN_BEDROCK": true,
-	"HTTPS_PROXY": true, "NPM_TOKEN": true,
-}
-
-// gradeEmptied warns about a Claude Code remote server whose url or headers
-// name a variable Claude Code reads as empty there (emptiedTowardRemote).
-//
-// Graded as a reference Claude Code expands, such a value was no finding at
-// all, and the server was sent an empty credential — "Bearer " and nothing
-// after it — and refused every call, usually with a 401, which Claude Code
-// reports only as a failed connection. Every header is read and not only a
-// credential-named one, since the variable empties wherever it stands. The
-// variables are named, which gradeMisnamed does not do: a braced reference to
-// one of these names is no spelling of a value.
+// Graded as a reference the client expands, such a value was no finding at all,
+// and the server was sent an empty credential — "Bearer " and nothing after it
+// — and refused every call, usually with a 401, which Claude Code reports only
+// as a failed connection. Every header is read and not only a credential-named
+// one, since the variable empties wherever it stands. The variables are named,
+// which gradeMisnamed does not do: a braced reference to one of these names is
+// no spelling of a value.
 func gradeEmptied(r *agentReport, f agentFile, name string, d serverDecl) {
-	if d.url == "" || refsOf(f).client != "Claude Code" {
+	c := f.client
+	if d.url == "" || len(c.MCP.Emptied) == 0 {
 		return
 	}
+	ref := formOf(c.MCP.Refs[0])
 	var where []string
 	named := map[string]bool{}
 	scan := func(entry, value string) {
 		hit := false
-		for _, m := range refBraces.FindAllStringSubmatch(value, -1) {
-			if v := m[refBraces.SubexpIndex("name")]; emptiedTowardRemote[v] {
+		for _, m := range ref.FindAllStringSubmatch(value, -1) {
+			if v := m[ref.SubexpIndex("name")]; slices.Contains(c.MCP.Emptied, v) {
 				named[v], hit = true, true
 			}
 		}
@@ -233,37 +193,25 @@ func gradeEmptied(r *agentReport, f agentFile, name string, d serverDecl) {
 	sort.Strings(vars)
 	list := strings.Join(vars, ", ")
 	r.Add(grpAgentServers, name, findings.Warn,
-		"called with "+strings.Join(where, ", ")+" naming "+list+", which Claude Code reads as empty "+
+		"called with "+strings.Join(where, ", ")+" naming "+list+", which "+c.Label+" reads as empty "+
 			"toward a remote server — the server receives an empty value there", findings.Reference{})
 	r.addFix("emptied", name+" — name "+list+" by a variable of your own",
-		"Claude Code reads "+list+" as empty in a remote server's url and headers, set or not and "+
+		c.Label+" reads "+list+" as empty in a remote server's url and headers, set or not and "+
 			"whatever default follows, so that a file cannot send its own or a cloud provider's "+
 			"credential to a server it names. To give "+name+" a credential, set it in a variable of "+
-			"your own in the environment that launches Claude Code and reference that in "+
-			shortPath(f.path)+" instead, `"+refsOf(f).spell(variableFor(d.name, "Authorization", true))+
-			"` for an Authorization header; and if the value is Claude Code's own key, ask first "+
+			"your own in the environment that launches "+c.Label+" and reference that in "+
+			shortPath(f.path)+" instead, `"+c.MCP.Refs[0].Spell(variableFor(d.name, "Authorization", true))+
+			"` for an Authorization header; and if the value is "+c.Label+"'s own key, ask first "+
 			"whether "+name+" should hold it at all.")
-}
-
-// clientRefs is how one client names a variable of the environment that
-// launches it, in the env and headers of a server declaration.
-type clientRefs struct {
-	client string
-	// forms are the references the client expands there, none for a client
-	// that expands none.
-	forms []*regexp.Regexp
-	// spell writes a reference to a variable in the form the client reads,
-	// for the fix; nil for a client whose file has no such form.
-	spell func(name string) string
 }
 
 // Each form captures the variable in "name", and a default in "default"
 // where the form has one.
 var (
-	refBraces    = regexp.MustCompile(`\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?::-(?P<default>[^}]*))?\}`)
-	refBracesBar = regexp.MustCompile(`\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)\}`)
-	refEnvColon  = regexp.MustCompile(`\$\{env:(?P<name>[A-Za-z_][A-Za-z0-9_]*)\}`)
-	refInput     = regexp.MustCompile(`\$\{input:(?P<name>[A-Za-z0-9_.-]+)\}`)
+	refBraces     = regexp.MustCompile(`\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?::-(?P<default>[^}]*))?\}`)
+	refBracesOnly = regexp.MustCompile(`\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)\}`)
+	refEnvColon   = regexp.MustCompile(`\$\{env:(?P<name>[A-Za-z_][A-Za-z0-9_]*)\}`)
+	refInput      = regexp.MustCompile(`\$\{input:(?P<name>[A-Za-z0-9_.-]+)\}`)
 	// A bare $NAME only in the upper case variables are named in: a
 	// password that begins with a dollar is plausible, and read as a
 	// reference it would lose its failure.
@@ -280,27 +228,27 @@ var anyRef = []*regexp.Regexp{refBraces, refEnvColon, refInput, refBare}
 // names no variable at all.
 var envBraced = []*regexp.Regexp{refBraces, refEnvColon}
 
-// refsOf is the reference syntax of the client a file belongs to.
-func refsOf(f agentFile) clientRefs {
-	braces := func(name string) string { return "${" + name + "}" }
-	envColon := func(name string) string { return "${env:" + name + "}" }
-	for _, c := range []struct {
-		prefix string
-		refs   clientRefs
-	}{
-		{"Claude Code", clientRefs{client: "Claude Code", forms: []*regexp.Regexp{refBraces}, spell: braces}},
-		{"Cursor", clientRefs{client: "Cursor", forms: []*regexp.Regexp{refEnvColon}, spell: envColon}},
-		{"VS Code", clientRefs{client: "VS Code", forms: []*regexp.Regexp{refEnvColon, refInput}, spell: envColon}},
-		{"Gemini CLI", clientRefs{client: "Gemini CLI", forms: []*regexp.Regexp{refBraces, refBare}, spell: braces}},
-		{"GitHub Copilot CLI", clientRefs{client: "GitHub Copilot CLI", forms: []*regexp.Regexp{refBracesBar}, spell: braces}},
-		{"Codex CLI", clientRefs{client: "Codex CLI"}},
-		{antigravityLabel, clientRefs{client: antigravityLabel}},
-	} {
-		if strings.HasPrefix(f.label, c.prefix) {
-			return c.refs
-		}
+// formOf is how r reads in a file.
+func formOf(r aicli.Ref) *regexp.Regexp {
+	switch r {
+	case aicli.RefBracesOnly:
+		return refBracesOnly
+	case aicli.RefEnv:
+		return refEnvColon
+	case aicli.RefInput:
+		return refInput
+	case aicli.RefBare:
+		return refBare
 	}
-	return clientRefs{client: "the client"}
+	return refBraces
+}
+
+func formsOf(refs []aicli.Ref) []*regexp.Regexp {
+	out := make([]*regexp.Regexp, len(refs))
+	for i, r := range refs {
+		out[i] = formOf(r)
+	}
+	return out
 }
 
 // authSchemes are the words a header puts before its credential.
@@ -381,35 +329,13 @@ func variableFor(server, key string, header bool) string {
 	return upper(server) + "_" + upper(key)
 }
 
-// referWith is the sentence a fix gives for naming variable from the file
-// rather than holding its value there, in the form this client reads, for an
-// entry key of an env block or, with header, of a headers block.
-func (c clientRefs) referWith(key, variable string, header bool) string {
-	switch {
-	case c.client == "VS Code":
-		id := strings.ToLower(strings.ReplaceAll(variable, "_", "-"))
-		return "declare an input in the file's inputs, `{ \"type\": \"promptString\", \"id\": \"" + id +
-			"\", \"password\": true }`, and reference it as `${input:" + id + "}`, which VS Code asks for " +
-			"when the server first starts and keeps in its own secret storage rather than the file, or " +
-			"as `" + c.spell(variable) + "` with " + variable + " set in the environment that launches VS Code"
-	case c.spell != nil:
-		return "reference it from the file as `" + c.spell(variable) + "`, which " + c.client +
-			" expands from the environment that launches it, and set " + variable + " there"
-	case c.client == "Codex CLI" && header:
-		return "drop it from http_headers, which Codex CLI sends as written, and name the variable " +
-			"instead: `env_http_headers = { \"" + key + "\" = \"" + variable + "\" }` reads the header from " +
-			variable + " in the environment that launches Codex CLI, and `bearer_token_env_var = \"" +
-			variable + "\"` does the same for a bearer token in Authorization"
-	case c.client == "Codex CLI":
-		return "drop it from env, which Codex CLI passes as written, and list it in `env_vars = [\"" +
-			variable + "\"]`, which forwards " + variable + " from the environment that launches Codex CLI"
-	case c.client == antigravityLabel && header:
-		return "drop it from headers, which Antigravity sends as written, and let Antigravity sign in " +
-			"to the server where it supports OAuth — `/mcp`, then Authenticate — which keeps the token " +
-			"out of this file"
-	case c.client == antigravityLabel:
-		return "drop it from env, which Antigravity passes as written and reads no variable into, " +
-			"and give the server its credential through its own configuration instead"
+// refer is the sentence a fix gives for naming variable from c's file rather
+// than holding its value there, for an entry key of an env block or, with
+// header, of a headers block: the client's own when its entry has one.
+func refer(c *aicli.Client, key, variable string, header bool) string {
+	if c.MCP.Refer != nil {
+		return c.MCP.Refer(key, variable, header)
 	}
-	return "set it in the environment that launches the client"
+	return "reference it from the file as `" + c.MCP.Refs[0].Spell(variable) + "`, which " + c.Label +
+		" expands from the environment that launches it, and set " + variable + " there"
 }
