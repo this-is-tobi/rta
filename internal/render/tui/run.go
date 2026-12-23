@@ -15,6 +15,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/recent"
+	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -593,7 +594,7 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 			if err != nil {
 				verr = view.AsError(err, c.ID+".failed")
 			}
-			return previewMsg{cap: c, view: v, err: verr, elapsed: elapsed, seq: seq}
+			return previewMsg{cap: c, view: v, pictures: picture.ReadAll(v), err: verr, elapsed: elapsed, seq: seq}
 		}
 		if err != nil {
 			return resultMsg{cap: c, elapsed: elapsed, err: view.AsError(err, c.ID+".failed"), seq: seq, via: via}
@@ -603,7 +604,7 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 		// not come through here, which is what keeps a five-second timer from
 		// rewriting the file with the same values forever.
 		recent.Record(plugin.SurfaceTUI, c, profileName, collected)
-		return resultMsg{cap: c, view: v, elapsed: elapsed, seq: seq, via: via}
+		return resultMsg{cap: c, view: v, pictures: picture.ReadAll(v), elapsed: elapsed, seq: seq, via: via}
 	}
 }
 

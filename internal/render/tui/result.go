@@ -15,6 +15,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -88,6 +89,9 @@ type resultMsg struct {
 	// on with the section open (foldedAs). Made once for each lens, for columns' reason.
 	folds   *cli.Folds
 	steered map[int]bool
+	// pictures are the pictures in view, decoded where the run was (runCmd), nil for an
+	// answer that has none.
+	pictures *picture.Set
 	// drawn is raw as the pane draws it, a fresh one for each raw (cleaned,
 	// arranged) and for each way of folding it (refolded): see keptDrawing.
 	drawn *keptDrawing
@@ -293,7 +297,7 @@ func (m *Model) renderResult() {
 	for len(lines) > 1 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	m.held = nil
+	m.held, m.placed = nil, nil
 	if meta := m.resultMeta(); meta != "" {
 		filter := m.filterLine()
 		if filter != "" {
@@ -302,6 +306,12 @@ func (m *Model) renderResult() {
 		lines, above = append(strings.Split(meta+"\n"+filter, "\n"), lines...), metaLines
 	}
 	m.viewport.SetContentLines(lines)
+	if m.result.drawn != nil {
+		for _, p := range m.result.drawn.drawing.Pictures {
+			p.Line += above
+			m.placed = append(m.placed, p)
+		}
+	}
 	m.heads = headingsOf(marks, above)
 	if !m.walked() {
 		return
@@ -452,6 +462,7 @@ func (m Model) resultOptions() cli.Options {
 		opts.Sorted = cli.SortMark{Section: o.section, Column: textclean.Terminal(o.column), Desc: o.desc}
 	}
 	opts.Columns = m.result.columns
+	opts.Pictures = m.picturesAsked()
 	// Said under a table by what the answer holds and not by which of its tables
 	// the cursor is in: the line is part of what is drawn, and a drawing that
 	// changed with the cursor's table would move the rows under it, which is

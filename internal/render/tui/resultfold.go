@@ -132,6 +132,8 @@ func holdsAnything(v view.View) bool {
 		return len(v.Series) > 0
 	case view.Sections:
 		return slices.ContainsFunc(v.Items, func(it view.Section) bool { return holdsAnything(it.View) })
+	case view.Image:
+		return len(v.Data) > 0 || v.Alt != ""
 	}
 	return true // an error
 }
@@ -250,6 +252,11 @@ func sizeOf(v view.View) string {
 		return format.CountOf(len(v.Items), "section")
 	case view.Text:
 		return format.CountOf(strings.Count(strings.TrimRight(v.Body, "\n"), "\n")+1, "line")
+	case view.Image:
+		// The first of what it is (cli's prettyImage), spelled as it is there.
+		if info, err := v.Info(); err == nil {
+			return fmt.Sprintf("%s %dx%d", strings.ToUpper(info.Format), info.Width, info.Height)
+		}
 	}
 	return ""
 }

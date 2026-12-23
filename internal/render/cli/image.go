@@ -37,6 +37,22 @@ type Pictures struct {
 	// Rows is the most lines one is drawn in, and 0 is pictureRows. It is a part of the
 	// screen: a picture is looked at whole, and one taller than the window is not.
 	Rows int
+	// Cell is how many pixels a cell of the screen has, for a host that lays pictures
+	// over the text: the drawing leaves the lines blank and says what goes there
+	// (Drawing.Pictures). The zero value draws them in the text, in half blocks.
+	Cell image.Point
+}
+
+// PlacedPicture is a picture a drawing leaves room for, for the host to put there.
+type PlacedPicture struct {
+	// Line is the first of the lines left for it, counted as a Mark's are, and Size the
+	// cells it takes from the start of that line.
+	Line int
+	Size image.Point
+	// Pixels are exactly the ones those cells have (Pictures.Cell), and Key is the same
+	// for the same ones, so that a host can tell without reading them.
+	Pixels *image.RGBA
+	Key    string
 }
 
 // pictureRows is how many lines a picture is drawn in at most where the host does not
@@ -113,8 +129,22 @@ func prettyImage(w io.Writer, i view.Image, st styles, pictures Pictures) error 
 	if room.Y <= 0 {
 		room.Y = pictureRows
 	}
-	pixels, _ := shown.Fitted(room, picture.Half)
-	_, err := fmt.Fprint(w, "\n"+picture.Blocks(pixels))
+	if pictures.Cell == (image.Point{}) {
+		pixels, _ := shown.Fitted(room, picture.Half)
+		_, err := fmt.Fprint(w, "\n"+picture.Blocks(pixels))
+		return err
+	}
+	pixels, cells := shown.Fitted(room, pictures.Cell)
+	if _, err := fmt.Fprintln(w); err != nil {
+		return err
+	}
+	st.rec.place(PlacedPicture{
+		Line: st.rec.line(), Size: cells, Pixels: pixels,
+		Key: fmt.Sprintf("%s %v in %v", shown.ID, pixels.Rect.Size(), cells),
+	})
+	// A space to a line, since a host takes off the empty lines an answer ends in, and
+	// these are not empty.
+	_, err := fmt.Fprint(w, strings.Repeat(" \n", cells.Y))
 	return err
 }
 

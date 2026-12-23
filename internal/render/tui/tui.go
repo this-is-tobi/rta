@@ -14,6 +14,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"image"
 	"maps"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -277,6 +279,11 @@ type Model struct {
 	// TERM=dumb, a pipe), told once by tea.ColorProfileMsg. Focus is a border
 	// colour, so it is what makes the focused tile heavy-framed instead.
 	noColor bool
+	// pictures is whether the terminal has the colours to show one, told by the same
+	// message, and cell how many pixels a cell of it has, which it says when it is shown
+	// its first (withCell).
+	pictures bool
+	cell     image.Point
 	// noColorFlag is --no-color: the person asked for no colour whatever the
 	// terminal could show (WithNoColor).
 	noColorFlag bool
@@ -430,6 +437,9 @@ type Model struct {
 	// one is typed into while it is open (filter.go).
 	held   []int
 	filter filterBox
+	// placed are the pictures of the answer, each at the line of the pane's content that
+	// is left for it (picturesShown), found with the headings too.
+	placed []cli.PlacedPicture
 	// drawnW is the width the result on the pane was last drawn at, which a
 	// resize while another screen is up leaves behind (fitResult).
 	drawnW int
@@ -529,6 +539,7 @@ func New(reg *registry.Registry, dash config.Dashboard,
 		list:       l,
 		viewport:   viewport.New(),
 		spinner:    sp,
+		cell:       cellUnknown,
 		tiles:      buildTiles(reg, dash),
 		dash:       dash,
 		dashOnDisk: dashStamp("", dash),
@@ -868,7 +879,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.ColorProfileMsg:
 		m.noColor = msg.Profile <= colorprofile.ASCII
-		return m, nil
+		return m.withColours(msg.Profile), nil
+	case tea.ImageSupportMsg:
+		return m.withCell(msg), nil
 	case tea.MouseWheelMsg:
 		return m.wheel(msg)
 	case spinner.TickMsg:
@@ -1018,7 +1031,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return nm, cmd
 			}
 		}
-		m.showConfirm(resultMsg{cap: msg.cap, view: msg.view, err: msg.err, elapsed: msg.elapsed, seq: msg.seq})
+		m.showConfirm(resultMsg{cap: msg.cap, view: msg.view, pictures: msg.pictures, err: msg.err, elapsed: msg.elapsed, seq: msg.seq})
 		return m, nil
 
 	case resultMsg:
@@ -1416,6 +1429,7 @@ func (m Model) View() tea.View {
 	if m.banner > 0 && v.Content != "" {
 		v.SetContent(m.bannerLine() + "\n" + v.Content)
 	}
+	v.Images = m.picturesShown()
 	return v
 }
 
