@@ -197,6 +197,11 @@ Tries `opencode mcp add rta --global`, which writes your own `opencode.json` in 
 
 OpenCode reads several files and takes a server whole from the last one that has its name: your `opencode.json`, your `opencode.jsonc`, the file `OPENCODE_CONFIG` names, then `opencode.json` and `opencode.jsonc` of the project and of every directory above it, and those under `.opencode/` last. Its command writes in the first of yours that is there. So when a later one of yours has another server under the name, `rta mcp install` and `rta mcp add` stop and name that file, since OpenCode would never start what they registered. `rta doctor` and `rta audit clients` read all of these files. They do not read what `OPENCODE_CONFIG_CONTENT` holds, or what an organisation has set for the machine.
 
+`rta audit clients` fails a secret written in one of these files, in an `environment` or a `headers` block, in a command or in an address, and [`--fix`](./10-the-boundary.md#should-agents-just-be-denied-the-cli) prints the edit. For a server that runs on this machine, that can be a command that has rta start it with an entry of the store, as with every client. For one at an address it is a reference, `{env:NAME}`, and two things about those are easy to miss:
+
+- **A variable that is not set is an empty value.** OpenCode says nothing of it. The server is called with `Bearer ` and no token, and refuses every call.
+- **OpenCode reads it in the environment of its background server**, which keeps the one it was started with. After you set a variable, `opencode service restart` gives it the environment of the shell you run that in, and `rta kv exec NAME=<entry> -- opencode service restart` one with the entry in it. The commands OpenCode's agent runs have that environment as well, so the value is out of the file and not out of the agent's reach.
+
 rta hears nothing of what OpenCode does [outside rta](#what-the-clis-do-outside-rta): there is no `rta hook install` for it, and it is in none of the pages about sessions, tokens or plans.
 
 ## Any other MCP client

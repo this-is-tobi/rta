@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/handover"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/findings"
@@ -115,7 +116,7 @@ func gradeEntries(r *agentReport, f agentFile, name string, d serverDecl) {
 		"has rta hand it a value for "+list+", where rta takes the name of an entry, in plain text in "+shortPath(f.path)+
 			" — a file every process you run can read", refCredExposed)
 	r.addFix("credential", name+" — name the entry in "+shortPath(f.path)+" and not its value",
-		"rta takes the name an entry has in the store. "+settingThem(keys)+" for the value, and "+
+		"rta takes the name an entry has in the store. "+settingThem(keys, true)+" for the value, and "+
 			format.And(keys)+" is what goes in the file where the value stands. Then rotate the value that sat there: "+
 			"it has been readable by every process you ran since it was written.")
 }
@@ -164,7 +165,7 @@ func keepInStore(f agentFile, d serverDecl, variables []string) string {
 			return ""
 		}
 	}
-	how := storeFirst(keys) + "rta starts the server with it:\n\n  "
+	how := storeFirst(keys, true) + "with this in the file rta starts the server with it:\n\n  "
 	if !quotable(d) {
 		return how + plugin.ShellWord(rtaPath()) + " kv exec " + strings.Join(words, " ") + " -- <its command, without the value>\n\n"
 	}
@@ -186,18 +187,18 @@ func keepInStore(f agentFile, d serverDecl, variables []string) string {
 }
 
 // headersFromStore is keepInStore for the headers of a remote server, "" for a
-// client that asks no command for them. One that asks a command already goes on
-// asking it for the headers it has now.
+// client that asks no command for them and that nobody can hand one (startedWith). One
+// that asks a command already goes on asking it for the headers it has now.
 func headersFromStore(f agentFile, d serverDecl, names []string) string {
 	helper := f.client.MCP.HeadersHelper
-	if helper == "" {
-		return ""
-	}
 	variables, headers := make([]string, len(names)), make([]string, len(names))
 	for i, name := range names {
 		variables[i] = variableFor(d.name, name, true)
 	}
 	keys := entriesFor(d.name, variables)
+	if helper == "" {
+		return startedWith(f.client, keys, variables)
+	}
 	for i, name := range names {
 		value := "{" + keys[i] + "}"
 		if scheme, _, ok := strings.Cut(strings.TrimSpace(d.headers[name]), " "); ok && authSchemes[strings.ToLower(scheme)] {
@@ -205,7 +206,7 @@ func headersFromStore(f agentFile, d serverDecl, names []string) string {
 		}
 		headers[i] = plugin.ShellWord(name + ": " + value)
 	}
-	how, also := storeFirst(keys)+f.client.Label+" asks rta for the header:\n\n  ", ""
+	how, also := storeFirst(keys, true)+"with this in the file "+f.client.Label+" asks rta for the header:\n\n  ", ""
 	line, more := handover.AddHeaders(d.helper, headers...)
 	if held, _ := inHelper(d); !more || len(held) > 0 || !quotable(d) {
 		line = HeadersLine(rtaPath(), headers)
@@ -214,6 +215,24 @@ func headersFromStore(f agentFile, d serverDecl, names []string) string {
 		}
 	}
 	return how + f.setting(helper, line) + "\n\n" + also
+}
+
+// startedWith is headersFromStore for a client that reads what a header names in the
+// environment of a server of its own, which a person can start again with the entries in
+// it. The store asks that person for its passphrase, so no other program has to be able
+// to read them.
+func startedWith(c *aicli.Client, keys, variables []string) string {
+	words := make([]string, len(keys))
+	for i, key := range keys {
+		if slices.Contains(variables[:i], variables[i]) {
+			return ""
+		}
+		words[i] = variables[i] + "=" + key
+	}
+	if len(c.MCP.Restart) == 0 {
+		return ""
+	}
+	return storeFirst(keys, false) + "with that reference in the file this starts " + c.Label + " with it:\n\n  rta kv exec " + strings.Join(words, " ") + " -- " + c.Launch() + "\n\n"
 }
 
 // HeadersLine is the command a client asks for the headers of a remote server, rta
@@ -242,23 +261,26 @@ func rtaPath() string {
 	return path
 }
 
-// storeFirst begins the advice of both: the commands that put the values in the
-// store, each of which asks for its own.
-func storeFirst(keys []string) string {
-	return "\n\nOr keep it in the store, and in no file and no shell. " + settingThem(keys) +
-		" for the value, and with this in the file "
+// storeFirst begins the advice of all three: the commands that put the values in the
+// store, each of which asks for its own, exposed for what a program reads by itself.
+func storeFirst(keys []string, exposed bool) string {
+	return "\n\nOr keep it in the store, and in no file and no shell. " + settingThem(keys, exposed) + " for the value, and "
 }
 
-func settingThem(keys []string) string {
+func settingThem(keys []string, exposed bool) string {
 	sets := make([]string, len(keys))
 	for i, key := range keys {
-		sets[i] = "`" + storeCall(key) + "`"
+		sets[i] = "`" + storeCall(key, exposed) + "`"
 	}
 	return strings.Join(sets, " and ") + format.Plural(len(keys), " asks", " ask")
 }
 
-// storeCall is the command that puts a value in the store for programs to read.
-func storeCall(key string) string {
-	return plugin.SurfaceCLI.Call("kv.set", plugin.Arg{Name: "key", Value: key, Positional: true},
-		plugin.Arg{Name: "expose", Value: true})
+// storeCall is the command that puts a value in the store, and with exposed where
+// programs can read it.
+func storeCall(key string, exposed bool) string {
+	args := []plugin.Arg{{Name: "key", Value: key, Positional: true}}
+	if exposed {
+		args = append(args, plugin.Arg{Name: "expose", Value: true})
+	}
+	return plugin.SurfaceCLI.Call("kv.set", args...)
 }

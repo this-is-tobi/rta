@@ -204,7 +204,7 @@ func gradeArguments(r *agentReport, f agentFile, name string, d serverDecl) {
 	r.addFix("credential", name+" — move "+list+" out of "+shortPath(f.path),
 		"Take it out of the arguments. Most servers read the same value from a variable, which their own page "+
 			"names. With "+variable+" for that name, "+refer(f.client, variable, variable, false)+
-			"."+orElse(keepInStore(f, d, []string{variable}), " ")+"Then rotate the value that sat in the file: it has been readable by every process you ran since it was written.")
+			"."+whereRead(f.client)+orElse(keepInStore(f, d, []string{variable}), " ")+"Then rotate the value that sat in the file: it has been readable by every process you ran since it was written.")
 }
 
 // inHelper is inArgs for the command a client asks for the headers of d, but for the
@@ -229,7 +229,7 @@ func gradeHelper(r *agentReport, f agentFile, name string, d serverDecl) {
 		"called with the headers of a command that holds "+list+", in plain text in "+shortPath(f.path)+
 			" — a file every process you run can read, and `ps` shows it to everyone on the machine", refCredExposed)
 	r.addFix("credential", name+" — move "+list+" out of the command in "+shortPath(f.path),
-		"The command can read the value where no file has it. "+settingThem([]string{key})+" for it, and `rta kv headers "+
+		"The command can read the value where no file has it. "+settingThem([]string{key}, true)+" for it, and `rta kv headers "+
 			plugin.ShellWord("Authorization: Bearer {"+key+"}")+"` prints a header with it. Then rotate the value that sat "+
 			"in the file: a remote server accepts it, and it has been readable since it was written.")
 }
@@ -247,6 +247,6 @@ func gradeAddress(r *agentReport, f agentFile, name string, d serverDecl) {
 	r.addFix("credential", name+" — move "+list+" out of its url in "+shortPath(f.path),
 		"Where the server takes the same value in a header, send it there, and keep it out of the file: for Authorization, "+
 			refer(f.client, "Authorization", variableFor(d.name, "Authorization", true), true)+
-			". Then rotate the value that sat in the url: a remote server accepts it, and it may be in the logs of "+
+			"."+whereRead(f.client)+" Then rotate the value that sat in the url: a remote server accepts it, and it may be in the logs of "+
 			"everything the url went through.")
 }
