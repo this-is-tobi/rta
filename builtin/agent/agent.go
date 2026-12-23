@@ -34,6 +34,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/consent"
+	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/lockdown"
@@ -63,7 +64,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				ID:      "agent.overview",
 				Title:   "Agents",
 				Summary: "Agent activity at a glance: recent calls, refusals, anything waiting",
-				Description: "A verdict first (ok, warn or fail), then the last hour of calls that " +
+				Description: "A verdict first (ok, warn or fail, a record that no longer verifies the worst of " +
+					"them), then the last hour of calls that " +
 					"arrived over MCP, the refusals told apart " +
 					"by who can act on them — what needs your grant, what the agent got wrong — " +
 					"how many requests are parked waiting for you to answer right now, and what each " +
@@ -625,6 +627,9 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 
 	sf, tile, screen := req.Surface(), isTile(req), compact.Screen(req)
 	var found view.Verdict
+	// Ahead of everything the page goes on to say, most of which is read from it.
+	rep, recordErr := verdictOnRecord(req.Bool("detail"))
+	rows := recordRows(rep, recordErr, tile, &found)
 	// The one line on this tile that is about the present rather than the
 	// past, and the only one that asks for anything. A bare count reads as
 	// another statistic beside the other three; the number and the key to
@@ -677,10 +682,9 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	if answered > 0 && (!tile || len(needsGrant) == 0) {
 		needs += fmt.Sprintf(" · %d answered", answered)
 	}
-	rows := []activityRow{
-		{Pair: view.Pair{Key: "waiting on you", Value: nowWaiting}},
-		{Pair: view.Pair{Key: "needs your grant", Value: needs}, none: needs == "0"},
-	}
+	rows = append(rows,
+		activityRow{Pair: view.Pair{Key: "waiting on you", Value: nowWaiting}},
+		activityRow{Pair: view.Pair{Key: "needs your grant", Value: needs}, none: needs == "0"})
 	// Only when there are some: a zero on a tile is read as a thing that is
 	// watched, and these are not what an operator watches for. Beside the grant
 	// row, since they are the same question asked of the same hour.
@@ -831,11 +835,10 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 		return view.KeyValue{Pairs: compact, Numbers: numbers}, nil
 	}
 
-	rep, verr := agentlog.Verify()
 	return view.Sections{Items: []view.Section{
 		{ID: "activity", Title: "Activity", View: view.KeyValue{Pairs: all, Numbers: numbers}},
 		{ID: "connected", Title: "Connected now", View: connectedView(agent)},
-		{ID: "record", Title: "The record", View: view.KeyValue{Pairs: recordPairs(rep, verr)}},
+		{ID: "record", Title: "The record", View: view.KeyValue{Pairs: recordPairs(rep, recordErr)}},
 		{ID: "waiting", Title: "Waiting on you", View: waitingView(req.Surface(), waiting, pendingErr, revealer(catalog), screen)},
 	}}, nil
 }
@@ -935,6 +938,58 @@ func rolesLine() (string, *view.Error) {
 	return strings.ReplaceAll(force, "\n", "; "), nil
 }
 
+// recordChecked is how old the verdict on the record may be on a screen that is drawn
+// again every few seconds.
+const recordChecked = 5 * time.Minute
+
+// verdictOnRecord is whether the record still verifies: walked now for the page, which
+// is where somebody goes to ask, and within recordChecked for the glance.
+func verdictOnRecord(detail bool) (agentlog.Report, error) {
+	if detail {
+		return agentlog.Verify()
+	}
+	return agentlog.VerifyWithin(recordChecked)
+}
+
+// recordRows is what the record has against it, graded as `rta doctor` grades it, and
+// nothing for one that verifies: its own section says that. A break is a failure here
+// and a warning there, where the word for the worst is error and means that rta itself
+// does not work.
+func recordRows(rep agentlog.Report, err error, tile bool, found *view.Verdict) []activityRow {
+	row := func(value string) []activityRow {
+		return []activityRow{{Pair: view.Pair{Key: "record", Value: value}}}
+	}
+	switch {
+	case filelock.Unwritable(err) != nil:
+		// The recording line says it, with what it stops.
+		return nil
+	case err != nil:
+		found.Warn("the record could not be checked")
+		return row(view.CouldNotRead(err.Error()))
+	case rep.Broken != 0:
+		at := strconv.FormatInt(rep.Broken, 10)
+		if tile {
+			found.Fail("record broken at " + at)
+			return row("fail — broken at entry " + at)
+		}
+		found.Fail("the record of agent calls breaks at entry " + at)
+		return row(brokenLine(rep))
+	case len(rep.Foreign) > 0:
+		n := format.CountOf(len(rep.Foreign), "file")
+		found.Warn(n + " posing as the record")
+		if tile {
+			return row("warn — " + n + " not rta's")
+		}
+		return row("warn — " + n + " named like it and not written by rta: " + strings.Join(rep.Foreign, ", "))
+	}
+	return nil
+}
+
+// brokenLine is where the record breaks and why, for the lines that say it.
+func brokenLine(rep agentlog.Report) string {
+	return fmt.Sprintf("fail — broken at entry %d: %s", rep.Broken, rep.Why)
+}
+
 func recordPairs(rep agentlog.Report, verr error) []view.Pair {
 	pairs := []view.Pair{
 		{Key: "file", Value: agentlog.Path()},
@@ -976,12 +1031,11 @@ func recordPairs(rep agentlog.Report, verr error) []view.Pair {
 	}
 	switch {
 	case verr != nil:
-		pairs = append(pairs, view.Pair{Key: "chain", Value: verr.Error()})
+		pairs = append(pairs, view.Pair{Key: "chain", Value: view.CouldNotRead(verr.Error())})
 	case rep.Broken != 0:
-		pairs = append(pairs, view.Pair{Key: "chain",
-			Value: fmt.Sprintf("BROKEN at entry %d — %s", rep.Broken, rep.Why)})
+		pairs = append(pairs, view.Pair{Key: "chain", Value: brokenLine(rep), Status: "fail"})
 	default:
-		pairs = append(pairs, view.Pair{Key: "chain",
+		pairs = append(pairs, view.Pair{Key: "chain", Status: "ok",
 			Value: "whole — every entry follows the one before it, matches its seal, and the record ends where rta last left it"})
 	}
 	return pairs

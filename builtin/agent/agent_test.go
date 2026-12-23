@@ -1430,7 +1430,7 @@ func TestTheDetailedOverviewReportsABrokenChain(t *testing.T) {
 	// The same words the page uses: the tile and `agent log --detail` share
 	// one description of the record, so they cannot come to disagree about
 	// what "intact" means.
-	if !strings.Contains(ledger, "BROKEN at entry 2") {
+	if !strings.Contains(ledger, "chain=fail — broken at entry 2: ") {
 		t.Fatalf("a tampered ledger read as fine: %s", ledger)
 	}
 }
