@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/this-is-tobi/rta/internal/aicli"
 )
 
 // Isolate points HOME, every XDG directory, RTA_CONFIG and RTA_DATA_DIR at an empty
@@ -54,15 +56,15 @@ import (
 // which sets TERM=dumb, and passed on CI, which sets neither. A test of either
 // behaviour sets the variable itself.
 //
-// **And where the AI CLIs keep their files.** Claude Code, Copilot CLI and Codex each
-// read a variable that moves their files out of HOME, and rta reads it where that CLI
-// does, so a test of the doctor, the audit or the hooks run where one is set read the
-// person's own configuration and not the fixture under the home the test made.
+// **And where the AI CLIs keep their files.** Some read a variable that moves their
+// files out of HOME (aicli.Client.HomeEnv), and rta reads it where that CLI does, so a
+// test of the doctor, the audit or the hooks run where one is set read the person's own
+// configuration and not the fixture under the home the test made.
 func Isolate(dir string) error {
 	if err := pinGoToolchain(); err != nil {
 		return err
 	}
-	for _, name := range slices.Concat(gitRepositoryVariables, terminalVariables, agentCLIVariables) {
+	for _, name := range slices.Concat(gitRepositoryVariables, terminalVariables, agentCLIVariables()) {
 		if err := os.Unsetenv(name); err != nil {
 			return err
 		}
@@ -111,7 +113,15 @@ var gitRepositoryVariables = []string{
 var terminalVariables = []string{"TERM", "LC_ALL", "LC_CTYPE", "LANG"}
 
 // agentCLIVariables are the variables that move an AI CLI's files out of HOME.
-var agentCLIVariables = []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"}
+func agentCLIVariables() []string {
+	var names []string
+	for _, c := range aicli.Clients() {
+		if c.HomeEnv != "" {
+			names = append(names, c.HomeEnv)
+		}
+	}
+	return names
+}
 
 func pinGoToolchain() error {
 	names := []string{"GOCACHE", "GOMODCACHE", "GOPATH", "GOENV"}

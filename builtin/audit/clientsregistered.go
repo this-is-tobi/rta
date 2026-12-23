@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/jsonc"
 )
@@ -28,9 +29,15 @@ import (
 // Registration is one declaration in a client's configuration that launches
 // `rta mcp serve`, and where it was found.
 type Registration struct {
+	// Client is the name of the client whose configuration it is in
+	// (aicli.Client.Name).
+	Client string
 	// Label names the client and, for a file under the working directory,
 	// says so: "Cursor", "Cursor (this project)".
 	Label string
+	// Project is one in a file under the working directory, and not the user's
+	// own.
+	Project bool
 	// File is the configuration it was found in.
 	File string
 	// Name is the key it is declared under, which is not always "rta".
@@ -75,7 +82,7 @@ func launchesRta(d serverDecl) bool {
 // Unread is a file that exists and could not be asked: one that might hold a
 // registration and cannot say is not the same answer as one that holds none.
 type Unread struct {
-	Label, File string
+	Client, Label, File string
 }
 
 // Registrations lists every place the clients rta knows keep their MCP
@@ -88,43 +95,51 @@ type Unread struct {
 // did.
 func Registrations(home, wd string) (found []Registration, unread []Unread) {
 	for _, f := range agentFiles(home, wd) {
-		if f.label == codexProjectLabel {
+		if f.client.Name == "codex" && f.project {
 			continue
 		}
 		in, ok := registrationsIn(f)
 		if !ok {
-			unread = append(unread, Unread{Label: f.label, File: f.path})
+			unread = append(unread, Unread{Client: f.client.Name, Label: f.label, File: f.path})
 		}
 		found = append(found, in...)
 	}
-	return append(found, CodexProjectRegistrations(CodexHome(home, os.Getenv), wd)...), unread
+	return append(found, CodexProjectRegistrations(machine(home), wd)...), unread
 }
 
-// CodexRegistrations are the rta servers Codex, whose directory is codexHome,
-// starts: what the hooks ask before they point an agent at rta's tools. A
-// file that is not there, or cannot be read, starts none.
-func CodexRegistrations(codexHome string) []Registration {
-	found, _ := registrationsIn(agentFile{label: codexLabel, path: filepath.Join(codexHome, "config.toml")})
+// fileOf is the file the entry of the client named name lists as path, for a
+// session in dir: this file reads two clients' by their own rules, and each is
+// where its entry says.
+func fileOf(name, path string, env aicli.Env, dir string) agentFile {
+	c, _ := aicli.Find(name)
+	i := slices.IndexFunc(c.Configs, func(f aicli.Config) bool { return f.Path == path })
+	return clientFile(c, c.Configs[i], env, dir)
+}
+
+// CodexRegistrations are the rta servers Codex starts on env's machine: what the
+// hooks ask before they point an agent at rta's tools. A file that is not
+// there, or cannot be read, starts none.
+func CodexRegistrations(env aicli.Env) []Registration {
+	found, _ := registrationsIn(fileOf("codex", "config.toml", env, ""))
 	return found
 }
 
 // CodexProjectRegistrations are the rta servers a project's own config has
-// Codex, whose directory is codexHome, start in cwd: those of the
-// .codex/config.toml in every directory from the project's root down to cwd.
+// Codex start in cwd, on env's machine: those of the .codex/config.toml in
+// every directory from the project's root down to cwd.
 // Codex reads them only for a project the user's config.toml trusts, and
 // ignores all of them otherwise.
-func CodexProjectRegistrations(codexHome, cwd string) []Registration {
+func CodexProjectRegistrations(env aicli.Env, cwd string) []Registration {
 	if cwd == "" {
 		return nil
 	}
-	user := tomlFile(filepath.Join(codexHome, "config.toml"))
+	user := tomlFile(fileOf("codex", "config.toml", env, "").path)
 	if !codexTrusts(user, cwd) {
 		return nil
 	}
 	var found []Registration
 	for _, dir := range dirsDown(codexProjectRoot(user, cwd), cwd) {
-		in, _ := registrationsIn(agentFile{label: codexProjectLabel,
-			path: filepath.Join(dir, ".codex", "config.toml")})
+		in, _ := registrationsIn(fileOf("codex", ".codex/config.toml", env, dir))
 		found = append(found, in...)
 	}
 	return found
@@ -301,7 +316,7 @@ func registrationsIn(f agentFile) ([]Registration, bool) {
 	var found []Registration
 	for _, s := range servers {
 		if s.command != "" && launchesRta(s) {
-			found = append(found, Registration{Label: f.label, File: f.path,
+			found = append(found, Registration{Client: f.client.Name, Label: f.label, Project: f.project, File: f.path,
 				Name: s.name, Command: s.command, Args: s.args})
 		}
 	}
@@ -335,21 +350,21 @@ func configTree(path string, data []byte) (any, bool) {
 // only"). A walk that finds a declaration wherever it sits would find rta
 // registered for another directory, and the session in this one has no rta.
 
-// ClaudeScope is where Claude Code keeps one registration, named as its own
-// `--scope` flag names it.
-type ClaudeScope string
+// RegistrationsByScope are the rta servers c starts on env's machine for a
+// session in dir, by the scope each sits in, for a client whose entry has
+// scopes (aicli.MCP.Scoped).
+func RegistrationsByScope(c *aicli.Client, env aicli.Env, dir string) []ScopedRegistration {
+	if c.Name == "claude" {
+		return ClaudeRegistrations(env, dir)
+	}
+	return nil
+}
 
-const (
-	ScopeLocal   ClaudeScope = "local"
-	ScopeUser    ClaudeScope = "user"
-	ScopeProject ClaudeScope = "project"
-)
-
-// ClaudeRegistration is one place Claude Code was told about rta: the scope it
+// ScopedRegistration is one place Claude Code was told about rta: the scope it
 // sits in and the entry itself, whole, so that a second install can tell the
 // registration it would make from the one that is there.
-type ClaudeRegistration struct {
-	Scope   ClaudeScope
+type ScopedRegistration struct {
+	Scope   aicli.Scope
 	Name    string
 	Command string
 	Args    []string
@@ -360,7 +375,7 @@ type ClaudeRegistration struct {
 }
 
 // As is the agent name the entry starts the server as, as Registration's is.
-func (r ClaudeRegistration) As() string { return asIn(r.Args) }
+func (r ScopedRegistration) As() string { return asIn(r.Args) }
 
 // Managed says whether the entry is the one `rta mcp install` makes and may
 // therefore replace or take out: registered under the name rta gives it, and
@@ -369,33 +384,32 @@ func (r ClaudeRegistration) As() string { return asIn(r.Args) }
 // rta's at all in the name rta would have used: it is theirs, and taking it out
 // to put rta there would delete what rta did not write. The client refuses the
 // add, as it always did, and the answer says which line takes it out.
-func (r ClaudeRegistration) Managed() bool { return r.Name == "rta" && ServesMCP(r.Args) }
+func (r ScopedRegistration) Managed() bool { return r.Name == "rta" && ServesMCP(r.Args) }
 
-// ClaudeRegistrations reads where Claude Code starts rta from, for the
-// working directory dir, with jsonDir the directory .claude.json is in
-// (ClaudeJSONDir).
+// ClaudeRegistrations reads where Claude Code starts rta from on env's machine,
+// for the working directory dir.
 //
 // The directory entry is looked up under the path as given and, when that
 // differs, under the same path with its links resolved: Claude Code keys a
 // directory by the path it was started in, and a shell's $PWD that goes
 // through a link (/tmp on macOS) is a different string for the same place.
-func ClaudeRegistrations(jsonDir, dir string) []ClaudeRegistration {
-	var out []ClaudeRegistration
-	add := func(scope ClaudeScope, servers any) {
+func ClaudeRegistrations(env aicli.Env, dir string) []ScopedRegistration {
+	var out []ScopedRegistration
+	add := func(scope aicli.Scope, servers any) {
 		if r, ok := claudeEntry(servers); ok {
 			r.Scope = scope
 			out = append(out, r)
 		}
 	}
-	if body, err := atomicfile.ReadFile(filepath.Join(dir, ".mcp.json")); err == nil {
+	if body, err := atomicfile.ReadFile(fileOf("claude", ".mcp.json", env, dir).path); err == nil {
 		var doc struct {
 			Servers any `json:"mcpServers"`
 		}
 		if json.Unmarshal(body, &doc) == nil {
-			add(ScopeProject, doc.Servers)
+			add(aicli.ScopeProject, doc.Servers)
 		}
 	}
-	body, err := atomicfile.ReadFile(filepath.Join(jsonDir, ".claude.json"))
+	body, err := atomicfile.ReadFile(fileOf("claude", ".claude.json", env, dir).path)
 	if err != nil {
 		return out
 	}
@@ -408,14 +422,14 @@ func ClaudeRegistrations(jsonDir, dir string) []ClaudeRegistration {
 	if json.Unmarshal(body, &doc) != nil {
 		return out
 	}
-	add(ScopeUser, doc.Servers)
+	add(aicli.ScopeUser, doc.Servers)
 	keys := []string{dir}
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != dir {
 		keys = append(keys, resolved)
 	}
 	for _, key := range keys {
 		if p, ok := doc.Projects[key]; ok {
-			add(ScopeLocal, p.Servers)
+			add(aicli.ScopeLocal, p.Servers)
 			break
 		}
 	}
@@ -427,17 +441,17 @@ func ClaudeRegistrations(jsonDir, dir string) []ClaudeRegistration {
 // not by map order: two declarations that both launch rta used to be told
 // apart by whichever the iteration reached first, and a report that changes
 // between two runs on one file is not one to act on.
-func claudeEntry(servers any) (ClaudeRegistration, bool) {
+func claudeEntry(servers any) (ScopedRegistration, bool) {
 	m, ok := servers.(map[string]any)
 	if !ok {
-		return ClaudeRegistration{}, false
+		return ScopedRegistration{}, false
 	}
 	names := make([]string, 0, len(m))
 	for name := range m {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	var other *ClaudeRegistration
+	var other *ScopedRegistration
 	for _, name := range names {
 		entry, ok := m[name].(map[string]any)
 		if !ok {
@@ -449,7 +463,7 @@ func claudeEntry(servers any) (ClaudeRegistration, bool) {
 		if name != "rta" && !strings.HasSuffix(cmd, "/rta") && cmd != "rta" && !ServesMCP(args) {
 			continue
 		}
-		found := ClaudeRegistration{Name: name, Command: cmd, Args: args, Env: envNames(entry["env"])}
+		found := ScopedRegistration{Name: name, Command: cmd, Args: args, Env: envNames(entry["env"])}
 		if name == "rta" {
 			return found, true
 		}
@@ -460,7 +474,7 @@ func claudeEntry(servers any) (ClaudeRegistration, bool) {
 	if other != nil {
 		return *other, true
 	}
-	return ClaudeRegistration{}, false
+	return ScopedRegistration{}, false
 }
 
 func stringsOf(raw []any) []string {

@@ -34,7 +34,7 @@ func (p initPlan) run(ctx context.Context, said io.Writer, accepted []bool, dryR
 		res.pairs = append(res.pairs, view.Pair{Key: "already registered", Value: strings.Join(p.already, ", ")})
 	}
 	for i, o := range p.offers {
-		label := o.client.label
+		label := o.client.Label
 		if !accepted[i] {
 			res.pairs = append(res.pairs, view.Pair{Key: "skipped",
 				Value: label + " — `" + o.later() + "` registers it when you want"})
@@ -45,12 +45,12 @@ func (p initPlan) run(ctx context.Context, said io.Writer, accepted []bool, dryR
 		out, err := installClient(ctx, said, req)
 		switch {
 		case err != nil:
-			res.failed = append(res.failed, o.client.name)
+			res.failed = append(res.failed, o.client.Name)
 			res.pairs = append(res.pairs, view.Pair{Key: "failed", Value: label + " — " + view.AsError(err, "").Message})
 		case out.block:
-			res.failed = append(res.failed, o.client.name)
+			res.failed = append(res.failed, o.client.Name)
 			res.pairs = append(res.pairs, view.Pair{Key: "failed", Value: label + " — " + answerValue(out.answer, "why") +
-				"; `rta mcp install " + o.client.name + " --show` prints what to add by hand"})
+				"; `rta mcp install " + o.client.Name + " --show` prints what to add by hand"})
 		default:
 			verb := out.answer.Pairs[0].Key
 			if !dryRun {

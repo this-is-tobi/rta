@@ -6,7 +6,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/filelock"
@@ -1866,19 +1866,24 @@ func doctorSystemPlugins(add func(check, status, detail string)) {
 
 // MCP clients we can install into.
 func doctorClients(add func(check, status, detail string), detail bool) {
-	if _, err := exec.LookPath("claude"); err == nil {
-		add("claude CLI", "ok", "found — `rta mcp install claude` available")
-	} else {
-		add("claude CLI", "info", "not found — `rta mcp serve` still works with any MCP client")
+	env := aicli.HostEnv()
+	wd, _ := os.Getwd()
+	var rows [][3]string
+	for _, c := range mcpClients() {
+		if !c.MCP.Scoped() {
+			continue
+		}
+		installed := c.OnPath(env)
+		if installed {
+			add(c.Bin+" CLI", "ok", "found — `rta mcp install "+c.Name+"` available")
+		} else {
+			add(c.Bin+" CLI", "info", "not found — `rta mcp serve` still works with any MCP client")
+		}
+		rows = append(rows, scopedRows(c, installed, scopedRegistrations(c, env.Home, wd))...)
 	}
 	// Presence and registration, right after the CLI they are about.
-	_, claudeInstalled := exec.LookPath("claude")
-	for _, r := range clientRows(claudeInstalled == nil, agentsession.Self(), detail) {
-		add(r[0], r[1], r[2])
-	}
-	home, _ := os.UserHomeDir()
-	wd, _ := os.Getwd()
-	for _, r := range otherClientRows(home, wd) {
+	rows = append(connectedRows(agentsession.Self(), detail), rows...)
+	for _, r := range append(rows, otherClientRows(env.Home, wd)...) {
 		add(r[0], r[1], r[2])
 	}
 }

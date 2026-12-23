@@ -134,6 +134,9 @@ func TestAReferenceToTheLaunchingEnvironmentIsGradedByWhatTheClientExpands(t *te
 		{"gemini header", ".gemini/settings.json", remoteWithHeader("Bearer ${API_TOKEN}"), false, ""},
 		{"copilot env", ".copilot/mcp-config.json", launchedWithEnv("${API_TOKEN}"), false, ""},
 		{"copilot, a bare reference", ".copilot/mcp-config.json", launchedWithEnv("$API_TOKEN"), true, "${API_TOKEN}"},
+		// Copilot reads the plain braces and nothing in them but a name: a
+		// default is sent with the rest, as the text it is.
+		{"copilot, a default", ".copilot/mcp-config.json", launchedWithEnv("${API_TOKEN:-}"), true, "${API_TOKEN}"},
 		{"codex header", ".codex/config.toml", "[mcp_servers.svc]\nurl = \"https://mcp.example.com/\"\n" +
 			"http_headers = { Authorization = \"Bearer ${API_TOKEN}\" }\n", true, "bearer_token_env_var"},
 		{"codex env", ".codex/config.toml", "[mcp_servers.svc]\ncommand = \"/usr/local/bin/svc-server\"\n" +

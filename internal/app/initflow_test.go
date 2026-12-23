@@ -11,7 +11,7 @@ import (
 
 	huh "charm.land/huh/v2"
 
-	"github.com/this-is-tobi/rta/builtin/audit"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -263,7 +263,7 @@ func TestInitLeavesAnExistingRegistrationAlone(t *testing.T) {
 	run := session(t, testRegistry(t))
 	calls := initMachine(t, map[string]string{"claude": "exit 0"})
 	attachedIndex(t)
-	claudeHas(t, audit.ScopeUser, "mcp", "serve", "--as", "claude", "--consent")
+	claudeHas(t, aicli.ScopeUser, "mcp", "serve", "--as", "claude", "--consent")
 	neverAsked(t)
 
 	out, errOut, err := run("init", "--yes", "-o", "json")
