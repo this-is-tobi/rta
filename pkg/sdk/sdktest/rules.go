@@ -257,6 +257,13 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 				t.Errorf("sdktest: %s: %s line %q names figure %q, which is not one of the page's Numbers",
 					RuleViews, c.ID, p.Key, p.Figure)
 			}
+			// Dropped by the host without a word, and the line graded by its text as
+			// if nothing had been declared: the author sees a colour they had said no to.
+			if p.Status != "" && !view.ValueOK(view.KindStatus, p.Status) {
+				t.Errorf("sdktest: %s: %s line %q declares the status %q, which the host drops; "+
+					"a status is a word in lower case, such as \"ok\", \"warn\", \"fail\" or view.StatusPlain",
+					RuleViews, c.ID, p.Key, p.Status)
+			}
 		}
 	case view.Chart:
 		if t2.Kind != view.ChartLine && t2.Kind != view.ChartBar && t2.Kind != view.ChartHeat {

@@ -138,6 +138,15 @@ func figureName(s string) string {
 	return s
 }
 
+// lineStatus is the word a line declares as it may cross: a status word, or "" for
+// one that is none, which leaves the line graded by its text (view.Pair.Status).
+func lineStatus(s string) string {
+	if !view.ValueOK(view.KindStatus, s) {
+		return ""
+	}
+	return s
+}
+
 // maxNumberName bounds a number's name: the longest rta's own pages use is a
 // third of it.
 const maxNumberName = 64
@@ -321,7 +330,7 @@ func ViewToProto(v view.View) *rtav1.View {
 	case view.KeyValue:
 		return &rtav1.View{Kind: &rtav1.View_KeyValue{KeyValue: &rtav1.KeyValue{
 			Pairs: mapSlice(t.Pairs, func(p view.Pair) *rtav1.Pair {
-				return &rtav1.Pair{Key: p.Key, Value: p.Value, Figure: p.Figure}
+				return &rtav1.Pair{Key: p.Key, Value: p.Value, Figure: p.Figure, Status: p.Status}
 			}),
 			Redacted: t.Redacted,
 			Numbers:  t.Numbers,
@@ -415,7 +424,7 @@ func ViewFromProto(v *rtav1.View) view.View {
 	case *rtav1.View_KeyValue:
 		return view.KeyValue{
 			Pairs: mapSlice(k.KeyValue.GetPairs(), func(p *rtav1.Pair) view.Pair {
-				return view.Pair{Key: p.GetKey(), Value: p.GetValue(), Figure: figureName(p.GetFigure())}
+				return view.Pair{Key: p.GetKey(), Value: p.GetValue(), Figure: figureName(p.GetFigure()), Status: lineStatus(p.GetStatus())}
 			}),
 			Redacted: k.KeyValue.GetRedacted(),
 			Numbers:  wellFormedNumbers(k.KeyValue.GetNumbers()),

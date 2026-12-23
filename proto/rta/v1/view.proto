@@ -73,6 +73,10 @@ message Pair {
   // The name in KeyValue.numbers this line is the sentence of, "" for none
   // (view.Pair.Figure). Held to a number's name on the way in.
   string figure = 3;
+  // The word the line is graded by where its text does not lead with it, "" for
+  // one graded by its text (view.Pair.Status). Held to a status word's grammar on
+  // the way in.
+  string status = 4;
 }
 
 // KeyValue is a flat set of labelled values.
