@@ -3,6 +3,7 @@ package audit
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -66,6 +67,20 @@ func TestFixPrintsTheEditForEveryFindingThatHasOne(t *testing.T) {
 	// value is in a file, and the fix page must not spread it further.
 	if strings.Contains(all, tokenValue) {
 		t.Error("--fix printed the credential the audit came to report")
+	}
+}
+
+// The rules go into the file the client reads. With CLAUDE_CONFIG_DIR set that
+// is the settings.json there, and rules pasted into ~/.claude deny nothing.
+func TestTheDenyRulesGoIntoTheSettingsTheClientReads(t *testing.T) {
+	fakeHome(t, nil)
+	there := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", there)
+	writeClientFile(t, filepath.Join(there, "settings.json"), `{"permissions":{"allow":["Bash(git status:*)"]}}`)
+
+	_, all := fixBodies(t)
+	if want := "Deny them by name, in " + filepath.Join(there, "settings.json"); !strings.Contains(all, want) {
+		t.Errorf("no fix says %q:\n%s", want, all)
 	}
 }
 
