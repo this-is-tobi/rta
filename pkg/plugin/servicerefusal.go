@@ -39,18 +39,18 @@ import (
 //
 // In the order the plugins settled on, each reading only what it names: a
 // refused redirect, or one to an address that does not parse; an answer with a
-// header that does not; a deadline; a name that did not resolve; a TLS
-// handshake that failed with the proxy the call goes through (proxyHandshake);
-// a certificate other than the one trusted for the server on first use, one
-// nothing here trusts, one for another name — through a forward,
-// ForwardNameRefusal — and any other verdict, each carrying the chain the
-// server presented when no CA the operator named was the judge (presenting);
-// the proxy not taking the call, whatever stopped it; no route; nothing
-// listening; a timeout; plain HTTP to a server that speaks only TLS, and TLS
-// to one that answers in the clear. The certificate is asked before the dial, since the dial's questions read words
-// where no errno is, and a certificate's names are the server's to choose; and
-// whose it is before what is wrong with it, since every answer after that one is
-// about the server.
+// header that does not; a deadline; a name that did not resolve; a TLS handshake
+// that failed with the proxy the call goes through (proxyHandshake); a
+// certificate other than the one trusted for the server on first use, one
+// nothing here trusts, one that names no host at all, one for another name —
+// through a forward, ForwardNameRefusal — and any other verdict, each carrying
+// the chain the server presented when no CA the operator named was the judge
+// (presenting); the proxy not taking the call, whatever stopped it; no route;
+// nothing listening; a timeout; plain HTTP to a server that speaks only TLS, and
+// TLS to one that answers in the clear. The certificate is asked before the
+// dial, since the dial's questions read words where no errno is, and a
+// certificate's names are the server's to choose; and whose it is before what is
+// wrong with it, since every answer after that one is about the server.
 func (s Service) Refusal(req Request, err error) *view.Error {
 	if err == nil {
 		return nil
@@ -135,6 +135,12 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		if ca != "" {
 			return s.unvouched(req, endpoint)
 		}
+		// macOS's own verifier, which answers when no CA is named, calls such a
+		// certificate untrusted before it says that it names no host, and the CA
+		// to name is then a detour that ends at the refusal for the name.
+		if verifyErr != nil && len(verifyErr.UnverifiedCertificates) > 0 && namesNoHost(verifyErr.UnverifiedCertificates[0]) {
+			return s.presenting(req, s.nameless(req, endpoint), err)
+		}
 		hint := "behind an internal CA, " + s.Product + " wants that CA rather than verification turned off: " +
 			sf.CAHint("ca-file")
 		if proxy != nil {
@@ -150,6 +156,9 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	// certificate's to explain, forward or not.
 	var hostErr x509.HostnameError
 	if errors.As(err, &hostErr) {
+		if namesNoHost(hostErr.Certificate) {
+			return s.presenting(req, s.nameless(req, endpoint), err)
+		}
 		if req.Tunnel() != TunnelNone && !named {
 			return s.presenting(req, ForwardNameRefusal(req, s.Namespace+".tls.forward", endpoint, "server", hostErr), err)
 		}
@@ -375,6 +384,43 @@ func (s Service) unvouched(req Request, endpoint string) *view.Error {
 	}
 	return view.Errorf(s.Namespace+".tls.untrusted", "%s presented a certificate the CA in %s does not vouch for",
 		req.Reached(endpoint), setting).WithHint(hint).WithInput("ca-file")
+}
+
+// namesNoHost reports whether cert carries no subject alternative name, DNS or
+// address, which are all that a check for a host reads: never the subject's common
+// name.
+func namesNoHost(cert *x509.Certificate) bool {
+	return cert != nil && len(cert.DNSNames)+len(cert.IPAddresses) == 0
+}
+
+// nameless is the refusal of a certificate that names no host, as the one a
+// database generates for itself.
+//
+// **No name to check it for is a way on**: tls-server-name, which the refusal of a
+// certificate for another name offers, takes one of the names it carries, and it has
+// none. It is reissued, or, for a service that has the mode, checked for its issuer
+// alone, against a CA the operator names. The host says beside this how to trust it
+// as it is (presenting).
+func (s Service) nameless(req Request, endpoint string) *view.Error {
+	sf := req.Surface()
+	named := strings.TrimSpace(req.String("tls-server-name"))
+	wanted := named
+	if named == "" {
+		wanted = HostOf(endpoint)
+	}
+	hint := "a certificate with no subject alternative names verifies as no host at all: it is to be reissued with "
+	switch {
+	case req.Tunnel() != TunnelNone && named == "":
+		hint += "the server's name among them, which " + sf.SettingName("tls-server-name") + " then gives, since the " +
+			"forward ends at " + wanted
+	case req.Tunnel() == TunnelNone && s.Switch == TLSModes:
+		hint += wanted + " among them, or " + sf.SettingTo("tls", TLSVerifyCA) + " checks it against the CA in " +
+			sf.SettingName("ca-file") + " and for no name"
+	default:
+		hint += wanted + " among them"
+	}
+	return view.Errorf(s.Namespace+".tls.name", "%s presented a certificate that names no host",
+		req.Reached(endpoint)).WithHint(hint)
 }
 
 // expiredSigner is the end date of an expired certificate in the bundle at
