@@ -324,6 +324,19 @@ func nextWeekday(from time.Time, target time.Weekday) time.Time {
 	return from.AddDate(0, 0, days)
 }
 
+// DaysUntil is how many days there are from now's to due's, each as the calendar
+// it was written on has it, and under zero for a day that is over.
+//
+// Counted on the calendar and not in hours: from one midnight to the one two days
+// on is an hour more than forty-eight the weekend the clocks go back, and what was
+// due at its end was graded as not soon.
+func DaysUntil(due, now time.Time) int {
+	on := func(t time.Time) time.Time {
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	return int(on(due).Sub(on(now)) / (24 * time.Hour))
+}
+
 // DueStatus grades a due date against now, in the shared status vocabulary.
 func DueStatus(due *time.Time, done bool, now time.Time) string {
 	if due == nil {
@@ -332,13 +345,12 @@ func DueStatus(due *time.Time, done bool, now time.Time) string {
 	if done {
 		return "done"
 	}
-	d := dateOnly(*due).Sub(dateOnly(now))
-	switch {
+	switch d := DaysUntil(*due, now); {
 	case d < 0:
 		return "OVERDUE"
 	case d == 0:
 		return "WARN today"
-	case d <= 2*24*time.Hour:
+	case d <= 2:
 		return "WARN soon"
 	default:
 		return "ok"

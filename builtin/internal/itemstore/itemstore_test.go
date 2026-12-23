@@ -182,6 +182,34 @@ func TestParseDueInvalidIsError(t *testing.T) {
 	}
 }
 
+// A day is a day on the calendar, not twenty-four hours: the weekend the clocks go
+// back is an hour longer than two days, and what was due at its end was not soon.
+func TestADayIsCountedOnTheCalendar(t *testing.T) {
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Skip("no tz database to read Europe/Paris from")
+	}
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, paris) }
+	for _, tc := range []struct {
+		name     string
+		due, now time.Time
+		days     int
+		grade    string
+	}{
+		{"the clocks go back in between", day(10, 26), day(10, 24), 2, "WARN soon"},
+		{"the clocks go forward in between", day(3, 30), day(3, 28), 2, "WARN soon"},
+		{"the clocks went forward since", day(3, 28), day(3, 30).Add(23 * time.Hour), -2, "OVERDUE"},
+		{"a day noted on another clock", time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC), day(10, 24), 0, "WARN today"},
+	} {
+		if got := DaysUntil(tc.due, tc.now); got != tc.days {
+			t.Errorf("%s: %d days, want %d", tc.name, got, tc.days)
+		}
+		if got := DueStatus(&tc.due, false, tc.now); got != tc.grade {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.grade)
+		}
+	}
+}
+
 func TestDueStatus(t *testing.T) {
 	now := time.Date(2026, 8, 18, 12, 0, 0, 0, time.UTC)
 	day := func(offset int) *time.Time {
