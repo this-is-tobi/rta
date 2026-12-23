@@ -43,7 +43,7 @@ func referencedConfig() config.Config {
 // fetchAnswer is the resultMsg among what cmd answers.
 func fetchAnswer(t *testing.T, cmd tea.Cmd) resultMsg {
 	t.Helper()
-	for _, msg := range messagesOf(cmd) {
+	for _, msg := range answers(cmd) {
 		if r, ok := msg.(resultMsg); ok {
 			return r
 		}

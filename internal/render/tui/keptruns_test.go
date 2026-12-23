@@ -448,10 +448,10 @@ func TestARunNobodyFilledInByNameIsNotKept(t *testing.T) {
 		"a live refresh": {
 			func(t *testing.T, m Model) Model {
 				m = orders(t, m)
-				collect(t, m.refreshInPlace(m.current, map[string]any{"team": "live"}, false), func(msg tea.Msg) {
+				for _, msg := range answers(m.refreshInPlace(m.current, map[string]any{"team": "live"}, false)) {
 					out, _ := m.Update(msg)
 					m = out.(Model)
-				})
+				}
 				return m
 			},
 			[]string{ordersRun},

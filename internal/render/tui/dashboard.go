@@ -18,6 +18,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -124,12 +125,15 @@ type tile struct {
 	// stretch the interval it was waiting out.
 	lastFired time.Time
 	// inFlight is whether the run dispatched at lastFired has not answered yet.
-	// A tile is not run again while it has not: a run slower than its pace (a
-	// bastion that takes ten seconds to open a forward, a database that does not
-	// answer until its own timeout) used to be started again at every tick, one
-	// more process and one more login on a service that was already slow, and
-	// the answers arrived in whatever order they finished.
+	// A tile is not run again while it has not, however long that takes: a run
+	// slower than its pace (a bastion that takes ten seconds to open a forward, a
+	// database that does not answer until its own timeout) used to be started again
+	// at every tick, one more process and one more login on a service that was
+	// already slow, and the answers arrived in whatever order they finished.
 	inFlight bool
+	// runs is what the whole screen has running, the same on every tile: what this
+	// one waits for may be a run that a tile before it started (runsOut).
+	runs *runsOut
 	// storeOpen is whether the store session was open when this tile was last
 	// dispatched, for a tile that says something about it (watchesStoreSession).
 	storeOpen bool
@@ -997,6 +1001,7 @@ func (m *Model) rebuildTiles() {
 			fresh[i].takeOver(prev)
 		}
 	}
+	m.shareRuns(fresh)
 	m.tiles = fresh
 	m.keepSelection()
 	m.clampScroll()
@@ -1275,8 +1280,7 @@ func tileCmd(t tile, cfg statedConfig, profileName string,
 // tile did before the field existed. One that declared a pace waits it out:
 // the dashboard's tick keeps its five-second rhythm for the tiles that want
 // it, and this one is simply skipped until its own interval has passed —
-// no second timer, nothing to arm or cancel, and a tile that was slow to
-// answer cannot stack copies of itself the way the every-tick path can.
+// no second timer, nothing to arm or cancel.
 //
 // A tile that says whether the store is unlocked in this TUI is due as soon as
 // that stops being what it said (watchesStoreSession): it paces what it costs,
@@ -1286,10 +1290,11 @@ func (t tile) due(now time.Time) bool {
 		return false
 	}
 	// Before the store-session rule below, which must not start a second run on
-	// top of one that has not answered. A run that never answers (its answer
-	// dropped with the tile that asked for it) is let go once its own timeout
-	// and a tick have passed, so a tile cannot be stuck waiting for nothing.
-	if t.inFlight && now.Sub(t.lastFired) < refreshTimeout+tileRefreshInterval {
+	// top of one that has not answered. No clock lets go of one: its deadline ends
+	// the context it runs under and not a handler that takes none, and one that was
+	// given up on was one more standing there with each that followed (runsOut).
+	// Every run comes back as a tileMsg, a late one too, and that is what does.
+	if t.inFlight {
 		return false
 	}
 	if t.watchesStoreSession() && t.storeOpen != storeUnlocked() {
@@ -1311,7 +1316,8 @@ func (t tile) due(now time.Time) bool {
 // now about a different database — where an answer computed for the old
 // inputs is wrong however recent it is. Scoped to the connection that
 // moved: a tile pinned to prod is about prod whatever was switched, and its
-// two-hour pace should not restart because somebody flipped to staging.
+// two-hour pace should not restart because somebody flipped to staging. One whose
+// last run has not come back is due and still waits for that one (tile.free).
 //
 // A tile that is deferred has no answer to be wrong, and the environment
 // settling a moment after launch is the commonest reason to be here: letting it
@@ -1374,6 +1380,8 @@ type tileConn struct {
 // declared. gen is this refresh chain's identity, stamped onto the tick it
 // arms so a later chain can tell an earlier one's firing apart from its own.
 //
+// Nor is a tile fired while a run of it is out, whatever has made it due (free).
+//
 // connFor is what a tile runs against. For a tile that follows the
 // switched-on environment it is what that environment contributes to the
 // capability, which is what makes the dashboard answer a question about the
@@ -1394,7 +1402,7 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 		if connFor != nil {
 			tc = connFor(t)
 		}
-		if tc.pending {
+		if tc.pending || tc.err == nil && !tiles[i].free(tc.filled, now) {
 			continue
 		}
 		tiles[i].lastFired, tiles[i].storeOpen, tiles[i].inFlight = now, storeUnlocked(), true
@@ -1408,6 +1416,7 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 			cmds = append(cmds, func() tea.Msg { return tileMsg{asks: t.asks, fired: now, err: tc.err} })
 			continue
 		}
+		t.runs.started(t.asks, t.cap.ID, tc.filled, now)
 		run := tileCmd(t, cfg, tc.name, tc.filled, tc.conn)
 		cmds = append(cmds, func() tea.Msg {
 			answer := run().(tileMsg)
@@ -1428,11 +1437,58 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 // that any more, one that is about another environment by now among them: the
 // result is simply dropped, which is right — nothing is waiting for it.
 //
-// Nor for a tile that has been asked again since, or is about to be (resume): the
-// run it waits for is the later one, which answers by itself or is let go of by
-// due, so nothing is left waiting for the answer dropped here.
+// Nor for a tile that is about to be asked again (resume), which waits for the run
+// that is started once this one is back.
 func (m Model) tileIndexFor(msg tileMsg) int {
 	return slices.IndexFunc(m.tiles, func(t tile) bool {
 		return t.asks == msg.asks && t.lastFired.Equal(msg.fired)
 	})
+}
+
+// tileBack takes in what a tile's run came back with: the run is over, whoever waits for
+// it by now, and the tile that does is given its answer.
+func (m *Model) tileBack(msg tileMsg) {
+	m.runs.back(msg.asks, msg.fired)
+	if i := m.tileIndexFor(msg); i >= 0 {
+		m.tiles[i].inFlight = false
+		m.landTile(i, msg.v, msg.err)
+	}
+}
+
+// landTile puts an answer on tile i.
+//
+// Cleaned on arrival, for the same reason resultMsg is: what the model stores and
+// what the screen shows must be one string.
+//
+// Nothing today reads a tile's view except cli.Render, which sanitises its own
+// local copy — so this was already safe, and safe only because no second reader
+// exists. That is exactly the arrangement that produced the runAction bug, where
+// the cell on screen came from the sanitised copy and the row's identity came from
+// the raw one. A tile is a view with a dashboard action attached; the second
+// reader is a matter of time.
+//
+// And what the capability returned is kept beside it, for the reasons
+// resultMsg.cleaned gives: cli.Render, which draws the panel and cleans its own
+// copy, and the copy key, which hands over the record's value rather than its
+// display spelling. Rebuilt rather than written into, so a copy of the model taken
+// before this answer does not see it — the rest of Model is a value too — and so a
+// tile that has left the dashboard does not keep its last answer in memory for the
+// session.
+func (m *Model) landTile(i int, v view.View, err *view.Error) {
+	reading := m.hold()
+	t := &m.tiles[i]
+	t.refused = refusedAfter(t.refused, err)
+	t.view, t.err, t.from = view.MapStrings(v, textclean.Terminal), view.MapErrorStrings(err, textclean.Terminal), t.asks.of
+	raw := make(map[string]returned, len(m.tiles))
+	for _, t := range m.tiles {
+		if r, ok := m.tileRaw[rawKey(t)]; ok {
+			raw[rawKey(t)] = r
+		}
+	}
+	key := rawKey(*t)
+	answer := answeredWith(m.tileRaw[key].heldFor(t.from), v, err, time.Now())
+	answer.refused = t.refused
+	raw[key] = answer
+	m.tileRaw = raw
+	m.settleAnswer(i, reading)
 }

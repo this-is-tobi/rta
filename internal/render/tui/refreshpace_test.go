@@ -73,15 +73,16 @@ func TestRefreshTilesSkipsATileInsideItsPaceAndStampsTheOnesItFires(t *testing.T
 }
 
 // A tile whose run has not answered is not run again, however long its pace says
-// it has waited: a slow service was being asked once more at every tick.
+// it has waited: a slow service was being asked once more at every tick. Nor once its
+// deadline has passed, which is not what ends a run.
 func TestATileThatHasNotAnsweredIsNotRunAgain(t *testing.T) {
 	now := time.Now()
 	tl := tile{cap: plugin.Capability{ID: "sys.load", Safety: plugin.Read}, lastFired: now, inFlight: true}
 	if tl.due(now.Add(tileRefreshInterval)) {
 		t.Error("a tile still waiting for its answer was run again")
 	}
-	if !tl.due(now.Add(refreshTimeout + 2*tileRefreshInterval)) {
-		t.Error("a run that never answered kept its tile from running for ever")
+	if tl.due(now.Add(time.Hour)) {
+		t.Error("a tile was run again over a run that has not come back")
 	}
 	tl.inFlight = false
 	if !tl.due(now.Add(tileRefreshInterval)) {

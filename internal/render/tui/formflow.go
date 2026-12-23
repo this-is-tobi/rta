@@ -669,9 +669,14 @@ func (m Model) formAbout() string {
 // chain), and that of the catalogue. A new chain, so the one left running is the
 // only one in force.
 func (m *Model) liveTick() tea.Cmd {
+	return m.tickIn(tileRefreshInterval)
+}
+
+// tickIn is that chain with its first tick after d.
+func (m *Model) tickIn(d time.Duration) tea.Cmd {
 	m.tickGen++
 	gen := m.tickGen
-	return tea.Tick(tileRefreshInterval, func(time.Time) tea.Msg { return tickMsg{gen: gen} })
+	return tea.Tick(d, func(time.Time) tea.Msg { return tickMsg{gen: gen} })
 }
 
 // closeForm dismisses the current form: back to the result it was opened from

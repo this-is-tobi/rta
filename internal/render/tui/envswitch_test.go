@@ -285,10 +285,10 @@ func siteOn(t *testing.T, from string, dash config.Dashboard, errs ...*view.Erro
 		if ref == from {
 			continue // the bind of the environment is its own
 		}
-		next, _ := m.Update(bindCmd(m.reg, ref, pin.stamp)()) // which Init starts
-		m = next.(Model)
+		next, cmd := m.Update(bindCmd(m.reg, ref, pin.stamp)()) // which Init starts
+		m = delivered(t, next.(Model), cmd)
 	}
-	for range errs {
+	for range len(errs) - len(runs.hosts) {
 		m.tiles[1].lastFired = time.Time{}
 		m = tickedOver(t, m)
 	}

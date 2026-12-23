@@ -173,11 +173,19 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// offers this one only on a tile that has stopped or has not started. `r`
 		// is the key every screen answers to re-run (plugin.ReservedActionKeys),
 		// so no tile's action can have it.
-		if m.selected > 0 && m.selected < len(m.tiles) &&
-			(m.tiles[m.selected].paused() || m.tiles[m.selected].deferred(time.Now())) {
-			m.tiles[m.selected].resume()
-			m.tickGen++
-			return m, refreshTiles(m.tiles, m.tickGen, m.pluginCfg, m.connFor), true
+		//
+		// A tile whose run is overdue is one somebody presses it on as well, and is
+		// told that there is nothing to start.
+		if m.selected > 0 && m.selected < len(m.tiles) {
+			t := &m.tiles[m.selected]
+			if t.paused() || t.deferred(time.Now()) {
+				t.resume()
+				m.tickGen++
+				return m, refreshTiles(m.tiles, m.tickGen, m.pluginCfg, m.connFor), true
+			}
+			if why := t.runs.overdue(t.asks, t.cap.ID, time.Now()); why != nil {
+				m.refuse(why.Message)
+			}
 		}
 		return m, nil, true
 	case "c":

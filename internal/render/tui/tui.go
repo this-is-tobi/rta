@@ -33,7 +33,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/stdio"
-	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -46,14 +45,11 @@ import (
 // tileCmd's own closure, never stored on the Model and bound to no key, so
 // nothing a person can press ends a tile that has stopped answering — and a
 // tunnelled tile holds a kubectl port-forward for the length of its call.
-// The dashboard's tick does not wait for the previous round either (tickMsg
-// → refreshTiles): it fires every tile every tileRefreshInterval regardless,
-// so a tile stuck for the whole of this deadline has six of itself in flight
-// and six forwards open. That is the pre-existing shape; this deadline is
-// what stops it growing without limit. For a live view the deadline does a
-// second job: the next tick is armed only from the completed run's own
-// resultMsg, so a refresh that never lands is a live view that silently
-// stops being live.
+//
+// It is not one for a handler that waits on something which takes no context,
+// which comes back when that does. Such a run is not given up on and not
+// started again over itself (runsOut), and the screen says so a tick after
+// this has passed.
 //
 // A var only for the tests, which move it — see completeTimeout for the
 // same reason spelled out at length.
@@ -378,6 +374,9 @@ type Model struct {
 	// result apart from one the user has already walked away from.
 	cancelRun context.CancelFunc
 	runSeq    int
+	// runs is the runs nobody asked for that have not come back, a tile's and a
+	// live page's (runsOut).
+	runs *runsOut
 	// previewing says the run in flight is a dry run for the confirmation
 	// screen, so the running screen can say so rather than "running".
 	previewing bool
@@ -892,45 +891,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tileMsg:
-		if idx := m.tileIndexFor(msg); idx >= 0 {
-			// Cleaned on arrival, for the same reason resultMsg is: what the
-			// model stores and what the screen shows must be one string.
-			//
-			// Nothing today reads a tile's view except cli.Render, which
-			// sanitises its own local copy — so this was already safe, and
-			// safe only because no second reader exists. That is exactly the
-			// arrangement that produced the runAction bug, where the cell on
-			// screen came from the sanitised copy and the row's identity came
-			// from the raw one. A tile is a view with a dashboard action
-			// attached; the second reader is a matter of time.
-			//
-			// And what the capability returned is kept beside it, for the
-			// reasons resultMsg.cleaned gives: cli.Render, which draws the
-			// panel and cleans its own copy, and the copy key, which hands
-			// over the record's value rather than its display spelling.
-			// Rebuilt rather than written into, so a copy of the model
-			// taken before this answer does not see it — the rest of Model
-			// is a value too — and so a tile that has left the dashboard
-			// does not keep its last answer in memory for the session.
-			reading := m.hold()
-			m.tiles[idx].inFlight = false
-			m.tiles[idx].refused = refusedAfter(m.tiles[idx].refused, msg.err)
-			m.tiles[idx].view = view.MapStrings(msg.v, textclean.Terminal)
-			m.tiles[idx].err = view.MapErrorStrings(msg.err, textclean.Terminal)
-			m.tiles[idx].from = msg.asks.of
-			raw := make(map[string]returned, len(m.tiles))
-			for _, t := range m.tiles {
-				if r, ok := m.tileRaw[rawKey(t)]; ok {
-					raw[rawKey(t)] = r
-				}
-			}
-			key := rawKey(m.tiles[idx])
-			answer := answeredWith(m.tileRaw[key].heldFor(msg.asks.of), msg.v, msg.err, time.Now())
-			answer.refused = m.tiles[idx].refused
-			raw[key] = answer
-			m.tileRaw = raw
-			m.settleAnswer(idx, reading)
-		}
+		m.tileBack(msg)
 		return m, nil
 
 	case tea.MouseClickMsg:
@@ -1037,7 +998,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// while nothing is happening. Cheap unless the name actually moved.
 			bind := tea.Batch(m.syncActive(), m.syncTiles())
 			m.tickGen++
-			return m, tea.Batch(bind, refreshTiles(m.tiles, m.tickGen, m.pluginCfg, m.connFor))
+			run := refreshTiles(m.tiles, m.tickGen, m.pluginCfg, m.connFor)
+			m.sayOverdue(time.Now())
+			return m, tea.Batch(bind, run)
 		}
 		return m, nil
 
@@ -1059,6 +1022,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case resultMsg:
+		m.pageBack(msg)
 		// A result the user walked away from must not paint over what they
 		// walked to.
 		if msg.seq != 0 && msg.seq != m.runSeq {

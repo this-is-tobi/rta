@@ -147,14 +147,14 @@ func TestARefusedPinnedConfigValueNamesThePinnedHeading(t *testing.T) {
 	refused := func(path string, cmd tea.Cmd) {
 		t.Helper()
 		var got *view.Error
-		collect(t, cmd, func(msg tea.Msg) {
+		for _, msg := range answers(cmd) {
 			switch msg := msg.(type) {
 			case resultMsg:
 				got = msg.err
 			case tileMsg:
 				got = msg.err
 			}
-		})
+		}
 		if got == nil || !strings.Contains(got.Message, want) {
 			t.Errorf("%s: %+v, want a refusal ending %q", path, got, want)
 		}

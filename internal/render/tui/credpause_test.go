@@ -155,10 +155,10 @@ func TestRAsksAPausedTileAgain(t *testing.T) {
 		t.Fatalf("r on a paused tile handled=%v with a command %v", handled, cmd != nil)
 	}
 	m = next.(Model)
-	if isPaused(m) || m.tiles[1].refused != 0 {
+	if m.tiles[1].paused() || m.tiles[1].refused != 0 {
 		t.Error("r did not take the pause off")
 	}
-	if m = askedAgain(t, m); isPaused(m) {
+	if m = delivered(t, m, cmd); isPaused(m) {
 		t.Error("the tile that answered after r is still paused")
 	}
 }
