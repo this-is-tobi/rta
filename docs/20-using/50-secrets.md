@@ -43,6 +43,8 @@ At a terminal, `kv set` given no value asks for it without echoing what you type
 
 rta detects what kind of thing it is — string, JSON, certificate, private key, SSH key, file — and `kv list` shows the kind and description without ever showing a value — and, once a value has been replaced, how many earlier ones `kv history` still keeps. `--kind` overrides the detection. A value piped in through `--file /dev/stdin` is labelled by what it holds, as a typed one is — a password is a string, not a file called `stdin`, and bytes that are not text are a file — and `kv list --detail` gives its source as `piped`, where one read from a file on disk gives `file:` and the file's name.
 
+A file is stored byte for byte, so what `echo token > file` wrote is stored with the line break that ends it, and a program handed it sends the line break too. When a value on one line ends that way, the answer of `kv set` says so and gives the command that stores it without.
+
 ## Getting them back
 
 ```bash

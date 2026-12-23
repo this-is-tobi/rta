@@ -805,6 +805,9 @@ func runSet(ctx context.Context, req plugin.Request) (view.View, error) {
 	default:
 		msg = fmt.Sprintf("set %s (%s, %s)", textclean.Record(key), kind, format.Bytes(len(value)))
 	}
+	if req.String("file") != "" && endsWithLineBreak(value) {
+		msg += lineBreakNote(req, key, piped)
+	}
 	if madeStore {
 		msg += "\n" + madeStoreLine(req, keyBefore)
 	}
@@ -816,6 +819,38 @@ func runSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		return view.Text{Body: msg + between + exposedReceipt(req.Surface(), key)}, nil
 	}
 	return plan.receipt(req.Surface(), key, msg), nil
+}
+
+// endsWithLineBreak reports whether value is one line of text with the line
+// break that ends it, where the break is seldom part of the secret. A value of
+// several lines ends with one as a matter of course, and one rta knows the form
+// of (detectKind) reads the same with it or without.
+func endsWithLineBreak(value []byte) bool {
+	s := string(value)
+	line := strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r")
+	return strings.HasSuffix(s, "\n") && line != "" && !strings.ContainsAny(line, "\r\n") &&
+		detectKind(s, "") == "string"
+}
+
+// lineBreakNote is what the receipt says of a value from a file that
+// endsWithLineBreak. `echo token > file` writes one, it is kept as every byte of
+// a file is, and a program handed it is refused by a server that never says why:
+// the header or the password it sends is not the one that was issued.
+func lineBreakNote(req plugin.Request, key string, piped bool) string {
+	const said = "it ends with a line break, as the file does"
+	sf := req.Surface()
+	if sf != plugin.SurfaceCLI {
+		return " — " + said
+	}
+	const without = "tr -d '\\r\\n'"
+	if piped {
+		return "\nit ends with a line break, and a program is handed that too — send it through `" + without +
+			"` first to store it without"
+	}
+	// A process substitution and not a pipe into /dev/stdin: the command has to be
+	// able to ask for the passphrase, which it reads from standard input.
+	return "\n" + said + ", and a program is handed that too — without it: `" + sf.Call("kv.set", keyArg(key)) + " " +
+		sf.InputName("file") + " <(" + without + " < " + plugin.ShellWord(req.String("file")) + ")`"
 }
 
 // madeStoreLine is the receipt's line for the call that made the store: how it
