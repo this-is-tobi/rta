@@ -27,7 +27,22 @@ const (
 	srcNone actionSource = iota // no subject: "add" needs nobody's id
 	srcRow                      // the selected table row: the columns named for the keys, else its first column
 	srcSelf                     // the record the current view is already about
+	srcNode                     // the selected node of a tree: what its capability calls it
 )
+
+// picks reports whether an action of source s acts on the line under the cursor, a row
+// or a node, and so on nothing where there is none.
+func (s actionSource) picks() bool { return s == srcRow || s == srcNode }
+
+// line is what such a line is called, and list what it is a line of.
+func (s actionSource) line() string { return lineWord(s == srcNode) }
+
+func (s actionSource) list() string {
+	if s == srcNode {
+		return "tree"
+	}
+	return "list"
+}
 
 func sourceOf(s plugin.ActionSource) actionSource {
 	switch s {
@@ -35,6 +50,8 @@ func sourceOf(s plugin.ActionSource) actionSource {
 		return srcRow
 	case plugin.ActionSelf:
 		return srcSelf
+	case plugin.ActionNode:
+		return srcNode
 	}
 	return srcNone
 }
@@ -71,6 +88,11 @@ type capAction struct {
 	// section is the section of from's page whose rows the action reads, or
 	// "" for one that reads the page's only list (plugin.Action.Section).
 	section string
+	// under is the input of from that the value the action takes is beneath
+	// (plugin.Action.Under), and boxed that value where it names a place of its own,
+	// for the form to open with it (putBeneath). boxed is never set by a declaration.
+	under string
+	boxed map[string]any
 	// asked is who the call under the cursor came from, for the key that opens the lock
 	// form (whoAsked). Never set by a declaration.
 	asked map[string]string
@@ -99,7 +121,7 @@ func (a capAction) hint() hintItem { return a.hintAs(a.key, a.label) }
 // what it opens, and whether on the row.
 func (a capAction) hintAs(key, label string) hintItem {
 	it := action(key, label)
-	it.target, it.safety, it.onRow = a.cap.ID, a.cap.Safety, a.src == srcRow
+	it.target, it.safety, it.onRow = a.cap.ID, a.cap.Safety, a.src.picks()
 	return it
 }
 
@@ -147,7 +169,7 @@ func capActions(reg *registry.Registry, capID string) []capAction {
 		}
 		out = append(out, capAction{
 			key: a.Key, label: a.Label, cap: target,
-			src: sourceOf(a.Source), bare: a.Bare, seed: a.Seed, from: capID, section: a.Section,
+			src: sourceOf(a.Source), bare: a.Bare, seed: a.Seed, from: capID, section: a.Section, under: a.Under,
 		})
 	}
 	return out

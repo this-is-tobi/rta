@@ -604,7 +604,10 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 		// not come through here, which is what keeps a five-second timer from
 		// rewriting the file with the same values forever.
 		recent.Record(plugin.SurfaceTUI, c, profileName, collected)
-		return resultMsg{cap: c, view: v, pictures: picture.ReadAll(v), elapsed: elapsed, seq: seq, via: via}
+		return resultMsg{
+			cap: c, view: v, pictures: picture.ReadAll(v), elapsed: elapsed, seq: seq, via: via,
+			folders: foldersOf(c, req),
+		}
 	}
 }
 

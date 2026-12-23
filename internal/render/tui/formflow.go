@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -636,7 +637,9 @@ func (m Model) formRight() string {
 // was to cancel and begin again.
 //
 // A secret is left out. Its box was masked so it would not be on screen, and a
-// title is the one line that is always drawn.
+// title is the one line that is always drawn. A name that does not read as itself is
+// quoted: a key takes it off a line somebody else may have named, and one with a line
+// break in it was cut there and read as another's.
 func aboutStage(keys []plugin.Field, answers map[string]any) string {
 	var parts []string
 	for _, f := range keys {
@@ -644,7 +647,7 @@ func aboutStage(keys []plugin.Field, answers map[string]any) string {
 			continue
 		}
 		if v, ok := answers[f.Name]; ok {
-			parts = append(parts, fieldTitle(f.Name)+" "+seedString(v))
+			parts = append(parts, fieldTitle(f.Name)+" "+textclean.Name(seedString(v)))
 		}
 	}
 	return strings.Join(parts, " · ")

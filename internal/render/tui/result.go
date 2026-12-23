@@ -77,6 +77,9 @@ type resultMsg struct {
 	lens     lens
 	rows     map[string]arrangement
 	hidden   hiddenRow
+	// folders are the paths the run had for the inputs that what a key of cap takes is
+	// beneath (foldersOf), by the name of each.
+	folders map[string]string
 	// columns are the columns lens leaves each table, as the pane is drawn
 	// with them (lens.columnsOf), nil for every column. Made once for each
 	// lens and kept, because the pane's drawing is kept by its options
@@ -852,7 +855,7 @@ func (m Model) selectedAction(key string) (capAction, bool) {
 // afterwards; anything still missing — edit content, a destructive
 // confirmation — opens a form first.
 func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
-	if a.src == srcRow && at.heading {
+	if a.src.picks() && at.heading {
 		m.refuse(headingRefusal(a, at))
 		return m, nil
 	}
@@ -863,14 +866,14 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	// once. So the press brings the row back, and the next one acts on it.
 	// The record beside the list, or over it, shows the row wherever the list
 	// is scrolled to.
-	if a.src == srcRow && m.mode == modeResult && m.walked() && !m.rowShown() && !m.inspecting() {
+	if a.src.picks() && m.mode == modeResult && m.walked() && !m.rowShown() && !m.inspecting() {
 		m.attend()
 		m.renderResult()
-		m.guide(fmt.Sprintf("%s %s acts on the highlighted row, back on screen now — press %s again", a.key, a.label, a.key))
+		m.guide(fmt.Sprintf("%s %s acts on the highlighted %s, back on screen now — press %s again", a.key, a.label, a.src.line(), a.key))
 		return m, nil
 	}
 	if where, ok := m.follows(a); !ok {
-		m.refuse(a.cap.ID + " acts on this machine only, and these rows are " + where + "'s")
+		m.refuse(a.cap.ID + " acts on this machine only, and these " + a.src.line() + "s are " + where + "'s")
 		return m, nil
 	}
 	base, missing, ok := m.actionSeed(a, at)
@@ -881,20 +884,25 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 		case missing.page:
 			m.refuse(fmt.Sprintf("this page shows no %s to %s", missing.column, a.label))
 		case missing.column != "":
-			m.refuse(fmt.Sprintf("this row has no %s to %s", missing.column, a.label))
-		case a.src == srcRow && len(at.table.Rows) == 0 && m.filtered():
-			m.refuse(fmt.Sprintf("%s %s acts on a highlighted row, and the filter shows none — esc clears the filter", a.key, a.label))
-		case a.section != "" && len(at.table.Rows) == 0:
+			m.refuse(fmt.Sprintf("this %s has no %s to %s", a.src.line(), missing.column, a.label))
+		case a.src.picks() && at.stops() == 0 && m.filtered():
+			m.refuse(fmt.Sprintf("%s %s acts on a highlighted %s, and the filter shows none — esc clears the filter", a.key, a.label, a.src.line()))
+		case a.section != "" && at.stops() == 0:
 			m.refuse(m.noRowSaid(a))
-		case a.src == srcRow && len(at.table.Rows) == 0:
+		case a.src.picks() && at.stops() == 0:
 			// A page with no row has nothing for a row's key to act on, and
 			// the press was dropped without a word: x on the grant page,
 			// which draws the grants in a section of their own, did nothing
 			// a person could see. It says so, and the footer, which leaves a
 			// row action off such a page, agrees with it.
-			m.refuse(fmt.Sprintf("%s %s acts on a highlighted row of a list, and this page has none — "+
-				"it is on the list's own screen", a.key, a.label))
+			m.refuse(fmt.Sprintf("%s %s acts on a highlighted %s of a %s, and this page has none — "+
+				"it is on the %s's own screen", a.key, a.label, a.src.line(), a.src.list(), a.src.list()))
 		}
+		return m, nil
+	}
+	a, outside := m.putBeneath(a, base)
+	if outside != "" {
+		m.refuse(outside)
 		return m, nil
 	}
 	if nm, cmd, answered := m.answer(a, base); answered {
@@ -959,12 +967,12 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// Removing the very record this page is about destroys the page: the
 	// reload afterwards has to land one level further back.
 	m.subjectGone = a.src == srcSelf && cap.Safety == plugin.Destructive
-	m.below = a.src == srcRow && m.isTop(cap)
+	m.below = a.src.picks() && m.isTop(cap)
 	// Read before m.current moves: an action carries on from the view it was
 	// pressed in, so the form has to open on that view's inputs and not on
 	// the declared defaults of the capability replacing it.
 	onScreen := m.continuing(cap)
-	prev := over(m.suggested(cap), onScreen)
+	prev := over(over(m.suggested(cap), onScreen), a.boxed)
 	// The environment travels with it, and it is not one of those inputs:
 	// `profile` is reserved on a capability a profile can fill, so `asked`
 	// filters it out by construction. Without this, a row from a listing run
@@ -1021,7 +1029,12 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// on a copy, for withStoreSession's reason: base can be a row's identity
 	// that the view keeps. connectionGiven never names what base holds, so
 	// the row's keys stand either way.
-	if a.bare {
+	//
+	// Nor does a place the view on screen named by itself run (putBeneath): the form
+	// says where the key goes before it goes there.
+	if len(a.boxed) > 0 {
+		a.bare = false
+	} else if a.bare {
 		base = over(base, given)
 	} else if values, quick := m.quickRunFrom(cap, over(base, given)); quick {
 		base, a.bare = values, true
@@ -1030,6 +1043,12 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 		opened, cmd := m.startFormWith(cap, base, prev)
 		if form := opened.(Model).form; form != nil {
 			form.nameByKind = a.asked
+			// A node's line is the last part of what its key opens, and a value put
+			// beneath a folder is on no line at all. The box that has either is
+			// answered and not drawn, so the head says it.
+			if form.about == "" && (a.src == srcNode || a.under != "") {
+				form.about = aboutStage(firstPositional(cap), base)
+			}
 		}
 		return opened, cmd
 	}
@@ -1285,6 +1304,20 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		if in := rowNamesOne[a.from]; in != "" && !unread && hasBoolInput(a.cap, in) {
 			base[in] = true
 		}
+	case srcNode:
+		// What the tree's capability calls the node, for the input its target takes
+		// by its place, whether the target insists on one or not: a node has one
+		// name and nothing else to read (plugin.ActionNode).
+		keys := firstPositional(a.cap)
+		if ref := at.ref(); ref != "" && len(keys) > 0 {
+			v, err := rowKey(keys[0], ref)
+			if err != nil {
+				return nil, seedGap{column: keys[0].Name}, false
+			}
+			base[keys[0].Name] = v
+			break
+		}
+		return nil, seedGap{}, false
 	case srcSelf:
 		// The page already knows its subject: a seeded key from the line the
 		// page shows under that name, the rest from the identity it ran with.
@@ -1725,7 +1758,7 @@ func (m Model) offeredActions() []hintItem {
 	here = append(slices.DeleteFunc(slices.Clone(here), ofPage), slices.DeleteFunc(here, func(a capAction) bool { return !ofPage(a) })...)
 	var offered []hintItem
 	for _, a := range here {
-		if a.src == srcRow && !m.onRow() {
+		if a.src.picks() && !m.onRow() {
 			continue
 		}
 		if _, ok := m.follows(a); !ok {

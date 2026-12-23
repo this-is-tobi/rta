@@ -527,7 +527,7 @@ func (m Model) rowActionOnATile(a capAction) (tea.Model, tea.Cmd) {
 	m.lastValues, m.lastYes = values, false
 	m.trail = nil
 	m.toFirstRow()
-	m.guide(fmt.Sprintf("pick a row, then %s %s", a.key, labelsOf(t.actions, a.key)))
+	m.guide(fmt.Sprintf("pick a %s, then %s %s", a.src.line(), a.key, labelsOf(t.actions, a.key)))
 	return m, m.startRun(t.cap, values, false)
 }
 
@@ -535,10 +535,11 @@ func (m Model) rowActionOnATile(a capAction) (tea.Model, tea.Cmd) {
 // on no section acts on the list the tile is, and one bound on sections on those
 // among what it drew.
 func (t tile) drewRowsFor(key string) bool {
-	drawn := walkedTables(t.view)
+	drawn := walkedLists(t.view)
 	return slices.ContainsFunc(t.actions, func(a capAction) bool {
-		return a.key == key && (a.section == "" ||
-			slices.ContainsFunc(drawn, func(at rowCursor) bool { return at.section == a.section }))
+		return a.key == key && (a.section == "" || slices.ContainsFunc(drawn, func(at rowCursor) bool {
+			return at.section == a.section && (at.tree != nil) == (a.src == srcNode)
+		}))
 	})
 }
 
