@@ -907,6 +907,31 @@ func TestReachArgsReachTheSameServerAgain(t *testing.T) {
 	}
 }
 
+// The call is pasted wherever its reader is, where a path as it was typed is another
+// file, and a ~ that a shell is handed in quotes is a directory of that name to
+// anything but rta.
+func TestReachArgsNameAFileByItsWholePath(t *testing.T) {
+	dir, home := t.TempDir(), t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", home)
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := asked(map[string]any{"address": "r:1", "tls": true, "ca-file": "ca.pem", "cert-file": "~/c.pem", "key-file": "/k.pem",
+		"tls-server-name": "r.lan", "user": "me"})
+	got := map[string]any{}
+	for _, a := range redisService.ReachArgs(req, "user") {
+		got[a.Name] = a.Value
+	}
+	for name, want := range map[string]string{"ca-file": filepath.Join(here, "ca.pem"), "cert-file": filepath.Join(home, "c.pem"),
+		"key-file": "/k.pem", "tls-server-name": "r.lan", "user": "me"} {
+		if got[name] != want {
+			t.Errorf("%s = %v, want %s", name, got[name], want)
+		}
+	}
+}
+
 // Thirty seconds unless the service says another, and none at all for work nobody can
 // bound, whose end is the request's own.
 func TestHowLongAnAnswerIsWaitedForIsTheServices(t *testing.T) {
