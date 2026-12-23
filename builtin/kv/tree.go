@@ -36,7 +36,10 @@ func treeCapability() plugin.Capability {
 			"how one of those folders becomes a grant's scope, so this is also the map of what " +
 			"such a grant covers.",
 		Inputs: unlockFields(folderField),
-		Run:    runTree,
+		// The page of a key and nothing that shows its value: the tree is a map, and
+		// what is done to a key is done from the page or from the list.
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "kv.show", Source: plugin.ActionNode}},
+		Run:     runTree,
 	}
 }
 
@@ -85,7 +88,7 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 			cur = cur.child(p, true)
 		}
 		leaf := cur.child(parts[len(parts)-1], false)
-		leaf.kind = s.Entries[k].Kind
+		leaf.key, leaf.kind = k, s.Entries[k].Kind
 	}
 	return view.Tree{Roots: root.render()}, nil
 }
@@ -105,9 +108,13 @@ func folderPrefix(folder string) string {
 // is an entry and a folder, the store holds both, and `kv.list` and the count
 // say so. One node per label drew the folder alone, and the entry was on every
 // page but the map.
+//
+// key is the whole name of the entry a leaf is, and empty on a folder, which has no page
+// of its own: what a key pressed on the node opens (view.Node.Ref).
 type treeNode struct {
 	label    string
 	folder   bool
+	key      string
 	kind     string
 	children []*treeNode
 }
@@ -130,7 +137,7 @@ func (n *treeNode) child(label string, folder bool) *treeNode {
 func (n *treeNode) render() []view.Node {
 	out := make([]view.Node, 0, len(n.children))
 	for _, c := range n.children {
-		node := view.Node{Label: plugin.ListedName(c.label), Detail: c.kind}
+		node := view.Node{Label: plugin.ListedName(c.label), Detail: c.kind, Ref: c.key}
 		if c.folder {
 			node.Label += "/"
 			node.Detail = format.CountOf(c.leaves(), "key")

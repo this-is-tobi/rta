@@ -2,8 +2,12 @@ package kv
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -61,5 +65,67 @@ func TestKVTreeDrawsOneFolder(t *testing.T) {
 	}
 	if tree := out.(view.Tree); len(tree.Roots) != 0 || tree.Empty == "" {
 		t.Errorf("an empty folder drew %+v, want no roots and a sentence", tree)
+	}
+}
+
+// **A key pressed on a leaf opens the key it is.** The tree draws the last segment of a
+// name, quoted where it does not read as itself, and prod/token and staging/token are one
+// label twice: what the key is handed is the whole name, which kv.show answers for. A
+// folder is a name of nothing the store holds, and hands over none.
+func TestALeafOfTheTreeIsCalledByItsWholeKey(t *testing.T) {
+	setup(t)
+	odd := "prod/api " + string(rune(0x200b)) + "token"
+	keys := []string{"db", "db/user", odd, "prod/token", "staging/token", "zone"}
+	setKeys(t, keys...)
+
+	for name, folder := range map[string]string{"the whole store": "", "one folder of it": "prod/"} {
+		out, err := runTree(context.Background(), req(map[string]any{"folder": folder}, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var called []string
+		var walk func(nodes []view.Node)
+		walk = func(nodes []view.Node) {
+			for _, n := range nodes {
+				if isFolder := strings.HasSuffix(n.Label, "/"); isFolder != (n.Ref == "") {
+					t.Errorf("%s: %q is called %q", name, n.Label, n.Ref)
+				}
+				if n.Ref != "" {
+					called = append(called, n.Ref)
+				}
+				walk(n.Children)
+			}
+		}
+		walk(out.(view.Tree).Roots)
+		want := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return !strings.HasPrefix(k, folder) })
+		slices.Sort(called)
+		slices.Sort(want)
+		if !slices.Equal(called, want) {
+			t.Errorf("%s calls its leaves %q, want %q", name, called, want)
+		}
+		for _, k := range called {
+			if _, err := runShow(context.Background(), req(map[string]any{"key": k}, false)); err != nil {
+				t.Errorf("%s: no page for %q: %v", name, k, err)
+			}
+		}
+	}
+}
+
+// The one key on the tree opens the page of a key that shows none of its value, as enter
+// on the list does: what reveals one is a key of that page, pressed there.
+func TestTheTreeOpensAPageThatRevealsNothing(t *testing.T) {
+	setup(t)
+	secret := strings.Repeat("s3cret", 3)
+	text(t, runSet, map[string]any{"key": "prod/token", "value": secret}, false)
+	actions := treeCapability().Actions
+	if len(actions) != 1 || actions[0].Key != "enter" || actions[0].Target != "kv.show" || actions[0].Source != plugin.ActionNode {
+		t.Fatalf("the tree binds %+v, want enter on a node to kv.show alone", actions)
+	}
+	shown, err := runShow(context.Background(), req(map[string]any{"key": "prod/token"}, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := fmt.Sprintf("%+v", shown); strings.Contains(body, secret) {
+		t.Error("the page the tree opens holds the value")
 	}
 }
