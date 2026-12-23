@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/credname"
+	"github.com/this-is-tobi/rta/internal/handover"
 )
 
 const (
@@ -1326,6 +1327,8 @@ func injected(words []string) ([]string, bool) {
 	case "aws-vault", "chamber":
 		rest, ok = after(words, "exec")
 		named = true
+	case "rta":
+		return handover.Command(words[1:])
 	case "sops":
 		// Its command is a script of its own: sops stays the program, and
 		// scriptOf reads what it runs.

@@ -522,7 +522,7 @@ func NewRegistry() (*registry.Registry, error) { return all.RegistryWith(PluginC
 // The returned host must be closed when the process exits, or plugin
 // subprocesses outlive the rta that started them.
 //
-// args is the command line after the program name, read for the two commands
+// args is the command line after the program name, read for the few commands
 // that can do with less (pluginsReached): every other command loads every
 // plugin, as it always has.
 func LoadPlugins(ctx context.Context, reg *registry.Registry, args []string) (*pluginhost.Host, []error) {
@@ -536,13 +536,19 @@ func LoadPlugins(ctx context.Context, reg *registry.Registry, args []string) (*p
 	return h, h.LoadInto(ctx, reg)
 }
 
+// handsOver are the commands under `rta kv` that hand entries to a program.
+var handsOver = []string{"env", "exec", "headers"}
+
 // pluginsReached is which plugins a command line can need: none, the ones
 // installed under one name, or all of them (load true, name "").
 //
 // Every installed plugin is hashed before every command, which is what binds
 // trust to its bytes, and that is the one cost a plugin adds to a command that
-// never uses it. Two commands are spared it, and nothing else is:
+// never uses it. Three are spared it, and nothing else is:
 //
+//   - `rta kv env`, `rta kv exec` and `rta kv headers` read the store, which no
+//     plugin has a part in, for a program that waits on them: every shell that
+//     opens, every server a client starts, every connection it makes.
 //   - `rta completion <shell>` writes cobra's script, which asks `rta
 //     __complete` for every word at run time and holds no name of its own.
 //   - `rta __complete <word> ...`, a shell asking how to finish a command line
@@ -565,6 +571,8 @@ func pluginsReached(reg *registry.Registry, args []string) (load bool, name stri
 	switch args[0] {
 	case "completion":
 		return false, ""
+	case "kv":
+		return len(args) < 2 || !slices.Contains(handsOver, args[1]), ""
 	case cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
 		// `__complete pg ""`: pg typed, the next word being asked for. With one
 		// word, it is the one being typed and any namespace may be its end.
@@ -1177,6 +1185,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 	for _, f := range reg.Refused() {
 		attachRefused(nsCmds[f.Capability.Words()[0]], f)
 	}
+	attachProgramCommands(nsCmds["kv"], opts)
 	root.AddCommand(newMCPCommand(reg, version, opts))
 	root.AddCommand(newHookCommand(opts))
 	root.AddCommand(newExplainCommand(reg, opts))

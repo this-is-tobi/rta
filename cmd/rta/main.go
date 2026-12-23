@@ -230,5 +230,7 @@ func main() {
 	// defer here would leave a plugin subprocess behind on every single
 	// invocation of rta — including the ones that only printed help.
 	host.CloseAll()
+	// Last of all, since nothing of rta is left once it is another program.
+	err = app.BecomeProgram(root, err)
 	os.Exit(app.ExitCode(err))
 }

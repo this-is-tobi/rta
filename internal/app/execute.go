@@ -34,6 +34,9 @@ func Execute(ctx context.Context, root *cobra.Command, version, commit string, r
 	if err == nil {
 		return nil
 	}
+	if next := (*program)(nil); errors.As(err, &next) {
+		return err
+	}
 	var failed *view.Error
 	if errors.As(err, &failed) && saidAtStart(ctx, failed, topLevelRenderOptions(root).Format) {
 		return err

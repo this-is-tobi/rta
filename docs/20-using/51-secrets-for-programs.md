@@ -12,21 +12,76 @@ rta kv unexpose --all
 
 ## Handing one over
 
-From then on, whatever reads the value of that entry through rta reads it without asking: `kv get`, `kv copy`, `kv env` given the key, and a [profile](./40-profiles.md) whose credential is `kv:api-token`. `kv env` with no key still means the whole store, and still needs it unlocked.
+`rta kv exec` runs a command with the entries you name in its environment, and nothing else of the store:
 
 ```bash
-API_TOKEN="$(rta kv get api-token)" ./backup.sh     # for one command
-eval "$(rta kv env api-token db-password)"          # in a script, a shell's startup file, a direnv .envrc
-set -gx API_TOKEN (rta kv get api-token)            # the same in fish
+rta kv exec api-token -- ./backup.sh                        # as API_TOKEN, the name its key gives
+rta kv exec PGPASSWORD=db/password -- pg_dump app           # as the variable the program reads
 ```
 
 ```cron
-0 3 * * * API_TOKEN="$(/usr/local/bin/rta kv get api-token)" /usr/local/bin/backup
+0 3 * * * /usr/local/bin/rta kv exec api-token -- /usr/local/bin/backup
 ```
 
-A service starts with a short environment, so give it the whole path of `rta`, and any of `RTA_DATA_DIR`, `RTA_CONFIG` and the `XDG_` directories that your shell sets, or it looks for another store. Reading writes nothing, so a directory mounted read-only serves as well.
+What stands before the `--` is the name of an entry, never its value: `API_TOKEN=api-token` reads like an assignment, and a token written there is refused.
 
-`kv env` hands an entry over under the name its key gives. `--env` chooses another when you expose it, `rta kv expose github-ci --env GH_TOKEN`, and that one is used exactly as you wrote it: `--prefix` leaves it alone.
+rta becomes the command rather than starting it, so the command's output, exit code and signals are its own, and no process stays behind with the value. It is not given `RTA_KV_PASSPHRASE` or `RTA_KV_IDENTITY`, nor an exposed entry the line does not name, even when the shell had loaded one. A value belongs in a program's environment only as long as you trust that program with it: whatever it starts gets it too.
+
+With nobody at a terminal, `kv exec` reads the exposed entries and no others, **even where the store would open by itself**, with a generated key or a passphrase in the environment. A line like the ones above can be somebody else's, since a repository can declare the servers an editor starts from it, and what such a line can name is what you chose. At a terminal it runs a command with any entry, and asks for the passphrase when the store is locked.
+
+A service starts with a short environment, so give it the whole path of `rta` and of the command, and any of `RTA_DATA_DIR`, `RTA_CONFIG` and the `XDG_` directories that your shell sets, or rta looks for another store. A refusal names the file it looked in. Reading writes nothing, so a directory mounted read-only serves as well.
+
+### A server your editor or AI client starts
+
+An [MCP](../95-reference/10-glossary.md#acronyms) server that takes a token takes it in its environment, and its declaration is a command line. Put `rta kv exec` in front of it, and the token is in no settings file and not in the environment of the client:
+
+```json
+{
+  "mcpServers": {
+    "argocd": {
+      "command": "/usr/local/bin/rta",
+      "args": ["kv", "exec", "ARGOCD_API_TOKEN=argocd-token", "--", "npx", "-y", "argocd-mcp@0.9.0", "stdio"],
+      "env": { "ARGOCD_BASE_URL": "https://argocd.example.com" }
+    }
+  }
+}
+```
+
+The whole path of `rta` again, since a client started from a dock or a menu has a `PATH` that is not your shell's.
+
+### A header
+
+`rta kv headers` prints HTTP headers with entries in them, for a program that asks a command for its headers. The answer is one JSON object, or a header to a line, which is how curl reads them:
+
+```bash
+rta kv headers 'Authorization: Bearer {api-token}'
+curl -H @<(rta kv headers --format lines 'X-Api-Key: {api-token}') https://api.example.com/v1/jobs
+```
+
+The second keeps the token out of `ps`, where one written on curl's own command line is. Claude Code asks for the headers of a remote server this way, with `headersHelper`, and Codex with `http_headers_helper`:
+
+```json
+{
+  "type": "http",
+  "url": "https://mcp.example.com/mcp",
+  "headersHelper": "/usr/local/bin/rta kv headers 'Authorization: Bearer {api-token}'"
+}
+```
+
+Where a server has a sign-in of its own, that is simpler still: there is no token to keep.
+
+### Everything else
+
+Whatever reads the value of an exposed entry through rta reads it without asking: `kv get`, `kv copy`, `kv env` given the key, and a [profile](./40-profiles.md) whose credential is `kv:api-token`. `kv env` with no key still means the whole store, and still needs it unlocked. For a program that can only expand a variable of the shell it is started from, load that one:
+
+```bash
+eval "$(rta kv env api-token)"             # in a shell's startup file, a script, a direnv .envrc
+set -gx API_TOKEN (rta kv get api-token)   # the same in fish
+```
+
+Everything that shell starts then has the value, an agent's own shell included, which is why `kv exec` is the better way wherever a command line can be given.
+
+`kv exec` and `kv env` hand an entry over under the name its key gives. `--env` chooses another when you expose it, `rta kv expose github-ci --env GH_TOKEN`, and that one is used exactly as you wrote it: `--prefix` of `kv env` leaves it alone.
 
 ## It is still one secret
 

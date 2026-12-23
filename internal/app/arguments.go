@@ -147,6 +147,11 @@ func documentArguments(root *cobra.Command) {
 
 	table := map[string][]argDoc{
 		"rta explain": {{"capability", "capability ID to print in full, e.g. sys.cpu — omit to list every one, or give a plugin (sys) to list its own"}},
+		"rta kv exec": {
+			{"key...", "entry of the store to give the command, or var=key to choose the variable it is given as"},
+			{"command", "command to run, after --, with its arguments"},
+		},
+		"rta kv headers": {{"header...", "header as curl takes it, with an entry of the store in braces: 'Authorization: Bearer {api-token}'"}},
 		"rta mcp install": {{"client",
 			"MCP client to register rta in: " + strings.Join(clients, ", ")}},
 		"rta hook install": {{"cli...",

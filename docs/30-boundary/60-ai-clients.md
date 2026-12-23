@@ -204,10 +204,10 @@ rta plugin list
 
 ```
 PLUGIN   CAPABILITIES   CAN           SUMMARY
-agent               9   write         What AI agents asked rta for and got, what is waiting on you, and what your AI CLIs did
+agent              11   write         What AI agents asked rta for and got, what is waiting on you, and what your AI CLIs did
 audit              11   read          Security hardening checks, each graded against a named OWASP/CWE control
 grant              10   write         Permissions for AI agents that expire on their own
-kv                 16   destructive   Encrypted local store for secrets, certificates and key files
+kv                 20   destructive   Encrypted local store for secrets, certificates and key files
 ```
 
 So of those four, an agent reaches two `audit` checks with no grant, `audit deps` and `audit why`. The two about this machine's own setup, `audit clients` and `audit doctor`, are never a tool, and the rest need a grant: `audit web` and `audit mail`, which name a host, and the five `audit kube` checks, which read the cluster you have current and can be allowed for one namespace. It reaches the read half of `kv`, which is names and metadata and never a value; and nothing of `agent` or `grant` at all. Those two answer to the person at the terminal whatever their safety class, and are [never a tool](./20-mcp.md#never-a-tool).
