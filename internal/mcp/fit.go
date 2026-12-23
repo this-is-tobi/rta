@@ -309,9 +309,9 @@ func shrinkPairs(kv view.KeyValue, total, limit int) (view.View, bool) {
 	// Every value blank is the least the page can weigh, so a page over the
 	// budget even then is refused without blanking them one at a time first.
 	blank := kv
-	blank.Pairs = make([]view.Pair, len(pairs))
-	for i, p := range pairs {
-		blank.Pairs[i] = view.Pair{Key: p.Key}
+	blank.Pairs = append([]view.Pair(nil), pairs...)
+	for i := range blank.Pairs {
+		blank.Pairs[i].Value = ""
 	}
 	if size(blank) > limit {
 		return nil, false

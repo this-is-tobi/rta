@@ -437,6 +437,33 @@ func (t Table) GradeWord(row, col int) string {
 	return text
 }
 
+// StatusPlain is the word a line or a cell declares when it says no status at all,
+// so that a renderer draws it plain whatever its text begins with: the title of
+// somebody's issue, a rate, a sentence. Any word the theme has no colour for does the
+// same (Table.GradeWord), so one that says what the thing is may stand in its place;
+// this is the one that is promised to stay without a colour, and the one the formats a
+// program reads leave out of a line (KeyValue.WithoutLayout).
+const StatusPlain = "plain"
+
+// GradeWord is what line i is graded by, under the rule Table.GradeWord gives for a
+// cell: the word its producer declared for it (Pair.Status), whatever the text says and
+// whatever the word is, and otherwise the text, which is graded by the word it leads
+// with. The mask for a line that is masked, or is to be, and "" for one that is not
+// there. A line that says nothing is graded by nothing.
+func (kv KeyValue) GradeWord(i int) string {
+	if i < 0 || i >= len(kv.Pairs) {
+		return ""
+	}
+	p := kv.Pairs[i]
+	if kv.IsRedacted(p.Key) {
+		return Mask
+	}
+	if strings.TrimSpace(p.Value) != "" && ValueOK(KindStatus, p.Status) {
+		return p.Status
+	}
+	return p.Value
+}
+
 // ValueBeside is the value of the cell at row and col written to stand beside
 // its text, with its kind's unit, and whether it says more than the text does:
 // `48.2 MiB` over `50541363 bytes`, `4m 12s` over `252 s`, `1h ago` over the

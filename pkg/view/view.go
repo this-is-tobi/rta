@@ -62,6 +62,16 @@ type Pair struct {
 	// the wire. A figure naming no number of the page draws nothing, and
 	// sdktest says so.
 	Figure string `json:"figure,omitempty"`
+	// Status is the word the line is graded by, where its text does not lead with
+	// it: "fail" beside "0 of 3 ready", and StatusPlain beside a title that begins
+	// with "Fail fast". "" for a line graded by its text (KeyValue.GradeWord).
+	//
+	// The word a table's cell declares (Status), under the same rule and in the
+	// same grammar: it wins over the text whatever it is, it is dropped with a value
+	// that is masked, and one outside the grammar does not cross the wire and is a
+	// finding of sdktest's. Declare it on every line whose text somebody else wrote,
+	// since a stranger's title is otherwise graded by the word it opens with.
+	Status string `json:"status,omitempty"`
 }
 
 // KeyValue is a flat set of labelled values (host info, cert summary, ...).
@@ -661,6 +671,8 @@ func Redact(v View) View {
 		for i, p := range pairs {
 			if t.IsRedacted(p.Key) {
 				pairs[i].Value = Mask
+				// The colour of a value is as good as the value (GradeWord).
+				pairs[i].Status = ""
 				if p.Figure != "" {
 					hidden[p.Figure] = true
 					pairs[i].Figure = ""
