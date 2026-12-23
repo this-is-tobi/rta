@@ -19,12 +19,17 @@ import (
 // fields. A table with nothing to draw rows of leaves no mark: there is nothing
 // of it to keep in view, and no row for its heading to stay over.
 //
+// A tree under a cursor (Options.Cursor) is one mark a node, its Row the node's place
+// down the tree, each before what is under it. A tree has no heading, and a drawing no
+// cursor walks says nothing of its nodes: a tile counts the marks of what it cuts, and
+// a tree is not cut there by its nodes.
+//
 // Section is the key of the section the table is in (view.Section.Key), as a
 // page is drawn: cleaned of terminal controls, as the keys a host walks a page
 // by are read (tui's drawnKey). "" is a table that is the whole view. A table
 // in a page nested in another is named by the path of the keys it sits under,
 // "outer/inner", so that no table of a page of its own can be mistaken for it;
-// and where one key names two tables of a page, the first of them is the one a
+// and where one key names two lists of a page, the first of them is the one a
 // host acts on, as it is the one Options.Highlight and Options.Sorted reach.
 //
 // A tile's drawing (Options.Tile) marks three things more, for a host that cuts it
@@ -55,7 +60,7 @@ const (
 	TitleRow = -4
 )
 
-// Drawing is a view drawn as pretty text, and where the tables in it are.
+// Drawing is a view drawn as pretty text, and where the tables and the trees in it are.
 type Drawing struct {
 	Text  string
 	Marks []Mark
@@ -66,7 +71,7 @@ type Drawing struct {
 }
 
 // part is what of a drawing a highlight can be on, to be drawn again with it: the
-// rows of the table of section, or, where item says which counted from 1, the heading
+// rows of the table of section, the nodes of its tree, or, where item says which counted from 1, the heading
 // of a section of the page (RowMark). Its marks are the rows of them from first on.
 type part struct {
 	section     string

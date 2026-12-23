@@ -93,16 +93,19 @@ func TestAPaneHoldsWhatItsAnswerDrawnWholeDoes(t *testing.T) {
 		"down", "down", "down", "up", "up", "pgdown", "pgup", "ctrl+d", "ctrl+u", "home", "end", "space", "tab", "W", "z", "Z", "wheel", "wheel",
 		"click", "click", "click", "resize", "sort", "filter", "columns", "recolour", "refresh", "answer",
 	}
-	const answers, steps = 40, 30
-	moved, beside, records, wrapped := 0, 0, 0, 0
+	const answers, steps = 80, 30
+	moved, beside, records, wrapped, nodes := 0, 0, 0, 0, 0
 	for seed := range uint64(answers) {
-		r := viewtest.Rand(seed)
-		m := sent(t, onResult(t, viewtest.Answer(r, 14)), anyWindow(r))
+		r, lists := viewtest.Rand(seed), anyTables
+		if seed >= answers/2 {
+			lists = anyTree
+		}
+		m := sent(t, onResult(t, lists(r)), anyWindow(r))
 		var said []string
 		for range steps {
 			key, row := keys[r.IntN(len(keys))], m.row
 			said = append(said, key)
-			m = stepped(t, m, r, key)
+			m = stepped(t, m, r, lists, key)
 			checkDrawn(t, fmt.Sprintf("seed %d after %v at %dx%d", seed, said, m.width, m.height), m)
 			if m.row != row {
 				moved++
@@ -113,21 +116,42 @@ func TestAPaneHoldsWhatItsAnswerDrawnWholeDoes(t *testing.T) {
 			if m.wrap {
 				wrapped++
 			}
-			if marks := m.result.drawn.marksFor(m.result.raw, m.resultOptions()); hasRecords(marks) {
+			if cur, _ := m.cursorIn(m.result.raw); cur.onNode() {
+				nodes++
+			}
+			if marks := m.result.drawn.marksFor(m.result.raw, m.resultOptions()); hasRecords(m.result.raw, marks) {
 				records++
 			}
 		}
 	}
-	if moved < 250 || beside < 75 || records < 30 || wrapped < 200 {
-		t.Errorf("the cursor moved %d times, with a record beside the list %d times, over records %d times and wrapped values %d: too few to say much", moved, beside, records, wrapped)
+	if moved < 250 || beside < 75 || records < 30 || wrapped < 200 || nodes < 200 {
+		t.Errorf("the cursor moved %d times, with a record beside the list %d times, over records %d times, wrapped values %d and on a node %d: too few to say much", moved, beside, records, wrapped, nodes)
 	}
 }
 
-// hasRecords is whether one of the tables in marks is drawn as records, which have no
-// heading over them.
-func hasRecords(marks []cli.Mark) bool {
+// anyTables is an answer for r that holds no tree.
+func anyTables(r *rand.Rand) view.View { return viewtest.Answer(r, 14) }
+
+// anyTree is one that holds a tree, alone or somewhere on a page.
+func anyTree(r *rand.Rand) view.View {
+	page, is := viewtest.Answer(r, 14).(view.Sections)
+	if !is {
+		return viewtest.Tree(r)
+	}
+	tree := view.Section{ID: "tree", Title: "Tree", View: viewtest.Tree(r)}
+	page.Items = slices.Insert(page.Items, r.IntN(len(page.Items)+1), tree)
+	return page
+}
+
+// hasRecords is whether one of the tables of v, drawn with marks, is drawn as records,
+// which have no heading over them, as a tree has none ever.
+func hasRecords(v view.View, marks []cli.Mark) bool {
+	trees := map[string]bool{}
+	for _, t := range walkedLists(v) {
+		trees[t.section] = t.tree != nil
+	}
 	for i, mark := range marks {
-		if mark.Row == 0 && (i == 0 || marks[i-1].Row != cli.HeadingRow) {
+		if !trees[mark.Section] && mark.Row == 0 && (i == 0 || marks[i-1].Row != cli.HeadingRow) {
 			return true
 		}
 	}
@@ -140,7 +164,7 @@ func anyWindow(r *rand.Rand) tea.WindowSizeMsg {
 }
 
 // stepped is m after key, or after what key names where it is not one.
-func stepped(t *testing.T, m Model, r *rand.Rand, key string) Model {
+func stepped(t *testing.T, m Model, r *rand.Rand, lists func(*rand.Rand) view.View, key string) Model {
 	t.Helper()
 	switch key {
 	case "wheel":
@@ -152,7 +176,7 @@ func stepped(t *testing.T, m Model, r *rand.Rand, key string) Model {
 	case "refresh":
 		return sent(t, m, resultMsg{cap: m.current, view: reworded(m.result.returned), live: true})
 	case "answer":
-		return sent(t, m, resultMsg{cap: m.current, view: viewtest.Answer(r, 14), live: true})
+		return sent(t, m, resultMsg{cap: m.current, view: lists(r), live: true})
 	case "recolour":
 		theme.Apply(map[string]string{"primary": fmt.Sprintf("#%06X", r.IntN(1<<24)), theme.GradesKey: theme.GradeModes()[r.IntN(3)]})
 		m.repaint()

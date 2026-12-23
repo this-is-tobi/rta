@@ -693,7 +693,7 @@ func (m Model) commandsSubject() string {
 			if cur.heading {
 				return cmp.Or(oneLine(cur.title), cur.section)
 			}
-			return fmt.Sprintf("row %d · %s", cur.row+1, rowTitle(cur.table, cur.row))
+			return fmt.Sprintf("%s %d · %s", cur.line(), cur.row+1, rowTitle(cur.record()))
 		}
 		return m.current.ID
 	case modeBrowse:

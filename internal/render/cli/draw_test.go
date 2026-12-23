@@ -54,7 +54,7 @@ func TestDrawMarksTheHeadingAndEachRowOfATable(t *testing.T) {
 	}
 }
 
-func TestDrawMarksEachTableOfAPageByItsSectionKey(t *testing.T) {
+func TestDrawMarksEachListOfAPageByItsSectionKey(t *testing.T) {
 	page := view.Sections{Items: []view.Section{
 		{Title: "Lead", View: view.Text{Body: "said above\nthe tables"}},
 		{Title: "Tree", View: view.Tree{Roots: []view.Node{{Label: "root", Children: []view.Node{{Label: "a"}, {Label: "b"}}}}}},
@@ -69,6 +69,9 @@ func TestDrawMarksEachTableOfAPageByItsSectionKey(t *testing.T) {
 		// The key a page's table is walked and sorted by: the id where there
 		// is one, the title where there is none.
 		want := []Mark{
+			{Section: "Tree", Row: 0, Line: 5, Lines: 1},
+			{Section: "Tree", Row: 1, Line: 6, Lines: 1},
+			{Section: "Tree", Row: 2, Line: 7, Lines: 1},
 			{Section: "short", Row: -1, Line: 10, Lines: 1},
 			{Section: "short", Row: 0, Line: 11, Lines: 1},
 			{Section: "short", Row: 1, Line: 12, Lines: 1},

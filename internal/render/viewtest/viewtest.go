@@ -220,3 +220,27 @@ func Answer(r *rand.Rand, most int) view.View {
 	}
 	return page
 }
+
+// Tree is a tree of a few levels, some of its nodes with a detail and some with a name
+// a key would open them by.
+func Tree(r *rand.Rand) view.Tree {
+	var nodes func(depth int) []view.Node
+	nodes = func(depth int) []view.Node {
+		out := make([]view.Node, 0, 4)
+		for range r.IntN(4) {
+			n := view.Node{Label: sentence(r, 4)}
+			if r.IntN(2) == 0 {
+				n.Detail = sentence(r, 12)
+			}
+			if often(r, 3) {
+				n.Ref = fmt.Sprintf("node-%d", r.IntN(1000))
+			}
+			if depth > 0 {
+				n.Children = nodes(depth - 1)
+			}
+			out = append(out, n)
+		}
+		return out
+	}
+	return view.Tree{Roots: append(nodes(3), view.Node{Label: "root", Children: nodes(2)})}
+}

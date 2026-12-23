@@ -640,7 +640,7 @@ func (m Model) walked() bool {
 // listed reports whether the answer on screen has a list with a row in it, folded or
 // not: what the cells before every row are kept for, whatever is folded just now.
 func (m Model) listed() bool {
-	return m.mode != modeConfirm && walkedRowCount(walkedTables(m.result.view)) > 0
+	return m.mode != modeConfirm && walkedRowCount(walkedLists(m.result.view)) > 0
 }
 
 // rowTable is the table a row action naming no list reads (actionsHere): v
@@ -1208,7 +1208,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// that is open: folded, it has no newest row on screen to go to. Nor at a tick,
 		// which nobody asked for, while an older row is being read: a live log could
 		// not be read back at all, brought to its end every few seconds.
-		if lists := walkedTables(msg.view); len(lists) == 1 && lists[0].table.Tail && !msg.folded(lists[0].at) &&
+		if lists := walkedLists(msg.view); len(lists) == 1 && lists[0].table.Tail && !msg.folded(lists[0].at) &&
 			was.lens.order == (tableOrder{}) && !back && !older {
 			m.row = max(flatIndex(tables, lists[0].section, len(lists[0].table.Rows)-1), 0)
 			tail = true
@@ -1233,7 +1233,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case left:
 			// Gone from the rows shown, and still in the answer where a filter
 			// is what no longer finds it.
-			_, gone := rowNamedIn(walkedTables(msg.returned), was.cursor, 0)
+			_, gone := rowNamedIn(walkedLists(msg.returned), was.cursor, 0)
 			m.left = leftNotice{text: m.leftSaid(was.cursor, !gone), row: m.row}
 		case again && said.text != "" && walkedRowCount(tables) > 0:
 			m.left = leftNotice{text: said.text, row: m.row}

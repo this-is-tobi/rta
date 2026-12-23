@@ -429,7 +429,7 @@ func (m Model) inspectFooterItems() []hintItem {
 		rest = append(rest, it)
 	}
 	if !m.inspect.focus {
-		keys := []hintItem{leads(alias(labelled(bindColumn, "row"), "home", "end"))}
+		keys := []hintItem{leads(alias(labelled(bindColumn, m.line()), "home", "end"))}
 		if cur, ok := m.onHeading(); ok {
 			keys = append(keys, m.headingHint(cur, "enter"))
 		} else {
@@ -447,7 +447,7 @@ func (m Model) inspectFooterItems() []hintItem {
 		}
 		return append(keys, closes, item(bindQuit))
 	}
-	keys := append([]hintItem{alias(labelled(bindColumn, "field"), "home", "end"), leads(item(bindStep))}, copies...)
+	keys := append([]hintItem{alias(labelled(bindColumn, "field"), "home", "end"), leads(labelled(bindStep, m.line()))}, copies...)
 	keys = append(keys, rest...)
 	if shape == inspectSplit {
 		keys = append(keys, labelled(bindFields, "list"))
