@@ -95,6 +95,8 @@ A column may carry a `kind` — a semantic hint the renderers style by, never st
 
 Not every percentage is one. `fs usage`'s Share is a directory's proportion of a tree and 95% is the answer you ran it for; `sys ps`'s CPU% passes 100 on a second core; `kube metrics pressure` reports stall time, where a node is already in trouble far below 80. Those stay `percent` — ungraded, and deliberately so.
 
+Markdown is drawn too, a note's body or an advisory's: headings, lists, links with their address beside them, a block of code in the colours of the language it is labelled with, and a table as rta draws its own, fitted to the terminal. In a pipe a table keeps its `|`, since another program may read it as one.
+
 Colour is never the only signal. `sys disk` states the same band as a word in a `Status` column beside its `Use%`, which is the half that survives `--no-color`, a pipe and `-o json`.
 
 On a terminal a `usage` cell also draws a bar beside its number, `██████▌░░░  65%`: ten cells, filled to the nearest eighth of one, full past 100 and empty below 0, in the colour of the cell's grade. The number stays, padded so the bars of a column start together, and a cell that holds no number (`-` for a pod with no limit) draws none. A bar is drawn only when the table still fits the terminal whole with it: a narrower one gives up the bars before it hides a column or turns the grid into records, since the number already says what the bar does. A pipe, `-o csv|md|json|yaml` and an agent over MCP never get one.
