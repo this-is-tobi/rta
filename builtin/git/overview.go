@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-git/go-git/v5/plumbing/object"
 
-	"github.com/this-is-tobi/rta/builtin/internal/verdict"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -172,7 +171,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if len(kv.Pairs) == 0 {
 		return nil, view.Errorf("git.overview.unavailable", "nothing to report")
 	}
-	var found verdict.Verdict
+	var found view.Verdict
 	switch {
 	case op != "":
 		found.Warn(op + " in progress")
@@ -183,7 +182,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	case upstreamGone:
 		found.Warn("upstream gone")
 	}
-	kv.Pairs = slices.Insert(kv.Pairs, 0, view.Pair{Key: "status", Value: found.String()})
+	kv.Pairs = slices.Insert(kv.Pairs, 0, found.Line())
 	return kv, nil
 }
 

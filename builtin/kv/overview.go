@@ -105,10 +105,10 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	var pairs []view.Pair
 	var counted *inventory
 	var lock []view.Pair
-	status := "ok"
+	status := view.StatusLine("ok", "")
 	switch facts.mode {
 	case "":
-		status = "ok — no store yet"
+		status = view.StatusLine("ok", "no store yet")
 	default:
 		s, lerr := load(ctx, unattended(req))
 		switch {
@@ -118,7 +118,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			counted = &inv
 			pairs = append(pairs, inv.pairs(req.Surface(), tile)...)
 		case heldBySession(req, facts.mode, lerr):
-			status = "ok — unlocked in this session"
+			status = view.StatusLine("ok", "unlocked in this session")
 			pairs = append(pairs, view.Pair{Key: "inventory", Value: "unlocked in this session — enter to see"})
 		default:
 			status = notOpened(req, lerr)
@@ -144,7 +144,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	exposed := exposedPairs(req)
 	pairs = append(slices.Insert(pairs, at, append(lock, exposed...)...), facts.whereOn(tile)...)
-	pairs = slices.Insert(pairs, 0, view.Pair{Key: "status", Value: status})
+	pairs = slices.Insert(pairs, 0, status)
 	return finishOverview(ctx, req, view.KeyValue{Pairs: pairs, Numbers: overviewNumbers(facts, counted)}, facts, counted), nil
 }
 
@@ -179,7 +179,7 @@ func unreadableStore(verr *view.Error) []view.Pair {
 		why += "; " + verr.Hint
 	}
 	return []view.Pair{
-		{Key: "status", Value: "fail — unreadable store"},
+		view.StatusLine("fail", "unreadable store"),
 		{Key: "store", Value: view.CouldNotRead(why)},
 	}
 }
@@ -194,14 +194,14 @@ func unreadableStore(verr *view.Error) []view.Pair {
 // colour a dashboard keeps for what needs a look, so amber came to mean nothing.
 // A key refused, or a key file that is not there to open a store locked to it,
 // is a store this machine cannot open, and stays a warning.
-func notOpened(req plugin.Request, lerr *view.Error) string {
+func notOpened(req plugin.Request, lerr *view.Error) view.Pair {
 	switch {
 	case keyMissing(req, lerr) && atRest():
-		return "ok — locked"
+		return view.StatusLine("ok", "locked")
 	case keyMissing(req, lerr) || keyRefused(req, lerr):
-		return "warn — locked"
+		return view.StatusLine("warn", "locked")
 	}
-	return "warn — not opened"
+	return view.StatusLine("warn", "not opened")
 }
 
 // atRest is a store locked by what a person holds: a passphrase, or a key file

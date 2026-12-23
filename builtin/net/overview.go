@@ -28,6 +28,18 @@ const (
 	gradeFail
 )
 
+// word is what a row of grade g declares (view.Pair.Status): a fact that grades
+// nothing is drawn plain, whatever its text begins with.
+func (g grade) word() string {
+	switch g {
+	case gradeWarn:
+		return "warn"
+	case gradeFail:
+		return "fail"
+	}
+	return view.StatusPlain
+}
+
 // netFacts is what the compact overview says, read once and kept apart from the
 // words that say it, so a test can put a host with no default route on the table
 // without having to be one.
@@ -76,6 +88,8 @@ type row struct {
 	// headline is the fact in a few words, for the status row.
 	headline string
 }
+
+func (r row) line() view.Pair { return view.Pair{Key: r.key, Value: r.value, Status: r.grade.word()} }
 
 // readNetFacts reads everything the compact overview says. The route table and
 // the hosts file are two reads of local state that cost nothing a refresh would
@@ -275,7 +289,7 @@ func (f netFacts) page(tile bool) view.KeyValue {
 	rows := f.rows(tile)
 	kv := view.KeyValue{Numbers: f.numbers(), Pairs: []view.Pair{statusOf(rows)}}
 	for _, r := range rows {
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: r.key, Value: r.value})
+		kv.Pairs = append(kv.Pairs, r.line())
 	}
 	if f.proxy != "" {
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "proxy", Value: proxyOn(f.proxy, tile)})
@@ -317,7 +331,7 @@ func withMore(first string, more int) string {
 // throughput under the key that says what it leaves out.
 func (f netFacts) summary() view.KeyValue {
 	rows := f.rows(false)
-	kv := view.KeyValue{Numbers: f.numbers(), Pairs: []view.Pair{statusOf(rows), {Key: rows[0].key, Value: rows[0].value}}}
+	kv := view.KeyValue{Numbers: f.numbers(), Pairs: []view.Pair{statusOf(rows), rows[0].line()}}
 	kv.Pairs = append(kv.Pairs, ifacePairs()...)
 	proxy := f.proxy
 	if proxy == "" {
@@ -347,11 +361,11 @@ func statusOf(rows []row) view.Pair {
 	}
 	switch {
 	case len(fails) > 0:
-		return view.Pair{Key: "status", Value: "fail — " + strings.Join(fails, ", ")}
+		return view.StatusLine("fail", strings.Join(fails, ", "))
 	case len(unknown) > 0:
-		return view.Pair{Key: "status", Value: "warn — " + unknown[0]}
+		return view.StatusLine("warn", unknown[0])
 	}
-	return view.Pair{Key: "status", Value: "ok"}
+	return view.StatusLine("ok", "")
 }
 
 // couldNotRead is a row whose reading failed: said in the row, in the

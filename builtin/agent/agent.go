@@ -32,7 +32,6 @@ import (
 	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
-	"github.com/this-is-tobi/rta/builtin/internal/verdict"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
@@ -625,7 +624,7 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	}
 
 	sf, tile, screen := req.Surface(), isTile(req), compact.Screen(req)
-	var found verdict.Verdict
+	var found view.Verdict
 	// The one line on this tile that is about the present rather than the
 	// past, and the only one that asks for anything. A bare count reads as
 	// another statistic beside the other three; the number and the key to
@@ -802,7 +801,7 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 		activityRow{Pair: view.Pair{Key: "you approved live", Value: fmt.Sprintf("%d", approved)}, quiet: approved == 0},
 		activityRow{Pair: view.Pair{Key: "last call", Value: last}, spare: spareCalls, none: last == noCallYet})
 
-	all := []view.Pair{{Key: "status", Value: found.String()}}
+	all := []view.Pair{found.Line()}
 	compact := slices.Clone(all)
 	room := compactRows - len(compact)
 	if tile && found.OK() {

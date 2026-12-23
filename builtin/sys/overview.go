@@ -30,6 +30,20 @@ const (
 	gradeFail
 )
 
+// word is what a row of grade g declares (view.Pair.Status): a fact that grades
+// nothing is drawn plain, whatever its text begins with.
+func (g grade) word() string {
+	switch g {
+	case gradeOK:
+		return "ok"
+	case gradeWarn:
+		return "warn"
+	case gradeFail:
+		return "fail"
+	}
+	return view.StatusPlain
+}
+
 // overviewFacts is what the compact overview says, read once and kept apart from
 // the words that say it. The words are decided here from these values and
 // nothing else, so a test can put a disk at 94% or a kernel that publishes no
@@ -202,7 +216,7 @@ func (f overviewFacts) page(tile bool) (view.KeyValue, bool) {
 	kv.Pairs = append(kv.Pairs, statusRow(rows))
 	for _, r := range rows {
 		if r.key != "" {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: r.key, Value: r.value, Figure: figureOf(kv.Numbers, r.key)})
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: r.key, Value: r.value, Figure: figureOf(kv.Numbers, r.key), Status: r.grade.word()})
 		}
 	}
 	return kv, true
@@ -237,19 +251,17 @@ func figureOf(numbers map[string]float64, key string) string {
 // one that comes first on the page is, because the page is already ordered by
 // what pages you first.
 func statusRow(rows []row) view.Pair {
-	worst := row{}
+	var found view.Verdict
 	for _, r := range rows {
-		if r.key != "" && r.grade > worst.grade {
-			worst = r
+		switch {
+		case r.key == "":
+		case r.grade == gradeFail:
+			found.Fail(r.headline)
+		case r.grade == gradeWarn:
+			found.Warn(r.headline)
 		}
 	}
-	switch worst.grade {
-	case gradeFail:
-		return view.Pair{Key: "status", Value: "fail — " + worst.headline}
-	case gradeWarn:
-		return view.Pair{Key: "status", Value: "warn — " + worst.headline}
-	}
-	return view.Pair{Key: "status", Value: "ok"}
+	return found.Line()
 }
 
 // led puts the word a row is graded by in front of its fact.
