@@ -21,10 +21,11 @@ import (
 
 // agentFacing names the checks whose info state is a statement about what an
 // agent started from this shell can reach: the secrets store unlocking from the
-// environment, and a grant that anything running as the operator can issue.
-// Every other note describes the machine; these two describe the boundary, and
-// are the ones to read first.
-var agentFacing = map[string]bool{"kv store": true, "grant guard": true}
+// environment, the entries of it that open whatever the environment holds, and a
+// grant that anything running as the operator can issue. Every other note
+// describes the machine; these describe the boundary, and are the ones to read
+// first.
+var agentFacing = map[string]bool{"kv store": true, "exposed secrets": true, "grant guard": true}
 
 // rowRank is where a row sits in the report: what failed, what is
 // questionable, the notes that decide what an agent can reach, the other notes,

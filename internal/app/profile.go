@@ -711,13 +711,15 @@ func newProfileCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 // it says "from this shell", and an operator who gives the server its
 // passphrase in its own environment reads it as the reminder it is. Over MCP a
 // refused credential is never read to the agent, so this is the row the
-// operator finds, and the way out is named in it: the passphrase for a server
-// to open this store, or a key it opens without one.
+// operator finds, and the ways out are named in it: the passphrase for a server
+// to open this store, a key it opens without one, or these entries exposed.
 func storeClosedSentence(subject string, entries []string) string {
 	return fmt.Sprintf("%s from the store (%s), which a server started from this shell could not open: "+
 		"a call an agent makes through such a profile is refused unless the server's own environment sets "+
-		"RTA_KV_PASSPHRASE, or the store has a key it opens unattended (`rta kv rekey --generate`)",
-		subject, strings.Join(entries, ", "))
+		"RTA_KV_PASSPHRASE, the store has a key it opens unattended (`rta kv rekey --generate`), or `%s` lets "+
+		"programs read %s alone",
+		subject, strings.Join(entries, ", "), plugin.SurfaceCLI.Call("kv.expose",
+			plugin.Arg{Name: "key", Value: entries, Positional: true}), format.Plural(len(entries), "it", "them"))
 }
 
 // storeLacksSentence says that credentials come from entries a store that opens
