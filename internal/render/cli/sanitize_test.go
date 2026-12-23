@@ -119,7 +119,7 @@ func TestAMarkdownCharacterReferenceCannotSpellASequence(t *testing.T) {
 	for _, noColor := range []bool{true, false} {
 		var buf bytes.Buffer
 		md := view.Text{Body: body, Markdown: true}
-		if err := Render(&buf, md, Options{Format: Pretty, NoColor: noColor, Width: 80}); err != nil {
+		if err := Render(&buf, md, Options{Format: Pretty, NoColor: noColor, Width: 80, Screen: true}); err != nil {
 			t.Fatal(err)
 		}
 		out := buf.String()
@@ -143,14 +143,14 @@ func TestRenderedMarkdownKeepsItsStylingAndShowsWhereALinkGoes(t *testing.T) {
 	esc := string(rune(0x1b))
 	md := view.Text{Body: "see [the docs](https://example.com/a) now", Markdown: true}
 	var buf bytes.Buffer
-	if err := Render(&buf, md, Options{Format: Pretty, Width: 80}); err != nil {
+	if err := Render(&buf, md, Options{Format: Pretty, Width: 80, Screen: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), esc+"[") || !strings.Contains(ansi.Strip(buf.String()), "the docs (https://example.com/a)") {
 		t.Errorf("a styled render lost its colour, or the address of its link: %q", buf.String())
 	}
 	buf.Reset()
-	if err := Render(&buf, md, Options{Format: Pretty, NoColor: true, Width: 80}); err != nil {
+	if err := Render(&buf, md, Options{Format: Pretty, NoColor: true, Width: 80, Screen: true}); err != nil {
 		t.Fatal(err)
 	}
 	if out := buf.String(); strings.Contains(out, esc) || !strings.Contains(out, "https://example.com/a") {

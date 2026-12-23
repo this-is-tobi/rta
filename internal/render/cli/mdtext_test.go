@@ -16,7 +16,7 @@ import (
 func drawn(t *testing.T, body string, noColor bool, width int) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := Render(&out, view.Text{Body: body, Markdown: true}, Options{Format: Pretty, NoColor: noColor, Width: width}); err != nil {
+	if err := Render(&out, view.Text{Body: body, Markdown: true}, Options{Format: Pretty, NoColor: noColor, Width: width, Screen: true}); err != nil {
 		t.Fatal(err)
 	}
 	return out.String()
@@ -100,19 +100,34 @@ func TestAFenceOpensAndClosesABlockWhereCommonMarkDoes(t *testing.T) {
 	}
 }
 
-// Off a screen a table is shown as written, which another program reads as one, and as
-// written it is rows: drawn as paragraph text it was one line of pipes, joined with its
-// neighbours.
+// Off a screen a table in a page is shown as written, which another program reads as one,
+// and as written it is rows: drawn as paragraph text it was one line of pipes, joined with
+// its neighbours.
 func TestATableKeepsItsRows(t *testing.T) {
 	const table = "| key | value |\n|-----|-------|\n| a   | [x](https://example.org) |"
+	page := view.Sections{Items: []view.Section{{Title: "notes", View: view.Text{Body: "Before.\n\n" + table + "\n\nAfter.", Markdown: true}}}}
 	for _, noColor := range []bool{true, false} {
-		got := ansi.Strip(drawn(t, "Before.\n\n"+table+"\n\nAfter.", noColor, 80))
+		got := ansi.Strip(shownAs(t, page, Options{NoColor: noColor, Width: 80}))
 		if !strings.Contains(got, table) {
 			t.Errorf("the table is not shown as written (no colour %v):\n%s", noColor, got)
 		}
 		if !strings.Contains(got, "Before.\n\n| key") || !strings.Contains(got, "|\n\nAfter.") {
 			t.Errorf("the table ran into the paragraphs around it (no colour %v):\n%s", noColor, got)
 		}
+	}
+}
+
+// A body that is the whole answer is the data: what a pipe is written is the file it
+// came from. A page is read, so a body in one is laid out wherever it goes.
+func TestMarkdownThatIsTheAnswerGoesIntoAPipeAsItWasWritten(t *testing.T) {
+	const body = "# Tides\n\n- [a table](https://example.org)\n\n| at | height |\n|---:|--------|\n| 6 | **low** |\n"
+	text := view.Text{Body: body, Markdown: true}
+	if got := shownAs(t, text, Options{NoColor: true}); got != body {
+		t.Errorf("a pipe is written\n%s\nwant the source\n%s", got, body)
+	}
+	page := view.Sections{Items: []view.Section{{Title: "notes", View: text}}}
+	if got := shownAs(t, page, Options{NoColor: true}); !strings.Contains(got, "a table (https://example.org)") {
+		t.Errorf("a page in a pipe is not laid out:\n%s", got)
 	}
 }
 
