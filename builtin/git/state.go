@@ -38,8 +38,12 @@ const walkLimit = 500
 // tracking is where a branch pushes and how far it has drifted from it.
 type tracking struct {
 	upstream string // "origin/main", or empty when the branch tracks nothing
-	ahead    int
-	behind   int
+	// short is as much of upstream as says which it is beside the branch's own
+	// name: "origin" on main, and the whole of it where the branch there has
+	// another name or the upstream is a branch of this repository.
+	short  string
+	ahead  int
+	behind int
 	// capped says the walk stopped at walkLimit, so the counts are floors
 	// rather than answers.
 	capped bool
@@ -62,20 +66,55 @@ func (t tracking) String() string {
 	case t.gone:
 		return t.upstream + " (gone)"
 	}
+	said := t.drift()
+	if t.staleDays > 0 {
+		said += fmt.Sprintf(", fetched %dd ago", t.staleDays)
+	}
+	return t.upstream + " (" + said + ")"
+}
+
+// drift is the counts in words, or that there are none.
+func (t tracking) drift() string {
 	var parts []string
 	if t.ahead > 0 {
-		parts = append(parts, fmt.Sprintf("%s ahead", plus(t.ahead, t.capped)))
+		parts = append(parts, plus(t.ahead, t.capped)+" ahead")
 	}
 	if t.behind > 0 {
-		parts = append(parts, fmt.Sprintf("%s behind", plus(t.behind, t.capped)))
+		parts = append(parts, plus(t.behind, t.capped)+" behind")
 	}
 	if len(parts) == 0 {
-		parts = append(parts, "up to date")
+		return "up to date"
 	}
-	if t.staleDays > 0 {
-		parts = append(parts, fmt.Sprintf("fetched %dd ago", t.staleDays))
+	return strings.Join(parts, ", ")
+}
+
+// onTile is String as a tile says it, counts first: "1 ahead, 1 behind origin".
+//
+// **A tile cuts a line at its end, and the counts were the end.** With the name
+// first it read `origin/feature/pushe…`, `origin/main (1…` and even
+// `origin/main (up to…`: whose branch it is, which the person knows, and not
+// whether to push or to pull, which is what they looked for. A terminal and the
+// page keep the name first and whole, as `git status -sb` has it: nothing is cut
+// there, and a script reads the pair.
+//
+// The age of the fetch stands with the counts for the same reason. "Up to date"
+// is what is no longer so, and the name after it is what can go.
+func (t tracking) onTile() string {
+	switch {
+	case t.upstream == "":
+		return ""
+	case t.gone && t.short != t.upstream:
+		return "gone from " + t.short
+	case t.gone:
+		return t.upstream + " gone"
+	case t.staleDays > 0:
+		return fmt.Sprintf("%s %dd ago, %s", t.drift(), t.staleDays, t.short)
+	case t.behind > 0:
+		return t.drift() + " " + t.short
+	case t.ahead > 0:
+		return t.drift() + " of " + t.short
 	}
-	return t.upstream + " (" + strings.Join(parts, ", ") + ")"
+	return t.drift() + " with " + t.short
 }
 
 func plus(n int, capped bool) string {
@@ -98,9 +137,14 @@ func trackingOf(repo *git.Repository, tracks map[string]upstream, head *plumbing
 	if head == nil || !head.Name().IsBranch() {
 		return tracking{}
 	}
-	name, at := upstreamOf(repo, tracks, head.Name().Short())
+	branch := head.Name().Short()
+	name, at := upstreamOf(repo, tracks, branch)
 	if name == "" {
 		return tracking{}
+	}
+	t := tracking{upstream: name, short: name}
+	if at.IsRemote() {
+		t.short = strings.TrimSuffix(name, "/"+branch)
 	}
 	ref, err := repo.Reference(at, true)
 	if err != nil {
@@ -109,11 +153,12 @@ func trackingOf(repo *git.Repository, tracks map[string]upstream, head *plumbing
 		// push" is half the question, and it is gone, as git.branches and
 		// `git status` say. Nothing was compared, and a tracking with no
 		// counts read as "up to date".
-		return tracking{upstream: name, gone: true}
+		t.gone = true
+		return t
 	}
 	ahead, aok := notIn(repo, head.Hash(), ref.Hash())
 	behind, bok := notIn(repo, ref.Hash(), head.Hash())
-	t := tracking{upstream: name, ahead: ahead, behind: behind, capped: !aok || !bok}
+	t.ahead, t.behind, t.capped = ahead, behind, !aok || !bok
 	if at, fetched := lastFetch(repo); fetched && time.Since(at) > staleAfter {
 		t.staleDays = int(time.Since(at) / (24 * time.Hour))
 	}
@@ -661,20 +706,8 @@ func inProgress(repo *git.Repository) string {
 	return ""
 }
 
-// countUnmerged is how many paths of status a merge left undecided.
-func countUnmerged(status git.Status) int {
-	n := 0
-	for _, s := range status {
-		if isUnmerged(s) {
-			n++
-		}
-	}
-	return n
-}
-
-// worktreeSummary counts a status by what a person would do about it: what is
-// staged and ready to commit, what is changed and not staged, what is not
-// tracked at all.
+// treeCounts is a status by what a person would do about it: what is staged and
+// ready to commit, what is changed and not staged, what is not tracked at all.
 //
 // "7 path(s) changed" was one number for three different situations. Three
 // counts fit in the same line and answer the question the number was standing
@@ -684,38 +717,62 @@ func countUnmerged(status git.Status) int {
 // A path a merge left unresolved is counted once, as unmerged, and first: it
 // is neither staged nor merely modified, and it is the count that says the
 // next step is to resolve something rather than to commit.
-func worktreeSummary(status git.Status) string {
-	unmerged, staged, changed, untracked := 0, 0, 0, 0
+type treeCounts struct{ unmerged, staged, modified, untracked int }
+
+func countTree(status git.Status) treeCounts {
+	var c treeCounts
 	for _, s := range status {
 		switch {
 		case isUnmerged(s):
-			unmerged++
+			c.unmerged++
 			continue
 		case s.Worktree == git.Untracked && s.Staging == git.Untracked:
-			untracked++
+			c.untracked++
 			continue
 		case s.Staging != git.Unmodified:
-			staged++
+			c.staged++
 		}
 		if s.Worktree != git.Unmodified && s.Worktree != git.Untracked {
-			changed++
+			c.modified++
 		}
 	}
-	if unmerged+staged+changed+untracked == 0 {
+	return c
+}
+
+func (c treeCounts) String() string { return c.first(4) }
+
+// onTile is the counts in as many words as a tile's line holds: the first two, or
+// one beside the warning that unmerged paths are, and the rest added up. All four
+// were cut where the line ended, and the last thing on it was a figure whose word
+// had gone.
+func (c treeCounts) onTile() string {
+	if c.unmerged > 0 {
+		return c.first(1)
+	}
+	return c.first(2)
+}
+
+// first is the first n of the counts that are not zero, and the others as one.
+func (c treeCounts) first(n int) string {
+	var parts []string
+	others := 0
+	for _, k := range []struct {
+		n    int
+		word string
+	}{{c.unmerged, "unmerged"}, {c.staged, "staged"}, {c.modified, "modified"}, {c.untracked, "untracked"}} {
+		switch {
+		case k.n == 0:
+		case len(parts) < n:
+			parts = append(parts, fmt.Sprintf("%d %s", k.n, k.word))
+		default:
+			others += k.n
+		}
+	}
+	if len(parts) == 0 {
 		return "clean"
 	}
-	var parts []string
-	if unmerged > 0 {
-		parts = append(parts, fmt.Sprintf("%d unmerged", unmerged))
-	}
-	if staged > 0 {
-		parts = append(parts, fmt.Sprintf("%d staged", staged))
-	}
-	if changed > 0 {
-		parts = append(parts, fmt.Sprintf("%d modified", changed))
-	}
-	if untracked > 0 {
-		parts = append(parts, fmt.Sprintf("%d untracked", untracked))
+	if others > 0 {
+		parts = append(parts, fmt.Sprintf("+%d", others))
 	}
 	return strings.Join(parts, ", ")
 }

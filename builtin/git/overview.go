@@ -56,27 +56,44 @@ func isTile(req plugin.Request) bool {
 	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
 }
 
-// runOverview answers "what state is this repository in", verdict first, then
-// the facts a push or a pull depends on, and last the ones that name the
-// repository rather than describe its state: the branch, then what it tracks,
-// what is half done, what is changed, what is stashed, and the last commit.
-// A tile is cut from the bottom.
+// tileKeys are the shorter words a tile calls the keys that are long. The key
+// column is as wide as the longest key, and a tile has about thirty-five cells:
+// beside "working tree" a value had twenty-one of them, and `1 modified, 2
+// untracked` has twenty-three.
+var tileKeys = map[string]string{"working tree": "tree", "last commit": "commit"}
+
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if req.Bool("detail") {
 		return detailedOverview(ctx, req)
 	}
+	return compactOverview(ctx, req, isTile(req))
+}
 
+// compactOverview answers "what state is this repository in", verdict first, then
+// the facts a push or a pull depends on, and last the ones that name the
+// repository rather than describe its state: the branch, then what it tracks,
+// what is half done, what is changed, what is stashed, and the last commit.
+// A tile is cut from the bottom, and at the end of each line, so there each
+// opens with what it is read for, in the words a tile has room for.
+//
+// tile is told and not read from the request, since the page a tile opens has
+// this answer as its first section, and has the width of the screen for it.
+func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.View, error) {
 	repo, done, verr := openRepo(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
 	defer done()
 	kv := view.KeyValue{}
-	add := func(key, value string) {
+	addAs := func(key, value, status string) {
+		if short, ok := tileKeys[key]; ok && tile {
+			key = short
+		}
 		if value != "" {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: key, Value: value})
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: key, Value: value, Status: status})
 		}
 	}
+	add := func(key, value string) { addAs(key, value, "") }
 	// What the verdict is made of, noted in the order it outranks: an operation
 	// half done explains the unmerged paths it left, and both come before the
 	// upstream that is gone.
@@ -90,7 +107,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		add("branch", "no commits yet")
 	case head.Name().IsBranch():
 		// A name somebody chose, and "failover" is no failure.
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: "branch", Value: head.Name().Short(), Status: view.StatusPlain})
+		addAs("branch", head.Name().Short(), view.StatusPlain)
 	default:
 		add("branch", "detached at "+shortHash(head.Hash()))
 	}
@@ -109,17 +126,24 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, view.Errorf("git.overview.failed", "reading what the branch tracks: %v", err)
 		}
 		tracked := trackingOf(repo, tracks, head)
+		said := tracked.String()
+		if tile {
+			said = tracked.onTile()
+		}
 		switch {
 		case tracked.gone:
 			upstreamGone = true
-			add("tracking", "warn — "+tracked.String())
+			add("tracking", "warn — "+said)
 		case tracked.upstream == "" && head.Name().IsBranch():
 			// Said, where it was left out: a row that is not there reads as a
 			// repository with nothing to say about it, and "am I about to push
 			// to nothing" is what the row is for.
 			add("tracking", "none — never pushed")
 		default:
-			add("tracking", tracked.String())
+			// Plain, since what it opens with is no status: a remote's name or a
+			// branch's, which somebody chose, and "up to date", whose first word
+			// is one for a server that is.
+			addAs("tracking", said, view.StatusPlain)
 		}
 	}
 	// And before anything about files, because it changes what a file list
@@ -139,13 +163,17 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, refused
 		case err == nil:
 			pairRenames(repo, status)
-			summary := worktreeSummary(status)
-			if len(ignored) > 0 {
+			counts := countTree(status)
+			summary := counts.String()
+			switch {
+			case tile:
+				summary = counts.onTile()
+			case len(ignored) > 0:
 				summary += ", " + format.CountOf(len(ignored), "ignore file") + " not applied"
 			}
 			// Paths a merge left undecided lead with the word the theme draws as
 			// a warning: the next step is to resolve something, not to commit.
-			if unmerged = countUnmerged(status); unmerged > 0 {
+			if unmerged = counts.unmerged; unmerged > 0 {
 				summary = "warn — " + summary
 			}
 			add("working tree", summary)
@@ -165,7 +193,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	if herr == nil {
 		if commit, err := repo.CommitObject(head.Hash()); err == nil {
-			add("last commit", lastCommit(commit, isTile(req)))
+			add("last commit", lastCommit(commit, tile))
 		}
 	}
 
@@ -201,10 +229,11 @@ func lastCommit(c *object.Commit, tile bool) string {
 func detailedOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	p := plugin.NewPage(ctx, req)
 	// The compact answer first, so the page opens with the thing the tile
-	// says rather than making somebody reassemble it from three tables.
-	// Page.section forces detail:false, so this is the same handler and not a
-	// second implementation — and it cannot recurse.
-	summary, serr := p.Run(overviewCapability(), nil)
+	// says rather than making somebody reassemble it from three tables. As a
+	// terminal is told it: run as the page's other sections are, without its
+	// detail and on the TUI, it is the request a tile makes, and the page had
+	// the words that were cut to fit a third of the screen.
+	summary, serr := compactOverview(ctx, req, false)
 	if serr != nil {
 		p.Warn(plugin.HandlerFailure(serr, "the summary section", "page.section.failed"))
 	} else {

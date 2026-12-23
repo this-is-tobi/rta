@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/storage/memory"
@@ -78,9 +79,12 @@ func TestACalmRepositoryIsAVerdictAndTheFactsBehindIt(t *testing.T) {
 	first := commitFile(t, repo, dir, "a.txt", "v1\n", "initial commit")
 	fetched(t, repo, "origin", "master", first)
 
-	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI} {
+	for sf, want := range map[plugin.Surface][]string{
+		plugin.SurfaceCLI: {"status", "branch", "tracking", "working tree", "last commit"},
+		plugin.SurfaceTUI: {"status", "branch", "tracking", "tree", "commit"},
+	} {
 		pairs := overviewPairsOn(t, dir, sf)
-		if want := []string{"status", "branch", "tracking", "working tree", "last commit"}; !slices.Equal(keysOfOverview(pairs), want) {
+		if !slices.Equal(keysOfOverview(pairs), want) {
 			t.Errorf("%v: rows = %v, want %v", sf, keysOfOverview(pairs), want)
 		}
 		if got := pairs[0].Value; got != "ok" || theme.ClassifyStatus(got) != theme.StatusGood {
@@ -283,7 +287,7 @@ func TestOnATileTheLastCommitLeavesOutItsAuthor(t *testing.T) {
 	dir, repo := testRepo(t)
 	commitFile(t, repo, dir, "a.txt", "v1\n", "initial commit")
 
-	tile := valueIn(t, overviewPairsOn(t, dir, plugin.SurfaceTUI), "last commit")
+	tile := tileValue(t, dir, "commit")
 	if n := utf8.RuneCountInString(tile); strings.Contains(tile, "Ada Lovelace") || !strings.Contains(tile, "initial commit") || n > 42 {
 		t.Errorf("tile: last commit = %q (%d characters), want the subject and the age, and no author, within 42", tile, n)
 	}
@@ -322,21 +326,50 @@ func TestABranchsNameIsNoVerdict(t *testing.T) {
 	}
 	fetched(t, repo, "expired", "failover", first)
 
-	v, err := runOverview(context.Background(), req(t, dir, nil).WithSurface(plugin.SurfaceTUI))
+	for sf, tracking := range map[plugin.Surface]string{
+		plugin.SurfaceCLI: "expired/failover (up to date)", plugin.SurfaceTUI: "up to date with expired",
+	} {
+		v, err := runOverview(context.Background(), req(t, dir, nil).WithSurface(sf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		kv := v.(view.KeyValue)
+		if got := valueIn(t, kv.Pairs, "tracking"); got != tracking {
+			t.Fatalf("%v: tracking = %q, want %q", sf, got, tracking)
+		}
+		for i, p := range kv.Pairs {
+			want := theme.StatusNeutral
+			if p.Key == "status" {
+				want = theme.StatusGood
+			}
+			if got := theme.ClassifyStatus(kv.GradeWord(i)); got != want {
+				t.Errorf("%v: %s %q is drawn as %v, want %v", sf, p.Key, p.Value, got, want)
+			}
+		}
+	}
+}
+
+// So is an upstream that is a branch of this repository, whose name has no remote
+// in front of it to be read as a name by.
+func TestAnUpstreamsNameIsNoVerdict(t *testing.T) {
+	dir, repo := testRepo(t)
+	first := commitFile(t, repo, dir, "a.txt", "v1\n", "initial commit")
+	if err := repo.Storer.SetReference(plumbing.NewHashReference("refs/heads/failed", first)); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateBranch(&config.Branch{Name: "master", Remote: ".", Merge: "refs/heads/failed"}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := runOverview(context.Background(), req(t, dir, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	kv := v.(view.KeyValue)
-	if got := valueIn(t, kv.Pairs, "tracking"); !strings.HasPrefix(got, "expired/failover") {
-		t.Fatalf("tracking = %q, want the remote's branch", got)
+	at := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == "tracking" })
+	if at < 0 || kv.Pairs[at].Value != "failed (up to date)" {
+		t.Fatalf("rows = %v, want master tracking the branch called failed", kv.Pairs)
 	}
-	for i, p := range kv.Pairs {
-		want := theme.StatusNeutral
-		if p.Key == "status" {
-			want = theme.StatusGood
-		}
-		if got := theme.ClassifyStatus(kv.GradeWord(i)); got != want {
-			t.Errorf("%s %q is drawn as %v, want %v", p.Key, p.Value, got, want)
-		}
+	if got := theme.ClassifyStatus(kv.GradeWord(at)); got != theme.StatusNeutral {
+		t.Errorf("%q is drawn as %v", kv.Pairs[at].Value, got)
 	}
 }
