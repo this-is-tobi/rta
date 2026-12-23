@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"errors"
 	"math"
+	stdnet "net"
 	"slices"
 	"strings"
 	"testing"
 
+	gnet "github.com/shirou/gopsutil/v4/net"
+
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -23,6 +27,54 @@ func calm() netFacts {
 		traffic: trafficFact{rx: 35 * 1024, tx: 31437},
 		addrs:   addrFact{v4: []string{"192.168.1.79"}},
 	}
+}
+
+// cards is a laptop's network interfaces: one with an address, and the loopback.
+func cards() ifacesFact {
+	return ifacesFact{list: []ifaceFact{
+		card("lo0", stdnet.FlagUp|stdnet.FlagLoopback, 4096, "127.0.0.1/8"),
+		card("en0", stdnet.FlagUp|stdnet.FlagBroadcast, 1<<20, "192.168.1.79/24", "fd0f:ee:b0::79/64"),
+	}}
+}
+
+// card is an interface that has received so many bytes and has these addresses.
+func card(name string, flags stdnet.Flags, received uint64, addrs ...string) ifaceFact {
+	f := ifaceFact{
+		in:       stdnet.Interface{Name: name, MTU: 1500, Flags: flags},
+		counters: &gnet.IOCountersStat{Name: name, BytesRecv: received, PacketsRecv: received / 1000},
+	}
+	for _, a := range addrs {
+		ip, network, err := stdnet.ParseCIDR(a)
+		if err != nil {
+			panic(err)
+		}
+		f.addrs = append(f.addrs, &stdnet.IPNet{IP: ip, Mask: network.Mask})
+	}
+	return f
+}
+
+// reportOf is the detailed page of a machine with these facts, asked for on surface s.
+func reportOf(t *testing.T, f netFacts, ifs ifacesFact, s plugin.Surface) view.Sections {
+	t.Helper()
+	page := overviewPage(t.Context(), req(map[string]any{"detail": true}).WithSurface(s), Plugin(), f, ifs)
+	sections, ok := page.(view.Sections)
+	if !ok {
+		t.Fatalf("the report is %s, want sections", view.TypeOf(page))
+	}
+	return sections
+}
+
+func sectionsOf(page view.Sections) []string {
+	var ids []string
+	for _, item := range page.Items {
+		ids = append(ids, item.ID)
+	}
+	return ids
+}
+
+// lineOf is where the line key is in kv, or -1.
+func lineOf(kv view.KeyValue, key string) int {
+	return slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == key })
 }
 
 func rowsOf(f netFacts) ([]string, map[string]string) {
@@ -363,7 +415,7 @@ func TestTheOverviewCarriesItsFiguresAsNumbers(t *testing.T) {
 // says what it leaves out.
 func TestTheDetailSummaryKeepsTheOldRowsUnderTheVerdict(t *testing.T) {
 	f := calm()
-	kv := f.summary()
+	kv := f.summary(cards())
 	keys := make([]string, len(kv.Pairs))
 	for i, p := range kv.Pairs {
 		keys[i] = p.Key
@@ -380,6 +432,62 @@ func TestTheDetailSummaryKeepsTheOldRowsUnderTheVerdict(t *testing.T) {
 		if p.Key == "dns" && p.Value != strings.Join(f.dns.servers, " · ") {
 			t.Errorf("summary dns = %q, want every resolver of the fixture: %q", p.Value, strings.Join(f.dns.servers, " · "))
 		}
+	}
+}
+
+// A line of the report whose reading failed says why, in amber, as the same line of
+// the compact page does. It said "unknown", "unreadable" or the error alone, which
+// the theme draws like any other fact, under a verdict that said something could not
+// be read.
+func TestTheReportsSummarySaysWhatItCouldNotRead(t *testing.T) {
+	denied := errors.New("denied")
+	f := calm()
+	f.dns, f.traffic, f.addrs = dnsFact{err: denied}, trafficFact{err: denied}, addrFact{err: denied}
+	kv := f.summary(ifacesFact{err: denied})
+	for _, key := range []string{"interfaces", "dns", throughputKey} {
+		if i := lineOf(kv, key); i < 0 || kv.Pairs[i].Value != view.CouldNotRead("denied") || kv.GradeWord(i) != "warn" {
+			t.Errorf("%s is not said as a line that could not be read, in amber: %+v", key, kv.Pairs)
+		}
+	}
+}
+
+// A machine with no resolver has the same line in both pages: the report said "none
+// configured" and drew it plain, under a verdict that called it a failure.
+func TestTheReportsSummaryGradesAMissingResolver(t *testing.T) {
+	f := calm()
+	f.dns = dnsFact{}
+	kv := f.summary(cards())
+	if i := lineOf(kv, "dns"); i < 0 || kv.Pairs[i].Value != "fail — none configured" || kv.GradeWord(i) != "fail" {
+		t.Errorf("the dns line is %+v, want it to fail as the verdict does", kv.Pairs)
+	}
+}
+
+// Every other line is an address, a name or a rate, and says that it is no verdict:
+// a line with no status is graded by the word it begins with.
+func TestEveryPlainLineOfThePagesDeclaresThatItIsPlain(t *testing.T) {
+	f := calm()
+	f.proxy = "no_proxy=ok.example.com"
+	for name, kv := range map[string]view.KeyValue{
+		"the tile": f.page(true), "the page": f.page(false), "the report": f.summary(cards()),
+	} {
+		for i, p := range kv.Pairs {
+			if i > 0 && p.Status != view.StatusPlain {
+				t.Errorf("%s: the line %+v declares no grade of its own", name, p)
+			}
+		}
+	}
+}
+
+// The interfaces are one section of the report. A list that could not be read cost
+// the whole of it, the route and the hosts file with it.
+func TestTheReportSurvivesInterfacesThatCannotBeRead(t *testing.T) {
+	hostsFixture(t, "192.0.2.7 build.test\n")
+	page := reportOf(t, calm(), ifacesFact{err: errors.New("denied")}, plugin.SurfaceCLI)
+	if got := sectionsOf(page); !slices.Contains(got, "summary") || !slices.Contains(got, "hosts") || slices.Contains(got, "interfaces") {
+		t.Errorf("the sections are %v, want all but the interfaces", got)
+	}
+	if len(page.Warnings) != 1 || page.Warnings[0].Code != "net.overview.interfaces" || !strings.Contains(page.Warnings[0].Message, "denied") {
+		t.Errorf("the page does not say why it has no interfaces: %+v", page.Warnings)
 	}
 }
 
