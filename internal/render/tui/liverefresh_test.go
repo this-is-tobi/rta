@@ -57,7 +57,7 @@ func liveRefreshInFlight(t *testing.T) (Model, tea.Cmd) {
 
 func refreshAnswer(t *testing.T, cmd tea.Cmd) resultMsg {
 	t.Helper()
-	for _, msg := range messagesOf(cmd) {
+	for _, msg := range answers(cmd) {
 		if r, ok := msg.(resultMsg); ok {
 			return r
 		}

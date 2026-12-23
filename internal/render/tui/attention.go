@@ -531,14 +531,16 @@ func failedReading(t tile) *reading {
 	if _, quiet := quietSentence(t); quiet {
 		return &reading{}
 	}
-	f := fact{grade: gradeBad, count: 1, word: "failed", says: oneLine(textclean.Terminal(t.err.Message))}
+	whole, short := missed(t.err.Code)
+	f := fact{grade: gradeBad, count: 1, word: short, says: oneLine(textclean.Terminal(t.err.Message))}
 	summary := ""
 	switch {
 	case t.paused():
 		f.word, f.says = "paused", "credentials refused"
 		summary = f.says
-	case t.kept != nil:
-		f.says = "refresh failed"
+	case t.kept != nil, t.err.Code == runOutCode, t.err.Code == notRunCode:
+		// Said whole, what is waited for would name the capability a second time.
+		f.says = whole
 	}
 	said := phrase{grade: f.grade, says: stripText(cmp.Or(f.says, f.word)), count: 1}
 	return &reading{facts: []fact{f}, phrases: []phrase{said}, grade: f.grade, summary: summary}

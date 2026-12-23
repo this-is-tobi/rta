@@ -125,8 +125,10 @@ func (t tile) waitsFor(inner int) string {
 type keptAnswer struct {
 	view view.View
 	at   time.Time
-	// failed says the latest run failed, as against merely being long ago.
+	// failed says the latest run failed, as against merely being long ago, and why is
+	// the code it failed with.
 	failed bool
+	why    string
 	// from names the environment that gave the answer, when that is not the one the
 	// tile is about now (keptFromAnother), and is "" for an answer of this one.
 	from string
@@ -168,7 +170,7 @@ func keepAnswer(t tile, r returned, now time.Time) *keptAnswer {
 		if _, quiet := quietSentence(t); quiet || r.good == nil {
 			return nil
 		}
-		return &keptAnswer{view: r.good, at: r.goodAt, failed: true}
+		return &keptAnswer{view: r.good, at: r.goodAt, failed: true, why: t.err.Code}
 	case t.view != nil && !r.at.IsZero() && now.Sub(r.at) > 2*t.pace():
 		return &keptAnswer{view: t.view, at: r.at}
 	}
@@ -178,8 +180,8 @@ func keepAnswer(t tile, r returned, now time.Time) *keptAnswer {
 // says is the panel's right-hand side for a kept answer, in its forms from the
 // fullest, `as of 14:02 · refresh failed`, to the briefer ones a tile a third of a
 // screen wide can hold, and the least there is to say, which is that the refresh
-// failed. The time carries its day when it is not today's, since yesterday's 14:02
-// is not.
+// failed or that there is no answer to it (missed). The time carries its day when it
+// is not today's, since yesterday's 14:02 is not.
 //
 // An answer of another environment says whose it is and not when, since no time makes it
 // this one's. The least it says is the name alone. A long one is cut in the middle, since
@@ -191,7 +193,8 @@ func (k keptAnswer) says(now time.Time) (forms [3]string, least string) {
 	}
 	stamp := format.ClockAt(k.at, now)
 	if k.failed {
-		return [3]string{"as of " + stamp + " · refresh failed", "as of " + stamp + " · failed", stamp + " · failed"}, "failed"
+		whole, short := missed(k.why)
+		return [3]string{"as of " + stamp + " · " + whole, "as of " + stamp + " · " + short, stamp + " · " + short}, short
 	}
 	return [3]string{"as of " + stamp, stamp}, stamp
 }

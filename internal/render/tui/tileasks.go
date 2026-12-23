@@ -26,6 +26,8 @@ type question struct {
 	// nth tells apart the tiles that state all of that the same, the first being 0: an
 	// entry written twice is two tiles, and each waits for its own run.
 	nth int
+	// page says it is a live page that asks and no tile (pageAsks).
+	page bool
 	// of is whose answer is asked for.
 	of subject
 }

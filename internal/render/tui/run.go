@@ -686,7 +686,18 @@ func saysKey(page view.Sections, key string) bool {
 // starts, and leaving the result for the dashboard, a form or a picker starts
 // none, so the sequence alone let an answer that came after the reader left
 // paint the result over wherever they went (the resultMsg case).
+//
+// Nor is it started over one that has not come back, or beside too many that nobody
+// waits for (runsOut). The tick goes on instead, and the page says so once that has
+// lasted: the next one was armed only by the answer, so a refresh that never came
+// back was a live page that had stopped being one without a word, and the form and
+// back armed it again, over the run that was out.
 func (m *Model) refreshInPlace(c plugin.Capability, values map[string]any, yes bool) tea.Cmd {
+	asks, now := m.pageAsks(c, values), time.Now()
+	if !m.runs.pageMay(asks, c.ID, now) {
+		m.sayPageOverdue(asks, c.ID, now)
+		return m.liveTick()
+	}
 	if m.cancelRun != nil {
 		m.cancelRun()
 	}
@@ -703,22 +714,23 @@ func (m *Model) refreshInPlace(c plugin.Capability, values map[string]any, yes b
 		// one lands, which a resolve failure is not a reason to break on
 		// top of everything else.
 		m.refuse(verr.Message)
-		m.tickGen++
-		gen := m.tickGen
-		return tea.Tick(tileRefreshInterval, func(time.Time) tea.Msg { return tickMsg{gen: gen} })
+		return m.liveTick()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 	m.cancelRun = cancel
 	m.runSeq++
 	run := runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false)
-	return func() tea.Msg {
+	m.runs.started(asks, c.ID, nil, now)
+	// The clock beside it is what notices that it has not come back. The answer, when
+	// there is one, arms a chain of its own (liveTick), and this one is then nobody's.
+	return tea.Batch(func() tea.Msg {
 		msg := run()
 		if r, ok := msg.(resultMsg); ok {
-			r.live = true
+			r.live, r.asks, r.fired = true, asks, now
 			return r
 		}
 		return msg
-	}
+	}, m.tickIn(overdueAfter()))
 }
 
 // startRun launches a capability and puts the shell in its running state.
@@ -844,6 +856,16 @@ func (m Model) resolveProfile(c plugin.Capability, values map[string]any,
 	return name, filled, conn, nil
 }
 
+// pickOf is what the picker among a form's values names: an environment, a
+// connection stated for this session, or "" for the base configuration. picked is
+// whether it was answered at all, which "" does not tell.
+func pickOf(values map[string]any) (name string, picked bool) {
+	if name, picked = values[profileInput].(string); name == profileNoneLabel {
+		name = ""
+	}
+	return name, picked
+}
+
 // pickedConn answers which environment this form's values name and what its
 // connection states — everything resolveProfile knows before anything is
 // fetched, from the picker, the switch and the config file alone. filled is
@@ -862,17 +884,9 @@ func (m Model) pickedConn(c plugin.Capability, values map[string]any,
 	if !plugin.Profilable(c) {
 		return "", none, nil, nil
 	}
-	name, picked := "", false
-	if raw, ok := values[profileInput]; ok {
-		if s, isStr := raw.(string); isStr {
-			if isAdHocPick(s) {
-				return m.adHocPicked(c, s)
-			}
-			picked = true
-			if s != profileNoneLabel {
-				name = s
-			}
-		}
+	name, picked := pickOf(values)
+	if isAdHocPick(name) {
+		return m.adHocPicked(c, name)
 	}
 	if !picked {
 		// The selection decides, not the cached name. A deadline lapses with

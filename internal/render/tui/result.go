@@ -51,6 +51,9 @@ type resultMsg struct {
 	// nobody asked for by pressing anything: it lands only on the view it
 	// refreshes, where seq alone let it land wherever the reader had gone.
 	live bool
+	// asks and fired are that refresh, as runsOut has it until this comes back.
+	asks  question
+	fired time.Time
 	// unfilled marks a run that never started because its connection's
 	// references could not be fetched (fillRefs): where the call goes failed,
 	// and not the call. A live view's refresh flashes it and keeps its rows,
