@@ -246,8 +246,9 @@ const (
 //
 // For a tile (Options.Tile) the same steps run with the changes of giveUpRanking:
 // only the title is required, a column that says the same in every row is left
-// off, the floors may cut a heading, a table is never records, and no note names
-// what was left off.
+// off, one the table says it can do without is let in beside the title whole and
+// not beside half the line, the floors may cut a heading, a table is never
+// records, and no note names what was left off.
 func Fit(t view.Table, o Options) Plan {
 	st := stylesFor(o)
 	t, _ = view.Redact(sanitize(t)).(view.Table)
@@ -435,9 +436,15 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	// beside none. That is also what "squeezed to its floor before it goes" asks:
 	// the floor is the verdict's own, and a column the title's share keeps out is
 	// dropped without ever having been squeezed.
-	give := 0
+	//
+	// A column the table says it can do without (view.Column.Priority) is the other
+	// way about, and is owed nothing until the title is whole: the number of a note
+	// is for the next command, which nobody types from a dashboard, and its four
+	// cells were the end of the title. A page lets one in beside half the line,
+	// where the number is read, and says what it left off.
+	give, take := 0, 0
 	if st.tile {
-		give = need[title] - floor[title]
+		give, take = need[title]-floor[title], natural[title]-need[title]
 	}
 	admitted := map[int]bool{}
 	kept := append([]int(nil), required...)
@@ -451,8 +458,13 @@ func fit(t view.Table, st styles, sorted SortMark) Plan {
 	for n := len(optional) - 1; n >= 0; n-- {
 		i := optional[n]
 		room := st.width - used - columnGap - floor[i]
-		if st.tile && ranks[i] == giveGraded {
-			room += give
+		if st.tile {
+			switch ranks[i] {
+			case giveGraded:
+				room += give
+			case giveDeclared:
+				room -= take
+			}
 		}
 		if room < 0 {
 			break
