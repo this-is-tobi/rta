@@ -62,6 +62,13 @@ func maskOnce(s string) string {
 	return p.tokens.ReplaceAllString(s, Masked)
 }
 
+// HasToken reports whether s holds a token of a shape that says so by itself, or a
+// private key.
+func HasToken(s string) bool {
+	p := secretShapes()
+	return p.tokens.MatchString(s) || p.privateKey.MatchString(s)
+}
+
 // rule is one way a credential's value is written down, read in two steps:
 // where a value starts — a name and what separates it from its value — and
 // then the value, from there.

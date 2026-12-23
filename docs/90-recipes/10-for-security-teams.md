@@ -9,7 +9,7 @@ rta audit clients
 rta audit clients --fix
 ```
 
-An agent with an unrestricted shell is not bounded by rta at all, so this comes before any policy. `audit clients` grades every AI client configured on the machine — a `Bash` allowlist, `bypassPermissions`, a credential sitting in a config file — and `--fix` prints the edit for each, including a deny list for rta's own authority-expanding commands. It prints and never writes. [What rta actually bounds](../30-boundary/10-the-boundary.md) is why this is the first task and not the last.
+An agent with an unrestricted shell is not bounded by rta at all, so this comes before any policy. `audit clients` grades every AI client configured on the machine — a `Bash` allowlist, `bypassPermissions`, a credential sitting in a config file, in a server's environment, arguments, headers or url — and `--fix` prints the edit for each, including a deny list for rta's own authority-expanding commands. It prints and never writes. [What rta actually bounds](../30-boundary/10-the-boundary.md) is why this is the first task and not the last.
 
 ## Deploy one instance per person
 

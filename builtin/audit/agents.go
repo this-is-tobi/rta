@@ -349,7 +349,9 @@ var remoteTransports = map[string]bool{
 // teaches people to stop reading the output. `url` is an ordinary key in
 // ordinary JSON and .claude.json is a large file of it, so a url alone is not
 // enough: it takes a transport type or a headers object beside it to mean a
-// server.
+// server, or among, its being one of what the file lists as its servers. Cursor
+// and Codex take a url and nothing else, and a key in that url's query was a key
+// nobody graded.
 //
 // Gemini CLI names a streamable HTTP endpoint httpUrl and an SSE one url, and
 // reads httpUrl when both are there. Read by url alone, a server declared
@@ -357,7 +359,7 @@ var remoteTransports = map[string]bool{
 // included — and one declaring both was graded at the endpoint it does not
 // call. Antigravity names its endpoint serverUrl, and reads url only in its
 // place, which went unfound the same way.
-func remoteServer(obj map[string]any) (string, bool) {
+func remoteServer(obj map[string]any, among bool) (string, bool) {
 	var raw string
 	for _, key := range []string{"httpUrl", "serverUrl", "url"} {
 		if raw, _ = obj[key].(string); raw != "" {
@@ -366,6 +368,9 @@ func remoteServer(obj map[string]any) (string, bool) {
 	}
 	if raw == "" {
 		return "", false
+	}
+	if among {
+		return raw, true
 	}
 	if t, ok := obj["type"].(string); ok && remoteTransports[strings.ToLower(strings.TrimSpace(t))] {
 		return raw, true
@@ -388,6 +393,9 @@ func remoteServer(obj map[string]any) (string, bool) {
 	}
 	return "", false
 }
+
+// serverLists are the keys the clients list their servers under.
+var serverLists = []string{"mcpServers", "servers", "mcp_servers"}
 
 // headerKeys are the names a declaration gives the headers it is called
 // with: `headers` in the JSON clients, `http_headers` in Codex's TOML.
@@ -454,7 +462,7 @@ func collectAt(node any, at []string, out *[]serverDecl) {
 				*out = append(*out, d)
 				continue
 			}
-			if remoteURL, isServer := remoteServer(obj); isServer {
+			if remoteURL, isServer := remoteServer(obj, len(at) > 0 && slices.Contains(serverLists, at[len(at)-1])); isServer {
 				d := serverDecl{name: key, at: where(), url: remoteURL, env: map[string]string{},
 					headers: map[string]string{}}
 				for _, key := range headerKeys {
@@ -504,11 +512,6 @@ func pathKey(key string) string {
 	return key[:cut] + "…"
 }
 
-// credentialKey names an environment variable that holds one. The same
-// pattern builtin/git masks config values by, widened by the two spellings
-// an MCP server declaration actually uses.
-var credentialKey = regexp.MustCompile(`(?i)(token|password|passwd|secret|api[_-]?key|credential|auth)`)
-
 // gradeServers reports what each declared server is handed and where it comes
 // from.
 //
@@ -533,6 +536,8 @@ func gradeServers(r *agentReport, f agentFile, servers []serverDecl) {
 			name += " (" + orElse(d.at, "top level") + ")"
 		}
 		gradeCredentials(r, f, name, d)
+		gradeArguments(r, f, name, d)
+		gradeAddress(r, f, name, d)
 		gradeEmptied(r, f, name, d)
 		if host, plaintext := plaintextEndpoint(d.url); plaintext {
 			r.Add(grpAgentServers, name, findings.Fail,

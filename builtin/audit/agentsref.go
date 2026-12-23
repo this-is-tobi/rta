@@ -49,7 +49,11 @@ func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 		var held, misnamed []string
 		named := map[string]string{}
 		for k, v := range block.entries {
-			if v == "" || !credentialKey.MatchString(k) {
+			if !block.header && len(inURL(v)) > 0 {
+				held = append(held, k)
+				continue
+			}
+			if !credentialNamed(k, block.header) || !credentialIn(k, v) {
 				continue
 			}
 			switch how, vars := classifyCredential(forms, v); how {
