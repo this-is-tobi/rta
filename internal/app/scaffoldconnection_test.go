@@ -268,6 +268,11 @@ func asksThroughAProxy(t *testing.T, binary string) {
 		if said := verr.Message + verr.Hint; !strings.Contains(said, "HTTP_PROXY") || strings.Contains(said, password) {
 			t.Errorf("the refusal has to name the variable and not what it holds: %s", said)
 		}
+		// Nothing was refused that could lock an account, and the status may ask again.
+		v, err = ask(t, "http://"+proxy.Listener.Addr().String())
+		if !errors.As(err, &verr) || verr.Code != "probe.proxy.auth.missing" {
+			t.Errorf("a proxy that was given nothing: %+v, %v, want probe.proxy.auth.missing", v, err)
+		}
 	})
 	t.Run("one spoken to over TLS", func(t *testing.T) {
 		proxy := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))

@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -220,6 +221,30 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	if TLSUnexpected(err) && !s.plain(req) {
 		return view.Errorf(s.Namespace+".tls.unexpected", "this call reached %s over TLS, and it answers in the clear",
 			req.Reached(endpoint)).WithHint(s.toPlain(req) + through(proxy, target))
+	}
+	return nil
+}
+
+// AnswerRefusal words an HTTP answer that the service never gave, or answers nil
+// for one it did, which is the plugin's to read: its status, and as much of its
+// body as the plugin read.
+//
+// Two are of that kind, and only to a call in the clear. A port that speaks only
+// TLS answers one with a 400, in the words of whatever stands in front of it
+// (TLSExpected): .tls.expected, as Refusal words the same port when it answers
+// with an alert. And a proxy answers one in the service's place: its 407 is
+// .proxy.auth.missing or .proxy.auth.failed, as HTTPClient words it for a call over
+// TLS. Any other status of a proxy's is not told from the service's, and is left.
+func (s Service) AnswerRefusal(req Request, status int, body []byte) *view.Error {
+	switch status {
+	case http.StatusBadRequest:
+		if said := errors.New(string(body)); TLSExpected(said) {
+			return s.Refusal(req, said)
+		}
+	case http.StatusProxyAuthRequired:
+		if proxy, target := s.proxied(req, nil); proxy != nil && target.Scheme == "http" {
+			return s.notCarried(proxy, target, status)
+		}
 	}
 	return nil
 }
