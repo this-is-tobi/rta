@@ -1,0 +1,229 @@
+package fs
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+func write(t *testing.T, name string, body []byte) string {
+	t.Helper()
+	full := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(full, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return full
+}
+
+func shownText(t *testing.T, path string) view.Text {
+	t.Helper()
+	text, ok := run(t, runShow, map[string]any{"path": path}).(view.Text)
+	if !ok {
+		t.Fatalf("%s is not shown as a text", path)
+	}
+	return text
+}
+
+func TestAFileIsShownAsTheTextItsNameSaysItIs(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		want       view.Text
+	}{
+		{"values.yaml", "replicas: 2\n", view.Text{Body: "replicas: 2\n", Syntax: "yaml"}},
+		{"Dockerfile", "FROM scratch\n", view.Text{Body: "FROM scratch\n", Syntax: "dockerfile"}},
+		{"README.md", "# Title\n", view.Text{Body: "# Title\n", Markdown: true}},
+		{"LICENSE", "Apache\n", view.Text{Body: "Apache\n"}},
+	} {
+		got := shownText(t, write(t, c.name, []byte(c.body)))
+		if got.Body != c.want.Body || got.Syntax != c.want.Syntax || got.Markdown != c.want.Markdown {
+			t.Errorf("%s is shown as %+v, want %+v", c.name, got, c.want)
+		}
+		if len(got.Warnings) > 0 {
+			t.Errorf("%s is whole and warns %v", c.name, got.Warnings)
+		}
+	}
+}
+
+// Nothing to write in a pipe, and a person is told so.
+func TestAnEmptyFileSaysSoBesideItsBody(t *testing.T) {
+	path := write(t, "empty.log", nil)
+	got := shownText(t, path)
+	if got.Body != "" || got.Empty != path+" is empty." {
+		t.Errorf("an empty file is shown as %+v", got)
+	}
+}
+
+func TestALongFileIsCutAtALineAndSaysHowMuchIsLeft(t *testing.T) {
+	line := strings.Repeat("a", 99) + "\n"
+	path := write(t, "big.log", []byte(strings.Repeat(line, maxShown/100+50)))
+	got := shownText(t, path)
+	if len(got.Body) > maxShown || len(got.Body) < maxShown-100 {
+		t.Errorf("%d bytes are shown, want at most %d and close to it", len(got.Body), maxShown)
+	}
+	if !strings.HasSuffix(got.Body, "a\n") {
+		t.Errorf("the text ends inside a line: %q", got.Body[len(got.Body)-20:])
+	}
+	if len(got.Warnings) != 1 || got.Warnings[0].Code != "fs.show.cut" {
+		t.Fatalf("a cut file warns %v", got.Warnings)
+	}
+	if said := got.Warnings[0].Message; !strings.Contains(said, "1.0 MiB") {
+		t.Errorf("the warning does not say how large the file is: %q", said)
+	}
+}
+
+// One line longer than what is shown has no end to be cut at, and a character
+// is not split: half of one would read as a file that is not text.
+func TestALongLineIsCutBetweenTwoCharacters(t *testing.T) {
+	path := write(t, "min.json", []byte("x"+strings.Repeat(string(rune(0xe9)), maxShown)))
+	got := shownText(t, path)
+	if len(got.Body) != maxShown-1 {
+		t.Errorf("%d bytes are shown, want %d", len(got.Body), maxShown-1)
+	}
+	if len(got.Warnings) != 1 {
+		t.Errorf("a cut file warns %v", got.Warnings)
+	}
+}
+
+func TestAFileExactlyAsLongAsWhatIsShownIsWhole(t *testing.T) {
+	path := write(t, "exact.txt", bytes.Repeat([]byte("a"), maxShown))
+	if got := shownText(t, path); len(got.Body) != maxShown || len(got.Warnings) > 0 {
+		t.Errorf("%d bytes are shown with %v, want the whole file", len(got.Body), got.Warnings)
+	}
+}
+
+func TestAFileThatIsNotTextIsDescribed(t *testing.T) {
+	zip := append([]byte("PK\x03\x04"), make([]byte, 400)...)
+	tar := make([]byte, 512)
+	copy(tar[257:], "ustar")
+	for _, c := range []struct {
+		name, kind string
+		body       []byte
+	}{
+		{"a.zip", "a ZIP archive, or a document kept as one", zip},
+		{"a.tar", "a tar archive", tar},
+		{"a.bin", "binary data", make([]byte, 40)},
+		{"image.png", "a PNG picture", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")},
+		{"app", "a Linux program", []byte("\x7fELF\x02\x01\x01\x00\x00")},
+	} {
+		path := write(t, c.name, c.body)
+		page, ok := run(t, runShow, map[string]any{"path": path}).(view.Sections)
+		if !ok {
+			t.Fatalf("%s is not described", c.name)
+		}
+		facts, ok := page.Items[0].View.(view.KeyValue)
+		if !ok {
+			t.Fatalf("%s: the page opens with %T", c.name, page.Items[0].View)
+		}
+		if got := pair(facts, "kind"); got != c.kind {
+			t.Errorf("%s is %q, want %q", c.name, got, c.kind)
+		}
+		if got := pair(facts, "path"); got != path {
+			t.Errorf("%s: the path is %q", c.name, got)
+		}
+		for _, key := range []string{"size", "modified", "permissions"} {
+			if pair(facts, key) == "" {
+				t.Errorf("%s does not say its %s", c.name, key)
+			}
+		}
+		// Its first line is the bytes: a count of them would be of what was read.
+		if begins, ok := page.Items[1].View.(view.Text); !ok || !strings.HasPrefix(begins.Body, "00000000  ") {
+			t.Errorf("%s does not show how it begins", c.name)
+		}
+	}
+}
+
+func pair(kv view.KeyValue, key string) string {
+	for _, p := range kv.Pairs {
+		if p.Key == key {
+			return p.Value
+		}
+	}
+	return ""
+}
+
+func TestADirectoryIsShownAsWhatItHolds(t *testing.T) {
+	root := fixture(t, map[string]int{"b.txt": 2048, "a.txt": 10, "sub/deep.txt": 5, ".hidden": 1})
+	if err := os.Symlink("a.txt", filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tbl, ok := run(t, runShow, map[string]any{"path": root}).(view.Table)
+	if !ok {
+		t.Fatal("a directory is not shown as a table")
+	}
+	var names, opens []string
+	for i, r := range tbl.Rows {
+		names = append(names, r[0])
+		opens = append(opens, tbl.Values[i][0])
+	}
+	if want := []string{"sub/", ".hidden", "a.txt", "b.txt", "link → a.txt", "pipe"}; !slices.Equal(names, want) {
+		t.Errorf("entries = %v, want %v", names, want)
+	}
+	if want := []string{"sub", ".hidden", "a.txt", "b.txt", "link", "pipe"}; !slices.Equal(opens, want) {
+		t.Errorf("the names a key opens = %v, want %v", opens, want)
+	}
+	if got := rowFor(t, tbl, "b.txt")[1]; got != "2.0 KiB" {
+		t.Errorf("b.txt is %q", got)
+	}
+	for _, name := range []string{"sub/", "link → a.txt", "pipe"} {
+		if got := rowFor(t, tbl, name)[1]; got != "—" {
+			t.Errorf("%s has the size %q, and none was asked for", name, got)
+		}
+	}
+	if tbl.Total != 6 {
+		t.Errorf("total = %d, want 6", tbl.Total)
+	}
+}
+
+func TestALongDirectoryIsCutAndCounted(t *testing.T) {
+	files := map[string]int{}
+	for i := range maxListed + 3 {
+		files[fmt.Sprintf("f%05d", i)] = 0
+	}
+	tbl := run(t, runShow, map[string]any{"path": fixture(t, files)}).(view.Table)
+	if len(tbl.Rows) != maxListed || tbl.Total != maxListed+3 {
+		t.Errorf("%d rows of %d, want %d of %d", len(tbl.Rows), tbl.Total, maxListed, maxListed+3)
+	}
+}
+
+func TestAnEmptyDirectorySaysSo(t *testing.T) {
+	root := t.TempDir()
+	tbl := run(t, runShow, map[string]any{"path": root}).(view.Table)
+	if len(tbl.Rows) != 0 || tbl.Empty != root+" is empty." {
+		t.Errorf("an empty directory is %d rows and says %q", len(tbl.Rows), tbl.Empty)
+	}
+}
+
+// The page of a file is for the person at the terminal. An agent has the file
+// tools of its own client, which answer to that client's rules about what may
+// be read, and one more way to read a file would be one more place for those
+// rules to be missed.
+func TestAFileIsNeverShownToAnAgent(t *testing.T) {
+	show := Plugin().Capability("fs.show")
+	if show.ID == "" || !show.HumanOnly {
+		t.Fatal("fs.show can be offered as a tool")
+	}
+}
+
+func TestShowingAPipeOffTheCommandLineIsRefusedAtOnce(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runShow(context.Background(),
+		plugin.NewRequest(map[string]any{"path": fifo}, false, false).WithSurface(plugin.SurfaceTUI))
+	if code, input := refusedInput(t, "fs.show", err); code != "fs.show.notafile" || input != "path" {
+		t.Errorf("a pipe is refused as %s naming %q", code, input)
+	}
+}
