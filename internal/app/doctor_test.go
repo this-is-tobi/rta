@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/plugindist"
@@ -78,8 +79,10 @@ func isolate(t *testing.T) (dataDir, configDir string) {
 func noHostCLIs(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	for _, v := range []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
-		t.Setenv(v, "")
+	for _, c := range aicli.Clients() {
+		if c.HomeEnv != "" {
+			t.Setenv(c.HomeEnv, "")
+		}
 	}
 }
 

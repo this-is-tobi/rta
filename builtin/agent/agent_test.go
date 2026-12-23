@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
@@ -45,8 +46,10 @@ func isolate(t *testing.T) {
 	t.Helper()
 	t.Setenv("RTA_DATA_DIR", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-	for _, v := range []string{"CLAUDE_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
-		t.Setenv(v, "")
+	for _, c := range aicli.Clients() {
+		if c.HomeEnv != "" {
+			t.Setenv(c.HomeEnv, "")
+		}
 	}
 }
 
