@@ -53,18 +53,18 @@ const choosableColumns = 3
 
 // choosable reports whether v holds a table C picks the columns of.
 func choosable(v view.View) bool {
-	return slices.ContainsFunc(tablesOf(v), func(p placedTable) bool { return len(p.table.Columns) >= choosableColumns })
+	return slices.ContainsFunc(walkedTables(v), func(p rowCursor) bool { return len(p.table.Columns) >= choosableColumns })
 }
 
 // columnsTable is the table C picks the columns of on the result on screen:
 // the one the cursor is in, when it has columns enough to pick from.
-func (m Model) columnsTable() (placedTable, bool) {
+func (m Model) columnsTable() (rowCursor, bool) {
 	if m.result.raw == nil {
-		return placedTable{}, false
+		return rowCursor{}, false
 	}
 	section, ok := m.listHere()
 	if !ok {
-		return placedTable{}, false
+		return rowCursor{}, false
 	}
 	p, ok := tableAt(m.result.raw, section)
 	return p, ok && len(p.table.Columns) >= choosableColumns
@@ -98,7 +98,7 @@ func (m Model) startColumnPick() (tea.Model, tea.Cmd) {
 		options[i] = pickOption{label: label, value: c.Name}
 	}
 	title := "columns to show"
-	if len(tablesOf(m.result.raw)) > 1 {
+	if len(walkedTables(m.result.raw)) > 1 {
 		title += " in " + p.title
 	}
 	pick := newPickManyForm(pickColumns, title, slices.Clone(drawn), options, m.current, modeResult)
@@ -155,14 +155,14 @@ func heldWith(held map[string][]string, section string, names []string) map[stri
 
 // askedColumns are the columns of p that l asks for, in p's order: the names
 // p no longer has are passed over.
-func (l lens) askedColumns(p placedTable) []string {
+func (l lens) askedColumns(p rowCursor) []string {
 	return columnsNamed(p, l.on[p.section])
 }
 
 // offColumns are the columns of p that l turns off, in p's order: none where
 // that would be every column, which a re-run that returns only columns turned
 // off does, and which draws the table as returned.
-func (l lens) offColumns(p placedTable) []string {
+func (l lens) offColumns(p rowCursor) []string {
 	off := columnsNamed(p, l.off[p.section])
 	if len(off) == len(p.table.Columns) {
 		return nil
@@ -171,7 +171,7 @@ func (l lens) offColumns(p placedTable) []string {
 }
 
 // columnsNamed are the columns of p that names name, in p's order.
-func columnsNamed(p placedTable, names []string) []string {
+func columnsNamed(p rowCursor, names []string) []string {
 	var out []string
 	for _, c := range p.table.Columns {
 		if slices.Contains(names, c.Name) {
@@ -182,7 +182,7 @@ func columnsNamed(p placedTable, names []string) []string {
 }
 
 // keptColumns are the columns of p that l does not turn off, in p's order.
-func (l lens) keptColumns(p placedTable) []string {
+func (l lens) keptColumns(p rowCursor) []string {
 	off := l.offColumns(p)
 	var kept []string
 	for _, c := range p.table.Columns {
@@ -203,7 +203,7 @@ func (l lens) columnsOf(v view.View) *cli.ColumnChoice {
 		return nil
 	}
 	var choice *cli.ColumnChoice
-	for _, p := range tablesOf(v) {
+	for _, p := range walkedTables(v) {
 		asked, off := l.askedColumns(p), l.offColumns(p)
 		if len(asked) == 0 && len(off) == 0 {
 			continue
@@ -223,7 +223,7 @@ func (l lens) columnsOf(v view.View) *cli.ColumnChoice {
 // refresh: a list that came back from a drill-down a column short would
 // otherwise say nothing of why.
 func columnsSaid(v view.View, l lens) string {
-	tables := tablesOf(v)
+	tables := walkedTables(v)
 	var said []string
 	for _, p := range tables {
 		off := l.offColumns(p)
@@ -256,16 +256,16 @@ func (m Model) copyInView() (view.View, string) {
 	if m.result.columns != nil {
 		v = m.result.columns.Project(v)
 	}
-	filters := m.tableFilters()
+	filters := m.listFilters()
 	var names []string
 	rows, columns := false, false
-	for _, p := range tablesOf(m.result.returned) {
-		i := slices.IndexFunc(filters, func(f tableFilter) bool { return f.section == p.section })
+	for _, p := range walkedLists(m.result.returned) {
+		i := slices.IndexFunc(filters, func(f listFilter) bool { return f.section == p.section })
 		off := len(m.result.lens.offColumns(p)) > 0
 		if i < 0 && !off {
 			continue
 		}
-		name := format.CountOf(len(p.table.Rows), "row")
+		name := p.size()
 		if i >= 0 {
 			name, rows = filters[i].count(), true
 		}
@@ -285,5 +285,9 @@ func (m Model) copyInView() (view.View, string) {
 	case !rows:
 		shown = "the columns shown of "
 	}
-	return v, shown + format.CountOf(len(names), "table")
+	kind := "table"
+	if slices.ContainsFunc(filters, func(f listFilter) bool { return f.tree != nil }) {
+		kind = "list"
+	}
+	return v, shown + format.CountOf(len(names), kind)
 }

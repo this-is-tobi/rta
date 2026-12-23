@@ -719,7 +719,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "home", "end":
 		return m.toEnd(msg.String() == "end"), nil, true
 	case "/":
-		if _, ok := m.filterTable(); ok {
+		if _, ok := m.filterList(); ok {
 			return m.openFilter(), nil, true
 		}
 	case "S":
