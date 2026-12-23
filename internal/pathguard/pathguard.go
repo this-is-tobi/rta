@@ -109,12 +109,12 @@ func New(roots ...string) (*Guard, error) {
 // everything in it is rta's. A file named by RTA_CONFIG can sit anywhere —
 // inside a project that is also the root, in the container recipe's data
 // directory — so denying its directory could deny the root itself and refuse
-// every path; the file and the remotes.yaml rta reads beside it are denied
-// instead. The ./.rta.yaml fallback gets the same file-level treatment, for
-// the same reason: its directory is the working directory.
+// every path; the file and what of rta's is beside it (paths.BesideConfig) are
+// denied instead. The ./.rta.yaml fallback gets the same file-level treatment,
+// for the same reason: its directory is the working directory.
 func configDenied() []string {
 	file := paths.ConfigFile()
-	denied := []string{file, filepath.Join(filepath.Dir(file), "remotes.yaml")}
+	denied := append([]string{file}, paths.BesideConfig()...)
 	if own := paths.OwnConfigDir(); own != "" && within(own, file) {
 		denied = []string{own}
 	}

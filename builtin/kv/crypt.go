@@ -396,7 +396,7 @@ func ageIdentityFromSSH(raw any) (age.Identity, error) {
 // ciphertext and nothing else. Keeping the key next to what it opens is the
 // mistake that makes an encrypted store an encrypted store in name only.
 func defaultIdentity() string {
-	return filepath.Join(filepath.Dir(config.Path()), "kv.identity")
+	return filepath.Join(filepath.Dir(config.Path()), paths.KVIdentityFile)
 }
 
 // identityPath resolves the private key to unlock with: the flag first, then

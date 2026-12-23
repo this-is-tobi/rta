@@ -557,7 +557,9 @@ func TestRtasOwnConfigDirectoryIsRefused(t *testing.T) {
 // root — the container recipe puts it in the data directory, a project might
 // carry one — so its directory is not denied: that could be the root itself,
 // and a gate that refuses every path is a server nobody can use. The file
-// is, and so is the remotes.yaml rta reads beside it.
+// is, and so is everything rta reads or keeps beside it: the key a
+// `kv init --generate` store opens with, the operator's policy, and a drop-in,
+// which is configuration for whoever can write one.
 func TestAnExplicitConfigFileIsRefusedWithoutTakingItsDirectory(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("RTA_DATA_DIR", filepath.Join(t.TempDir(), "data"))
@@ -565,7 +567,10 @@ func TestAnExplicitConfigFileIsRefusedWithoutTakingItsDirectory(t *testing.T) {
 	if err := os.MkdirAll(proj, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"rta.yaml", "remotes.yaml", "README.md"} {
+	if err := os.Mkdir(filepath.Join(proj, "rta.d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"rta.yaml", "remotes.yaml", "policy.yaml", "kv.identity", "rta.d/prod.yaml", "README.md"} {
 		if err := os.WriteFile(filepath.Join(proj, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -575,7 +580,9 @@ func TestAnExplicitConfigFileIsRefusedWithoutTakingItsDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"rta.yaml", "remotes.yaml"} {
+	for _, name := range []string{
+		"rta.yaml", "remotes.yaml", "policy.yaml", "kv.identity", "rta.d", "rta.d/prod.yaml", "rta.d/not-there-yet.yaml",
+	} {
 		if _, verr := g.Check("path", filepath.Join(proj, name)); verr == nil || verr.Code != "core.mcp.path.protected" {
 			t.Errorf("%s was allowed (%v)", name, verr)
 		}

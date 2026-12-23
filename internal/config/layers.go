@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -56,9 +57,7 @@ func DropInDir() string {
 	if !trustedPath() {
 		return ""
 	}
-	path := Path()
-	base := filepath.Base(path)
-	return filepath.Join(filepath.Dir(path), strings.TrimSuffix(base, filepath.Ext(base))+".d")
+	return paths.ConfigDropIns()
 }
 
 // File is one file the configuration is read from.
