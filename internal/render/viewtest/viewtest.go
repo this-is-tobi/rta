@@ -12,7 +12,11 @@
 package viewtest
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -161,6 +165,26 @@ func Table(r *rand.Rand, most int) view.Table {
 	return t
 }
 
+// PNG is a picture of w by h pixels as a file holds it, no two of its corners alike and
+// no pixel like the one beside it, so that a picture drawn turned, mirrored, cut or not
+// at all is another one, and a file of it is about as heavy as one can be.
+func PNG(w, h int) []byte {
+	r := Rand(1)
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetRGBA(x, y, color.RGBA{
+				R: byte(x * 200 / w), G: byte(y * 200 / h), B: byte(r.IntN(50)), A: 255, //nolint:gosec // under 200
+			})
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		panic(err)
+	}
+	return b.Bytes()
+}
+
 // Answer is a table, or a page of several among sections of other kinds: some of
 // them under one key, some in a page of their own.
 func Answer(r *rand.Rand, most int) view.View {
@@ -172,7 +196,13 @@ func Answer(r *rand.Rand, most int) view.View {
 		s := view.Section{Title: fmt.Sprintf("Section %d", i)}
 		switch r.IntN(7) {
 		case 0:
-			s.View = view.Text{Body: sentence(r, 40)}
+			body := sentence(r, 40)
+			s.View = view.Text{Body: body}
+			// By what the text came out as and not by r, whose next answers are the
+			// ones a test counts its steps over.
+			if n := len(body); n%2 == 0 {
+				s.View = view.Image{Data: PNG(1+n%300, 1+n%200), Alt: body}
+			}
 		case 1:
 			s.View = view.KeyValue{Pairs: []view.Pair{{Key: "host", Value: sentence(r, 6)}, {Key: "state", Value: "ok"}}}
 		case 2:

@@ -176,6 +176,12 @@ func mapStrings(v View, f, next func(string) string) (View, bool) {
 			t.Items, t.Warnings, t.Empty = items, warns, empty
 			return t, true
 		}
+	case Image:
+		warns, wc := mapErrors(t.Warnings, f)
+		if alt := f(t.Alt); wc || alt != t.Alt {
+			t.Alt, t.Warnings = alt, warns
+			return t, true
+		}
 	case *Error:
 		if t == nil {
 			return v, false

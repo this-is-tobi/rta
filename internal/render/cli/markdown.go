@@ -61,6 +61,9 @@ func markdownView(b *strings.Builder, v view.View, level int) {
 	case view.Sections:
 		markdownSections(b, t, level)
 		return // after the sections, which carry their own
+	case view.Image:
+		markdownImage(b, t)
+		return // with what is wrong with its bytes
 	case *view.Error:
 		b.WriteString("\n" + markdownFailure(t))
 	}

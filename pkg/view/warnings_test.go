@@ -19,6 +19,7 @@ func TestEveryViewKindCarriesWarnings(t *testing.T) {
 		Tree{Roots: []Node{{Label: "r"}}},
 		Chart{Kind: ChartLine},
 		Sections{Items: []Section{{Title: "s"}}},
+		Image{Alt: "a"},
 	} {
 		got := WithWarnings(v, []Error{w})
 		if TypeOf(got) != TypeOf(v) {

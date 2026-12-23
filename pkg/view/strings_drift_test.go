@@ -129,7 +129,7 @@ func TestMapStringsExceptCursorsVisitsEveryStringFieldButTheCursor(t *testing.T)
 // never hands its function.
 func unvisited(walk func(View, func(string) string) View) map[string]bool {
 	left := map[string]bool{}
-	for _, proto := range []View{Text{}, KeyValue{}, Table{}, Tree{}, Chart{}, Sections{}} {
+	for _, proto := range []View{Text{}, KeyValue{}, Table{}, Tree{}, Chart{}, Sections{}, Image{}} {
 		rt := reflect.TypeOf(proto)
 		pv := reflect.New(rt)
 		want := map[string]string{}

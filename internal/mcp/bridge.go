@@ -1549,7 +1549,8 @@ func viewResult(v view.View) (*sdk.CallToolResult, error) {
 // cleanedView is v masked and made safe to read, whole: what the operator's
 // limit on an answer is measured against (the call), before anything is cut.
 // A table's cursor is the one string kept as it came, and made safe where it
-// is encoded instead (handedOn).
+// is encoded instead (handedOn), and a picture's bytes are left out, since what
+// is measured is what would be sent.
 //
 // A handler with nothing to show may return no view, which is legal and which
 // the encoding writes as {"type":"unknown"}: a shape the handshake tells a
@@ -1618,6 +1619,20 @@ func handedOn(v view.View, names func(string) string) view.View {
 		}
 		t.Items = items
 		return t
+	case view.Image:
+		// What the picture is and what it shows, and never its bytes: in base64 a
+		// page of a document is more than the whole of what a model may be sent
+		// (maxResultBytes), and none of it is anything the model can look at. Said,
+		// because an answer with a picture in it that nobody mentions reads as one
+		// that failed to arrive. The advice is the only one there is to give: the
+		// words, and the person, who has a screen.
+		t.Warnings = append(append([]view.Error(nil), t.Warnings...), view.Error{
+			Code:     "core.mcp.image.unsent",
+			Message:  "this is a picture, and only what it is and what it shows in words is sent here; a person sees it where they run the same thing",
+			Hint:     "go by alt, and ask the person for what alt leaves out",
+			Advisory: true,
+		})
+		return view.WithoutImageData(t)
 	}
 	return v
 }

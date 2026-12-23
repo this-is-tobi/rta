@@ -678,6 +678,8 @@ func (t Table) IsRedacted(column string) bool { return slices.Contains(t.Redacte
 //     a KeyValue or a Table instead; a secret is a field, and a field in a
 //     tree is a modelling mistake, not a redaction gap.
 //   - Chart is numbers. A number that must not be seen is not a chart.
+//   - Image is pixels, and nothing here can say which of them spell a secret.
+//     Whoever draws the picture leaves it out, as whoever writes a text does.
 func Redact(v View) View {
 	switch t := v.(type) {
 	case KeyValue:

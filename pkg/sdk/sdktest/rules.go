@@ -272,6 +272,16 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 					RuleViews, c.ID, p.Key, p.Status)
 			}
 		}
+	case view.Image:
+		// Everything but a screen that draws has Alt and nothing else: a pipe's
+		// notes, a report, an agent, a terminal with no colour.
+		if strings.TrimSpace(t2.Alt) == "" {
+			t.Errorf("sdktest: %s: %s returns a picture with no Alt, so an agent, a report and a terminal without colour are told nothing of it; "+
+				"say what it shows, as you would to somebody on the phone", RuleViews, c.ID)
+		}
+		if _, err := t2.Info(); err != nil {
+			t.Errorf("sdktest: %s: %s returns a picture nobody can be shown: %s", RuleViews, c.ID, err.Message)
+		}
 	case view.Chart:
 		if t2.Kind != view.ChartLine && t2.Kind != view.ChartBar && t2.Kind != view.ChartHeat {
 			t.Errorf("sdktest: %s: %s has chart kind %q, want %q, %q or %q",

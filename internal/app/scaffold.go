@@ -479,7 +479,8 @@ func greet(_ context.Context, req plugin.Request) (view.View, error) {
 	}
 	// Return a view, not a formatted string: rta turns this into terminal
 	// output, a TUI pane, CSV, markdown or an MCP payload. view.Table,
-	// view.KeyValue, view.Tree, view.Chart and view.Sections are the others.
+	// view.KeyValue, view.Tree, view.Chart, view.Image and view.Sections are the
+	// others.
 	return view.Text{Body: msg}, nil
 }
 `

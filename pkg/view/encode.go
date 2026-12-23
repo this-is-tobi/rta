@@ -51,6 +51,8 @@ func TypeOf(v View) string {
 		return "chart"
 	case Sections:
 		return "sections"
+	case Image:
+		return "image"
 	case *Error:
 		return "error"
 	default:
@@ -201,6 +203,9 @@ func (e Envelope) MarshalJSON() ([]byte, error) {
 			m["values"] = values
 		}
 	}
+	if i, ok := v.(Image); ok {
+		addImageInfo(m, i)
+	}
 	if e.Records {
 		addRecords(m)
 	}
@@ -271,6 +276,11 @@ func withArrays(v View) View {
 	case Sections:
 		if t.Items == nil {
 			t.Items = []Section{}
+		}
+		return t
+	case Image:
+		if t.Data == nil {
+			t.Data = []byte{}
 		}
 		return t
 	}
