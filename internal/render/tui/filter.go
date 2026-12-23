@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -26,6 +27,10 @@ import (
 // (view.Redact) and never as what it holds: matched on the value, the rows that
 // stay as a word grows would spell a secret out a letter at a time, on a screen
 // whose whole promise is not to.
+//
+// **A node with the branches it is under.** A tree is filtered as a list is, and a node
+// alone would not say where it is, so what is shown is each node found and the way down
+// to it (walkedTree.branchesTo).
 //
 // **The rows returned, and no more.** A list stopped at its limit goes on past
 // what is here, and a filter that finds nothing in it has not found that there
@@ -51,9 +56,9 @@ type filterBox struct {
 	section, text string
 }
 
-// arrangement is how the rows of one table are in view, each by its index in the
-// table as returned: sorted is every row, in the order they are read in, and
-// shown the ones of them the filter leaves.
+// arrangement is how the rows of one table are in view, or the nodes of a tree, each by
+// its index in the list as returned: sorted is every row, in the order they are read in,
+// and shown the ones of them the filter leaves.
 type arrangement struct{ sorted, shown []int }
 
 // near is where in shown row is, or the row shown that is nearest it in the
@@ -121,34 +126,46 @@ func (r resultMsg) arranged(l lens) resultMsg {
 	if v, perm, ok := ordered(r.returned, l.order); ok {
 		r.raw, r.lens.order, r.rows[l.order.section] = v, l.order, arrangement{perm, perm}
 	}
-	for _, p := range tablesOf(r.raw) {
+	for _, p := range walkedLists(r.raw) {
 		text := l.filters[p.section]
-		if text == "" || len(p.table.Rows) == 0 {
+		if text == "" || p.stops() == 0 {
 			continue
 		}
 		a, sorted := r.rows[p.section]
 		if !sorted {
-			a.sorted = everyRow(p.table)
+			a.sorted = everyPlace(p.stops())
 		}
-		found := matching(p.table, text)
+		left, found := p.filteredBy(text)
 		a.shown = make([]int, len(found))
 		for i, at := range found {
 			a.shown[i] = a.sorted[at]
 		}
 		r.rows[p.section] = a
-		left := takeRows(p.table, found)
-		// The foot of a table counts its rows against its total, and "3 of 425
-		// rows" of fifteen that were returned is a search of 425 nobody made.
-		left.Total, left.Empty = 0, nothingMatches(p.table, text)
-		r.raw = withTable(r.raw, p.section, left)
+		r.raw = withList(r.raw, p.section, left)
 	}
 	r.view = view.MapStrings(r.raw, textclean.Terminal)
 	return r
 }
 
-// everyRow is the index of every row of t, in order.
-func everyRow(t view.Table) []int {
-	all := make([]int, len(t.Rows))
+// filteredBy is the list t with what the words of text leave of it, and where each of
+// its places was.
+func (t rowCursor) filteredBy(text string) (left view.View, found []int) {
+	if t.tree != nil {
+		tree, found := t.tree.branchesTo(t.tree.matching(text))
+		tree.Empty = t.nothingMatches(text)
+		return tree, found
+	}
+	found = matching(t.table, text)
+	table := takeRows(t.table, found)
+	// The foot of a table counts its rows against its total, and "3 of 425
+	// rows" of fifteen that were returned is a search of 425 nobody made.
+	table.Total, table.Empty = 0, t.nothingMatches(text)
+	return table, found
+}
+
+// everyPlace is the index of every place of a list of n, in order.
+func everyPlace(n int) []int {
+	all := make([]int, n)
 	for i := range all {
 		all[i] = i
 	}
@@ -177,15 +194,27 @@ func matching(t view.Table, text string) []int {
 
 // nothingMatches is what is drawn in the place of t's rows when text finds none
 // of them, in the place of the sentence t has for a list with nothing in it.
-func nothingMatches(t view.Table, text string) string {
+func (t rowCursor) nothingMatches(text string) string {
 	const clears = " — esc clears the filter"
 	quoted := `"` + text + `"`
-	if isPart(t) {
-		return "none of the " + format.CountOf(len(t.Rows), "row") + " returned matches " + quoted +
+	if t.part() {
+		return "none of the " + t.size() + " returned matches " + quoted +
 			", and the rest were not searched" + clears
 	}
-	return "no row matches " + quoted + clears
+	return "no " + t.line() + " matches " + quoted + clears
 }
+
+// part reports whether t is a part of a longer list: a table that goes on past its rows
+// (isPart), or a tree that stops short somewhere (walkedTree.stopsShort).
+func (t rowCursor) part() bool {
+	if t.tree != nil {
+		return t.tree.stopsShort()
+	}
+	return isPart(t.table)
+}
+
+// size is how many rows or nodes t has, in words.
+func (t rowCursor) size() string { return format.CountOf(t.stops(), t.line()) }
 
 // filteredWith is l with text as the filter of the table of section, none where
 // it has no word. A copy, for the reason heldWith makes one.
@@ -284,30 +313,30 @@ func (m Model) refiltered(l lens) Model {
 	return m.viewedIn(l)
 }
 
-// filterTable is the table `/` filters, as returned: the one the cursor is in,
+// filterList is the list `/` filters, as returned: the one the cursor is in,
 // or, where no row is shown for it to be in, the first that has any.
-func (m Model) filterTable() (placedTable, bool) {
+func (m Model) filterList() (rowCursor, bool) {
 	if m.result.returned == nil {
-		return placedTable{}, false
+		return rowCursor{}, false
 	}
 	if section, ok := m.listHere(); ok {
-		if p, ok := tableAt(m.result.returned, section); ok && len(p.table.Rows) > 0 {
+		if p, ok := listAt(m.result.returned, section); ok && p.stops() > 0 {
 			return p, true
 		}
 	}
-	tables := tablesOf(m.result.returned)
-	i := slices.IndexFunc(tables, func(p placedTable) bool { return len(p.table.Rows) > 0 })
+	lists := walkedLists(m.result.returned)
+	i := slices.IndexFunc(lists, func(p rowCursor) bool { return p.stops() > 0 })
 	if i < 0 {
-		return placedTable{}, false
+		return rowCursor{}, false
 	}
-	return tables[i], true
+	return lists[i], true
 }
 
 // openFilter gives the keys to the box, on the filter that is on to be corrected
 // and not typed again. A record gives them up, and one that is over the list goes
 // with them, since the rows are what is being looked at.
 func (m Model) openFilter() Model {
-	p, ok := m.filterTable()
+	p, ok := m.filterList()
 	if !ok {
 		return m
 	}
@@ -377,7 +406,7 @@ func (m Model) filterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 // would go on filtering a table the cursor had left.
 func (m Model) stepFiltered(by int) Model {
 	cur, ok := m.cursorIn(m.result.raw)
-	if to := cur.row + by; !ok || cur.section != m.filter.section || to < 0 || to >= len(cur.table.Rows) {
+	if to := cur.row + by; !ok || cur.section != m.filter.section || to < 0 || to >= cur.stops() {
 		return m
 	}
 	m.goTo(m.row + by)
@@ -402,29 +431,29 @@ func (m Model) forgetFilterBox() Model {
 	if !m.filter.open {
 		return m
 	}
-	if _, ok := tableAt(m.result.returned, m.filter.section); ok && m.mode == modeResult {
+	if _, ok := listAt(m.result.returned, m.filter.section); ok && m.mode == modeResult {
 		return m
 	}
 	return m.closeFilter()
 }
 
-// tableFilter is a table of the answer as returned with a filter on it, or the
+// listFilter is a list of the answer as returned with a filter on it, or the
 // box open on it: the text, and how many of its rows are shown.
-type tableFilter struct {
-	placedTable
+type listFilter struct {
+	rowCursor
 	text  string
 	shown int
 	typed bool
 }
 
-// tableFilters are the filters of the answer on screen, in page order.
-func (m Model) tableFilters() []tableFilter {
+// listFilters are the filters of the answer on screen, in page order.
+func (m Model) listFilters() []listFilter {
 	if !m.filter.open && len(m.result.lens.filters) == 0 {
 		return nil
 	}
-	var out []tableFilter
-	for _, p := range tablesOf(m.result.returned) {
-		f := tableFilter{placedTable: p, text: m.result.lens.filters[p.section], shown: len(p.table.Rows)}
+	var out []listFilter
+	for _, p := range walkedLists(m.result.returned) {
+		f := listFilter{rowCursor: p, text: m.result.lens.filters[p.section], shown: p.stops()}
 		if m.filter.open && m.filter.section == p.section {
 			f.text, f.typed = m.filter.text, true
 		}
@@ -441,22 +470,21 @@ func (m Model) tableFilters() []tableFilter {
 
 // filtered reports whether a filter is on a table of the answer on screen.
 func (m Model) filtered() bool {
-	return slices.ContainsFunc(m.tableFilters(), func(f tableFilter) bool { return strings.TrimSpace(f.text) != "" })
+	return slices.ContainsFunc(m.listFilters(), func(f listFilter) bool { return strings.TrimSpace(f.text) != "" })
 }
 
 // count is how many of the rows the filter leaves. Of the rows returned where
 // the list goes on past them, which are not all there are.
-func (f tableFilter) count() string {
-	of := format.CountOf(len(f.table.Rows), "row")
-	if isPart(f.table) {
-		return fmt.Sprintf("%d of the %s returned", f.shown, of)
+func (f listFilter) count() string {
+	if f.part() {
+		return fmt.Sprintf("%d of the %s returned", f.shown, f.size())
 	}
-	return fmt.Sprintf("%d of %s", f.shown, of)
+	return fmt.Sprintf("%d of %s", f.shown, f.size())
 }
 
 // rest is what follows the count where the list goes on past the rows returned.
-func (f tableFilter) rest() string {
-	if !isPart(f.table) {
+func (f listFilter) rest() string {
+	if !f.part() {
 		return ""
 	}
 	return " · the rest were not searched"
@@ -469,13 +497,13 @@ func (f tableFilter) rest() string {
 // stays, and so does the end of a text longer than the line, which is the one
 // being typed.
 func (m Model) filterLine() string {
-	filters := m.tableFilters()
+	filters := m.listFilters()
 	if len(filters) == 0 {
 		return ""
 	}
 	width := max(m.viewport.Width()-2, 1)
-	named := len(tablesOf(m.result.returned)) > 1
-	i := slices.IndexFunc(filters, func(f tableFilter) bool { return f.typed })
+	named := len(walkedLists(m.result.returned)) > 1
+	i := slices.IndexFunc(filters, func(f listFilter) bool { return f.typed })
 	if i < 0 {
 		return " " + ansi.Truncate(filtersKept(filters, named, width), width, "…")
 	}
@@ -489,7 +517,7 @@ func (m Model) filterLine() string {
 // typing is the box: the key that opened it, the text and the caret after it,
 // then the count, and others, the filters of the page's other tables, where there
 // is room for them.
-func (f tableFilter) typing(named bool, others string, width int) string {
+func (f listFilter) typing(named bool, others string, width int) string {
 	lead := theme.AccentTxt.Render("/") + " "
 	if named {
 		lead += theme.Subtle.Render(ansi.Truncate(oneLine(f.title), max(width/3, 4), "…") + " › ")
@@ -497,7 +525,7 @@ func (f tableFilter) typing(named bool, others string, width int) string {
 	// Room for the text and the caret, the text whole where it is short.
 	enough := min(ansi.StringWidth(f.text), max(width/3, 8)) + 1
 	tail := ""
-	for _, tail = range []string{f.count() + f.rest() + others, f.count() + f.rest(), f.count(), fmt.Sprintf("%d/%d", f.shown, len(f.table.Rows))} {
+	for _, tail = range []string{f.count() + f.rest() + others, f.count() + f.rest(), f.count(), fmt.Sprintf("%d/%d", f.shown, f.stops())} {
 		if ansi.StringWidth(lead)+enough+2+ansi.StringWidth(tail) <= width {
 			break
 		}
@@ -512,8 +540,8 @@ func (f tableFilter) typing(named bool, others string, width int) string {
 
 // filtersKept is filters as the page says them with no box open, a table named
 // by its title where the page holds several.
-func filtersKept(filters []tableFilter, named bool, width int) string {
-	say := func(quoted func(f tableFilter) string, rest bool) string {
+func filtersKept(filters []listFilter, named bool, width int) string {
+	say := func(quoted func(f listFilter) string, rest bool) string {
 		said := make([]string, 0, len(filters))
 		for _, f := range filters {
 			one := f.count()
@@ -531,7 +559,7 @@ func filtersKept(filters []tableFilter, named bool, width int) string {
 		}
 		return strings.Join(said, theme.Subtle.Render(", "))
 	}
-	whole := func(f tableFilter) string { return `"` + f.text + `"` }
+	whole := func(f listFilter) string { return `"` + f.text + `"` }
 	for _, rest := range []bool{true, false} {
 		if line := say(whole, rest); ansi.StringWidth(line) <= width {
 			return line
@@ -540,13 +568,17 @@ func filtersKept(filters []tableFilter, named bool, width int) string {
 	if len(filters) > 1 {
 		shown, all := 0, 0
 		for _, f := range filters {
-			shown, all = shown+f.shown, all+len(f.table.Rows)
+			shown, all = shown+f.shown, all+f.stops()
 		}
-		return fmt.Sprintf("%d of %s · %s", shown, format.CountOf(all, "row"), format.CountOf(len(filters), "filter"))
+		of := format.CountOf(all, "row")
+		if slices.ContainsFunc(filters, func(f listFilter) bool { return f.tree != nil }) {
+			of = strconv.Itoa(all)
+		}
+		return fmt.Sprintf("%d of %s · %s", shown, of, format.CountOf(len(filters), "filter"))
 	}
-	bare := say(func(tableFilter) string { return `""` }, false)
+	bare := say(func(listFilter) string { return `""` }, false)
 	if room := width - ansi.StringWidth(bare); room >= 4 {
-		return say(func(f tableFilter) string { return `"` + endOf(f.text, room) + `"` }, false)
+		return say(func(f listFilter) string { return `"` + endOf(f.text, room) + `"` }, false)
 	}
 	return filters[0].count()
 }
@@ -579,7 +611,7 @@ func (m Model) heldLines() []int {
 func (m Model) filterItems() []hintItem {
 	var keys []hintItem
 	if cur, ok := m.cursorIn(m.result.raw); ok && !cur.heading && cur.section == m.filter.section {
-		keys = append(keys, leads(hintItem{display: "↑↓", label: "row", rank: rankPrimary, keys: []string{"up", "down"}, group: groupNavigate}))
+		keys = append(keys, leads(hintItem{display: "↑↓", label: cur.line(), rank: rankPrimary, keys: []string{"up", "down"}, group: groupNavigate}))
 	}
 	return append(keys, leads(enterActs("keep")), labelled(bindBack, "clear"),
 		hintItem{display: "ctrl+c", label: "quit", rank: rankLeave, keys: []string{"ctrl+c"}, group: groupNavigate})
@@ -588,18 +620,31 @@ func (m Model) filterItems() []hintItem {
 // filteredCopy is v, the answer in view, as a copy of it says how much of the
 // answer it is: each table filtered with the total it had, or the rows it was
 // returned with where it counted none and is whole, so that whatever reads the
-// copy can tell its rows are not all of them.
+// copy can tell its rows are not all of them. A tree has no total and says what it left
+// out in its warnings (view.Tree.WithoutCuts), so what the filter hides is said there,
+// after the branches that stop short, the ones hidden with them included.
 func (m Model) filteredCopy(v view.View) view.View {
-	for _, f := range m.tableFilters() {
-		p, ok := tableAt(v, f.section)
+	for _, f := range m.listFilters() {
+		p, ok := listAt(v, f.section)
 		if !ok {
 			continue
 		}
+		if p.tree != nil {
+			whole, left := f.tree.WithoutCuts(), p.tree.WithoutCuts()
+			left.Warnings = whole.Warnings
+			if hidden := countNodes(whole.Roots) - countNodes(left.Roots); hidden > 0 {
+				left.Warnings = append(slices.Clone(whole.Warnings), view.Error{
+					Code: view.CutCode, Message: format.CountOf(hidden, "node") + " hidden by a filter",
+				})
+			}
+			v = withList(v, f.section, left)
+			continue
+		}
 		p.table.Total = f.table.Total
-		if !isPart(f.table) {
+		if !f.part() {
 			p.table.Total = len(f.table.Rows)
 		}
-		v = withTable(v, f.section, p.table)
+		v = withList(v, f.section, p.table)
 	}
 	return v
 }

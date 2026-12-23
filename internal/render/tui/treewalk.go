@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -17,13 +18,13 @@ import (
 // A tree dressed as a table would have answered those with a column of labels, and S
 // would have been offered on it; as it is they ask the table, and a node has none.
 type walkedTree struct {
-	roots []view.Node
-	size  int
+	view.Tree
+	size int
 }
 
 // treeOf is t as the cursor walks it.
 func treeOf(t view.Tree) *walkedTree {
-	return &walkedTree{roots: t.Roots, size: countNodes(t.Roots)}
+	return &walkedTree{Tree: t, size: countNodes(t.Roots)}
 }
 
 // countNodes is how many nodes there are in nodes and under them.
@@ -53,7 +54,7 @@ func (t *walkedTree) eachNode(visit func(i int, path []view.Node) bool) {
 		}
 		return true
 	}
-	walk(t.roots, nil)
+	walk(t.Roots, nil)
 }
 
 // path is node i of t with the ones it is under before it, and nil where t has none
@@ -135,6 +136,70 @@ func (t *walkedTree) named(h rowHold) int {
 		return true
 	})
 	return found
+}
+
+// matching is the nodes of t that every word of text finds, by index: in the labels down
+// to the node, joined as the names they are parts of, or in its detail. The branches
+// count, as they do in the whole name a list has for the same thing: `db pass` is
+// db/password there and here, and `db` is db/ with all that is in it.
+func (t *walkedTree) matching(text string) []int {
+	words, found := strings.Fields(strings.ToLower(text)), []int{}
+	t.eachNode(func(i int, path []view.Node) bool {
+		var name strings.Builder
+		for _, n := range path {
+			label := textclean.Terminal(n.Label)
+			name.WriteString(label)
+			if !strings.HasSuffix(label, "/") {
+				name.WriteString("/")
+			}
+		}
+		said := []string{strings.ToLower(name.String()), strings.ToLower(textclean.Terminal(path[len(path)-1].Detail))}
+		if !slices.ContainsFunc(words, func(word string) bool {
+			return !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, word) })
+		}) {
+			found = append(found, i)
+		}
+		return true
+	})
+	return found
+}
+
+// branchesTo is t with the nodes at found, in the order they are drawn, and the ones
+// those are under, and where in t each of them is.
+func (t *walkedTree) branchesTo(found []int) (view.Tree, []int) {
+	left, kept, at := t.Tree, []int{}, -1
+	var keep func(nodes []view.Node) []view.Node
+	keep = func(nodes []view.Node) []view.Node {
+		var out []view.Node
+		for _, n := range nodes {
+			at++
+			is, before := len(found) > 0 && found[0] == at, len(kept)
+			if is {
+				found = found[1:]
+			}
+			kept = append(kept, at)
+			if n.Children = keep(n.Children); !is && len(n.Children) == 0 {
+				kept = kept[:before]
+				continue
+			}
+			out = append(out, n)
+		}
+		return out
+	}
+	left.Roots = keep(t.Roots)
+	return left, kept
+}
+
+// stopsShort reports whether t is a part of what it is a tree of: a branch says what it
+// left out (view.CutLabel), or a warning says something is missing.
+func (t *walkedTree) stopsShort() bool {
+	short := slices.ContainsFunc(t.Warnings, func(w view.Error) bool { return !w.Advisory })
+	t.eachNode(func(_ int, path []view.Node) bool {
+		last := path[len(path)-1]
+		short = short || last.Label == view.CutLabel && len(last.Children) == 0
+		return !short
+	})
+	return short
 }
 
 // record is the table and the row of it that the record of the place t is drawn and

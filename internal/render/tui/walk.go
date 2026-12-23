@@ -101,7 +101,15 @@ func asList(v view.View) (rowCursor, bool) {
 	return rowCursor{}, false
 }
 
-// walkedTables are the ones of walkedLists that are tables, for what is asked of cells.
+// walkedTables are the ones of walkedLists that are tables, for what is asked of cells:
+// an order, the columns to show. A page with several sorts any of them: fs.usage's detail
+// page holds its biggest entries and its largest files, and with the key reaching one
+// table alone, neither could be sorted.
+//
+// By the same keys, because an order names its table by key to the render that marks its
+// heading, and the render marks the first list of a key. Keyed as returned, a key with a
+// terminal control in it marked no heading; offered the second table of a key, a sort by
+// one of its columns sorted the first, or nothing.
 func walkedTables(v view.View) []rowCursor {
 	return slices.DeleteFunc(walkedLists(v), func(t rowCursor) bool { return t.tree != nil })
 }

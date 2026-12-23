@@ -182,7 +182,7 @@ func stepped(t *testing.T, m Model, r *rand.Rand, lists func(*rand.Rand) view.Vi
 		m.repaint()
 		return m
 	}
-	tables := tablesOf(m.result.raw)
+	tables := walkedTables(m.result.raw)
 	if len(tables) == 0 {
 		return m
 	}

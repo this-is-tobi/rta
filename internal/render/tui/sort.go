@@ -57,7 +57,7 @@ import (
 // space between them.
 //
 // on and off hold the columns asked for and turned off, by the key of their
-// table's section (tablesOf), and not the ones shown: a column the answer grows
+// table's section (walkedTables), and not the ones shown: a column the answer grows
 // later — a toggle that asks for more, a plugin that adds one — is one nobody
 // turned off, and is drawn as the fit draws it. A name the answer no longer has
 // is passed over, and let go of the next time that table's columns are chosen.
@@ -114,46 +114,19 @@ func orderOfPick(value string) tableOrder {
 	return tableOrder{p.Section, p.Column, p.Desc}
 }
 
-// placedTable is one of a result's tables, and where it is: the key and the
-// title of its section on a page, both "" for a table that is the result.
-type placedTable struct {
-	section, title string
-	table          view.Table
+// tableAt is the table of v in the section keyed section (walkedTables).
+func tableAt(v view.View, section string) (rowCursor, bool) {
+	return listKeyed(walkedTables(v), section)
 }
 
-// tablesOf is every table of v a sort can reach: v itself, or each table a
-// page holds as one of its sections. A page with several tables sorts any of
-// them: fs.usage's detail page holds its biggest entries and its largest files,
-// and with the key reaching one table alone, neither could be sorted.
-//
-// Keyed and titled as the page is drawn (drawnKey), and the first table of a
-// key only, because an order names its table by key to the render that marks
-// its heading, and the render keys the copy it cleans for itself and marks the
-// first table of a key, or none of it where a tree has the key first. Keyed as
-// returned, a key with a terminal control in it marked no heading; offered the
-// second table of a key, a sort by one of its columns sorted the first, or nothing.
-func tablesOf(v view.View) []placedTable {
-	switch t := v.(type) {
-	case view.Table:
-		return []placedTable{{table: t}}
-	case view.Sections:
-		var out []placedTable
-		for _, l := range walkedTables(t) {
-			out = append(out, placedTable{section: l.section, title: l.title, table: l.table})
-		}
-		return out
-	}
-	return nil
-}
+// listAt is the list there, which may be a tree (walkedLists).
+func listAt(v view.View, section string) (rowCursor, bool) { return listKeyed(walkedLists(v), section) }
 
-// tableAt is the table of v in the section keyed section (tablesOf).
-func tableAt(v view.View, section string) (placedTable, bool) {
-	for _, p := range tablesOf(v) {
-		if p.section == section {
-			return p, true
-		}
+func listKeyed(lists []rowCursor, section string) (rowCursor, bool) {
+	if i := slices.IndexFunc(lists, func(t rowCursor) bool { return t.section == section }); i >= 0 {
+		return lists[i], true
 	}
-	return placedTable{}, false
+	return rowCursor{}, false
 }
 
 // orderWords are the two ways a column of kind reads in order, the one a
@@ -195,7 +168,7 @@ func orderSaid(v view.View, o tableOrder) string {
 	// Cleaned, as the menu it was picked from is: this line is the TUI's own
 	// drawing, and nothing cleans it after this.
 	name := textclean.Terminal(o.column)
-	if len(tablesOf(v)) > 1 {
+	if len(walkedTables(v)) > 1 {
 		name = p.title + " › " + name
 	}
 	said := "sorted by " + name + ", " + words
@@ -253,7 +226,7 @@ func valued(t view.Table, col int) bool {
 // a column is named under its table's title: "largest files › Size".
 func orderOptions(v view.View) []pickOption {
 	options := []pickOption{{label: "as returned"}}
-	tables := tablesOf(v)
+	tables := walkedTables(v)
 	for _, p := range tables {
 		if len(p.table.Rows) < 2 {
 			continue
@@ -596,7 +569,7 @@ func (m Model) leftSaid(h rowHold, hides bool) string {
 
 func abs(n int) int { return max(n, -n) }
 
-// ordered is v with the table o names (tablesOf) sorted by o, and where each
+// ordered is v with the table o names (walkedTables) sorted by o, and where each
 // of that table's rows now shown came from.
 func ordered(v view.View, o tableOrder) (view.View, []int, bool) {
 	p, ok := tableAt(v, o.section)
@@ -608,23 +581,20 @@ func ordered(v view.View, o tableOrder) (view.View, []int, bool) {
 		return v, nil, false
 	}
 	sorted, perm := sortTable(p.table, col, o.desc)
-	return withTable(v, o.section, sorted), perm, true
+	return withList(v, o.section, sorted), perm, true
 }
 
-// withTable is v with t in the place of the table of section (tableAt). A page is
-// copied and not written to: the answer as returned is what every order and every
-// filter is made from again.
-func withTable(v view.View, section string, t view.Table) view.View {
+// withList is v with list, a table or a tree, in the place of the one of section
+// (listAt). A page is copied and not written to: the answer as returned is what every
+// order and every filter is made from again.
+func withList(v view.View, section string, list view.View) view.View {
 	page, ok := v.(view.Sections)
 	if !ok {
-		return t
+		return list
 	}
-	page.Items = slices.Clone(page.Items)
-	for i, it := range page.Items {
-		if _, isTable := it.View.(view.Table); isTable && drawnKey(it) == section {
-			page.Items[i].View = t
-			break
-		}
+	if at, ok := listAt(v, section); ok {
+		page.Items = slices.Clone(page.Items)
+		page.Items[at.at].View = list
 	}
 	return page
 }
@@ -637,7 +607,7 @@ func sortTable(t view.Table, col int, desc bool) (view.Table, []int) {
 	for i := range t.Rows {
 		keys[i] = keyOf(t, i, col)
 	}
-	perm := everyRow(t)
+	perm := everyPlace(len(t.Rows))
 	slices.SortStableFunc(perm, func(a, b int) int { return keys[a].compare(keys[b], desc) })
 	return takeRows(t, perm), perm
 }

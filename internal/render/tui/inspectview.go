@@ -305,8 +305,8 @@ func (m Model) recordView(shape inspectShape, w, h int) string {
 	if shape == inspectSheet {
 		head.Note, head.Right = m.current.ID, fmt.Sprintf("%d/%d", cur.row+1, cur.stops())
 		// The line that says so is on the list, which is under this.
-		if all, ok := tableAt(m.result.returned, cur.section); ok && m.result.lens.filters[cur.section] != "" {
-			head.Right += fmt.Sprintf(", filtered from %d", len(all.table.Rows))
+		if all, ok := listAt(m.result.returned, cur.section); ok && m.result.lens.filters[cur.section] != "" {
+			head.Right += fmt.Sprintf(", filtered from %d", all.stops())
 		}
 		if list != "" {
 			head.Note += " › " + list

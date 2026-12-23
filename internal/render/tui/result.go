@@ -477,7 +477,7 @@ func (m Model) resultOptions() cli.Options {
 // wrappable reports whether the result on screen holds a table for W to wrap:
 // a table's values are the only ones the pane cuts to a line.
 func (m Model) wrappable() bool {
-	return m.result.raw != nil && len(tablesOf(m.result.raw)) > 0
+	return m.result.raw != nil && len(walkedTables(m.result.raw)) > 0
 }
 
 // cursorMark is the mark, in marks, of the row the cursor is on: the first one
@@ -1682,7 +1682,7 @@ func (m Model) resultFooterItems() []hintItem {
 	if m.onRow() {
 		keys = append(keys, m.inspectHint())
 	}
-	if _, ok := m.filterTable(); ok {
+	if _, ok := m.filterList(); ok {
 		keys = append(keys, leads(item(bindFilter)))
 	}
 	if m.canRerun() {
