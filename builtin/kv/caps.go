@@ -29,7 +29,7 @@ import (
 // runList never touches a value: only key names, kinds, sizes, descriptions
 // and timestamps leave this function, by construction — see the package doc.
 func runList(ctx context.Context, req plugin.Request) (view.View, error) {
-	s, verr := load(ctx, req)
+	s, verr := openToRead(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -77,8 +77,17 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			usedBy = cfg.KVUsers()
 		}
 	}
-	withUsers, withHistory := false, false
+	// Which entries open with no passphrase, withheld over MCP as Used By is: it
+	// is the list of what to go after.
+	var exposed map[string]exposure
+	if req.Surface() != plugin.SurfaceMCP {
+		exposed = s.exposedHere()
+	}
+	withUsers, withHistory, withExposed := false, false, false
 	for _, k := range names {
+		if _, is := exposed[k]; is {
+			withExposed = true
+		}
 		if len(usedBy[k]) > 0 {
 			withUsers = true
 		}
@@ -91,9 +100,13 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Name: "Key", Kind: view.KindName},
 		{Name: "Kind"},
 		{Name: "Size", Kind: view.KindBytes},
-		{Name: "Description"},
-		{Name: "Updated", Kind: view.KindTimestamp},
 	}
+	// Before the description, whose length is anybody's: what is exposed is what
+	// a narrow screen must not cut.
+	if withExposed {
+		cols = append(cols, view.Column{Name: "Exposed"})
+	}
+	cols = append(cols, view.Column{Name: "Description"}, view.Column{Name: "Updated", Kind: view.KindTimestamp})
 	// How many earlier values each entry still keeps — the column that tells
 	// a rotated key from one only ever set, without `kv show` on each. On the
 	// same rule as Used By: only once some listed entry keeps one, because a
@@ -113,8 +126,15 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	t := view.Table{Columns: cols}
 	for _, k := range names {
 		e := s.Entries[k]
-		row := []view.Cell{view.Name(k), view.Plain(e.Kind), view.Bytes(len(e.Value)),
-			view.Plain(e.Description), view.Ago(e.Updated)}
+		row := []view.Cell{view.Name(k), view.Plain(e.Kind), view.Bytes(len(e.Value))}
+		if withExposed {
+			cell := ""
+			if _, is := exposed[k]; is {
+				cell = "yes"
+			}
+			row = append(row, view.Plain(cell))
+		}
+		row = append(row, view.Plain(e.Description), view.Ago(e.Updated))
 		if withHistory {
 			row = append(row, view.Plain(historyCell(len(e.Previous))))
 		}
@@ -150,7 +170,7 @@ func historyCell(n int) string {
 // telling you which one.
 func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 	key := req.String("key")
-	s, verr := load(ctx, req)
+	s, verr := openToRead(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -176,6 +196,10 @@ func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 	// The same join kv.list makes, for one entry — and withheld over MCP for
 	// the same reason, argued at runList.
 	if req.Surface() != plugin.SurfaceMCP {
+		if x, is := s.exposedHere()[key]; is {
+			pairs = append(pairs, view.Pair{Key: "exposed",
+				Value: "as " + x.variable("", key) + ", since " + format.Ago(x.Since)})
+		}
 		if cfg, err := config.Load(); err == nil {
 			if users := cfg.KVUsers()[key]; len(users) > 0 {
 				pairs = append(pairs, view.Pair{Key: "used by", Value: strings.Join(users, ", ")})
@@ -202,7 +226,7 @@ func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 
 func runGet(ctx context.Context, req plugin.Request) (view.View, error) {
 	key := req.String("key")
-	s, verr := load(ctx, req)
+	s, verr := loadKeys(ctx, req, key)
 	if verr != nil {
 		return nil, verr
 	}
@@ -293,7 +317,7 @@ func runEnv(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	keys := req.StringSlice("key")
-	s, verr := load(ctx, req)
+	s, verr := loadKeys(ctx, req, keys...)
 	if verr != nil {
 		return nil, verr
 	}
@@ -321,21 +345,24 @@ func runEnv(ctx context.Context, req plugin.Request) (view.View, error) {
 	// warned about, since what is printed is meant to be evaluated or
 	// written to a file, where a warning on another stream is not read.
 	from := map[string]string{}
+	// The variables somebody chose (kv.expose). Not for an agent: it is not told of
+	// the choice, and is handed the names it asked for.
+	var exposed map[string]exposure
+	if req.Surface() != plugin.SurfaceMCP {
+		exposed = s.exposedHere()
+	}
 	for _, k := range keys {
 		e, ok := s.Entries[k]
 		if !ok {
 			return nil, notFound(req.Surface(), s, k, envRetry(req.Surface(), keys, k))
 		}
-		name := envName(prefix, k)
+		name := exposed[k].variable(prefix, k)
 		if other, taken := from[name]; taken {
 			if other == k {
 				continue
 			}
-			sf := req.Surface()
 			return nil, view.Errorf("kv.env.collision", "%s and %s both become %s", textclean.Record(other), textclean.Record(k), name).
-				WithHint("rename one — `" + sf.Call("kv.rename", keyArg(k),
-					plugin.Arg{Name: "new-name", Value: plugin.Placeholder("new-name"), Positional: true}) +
-					"` — or export them in separate calls, each with its own " + sf.InputName("prefix"))
+				WithHint(apart(req.Surface(), exposed, other, k))
 		}
 		from[name] = k
 		if syntax == "export" {
@@ -347,6 +374,19 @@ func runEnv(ctx context.Context, req plugin.Request) (view.View, error) {
 		sb.WriteString("\n")
 	}
 	return view.Text{Body: strings.TrimRight(sb.String(), "\n")}, nil
+}
+
+// apart is how two entries that become one variable are told apart. A variable
+// somebody chose for one (kv.expose) is used as it was written, so the prefix does
+// nothing for it, and choosing another does.
+func apart(sf plugin.Surface, exposed map[string]exposure, keys ...string) string {
+	if i := slices.IndexFunc(keys, func(k string) bool { return exposed[k].Env != "" }); i >= 0 {
+		return "give one another variable — `" + sf.Call(exposeID, keyArg(keys[i]),
+			plugin.Arg{Name: "env", Value: plugin.Placeholder("name")}) + "`"
+	}
+	return "rename one — `" + sf.Call("kv.rename", keyArg(keys[len(keys)-1]),
+		plugin.Arg{Name: "new-name", Value: plugin.Placeholder("new-name"), Positional: true}) +
+		"` — or export them in separate calls, each with its own " + sf.InputName("prefix")
 }
 
 // valueToStore resolves the value and where it came from.
@@ -535,7 +575,7 @@ func prefillSet(ctx context.Context, req plugin.Request) (map[string]any, error)
 	if key == "" {
 		return map[string]any{}, nil
 	}
-	s, verr := load(ctx, req)
+	s, verr := openToRead(ctx, req)
 	if verr != nil {
 		return map[string]any{}, nil //nolint:nilerr // Prefill is a convenience: an unreadable store opens an empty form, and the run then refuses with the real message
 	}
@@ -627,11 +667,16 @@ func runSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		return wouldSet(key, kind, value), nil
 	}
 
-	unlock, verr := lockStore()
+	// Whether the store session is what opens it, and not somebody who typed the
+	// passphrase into this very form: read before the load, which starts one.
+	_, warm := sessionPassphrase()
+	warm = warm && req.Surface() == plugin.SurfaceTUI
+
+	unlock, verr := lockToWrite(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
-	defer unlock()
+	defer func() { unlock() }()
 	// Read before the load: whether this call is the one that makes the store.
 	// The form's box and the --passphrase flag hand over one answer for a store
 	// not made yet (newStorePassphraseField), and the receipt was the same line
@@ -650,9 +695,12 @@ func runSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		// entry labelled as it is made, and only the store could say the key
 		// was new. Refused, its hint sent the person at the terminal to type
 		// the value after the key, into the shell's history the prompt above
-		// keeps it out of. So it is asked for here instead, under the lock as
-		// the passphrase before it was — and a first store has not asked for its
-		// passphrase yet, which is chosen before the value is typed as it is above.
+		// keeps it out of. So it is asked for here instead, with the lock given
+		// back meanwhile and the store read again after — and a first store has not
+		// asked for its passphrase yet, which is chosen before the value is typed as
+		// it is above.
+		unlock()
+		unlock = func() {}
 		if !fileExists(storePath()) {
 			if verr := lockBeforeValue(ctx, req); verr != nil {
 				return nil, verr
@@ -671,6 +719,15 @@ func runSet(ctx context.Context, req plugin.Request) (view.View, error) {
 				return wouldSet(key, kind, value), nil
 			}
 		}
+		release, verr := lockStore()
+		if verr != nil {
+			return nil, verr
+		}
+		unlock = release
+		if s, verr = load(ctx, req); verr != nil {
+			return nil, verr
+		}
+		previous, existed = s.Entries[key]
 	}
 
 	var e entry
@@ -687,6 +744,14 @@ func runSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		// token has been sitting there for fourteen months, and a description
 		// somebody corrected is not a rotation — the same reasoning kv.rename
 		// already records for leaving that column alone when a name changes.
+		if req.Bool("expose") {
+			// The value is not this caller's: a session unlocked an hour ago would
+			// open for good an entry it was never asked about (AsksEachTime).
+			sf := req.Surface()
+			return nil, view.Errorf("kv.set.expose", "%s exposes the value being set, and this call sets none", sf.InputName("expose")).
+				WithHint("`" + sf.Call("kv.expose", keyArg(key)) + "` exposes the value " + textclean.Record(key) + " has").
+				WithInput("expose")
+		}
 		e = previous
 		if kind != "" {
 			e.Kind = kind
@@ -713,7 +778,21 @@ func runSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 	}
 	s.Entries[key] = e
-	if verr := save(ctx, req, s); verr != nil {
+	if req.Bool("expose") {
+		if _, already := s.exposedHere()[key]; warm && existed && !already {
+			// Exposed, it would take the values it had before with it, one
+			// `kv.restore` away, and nobody has been asked about those (AsksEachTime).
+			sf := req.Surface()
+			return nil, view.Errorf("kv.set.expose", "%s was in the store before, so exposing it asks for the passphrase", textclean.Record(key)).
+				WithHint("set it without " + sf.InputName("expose") + ", then " + sf.CapabilityName(exposeID) + " exposes it").
+				WithInput("expose")
+		}
+		if verr := s.exposeHere(now, "", key); verr != nil {
+			return nil, verr
+		}
+	}
+	plan, verr := save(ctx, req, s)
+	if verr != nil {
 		return nil, verr
 	}
 
@@ -729,7 +808,14 @@ func runSet(ctx context.Context, req plugin.Request) (view.View, error) {
 	if madeStore {
 		msg += "\n" + madeStoreLine(req, keyBefore)
 	}
-	return view.Text{Body: msg}, nil
+	if req.Bool("expose") && plan.after[key] {
+		between := "\n"
+		if req.Surface() == plugin.SurfaceTUI {
+			between = " — "
+		}
+		return view.Text{Body: msg + between + exposedReceipt(req.Surface(), key)}, nil
+	}
+	return plan.receipt(req.Surface(), key, msg), nil
 }
 
 // madeStoreLine is the receipt's line for the call that made the store: how it
@@ -888,7 +974,7 @@ func runRename(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := refuseSilentIdentity(req); verr != nil {
 		return nil, verr
 	}
-	unlock, verr := lockStore()
+	unlock, verr := lockToWrite(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -917,18 +1003,20 @@ func runRename(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	delete(s.Entries, from)
 	s.Entries[to] = e
-	if verr := save(ctx, req, s); verr != nil {
+	s.moveExposed(from, to)
+	plan, verr := save(ctx, req, s)
+	if verr != nil {
 		return nil, verr
 	}
-	return view.Text{Body: fmt.Sprintf("renamed %s to %s — anything still asking for %s will not find it",
-		textclean.Record(from), textclean.Record(to), textclean.Record(from))}, nil
+	return plan.receipt(req.Surface(), to, fmt.Sprintf("renamed %s to %s — anything still asking for %s will not find it",
+		textclean.Record(from), textclean.Record(to), textclean.Record(from))), nil
 }
 
 func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := refuseSilentIdentity(req); verr != nil {
 		return nil, verr
 	}
-	unlock, verr := lockStore()
+	unlock, verr := lockToWrite(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -948,11 +1036,12 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 				return view.Text{Body: fmt.Sprintf("would purge the removed %s (%s)", textclean.Record(key), r.Kind)}, nil
 			}
 			delete(s.Removed, key)
-			if verr := save(ctx, req, s); verr != nil {
+			plan, verr := save(ctx, req, s)
+			if verr != nil {
 				return nil, verr
 			}
-			return view.Text{Body: fmt.Sprintf("purged %s — it was removed %s, and is gone now", textclean.Record(key),
-				format.Ago(r.RemovedAt))}, nil
+			return plan.receipt(req.Surface(), key, fmt.Sprintf("purged %s — it was removed %s, and is gone now",
+				textclean.Record(key), format.Ago(r.RemovedAt))), nil
 		}
 		return nil, notFound(req.Surface(), s, key, removeRetry(req.Surface(), purge))
 	}
@@ -974,15 +1063,16 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 		// name is the whole promise, and the earlier one has had its chance.
 		s.Removed[key] = removedEntry{entry: e, RemovedAt: time.Now()}
 	}
-	if verr := save(ctx, req, s); verr != nil {
+	plan, verr := save(ctx, req, s)
+	if verr != nil {
 		return nil, verr
 	}
-	if purge {
-		return view.Text{Body: fmt.Sprintf("purged %s — the value and its history are gone", textclean.Record(key))}, nil
-	}
 	sf := req.Surface()
-	return view.Text{Body: fmt.Sprintf("removed %s — `%s` brings it back; `%s` would not have", textclean.Record(key),
-		sf.Call("kv.restore", keyArg(key)), sf.Call("kv.rm", keyArg(key), plugin.Arg{Name: "purge", Value: true}))}, nil
+	if purge {
+		return plan.receipt(sf, key, fmt.Sprintf("purged %s — the value and its history are gone", textclean.Record(key))), nil
+	}
+	return plan.receipt(sf, key, fmt.Sprintf("removed %s — `%s` brings it back; `%s` would not have", textclean.Record(key),
+		sf.Call("kv.restore", keyArg(key)), sf.Call("kv.rm", keyArg(key), plugin.Arg{Name: "purge", Value: true}))), nil
 }
 
 // runInit chooses how the store is locked, once.
@@ -1033,7 +1123,7 @@ func runInit(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	// Writing the empty store is what commits the choice: save() resolves the
 	// recipients and records them only once the ciphertext is safely on disk.
-	if verr := save(ctx, req, store{Entries: map[string]entry{}}); verr != nil {
+	if _, verr := save(ctx, req, store{Entries: map[string]entry{}}); verr != nil {
 		return nil, verr
 	}
 	body := "the store is locked to keys — " + sf.CapabilityName("kv.recipients") + " lists them\n"
@@ -1084,7 +1174,7 @@ func runRekey(ctx context.Context, req plugin.Request) (view.View, error) {
 			WithHint(sf.InputName("generate") + " adds a key made for this store, " + held)
 	}
 
-	unlock, verr := lockStore()
+	unlock, verr := lockToWrite(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -1184,14 +1274,15 @@ func runRekey(ctx context.Context, req plugin.Request) (view.View, error) {
 	// encrypted to — set the embedded record to match what is actually
 	// being committed here, the same as an ordinary write does for itself.
 	s.Recipients = want
-	if verr := saveTo(ctx, sf, s, recipients, want); verr != nil {
+	plan, verr := saveTo(ctx, sf, s, recipients, want)
+	if verr != nil {
 		return nil, verr
 	}
 	// What opens the store just changed; a session remembering the old
 	// answer would fail on its next use, and that is not a wrong-passphrase
 	// message an operator should have to decode after a rekey they asked for.
 	forgetSession()
-	return view.Text{Body: rekeySummary(sf, generated, want, stored, passphraseLock)}, nil
+	return plan.receipt(sf, "", rekeySummary(sf, generated, want, stored, passphraseLock)), nil
 }
 
 // dropped returns the recipients in stored that the new set leaves out.
@@ -1264,7 +1355,7 @@ func runStatus(_ context.Context, req plugin.Request) (view.View, error) {
 	if facts.mode != "" {
 		pairs = append(pairs, facts.lock(unlockAvailability(req, facts.mode))...)
 	}
-	return view.KeyValue{Pairs: pairs}, nil
+	return view.KeyValue{Pairs: append(pairs, exposedPairs(req)...)}, nil
 }
 
 // storeFacts is everything that can be said of the store without opening it:
@@ -1500,17 +1591,32 @@ func suggestKeys(ctx context.Context, req plugin.Request) []string {
 	switch mode {
 	case modeKeys:
 		if identityPath(req) == "" {
-			return nil
+			return suggestExposed(ctx, req)
 		}
 	default:
 		if lookupPassphrase(req) == "" {
-			return nil
+			return suggestExposed(ctx, req)
 		}
 	}
 	s, verr := load(ctx, req)
 	if verr != nil {
+		return suggestExposed(ctx, req)
+	}
+	return suggestionsOf(s)
+}
+
+// suggestExposed completes a key from the exposed copy, which is every name that
+// can be offered while the store is shut: the ones that then still open.
+func suggestExposed(_ context.Context, _ plugin.Request) []string {
+	c, _ := lookAtCopy()
+	if len(c.Entries) == 0 {
 		return nil
 	}
+	return suggestionsOf(c.asStore())
+}
+
+// suggestionsOf is the names of s, each with what it is for.
+func suggestionsOf(s store) []string {
 	keys := make([]string, 0, len(s.Entries))
 	for k, e := range s.Entries {
 		// The description is exactly what a key name six months old lacks.

@@ -173,7 +173,7 @@ func HomeRelative(p string) (string, bool) {
 func credentialName(base string) bool {
 	switch base {
 	case ".env", ".envrc", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk",
-		"credentials", "kubeconfig", ".kubeconfig", ".htpasswd", ".pgpass", ".my.cnf", "kv.identity",
+		"credentials", "kubeconfig", ".kubeconfig", ".htpasswd", ".pgpass", ".my.cnf", "kv.identity", "kv-exposed.identity",
 		".netrc", ".pypirc", ".git-credentials", ".vault-token":
 		return true
 	}

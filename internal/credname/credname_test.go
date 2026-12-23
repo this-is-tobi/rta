@@ -61,7 +61,7 @@ func TestAPathIsACredentialsByWhereItIsKept(t *testing.T) {
 		".envrc": true, "keys/id_rsa": true, "id_ecdsa_sk": true, "credentials.json": true, "gcp/credentials.yaml": true,
 		"server.pem": true, "tls/server.key": true, "cert.p12": true, "store.jks": true, "vault.kdbx": true,
 		"infra/terraform.tfstate": true, "infra/terraform.tfstate.backup": true, "kubeconfig": true, "prod.kubeconfig": true,
-		".pgpass": true, ".my.cnf": true, "~/.config/rta/kv.identity": true, "k8s/secrets.yaml": true, "secret.env": true,
+		".pgpass": true, ".my.cnf": true, "~/.config/rta/kv.identity": true, "~/.config/rta/kv-exposed.identity": true, "k8s/secrets.yaml": true, "secret.env": true,
 		"/etc/shadow": true, "/proc/1234/environ": true, "/proc/self/environ": true, ".htpasswd": true, ".git-credentials": true,
 
 		"~/.ssh/id_ed25519.pub": false, "~/.ssh/known_hosts": false, "~/.ssh/known_hosts.old": false,

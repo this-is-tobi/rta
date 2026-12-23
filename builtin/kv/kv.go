@@ -13,9 +13,9 @@
 //
 // # On safety classes
 //
-// kv.get, kv.copy, kv.edit, kv.env, kv.set, kv.rename and kv.init are Write;
-// kv.list, kv.show, kv.recipients, kv.status and kv.overview are Read; kv.rm
-// and kv.rekey are Destructive.
+// kv.get, kv.copy, kv.edit, kv.env, kv.set, kv.rename, kv.expose, kv.unexpose
+// and kv.init are Write; kv.list, kv.show, kv.exposed, kv.recipients, kv.status
+// and kv.overview are Read; kv.rm and kv.rekey are Destructive.
 //
 // Classifying kv.get as Write is deliberate and is the one place the safety
 // model is read as "blast radius" rather than "does it mutate". It has no
@@ -114,6 +114,7 @@ func unlockFields(extra ...plugin.Field) []plugin.Field {
 func storeActions() []plugin.Action {
 	return []plugin.Action{
 		{Key: "s", Label: "secrets", Target: "kv.list"},
+		{Key: "o", Label: "exposed", Target: "kv.exposed"},
 		{Key: "a", Label: "add", Target: "kv.set"},
 	}
 }
@@ -196,6 +197,10 @@ func Plugin() plugin.Plugin {
 					{Key: "c", Label: "copy", Target: "kv.copy", Source: plugin.ActionRow},
 					{Key: "a", Label: "add", Target: "kv.set"},
 					{Key: "s", Label: "set", Target: "kv.set", Source: plugin.ActionRow},
+					// Two keys and not one that turns: what each does is then on the
+					// footer, whatever the row's state.
+					{Key: "E", Label: "expose", Target: exposeID, Source: plugin.ActionRow},
+					{Key: "L", Label: "lock again", Target: "kv.unexpose", Source: plugin.ActionRow, Bare: true},
 					{Key: "m", Label: "rename", Target: "kv.rename", Source: plugin.ActionRow},
 					{Key: "x", Label: "remove", Target: "kv.rm", Source: plugin.ActionRow},
 				},
@@ -305,6 +310,10 @@ func Plugin() plugin.Plugin {
 					{Name: "description", Type: plugin.String, Help: "what this is for — shown by `kv.list`"},
 					{Name: "kind", Type: plugin.String, Options: kinds,
 						Help: "override the kind detected from the content"},
+					// Local: what opens with no passphrase is a person's to choose,
+					// and an agent granted one write is not asked to.
+					{Name: "expose", Type: plugin.Bool, Local: true,
+						Help: "let programs running as you read it with no passphrase, as `kv.expose` does"},
 				}...),
 				Prefill: prefillSet,
 				Run:     runSet,
@@ -392,6 +401,9 @@ func Plugin() plugin.Plugin {
 				}...),
 				Run: runRemove,
 			},
+			exposeCapability(),
+			unexposeCapability(),
+			exposedCapability(),
 			historyCapability(),
 			restoreCapability(),
 			treeCapability(),
@@ -411,6 +423,8 @@ func Plugin() plugin.Plugin {
 					{Key: "v", Label: "reveal", Target: "kv.get", Source: plugin.ActionSelf},
 					{Key: "c", Label: "copy", Target: "kv.copy", Source: plugin.ActionSelf},
 					{Key: "s", Label: "set", Target: "kv.set", Source: plugin.ActionSelf},
+					{Key: "E", Label: "expose", Target: exposeID, Source: plugin.ActionSelf},
+					{Key: "L", Label: "lock again", Target: "kv.unexpose", Source: plugin.ActionSelf, Bare: true},
 					{Key: "m", Label: "rename", Target: "kv.rename", Source: plugin.ActionSelf},
 					{Key: "x", Label: "remove", Target: "kv.rm", Source: plugin.ActionSelf},
 					{Key: "a", Label: "add", Target: "kv.set"},

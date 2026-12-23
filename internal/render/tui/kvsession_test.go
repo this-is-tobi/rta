@@ -108,8 +108,9 @@ func TestADisclosingActionStillAsksForTheUnlockOnAWarmSession(t *testing.T) {
 }
 
 // A warm session answers the unlock for every kv capability that takes one,
-// save those whose answer is the value: asked of the catalogue and not of a
-// list, so that a reveal added tomorrow is held to it too.
+// save those whose answer is the value and the one that opens an entry from then
+// on: asked of the catalogue and not of a list, so that a reveal added tomorrow
+// is held to it too.
 func TestAWarmSessionNeverUnlocksACapabilityThatRevealsAValue(t *testing.T) {
 	m, _ := kvModel(t)
 	warmStore(t, m)
@@ -119,13 +120,14 @@ func TestAWarmSessionNeverUnlocksACapabilityThatRevealsAValue(t *testing.T) {
 			continue
 		}
 		_, given := withStoreSession(c, nil)["passphrase"]
-		if given == c.Reveals {
-			t.Errorf("%s: Reveals is %v and the session filled its passphrase: %v", c.ID, c.Reveals, given)
+		itsOwn := c.Reveals || c.ID == "kv.expose"
+		if given == itsOwn {
+			t.Errorf("%s: its passphrase is the person's to give is %v and the session filled it: %v", c.ID, itsOwn, given)
 		}
 		left := withoutSessionUnlock(c, c.Inputs, map[string]any{"passphrase": "held"})
 		stillAsks := slices.ContainsFunc(left, func(f plugin.Field) bool { return f.Name == "passphrase" })
-		if stillAsks != c.Reveals {
-			t.Errorf("%s: Reveals is %v and its form still asks for the passphrase: %v", c.ID, c.Reveals, stillAsks)
+		if stillAsks != itsOwn {
+			t.Errorf("%s: its passphrase is the person's to give is %v and its form still asks for it: %v", c.ID, itsOwn, stillAsks)
 		}
 		if given {
 			filled++

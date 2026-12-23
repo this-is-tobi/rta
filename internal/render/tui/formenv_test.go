@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -378,7 +379,7 @@ func TestTheCredentialFormAsksOnlyWhatTheSourceNeeds(t *testing.T) {
 func TestTheCredentialFormShowsTheEntryPickerOnlyWhenReferencing(t *testing.T) {
 	t.Setenv("RTA_KV_PASSPHRASE", "correct horse battery staple")
 	m := credentialModel(t, "password")
-	if verr := kv.Store("existing-entry", "s3cret", "a test entry", "profile:test"); verr != nil {
+	if _, verr := kv.Store("existing-entry", "s3cret", "a test entry", "profile:test"); verr != nil {
 		t.Fatal(verr)
 	}
 	form := openCredentialForm(t, m)
@@ -403,6 +404,28 @@ func TestTheCredentialFormShowsTheEntryPickerOnlyWhenReferencing(t *testing.T) {
 	}
 	if form.hidden(credValueField) {
 		t.Error("storing a new value did not ask for the value")
+	}
+}
+
+// The credential is stored and mapped, and what became of the entries programs read
+// with no passphrase is still said.
+func TestStoringACredentialSaysWhatItCouldNotDoToTheExposedCopy(t *testing.T) {
+	t.Setenv("RTA_KV_PASSPHRASE", "correct horse battery staple")
+	m := soloCredentialModel(t)
+	key := filepath.Join(filepath.Dir(os.Getenv("RTA_CONFIG")), "kv-exposed.identity")
+	if err := os.WriteFile(key, []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.form = openCredentialForm(t, m)
+	*m.form.bindings[credSourceField] = credSourceStore
+	*m.form.bindings[credValueField] = "hunter2"
+	next, _ := m.saveCredentialForm()
+	got := next.(Model)
+	if !strings.HasPrefix(got.flash, "password now comes from kv:staging-vlt-password — the key of the exposed copy") {
+		t.Errorf("the bar says %q", got.flash)
+	}
+	if got.flashBad == got.flash {
+		t.Error("a credential that was stored is drawn as refused")
 	}
 }
 

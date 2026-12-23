@@ -38,7 +38,7 @@ var rtaCommands = sync.OnceValue(func() []RTACommand {
 		{"grant guard", "on off remote"},
 		{"agent", "approve deny"},
 		{"lock", "add rm"},
-		{"kv", "copy edit init rekey rename restore rm set"},
+		{"kv", "copy edit expose init rekey rename restore rm set unexpose"},
 		{"plugin", "trust untrust install upgrade rm"},
 		{"plugin access", "add rm"},
 		{"pkg", "upgrade"},

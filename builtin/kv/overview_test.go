@@ -766,8 +766,12 @@ func TestAnOverviewTileIsNotRunAtTheDashboardsPace(t *testing.T) {
 		if !c.Detailed || !c.HostSpecific || c.Safety != plugin.Read || !c.Idempotent {
 			t.Errorf("kv.overview is declared %+v", c)
 		}
-		if len(c.Actions) != 2 || c.Actions[0].Target != "kv.list" || c.Actions[1].Target != "kv.set" {
-			t.Errorf("the tile's actions are %v, want the list and an add", c.Actions)
+		var to []string
+		for _, a := range c.Actions {
+			to = append(to, a.Target)
+		}
+		if want := []string{"kv.list", "kv.exposed", "kv.set"}; !slices.Equal(to, want) {
+			t.Errorf("the tile's actions go to %v, want %v", to, want)
 		}
 		return
 	}

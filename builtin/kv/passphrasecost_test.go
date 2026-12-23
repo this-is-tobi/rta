@@ -73,7 +73,8 @@ func TestTheMissingPassphraseHintNeverSuggestsTheFlag(t *testing.T) {
 	if ve.Code != "kv.passphrase.missing" {
 		t.Fatalf("a read with nothing to open the store with = %+v", ve)
 	}
-	if ve.Hint != "run it at a terminal, or set "+passphraseEnv {
+	if ve.Hint != "run it at a terminal, or set "+passphraseEnv+
+		" — or, for this entry alone, run `rta kv expose first` once at a terminal" {
 		t.Errorf("the hint reads %q", ve.Hint)
 	}
 	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceUnknown, plugin.SurfaceCompletion, plugin.SurfaceTUI, plugin.SurfaceMCP} {

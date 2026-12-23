@@ -124,6 +124,20 @@ type store struct {
 	// store keeps treating Entries as the store and nothing has to remember
 	// to skip a tombstone.
 	Removed map[string]removedEntry `json:"removed,omitempty"`
+	// Exposed is which entries each machine's copy holds, by the public key of
+	// that copy (exposed.go).
+	Exposed map[string]map[string]exposure `json:"exposed,omitempty"`
+
+	// digest is digestOf the file this was read from, "" for a store not on disk.
+	digest string
+	// exposing is the entries this call exposes, which the copy cannot name yet
+	// (settleExposed).
+	exposing map[string]bool
+	// here is exposedHere, for a store made from the copy.
+	here map[string]exposure
+	// reading says that this is a call that changes nothing, bringing the copy up to
+	// date on the way (settleCopy).
+	reading bool
 }
 
 func storePath() string { return filepath.Join(itemstore.DataDir(), storeFile) }
@@ -148,13 +162,38 @@ func storePath() string { return filepath.Join(itemstore.DataDir(), storeFile) }
 // already narrows for itself by re-reading right before its own save (see
 // edit.go) — though that final re-read-and-save step does take this lock
 // too, closing the residual window that re-read alone left.
-func lockStore() (release func(), verr *view.Error) {
-	path := filepath.Join(itemstore.DataDir(), "kv.lock")
-	release, err := filelock.Acquire(path, filelock.DefaultStale, filelock.DefaultRetry, filelock.DefaultTimeout)
+func lockStore() (release func(), verr *view.Error) { return lockStoreWithin(filelock.DefaultTimeout) }
+
+func lockStoreWithin(wait time.Duration) (release func(), verr *view.Error) {
+	release, err := filelock.Acquire(lockPath(), filelock.DefaultStale, filelock.DefaultRetry, wait)
 	if err != nil {
-		return nil, filelock.Failed(err, "kv.store.lock", "acquiring the store lock")
+		verr := filelock.Failed(err, "kv.store.lock", "acquiring the store lock")
+		if verr.Code == "kv.store.lock" {
+			verr = verr.WithHint("another rta is writing the store — run this again once it is done")
+		}
+		return nil, verr
 	}
 	return release, nil
+}
+
+func lockPath() string { return filepath.Join(itemstore.DataDir(), "kv.lock") }
+
+// lockToWrite is lockStore for a write that opens the store under it: what a person
+// has to type for that is asked for first.
+//
+// Asked under the lock, it was held for as long as somebody looks for a passphrase,
+// and every other write was refused meanwhile, `kv unexpose` among them, which is
+// to be at once. The answer is remembered (prompted, keyPassphrases), so the load
+// under the lock asks nothing; it is also what checks it.
+func lockToWrite(ctx context.Context, req plugin.Request) (release func(), verr *view.Error) {
+	if canPrompt(req) {
+		if data, err := atomicfile.ReadFile(storePath()); err == nil {
+			if _, verr := readKeys(ctx, req, data); verr != nil {
+				return nil, verr
+			}
+		}
+	}
+	return lockStore()
 }
 
 // detectKind reads the value well enough to label it. It looks only at
@@ -558,6 +597,7 @@ func open(ctx context.Context, req plugin.Request, endSessionOnWrongKey bool) (s
 	if s.Entries == nil {
 		s.Entries = map[string]entry{}
 	}
+	s.digest = digestOf(data)
 	// A passphrase that just opened the store, typed into the TUI's masked
 	// form, starts the store session (session.go). Only the TUI, only a
 	// passphrase — an identity-mode open is the key file's business — and
@@ -599,11 +639,12 @@ func wrongKey(req plugin.Request, endSession bool) *view.Error {
 
 // save encrypts and writes the store atomically: tmp file + rename, same
 // discipline as the plaintext itemstore, so a crash mid-write can never
-// leave a half-written store behind.
-func save(ctx context.Context, req plugin.Request, s store) *view.Error {
+// leave a half-written store behind. The plan is what became of the exposed
+// copy, for the receipt (copyPlan.receipt).
+func save(ctx context.Context, req plugin.Request, s store) (copyPlan, *view.Error) {
 	recipients, specs, current, verr := writeKeys(req, s.Recipients)
 	if verr != nil {
-		return verr
+		return copyPlan{}, verr
 	}
 	// Keep the embedded record in step with whatever this write actually
 	// commits to, so the next write has something trustworthy to check
@@ -616,7 +657,12 @@ func save(ctx context.Context, req plugin.Request, s store) *view.Error {
 // the new set is computed rather than derived from the flags of a write.
 // specs nil means the recorded set is unchanged. sf is the surface asking,
 // for the names a refusal gives what to run next.
-func saveTo(ctx context.Context, sf plugin.Surface, s store, recipients []age.Recipient, specs []string) *view.Error {
+//
+// Every write goes through here, which is what keeps the exposed copy in step
+// with no caller having to remember it: decided before the store is encoded,
+// since the marks are in it, and written as soon as the store is on disk, since
+// until then its values are the old ones.
+func saveTo(ctx context.Context, sf plugin.Surface, s store, recipients []age.Recipient, specs []string) (copyPlan, *view.Error) {
 	// Every write stamps the current format, so a store only ever has to be
 	// guessed at once — the write that follows the guess settles it. That is
 	// also what makes this write the point of no return for a store whose
@@ -625,27 +671,29 @@ func saveTo(ctx context.Context, sf plugin.Surface, s store, recipients []age.Re
 		backupUnstamped()
 	}
 	s.Version = storeVersion
+	plan := s.settleExposed(sf)
 	plaintext, err := json.Marshal(s)
 	if err != nil {
-		return view.Errorf("kv.store.encode", "encoding store: %v", err)
+		return copyPlan{}, view.Errorf("kv.store.encode", "encoding store: %v", err)
 	}
 	var buf bytes.Buffer
 	w, err := encrypt(ctx, &buf, recipients...)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ended("written")
+			return copyPlan{}, ended("written")
 		}
-		return view.Errorf("kv.store.encrypt", "encrypting store: %v", err)
+		return copyPlan{}, view.Errorf("kv.store.encrypt", "encrypting store: %v", err)
 	}
 	if _, err := w.Write(plaintext); err != nil {
-		return view.Errorf("kv.store.encrypt", "encrypting store: %v", err)
+		return copyPlan{}, view.Errorf("kv.store.encrypt", "encrypting store: %v", err)
 	}
 	if err := w.Close(); err != nil {
-		return view.Errorf("kv.store.encrypt", "finalizing store: %v", err)
+		return copyPlan{}, view.Errorf("kv.store.encrypt", "finalizing store: %v", err)
 	}
 	if verr := writeAtomic(buf.Bytes()); verr != nil {
-		return verr
+		return copyPlan{}, verr
 	}
+	plan.write(sf, s, digestOf(buf.Bytes()))
 	// Only once the store is safely on disk in the new form: otherwise a
 	// failed write would leave a recipients file describing a store that
 	// nothing can open.
@@ -659,12 +707,12 @@ func saveTo(ctx context.Context, sf plugin.Surface, s store, recipients []age.Re
 			// the ciphertext's own embedded record), so the hint has to say
 			// so explicitly rather than leave an operator trusting a stale
 			// answer to "who can decrypt this". Found by review.
-			return verr.WithHint("the store WAS re-encrypted to the new key set; only recording that " +
+			return plan, verr.WithHint("the store WAS re-encrypted to the new key set; only recording that " +
 				"failed — " + sf.CapabilityName("kv.recipients") + " may now be stale until the next " +
 				"successful write. Retry, or name the set outright — " + rekeyOnly(sf, "the set it should be"))
 		}
 	}
-	return nil
+	return plan, nil
 }
 
 func writeAtomic(data []byte) *view.Error {

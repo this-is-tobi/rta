@@ -12,6 +12,12 @@ import (
 
 // storeVersion is stamped on every store this build writes. Its only job is
 // to make the question below answerable without guessing, from here on.
+//
+// It moves with every field an older rta would lose: decodeStore refuses a store
+// stamped above it, and that refusal is all that stops the older one from reading
+// the document without the field and writing it back without it. Not for Exposed,
+// which came with the refusal: the versions that would drop it are the ones that
+// refuse nothing, and what they lose is a choice to make again, never a secret.
 const storeVersion = 3
 
 // firstStampedVersion is the format that introduced the stamp. Every version
@@ -59,6 +65,11 @@ func decodeStore(plaintext []byte) (store, *view.Error) {
 	}
 	_ = json.Unmarshal(plaintext, &stamp)
 
+	if stamp.Version > storeVersion {
+		return store{}, view.Errorf("kv.store.newer",
+			"the store was written by a newer rta (format %d, and this one knows %d)", stamp.Version, storeVersion).
+			WithHint("update rta here — writing it back from this version would lose what it does not know")
+	}
 	if stamp.Version >= firstStampedVersion {
 		var s store
 		if err := json.Unmarshal(plaintext, &s); err != nil {

@@ -58,6 +58,7 @@ Ask Claude Code to add a note and rta asks you first — `rta agent pending` sho
 - [Profiles in depth](./docs/20-using/41-profiles-in-depth.md) *- Several connections to one plugin, a profile from a script, types, and editor completion*
 - [Reaching private services](./docs/20-using/42-reaching-private-services.md) *- A connection through `kubectl port-forward` or `ssh`, and the certificate rules that come with it*
 - [Secrets (`kv`)](./docs/20-using/50-secrets.md) *- An encrypted local store for passwords, certificates and key files*
+- [Secrets for programs](./docs/20-using/51-secrets-for-programs.md) *- The entries a cron job, a service or a script reads with nobody there to type a passphrase*
 
 *The boundary*
 - [What rta actually bounds](./docs/30-boundary/10-the-boundary.md) *- Read this first before giving an agent access: an agent with a shell is not bounded by rta, and this is how to be in the configuration where it is*
@@ -101,7 +102,7 @@ Ask Claude Code to add a note and rta asks you first — `rta agent pending` sho
 
 ## What is in it
 
-**21 built-in plugins, 139 capabilities** in the default build, and `rta plugin list` is the inventory:
+**21 built-in plugins, 142 capabilities** in the default build, and `rta plugin list` is the inventory:
 
 `sys` · `net` · `http` · `cert` · `fs` · `kv` · `note` · `gen` · `codec` · `time` · `audit` · `grant` · `agent` · `operator` · `lock` · `pkg` · `debug` · `keys` · `git` · `eol` · `gitignore`
 

@@ -255,7 +255,7 @@ func runEdit(ctx context.Context, req plugin.Request) (view.View, error) {
 	// put its old embedded recipients back, and the next load failed the
 	// recipients comparison in crypt.go with "it may have been edited by
 	// hand" — an alarming accusation about a legitimate rekey.
-	unlock, verr := lockStore()
+	unlock, verr := lockToWrite(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -291,10 +291,11 @@ func runEdit(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	current.Updated = time.Now()
 	fresh.Entries[key] = current
-	if verr := save(ctx, req, fresh); verr != nil {
+	plan, verr := save(ctx, req, fresh)
+	if verr != nil {
 		return nil, verr
 	}
 	e = current
-	return view.Text{Body: fmt.Sprintf("updated %s (%s, %s)",
-		textclean.Record(key), e.Kind, format.Bytes(len(edited)))}, nil
+	return plan.receipt(req.Surface(), key, fmt.Sprintf("updated %s (%s, %s)",
+		textclean.Record(key), e.Kind, format.Bytes(len(edited)))), nil
 }

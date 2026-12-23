@@ -41,7 +41,7 @@ func treeCapability() plugin.Capability {
 }
 
 func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
-	s, verr := load(ctx, req)
+	s, verr := openToRead(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}

@@ -260,6 +260,10 @@ func ConfigFile() string {
 // the config file and away from the store it opens.
 const KVIdentityFile = "kv.identity"
 
+// KVExposedKeyFile is the name of the key the copy of the entries `kv expose`
+// was given opens with, kept beside the config file for the same reason.
+const KVExposedKeyFile = "kv-exposed.identity"
+
 // ConfigDropIns is the directory whose files are read after the config file:
 // the file's own name with `.d` for its extension, `config.d` beside
 // `config.yaml`. Whether it is honoured is internal/config's to say.
@@ -284,6 +288,7 @@ func BesideConfig() []string {
 		filepath.Join(dir, "policy.yaml"),
 		filepath.Join(dir, "remotes.yaml"),
 		filepath.Join(dir, KVIdentityFile),
+		filepath.Join(dir, KVExposedKeyFile),
 		ConfigDropIns(),
 	}
 }

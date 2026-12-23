@@ -158,9 +158,11 @@ func StartSession(passphrase string, ttl time.Duration) *view.Error {
 		"passphrase": passphrase,
 		"identity":   os.Getenv(identityEnv),
 	}, false, true)
-	if _, verr := load(context.Background(), req); verr != nil {
+	s, verr := load(context.Background(), req)
+	if verr != nil {
 		return verr
 	}
+	settleCopy(context.Background(), req.WithSurface(plugin.SurfaceTUI), s)
 	startSession(passphrase, ttl)
 	return nil
 }

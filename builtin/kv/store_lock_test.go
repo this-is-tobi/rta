@@ -52,7 +52,7 @@ func TestStoreDoesNotLoseAConcurrentWrite(t *testing.T) {
 		// The TUI credential action, which is the one that did not.
 		go func(i int) {
 			defer wg.Done()
-			verr := Store(fmt.Sprintf("operator-%d", i), "hunter2", "credential for profile me", "profile:me")
+			_, verr := Store(fmt.Sprintf("operator-%d", i), "hunter2", "credential for profile me", "profile:me")
 			if verr != nil {
 				errs <- verr
 				return
@@ -81,10 +81,10 @@ func TestStoreDoesNotLoseAConcurrentWrite(t *testing.T) {
 // the reason it is not simply kv.set. Taking the lock must not change that.
 func TestStoreStillRefusesToReplaceWhatIsThere(t *testing.T) {
 	storeEnv(t)
-	if verr := Store("cred", "first", "credential for profile me", "profile:me"); verr != nil {
+	if _, verr := Store("cred", "first", "credential for profile me", "profile:me"); verr != nil {
 		t.Fatal(verr)
 	}
-	verr := Store("cred", "second", "credential for profile me", "profile:me")
+	_, verr := Store("cred", "second", "credential for profile me", "profile:me")
 	if verr == nil {
 		t.Fatal("Store overwrote an existing entry")
 	}
