@@ -1200,11 +1200,8 @@ func scriptOf(words []string) (from, to int) {
 	case name == "watch":
 		return len(words) - len(skipFlags(words[1:], "-n", "--interval", "-q", "--equexit")), len(words)
 	case name == "sops":
-		if len(words) > 3 && (words[1] == "exec-env" || words[1] == "exec-file") {
-			if pos := positionals(words[2:]); len(pos) > 1 {
-				i := slices.Index(words, pos[1])
-				return i, i + 1
-			}
+		if at, _ := sopsScript(words); at > 0 {
+			return at, at + 1
 		}
 	}
 	return 0, 0
@@ -1321,23 +1318,27 @@ func injected(words []string) ([]string, bool) {
 	if len(words) < 2 {
 		return nil, false
 	}
-	name, sub := path.Base(words[0]), words[1]
 	var rest []string
-	named := false // a profile, a service or a namespace comes before the command
-	switch {
-	case (name == "doppler" || name == "op" || name == "infisical" || name == "dotenvx" || name == "teller") && sub == "run":
-		rest = words[2:]
-	case (name == "aws-vault" || name == "chamber") && sub == "exec":
-		rest, named = words[2:], true
-	case name == "sops" && (sub == "exec-env" || sub == "exec-file"):
+	ok, named := true, false // named: a profile, a service or a namespace comes before the command
+	switch path.Base(words[0]) {
+	case "doppler", "op", "infisical", "dotenvx", "teller":
+		rest, ok = after(words, "run")
+	case "aws-vault", "chamber":
+		rest, ok = after(words, "exec")
+		named = true
+	case "sops":
 		// Its command is a script of its own: sops stays the program, and
 		// scriptOf reads what it runs.
-		return words, true
-	case name == "envchain":
+		_, ok = sopsScript(words)
+		return words, ok
+	case "envchain":
 		rest, named = words[1:], true
-	case name == "dotenv":
+	case "dotenv":
 		rest = words[1:]
 	default:
+		return nil, false
+	}
+	if !ok {
 		return nil, false
 	}
 	if i := slices.Index(rest, "--"); i >= 0 {
@@ -1348,6 +1349,37 @@ func injected(words []string) ([]string, bool) {
 		rest = rest[1:]
 	}
 	return rest, true
+}
+
+// after is what follows sub, a program's subcommand, in its words, and false where
+// they run another. A flag of the program's own can come first (doppler --silent
+// run), with a value that nothing here knows it takes: the word after a flag is
+// passed over with it.
+func after(words []string, sub string) ([]string, bool) {
+	for i := 1; i < len(words); i++ {
+		switch w := words[i]; {
+		case w == sub:
+			return words[i+1:], true
+		case w == "--", !strings.HasPrefix(w, "-") && !strings.HasPrefix(words[i-1], "-"):
+			return nil, false
+		}
+	}
+	return nil, false
+}
+
+// sopsScript is where the script is that sops hands the decrypted file to.
+func sopsScript(words []string) (at int, ok bool) {
+	rest, ok := after(words, "exec-env")
+	if !ok {
+		rest, ok = after(words, "exec-file")
+	}
+	if !ok {
+		return 0, false
+	}
+	if pos := positionals(rest); len(pos) > 1 {
+		return len(words) - len(rest) + slices.Index(rest, pos[1]), true
+	}
+	return 0, true
 }
 
 // runner is the package's command a package runner runs (npx wrangler deploy),
