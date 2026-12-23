@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/handover"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -49,7 +50,7 @@ func HandOver(ctx context.Context, keys []string, retry func(key string) string)
 	for _, k := range keys {
 		e, ok := s.Entries[k]
 		if !ok && handover.IsValue(k) {
-			return nil, valueForName()
+			return nil, ValueForName()
 		}
 		if !ok {
 			return nil, notFound(req.Surface(), s, k, retry)
@@ -83,7 +84,7 @@ func entriesFor(ctx context.Context, req plugin.Request, keys []string) (store, 
 // person's, with nothing in it.
 func notHandedOver(keys []string) *view.Error {
 	if slices.ContainsFunc(keys, handover.IsValue) {
-		return valueForName()
+		return ValueForName()
 	}
 	const moves = "a program is often started without the RTA_DATA_DIR, RTA_CONFIG or XDG_ variables of your shell, and then looks elsewhere"
 	if !fileExists(storePath()) {
@@ -97,13 +98,56 @@ func notHandedOver(keys []string) *view.Error {
 			exposedPath() + ": " + moves)
 }
 
-// valueForName is the refusal of a line that has a secret where an entry's name
+// ValueForName is the refusal of a line that has a secret where an entry's name
 // goes. It does not say the word: what it is written to is as often a client's log
 // as a terminal.
-func valueForName() *view.Error {
+func ValueForName() *view.Error {
 	return view.Errorf("kv.exec.name", "a value stands where the name of an entry goes, and is on the command line for anybody to read").
 		WithHint("keep it with `" + plugin.SurfaceCLI.Call("kv.set", keyArg(plugin.Placeholder("key"))) +
 			"` and write the key here — and have a new one issued, since this one has been on a command line")
+}
+
+// NotExposed are the ones of keys that a program started with nobody at a terminal is
+// not handed yet, for whoever is about to set such a program up. The refusal is what
+// that program would meet whatever it asked for, exposing them or not.
+func NotExposed(keys []string) ([]string, *view.Error) {
+	sf := plugin.SurfaceCLI
+	switch c, state := currentCopy(); {
+	case slices.ContainsFunc(keys, handover.IsValue):
+		return nil, ValueForName()
+	case !fileExists(storePath()):
+		return nil, view.Errorf("kv.notfound", "no key %s: there is no store yet", textclean.Record(keys[0])).
+			WithHint("`" + sf.Call("kv.set", keyArg(keys[0]), plugin.Arg{Name: "expose", Value: true}) +
+				"` creates one, and asks for the value and how to lock it")
+	case state == copyBroken:
+		return nil, brokenCopy(sf)
+	case state == copyStale:
+		return nil, staleCopy(sf)
+	default:
+		return missing(keys, c.names()), nil
+	}
+}
+
+// Expose is kv.expose for a command that sets a program up to be handed keys. It asks
+// for what opens the store as kv.expose does, and is for one that has a person at a
+// terminal to answer: the rules an AI client is given stop `rta kv`, and with nobody
+// to ask, this would be the way round them.
+func Expose(ctx context.Context, keys []string) *view.Error {
+	_, err := runExpose(ctx, plugin.NewRequest(map[string]any{
+		"key":        keys,
+		"passphrase": hostPassphrase(),
+		"identity":   os.Getenv(identityEnv),
+	}, false, false).WithSurface(plugin.SurfaceCLI))
+	if err != nil {
+		return view.AsError(err, exposeID+".failed")
+	}
+	return nil
+}
+
+// VariableOf is the variable key is handed over in by a line that names none.
+func VariableOf(key string) string {
+	c, _ := lookAtCopy()
+	return c.Entries[key].variable("", key)
 }
 
 // ExecWord is the word that names key to `rta kv exec`: the key, or for one the
@@ -113,7 +157,7 @@ func ExecWord(key string) string {
 	if e, ok := handover.ParseEntry(key); ok && e.Variable == "" && !strings.HasPrefix(key, "-") {
 		return key
 	}
-	return envName("", key) + "=" + key
+	return VariableOf(key) + "=" + key
 }
 
 // Environment is environ for a program handed the variables in given.

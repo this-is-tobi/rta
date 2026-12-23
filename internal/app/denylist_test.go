@@ -45,7 +45,7 @@ func TestTheDocsNameEveryHumanOnlyPlugin(t *testing.T) {
 	if len(verbs) < 2 {
 		t.Fatalf("derived only %v verbs; the block would miss the mixed plugins", verbs)
 	}
-	for _, v := range verbs {
+	for _, v := range append(verbs, audit.HandDenied()...) {
 		if want := "`rta " + v + "`"; !strings.Contains(string(body), want) {
 			t.Errorf("the boundary chapter never names %s, which is for the person at the terminal", want)
 		}

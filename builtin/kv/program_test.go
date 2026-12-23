@@ -154,3 +154,68 @@ func TestTheLineToRunNamesTheEntryWhateverItIsCalled(t *testing.T) {
 		}
 	}
 }
+
+// Whoever sets a program up asks before it is started, which is when somebody is
+// there to do something about it.
+func TestWhatAProgramWouldNotBeHandedIsKnownBefore(t *testing.T) {
+	setup(t)
+	if _, verr := NotExposed([]string{"a-token"}); verr == nil || verr.Code != "kv.notfound" || !strings.Contains(verr.Hint, "rta kv set a-token --expose") {
+		t.Errorf("with no store: %v", verr)
+	}
+	twoSecrets(t)
+	if got, verr := NotExposed([]string{"a-token", "vault", "nowhere"}); verr != nil || !slices.Equal(got, []string{"nowhere", "vault"}) && !slices.Equal(got, []string{"vault", "nowhere"}) {
+		t.Errorf("not exposed: %q, %v", got, verr)
+	}
+	token := "ghp_" + strings.Repeat("aB3d", 9)
+	if _, verr := NotExposed([]string{"a-token", token}); verr == nil || verr.Code != "kv.exec.name" || strings.Contains(verr.Error()+verr.Hint, token) {
+		t.Errorf("a value for a name: %v", verr)
+	}
+
+	before, err := os.ReadFile(storePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, runSet, person(map[string]any{"key": "a-token", "value": "tok-2"}))
+	if err := os.WriteFile(storePath(), before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, verr := NotExposed([]string{"a-token"}); verr == nil || verr.Code != "kv.exposed.stale" {
+		t.Errorf("a copy of another version of the store: %v", verr)
+	}
+	if err := os.WriteFile(exposedPath(), []byte("not one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, verr := NotExposed([]string{"a-token"}); verr == nil || verr.Code != "kv.exposed.unreadable" {
+		t.Errorf("a copy nothing can read: %v", verr)
+	}
+}
+
+// The variable a line leaves out is the one the program is given: chosen or not,
+// exposed or not yet.
+func TestTheVariableOfALineThatNamesNoneIsKnownBefore(t *testing.T) {
+	twoSecrets(t)
+	if got := VariableOf("a-token") + " " + VariableOf("vault") + " " + VariableOf("new/one"); got != "A_TOKEN VAULT NEW_ONE" {
+		t.Errorf("got %s", got)
+	}
+	run(t, runExpose, person(map[string]any{"key": []string{"vault"}, "env": "VAULT_TOKEN"}))
+	if got, given := VariableOf("vault"), handed(t, "vault")["vault"].Variable; got != "VAULT_TOKEN" || got != given {
+		t.Errorf("vault is said to be %s and is handed over as %s", got, given)
+	}
+}
+
+func TestExposingForACommandAsksForWhatExposingDoes(t *testing.T) {
+	twoSecrets(t)
+	if verr := Expose(context.Background(), []string{"vault"}); verr == nil || opensWithNothing(t, "vault") == "root" {
+		t.Errorf("a locked store exposed an entry with nobody to open it: %v", verr)
+	}
+	t.Setenv(passphraseEnv, storePass)
+	if verr := Expose(context.Background(), []string{"nowhere"}); verr == nil || verr.Code != "kv.notfound" {
+		t.Errorf("a key the store does not have: %v", verr)
+	}
+	if verr := Expose(context.Background(), []string{"vault"}); verr != nil {
+		t.Fatal(verr)
+	}
+	if got := handed(t, "vault"); string(got["vault"].Value) != "root" {
+		t.Errorf("handed %v", got)
+	}
+}

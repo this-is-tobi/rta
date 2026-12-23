@@ -222,7 +222,15 @@ An agent with a shell does most of its work without asking rta: the commands it 
 
 ## A token of another server
 
-The other servers of a client often need a token, and its settings file is where most of them end up holding it. `rta audit clients` finds those, and [secrets for programs](../20-using/51-secrets-for-programs.md#a-server-your-editor-or-ai-client-starts) is how rta hands each server the one it needs, from its encrypted store.
+The other servers of a client often need a token, and its settings file is where most of them end up holding it. `rta audit clients` finds those, and `rta mcp add` registers a server so that rta hands it the one it needs, from its encrypted store:
+
+```bash
+rta mcp add claude github --secret GITHUB_PERSONAL_ACCESS_TOKEN=github-token -- npx -y my-github-mcp@1.2.3
+```
+
+It goes through the same command of each client as `rta mcp install`, and prints the block in the same cases: with Cursor, with `--show`, and where that command has no place for all of it, such as a variable with Antigravity's. A server that is called at an address takes `--url` and `--header` instead, with Claude Code and with Codex; the other clients ask no command for a header, and the refusal says what to do with each.
+
+It is a command for the person at the terminal. An agent that could run it would hand itself an entry, so it is among the commands [the deny list](./10-the-boundary.md) of `rta audit clients --fix` stops, and it exposes an entry only with somebody at a terminal, whatever flags it is given. [Secrets for programs](../20-using/51-secrets-for-programs.md#a-server-your-editor-or-ai-client-starts) has the rest: what it replaces, how to undo it, and what an exposed entry is worth.
 
 ## Related
 

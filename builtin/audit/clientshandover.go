@@ -9,7 +9,6 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/handover"
 	"github.com/this-is-tobi/rta/internal/paths"
-	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -206,7 +205,7 @@ func headersFromStore(f agentFile, d serverDecl, names []string) string {
 	how, also := storeFirst(keys)+f.client.Label+" asks rta for the header:\n\n  ", ""
 	line, more := handover.AddHeaders(d.helper, headers...)
 	if held, _ := inHelper(d); !more || len(held) > 0 || !quotable(d) {
-		line = headersLine(rtaPath(), headers)
+		line = HeadersLine(rtaPath(), headers)
 		if d.helper != "" {
 			also = "It takes the place of the command that is there now: the headers that one prints have to be in it as well. "
 		}
@@ -214,9 +213,9 @@ func headersFromStore(f agentFile, d serverDecl, names []string) string {
 	return how + f.setting(helper, line) + "\n\n" + also
 }
 
-// headersLine is the command a client asks for the headers of a remote server, rta
+// HeadersLine is the command a client asks for the headers of a remote server, rta
 // being the path of this binary and headers each a word for a shell.
-func headersLine(rta string, headers []string) string {
+func HeadersLine(rta string, headers []string) string {
 	return strings.Join(slices.Concat(movedWords(), []string{plugin.ShellWord(rta), "kv headers"}, headers), " ")
 }
 
@@ -257,6 +256,6 @@ func settingThem(keys []string) string {
 
 // storeCall is the command that puts a value in the store for programs to read.
 func storeCall(key string) string {
-	return plugin.SurfaceCLI.Call("kv.set", plugin.Arg{Name: "key", Value: textclean.Record(key), Positional: true},
+	return plugin.SurfaceCLI.Call("kv.set", plugin.Arg{Name: "key", Value: key, Positional: true},
 		plugin.Arg{Name: "expose", Value: true})
 }

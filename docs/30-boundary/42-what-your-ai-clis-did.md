@@ -469,6 +469,7 @@ A command is read as the rules by program read it — through `sudo`, `env`, `xa
 `rta_commands` tells of the rta commands that decide what agents may do:
 
 - who may do what: `rta grant allow`, `rta grant issue`, `rta grant renew`, `rta grant revoke`, `rta agent approve`, `rta agent deny`, `rta lock add`, `rta lock rm`, `rta grant guard on`, `rta grant guard off`, `rta grant guard remote`, `rta policy init` and `rta policy require`;
+- what is handed an entry of the store: `rta mcp add`, since the answers of a server an agent registers go to that agent;
 - the store: `rta kv copy`, `rta kv edit`, `rta kv expose`, `rta kv init`, `rta kv rekey`, `rta kv rename`, `rta kv restore`, `rta kv rm`, `rta kv set` and `rta kv unexpose`;
 - what rta trusts and runs: `rta plugin trust`, `rta plugin untrust`, `rta plugin install`, `rta plugin upgrade`, `rta plugin rm`, `rta plugin access add`, `rta plugin access rm`, `rta config repin`, `rta profile repin`, `rta pkg upgrade` and `rta operator init`;
 - where a grant reaches: `rta profile set`, `rta profile rm` and `rta use <profile>`, since a profile repointed keeps its credential and hands it to the new endpoint; and the plugins' confinement, the clusters they reach and their own settings: `rta config set confine`, `rta config unset confine`, `rta config set kubeconfig`, `rta config unset kubeconfig`, `rta config set plugins.<key>` and `rta config unset plugins.<key>`;

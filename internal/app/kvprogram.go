@@ -175,6 +175,9 @@ func lookUp(name string) (string, *view.Error) {
 		}
 		return "", view.Errorf("kv.exec.command", "%s is only at %s, and a directory the PATH gives from the current one is not searched",
 			textclean.Record(name), textclean.Record(path)).WithHint("write `" + plugin.ShellWord(path) + "` to run that one")
+	case handover.IsValue(name):
+		return "", view.Errorf("kv.exec.command", "a value stands where the command goes, and is on the command line for anybody to read").
+			WithHint("the command comes first after the --. Have a new value issued, since this one has been on a command line")
 	case strings.Contains(name, "/"):
 		return "", view.Errorf("kv.exec.command", "%s cannot be run: %v", textclean.Record(name), errors.Unwrap(err))
 	}
@@ -284,12 +287,17 @@ func headerTemplates(args []string) ([]header, *view.Error) {
 	}
 	var out []header
 	seen, entries := map[string]bool{}, 0
-	for _, arg := range args {
+	for i, arg := range args {
 		name, value, ok := strings.Cut(arg, ":")
 		value = strings.TrimSpace(value)
 		switch folded := strings.ToLower(name); {
-		case !ok || !headerName.MatchString(name):
-			return nil, refuse("%s is no header", textclean.Record(arg))
+		case !ok || !headerName.MatchString(name) || handover.IsValue(name):
+			// Not repeated: with its colon forgotten, it may be a token and its scheme.
+			which := "the header"
+			if len(args) > 1 {
+				which = fmt.Sprintf("header %d of %d", i+1, len(args))
+			}
+			return nil, refuse("%s does not begin with a name and a colon", which)
 		case seen[folded]:
 			return nil, refuse("%s is given twice", name)
 		case !carriable(value):

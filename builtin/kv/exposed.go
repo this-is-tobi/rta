@@ -20,6 +20,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/itemstore"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/handover"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -340,7 +341,7 @@ func (s store) exposedHere() map[string]exposure {
 // Checked here and not only where it is chosen: what comes from the copy can have
 // been written by any program running as the person, and a shell evaluates it.
 func (x exposure) variable(prefix, name string) string {
-	if variableName.MatchString(x.Env) {
+	if handover.IsVariable(x.Env) {
 		return x.Env
 	}
 	return envName(prefix, name)

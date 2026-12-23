@@ -154,6 +154,11 @@ func documentArguments(root *cobra.Command) {
 		"rta kv headers": {{"header...", "header as curl takes it, with an entry of the store in braces: 'Authorization: Bearer {api-token}'"}},
 		"rta mcp install": {{"client",
 			"MCP client to register rta in: " + strings.Join(clients, ", ")}},
+		"rta mcp add": {
+			{"client", "MCP client to register the server in: " + strings.Join(clients, ", ")},
+			{"name", "name to register it under"},
+			{"command", "command that starts the server, after --, with its arguments"},
+		},
 		"rta hook install": {{"cli...",
 			"AI CLI to put rta's hooks into: " + strings.Join(cliNames(installableCLIs()), ", ") +
 				" — omit for every one found here"}},

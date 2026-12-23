@@ -30,6 +30,9 @@ type MCP struct {
 	// AddTo is the file a person adds the block to, and AddToUser the one for
 	// every project when AddTo names another beside it.
 	AddTo, AddToUser string
+	// NameWithout are the characters the client's documentation asks a server's name not
+	// to have, "" for none.
+	NameWithout string
 	// Note is anything a person needs beyond the block itself.
 	Note string
 	// Refs are the forms of a reference to a variable that the client expands

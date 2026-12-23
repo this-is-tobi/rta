@@ -121,6 +121,11 @@ var examples = map[string][]string{
 		"rta mcp install cursor --as cursor-work   # its own name, grants apart",
 		"rta mcp install vscode --show             # print what to add, nothing else",
 	},
+	"rta mcp add": {
+		"rta mcp add claude jobs --secret JOBS_TOKEN=jobs-token -- jobs-mcp stdio",
+		"rta mcp add codex jobs --url https://jobs.dev/mcp --header 'X-Key: {jobs}'",
+		"rta mcp add cursor jobs --secret jobs-token --show -- ./jobs-mcp",
+	},
 	"rta mcp serve": {
 		"rta mcp serve --as claude",
 		"rta mcp serve --as claude --consent        # park a call that needs a grant",

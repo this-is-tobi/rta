@@ -78,6 +78,9 @@ var gemini = Client{
 		Key:        "mcpServers",
 		AddTo:      "~/.gemini/settings.json (or .gemini/settings.json for one project)",
 		AddToUser:  "~/.gemini/settings.json",
+		// Its policy rules take a server's name and a tool's apart at the first _
+		// between them.
+		NameWithout: "_",
 		// $VAR, ${VAR} and ${VAR:-default}, resolved in every string of
 		// settings.json as it loads it.
 		Refs: []Ref{RefBraces, RefBare},
