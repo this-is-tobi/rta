@@ -64,13 +64,17 @@ func standingGrantCovers(r agentlog.Entry, grants []grant.Grant, now time.Time) 
 		records = []string{""}
 	}
 	for _, record := range records {
-		covered := slices.ContainsFunc(grants, func(g grant.Grant) bool {
-			return g.Active(now) && (g.Target == r.Cap || g.Target == grant.Namespace(r.Cap)) &&
-				g.Agent == r.Agent && g.Profile == r.Profile && grant.ScopeCovers(g.Scope, record)
-		})
-		if !covered {
+		if !recordCovered(r, record, grants, now) {
 			return false
 		}
 	}
 	return true
+}
+
+// recordCovered is standingGrantCovers for one record of the call.
+func recordCovered(r agentlog.Entry, record string, grants []grant.Grant, now time.Time) bool {
+	return slices.ContainsFunc(grants, func(g grant.Grant) bool {
+		return g.Active(now) && (g.Target == r.Cap || g.Target == grant.Namespace(r.Cap)) &&
+			g.Agent == r.Agent && g.Profile == r.Profile && grant.ScopeCovers(g.Scope, record)
+	})
 }

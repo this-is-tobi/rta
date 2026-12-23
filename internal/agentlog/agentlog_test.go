@@ -572,3 +572,30 @@ func TestClipCutsOnACharacterAndMarksTheCut(t *testing.T) {
 		t.Errorf("a mebibyte cut to 201 bytes came back as %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }
+
+// A record too long for its line is left out of it, and the entry then reads as one of
+// a call that named none. What says otherwise is asked of the entry, since a grant for
+// a call that named none covers every record.
+func TestAnEntrySaysItsRecordsWereLeftOut(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	long := strings.Repeat("x", maxLine*2)
+	for _, e := range []Entry{
+		{Cap: "http.get", Records: []string{long}, Outcome: Refused},
+		{Cap: "note.add", Records: []string{"kept"}, Args: map[string]any{"body": long}, Outcome: Refused},
+		{Cap: "note.add", Args: map[string]any{"body": long}, Outcome: Refused},
+		{Cap: "sys.cpu", Outcome: Ran},
+	} {
+		if err := Append(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := Read(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []bool{true, false, false, false} {
+		if got := entries[i].RecordsOmitted(); got != want {
+			t.Errorf("entry %d, naming %d records, says its records were left out: %v, want %v", i, len(entries[i].Records), got, want)
+		}
+	}
+}

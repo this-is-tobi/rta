@@ -181,14 +181,19 @@ func TestBareIsDeclaredOnlyWhereItIsSafe(t *testing.T) {
 	}
 }
 
+// The keys that need no row lead somewhere from the tile. The ones that need one name
+// the list of the page it is in, which is what opens for them on a tile that has none.
 func TestTheOverviewTileLeadsToTheQueueAndTheRecord(t *testing.T) {
 	reg := realRegistry(t)
 	var got []string
 	for _, a := range capActions(reg, "agent.overview") {
-		got = append(got, a.key+"="+a.cap.ID)
 		if a.src != srcNone {
-			t.Fatalf("%s asks for a row on a tile that has none", a.cap.ID)
+			if a.section == "" {
+				t.Fatalf("%s asks for a row on a tile that has none", a.cap.ID)
+			}
+			continue
 		}
+		got = append(got, a.key+"="+a.cap.ID)
 	}
 	want := "w=agent.pending g=agent.log s=agent.session.list L=lock.add"
 	if strings.Join(got, " ") != want {
