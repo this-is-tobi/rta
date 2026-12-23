@@ -248,6 +248,25 @@ func (c Ceiling) Forbids(target, scope, profile string) string {
 	return ""
 }
 
+// ForbidsEveryGrant reports whether this ceiling refuses every grant that would cover a
+// call to c, so that nobody can let an agent make one. refs are the connections a call to
+// it may name, spelled as a grant names them (staging, staging/analytics), and none for a
+// capability whose calls name none.
+//
+// Asked of the capability and not of its plugin too, because Forbids refuses a grant on
+// the plugin wherever it refuses the one on the capability. And asked with a record where
+// c takes one, which is the only grant require-scope leaves: the name of the input stands
+// for any value of it, and a capability that has none cannot be given a grant that names
+// one, so require-scope on it is as much a refusal as never.
+func (c Ceiling) ForbidsEveryGrant(capability plugin.Capability, refs []string) bool {
+	if len(refs) == 0 {
+		refs = []string{""}
+	}
+	return !slices.ContainsFunc(refs, func(ref string) bool {
+		return c.Forbids(capability.ID, capability.Scope, ref) == ""
+	})
+}
+
 // Load assembles the ceiling in force for the working directory.
 //
 // **Every file found intersects; none overrides.** A monorepo whose root says
