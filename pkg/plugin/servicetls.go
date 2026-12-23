@@ -206,6 +206,15 @@ func (s Service) tlsSettings(req Request) tlsSettings {
 	return set
 }
 
+// tlsInputs is the names of those settings, in the order they are declared.
+func (s Service) tlsInputs() []string {
+	names := []string{"ca-file", "tls-server-name"}
+	if s.ClientCert {
+		names = append(names, "cert-file", "key-file")
+	}
+	return names
+}
+
 // any reports whether the call names any TLS setting: each means something
 // only over TLS.
 func (t tlsSettings) any() bool { return t.ca != "" || t.name != "" || t.cert != "" || t.key != "" }
