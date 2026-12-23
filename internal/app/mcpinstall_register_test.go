@@ -466,6 +466,21 @@ func TestAReplacementThatWouldDropTheOperatorsVariablesIsRefused(t *testing.T) {
 	}
 }
 
+// An entry of the store is one of those variables, whichever way the registration
+// has rta handed it.
+func TestAReplacementThatWouldDropAnEntryOfTheStoreIsRefused(t *testing.T) {
+	calls := loggingClient(t, "claude", "exit 0")
+	claudeHasWithEnv(t, aicli.ScopeLocal, nil, "kv", "exec", "PGPASSWORD=db", "--", "rta", "mcp", "serve", "--as", "claude")
+	_, _, err := run(t, testRegistry(t), "mcp", "install", "claude")
+	var ve *view.Error
+	if !errors.As(err, &ve) || ve.Code != "core.mcp.install.env" || !strings.Contains(ve.Message, "PGPASSWORD") {
+		t.Fatalf("err = %#v, want core.mcp.install.env that names PGPASSWORD", err)
+	}
+	if len(calls()) != 0 {
+		t.Errorf("claude was run despite the refusal: %v", calls())
+	}
+}
+
 // --global takes out the directory-only entry that would override it, and for
 // the same reason a replacement is refused it leaves one that sets variables
 // where it is: the answer says which, by name, and what takes it out.

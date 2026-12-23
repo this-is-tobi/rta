@@ -13,12 +13,15 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/guard"
+	"github.com/this-is-tobi/rta/internal/handover"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -330,6 +333,11 @@ type serverDecl struct {
 	// token in `headers`, and failed the same file for a token in `env`.
 	url     string
 	headers map[string]string
+	// entries are those of the secret store that rta hands the server, and before
+	// the words in front of its own command where the file starts it through
+	// `rta kv exec` (handedOver).
+	entries []handover.Entry
+	before  []string
 }
 
 // remoteTransports are the `type` values a client writes for the remote form.
@@ -459,7 +467,7 @@ func collectAt(node any, at []string, out *[]serverDecl) {
 						}
 					}
 				}
-				*out = append(*out, d)
+				*out = append(*out, handedOver(d))
 				continue
 			}
 			if remoteURL, isServer := remoteServer(obj, len(at) > 0 && slices.Contains(serverLists, at[len(at)-1])); isServer {
@@ -555,7 +563,7 @@ func gradeServers(r *agentReport, f agentFile, servers []serverDecl) {
 				"launched with `"+fetch.String()+"`, which fetches and runs whatever the registry serves "+
 					"at that moment — no version pinned, no digest checked", refUnpinnedDep)
 			r.addFix("pin", name+" — pin what launches with your editor",
-				pinFix(fetch, f))
+				pinFix(fetch, f, quotable(d)))
 		}
 	}
 }
@@ -609,7 +617,7 @@ func fetchOnLaunch(d serverDecl) (launch, bool) {
 	if !ok {
 		return launch{}, false
 	}
-	l := launch{runner: base, rn: rn, args: d.args, pkgAt: -1}
+	l := launch{runner: base, rn: rn, before: d.before, args: d.args, pkgAt: -1}
 	needSub := len(rn.subs) > 0
 	var words []string
 	for i := 0; i < len(d.args); i++ {
@@ -661,6 +669,9 @@ func fetchOnLaunch(d serverDecl) (launch, bool) {
 type launch struct {
 	runner string // "npx", "pnpm dlx"
 	rn     fetchRunner
+	// before is what the file's args have in front of the runner, when rta starts
+	// it (serverDecl.before).
+	before []string
 	args   []string
 	pkg    string // the package spec as written; empty when none was found
 	// pkgAt is the index of the arg holding pkg, -1 when there is none.
@@ -671,13 +682,16 @@ type launch struct {
 	inline  bool
 }
 
-// String is the launch as a finding quotes it.
+// String is the launch as a finding quotes it: without the package for one that is
+// fetched with a credential, `uvx --from git+https://token@host/repository`.
 func (l launch) String() string {
-	if l.pkg == "" {
+	if l.pkg == "" || l.secret() {
 		return l.runner
 	}
 	return l.runner + " " + l.pkg
 }
+
+func (l launch) secret() bool { return textclean.HasToken(l.pkg) || len(inURL(l.pkg)) > 0 }
 
 // fetchRunner is how one runner is read: the subcommands that make it fetch,
 // if it needs one, the flags that name the package, and the flags that take
@@ -745,14 +759,14 @@ func (rn fetchRunner) name(spec string) string {
 	return spec
 }
 
-// pinnedArgs is the declaration's args with the package pinned at 1.2.3, in
-// the runner's own syntax, or nil when there is no package to pin.
-func (l launch) pinnedArgs() []string {
-	if l.pkgAt < 0 {
+// pinned is what stands in place of the package's word in the declaration's args
+// to pin it at 1.2.3, in the runner's own syntax, or nil when there is no package to
+// pin.
+func (l launch) pinned() []string {
+	if l.pkgAt < 0 || l.secret() {
 		return nil
 	}
 	name := l.rn.name(l.pkg)
-	out := slices.Clone(l.args)
 	switch {
 	case l.pkgFlag != "":
 		// --from and --spec take a requirement, and a requirement pins
@@ -764,32 +778,74 @@ func (l launch) pinnedArgs() []string {
 		if l.inline {
 			spec = l.pkgFlag + "=" + spec
 		}
-		out[l.pkgAt] = spec
+		return []string{spec}
 	case l.runner == "pipx run":
 		// pipx takes a version only through --spec, with the app after it.
-		out = slices.Insert(out, l.pkgAt, "--spec", name+"==1.2.3")
-	default:
-		out[l.pkgAt] = name + "@1.2.3"
+		return []string{"--spec", name + "==1.2.3", l.args[l.pkgAt]}
 	}
-	return out
+	return []string{name + "@1.2.3"}
+}
+
+// setting is a key and its value as the client's file writes them.
+func (f agentFile) setting(key string, value any) string {
+	written := ""
+	switch v := value.(type) {
+	case []string:
+		written = "[" + f.quoted(v...) + "]"
+	case string:
+		written = f.quoted(v)
+	}
+	if f.toml() {
+		return key + " = " + written
+	}
+	return f.quoted(key) + ": " + written
+}
+
+func (f agentFile) toml() bool { return strings.EqualFold(filepath.Ext(f.path), ".toml") }
+
+// quoted is each of words as a string of the client's file. Not strconv's: Go writes
+// what a terminal does not show as \x1b or \U000e0001, which JSON has not, and TOML
+// not the first.
+func (f agentFile) quoted(words ...string) string {
+	quoted := make([]string, len(words))
+	for i, word := range words {
+		var b strings.Builder
+		b.WriteByte('"')
+		for _, r := range word {
+			switch {
+			case r == '"' || r == '\\':
+				b.WriteByte('\\')
+				b.WriteRune(r)
+			case glyph.Seen(r):
+				b.WriteRune(r)
+			case r <= 0xffff:
+				fmt.Fprintf(&b, `\u%04x`, r)
+			case f.toml():
+				fmt.Fprintf(&b, `\U%08x`, r)
+			default:
+				high, low := utf16.EncodeRune(r)
+				fmt.Fprintf(&b, `\u%04x\u%04x`, high, low)
+			}
+		}
+		b.WriteByte('"')
+		quoted[i] = b.String()
+	}
+	return strings.Join(quoted, ", ")
 }
 
 // pinFix spells the edit for a server fetched at launch: its args with the
 // package pinned in place, in the file's own syntax, and the registry lookup
-// that prints the version to put there.
-func pinFix(l launch, f agentFile) string {
+// that prints the version to put there. The package's word alone where the args are
+// not quotable, one of them being a credential.
+func pinFix(l launch, f agentFile, quotable bool) string {
 	name := "<package>"
-	args := []string{"<package>@1.2.3"}
-	if pinned := l.pinnedArgs(); pinned != nil {
-		name, args = l.rn.name(l.pkg), pinned
-	}
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		quoted[i] = strconv.Quote(a)
-	}
-	line := "\"args\": [" + strings.Join(quoted, ", ") + "]"
-	if strings.EqualFold(filepath.Ext(f.path), ".toml") {
-		line = "args = [" + strings.Join(quoted, ", ") + "]"
+	line := f.setting("args", []string{"<package>@1.2.3"})
+	if pinned := l.pinned(); pinned != nil {
+		name = l.rn.name(l.pkg)
+		line = f.setting("args", slices.Concat(l.before, l.args[:l.pkgAt], pinned, l.args[l.pkgAt+1:]))
+		if !quotable {
+			line = f.quoted(pinned...) + " in place of " + f.quoted(l.args[l.pkgAt])
+		}
 	}
 	lookup := "`npm view " + name + " version` prints it."
 	if l.rn.python {
