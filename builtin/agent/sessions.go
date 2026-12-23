@@ -39,6 +39,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/stdio"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -367,7 +368,7 @@ func sessionTable(sessions []activity.Session, refs []string, projects projectNa
 		if detail {
 			cwd := ""
 			if s.Cwd != "" {
-				cwd = env.Shown(s.Cwd)
+				cwd = shownPath(env, s.Cwd)
 			}
 			cells = append(cells, view.Plain(orDash(cwd)), view.Plain(orDash(s.Model)))
 		}
@@ -540,7 +541,7 @@ func sessionHead(s activity.Session, now time.Time, detail bool) string {
 	label := labelOf(s.CLI)
 	line := label
 	if s.Cwd != "" {
-		line += " in " + (projectNames{}).of(s.Cwd) + " (" + hook.HostEnv().Shown(s.Cwd) + ")"
+		line += " in " + (projectNames{}).of(s.Cwd) + " (" + shownPath(hook.HostEnv(), s.Cwd) + ")"
 	}
 	if s.Model != "" {
 		line += " · " + s.Model
@@ -992,6 +993,8 @@ func checksOff(s activity.Session) bool {
 // page, since a page of thirty sessions is mostly three directories.
 type projectNames map[string]project
 
+// project is a session's: its name as a page shows it (textclean.Name), since a
+// directory can be called anything, and where it starts.
 type project struct{ name, root string }
 
 func (p projectNames) of(cwd string) string { return p.find(cwd).name }
@@ -1008,10 +1011,14 @@ func (p projectNames) find(cwd string) project {
 		return found
 	}
 	root := hook.ProjectRoot(cwd)
-	found := project{name: filepath.Base(root), root: root}
+	found := project{name: textclean.Name(filepath.Base(root)), root: root}
 	p[cwd] = found
 	return found
 }
+
+// shownPath is a path the record holds, as a page shows it: from ~, and quoted
+// when its name would not read as it is.
+func shownPath(env hook.Env, p string) string { return textclean.Name(env.Shown(p)) }
 
 func labelOf(cli string) string {
 	if c, ok := hook.Find(cli); ok {

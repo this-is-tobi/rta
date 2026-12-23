@@ -217,7 +217,7 @@ func callPage(sf plugin.Surface, found foundSession, i, n int, now time.Time) vi
 	}
 	add("prompt", promptOf(s, i))
 	if e.Cwd != "" {
-		add("directory", env.Shown(e.Cwd))
+		add("directory", shownPath(env, e.Cwd))
 	}
 	add("mode", e.Mode)
 	add("model", e.Model)
@@ -249,7 +249,7 @@ func callPage(sf plugin.Surface, found foundSession, i, n int, now time.Time) vi
 		if e.Call != "" {
 			has += ", under " + e.Call
 		}
-		add("history", labelOf(s.CLI)+"'s own, "+env.Shown(s.History)+","+has)
+		add("history", labelOf(s.CLI)+"'s own, "+shownPath(env, s.History)+","+has)
 	}
 	return page
 }
