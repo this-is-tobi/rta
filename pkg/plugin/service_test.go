@@ -323,6 +323,10 @@ func TestTLSReadsTheModeTheSettingsAskFor(t *testing.T) {
 			TLSDisable, "", ""},
 		{"modes, verify-ca and a CA", pgService, asked(map[string]any{"host": "db", "tls": "verify-ca", "ca-file": caFile}),
 			TLSVerifyCA, "", ""},
+		{"modes, verify-ca and no CA", pgService, asked(map[string]any{"host": "db", "tls": "verify-ca"}),
+			"", "pg.tls.ca.missing", "--tls verify-full checks against this machine's own CAs"},
+		{"modes, verify-ca and a certificate trusted on first use", pgService,
+			asked(map[string]any{"host": "db", "tls": "verify-ca"}).WithTrusted([][]byte{ca.Raw}), "", "pg.tls.ca.missing", "--ca-file names it"},
 	} {
 		plan, verr := tc.svc.TLS(tc.req)
 		switch {
@@ -342,7 +346,7 @@ func TestTLSReadsTheModeTheSettingsAskFor(t *testing.T) {
 
 // A plan connects the way its mode says, over a real handshake: verify-full
 // checks the chain and the name, verify-ca the chain alone, against the CA
-// named or, with none, the system's roots, and require nothing at all.
+// named, and require nothing at all.
 func TestATLSPlanChecksWhatItsModeSays(t *testing.T) {
 	cert, key := issue(t, nil, nil, time.Hour, false)
 	caFile := writePEM(t, "CERTIFICATE", cert.Raw)
@@ -367,9 +371,10 @@ func TestATLSPlanChecksWhatItsModeSays(t *testing.T) {
 	if err := handshake(t, cert, key, chain); err != nil {
 		t.Errorf("verify-ca checked the name: %v", err)
 	}
-	system := plan(pgService, map[string]any{"host": "db", "tls": "verify-ca"})
-	if err := handshake(t, cert, key, system); codeOf(pgService.Refusal(asked(nil), err)) != "pg.tls.untrusted" {
-		t.Errorf("verify-ca against the system's roots: %v", err)
+	other, _ := issue(t, nil, nil, time.Hour, true)
+	another := plan(pgService, map[string]any{"host": "db", "tls": "verify-ca", "ca-file": writePEM(t, "CERTIFICATE", other.Raw)})
+	if err := handshake(t, cert, key, another); codeOf(pgService.Refusal(asked(nil), err)) != "pg.tls.untrusted" {
+		t.Errorf("verify-ca against a CA that did not issue it: %v", err)
 	}
 	if err := handshake(t, cert, key, plan(pgService, map[string]any{"host": "db", "tls": "require"})); err != nil {
 		t.Errorf("require checked the certificate: %v", err)
