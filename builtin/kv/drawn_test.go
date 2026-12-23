@@ -34,13 +34,13 @@ func TestAKeyNeverOpensWithAQuotationMark(t *testing.T) {
 	if !errors.As(err, &verr) || verr.Code != "kv.set.quoted" {
 		t.Errorf("kv rename onto %q: err = %v, want kv.set.quoted", drawn, err)
 	}
-	if verr := Store(drawn, "v", "", "profile:x"); verr == nil || verr.Code != "kv.set.quoted" {
+	if _, verr := Store(drawn, "v", "", "profile:x"); verr == nil || verr.Code != "kv.set.quoted" {
 		t.Errorf("the TUI's credential action stored %q: %v, want kv.set.quoted", drawn, verr)
 	}
 	// The other two shapes set and rename refuse were never checked on this
 	// path either.
 	for key, code := range map[string]string{" padded": "kv.set.padded", "folder/": "kv.set.foldername"} {
-		if verr := Store(key, "v", "", "profile:x"); verr == nil || verr.Code != code {
+		if _, verr := Store(key, "v", "", "profile:x"); verr == nil || verr.Code != code {
 			t.Errorf("the TUI's credential action stored %q: %v, want %s", key, verr, code)
 		}
 	}

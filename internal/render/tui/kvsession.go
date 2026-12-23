@@ -25,6 +25,11 @@ import (
 // next and forgets to name.
 func discloses(c plugin.Capability) bool { return c.Reveals }
 
+// asksForTheUnlock is whether c's unlock form is left alone by the store session:
+// what discloses a value, and what has the passphrase for its confirmation
+// although it answers none (kv.AsksEachTime).
+func asksForTheUnlock(c plugin.Capability) bool { return discloses(c) || kv.AsksEachTime(c.ID) }
+
 // withStoreSession fills the unlock pair of a kv capability from the store
 // session, so fieldsAfter no longer has them to ask about.
 //
@@ -40,7 +45,7 @@ func discloses(c plugin.Capability) bool { return c.Reveals }
 // A copy, never a write into the caller's map: base is sometimes a row's
 // identity that the view keeps.
 func withStoreSession(c plugin.Capability, base map[string]any) map[string]any {
-	if !strings.HasPrefix(c.ID, "kv.") || discloses(c) {
+	if !strings.HasPrefix(c.ID, "kv.") || asksForTheUnlock(c) {
 		return base
 	}
 	if _, given := base["passphrase"]; given {
@@ -70,7 +75,7 @@ func withStoreSession(c plugin.Capability, base map[string]any) map[string]any {
 // the pair would otherwise be asked with the session's answer sitting
 // unseen behind the boxes.
 func withoutSessionUnlock(c plugin.Capability, fields []plugin.Field, base map[string]any) []plugin.Field {
-	if _, ok := kv.SessionPassphrase(); !ok || !strings.HasPrefix(c.ID, "kv.") || discloses(c) {
+	if _, ok := kv.SessionPassphrase(); !ok || !strings.HasPrefix(c.ID, "kv.") || asksForTheUnlock(c) {
 		return fields
 	}
 	if _, filled := base["passphrase"]; !filled {

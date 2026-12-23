@@ -724,7 +724,7 @@ func TestAProfileThatReadsAStoreIsGradedAgainstWhatThisShellCanOpen(t *testing.T
 		}
 	})
 	t.Run("an entry that is there", func(t *testing.T) {
-		if verr := kv.Store("staging-db-password", "hunter2", "", ""); verr != nil {
+		if _, verr := kv.Store("staging-db-password", "hunter2", "", ""); verr != nil {
 			t.Fatal(verr)
 		}
 		for _, w := range warns() {

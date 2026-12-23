@@ -570,7 +570,7 @@ func TestAnExplicitConfigFileIsRefusedWithoutTakingItsDirectory(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(proj, "rta.d"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"rta.yaml", "remotes.yaml", "policy.yaml", "kv.identity", "rta.d/prod.yaml", "README.md"} {
+	for _, name := range []string{"rta.yaml", "remotes.yaml", "policy.yaml", "kv.identity", "kv-exposed.identity", "rta.d/prod.yaml", "README.md"} {
 		if err := os.WriteFile(filepath.Join(proj, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -581,7 +581,8 @@ func TestAnExplicitConfigFileIsRefusedWithoutTakingItsDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{
-		"rta.yaml", "remotes.yaml", "policy.yaml", "kv.identity", "rta.d", "rta.d/prod.yaml", "rta.d/not-there-yet.yaml",
+		"rta.yaml", "remotes.yaml", "policy.yaml", "kv.identity", "kv-exposed.identity", "rta.d", "rta.d/prod.yaml",
+		"rta.d/not-there-yet.yaml",
 	} {
 		if _, verr := g.Check("path", filepath.Join(proj, name)); verr == nil || verr.Code != "core.mcp.path.protected" {
 			t.Errorf("%s was allowed (%v)", name, verr)

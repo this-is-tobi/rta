@@ -136,7 +136,8 @@ func play(t *testing.T, m Model, key string) Model {
 	return ranOut(t, out.(Model), cmd)
 }
 
-// ranOut is m once the run cmd started, if it started one, has answered.
+// ranOut is m once the run cmd started, if it started one, has answered, and the
+// run that answer started in its turn: a write reloads the page it was sent from.
 func ranOut(t *testing.T, m Model, cmd tea.Cmd) Model {
 	t.Helper()
 	if m.mode != modeRunning {
@@ -145,8 +146,8 @@ func ranOut(t *testing.T, m Model, cmd tea.Cmd) Model {
 	collect(t, cmd, func(msg tea.Msg) {
 		switch msg.(type) {
 		case resultMsg, previewMsg:
-			out, _ := m.Update(msg)
-			m = out.(Model)
+			out, next := m.Update(msg)
+			m = ranOut(t, out.(Model), next)
 		}
 	})
 	if m.mode == modeRunning {

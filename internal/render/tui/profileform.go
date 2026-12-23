@@ -1358,6 +1358,8 @@ func (m Model) saveCredentialForm() (tea.Model, tea.Cmd) {
 		return m.closeToOrigin()
 	}
 
+	// What went wrong with the exposed copy although the value was stored.
+	var copyProblem *view.Error
 	if source == credSourceStore {
 		if secret == "" {
 			m.refuse("nothing stored: no value given")
@@ -1367,10 +1369,12 @@ func (m Model) saveCredentialForm() (tea.Model, tea.Cmd) {
 		// rather than asked for. One less field, and a name that says what it is
 		// wherever it is later seen in `rta kv list`.
 		entry = name + "-" + config.PluginNamespace(key) + "-" + input
-		if verr := kv.Store(entry, secret, "credential for profile "+name, "profile:"+name); verr != nil {
+		problem, verr := kv.Store(entry, secret, "credential for profile "+name, "profile:"+name)
+		if verr != nil {
 			m.refuse("not stored: " + verr.Message)
 			return m.closeToOrigin()
 		}
+		copyProblem = problem
 	}
 	if ref == "" {
 		if entry == "" {
@@ -1413,5 +1417,8 @@ func (m Model) saveCredentialForm() (tea.Model, tea.Cmd) {
 	}
 	m.profiles = m.profileRows()
 	m.flash = input + " now comes from " + ref
+	if copyProblem != nil {
+		m.guide(m.flash + " — " + copyProblem.Message)
+	}
 	return m.closeToOrigin()
 }

@@ -113,6 +113,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		s, lerr := load(ctx, unattended(req))
 		switch {
 		case lerr == nil:
+			settleCopy(ctx, req, s)
 			inv := inventoryOf(s)
 			counted = &inv
 			pairs = append(pairs, inv.pairs(req.Surface(), tile)...)
@@ -141,7 +142,8 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if tile {
 		at = min(1, at)
 	}
-	pairs = append(slices.Insert(pairs, at, lock...), facts.whereOn(tile)...)
+	exposed := exposedPairs(req)
+	pairs = append(slices.Insert(pairs, at, append(lock, exposed...)...), facts.whereOn(tile)...)
 	pairs = slices.Insert(pairs, 0, view.Pair{Key: "status", Value: status})
 	return finishOverview(ctx, req, view.KeyValue{Pairs: pairs, Numbers: overviewNumbers(facts, counted)}, facts, counted), nil
 }

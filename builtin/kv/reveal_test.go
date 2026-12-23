@@ -179,7 +179,8 @@ func TestRevealForServerWordsItsRefusalsForTheOperatorWhoReadsTheRecord(t *testi
 
 	t.Setenv(passphraseEnv, "")
 	if verr := refusedWith("no passphrase"); verr.Code != "kv.passphrase.missing" ||
-		verr.Hint != "set RTA_KV_PASSPHRASE in the environment rta mcp serve runs in" {
+		verr.Hint != "set RTA_KV_PASSPHRASE in the environment rta mcp serve runs in"+
+			" — or, for this entry alone, run `rta kv expose staging-db-password` once at a terminal" {
 		t.Errorf("no passphrase: %+v", verr)
 	}
 	// The default reader, which cannot tell who is asking, still hands the step
@@ -277,7 +278,7 @@ func TestStoreWritesAnEntryRevealCanThenRead(t *testing.T) {
 	t.Setenv(passphraseEnv, "correct horse battery staple")
 	text(t, runSet, map[string]any{"key": "seed", "value": "x"}, false) // creates the store
 
-	if verr := Store("new-cred", "hunter2", "from the TUI", "profile:staging"); verr != nil {
+	if _, verr := Store("new-cred", "hunter2", "from the TUI", "profile:staging"); verr != nil {
 		t.Fatalf("Store: %v", verr)
 	}
 	v, verr := Reveal("new-cred")
@@ -291,7 +292,7 @@ func TestStoreRefusesToOverwrite(t *testing.T) {
 	t.Setenv(passphraseEnv, "correct horse battery staple")
 	text(t, runSet, map[string]any{"key": "already-here", "value": "original"}, false)
 
-	if verr := Store("already-here", "replacement", "", ""); verr == nil {
+	if _, verr := Store("already-here", "replacement", "", ""); verr == nil {
 		t.Fatal("Store silently replaced an existing entry")
 	}
 	v, verr := Reveal("already-here")

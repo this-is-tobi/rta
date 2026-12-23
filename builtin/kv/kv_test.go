@@ -36,6 +36,7 @@ func generateX25519Identity() (*age.X25519Identity, error) {
 // at age's shipped work factor it would spend minutes doing nothing else.
 func TestMain(m *testing.M) {
 	ScryptWorkFactor = 10
+	machineID = func() string { return "this machine" }
 	// No test reads the terminal: one that lets a person be asked answers
 	// this question itself (newTerminal), and every other is answered no.
 	promptWhoReads = func() (bool, error) { return false, nil }
@@ -137,6 +138,9 @@ func TestSafetyClasses(t *testing.T) {
 		"kv.history":    plugin.Read,        // metadata of past values, never the values
 		"kv.restore":    plugin.Write,       // puts a value back where something reads it
 		"kv.tree":       plugin.Read,
+		"kv.expose":     plugin.Write, // it opens an entry from then on, and a person alone may
+		"kv.unexpose":   plugin.Write, // the way back must never be the harder one
+		"kv.exposed":    plugin.Read,
 	}
 	seen := map[string]bool{}
 	for _, c := range Plugin().Capabilities {
@@ -420,7 +424,7 @@ func TestSourceSaysHowTheEntryCameToExist(t *testing.T) {
 
 	text(t, runSet, map[string]any{"key": "typed-one", "value": "hunter2"}, false)
 	text(t, runSet, map[string]any{"key": "from-file", "file": dir + "/server.crt"}, false)
-	if verr := Store("from-form", "s3cret", "credential for profile staging", "profile:staging"); verr != nil {
+	if _, verr := Store("from-form", "s3cret", "credential for profile staging", "profile:staging"); verr != nil {
 		t.Fatal(verr)
 	}
 	// The MCP surface, which is the one nothing else records.
@@ -1944,7 +1948,7 @@ func TestRekeyErrorNamesTheStaleRecipientsFileWhenOnlyThatWriteFails(t *testing.
 		t.Fatal(err)
 	}
 
-	verr := saveTo(context.Background(), plugin.SurfaceCLI,
+	_, verr := saveTo(context.Background(), plugin.SurfaceCLI,
 		store{Entries: map[string]entry{"k": {Value: []byte("v")}}},
 		[]age.Recipient{id.Recipient()},
 		[]string{spec},
@@ -2189,7 +2193,7 @@ func TestNoEmbeddedRecipientsIsNotTreatedAsAMismatch(t *testing.T) {
 	if verr != nil {
 		t.Fatal(verr)
 	}
-	if verr := saveTo(context.Background(), plugin.SurfaceCLI, s, recipients, nil); verr != nil {
+	if _, verr := saveTo(context.Background(), plugin.SurfaceCLI, s, recipients, nil); verr != nil {
 		t.Fatal(verr)
 	}
 

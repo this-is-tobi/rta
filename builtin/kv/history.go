@@ -80,7 +80,7 @@ func historyCapability() plugin.Capability {
 
 func runHistory(ctx context.Context, req plugin.Request) (view.View, error) {
 	key := req.String("key")
-	s, verr := load(ctx, req)
+	s, verr := openToRead(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -138,7 +138,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := refuseSilentIdentity(req); verr != nil {
 		return nil, verr
 	}
-	unlock, verr := lockStore()
+	unlock, verr := lockToWrite(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -174,10 +174,12 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		s.Entries[key] = r.entry
 		delete(s.Removed, key)
-		if verr := save(ctx, req, s); verr != nil {
+		plan, verr := save(ctx, req, s)
+		if verr != nil {
 			return nil, verr
 		}
-		return view.Text{Body: fmt.Sprintf("restored %s (%s) — as it was when removed, history included", textclean.Record(key), r.Kind)}, nil
+		return plan.receipt(sf, key, fmt.Sprintf("restored %s (%s) — as it was when removed, history included",
+			textclean.Record(key), r.Kind)), nil
 	}
 
 	e, live := s.Entries[key]
@@ -203,11 +205,12 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 		Origin: "revision:" + strconv.Itoa(n), Created: e.Created, Updated: now,
 		Previous: e.retired(now),
 	}
-	if verr := save(ctx, req, s); verr != nil {
+	plan, verr := save(ctx, req, s)
+	if verr != nil {
 		return nil, verr
 	}
-	return view.Text{Body: fmt.Sprintf("restored revision %d of %s (%s) — the value it replaced is revision 1 now",
-		n, textclean.Record(key), r.Kind)}, nil
+	return plan.receipt(sf, key, fmt.Sprintf("restored revision %d of %s (%s) — the value it replaced is revision 1 now",
+		n, textclean.Record(key), r.Kind)), nil
 }
 
 // removedTable lists what kv.rm set aside, for kv.list given removed. sf is

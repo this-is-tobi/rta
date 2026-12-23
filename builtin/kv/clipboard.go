@@ -45,7 +45,7 @@ func copyToClipboard(sf plugin.Surface, value []byte) *view.Error {
 // a question that was always going to be no.
 func runCopy(ctx context.Context, req plugin.Request) (view.View, error) {
 	key := req.String("key")
-	s, verr := load(ctx, req)
+	s, verr := loadKeys(ctx, req, key)
 	if verr != nil {
 		return nil, verr
 	}

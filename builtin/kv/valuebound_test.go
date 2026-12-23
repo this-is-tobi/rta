@@ -87,7 +87,7 @@ func TestAnEditedOrStoredValueOverTheEntryBoundIsRefused(t *testing.T) {
 	}
 
 	t.Setenv(passphraseEnv, "correct horse battery staple")
-	if verr := Store("pasted", strings.Repeat("x", maxValueBytes+1), "", ""); verr == nil || verr.Code != "kv.value.toolarge" {
+	if _, verr := Store("pasted", strings.Repeat("x", maxValueBytes+1), "", ""); verr == nil || verr.Code != "kv.value.toolarge" {
 		t.Fatalf("Store past the bound = %v, want kv.value.toolarge", verr)
 	}
 	if _, verr := Reveal("pasted"); verr == nil {

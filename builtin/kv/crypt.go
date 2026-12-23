@@ -522,6 +522,13 @@ func generateIdentity(sf plugin.Surface, path string) (spec string, verr *view.E
 		}
 		return "", view.Errorf("kv.identity.exists", "%s already exists", path).WithHint(hint)
 	}
+	return writeIdentity(path, "# age identity for rta kv. Whoever holds this file can read the store.\n"+
+		"# Back it up: losing it loses every secret in the store.\n")
+}
+
+// writeIdentity makes an age key at path under header, which says what it opens,
+// and returns its public half.
+func writeIdentity(path, header string) (spec string, verr *view.Error) {
 	// X25519, not a post-quantum key: age refuses to mix the two in one store,
 	// so a generated key could no longer join one locked to SSH or X25519 keys.
 	id, err := age.GenerateX25519Identity() //nolint:staticcheck // see above
@@ -531,10 +538,8 @@ func generateIdentity(sf plugin.Surface, path string) (spec string, verr *view.E
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", view.Errorf("kv.identity.generate", "creating %s: %v", filepath.Dir(path), err)
 	}
-	body := "# age identity for rta kv. Whoever holds this file can read the store.\n" +
-		"# Back it up: losing it loses every secret in the store.\n" +
-		id.String() + "\n"
-	// O_EXCL: never clobber a key, even in the race between the check above
+	body := header + id.String() + "\n"
+	// O_EXCL: never clobber a key, even in the race between the caller's check
 	// and this write. A silently replaced key is a store nobody can open.
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

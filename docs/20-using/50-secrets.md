@@ -2,7 +2,7 @@
 
 An encrypted local store for the things you keep re-pasting: database passwords, API tokens, certificates, private key files.
 
-It is `age`-backed, it lives in rta's data directory beside your grants (`kv status` prints the path), and it never writes a value to a log, an argv or the terminal unless you ask it to. The one thing that sits beside your config instead is the dedicated key `kv init --generate` makes.
+It is `age`-backed, it lives in rta's data directory beside your grants (`kv status` prints the path), and it never writes a value to a log, an argv or the terminal unless you ask it to. The one thing that sits beside your config instead is a key: the dedicated one `kv init --generate` makes, and the one [`kv expose`](./51-secrets-for-programs.md) makes.
 
 ```bash
 rta kv set db-password
@@ -12,7 +12,7 @@ rta kv list
 
 ## Choosing the lock, once
 
-The first `rta kv set` makes the store, and at a terminal it asks first how to lock it. A passphrase, the default, is typed every time and cannot be recovered, and an agent's server can open the store only with `RTA_KV_PASSPHRASE` set in its environment. A key file made for the store needs no passphrase anywhere: rta opens the store with it for you and for an agent's server, whose calls still need your grant, and anything running as you can read it. The TUI asks the same once the key is named, then asks for a passphrase twice, in two boxes under the value, and esc on the question goes back to the key. `--generate` gives the answer where nobody is asked. A passphrase is asked for twice, then the value, and a new passphrase needs at least eight characters, counted as characters and not bytes; a store locked under a shorter one before that rule keeps opening. On a store that exists it asks for the passphrase first, so a wrong one costs nothing you had typed. Everything else is a one-time decision:
+The first `rta kv set` makes the store, and at a terminal it asks first how to lock it. A passphrase, the default, is typed every time and cannot be recovered, and a program with nobody at a terminal, an agent's server among them, can open the store only with `RTA_KV_PASSPHRASE` set in its environment, or read the entries you [expose](./51-secrets-for-programs.md) and no others. A key file made for the store needs no passphrase anywhere: rta opens the store with it for you and for an agent's server, whose calls still need your grant, and anything running as you can read it. The TUI asks the same once the key is named, then asks for a passphrase twice, in two boxes under the value, and esc on the question goes back to the key. `--generate` gives the answer where nobody is asked. A passphrase is asked for twice, then the value, and a new passphrase needs at least eight characters, counted as characters and not bytes; a store locked under a shorter one before that rule keeps opening. On a store that exists it asks for the passphrase first, so a wrong one costs nothing you had typed. Everything else is a one-time decision:
 
 ```bash
 rta kv init --generate
@@ -60,6 +60,18 @@ rta kv env --format dotenv > .env
 ```
 
 A key's name becomes the variable's by upper-casing it and turning anything but a letter, a digit or `_` into `_`, so `db-password` is `DB_PASSWORD`. Two keys that come out the same — `prod/db-password` and `prod-db-password` — are refused rather than both printed, since whichever line a shell or a `.env` loader kept would be a secret under the other's name: rename one, or export them in separate calls with different prefixes.
+
+## A secret for a program with nobody at a terminal
+
+A cron job, a service, a git hook, a script an editor starts and an [MCP](../95-reference/10-glossary.md#acronyms) server cannot type a passphrase. Rather than hand them the passphrase, which opens every secret there is, expose the entries they need:
+
+```bash
+rta kv expose api-token      # programs read this one with no passphrase, and nothing else
+rta kv exposed               # which entries are, and it asks for nothing
+rta kv unexpose api-token    # locked again at once, and it asks for nothing either
+```
+
+[Secrets for programs](./51-secrets-for-programs.md) has the ways to hand one over, what exposing it is worth, and what happens with a store kept on several machines.
 
 ## Undoing a mistake
 
@@ -119,6 +131,8 @@ The store is a few files, and which of them matter depends on how it is locked. 
 | `kv init --generate` | `kv.age` and `kv.recipients` in the data directory, and the key `kv.identity` in the config directory, beside `config.yaml` | All three: the first two are ciphertext and public keys, and the key is what opens them |
 | `--identity` or `--recipient` | `kv.age` and `kv.recipients` in the data directory | The private key of one of the recipients, which for an SSH key is the file you already have |
 
+What you [exposed](./51-secrets-for-programs.md#the-two-files) is in two files more, `kv-exposed.age` in the data directory and `kv-exposed.identity` in the config directory, and a backup needs neither: on a restored store, expose the entries again.
+
 The key is kept out of the data directory on purpose, so that a copy of the data directory — a backup, a synced folder, a container volume — holds ciphertext and nothing that opens it. It also makes those two files not enough to restore from: on a machine given only them, `rta kv status` says `unlocks here  no identity given (--identity, or set RTA_KV_IDENTITY)` and `rta kv list` is refused as `kv.identity.required`. A store made with `--generate` finds its key as `kv.identity` beside the config file, so that is the file a restore is missing. Back the key up separately, to somewhere that is not beside the store: losing it loses every secret in the store, and nobody can help you. rta makes it owner-only (`0600`), and a copy of it should be too.
 
 Everything the store holds is in `kv.age`: the live keys, the last five earlier values of each, and the keys removed and not yet purged. A restored copy has them all, and `kv restore` brings back an earlier value or a removed key from it as it did before. Copy `kv.age` and `kv.recipients` together, from the same moment: an older `kv.age` beside a newer `kv.recipients` (a `kv rekey` in between) still reads, and its next write is refused as `kv.recipients.mismatch`.
@@ -147,7 +161,7 @@ kv store   info   unlocks from this environment — an MCP server started here
                   can read secrets, bounded only by grants
 ```
 
-A server inherits the environment it was started from. If you locked the store with `--generate` or an identity that is available in your shell, then a server started from that shell **can** open it. That line is the whole warning: it is not a misconfiguration and not a bug, it is what "no passphrase to type" means, and it is worth knowing before you connect a client. What bounds it is grants:
+A server inherits the environment it was started from. If you locked the store with `--generate` or an identity that is available in your shell, then a server started from that shell **can** open it. That line is the whole warning: it is not a misconfiguration and not a bug, it is what "no passphrase to type" means, and it is worth knowing before you connect a client. The row `exposed secrets` says the same of the entries you exposed, which open whatever the environment holds. What bounds both is grants:
 
 ```bash
 rta grant allow kv.get deploy-token --agent claude --ttl 15m --max-uses 1
@@ -155,7 +169,7 @@ rta grant allow kv.get deploy-token --agent claude --ttl 15m --max-uses 1
 
 Without a grant naming it, an agent's `kv.get` is refused and the refusal is written down.
 
-**An agent that only has to use a service needs no `kv.get` at all.** A [profile](./40-profiles.md#secrets-holds-a-reference-never-a-value) maps a credential to a stored entry (`--secret password=kv:staging-db-password`), rta reads it on this machine when the call runs, and an agent granted `pg.query --profile staging` queries the database and never receives the password. A `kv.get` grant on that entry would hand it exactly what the profile keeps from it, so grant `kv.get` for a secret the agent has to hold itself, such as a deploy token it passes to another tool.
+**An agent that only has to use a service needs no `kv.get` at all.** A [profile](./40-profiles.md#secrets-holds-a-reference-never-a-value) maps a credential to a stored entry (`--secret password=kv:staging-db-password`), rta reads it on this machine when the call runs, and an agent granted `pg.query --profile staging` queries the database and never receives the password. Where the server's environment opens no store, `rta kv expose staging-db-password` is enough for that profile, and leaves the rest of the store shut to the server. A `kv.get` grant on that entry would hand it exactly what the profile keeps from it, so grant `kv.get` for a secret the agent has to hold itself, such as a deploy token it passes to another tool.
 
 What needs no grant is the shape of the store. `kv.list`, `kv.tree` and `kv.overview` answer an agent with names, kinds, sizes and counts — never a value or a piece of one — whenever the environment its server was started in can open the store. That is the line `kv.list` has always drawn, and `kv.overview` stays on it: it adds how many keys and folders there are, how old the values are, and how many removed keys and earlier values the store keeps, and no more than the listing already tells.
 
@@ -172,6 +186,7 @@ Five further bounds worth knowing:
 ## Related
 
 - [Profiles](./40-profiles.md) — pointing connection credentials at stored entries
+- [Secrets for programs](./51-secrets-for-programs.md) — the entries a job or a service reads by itself
 
 ## Next
 

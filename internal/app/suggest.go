@@ -426,11 +426,11 @@ func flagWordHint(cmd *cobra.Command) string {
 }
 
 // verbsHint lists the commands of a group inline, so a person who typed the
-// wrong one sees the right ones in the error and not behind another command. A
-// group of sixteen verbs is a line, not a screen; past what a line holds the
-// rest is left to --help.
+// wrong one sees the right ones in the error and not behind another command. The
+// largest group has some twenty, which is two lines and not a screen; past that
+// the rest is left to --help.
 func verbsHint(group *cobra.Command) string {
-	const room = 100
+	const room = 180
 	var names []string
 	width := 0
 	for _, sub := range group.Commands() {

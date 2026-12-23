@@ -99,8 +99,10 @@ func RevealForServer(key string) (string, *view.Error) {
 	case "kv.identity.required":
 		out.Hint = "set " + identityEnv + " to the private key of one of the store's recipients," + where +
 			" — " + plugin.SurfaceCLI.CapabilityName("kv.recipients") + " lists who can read it"
+	default:
+		return "", verr
 	}
-	return "", &out
+	return "", orExpose(plugin.SurfaceCLI, &out, []string{key})
 }
 
 func reveal(sf plugin.Surface, key string) (string, *view.Error) {
@@ -115,9 +117,9 @@ func reveal(sf plugin.Surface, key string) (string, *view.Error) {
 		"identity":   os.Getenv(identityEnv),
 	}, false, true)
 
-	s, verr := load(context.Background(), req)
+	s, verr := loadKeys(context.Background(), req, key)
 	if verr != nil {
-		return "", hostOpenHint(sf, verr)
+		return "", orExpose(sf, hostOpenHint(sf, verr), []string{key})
 	}
 	e, ok := s.Entries[key]
 	if !ok {
@@ -182,6 +184,8 @@ func hostOpenHint(sf plugin.Surface, verr *view.Error) *view.Error {
 	case "kv.identity.required":
 		specs, _ := loadRecipients()
 		out.Hint = hostIdentity(sf, specs) + " — " + sf.CapabilityName("kv.recipients") + " lists who can read it"
+	case "kv.exposed.stale":
+		return staleCopy(sf)
 	default:
 		return verr
 	}
@@ -289,21 +293,24 @@ func Lacking(keys []string) ([]string, *view.Error) {
 // screen, open a shell and run `rta kv set` to make a profile work. It refuses
 // to overwrite, because "store this" and "replace what is there" are different
 // intentions and only one of them was expressed.
-func Store(name, value, description, origin string) *view.Error {
+//
+// problem is what went wrong with the exposed copy although the value was stored,
+// and verr what kept it from being stored.
+func Store(name, value, description, origin string) (problem, verr *view.Error) {
 	if name == "" {
-		return view.Errorf("kv.key.empty", "no entry named")
+		return nil, view.Errorf("kv.key.empty", "no entry named")
 	}
 	// The names set and rename refuse, refused here too: this path writes a
 	// key as well, and skipping the check let it store the padded name, the
 	// one ending in a slash and the one spelled as another's drawing that
 	// those two exist to keep out.
 	if verr := checkKeyName(name); verr != nil {
-		return verr
+		return nil, verr
 	}
 	// The bound kv set and kv edit hold a value to, since an entry is held to
 	// it however it arrives; checked before the store is unlocked for it.
 	if len(value) > maxValueBytes {
-		return valueTooLarge("the value")
+		return nil, valueTooLarge("the value")
 	}
 	req := plugin.NewRequest(map[string]any{
 		"passphrase": hostPassphrase(),
@@ -324,16 +331,16 @@ func Store(name, value, description, origin string) *view.Error {
 	// rather than in the store gets missed. This shape has been fixed once already.
 	unlock, verr := lockStore()
 	if verr != nil {
-		return verr
+		return nil, verr
 	}
 	defer unlock()
 	s, verr := load(context.Background(), req)
 	if verr != nil {
-		return verr
+		return nil, verr
 	}
 	if _, exists := s.Entries[name]; exists {
 		// Worded for the TUI's credential action, Store's one caller.
-		return view.Errorf("kv.exists", "%s is already in the store", textclean.Record(name)).
+		return nil, view.Errorf("kv.exists", "%s is already in the store", textclean.Record(name)).
 			WithHint("reference it instead, or pick another name — replacing a stored " +
 				"secret is " + plugin.SurfaceTUI.CapabilityName("kv.set") + ", where the intention is explicit")
 	}
@@ -342,7 +349,8 @@ func Store(name, value, description, origin string) *view.Error {
 		Value: []byte(value), Description: description, Kind: detectKind(value, ""),
 		Origin: origin, Created: now, Updated: now,
 	}
-	return save(context.Background(), req, s)
+	plan, verr := save(context.Background(), req, s)
+	return plan.problem, verr
 }
 
 // StoreStamp identifies the store's current contents without opening it.
@@ -379,6 +387,11 @@ func StoreStamp() string {
 	// relock on the tick after it ends.
 	if _, open := peekSession(); open {
 		stamp += ":unlocked"
+	}
+	// And the exposed copy, which answers for the store while it is shut: an
+	// entry locked again writes that file and not the store's.
+	if info, err := os.Stat(exposedPath()); err == nil {
+		stamp += ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(info.Size(), 10)
 	}
 	return stamp
 }

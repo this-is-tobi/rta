@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,12 +155,14 @@ func TestDenyIsOneKeyAndAllowStopsToConfirm(t *testing.T) {
 
 // Validate refuses bare onto a destructive target and onto one with a
 // required input nothing seeds. What it cannot know is the house rule
-// pinned here: one non-Read capability may run on a keypress, and it is
+// pinned here: two non-Read capabilities may run on a keypress, and they are
 // named. deny is the fail-safe direction, taking nothing and granting
-// nothing; anything else mutating in one key is a decision for the
-// declaration that names it, not a side effect of setting a flag.
+// nothing, and so is unexpose, which shuts to programs an entry that was open
+// to them and loses nothing; anything else mutating in one key is a decision
+// for the declaration that names it, not a side effect of setting a flag.
 func TestBareIsDeclaredOnlyWhereItIsSafe(t *testing.T) {
 	reg := realRegistry(t)
+	failSafe := []string{"agent.deny", "kv.unexpose"}
 	for _, c := range reg.Capabilities() {
 		for _, a := range c.Actions {
 			if !a.Bare {
@@ -170,7 +173,7 @@ func TestBareIsDeclaredOnlyWhereItIsSafe(t *testing.T) {
 				t.Errorf("%s %s: bare on unknown capability %q", c.ID, a.Key, a.Target)
 				continue
 			}
-			if target.Safety != plugin.Read && a.Target != "agent.deny" {
+			if target.Safety != plugin.Read && !slices.Contains(failSafe, a.Target) {
 				t.Errorf("%s %s: bare on %s (%s) — a one-key mutation is for the fail-safe direction only",
 					c.ID, a.Key, a.Target, target.Safety)
 			}
