@@ -73,7 +73,6 @@ const (
 
 // The source words, in the list's last column: what an entry acts on.
 const (
-	sourceRow       = "row"
 	sourceTile      = "tile"
 	sourceScreen    = "screen"
 	sourceDashboard = "dashboard"
@@ -341,8 +340,8 @@ func (m Model) keyCommand(it hintItem, display string, keys []string, label stri
 		case m.mode == modeDashboard:
 			c.source = sourceTile
 		case it.onRow:
-			c.source = sourceRow
-			c.detail += ", this row"
+			c.source = m.line()
+			c.detail += ", this " + c.source
 		}
 	case c.detail == "":
 		if also := hiddenKeys(hintItem{display: display, keys: keys}); len(also) > 0 {

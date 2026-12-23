@@ -199,63 +199,100 @@ func (m Model) rests() bool {
 }
 
 // actionsHere are the actions of the view on screen that the cursor's place
-// answers, in declaration order: an action naming a section while the cursor
-// is in that section's list, an action naming none that reads a row on a page
-// holding at most one table, and every other action.
+// answers, in declaration order: an action that reads a row or a node where the
+// cursor is on one of the list it acts on (readsList), and every other action.
 //
-// A row action naming no section reads the page's one table, and on a page
-// holding several it reads no list: which table its columns are would be a
-// guess, and a wrong guess seeds one list's record from another's row. Left
-// off, it is neither offered nor run. Several anywhere on the page, a nested
-// page's included, and not only the ones walked: one list walked beside a
-// table in a page nested under it is as much a guess. Any action is kept while
-// no list is walked at all, so that its key says the page has no row to act on
-// (runAction) rather than nothing.
+// A node its tree calls nothing (view.Node.Ref) is not one a key acts on, so a folder
+// offers none, and enter there opens its record as it does on any list that has no
+// page for its rows (entersRecord).
 //
-// A key bound both ways, plain and on a section, is answered by the most
-// specific binding, and by one (plugin.Action.Section): the section's on its
-// own rows, which is where the plain one would read too on a page whose only
-// table sits in that section; the plain one on a table that is the whole
-// result, which no section names. With no row to stand on, the one that could
-// read this answer says so.
+// Any action is kept while no list is walked at all, so that its key says the page has
+// no row to act on (runAction) rather than nothing. Of a key bound both ways, plain and
+// on a section, the one that could read this answer says so.
 //
 // The heading of a folded section is in that section for this, so that a row's key
 // says why there is no row there to act on, and not that it acts somewhere else.
-//
-// A node of a tree is no row, and answers no key that reads one: a page's one table is
-// read from its own rows, and not from the tree beside it.
 func (m Model) actionsHere() []capAction {
-	tables := walkedTables(m.result.raw)
-	cur, onRow := m.cursorIn(m.result.raw)
 	all := capActions(m.reg, m.current.ID)
-	several := len(tables) > 0 && severalTables(m.result.raw)
-	// The list a row action naming no section reads, by the section it is in:
-	// a table that is the whole result is in none.
-	read := ""
-	if len(tables) == 1 {
-		read = tables[0].section
-	}
-	sectionBinds := func(key string) bool {
-		return read != "" && slices.ContainsFunc(all, func(b capAction) bool { return b.key == key && b.section == read })
-	}
-	plainReads := func(a capAction) bool { return !several && !sectionBinds(a.key) }
+	cur, on := m.cursorIn(m.result.raw)
 	out := make([]capAction, 0, len(all))
 	for _, a := range all {
-		switch {
-		case a.src == srcRow && cur.onNode():
-			continue
-		case a.section != "" && onRow && a.section != cur.section:
-			continue
-		case a.section == "" && a.src == srcRow && !plainReads(a):
-			continue
-		case a.section != "" && !onRow && slices.ContainsFunc(all, func(b capAction) bool {
-			return b.key == a.key && b.section == "" && b.src == srcRow && plainReads(b)
-		}):
-			continue
+		if !a.src.picks() || m.answersAt(a, all, cur, on) {
+			out = append(out, a)
 		}
-		out = append(out, a)
 	}
 	return out
+}
+
+// answersAt is actionsHere for a, one of all that acts on a line of a list, with the
+// cursor at cur, or nowhere.
+func (m Model) answersAt(a capAction, all []capAction, cur rowCursor, on bool) bool {
+	switch {
+	case on && !cur.heading:
+		return m.readsList(a, all, cur) && (a.src != srcNode || cur.ref() != "")
+	case a.section == "":
+		return m.plainReads(a, all)
+	case on:
+		return a.section == cur.section
+	}
+	return !slices.ContainsFunc(all, func(b capAction) bool {
+		return b.key == a.key && b.section == "" && b.src.picks() && m.plainReads(b, all)
+	})
+}
+
+// readsList reports whether a, one of all, acts on the lines of the list at: a table's
+// for an action that reads a row and a tree's for one that reads a node, in the section
+// it names, or where it names none on the page's only one (plainReads). A page's one
+// table is read from its own rows, and not from the tree beside it.
+func (m Model) readsList(a capAction, all []capAction, at rowCursor) bool {
+	switch {
+	case !a.src.picks() || (a.src == srcNode) != at.onNode():
+		return false
+	case a.section == "":
+		return m.plainReads(a, all)
+	}
+	return a.section == at.section
+}
+
+// plainReads reports whether a, one of all that names no section, has a list here.
+//
+// It reads the page's one table, or its one tree for a key on a node, and on a page
+// holding several it reads none: which table its columns are would be a guess, and a
+// wrong guess seeds one list's record from another's row. Left off, it is neither
+// offered nor run. Several anywhere on the page, a nested page's included, and not only
+// the ones walked: one list walked beside a table in a page nested under it is as much a
+// guess.
+//
+// A key bound both ways, plain and on a section, is answered by the most specific
+// binding, and by one (plugin.Action.Section): the section's on its own rows, which is
+// where the plain one would read too on a page whose only table sits in that section; the
+// plain one on a table that is the whole result, which no section names.
+func (m Model) plainReads(a capAction, all []capAction) bool {
+	lists := m.listsRead(a.src)
+	switch {
+	case len(lists) > 0 && m.holdsSeveral(a.src):
+		return false
+	case len(lists) != 1 || lists[0].section == "":
+		return true
+	}
+	return !slices.ContainsFunc(all, func(b capAction) bool {
+		return b.key == a.key && b.src == a.src && b.section == lists[0].section
+	})
+}
+
+// listsRead are the walked lists an action of source src could read: tables for one
+// that reads a row, trees for one that reads a node.
+func (m Model) listsRead(src actionSource) []rowCursor {
+	return slices.DeleteFunc(walkedLists(m.result.raw), func(t rowCursor) bool { return (t.tree != nil) != (src == srcNode) })
+}
+
+// holdsSeveral reports whether the page on screen holds more than one list an action of
+// source src could read, nested pages included.
+func (m Model) holdsSeveral(src actionSource) bool {
+	if src == srcNode {
+		return countTrees(m.result.raw) > 1
+	}
+	return severalTables(m.result.raw)
 }
 
 // severalTables reports whether v is a page holding more than one table,
@@ -270,9 +307,24 @@ func severalTables(v view.View) bool {
 	return !one && holdsTable(page)
 }
 
+// countTrees is how many trees there are in v, nested pages included.
+func countTrees(v view.View) int {
+	n := 0
+	switch t := v.(type) {
+	case view.Tree:
+		return 1
+	case view.Sections:
+		for _, it := range t.Items {
+			n += countTrees(it.View)
+		}
+	}
+	return n
+}
+
 // keyElsewhere is what key says when an action of the view binds it and the
 // cursor's place answers none (actionsHere): where it acts, which is a row of
-// another list, or of a page holding one list, or nowhere on this page. Said, and not passed on to the
+// another list, or of a page holding one list, or nowhere on this page; or that the node
+// under the cursor has nothing for it. Said, and not passed on to the
 // keys after the view's own, because next in line is the pane's pager: a key
 // that paged in one list and acted in the next acted on whatever row the
 // cursor had crossed into while paging — d, half a page down, is a plugin's to
@@ -282,18 +334,17 @@ func (m Model) keyElsewhere(key string) (string, bool) {
 	if len(bound) == 0 {
 		return "", false
 	}
-	tables, lists := walkedTables(m.result.raw), []string(nil)
+	what, src := keyWithLabel(key, bound), bound[0].src
+	cur, _ := m.cursorIn(m.result.raw)
 	switch {
-	case bound[0].section != "":
-		lists = listsOf(tables, bound)
-	case severalTables(m.result.raw):
-		return fmt.Sprintf("%s %s acts on a row of a page's only list, and this page holds several", key, bound[0].label), true
-	case len(tables) == 1:
-		lists = []string{cmp.Or(tables[0].title, tables[0].section)}
+	case cur.onNode() && len(m.listsOf([]rowCursor{cur}, bound)) > 0:
+		return fmt.Sprintf("%s has nothing for %s to act on", m.recordTitle(), what), true
+	case bound[0].section == "" && len(m.listsRead(src)) > 0 && m.holdsSeveral(src):
+		return fmt.Sprintf("%s acts on a %s of a page's only %s, and this page holds several", what, src.line(), src.list()), true
 	}
-	said := fmt.Sprintf("%s acts on %s", keyWithLabel(key, bound), rowsOfLists(lists))
-	if cur, _ := m.cursorIn(m.result.raw); cmp.Or(cur.title, cur.section) != "" {
-		said += "; the cursor is in " + cmp.Or(cur.title, cur.section)
+	said := what + " acts on " + linesSaid(m.listsOf(walkedLists(m.result.raw), bound), src)
+	if name := cmp.Or(cur.title, cur.section); name != "" {
+		said += "; the cursor is in " + name
 	}
 	return said, true
 }
@@ -301,7 +352,8 @@ func (m Model) keyElsewhere(key string) (string, bool) {
 // headingRefusal is what a row's key says on the heading of a section, where there is no
 // row for it: which one it is on, and how to have its rows where it has any.
 func headingRefusal(a capAction, at rowCursor) string {
-	said := fmt.Sprintf("%s %s acts on a highlighted row, and the cursor is on the heading of %s", a.key, a.label, cmp.Or(at.title, at.section))
+	said := fmt.Sprintf("%s %s acts on a highlighted %s, and the cursor is on the heading of %s",
+		a.key, a.label, a.src.line(), cmp.Or(at.title, at.section))
 	if at.list {
 		said += " — enter unfolds it"
 	}
@@ -313,14 +365,15 @@ func headingRefusal(a capAction, at rowCursor) string {
 // no list said the list was on its own screen, on the screen that shows it.
 func (m Model) noRowSaid(a capAction) string {
 	bound := m.boundTo(a.key)
-	switch lists := listsOf(walkedTables(m.result.raw), bound); len(lists) {
+	lists := m.listsOf(walkedLists(m.result.raw), bound)
+	said := keyWithLabel(a.key, bound) + " acts on " + linesSaid(lists, a.src)
+	switch len(lists) {
 	case 0:
-		return fmt.Sprintf("%s acts on %s", keyWithLabel(a.key, bound), rowsOfLists(nil))
+		return said
 	case 1:
-		return fmt.Sprintf("%s acts on a row of %s, which has none", keyWithLabel(a.key, bound), lists[0])
-	default:
-		return fmt.Sprintf("%s acts on %s, and none of them has one", keyWithLabel(a.key, bound), rowsOfLists(lists))
+		return said + ", which has none"
 	}
+	return said + ", and none of them has one"
 }
 
 // boundTo are the actions of the view on screen that key runs somewhere: its
@@ -343,25 +396,38 @@ func (m Model) boundTo(key string) []capAction {
 	return all
 }
 
-// listsOf are the titles, in page order, of the walked lists the actions bound
-// act on.
-func listsOf(tables []rowCursor, bound []capAction) []string {
-	var out []string
-	for _, t := range tables {
-		if slices.ContainsFunc(bound, func(a capAction) bool { return a.section == t.section }) {
-			out = append(out, cmp.Or(t.title, t.section))
+// listsOf are the ones of lists that the actions bound act on.
+func (m Model) listsOf(lists []rowCursor, bound []capAction) []rowCursor {
+	all := capActions(m.reg, m.current.ID)
+	var out []rowCursor
+	for _, t := range lists {
+		if slices.ContainsFunc(bound, func(a capAction) bool { return m.readsList(a, all, t) }) {
+			out = append(out, t)
 		}
 	}
 	return out
 }
 
-// rowsOfLists says where a key acts, given the titles of its lists on the
-// page: a row of one, or of either, or of a list the page does not hold.
-func rowsOfLists(lists []string) string {
-	if len(lists) == 0 {
-		return "a row of a list this page does not hold"
+// linesSaid says where a key acts, given its lists on the page: a row of one, or of
+// either, or a node of a tree, and for none, a line of a list the page does not hold,
+// as an action of source src reads one.
+func linesSaid(lists []rowCursor, src actionSource) string {
+	var said []string
+	for _, kind := range []actionSource{srcRow, srcNode} {
+		var titles []string
+		for _, t := range lists {
+			if (t.tree != nil) == (kind == srcNode) {
+				titles = append(titles, cmp.Or(t.title, t.section))
+			}
+		}
+		if len(titles) > 0 {
+			said = append(said, "a "+kind.line()+" of "+orJoined(titles))
+		}
 	}
-	return "a row of " + orJoined(lists)
+	if len(said) == 0 {
+		return "a " + src.line() + " of a " + src.list() + " this page does not hold"
+	}
+	return strings.Join(said, " or ")
 }
 
 // keyWithLabel is key with the label of its one action, or key alone where it

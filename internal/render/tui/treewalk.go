@@ -72,6 +72,19 @@ func (t *walkedTree) path(i int) []view.Node {
 // onNode reports whether t is a node of a tree, which has no cells for what reads a row.
 func (t rowCursor) onNode() bool { return t.tree != nil && !t.heading }
 
+// ref is what the capability of the node t is on calls it (view.Node.Ref), "" where it
+// calls it nothing and off any node.
+func (t rowCursor) ref() string {
+	if !t.onNode() {
+		return ""
+	}
+	path := t.tree.path(t.row)
+	if len(path) == 0 {
+		return ""
+	}
+	return path[len(path)-1].Ref
+}
+
 // lineWord is what a line of a list is called where the screen speaks of one.
 func lineWord(node bool) string {
 	if node {
