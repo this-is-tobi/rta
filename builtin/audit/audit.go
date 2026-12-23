@@ -277,8 +277,9 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 				Description: "An agent's configuration decides more about a machine's exposure than " +
 					"most of what this plugin grades, and nothing reads it. This does: which tools " +
 					"the model may run, which MCP servers launch with it, whether any of them is " +
-					"handed a credential in plain text — in its environment or, for one declared as " +
-					"a url to call rather than a binary to launch, in its headers — whether a remote " +
+					"handed a credential in plain text — in its environment or its arguments or, for " +
+					"one declared as a url to call rather than a binary to launch, in its headers or " +
+					"that url — whether a remote " +
 					"one is reached over plain http, whether one is fetched from a registry at " +
 					"launch rather than pinned, whether the files are readable by anybody else, and " +
 					"whether the endpoint every prompt is sent to is the one you expect. " +
