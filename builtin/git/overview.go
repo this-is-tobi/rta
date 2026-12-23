@@ -371,8 +371,8 @@ func repoLine(req plugin.Request, repo *git.Repository, tile bool) string {
 		return textclean.Name(url)
 	}
 	shown := shortHome(root)
-	if (tile || req.Surface() == plugin.SurfaceMCP) && shown != "~" {
-		shown = filepath.Base(root)
+	if tile || req.Surface() == plugin.SurfaceMCP {
+		shown = filepath.Base(shown)
 	}
 	return textclean.Name(shown)
 }
