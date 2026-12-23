@@ -18,6 +18,7 @@ import (
 
 	gnet "github.com/shirou/gopsutil/v4/net"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -976,14 +977,6 @@ func addressDeadline(now, deadline time.Time, remaining int) (until time.Time, o
 	return now.Add(share), true
 }
 
-// isTile reports whether this is the dashboard's run of the overview: the
-// compact answer on the TUI, in a box a third of the screen wide. The page enter
-// opens is the detailed one, and a terminal has its width to spend, so the
-// sentences are theirs and a tile says each row in a few words.
-func isTile(req plugin.Request) bool {
-	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
-}
-
 // runOverview assembles the local network overview. Everything is read from the
 // host itself; nothing leaves the machine (this backs an auto-refreshing
 // dashboard tile, which must never phone home).
@@ -991,7 +984,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if req.Bool("detail") {
 		return detailedOverview(ctx, req), nil
 	}
-	return readNetFacts(ctx, req).page(isTile(req)), nil
+	return readNetFacts(ctx, req).page(compact.Tile(req)), nil
 }
 
 // ifacesFact is the interfaces of this machine as the report says them, read

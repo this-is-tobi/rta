@@ -240,7 +240,7 @@ func fullestDisk(ctx context.Context) diskFact {
 // ok is false when nothing at all could be read, which is a host with nothing
 // to say; anything less is a page whose unreadable rows say so.
 //
-// A tile says each row in a few words (isTile): the figure and what it is out
+// A tile says each row in a few words (compact.Tile): the figure and what it is out
 // of, and not the mount of a disk that is fine, the window an average is over or why
 // a reading failed. A tile is about thirty-five cells wide, and the sentences
 // wrapped there, two lines a row, out of the eight a tile has.

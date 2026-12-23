@@ -26,6 +26,7 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/shirou/gopsutil/v4/sensors"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -166,19 +167,11 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if req.Bool("detail") {
 		return detailedOverview(ctx, req)
 	}
-	kv, ok := readOverview(ctx).page(isTile(req))
+	kv, ok := readOverview(ctx).page(compact.Tile(req))
 	if !ok {
 		return nil, view.Errorf("sys.overview.unavailable", "no host telemetry readable on this platform")
 	}
 	return kv, nil
-}
-
-// isTile reports whether this is the dashboard's run of the overview: the
-// compact answer on the TUI, in a box a third of the screen wide. The page enter
-// opens is the detailed one, and a terminal has its width to spend, so the
-// sentences are theirs and a tile says each row in a few words.
-func isTile(req plugin.Request) bool {
-	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
 }
 
 // detailedOverview is the full-page report of this machine.

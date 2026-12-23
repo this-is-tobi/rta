@@ -51,7 +51,7 @@ func overviewOn(t *testing.T, sf plugin.Surface, values map[string]any) view.Vie
 	return v
 }
 
-func compact(t *testing.T, sf plugin.Surface) []view.Pair {
+func compactOn(t *testing.T, sf plugin.Surface) []view.Pair {
 	t.Helper()
 	return overviewOn(t, sf, nil).(view.KeyValue).Pairs
 }
@@ -99,7 +99,7 @@ func TestTheOverviewLeadsWithTheVerdictTheTotalAndTheReboot(t *testing.T) {
 	install(t, machine(brewBehind, aptCurrent))
 	readsOS(t, osState{RebootKnown: true})
 
-	pairs := compact(t, plugin.SurfaceCLI)
+	pairs := compactOn(t, plugin.SurfaceCLI)
 	want := []string{"status", "total behind", "reboot", "brew", "managers"}
 	if !slices.Equal(keysOf(pairs), want) {
 		t.Fatalf("rows = %v, want %v", keysOf(pairs), want)
@@ -117,7 +117,7 @@ func TestTheOverviewLeadsWithTheVerdictTheTotalAndTheReboot(t *testing.T) {
 
 	// Nothing the matter is the one word.
 	install(t, machine(brewCurrent, aptCurrent))
-	pairs = compact(t, plugin.SurfaceCLI)
+	pairs = compactOn(t, plugin.SurfaceCLI)
 	if got := valueOf(t, pairs, "status"); got != "ok" || theme.ClassifyStatus(got) != theme.StatusGood {
 		t.Errorf("status = %q on a machine with nothing behind", got)
 	}
@@ -149,7 +149,7 @@ func TestTheDetailPageKeepsEveryRowTheCompactAnswerFolded(t *testing.T) {
 	if got := valueOf(t, summary, "tools"); !strings.HasPrefix(got, "none listed") {
 		t.Errorf("tools = %q, want where to list them", got)
 	}
-	if slices.Contains(keysOf(compact(t, plugin.SurfaceCLI)), "tools") {
+	if slices.Contains(keysOf(compactOn(t, plugin.SurfaceCLI)), "tools") {
 		t.Error("the compact answer has a tools row for a list nobody wrote")
 	}
 }
@@ -158,7 +158,7 @@ func TestAManagerThatCannotBeReadIsARowAndTheVerdictSaysSo(t *testing.T) {
 	install(t, machine(brewBehind, fakeAnswer{code: 100, stderr: "E: Could not get lock /var/lib/dpkg/lock-frontend\n"}))
 	readsOS(t, osState{RebootKnown: true})
 
-	pairs := compact(t, plugin.SurfaceCLI)
+	pairs := compactOn(t, plugin.SurfaceCLI)
 	got := valueOf(t, pairs, "apt")
 	if !strings.HasPrefix(got, "could not be read — apt: E: Could not get lock") || theme.ClassifyStatus(got) != theme.StatusWarn {
 		t.Errorf("apt = %q, want it said in the words every overview uses", got)
@@ -182,7 +182,7 @@ func TestWhenTheOSCouldNotBeReadTheRowsDoNotClaimNothingIsOwed(t *testing.T) {
 	install(t, machine(brewCurrent, aptCurrent))
 	readsOS(t, osState{RebootKnown: true, Notes: []string{"softwareupdate did not answer within 25s"}})
 
-	pairs := compact(t, plugin.SurfaceCLI)
+	pairs := compactOn(t, plugin.SurfaceCLI)
 	if got := valueOf(t, pairs, "os updates"); got != "unreadable — softwareupdate did not answer within 25s" ||
 		theme.ClassifyStatus(got) != theme.StatusWarn {
 		t.Errorf("os updates = %q", got)
@@ -205,7 +205,7 @@ func TestARebootOwedOutranksPackagesBehind(t *testing.T) {
 	install(t, machine(brewBehind, aptCurrent))
 	readsOS(t, osState{RebootKnown: true, RebootRequired: true, RebootReason: "/var/run/reboot-required is present"})
 
-	pairs := compact(t, plugin.SurfaceCLI)
+	pairs := compactOn(t, plugin.SurfaceCLI)
 	if got := valueOf(t, pairs, "status"); got != "warn — reboot owed" {
 		t.Errorf("status = %q", got)
 	}
@@ -235,7 +235,7 @@ func TestTheManagersAreAskedAtTheSameTime(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		compact(t, plugin.SurfaceCLI)
+		compactOn(t, plugin.SurfaceCLI)
 	}()
 	seen := map[string]bool{}
 	for len(seen) < 3 {
@@ -271,7 +271,7 @@ func TestASlowManagerOnATileIsUnreadableAndTheRestAreAnswered(t *testing.T) {
 	}
 
 	began := time.Now()
-	pairs := compact(t, plugin.SurfaceTUI)
+	pairs := compactOn(t, plugin.SurfaceTUI)
 	if took := time.Since(began); took > 5*time.Second {
 		t.Errorf("the tile took %v: the deadline did not bound it", took)
 	}
@@ -316,7 +316,7 @@ func TestOffATileTheManagersAreNotGivenTheTilesDeadline(t *testing.T) {
 			t.Errorf("%v: brew = %q: the page that is not a tile ran on the tile's clock", sf, got)
 		}
 	}
-	if got := valueOf(t, compact(t, plugin.SurfaceCLI), "brew"); got != "outdated 2" {
+	if got := valueOf(t, compactOn(t, plugin.SurfaceCLI), "brew"); got != "outdated 2" {
 		t.Errorf("CLI: brew = %q: a terminal ran on the tile's clock", got)
 	}
 }
@@ -411,7 +411,7 @@ func TestABadToolEntryIsRefusedBeforeAnythingIsAsked(t *testing.T) {
 func TestAMachineWithNoManagerSaysSo(t *testing.T) {
 	install(t, &fake{})
 	readsOS(t, osState{RebootKnown: true})
-	pairs := compact(t, plugin.SurfaceCLI)
+	pairs := compactOn(t, plugin.SurfaceCLI)
 	if got := valueOf(t, pairs, "managers"); got != "none found on $PATH" {
 		t.Errorf("managers = %q", got)
 	}
