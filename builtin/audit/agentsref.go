@@ -96,7 +96,7 @@ func gradeHeld(r *agentReport, f agentFile, name string, d serverDecl, held []st
 				shortPath(f.path)+" — a file every process you run can read", refCredExposed)
 		r.addFix("credential", title,
 			"A header is the whole credential on this transport, and the file holding it is read "+
-				"by every process you run. Take it out of the file: "+strings.Join(moves, "; ")+"."+
+				"by every process you run. Take it out of the file: "+strings.Join(moves, "; ")+"."+whereRead(f.client)+
 				orElse(headersFromStore(f, d, held), " ")+"Then rotate the value that sat in the file: "+
 				"it has been readable since it was written, and "+
 				"unlike a launch token it is one a remote server already accepts.")
@@ -107,7 +107,7 @@ func gradeHeld(r *agentReport, f agentFile, name string, d serverDecl, held []st
 			shortPath(f.path)+" — a file every process you run can read", refCredExposed)
 	r.addFix("credential", title,
 		"The value belongs where the file cannot carry it. Take it out of the file: "+
-			strings.Join(moves, "; ")+"."+orElse(keepInStore(f, d, held), " ")+
+			strings.Join(moves, "; ")+"."+whereRead(f.client)+orElse(keepInStore(f, d, held), " ")+
 			"Then rotate the value that sat in the file: it has been readable by every process you ran since it was written.")
 }
 
@@ -146,7 +146,7 @@ func gradeMisnamed(r *agentReport, f agentFile, name, server string, misnamed []
 	r.addFix("reference", name+" — spell the reference in "+keys+" as "+f.client.Label+" reads it",
 		keys+" in "+shortPath(f.path)+" names a variable in a form "+f.client.Label+
 			" does not expand, so the server gets the reference itself rather than its value: "+
-			strings.Join(moves, "; ")+".")
+			strings.Join(moves, "; ")+"."+whereRead(f.client))
 }
 
 // gradeEmptied warns about a remote server whose url or headers name a variable
@@ -367,4 +367,13 @@ func refer(c *aicli.Client, key, variable string, header bool) string {
 	}
 	return "reference it from the file as `" + c.MCP.Refs[0].Spell(variable) + "`, which " + c.Label +
 		" expands from the environment that launches it, and set " + variable + " there"
+}
+
+// whereRead is what else a person has to know who names a variable in c's file, "" for
+// most clients (aicli.MCP.Environment).
+func whereRead(c *aicli.Client) string {
+	if c.MCP.Environment == "" {
+		return ""
+	}
+	return " " + c.MCP.Environment + "."
 }

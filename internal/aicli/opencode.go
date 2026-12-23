@@ -69,7 +69,11 @@ var opencode = Client{
 			"`opencode --version` says which is here",
 		// Replaced as text before the file is parsed, so in command, environment, headers
 		// and url alike. ${env:NAME} is that with a $ in front of the value.
-		Refs:    []Ref{RefPlainEnv, RefPlainFile},
+		Refs: []Ref{RefPlainEnv, RefPlainFile},
+		// Not from the environment that launches it, which is what most clients read.
+		Refer: func(_, variable string, _ bool) string {
+			return "reference it from the file as `" + RefPlainEnv.Spell(variable) + "`, and set " + variable + " for OpenCode"
+		},
 		Restart: []string{"service", "restart"},
 		Environment: "OpenCode reads it in the environment of its background server, which keeps the one it was started " +
 			"with: `opencode service restart` gives it that of the shell it is run in. A variable that is not set " +

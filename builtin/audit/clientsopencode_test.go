@@ -127,3 +127,34 @@ func TestAnOpenCodeFileThatDoesNotParseIsSaid(t *testing.T) {
 		t.Error("a value is repeated")
 	}
 }
+
+// A value that is moved into the environment is read there by a server that was started
+// before, and one that is missing there is empty with nothing said. Whoever moves one
+// is told, wherever the value was.
+func TestMovingAValueOutOfOpenCodesFileSaysWhereItIsReadThen(t *testing.T) {
+	environment := clientNamed(t, "opencode").MCP.Environment
+	for _, part := range []string{"`opencode service restart`", "not set", "empty value", "commands its agent runs"} {
+		if !strings.Contains(environment, part) {
+			t.Errorf("%q does not say %q", environment, part)
+		}
+	}
+	for name, server := range map[string]string{
+		"environment": `{"type": "local", "command": ["svc"], "environment": {"API_TOKEN": "$SECRET"}}`,
+		"command":     `{"type": "local", "command": ["svc", "--api-key", "$SECRET"]}`,
+		"headers":     `{"type": "remote", "url": "https://x.example/mcp", "headers": {"Authorization": "Bearer $SECRET"}}`,
+		"url":         `{"type": "remote", "url": "https://x.example/mcp?api_key=$SECRET"}`,
+		"a reference": `{"type": "local", "command": ["svc"], "environment": {"API_TOKEN": "$SVC_TOKEN"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server = strings.ReplaceAll(server, "$SECRET", tokenValue)
+			openCodeAt(t, map[string]string{"opencode.json": `{"mcp": {"servers": {"svc": ` + server + `}}}`})
+			_, fix := fixBodies(t)
+			if strings.Count(fix, inJSON(t, " "+environment+".")) != 1 || !strings.Contains(fix, "{env:") {
+				t.Errorf("the edit reads %s", fix)
+			}
+			if strings.Contains(fix, tokenValue) {
+				t.Error("the value reached the edit")
+			}
+		})
+	}
+}

@@ -275,7 +275,7 @@ func TestTheEditOffersToKeepTheValueInTheStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const cursor, claude, codex = ".cursor/mcp.json", ".claude.json", ".codex/config.toml"
+	const cursor, claude, codex, opencode = ".cursor/mcp.json", ".claude.json", ".codex/config.toml", ".config/opencode/opencode.json"
 	for name, tc := range map[string]struct {
 		file, server string
 		says         []string
@@ -317,6 +317,17 @@ func TestTheEditOffersToKeepTheValueInTheStore(t *testing.T) {
 			`{"type": "http", "url": "https://mcp.example.com/", "headersHelper": "/opt/headers.sh", "headers": {"X-Api-Key": "$SECRET"}}`, []string{
 				`"headersHelper": "$RTA kv headers 'X-Api-Key: {svc-x-api-key}'"`,
 				"It takes the place of the command that is there now"}, "headers.sh"},
+		"a variable, in one list with the program": {opencode,
+			`{"type": "local", "command": ["/opt/server", "-v"], "environment": {"SVC_TOKEN": "$SECRET"}}`, []string{
+				"as `{env:SVC_TOKEN}`", "`rta kv set svc-token --expose` asks for the value",
+				`"command": ["$RTA", "kv", "exec", "SVC_TOKEN=svc-token", "--", "/opt/server", "-v"]`}, `"args"`},
+		"a header, for one started again with what it names": {opencode,
+			`{"type": "remote", "url": "https://mcp.example.com/", "headers": {"Authorization": "Bearer $SECRET", "X-Api-Key": "$SECRET"}}`, []string{
+				"as `{env:SVC_TOKEN}`", "`rta kv set svc-token` and `rta kv set svc-x-api-key` ask for the value, and with that reference in the file",
+				"\n  rta kv exec SVC_TOKEN=svc-token SVC_X_API_KEY=svc-x-api-key -- opencode service restart\n"}, "--expose"},
+		"two headers of one variable": {opencode,
+			`{"type": "remote", "url": "https://mcp.example.com/", "headers": {"Authorization": "Bearer $SECRET", "Token": "$SECRET"}}`,
+			[]string{"Then rotate"}, "kv exec"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("CODEX_HOME", "")
@@ -327,7 +338,11 @@ func TestTheEditOffersToKeepTheValueInTheStore(t *testing.T) {
 				t.Setenv(v, "")
 			}
 			body := strings.ReplaceAll(tc.server, "$SECRET", tokenValue)
-			if tc.file != codex {
+			switch tc.file {
+			case codex:
+			case opencode:
+				body = `{"mcp": {"servers": {"svc": ` + body + `}}}`
+			default:
 				body = `{"mcpServers": {"svc": ` + body + `}}`
 			}
 			writeClientFile(t, filepath.Join(home, filepath.FromSlash(tc.file)), body)
@@ -353,7 +368,7 @@ func TestTheEditOffersToKeepTheValueInTheStore(t *testing.T) {
 // The command is one to paste: the key in it is the key, quoted for a shell.
 func TestTheCommandForAnEntryNamesTheKeyItself(t *testing.T) {
 	for key, want := range map[string]string{"db/password": "db/password", "La b": "'La b'", "it's": `'it'"'"'s'`} {
-		if got := storeCall(key); !strings.Contains(got, " "+want+" ") && !strings.HasSuffix(got, " "+want) {
+		if got := storeCall(key, true); !strings.Contains(got, " "+want+" ") && !strings.HasSuffix(got, " "+want) {
 			t.Errorf("%s: %s", key, got)
 		}
 	}
