@@ -111,10 +111,11 @@ Then the detail on whatever looked wrong:
 
 ```bash
 rta sys overview --detail
+rta net overview --detail
 rta agent log --refused
 ```
 
-`--detail` opens with the same lines, then the five heaviest processes, by memory when memory is what is short and by CPU otherwise, then every core, filesystem and sensor.
+`--detail` opens with the same lines, then with what is behind them. `sys overview` lists the five heaviest processes, by memory when memory is what is short and by CPU otherwise, then every core, filesystem and sensor. `net overview` lists what this machine is listening on and how far each address reaches, as `rta net listen` does, then its interfaces and its hosts file.
 
 ## Certificate expiry as a cron job
 

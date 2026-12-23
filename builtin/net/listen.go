@@ -39,8 +39,12 @@ type socket struct {
 	owner string
 }
 
+// socketTable reads every socket of this machine, a var so tests can stand in a
+// machine of their own.
+var socketTable = psnet.ConnectionsWithContext
+
 func runListen(ctx context.Context, req plugin.Request) (view.View, error) {
-	conns, err := psnet.ConnectionsWithContext(ctx, "inet")
+	conns, err := socketTable(ctx, "inet")
 	if err != nil {
 		return nil, view.Errorf("net.listen.enumerate", "reading the socket table: %v", err).
 			WithHint("on macOS this reads through lsof, which ships at /usr/sbin/lsof — " +
