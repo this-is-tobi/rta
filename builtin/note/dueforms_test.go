@@ -2,6 +2,7 @@ package note
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,87 @@ func TestDueCellNamesTheDay(t *testing.T) {
 	} {
 		if got := dueCell(tc.due, tc.done, now); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A tile has the room for how far off the day is and not for the day: the words
+// are graded as the list's are, by the word declared where the text has none, and
+// none of them says a grade a person has to translate.
+func TestADueDateOnATileSaysHowFarOffItIs(t *testing.T) {
+	now := time.Date(2026, 10, 5, 23, 30, 0, 0, time.UTC)
+	at := func(y int, m time.Month, d int) *time.Time {
+		v := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+		return &v
+	}
+	for _, tc := range []struct {
+		name        string
+		due         *time.Time
+		done        bool
+		want, grade string
+	}{
+		{"none", nil, false, "", ""},
+		{"overdue", at(2026, 10, 2), false, "OVERDUE 3d", ""},
+		{"overdue for more than a week", at(2026, 9, 14), false, "OVERDUE 21d", ""},
+		{"yesterday, half an hour before midnight", at(2026, 10, 4), false, "OVERDUE 1d", ""},
+		{"today", at(2026, 10, 5), false, "today", "warn"},
+		{"tomorrow, half an hour before midnight", at(2026, 10, 6), false, "in 1d", "warn"},
+		{"the last day that is soon", at(2026, 10, 7), false, "in 2d", "warn"},
+		{"later this year", at(2026, 10, 25), false, "in 20d", "ok"},
+		{"done has no day left", at(2026, 10, 2), true, "done", ""},
+	} {
+		if got := dueGlance(tc.due, tc.done, now); got.Text != tc.want || got.Value != tc.grade {
+			t.Errorf("%s: %+v, want %q graded %q", tc.name, got, tc.want, tc.grade)
+		}
+	}
+}
+
+// The dashboard's list opens with how overdue a note is, and can do without its
+// number, its kind and its age; the page it opens and a terminal are the list as
+// it was, whose number is what the next command is given.
+func TestOnATileTheListOpensWithWhenANoteIsDue(t *testing.T) {
+	setup(t)
+	text(t, runAdd, map[string]any{"title": "rotate the staging key", "due": "2020-01-02"}, false)
+	on := func(values map[string]any, sf plugin.Surface) view.Table {
+		t.Helper()
+		v, err := runList(context.Background(), req(values, false).WithSurface(sf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(view.Table)
+	}
+	columns := func(tbl view.Table) (names, dropped []string) {
+		for _, c := range tbl.Columns {
+			names = append(names, c.Name)
+		}
+		for _, i := range tbl.DropOrder() {
+			dropped = append(dropped, tbl.Columns[i].Name)
+		}
+		return names, dropped
+	}
+	names, dropped := columns(on(nil, plugin.SurfaceTUI))
+	if want := []string{"Due", "ID", "Status", "Created", "Note"}; !slices.Equal(names, want) {
+		t.Errorf("the tile's columns are %v, want %v", names, want)
+	}
+	if want := []string{"Created", "ID", "Status"}; !slices.Equal(dropped, want) {
+		t.Errorf("the tile gives up %v, want %v", dropped, want)
+	}
+	if due := on(nil, plugin.SurfaceTUI).Rows[0][0]; !strings.HasPrefix(due, "OVERDUE ") || strings.Contains(due, "·") {
+		t.Errorf("the tile says %q, want how long ago the day was", due)
+	}
+	for _, tc := range []struct {
+		name string
+		tbl  view.Table
+		want []string
+	}{
+		{"terminal", on(nil, plugin.SurfaceCLI), []string{"ID", "Status", "Due", "Created", "Note"}},
+		{"page", on(map[string]any{"detail": true}, plugin.SurfaceTUI), []string{"ID", "Status", "Due", "Created", "Note", "Tags", "Content"}},
+	} {
+		if names, _ := columns(tc.tbl); !slices.Equal(names, tc.want) {
+			t.Errorf("%s: the columns are %v, want %v", tc.name, names, tc.want)
+		}
+		if due := tc.tbl.Rows[0][2]; due != "OVERDUE · Jan 2 2020" {
+			t.Errorf("%s: due reads %q, want the day", tc.name, due)
 		}
 	}
 }

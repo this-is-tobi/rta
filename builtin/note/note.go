@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/builtin/internal/itemstore"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -415,6 +416,28 @@ func dueCell(due *time.Time, done bool, now time.Time) string {
 	return grade + " · " + due.Format(layout)
 }
 
+// dueGlance is the Due cell on a tile of the dashboard: how far off the day is, and
+// not the day. "OVERDUE · Dec 20" was cut there to the word every late note has,
+// and the days since are what a glance is for; the day is on the list enter opens.
+//
+// "today" and "in 1d" carry their grade beside the text (view.Status) instead of
+// in front of it, where "WARN" was half of what the tile had cells for.
+func dueGlance(due *time.Time, done bool, now time.Time) view.Cell {
+	grade := itemstore.DueStatus(due, done, now)
+	if grade == "" || done {
+		return view.Plain(grade)
+	}
+	word, _, _ := strings.Cut(strings.ToLower(grade), " ")
+	switch days := itemstore.DaysUntil(*due, now); {
+	case days < 0:
+		return view.Plain(fmt.Sprintf("%s %dd", grade, -days))
+	case days == 0:
+		return view.Status("today", word)
+	default:
+		return view.Status(fmt.Sprintf("in %dd", days), word)
+	}
+}
+
 // dueSaid is the day a --due was read as, said back by the receipt that set
 // it, and "" when none was set. --due takes "10-20" and "friday" as well as a
 // full date, and each was resolved to a day the person did not see until the
@@ -455,19 +478,26 @@ func runList(_ context.Context, req plugin.Request) (view.View, error) {
 		return nil, err
 	}
 	includeDone := req.Bool("all")
-	detail := req.Bool("detail")
+	detail, tile := req.Bool("detail"), compact.Tile(req)
 	tags := req.StringSlice("tag")
 	parent := req.Int("parent")
 
 	// When a note was written is what a narrow list gives up: the number is what the
 	// next command is given, the due date is what the list is scanned for, and this
 	// decides nothing about it.
-	cols := []view.Column{
-		{Name: "ID", Kind: view.KindNumber, Role: view.RoleID},
-		{Name: "Status", Kind: view.KindStatus},
-		{Name: "Due", Kind: view.KindStatus},
-		{Name: "Created", Kind: view.KindTimestamp, Priority: 1},
-		{Name: "Note", Role: view.RoleTitle},
+	id := view.Column{Name: "ID", Kind: view.KindNumber, Role: view.RoleID}
+	status := view.Column{Name: "Status", Kind: view.KindStatus}
+	due := view.Column{Name: "Due", Kind: view.KindStatus}
+	created := view.Column{Name: "Created", Kind: view.KindTimestamp, Priority: 1}
+	cols := []view.Column{id, status, due, created, {Name: "Note", Role: view.RoleTitle}}
+	// A tile of the dashboard is read for what is late, by how much, and what it is,
+	// so that is what it opens with and keeps. The rest is there where there is room
+	// beside the whole title: which are to-dos before the number, since nobody types
+	// one from a dashboard. The number stays in the answer, for the keys that act on
+	// a row of the list the tile's own keys open.
+	if tile {
+		status.Priority, id.Priority, created.Priority = 1, 2, 3
+		cols = []view.Column{due, id, status, created, {Name: "Note", Role: view.RoleTitle}}
 	}
 	if detail {
 		cols = append(cols,
@@ -492,6 +522,9 @@ func runList(_ context.Context, req plugin.Request) (view.View, error) {
 		row := []view.Cell{
 			view.Count(it.ID), view.Plain(statusOf(it)), view.Plain(dueCell(it.Due, it.Done, now)),
 			view.Ago(it.Created), view.Plain(titleCell(it, tr.progress[it.ID], detail)),
+		}
+		if tile {
+			row[0], row[1], row[2] = dueGlance(it.Due, it.Done, now), row[0], row[1]
 		}
 		if detail {
 			row = append(row, view.Plain(strings.Join(itemstore.CleanTags(it.Tags), ", ")), view.Plain(itemstore.Preview(it.Body)))
