@@ -1,13 +1,15 @@
 // Package fs is the built-in filesystem plugin: what is taking up the space,
-// what does this directory actually contain, and is this file the one it
-// claims to be.
+// what does this directory actually contain, what is in this file, and is it
+// the one it claims to be.
 //
 // It is not a file manager and does not try to be find(1). Three questions
-// get answered, each one chosen because its shell equivalent is a pipeline
-// people look up every time: `du -sh * | sort -h | tail -20`, `tree -L 2`
-// with sizes it does not show, and `shasum -a 256 file` compared against a
-// checksum by eye. None of them is hard; all of them are fiddly enough that
-// the answer arrives slower than the question deserves.
+// get answered because their shell equivalent is a pipeline people look up
+// every time: `du -sh * | sort -h | tail -20`, `tree -L 2` with sizes it does
+// not show, and `shasum -a 256 file` compared against a checksum by eye. None
+// of them is hard; all of them are fiddly enough that the answer arrives slower
+// than the question deserves. The fourth, fs.show, is the look inside that the
+// other three lead to: the file at the top of a ranking is named, and what is
+// in it is the next thing somebody asks.
 //
 // Everything here is read-only, and deliberately so. Deleting files is the
 // one operation on this list with no undo, `rm` is already in everybody's
@@ -122,6 +124,28 @@ func Plugin() plugin.Plugin {
 					{Name: "all", Type: plugin.Bool, Config: "all", Help: "include hidden entries"},
 				},
 				Run: runTree,
+			},
+			{
+				ID:           "fs.show",
+				Title:        "File",
+				Summary:      "Show a file as what it is, or what a directory holds",
+				Keywords:     []string{"view", "preview", "read", "open", "cat"},
+				Safety:       plugin.Read,
+				HostSpecific: true,
+				Idempotent:   true,
+				// A client an agent runs in reads files with tools of its own, which
+				// answer to that client's rules about which. One more way to read a
+				// file would be one more place those rules are not looked at.
+				HumanOnly: true,
+				Description: "A text is drawn in the colours of the language its name says it is in, and " +
+					"markdown is laid out. A file that is not text is described: what it is by how it " +
+					"begins, its size and its first bytes. A directory is listed, hidden entries " +
+					"included. No more than the first MiB of a text is read, and what was left out is " +
+					"said.",
+				Inputs: []plugin.Field{
+					{Name: "path", Type: plugin.Path, Positional: true, Required: true, Help: "file or directory to show"},
+				},
+				Run: runShow,
 			},
 			{
 				ID:           "fs.hash",

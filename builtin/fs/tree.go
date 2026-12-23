@@ -153,15 +153,7 @@ func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, depth int) 
 	hiddenCount := len(items) - len(kept)
 	b.stats.hidden += hiddenCount
 
-	// Directories first, then by name: the order a person reads a listing in,
-	// and the order every file browser has used for thirty years.
-	sort.SliceStable(kept, func(i, j int) bool {
-		di, dj := kept[i].IsDir(), kept[j].IsDir()
-		if di != dj {
-			return di
-		}
-		return kept[i].Name() < kept[j].Name()
-	})
+	directoriesFirst(kept)
 
 	shown := kept
 	truncated := 0
@@ -235,6 +227,19 @@ func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, depth int) 
 		nodes = append(nodes, view.Node{Label: view.CutLabel, Detail: fmt.Sprintf("%d hidden (%s)", hiddenCount, b.surface.InputName("all"))})
 	}
 	return nodes
+}
+
+// directoriesFirst sorts items with the directories first, then by name: the
+// order a person reads a listing in, and the order every file browser has used
+// for thirty years.
+func directoriesFirst(items []os.DirEntry) {
+	sort.SliceStable(items, func(i, j int) bool {
+		di, dj := items[i].IsDir(), items[j].IsDir()
+		if di != dj {
+			return di
+		}
+		return items[i].Name() < items[j].Name()
+	})
 }
 
 // countEntries says how many entries sit inside name, a directory in dir the
