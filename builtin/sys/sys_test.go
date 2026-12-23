@@ -668,7 +668,7 @@ func TestOnAMacTheDiskIsTheDataVolumeNotTheSealedSystem(t *testing.T) {
 	f := calm()
 	f.disk = fullestDisk(context.Background())
 	_, rows := rowsOf(t, f)
-	if want := "fail — 98% of /System/Volumes/Data (865.5 of 926.4 GiB)"; rows["disk"] != want {
+	if want := "fail — 98% of /System/Volumes/Data, 14.0 GiB free (865.5 of 926.4 GiB)"; rows["disk"] != want {
 		t.Errorf("the overview's disk = %q, want %q", rows["disk"], want)
 	}
 	if want := "fail — 98% of /System/Volumes/Data"; rows["status"] != want {

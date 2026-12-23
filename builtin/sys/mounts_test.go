@@ -215,10 +215,10 @@ func TestTheOverviewSaysWhichMountDidNotAnswer(t *testing.T) {
 // failure is what the row leads with, and the mount is still named.
 func TestAMountThatDoesNotAnswerDoesNotHideAFullDisk(t *testing.T) {
 	f := calm()
-	f.disk = diskFact{mount: "/", used: 470 * gib, total: 500 * gib, percent: 94,
+	f.disk = diskFact{mount: "/", used: 470 * gib, total: 500 * gib, free: 30 * gib, percent: 94,
 		lostMounts: lostMounts{silent: []string{"/mnt/nas"}}}
 	_, rows := rowsOf(t, f)
-	if want := "fail — 94% of / (470.0 of 500.0 GiB) · /mnt/nas did not answer"; rows["disk"] != want {
+	if want := "fail — 94% of /, 30.0 GiB free (470.0 of 500.0 GiB) · /mnt/nas did not answer"; rows["disk"] != want {
 		t.Errorf("disk = %q, want %q", rows["disk"], want)
 	}
 	if want := "fail — 94% of /"; rows["status"] != want {
@@ -717,8 +717,8 @@ func TestTheTileOfAHostWithASilentMountSaysSoInAFewWords(t *testing.T) {
 	if lines := strings.Count(out.String(), "\n"); lines != len(kv.Pairs) {
 		t.Errorf("%d rows drew %d lines in a 35-cell tile:\n%s", len(kv.Pairs), lines, out.String())
 	}
-	f.disk.percent = 94
-	if kv, _ = f.page(true); kv.Pairs[0].Value != "fail — disk 94%" || kv.Pairs[1].Value != "fail — 94% of 500.0 GiB" {
+	f.disk.percent, f.disk.free = 94, 30*gib
+	if kv, _ = f.page(true); kv.Pairs[0].Value != "fail — disk / 94%" || kv.Pairs[1].Value != "fail — / 94%, 30.0 GiB free" {
 		t.Errorf("a full disk beside it reads %q and %q", kv.Pairs[0].Value, kv.Pairs[1].Value)
 	}
 }
