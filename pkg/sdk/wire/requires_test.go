@@ -45,6 +45,7 @@ var ignorable = map[string]string{
 	"has_prefill":     "an edit form that opens empty",
 	"inputs":          "every host reads them, and each field of one is below",
 	"actions":         "keys a result does not offer",
+	"strict_actions":  "keys a result does not offer",
 	"toggles":         "keys a result does not offer",
 	"requires":        "this list",
 
@@ -79,6 +80,7 @@ var ignorable = map[string]string{
 	"actions.bare":    "the form of the target opens, where the call would have been made",
 	"actions.seed":    "the form of the target asks for what it was not given",
 	"actions.section": "a key offered on the only list of a page",
+	"actions.under":   "a key a result does not offer: an action with one is among strict_actions",
 	"toggles.key":     "a key a result does not offer",
 	"toggles.label":   "words",
 	"toggles.input":   "a key that flips nothing: what it flips is held to its own declaration",

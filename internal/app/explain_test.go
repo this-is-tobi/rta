@@ -638,6 +638,40 @@ func TestExplainCardNamesTheListEachBindingOfAKeyAnswers(t *testing.T) {
 	}
 }
 
+// A key on a tree reads a node, and what it opens is beneath a folder the call was
+// given: both are said, or the card would send its reader to a row that is not there
+// and to the folder rta runs in.
+func TestExplainCardSaysAKeyReadsANodeAndWhatItIsBeneath(t *testing.T) {
+	answer := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }
+	reg := registry.New()
+	if err := reg.Register(plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{
+		{ID: "demo.file.tree", Summary: "files", Safety: plugin.Read, Run: answer,
+			Inputs: []plugin.Field{{Name: "root", Type: plugin.Path, Help: "the folder", Default: "."}},
+			Actions: []plugin.Action{
+				{Key: "enter", Label: "open", Target: "demo.file.show", Source: plugin.ActionNode, Under: "root"},
+				{Key: "x", Label: "remove", Target: "demo.file.show", Source: plugin.ActionNode},
+				{Key: "x", Label: "remove", Target: "demo.file.show", Source: plugin.ActionNode, Section: "files"},
+			}},
+		{ID: "demo.file.show", Summary: "one", Safety: plugin.Read, Run: answer,
+			Inputs: []plugin.Field{{Name: "file", Type: plugin.Path, Positional: true, Required: true, Help: "f"}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, reg, "explain", "demo.file.tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"open → demo.file.show, from the node, beneath root",
+		"remove → demo.file.show, from a node of the answer's only tree, outside section files",
+		"action:x (files)", "remove → demo.file.show, from a node of section files",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the card does not say %q:\n%s", want, out)
+		}
+	}
+}
+
 // An action's seeds were listed in the order Go walks a map, which is a
 // different order on each run: the card, the reference an author checks a
 // declaration against, changed between two runs of the same binary.

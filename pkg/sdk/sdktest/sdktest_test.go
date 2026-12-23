@@ -152,6 +152,35 @@ func TestASectionActionIsHeldToTheSectionItNames(t *testing.T) {
 	}
 }
 
+// A key on a node reads a tree and a key on a row a table, and a section holding the
+// other is a key no line of the page offers.
+func TestASectionActionIsHeldToTheListItsSourceReads(t *testing.T) {
+	tree := view.Tree{Roots: []view.Node{{Label: "docs/", Children: []view.Node{{Label: "a.md", Ref: "docs/a.md"}}}}}
+	table := view.Table{Columns: []view.Column{{Name: "Name"}}, Rows: [][]string{{"a.md"}}, Total: 1}
+	for _, tc := range []struct {
+		name    string
+		source  plugin.ActionSource
+		holds   view.View
+		wantSub string
+	}{
+		{"a node action on a tree", plugin.ActionNode, tree, ""},
+		{"a node action on a table", plugin.ActionNode, table, "holds a table; a node action reads a tree"},
+		{"a row action on a tree", plugin.ActionRow, tree, "holds a tree; a row action reads a table"},
+	} {
+		home := plugin.Capability{ID: "demo.home", Summary: "the page", Safety: plugin.Read, Idempotent: true,
+			Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "demo.item.show", Source: tc.source, Section: "files"}},
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return view.Sections{Items: []view.Section{{ID: "files", Title: "Files", View: tc.holds}}}, nil
+			}}
+		p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{home}}
+		rec := &recorder{}
+		checkActions(rec, drive(rec, p, noConfig(), t.TempDir(), nil), noConfig())
+		if tc.wantSub == "" && len(rec.errs) > 0 || !strings.Contains(rec.errText(), tc.wantSub) {
+			t.Errorf("%s: want an error mentioning %q, got:\n%s", tc.name, tc.wantSub, rec.errText())
+		}
+	}
+}
+
 // Copy names the column `c` copies from a result, and only a run can say
 // whether the column is there: Validate sees a well-formed name, and a name
 // that misses the view is a copy key that hints on the footer and never

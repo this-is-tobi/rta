@@ -408,6 +408,20 @@ message Capability {
   // (restrictions, in pkg/sdk/wire), and a test there asks of every field which
   // of the two it is.
   repeated string requires = 28;
+  // The actions of this capability that a host must read whole or not offer.
+  //
+  // A host drops what it was built without, and an action is a poor thing to
+  // read in part: one on a source it does not know was refused with the plugin
+  // that declared it, and one whose value is beneath a folder (Action.under)
+  // would open the file of that name in the folder rta runs in. So an action
+  // that says any such thing is here instead of in actions. A host built before
+  // this field skips it and offers no such key, and one built after it leaves
+  // out each action that says something it does not know.
+  //
+  // The SDK sorts them, and an author writes one list. They come before those
+  // of actions in it: the order is the order a footer offers them in, and what
+  // opens a thing is declared first.
+  repeated Action strict_actions = 29;
 }
 
 // Example is one call of a capability, as the values it is given.
@@ -426,12 +440,16 @@ enum ActionSource {
   ACTION_SOURCE_ROW = 1;
   // The record the page on screen is about.
   ACTION_SOURCE_SELF = 2;
+  // The selected node of the tree on screen, by its ref. Only in
+  // Capability.strict_actions: a host that does not know it reads no source at
+  // all, and refuses the plugin for a key that opens a page on nothing.
+  ACTION_SOURCE_NODE = 3;
 }
 
 // Action is one key a result offers: press it and the target opens, seeded
 // from what was on screen.
 message Action {
-  // One printable character, or "enter" for a row's own detail page.
+  // One printable character, or "enter" for the page of a row or a node.
   string key = 1;
   // The verb the footer shows beside the key.
   string label = 2;
@@ -445,8 +463,12 @@ message Action {
   // from, when that is not the column of the same name.
   map<string, string> seed = 6;
   // The ID of the page section whose table rows a row action reads; empty
-  // for the table that is the whole result, or a page's only table.
+  // for the table that is the whole result, or a page's only table. For an
+  // action on a node, the section holding a tree, by the same rules.
   string section = 7;
+  // The input of the declaring capability, a path, that the value the action
+  // takes from a row or a node is beneath. Only in Capability.strict_actions.
+  string under = 8;
 }
 
 // Toggle is a key that flips one Bool input of the capability whose result

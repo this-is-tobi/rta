@@ -116,7 +116,7 @@ func TestEveryActionSourceOnTheWireHasAMapping(t *testing.T) {
 			t.Errorf("%s round-tripped to %s", name, back)
 		}
 	}
-	for _, s := range []plugin.ActionSource{plugin.ActionRow, plugin.ActionSelf} {
+	for _, s := range []plugin.ActionSource{plugin.ActionRow, plugin.ActionSelf, plugin.ActionNode} {
 		if ActionSourceToProto(s) == rtav1.ActionSource_ACTION_SOURCE_UNSPECIFIED {
 			t.Errorf("plugin.ActionSource %q has no wire form, so it would cross as none", s)
 		}
@@ -240,7 +240,7 @@ func everyViewType() map[string]view.View {
 		},
 		"tree": view.Tree{Roots: []view.Node{
 			{Label: "root", Detail: "d", Children: []view.Node{
-				{Label: "child", Detail: "cd", Children: []view.Node{{Label: "grandchild", Detail: "gd"}}},
+				{Label: "child", Detail: "cd", Children: []view.Node{{Label: "grandchild", Detail: "gd", Ref: "root/child/grandchild"}}},
 			}},
 			{Label: "second root"},
 		}, Empty: "no keys yet", Warnings: []view.Error{{Code: "x.partial", Message: "a folder was not entered"}}},
@@ -549,8 +549,10 @@ func fullDeclaration() plugin.Plugin {
 			// What the TUI may do with the result crosses as data: a host
 			// that lost it would show a third-party list with no row
 			// actions, which is the second-class plugin the fields exist to
-			// end. Two actions so that Seed and Bare are each set somewhere.
+			// end. Two actions so that Seed and Bare are each set somewhere, after
+			// one an older host is not to read, which crosses before them.
 			Actions: []plugin.Action{
+				{Key: "o", Label: "open", Target: "demo.thing.get", Source: plugin.ActionNode, Section: "files", Under: "file"},
 				{Key: "enter", Label: "show", Target: "demo.thing.get", Source: plugin.ActionRow, Bare: true, Section: "items"},
 				{Key: "x", Label: "remove", Target: "demo.thing.get", Source: plugin.ActionSelf,
 					Seed: map[string]string{"key": "name"}},
