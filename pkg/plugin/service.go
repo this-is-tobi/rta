@@ -63,9 +63,16 @@ type Service struct {
 	// ResponseTimeout is how long HTTPClient's requests wait for a response's
 	// headers, 30 seconds when zero. An API that answers one request only once
 	// long work is done — a snapshot made before a byte of it is sent — sets
-	// it to what that work takes; a request's context still ends it sooner.
+	// it to what that work takes, or to NoTimeout; a request's context still
+	// ends it sooner.
 	ResponseTimeout time.Duration
 }
+
+// NoTimeout is a Service's ResponseTimeout for work whose length nobody can
+// say: its requests wait for their response until their context ends. It is the
+// whole service's, so it is for one that does such work: a server that takes a
+// request and never answers then holds the call until its caller gives up.
+const NoTimeout time.Duration = -1
 
 // TLSSwitch is how a Service's settings switch transport security.
 type TLSSwitch int
