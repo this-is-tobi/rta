@@ -7,7 +7,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 )
 
-// Shared is how rta's hooks go into a CLI that reads them from one file a
+// This file is how rta's hooks go into a CLI that reads them from one file a
 // person keeps their own in, with no place beside it for a file of rta's:
 // Codex's hooks.json, Antigravity's config/hooks.json. Neither reads a
 // drop-in, and neither's plugins are installed by writing files alone: each
@@ -20,33 +20,24 @@ import (
 // is there otherwise is the person's, whatever it holds, and rta never
 // writes it: not to add its entries, and not to take them out, which is the
 // same edit of a file it did not write. The plan, the answer and --show say
-// what to add, and Merge where.
+// what to add, and the entry's Merge where.
 //
 // **Read for rta's entries.** A person who added them by hand has rta's hooks
 // installed, and one whose entries an older rta printed has them outdated,
 // so status reads the person's file for the commands the CLI would run on
-// each event (Commands): Installed, Outdated or Elsewhere as rta's own files
+// each event (Code.Commands): Installed, Outdated or Elsewhere as rta's own files
 // are, and never Edited, since "delete it" would delete their hooks too.
-type Shared struct {
-	// Merge says how the file rta would write goes into one of the person's,
-	// following "`rta hook install <cli> --show` prints rta's entries;".
-	Merge string
-	// Commands is the commands a hooks file, read as JSON, runs on event:
-	// what the CLI would run, so that a hook turned off or filed under another
-	// event is not counted.
-	Commands func(doc any, event string) []string
-}
 
-// state reads a hooks file that is not rta's for rta's entries: merged when
+// sharedState reads a hooks file that is not rta's for rta's entries: merged when
 // it runs every command this rta's would, partial when it holds some of
 // rta's, or rta's for another binary, data directory or prompt-title choice,
 // and theirs when it holds none, or does not read as a JSON object.
-func (s *Shared) state(c CLI, p Params, path string) FileState {
+func sharedState(c CLI, p Params, path string) FileState {
 	doc, ok := readShared(path)
 	switch {
 	case !ok:
 		return StateTheirs
-	case s.runsAll(c, p, doc):
+	case runsAll(c, p, doc):
 		return StateMerged
 	case dataDirIn(doc, c.Name) != "":
 		return StatePartial
@@ -54,9 +45,9 @@ func (s *Shared) state(c CLI, p Params, path string) FileState {
 	return StateTheirs
 }
 
-func (s *Shared) runsAll(c CLI, p Params, doc any) bool {
-	for event := range c.Events {
-		if !slices.Contains(s.Commands(doc, event), command(p, c.Name, event)) {
+func runsAll(c CLI, p Params, doc any) bool {
+	for _, event := range c.Events {
+		if !slices.Contains(c.Commands(doc, event.Name), command(p, c.Name, event.Name)) {
 			return false
 		}
 	}

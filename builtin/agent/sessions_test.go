@@ -593,24 +593,26 @@ func TestOverviewInYourCLIsRow(t *testing.T) {
 }
 
 func TestOverviewPermissionChecksOffRow(t *testing.T) {
-	isolate(t)
-	at := recent()
-	recordActivity(t,
-		hookEvent(at, "claude", "bypassed", activity.EventSessionStart, func(e *activity.Event) {
-			e.Cwd, e.Mode = repoDir(t, "rta"), "bypassPermissions"
-		}),
-		hookEvent(at, "claude", "careful", activity.EventSessionStart, func(e *activity.Event) {
-			e.Cwd, e.Mode = repoDir(t, "homelab"), "default"
-		}),
-	)
-	kv := overviewKV(t, nil)
-	row, ok := pairOf(kv, "permission checks off")
-	if !ok || !strings.HasPrefix(row.Value, "warn — 1 session") || !strings.Contains(row.Value, "Claude Code in rta") ||
-		strings.Contains(row.Value, "homelab") {
-		t.Errorf("permission checks off = %q (%v), want a warning naming the rta session alone", row.Value, ok)
-	}
-	if status, _ := pairOf(kv, "status"); !strings.HasPrefix(status.Value, "warn") {
-		t.Errorf("status = %q, want warn", status.Value)
+	for cli, named := range map[string]string{"claude": "Claude Code in rta", "codex": "Codex in rta"} {
+		isolate(t)
+		at := recent()
+		recordActivity(t,
+			hookEvent(at, cli, "bypassed", activity.EventSessionStart, func(e *activity.Event) {
+				e.Cwd, e.Mode = repoDir(t, "rta"), "bypassPermissions"
+			}),
+			hookEvent(at, cli, "careful", activity.EventSessionStart, func(e *activity.Event) {
+				e.Cwd, e.Mode = repoDir(t, "homelab"), "default"
+			}),
+		)
+		kv := overviewKV(t, nil)
+		row, ok := pairOf(kv, "permission checks off")
+		if !ok || !strings.HasPrefix(row.Value, "warn — 1 session") || !strings.Contains(row.Value, named) ||
+			strings.Contains(row.Value, "homelab") {
+			t.Errorf("%s: permission checks off = %q (%v), want a warning naming the rta session alone", cli, row.Value, ok)
+		}
+		if status, _ := pairOf(kv, "status"); !strings.HasPrefix(status.Value, "warn") {
+			t.Errorf("%s: status = %q, want warn", cli, status.Value)
+		}
 	}
 }
 
@@ -758,7 +760,7 @@ func TestOverviewHooksRowNeverSaysToDeleteYourHooksFile(t *testing.T) {
 	// person's.
 	p.Binary = "/opt/old/bin/rta"
 	codex, _ := hook.Find("codex")
-	files, err := codex.Install.Render(codex, p)
+	files, err := codex.Render(codex, p)
 	if err != nil {
 		t.Fatal(err)
 	}

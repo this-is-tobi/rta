@@ -309,6 +309,38 @@ func TestAntigravityEventsBecomeActivity(t *testing.T) {
 	}
 }
 
+// A tool goes by a name of its own in each CLI, and by an older one in a release
+// still in use. A name rta does not know is recorded as some other call with
+// nothing of what it did, which no page can tell from a call that did nothing.
+func TestAToolIsReadByTheNameEachCLIGivesIt(t *testing.T) {
+	for _, tc := range []struct{ cli, event, tool, input, kind, subject string }{
+		{"claude", "PreToolUse", "MultiEdit", `{"file_path":"/w/a.go","edits":[{"new_string":"SECRET"}]}`, activity.KindEdit, "a.go"},
+		{"claude", "PreToolUse", "NotebookEdit", `{"notebook_path":"/w/a.ipynb"}`, activity.KindEdit, "a.ipynb"},
+		{"claude", "PreToolUse", "Glob", `{"pattern":"**/*.go"}`, activity.KindSearch, "**/*.go"},
+		{"claude", "PreToolUse", "Task", `{"subagent_type":"Explore","description":"find it"}`, activity.KindAgent, "Explore: find it"},
+		{"copilot", "PostToolUse", "bash", `{"command":"cd /w\nmake\nls"}`, activity.KindShell, "make (+1 line before, 1 after)"},
+		{"copilot", "PostToolUse", "view", `{"path":"/w/a.go"}`, activity.KindRead, "a.go"},
+		{"copilot", "PostToolUse", "edit", `{"path":"/w/a.go"}`, activity.KindEdit, "a.go"},
+		{"copilot", "PostToolUse", "create", `{"path":"/w/a.go"}`, activity.KindEdit, "a.go"},
+		{"copilot", "PostToolUse", "grep", `{"pattern":"func main"}`, activity.KindSearch, "func main"},
+		{"copilot", "PostToolUse", "glob", `{"pattern":"**/*.go"}`, activity.KindSearch, "**/*.go"},
+		{"copilot", "PostToolUse", "web_fetch", `{"url":"https://example.com/a?key=b"}`, activity.KindWeb, "https://example.com/a"},
+		{"copilot", "PostToolUse", "task", `{"agent_type":"explore","description":"find it"}`, activity.KindAgent, "explore: find it"},
+		{"antigravity", "PreToolUse", "run_command", `{"CommandLine":"cd /w\nmake\nls"}`, activity.KindShell, "make (+1 line before, 1 after)"},
+		{"antigravity", "PreToolUse", "list_resources", `{"ServerName":"github"}`, activity.KindMCP, "github"},
+		{"antigravity", "PreToolUse", "read_resource", `{"ServerName":"github","Uri":"repo://a"}`, activity.KindMCP, "github"},
+	} {
+		payload := `{"session_id":"s","cwd":"/w","tool_name":"` + tc.tool + `","tool_input":` + tc.input + `}`
+		if tc.cli == "antigravity" {
+			payload = `{"conversationId":"s","cwd":"/w","toolCall":{"name":"` + tc.tool + `","args":` + tc.input + `}}`
+		}
+		e, ok := normalizeJSON(t, mustFind(t, tc.cli), tc.event, payload, opts())
+		if !ok || e.Tool != tc.tool || e.Kind != tc.kind || e.Subject != tc.subject {
+			t.Errorf("%s of %s is recorded (%v) as %s %q, want %s %q", tc.tool, tc.cli, ok, e.Kind, e.Subject, tc.kind, tc.subject)
+		}
+	}
+}
+
 func TestAnUnmappedEventIsNotRecorded(t *testing.T) {
 	if _, _, ok := Normalize(mustFind(t, "antigravity"), "PostInvocation", fixture(t, "antigravity/post-invocation.json"), opts()); ok {
 		t.Error("Antigravity's PostInvocation was recorded")

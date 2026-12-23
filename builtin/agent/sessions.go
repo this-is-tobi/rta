@@ -767,7 +767,7 @@ func timeline(sf plugin.Surface, s activity.Session, of timelineOf, now time.Tim
 		what, subject, outcome := e.Event, e.Subject, view.Status(e.Outcome, "")
 		switch e.Event {
 		case activity.EventSessionStart:
-			what, subject = "start", inWords(cli.Starts, e.Reason)
+			what, subject = "start", cli.Starts.Say(e.Reason)
 			if e.Title != "" {
 				subject = strings.TrimSpace(subject + ` "` + e.Title + `"`)
 			}
@@ -795,7 +795,7 @@ func timeline(sf plugin.Surface, s activity.Session, of timelineOf, now time.Tim
 		case activity.EventSubagentEnd:
 			what, subject = "subagent", strings.TrimSpace(e.Agent+" ended")
 		case activity.EventSessionEnd:
-			what, subject = "end", inWords(cli.Ends, e.Reason)
+			what, subject = "end", cli.Ends.Say(e.Reason)
 		}
 		if !of.exact {
 			subject = hook.WrittenOut(subject)
@@ -1027,15 +1027,6 @@ func shortLabelOf(cli string) string {
 		return c.ShortLabel()
 	}
 	return cli
-}
-
-// inWords is why a session started or ended, in the words its CLI's entry
-// gives the code it sent, or the code itself when the entry has none.
-func inWords(words map[string]string, reason string) string {
-	if w, ok := words[reason]; ok {
-		return w
-	}
-	return reason
 }
 
 // cliFilter is the CLI `cli` names, by its name or its label, and nothing

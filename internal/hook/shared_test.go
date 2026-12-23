@@ -39,7 +39,7 @@ var theirs = map[string]string{
 // theirs, Antigravity's "rta" hook added beside their own.
 func mergeByHand(t *testing.T, c CLI, p Params, into string) []byte {
 	t.Helper()
-	files, err := c.Install.Render(c, p)
+	files, err := c.Render(c, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestASharedFileIsCreatedWhenAbsent(t *testing.T) {
 
 func TestTheCodexHooksFileRunsInTheBackgroundButTheEnd(t *testing.T) {
 	c, p := entry(t, "codex"), params(t)
-	files, err := c.Install.Render(c, p)
+	files, err := c.Render(c, p)
 	if err != nil || len(files) != 1 || files[0].Path != "hooks.json" {
 		t.Fatalf("Render = %v (%v), want hooks.json alone", files, err)
 	}
@@ -158,7 +158,8 @@ func TestTheCodexHooksFileRunsInTheBackgroundButTheEnd(t *testing.T) {
 		t.Fatalf("%d events, description %q: want every one of the entry's %d and a description",
 			len(doc.Hooks), doc.Description, len(c.Events))
 	}
-	for event := range c.Events {
+	for _, e := range c.Events {
+		event := e.Name
 		groups := doc.Hooks[event]
 		if len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Matcher != nil {
 			t.Errorf("%s: %+v, want one group of one hook, for every tool", event, groups)
@@ -190,7 +191,7 @@ func TestTheCodexHooksFileRunsInTheBackgroundButTheEnd(t *testing.T) {
 
 func TestTheAntigravityHooksFileIsOneHookNamedRta(t *testing.T) {
 	c, p := entry(t, "antigravity"), params(t)
-	files, err := c.Install.Render(c, p)
+	files, err := c.Render(c, p)
 	if err != nil || len(files) != 1 || filepath.ToSlash(files[0].Path) != "config/hooks.json" {
 		t.Fatalf("Render = %v (%v), want config/hooks.json alone", files, err)
 	}
@@ -201,7 +202,8 @@ func TestTheAntigravityHooksFileIsOneHookNamedRta(t *testing.T) {
 	if len(doc) != 1 || len(doc["rta"]) != len(c.Events) {
 		t.Fatalf("hooks %v, want one named rta with the entry's %d events", doc, len(c.Events))
 	}
-	for event := range c.Events {
+	for _, e := range c.Events {
+		event := e.Name
 		want := agyHandler{Type: "command", Command: command(p, "antigravity", event), Timeout: 5}
 		raw := doc["rta"][event]
 		if event == "PreToolUse" || event == "PostToolUse" {
@@ -478,11 +480,11 @@ func TestUninstallLeavesAMergedFile(t *testing.T) {
 // file puts it in a matcher group or straight under the event, and nothing
 // the CLI would not run.
 func TestCommandsReadWhatTheCLIRuns(t *testing.T) {
-	codex := entry(t, "codex").Install.Shared
-	agy := entry(t, "antigravity").Install.Shared
+	codex := entry(t, "codex")
+	agy := entry(t, "antigravity")
 	for _, tc := range []struct {
 		name  string
-		s     *Shared
+		s     CLI
 		doc   string
 		event string
 		want  []string

@@ -311,14 +311,14 @@ func every(states []hook.FileState, s hook.FileState) bool {
 func yoursNote(env hook.Env, c hook.CLI, dataDir string, s hook.FileState) string {
 	show := "`rta hook install " + c.Name + " --show` prints "
 	if s == hook.StateTheirs {
-		return " — your own hooks file, which rta never writes: " + show + "rta's entries; " + c.Install.Shared.Merge
+		return " — your own hooks file, which rta never writes: " + show + "rta's entries; " + c.Install.Merge
 	}
 	holds := "entries of rta's that are not the ones this rta writes"
 	if dir := elsewhere(env, c, dataDir); dir != "" {
 		holds = "entries of rta's that record to " + env.Shown(dir) + ", which this rta does not read"
 	}
 	return " — your own hooks file, which rta never writes, holds " + holds + ": " + show +
-		"this rta's; take those out of it, then " + c.Install.Shared.Merge
+		"this rta's; take those out of it, then " + c.Install.Merge
 }
 
 // shownFile is one file --show prints: where it goes and what it holds, and,
@@ -343,9 +343,9 @@ func filesView(env hook.Env, targets []hook.CLI, p hook.Params, rec hook.Record)
 			file := shownFile{path: filepath.Join(c.HomeIn(env), f.Path), content: string(f.Content)}
 			switch states[i] {
 			case hook.StateTheirs:
-				file.merge = c.Install.Shared.Merge
+				file.merge = c.Install.Merge
 			case hook.StatePartial:
-				file.merge = "take the entries of rta's out of yours, then " + c.Install.Shared.Merge
+				file.merge = "take the entries of rta's out of yours, then " + c.Install.Merge
 			case hook.StateMerged:
 				file.merge = "yours holds them already"
 			}
@@ -541,7 +541,7 @@ func unrecorded(env hook.Env, c hook.CLI, known []string) []string {
 // out, and the row says which entries those are.
 func leftRows(env hook.Env, c hook.CLI, dataDir string, kept, left []string) []view.Pair {
 	rows := make([]view.Pair, 0, len(kept)+len(left))
-	if c.Install.Shared != nil {
+	if c.Install.Merge != "" {
 		for _, path := range append(slices.Clone(kept), left...) {
 			rows = append(rows, view.Pair{Key: "kept", Value: env.Shown(path) +
 				" — your own hooks file, which rta never edits: take out the entries in it that run `rta hook " + c.Name + "`"})

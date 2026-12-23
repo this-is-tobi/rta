@@ -7,6 +7,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/aicli"
 )
 
 // touch writes an empty file at path, last written at at.
@@ -165,13 +167,13 @@ func TestLastUsedReadsNoMoreThanItsBudget(t *testing.T) {
 		touch(t, filepath.Join(dir, name+".jsonl"), at)
 	}
 	budget := 2
-	if got := newestSession(dir, SessionDir{Depth: 1}, 1, &budget); !got.Equal(at) {
+	if got := newestSession(dir, aicli.SessionDir{Depth: 1}, 1, &budget); !got.Equal(at) {
 		t.Errorf("a budget of two read %v, want a session's time", got)
 	}
 	if budget != 0 {
 		t.Errorf("budget left = %d after two entries of five, want it spent and no more", budget)
 	}
-	if got := newestSession(dir, SessionDir{Depth: 1}, 1, &budget); !got.IsZero() {
+	if got := newestSession(dir, aicli.SessionDir{Depth: 1}, 1, &budget); !got.IsZero() {
 		t.Errorf("a spent budget read %v", got)
 	}
 }
@@ -179,7 +181,7 @@ func TestLastUsedReadsNoMoreThanItsBudget(t *testing.T) {
 // Every CLI rta puts hooks into says where its sessions are, and what to look
 // at when they ran unheard — the version it needs among it, when it needs one.
 func TestEveryInstallSaysWhereToLookWhenItIsUnheard(t *testing.T) {
-	for _, c := range table() {
+	for _, c := range CLIs() {
 		if c.Install == nil {
 			continue
 		}

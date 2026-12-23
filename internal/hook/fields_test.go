@@ -6,24 +6,24 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/aicli"
 )
 
 // nested is an entry shaped like a CLI whose payload nests the tool call in an
 // object of its own and names its session two ways, as Antigravity's does.
 func nested() CLI {
-	return CLI{
-		Name: "nested", Label: "Nested",
-		Events: map[string]Rule{
-			"Start":  {Event: activity.EventSessionStart},
-			"Prompt": {Event: activity.EventPrompt},
-			"Pre":    {Event: activity.EventCall},
-			"Post":   {Event: activity.EventResult, Outcome: activity.OutcomeOK},
-			"Stop":   {Event: activity.EventTurnEnd},
+	return CLI{Client: aicli.Client{Name: "nested", Label: "Nested"}, Hooks: aicli.Hooks{
+		Events: []aicli.Event{
+			{Name: "Start", As: activity.EventSessionStart},
+			{Name: "Prompt", As: activity.EventPrompt},
+			{Name: "Pre", As: activity.EventCall},
+			{Name: "Post", As: activity.EventResult, Outcome: activity.OutcomeOK},
+			{Name: "Stop", As: activity.EventTurnEnd},
 		},
-		Fields: Fields{Session: "root|own", Own: "own", Tool: "call.name", Input: "call.args", Call: "call.id",
+		Fields: aicli.Fields{Session: "root|own", Own: "own", Tool: "call.name", Input: "call.args", Call: "call.id",
 			Prompt: "last", Failure: "error"},
-		Tools: map[string]Tool{"run": {Kind: activity.KindShell, Keys: []string{"cmd"}, Max: 300, Lines: true}},
-	}
+		Tools: []aicli.Tool{{Names: []string{"run"}, Kind: activity.KindShell, Keys: []string{"cmd"}, Max: 300, Lines: true}},
+	}}
 }
 
 func normalizeJSON(t *testing.T, c CLI, event, payload string, o Options) (activity.Event, bool) {

@@ -58,7 +58,8 @@ func waited(c CLI, p Params, event string) bool {
 	if !p.Answering() || c.Asks == nil {
 		return false
 	}
-	return event == c.Asks.Event || c.Events[event].Event == activity.EventResult
+	e, _ := c.Event(event)
+	return event == c.Asks.Event || e.As == activity.EventResult
 }
 
 // withRules is c with the events its hooks are written for: Copilot CLI's
@@ -96,7 +97,7 @@ func renderClaude(c CLI, p Params) ([]File, error) {
 	}{
 		Name:    "rta-hooks",
 		Version: pluginVersion,
-		Description: "Records what Claude Code reports through its hooks — " + records +
+		Description: "Records what " + c.Label + " reports through its hooks — " + records +
 			", secrets masked — in rta's record on this machine. " + claudeNever(p) +
 			" Written by `rta hook install`; `rta hook uninstall claude` removes it.",
 		Homepage: "https://github.com/this-is-tobi/rta",
@@ -113,7 +114,8 @@ func renderClaude(c CLI, p Params) ([]File, error) {
 		Hooks []handler `json:"hooks"`
 	}
 	hooks := map[string][]group{}
-	for event := range c.Events {
+	for _, e := range c.Events {
+		event := e.Name
 		h := handler{Type: "command", Command: command(p, c.Name, event), Async: true, Timeout: int(BackgroundTimeout / time.Second)}
 		switch {
 		case foreground(event):
@@ -161,7 +163,8 @@ func renderCopilot(c CLI, p Params) ([]File, error) {
 		TimeoutSec int    `json:"timeoutSec"`
 	}
 	hooks := map[string][]entry{}
-	for event := range c.Events {
+	for _, e := range c.Events {
+		event := e.Name
 		hooks[event] = []entry{{Type: "command", Bash: command(p, c.Name, event), TimeoutSec: copilotTimeout}}
 	}
 	doc := struct {
@@ -197,7 +200,8 @@ func renderCodex(c CLI, p Params) ([]File, error) {
 		Hooks []handler `json:"hooks"`
 	}
 	hooks := map[string][]group{}
-	for event := range c.Events {
+	for _, e := range c.Events {
+		event := e.Name
 		h := handler{Type: "command", Command: command(p, c.Name, event), Async: true, Timeout: codexTimeout}
 		switch {
 		case event == "SessionEnd":
@@ -246,7 +250,8 @@ func renderAntigravity(c CLI, p Params) ([]File, error) {
 		Hooks   []handler `json:"hooks"`
 	}
 	events := map[string]any{}
-	for event := range c.Events {
+	for _, e := range c.Events {
+		event := e.Name
 		h := handler{Type: "command", Command: command(p, c.Name, event), Timeout: antigravityTimeout}
 		if event == "PreToolUse" || event == "PostToolUse" {
 			events[event] = []group{{Matcher: "*", Hooks: []handler{h}}}

@@ -19,6 +19,13 @@ import (
 // is a sync.OnceValue at its use, as with ociTagRe.
 const maxInitAllocs = 2000
 
+// laidOut is the package that does nothing before main. The hook receiver is a
+// process started for every tool call an agent makes, and it looks one entry of
+// this package up: the compiler lays the entries out, which costs a process
+// nothing, where a map of them, or a sync.OnceValue around one, is made at every
+// start.
+const laidOut = "github.com/this-is-tobi/rta/internal/aicli"
+
 var initLine = regexp.MustCompile(`^init (\S+) @[\d.]+ ms, [\d.]+ ms clock, (\d+) bytes, (\d+) allocs$`)
 
 func TestNoPackageOfOursDoesHeavyWorkBeforeMain(t *testing.T) {
@@ -34,6 +41,10 @@ func TestNoPackageOfOursDoesHeavyWorkBeforeMain(t *testing.T) {
 			continue
 		}
 		seen++
+		if m[1] == laidOut {
+			t.Errorf("%s has work to do at load (%s): its entries are laid out by the compiler, so keep maps, "+
+				"sync.OnceValue and calls out of its package-level variables", m[1], line)
+		}
 		if allocs, _ := strconv.Atoi(m[3]); allocs > maxInitAllocs {
 			t.Errorf("%s allocates %d times at load, over %d: make what it builds at init lazy (sync.OnceValue)",
 				m[1], allocs, maxInitAllocs)
