@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,14 +60,15 @@ func fetchedAgo(t *testing.T, dir string, age time.Duration) {
 }
 
 // stashed leaves what `git stash` leaves: the ref, and a reflog with a line
-// for each entry, newest last.
-func stashed(t *testing.T, dir string, entries int) {
+// for each entry, newest last, made as long ago as ages says.
+func stashed(t *testing.T, dir string, ages ...time.Duration) {
 	t.Helper()
 	zero, hash := strings.Repeat("0", 40), strings.Repeat("ab", 20)
 	writeFile(t, dir, ".git/refs/stash", hash+"\n")
 	var log strings.Builder
-	for range entries {
-		log.WriteString(zero + " " + hash + " Ada Lovelace <ada@example.com> 1700000000 +0000\tWIP on master: abc1234 work\n")
+	for _, age := range ages {
+		fmt.Fprintf(&log, "%s %s Ada Lovelace <ada@example.com> %d +0000\tWIP on master: abc1234 work\n", zero, hash,
+			time.Now().Add(-age).Unix())
 	}
 	writeFile(t, dir, ".git/logs/refs/stash", log.String())
 }
@@ -156,11 +158,11 @@ func TestAStashIsCounted(t *testing.T) {
 	if slices.Contains(keysOfOverview(overviewPairsOn(t, dir, plugin.SurfaceCLI)), "stash") {
 		t.Error("a repository with no stash has a stash row")
 	}
-	stashed(t, dir, 2)
-	if got := overviewValue(t, dir, "stash"); got != "2" {
+	stashed(t, dir, time.Hour, time.Hour)
+	if got := overviewValue(t, dir, "stash"); !strings.HasPrefix(got, "2, ") {
 		t.Errorf("stash = %q, want the two entries counted", got)
 	}
-	stashed(t, dir, 0)
+	stashed(t, dir)
 	if slices.Contains(keysOfOverview(overviewPairsOn(t, dir, plugin.SurfaceCLI)), "stash") {
 		t.Error("an emptied stash has a row")
 	}
@@ -176,7 +178,8 @@ func TestWhatTheNextCommandDependsOnIsAWarning(t *testing.T) {
 		writeFile(t, dir, ".git/MERGE_HEAD", "x\n")
 
 		pairs := overviewPairsOn(t, dir, plugin.SurfaceCLI)
-		if got := valueIn(t, pairs, "state"); got != "warn — merge in progress" || theme.ClassifyStatus(got) != theme.StatusWarn {
+		if got := valueIn(t, pairs, "state"); !strings.HasPrefix(got, "warn — merge in progress: ") ||
+			theme.ClassifyStatus(got) != theme.StatusWarn {
 			t.Errorf("state = %q", got)
 		}
 		if got := valueIn(t, pairs, "status"); got != "warn — merge in progress" {
@@ -251,7 +254,7 @@ func TestTheRowsAreInTheOrderOfWhatIsWorthActingOn(t *testing.T) {
 	commitFile(t, repo, dir, "b.txt", "v1\n", "second commit")
 	writeFile(t, dir, "a.txt", "v2\n")
 	writeFile(t, dir, ".git/MERGE_HEAD", "x\n")
-	stashed(t, dir, 1)
+	stashed(t, dir, time.Hour)
 
 	pairs := overviewPairsOn(t, dir, plugin.SurfaceCLI)
 	want := []string{"status", "repo", "branch", "tracking", "state", "working tree", "stash", "last commit"}
@@ -305,8 +308,11 @@ func TestAnInMemoryRepositoryHasNoStashAndNoFetchTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := stashCount(repo); n != 0 {
-		t.Errorf("stashCount = %d", n)
+	if s, err := stashOf(repo); err != nil || s.entries != 0 {
+		t.Errorf("stashOf = %+v, %v", s, err)
+	}
+	if op := operationOf(repo); op.name != "" {
+		t.Errorf("operationOf = %+v", op)
 	}
 	if _, ok := lastFetch(repo); ok {
 		t.Error("an in-memory repository was fetched at a time")
