@@ -176,7 +176,7 @@ func TestTheHintsEachScreenLeadsWith(t *testing.T) {
 		"note.list with its toggle": "a add · A show done · esc back" + rest,
 		"a long list":               "d done · space inspect · esc back" + rest,
 		"a leaf table":              "space inspect · / filter · esc back" + rest,
-		"a long result":             "y copy json · esc back" + rest,
+		"a long result":             "y copy text · esc back" + rest,
 		"queue":                     "a approve · d deny · esc back" + rest,
 		"roster":                    "x revoke · n renew · esc back" + rest,
 		"a filtered list":           "p promote · x roll back · esc clear filter" + rest,

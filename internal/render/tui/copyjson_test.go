@@ -17,7 +17,7 @@ func resultOnScreen(t *testing.T) Model {
 	m := New(testRegistry(t), config.Dashboard{}, nil)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	c := plugin.Capability{ID: "demo.json", Summary: "json", Safety: plugin.Read}
-	next, _ = next.(Model).Update(resultMsg{cap: c, view: view.Text{Body: "THE-JSON-BODY"}})
+	next, _ = next.(Model).Update(resultMsg{cap: c, view: view.KeyValue{Pairs: []view.Pair{{Key: "body", Value: "THE-JSON-BODY"}}}})
 	got := next.(Model)
 	if got.mode != modeResult {
 		t.Fatalf("the result did not reach the screen: mode=%v", got.mode)

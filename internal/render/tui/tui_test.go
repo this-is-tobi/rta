@@ -442,7 +442,7 @@ func TestResultFooterOffersRerunAndCopy(t *testing.T) {
 	// Read off the screen and not the stream, which sends what changed between
 	// two bars and no whole word of the second.
 	bar := barOf(tm.FinalModel(t).(Model))
-	for _, want := range []string{"r re-run", "y copy json"} {
+	for _, want := range []string{"r re-run", "y copy text"} {
 		if !strings.Contains(bar, want) {
 			t.Errorf("the bar of a result lacks %q:\n%s", want, bar)
 		}
@@ -457,7 +457,7 @@ func TestCopyShowsFlash(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	waitFor(t, tm, "HELLO-FROM-CAPABILITY")
 	tm.Send(tea.KeyPressMsg{Code: 'y'})
-	waitFor(t, tm, "copied as JSON")
+	waitFor(t, tm, "copied the text")
 	quit(t, tm)
 }
 
