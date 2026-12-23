@@ -67,7 +67,11 @@ func markdownView(b *strings.Builder, v view.View, level int) {
 	markdownWarnings(b, view.WarningsOf(v))
 }
 
-// Both kinds of Text go out verbatim. A Markdown body already is markdown, and
+// A text in a language goes out in a code block under that language's word, as whoever
+// pastes it would write it: as it stands, a patch is a list with its lines run together,
+// and a comment in a file is a heading.
+//
+// Every other goes out verbatim. A Markdown body already is markdown, and
 // a plain one is prose we wrote — fencing it to preserve its line breaks would
 // turn every "no notes yet" into a code sample, which reads far worse than a
 // reflowed sentence does.
@@ -80,10 +84,33 @@ func markdownText(b *strings.Builder, t view.Text) {
 		markdownEmpty(b, t.Empty)
 		return
 	}
+	if t.Syntax != "" && !t.Markdown {
+		fence := fenceAround(body)
+		b.WriteString("\n" + fence + t.Syntax + "\n" + body + "\n" + fence + "\n")
+		return
+	}
 	b.WriteString("\n" + body + "\n")
 	if fence := closingFence(body); fence != "" {
 		b.WriteString(fence + "\n")
 	}
+}
+
+// fenceAround is the fence a code block holding text opens and closes with: longer than
+// every run of backticks in it, so none of them ends the block.
+func fenceAround(text string) string { return strings.Repeat("`", max(3, backticks(text)+1)) }
+
+// backticks is the longest run of backticks in s.
+func backticks(s string) int {
+	longest, run := 0, 0
+	for i := range len(s) {
+		if s[i] != '`' {
+			run = 0
+			continue
+		}
+		run++
+		longest = max(longest, run)
+	}
+	return longest
 }
 
 // closingFence is the line that closes the fenced code block text leaves open,
@@ -486,16 +513,7 @@ func inlineMarkdown(s string) string {
 // warning sits in ends at a line that does not open with ">".
 func codeSpan(s string) string {
 	s = lineEndings.Replace(s)
-	longest, run := 0, 0
-	for _, r := range s {
-		if r != '`' {
-			run = 0
-			continue
-		}
-		run++
-		longest = max(longest, run)
-	}
-	fence := strings.Repeat("`", longest+1)
+	fence := strings.Repeat("`", backticks(s)+1)
 	switch {
 	case s == "":
 		s = " "

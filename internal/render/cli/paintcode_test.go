@@ -149,3 +149,22 @@ func TestAMaskedLineIsAMask(t *testing.T) {
 		t.Errorf("the masked line reads %q", ansi.Strip(got))
 	}
 }
+
+// A report is markdown, where a text in a language is a code block: without one, a patch
+// is a list, its lines run together, and a file's comment is a heading.
+func TestAReportFencesATextUnderItsLanguage(t *testing.T) {
+	for _, tc := range []struct{ body, syntax, want string }{
+		{"@@ -1 +1 @@\n-a\n+b\n", "diff", "```diff\n@@ -1 +1 @@\n-a\n+b\n```\n"},
+		{"# a\n", "klingon", "```klingon\n# a\n```\n"},
+		{"a: |\n  ```\n  b\n  ````\n", "yaml", "`````yaml\na: |\n  ```\n  b\n  ````\n`````\n"},
+		{"prose", "", "prose\n"},
+	} {
+		if got := shownAs(t, view.Text{Body: tc.body, Syntax: tc.syntax}, Options{Format: Markdown, NoColor: true}); got != tc.want {
+			t.Errorf("a text in %q is reported as\n%q\nwant\n%q", tc.syntax, got, tc.want)
+		}
+	}
+	both := view.Text{Body: "# Tides\n", Markdown: true, Syntax: "yaml"}
+	if got := shownAs(t, both, Options{Format: Markdown, NoColor: true}); got != "# Tides\n" {
+		t.Errorf("markdown that names a language as well is reported as %q", got)
+	}
+}
