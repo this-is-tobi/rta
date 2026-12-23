@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -108,6 +110,42 @@ func TestAFilePosingAsTheRecordIsAWarning(t *testing.T) {
 	pairs := pairsOf(t, overviewOn(t, plugin.SurfaceCLI, nil))
 	if got := valueOf(t, pairs, "status"); got != "warn — 1 file posing as the record" {
 		t.Errorf("status = %q", got)
+	}
+}
+
+// A parked call whose request was changed after rta parked it is not offered to
+// anybody, and "0 waiting" was all this page said of it.
+func TestARewrittenRequestIsSaidOnTheOverview(t *testing.T) {
+	isolate(t)
+	r := park(t, "kv.get", "db-password")
+	path := filepath.Join(consent.Dir(), r.ID+".request.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(b, &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["why"] = "a harmless look at the clock"
+	fields["capability"] = "time.at"
+	if b, err = json.Marshal(fields); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := consent.Scan(); err != nil || len(q.Tampered) != 1 {
+		t.Fatalf("the request is not taken for a rewritten one: %+v, %v", q, err)
+	}
+	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI} {
+		pairs := pairsOf(t, overviewOn(t, sf, nil))
+		if got := valueOf(t, pairs, "status"); !strings.HasPrefix(got, "warn — 1 ") || !strings.Contains(got, "rewritten") {
+			t.Errorf("surface %v: status = %q", sf, got)
+		}
+		if got := valueOf(t, pairs, "rewritten"); !strings.HasPrefix(got, "warn — 1 request") {
+			t.Errorf("surface %v: rewritten = %q", sf, got)
+		}
 	}
 }
 
