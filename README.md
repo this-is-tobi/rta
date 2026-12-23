@@ -4,7 +4,7 @@
 
 ## It works with your agent, not instead of it
 
-rta is not another AI CLI, and it does not want to be the thing you talk to. It is the layer underneath the one you already use — Claude Code, Codex, Cursor, Copilot, Gemini, Antigravity — the part that decides what those agents are actually allowed to touch.
+rta is not another AI CLI, and it does not want to be the thing you talk to. It is the layer underneath the one you already use — Claude Code, Codex, Cursor, Copilot, Gemini, Antigravity, OpenCode — the part that decides what those agents are actually allowed to touch.
 
 That is the whole proposition. Handing an agent a shell is **one decision that covers everything it will ever do**. Pointing it at rta is a different shape: read-only by default, everything else granted per capability, narrowed to one record, expiring on its own, and written down. You keep your agent; it gets a smaller blast radius and you get a record.
 
@@ -70,7 +70,7 @@ Ask Claude Code to add a note and rta asks you first — `rta agent pending` sho
 - [Stop an agent now](./docs/30-boundary/45-stop-an-agent-now.md) *- Locks: the instant no, ahead of any expiry or revocation*
 - [Harden in five minutes](./docs/30-boundary/46-harden-in-five-minutes.md) *- A checklist: doctor, init, a lock, a ceiling, small grants and the record*
 - [Team policy](./docs/30-boundary/50-team-policy.md) *- A ceiling a repository can commit, which can only ever subtract*
-- [Connecting your AI tool](./docs/30-boundary/60-ai-clients.md) *- Claude Code, VS Code, Cursor, Codex, Gemini, Antigravity, Copilot, and anything else that speaks MCP*
+- [Connecting your AI tool](./docs/30-boundary/60-ai-clients.md) *- Claude Code, VS Code, Cursor, Codex, Gemini, Antigravity, OpenCode, Copilot, and anything else that speaks MCP*
 - [Hosting a server](./docs/30-boundary/65-hosting-a-server.md) *- `--http`, tokens, probes, and what a remote server leaves out*
 - [The operator channel](./docs/30-boundary/66-operators.md) *- Issuing grants and answering consent on a server you have no shell on*
 - [Containers and images](./docs/30-boundary/67-containers-and-images.md) *- The hardened server recipe, sharing an image, and why not one server for everyone*

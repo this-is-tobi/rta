@@ -103,8 +103,14 @@ func noHostCLIs(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	for _, c := range aicli.Clients() {
-		if c.HomeEnv != "" {
-			t.Setenv(c.HomeEnv, "")
+		moves := []string{c.HomeEnv, c.HomeBase, c.DataBase}
+		for _, f := range c.Configs {
+			moves = append(moves, f.Env)
+		}
+		for _, name := range moves {
+			if name != "" {
+				t.Setenv(name, "")
+			}
 		}
 	}
 }

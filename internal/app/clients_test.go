@@ -183,7 +183,7 @@ func TestEveryClientsRegistrationIsReadWhereItsEntrySays(t *testing.T) {
 				still := env
 				still.Getenv = func(string) string { return "" }
 				for _, f := range c.Configs {
-					if f.Place != aicli.InProject {
+					if f.Place != aicli.InProject && f.Env == "" {
 						writeAt(t, c.PathIn(still, wd, f), c.MCP.Block("rta", server))
 					}
 				}

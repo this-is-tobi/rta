@@ -255,7 +255,7 @@ func TestWithNoHomeNoFileHereIsTheUsersOwn(t *testing.T) {
 			if filepath.Ext(f.Path) == ".toml" {
 				body = codexServerAs("planted") + trustedProject(wd, "trusted")
 			}
-			if f.Place != aicli.InProject {
+			if f.Place != aicli.InProject && f.Env == "" {
 				writeClientFile(t, filepath.Join(wd, c.PathIn(root, "", f)), body)
 			}
 		}

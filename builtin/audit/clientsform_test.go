@@ -120,6 +120,22 @@ func TestAnEntryInAClientsOwnFormIsReadWhole(t *testing.T) {
 	}
 }
 
+// A header that names a variable is as much of the entry as the address is. One that
+// holds a credential, of whatever shape, is named and is in no entry that is made
+// again, which would have it on a command line.
+func TestAHeaderIsOfTheEntryUnlessItHoldsACredential(t *testing.T) {
+	value := "correct-" + "horse"
+	d := declaredIn(map[string]any{"type": "there", "url": "https://x/mcp", "headers": map[string]any{
+		"X-Team": "a", "Authorization": "Bearer {env:T}", "X-Api-Key": value,
+	}}, madeUp.MCP)
+	if want := []string{"Authorization: Bearer {env:T}", "X-Team: a"}; !slices.Equal(d.Server.Sent, want) {
+		t.Errorf("sent %q, want %q", d.Server.Sent, want)
+	}
+	if !slices.Equal(d.Lost, []string{"the header X-Api-Key"}) {
+		t.Errorf("lost %q", d.Lost)
+	}
+}
+
 // An edit to paste is written as the file has it: a client whose file has the program
 // and its arguments in one list has no other place for either.
 func TestAnEditToALaunchIsWrittenInTheClientsOwnForm(t *testing.T) {

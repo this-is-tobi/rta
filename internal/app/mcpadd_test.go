@@ -162,8 +162,8 @@ func TestARemoteServerIsCalledWithTheEntryInAHeader(t *testing.T) {
 	}
 
 	for client, hint := range map[string]string{
-		"gemini":      "`rta kv exec api-token -- gemini`, and write ${API_TOKEN}",
-		"vscode":      "`rta kv exec api-token -- code`, and write ${env:API_TOKEN}",
+		"gemini":      "`rta kv exec api-token db/password -- gemini`, and write ${API_TOKEN} and ${DB_PASSWORD} in the headers",
+		"vscode":      "`rta kv exec api-token db/password -- code`, and write ${env:API_TOKEN} and ${env:DB_PASSWORD} in the headers",
 		"antigravity": "--secret VARIABLE=KEY",
 		"cursor":      "--secret VARIABLE=KEY",
 	} {
@@ -655,7 +655,7 @@ func TestAddCompletesClientsThenKeysThenTheServersCommand(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{""}, "antigravity,claude,codex,copilot,cursor,gemini,vscode"},
+		{[]string{""}, "antigravity,claude,codex,copilot,cursor,gemini,opencode,vscode"},
 		{[]string{"claude", ""}, ""},
 		{[]string{"claude", "svc", "--secret", ""}, "api-token,db/password"},
 		{[]string{"claude", "svc", "--secret", "api-token", "--secret", ""}, "db/password"},

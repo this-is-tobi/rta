@@ -42,6 +42,7 @@ func TestAServerIsRegisteredInTheClientsOwnWords(t *testing.T) {
 			`--add-mcp|{"name":"svc","command":"/bin/rta","args":["kv","exec","k","--","svc","-s"]}`,
 			`--add-mcp|{"name":"svc","command":"/bin/rta","args":["kv","exec","k","--","svc","-s"],"env":{"MODE":"a b","N":"1"}}`, "",
 		},
+		"opencode": {"mcp|add|svc|--global|--|" + line, "mcp|add|svc|--global|--env|MODE=a b|--env|N=1|--|" + line, ""},
 	} {
 		add := clientNamed(t, client).MCP.Add
 		for _, tc := range []struct {
@@ -54,7 +55,7 @@ func TestAServerIsRegisteredInTheClientsOwnWords(t *testing.T) {
 		}
 	}
 	for _, c := range Clients() {
-		if c.MCP != nil && c.MCP.Add != nil && c.MCP.Remove == nil && c.Name != "vscode" && c.Name != "antigravity" {
+		if c.MCP != nil && c.MCP.Add != nil && c.MCP.Remove == nil && !slices.Contains([]string{"vscode", "antigravity", "opencode"}, c.Name) {
 			t.Errorf("%s has a command that adds a server and none that takes one out", c.Name)
 		}
 	}
@@ -83,6 +84,9 @@ func TestTheBlockIsInTheClientsOwnFormat(t *testing.T) {
 		{"vscode", local, `{"servers":{"svc":{"command":"/opt/my BSQrtaBSQ","args":["kv","exec"],"env":{"MODE":"a=b","E":""}}}}`},
 		{"claude", remote, `{"mcpServers":{"svc":{"type":"http","url":"https://x/mcp","headersHelper":"rta kv headers 'A: {k}'"}}}`},
 		{"claude", Server{URL: "https://x/mcp", Transport: "sse"}, `{"mcpServers":{"svc":{"type":"sse","url":"https://x/mcp"}}}`},
+		{"opencode", local, `{"mcp":{"servers":{"svc":{"type":"local","command":["/opt/my BSQrtaBSQ","kv","exec"],"environment":{"MODE":"a=b","E":""}}}}}`},
+		{"opencode", Server{URL: "https://x/mcp", Sent: []string{"X-Team: a", "Authorization: Bearer {env:X}"}},
+			`{"mcp":{"servers":{"svc":{"type":"remote","url":"https://x/mcp","headers":{"X-Team":"a","Authorization":"Bearer {env:X}"}}}}}`},
 		{"codex", local, "[mcp_servers.svc]\ncommand = `/opt/my BSQrtaBSQ`\nargs = [`kv`, `exec`]\nenv = { `MODE` = `a=b`, `E` = `` }\n"},
 		{"codex", remote, "[mcp_servers.svc]\nurl = `https://x/mcp`\nhttp_headers_helper = `rta kv headers 'A: {k}'`\n"},
 	} {

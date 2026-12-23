@@ -52,6 +52,12 @@ type MCP struct {
 	// or, with header, of a headers block; nil for a client where spelling the
 	// first of Refs is the whole of it.
 	Refer func(key, variable string, header bool) string
+	// Restart are the arguments of the client's own command that start again what it
+	// leaves running between its sessions, for one whose references are read in the
+	// environment of that and not in the one a session is opened from. Environment is
+	// what a person has to know of it.
+	Restart     []string
+	Environment string
 	// HeadersHelper is the key under which a declaration of the client names a
 	// command that prints the headers of a remote server, "" for a client that
 	// asks no command for them.

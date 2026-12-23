@@ -27,8 +27,9 @@ On a new machine, `rta init` does this for every client it finds: one question e
 | Codex | runs `codex mcp add` | `~/.codex/config.toml` (in `CODEX_HOME` when it is set), or `.codex/config.toml` per trusted project | ⚠ command declared, not verified |
 | Gemini CLI | runs `gemini mcp add` | `~/.gemini/settings.json`, or `.gemini/settings.json` per project | ⚠ command declared, not verified |
 | Antigravity | runs `agy mcp add` | `~/.gemini/config/mcp_config.json`, or `.agents/mcp_config.json` per workspace | ⚠ command declared, not verified |
+| OpenCode | runs `opencode mcp add` | `~/.config/opencode/opencode.json` (in `OPENCODE_CONFIG_DIR` when it is set), or `opencode.json` per project | ⚠ command declared, not verified |
 
-The "verified" column is honest rather than reassuring. Four of these commands were written from their documentation or their source and have not been run against the tool itself, so if one has moved, rta falls back to printing the block instead of failing — which is the whole reason the fallback exists.
+The "verified" column is honest rather than reassuring. Five of these commands were written from their documentation or their source and have not been run against the tool itself, so if one has moved, rta falls back to printing the block instead of failing — which is the whole reason the fallback exists.
 
 `--show` prints the block without running anything, for any client:
 
@@ -171,6 +172,33 @@ Antigravity's CLI hands its status line command what is left of each quota bucke
 
 A status line of your own replaces Antigravity's built-in one, including its quota indicators. To keep both, add `"stack_with_default": true` beside `command`: the built-in line stays, with rta's below it.
 
+## OpenCode
+
+```bash
+rta mcp install opencode
+```
+
+Tries `opencode mcp add rta --global`, which writes your own `opencode.json` in `~/.config/opencode`, or the `opencode.jsonc` there when that is the only one you keep. OpenCode follows `OPENCODE_CONFIG_DIR` and `XDG_CONFIG_HOME`, on macOS as well, and rta looks where they say. The block it falls back to is in OpenCode's own shape, where the program and its arguments are one list:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "rta": {
+        "type": "local",
+        "command": ["/usr/local/bin/rta", "mcp", "serve", "--as", "opencode"]
+      }
+    }
+  }
+}
+```
+
+**That is OpenCode 2.** OpenCode 1 has a command of the same name, and `opencode --version` says which one is here. It refuses the `--global` rta gives it and changes nothing, so you get the block, which is not one it reads: it keeps its servers under `mcp` itself. OpenCode 2 still reads those, and so does rta. When you register rta over such an entry the old one stays in the file, and the answer says where.
+
+OpenCode reads several files and takes a server whole from the last one that has its name: your `opencode.json`, your `opencode.jsonc`, the file `OPENCODE_CONFIG` names, then `opencode.json` and `opencode.jsonc` of the project and of every directory above it, and those under `.opencode/` last. Its command writes in the first of yours that is there. So when a later one of yours has another server under the name, `rta mcp install` and `rta mcp add` stop and name that file, since OpenCode would never start what they registered. `rta doctor` and `rta audit clients` read all of these files. They do not read what `OPENCODE_CONFIG_CONTENT` holds, or what an organisation has set for the machine.
+
+rta hears nothing of what OpenCode does [outside rta](#what-the-clis-do-outside-rta): there is no `rta hook install` for it, and it is in none of the pages about sessions, tokens or plans.
+
 ## Any other MCP client
 
 Anything that can launch a stdio MCP server works, including ones rta has never heard of — Windsurf, Zed, Cline, Continue, JetBrains AI, Claude Desktop, or something you wrote. There is nothing to install on rta's side; the server is just:
@@ -228,7 +256,7 @@ The other servers of a client often need a token, and its settings file is where
 rta mcp add claude github --secret GITHUB_PERSONAL_ACCESS_TOKEN=github-token -- npx -y my-github-mcp@1.2.3
 ```
 
-It goes through the same command of each client as `rta mcp install`, and prints the block in the same cases: with Cursor, with `--show`, and where that command has no place for all of it, such as a variable with Antigravity's. A server that is called at an address takes `--url` and `--header` instead, with Claude Code and with Codex; the other clients ask no command for a header, and the refusal says what to do with each.
+It goes through the same command of each client as `rta mcp install`, and prints the block in the same cases: with Cursor, with `--show`, and where that command has no place for all of it, such as a variable with Antigravity's. A server that is called at an address takes `--url` and `--header` instead, with Claude Code, with Codex and, [in a way of its own](../20-using/51-secrets-for-programs.md#a-header), with OpenCode; the other clients ask no command for a header, and the refusal says what to do with each.
 
 It is a command for the person at the terminal. An agent that could run it would hand itself an entry, so it is among the commands [the deny list](./10-the-boundary.md) of `rta audit clients --fix` stops, and it exposes an entry only with somebody at a terminal, whatever flags it is given. [Secrets for programs](../20-using/51-secrets-for-programs.md#a-server-your-editor-or-ai-client-starts) has the rest: what it replaces, how to undo it, and what an exposed entry is worth.
 

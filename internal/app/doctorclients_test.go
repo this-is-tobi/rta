@@ -284,7 +284,7 @@ func TestTheClientsComeInOneOrder(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"claude", "vscode", "copilot", "codex", "gemini", "antigravity", "cursor"}
+	want := []string{"claude", "vscode", "copilot", "codex", "gemini", "antigravity", "opencode", "cursor"}
 
 	// init has a line of its own for each client it has no command for.
 	var asked []string

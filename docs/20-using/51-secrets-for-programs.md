@@ -87,6 +87,14 @@ rta mcp add claude billing --url https://mcp.example.com/mcp --header 'Authoriza
 }
 ```
 
+OpenCode asks no command for a header, and reads a variable of its own environment in one. So `rta mcp add opencode billing` with the same `--url` and `--header` registers the server with the variable's name, `Bearer {env:API_TOKEN}`, and the entry goes to OpenCode itself, by the command the answer ends with:
+
+```bash
+rta kv exec api-token -- opencode service restart
+```
+
+The entry need not be exposed for that, since you are there to unlock the store. It is still the weaker of the two. The commands OpenCode's agent runs have the variable in their environment as well. And once OpenCode's background server is started again without it, the header is sent with nothing in its place, and OpenCode does not say so.
+
 Where a server has a sign-in of its own, that is simpler still: there is no token to keep.
 
 ### Everything else

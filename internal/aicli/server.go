@@ -23,18 +23,24 @@ type Server struct {
 	// URL is the address of a remote one, and Headers the command the client asks for
 	// the headers to call it with (MCP.HeadersHelper).
 	URL, Headers string
+	// Sent are the headers to call it with, "Name: value" each, for a client whose file
+	// has them with a reference in place of what is secret in one.
+	Sent []string
 	// Transport is how a remote one is spoken to where it is not over http, as "sse".
 	Transport string
 }
 
 // field is one setting of a server in a client's file: a string, a list of strings,
-// or the variables of an env block.
+// the variables of an env block or the headers of a remote one.
 type field struct {
 	key   string
 	value any
 }
 
 type variables []string
+
+// headers are lines of a Server's Sent.
+type headers []string
 
 // Form is how a client's file writes one server, as far as the clients differ in it.
 // The zero Form is what most of them share: the program under command, its arguments
@@ -67,6 +73,9 @@ func (f Form) fields(s Server, helper string, toml bool) []field {
 		}
 		if s.Headers != "" {
 			remote = append(remote, field{helper, s.Headers})
+		}
+		if len(s.Sent) > 0 {
+			remote = append(remote, field{"headers", headers(s.Sent)})
 		}
 		return remote
 	}
@@ -124,6 +133,13 @@ func written(value any, toml bool) string {
 		return string(v)
 	case []string:
 		return "[" + quoteAll(v, toml) + "]"
+	case headers:
+		set := make([]field, len(v))
+		for i, line := range v {
+			name, value, _ := strings.Cut(line, ": ")
+			set[i] = field{name, value}
+		}
+		return object(set...)
 	case variables:
 		if !toml {
 			set := make([]field, len(v))
