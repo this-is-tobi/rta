@@ -121,7 +121,7 @@ A service's connection alone is a dozen inputs. `Group` names the block an input
 | Group | What is in it |
 | --- | --- |
 | `network` | where the service is: address, host, port, url, socket, endpoint, context, region |
-| `tls` | how the server is verified: sslmode, ca-file, tls-server-name, certificates and keys |
+| `tls` | how the server is verified: tls, ca-file, tls-server-name, certificates and keys |
 | `credentials` | who is asking: user, password, token, access and secret keys, client id and secret |
 | `target` | what is selected inside the service: database, realm, mount, namespace, db |
 

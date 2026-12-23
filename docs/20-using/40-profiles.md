@@ -53,8 +53,7 @@ profiles:
           password: kv:staging-db-password
       s3:
         set:
-          address: s3.staging.internal
-          tls: true
+          url: https://s3.staging.internal
         secrets:
           secret-key: kv:staging-s3-secret
       vault:

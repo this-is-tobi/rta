@@ -23,7 +23,7 @@ profiles:
       kube:
         set:
           context: my-cluster
-          serviceaccount.ttl: 1h   # how long `rta kube serviceaccount provision` mints a token for
+          serviceaccount.provision.ttl: 1h   # how long `rta kube serviceaccount provision` mints a token for
         # The fence: a call naming a namespace outside this list is refused, and so is
         # --all-namespaces. A call naming none reads the whole list for kube.overview,
         # kube.namespace.list and kube.pvc.usage, and is refused where the namespace is the scope of
@@ -43,7 +43,7 @@ profiles:
         only: {cluster: [billing-pg-cluster], namespace: [shop-billing]}
 
       # `kube:` is a `kubectl port-forward` rta opens for the one call: context/namespace/svc/service:port.
-      # It fills host, port and sslmode. The service is one of CloudNativePG's three: -rw (primary),
+      # It fills host, port and tls. The service is one of CloudNativePG's three: -rw (primary),
       # -ro (replicas), -r (any instance). `secrets: password:` reads that Secret for each call and the
       # agent never receives it.
       pg/web:
@@ -89,9 +89,8 @@ profiles:
         secrets: {client-secret: "kv:shop-keycloak-client-secret"}
       s3:
         set:
-          address: s3.fr-par.scw.cloud    # host[:port], no scheme
+          url: https://s3.fr-par.scw.cloud   # https:// is what turns TLS on
           region: fr-par
-          tls: true
           access-key: SCWXXXXXXXXXXXXXXXXX   # an identifier, not a secret
         # Fence the buckets this connection may reach; with one listed, a call that names none gets it,
         # and `s3 overview` is about that bucket: its creation date, versioning and (with --detail)

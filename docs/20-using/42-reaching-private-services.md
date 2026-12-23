@@ -76,7 +76,7 @@ A copy keeps the dates it was copied with, and a [CA](../95-reference/10-glossar
 
 `tunnel-tls: true` says the far end terminates TLS itself, so the forward should be addressed as `https://` — refused if the connection states neither `kube:` nor `ssh:`, since there is then no forward for it to describe, and for a plugin that takes no URL, since a URL is all it changes: etcd, redis and the databases turn TLS on through a forward with their own `tls-server-name` or `ca-file`. It changes *scheme only*. Certificate verification still runs as normal, against whatever this machine already trusts or the `ca-file` the connection names, and `tunnel-tls: true` does not become `--insecure` under any configuration: a self-signed or cluster-internal [CA](../95-reference/10-glossary.md#acronyms) (an operator-generated root, a private issuer) is a certificate nothing here vouches for, which a plugin that declares its connection with the SDK's `plugin.Service` trusts on first use through a `kube:` forward, as [below](#a-certificate-nothing-here-vouches-for) says, and any other refuses.
 
-The name is checked too, and through a forward the address the plugin dials is `127.0.0.1`, which a server's certificate names only when it was issued to answer probes on loopback as well. A certificate made for the service — `vault.vault-operator-system.svc` above — is refused for its name, and the refusal says the forward is why. `tls-server-name` is the name to check it for instead, the one the service's certificate was issued under: `etcd`, `keycloak`, `qdrant`, `redis`, `s3` and `vault` take it, as a setting only an operator states, and an agent cannot change it. The chain is still checked in full, against the CA the profile names.
+The name is checked too, and through a forward the address the plugin dials is `127.0.0.1`, which a server's certificate names only when it was issued to answer probes on loopback as well. A certificate made for the service — `vault.vault-operator-system.svc` above — is refused for its name, and the refusal says the forward is why. `tls-server-name` is the name to check it for instead, the one the service's certificate was issued under: every first-party plugin a forward can reach takes it, as a setting only an operator states, and an agent cannot change it. The chain is still checked in full, against the CA the profile names.
 
 ### A certificate nothing here vouches for
 
@@ -89,20 +89,26 @@ After that, the server presenting the very certificate trusted is reached whatev
 
 A CA named is the only issuer that vouches on its connection: nothing trusted stands in beside a `ca-file`, and a server it does not vouch for is refused as ever. What is trusted for a server is never what its proxy is checked against: a call to it through an `https://` proxy is refused as `<plugin>.proxy.tls` before anything is sent, and an `http://` proxy, which carries the call with its TLS end to end, or `NO_PROXY` naming the server is the way there. What this does not cover is several replicas behind one address with a self-signed certificate each (the first is trusted and every other refused as a change), a certificate regenerated on every start (each start waits again), and a hosted server, where nobody answers at a terminal: there, `ca-file` is the way.
 
-**Named apart from any plugin's own `tls` or `sslmode`.** etcd, qdrant and s3 each read `set: {tls: ...}`; pg reads `set: {sslmode: ...}` — that is the plugin's *own* on/off toggle, in its own client library's vocabulary, and the host forces it off over a tunnel (see [Types are part of the declaration](./41-profiles-in-depth.md#types-are-part-of-the-declaration) for that mechanism). `tunnel-tls` is a different fact at a different layer: not a plugin's setting, but what the host must know about the coordinate itself to address it correctly, before any plugin config is even read. The two can sit beside each other in the same entry without conflict — they answer different questions — but they would not if they shared a word.
+**Named apart from any plugin's own `tls`.** etcd and redis read `set: {tls: true}`, and pg, mysql and mariadb a `tls` that is one of five words: that is the plugin's *own* setting, and the host forces it off over a tunnel (see [Types are part of the declaration](./41-profiles-in-depth.md#types-are-part-of-the-declaration) for how its value is read). `tunnel-tls` is a different fact at a different layer: not a plugin's setting, but what the host must know about the coordinate itself to address it correctly, before any plugin config is even read. Under one word, a reader could not tell which of the two an entry states.
 
 Where that CA lives is a plugin's own concern rather than the tunnel's, because reading it is a file-read primitive and the plugin declares — or does not — that it trusts a path for it: a PEM bundle on this machine, or read for each call from where the CA is kept, and never fillable by an [MCP](../95-reference/10-glossary.md#acronyms) caller. `rta explain <capability>` lists whether a given plugin offers one. Not a secret either — a CA certificate is the public half of a key pair, the half a CA hands out for wide distribution so anyone can verify what it signed, the same reason an OS trust store ships thousands of them in the clear. It needs no more protection than `address` does. A profile reading it through `kube:` or `kv:` does so to keep it current, not to keep it hidden, as [A CA the cluster keeps](#a-ca-the-cluster-keeps) says.
 
-The field is named for what it mirrors, plugin by plugin, rather than one word forced everywhere:
+### The settings that say TLS
 
-| Plugin | Field | Why that name |
+They have one name each, in every first-party plugin that has them:
+
+| Setting | Which plugins | What it says |
 | --- | --- | --- |
-| `etcd`, `vault`, `s3`, `qdrant` | `ca-file` | No existing library vocabulary to mirror, so these four agree with each other instead |
-| `pg` | `sslrootcert` | Its own `sslmode` already commits this plugin to libpq's vocabulary, and `sslrootcert` is libpq's own keyword for exactly this — pgx's DSN parser reads it directly |
+| `url` | `vault`, `keycloak`, `s3`, `qdrant`, `github`, `gitlab`, `openstack` | where the service is, and `https://` is what turns TLS on |
+| `tls` | `etcd`, `redis` | a switch, also on when any setting below is stated |
+| `tls` | `pg`, `mysql`, `mariadb` | one of `disable`, `prefer`, `require`, `verify-ca` and `verify-full` |
+| `ca-file` | all twelve | the CA the server's certificate is checked against, in place of this machine's own store |
+| `tls-server-name` | all twelve | the name the certificate is checked for, in place of the host the call reaches |
+| `cert-file`, `key-file` | `etcd`, `redis`, `pg`, `mysql`, `mariadb` | a client certificate and its key, for a server that asks for one |
 
-**Over `kube:` or `ssh:`, `pg` reads a CA, a client certificate or a name to check as a request for TLS.** A tunnelled connection forces `sslmode` to `disable`: `sslmode` carries `plugin.EndpointTLS`, the role a forward's own hop takes over unconditionally (the same mechanism etcd's, qdrant's and s3's own `tls` field go through, and the reasoning is the same one — PostgreSQL's TLS kills a `kubectl port-forward` on the clean disconnect). A profile that states `sslmode` beside `kube:` or `ssh:` is refused as overridden by the forward, and so is `--sslmode` given on a call that goes through one with any value but `disable` (`core.profile.tls.forward`). `sslrootcert`, `sslcert`, `sslkey` and `tls-server-name` are not refused beside the forward, because each is a request for TLS that nothing else on the line answers, and `pg` turns it on at `verify-full`: the one mode that checks the name, which the forward's end, `127.0.0.1`, is not, so `tls-server-name` is the name to check it for. Through a `kube:` forward a query or a schema works over that TLS, and a dump or a restore is refused (`pg.tls.client.forward`), because each connects twice and the forward ends when the first TLS connection closes; an `ssh:` forward is a long-lived tunnel and ends no such way.
+**Over `kube:` or `ssh:`, a CA, a client certificate or a name to check is a request for TLS.** A forward turns `tls` off, since the hop off this machine is encrypted already and since PostgreSQL's TLS ends a `kubectl port-forward` on the clean disconnect. A profile that states `tls` beside `kube:` or `ssh:` is refused as overridden by the forward, and so is a `--tls` that asks for TLS on a call that goes through one (`core.profile.tls.forward`). `ca-file`, `cert-file` and `tls-server-name` are not refused there, because each is a request for TLS that nothing else on the line answers, and the plugin turns it back on. `pg`, `mysql` and `mariadb` do so at `verify-full`: the one mode that checks the name, which the forward's end, `127.0.0.1`, is not, so `tls-server-name` is the name to check it for. Through a `kube:` forward a query or a schema of `pg` works over that TLS, and a dump or a restore is refused (`pg.tls.client.forward`), because each connects twice and the forward ends when the first TLS connection closes; an `ssh:` forward is a long-lived tunnel and ends no such way.
 
-For a directly-reached server — a managed Postgres, an on-prem instance with no forward in front of it — `sslmode` is exactly what `set:` states:
+For a database reached directly — a managed Postgres, an on-prem instance with no forward in front of it — `tls` is exactly what `set:` states:
 
 ```yaml
 profiles:
@@ -111,13 +117,13 @@ profiles:
       pg:
         set:
           host: pg.example.internal
-          sslmode: verify-ca
-          sslrootcert: ~/.config/homelab/pg-ca.crt
+          tls: verify-ca
+          ca-file: ~/.config/homelab/pg-ca.crt
 ```
 
-A client certificate and key are `sslcert` and `sslkey`, named the same way. `ssl-home: true` is the opt-in for the habit libpq has of looking under `~/.postgresql` for all three when they are not named: with it on, `pg` uses what is there, resolved once and handed both the driver and `pg_dump`, `psql` and `pg_restore`, so they cannot disagree; it is off by default so that no file is read that a setting did not name, and it is never fillable by an MCP caller.
+`ssl-home: true` is `pg`'s opt-in for the habit libpq has of looking under `~/.postgresql` for the CA, the client certificate and its key when they are not named: with it on, `pg` uses what is there, resolved once and handed both the driver and `pg_dump`, `psql` and `pg_restore`, so they cannot disagree; it is off by default so that no file is read that a setting did not name, and it is never fillable by an MCP caller.
 
-**`sslmode` does not follow `sslrootcert`, and a CA beside a mode that would not verify against it is refused.** `sslmode`'s own default, `prefer`, never verifies the server in pgx whatever CA it is given, and libpq — which `pg_dump`, `psql` and `pg_restore` run on — verifies under it and then retries in plaintext when verification fails; `require` verifies only because a file is there, and stops without a word the day the file is dropped. So a CA beside either is refused before anything dials, as `pg.tls.ca.unused` and `pg.tls.ca.implied`, naming the mode to set instead: `verify-ca` checks the server's chain against the CA, and `verify-full` its name as well. `verify-ca` with no `sslrootcert` is refused too, since pgx would then check the chain against this machine's own store and read no name, and `sslrootcert: system`, this machine's own store, is taken beside `verify-full` alone. This is deliberate rather than a gap: which axis to move — the CA, how strict to be about it — is two separate decisions, and silently elevating one because the other was set would be a second, undocumented way `sslmode`'s value changes (the codebase already argues against exactly that kind of surprise — see [Types are part of the declaration](./41-profiles-in-depth.md#types-are-part-of-the-declaration)), so the refusal says which mode to set rather than setting it. Set both, as above.
+**A database's `tls` does not follow its `ca-file`, and a CA beside a mode that would not check against it is refused.** The default, `prefer`, checks no certificate, and neither does `require`. So a CA beside either, or beside `disable`, is refused before anything dials, as `<plugin>.tls.ca.unused`, naming the mode to set instead: `verify-ca` checks the server's chain against the CA, and `verify-full` its name as well. `verify-ca` with no `ca-file` is refused too, as `<plugin>.tls.ca.missing`, since the chain would then be checked against this machine's own store and no name read, and `pg`'s `ca-file: system`, this machine's own store, is taken beside `verify-full` alone. This is deliberate rather than a gap: which axis to move — the CA, how strict to be about it — is two separate decisions, and silently elevating one because the other was set would be a second, undocumented way the mode changes, so the refusal says which one to set rather than setting it. Set both, as above.
 
 ### A CA the cluster keeps
 
@@ -130,10 +136,10 @@ profiles:
       pg:
         set:
           host: pg.homelab.internal
-          sslmode: verify-full
+          tls: verify-full
         secrets:
           password: kube:pg-app/password
-          sslrootcert: kube:pg-ca/ca.crt
+          ca-file: kube:pg-ca/ca.crt
         secrets-from: homelab/databases
 ```
 
