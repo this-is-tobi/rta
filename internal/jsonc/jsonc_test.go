@@ -27,3 +27,30 @@ func TestStripMakesJSONOfJSONC(t *testing.T) {
 		t.Errorf("read %+v", doc)
 	}
 }
+
+// Somebody who annotates the last setting of a block writes the comma, then the
+// comment, then the brace.
+func TestAnExtraCommaIsDroppedAcrossTheCommentAfterIt(t *testing.T) {
+	for src, want := range map[string]string{
+		"{\"a\": 1, // the last one\n}":            `{"a":1}`,
+		"[1, /* two */ /* and three */ ]":          `[1]`,
+		"{\"a\": [1, // one\n // more\n], /* */ }": `{"a":[1]}`,
+		"[1, // one\n 2]":                          `[1,2]`,
+		"[\"a,\", /* ] */ \"b\"]":                  `["a,","b"]`,
+		"[1, \"]\"]":                               `[1,"]"]`,
+	} {
+		var doc any
+		if err := json.Unmarshal(Strip([]byte(src)), &doc); err != nil {
+			t.Errorf("%q: %v: %s", src, err, Strip([]byte(src)))
+			continue
+		}
+		if got, _ := json.Marshal(doc); string(got) != want {
+			t.Errorf("%q read as %s, want %s", src, got, want)
+		}
+	}
+	for _, src := range []string{"[1,,]", "{\"a\": 1,", "[1 2]"} {
+		if json.Valid(Strip([]byte(src))) {
+			t.Errorf("%q was made JSON: %s", src, Strip([]byte(src)))
+		}
+	}
+}
