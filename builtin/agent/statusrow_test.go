@@ -134,6 +134,28 @@ func TestACallWaitingOnYouIsTheVerdictAndTheRowsBelowIt(t *testing.T) {
 	}
 }
 
+// A tile cuts a line from its end, and how long ago the last call was is what says
+// whether an agent is at work. The page and a terminal have the room to say what
+// was called first.
+func TestTheTilesLastCallOpensWithHowLongAgoItWas(t *testing.T) {
+	isolate(t)
+	appendRow(t, agentlog.Entry{Cap: "note.rm", Agent: "claude", At: time.Now().Add(-3 * time.Minute),
+		Outcome: agentlog.Refused, Auth: agentlog.Blocked})
+	for name, tc := range map[string]struct {
+		pairs []view.Pair
+		want  string
+	}{
+		"tile":           {pairsOf(t, overviewOn(t, plugin.SurfaceTUI, nil)), "3m ago · note.rm refused"},
+		"an agent's own": {pairsOf(t, overviewOn(t, plugin.SurfaceTUI, map[string]any{"agent": "claude"})), "3m ago · note.rm refused"},
+		"page":           {activityOf(t, plugin.SurfaceTUI), "note.rm refused, 3m ago"},
+		"terminal":       {pairsOf(t, overviewOn(t, plugin.SurfaceCLI, nil)), "note.rm refused, 3m ago"},
+	} {
+		if got := valueOf(t, tc.pairs, "last call"); got != tc.want {
+			t.Errorf("%s: last call = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 // **A call that waits is on a clock, and the line that says it waits says how
 // long is left.** "2 — w to answer" read the same with an hour to go and with ten
 // seconds, and a person who looked up from the tile to finish something else came

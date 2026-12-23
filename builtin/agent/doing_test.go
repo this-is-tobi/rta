@@ -71,7 +71,7 @@ func TestWhatASessionIsDoingIsTheLastThingItsCLIReported(t *testing.T) {
 		if len(sessions) != 1 {
 			t.Fatalf("%s: %d sessions", name, len(sessions))
 		}
-		got := doingOf(sessions[0], "", now)
+		got := doingOf(sessions[0], "", false, now)
 		if got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
@@ -90,8 +90,34 @@ func TestTheCLIIsNamedAfterTheState(t *testing.T) {
 		"your turn in Codex · finished 12s ago": hookEvent(at, "codex", "s", activity.EventTurnEnd, nil),
 		"thinking 12s in Codex":                 hookEvent(at, "codex", "s", activity.EventPrompt, nil),
 	} {
-		if got := doingOf(activity.Sessions([]activity.Event{e})[0], "Codex", now); got != want {
+		if got := doingOf(activity.Sessions([]activity.Event{e})[0], "Codex", false, now); got != want {
 			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// How long an agent has been waiting for the person is what the row is glanced at
+// for, and a tile cut it: "your turn · finished 4m ago" is eight cells longer than
+// the line has. There the age is beside the state, where a call's is.
+func TestATilesRowSaysHowLongBeforeWhatHappened(t *testing.T) {
+	now := time.Now()
+	at := now.Add(-4 * time.Minute)
+	for want, tc := range map[string]struct {
+		who string
+		e   activity.Event
+	}{
+		"your turn 4m · finished":          {"", hookEvent(at, "claude", "s", activity.EventTurnEnd, nil)},
+		"your turn 4m in Codex · finished": {"Codex", hookEvent(at, "codex", "s", activity.EventTurnEnd, nil)},
+		"your turn 4m · started":           {"", startedIn(at, "claude", "s", "")},
+		"running 4m · go vet":              {"", toolCall(at, "claude", "s", "c", "Bash", activity.KindShell, "go vet")},
+		"thinking 4m":                      {"", hookEvent(at, "claude", "s", activity.EventPrompt, nil)},
+	} {
+		got := doingOf(activity.Sessions([]activity.Event{tc.e})[0], tc.who, true, now)
+		if got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+		if kind := theme.ClassifyStatus(got); kind != theme.StatusNeutral {
+			t.Errorf("%q is drawn as a verdict (%v), and what an agent is at is none", got, kind)
 		}
 	}
 }
@@ -114,8 +140,8 @@ func TestATileSaysWhatEachLiveSessionIsDoing(t *testing.T) {
 	if got := valueOf(t, pairs, "in rta"); !strings.HasPrefix(got, "running ") || !strings.HasSuffix(got, " · go test ./internal/app") {
 		t.Errorf("in rta = %q, want the call it is in", got)
 	}
-	if got := valueOf(t, pairs, "in homelab"); !strings.HasPrefix(got, "your turn · finished ") {
-		t.Errorf("in homelab = %q, want that its turn is over", got)
+	if got := valueOf(t, pairs, "in homelab"); !strings.HasPrefix(got, "your turn ") || !strings.HasSuffix(got, " · finished") {
+		t.Errorf("in homelab = %q, want that its turn is over and since when", got)
 	}
 	if slices.Contains(keysOf(pairs), "in website") {
 		t.Errorf("rows = %v, want none for a session that ended", keysOf(pairs))
@@ -166,7 +192,7 @@ func TestTheRowsOfAnIdleServerStayWhereTheySaySomething(t *testing.T) {
 	if got := valueOf(t, pairs, "last hour"); got != "1" {
 		t.Errorf("last hour = %q after a call", got)
 	}
-	if got := valueOf(t, pairs, "last call"); !strings.HasPrefix(got, "sys.cpu ran") {
+	if got := valueOf(t, pairs, "last call"); !strings.HasSuffix(got, " · sys.cpu ran") {
 		t.Errorf("last call = %q after a call", got)
 	}
 
@@ -367,7 +393,7 @@ func TestARowOnASessionIsOneLine(t *testing.T) {
 		"a tool":     toolCall(at, "claude", "s", "c", "Own\nstatus  fail", activity.KindOther, ""),
 		"a subagent": hookEvent(at, "claude", "s", activity.EventSubagentStart, func(e *activity.Event) { e.Agent = "x\nstatus  fail" }),
 	} {
-		got := doingOf(activity.Sessions([]activity.Event{e})[0], "", now)
+		got := doingOf(activity.Sessions([]activity.Event{e})[0], "", false, now)
 		if strings.Contains(got, "\n") || !strings.Contains(got, `\nstatus`) {
 			t.Errorf("%s: %q, want its line break written out", name, got)
 		}
