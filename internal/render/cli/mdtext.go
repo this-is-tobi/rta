@@ -11,16 +11,16 @@ import (
 
 // prettyMarkdown draws markdown text — a note's body, a plugin's page — for a
 // terminal: headings in the heading style, lists hung under their bullets, a
-// quoted block behind a bar, a fenced block verbatim and dimmed, and `code`,
-// **bold**, *emphasis* and [links](url) inline. Anything else is the text it is.
+// quoted block behind a bar, a fenced block verbatim in the colours of its language, a
+// table as every other table is drawn, and `code`, **bold**, *emphasis* and
+// [links](url) inline. Anything else is the text it is.
 //
 // rta's own and not glamour's. Glamour drew these with a full CommonMark
 // renderer and a syntax highlighter for every language chroma knows, and they
 // were a twelfth of the binary — 5.15 MB of a stripped linux/amd64 build — for
 // two kinds of text that use a handful of markdown's forms. What this leaves out
-// is colour inside a fenced block and the forms a note does not use (tables,
-// footnotes, HTML), which are shown as written, and markdown shown as written
-// is still readable.
+// is the forms a note does not use (footnotes, HTML), which are shown as written, and
+// markdown shown as written is still readable.
 //
 // Styled only with colour on: without it the markers stay, a heading keeps its
 // #s and code its backticks, since the marker is then the only thing that says
@@ -39,26 +39,32 @@ func prettyMarkdown(w io.Writer, body string, st styles) error {
 			para = nil
 		}
 	}
-	fence := ""
-	for _, line := range strings.Split(strings.ReplaceAll(strings.TrimRight(body, "\n"), "\r\n", "\n"), "\n") {
+	lines := strings.Split(strings.ReplaceAll(strings.TrimRight(body, "\n"), "\r\n", "\n"), "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		trimmed := strings.TrimSpace(line)
-		if fence != "" {
-			if fenceCloses(trimmed, fence) {
-				fence = ""
-				continue
-			}
-			out = append(out, "  "+st.muted.Render(line))
-			continue
-		}
 		if run := fenceOpens(trimmed); run != "" {
 			flush()
-			fence = run
+			from := i + 1
+			for i++; i < len(lines) && !fenceCloses(strings.TrimSpace(lines[i]), run); i++ {
+			}
+			if from < i {
+				out = append(out, codeBlock(lines[from:i], trimmed[len(run):], st)...)
+			}
 			continue
 		}
 		if trimmed == "" {
 			flush()
 			out = append(out, "")
 			continue
+		}
+		if st.screen {
+			if drawn, n, ok := tableAt(lines[i:], st); ok {
+				flush()
+				out = append(out, drawn)
+				i += n - 1
+				continue
+			}
 		}
 		if strings.HasPrefix(trimmed, "|") {
 			// A table row, shown as written like the other forms left out.

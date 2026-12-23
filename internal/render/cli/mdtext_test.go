@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -99,8 +100,9 @@ func TestAFenceOpensAndClosesABlockWhereCommonMarkDoes(t *testing.T) {
 	}
 }
 
-// A table is one of the forms shown as written, and as written it is rows:
-// drawn as paragraph text it was one line of pipes, joined with its neighbours.
+// Off a screen a table is shown as written, which another program reads as one, and as
+// written it is rows: drawn as paragraph text it was one line of pipes, joined with its
+// neighbours.
 func TestATableKeepsItsRows(t *testing.T) {
 	const table = "| key | value |\n|-----|-------|\n| a   | [x](https://example.org) |"
 	for _, noColor := range []bool{true, false} {
@@ -135,5 +137,120 @@ func TestAHostileNoteBodyIsCleanedAfterItIsStyled(t *testing.T) {
 	got := drawn(t, "# hi\x1b]52;c;aGk=\x07 there\n\n**\x1b[2Jbold**", false, 80)
 	if strings.Contains(got, "\x1b]52") || strings.Contains(got, "\x1b[2J") {
 		t.Errorf("a control sequence from the body reached the terminal: %q", got)
+	}
+}
+
+func noteOnScreen(t *testing.T, body string, opts Options) string {
+	t.Helper()
+	opts.Screen = true
+	return shownAs(t, view.Text{Body: body, Markdown: true}, opts)
+}
+
+// On a screen it is drawn as every other table is, its columns under each other and a
+// cell's own markdown read.
+func TestATableIsDrawnAsOneOnAScreen(t *testing.T) {
+	for name, table := range map[string]string{
+		"with its pipes":    "| key | what it does |\n|:---:|--------------|\n| `a` | the **first**, see [x](https://example.org) |\n| long-key | a \\| b |\n| c |\n",
+		"without the outer": "key | what it does\n--- | ---\n`a` | the **first**, see [x](https://example.org)\nlong-key | a \\| b\nc |\n",
+	} {
+		got := ansi.Strip(noteOnScreen(t, "Before.\n\n"+table+"\nAfter.", Options{Width: 80}))
+		want := "Before.\n\nKEY       WHAT IT DOES\n`a`       the first, see x (https://example.org)\nlong-key  a | b\nc\n\nAfter.\n"
+		if blankEnds(got) != want {
+			t.Errorf("a table %s is drawn\n%s\nwant\n%s", name, got, want)
+		}
+	}
+	// Narrow, nothing of it is cut or left out.
+	narrow := ansi.Strip(noteOnScreen(t, "| key | value |\n|---|---|\n| a | one two three four five six seven eight nine ten |\n", Options{Width: 24}))
+	for _, word := range strings.Fields("one two three four five six seven eight nine ten") {
+		if !strings.Contains(narrow, word) {
+			t.Errorf("a narrow table lost %q:\n%s", word, narrow)
+		}
+	}
+	for _, line := range strings.Split(narrow, "\n") {
+		if lipgloss.Width(line) > 24 {
+			t.Errorf("a line is wider than the screen: %q", line)
+		}
+	}
+}
+
+func blankEnds(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// A column its table sets to the right is one of figures, whose digits line up by their
+// place; one with a sentence in it stays on the left, where it can be wrapped.
+func TestAMarkdownColumnOfFiguresIsSetRight(t *testing.T) {
+	table := "| step | takes | why |\n|:---|---:|---:|\n| drain | 40 | the pods on it move to another node first |\n| upgrade | 1,120 | |\n"
+	got := blankEnds(ansi.Strip(noteOnScreen(t, table, Options{Width: 80})))
+	want := "STEP     TAKES  WHY\ndrain       40  the pods on it move to another node first\nupgrade  1,120\n"
+	if got != want {
+		t.Errorf("drawn\n%s\nwant\n%s", got, want)
+	}
+	for side, right := range map[string]bool{"---:": true, ":---": false, ":---:": false, "---": false} {
+		got := ansi.Strip(noteOnScreen(t, "| n |\n| "+side+" |\n| 5 |\n| 1000 |\n", Options{Width: 80}))
+		if strings.Contains(got, "   5") != right {
+			t.Errorf("under %s the figures are drawn\n%s", side, got)
+		}
+	}
+}
+
+// A line of pipes is a table only over the line that makes it one.
+func TestProseWithAPipeInItIsNoTable(t *testing.T) {
+	for _, body := range []string{"run a | b\nthen c", "a | b\n---", "| a | b |\n| - |\n| c | d |", "|\n|-|"} {
+		if got := noteOnScreen(t, body, Options{Width: 80}); strings.Contains(got, "RUN A") || strings.Contains(ansi.Strip(got), "A  B") {
+			t.Errorf("%q was drawn as a table:\n%s", body, got)
+		}
+	}
+}
+
+// A block labelled with a language is drawn in its colours, and any other muted, as it
+// always was.
+func TestAFencedBlockIsDrawnInItsLanguage(t *testing.T) {
+	body := "```yaml\nname: api\n# why\n\nrun: |\n  echo\n```\n\n~~~ JSON title=x\n{\"a\": 1}\n~~~\n\n```\nplain\n```\n"
+	got := noteOnScreen(t, body, Options{Width: 80})
+	key := lipgloss.NewStyle().Foreground(theme.Label)
+	for _, want := range []string{
+		"  " + key.Render("name") + ": api", "  " + theme.Subtle.Render("# why"),
+		"  {" + key.Render(`"a"`) + ": " + lipgloss.NewStyle().Foreground(theme.Primary).Render("1") + "}",
+		"  " + theme.Subtle.Render("plain"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the note lacks %q:\n%q", want, got)
+		}
+	}
+	if plain, want := ansi.Strip(got), "  name: api\n  # why\n  \n  run: |\n    echo\n\n  {\"a\": 1}\n\n  plain\n"; plain != want {
+		t.Errorf("the blocks read\n%q\nwant\n%q", plain, want)
+	}
+}
+
+// A pane clips what is wider than it, so a command in a block was cut there and could
+// not be read. A terminal wraps it by itself, and copies it whole when it does.
+func TestALineOfABlockWiderThanAPaneIsWrapped(t *testing.T) {
+	const command = "kubectl --context staging rollout restart deployment/api deployment/worker"
+	for _, word := range []string{"", "sh"} {
+		body := "```" + word + "\n" + command + "\n```\n"
+		pane := ansi.Strip(noteOnScreen(t, body, Options{Width: 30, Fill: true}))
+		for _, line := range strings.Split(pane, "\n") {
+			if lipgloss.Width(line) > 30 {
+				t.Errorf("a line of a %q block is wider than its pane: %q", word, line)
+			}
+		}
+		if strings.Join(strings.Fields(pane), " ") != command {
+			t.Errorf("a %q block in a pane reads %q", word, pane)
+		}
+		if got := ansi.Strip(noteOnScreen(t, body, Options{Width: 30})); got != "  "+command+"\n" {
+			t.Errorf("a %q block at a terminal reads %q", word, got)
+		}
+	}
+}
+
+// A block nothing closes is one to the end of the text.
+func TestABlockNothingClosesIsDrawnToTheEnd(t *testing.T) {
+	if got := ansi.Strip(noteOnScreen(t, "a\n```sh\necho 1\n\n# two\n", Options{Width: 80})); got != "a\n  echo 1\n  \n  # two\n" {
+		t.Errorf("reads %q", got)
 	}
 }

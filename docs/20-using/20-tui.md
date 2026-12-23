@@ -426,7 +426,7 @@ A line chart is drawn to the pane: its points spread across the width, its scale
 
 A heat chart, a grid of shaded cells such as the usage page's model calls by weekday and hour, is drawn to the pane's width and not its height: a row is a row whatever the room, so the grid keeps its size, with the names of its columns over it and a legend under it that says what the shades mean and where the peak is. A cell the chart points at ends in a `◆`, named in the legend: the usage page marks the hour it is now, as `◆ now (Tue 15)`. The legend is the last line of the chart, and a pane too short for the grid scrolls it like any other answer. A cell is two columns wide where the whole grid fits the pane and one where only that does, and a pane too narrow for even that says so.
 
-Markdown bodies — notes, `audit` findings, anything returning prose — are rendered rather than dumped.
+Markdown bodies — notes, `audit` findings, anything returning prose — are rendered rather than dumped, their tables laid out in columns and their blocks of code in the colours of the language each is labelled with.
 
 ## Related
 
