@@ -20,14 +20,18 @@ var codex = Client{
 		{Path: ".codex/config.toml", Place: InProject},
 	},
 	MCP: &MCP{
-		// Declared but not verified against codex, which is not installed on
-		// the machine this was written on. If the command is missing or fails,
-		// a person gets the block below instead, which is the whole reason the
-		// fallback exists rather than an error.
-		Add:   addAfterDashes,
-		Key:   "mcp_servers",
-		TOML:  true,
-		AddTo: "~/.codex/config.toml, or config.toml in $CODEX_HOME when it is set",
+		// Read in codex's source (codex-rs/cli/src/mcp_cmd.rs) and not verified
+		// against codex, which is not installed on the machine this was written on.
+		// If the command is missing or fails, a person gets the block below instead,
+		// which is the whole reason the fallback exists rather than an error. It
+		// writes the user's config.toml alone, over a server of that name.
+		Add:        addAfterDashes,
+		Remove:     removeNamed,
+		Overwrites: true,
+		Everywhere: "every project — `codex mcp add` writes your own config.toml",
+		Key:        "mcp_servers",
+		TOML:       true,
+		AddTo:      "~/.codex/config.toml, or config.toml in $CODEX_HOME when it is set",
 		// It takes env and http_headers as static values, and reads a
 		// credential from the environment through keys that name the variable:
 		// env_vars, env_http_headers and bearer_token_env_var. It also asks a

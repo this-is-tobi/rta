@@ -107,13 +107,13 @@ func TestEveryClientIsRegisteredUnderAName(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			server := aicli.Server{Command: "/opt/rta", Args: serveArgs(c.Name, serveOptions{})}
 			if c.MCP.Add != nil {
-				got := strings.Join(c.MCP.Add("", server), " ")
+				got := strings.Join(c.MCP.Add("", "rta", server), " ")
 				if !strings.Contains(got, "--as "+c.Name) &&
 					!strings.Contains(got, `"--as","`+c.Name+`"`) {
 					t.Errorf("the command rta would run does not name the agent: %s", got)
 				}
 			}
-			if block := clientBlock(c.MCP, server); !strings.Contains(block, "--as") ||
+			if block := c.MCP.Block("rta", server); !strings.Contains(block, "--as") ||
 				!strings.Contains(block, c.Name) {
 				t.Errorf("the block rta would print does not name the agent:\n%s", block)
 			}
@@ -257,7 +257,7 @@ func TestMCPInstallDrawsTheBlockAsItIsOnANarrowTerminal(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: no block after the pairs:\n%s", name, out)
 		}
-		if want := strings.TrimRight(clientBlock(theClient(t, name).MCP, server), "\n"); strings.TrimRight(drawnBlock, "\n") != want {
+		if want := strings.TrimRight(theClient(t, name).MCP.Block("rta", server), "\n"); strings.TrimRight(drawnBlock, "\n") != want {
 			t.Errorf("%s: the block was reshaped on a 30-column terminal:\n%s\nwant:\n%s", name, drawnBlock, want)
 		}
 		if strings.Contains(pairsDrawn, "mcpServers") || strings.Contains(pairsDrawn, "mcp_servers") {
@@ -407,30 +407,7 @@ func TestInstallGlobalDryRunPreviewsTheScopeFlag(t *testing.T) {
 	}
 }
 
-// codex and gemini are declared but not verified against their real CLIs —
-// see the "verified" column in docs/30-boundary/60-ai-clients.md — so
-// --global refuses rather than guessing a scope flag on top of an already
-// unverified command.
-func TestInstallGlobalRefusesForAnUnverifiedClient(t *testing.T) {
-	argv := fakeClient(t, "codex", 0)
-	_, _, err := run(t, testRegistry(t), "mcp", "install", "codex", "--global", "-o", "json")
-	if err == nil {
-		t.Fatal("want a refusal — rta does not know codex's global-scope flag")
-	}
-	// Coded, so it reaches -o json as json: it was the plain error fang
-	// styled as a box. The command line cannot work as typed, so core.usage.
-	var ve *view.Error
-	if !errors.As(err, &ve) || ve.Code != CodeUsage || !strings.Contains(ve.Hint, "--show") {
-		t.Errorf("err = %#v, want %s with --show in the hint", err, CodeUsage)
-	}
-	if _, statErr := os.Stat(argv); statErr == nil {
-		t.Error("codex was run despite rta not knowing the right flag to pass it")
-	}
-}
-
-// --show never runs anything, so there is no command for --global to be
-// refused about: the refusal used to fire anyway, telling the operator to pass
-// the flag they had just passed.
+// --show runs nothing, with --global or without.
 func TestInstallGlobalShowStillPrintsTheBlock(t *testing.T) {
 	fakeClient(t, "codex", 0)
 	out, _, err := run(t, testRegistry(t), "mcp", "install", "codex", "--global", "--show")
@@ -481,9 +458,10 @@ func TestAntigravityIsRegisteredThroughAgyForEveryProject(t *testing.T) {
 	}
 }
 
-// `gemini mcp add` takes the server's command as its next argument, with no --
-// before it, which is how its documentation shows it.
-func TestGeminiIsRegisteredWithNoDashesBeforeTheCommand(t *testing.T) {
+// `gemini mcp add` takes the server's command as its next argument and drops the -- it
+// is given: one after the command keeps a flag of the server's from being read as its
+// own, and is the one that is dropped where the server's arguments have another.
+func TestGeminiIsGivenTheServersArgumentsAsTheyAre(t *testing.T) {
 	self, err := paths.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -493,7 +471,7 @@ func TestGeminiIsRegisteredWithNoDashesBeforeTheCommand(t *testing.T) {
 		t.Fatalf("%v %q", err, errOut)
 	}
 	got := strings.Join(argvOf(t, argv), " ")
-	if want := "mcp add rta " + self + " mcp serve --as gemini"; !strings.HasPrefix(got, want) {
+	if want := "mcp add --scope user rta " + self + " -- mcp serve --as gemini"; !strings.HasPrefix(got, want) {
 		t.Errorf("gemini was run as %q, want it to start %q", got, want)
 	}
 }
@@ -618,7 +596,7 @@ func TestEachClientGetsItsOwnShape(t *testing.T) {
 	} {
 		t.Run(tc.client, func(t *testing.T) {
 			var parsed map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(clientBlock(theClient(t, tc.client).MCP, server)), &parsed); err != nil {
+			if err := json.Unmarshal([]byte(theClient(t, tc.client).MCP.Block("rta", server)), &parsed); err != nil {
 				t.Fatalf("the block is not valid JSON: %v", err)
 			}
 			if _, ok := parsed[tc.wantKey]; !ok {
@@ -627,7 +605,7 @@ func TestEachClientGetsItsOwnShape(t *testing.T) {
 		})
 	}
 	// Codex is TOML, alone among them, so it is checked for what it is.
-	block := clientBlock(theClient(t, "codex").MCP, server)
+	block := theClient(t, "codex").MCP.Block("rta", server)
 	if !strings.Contains(block, "[mcp_servers.rta]") || !strings.Contains(block, `"--as", "x"`) {
 		t.Errorf("codex's block is not the TOML it needs:\n%s", block)
 	}

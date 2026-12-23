@@ -1,18 +1,23 @@
 package aicli
 
-// MCP is how rta is registered with a client as an MCP server: the client's own
-// command for it when rta knows one, and what to add and where otherwise.
+// MCP is how an MCP server is registered with a client, rta's own or another: the
+// client's own command for it when rta knows one, and what to add and where otherwise.
 type MCP struct {
-	// Add is the arguments of the client's own command that registers s, after
-	// Bin; nil for a client rta has no verified way to register with, which
-	// only ever shows what to add. scope is for a client that has scopes, and
-	// says nothing to one that does not.
-	Add func(scope Scope, s Server) []string
-	// Remove is the arguments that take rta out of one scope, nil where rta
-	// has not verified one. A client with it has scopes, each of which its
-	// registrations are read by: that is what lets a second install replace
-	// the first rather than refuse beside it.
-	Remove func(scope Scope) []string
+	// Add is the arguments of the client's own command that registers s under name,
+	// after Bin; nil for a client rta knows no command of, which only ever shows what
+	// to add. It answers nil for a server that command cannot carry. scope is for a
+	// client that has scopes, and says nothing to one that does not.
+	Add func(scope Scope, name string, s Server) []string
+	// Remove is the arguments that take name out again, of one scope for a client that
+	// has them; nil where rta knows none.
+	Remove func(scope Scope, name string) []string
+	// Overwrites says that Add puts a server over the one that has its name, in the one
+	// step and without a word. Another client refuses a name it holds, or rta does not
+	// know: there the old one is taken out first.
+	Overwrites bool
+	// ByScope says that the client keeps its servers by scope, each of which rta reads
+	// and Remove takes one out of.
+	ByScope bool
 	// Everywhere says that Add writes the client's one user-level file, so that
 	// a registration for every project is what it always makes. "" for a client
 	// with scopes, and for one where rta does not know which it writes and
@@ -43,15 +48,6 @@ type MCP struct {
 	// Emptied are the variables the client reads as empty in the url and the
 	// headers of a remote server.
 	Emptied []string
-}
-
-// Scoped says whether the client keeps registrations by scope.
-func (m *MCP) Scoped() bool { return m.Remove != nil }
-
-// Server is what a client starts: a command and its arguments.
-type Server struct {
-	Command string   `json:"command"`
-	Args    []string `json:"args"`
 }
 
 // Scope is where a client with scopes keeps one registration, named as its own
@@ -89,8 +85,26 @@ func (r Ref) Spell(name string) string {
 	return "${" + name + "}"
 }
 
-// addAfterDashes is `mcp add rta -- <command> <arguments>`, with -- between the
-// client's own flags and rta's: without it `--as` is read by the client.
-func addAfterDashes(_ Scope, s Server) []string {
-	return append([]string{"mcp", "add", "rta", "--", s.Command}, s.Args...)
+// addAfterDashes is `mcp add <name> [--env NAME=value]... -- <command> <arguments>`, a
+// command several clients have, with -- between the client's own flags and the
+// server's: without it `--as` is read by the client. None of them can say with it that
+// a remote server's headers come from a command.
+func addAfterDashes(_ Scope, name string, s Server) []string {
+	if s.URL != "" {
+		return nil
+	}
+	return addLocal(name, s)
 }
+
+// addLocal is that command for a server the client starts, flags being the client's
+// own beside the variables.
+func addLocal(name string, s Server, flags ...string) []string {
+	args := []string{"mcp", "add", name}
+	for _, line := range s.Env {
+		args = append(args, "--env", line)
+	}
+	return append(append(append(args, flags...), "--", s.Command), s.Args...)
+}
+
+// removeNamed is `mcp remove <name>`, for a client with one file to take it out of.
+func removeNamed(_ Scope, name string) []string { return []string{"mcp", "remove", name} }

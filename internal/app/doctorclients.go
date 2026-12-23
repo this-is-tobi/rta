@@ -164,7 +164,7 @@ func otherClientRows(home, wd string) [][3]string {
 	found, unread := audit.Registrations(home, wd)
 	var rows [][3]string
 	for _, c := range mcpClients() {
-		if c.MCP.Scoped() || !c.Found(machine(home)) {
+		if c.MCP.ByScope || !c.Found(machine(home)) {
 			continue
 		}
 		registered := false

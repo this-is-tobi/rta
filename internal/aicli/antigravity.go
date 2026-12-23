@@ -26,7 +26,13 @@ var antigravity = Client{
 		// against agy, as codex is not. Its command has no scope: it writes the
 		// one user-level file, so --global runs the same command and guesses no
 		// flag.
-		Add:        addAfterDashes,
+		Add: func(scope Scope, name string, s Server) []string {
+			if len(s.Env) > 0 {
+				// The documentation shows no flag for one.
+				return nil
+			}
+			return addAfterDashes(scope, name, s)
+		},
 		Everywhere: "every project — Antigravity keeps one user-level mcp_config.json for its CLI, app and IDE",
 		Key:        "mcpServers",
 		AddTo:      "~/.gemini/config/mcp_config.json (or .agents/mcp_config.json for one workspace)",

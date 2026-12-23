@@ -11,13 +11,13 @@ var claudeFields = Fields{Session: "session_id", Cwd: "cwd", Tool: "tool_name", 
 var claude = Client{
 	Name: "claude", Label: "Claude Code", Bin: "claude", HomeEnv: "CLAUDE_CONFIG_DIR", HomeDir: ".claude",
 	Configs: []Config{
-		{Path: "settings.json", Deny: true},
-		{Path: "settings.local.json"},
+		{Path: "settings.json", Deny: true, NoServers: true},
+		{Path: "settings.local.json", NoServers: true},
 		// Its registrations for the user and for each directory.
 		{Path: ".claude.json", Place: BesideHome},
 		{Path: ".mcp.json", Place: InProject},
-		{Path: ".claude/settings.json", Place: InProject},
-		{Path: ".claude/settings.local.json", Place: InProject},
+		{Path: ".claude/settings.json", Place: InProject, NoServers: true},
+		{Path: ".claude/settings.local.json", Place: InProject, NoServers: true},
 	},
 	MCP: &MCP{
 		// Verified against claude 2026-08-29: `claude mcp add <name>
@@ -25,21 +25,28 @@ var claude = Client{
 		// is claude's own flag, documented in docs/30-boundary/60-ai-clients.md
 		// and confirmed there against the real CLI; without it the entry is
 		// the directory's (its local scope), which rta leaves to the default.
-		Add: func(scope Scope, s Server) []string {
-			args := []string{"mcp", "add", "rta"}
+		//
+		// A remote server that asks a command for its headers takes `mcp add-json
+		// <name> <json>`, the one of its commands that has a place for one.
+		Add: func(scope Scope, name string, s Server) []string {
+			var flags []string
 			if scope != "" && scope != ScopeLocal {
-				args = append(args, "--scope", string(scope))
+				flags = []string{"--scope", string(scope)}
 			}
-			return append(append(args, "--", s.Command), s.Args...)
+			if s.URL != "" {
+				return append([]string{"mcp", "add-json", name, object(s.fields("headersHelper", false)...)}, flags...)
+			}
+			return addLocal(name, s, flags...)
 		},
 		// Verified against claude's own `mcp remove --help`: <name> and
 		// --scope local|user|project, which without it takes the entry out of
 		// whichever scope holds it and refuses when two do.
-		Remove: func(scope Scope) []string {
-			return []string{"mcp", "remove", "rta", "--scope", string(scope)}
+		Remove: func(scope Scope, name string) []string {
+			return []string{"mcp", "remove", name, "--scope", string(scope)}
 		},
-		Key:   "mcpServers",
-		AddTo: ".mcp.json (or ~/.claude.json)",
+		ByScope: true,
+		Key:     "mcpServers",
+		AddTo:   ".mcp.json (or ~/.claude.json)",
 		// Expanded in command, args, env, url and headers, in a project's
 		// .mcp.json and in the user and local servers of ~/.claude.json.
 		Refs:          []Ref{RefBraces},

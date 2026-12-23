@@ -1,16 +1,22 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/this-is-tobi/rta/builtin/audit"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -98,25 +104,28 @@ func TestTheReceiptSaysWhereItRegisteredAndWhatToDoNext(t *testing.T) {
 	}
 }
 
-// The scope is stated where rta knows it and not guessed where it does not.
-func TestTheReceiptDoesNotInventAScopeForAClientItHasNotVerified(t *testing.T) {
-	loggingClient(t, "codex", "exit 0")
-	out, errOut, err := run(t, testRegistry(t), "mcp", "install", "codex", "-o", "json")
-	if err != nil {
-		t.Fatalf("%v %q", err, errOut)
-	}
-	scope := answerPairs(t, out)["scope"]
-	if !strings.Contains(scope, "codex mcp list") || strings.Contains(scope, "every project") {
-		t.Errorf("scope = %q, want it to say it does not know and how to look", scope)
-	}
-
-	loggingClient(t, "code", "exit 0")
-	out, _, err = run(t, testRegistry(t), "mcp", "install", "vscode", "-o", "json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if scope := answerPairs(t, out)["scope"]; !strings.Contains(scope, "every project") {
-		t.Errorf("vscode scope = %q, want its single user-level file named", scope)
+// A client with one file of its own is registered with for every project, asked for or
+// not, and the answer says so.
+func TestAClientWithOneFileIsRegisteredForEveryProject(t *testing.T) {
+	for _, c := range mcpClients() {
+		if c.MCP.Add == nil || c.MCP.ByScope {
+			continue
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			calls := loggingClient(t, c.Bin, "exit 0")
+			for _, args := range [][]string{{}, {"--global"}} {
+				out, errOut, err := run(t, testRegistry(t), append([]string{"mcp", "install", c.Name, "-o", "json"}, args...)...)
+				if err != nil {
+					t.Fatalf("%v: %v %q", args, err, errOut)
+				}
+				if scope := answerPairs(t, out)["scope"]; !strings.Contains(scope, "every project") {
+					t.Errorf("%v: scope = %q", args, scope)
+				}
+			}
+			if got := calls(); len(got) != 2 || got[0] != got[1] {
+				t.Errorf("--global changed what runs: %v", got)
+			}
+		})
 	}
 }
 
@@ -447,7 +456,7 @@ func TestAReplacementThatWouldDropTheOperatorsVariablesIsRefused(t *testing.T) {
 	if !errors.As(err, &ve) || ve.Code != "core.mcp.install.env" {
 		t.Fatalf("err = %#v, want core.mcp.install.env", err)
 	}
-	if !strings.Contains(ve.Message, "TOKEN, XDG_DATA_HOME") || !strings.Contains(ve.Hint, "claude mcp remove rta --scope local") {
+	if !strings.Contains(ve.Message, "TOKEN and XDG_DATA_HOME") || !strings.Contains(ve.Hint, "claude mcp remove rta --scope local") {
 		t.Errorf("the refusal names %q and hints %q, want the variables and the remove line", ve.Message, ve.Hint)
 	}
 	if strings.Contains(ve.Message+ve.Hint, "hunter2") || strings.Contains(ve.Message+ve.Hint, "/custom/data") {
@@ -534,6 +543,208 @@ func TestAnIdenticalRegistrationInAClientsFileIsLeftAlone(t *testing.T) {
 	}
 	if answerPairs(t, out)["already registered"] != "VS Code" {
 		t.Errorf("answered %q", out)
+	}
+}
+
+// `codex mcp add` and `gemini mcp add` put a server over the one of that name without
+// a word, and with it went the variables the operator had set, or a server that was
+// never rta's. What is there is read first, as Claude Code's is.
+func TestNoClientsEntryIsReplacedWithWhatItHeld(t *testing.T) {
+	self, _ := paths.Executable()
+	for _, c := range mcpClients() {
+		if c.MCP.Add == nil || c.MCP.ByScope {
+			continue
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			home, files, wd := machineOf(t, c)
+			calls := loggingClient(t, c.Bin, "exit 0")
+			t.Setenv("HOME", home)
+			t.Chdir(wd)
+			path := serversOf(c, home, wd)
+			if !strings.HasPrefix(path, files) {
+				t.Fatalf("its file is %s, outside %s", path, files)
+			}
+			old := aicli.Server{Command: self, Args: serveArgs("old", serveOptions{})}
+			refused := func(code, names string) {
+				t.Helper()
+				_, _, err := run(t, testRegistry(t), "mcp", "install", c.Name)
+				var ve *view.Error
+				if !errors.As(err, &ve) || ve.Code != code || !strings.Contains(ve.Message, names) {
+					t.Errorf("err = %#v, want %s naming %q", err, code, names)
+				}
+				if takes := takeOut(c, "rta", aicli.ScopeUser); ve == nil || !strings.Contains(ve.Hint, takes) {
+					t.Errorf("the hint does not say to take it out %s: %#v", takes, ve)
+				}
+				if got := calls(); len(got) != 0 {
+					t.Errorf("%s was run: %v", c.Bin, got)
+				}
+			}
+
+			writeAt(t, path, c.MCP.Block("rta", aicli.Server{Command: self, Args: old.Args, Env: []string{"XDG_DATA_HOME=/custom"}}))
+			refused("core.mcp.install.env", "XDG_DATA_HOME")
+			writeAt(t, path, c.MCP.Block("rta", aicli.Server{Command: "/usr/bin/true", Args: []string{"--stdio"}}))
+			refused("core.mcp.install.exists", c.Label)
+
+			writeAt(t, path, c.MCP.Block("rta", aicli.Server{Command: "docker", Args: []string{"run", "-i", "rta", "mcp", "serve"}}))
+			refused("core.mcp.install.exists", c.Label)
+			writeAt(t, path, "[{")
+			if _, _, err := run(t, testRegistry(t), "mcp", "install", c.Name); err == nil || len(calls()) != 0 {
+				t.Errorf("a file that may hold one and does not read: %v, ran %v", err, calls())
+			} else if ve := refusedWith(t, err, "core.mcp.install.unread"); !strings.Contains(ve.Message, filepath.Base(path)) {
+				t.Errorf("the file is not named: %q", ve.Message)
+			}
+
+			writeAt(t, path, c.MCP.Block("rta", old))
+			out, errOut, err := run(t, testRegistry(t), "mcp", "install", c.Name, "-o", "json")
+			if err != nil {
+				t.Fatalf("%v %q", err, errOut)
+			}
+			if pairs := answerPairs(t, out); pairs["updated"] != c.Label || !strings.Contains(pairs["changed"], "name old → "+c.Name) {
+				t.Errorf("answered %v, want it to say what changed", pairs)
+			}
+			got, want := calls(), 1
+			if c.MCP.Remove != nil && !c.MCP.Overwrites {
+				want = 2
+				if len(got) == 0 || got[0] != strings.Join(c.MCP.Remove(aicli.ScopeUser, "rta"), " ") {
+					t.Errorf("%s was run as %v, want the old one taken out first", c.Bin, got)
+				}
+			}
+			if len(got) != want || !strings.Contains(got[len(got)-1], c.Name) {
+				t.Errorf("%s was run as %v", c.Bin, got)
+			}
+		})
+	}
+}
+
+// serversOf is the file of c's own that a registration goes into.
+func serversOf(c *aicli.Client, home, wd string) string {
+	i := slices.IndexFunc(c.Configs, func(f aicli.Config) bool { return f.Place != aicli.InProject && !f.NoServers })
+	return c.PathIn(machine(home), wd, c.Configs[i])
+}
+
+// A person who reaches rta through something else, in a container or on another host,
+// has set that up themselves. --global leaves it, and says that it goes before.
+func TestGlobalLeavesADirectoryOnlyServerThatIsNotRtasOwn(t *testing.T) {
+	calls := loggingClient(t, "claude", "exit 0")
+	wd, _ := os.Getwd()
+	doc := map[string]any{"projects": map[string]any{wd: map[string]any{"mcpServers": map[string]any{
+		"rta": aicli.Server{Command: "ssh", Args: []string{"bastion", "rta", "mcp", "serve"}}}}}}
+	body, _ := json.Marshal(doc)
+	writeAt(t, filepath.Join(os.Getenv("HOME"), ".claude.json"), strings.NewReplacer(`"Command"`, `"command"`, `"Args"`, `"args"`).Replace(string(body)))
+	out, errOut, err := run(t, testRegistry(t), "mcp", "install", "claude", "--global", "-o", "json")
+	if err != nil {
+		t.Fatalf("%v %q", err, errOut)
+	}
+	if got := calls(); len(got) != 1 || !strings.HasPrefix(got[0], "mcp add rta --scope user -- ") {
+		t.Errorf("claude was run as %v, want the user-level add and no removal", got)
+	}
+	if kept := answerPairs(t, out)["kept"]; !strings.Contains(kept, "is not one rta made") || !strings.Contains(kept, "overrides this one there") {
+		t.Errorf("kept = %q", kept)
+	}
+}
+
+// What a client has under the name beside what was asked for is said, and that it is
+// off first of all: nothing starts then.
+func TestARegistrationThatIsThereIsSaidWithWhatItHas(t *testing.T) {
+	c := theClient(t, "vscode")
+	home, _, wd := machineOf(t, c)
+	calls := loggingClient(t, c.Bin, "exit 0")
+	t.Setenv("HOME", home)
+	self, _ := paths.Executable()
+	block := c.MCP.Block("rta", aicli.Server{Command: self, Args: serveArgs("vscode", serveOptions{consent: true}), Env: []string{"XDG_DATA_HOME=/custom"}})
+	for more, want := range map[string]struct{ also, next string }{
+		"":                  {"XDG_DATA_HOME", "nothing to do"},
+		`"disabled": true,`: {"XDG_DATA_HOME and that it is off", "turn it on in VS Code"},
+	} {
+		writeAt(t, serversOf(c, home, wd), strings.Replace(block, `"command"`, more+`"command"`, 1))
+		out, errOut, err := run(t, testRegistry(t), "mcp", "install", c.Name, "-o", "json")
+		if err != nil {
+			t.Fatalf("%v %q", err, errOut)
+		}
+		pairs := answerPairs(t, out)
+		if pairs["already registered"] != c.Label || pairs["also has"] != want.also || !strings.HasPrefix(pairs["next"], want.next) || len(calls()) != 0 {
+			t.Errorf("with %q: %v, ran %v", more, pairs, calls())
+		}
+	}
+}
+
+// replacement is one server put in the place of another, through a client whose command
+// does body.
+func replacement(t *testing.T, ctx context.Context, body string, was aicli.Server) (run *clientRun, calls func() []string) {
+	t.Helper()
+	calls = loggingClient(t, "claude", body)
+	bin, _ := onPath("claude")
+	c := theClient(t, "claude")
+	return &clientRun{ctx: ctx, c: c, bin: bin, name: "svc", code: "core.mcp.add", said: io.Discard, again: "it was that",
+		plan: replacing(c, "svc", aicli.Server{Command: "new"}, &audit.Declared{Scope: aicli.ScopeLocal, Server: was})}, calls
+}
+
+// Between its two halves a client has neither the old server nor the new one, and the
+// old one is nowhere else: ^C there is heard once both are done, or the old is back.
+func TestAReplacementThatHasBegunIsNotCutShort(t *testing.T) {
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	const add, remove, back = "mcp add svc -- new", "mcp remove svc --scope local", "mcp add svc -- old"
+
+	run, calls := replacement(t, gone, "exit 0", aicli.Server{Command: "old"})
+	if why, err := run.all(); why != "" || err != nil || !slices.Equal(calls(), []string{remove, add}) {
+		t.Errorf("%q, %v, ran %q", why, err, calls())
+	}
+	run, calls = replacement(t, gone, `case "$*" in *new) exit 3;; esac`, aicli.Server{Command: "old"})
+	_, err := run.all()
+	if ve := refusedWith(t, err, "core.mcp.add.add"); !strings.Contains(ve.Hint, "is back as it was") || !slices.Equal(calls(), []string{remove, add, back}) {
+		t.Errorf("hint %q, ran %q", ve.Hint, calls())
+	}
+	// The terminal sends its ^C to the process group rta is in.
+	run, _ = replacement(t, context.Background(), `[ "$(/bin/ps -o pgid= -p $$ | tr -d ' ')" = $$ ]`, aicli.Server{Command: "old"})
+	if why, err := run.all(); why != "" || err != nil {
+		t.Errorf("the client is run where the terminal's ^C reaches it: %q, %v", why, err)
+	}
+
+	// What is not a replacement leaves nothing half done, and stops.
+	run, calls = replacement(t, gone, "exit 0", aicli.Server{Command: "old"})
+	run.plan.was = nil
+	if _, _ = run.all(); len(calls()) != 0 {
+		t.Errorf("ran %q after being asked to stop", calls())
+	}
+}
+
+// rta exits on its own a few seconds after a signal, and not in the middle of one.
+func TestRtaDoesNotExitInTheMiddleOfAReplacement(t *testing.T) {
+	latch := filepath.Join(t.TempDir(), "go")
+	run, calls := replacement(t, context.Background(), "while [ ! -e "+latch+" ]; do sleep 0.02; done", aicli.Server{Command: "old"})
+	done := make(chan error, 1)
+	go func() { _, err := run.all(); done <- err }()
+	for len(calls()) == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	settled := make(chan func(), 1)
+	go func() { settled <- shutdown.Settle() }()
+	select {
+	case resume := <-settled:
+		resume()
+		t.Error("the way out is free with the old server gone and the new one not there")
+		settled <- func() {}
+	case <-time.After(100 * time.Millisecond):
+	}
+	writeAt(t, latch, "")
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	(<-settled)()
+}
+
+// One that hangs is not waited for without end once rta was asked to stop.
+func TestAClientThatHangsIsStoppedInTheEnd(t *testing.T) {
+	orig := lastWords
+	lastWords = 50 * time.Millisecond
+	t.Cleanup(func() { lastWords = orig })
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	run, calls := replacement(t, gone, "sleep 60", aicli.Server{Command: "old"})
+	_, err := run.all()
+	if ve := refusedWith(t, err, "core.mcp.add.remove"); !strings.Contains(ve.Hint, "run this again, whether it is out or not") || len(calls()) > 1 {
+		t.Errorf("hint %q, ran %q", ve.Hint, calls())
 	}
 }
 

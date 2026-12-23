@@ -1,9 +1,6 @@
 package aicli
 
-import (
-	"encoding/json"
-	"strings"
-)
+import "strings"
 
 // The clients that have one part and not the other: those rta registers with
 // and does not hear from, which have no Hooks, and the one it hears through
@@ -18,13 +15,13 @@ var vscode = Client{
 		// --user-data-dir: it takes {"name","command","args"} and writes
 		// servers.<name>, which is VS Code's own key and not the mcpServers
 		// everything else uses.
-		Add: func(_ Scope, s Server) []string {
-			spec, _ := json.Marshal(struct {
-				Name string `json:"name"`
-				Server
-			}{Name: "rta", Server: s})
-			return []string{"--add-mcp", string(spec)}
+		Add: func(_ Scope, name string, s Server) []string {
+			if s.URL != "" {
+				return nil
+			}
+			return []string{"--add-mcp", object(append([]field{{"name", name}}, s.fields("", false)...)...)}
 		},
+		Overwrites: true,
 		// VS Code's own CLI exposes no project-scoped variant: every run
 		// already lands in the user config --global would ask for.
 		Everywhere: "every project — VS Code keeps one user-level mcp.json",
@@ -50,14 +47,37 @@ var vscode = Client{
 
 var gemini = Client{
 	Name: "gemini", Label: "Gemini CLI", Bin: "gemini", HomeDir: ".gemini",
-	Configs: []Config{{Path: "settings.json"}},
+	Configs: []Config{{Path: "settings.json"}, {Path: ".gemini/settings.json", Place: InProject}},
 	MCP: &MCP{
-		// Declared but not verified, as codex.
-		Add: func(_ Scope, s Server) []string {
-			return append([]string{"mcp", "add", "rta", s.Command}, s.Args...)
+		// Read in its source (packages/cli/src/commands/mcp/add.ts) and not
+		// verified, as codex. Left alone it writes the settings of the project it is
+		// run in, over a server of that name.
+		//
+		// Its -- goes after the command, and is dropped: what follows it is taken as
+		// it is, where a flag before it that Gemini CLI has too would be its own, and
+		// a -- of the server's arguments would be the one that is dropped.
+		Add: func(_ Scope, name string, s Server) []string {
+			if s.URL != "" {
+				return nil
+			}
+			args := []string{"mcp", "add", "--scope", "user"}
+			for _, line := range s.Env {
+				if _, value, _ := strings.Cut(line, "="); value == "" || strings.Contains(value, "=") {
+					// It drops the first and cuts the second at its =.
+					return nil
+				}
+				args = append(args, "-e", line)
+			}
+			return append(append(args, name, s.Command, "--"), s.Args...)
 		},
-		Key:   "mcpServers",
-		AddTo: "~/.gemini/settings.json",
+		Remove: func(_ Scope, name string) []string {
+			return []string{"mcp", "remove", "--scope", "user", name}
+		},
+		Overwrites: true,
+		Everywhere: "every project — rta has `gemini mcp add` write your own settings.json",
+		Key:        "mcpServers",
+		AddTo:      "~/.gemini/settings.json (or .gemini/settings.json for one project)",
+		AddToUser:  "~/.gemini/settings.json",
 		// $VAR, ${VAR} and ${VAR:-default}, resolved in every string of
 		// settings.json as it loads it.
 		Refs: []Ref{RefBraces, RefBare},

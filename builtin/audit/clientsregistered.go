@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -50,9 +51,10 @@ type Registration struct {
 // As is the agent name the declaration starts the server as, or "" for one
 // that names none — a server that records its calls under no name, and that
 // no grant can be issued to.
-func (r Registration) As() string { return asIn(r.Args) }
+func (r Registration) As() string { return ServedAs(r.Args) }
 
-func asIn(args []string) string {
+// ServedAs is the agent name a server of rta's is started as with args, "" for none.
+func ServedAs(args []string) string {
 	for i, a := range args {
 		if a == "--as" && i+1 < len(args) {
 			return args[i+1]
@@ -338,7 +340,14 @@ func registrationsIn(f agentFile) ([]Registration, bool) {
 // TOML for Codex, JSON for the rest, and JSON with comments and trailing
 // commas when plain JSON will not parse — VS Code's mcp.json
 // is the one an operator edits by hand and annotates.
+//
+// An editor may put a byte order mark before the first character, which neither parser
+// takes. An empty file declares nothing.
 func configTree(path string, data []byte) (any, bool) {
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	if len(bytes.TrimSpace(data)) == 0 {
+		return map[string]any{}, true
+	}
 	if strings.EqualFold(filepath.Ext(path), ".toml") {
 		doc, err := tomlTree(string(data))
 		return doc, err == nil
@@ -363,7 +372,7 @@ func configTree(path string, data []byte) (any, bool) {
 
 // RegistrationsByScope are the rta servers c starts on env's machine for a
 // session in dir, by the scope each sits in, for a client whose entry has
-// scopes (aicli.MCP.Scoped).
+// scopes (aicli.MCP.ByScope).
 func RegistrationsByScope(c *aicli.Client, env aicli.Env, dir string) []ScopedRegistration {
 	if c.Name == "claude" {
 		return ClaudeRegistrations(env, dir)
@@ -372,32 +381,17 @@ func RegistrationsByScope(c *aicli.Client, env aicli.Env, dir string) []ScopedRe
 }
 
 // ScopedRegistration is one place Claude Code was told about rta: the scope it
-// sits in and the entry itself, whole, so that a second install can tell the
-// registration it would make from the one that is there.
+// sits in and what it starts. What else the entry sets is DeclaredAs' to read, for
+// whoever would put another in its place.
 type ScopedRegistration struct {
 	Scope   aicli.Scope
 	Name    string
 	Command string
 	Args    []string
-	// Env is the names of the variables the entry sets, and never their
-	// values: rta registers none, so any that are there are the operator's,
-	// and a value is as likely to be a credential as a data directory. One that
-	// has `rta kv exec` set it is the operator's as well, and is named by its
-	// entry in the store when the line gives it no name.
-	Env []string
 }
 
 // As is the agent name the entry starts the server as, as Registration's is.
-func (r ScopedRegistration) As() string { return asIn(r.Args) }
-
-// Managed says whether the entry is the one `rta mcp install` makes and may
-// therefore replace or take out: registered under the name rta gives it, and
-// starting rta's server. An entry that launches rta under another name is the
-// operator's own and is only ever reported, and so is a server that is not
-// rta's at all in the name rta would have used: it is theirs, and taking it out
-// to put rta there would delete what rta did not write. The client refuses the
-// add, as it always did, and the answer says which line takes it out.
-func (r ScopedRegistration) Managed() bool { return r.Name == "rta" && ServesMCP(r.Args) }
+func (r ScopedRegistration) As() string { return ServedAs(r.Args) }
 
 // ClaudeRegistrations reads where Claude Code starts rta from on env's machine,
 // for the working directory dir.
@@ -473,12 +467,10 @@ func claudeEntry(servers any) (ScopedRegistration, bool) {
 		cmd, _ := entry["command"].(string)
 		raw, _ := entry["args"].([]any)
 		args := stringsOf(raw)
-		starts := handedOver(serverDecl{name: name, command: cmd, args: args})
-		if !launchesRta(starts) {
+		if !launchesRta(handedOver(serverDecl{name: name, command: cmd, args: args})) {
 			continue
 		}
-		found := ScopedRegistration{Name: name, Command: cmd, Args: args,
-			Env: append(envNames(entry["env"]), handedNames(starts)...)}
+		found := ScopedRegistration{Name: name, Command: cmd, Args: args}
 		if name == "rta" {
 			return found, true
 		}
@@ -507,7 +499,7 @@ func stringsOf(raw []any) []string {
 func handedNames(d serverDecl) []string {
 	names := make([]string, len(d.entries))
 	for i, e := range d.entries {
-		switch names[i] = e.Variable; {
+		switch names[i] = named(e.Variable); {
 		case e.Variable != "":
 		case handover.IsValue(e.Key):
 			names[i] = "a variable"
@@ -515,16 +507,5 @@ func handedNames(d serverDecl) []string {
 			names[i] = "the variable of " + e.Key
 		}
 	}
-	return names
-}
-
-// envNames is the sorted names of the variables an entry's env object sets.
-func envNames(raw any) []string {
-	set, _ := raw.(map[string]any)
-	names := make([]string, 0, len(set))
-	for name := range set {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 	return names
 }

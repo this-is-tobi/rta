@@ -107,7 +107,15 @@ func TestAnEditIsWrittenInTheStringsOfItsFile(t *testing.T) {
 // The variables rta hands Claude Code's own rta are the operator's, like those of
 // its env block: an install that replaced the entry would drop them.
 func TestTheVariablesRtaIsHandedAreTheOperators(t *testing.T) {
-	home := t.TempDir()
+	home, claude := t.TempDir(), clientNamed(t, "claude")
+	rta := func() Declared {
+		t.Helper()
+		found, unread := DeclaredAs(claude, machine(home), t.TempDir(), "rta")
+		if len(found) != 1 || len(unread) > 0 || !ServesMCP(found[0].Server.Args) {
+			t.Fatalf("declared = %+v, unread %v", found, unread)
+		}
+		return found[0]
+	}
 	writeClientFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {
 		"argocd": {"command": "/usr/local/bin/rta", "args": ["kv", "exec", "T=token", "--", "argocd-mcp"]}}}`)
 	if got := ClaudeRegistrations(machine(home), t.TempDir()); len(got) != 0 {
@@ -115,14 +123,18 @@ func TestTheVariablesRtaIsHandedAreTheOperators(t *testing.T) {
 	}
 	writeClientFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"rta": {"command": "rta", "env": {"A": "1"},
 		"args": ["kv", "exec", "PGPASSWORD=db", "token", "--", "rta", "mcp", "serve", "--as", "claude"]}}}`)
-	got := ClaudeRegistrations(machine(home), t.TempDir())
-	if len(got) != 1 || !got[0].Managed() || !slices.Equal(got[0].Env, []string{"A", "PGPASSWORD", "the variable of token"}) {
-		t.Errorf("registrations = %+v", got)
+	if got := rta(); !slices.Equal(got.Entries, []string{"PGPASSWORD", "the variable of token"}) || !slices.Equal(got.Drops(aicli.Server{}), []string{"A", "PGPASSWORD", "the variable of token"}) {
+		t.Errorf("declared = %+v", got)
 	}
 	writeClientFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"rta": {"command": "rta",
 		"args": ["kv", "exec", "`+"ghp_"+strings.Repeat("aB3d", 9)+`", "--", "rta", "mcp", "serve"]}}}`)
-	if got := ClaudeRegistrations(machine(home), t.TempDir()); len(got) != 1 || !slices.Equal(got[0].Env, []string{"a variable"}) {
+	if got := rta(); !slices.Equal(got.Entries, []string{"a variable"}) {
 		t.Errorf("a value where the name of an entry goes: %+v", got)
+	}
+	writeClientFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"rta": {"command": "rta",
+		"args": ["kv", "exec", "`+"ghp_"+strings.Repeat("aB3d", 9)+`=token", "--", "rta", "mcp", "serve"]}}}`)
+	if got := rta(); !slices.Equal(got.Entries, []string{"a token written for a name"}) {
+		t.Errorf("a value where the name of a variable goes: %+v", got)
 	}
 }
 

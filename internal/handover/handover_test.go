@@ -129,6 +129,30 @@ func TestIsValueTellsASecretFromAName(t *testing.T) {
 	}
 }
 
+// What a line sets and asks for is read off it only where rta's command is all of it:
+// anything else in it is somebody's own.
+func TestHeadersCallReadsALineThatIsRtasAlone(t *testing.T) {
+	for line, want := range map[string]struct{ set, headers string }{
+		"rta kv headers 'A: {a}'": {"", "A: {a}"},
+		`RTA_DATA_DIR='/a b' X=1 '/opt/my rta' kv headers "A: {a}" B:c`: {"RTA_DATA_DIR=/a b|X=1", "A: {a}|B:c"},
+		`rta kv headers 'A: it'"'"'s {a}' ''`:                           {"", "A: it's {a}|"},
+		"rta kv headers --format=lines 'A: {a}'":                        {"", "A: {a}"},
+	} {
+		set, headers, ok := HeadersCall(line)
+		if !ok || strings.Join(set, "|") != want.set || strings.Join(headers, "|") != want.headers {
+			t.Errorf("HeadersCall(%s) = %q, %q, %v", line, set, headers, ok)
+		}
+	}
+	for _, line := range []string{
+		"", "rta", "rta kv get a", "rta token headers 'A: {a}'", "2x=1 rta kv headers 'A: {a}'", "./headers.sh", "cd /srv && rta kv headers 'A: {a}'", "rta kv headers 'A: {a}' | jq .",
+		"rta kv headers 'A: {a}'\nrm x", "rta kv headers 'A: {a}", `rta kv headers "A: $A"`, "rta kv headers A:$A", "rta kv headers A:`a`",
+	} {
+		if set, headers, ok := HeadersCall(line); ok {
+			t.Errorf("HeadersCall(%q) = %q, %q", line, set, headers)
+		}
+	}
+}
+
 func TestAddHeadersGoesOnWithTheCommandThatIsThere(t *testing.T) {
 	const more = "'B: {b}'"
 	for in, want := range map[string]string{

@@ -68,8 +68,11 @@ func holdMCP(t *testing.T, c *aicli.Client) {
 	if m.Add != nil && c.Bin == "" {
 		t.Errorf("%s: rta has a command that registers it and no binary to run", c.Label)
 	}
-	if m.Everywhere != "" && (m.Add == nil || m.Scoped()) {
-		t.Errorf("%s: its one registration is for every project, and nothing makes that one alone", c.Label)
+	if m.Add != nil && m.ByScope == (m.Everywhere != "") {
+		t.Errorf("%s: its command writes one file, which its entry says is for every project, or it has scopes: %+v", c.Label, m)
+	}
+	if m.ByScope && m.Remove == nil {
+		t.Errorf("%s: it has scopes, and nothing takes a registration out of one", c.Label)
 	}
 	if len(m.Emptied) > 0 && len(m.Refs) == 0 {
 		t.Errorf("%s: it empties variables and expands no reference to one", c.Label)
@@ -181,7 +184,7 @@ func TestEveryClientsRegistrationIsReadWhereItsEntrySays(t *testing.T) {
 				still.Getenv = func(string) string { return "" }
 				for _, f := range c.Configs {
 					if f.Place != aicli.InProject {
-						writeAt(t, c.PathIn(still, wd, f), clientBlock(c.MCP, server))
+						writeAt(t, c.PathIn(still, wd, f), c.MCP.Block("rta", server))
 					}
 				}
 				if registeredWith(c, home, wd) {
@@ -196,8 +199,8 @@ func TestEveryClientsRegistrationIsReadWhereItsEntrySays(t *testing.T) {
 				t.Fatalf("none of its own files is in %q: %+v", c.MCP.AddTo, c.Configs)
 			}
 			path := c.PathIn(env, wd, c.Configs[i])
-			writeAt(t, path, clientBlock(c.MCP, server))
-			if c.MCP.Scoped() && len(scopedRegistrations(c, home, wd)) == 0 {
+			writeAt(t, path, c.MCP.Block("rta", server))
+			if c.MCP.ByScope && len(scopedRegistrations(c, home, wd)) == 0 {
 				t.Fatalf("its registrations have scopes, and nothing reads them from %s: audit.RegistrationsByScope "+
 					"(builtin/audit/clientsregistered.go) needs a reader of its file", path)
 			}
@@ -210,12 +213,12 @@ func TestEveryClientsRegistrationIsReadWhereItsEntrySays(t *testing.T) {
 			if !registeredWith(c, home, wd) {
 				t.Error("init would register it again")
 			}
-			if !c.MCP.Scoped() && !alreadyDeclared(c, server, home, wd) {
-				t.Error("the install does not see the registration")
+			if plan := planInstall(installRequest{client: c, as: "held", global: true}, server, machine(home), wd); c.MCP.Add != nil && !plan.nothingToDo() {
+				t.Errorf("the install does not see the registration, and would run %v", plan.steps)
 			}
 			// Its own rows: ~/.gemini is two clients', and either is found by it.
 			rows := slices.DeleteFunc(otherClientRows(home, wd), func(r [3]string) bool { return r[0] != c.Name })
-			if c.MCP.Scoped() {
+			if c.MCP.ByScope {
 				rows = scopedRows(c, true, scopedRegistrations(c, home, wd))
 			}
 			if len(rows) != 1 || rows[0][1] != "ok" || !strings.Contains(rows[0][2], "starts rta as held") {
@@ -381,7 +384,7 @@ func TestTheClientsPageHasARowForEachClient(t *testing.T) {
 				t.Errorf("%s: %s says the install %s, and rta has no command to run for it", page, c.Label, does)
 			}
 		} else {
-			ran := c.Bin + " " + strings.Join(c.MCP.Add("", aicli.Server{Command: "/opt/rta"}), " ")
+			ran := c.Bin + " " + strings.Join(c.MCP.Add("", "rta", aicli.Server{Command: "/opt/rta"}), " ")
 			said, runs := strings.CutPrefix(does, "runs `")
 			if !runs || !strings.HasPrefix(ran, strings.TrimSuffix(said, "`")+" ") {
 				t.Errorf("%s: %s says the install %s, and it runs `%s`", page, c.Label, does, ran)

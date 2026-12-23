@@ -1937,7 +1937,7 @@ func doctorClients(add func(check, status, detail string), detail bool) {
 	wd, _ := os.Getwd()
 	var rows [][3]string
 	for _, c := range mcpClients() {
-		if !c.MCP.Scoped() {
+		if !c.MCP.ByScope {
 			continue
 		}
 		installed := c.OnPath(env)
