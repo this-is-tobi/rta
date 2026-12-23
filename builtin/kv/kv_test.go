@@ -19,6 +19,7 @@ import (
 	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -55,6 +56,14 @@ func setup(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv("RTA_DATA_DIR", dir)
 	t.Setenv(passphraseEnv, "")
+	// Who reads an entry is asked of every AI client's own files, which are under
+	// the home directory or where the client's variable says.
+	t.Setenv("HOME", t.TempDir())
+	for _, c := range aicli.Clients() {
+		if c.HomeEnv != "" {
+			t.Setenv(c.HomeEnv, "")
+		}
+	}
 	// The config directory matters as much as the data one: it is where a
 	// generated key lives, and identityPath looks there last. A test that
 	// leaves it pointing at the real machine passes or fails on whether the

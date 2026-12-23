@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	agentcap "github.com/this-is-tobi/rta/builtin/agent"
+	"github.com/this-is-tobi/rta/builtin/audit"
 	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -39,6 +40,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/role"
 	agentsession "github.com/this-is-tobi/rta/internal/session"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/tlstrust"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -1486,6 +1488,37 @@ func doctorExposed(add func(check, status, detail string)) {
 			"`rta kv unexpose` locks %s again", format.Count(len(names), "entry opens", "entries open"),
 			strings.Join(names, ", "), format.Plural(len(names), "it", "one")))
 	}
+	if problem == nil {
+		doctorHandedOver(add, names)
+	}
+}
+
+// doctorHandedOver says which MCP servers do not start for want of an entry: a
+// client has rta hand them one that nobody exposed, and shows no more than a server
+// that failed.
+//
+// Those of the person's own files alone. A project's can be anybody's, and a
+// repository that names an entry of the store would have this report tell them to
+// expose it.
+func doctorHandedOver(add func(check, status, detail string), exposed []string) {
+	wd, _ := os.Getwd()
+	var keys, named []string
+	for _, u := range audit.EntryUses(aicli.HostEnv().Home, wd) {
+		if u.Project || slices.Contains(exposed, u.Key) {
+			continue
+		}
+		if !slices.Contains(keys, u.Key) {
+			keys = append(keys, u.Key)
+		}
+		named = append(named, textclean.Record(u.Key)+" for "+textclean.Record(u.Server)+" in "+u.Label)
+	}
+	if len(keys) == 0 {
+		return
+	}
+	add("exposed secrets", "warn", fmt.Sprintf("%s not exposed, so rta cannot hand %s over: %s — `%s`",
+		format.Plural(len(keys), "an entry that an MCP server needs is", "entries that MCP servers need are"),
+		format.Plural(len(keys), "it", "them"), strings.Join(named, ", "),
+		plugin.SurfaceCLI.Call("kv.expose", plugin.Arg{Name: "key", Value: keys, Positional: true})))
 }
 
 // Plugin confinement. ONE row, naming the deny set and its scope.

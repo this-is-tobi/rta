@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
 
@@ -48,4 +49,41 @@ func launchArgs(d serverDecl) []string {
 func quotable(d serverDecl) bool {
 	held, _ := inArgs(d.name, launchArgs(d))
 	return len(held) == 0 && !slices.ContainsFunc(d.entries, func(e handover.Entry) bool { return handover.IsValue(e.Key) })
+}
+
+// EntryUse is an entry of the secret store that a client has rta hand to one of
+// its MCP servers, in the server's environment or in the headers it is called with.
+type EntryUse struct {
+	Key string
+	// Server is the name the server is declared under, and Label names the client
+	// as a Registration's does: "Claude Code", "Cursor (this project)".
+	Server, Label string
+	// Header is one for a header of a remote server, which starts without it.
+	Header bool
+	// Project is one a file under the working directory declares. Such a file can
+	// be somebody else's, and what it names nobody here may have chosen.
+	Project bool
+}
+
+// EntryUses are the entries the clients' servers are handed, for this home
+// directory and this working directory, by key and then by server. A file that
+// cannot be read names none: whether it can be is what `rta audit clients` says. So
+// does a word that is a secret and not the name of one, which would end up on every
+// page that lists these.
+func EntryUses(home, wd string) []EntryUse {
+	var uses []EntryUse
+	for _, f := range agentFiles(home, wd) {
+		servers, _ := serversIn(f)
+		for _, d := range servers {
+			for _, e := range d.entries {
+				if !handover.IsValue(e.Key) {
+					uses = append(uses, EntryUse{Key: e.Key, Server: d.name, Label: f.label, Header: d.url != "", Project: f.project})
+				}
+			}
+		}
+	}
+	slices.SortFunc(uses, func(a, b EntryUse) int {
+		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Server, b.Server), cmp.Compare(a.Label, b.Label))
+	})
+	return slices.Compact(uses)
 }

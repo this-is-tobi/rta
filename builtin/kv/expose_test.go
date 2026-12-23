@@ -977,3 +977,73 @@ func TestTheStampMovesWhenAnEntryIsLockedAgain(t *testing.T) {
 		t.Error("a credential resolved from the copy is kept after the entry was locked again")
 	}
 }
+
+// Before an entry is locked again, or changed, somebody asks what stops working:
+// the profiles that name it, and the servers an AI client starts with it.
+func TestTheStoreSaysWhichServersReadAnEntry(t *testing.T) {
+	twoSecrets(t)
+	home := os.Getenv("HOME")
+	if err := os.MkdirAll(filepath.Join(home, ".cursor"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Named by whoever wrote the file, and shown on a terminal.
+	if err := os.WriteFile(filepath.Join(home, ".cursor", "mcp.json"), []byte(`{"mcpServers": {
+		"argocd\u001b[31m": {"command": "rta", "args": ["kv", "exec", "T=a-token", "U=a-token", "vault", "--", "argocd-mcp"]},
+		"docs": {"type": "http", "url": "https://mcp.example.com/", "headersHelper": "rta kv headers 'A: {vault}' 'B: {a-token}'"},
+		"later": {"command": "rta", "args": ["kv", "exec", "vault", "--", "x"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("RTA_CONFIG"),
+		[]byte("profiles:\n  prod:\n    plugins:\n      pg:\n        secrets:\n          password: kv:a-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	usedBy := func(h plugin.Handler, r plugin.Request) map[string]string {
+		tbl := run(t, h, r).(view.Table)
+		at, by := col(t, tbl, "Used By"), map[string]string{}
+		for _, row := range tbl.Rows {
+			by[row[0]] = row[at]
+		}
+		return by
+	}
+	const readers = `prod, "argocd\u001b[31m" in Cursor, docs in Cursor`
+	if got := usedBy(runList, person(nil)); got["a-token"] != readers || got["vault"] != `"argocd\u001b[31m" in Cursor, docs in Cursor, later in Cursor` {
+		t.Errorf("kv list: used by %v", got)
+	}
+	if got := usedBy(runExposed, nobody(nil))["a-token"]; got != readers {
+		t.Errorf("kv exposed: used by %q, want %q", got, readers)
+	}
+	if got := showPairs(t, "a-token")["used by"]; got != readers {
+		t.Errorf("kv show: used by %q, want %q", got, readers)
+	}
+
+	// Locking it again stops them, and their client says only that they failed.
+	one, all := map[string]any{"key": []string{"a-token"}}, map[string]any{"all": true}
+	for _, step := range []struct {
+		values map[string]any
+		dry    bool
+	}{{one, true}, {all, true}, {one, false}, {all, false}} {
+		r := nobody(step.values)
+		r.DryRun = step.dry
+		got := run(t, runUnexpose, r).(view.Text).Body
+		if want := "\nno longer starts: \"argocd\\u001b[31m\" in Cursor\nno longer called with its header: docs in Cursor"; !strings.HasSuffix(got, want) {
+			t.Errorf("unexpose %v, dry %v: %q does not end with %q", step.values, step.dry, got, want)
+		}
+		if !step.dry {
+			run(t, runExpose, person(one))
+		}
+	}
+
+	// Named once, however many of its entries go.
+	both := map[string]any{"key": []string{"a-token", "vault"}}
+	run(t, runExpose, person(both))
+	if got := run(t, runUnexpose, nobody(both)).(view.Text).Body; !strings.HasSuffix(got,
+		"\nno longer starts: \"argocd\\u001b[31m\" in Cursor, later in Cursor\nno longer called with its header: docs in Cursor") {
+		t.Errorf("unexpose of both says %q", got)
+	}
+
+	// Nothing reads a store with nobody at a terminal once nothing is exposed.
+	if got := usedBy(runList, person(nil)); got["a-token"] != "prod" || got["vault"] != "" {
+		t.Errorf("kv list with nothing exposed: used by %v", got)
+	}
+}

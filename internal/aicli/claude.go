@@ -42,7 +42,8 @@ var claude = Client{
 		AddTo: ".mcp.json (or ~/.claude.json)",
 		// Expanded in command, args, env, url and headers, in a project's
 		// .mcp.json and in the user and local servers of ~/.claude.json.
-		Refs: []Ref{RefBraces},
+		Refs:          []Ref{RefBraces},
+		HeadersHelper: "headersHelper",
 		// Set or not, and whatever :-default follows one, a remote server
 		// receives nothing where the reference stands. It does so, its
 		// documentation on MCP says, so that a project's .mcp.json or a plugin

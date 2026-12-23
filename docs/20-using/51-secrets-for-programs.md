@@ -49,6 +49,8 @@ An [MCP](../95-reference/10-glossary.md#acronyms) server that takes a token take
 
 The whole path of `rta` again, since a client started from a dock or a menu has a `PATH` that is not your shell's.
 
+A client says no more of a server that is not handed its entry than that it failed. `rta doctor` says which entry is not exposed and the server that waits for it.
+
 ### A header
 
 `rta kv headers` prints HTTP headers with entries in them, for a program that asks a command for its headers. The answer is one JSON object, or a header to a line, which is how curl reads them:
@@ -86,6 +88,8 @@ Everything that shell starts then has the value, an agent's own shell included, 
 ## It is still one secret
 
 `kv set`, `kv edit`, `kv rename` and `kv restore` carry over to what those programs read, and say so, and `kv rm` takes the entry from them; one that `kv restore` brings back afterwards is locked until you expose it again. `kv list` has an `Exposed` column once something is, and `kv overview`, `kv status` and `rta doctor` name the entries.
+
+Before you change one or lock it again, `kv exposed`, `kv list` and `kv show` say what it is used by: the profiles whose credential it is, and the servers an AI client has rta hand it to. `kv unexpose` names the servers that no longer start, and those no longer called with their header. A crontab, a service or a script of your own is not in that list, since only the clients' files are read.
 
 ## In the TUI
 
