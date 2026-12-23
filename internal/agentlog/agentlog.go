@@ -806,9 +806,9 @@ func Append(e Entry) (err error) {
 		// and the note says so.
 		omitted := "arguments"
 		if recordBytes(e.Records) > maxField {
-			e.Records, omitted = nil, "arguments and records"
+			e.Records, omitted = nil, "arguments"+andRecords
 		}
-		e.Args = map[string]any{"…": fmt.Sprintf("%d bytes of %s, omitted", len(body), omitted)}
+		e.Args = map[string]any{omittedArg: fmt.Sprintf("%d bytes of %s, omitted", len(body), omitted)}
 		e.Reason = Clip(e.Reason, maxField)
 		e.Code = Clip(e.Code, maxField)
 		e.Client = Clip(e.Client, maxField)
@@ -1888,6 +1888,21 @@ func Clip(s string, n int) string {
 		return s
 	}
 	return head + "…"
+}
+
+// omittedArg is the one argument left on an entry whose arguments were too long
+// for its line, and andRecords is what its note adds when the records went too.
+const (
+	omittedArg = "…"
+	andRecords = " and records"
+)
+
+// RecordsOmitted reports whether the call named records too long for its line,
+// which are not in it. An entry holding none is otherwise a call that named none,
+// and a grant for that one covers every record there is.
+func (e Entry) RecordsOmitted() bool {
+	note, _ := e.Args[omittedArg].(string)
+	return len(e.Records) == 0 && strings.Contains(note, andRecords)
 }
 
 // recordBytes is how much of a line an entry's records take.

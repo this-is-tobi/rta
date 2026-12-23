@@ -652,14 +652,17 @@ func aboutStage(keys []plugin.Field, answers map[string]any) string {
 
 // formAbout is what the panel's title says in place of the capability's
 // summary: the parked call an allow form answers (set when it opened, since the
-// call does not change under it), or whom a lock form is about, which follows
-// the boxes (aboutLock).
+// call does not change under it), or whom a lock form and what a grant's form are
+// about, which follow the boxes (aboutLock, aboutGrant).
 func (m Model) formAbout() string {
 	if m.form.about != "" {
 		return m.form.about
 	}
-	if m.current.ID == lockCapability {
+	switch m.current.ID {
+	case lockCapability:
 		return aboutLock(m.form)
+	case allowCapability:
+		return m.aboutGrant(m.form)
 	}
 	return ""
 }

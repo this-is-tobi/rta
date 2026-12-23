@@ -73,7 +73,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					"that say nothing is the matter (nothing locked, no role standing) are left out " +
 					"until they do, and `detail` lists them. With " +
 					"`agent`: one agent's part of it. With " +
-					"`detail`: the chain's integrity, where the record lives and how big it is.",
+					"`detail`: the calls that wait, the grants the refusals of the hour ask for, who is " +
+					"connected, and the chain's integrity, where the record lives and how big it is.",
 				Safety:     plugin.Read,
 				Idempotent: true,
 				Detailed:   true,
@@ -88,11 +89,22 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				// capability, which is why it is never bare — what another plugin runs is
 				// always on a form the operator reads first. `s` opens the sessions the
 				// AI CLIs ran, bare like `w`: the list needs nothing a form would ask.
+				//
+				// The page holds the queue itself, so its rows answer there as they do on
+				// `agent.pending`, whose declaration says why denying is one key and
+				// approving is not. And a row of the grants the refusals ask for opens the
+				// form that issues one, filled from the row: a grant is a decision a person
+				// reads first, and how long it stands is theirs to say.
 				Actions: []plugin.Action{
 					{Key: "w", Label: "waiting", Target: "agent.pending", Bare: true},
 					{Key: "g", Label: "log", Target: "agent.log"},
 					{Key: "s", Label: "sessions", Target: "agent.session.list", Bare: true},
 					{Key: "L", Label: "lock", Target: "lock.add"},
+					{Key: "enter", Label: "show", Target: "agent.show", Source: plugin.ActionRow, Bare: true, Section: waitingSection},
+					{Key: "a", Label: "approve", Target: "agent.approve", Source: plugin.ActionRow, Section: waitingSection},
+					{Key: "d", Label: "deny", Target: "agent.deny", Source: plugin.ActionRow, Bare: true, Section: waitingSection},
+					{Key: "a", Label: "allow", Target: "grant.allow", Source: plugin.ActionRow, Section: needsGrantSection,
+						Seed: map[string]string{"target": "capability", "scope": "record"}},
 				},
 				Run: runOverview(catalog),
 			},
@@ -857,11 +869,15 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 		return view.KeyValue{Pairs: compact, Numbers: numbers}, nil
 	}
 
+	// What asks something of a person before what only informs, and of the two the
+	// one on a clock first: a call that waits is refused when its time is up, and a
+	// refusal can still be answered an hour later.
 	return view.Sections{Items: []view.Section{
 		{ID: "activity", Title: "Activity", View: view.KeyValue{Pairs: all, Numbers: numbers}},
+		{ID: waitingSection, Title: "Waiting on you", View: waitingView(sf, waiting, pendingErr, revealer(catalog), screen)},
+		{ID: needsGrantSection, Title: "Needs your grant", View: neededTable(sf, needsGrant, standing, time.Now(), screen)},
 		{ID: "connected", Title: "Connected now", View: connectedView(agent)},
 		{ID: "record", Title: "The record", View: view.KeyValue{Pairs: recordPairs(rep, recordErr)}},
-		{ID: "waiting", Title: "Waiting on you", View: waitingView(req.Surface(), waiting, pendingErr, revealer(catalog), screen)},
 	}}, nil
 }
 
