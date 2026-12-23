@@ -135,6 +135,15 @@ func TestSecretsMasksWhatACommandOrSentenceCarries(t *testing.T) {
 		{"the last argument of a command in one", `["sh","-c","export TOKEN=s3cret"],["ls"]`, `["sh","-c","export TOKEN=***"],["ls"]`},
 		{"the last word of a command in one", `["sh","-c","make; export TOKEN=s3cret"],["ls"]`, `["sh","-c","make; export TOKEN=***"],["ls"]`},
 		{"a quoted value that goes on", `run "TOKEN=my "s3cret db`, `run "TOKEN=*** db`},
+		// A passphrase is a password by another name, and the store's own is one.
+		{"the store's passphrase", "RTA_KV_PASSPHRASE='my s3cret' rta kv get x", "RTA_KV_PASSPHRASE=*** rta kv get x"},
+		{"a passphrase in a flag", "gpg --batch --passphrase s3cret -d f.gpg", "gpg --batch --passphrase *** -d f.gpg"},
+		{"one in JSON", `{"passphrase":"s3cret","user":"me"}`, `{"passphrase":"***","user":"me"}`},
+		{"a password's short name", "DB_PASS=s3cret SMTP_PASS=s3cret make", "DB_PASS=*** SMTP_PASS=*** make"},
+		{"MySQL's variable", "MYSQL_PWD=s3cret mysql -h db", "MYSQL_PWD=*** mysql -h db"},
+		{"sshpass's variable", "SSHPASS=s3cret sshpass -e ssh host", "SSHPASS=*** sshpass -e ssh host"},
+		{"a short flag of openssl", "openssl rsa -in k.pem -passin pass:s3cret -out o", "openssl rsa -in k.pem -passin *** -out o"},
+		{"a short flag of curl", "curl --cert c.pem --pass s3cret https://h", "curl --cert c.pem --pass *** https://h"},
 		{"single quotes for JSON's", `python3 -c "login({'password': 's3cret'})"`, `python3 -c "login({'password': '***'})"`},
 	} {
 		if got := Secrets(tc.in); got != tc.want {
@@ -177,6 +186,9 @@ func TestSecretsLeavesWhatIsNotOneAlone(t *testing.T) {
 		"git -c user.signingkey=ABCDEF commit",
 		`python3 -c "print({'key': 'value'})"`,
 		`git commit -m "don't" && make`,
+		"PWD=/srv/app OLDPWD=/srv make",
+		"BYPASS=1 make",
+		"3 tests, pass: 2, fail: 1",
 	} {
 		if got := Secrets(in); got != in {
 			t.Errorf("%q became %q, want it unchanged", in, got)
