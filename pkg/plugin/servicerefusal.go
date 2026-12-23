@@ -179,12 +179,8 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		if hint := CertPolicyHint(err); hint != "" {
 			return s.presenting(req, rejected.WithHint(hint), err)
 		}
-		checked := "the host in " + sf.SettingName(setting)
-		if named {
-			checked = "the name in " + sf.SettingName("tls-server-name")
-		}
-		return s.presenting(req, rejected.WithHint("a certificate is checked for "+checked+", its dates and the use "+
-			"it was issued for, as well as for who issued it"), err)
+		return s.presenting(req, rejected.WithHint("a certificate is checked for "+s.nameChecked(req)+"its dates and the "+
+			"use it was issued for, as well as for who issued it"), err)
 	}
 	unroutable, refused := DialUnroutable(err), DialRefused(err)
 	var netErr net.Error
@@ -384,6 +380,24 @@ func (s Service) unvouched(req Request, endpoint string) *view.Error {
 	}
 	return view.Errorf(s.Namespace+".tls.untrusted", "%s presented a certificate the CA in %s does not vouch for",
 		req.Reached(endpoint), setting).WithHint(hint).WithInput("ca-file")
+}
+
+// nameChecked is the setting a certificate was checked for, for the list of what a
+// refused one is checked for, or "" where that is no setting of the reader's: under
+// verify-ca, which checks no name, and at the end of a forward with none given,
+// which is the host's.
+func (s Service) nameChecked(req Request) string {
+	set, sf := s.tlsSettings(req), req.Surface()
+	mode, _ := s.mode(req, set)
+	switch {
+	case mode == TLSVerifyCA:
+		return ""
+	case set.name != "":
+		return "the name in " + sf.SettingName("tls-server-name") + ", "
+	case req.Tunnel() != TunnelNone:
+		return ""
+	}
+	return "the host in " + sf.SettingName(s.setting()) + ", "
 }
 
 // namesNoHost reports whether cert carries no subject alternative name, DNS or
