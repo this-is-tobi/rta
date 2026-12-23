@@ -563,6 +563,8 @@ func gradeServers(r *agentReport, f agentFile, servers []serverDecl) {
 		}
 		gradeCredentials(r, f, name, d)
 		gradeArguments(r, f, name, d)
+		gradeEntries(r, f, name, d)
+		gradeHelper(r, f, name, d)
 		gradeAddress(r, f, name, d)
 		gradeEmptied(r, f, name, d)
 		if host, plaintext := plaintextEndpoint(d.url); plaintext {
@@ -802,6 +804,14 @@ func (l launch) pinned() []string {
 		return []string{"--spec", name + "==1.2.3", l.args[l.pkgAt]}
 	}
 	return []string{name + "@1.2.3"}
+}
+
+// between is what the client's file writes after one setting and before the next.
+func (f agentFile) between() string {
+	if f.toml() {
+		return ""
+	}
+	return ","
 }
 
 // setting is a key and its value as the client's file writes them.

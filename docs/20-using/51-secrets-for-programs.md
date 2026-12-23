@@ -47,7 +47,7 @@ An [MCP](../95-reference/10-glossary.md#acronyms) server that takes a token take
 }
 ```
 
-The whole path of `rta` again, since a client started from a dock or a menu has a `PATH` that is not your shell's.
+The whole path of `rta` again, since a client started from a dock or a menu has a `PATH` that is not your shell's. For a token that is in the file now, `rta audit clients --fix` prints these lines for that server, in the syntax of the client whose file it is, and the command that puts the value in the store. It reports a value that stands where the name of an entry goes as well.
 
 A client says no more of a server that is not handed its entry than that it failed. `rta doctor` says which entry is not exposed and the server that waits for it.
 

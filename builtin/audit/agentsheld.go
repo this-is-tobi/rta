@@ -10,6 +10,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/credname"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // Where a declaration holds a credential: in an entry of its env or headers block
@@ -189,7 +190,34 @@ func gradeArguments(r *agentReport, f agentFile, name string, d serverDecl) {
 	r.addFix("credential", name+" — move "+list+" out of "+shortPath(f.path),
 		"Take it out of the arguments. Most servers read the same value from a variable, which their own page "+
 			"names. With "+variable+" for that name, "+refer(f.client, variable, variable, false)+
-			". Then rotate the value that sat in the file: it has been readable by every process you ran since it was written.")
+			"."+orElse(keepInStore(f, d, []string{variable}), " ")+"Then rotate the value that sat in the file: it has been readable by every process you ran since it was written.")
+}
+
+// inHelper is inArgs for the command a client asks for the headers of d, but for the
+// entries of the store that rta puts in them.
+func inHelper(d serverDecl) (held []string, first string) {
+	line := d.helper
+	for _, e := range d.entries {
+		line = strings.ReplaceAll(line, "{"+e.Key+"}", "")
+	}
+	return inArgs(d.name, []string{"-c", line})
+}
+
+// gradeHelper reports a credential written in the command a client asks for a remote
+// server's headers.
+func gradeHelper(r *agentReport, f agentFile, name string, d serverDecl) {
+	held, variable := inHelper(d)
+	if len(held) == 0 {
+		return
+	}
+	list, key := strings.Join(held, ", "), entryFor(d.name, variable)
+	r.Add(grpAgentServers, name, findings.Fail,
+		"called with the headers of a command that holds "+list+", in plain text in "+shortPath(f.path)+
+			" — a file every process you run can read, and `ps` shows it to everyone on the machine", refCredExposed)
+	r.addFix("credential", name+" — move "+list+" out of the command in "+shortPath(f.path),
+		"The command can read the value where no file has it. "+settingThem([]string{key})+" for it, and `rta kv headers "+
+			plugin.ShellWord("Authorization: Bearer {"+key+"}")+"` prints a header with it. Then rotate the value that sat "+
+			"in the file: a remote server accepts it, and it has been readable since it was written.")
 }
 
 // gradeAddress reports a credential written in the url of a remote server.

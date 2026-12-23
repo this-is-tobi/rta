@@ -68,7 +68,7 @@ func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 		}
 		sort.Strings(held)
 		sort.Strings(misnamed)
-		gradeHeld(r, f, name, d.name, held, block.header)
+		gradeHeld(r, f, name, d, held, block.header)
 		gradeMisnamed(r, f, name, d.name, misnamed, named, block.header)
 	}
 }
@@ -79,13 +79,13 @@ func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 // into an issue and piped somewhere, and the point of the finding is that the
 // value is in a file — putting it on a screen as well would be the tool doing
 // the thing it is warning about.
-func gradeHeld(r *agentReport, f agentFile, name, server string, held []string, header bool) {
+func gradeHeld(r *agentReport, f agentFile, name string, d serverDecl, held []string, header bool) {
 	if len(held) == 0 {
 		return
 	}
 	moves := make([]string, len(held))
 	for i, k := range held {
-		moves[i] = "for " + k + ", " + refer(f.client, k, variableFor(server, k, header), header)
+		moves[i] = "for " + k + ", " + refer(f.client, k, variableFor(d.name, k, header), header)
 	}
 	title := name + " — move " + strings.Join(held, ", ") + " out of " + shortPath(f.path)
 	if header {
@@ -94,9 +94,9 @@ func gradeHeld(r *agentReport, f agentFile, name, server string, held []string, 
 				shortPath(f.path)+" — a file every process you run can read", refCredExposed)
 		r.addFix("credential", title,
 			"A header is the whole credential on this transport, and the file holding it is read "+
-				"by every process you run. Take it out of the file — "+strings.Join(moves, "; ")+
-				" — or hand it to the client's own credential helper where it has one. Then rotate "+
-				"the value that sat in the file: it has been readable since it was written, and "+
+				"by every process you run. Take it out of the file: "+strings.Join(moves, "; ")+"."+
+				orElse(headersFromStore(f, d, held), " ")+"Then rotate the value that sat in the file: "+
+				"it has been readable since it was written, and "+
 				"unlike a launch token it is one a remote server already accepts.")
 		return
 	}
@@ -104,11 +104,9 @@ func gradeHeld(r *agentReport, f agentFile, name, server string, held []string, 
 		"launched with "+strings.Join(held, ", ")+" in its env block, in plain text in "+
 			shortPath(f.path)+" — a file every process you run can read", refCredExposed)
 	r.addFix("credential", title,
-		"The value belongs where the file cannot carry it. Take it out of the file — "+
-			strings.Join(moves, "; ")+" — or hand it to the client's own credential helper where it "+
-			"has one, or, when the server is rta, to the kv store, referenced from a profile as "+
-			"`kv:<name>`, so the config names the secret and never holds it. Then rotate the value "+
-			"that sat in the file: it has been readable by every process you ran since it was written.")
+		"The value belongs where the file cannot carry it. Take it out of the file: "+
+			strings.Join(moves, "; ")+"."+orElse(keepInStore(f, d, held), " ")+
+			"Then rotate the value that sat in the file: it has been readable by every process you ran since it was written.")
 }
 
 // gradeMisnamed reports the entries naming a variable in a form the client
@@ -313,24 +311,38 @@ func classifyCredential(forms []*regexp.Regexp, value string) (credentialValue, 
 }
 
 // variableFor is a variable name for the fix to suggest: the entry's own
-// name for an env block, and for a header one made of the server's, since a
-// header's name says nothing about which credential it carries.
+// name for an env block, and for a header one that begins with the server's, since
+// a header's name seldom says whose credential it carries.
 func variableFor(server, key string, header bool) string {
-	upper := func(s string) string {
-		return strings.Map(func(r rune) rune {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
-				return unicode.ToUpper(r)
-			}
-			return '_'
-		}, s)
-	}
 	if !header {
 		return key
 	}
+	upper := func(s string) string { return strings.ToUpper(strings.ReplaceAll(plainName(s), "-", "_")) }
 	if strings.EqualFold(key, "Authorization") {
-		return upper(server) + "_TOKEN"
+		key = "token"
 	}
-	return upper(server) + "_" + upper(key)
+	name, of := upper(key), upper(server)
+	if !strings.HasPrefix(name, of+"_") {
+		name = of + "_" + name
+	}
+	if strings.IndexFunc(name, unicode.IsDigit) == 0 {
+		return "_" + name
+	}
+	return name
+}
+
+// plainName is s in small letters, digits and dashes: what names a variable and an
+// entry of the store alike, once written in the case and the separator of each.
+func plainName(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + 'a' - 'A'
+		}
+		return '-'
+	}, s)
 }
 
 // refer is the sentence a fix gives for naming variable from c's file rather

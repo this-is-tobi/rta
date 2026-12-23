@@ -218,6 +218,10 @@ Everything else is a grant a person issues — for a plugin, one capability, or 
 
 An agent with a shell does most of its work without asking rta: the commands it runs, the files it reads and edits and the pages it fetches never reach the record. Claude Code, GitHub Copilot CLI, Codex and Antigravity tell hooks about that work, and `rta hook install` puts rta's hooks into each one found here, writing only files of its own and never their settings. [What your AI CLIs did](./42-what-your-ai-clis-did.md) is the page for that second record: what it holds, what it never does, and how to read it.
 
+## A token of another server
+
+The other servers of a client often need a token, and its settings file is where most of them end up holding it. `rta audit clients` finds those, and [secrets for programs](../20-using/51-secrets-for-programs.md#a-server-your-editor-or-ai-client-starts) is how rta hands each server the one it needs, from its encrypted store.
+
 ## Related
 
 - [MCP and the safety gate](./20-mcp.md) — what is exposed before you decide anything
