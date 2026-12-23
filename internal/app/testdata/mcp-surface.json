@@ -1017,7 +1017,7 @@
   },
   {
     "name": "git_overview",
-    "description": "Branch, working-tree state and the latest commit, at a glance\n\nA verdict (warn when a merge or rebase is half done, paths are unmerged or the upstream is gone), the repository's name, the branch (or a detached HEAD) and what git is doing to it, what it tracks as of the last fetch, with its age once over a day, how to go on with what is half done, whether the tree is clean, the stash and the latest commit. `detail` adds the status, log, branches and remotes. Past two seconds of reading the tree it is refused as git.status.timeout.\n\nSafety: read.",
+    "description": "Branch, working-tree state and the latest commit, at a glance\n\nA verdict (warn when a merge or rebase is half done, paths are unmerged, the upstream is gone or the tree takes over two seconds to read), the repository's name, the branch (or a detached HEAD) and what git is doing to it, what it tracks as of the last fetch, with its age once over a day, how to go on with what is half done, whether the tree is clean, the stash and the latest commit. `detail` adds the status, log, branches and remotes.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {

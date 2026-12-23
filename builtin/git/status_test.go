@@ -3,8 +3,10 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,8 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 
+	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -221,11 +225,12 @@ func lowerStatusTime(t *testing.T, d time.Duration) {
 }
 
 // go-git's status costs what the working tree holds, and nothing bounded it:
-// a hundred thousand rewritten files cost one git.status 7 s. Each call that
-// reads the working tree's status is refused once its time has run out,
+// a hundred thousand rewritten files cost one git.status 7 s. Each call that is
+// about the working tree's status is refused once its time has run out,
 // naming what it had read, rather than answered with the part it had: that
 // would read as a cleaner tree than the one there. A commit's diff reads no
-// working tree, and is not held to it.
+// working tree, and is not held to it. The overview is about more than the tree,
+// and says the rest (TestATreePastItsTimeLeavesTheRestOfTheOverview).
 func TestAStatusPastItsTimeIsRefused(t *testing.T) {
 	dir, repo := testRepo(t)
 	commitFile(t, repo, dir, "a.txt", "v1\n", "initial")
@@ -235,10 +240,6 @@ func TestAStatusPastItsTimeIsRefused(t *testing.T) {
 	for name, run := range map[string]func() error{
 		"git.status": func() error { _, err := runStatus(context.Background(), req(t, dir, nil)); return err },
 		"git.diff":   func() error { _, err := runDiff(context.Background(), req(t, dir, nil)); return err },
-		"git.overview": func() error {
-			_, err := runOverview(context.Background(), req(t, dir, nil))
-			return err
-		},
 	} {
 		err := run()
 		var verr *view.Error
@@ -253,6 +254,83 @@ func TestAStatusPastItsTimeIsRefused(t *testing.T) {
 	}
 	if body := text(t, runDiff, req(t, dir, map[string]any{"commit": "master"})); !strings.Contains(body, "+v1") {
 		t.Errorf("a commit's diff was held to the status's time:\n%s", body)
+	}
+}
+
+// A tree too slow to read took the whole overview with it: which branch it is,
+// what that tracks, what is half done and what is stashed, none of which costs
+// what the tree does, and all of which a person with a tree that size looks for.
+// The line of the tree says it could not be read, with no count on it that would
+// read as a cleaner tree than the one there, and the verdict warns.
+func TestATreePastItsTimeLeavesTheRestOfTheOverview(t *testing.T) {
+	dir, _ := drifted(t)
+	writeFile(t, dir, "a.txt", "v2\n")
+	stashed(t, dir, time.Hour)
+	lowerStatusTime(t, -time.Second)
+	for _, r := range []plugin.Request{req(t, dir, nil), withBounds(t, dir, dir, nil), req(t, dir, nil).WithSurface(plugin.SurfaceTUI)} {
+		v, err := runOverview(context.Background(), r)
+		if err != nil {
+			t.Fatalf("%v: %v", r.Surface(), err)
+		}
+		pairs, tree, reason := v.(view.KeyValue).Pairs, "working tree", " — "
+		if r.Surface() == plugin.SurfaceTUI {
+			tree, reason = "tree", ""
+		}
+		got := valueIn(t, pairs, tree)
+		if !strings.HasPrefix(got, "could not be read"+reason) || theme.ClassifyStatus(got) != theme.StatusWarn {
+			t.Errorf("%v: %s = %q", r.Surface(), tree, got)
+		}
+		if reason == "" && got != "could not be read" {
+			t.Errorf("%v: %s = %q, want the reason left to the page", r.Surface(), tree, got)
+		}
+		if got := pairs[0].Value; got != "warn — "+tree+" could not be read" {
+			t.Errorf("%v: status = %q", r.Surface(), got)
+		}
+		for _, key := range []string{"branch", "tracking", "stash"} {
+			valueIn(t, pairs, key)
+		}
+		if said := fmt.Sprint(pairs); strings.Contains(said, "modified") || strings.Contains(said, "clean") {
+			t.Errorf("%v: the overview counts a tree it did not read: %s", r.Surface(), said)
+		}
+		if r.Surface() == plugin.SurfaceMCP && strings.Contains(fmt.Sprint(v), dir) {
+			t.Errorf("over MCP the answer says where the repository is: %v", v)
+		}
+	}
+
+	v, err := runOverview(context.Background(), req(t, dir, map[string]any{"detail": true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := v.(view.Sections)
+	ids := make([]string, len(page.Items))
+	for i, s := range page.Items {
+		ids[i] = s.ID
+	}
+	if want := []string{"summary", "log", "branches", "remotes"}; !slices.Equal(ids, want) {
+		t.Errorf("sections = %v, want %v", ids, want)
+	}
+	if len(page.Warnings) != 1 || page.Warnings[0].Code != "git.status.timeout" {
+		t.Errorf("warnings = %+v, want the refusal of the section that is not there", page.Warnings)
+	}
+}
+
+// What a merge left is trouble that was read, and says more than what was not.
+func TestAnOperationOutranksATreeThatCouldNotBeRead(t *testing.T) {
+	dir, _ := midway(t, false, map[string]string{"MERGE_HEAD": "x\n"})
+	lowerStatusTime(t, -time.Second)
+	if got := overviewValue(t, dir, "status"); got != "warn — merge in progress" {
+		t.Errorf("status = %q", got)
+	}
+}
+
+// A caller that has stopped waiting is answered nothing, where a tree that is slow
+// is one line of an answer.
+func TestAnOverviewTheCallerCancelledAnswersNothing(t *testing.T) {
+	dir, _ := drifted(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := runOverview(ctx, req(t, dir, nil)); errCode(err) != "git.status.cancelled" {
+		t.Errorf("a cancelled overview = %v, want git.status.cancelled", err)
 	}
 }
 

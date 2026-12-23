@@ -45,12 +45,13 @@ func overviewCapability() plugin.Capability {
 			"its newest, and the latest commit. With `detail` it expands into the same " +
 			"status, log and branches views their own capabilities return — one shape, not a " +
 			"second implementation of each. The working tree is read as `git.status` reads it, and past its " +
-			"two seconds the overview is refused as git.status.timeout.",
-		Agent: "A verdict (warn when a merge or rebase is half done, paths are unmerged or the upstream is " +
-			"gone), the repository's name, the branch (or a detached HEAD) and what git is doing to it, what it " +
-			"tracks as of the last fetch, with its age once over a day, how to go on with what is half done, " +
-			"whether the tree is clean, the stash and the latest commit. `detail` adds the status, log, branches " +
-			"and remotes. Past two seconds of reading the tree it is refused as git.status.timeout.",
+			"two seconds its line says it could not be read, with no count, and the verdict warns; the rest " +
+			"is answered.",
+		Agent: "A verdict (warn when a merge or rebase is half done, paths are unmerged, the upstream is gone " +
+			"or the tree takes over two seconds to read), the repository's name, the branch (or a detached HEAD) " +
+			"and what git is doing to it, what it tracks as of the last fetch, with its age once over a day, how " +
+			"to go on with what is half done, whether the tree is clean, the stash and the latest commit. " +
+			"`detail` adds the status, log, branches and remotes.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
@@ -238,12 +239,25 @@ func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo
 	}
 	status, ignored, err := worktreeStatus(ctx, statusDeadline(ctx), repo, wt, req)
 	var refused *view.Error
-	if errors.As(err, &refused) {
-		// Refused as git.status refuses it, past the call's time: the
-		// part of the tree it had read would summarise as a cleaner one.
+	switch {
+	case errors.As(err, &refused) && refused.Code == statusTimeout:
+		// **It refused the whole overview, and the reason was the tree's alone.**
+		// The part of a tree read by the time the call has for it would summarise as
+		// a cleaner one than the one there. None of that part is said: the line has
+		// no count on it, and the verdict warns, so nothing here reads as clean. What
+		// was refused with it was the branch, what it tracks, what is half done and
+		// what is stashed, which cost nothing beside the tree and are what a person
+		// with one that size looks for.
+		//
+		// In fewer words than git.status refuses it in, and without the path in
+		// them, which an agent was not given (repoLine).
+		p.unread("working tree", fmt.Sprintf("it takes longer than the %v one call spends reading it; "+
+			"`git status` reads it at a terminal", statusTime))
+		return nil
+	case refused != nil:
+		// The path gate's refusal, or a caller who stopped waiting.
 		return refused
-	}
-	if err != nil {
+	case err != nil:
 		// Said, where it was left out: a tile with no working-tree line
 		// reads as a repository with nothing to report on, which is the
 		// answer for a bare one and not for a checkout whose status could
