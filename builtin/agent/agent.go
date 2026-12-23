@@ -865,14 +865,23 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	}}, nil
 }
 
-// lastCallOn is lastCall for the page, or for a tile, where an empty record is
-// "none yet" and not a sentence that wraps over two lines.
+// lastCallOn is lastCall as the page and a terminal say it, "note.rm refused, 3m
+// ago", or a tile, which opens with how long ago it was: that is what says whether
+// an agent is at work, and a line there is cut from its end. An empty record is
+// "none yet" on a tile, and not a sentence.
 func lastCallOn(agent string, tile bool) string {
-	last := lastCall(agent)
-	if tile && strings.HasPrefix(last, "nothing recorded yet") {
+	e, found := lastCall(agent)
+	switch {
+	case !found && tile:
 		return noCallYet
+	case !found && agent != "":
+		return "nothing recorded yet from " + agent
+	case !found:
+		return "nothing recorded yet"
+	case tile:
+		return fmt.Sprintf("%s · %s %s", format.Ago(e.At), e.Cap, e.Outcome)
 	}
-	return last
+	return fmt.Sprintf("%s %s, %s", e.Cap, e.Outcome, format.Ago(e.At))
 }
 
 // noCallYet is a tile's last call on an empty record.
@@ -880,22 +889,23 @@ const noCallYet = "none yet"
 
 // lastCall is the newest call on the record, or the newest one an agent made
 // when the overview is that agent's: a line about another agent's call, under
-// a heading that says whose overview this is, reads as the answer to it.
-func lastCall(agent string) string {
+// a heading that says whose overview this is, reads as the answer to it. False
+// where the record has none.
+func lastCall(agent string) (agentlog.Entry, bool) {
+	most := maxRows
 	if agent == "" {
-		if last, err := agentlog.Read(1); err == nil && len(last) > 0 {
-			return fmt.Sprintf("%s %s, %s", last[0].Cap, last[0].Outcome, format.Ago(last[0].At))
-		}
-		return "nothing recorded yet"
+		most = 1
 	}
-	if all, err := agentlog.Read(maxRows); err == nil {
-		for i := len(all) - 1; i >= 0; i-- {
-			if e := all[i]; e.Agent == agent {
-				return fmt.Sprintf("%s %s, %s", e.Cap, e.Outcome, format.Ago(e.At))
-			}
+	calls, err := agentlog.Read(most)
+	if err != nil {
+		return agentlog.Entry{}, false
+	}
+	for _, e := range slices.Backward(calls) {
+		if agent == "" || e.Agent == agent {
+			return e, true
 		}
 	}
-	return "nothing recorded yet from " + agent
+	return agentlog.Entry{}, false
 }
 
 // refusalCount is how many refusals of one kind the hour held, which calls they

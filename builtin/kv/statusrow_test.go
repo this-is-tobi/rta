@@ -140,8 +140,10 @@ func TestOnATileTheFileIsOneRowWithNoPath(t *testing.T) {
 	seeded(t)
 	tile := overviewPairs(t, onTheTUI(req(nil, false)))
 	got := pairValue(tile, "store")
-	if !strings.Contains(got, ", changed ") || strings.Contains(got, "/") {
-		t.Errorf("tile: store = %q, want its size and when it changed, and no path", got)
+	// When it changed first: the line is cut from its end, and the size is the part
+	// a glance does without.
+	if !strings.HasPrefix(got, "changed ") || !strings.HasSuffix(got, "B") || !strings.Contains(got, " · ") || strings.Contains(got, "/") {
+		t.Errorf("tile: store = %q, want when it changed, then its size, and no path", got)
 	}
 	for _, gone := range []string{"size", "changed"} {
 		if v := pairValue(tile, gone); v != "" {

@@ -52,7 +52,7 @@ func doingRows(tile, detail bool, live []activity.Session, projects projectNames
 				who = shortLabelOf(s.CLI)
 			}
 		}
-		value := doingOf(s, who, now)
+		value := doingOf(s, who, tile, now)
 		if !detail {
 			value = format.Clip(value, doingLine)
 		}
@@ -69,7 +69,9 @@ func awaitsPrompt(e activity.Entry) bool {
 
 // doingOf is what a session is at, from the last thing its CLI reported: the
 // state, how long it has been that, and what it is about, in that order, since a
-// tile cuts a line from its end. who, when it is not empty, names the CLI.
+// tile cuts a line from its end. who, when it is not empty, names the CLI. A turn
+// that is over is said in the words of a sentence where there is room for one, its
+// age at the end, and on a tile in the order of the others.
 //
 // It says "running" of a call that waits at the CLI's own prompt too: no hook
 // tells the two apart before the call has a result.
@@ -77,7 +79,7 @@ func awaitsPrompt(e activity.Entry) bool {
 // Every line leads with a word or a number that is no verdict (theme's
 // ClassifyStatus): "failed" and "edited" would colour the tile for a grep that
 // found nothing and a file that was saved.
-func doingOf(s activity.Session, who string, now time.Time) string {
+func doingOf(s activity.Session, who string, tile bool, now time.Time) string {
 	e := s.Timeline[len(s.Timeline)-1]
 	if who != "" {
 		who = " in " + who
@@ -88,14 +90,17 @@ func doingOf(s activity.Session, who string, now time.Time) string {
 	case activity.EventPrompt:
 		return "thinking" + span + who
 	case activity.EventTurnEnd, activity.EventSessionStart:
-		how := "finished "
+		how := "finished"
 		switch {
 		case e.Event == activity.EventSessionStart:
-			how = "started "
+			how = "started"
 		case e.Reason == activity.ReasonInterrupt:
-			how = "stopped "
+			how = "stopped"
 		}
-		return "your turn" + who + " · " + how + ago
+		if tile {
+			return "your turn" + span + who + " · " + how
+		}
+		return "your turn" + who + " · " + how + " " + ago
 	}
 	state := "running" + span
 	switch {

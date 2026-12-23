@@ -1416,9 +1416,10 @@ func (f storeFacts) lock(unlocks string) []view.Pair {
 }
 
 // whereOn is the lines about the file for a page, or for a tile (the TUI's
-// compact answer): one line, how big the file is and when it changed, since the
-// path fits no tile and the line is the one a glance reads it for. A store that
-// is not there says so, and what makes one, in a few words.
+// compact answer): one line, when the file changed and how big it is, since the
+// path fits no tile and the line is the one a glance reads it for. When it changed
+// comes first, because a tile cuts a line from its end. A store that is not there
+// says so, and what makes one, in a few words.
 func (f storeFacts) whereOn(tile bool) []view.Pair {
 	if !tile {
 		return f.where
@@ -1426,7 +1427,7 @@ func (f storeFacts) whereOn(tile bool) []view.Pair {
 	if f.mode == "" {
 		return []view.Pair{{Key: "state", Value: plugin.SurfaceTUI.CapabilityName("kv.set") + " creates one"}}
 	}
-	return []view.Pair{{Key: "store", Value: format.Bytes(f.size) + ", changed " + format.Ago(f.changed)}}
+	return []view.Pair{{Key: "store", Value: "changed " + format.Ago(f.changed) + " · " + format.Bytes(f.size)}}
 }
 
 func readStoreFacts(req plugin.Request) (storeFacts, *view.Error) {
