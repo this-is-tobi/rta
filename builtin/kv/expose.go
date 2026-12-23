@@ -422,9 +422,14 @@ func exposedReceipt(sf plugin.Surface, keys ...string) string {
 		// program that has what opens the store.
 		rest = "the store itself opens here without asking, with " + with + ", so they could already"
 	}
+	words := make([]string, len(keys))
+	for i, k := range keys {
+		words[i] = ExecWord(k)
+	}
 	return "exposed " + shown + " — " + anyProgram(keys) + "\n" + rest + "\n" + callList(
-		[2]string{`eval "$(` + sf.Call("kv.env", plugin.Arg{Name: "key", Value: keys, Positional: true}) + `)"`, "loads it into a shell or a script"},
-		[2]string{sf.Call("kv.unexpose", plugin.Arg{Name: "key", Value: keys, Positional: true}), "locks it again"})
+		[2]string{sf.Call("kv.exec", plugin.Arg{Name: "key", Value: words, Positional: true}) + " -- <command>", "runs a command with " + format.Plural(len(keys), "it", "them")},
+		[2]string{`eval "$(` + sf.Call("kv.env", plugin.Arg{Name: "key", Value: keys, Positional: true}) + `)"`, "loads " + format.Plural(len(keys), "it", "them") + " into a shell or a script"},
+		[2]string{sf.Call("kv.unexpose", plugin.Arg{Name: "key", Value: keys, Positional: true}), "locks " + format.Plural(len(keys), "it", "them") + " again"})
 }
 
 // brokenCopy is the refusal for a copy that is there and cannot be read, its own

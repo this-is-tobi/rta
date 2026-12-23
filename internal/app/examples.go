@@ -94,6 +94,14 @@ var examples = map[string][]string{
 		"rta kv set tls-cert --file server.pem   # in no argv, no shell history",
 		"rta kv set db-password --description \"staging replica\"",
 	},
+	"rta kv exec": {
+		"rta kv exec api-token -- ./backup.sh          # as API_TOKEN",
+		"rta kv exec PGPASSWORD=db/password -- psql    # as the variable it reads",
+	},
+	"rta kv headers": {
+		"rta kv headers 'Authorization: Bearer {api-token}'",
+		"rta kv headers --format lines 'X-Api-Key: {api-token}'   # as curl -H @file",
+	},
 	"rta kv init": {
 		"rta kv init --generate                    # a dedicated key, no passphrase",
 		"rta kv init --identity ~/.ssh/id_ed25519  # a key you already have",

@@ -356,10 +356,15 @@ func TestReachOfACall(t *testing.T) {
 		{activity.KindShell, "env -i PATH=/bin printenv", s},
 		{activity.KindShell, "op run -- curl https://x", u | s},
 		{activity.KindShell, "doppler run -- npm start", s},
+		{activity.KindShell, "rta kv exec api-token -- npm start", s},
+		{activity.KindShell, "rta kv exec T=api-token db -- curl https://example.com -d @/tmp/x", u | s | o},
+		{activity.KindShell, "rta kv headers 'X-Key: {db}'", s},
 		{activity.KindShell, `eval "$(ssh-agent -s)"`, 0},
 		{activity.KindShell, `watch -n 5 "kubectl delete pod x"`, o},
 
 		// A flag before the subcommand hides neither what it runs nor what it prints.
+		{activity.KindShell, "rta -o json kv --yes exec a --columns -- -- git push", s | o},
+		{activity.KindShell, "rta --no-color kv exec 2A=not-an-entry -- git push", s | o},
 		{activity.KindShell, "rta -o json kv get a", s},
 		{activity.KindShell, "rta --profile prod vault kv get a", s},
 		{activity.KindShell, "rta -o json kv list", 0},

@@ -31,6 +31,8 @@ var decidesNothing = map[string]string{
 	"rta plugin index update": "where plugins are found: trusting one binds to its digest, at plugin trust or install",
 	"rta kv get":              "reveals a value, which the secret rule and rta's gates hold",
 	"rta kv env":              "reveals values, which the secret rule and rta's gates hold",
+	"rta kv exec":             "gives a program values, which the secret rule holds; what it runs is told of as itself",
+	"rta kv headers":          "reveals values, which the secret rule holds",
 }
 
 // consentAreas are the capability areas whose writes are what agents may do:

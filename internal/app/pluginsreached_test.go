@@ -7,11 +7,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Two command lines can do with fewer plugins than every one installed, and
+// A few command lines can do with fewer plugins than every one installed, and
 // every other loads them all. The word a completion is narrowed to is never one
 // of rta's own: a file named rta-plugin-doctor must not make `rta doctor`, or a
 // completion below it, read only itself.
-func TestOnlyCompletionLoadsFewerPluginsThanAreInstalled(t *testing.T) {
+func TestAFewCommandsLoadFewerPluginsThanAreInstalled(t *testing.T) {
 	reg, err := NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +30,12 @@ func TestOnlyCompletionLoadsFewerPluginsThanAreInstalled(t *testing.T) {
 		complete + " <> <>":      "all",
 		"pg query":               "all",
 		"doctor":                 "all",
+		"kv env api-token":       "none",
+		"kv exec k -- tool":      "none",
+		"kv headers h":           "none",
+		"kv list":                "all",
+		"kv":                     "all",
+		"-o json kv exec k":      "all",
 		"--version":              "all",
 	} {
 		var args []string
