@@ -185,7 +185,7 @@ func recordCopies(c plugin.Capability, one view.Table, room int) []recordCopy {
 	}
 	for col := range one.Columns {
 		value, escaped := seedCell(one, 0, col)
-		if escaped || cli.NoValue(value) || one.IsRedacted(one.Columns[col].Name) {
+		if escaped || namesNone(one, 0, col) || one.IsRedacted(one.Columns[col].Name) {
 			continue
 		}
 		label := copyLabel(one, col)
