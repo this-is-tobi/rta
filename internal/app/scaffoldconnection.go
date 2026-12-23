@@ -227,17 +227,11 @@ func refused(req plugin.Request, resp *http.Response, sent bool) *view.Error {
 			return view.Errorf("{{.Name}}.auth.failed", "%s did not accept the token", service.Product).WithHint(from)
 		}
 		return view.Errorf("{{.Name}}.denied", "%s refused this page to the token", service.Product).WithHint(from)
-	case http.StatusProxyAuthRequired:
-		// A proxy's answer to a call in the clear, which the service never got.
-		// Service.Refusal words the same of a call over TLS.
-		return view.Errorf("{{.Name}}.proxy.auth.failed", "a proxy on the way to %s wants a user and a password it accepts",
-			service.Product).WithHint("the proxy HTTP_PROXY names is given them before its host: http://user:password@host:port")
-	case http.StatusBadRequest:
-		// How a server that speaks only TLS answers plain HTTP.
+	case http.StatusBadRequest, http.StatusProxyAuthRequired:
+		// Either may be nothing the service said: a port that speaks only TLS answers
+		// plain HTTP with a 400, and a proxy that wants a password with a 407.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		if said := errors.New(string(body)); plugin.TLSExpected(said) {
-			return service.Refusal(req, said)
-		}
+		return service.AnswerRefusal(req, resp.StatusCode, body)
 	}
 	return nil
 }
@@ -395,8 +389,8 @@ func connect(ctx context.Context, req plugin.Request) (net.Conn, *view.Error) {
 	if err == nil {
 		return conn, nil
 	}
-	// Service.Refusal knows the ways a connection fails. What it leaves is a
-	// server that answered TLS with something else.
+	// Service.Refusal knows the ways a connection fails, and what it leaves is said
+	// by its reason.
 	if verr := service.Refusal(req, err); verr != nil {
 		return nil, verr
 	}

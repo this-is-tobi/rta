@@ -830,3 +830,33 @@ func TestAPlainServerSpokenToOverTLSIsWorded(t *testing.T) {
 		t.Errorf("%+v", verr)
 	}
 }
+
+// Two answers are none of the service's: a TLS port's to a call in the clear, and a
+// proxy's to a call it did not carry. Any other is the plugin's to read.
+func TestAnAnswerThatIsNotTheServicesIsWorded(t *testing.T) {
+	const page = "<center>The plain HTTP request was sent to HTTPS port</center>"
+	plain, secure := map[string]any{"url": "http://vault.internal:8200"}, map[string]any{"url": "https://vault.internal:8200"}
+	for _, tc := range []struct {
+		name   string
+		values map[string]any
+		status int
+		body   string
+		proxy  string
+		code   string
+	}{
+		{"a TLS port", plain, 400, page, "", "vault.tls.expected"},
+		{"the same words in another answer", plain, 404, page, "", ""},
+		{"a 400 of the service's", plain, 400, `{"errors":["bad"]}`, "", ""},
+		{"a proxy that wants a sign-in", plain, 407, "", "http://proxy.corp:3128", "vault.proxy.auth.missing"},
+		{"one that did not take it", plain, 407, "", "http://me:wrong@proxy.corp:3128", "vault.proxy.auth.failed"},
+		{"a 407 with no proxy", plain, 407, "", "", ""},
+		{"a 407 from inside TLS", secure, 407, "", "http://proxy.corp:3128", ""},
+		{"a 403 a proxy may have sent", plain, 403, "", "http://proxy.corp:3128", ""},
+	} {
+		useProxy(t, tc.proxy)
+		verr := vaultService.AnswerRefusal(asked(tc.values), tc.status, []byte(tc.body))
+		if codeOf(verr) != tc.code || verr != nil && strings.Contains(verr.Message+verr.Hint, "wrong") {
+			t.Errorf("%s: %+v, want %q", tc.name, verr, tc.code)
+		}
+	}
+}
