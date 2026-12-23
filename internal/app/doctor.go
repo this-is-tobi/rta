@@ -888,7 +888,7 @@ func doctorProfiles(reg *registry.Registry, add func(check, status, detail strin
 		for _, p := range problems {
 			bad[p.Name] = true
 		}
-		fromStore := 0
+		var fromStore []string
 		var withoutStore, inTheStore []string
 		for _, name := range cfg.ProfileNames() {
 			if bad[name] {
@@ -902,7 +902,7 @@ func doctorProfiles(reg *registry.Registry, add func(check, status, detail strin
 					named = append(named, config.PluginNamespace(key)+"."+r.Input+
 						" from "+r.Scheme+":"+r.Ref)
 					if r.Scheme == "kv" {
-						fromStore++
+						fromStore = append(fromStore, r.Ref)
 					}
 				}
 			}
@@ -979,8 +979,15 @@ func doctorProfiles(reg *registry.Registry, add func(check, status, detail strin
 		// entry no profile maps, but the set of things a profile grant reaches
 		// is larger than the connection alone and the operator should know it
 		// from here rather than work it out.
-		if unlockable, _ := kv.Unlockable(); fromStore > 0 && unlockable {
-			add("profile", "info", storeCredentialsNote(fromStore))
+		if unlockable, _ := kv.Unlockable(); unlockable {
+			if len(fromStore) > 0 {
+				add("profile", "info", storeCredentialsNote(len(fromStore), false))
+			}
+		} else if names, problem := kv.Exposed(plugin.SurfaceCLI); problem == nil {
+			opens := slices.DeleteFunc(fromStore, func(e string) bool { return !slices.Contains(names, e) })
+			if len(opens) > 0 {
+				add("profile", "info", storeCredentialsNote(len(opens), true))
+			}
 		}
 		// R5 in the other direction: once a namespace has profiles, an MCP call
 		// naming none is refused, so the base section stops being agent-reachable.
@@ -1043,12 +1050,19 @@ func doctorProfiles(reg *registry.Registry, add func(check, status, detail strin
 // nothing is decrypted that a server started from this shell could not decrypt
 // too.
 func doctorStoreCredentials(add func(check, status, detail string), entries []string) {
-	if len(entries) == 0 {
+	if unlockable, _ := kv.Unlockable(); !unlockable {
+		// An exposed entry opens all the same. One whose copy is out of date does
+		// not, and its own row says so (doctorExposed).
+		if names, problem := kv.Exposed(plugin.SurfaceCLI); problem == nil {
+			entries = slices.DeleteFunc(slices.Clone(entries), func(e string) bool { return slices.Contains(names, e) })
+		}
+		if len(entries) > 0 {
+			add("profile", "info", storeClosedSentence(
+				format.Count(len(entries), "profile credential comes", "profile credentials come"), entries))
+		}
 		return
 	}
-	if unlockable, _ := kv.Unlockable(); !unlockable {
-		add("profile", "info", storeClosedSentence(
-			format.Count(len(entries), "profile credential comes", "profile credentials come"), entries))
+	if len(entries) == 0 {
 		return
 	}
 	lacking, verr := kv.Lacking(entries)
@@ -1078,12 +1092,17 @@ func doctorStoreCredentials(add func(check, status, detail string), entries []st
 // there is one profile that maps it, and "one of those profiles" points at a
 // plural that is not there. The number is of credentials, not of profiles —
 // two can come from one profile — so the many form names "a profile", not
-// "one of those profiles", either.
-func storeCredentialsNote(n int) string {
-	return fmt.Sprintf("%s from the store, which unlocks from this environment — an agent "+
+// "one of those profiles", either. exposed is for the entries that open here
+// although the store does not.
+func storeCredentialsNote(n int, exposed bool) string {
+	from := "the store, which unlocks from this environment"
+	if exposed {
+		from = format.Plural(n, "an exposed entry, which opens", "exposed entries, which open") + " with no passphrase"
+	}
+	return fmt.Sprintf("%s from %s — an agent "+
 		"granted %s causes that entry to be read (it never receives the value, and reaches no "+
 		"entry a profile does not map)",
-		format.Count(n, "profile credential comes", "profile credentials come"),
+		format.Count(n, "profile credential comes", "profile credentials come"), from,
 		format.Plural(n, "the profile that maps it", "a profile that maps one"))
 }
 
@@ -1451,6 +1470,21 @@ func doctorStore(add func(check, status, detail string), detail bool) {
 			" — an MCP server started here would be asked for a passphrase it cannot answer"))
 	} else {
 		add("kv store", "ok", "no key material here — an MCP server started from this shell could not open it")
+	}
+	doctorExposed(add)
+}
+
+// The entries that open here whatever the row above says of the store. No row
+// where nothing is exposed: that is the ordinary case and nothing to weigh.
+func doctorExposed(add func(check, status, detail string)) {
+	names, problem := kv.Exposed(plugin.SurfaceCLI)
+	switch {
+	case problem != nil:
+		add("exposed secrets", "warn", problem.Message+" — "+problem.Hint)
+	case len(names) > 0:
+		add("exposed secrets", "info", fmt.Sprintf("%s (%s) with no passphrase, for any program running as you — "+
+			"`rta kv unexpose` locks %s again", format.Count(len(names), "entry opens", "entries open"),
+			strings.Join(names, ", "), format.Plural(len(names), "it", "one")))
 	}
 }
 

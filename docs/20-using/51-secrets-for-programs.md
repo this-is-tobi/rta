@@ -30,7 +30,7 @@ A service starts with a short environment, so give it the whole path of `rta`, a
 
 ## It is still one secret
 
-`kv set`, `kv edit`, `kv rename` and `kv restore` carry over to what those programs read, and say so, and `kv rm` takes the entry from them; one that `kv restore` brings back afterwards is locked until you expose it again. `kv list` has an `Exposed` column once something is, and `kv overview` and `kv status` name the entries.
+`kv set`, `kv edit`, `kv rename` and `kv restore` carry over to what those programs read, and say so, and `kv rm` takes the entry from them; one that `kv restore` brings back afterwards is locked until you expose it again. `kv list` has an `Exposed` column once something is, and `kv overview`, `kv status` and `rta doctor` name the entries.
 
 ## In the TUI
 

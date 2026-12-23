@@ -26,12 +26,20 @@ import (
 func TestDoctorsSentencesAgreeWithTheirCount(t *testing.T) {
 	retired := time.Date(2026, 3, 4, 12, 0, 0, 0, time.Local)
 	for _, tc := range []struct{ name, got, want string }{
-		{"one store credential", storeCredentialsNote(1),
+		{"one store credential", storeCredentialsNote(1, false),
 			"1 profile credential comes from the store, which unlocks from this environment — an " +
 				"agent granted the profile that maps it causes that entry to be read (it never " +
 				"receives the value, and reaches no entry a profile does not map)"},
-		{"several store credentials", storeCredentialsNote(3),
+		{"several store credentials", storeCredentialsNote(3, false),
 			"3 profile credentials come from the store, which unlocks from this environment — an " +
+				"agent granted a profile that maps one causes that entry to be read (it never " +
+				"receives the value, and reaches no entry a profile does not map)"},
+		{"one exposed credential", storeCredentialsNote(1, true),
+			"1 profile credential comes from an exposed entry, which opens with no passphrase — an " +
+				"agent granted the profile that maps it causes that entry to be read (it never " +
+				"receives the value, and reaches no entry a profile does not map)"},
+		{"several exposed credentials", storeCredentialsNote(2, true),
+			"2 profile credentials come from exposed entries, which open with no passphrase — an " +
 				"agent granted a profile that maps one causes that entry to be read (it never " +
 				"receives the value, and reaches no entry a profile does not map)"},
 		{"a ceiling of one each", ceilingLimits(policy.Ceiling{

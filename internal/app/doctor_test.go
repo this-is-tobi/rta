@@ -40,6 +40,29 @@ func writeStore(t *testing.T) {
 	t.Fatal("kv.set is not registered")
 }
 
+// expose lets programs read entries with no passphrase, and lockAgain takes that
+// back, as `rta kv expose` and `rta kv unexpose --all` do.
+func expose(t *testing.T, keys ...string) {
+	t.Helper()
+	runKV(t, "kv.expose", map[string]any{"key": keys})
+}
+
+func lockAgain(t *testing.T) {
+	t.Helper()
+	runKV(t, "kv.unexpose", map[string]any{"all": true})
+}
+
+func runKV(t *testing.T, id string, values map[string]any) {
+	t.Helper()
+	i := slices.IndexFunc(kv.Plugin().Capabilities, func(c plugin.Capability) bool { return c.ID == id })
+	if i < 0 {
+		t.Fatalf("%s is not registered", id)
+	}
+	if _, err := kv.Plugin().Capabilities[i].Run(context.Background(), plugin.NewRequest(values, false, true)); err != nil {
+		t.Fatalf("%s: %v", id, err)
+	}
+}
+
 // allow issues a grant the way a person would, without going through the
 // capability — this is about what doctor reports, not how it was issued.
 func allow(t *testing.T, target, scope string) {
@@ -133,6 +156,45 @@ func TestDoctorReportsAHealthyEmptyMachine(t *testing.T) {
 	check(t, rows, "config", "ok", "no config file")
 	check(t, rows, "agent grants", "ok", "none active")
 	check(t, rows, "kv store", "ok", "none yet")
+}
+
+// What opens with no passphrase is a fact about what an agent started here could
+// reach, so it has a row of its own, near the top, and none where there is nothing
+// to weigh. One that is out of date is a program that stopped working, which is
+// for its owner to put right.
+func TestDoctorNamesTheEntriesThatOpenWithNoPassphrase(t *testing.T) {
+	dataDir, _ := isolate(t)
+	t.Setenv("RTA_KV_PASSPHRASE", "correct horse battery staple")
+	writeStore(t)
+	if row, ok := report(t)["exposed secrets"]; ok {
+		t.Errorf("a row about exposed entries where there is none: %v", row)
+	}
+
+	expose(t, "token")
+	t.Setenv("RTA_KV_PASSPHRASE", "")
+	rows := report(t)
+	check(t, rows, "exposed secrets", "info", "1 entry opens (token) with no passphrase")
+	check(t, rows, "exposed secrets", "info", "`rta kv unexpose` locks it again")
+	check(t, rows, "kv store", "ok", "could not open it")
+
+	store := filepath.Join(dataDir, "kv.age")
+	older, err := os.ReadFile(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RTA_KV_PASSPHRASE", "correct horse battery staple")
+	if _, verr := kv.Store("another", "value", "", ""); verr != nil {
+		t.Fatal(verr)
+	}
+	if err := os.WriteFile(store, older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(t, report(t), "exposed secrets", "warn", "`rta kv expose` brings it up to date")
+
+	lockAgain(t)
+	if row, ok := report(t)["exposed secrets"]; ok {
+		t.Errorf("a row about exposed entries once all are locked again: %v", row)
+	}
 }
 
 // The first step toward a store is the one every kv hint gives: set a value
@@ -734,6 +796,17 @@ func TestAProfileThatReadsAStoreIsGradedAgainstWhatThisShellCanOpen(t *testing.T
 			if strings.Contains(w, "staging-db-password") {
 				t.Errorf("a credential that can be read is warned about: %s", w)
 			}
+		}
+	})
+	t.Run("the entry is exposed", func(t *testing.T) {
+		expose(t, "staging-db-password")
+		t.Cleanup(func() { lockAgain(t) })
+		t.Setenv("RTA_KV_PASSPHRASE", "")
+		if saying("info", "staging-db-password", "could not open") {
+			t.Errorf("a credential that opens with no passphrase is said to be out of reach:\n%v", rows("info"))
+		}
+		if !saying("info", "1 profile credential comes from an exposed entry") {
+			t.Errorf("nothing says the credential opens although the store does not:\n%v", rows("info"))
 		}
 	})
 	t.Run("a variable supplies the credential", func(t *testing.T) {
