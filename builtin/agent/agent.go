@@ -567,15 +567,6 @@ var tileKeys = map[string]string{
 // couldNotRead is a row the page could not fill, in the words every overview
 // uses for one, which the theme draws as a warning.
 
-// isTile reports whether this is the dashboard's run of the overview: the
-// compact answer on the TUI, in a box a third of the screen wide. The page
-// enter opens is the detailed one, and a terminal has its width to spend, so the
-// sentences that say what to type are theirs and a tile says the word they are
-// about.
-func isTile(req plugin.Request) bool {
-	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
-}
-
 // runOverview answers what an operator glances at: the verdict first, then what
 // asks something of them (a call waiting, a refusal only a grant would answer),
 // who is attached, and what happened in the last hour. A tile is cut from the
@@ -630,7 +621,7 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 		}
 	}
 
-	sf, tile, screen := req.Surface(), isTile(req), compact.Screen(req)
+	sf, tile, screen := req.Surface(), compact.Tile(req), compact.Screen(req)
 	var found view.Verdict
 	// Ahead of everything the page goes on to say, most of which is read from this
 	// record or from this queue.

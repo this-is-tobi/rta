@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -95,7 +96,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		// that answers with an error says less than one that says what failed.
 		return finishOverview(ctx, req, view.KeyValue{Pairs: unreadableStore(verr)}, storeFacts{}, nil), nil
 	}
-	tile := isTile(req)
+	tile := compact.Tile(req)
 	// What is in the store leads, then how it is locked, then where the file is:
 	// a tile is cut from the bottom, and what a glance wants first is the count.
 	// On a tile the lock comes straight after the count, since the lines between
@@ -274,18 +275,11 @@ func unlocksHere(req plugin.Request, mode keyMode, lerr *view.Error) string {
 	return unlockLine(req, mode, req.Surface().CapabilityName("kv.list")+" asks, this page does not")
 }
 
-// isTile reports whether this is the dashboard's run of the overview: the
-// compact answer on the TUI, which refreshes on a timer in a box a third of the
-// screen wide. The page enter opens is the detailed one.
-func isTile(req plugin.Request) bool {
-	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
-}
-
 // heldBySession reports whether a tile's open failed only because the store is
 // unlocked in the TUI's session and the tile, which never uses it, was not given
 // the passphrase. Only a passphrase store has a session.
 func heldBySession(req plugin.Request, mode keyMode, lerr *view.Error) bool {
-	if lerr == nil || lerr.Code != "kv.passphrase.missing" || mode != modePassphrase || !isTile(req) {
+	if lerr == nil || lerr.Code != "kv.passphrase.missing" || mode != modePassphrase || !compact.Tile(req) {
 		return false
 	}
 	_, open := SessionUntil()
@@ -305,7 +299,7 @@ func supplyPassphrase(req plugin.Request) string {
 		return "set " + passphraseEnv
 	}
 	keys := "e"
-	if isTile(req) {
+	if compact.Tile(req) {
 		keys = "enter, then e"
 	}
 	return "set " + passphraseEnv + ", or type the passphrase: " + keys

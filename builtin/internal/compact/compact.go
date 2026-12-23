@@ -45,6 +45,17 @@ func For(req plugin.Request) bool {
 	return Screen(req)
 }
 
+// Tile reports whether req's result is drawn in a tile of the dashboard: the TUI
+// without `detail`, in a box a third of a screen wide, about thirty-five cells a
+// line. The page enter opens from it carries `detail`, and has the screen.
+//
+// Narrower than For, which the page and a terminal are too: a line that says
+// what to type, or a heading in full, is theirs, and a tile has the cells for
+// the word it is about.
+func Tile(req plugin.Request) bool {
+	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
+}
+
 // Screen reports whether req's result is drawn for a person to scan: the TUI,
 // or the command line writing the pretty format to a terminal.
 //
