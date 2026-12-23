@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -583,6 +584,62 @@ func TestTheCommandListIsDrawnAt80x24And60Columns(t *testing.T) {
 		if line := plain(lines[4]); !strings.Contains(line, "▸ remove ⚠") || !strings.Contains(line, " x ") || !strings.Contains(line, "row") {
 			t.Errorf("%d: the exact match is drawn %q", width, line)
 		}
+	}
+}
+
+// The columns are of everything the query finds, so nothing moves as the list scrolls: what
+// is said of an entry began further left or right on each page, by the longest name on it.
+func TestTheColumnsOfTheCommandListStayAsItScrolls(t *testing.T) {
+	for _, width := range []int{80, 120} {
+		for _, query := range []string{"", "s"} {
+			m, _ := realModel(t, width, 24)
+			m.selected = 1
+			m = typed(t, openList(t, m), query)
+			starts := map[int]bool{}
+			for range 20 {
+				entries, lines := commandRowsDrawn(m)
+				for i, c := range entries {
+					if at := strings.Index(plain(lines[i]), " "+strings.SplitN(c.detail, " ", 2)[0]+" "); c.detail != "" && c.cap.Title == "" && at > 0 {
+						starts[lipgloss.Width(plain(lines[i])[:at])] = true
+					}
+				}
+				m = press(t, m, "pgdown")
+			}
+			if len(starts) != 1 {
+				t.Errorf("%d columns, %q: the details begin at the cells %v as the list scrolls", width, query, starts)
+			}
+		}
+	}
+
+	// And of what this query finds: a list of short names gives the details the room.
+	installed, _ := realModel(t, 120, 24)
+	all := openList(t, installed)
+	if few := typed(t, all, "gen."); few.commandsGeometry().label >= all.commandsGeometry().label {
+		t.Errorf("the names of gen have %d cells, and those of everything %d", few.commandsGeometry().label, all.commandsGeometry().label)
+	}
+
+	// A name that leaves the details no room costs them where it is drawn and nowhere else.
+	m := columnsModel(t, 80, 14)
+	m.mode, m.selected = modeDashboard, 1
+	m = openList(t, m)
+	details, long := 0, false
+	for range 20 {
+		entries, lines := commandRowsDrawn(m)
+		beside := slices.ContainsFunc(entries, func(c command) bool { return strings.HasPrefix(c.cap.ID, longNamed) })
+		long = long || beside
+		for i, c := range entries {
+			if c.detail == "" || beside {
+				continue
+			}
+			details++
+			if !strings.Contains(plain(lines[i]), " "+strings.SplitN(c.detail, " ", 2)[0]+" ") {
+				t.Errorf("at 80 columns %q does not say what it does, for a long name on another page: %q", c.label, plain(lines[i]))
+			}
+		}
+		m = press(t, m, "pgdown")
+	}
+	if details == 0 || !long {
+		t.Errorf("premise: %d entries with a detail are on a page without a long name, and one is on another: %v", details, long)
 	}
 }
 

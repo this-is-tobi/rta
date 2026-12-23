@@ -121,6 +121,9 @@ type commandList struct {
 	// how it finds each, by the same index. An entry shown only for its key is not in it.
 	shown []int
 	found map[int]match.Result
+	// label and keyWidth are the columns the names and the keys of shown take
+	// (widest), measured when the query changes and not when the list is drawn.
+	label, keyWidth int
 	// closest says shown are what the query most likely misspells, and not
 	// anything it found.
 	closest bool
@@ -458,14 +461,32 @@ func (m Model) catalogueCommands() []command {
 	return out
 }
 
-// narrow is the entries the query finds. An entry whose key is the query comes
+// narrow is the entries the query finds, and the columns they are drawn in.
+func (l *commandList) narrow() {
+	l.choose()
+	l.label, l.keyWidth = l.widest(l.shown)
+}
+
+// widest is the cells the longest name among the entries takes, its safety mark
+// included, and the longest key, up to the ten the column of the keys has.
+func (l *commandList) widest(entries []int) (label, key int) {
+	label, key = 12, 6
+	for _, i := range entries {
+		c := l.entries[i]
+		label = max(label, ansi.StringWidth(c.label+safetyGlyph(c.safety)))
+		key = max(key, min(ansi.StringWidth(c.display), 10))
+	}
+	return label, key
+}
+
+// choose is the entries the query finds. An entry whose key is the query comes
 // first, so `x` then enter is `x`; then the search bar's ranking over the
 // entries' words, ties in the order the list keeps; and a query that finds
 // nothing and is long enough to be a misspelling, what it most likely
 // misspells. A call typed as `id key=value` finds capabilities alone. With no
 // query it is every entry, and of the runs the last few (recentShown): the rest
 // are for somebody who has a word to find one by.
-func (l *commandList) narrow() {
+func (l *commandList) choose() {
 	l.highlight, l.scroll, l.closest, l.given, l.found = 0, 0, false, nil, nil
 	query := strings.TrimSpace(l.query)
 	if query == "" {
@@ -799,13 +820,15 @@ func (m Model) commandsGeometry() commandsBox {
 	g.first = g.y + 1 + len(body)
 	g.rows = len(visible)
 
-	g.label, g.keyWidth = 12, 6
-	for _, i := range visible {
-		c := l.entries[i]
-		g.label = max(g.label, ansi.StringWidth(c.label+safetyGlyph(c.safety)))
-		g.keyWidth = max(g.keyWidth, min(ansi.StringWidth(c.display), 10))
+	// Of every entry the query finds and not of the rows on show, so the columns
+	// stay where they are as the list scrolls. On a terminal where the longest name
+	// leaves no detail any room, it is of the rows on show: one long name would
+	// take the detail of every entry there is.
+	g.label, g.keyWidth = min(l.label, inner/2), l.keyWidth
+	if inner-2-g.label-g.keyWidth-m.commandSource()-2 < minCommandDetail {
+		label, _ := l.widest(visible)
+		g.label = min(label, inner/2)
 	}
-	g.label = min(g.label, inner/2)
 	for n, i := range visible {
 		body = append(body, m.commandLine(l.entries[i], l.found[i], l.scroll+n == l.highlight, inner, g))
 	}
@@ -844,6 +867,17 @@ func safetyGlyph(s plugin.Safety) string {
 	return ""
 }
 
+// minCommandDetail is the fewest cells an entry's detail is drawn in.
+const minCommandDetail = 16
+
+// commandSource is the cells where an entry says it is from, and the two before them.
+func (m Model) commandSource() int {
+	if m.width < 40 {
+		return 0
+	}
+	return 2 + 9
+}
+
 // commandLine is one entry: the marker, the label and its safety mark, the
 // detail, the key, and the source, with what the query found the entry by marked in
 // the first two. The detail goes first when the line is short, and the source on a
@@ -869,11 +903,11 @@ func (m Model) commandLine(c command, by match.Result, selected bool, inner int,
 		keyStyle = theme.Subtle
 	}
 	right := keyStyle.Render(fmt.Sprintf("%*s", g.keyWidth, c.display))
-	if m.width >= 40 {
+	if m.commandSource() > 0 {
 		right += "  " + theme.Subtle.Render(fmt.Sprintf("%-9s", c.source))
 	}
 
-	if room := inner - ansi.StringWidth(left) - ansi.StringWidth(right) - 2; room >= 16 {
+	if room := inner - ansi.StringWidth(left) - ansi.StringWidth(right) - 2; room >= minCommandDetail {
 		if detail := m.commandDetail(c, by, room); detail != "" {
 			left += " " + detail
 		}
