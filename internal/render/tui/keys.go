@@ -295,6 +295,13 @@ var (
 	// with, and no letter, which would be some plugin's.
 	bindWiden = binding{display: "+", keys: []string{"+"}, label: "full width", rank: rankExtra, group: groupArrange,
 		detail: "draw the picture as wide as the pane, or the whole of it", words: []string{"zoom", "enlarge", "larger", "fit", "picture", "page"}}
+	// bindTurn is the page before and after of an answer that comes a page at a time
+	// (pageturn.go). The keys that move a tile, which is no answer, with the same two
+	// beside them for a keyboard that has the brackets behind a chord.
+	bindTurn = binding{
+		display: "[ ]", keys: []string{"[", "]", "<", ">"}, label: "page", rank: rankPrimary, group: groupNavigate,
+		verbs: []verb{{keys: []string{"[", "<"}, label: "previous page"}, {keys: []string{"]", ">"}, label: "next page"}},
+	}
 	// bindInspect opens the record of the cursor's row, and closes it
 	// (inspect.go). A key no plugin can bind, so that it is the same one on
 	// every list: a letter is some plugin's already. Of its own, though

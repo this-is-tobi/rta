@@ -427,6 +427,8 @@ type Model struct {
 	left     leftNotice
 	asked    map[string]any
 	ownWrite bool
+	// turning is the page that has been asked for from the one on screen (pageturn.go).
+	turning pageTurn
 	// inspect is the record of the cursor's row, beside the list or over it
 	// (inspect.go). Open for the session and never written, as wrap is.
 	inspect inspector
@@ -1054,6 +1056,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.releaseRun()
 			return m, nil
 		}
+		turned := m.turning.run != 0 && m.turning.run == msg.seq
+		if turned && m.landTurn(msg) {
+			return m, nil
+		}
 		m.releaseRun()
 		// A live view's refresh whose connection's credential could not be
 		// fetched never ran, and what is on screen stays, flashed, with the
@@ -1191,8 +1197,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// And a page asked afresh what of it is folded, that nobody has moved in:
 		// its first row last time may be behind a fold now, and is no place the
 		// person chose to be brought back to.
+		//
+		// And another page of a list, whose rows are others (pageturn.go).
 		_, folds := foldable(msg.returned)
-		if !back && (!again || folds && was.resting && was.lens.quiet == nil) {
+		if turned || !back && (!again || folds && was.resting && was.lens.quiet == nil) {
 			m.toFirstRow()
 			was.resting, was.adrift, was.cursor = true, false, rowHold{}
 		}
@@ -1250,9 +1258,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// that is turned past it (rests).
 		m.resting, m.adrift = was.resting, was.adrift
 		m.renderResult()
-		if tail {
+		switch {
+		case tail:
 			m.showNewest()
-		} else {
+		case turned:
+			// Another page is read from its top.
+			m.viewport.GotoTop()
+		default:
 			m.viewport.SetYOffset(was.top)
 			m.keepRow()
 		}
