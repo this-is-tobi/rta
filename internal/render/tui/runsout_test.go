@@ -182,15 +182,25 @@ func (sc *screen) send(msg tea.Msg) {
 	sc.start(cmd)
 }
 
-// passes is the program left alone for d.
+// passes is the program left alone for d, and what is due as d runs out is handed to it
+// too: a tick falls on that very instant wherever d is a number of them, and one left for
+// the next call is a tick that comes after what the test did in between.
 func (sc *screen) passes(d time.Duration) {
 	until := time.After(d)
-	for {
+	for ran := false; !ran; {
 		select {
 		case msg := <-sc.msgs:
 			sc.send(msg)
 		case <-until:
-			synctest.Wait()
+			ran = true
+		}
+	}
+	for {
+		synctest.Wait()
+		select {
+		case msg := <-sc.msgs:
+			sc.send(msg)
+		default:
 			return
 		}
 	}
