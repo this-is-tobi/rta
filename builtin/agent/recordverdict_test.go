@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/consent"
@@ -146,6 +147,28 @@ func TestARewrittenRequestIsSaidOnTheOverview(t *testing.T) {
 		if got := valueOf(t, pairs, "rewritten"); !strings.HasPrefix(got, "warn — 1 request") {
 			t.Errorf("surface %v: rewritten = %q", sf, got)
 		}
+	}
+}
+
+// A server that died leaves its parked call on the queue, which keeps it a minute past
+// its deadline. "1 waiting" was an invitation to answer a call nobody is asking.
+func TestACallPastItsDeadlineIsNotWaitingOnAnybody(t *testing.T) {
+	isolate(t)
+	p, err := consent.Ask(consent.Call{Cap: "kv.get", Safety: "write", Why: "no active grant"}, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	time.Sleep(time.Until(p.Request.Deadline) + time.Millisecond)
+	if q, err := consent.Scan(); err != nil || len(q.Waiting) != 1 {
+		t.Fatalf("the queue no longer holds the call it is asked about: %+v, %v", q, err)
+	}
+	pairs := pairsOf(t, overviewOn(t, plugin.SurfaceTUI, nil))
+	if got := valueOf(t, pairs, "status"); got != "ok" {
+		t.Errorf("status = %q", got)
+	}
+	if got := valueOf(t, pairs, "waiting on you"); got != "0" {
+		t.Errorf("waiting on you = %q", got)
 	}
 }
 

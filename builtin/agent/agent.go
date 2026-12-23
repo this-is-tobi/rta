@@ -596,7 +596,11 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 		return nil, view.Errorf("agent.log.unreadable", "%v", err)
 	}
 	queue, pendingErr := consent.Scan()
-	waiting := queue.Waiting
+	// The queue keeps a call for a minute past its deadline, for an answer already on
+	// its way. A person looking now has none on its way, and an answer they start is
+	// one to a call that has stopped waiting.
+	now := time.Now()
+	waiting := slices.DeleteFunc(queue.Waiting, func(r consent.Request) bool { return now.After(r.Deadline) })
 	if agent != "" {
 		entries = slices.DeleteFunc(entries, func(e agentlog.Entry) bool { return e.Agent != agent })
 		waiting = slices.DeleteFunc(waiting, func(r consent.Request) bool { return r.Agent != agent })
