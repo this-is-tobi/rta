@@ -223,6 +223,38 @@ func TestATileIsNeverRecords(t *testing.T) {
 	}
 }
 
+// A column its table can do without is on a tile once the row's name is whole
+// beside it, and never for some of the name: a note's number is for the next
+// command, which nobody types from a dashboard, and the end of its title is what
+// the note is about. A column the table did not rank is let in beside half the
+// line.
+func TestAColumnATileCanDoWithoutTakesNothingFromTheTitle(t *testing.T) {
+	build := func(priority int) view.Table {
+		tbl := view.Table{Columns: []view.Column{
+			{Name: "Due", Kind: view.KindStatus},
+			{Name: "ID", Kind: view.KindNumber, Priority: priority},
+			{Name: "Note", Role: view.RoleTitle},
+		}}
+		tbl.Add(view.Plain("OVERDUE 3d"), view.Count(1), view.Plain("rotate the staging key"))
+		tbl.Add(view.Plain("today"), view.Count(2), view.Plain("call the dentist"))
+		return tbl
+	}
+	// Ten cells of when, two between, and the twenty-two of the longer title.
+	whole := 10 + columnGap + len("rotate the staging key")
+	for width := 24; width <= 60; width++ {
+		shown := namesOf(build(1), Fit(build(1), tileOpts(width)))
+		if want := width >= whole+columnGap+len("ID"); slices.Contains(shown, "ID") != want {
+			t.Errorf("%d cells shows %v, want the number there %v", width, shown, want)
+		}
+		if width >= whole && widthOf(build(1), Fit(build(1), tileOpts(width)), "Note") != len("rotate the staging key") {
+			t.Errorf("%d cells: the title is cut beside a column the table can do without", width)
+		}
+	}
+	if shown := namesOf(build(0), Fit(build(0), tileOpts(whole))); !slices.Contains(shown, "ID") {
+		t.Errorf("a column nobody ranked is kept off the tile: %v", shown)
+	}
+}
+
 // "open" down a list of open notes is not a thing to glance at: a column that
 // holds the same in every row of several is left off a tile, unnamed, and a page
 // keeps it. A lone row is not "the same as the others", so it keeps its columns.
