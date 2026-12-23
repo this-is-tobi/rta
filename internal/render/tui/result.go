@@ -1666,7 +1666,9 @@ func (m Model) resultFooterItems() []hintItem {
 	if m.editable(m.current) {
 		keys = append(keys, item(bindEdit))
 	}
-	if m.result.view != nil {
+	if _, text := m.textShown(); text {
+		keys = append(keys, leads(labelled(bindCopy, "copy text")))
+	} else if m.result.view != nil {
 		keys = append(keys, leads(item(bindCopy)))
 	}
 	// After every other entry, whose keys it leaves to them (pagingHint).

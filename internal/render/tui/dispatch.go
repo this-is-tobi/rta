@@ -810,6 +810,9 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return nm, cmd, true
 		}
 	case "y":
+		if text, ok := m.textShown(); ok {
+			return m, tea.Batch(copyInBackground(text, copiedText), tea.SetClipboard(text)), true
+		}
 		if m.result.view != nil {
 			// Redact, like every other path that turns a view into
 			// bytes somebody can read. This one wrote the raw view,
