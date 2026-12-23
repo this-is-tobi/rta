@@ -31,6 +31,7 @@ func TestAServerIsRegisteredInTheClientsOwnWords(t *testing.T) {
 			`mcp|add-json|svc|{"type":"http","url":"https://x/mcp","headersHelper":"rta kv headers 'A: {k}'"}|--scope|user`,
 		},
 		"codex":       {"mcp|add|svc|--|" + line, "mcp|add|svc|--env|MODE=a b|--env|N=1|--|" + line, ""},
+		"copilot":     {"mcp|add|svc|--|" + line, "mcp|add|svc|--env|MODE=a b|--env|N=1|--|" + line, ""},
 		"antigravity": {"mcp|add|svc|--|" + line, "", ""},
 		"gemini": {
 			"mcp|add|--scope|user|svc|/bin/rta|--|kv|exec|k|--|svc|-s",
