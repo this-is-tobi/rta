@@ -29,6 +29,19 @@ type View interface{ isView() }
 type Text struct {
 	Body     string `json:"body"`
 	Markdown bool   `json:"markdown,omitempty"`
+	// Syntax names the language Body is written in, by the word a fenced code block
+	// is labelled with: "json", "yaml", "diff", "shell". "" for prose, and for
+	// anything nobody would label.
+	//
+	// It says what the text is and not how to draw it. A terminal colours the
+	// languages it knows and draws any other as it draws a text with no word, a
+	// report fences the text under its label, and a pipe is written the body alone.
+	// The word is one lower-case word (SyntaxOK); one that is not does not cross the
+	// wire and is a finding of sdktest's.
+	//
+	// Not beside Markdown, which says the body is prose to lay out: a page about a
+	// format is markdown, and a file in it has a syntax.
+	Syntax string `json:"syntax,omitempty"`
 	// Empty is what a person is told when Body is empty: that a working tree
 	// has no uncommitted changes, where the answer is a patch. The rule is
 	// Table.Empty's. A text that is the answer — a patch, a PEM block, lines
@@ -72,6 +85,10 @@ type Pair struct {
 	// finding of sdktest's. Declare it on every line whose text somebody else wrote,
 	// since a stranger's title is otherwise graded by the word it opens with.
 	Status string `json:"status,omitempty"`
+	// Syntax names the language Value is written in, where it is a document and not a
+	// fact: the body of a response. Text.Syntax's word, under its rule, and dropped
+	// with a value that is masked.
+	Syntax string `json:"syntax,omitempty"`
 }
 
 // KeyValue is a flat set of labelled values (host info, cert summary, ...).
@@ -676,7 +693,7 @@ func Redact(v View) View {
 			if t.IsRedacted(p.Key) {
 				pairs[i].Value = Mask
 				// The colour of a value is as good as the value (GradeWord).
-				pairs[i].Status = ""
+				pairs[i].Status, pairs[i].Syntax = "", ""
 				if p.Figure != "" {
 					hidden[p.Figure] = true
 					pairs[i].Figure = ""

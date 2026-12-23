@@ -248,8 +248,15 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 			}
 		}
 		checkValues(t, c, t2)
+	case view.Text:
+		checkSyntax(t, c, "its text", t2.Syntax)
+		if t2.Markdown && t2.Syntax != "" {
+			t.Errorf("sdktest: %s: %s returns a text that is Markdown and in the syntax %q; it is drawn as markdown, and the syntax is for a text that is not prose",
+				RuleViews, c.ID, t2.Syntax)
+		}
 	case view.KeyValue:
 		for _, p := range t2.Pairs {
+			checkSyntax(t, c, fmt.Sprintf("line %q", p.Key), p.Syntax)
 			// The page reads the same either way, which is why nothing else
 			// would say so: a figure naming no number is a line a dashboard
 			// never draws a trend for and a program never finds its number by.
@@ -969,4 +976,15 @@ func checkSpelling(t reporter, p plugin.Plugin, cfg config) {
 				RuleSpelling, d.ID, d.Where, hit)
 		}
 	}
+}
+
+// checkSyntax reports a word that names no language, which the host drops without
+// saying so: the text is drawn plain, and nothing tells the author why.
+func checkSyntax(t reporter, c plugin.Capability, where, syntax string) {
+	if syntax == "" || view.SyntaxOK(syntax) {
+		return
+	}
+	t.Errorf("sdktest: %s: %s declares the syntax %q for %s, which the host drops; "+
+		"a syntax is one word in lower case, the one a fenced code block is labelled with, such as \"json\" or \"yaml\"",
+		RuleViews, c.ID, syntax, where)
 }

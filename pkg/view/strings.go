@@ -104,8 +104,9 @@ func mapStrings(v View, f, next func(string) string) (View, bool) {
 	case Text:
 		body, empty := f(t.Body), f(t.Empty)
 		warns, wc := mapErrors(t.Warnings, f)
-		if body != t.Body || empty != t.Empty || wc {
-			t.Body, t.Empty, t.Warnings = body, empty, warns
+		syntax := mapSyntax(t.Syntax, f)
+		if body != t.Body || empty != t.Empty || syntax != t.Syntax || wc {
+			t.Body, t.Empty, t.Syntax, t.Warnings = body, empty, syntax, warns
 			return t, true
 		}
 	case KeyValue:
@@ -189,11 +190,20 @@ func mapStrings(v View, f, next func(string) string) (View, bool) {
 	return v, false
 }
 
+// mapSyntax is the word a text's language goes by, or "" where f would change it, since
+// a language's name cleaned is another language's.
+func mapSyntax(word string, f func(string) string) string {
+	if f(word) != word {
+		return ""
+	}
+	return word
+}
+
 func mapPairs(in []Pair, f func(string) string) ([]Pair, bool) {
 	changed := false
 	out := make([]Pair, len(in))
 	for i, p := range in {
-		out[i] = Pair{Key: f(p.Key), Value: f(p.Value), Figure: p.Figure, Status: p.Status}
+		out[i] = Pair{Key: f(p.Key), Value: f(p.Value), Figure: p.Figure, Status: p.Status, Syntax: mapSyntax(p.Syntax, f)}
 		// A figure is a number's name, and dropped where the number would be
 		// (mapNumbers): renamed, it could name another number.
 		if f(p.Figure) != p.Figure {

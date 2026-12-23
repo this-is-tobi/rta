@@ -214,10 +214,10 @@ func everyViewType() map[string]view.View {
 	return map[string]view.View{
 		// Empty beside content rather than in place of it: the fixture's job
 		// is that every field is non-zero, and a host decides when it draws.
-		"text": view.Text{Body: "body", Markdown: true, Empty: "nothing changed",
+		"text": view.Text{Body: "body", Markdown: true, Syntax: "yaml", Empty: "nothing changed",
 			Warnings: []view.Error{{Code: "x.twin", Message: "another name is drawn this way", Advisory: true}}},
 		"keyvalue": view.KeyValue{
-			Pairs:    []view.Pair{{Key: "k", Value: "v", Figure: "keys", Status: "warn"}, {Key: "secret", Value: "s"}},
+			Pairs:    []view.Pair{{Key: "k", Value: "v", Figure: "keys", Status: "warn", Syntax: "json"}, {Key: "secret", Value: "s"}},
 			Redacted: []string{"secret"},
 			Numbers:  map[string]float64{"keys": 16, "value_bytes": 2891},
 			Warnings: []view.Error{{Code: "x.partial", Message: "one field could not be read", Input: "key"}},
