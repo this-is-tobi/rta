@@ -482,12 +482,14 @@ func TestADownloadThatFailsWhereItWasSentNamesThatHost(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusOK)
-		client, _, err := http.NewResponseController(w).Hijack()
+		client, sent, err := http.NewResponseController(w).Hijack()
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		go func() { _, _ = io.Copy(server, client); _ = server.Close() }()
+		// Read through the buffer: a client quick to answer the 200 has its first
+		// byte there already, and a TLS hello without it is not one.
+		go func() { _, _ = io.Copy(server, sent.Reader); _ = server.Close() }()
 		go func() { _, _ = io.Copy(client, server); _ = client.Close() }()
 	}))
 	t.Cleanup(proxy.Close)
