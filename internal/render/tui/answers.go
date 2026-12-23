@@ -458,17 +458,43 @@ func (m Model) openAction(c plugin.Capability) (tea.Model, tea.Cmd) {
 //
 // The page is the one the tile drew, a list with a row to stand on, and not the
 // detail page a capability opens on by default: that one is several tables
-// and a few paragraphs, and no row of it can be picked.
+// and a few paragraphs, and no row of it can be picked. Unless every list the key
+// acts on is a section of a page and the tile drew none of them: an overview's tile
+// is its facts, its lists are on the detail page, and the page of the tile's own
+// shape said "pick a row" over no row at all.
 func (m Model) rowActionOnATile(a capAction) (tea.Model, tea.Cmd) {
 	t := m.tiles[m.selected]
 	values := t.runValues()
 	if t.cap.Detailed {
-		values = over(values, map[string]any{"detail": false})
+		values = over(values, map[string]any{"detail": !t.drewRowsFor(a.key)})
 	}
 	m.current = t.cap
 	m.lastValues, m.lastYes = values, false
 	m.trail = nil
 	m.toFirstRow()
-	m.guide(fmt.Sprintf("pick a row, then %s %s", a.key, a.label))
+	m.guide(fmt.Sprintf("pick a row, then %s %s", a.key, labelsOf(t.actions, a.key)))
 	return m, m.startRun(t.cap, values, false)
+}
+
+// drewRowsFor reports whether what the tile drew has the rows key acts on: a key bound
+// on no section acts on the list the tile is, and one bound on sections on those
+// among what it drew.
+func (t tile) drewRowsFor(key string) bool {
+	drawn := walkedTables(t.view)
+	return slices.ContainsFunc(t.actions, func(a capAction) bool {
+		return a.key == key && (a.section == "" ||
+			slices.ContainsFunc(drawn, func(at rowCursor) bool { return at.section == a.section }))
+	})
+}
+
+// labelsOf is what key does on a tile, which has no row to say which of the lists it
+// is bound on it is for: each label it has there, once.
+func labelsOf(actions []capAction, key string) string {
+	var labels []string
+	for _, a := range actions {
+		if a.key == key && !slices.Contains(labels, a.label) {
+			labels = append(labels, a.label)
+		}
+	}
+	return strings.Join(labels, "/")
 }

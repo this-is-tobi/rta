@@ -929,7 +929,6 @@ func (m Model) offeredTileActions(i int) []capAction {
 		}
 	}
 	var offered []capAction
-	at := map[string]int{}
 	for _, a := range m.tiles[i].actions {
 		if a.key == "enter" {
 			continue // enter opens the tile itself
@@ -937,13 +936,8 @@ func (m Model) offeredTileActions(i int) []capAction {
 		if claimed[a.key] {
 			continue
 		}
-		if j, seen := at[a.key]; seen {
-			if !slices.Contains(strings.Split(offered[j].label, "/"), a.label) {
-				offered[j].label += "/" + a.label
-			}
-			continue
-		}
-		at[a.key] = len(offered)
+		claimed[a.key] = true
+		a.label = labelsOf(m.tiles[i].actions, a.key)
 		offered = append(offered, a)
 	}
 	return offered

@@ -1689,12 +1689,19 @@ func (m Model) resultFooterItems() []hintItem {
 // A second one would be free to offer a key the first leaves off, and the one
 // left off on a view of another machine's rows is left off because pressing it
 // would act here.
+//
+// The keys of the list the cursor is in come before the page's own, whatever order
+// they are declared in: the bar shows the first two, and on a page of several lists
+// those were the keys that leave it, on a row that had an answer to give.
 func (m Model) offeredActions() []hintItem {
 	if !m.atTop() {
 		return nil
 	}
+	here := m.actionsHere()
+	ofPage := func(a capAction) bool { return a.section == "" }
+	here = append(slices.DeleteFunc(slices.Clone(here), ofPage), slices.DeleteFunc(here, func(a capAction) bool { return !ofPage(a) })...)
 	var offered []hintItem
-	for _, a := range m.actionsHere() {
+	for _, a := range here {
 		if a.src == srcRow && !m.onRow() {
 			continue
 		}

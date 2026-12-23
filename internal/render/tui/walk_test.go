@@ -580,6 +580,56 @@ func TestATileOffersAKeySeveralListsBindOnce(t *testing.T) {
 	}
 }
 
+// A row's key on a tile opens the page that has a row for it: the page of the tile's own
+// shape where the tile drew one of the lists the key is bound on, or is the list, and
+// the detail page where it drew none, as an overview's facts do. That page was opened
+// in the tile's shape as well, and said to pick a row of it.
+func TestARowKeyOnATileOpensThePageHoldingItsLists(t *testing.T) {
+	facts := view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "ok"}}}
+	onA := capAction{key: "x", label: "drop", src: srcRow, section: "a"}
+	for name, c := range map[string]struct {
+		drew    view.View
+		actions []capAction
+		detail  bool
+	}{
+		"facts, and the lists on the page":        {facts, []capAction{onA}, true},
+		"nothing yet":                             {nil, []capAction{onA}, true},
+		"a page holding the list":                 {homePage(), []capAction{onA}, false},
+		"a page holding one of two":               {homePage(), []capAction{{key: "x", label: "take", src: srcRow, section: "z"}, onA}, false},
+		"a page holding another list":             {pageWith(homePage(), "a", nil), []capAction{onA}, true},
+		"the list itself, which no section names": {rowsOf(2), []capAction{{key: "x", label: "drop", src: srcRow}, onA}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := sectioned(t, listed("alpha", ""), 120, 40)
+			m.selected = 1
+			tl := &m.tiles[1]
+			tl.cap.Detailed, tl.view, tl.actions = true, c.drew, c.actions
+			got := press(t, m, "x")
+			if got.current.ID != "alpha.status" || got.lastValues["detail"] != c.detail {
+				t.Errorf("x opened %q with %v, want detail %v", got.current.ID, got.lastValues, c.detail)
+			}
+		})
+	}
+}
+
+// The bar has room for two keys, and on a row they are the row's. The page's own are
+// declared first, since they lead its tile's bar, and were all that was said over a row
+// with an answer of its own to give.
+func TestTheKeysOfTheCursorsListLeadThePagesOwn(t *testing.T) {
+	m := homeResult(t, homeRegistry(t, func() view.View { return homePage() }, &ran{},
+		plugin.Action{Key: "w", Label: "away", Target: "demo.run.show"},
+		plugin.Action{Key: "g", Label: "log", Target: "demo.run.show"},
+		plugin.Action{Key: "d", Label: "rerun", Target: "demo.run.show", Source: plugin.ActionRow, Bare: true, Section: "b"},
+	), "demo.home", homePage())
+	if bar := hintsOn(barAt(m, modeResult, 120)); !slices.Equal(bar[:2], []string{"w away", "g log"}) {
+		t.Errorf("in a list with no key of its own the bar is %q, want the page's two", bar)
+	}
+	m = pressAll(t, m, keyEnd)
+	if bar := hintsOn(barAt(m, modeResult, 120)); !slices.Equal(bar[:2], []string{"d rerun", "w away"}) {
+		t.Errorf("in the list d acts on the bar is %q, want d first", bar)
+	}
+}
+
 func TestAListKeyOnAPageOfEmptyListsSaysThereIsNoRow(t *testing.T) {
 	empty := view.Table{Columns: []view.Column{{Name: "#"}}, Empty: "none"}
 	page := pageWith(pageWith(pageWith(homePage(), "a", empty), "b", empty), "skip", nil)
