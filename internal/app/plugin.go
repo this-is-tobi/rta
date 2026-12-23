@@ -1475,7 +1475,7 @@ func agentReach(_ *registry.Registry, c plugin.Capability) string {
 		// tool is listed to every agent and every call is refused, so "yes, by
 		// default" read as a capability an agent can use.
 		if f, stuck := c.OperatorOnlyInput(); stuck && !c.HumanOnly {
-			return "no — needs " + f.Name + ", which only the person at the terminal can give"
+			return "no — " + needsAPerson(f)
 		}
 		return "no — for the person at the terminal, never an agent"
 	case toolcall.NeedsGrant:

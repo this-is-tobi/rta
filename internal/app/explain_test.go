@@ -197,6 +197,39 @@ func TestExplainCardSaysWhatAGrantNarrowsAListInputTo(t *testing.T) {
 	}
 }
 
+// A capability with an input only the person at the terminal can give is offered to
+// an agent and refuses its every call, so a card that says which grant to issue for
+// it sends somebody to do a thing that changes nothing.
+func TestExplainCardSuggestsNoGrantWhereNoneWouldServe(t *testing.T) {
+	c := plugin.Capability{
+		ID: "vet.sign", Summary: "Sign a file", Safety: plugin.Write,
+		Inputs: []plugin.Field{
+			{Name: "seal", Type: plugin.Path, Local: true, Required: true},
+			{Name: "host", Type: plugin.String, Config: "vet.host"},
+		},
+		Run: func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
+	}
+	card := func(c plugin.Capability) string {
+		reg := registry.New()
+		if err := reg.Register(plugin.Plugin{Name: "vet", Summary: "Vetting", Capabilities: []plugin.Capability{c}}); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := run(t, reg, "explain", c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	out := card(c)
+	if strings.Contains(out, "grant allow") || !strings.Contains(out, "refused — needs seal, which only the person at the terminal can give") {
+		t.Errorf("the card does not say that no agent can call it:\n%s", out)
+	}
+	c.Inputs[0].Required = false
+	if out := card(c); !strings.Contains(out, "`rta grant allow vet.sign`") || !strings.Contains(out, "`rta grant allow vet --profile <name>`") {
+		t.Errorf("one an agent can call lost its grants:\n%s", out)
+	}
+}
+
 // A range refusal sends the reader here — "`rta explain net.listen` names it
 // beside the input" — and the card printed every other declared fact about
 // the input but not its bounds.

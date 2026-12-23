@@ -218,7 +218,15 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 	// tool: what a grant would cost an agent is not a fact about it, and a
 	// row saying "a person must run rta grant allow" under a tool row saying
 	// "none" sent readers to a command that refuses that grant as needless.
-	if !c.HumanOnly && grant.Required(c, "") {
+	//
+	// Nor for one that asks for something only a person can give: it is a tool,
+	// and no grant makes it answer.
+	byHand, stuck := c.OperatorOnlyInput()
+	switch {
+	case c.HumanOnly:
+	case stuck:
+		pairs = append(pairs, view.Pair{Key: "over mcp", Value: "every call is refused — " + needsAPerson(byHand)})
+	case grant.Required(c, ""):
 		need := "yes — a person must run `rta grant allow " + c.ID + "`"
 		if c.Scope != "" {
 			need += ", optionally naming " + oneOf(c, c.Scope)
@@ -235,7 +243,7 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 	// consult to find out why an agent was refused.
 	if plugin.Profilable(c) {
 		profiles := "--profile <name> runs this against a configured connection"
-		if !c.HumanOnly {
+		if !c.HumanOnly && !stuck {
 			profiles += "; over MCP that always needs `rta grant allow " +
 				plugin.Namespace(c.ID) + " --profile <name>`"
 		}
@@ -611,6 +619,12 @@ func capabilityItems(caps []plugin.Capability) []match.Item {
 		items[i] = match.Item{ID: c.ID, Summary: c.Summary, Keywords: c.Keywords}
 	}
 	return items
+}
+
+// needsAPerson says why no agent can call a capability that takes f, an input
+// nobody but the person at the terminal can give (plugin.Capability.OperatorOnlyInput).
+func needsAPerson(f plugin.Field) string {
+	return "needs " + f.Name + ", which only the person at the terminal can give"
 }
 
 // toolName is what an agent would call this by, or the reason it cannot.
