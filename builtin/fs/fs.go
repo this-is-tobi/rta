@@ -129,7 +129,7 @@ func Plugin() plugin.Plugin {
 				ID:           "fs.show",
 				Title:        "File",
 				Summary:      "Show a file as what it is, or what a directory holds",
-				Keywords:     []string{"view", "preview", "read", "open", "cat"},
+				Keywords:     []string{"view", "preview", "read", "open", "cat", "picture", "image"},
 				Safety:       plugin.Read,
 				HostSpecific: true,
 				Idempotent:   true,
@@ -138,10 +138,10 @@ func Plugin() plugin.Plugin {
 				// file would be one more place those rules are not looked at.
 				HumanOnly: true,
 				Description: "A text is drawn in the colours of the language its name says it is in, and " +
-					"markdown is laid out. A file that is not text is described: what it is by how it " +
-					"begins, its size and its first bytes. A directory is listed, hidden entries " +
-					"included. No more than the first MiB of a text is read, and what was left out is " +
-					"said.",
+					"markdown is laid out. A PNG, a JPEG or a GIF is a picture, and in a pipe the file. " +
+					"Any other file is described: what it is by how it begins, its size and its first " +
+					"bytes. A directory is listed, hidden entries included. No more than the first " +
+					"MiB of a text is read, and what was left out is said.",
 				Inputs: []plugin.Field{
 					{Name: "path", Type: plugin.Path, Positional: true, Required: true, Help: "file or directory to show"},
 				},

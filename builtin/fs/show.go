@@ -21,6 +21,10 @@ const (
 	// person who wants line two million of a log has a pager, and a screen that held
 	// all of it would be slow to move for the pages nobody reaches.
 	maxShown = 1 << 20
+	// maxPicture is how large the file of a picture may be to be shown as one, which takes
+	// all of it. A photograph is a tenth of that, and what decodes it has a bound of its
+	// own, on how many pixels there are.
+	maxPicture = 64 << 20
 	// maxListed is how many entries of a directory are listed. Each costs a stat, and
 	// a mail folder or a cache holds a hundred thousand.
 	maxListed = 2000
@@ -62,7 +66,36 @@ func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 	if head, rest := format.Head(string(body), maxShown); format.PlainText([]byte(head)) {
 		return showText(path, head, rest > 0, info), nil
 	}
+	picture, whyNot, err := readPicture(io.MultiReader(bytes.NewReader(body), readerWithContext(ctx, f)), body)
+	switch {
+	case err != nil:
+		return nil, pathError("fs.show", path, err)
+	case picture != nil:
+		return view.Image{Data: picture, Alt: path}, nil
+	case whyNot != nil:
+		return view.WithWarnings(showBytes(ctx, req, path, body, info), []view.Error{*whyNot}), nil
+	}
 	return showBytes(ctx, req, path, body, info), nil
+}
+
+// readPicture is the whole of a file that begins as a picture rta draws. For one that
+// cannot be drawn all the same, whyNot says so; a file that is something else is neither.
+func readPicture(file io.Reader, beginning []byte) (data []byte, whyNot *view.Error, err error) {
+	if _, bad := (view.Image{Data: beginning}).Info(); bad != nil && bad.Code == "core.image.format" {
+		return nil, nil, nil
+	}
+	data, err = io.ReadAll(io.LimitReader(file, maxPicture+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(data) > maxPicture {
+		return nil, view.Errorf("fs.show.picture", "the picture is not drawn: its file is larger than %s", humanBytes(maxPicture)).
+			WithHint("open it in a program made for pictures"), nil
+	}
+	if _, whyNot = (view.Image{Data: data}).Info(); whyNot != nil {
+		return nil, whyNot, nil
+	}
+	return data, nil, nil
 }
 
 // showText is a text file as the text its name says it is.
