@@ -48,7 +48,7 @@ func auditAgentTOML(r *agentReport, f agentFile) {
 		return
 	}
 	var servers []serverDecl
-	collectServers(doc, &servers)
+	collectServers(doc, f.client.MCP.Form, &servers)
 	gradeServers(r, f, servers)
 }
 

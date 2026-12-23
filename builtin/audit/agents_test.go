@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -337,7 +338,7 @@ func TestAServersPlaceCostsNothingForTheLevelsAboveIt(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	var servers []serverDecl
-	collectServers(doc, &servers)
+	collectServers(doc, aicli.Form{}, &servers)
 	runtime.ReadMemStats(&after)
 	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
 		t.Errorf("walking a %d-level file allocated %d MiB", depth, alloc>>20)

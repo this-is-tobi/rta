@@ -116,7 +116,7 @@ func Registrations(home, wd string) (found []Registration, unread []Unread) {
 func fileOf(name, path string, env aicli.Env, dir string) agentFile {
 	c, _ := aicli.Find(name)
 	i := slices.IndexFunc(c.Configs, func(f aicli.Config) bool { return f.Path == path })
-	return clientFile(c, c.Configs[i], env, dir)
+	return clientFile(c, aicli.File{Config: c.Configs[i], At: c.PathIn(env, dir, c.Configs[i])})
 }
 
 // CodexRegistrations are the rta servers Codex starts on env's machine: what the
@@ -315,7 +315,7 @@ func serversIn(f agentFile) ([]serverDecl, bool) {
 		return nil, false
 	}
 	var servers []serverDecl
-	collectServers(doc, &servers)
+	collectServers(doc, f.client.MCP.Form, &servers)
 	return servers, true
 }
 

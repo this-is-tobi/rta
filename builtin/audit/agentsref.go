@@ -103,7 +103,7 @@ func gradeHeld(r *agentReport, f agentFile, name string, d serverDecl, held []st
 		return
 	}
 	r.Add(grpAgentServers, name, findings.Fail,
-		"launched with "+strings.Join(held, ", ")+" in its env block, in plain text in "+
+		"launched with "+strings.Join(held, ", ")+" in its "+f.client.MCP.Form.EnvKey()+" block, in plain text in "+
 			shortPath(f.path)+" — a file every process you run can read", refCredExposed)
 	r.addFix("credential", title,
 		"The value belongs where the file cannot carry it. Take it out of the file: "+
@@ -127,7 +127,7 @@ func gradeMisnamed(r *agentReport, f agentFile, name, server string, misnamed []
 	if len(misnamed) == 0 {
 		return
 	}
-	block, sent, reaches := "env", "launched with ", "the server is launched with that text as written"
+	block, sent, reaches := f.client.MCP.Form.EnvKey(), "launched with ", "the server is launched with that text as written"
 	if header {
 		block, sent, reaches = "headers", "called with ", "the server is sent that text as written"
 	}

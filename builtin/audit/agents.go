@@ -57,7 +57,8 @@ import (
 // `command`, optionally an `env` — wherever it sits and however deep. A shape
 // that moves keeps being found; a schema that changes does not. Codex's TOML
 // is read into the same tree first (agentstoml.go), so it is walked the same
-// way.
+// way. What a client spells its own way in that shape, its entry says
+// (aicli.Form).
 
 // agentFile is one configuration worth reading, and how to say where it came
 // from when a finding names it.
@@ -68,9 +69,9 @@ type agentFile struct {
 	project bool // under the working directory, and not the user's own
 }
 
-// clientFile is f, one of c's files, for a session in dir.
-func clientFile(c *aicli.Client, f aicli.Config, env aicli.Env, dir string) agentFile {
-	out := agentFile{label: c.Label, path: c.PathIn(env, dir, f), client: c, project: f.Place == aicli.InProject}
+// clientFile is f, one of c's files.
+func clientFile(c *aicli.Client, f aicli.File) agentFile {
+	out := agentFile{label: c.Label, path: f.At, client: c, project: f.Place == aicli.InProject}
 	if out.project {
 		out.label += " (this project)"
 	}
@@ -101,13 +102,12 @@ func agentFiles(home, wd string) []agentFile {
 	seen := map[string]bool{}
 	env := machine(home)
 	for _, c := range aicli.Clients() {
-		for _, f := range c.Configs {
-			file := clientFile(c, f, env, wd)
-			if seen[file.path] {
+		for _, f := range c.FilesIn(env, wd) {
+			if seen[f.At] {
 				continue
 			}
-			seen[file.path] = true
-			out = append(out, file)
+			seen[f.At] = true
+			out = append(out, clientFile(c, f))
 		}
 	}
 	return out
@@ -307,7 +307,7 @@ func auditAgentJSON(r *agentReport, f agentFile) {
 		return
 	}
 	var servers []serverDecl
-	collectServers(doc, &servers)
+	collectServers(doc, f.client.MCP.Form, &servers)
 	gradeServers(r, f, servers)
 	gradePermissions(r, f, doc)
 }
@@ -331,19 +331,48 @@ type serverDecl struct {
 	// token in `headers`, and failed the same file for a token in `env`.
 	url     string
 	headers map[string]string
-	// entries are those of the secret store that rta hands the server, and before
-	// the words in front of its own command where the file starts it through
-	// `rta kv exec` (handedOver).
+	// entries are those of the secret store that rta hands the server. Where the
+	// file starts it through `rta kv exec`, through is the program the file names, and
+	// before what is between that and the server's own (handedOver).
 	entries []handover.Entry
+	through string
 	before  []string
 	// helper is the command the client asks for the headers of a remote server.
 	helper string
 }
 
+// program is what the file itself names to start d with.
+func (d serverDecl) program() string { return orElse(d.through, d.command) }
+
+// startedBy is the program obj starts a server with and the arguments it gives it,
+// for an object that is a local server.
+//
+// The two in one list, as some clients write them, is a shape a formatter and a
+// language server have in the same file, which are no MCP server. So a list is one
+// only where obj says that it is a local server, or is among those the file lists as
+// its servers.
+func startedBy(obj map[string]any, form aicli.Form, among bool) (string, []string, bool) {
+	switch command := obj["command"].(type) {
+	case string:
+		args, _ := obj["args"].([]any)
+		return command, stringsOf(args), true
+	case []any:
+		if !form.OneList || !among && obj["type"] != form.Local {
+			return "", nil, false
+		}
+		words := stringsOf(command)
+		if len(words) == 0 {
+			return "", nil, true
+		}
+		return words[0], words[1:], true
+	}
+	return "", nil, false
+}
+
 // remoteTransports are the `type` values a client writes for the remote form.
 // Spellings differ per client and per version, which is the usual reason this
 // file matches shapes rather than schemas; these are the ones that mean "call
-// this URL" rather than "launch this binary".
+// this URL" rather than "launch this binary", beside what a client's Form says.
 var remoteTransports = map[string]bool{
 	"http": true, "sse": true, "streamable-http": true, "streamablehttp": true, "streamable_http": true,
 }
@@ -371,7 +400,7 @@ var addressKeys = []string{"httpUrl", "serverUrl", "url"}
 // included — and one declaring both was graded at the endpoint it does not
 // call. Antigravity names its endpoint serverUrl, and reads url only in its
 // place, which went unfound the same way.
-func remoteServer(obj map[string]any, among bool) (string, bool) {
+func remoteServer(obj map[string]any, form aicli.Form, among bool) (string, bool) {
 	var raw string
 	for _, key := range addressKeys {
 		if raw, _ = obj[key].(string); raw != "" {
@@ -384,7 +413,7 @@ func remoteServer(obj map[string]any, among bool) (string, bool) {
 	if among {
 		return raw, true
 	}
-	if t, ok := obj["type"].(string); ok && remoteTransports[strings.ToLower(strings.TrimSpace(t))] {
+	if t, ok := obj["type"].(string); ok && t != "" && (t == form.Remote || remoteTransports[strings.ToLower(strings.TrimSpace(t))]) {
 		return raw, true
 	}
 	for _, key := range headerKeys {
@@ -427,15 +456,15 @@ func headersCommand(obj map[string]any) string {
 // with: `headers` in the JSON clients, `http_headers` in Codex's TOML.
 var headerKeys = []string{"headers", "http_headers"}
 
-// collectServers walks any JSON for objects shaped like a server declaration,
-// and appends every one it finds to out.
+// collectServers walks any JSON for objects shaped like a server declaration, as a
+// client that writes them in form has it, and appends every one it finds to out.
 //
 // Every one, rather than one per name: the list was a map keyed by the name,
 // so two projects in ~/.claude.json declaring "github" — one with a token in
 // its env block, one without — kept whichever the map's iteration reached
 // last, and the same file failed for a plaintext credential on one run in
 // ten and read "no issues found" on the other nine.
-func collectServers(doc any, out *[]serverDecl) { collectAt(doc, nil, out) }
+func collectServers(doc any, form aicli.Form, out *[]serverDecl) { collectAt(doc, form, nil, out) }
 
 // collectAt is collectServers for node, which sits under the keys in at.
 //
@@ -445,7 +474,7 @@ func collectServers(doc any, out *[]serverDecl) { collectAt(doc, nil, out) }
 // that grows with the square of the file's depth: a 9 MB JSON nested nine
 // thousand levels, legal to encoding/json, took six seconds and allocated
 // thirty-eight gigabytes to find no server at all.
-func collectAt(node any, at []string, out *[]serverDecl) {
+func collectAt(node any, form aicli.Form, at []string, out *[]serverDecl) {
 	switch v := node.(type) {
 	case map[string]any:
 		// Spelled once per object, and only once an object holds a server.
@@ -456,10 +485,11 @@ func collectAt(node any, at []string, out *[]serverDecl) {
 			}
 			return place
 		}
+		among := len(at) > 0 && slices.Contains(serverLists, at[len(at)-1])
 		for key, child := range v {
 			obj, ok := child.(map[string]any)
 			if !ok {
-				collectAt(child, append(at, pathKey(key)), out)
+				collectAt(child, form, append(at, pathKey(key)), out)
 				continue
 			}
 			// command wins if a url and headers also sit on the same object.
@@ -469,16 +499,9 @@ func collectAt(node any, at []string, out *[]serverDecl) {
 			// for a shape nobody writes, not a credential quietly dropped for
 			// one that exists. Worth another look if that ever stops being
 			// true.
-			if cmd, isServer := obj["command"].(string); isServer {
-				d := serverDecl{name: key, at: where(), command: cmd, env: map[string]string{}}
-				if raw, ok := obj["args"].([]any); ok {
-					for _, a := range raw {
-						if s, ok := a.(string); ok {
-							d.args = append(d.args, s)
-						}
-					}
-				}
-				if raw, ok := obj["env"].(map[string]any); ok {
+			if program, args, isServer := startedBy(obj, form, among); isServer {
+				d := serverDecl{name: key, at: where(), command: program, args: args, env: map[string]string{}}
+				if raw, ok := obj[form.EnvKey()].(map[string]any); ok {
 					for k, val := range raw {
 						if s, ok := val.(string); ok {
 							d.env[k] = s
@@ -488,7 +511,7 @@ func collectAt(node any, at []string, out *[]serverDecl) {
 				*out = append(*out, handedOver(d))
 				continue
 			}
-			if remoteURL, isServer := remoteServer(obj, len(at) > 0 && slices.Contains(serverLists, at[len(at)-1])); isServer {
+			if remoteURL, isServer := remoteServer(obj, form, among); isServer {
 				d := serverDecl{name: key, at: where(), url: remoteURL, env: map[string]string{},
 					headers: map[string]string{}}
 				for _, key := range headerKeys {
@@ -504,11 +527,11 @@ func collectAt(node any, at []string, out *[]serverDecl) {
 				*out = append(*out, d)
 				continue
 			}
-			collectAt(child, append(at, pathKey(key)), out)
+			collectAt(child, form, append(at, pathKey(key)), out)
 		}
 	case []any:
 		for i, child := range v {
-			collectAt(child, append(at, strconv.Itoa(i)), out)
+			collectAt(child, form, append(at, strconv.Itoa(i)), out)
 		}
 	}
 }
@@ -639,7 +662,7 @@ func fetchOnLaunch(d serverDecl) (launch, bool) {
 	if !ok {
 		return launch{}, false
 	}
-	l := launch{runner: base, rn: rn, before: d.before, args: d.args, pkgAt: -1}
+	l := launch{runner: base, rn: rn, program: d.program(), before: d.before, args: d.args, pkgAt: -1}
 	needSub := len(rn.subs) > 0
 	var words []string
 	for i := 0; i < len(d.args); i++ {
@@ -691,11 +714,12 @@ func fetchOnLaunch(d serverDecl) (launch, bool) {
 type launch struct {
 	runner string // "npx", "pnpm dlx"
 	rn     fetchRunner
-	// before is what the file's args have in front of the runner, when rta starts
-	// it (serverDecl.before).
-	before []string
-	args   []string
-	pkg    string // the package spec as written; empty when none was found
+	// program is what the file names to start it with, and before what its args have
+	// in front of the runner, when rta starts it (serverDecl.before).
+	program string
+	before  []string
+	args    []string
+	pkg     string // the package spec as written; empty when none was found
 	// pkgAt is the index of the arg holding pkg, -1 when there is none.
 	// pkgFlag is the flag that named it, empty for a positional; inline is
 	// whether it was written --flag=value.
@@ -831,6 +855,15 @@ func (f agentFile) setting(key string, value any) string {
 	return f.quoted(key) + ": " + written
 }
 
+// arguments is the setting that has args, those of program: one of their own, or the
+// list both are in.
+func (f agentFile) arguments(program string, args []string) string {
+	if f.client.MCP.Form.OneList {
+		return f.setting("command", append([]string{program}, args...))
+	}
+	return f.setting("args", args)
+}
+
 func (f agentFile) toml() bool { return strings.EqualFold(filepath.Ext(f.path), ".toml") }
 
 // quoted is each of words as a string of the client's file.
@@ -848,10 +881,10 @@ func (f agentFile) quoted(words ...string) string {
 // not quotable, one of them being a credential.
 func pinFix(l launch, f agentFile, quotable bool) string {
 	name := "<package>"
-	line := f.setting("args", []string{"<package>@1.2.3"})
+	line := f.arguments(l.program, []string{"<package>@1.2.3"})
 	if pinned := l.pinned(); pinned != nil {
 		name = l.rn.name(l.pkg)
-		line = f.setting("args", slices.Concat(l.before, l.args[:l.pkgAt], pinned, l.args[l.pkgAt+1:]))
+		line = f.arguments(l.program, slices.Concat(l.before, l.args[:l.pkgAt], pinned, l.args[l.pkgAt+1:]))
 		if !quotable {
 			line = f.quoted(pinned...) + " in place of " + f.quoted(l.args[l.pkgAt])
 		}

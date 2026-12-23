@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf16"
 
@@ -35,14 +36,34 @@ type field struct {
 
 type variables []string
 
+// Form is how a client's file writes one server, as far as the clients differ in it.
+// The zero Form is what most of them share: the program under command, its arguments
+// under args, its variables under env, and a type that is said of a remote server alone.
+type Form struct {
+	// Local and Remote are what type says of a server the client starts and of one it
+	// calls; "" for a client that is told nothing of the first, and the transport of the
+	// second.
+	Local, Remote string
+	// OneList says that command is a list: the program, and its arguments after it.
+	OneList bool
+	// Env is what the variables are under where that is not env (EnvKey).
+	Env string
+}
+
+// EnvKey is what the variables of a server are under.
+func (f Form) EnvKey() string { return cmp.Or(f.Env, "env") }
+
+// Typed says whether a client's file says of every server which of the two it is.
+func (f Form) Typed() bool { return f.Local != "" }
+
 // fields are the settings s is declared with, in the order somebody reads them in.
-func (s Server) fields(helper string, toml bool) []field {
+func (f Form) fields(s Server, helper string, toml bool) []field {
 	if s.URL != "" {
 		remote := []field{{"url", s.URL}}
 		if !toml {
 			// Codex takes a url for a remote server by itself, and the clients with a
 			// JSON file ask for the transport.
-			remote = append([]field{{"type", cmp.Or(s.Transport, "http")}}, remote...)
+			remote = append([]field{{"type", cmp.Or(f.Remote, s.Transport, "http")}}, remote...)
 		}
 		if s.Headers != "" {
 			remote = append(remote, field{helper, s.Headers})
@@ -50,8 +71,14 @@ func (s Server) fields(helper string, toml bool) []field {
 		return remote
 	}
 	local := []field{{"command", s.Command}, {"args", s.Args}}
+	if f.OneList {
+		local = []field{{"command", append([]string{s.Command}, s.Args...)}}
+	}
+	if f.Typed() {
+		local = append([]field{{"type", f.Local}}, local...)
+	}
 	if len(s.Env) > 0 {
-		local = append(local, field{"env", variables(s.Env)})
+		local = append(local, field{f.EnvKey(), variables(s.Env)})
 	}
 	return local
 }
@@ -59,10 +86,15 @@ func (s Server) fields(helper string, toml bool) []field {
 // Block is what a person adds to the client's file for s under name, in the file's
 // own format.
 func (m *MCP) Block(name string, s Server) string {
-	fields := s.fields(m.HeadersHelper, m.TOML)
+	fields := m.Form.fields(s, m.HeadersHelper, m.TOML)
 	if !m.TOML {
+		block := object(field{name, raw(object(fields...))})
+		keys := strings.Split(m.Key, ".")
+		for _, key := range slices.Backward(keys) {
+			block = object(field{key, raw(block)})
+		}
 		var out bytes.Buffer
-		_ = json.Indent(&out, []byte(object(field{m.Key, raw(object(field{name, raw(object(fields...))}))})), "", "  ")
+		_ = json.Indent(&out, []byte(block), "", "  ")
 		return out.String()
 	}
 	var b strings.Builder

@@ -26,8 +26,10 @@ package aicli
 import (
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 )
 
 // Client is one AI client rta knows.
@@ -44,13 +46,23 @@ type Client struct {
 	// macOS puts it when that is elsewhere. HomeEnv is the variable that moves
 	// it, "" for a client that has none.
 	HomeDir, MacHomeDir, HomeEnv string
+	// HomeBase is the XDG variable that moves what HomeDir is in, for a client that
+	// follows it: XDG_CONFIG_HOME for one in .config. HomeEnv, which says where the
+	// directory itself is, goes before it.
+	HomeBase string
+	// DataDir and DataBase are HomeDir and HomeBase for what the client writes as it
+	// runs, when it keeps that apart from its configuration; "" when it does not.
+	DataDir, DataBase string
 	// Signs are directories under HomeDir that only this client makes, for a
 	// HomeDir another client keeps too: ~/.gemini is Gemini CLI's as much as
 	// Antigravity's. When there are any, one of them present says the client is
 	// here, and HomeDir alone does not.
 	Signs []string
 	// Configs are the files that say what the client starts and what its agent
-	// may run, the user's before a project's.
+	// may run, the user's before a project's and otherwise in the order the client
+	// layers them: where two of them say something else of one thing, the later one is
+	// what it goes by. Its own command writes in the first of the user's that is there
+	// (MCP.Add).
 	Configs []Config
 	// MCP is how rta is registered with the client; nil for one rta only hears
 	// through another's hooks.
@@ -71,6 +83,12 @@ type Client struct {
 type Config struct {
 	Path string // under Place
 	Place
+	// Env is the variable that names the file, for one that is wherever a person says,
+	// in place of a Path.
+	Env string
+	// Above says of a project's file that the client reads the one in each directory
+	// above the one it is run in as well, the nearest last.
+	Above bool
 	// Deny says the file holds the rules of what the agent may run, which is
 	// where a person denies it rta's own commands.
 	Deny bool
@@ -149,12 +167,12 @@ func HostEnv() Env {
 	return Env{Home: home, Getenv: os.Getenv, LookPath: exec.LookPath}
 }
 
-// Shown is path as a person reads it: from ~ when it is under the home.
-func (env Env) Shown(path string) string {
-	rel, err := filepath.Rel(env.Home, path)
+// Shown is file as a person reads it: from ~ when it is under the home.
+func (env Env) Shown(file string) string {
+	rel, err := filepath.Rel(env.Home, file)
 	switch {
 	case !filepath.IsAbs(env.Home) || err != nil || !filepath.IsLocal(rel):
-		return path
+		return file
 	case rel == ".":
 		return "~"
 	}
@@ -172,19 +190,49 @@ func (c *Client) HomeIn(env Env) string {
 	if runtime.GOOS == "darwin" && c.MacHomeDir != "" {
 		dir = c.MacHomeDir
 	}
+	return env.under(dir)
+}
+
+// movedTo is where the client's variables put its directory; "" when none is set.
+func (c *Client) movedTo(env Env) string {
+	if moved := env.path(c.HomeEnv); moved != "" {
+		return moved
+	}
+	return env.in(c.HomeBase, c.HomeDir)
+}
+
+// DataIn is where the client keeps what it writes as it runs, for one that keeps it
+// apart from its configuration; "" for one that does not.
+func (c *Client) DataIn(env Env) string {
+	if moved := env.in(c.DataBase, c.DataDir); moved != "" {
+		return moved
+	}
+	return env.under(c.DataDir)
+}
+
+// under is dir under the home directory; "" when there is neither.
+func (env Env) under(dir string) string {
 	if env.Home == "" || dir == "" {
 		return ""
 	}
 	return filepath.Join(env.Home, dir)
 }
 
-// movedTo is where the client's variable puts its directory, read from where
-// rta runs as the client reads it from where it runs; "" when it is not set.
-func (c *Client) movedTo(env Env) string {
-	if c.HomeEnv == "" || env.Getenv == nil {
+// in is the last part of dir under what the variable base names, "" when it is not set.
+func (env Env) in(base, dir string) string {
+	if moved := env.path(base); moved != "" {
+		return filepath.Join(moved, filepath.Base(dir))
+	}
+	return ""
+}
+
+// path is what the variable name holds, read from where rta runs as a client reads it
+// from where it runs; "" when it is not set.
+func (env Env) path(name string) string {
+	if name == "" || env.Getenv == nil {
 		return ""
 	}
-	set := env.Getenv(c.HomeEnv)
+	set := env.Getenv(name)
 	if set == "" {
 		return ""
 	}
@@ -196,8 +244,12 @@ func (c *Client) movedTo(env Env) string {
 }
 
 // PathIn is where f is for a client run in the directory dir; "" for a file of
-// the user's when there is no home directory for it to be under.
+// the user's when there is no home directory for it to be under, and for one a
+// variable names when that is not set.
 func (c *Client) PathIn(env Env, dir string, f Config) string {
+	if f.Env != "" {
+		return env.path(f.Env)
+	}
 	under := c.HomeIn(env)
 	switch {
 	case f.Place == InProject:
@@ -211,6 +263,55 @@ func (c *Client) PathIn(env Env, dir string, f Config) string {
 	return filepath.Join(under, f.Path)
 }
 
+// File is one of a client's files where it is for one directory.
+type File struct {
+	Config
+	At string
+}
+
+// FilesIn are the files of c for a session in dir, in the order of Configs, and with
+// those of Above in every directory from the root down to dir: all of one directory's
+// before the next, as a client that looks for two names in each reads them. One that is
+// there twice, dir being the client's own directory, is there as the user's.
+func (c *Client) FilesIn(env Env, dir string) []File {
+	var files []File
+	add := func(f Config, dir string) {
+		at := c.PathIn(env, dir, f)
+		if at != "" && !slices.ContainsFunc(files, func(had File) bool { return had.At == at }) {
+			files = append(files, File{f, at})
+		}
+	}
+	for i := 0; i < len(c.Configs); i++ {
+		if !c.Configs[i].Above {
+			add(c.Configs[i], dir)
+			continue
+		}
+		first := i
+		for i+1 < len(c.Configs) && c.Configs[i+1].Above && path.Dir(c.Configs[i+1].Path) == path.Dir(c.Configs[first].Path) {
+			i++
+		}
+		for _, d := range downTo(dir) {
+			for _, f := range c.Configs[first : i+1] {
+				add(f, d)
+			}
+		}
+	}
+	return files
+}
+
+// downTo are the directories from the root down to dir, none for "".
+func downTo(dir string) []string {
+	if dir == "" {
+		return nil
+	}
+	dirs := []string{dir}
+	for up := filepath.Dir(dir); up != dir; dir, up = up, filepath.Dir(up) {
+		dirs = append(dirs, up)
+	}
+	slices.Reverse(dirs)
+	return dirs
+}
+
 // OnPath says whether the client's command is on PATH.
 func (c *Client) OnPath(env Env) bool {
 	if c.Bin == "" || env.LookPath == nil {
@@ -220,10 +321,11 @@ func (c *Client) OnPath(env Env) bool {
 	return err == nil
 }
 
-// Found says whether the client is on this machine: its command on PATH, or its
-// directory present, or one of its Signs in it when it has any.
+// Found says whether the client is on this machine: its command on PATH, or the
+// directory of what it writes present, or its own, or one of its Signs in that when it
+// has any.
 func (c *Client) Found(env Env) bool {
-	if c.OnPath(env) {
+	if c.OnPath(env) || isDir(c.DataIn(env)) {
 		return true
 	}
 	home := c.HomeIn(env)
@@ -241,7 +343,7 @@ func (c *Client) Found(env Env) bool {
 	return false
 }
 
-func isDir(path string) bool {
-	info, err := os.Stat(path)
+func isDir(name string) bool {
+	info, err := os.Stat(name)
 	return err == nil && info.IsDir()
 }

@@ -127,10 +127,15 @@ func factsOf(clients []*Client) []fact {
 		for what, text := range map[string]string{
 			"the label " + c.Label: c.Label, "the short name of " + c.Label: c.Short,
 			"the directory of " + c.Label: c.HomeDir, "the macOS directory of " + c.Label: c.MacHomeDir,
-			"the variable of " + c.Label: c.HomeEnv,
+			"the variable of " + c.Label: c.HomeEnv, "the data directory of " + c.Label: c.DataDir,
 		} {
 			if text != "" {
 				out = append(out, fact{what, regexp.MustCompile(before + regexp.QuoteMeta(text) + after)})
+			}
+		}
+		for _, f := range c.Configs {
+			if f.Env != "" {
+				out = append(out, fact{"the variable of a file of " + c.Label, regexp.MustCompile(before + regexp.QuoteMeta(f.Env) + after)})
 			}
 		}
 	}
@@ -139,7 +144,7 @@ func factsOf(clients []*Client) []fact {
 
 func TestAWrittenNameIsRecognised(t *testing.T) {
 	facts := factsOf([]*Client{{Name: "thing", Label: "Big Thing", Short: "Thing", HomeDir: ".thing",
-		MacHomeDir: "Library/Thing Files", HomeEnv: "THING_HOME"}})
+		MacHomeDir: "Library/Thing Files", HomeEnv: "THING_HOME", DataDir: ".share/thing", Configs: []Config{{Env: "THING_FILE"}}}})
 	hit := func(text string) bool {
 		for _, f := range facts {
 			if f.in.MatchString(text) {
@@ -149,7 +154,7 @@ func TestAWrittenNameIsRecognised(t *testing.T) {
 		return false
 	}
 	for _, text := range []string{"thing", "Big Thing", "in Big Thing's file", "found by Thing.", "~/.thing/config.toml",
-		"/.thing", ".thing", "$THING_HOME is set", "Library/Thing Files/User"} {
+		"/.thing", ".thing", "$THING_HOME is set", "Library/Thing Files/User", "~/.share/thing", "$THING_FILE"} {
 		if !hit(text) {
 			t.Errorf("%q names the client and was not seen", text)
 		}

@@ -19,7 +19,7 @@ var vscode = Client{
 			if s.URL != "" {
 				return nil
 			}
-			return []string{"--add-mcp", object(append([]field{{"name", name}}, s.fields("", false)...)...)}
+			return []string{"--add-mcp", object(append([]field{{"name", name}}, Form{}.fields(s, "", false)...)...)}
 		},
 		Overwrites: true,
 		// VS Code's own CLI exposes no project-scoped variant: every run

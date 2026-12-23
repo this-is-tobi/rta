@@ -4,8 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/aicli"
 )
 
 func goEnv(t *testing.T, name string) string {
@@ -199,5 +202,42 @@ func TestIsolateTurnsTheToolchainsTelemetryOff(t *testing.T) {
 	}
 	if got := goEnv(t, "GOTELEMETRY"); got != "off" {
 		t.Errorf("the toolchain's telemetry is %q in the home Isolate made, not off", got)
+	}
+}
+
+// A variable that says where an AI CLI keeps its files, or one of them, has rta read
+// the configuration of whoever runs the tests.
+func TestIsolateForgetsWhereAnAICLIKeepsItsFiles(t *testing.T) {
+	for _, name := range []string{
+		"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "RTA_CONFIG", "RTA_DATA_DIR",
+	} {
+		t.Setenv(name, os.Getenv(name))
+	}
+	mine := t.TempDir()
+	var names []string
+	for _, c := range aicli.Clients() {
+		names = append(names, c.HomeEnv)
+		for _, f := range c.Configs {
+			names = append(names, f.Env)
+		}
+	}
+	names = slices.DeleteFunc(names, func(name string) bool { return name == "" })
+	for _, name := range names {
+		t.Setenv(name, mine)
+	}
+	if err := Isolate(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if got, set := os.LookupEnv(name); set {
+			t.Errorf("%s = %q survived Isolate", name, got)
+		}
+	}
+	for _, c := range aicli.Clients() {
+		for _, f := range c.FilesIn(aicli.HostEnv(), "") {
+			if strings.HasPrefix(f.At, mine) {
+				t.Errorf("%s still reads %s", c.Label, f.At)
+			}
+		}
 	}
 }
