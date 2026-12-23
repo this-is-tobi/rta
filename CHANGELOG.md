@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.79.0](https://github.com/this-is-tobi/rta/compare/v0.78.0...v0.79.0) (2026-12-23)
+
+
+### Features
+
+* **mcp:** register any server with a client, its secrets handed over from the store ([56e7a6e](https://github.com/this-is-tobi/rta/commit/56e7a6e3cec9852a0e2957788c2d2d984e4a29a5))
+* **mcp:** register with Copilot CLI through its own command ([72bbbe8](https://github.com/this-is-tobi/rta/commit/72bbbe8bc1bd786907408f5a92659a20380d7e73))
+* **plugin:** a server that answers TLS in the clear is said to do so ([ad99725](https://github.com/this-is-tobi/rta/commit/ad99725ca39cf8944743195bc257b8c739278ded))
+* **plugin:** a Service can wait for an answer as long as its caller does ([32dc7da](https://github.com/this-is-tobi/rta/commit/32dc7da45b414573aea27f9bc18acb6d54f19afa))
+* **plugin:** a Service says what a next call takes to reach the same server ([1e6f7d2](https://github.com/this-is-tobi/rta/commit/1e6f7d2117d75d225a512d5e8761ffb76a58fcfb))
+* **plugin:** an HTTP answer the service never gave is read in one place ([77b7bab](https://github.com/this-is-tobi/rta/commit/77b7baba96fae7af51441ac49fa4276c71c57c66))
+
+
+### Bug Fixes
+
+* **audit:** a token is found wherever a server's entry holds it ([6e9ac97](https://github.com/this-is-tobi/rta/commit/6e9ac97f37725a8ac9bc6d0aa33a07ffc8bfad61))
+* **mcp:** an install drops nothing a client's entry has, and never another server ([119668b](https://github.com/this-is-tobi/rta/commit/119668b3f2947ca7efa03c175892413ea1f22f47))
+* **plugin:** a CA read for one call is named by its setting in every refusal ([0450648](https://github.com/this-is-tobi/rta/commit/045064887fb93221076e7ff0324e0021c6265602))
+* **plugin:** a certificate that names no host is not answered with a name to give ([3cecd15](https://github.com/this-is-tobi/rta/commit/3cecd155d4984b58c35d39c5b13e56da4fa92372))
+* **plugin:** a host that does not exist marks the setting to correct ([7202b7a](https://github.com/this-is-tobi/rta/commit/7202b7a3c21bad695c5a2d661a0321a31ac69a02))
+* **plugin:** a next call names its TLS files by their whole path ([2118087](https://github.com/this-is-tobi/rta/commit/2118087edff8a15933f8bbb9ca60d8ab06498c30))
+* **plugin:** a port nothing listens on names the setting that holds it ([05d5d5d](https://github.com/this-is-tobi/rta/commit/05d5d5d4b1c0062377c8829071a1918f5eb65e0b))
+* **plugin:** a refused certificate is said to have been checked for what it was ([fbdc708](https://github.com/this-is-tobi/rta/commit/fbdc70833d6c884a66c6d8f4194631a64f37c423))
+* **plugin:** the page of a plugin whose CA a profile can read is written ([d3af2d0](https://github.com/this-is-tobi/rta/commit/d3af2d0412856b1764d46e48da0a4ecd7fc02a55))
+* **plugin:** verify-ca is refused without a CA to check the server against ([c26db1d](https://github.com/this-is-tobi/rta/commit/c26db1dbbe8cbfc4ffdded0122482ac70ff8f791))
+
 ## [0.78.0](https://github.com/this-is-tobi/rta/compare/v0.77.0...v0.78.0) (2026-12-23)
 
 
