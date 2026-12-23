@@ -103,6 +103,8 @@ Markdown is drawn too, a note's body or an advisory's: headings, lists, links wi
 
 `rta fs show <path>` draws a file of this machine the same way: a manifest, a script or a patch in its colours, markdown laid out, and a PNG, a JPEG or a GIF as a picture. Any other file is described by what it is, its size and its first bytes, and a directory is listed, hidden entries included. No more than the first MiB of a text is read, and what was left out is said. It answers you and never an agent, whose own client has a way to read files and its own rules about which.
 
+Plugins answer with pictures too. With the `pdf` one, `rta pdf show report.pdf --page 2` is a page of a [PDF](../95-reference/10-glossary.md#acronyms) as it looks, for you and never for an agent, and in a pipe it is a PNG. With the `s3` one, `rta s3 object get <key>` of a picture shows it.
+
 Colour is never the only signal. `sys disk` states the same band as a word in a `Status` column beside its `Use%`, which is the half that survives `--no-color`, a pipe and `-o json`.
 
 On a terminal a `usage` cell also draws a bar beside its number, `██████▌░░░  65%`: ten cells, filled to the nearest eighth of one, full past 100 and empty below 0, in the colour of the cell's grade. The number stays, padded so the bars of a column start together, and a cell that holds no number (`-` for a pod with no limit) draws none. A bar is drawn only when the table still fits the terminal whole with it: a narrower one gives up the bars before it hides a column or turns the grid into records, since the number already says what the bar does. A pipe, `-o csv|md|json|yaml` and an agent over MCP never get one.

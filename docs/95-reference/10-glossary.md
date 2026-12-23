@@ -48,7 +48,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **OIDC** — OpenID Connect; an HTTP-hosted server can require a token from an identity provider. [OIDC](../30-boundary/70-oidc.md)
 - **OSV** — the open vulnerability database `rta audit deps` asks.
 - **OWASP** — the Open Worldwide Application Security Project, whose Top 10 categories (`A01:2025`) an `rta audit` finding cites.
-- **PDF** — Portable Document Format; the `pdf` plugin reads a PDF's text and rearranges its pages, with the parser run in a WebAssembly sandbox. [Using plugins](../40-plugins/10-plugins.md)
+- **PDF** — Portable Document Format; the `pdf` plugin reads a PDF's text, shows a page as it looks and rearranges its pages, with the parser run in a WebAssembly sandbox. [Using plugins](../40-plugins/10-plugins.md)
 - **RBAC** — role-based access control; in Kubernetes, what decides who may read which resource, and what rta's `kube` plugin leaves to the cluster. [Kubernetes](../30-boundary/80-kubernetes.md)
 - **RESP** — the REdis Serialization Protocol; the `redis` plugin speaks it itself rather than linking a client library.
 - **REST** — the style of HTTP API that names a thing by its URL and acts on it with `GET`, `POST`, `PUT` and `DELETE`; `rta http` is a client for one.
