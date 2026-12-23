@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
 )
 
@@ -36,10 +37,11 @@ import (
 // one only when the rest is an authorization scheme and punctuation:
 // "sk-live-${SUFFIX}" holds most of a key.
 
-// gradeCredentials grades the credential-named entries of a server's env and
-// headers blocks, name being how its rows name the server: a value held in
-// the file fails, and so does one naming a variable in a form the client
-// does not expand; one naming it in the form the client reads is no finding.
+// gradeCredentials grades the credentials in a server's env and headers blocks, known
+// by the name of an entry or by a value that is a token whatever it is called, name
+// being how its rows name the server: a value held in the file fails, and so does one
+// naming a variable in a form the client does not expand; one naming it in the form
+// the client reads is no finding.
 func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 	forms := formsOf(f.client.MCP.Refs)
 	for _, block := range []struct {
@@ -49,7 +51,7 @@ func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 		var held, misnamed []string
 		named := map[string]string{}
 		for k, v := range block.entries {
-			if !block.header && len(inURL(v)) > 0 {
+			if textclean.HasToken(v) || !block.header && len(inURL(v)) > 0 {
 				held = append(held, k)
 				continue
 			}

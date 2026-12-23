@@ -54,7 +54,7 @@ func launchArgs(d serverDecl) []string {
 // quotable reports whether the arguments the file starts d with can be shown: none
 // of them holds a credential.
 func quotable(d serverDecl) bool {
-	held, _ := inArgs(d.name, launchArgs(d))
+	held, _ := credentialsOf(d)
 	return len(held) == 0 && !slices.ContainsFunc(d.entries, func(e handover.Entry) bool { return handover.IsValue(e.Key) })
 }
 
