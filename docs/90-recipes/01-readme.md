@@ -343,10 +343,10 @@ rta kv set staging-db-password --file /run/secrets/db-password
 
 # The environment, one line per plugin.
 rta profile set staging --note "shared staging" --ttl 8h \
-    --plugin pg --set host=db.staging.internal --set sslmode=require \
+    --plugin pg --set host=db.staging.internal --set tls=require \
     --secret password=kv:staging-db-password
 
-rta profile set staging --plugin s3 --set address=s3.staging.internal --set tls=true
+rta profile set staging --plugin s3 --set url=https://s3.staging.internal
 
 # The ceiling, in your own policy file rather than in any repository.
 rta policy require
@@ -355,7 +355,7 @@ rta policy require
 Three rules worth knowing before you write that script:
 
 - **A value on a command line is in `ps`, in your history, and in most CI logs.** `rta kv set` asks for a value at a terminal when given none, takes `--file`, and `--file /dev/stdin` works from a pipe. `rta profile set --set` refuses a declared credential outright, so this is enforced rather than advised.
-- **`--set` states the whole block.** A second run that mentions only `host` removes `sslmode` — and says which keys it dropped. `--only` does the same with its fences, and names the ones it takes off as `unfenced`. Restate the block you mean.
+- **`--set` states the whole block.** A second run that mentions only `host` removes `tls` — and says which keys it dropped. `--only` does the same with its fences, and names the ones it takes off as `unfenced`. Restate the block you mean.
 - **`$RTA_CONFIG` matters in a container.** With no config directory the config path falls back to `./.rta.yaml`, and a working-directory file is not honoured: its `profiles:`, `plugins:` and `dashboard:` blocks are all ignored, because that file could have come from a repository you cloned. `rta profile set` refuses to write there rather than succeeding silently.
 
 Then check it, without unlocking anything:
@@ -384,14 +384,14 @@ profiles:
         kube: staging/shop/svc/postgres-analytics:5432
         secrets: {password: kube:analytics-creds/password}
       s3@a586c1f19b04:
-        set: {address: s3.staging.internal, tls: true, bucket: shop-assets}
+        set: {url: https://s3.staging.internal, bucket: shop-assets}
         secrets: {secret-key: kv:shop-staging-s3}
   shop-prod:
     note: "shop, production — grants only, short ones"
     ttl: 1h
     plugins:
       pg@685186a7f1c2:
-        set: {host: db.prod.shop.internal, sslmode: require}
+        set: {host: db.prod.shop.internal, tls: require}
         secrets-from: prod/shop
         secrets: {password: kube:postgres-creds/password}
 ```

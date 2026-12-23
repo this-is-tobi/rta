@@ -76,10 +76,10 @@ rta profile rm  <name> [--plugin <name>]
 
 **Each block is replaced by what the flags state, and a block no flag mentions is left alone.** So `--set` states that plugin's whole `set:` block — omit a key to remove it — while its `secrets:` stays exactly as it was, and a run with neither touches neither. That is the only reading under which running the command twice and running it once are the same thing, which is what makes it safe in a script that runs on every boot. `--only` states the `only:` block the same way — one argument per allowed value, repeating the key for a list: `--only namespace=staging --only namespace=staging-jobs` — and `--unfence` takes every fence off that plugin's entry. `--theme` states the profile's palette the same way — one `slot=#rrggbb` per colour, quoted since `#` starts a comment in a shell: `--theme label='#5D8A9C' --theme accent='#108CFE'` — and is the profile's whole `theme:` block; `--untheme` takes the block off, and a run that states neither leaves it alone. It belongs to the profile and not to a plugin's entry, so it needs no `--plugin`, and a slot or a colour the palette does not have, or a status colour, is refused before anything is written. `--theme` completes the five slots a profile can state, each with the colour it has when nothing states one. [A palette per environment](./25-dashboard-and-theme.md#a-palette-per-environment) says what the block does.
 
-**Anything a restatement leaves out is named.** Changing one key of four is also how `sslmode: require` disappears from the line beside it, so the loss is reported rather than assumed to be intended:
+**Anything a restatement leaves out is named.** Changing one key of four is also how `tls: verify-full` disappears from the line beside it, so the loss is reported rather than assumed to be intended:
 
 ```
-dropped  set.database, set.sslmode — the flags state the whole block, and these were not among them
+dropped  set.database, set.tls — the flags state the whole block, and these were not among them
 ```
 
 A fence that a restatement leaves out is not a default that went, and is not reported as one. Restating `--only database=app` over an entry that also fenced `schema` and `port` takes those two fences off, which is said as `--unfence` says it, one row for both:
@@ -136,16 +136,18 @@ Name a profile, or pass `--all` — one or the other is required, so a repin's s
 
 ```
 $ rta profile set staging --plugin pg --set <tab>
-database=   database to connect to
-host=       database host
-port=       database port
-sslmode=    disable|prefer|require|verify-ca|verify-full
-user=       role to connect as
+ca-file=     PEM bundle of the CA the server's certificate is checked against…
+database=    database to connect to
+host=        PostgreSQL host
+port=        PostgreSQL port
+tls=         disable|prefer|require|verify-ca|verify-full
+user=        role to connect as
+…
 ```
 
 ### Adding a forward to an existing connection
 
-A forward fills the endpoint inputs itself, so a stated host beside a coordinate is a line no run reads. A host given *on the call* — typed into the form, or passed as a flag — is different: it connects directly and no forward is opened, which is the override for a coordinate that is wrong. A [TLS](../95-reference/10-glossary.md#acronyms) switch on the call — `--sslmode`, `--tls` — says how to talk, never where, so it opens no such way out: the call still goes through the forward, which turns that switch off, and a value asking for TLS is refused as `core.profile.tls.forward` before the forward opens, rather than dropped or taken somewhere else. Leave the switch out to go through the forward, or give the host and port as well to reach the server directly with it — the only place TLS you ask for is negotiated end to end. `--kube` on a connection that already sets one drops the keys it replaces and says so:
+A forward fills the endpoint inputs itself, so a stated host beside a coordinate is a line no run reads. A host given *on the call* — typed into the form, or passed as a flag — is different: it connects directly and no forward is opened, which is the override for a coordinate that is wrong. A [TLS](../95-reference/10-glossary.md#acronyms) switch on the call — `--tls`, on its own or with a word after it — says how to talk, never where, so it opens no such way out: the call still goes through the forward, which turns that switch off, and a value asking for TLS is refused as `core.profile.tls.forward` before the forward opens, rather than dropped or taken somewhere else. Leave the switch out to go through the forward, or give the host and port as well to reach the server directly with it — the only place TLS you ask for is negotiated end to end. `--kube` on a connection that already sets one drops the keys it replaces and says so:
 
 ```
 removed  set.host, set.port — the forward fills those, so nothing read them
@@ -159,16 +161,16 @@ Every value in `set:` is read back as the type the plugin declared, by a type as
 
 ```yaml
 set:
-  tls: "true"     # a string where a boolean is declared. Refused — read, it would be false.
+  tls: "true"     # etcd, whose tls is a switch: a string where a boolean is declared. Refused — read, it would be false.
   tls: yes        # also a string — YAML 1.2. Refused the same way.
   port: "5432"    # a string. Refused — never run as port 0.
-  sslmode: true   # a boolean where text is declared. Refused — read, it would be empty.
+  tls: true       # pg, whose tls is one of five words: a boolean where text is declared. Refused — read, it would be empty.
 ```
 
 Each of these would otherwise leave a connection running somewhere, or without the transport security, its own configuration does not state. `rta profile list` and `rta doctor` report all four, and a mistyped profile refuses to resolve rather than connecting somewhere unexpected:
 
 ```
-profiles.staging.pg: `set: tls` is written as text where a boolean is declared — every call reading it is refused
+profiles.staging.etcd: `set: tls` is written as text where a boolean is declared — every call reading it is refused
   (write it unquoted as `true` or `false` — a quoted `"true"` is a string, and so is a bare `yes`)
 ```
 
