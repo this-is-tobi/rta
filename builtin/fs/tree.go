@@ -60,7 +60,7 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 	if here, err := dir.Stat(); err == nil {
 		b.device, _ = deviceOfInfo(here)
 	}
-	children := b.children(ctx, dir, 1)
+	children := b.children(ctx, dir, ".", 1)
 	// **A walk the deadline cut short is not a tree.** children returns nil
 	// on cancellation with no marker of its own, and nothing looked again —
 	// so a timeout partway through produced a normally-shaped, apparently
@@ -73,6 +73,7 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 		Label:    textclean.Name(filepath.Base(path)) + "/",
 		Detail:   path,
 		Children: children,
+		Ref:      ".",
 	}
 	tree := view.Tree{Roots: []view.Node{root}}
 	if req.Bool("detail") {
@@ -130,10 +131,11 @@ func (b *treeBuilder) sameDevice(info os.FileInfo) bool {
 	return dev == b.device
 }
 
-// children lists one directory. A branch cut short by --depth or --limit says
+// children lists one directory, whose path from the root of the tree is rel: what each
+// entry is called beneath it (view.Node.Ref). A branch cut short by --depth or --limit says
 // so in its own label: a tree that quietly stopped listing looks exactly like
 // a directory that is empty, and that is a lie about the filesystem.
-func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, depth int) []view.Node {
+func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, rel string, depth int) []view.Node {
 	if err := ctx.Err(); err != nil {
 		return nil
 	}
@@ -165,10 +167,11 @@ func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, depth int) 
 
 	nodes := make([]view.Node, 0, len(shown)+2)
 	for _, item := range shown {
+		ref := filepath.Join(rel, item.Name())
 		info, err := dir.Lstat(item.Name())
 		if err != nil {
 			b.stats.unreadable++
-			nodes = append(nodes, view.Node{Label: textclean.Name(item.Name()), Detail: "unreadable"})
+			nodes = append(nodes, view.Node{Label: textclean.Name(item.Name()), Detail: "unreadable", Ref: ref})
 			continue
 		}
 		switch {
@@ -180,10 +183,10 @@ func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, depth int) 
 			} else if b.target != nil {
 				target = b.target(dir.Path(), target)
 			}
-			nodes = append(nodes, view.Node{Label: textclean.Name(item.Name()), Detail: "→ " + textclean.Name(target)})
+			nodes = append(nodes, view.Node{Label: textclean.Name(item.Name()), Detail: "→ " + textclean.Name(target), Ref: ref})
 		case info.IsDir():
 			b.stats.dirs++
-			node := view.Node{Label: textclean.Name(item.Name()) + "/"}
+			node := view.Node{Label: textclean.Name(item.Name()) + "/", Ref: ref}
 			switch {
 			case !b.sameDevice(info):
 				b.stats.otherFS++
@@ -205,7 +208,7 @@ func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, depth int) 
 					node.Detail = b.unopened(err)
 					break
 				}
-				node.Children = b.children(ctx, sub, depth+1)
+				node.Children = b.children(ctx, sub, ref, depth+1)
 				_ = sub.Close()
 			}
 			nodes = append(nodes, node)
@@ -213,11 +216,11 @@ func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, depth int) 
 			// Named, as the directory of rta's state is, and not sized: a
 			// file of its configuration under the root is refused by name.
 			if err := dir.Withheld(item.Name(), info); err != nil {
-				nodes = append(nodes, view.Node{Label: textclean.Name(item.Name()), Detail: b.unopened(err)})
+				nodes = append(nodes, view.Node{Label: textclean.Name(item.Name()), Detail: b.unopened(err), Ref: ref})
 				continue
 			}
 			b.stats.files++
-			nodes = append(nodes, view.Node{Label: textclean.Name(item.Name()), Detail: humanBytes(info.Size())})
+			nodes = append(nodes, view.Node{Label: textclean.Name(item.Name()), Detail: humanBytes(info.Size()), Ref: ref})
 		}
 	}
 	if truncated > 0 {
