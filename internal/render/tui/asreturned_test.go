@@ -156,12 +156,11 @@ func TestTwoTilesOfOneKeyEachDrawTheirOwnAnswer(t *testing.T) {
 	}
 	for _, i := range idx {
 		host, _ := m.tiles[i].values["host"].(string)
-		updated, _ := m.Update(tileMsg{key: m.tiles[i].key(), idx: i, v: view.Text{Body: "answer from " + host}})
+		updated, _ := m.Update(tileMsg{asks: m.tiles[i].asks, v: view.Text{Body: "answer from " + host}})
 		m = updated.(Model)
 	}
-	// Rebuilt, too: rebuildTiles carries each panel over by its key alone,
-	// which hands both tiles the answer of whichever came last, and what the
-	// capability returned is what either of them draws.
+	// Rebuilt, too: carried over by their key, both tiles were handed the
+	// answer of whichever came last.
 	for _, rebuilt := range []bool{false, true} {
 		if rebuilt {
 			m.rebuildTiles()
@@ -191,7 +190,7 @@ func TestATileIsDrawnCleanedAndCopiesItsValue(t *testing.T) {
 	m = sized.(Model)
 	i := tileIndex(t, m, "gen.password")
 	v, _ := c.Run(context.Background(), plugin.NewRequest(nil, false, false))
-	updated, _ := m.Update(tileMsg{key: m.tiles[i].key(), idx: i, v: v})
+	updated, _ := m.Update(tileMsg{asks: m.tiles[i].asks, v: v})
 	m = updated.(Model)
 	m.selected = i
 
@@ -205,11 +204,10 @@ func TestATileIsDrawnCleanedAndCopiesItsValue(t *testing.T) {
 }
 
 // A tile whose inputs changed under it — its entry edited in another
-// terminal and adopted on the next tick — keeps the panel it had until it
-// answers again, and holds that panel only cleaned: what its capability
-// returned was kept under the inputs it no longer has. The copy key hands
-// over no display spelling as a value, and the footer offers no copy.
-func TestATileWhoseInputsChangedCopiesNoDisplaySpelling(t *testing.T) {
+// terminal and adopted on the next tick — has nothing until it answers
+// again: what it held was the answer to its old inputs, so there is no value
+// to copy, and the footer offers none.
+func TestATileWhoseInputsChangedCopiesNothing(t *testing.T) {
 	secret := "pw" + string(rune(0x202e)) + "321"
 	stdin := fakeClipboard(t)
 	reg := registry.New()

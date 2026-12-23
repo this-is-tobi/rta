@@ -234,10 +234,10 @@ func (m Model) tilesFit() bool { return m.tilesRoom() >= tileMinHeight }
 type returned struct {
 	view view.View
 	err  *view.Error
-	// from is the environment that gave it (tile.from), and refused how many runs in a
-	// row had refused the tile's credential once it had, which the tile itself forgets
-	// when another environment is bound (resume).
-	from    string
+	// from is whose answer it is (tile.from), and refused how many runs in a row had
+	// refused the tile's credential once it had, which the tile itself forgets when
+	// another environment is bound (resume).
+	from    subject
 	refused int
 	// at is when this answer arrived.
 	at time.Time
@@ -269,12 +269,13 @@ func answeredWith(prev returned, v view.View, err *view.Error, now time.Time) re
 	return r
 }
 
-// heldFor is what was held before an answer of env arrives, as far as env gave it: the
-// last good answer and the readings of another environment are neither what a failure
-// here falls back on nor the start of how a figure here moves.
-func (r returned) heldFor(env string) returned {
-	if r.from != env {
-		return returned{from: env}
+// heldFor is what was held before an answer of the subject arrives, as far as the subject
+// gave it: the last good answer and the readings of another environment, or of the
+// connection before it was edited, are neither what a failure here falls back on nor the
+// start of how a figure here moves.
+func (r returned) heldFor(of subject) returned {
+	if r.from != of {
+		return returned{from: of}
 	}
 	return r
 }
@@ -318,7 +319,7 @@ func trendWith(prev map[string][]float64, v view.View) map[string][]float64 {
 
 // rawKey names a tile in Model.tileRaw: its key and the values it runs with.
 // The key alone is not a tile's identity — a config listing obj.get twice,
-// once per host, holds two tiles of one key (tileIndexFor says so), and
+// once per host, holds two tiles of one key (question says so), and
 // keyed by it alone each panel drew whichever host had answered last.
 // fmt prints a map with its keys sorted, so equal values name one tile.
 func rawKey(t tile) string { return t.key() + "\x00" + fmt.Sprint(t.values) }
@@ -328,14 +329,11 @@ func rawKey(t tile) string { return t.key() + "\x00" + fmt.Sprint(t.values) }
 // cleans its own. A tile with nothing on it yet is left as it is, whatever an
 // earlier tile of the same name once returned: it is drawn as loading.
 //
-// A tile can hold an answer with nothing returned kept for its inputs:
-// rebuildTiles carries a panel over by its key alone, so an entry edited in
-// another terminal keeps the answer to its old inputs, and what its
-// capability returned stays filed under those. That tile is drawn from its
-// cleaned copy, which is safe — Terminal gives the same answer twice, so
-// cleaning it again changes nothing — and drawing is all the fallback is
-// safe for. Anything that hands a value on reads tileReturned, which has no
-// fallback.
+// A tile can hold something that nothing returned: the refusal of a capability
+// this rta does not run, which it is built with (statedTiles). That tile is drawn
+// from its cleaned copy, which is safe — Terminal gives the same answer twice, so
+// cleaning it again changes nothing — and drawing is all the fallback is safe
+// for. Anything that hands a value on reads tileReturned, which has no fallback.
 //
 // Either of them can be another environment's than the one the tile is about, and then
 // says so and is drawn as it was there (keptFromAnother).
@@ -344,17 +342,17 @@ func (m Model) asReturned(i int) tile {
 	if t.view == nil && t.err == nil {
 		return t
 	}
-	env := m.environmentOf(t)
+	env := t.asks.of.env
 	if r, ok := m.tileRaw[rawKey(t)]; ok {
 		t.view, t.err, t.from = r.view, r.err, r.from
-		if t.from != env {
+		if t.from.env != env {
 			t.refused = r.refused
 		}
 		t.kept = keepAnswer(t, r, time.Now())
 		t.trend, t.read = r.trend, r.read
 		t.drawings, t.room = r.drawings, m.height
 	}
-	if t.from != env {
+	if t.from.env != env {
 		t.kept = t.keptFromAnother()
 	}
 	return t

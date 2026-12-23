@@ -107,10 +107,12 @@ type tile struct {
 	section string
 	view    view.View
 	err     *view.Error
-	// from is the environment the tile was about when it was given view or err
-	// (Model.environmentOf), "" for none. The tile keeps them across a switch, until the
-	// new environment has answered, and this is what tells the two apart.
-	from string
+	// asks is the question the tile asks, which is what it is known by (Model.ask).
+	asks question
+	// from is whose answer view or err is: asks.of as it was when they were asked for.
+	// The tile keeps them across a switch, until the new environment has answered, and
+	// this is what tells the two apart.
+	from subject
 	// search marks the live search tile: a full-width query bar over the
 	// registry, always first.
 	search bool
@@ -979,19 +981,20 @@ func expandTiles(tiles []tile, instances Instances) []tile {
 
 // rebuildTiles resolves the dashboard again — after a switch, since a tile
 // following it expands into that environment's own connections, and after
-// the arrangement or the inventory changed — carrying each panel's content
-// over by key, so the screen does not blank for the tiles still on it.
+// the arrangement or the inventory changed — with each panel going on from the
+// one that asked the same before it (takeOver), so the screen does not blank for
+// the tiles still on it.
 func (m *Model) rebuildTiles() {
-	old := make(map[string]tile, len(m.tiles))
+	old := make(map[question]tile, len(m.tiles))
 	for _, t := range m.tiles {
-		old[t.key()] = t
+		old[t.asks.ofAnyone()] = t
 	}
-	fresh := buildTilesWith(m.reg, m.dash, m.instances())
+	cfg := m.readStated()
+	fresh := buildTilesWith(m.reg, m.dash, InstancesOf(cfg, m.active))
+	m.ask(fresh, cfg)
 	for i := range fresh {
-		if prev, ok := old[fresh[i].key()]; ok {
-			fresh[i].view, fresh[i].err, fresh[i].from = prev.view, prev.err, prev.from
-			fresh[i].lastFired, fresh[i].storeOpen = prev.lastFired, prev.storeOpen
-			fresh[i].inFlight, fresh[i].refused, fresh[i].notBefore = prev.inFlight, prev.refused, prev.notBefore
+		if prev, ok := old[fresh[i].asks.ofAnyone()]; ok {
+			fresh[i].takeOver(prev)
 		}
 	}
 	m.tiles = fresh
@@ -1124,33 +1127,23 @@ func formNeeded(c plugin.Capability) bool {
 
 // tileMsg carries one refreshed tile's view back into the update loop.
 //
-// key names the tile the result belongs to — the capability, and the
-// connection it ran against — and the consumer matches on it rather than on
-// idx. A dashboard refresh is in flight for every tile at once and `[`/`]`
-// reorder the grid while it is, so an index taken when the run started names
-// a different tile by the time the answer arrives — and the result is one
-// capability's output painted under another's title, which is the worst
-// possible failure for a screen whose whole job is to be glanced at. The
-// connection is part of the name for the same reason: a switch rebuilds
-// the grid while the previous environment's answers are still in flight,
-// and matched by capability alone, prod's numbers landed under whichever
-// panel of that capability came first — the one now about staging.
+// asks is the question it answers, and the consumer matches on that and not on
+// the place the tile had. A dashboard refresh is in flight for every tile at once
+// and `[`/`]` reorder the grid while it is, so an index taken when the run started
+// names a different tile by the time the answer arrives — and the result is one
+// capability's output painted under another's title, which is the worst possible
+// failure for a screen whose whole job is to be glanced at. The tile's key is no
+// better: two tiles of one capability with different inputs share it, and one that
+// follows the switched-on environment has the same one in all of them, so prod's
+// numbers landed under the panel that was by then about staging.
 //
-// idx survives for the static search tile, which has no capability and is
-// never actually re-run.
-//
-// fired is the run this answers, as the tile's lastFired had it. The key says
-// which tile asked and not when: a tile that follows the switched-on
-// environment has the same one in all of them, so an answer from before a
-// switch came in after it and stood under the new environment's name.
-//
-// from is the environment the tile was about when it was run (tileConn.env), kept
-// with the answer as whose it is.
+// fired is the run this answers, as the tile's lastFired had it, since the question
+// says which tile asked and not when: a tile can be asked the same thing again, the
+// credential of its connection having changed, and the answer from before that is
+// not the one it waits for.
 type tileMsg struct {
-	key   string
-	idx   int
+	asks  question
 	fired time.Time
-	from  string
 	v     view.View
 	err   *view.Error
 }
@@ -1177,9 +1170,8 @@ type tickMsg struct{ gen int }
 // costs one; a hand-configured second tile of the same plugin costs a second
 // forward, which works (they get different local ports) and is the rare case.
 // It is torn down when the tile finishes, so nothing is held between refreshes.
-func tileCmd(idx int, t tile, cfg statedConfig, profileName string,
+func tileCmd(t tile, cfg statedConfig, profileName string,
 	filled map[string]any, conn config.Connection) tea.Cmd {
-	key := t.key()
 	// Read here, where the update loop builds the command, and not in the
 	// closure. The closure runs on a goroutine of its own that nothing waits
 	// for once the program has quit, so a tile still in flight when its
@@ -1193,7 +1185,7 @@ func tileCmd(idx int, t tile, cfg statedConfig, profileName string,
 	return func() tea.Msg {
 		if t.search || t.cap.Run == nil {
 			// Static tiles keep their content.
-			return tileMsg{key: key, idx: idx, v: t.view, err: t.err}
+			return tileMsg{asks: t.asks, v: t.view, err: t.err}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), deadline)
 		defer cancel()
@@ -1216,12 +1208,12 @@ func tileCmd(idx int, t tile, cfg statedConfig, profileName string,
 		// A tile of a plugin whose section rta could not apply shows that, and
 		// not a read of the plugin's default destination.
 		if cfg.withheld != nil {
-			return tileMsg{key: key, idx: idx, err: cfg.withheld}
+			return tileMsg{asks: t.asks, err: cfg.withheld}
 		}
 		// And one whose `with:` names an input the capability does not take
 		// shows that, and not a run without the value.
 		if t.withRefused != nil {
-			return tileMsg{key: key, idx: idx, err: t.withRefused}
+			return tileMsg{asks: t.asks, err: t.withRefused}
 		}
 		// A tile is a call too: the fence a profile states is about what is
 		// asked of the connection, whoever wrote the tile, and a refused tile is
@@ -1233,18 +1225,18 @@ func tileCmd(idx int, t tile, cfg statedConfig, profileName string,
 		if verr := profile.Fenced(profileName, conn, t.cap, cfg.inputs(plugin.Inputs{
 			Caller: t.values,
 		}), os.LookupEnv, plugin.SurfaceTUI); verr != nil {
-			return tileMsg{key: key, idx: idx, err: worded(verr)}
+			return tileMsg{asks: t.asks, err: worded(verr)}
 		}
 		dialled, via, closeTunnel, verr := profile.Dial(ctx, profileName, conn, t.cap, t.values, plugin.SurfaceTUI)
 		defer closeTunnel()
 		if verr != nil {
 			if timed := deadlineHit(); timed != nil {
-				return tileMsg{key: key, idx: idx, err: timed}
+				return tileMsg{asks: t.asks, err: timed}
 			}
 			// Reported, never fallen back from. A tile is where a fallback
 			// would be least visible: nobody typed a command to go and look
 			// at, so the number on screen would simply be somebody else's.
-			return tileMsg{key: key, idx: idx, err: worded(verr)}
+			return tileMsg{asks: t.asks, err: worded(verr)}
 		}
 		if len(dialled) > 0 {
 			// Copied, not written through: filled is the shared environment
@@ -1266,12 +1258,12 @@ func tileCmd(idx int, t tile, cfg statedConfig, profileName string,
 		v, err := t.cap.Run(ctx, req)
 		if err != nil {
 			if timed := deadlineHit(); timed != nil {
-				return tileMsg{key: key, idx: idx, err: timed}
+				return tileMsg{asks: t.asks, err: timed}
 			}
-			return tileMsg{key: key, idx: idx,
+			return tileMsg{asks: t.asks,
 				err: worded(tileNeeds(view.AsError(err, t.cap.ID+".failed"), t.cap, req.Values()))}
 		}
-		return tileMsg{key: key, idx: idx, v: v}
+		return tileMsg{asks: t.asks, v: v}
 	}
 }
 
@@ -1361,32 +1353,6 @@ func staleAfter(tiles []tile, c plugin.Capability) {
 	}
 }
 
-// connectionChanged is resetDue for a model, and the other half of it: a tile
-// that falls back on its last good answer while its runs fail would, after the
-// connection it reads moved, draw the previous environment's numbers under this
-// one's name, dimmed and timed and still the wrong destination. What a tile last
-// knew about a connection that has changed is not kept.
-//
-// An answer that says it is another environment's is left as it is: it is in nobody's
-// place, and the first answer of this one takes it away (returned.heldFor).
-func (m *Model) connectionChanged(profile string) {
-	resetDue(m.tiles, profile)
-	raw := make(map[string]returned, len(m.tileRaw))
-	for k, r := range m.tileRaw {
-		raw[k] = r
-	}
-	for _, t := range m.tiles {
-		if r, ok := raw[rawKey(t)]; ok && t.profile == profile && r.from == m.environmentOf(t) {
-			r.good, r.goodAt, r.drawings = nil, time.Time{}, &tileDrawings{}
-			if r.err != nil {
-				r.read = nil // the reading of the answer let go of
-			}
-			raw[rawKey(t)] = r
-		}
-	}
-	m.tileRaw = raw
-}
-
 // tileConn is what a tile runs against: the connection its pinned profile
 // or the switched-on environment contributes, the reason it cannot, or
 // nothing yet.
@@ -1395,9 +1361,6 @@ type tileConn struct {
 	filled map[string]any
 	conn   config.Connection
 	err    *view.Error
-	// env is the environment the tile is about (Model.environmentOf), which its answer
-	// is kept as an answer of, err included.
-	env string
 	// pending says the profile the tile is about, its own or the switched-on
 	// environment, is still being bound, off the update loop. The tile keeps
 	// what it says, "loading…" when that is nothing, rather than showing an
@@ -1442,14 +1405,13 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 			// would be least visible, since nobody typed a command to go
 			// and look at, and the number on screen would simply be
 			// somebody else's.
-			idx, key, verr := i, t.key(), tc.err
-			cmds = append(cmds, func() tea.Msg { return tileMsg{key: key, idx: idx, fired: now, from: tc.env, err: verr} })
+			cmds = append(cmds, func() tea.Msg { return tileMsg{asks: t.asks, fired: now, err: tc.err} })
 			continue
 		}
-		run := tileCmd(i, t, cfg, tc.name, tc.filled, tc.conn)
+		run := tileCmd(t, cfg, tc.name, tc.filled, tc.conn)
 		cmds = append(cmds, func() tea.Msg {
 			answer := run().(tileMsg)
-			answer.fired, answer.from = now, tc.env
+			answer.fired = now
 			return answer
 		})
 	}
@@ -1459,54 +1421,18 @@ func refreshTiles(tiles []tile, gen int, pluginCfg PluginConfig,
 
 // tileIndexFor locates the tile a refresh result belongs to, or -1.
 //
-// By key, not by position. Every tile refreshes concurrently and the grid
-// can be reordered with `[`/`]`, a tile hidden with `H` or the whole thing
-// rebuilt by a switch while results are in flight, so the index a run
-// started with is not the index its answer comes back to. -1 for a tile
-// that is no longer on the dashboard: the result is simply dropped, which
-// is right — nothing is asking for it any more.
+// By the question it answers, not by position. Every tile refreshes concurrently
+// and the grid can be reordered with `[`/`]`, a tile hidden with `H` or the whole
+// thing rebuilt by a switch while results are in flight, so the index a run
+// started with is not the index its answer comes back to. -1 when no tile asks
+// that any more, one that is about another environment by now among them: the
+// result is simply dropped, which is right — nothing is waiting for it.
 //
-// Nor for one that has been asked again since, or is about to be (resume): the
+// Nor for a tile that has been asked again since, or is about to be (resume): the
 // run it waits for is the later one, which answers by itself or is let go of by
 // due, so nothing is left waiting for the answer dropped here.
-//
-// Nor for one that is about another environment by now, whose bind has yet to land and
-// ask it again: back in prod before staging had answered, staging's answer would take the
-// place of the one prod gave.
 func (m Model) tileIndexFor(msg tileMsg) int {
-	idx := m.tileNamed(msg)
-	if idx >= 0 && (!m.tiles[idx].lastFired.Equal(msg.fired) || msg.from != m.environmentOf(m.tiles[idx])) {
-		return -1
-	}
-	return idx
-}
-
-// tileNamed is tileIndexFor before it asks which run this is the answer of.
-func (m Model) tileNamed(msg tileMsg) int {
-	if msg.key != "" {
-		// The position this refresh was actually dispatched from, checked
-		// first and exactly: two tiles can watch the same capability
-		// against two different `with:` targets (a config listing obj.get
-		// twice, once per host), and a config that lists a capability twice
-		// is not deduplicated by buildTiles — matching by key alone always
-		// finds the first of the two, silently painting one target's result
-		// under the other's panel. msg.idx is the index tileCmd actually
-		// ran at, so it disambiguates correctly unless the grid was *also*
-		// reordered while this one refresh was in flight, which the
-		// key-matching fallback below still covers on its own terms.
-		if msg.idx >= 0 && msg.idx < len(m.tiles) && m.tiles[msg.idx].key() == msg.key {
-			return msg.idx
-		}
-		for i, t := range m.tiles {
-			if t.key() == msg.key {
-				return i
-			}
-		}
-		return -1
-	}
-	// The static search tile carries no capability.
-	if msg.idx >= 0 && msg.idx < len(m.tiles) {
-		return msg.idx
-	}
-	return -1
+	return slices.IndexFunc(m.tiles, func(t tile) bool {
+		return t.asks == msg.asks && t.lastFired.Equal(msg.fired)
+	})
 }

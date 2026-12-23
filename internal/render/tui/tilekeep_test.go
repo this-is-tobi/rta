@@ -212,30 +212,35 @@ func TestAPausedTileKeepsItsPauseWordingAndNotItsOldAnswer(t *testing.T) {
 	}
 }
 
-// What a tile last knew was about the connection it ran against. After the
-// environment moved, the previous one's numbers are not the fallback for the
-// new one's failure: dimmed and timed they would still be the wrong destination.
+// What a tile last knew was about the connection it ran against. After that moved, the
+// numbers of the one before are not the fallback for the new one's failure: dimmed and
+// timed they would still be the wrong destination. Another profile moving is nothing to it.
 func TestAChangedConnectionTakesTheKeptAnswerAway(t *testing.T) {
-	m := askedAgain(t, answered(t, &scriptedRuns{errs: []*view.Error{nil, timedOut()}}, 0))
-	if !strings.Contains(plain(drawn(m, 60)), "as of") {
-		t.Fatal("the fixture's tile is not drawn from a kept answer")
-	}
-	before := m.tileRaw
-	m.connectionChanged("")
-	if rawOf(m).good != nil || !rawOf(m).goodAt.IsZero() {
-		t.Error("the answer from before the connection changed is still kept")
-	}
-	if before[rawKey(m.tiles[1])].good == nil {
-		t.Error("the forgetting wrote into the map a copy of the model shares")
-	}
-	text := plain(drawn(m, 60))
-	if !strings.Contains(text, "db.conn.timeout") || strings.Contains(text, "as of") {
-		t.Errorf("the tile after the connection changed:\n%s", text)
-	}
-	other := askedAgain(t, answered(t, &scriptedRuns{errs: []*view.Error{nil, timedOut()}}, 0))
-	other.connectionChanged("some-other-profile")
-	if rawOf(other).good == nil {
-		t.Error("another connection changing took this tile's kept answer away")
+	for name, tt := range map[string]struct {
+		edited string
+		kept   bool
+	}{"its own": {"prod", false}, "another": {"staging", true}} {
+		t.Run(name, func(t *testing.T) {
+			m, runs := siteOn(t, "prod", siteTiles, nil, timedOut())
+			if head, _ := headAndBody(m, 60); !strings.Contains(head, "as of") {
+				t.Fatalf("the fixture's tile is not drawn from a kept answer: %s", head)
+			}
+			runs.answer = func(string) (view.View, error) { return nil, timedOut() }
+			editProfile(t, tt.edited, moveHost("moved.internal"))
+			m, cmd := tickHeld(m)
+			for _, when := range []string{"once the edit is seen", "once it was asked"} {
+				head, body := headAndBody(m, 60)
+				if got := strings.Contains(body, "prod.internal") && strings.Contains(head, "as of"); got != tt.kept {
+					t.Errorf("%s the tile is\n%s\n%s\nwith the answer it had, want that %v", when, head, body, tt.kept)
+				}
+				m = delivered(t, m, cmd)
+				m.tiles[1].lastFired = time.Time{}
+				m = tickedOver(t, m)
+			}
+			if _, body := headAndBody(m, 60); !tt.kept && !strings.Contains(body, "db.conn.timeout") {
+				t.Errorf("the moved connection failed and the tile is\n%s", body)
+			}
+		})
 	}
 }
 

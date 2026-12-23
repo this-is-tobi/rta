@@ -97,7 +97,7 @@ func siteSays(t *testing.T, m Model) string {
 func siteAnswer(t *testing.T, cmd tea.Cmd) tea.Msg {
 	t.Helper()
 	for _, msg := range answers(cmd) {
-		if tm, ok := msg.(tileMsg); ok && tm.key == "site.status" {
+		if tm, ok := msg.(tileMsg); ok && strings.HasPrefix(tm.asks.tile, "site.status") {
 			return tm
 		}
 	}
@@ -577,21 +577,6 @@ func TestAValueOfAnotherEnvironmentIsNotCopied(t *testing.T) {
 	})
 	if !offered(m) {
 		t.Error("staging answered and its value is not offered")
-	}
-}
-
-// The screen an environment links can have the same tile with other inputs, and then what
-// the tile is drawn from is only the copy carried over with it (rebuildTiles).
-func TestAnAnswerCarriedToATileWithOtherInputsSaysWhoseItIs(t *testing.T) {
-	m, _ := siteOn(t, "prod", siteTiles, nil)
-	switchTo(t, "staging")
-	m, _ = tickHeld(m)
-	m.tiles[1].values = map[string]any{"host": "replica.internal"}
-	if head, _ := headAndBody(m, 60); !strings.Contains(head, " from prod ") {
-		t.Errorf("the head does not say whose answer it is: %s", head)
-	}
-	if why := asksForAttention(t, m); why != "" {
-		t.Error(why)
 	}
 }
 

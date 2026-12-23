@@ -30,8 +30,8 @@ import (
 // that ends up inside a neighbour's border.
 func TestUnsizedFrameIsEmpty(t *testing.T) {
 	m := New(layoutRegistry(t), config.Dashboard{}, nil)
-	for i, ti := range m.tiles {
-		next, _ := m.Update(tileCmd(i, ti, statedConfig{}, "", nil, config.Connection{})())
+	for _, ti := range m.tiles {
+		next, _ := m.Update(tileCmd(ti, statedConfig{}, "", nil, config.Connection{})())
 		m = next.(Model)
 	}
 	if got := m.View().Content; got != "" {
@@ -82,7 +82,7 @@ func TestATileThatShrinksPullsTheWindowBackToFillTheScreen(t *testing.T) {
 		t.Fatalf("the window is not on the last three tiles before the answers: %s", canvasOf(m))
 	}
 	for i := 1; i <= 6; i++ {
-		next, _ := m.Update(tileMsg{key: "tall.info", idx: i, v: view.Text{Body: "one line"}})
+		next, _ := m.Update(tileMsg{asks: m.tiles[i].asks, v: view.Text{Body: "one line"}})
 		m = next.(Model)
 	}
 	if m.windowTop() != 0 {
@@ -113,7 +113,7 @@ func TestDashboardFirstFramesAreWholeFrames(t *testing.T) {
 			m = next.(Model)
 			assertWholeFrame(t, fmt.Sprintf("%s before any answer", sizeName("dashboard", size.w)), m, size.w, size.h)
 			for n, i := range order {
-				next, _ = m.Update(tileCmd(i, m.tiles[i], statedConfig{}, "", nil, config.Connection{})())
+				next, _ = m.Update(tileCmd(m.tiles[i], statedConfig{}, "", nil, config.Connection{})())
 				m = next.(Model)
 				name := fmt.Sprintf("%s after %d of %v", sizeName("dashboard", size.w), n+1, order)
 				assertWholeFrame(t, name, m, size.w, size.h)
@@ -262,8 +262,8 @@ func filled(t *testing.T, m Model, w, h int) Model {
 	t.Helper()
 	next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	m = next.(Model)
-	for i, ti := range m.tiles {
-		next, _ = m.Update(tileCmd(i, ti, statedConfig{}, "", nil, config.Connection{})())
+	for _, ti := range m.tiles {
+		next, _ = m.Update(tileCmd(ti, statedConfig{}, "", nil, config.Connection{})())
 		m = next.(Model)
 	}
 	return m

@@ -179,6 +179,27 @@ func ConnStampFor(cfg config.Config, ref, namespace string) string {
 	return ConnStamp(key, conn)
 }
 
+// ValuesStamp fingerprints what a heading states, as ConnStamp does a
+// connection: a plugin's own section of the config file, which says where a
+// call goes wherever no profile does. "" for a heading that states nothing at
+// all, which is no section.
+//
+// A digest for more than its length. A section can hold a credential, a
+// password inside an address being the ordinary way, and a stamp is what gets
+// compared, kept and put in a message, none of which is a place for one.
+func ValuesStamp(heading string, values map[string]any) string {
+	if heading == "" && len(values) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	write := lengthPrefixed(h)
+	write("heading", heading)
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		write("value", k, canonical(values[k]))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // appendPart writes one encoded element length-prefixed, so a concatenation of
 // them can only be read back one way.
 func appendPart(b *strings.Builder, s string) {

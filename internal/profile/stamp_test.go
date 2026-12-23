@@ -2,6 +2,7 @@ package profile
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/config"
@@ -387,5 +388,36 @@ func TestLinkingScreensDoesNotMoveTheStampsAGrantBindsTo(t *testing.T) {
 		if ConnStamp("db", p.Plugins["db"]) != ConnStamp("db", base.Plugins["db"]) {
 			t.Errorf("%s moved the connection stamp, which every grant on it binds to", name)
 		}
+	}
+}
+
+// A plugin's own section is stamped as a connection is, with the heading that carries its
+// pin, and a value in it is nowhere to be read in what comes out: an address can have a
+// password inside it.
+func TestValuesStampTellsSectionsApartAndHoldsNoneOfTheirValues(t *testing.T) {
+	section := func(host any) map[string]any { return map[string]any{"host": host, "port": 5432} }
+	want := ValuesStamp("pg@abcd", section("db.internal"))
+	if again := ValuesStamp("pg@abcd", section("db.internal")); again != want {
+		t.Error("the same section stamps two ways")
+	}
+	for name, got := range map[string]string{
+		"another value":    ValuesStamp("pg@abcd", section("db2.internal")),
+		"another type":     ValuesStamp("pg@abcd", map[string]any{"host": "db.internal", "port": "5432"}),
+		"a key less":       ValuesStamp("pg@abcd", map[string]any{"host": "db.internal"}),
+		"another pin":      ValuesStamp("pg@ef01", section("db.internal")),
+		"a connection":     ConnStamp("pg@abcd", config.Connection{Set: section("db.internal")}),
+		"an empty section": ValuesStamp("pg@abcd", nil),
+		"no section":       ValuesStamp("", nil),
+	} {
+		if got == want {
+			t.Errorf("%s has the stamp of the section", name)
+		}
+	}
+	if got := ValuesStamp("", nil); got != "" {
+		t.Errorf("no section at all stamps as %q", got)
+	}
+	const inside = "written-in-the-address"
+	if got := ValuesStamp("pg", section("app:"+inside+"@db.internal")); strings.Contains(got, inside) {
+		t.Errorf("the stamp says what the section holds: %s", got)
 	}
 }

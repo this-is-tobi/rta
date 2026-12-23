@@ -345,7 +345,7 @@ func TestAHeaderSaysItIsStillWaitingForTilesToAnswer(t *testing.T) {
 		t.Errorf("before any answer the header = %q", header)
 	}
 	// One answers, with a warning: that is said now, and the other is still pending.
-	next, _ := m.Update(tileCmd(2, m.tiles[2], statedConfig{}, "", nil, config.Connection{})())
+	next, _ := m.Update(tileCmd(m.tiles[2], statedConfig{}, "", nil, config.Connection{})())
 	m = next.(Model)
 	if header := strings.Split(plain(m.View().Content), "\n")[m.gridTop()]; !strings.Contains(header, "● 1 warn") || !strings.Contains(header, "1 loading") {
 		t.Errorf("after the warning answered the header = %q", header)

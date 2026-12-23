@@ -271,7 +271,7 @@ func tileIndex(t *testing.T, m Model, capID string) int {
 // reads the first, and a view planted on the tile alone is only the second.
 func answerTile(t *testing.T, m Model, i int, v view.View) Model {
 	t.Helper()
-	out, _ := m.Update(tileMsg{key: m.tiles[i].key(), idx: i, v: v})
+	out, _ := m.Update(tileMsg{asks: m.tiles[i].asks, v: v})
 	return out.(Model)
 }
 

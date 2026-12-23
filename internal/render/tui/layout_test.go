@@ -81,8 +81,8 @@ func sized(t *testing.T, w, h int) Model {
 	m := New(layoutRegistry(t), config.Dashboard{}, nil)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	model := next.(Model)
-	for i, ti := range model.tiles {
-		msg := tileCmd(i, ti, statedConfig{}, "", nil, config.Connection{})()
+	for _, ti := range model.tiles {
+		msg := tileCmd(ti, statedConfig{}, "", nil, config.Connection{})()
 		next, _ = model.Update(msg)
 		model = next.(Model)
 	}
