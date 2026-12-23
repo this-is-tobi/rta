@@ -2345,6 +2345,12 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 		if piping && cli.PrintPrimary(cmd.OutOrStdout(), v, c.Primary, renderOpts) {
 			return nil
 		}
+		// Not a dry run's, whose view is what would be done and not the file.
+		if !opts.dryRun {
+			if printed, err := cli.PrintPicture(cmd.OutOrStdout(), v, renderOpts); printed {
+				return err
+			}
+		}
 		return cli.Render(cmd.OutOrStdout(), v, renderOpts)
 	}
 	v, runErr := c.Run(ctx, req)
@@ -2606,6 +2612,27 @@ func termWidth() int {
 	}
 	return w
 }
+
+// pictureRows is how many lines of the terminal a picture may take, and 0, which leaves
+// it to the renderer, where there is no terminal to ask. A few fewer than it has, for the
+// words over the picture and the prompt that comes back under it, and no more than a
+// picture needs to be made out: past maxPictureRows it is only a longer way to scroll.
+func pictureRows() int {
+	if !isTTY() {
+		return 0
+	}
+	_, h, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil || h <= 0 {
+		return 0
+	}
+	return min(max(h-pictureWords, minPictureRows), maxPictureRows)
+}
+
+const (
+	pictureWords   = 5
+	minPictureRows = 8
+	maxPictureRows = 40
+)
 
 // columns is the width COLUMNS asks for, or 0 when it asks for none.
 //

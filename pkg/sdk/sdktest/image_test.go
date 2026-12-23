@@ -29,6 +29,7 @@ func TestAPictureNobodyIsToldOfIsAFinding(t *testing.T) {
 		"no words":     {view.Image{Data: whole, Alt: " "}, "no Alt"},
 		"no bytes":     {view.Image{Alt: "a cat"}, "no bytes"},
 		"another file": {view.Image{Data: []byte("RIFF....WEBP"), Alt: "a cat"}, "not a PNG"},
+		"half a file":  {view.Image{Data: whole[:len(whole)/2], Alt: "a cat"}, "cannot be read to its end"},
 		"in a page": {view.Sections{Items: []view.Section{
 			{ID: "a", Title: "A", View: view.Image{Data: whole}},
 		}}, "no Alt"},

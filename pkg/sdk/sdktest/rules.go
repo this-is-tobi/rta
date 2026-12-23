@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
+	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/spelling"
@@ -279,7 +280,9 @@ func checkOneView(t reporter, c plugin.Capability, v view.View) {
 			t.Errorf("sdktest: %s: %s returns a picture with no Alt, so an agent, a report and a terminal without colour are told nothing of it; "+
 				"say what it shows, as you would to somebody on the phone", RuleViews, c.ID)
 		}
-		if _, err := t2.Info(); err != nil {
+		// Decoded, and by the host's own rule: what is cut short halfway starts as a
+		// picture does, and one past the host's bound is a picture everywhere else.
+		if _, err := picture.ReadAll(t2).Of(t2); err != nil {
 			t.Errorf("sdktest: %s: %s returns a picture nobody can be shown: %s", RuleViews, c.ID, err.Message)
 		}
 	case view.Chart:

@@ -291,6 +291,9 @@ type Options struct {
 	// drawing it keeps on them (tui's keptDrawing), and a map in this struct is
 	// a compile error there, or, behind an interface, a panic at run time.
 	Trends *Trends
+	// Pictures is how the pictures of an answer are drawn. The zero value says each in
+	// words, as a pipe, a terminal with no colour and a host that has not decoded any do.
+	Pictures Pictures
 	// Notes is where the renderer reports things that must not pollute the
 	// output stream itself. nil discards them, which is the right default
 	// for a host that has nowhere sensible to put them (a TUI pane).
@@ -324,10 +327,12 @@ func Render(w io.Writer, v view.View, opts Options) error {
 	case JSON, YAML, CSV, Markdown:
 		return renderData(w, v, opts)
 	}
+	out := profiled(w, opts)
+	opts.Pictures = opts.picturesFor(v, out)
 	// Drawn whole and then written, with whatever was drawn before a failure,
 	// as a render that wrote as it went would have left it.
 	drawn, err := Draw(v, opts)
-	if _, werr := io.WriteString(profiled(w, opts), drawn.Text); err == nil {
+	if _, werr := io.WriteString(out, drawn.Text); err == nil {
 		err = werr
 	}
 	return err
@@ -723,7 +728,7 @@ func renderPretty(w io.Writer, v view.View, opts Options, st styles) error {
 	case view.Sections:
 		return prettySections(w, t, st, opts)
 	case view.Image:
-		return prettyImage(w, t, st)
+		return prettyImage(w, t, st, opts.Pictures)
 	case *view.Error:
 		return RenderError(w, t, opts)
 	default:
