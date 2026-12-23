@@ -93,6 +93,25 @@ func TestACAReadForEachCallIsNotCalledACopy(t *testing.T) {
 		!strings.Contains(verr.Hint, "read for each call from where the CA is kept") {
 		t.Errorf("the CA that signed the server expired: %+v (%v)", verr, err)
 	}
+
+	req = asked(map[string]any{"address": "127.0.0.1:6379", "ca-file": bundle(t, other)}).WithTemporary("ca-file")
+	err = handshake(t, server, serverKey, planned(t, redisService, req))
+	if verr := redisService.Refusal(req, err); codeOf(verr) != "redis.tls.untrusted" || strings.Contains(verr.Hint, "export") ||
+		!strings.Contains(verr.Hint, "read for each call from where the CA is kept") {
+		t.Errorf("a server another CA signed: %+v (%v)", verr, err)
+	}
+
+	empty := filepath.Join(t.TempDir(), "empty.pem")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{empty, empty + ".gone"} {
+		_, verr := redisService.TLS(asked(map[string]any{"address": "127.0.0.1:6379", "ca-file": path}).WithTemporary("ca-file"))
+		if verr == nil || strings.Contains(verr.Message+verr.Hint, path) || !strings.Contains(verr.Message, "--ca-file") ||
+			strings.Contains(verr.Hint, "a path on this machine") {
+			t.Errorf("%s: %+v, want the setting and never the path", path, verr)
+		}
+	}
 }
 
 // With a CA named, a server it does not vouch for is never told to name a CA

@@ -330,11 +330,15 @@ func (s Service) presenting(req Request, verr *view.Error, err error) *view.Erro
 // CA is the only issuer the operator vouches for on the connection
 // (presenting).
 func (s Service) unvouched(req Request, endpoint string) *view.Error {
-	sf := req.Surface()
+	setting := req.Surface().SettingName("ca-file")
+	hint := "another CA issued it, or the one named renewed with a key of its own and left this copy behind: " +
+		"export the CA the server's certificate is issued by now"
+	if req.Temporary("ca-file") {
+		hint = "another CA issued it: " + setting + readPerCall + ", and the CA kept there is not the one the server's " +
+			"certificate is issued by now"
+	}
 	return view.Errorf(s.Namespace+".tls.untrusted", "%s presented a certificate the CA in %s does not vouch for",
-		req.Reached(endpoint), sf.SettingName("ca-file")).
-		WithHint("another CA issued it, or the one named renewed with a key of its own and left this copy behind: " +
-			"export the CA the server's certificate is issued by now").WithInput("ca-file")
+		req.Reached(endpoint), setting).WithHint(hint).WithInput("ca-file")
 }
 
 // expiredSigner is the end date of an expired certificate in the bundle at
