@@ -78,7 +78,8 @@ func refuse(cmd *cobra.Command, verr *view.Error, opts cli.Options) error {
 func renderOptions(cmd *cobra.Command, format cli.Format, noColor bool) cli.Options {
 	screen := isTTY()
 	o := cli.Options{Format: format, NoColor: noColor || !screen, Width: termWidth(), Screen: screen,
-		ASCII: cli.ASCIIOnly(os.Getenv), HiddenHint: "--wide shows all"}
+		ASCII: cli.ASCIIOnly(os.Getenv), HiddenHint: "--wide shows all",
+		Pictures: cli.Pictures{Rows: pictureRows()}}
 	if cmd != nil {
 		o.Notes = cmd.ErrOrStderr()
 		// Read off the command, and not handed in beside noColor: every caller

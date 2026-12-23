@@ -2,11 +2,15 @@ package cli
 
 import (
 	"fmt"
+	"image"
 	"io"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/colorprofile"
+
+	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -25,18 +29,58 @@ func imageFacts(i view.Image, join string) string {
 	return strings.Join(parts, join)
 }
 
+// Pictures is how a host that can show pictures has them drawn (Options.Pictures).
+type Pictures struct {
+	// Held are the pictures of the answer, decoded (picture.ReadAll). One that is not
+	// among them is said in words.
+	Held *picture.Set
+	// Rows is the most lines one is drawn in, and 0 is pictureRows. It is a part of the
+	// screen: a picture is looked at whole, and one taller than the window is not.
+	Rows int
+}
+
+// pictureRows is how many lines a picture is drawn in at most where the host does not
+// say how many its screen has: those of a terminal nobody has made larger.
+const pictureRows = 24
+
+// picturesFor is how Render, writing to out, draws the pictures of v: in half blocks on a
+// screen of 256 colours or more, and in words on any other.
+//
+// Fewer colours than that are sixteen, a palette the person chose for text, and a
+// photograph in it is a pattern. A terminal drawn in ASCII has no half block, and one
+// that is not a terminal has no colours either way.
+func (o Options) picturesFor(v view.View, out io.Writer) Pictures {
+	screen, ok := out.(*colorprofile.Writer)
+	if !ok || screen.Profile < colorprofile.ANSI256 || !o.Screen || o.NoColor || o.ASCII || o.Tile {
+		return Pictures{}
+	}
+	if o.Pictures.Held == nil {
+		o.Pictures.Held = picture.ReadAll(v)
+	}
+	return o.Pictures
+}
+
 // imageWarnings is what a picture carries and, after it, what is wrong with its bytes
 // where they are no picture: said beside the answer, since whatever else the picture
 // says of itself still stands.
 func imageWarnings(i view.Image) []view.Error {
-	if _, err := i.Info(); err != nil {
-		return append(slices.Clone(i.Warnings), *err)
-	}
-	return i.Warnings
+	_, err := i.Info()
+	return withError(i, err)
 }
 
-// prettyImage draws a picture in words: what it shows, and what it is.
-func prettyImage(w io.Writer, i view.Image, st styles) error {
+func withError(i view.Image, err *view.Error) []view.Error {
+	if err == nil {
+		return i.Warnings
+	}
+	return append(slices.Clone(i.Warnings), *err)
+}
+
+// prettyImage draws a picture: what it shows and what it is, in words, and under them the
+// picture where the host draws one.
+//
+// The words first, warnings included, since the picture can be the height of the screen
+// and what is under it would be off it.
+func prettyImage(w io.Writer, i view.Image, st styles, pictures Pictures) error {
 	alt := strings.TrimSpace(i.Alt)
 	if st.tile {
 		// A tile is counted in lines, and this is one of them.
@@ -55,7 +99,49 @@ func prettyImage(w io.Writer, i view.Image, st styles) error {
 			return err
 		}
 	}
-	return prettyWarnings(w, imageWarnings(i), st)
+	if st.tile {
+		return prettyWarnings(w, imageWarnings(i), st)
+	}
+	shown, unread := pictures.Held.Of(i)
+	if err := prettyWarnings(w, withError(i, unread), st); err != nil || shown == nil {
+		return err
+	}
+	room := image.Pt(st.width, pictures.Rows)
+	if room.X <= 0 {
+		room.X = chartMaxWidth
+	}
+	if room.Y <= 0 {
+		room.Y = pictureRows
+	}
+	pixels, _ := shown.Fitted(room, picture.Half)
+	_, err := fmt.Fprint(w, "\n"+picture.Blocks(pixels))
+	return err
+}
+
+// PrintPicture writes an answer that is a picture as the file it is, when the answer is
+// going to a pipe or a file, and reports whether it did: `rta … > page.png` is the page.
+//
+// Apart from Render, which is handed a terminal's error stream as well, and by a caller
+// whose options describe where standard output goes: bytes somebody else chose are never
+// written by the function that writes to a screen. The caller here writes the answer
+// itself and nothing else, and only it knows the answer is one and not a preview of it.
+//
+// What the picture says besides, a font that was missing, goes to the notes, as a text's
+// does (prettyText). Bytes that are no picture are handed on with a note that they are
+// none: they are what the capability answered, and a pipe is where somebody finds out
+// what they are.
+func PrintPicture(w io.Writer, v view.View, opts Options) (bool, error) {
+	i, ok := v.(view.Image)
+	if !ok || opts.Format != Pretty || opts.Screen {
+		return false, nil
+	}
+	if opts.Notes != nil {
+		for _, e := range imageWarnings(sanitize(i).(view.Image)) {
+			csvNote(opts.Notes, warningNote(e, glyphsFor(opts.ASCII)))
+		}
+	}
+	_, err := w.Write(i.Data)
+	return true, err
 }
 
 // imageTable is a picture as csv writes one: a row of what it is, and what it shows.
