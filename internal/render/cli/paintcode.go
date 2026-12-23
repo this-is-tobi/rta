@@ -40,7 +40,7 @@ func (st *styles) paintCode(shown, text, word string) string {
 	if len(runs) == 0 {
 		return shown
 	}
-	var pens [syntax.Removed + 1]pen
+	var pens [syntax.Kinds]pen
 	var out strings.Builder
 	out.Grow(2 * len(shown))
 	// at is where text has been read to, in the first of runs, which ends at edge.
@@ -108,10 +108,11 @@ func penOf(s lipgloss.Style) pen {
 }
 
 // codeStyle is the colour a part of a text is drawn in, out of the palette every other
-// answer is drawn with. Green and red are for the two parts that mean what they do
-// elsewhere, what a patch adds and what it takes away: on a string or a key they would
-// say that something is right or wrong with it. What a key is given is in no colour of
-// its own unless the language marks it, since it is what the text is read for.
+// answer is drawn with. Green, amber and red are for the parts that mean what they do
+// elsewhere, what a patch adds and what it takes away, and what a log says went wrong or
+// may: on a string or a key they would say that something is right or wrong with it. What
+// a key is given is in no colour of its own unless the language marks it, since it is what
+// the text is read for.
 func codeStyle(kind syntax.Kind) lipgloss.Style {
 	switch kind {
 	case syntax.Comment:
@@ -128,8 +129,10 @@ func codeStyle(kind syntax.Kind) lipgloss.Style {
 		return theme.Key
 	case syntax.Added:
 		return theme.GoodText
-	case syntax.Removed:
+	case syntax.Removed, syntax.Fault:
 		return theme.BadText
+	case syntax.Warning:
+		return theme.WarnText
 	}
 	return theme.Plain
 }

@@ -43,9 +43,16 @@ const (
 	// Added and Removed are the lines a patch adds and takes away.
 	Added
 	Removed
+	// Fault and Warning are what a log says went wrong, and what it says may.
+	Fault
+	Warning
+	kinds
 )
 
-var kindNames = [...]string{"plain", "comment", "key", "string", "value", "keyword", "title", "mark", "added", "removed"}
+// Kinds is how many kinds there are.
+const Kinds = int(kinds)
+
+var kindNames = [...]string{"plain", "comment", "key", "string", "value", "keyword", "title", "mark", "added", "removed", "fault", "warning"}
 
 func (k Kind) String() string { return kindNames[k] }
 

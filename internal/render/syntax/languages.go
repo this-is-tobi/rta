@@ -10,6 +10,7 @@ var (
 // note are one list.
 var languages = byWord(map[string]func(*scanner){
 	"diff patch":   readDiff,
+	"log":          readLog,
 	"yaml yml":     readYAML,
 	"xml html svg": readMarkup,
 

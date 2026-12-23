@@ -62,7 +62,7 @@ var syntaxByEnd = map[string]string{
 	".yaml": "yaml", ".yml": "yaml", ".toml": "toml", ".properties": "properties", ".env": "env",
 	".ini": "ini", ".cfg": "ini", ".conf": "ini", ".service": "ini", ".timer": "ini", ".socket": "ini", ".desktop": "ini",
 	".tf": "hcl", ".tfvars": "hcl", ".hcl": "hcl", ".dockerfile": "dockerfile",
-	".sh": "shell", ".bash": "shell", ".zsh": "shell", ".sql": "sql", ".diff": "diff", ".patch": "diff",
+	".sh": "shell", ".bash": "shell", ".zsh": "shell", ".sql": "sql", ".diff": "diff", ".patch": "diff", ".log": "log",
 	".xml": "xml", ".xsd": "xml", ".xsl": "xml", ".plist": "xml", ".html": "html", ".htm": "html", ".xhtml": "html",
 	".go": "go", ".py": "python", ".pyi": "python", ".rs": "rust", ".java": "java", ".kt": "kotlin", ".cs": "csharp",
 	".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascript", ".ts": "typescript", ".mts": "typescript", ".tsx": "typescript",
