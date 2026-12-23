@@ -26,6 +26,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"math"
 	"slices"
 
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -40,10 +41,15 @@ const (
 	// mostSide is the most of them on one side. A picture that is one line of the fifty
 	// million is no picture, and 65,535 is as long as a JPEG can say it is.
 	mostSide = 1<<16 - 1
-	// keptSide is the longer side of what is kept of a picture, and so of what is ever
-	// shown of it: a terminal across the whole of a large screen has about that many
-	// pixels beside what else is on it.
-	keptSide = 1600
+	// kept is how many pixels are kept of a picture, and so the most there are of it to
+	// show. As many as it has to be read by: a page of a document is then 1,680 across,
+	// about the pixels a terminal has across a large screen beside what else is on it.
+	// Of all of them and not of one side, since a page is taller than it is wide and is
+	// read by its width.
+	kept = 4_000_000
+	// drawn is how many there are at most in one drawn as wide as the room there is
+	// (Wide). Four bytes each, and as many again on the way to the terminal.
+	drawn = 16_000_000
 )
 
 // Set is the pictures of one answer, decoded: each a Picture, or what is wrong with it.
@@ -134,12 +140,12 @@ func read(i view.Image, left int) (*Picture, int, *view.Error) {
 			WithHint("its bytes are damaged; ask for it again, or tell whoever made it")
 	}
 	size := image.Pt(info.Width, info.Height)
-	kept := laid(shrunk(img, size, within(size, image.Pt(keptSide, keptSide))))
+	held := laid(shrunk(img, size, ofAtMost(size, kept)))
 	if info.Format == "jpeg" {
-		kept = upright(kept, i.Data)
+		held = upright(held, i.Data)
 	}
 	sum := sha256.Sum256(i.Data)
-	return &Picture{ID: hex.EncodeToString(sum[:]), pixels: kept}, pixels, nil
+	return &Picture{ID: hex.EncodeToString(sum[:]), pixels: held}, pixels, nil
 }
 
 // decode is the picture data holds, by the decoder of the format it was measured as.
@@ -192,18 +198,56 @@ func (p *Picture) Fitted(room, cell image.Point) (*image.RGBA, image.Point) {
 		times++
 	}
 	size := within(have.Mul(times), space)
-	cells := image.Pt((size.X+cell.X-1)/cell.X, (size.Y+cell.Y-1)/cell.Y)
-	drawn := image.NewRGBA(image.Rect(0, 0, cells.X*cell.X, cells.Y*cell.Y))
-	scaled := p.pixels
 	switch {
 	case size == have:
+		return inCells(p.pixels, cell)
 	case size.X > have.X || size.Y > have.Y:
-		scaled = grown(p.pixels, size)
-	default:
-		scaled = shrunk(p.pixels, have, size)
+		return inCells(grown(p.pixels, size), cell)
 	}
-	draw.Draw(drawn, scaled.Rect, scaled, image.Point{}, draw.Src)
-	return drawn, cells
+	return inCells(shrunk(p.pixels, have, size), cell)
+}
+
+// mostTimes is how many times its size a picture is drawn at most for the width of the
+// room. An icon as wide as the screen is no easier to see than one a quarter of it.
+const mostTimes = 4
+
+// Wide is the picture as wide as cols cells, however tall that makes it, for a page that
+// is read and scrolled: the cells it takes and its pixels, as Fitted says them.
+//
+// Larger than it is where it has to be, and by any amount, so what Fitted keeps clear of
+// is done here: a letter too small to read is not made better by being sharp.
+func (p *Picture) Wide(cols int, cell image.Point) (*image.RGBA, image.Point) {
+	have := p.pixels.Rect.Size()
+	across := min(max(1, cols)*cell.X, mostTimes*have.X)
+	size := ofAtMost(image.Pt(across, max(1, (have.Y*across+have.X/2)/have.X)), drawn)
+	switch {
+	case size == have:
+		return inCells(p.pixels, cell)
+	case size.X > have.X || size.Y > have.Y:
+		return inCells(smoothed(p.pixels, size), cell)
+	}
+	return inCells(shrunk(p.pixels, have, size), cell)
+}
+
+// inCells is pixels on as many whole cells as they take, and how many those are.
+func inCells(pixels *image.RGBA, cell image.Point) (*image.RGBA, image.Point) {
+	size := pixels.Rect.Size()
+	cells := image.Pt((size.X+cell.X-1)/cell.X, (size.Y+cell.Y-1)/cell.Y)
+	out := image.NewRGBA(image.Rect(0, 0, cells.X*cell.X, cells.Y*cell.Y))
+	draw.Draw(out, pixels.Rect, pixels, image.Point{}, draw.Src)
+	return out, cells
+}
+
+// ofAtMost is size made to have at most that many pixels with its proportions kept, and
+// as it is where it has no more already. No side of it is less than one.
+func ofAtMost(size image.Point, pixels int) image.Point {
+	if size.X*size.Y <= pixels {
+		return size
+	}
+	by := math.Sqrt(float64(pixels) / float64(size.X*size.Y))
+	// A line many times as long as the bound allows stays a pixel thick, and is held to
+	// the bound by its length.
+	return image.Pt(min(max(1, int(float64(size.X)*by)), pixels), min(max(1, int(float64(size.Y)*by)), pixels))
 }
 
 // within is size made to fit in room with its proportions kept, and as it is where it
@@ -226,6 +270,45 @@ func grown(src *image.RGBA, to image.Point) *image.RGBA {
 		for x := range to.X {
 			out.SetRGBA(x, y, src.RGBAAt(x*have.X/to.X, y*have.Y/to.Y))
 		}
+	}
+	return out
+}
+
+// smoothed is src drawn larger, each pixel between those of src that are nearest to it.
+func smoothed(src *image.RGBA, to image.Point) *image.RGBA {
+	have := src.Rect.Size()
+	out := image.NewRGBA(image.Rectangle{Max: to})
+	across := between(have.X, to.X)
+	for y, down := range between(have.Y, to.Y) {
+		above, below := src.Pix[down.first*src.Stride:], src.Pix[down.second*src.Stride:]
+		row := out.Pix[y*out.Stride:]
+		for x, at := range across {
+			for c := range 4 {
+				top := int(above[4*at.first+c])*(whole-at.share) + int(above[4*at.second+c])*at.share
+				foot := int(below[4*at.first+c])*(whole-at.share) + int(below[4*at.second+c])*at.share
+				row[4*x+c] = uint8((top*(whole-down.share) + foot*down.share + whole*whole/2) / (whole * whole)) //nolint:gosec // an average of bytes
+			}
+		}
+	}
+	return out
+}
+
+// whole is what the shares of two neighbours add up to (neighbours).
+const whole = 256
+
+// neighbours are the two pixels of a line one of a longer line is between, and how much
+// of it is the second, of whole.
+type neighbours struct{ first, second, share int }
+
+// between is, of a line of n pixels drawn in to of them, no fewer, the two each is
+// between, measured from the middle of a pixel to the middle of a pixel: measured from
+// their edges, the picture would sit half a pixel off to one side.
+func between(n, to int) []neighbours {
+	out := make([]neighbours, to)
+	for i := range out {
+		at := max(0, ((2*i+1)*n-to)*whole/(2*to))
+		first := min(at/whole, n-1)
+		out[i] = neighbours{first, min(first+1, n-1), at % whole}
 	}
 	return out
 }

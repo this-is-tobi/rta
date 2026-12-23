@@ -281,7 +281,7 @@ func everyViewType() map[string]view.View {
 			Empty:    "nothing to paste",
 		},
 		"image": view.Image{
-			Data: []byte{0x89, 'P', 'N', 'G', 0, 0xff}, Alt: "a page of an invoice",
+			Data: []byte{0x89, 'P', 'N', 'G', 0, 0xff}, Alt: "a page of an invoice", Page: true,
 			Warnings: []view.Error{{Code: "x.partial", Message: "drawn without the font it asks for", Advisory: true}},
 		},
 		// Refusal and Advisory set so the round-trip proves the flags survive

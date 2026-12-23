@@ -16,7 +16,7 @@ func TestTheShellsOwnKeysAreReservedToPlugins(t *testing.T) {
 	reserved := plugin.ReservedActionKeys()
 	for _, b := range []binding{
 		bindQuit, bindHelp, bindBack, bindOpen, bindRerun, bindEdit, bindCopy,
-		bindBrowse, bindSearch, bindSelect, bindScroll, bindColumn, bindFilter, bindSort, bindColumns, bindWrap, bindCommands,
+		bindBrowse, bindSearch, bindSelect, bindScroll, bindColumn, bindFilter, bindSort, bindColumns, bindWrap, bindWiden, bindCommands,
 		bindInspect, bindFields, bindStep, bindFold, bindFoldAll,
 	} {
 		for _, k := range b.keys {

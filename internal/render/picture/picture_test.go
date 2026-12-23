@@ -224,8 +224,8 @@ func TestAPictureNobodyReadIsNeither(t *testing.T) {
 
 // What is kept is no more than a terminal shows, whatever came.
 func TestWhatIsKeptIsScaledDown(t *testing.T) {
-	p := only(t, asPNG(t, quarters(3200, 800)))
-	if got := p.pixels.Rect.Size(); got != image.Pt(1600, 400) {
+	p := only(t, asPNG(t, quarters(2000, 8000)))
+	if got := p.pixels.Rect.Size(); got != image.Pt(1000, 4000) {
 		t.Errorf("kept as %v", got)
 	}
 	checkQuarters(t, "scaled down", p.pixels, 1)
@@ -368,4 +368,62 @@ func TestAPictureIsKnownByItsBytes(t *testing.T) {
 	if a.ID == "" || a.ID != again.ID || a.ID == b.ID {
 		t.Errorf("%q, %q and %q", a.ID, again.ID, b.ID)
 	}
+}
+
+// A page is read by its width, so it has the whole of it, however tall that makes it.
+func TestAPageIsAsWideAsItsRoom(t *testing.T) {
+	screen := image.Pt(10, 20)
+	for _, c := range []struct {
+		name   string
+		w, h   int
+		cols   int
+		cell   image.Point
+		pixels image.Point // of the picture, without what its last cells have over
+	}{
+		{"wider than the room", 1200, 1800, 80, screen, image.Pt(800, 1200)},
+		{"as wide", 800, 1010, 80, screen, image.Pt(800, 1010)},
+		{"narrower", 600, 900, 80, screen, image.Pt(800, 1200)},
+		{"by less than a whole number of times", 700, 700, 80, image.Pt(16, 32), image.Pt(1280, 1280)},
+		{"an icon", 16, 16, 80, screen, image.Pt(64, 64)},
+		{"in half blocks", 1000, 1000, 80, Half, image.Pt(80, 80)},
+		{"in no room", 200, 100, -4, screen, image.Pt(10, 5)},
+		{"past what is drawn", 1000, 4000, 400, screen, image.Pt(2000, 8000)},
+		{"a line", 3, 9000, 80, screen, image.Pt(12, 36000)},
+	} {
+		pixels, cells := only(t, asPNG(t, quarters(c.w, c.h))).Wide(c.cols, c.cell)
+		if want := image.Pt((c.pixels.X+c.cell.X-1)/c.cell.X, (c.pixels.Y+c.cell.Y-1)/c.cell.Y); cells != want {
+			t.Errorf("%s: takes %v cells, want %v", c.name, cells, want)
+			continue
+		}
+		if want := image.Pt(cells.X*c.cell.X, cells.Y*c.cell.Y); pixels.Rect.Size() != want {
+			t.Errorf("%s: %v pixels for %v cells", c.name, pixels.Rect.Size(), cells)
+		}
+		in, over := pixels.RGBAAt(c.pixels.X-1, c.pixels.Y-1), pixels.RGBAAt(c.pixels.X, c.pixels.Y)
+		if in.A != 255 || over.A != 0 {
+			t.Errorf("%s: the last pixel is %v and the one past it %v", c.name, in, over)
+		}
+	}
+}
+
+// Drawn larger by any amount, a picture keeps its place and has no steps in it: each
+// pixel is between the ones it came from.
+func TestALargerPictureIsSmooth(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	copy(src.Pix, []byte{0, 0, 0, 255, 200, 200, 200, 255, 0, 0, 0, 255, 200, 200, 200, 255})
+	got := smoothed(src, image.Pt(8, 5))
+	for y := range 5 {
+		was := -1
+		for x, want := range []int{0, 0, 25, 75, 125, 175, 200, 200} {
+			c := got.RGBAAt(x, y)
+			if d := int(c.R) - want; d < -1 || d > 1 || c.A != 255 || c.R != c.G || c.G != c.B {
+				t.Errorf("%d,%d is %v, want %d", x, y, c, want)
+			}
+			if int(c.R) < was {
+				t.Errorf("%d,%d goes back to %d after %d", x, y, c.R, was)
+			}
+			was = int(c.R)
+		}
+	}
+	large, _ := only(t, asPNG(t, quarters(60, 44))).Wide(17, image.Pt(10, 20))
+	checkQuarters(t, "drawn larger", large.SubImage(image.Rect(0, 0, 170, 125)).(*image.RGBA), 0)
 }

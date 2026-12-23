@@ -740,6 +740,10 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.renderResult()
 			return m, nil, true
 		}
+	case "+":
+		if offered, wide := m.widens(); offered {
+			return m.widened(!wide), nil, true
+		}
 	case "M":
 		if limit, ok := m.moreRows(); ok {
 			values := maps.Clone(m.lastValues)

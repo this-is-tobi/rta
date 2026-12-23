@@ -207,3 +207,32 @@ func TestRenderNeverWritesAPicturesBytes(t *testing.T) {
 		}
 	}
 }
+
+// A page is read, so it is as wide as the terminal however many lines that takes, and a
+// photograph is seen whole. The person's word goes before the picture's.
+func TestAPageIsDrawnAsWideAsTheTerminal(t *testing.T) {
+	photograph := view.Image{Data: viewtest.PNG(100, 200), Alt: "a tower"}
+	page := photograph
+	page.Page = true
+	for _, c := range []struct {
+		name string
+		i    view.Image
+		fit  PictureFit
+		cols int
+	}{
+		{"a photograph", photograph, PictureFitsItself, 10}, {"a page", page, PictureFitsItself, 40},
+		{"a page seen whole", page, PictureFitsRows, 10}, {"a photograph as wide as it can be", photograph, PictureFitsWidth, 40},
+	} {
+		out := ansi.Strip(inColour(t, c.i, colorprofile.TrueColor, Options{Width: 40, Pictures: Pictures{Rows: 10, Fit: c.fit}}))
+		if want := strings.Repeat(strings.Repeat("▀", c.cols)+"\n", c.cols); !strings.HasSuffix(out, "\n\n"+want) {
+			t.Errorf("%s is drawn as\n%s", c.name, out)
+		}
+		drawn, err := Draw(c.i, Options{Width: 40, Screen: true, Pictures: Pictures{Held: picture.ReadAll(c.i), Rows: 10, Fit: c.fit, Cell: image.Pt(2, 4)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := drawn.Pictures[0]; p.Size != image.Pt(c.cols, c.cols) || p.Wide != (c.cols == 40) {
+			t.Errorf("%s is laid out in %v, wide %v", c.name, p.Size, p.Wide)
+		}
+	}
+}

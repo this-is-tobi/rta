@@ -54,7 +54,7 @@ func FuzzReadingAPicture(f *testing.F) {
 			t.Fatalf("%dx%d was decoded", info.Width, info.Height)
 		}
 		// On its side where the file says it was taken so.
-		if got, want := p.pixels.Rect.Size(), within(image.Pt(info.Width, info.Height), image.Pt(keptSide, keptSide)); got != want && got != image.Pt(want.Y, want.X) {
+		if got, want := p.pixels.Rect.Size(), ofAtMost(image.Pt(info.Width, info.Height), kept); got != want && got != image.Pt(want.Y, want.X) {
 			t.Fatalf("a picture of %dx%d is kept as %v, want %v", info.Width, info.Height, got, want)
 		}
 		for at := 3; at < len(p.pixels.Pix); at += 4 {

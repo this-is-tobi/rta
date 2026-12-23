@@ -542,7 +542,7 @@ func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
 		bindQuit, bindHelp, bindBack, bindOpen, bindRerun, bindEdit, bindCopy, bindMove, bindHide, bindView,
 		bindUnlock, bindPlugin, bindTheme, bindConfig, bindProfile, bindUse, bindNew, bindRemove, bindSecret,
 		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
-		bindFilter, bindColumns, bindWrap, bindInspect, bindFields, bindStep, bindCopyField, bindCopyRecord,
+		bindFilter, bindColumns, bindWrap, bindWiden, bindInspect, bindFields, bindStep, bindCopyField, bindCopyRecord,
 		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
 		bindEnds, bindPageView, bindCommands, bindNextProblem,
 	} {

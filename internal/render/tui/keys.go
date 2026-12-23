@@ -290,6 +290,11 @@ var (
 	// table is read and not what it holds.
 	bindWrap = binding{display: "W", keys: []string{"W"}, label: "wrap", rank: rankExtra, group: groupArrange,
 		detail: "wrap long values inside their columns, or cut them to a line", words: []string{"truncate", "no-trunc", "lines"}}
+	// bindWiden draws the pictures of an answer as wide as the pane, to be scrolled, and
+	// whole again (pictures.go). The key a reader of documents and a browser enlarge
+	// with, and no letter, which would be some plugin's.
+	bindWiden = binding{display: "+", keys: []string{"+"}, label: "full width", rank: rankExtra, group: groupArrange,
+		detail: "draw the picture as wide as the pane, or the whole of it", words: []string{"zoom", "enlarge", "larger", "fit", "picture", "page"}}
 	// bindInspect opens the record of the cursor's row, and closes it
 	// (inspect.go). A key no plugin can bind, so that it is the same one on
 	// every list: a letter is some plugin's already. Of its own, though

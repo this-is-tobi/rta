@@ -28,6 +28,13 @@ type Image struct {
 	Data []byte `json:"data"`
 	// Alt is what the picture shows, in words, for every surface that shows none.
 	Alt string `json:"alt"`
+	// Page says the picture is one to read, a page of a document or a scan of one, and
+	// not one to look at: a screen draws it as wide as it can and scrolls it, where a
+	// photograph is drawn whole. The person can turn either into the other.
+	//
+	// Declared because it cannot be read from the bytes: a tall photograph and a page
+	// have the same shape.
+	Page bool `json:"page,omitempty"`
 	// Warnings carries what the picture could not show, as Table.Warnings does: a
 	// page drawn without the font it asks for.
 	Warnings []Error `json:"warnings,omitempty"`
