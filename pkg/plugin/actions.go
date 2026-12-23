@@ -30,7 +30,8 @@ import (
 // the person — and a plugin can only name capabilities of its own.
 
 // ActionSource says what an action acts on: nothing, the selected row of the
-// table on screen, or the record the page on screen is about.
+// table on screen, the selected node of the tree on screen, or the record the
+// page on screen is about.
 type ActionSource string
 
 const (
@@ -49,7 +50,16 @@ const (
 	// so a pair an action reads holds the name itself and not
 	// ListedName's drawing of it.
 	ActionSelf ActionSource = "self"
+	// ActionNode seeds the target's positional identity from the Ref of the
+	// selected node of a tree (view.Node.Ref), and nothing else: a node has a
+	// name and no columns. A node with no Ref has nothing to open, and does not
+	// offer the key.
+	ActionNode ActionSource = "node"
 )
+
+// picks reports whether an action of source s acts on the one line under the
+// cursor, a row of a table or a node of a tree, and so on what that line is about.
+func (s ActionSource) picks() bool { return s == ActionRow || s == ActionNode }
 
 // Action is one key a result offers: press it and the target opens, seeded
 // from what was on screen. A list's row actions, the actions on a record's
@@ -65,7 +75,7 @@ const (
 // is read as naming it, and one that already says to select is left alone.
 type Action struct {
 	// Key is what the person presses: one printable character, or "enter"
-	// for a row's own detail page. Validate refuses the keys every screen
+	// for a row's or a node's own page. Validate refuses the keys every screen
 	// already owns — ReservedActionKeys — because a row action shadows the
 	// screen's own binding of the same key.
 	Key string
@@ -98,9 +108,23 @@ type Action struct {
 	// its own name either, since the mapping says that column is not it. A
 	// required flag named here is part of the record's identity (see Bare).
 	Seed map[string]string
+	// Under names an input of the capability on screen, a Path, that the value
+	// this key takes from a row or a node is beneath. `fs usage ~/src` lists
+	// `docs`, and what the key on it opens is ~/src/docs: without this it was
+	// the docs of the folder rta runs in, another folder under the same name.
+	//
+	// The value is joined to what the call on screen ran with, so the input
+	// always has one: Validate wants it Required or with a Default. A value that
+	// climbs out of it (`../other`) opens nothing, since nothing beneath a folder
+	// is called that. An absolute value is another place, which a listing may
+	// well name: it is left as it is and opens the target's form with the path in
+	// its box, never the target at once, so whoever wrote the row does not choose
+	// where the key goes with nobody reading it.
+	Under string
 	// Section names the list of a page whose rows this row action reads: the
 	// ID (view.Section.ID) of a section holding a table. Empty is the table
-	// that is the whole result, or a page's only table.
+	// that is the whole result, or a page's only table. For a key on a node it
+	// is the section holding a tree, by the same rules.
 	//
 	// **Because a page of several lists had no rows anyone could act on.**
 	// The TUI walked the one table of a page and no other, since a row is a
@@ -141,7 +165,7 @@ type Toggle struct {
 // "down" away from the list it is on. The TUI's own vocabulary is tested to
 // be a subset of this set, so a key the shell claims tomorrow is refused to
 // plugins the same day. "enter" is listed and is the one exception, allowed
-// for a row's own detail page and nothing else. `c` is deliberately absent:
+// for the page of a row or a node and nothing else. `c` is deliberately absent:
 // it is the copy key by convention, and an action may bind it to a copying
 // sibling — unless the capability declares Copy for the same key, which
 // Validate refuses.
@@ -194,21 +218,21 @@ func (p Plugin) checkActions() error {
 		for _, a := range c.Actions {
 			where := fmt.Sprintf("capability %q: action %q", c.ID, a.Key)
 			if a.Section != "" {
-				if a.Source != ActionRow {
-					return fmt.Errorf("%s names section %q, and only a row action reads a section's rows", where, a.Section)
+				if !a.Source.picks() {
+					return fmt.Errorf("%s names section %q, and only a row action or a node action reads what a section lists", where, a.Section)
 				}
 				if !sectionRe.MatchString(a.Section) {
 					return fmt.Errorf("%s names section %q; want a section ID: lower-case letters, digits, '_', '.' or '-', at most 40",
 						where, a.Section)
 				}
 			}
-			if err := checkActionKey(c.ID, a.Key, a.Section, a.Source == ActionRow, taken); err != nil {
+			if err := checkActionKey(c.ID, a.Key, a.Section, a.Source.picks(), taken); err != nil {
 				return err
 			}
 			switch {
 			case a.Section != "":
 				sectioned[a.Key] = true
-			case a.Source != ActionRow:
+			case !a.Source.picks():
 				viewPlain[a.Key] = true
 			}
 			if viewPlain[a.Key] && sectioned[a.Key] {
@@ -245,8 +269,15 @@ func (p Plugin) checkActions() error {
 			}
 			switch a.Source {
 			case ActionNone, ActionRow, ActionSelf:
+			case ActionNode:
+				if err := checkNodeAction(where, a, target, sibling); err != nil {
+					return err
+				}
 			default:
-				return fmt.Errorf("%s: source %q is not one of row, self or none", where, a.Source)
+				return fmt.Errorf("%s: source %q is not one of row, node, self or none", where, a.Source)
+			}
+			if err := checkUnder(where, a, c, target, sibling); err != nil {
+				return err
 			}
 			// One key, one meaning on one screen: the copy convention and a
 			// copying sibling on the same view would be advertised once and
@@ -335,20 +366,71 @@ func (p Plugin) checkActions() error {
 	return nil
 }
 
+// checkNodeAction admits what is asked of a key on a node beyond what a key on a
+// row is: a node has one name and no columns, so the target has to take a name by
+// its place, and nothing else of it can be read off the line.
+func checkNodeAction(where string, a Action, target Capability, sibling bool) error {
+	if len(a.Seed) > 0 {
+		return fmt.Errorf("%s seeds %q; a node has its Ref and no columns", where, slices.Sorted(maps.Keys(a.Seed))[0])
+	}
+	if _, ok := positional(target); sibling && !ok {
+		return fmt.Errorf("%s acts on a node, and %q takes no positional input to hold what it is called", where, a.Target)
+	}
+	return nil
+}
+
+// checkUnder admits the input an action's value is beneath: one every call of c has
+// a value for, and a path on both sides, since a path beneath a word is not one.
+//
+// Not onto another plugin's capability. What that takes is known to the host alone,
+// and a name joined to a folder for an input that is no path would open something
+// nobody listed.
+func checkUnder(where string, a Action, c, target Capability, sibling bool) error {
+	if a.Under == "" {
+		return nil
+	}
+	if !a.Source.picks() {
+		return fmt.Errorf("%s is under %q, and only a key on a row or a node takes a value to put there", where, a.Under)
+	}
+	root, ok := inputOf(c, a.Under)
+	if !ok {
+		return fmt.Errorf("%s is under %q, but %q does not declare input %q", where, a.Under, c.ID, a.Under)
+	}
+	if root.Type != Path {
+		return fmt.Errorf("%s is under %q, and %q is a %s; a value is beneath a path", where, a.Under, a.Under, root.Type)
+	}
+	if standard, _ := root.Default.(string); !root.Required && standard == "" {
+		return fmt.Errorf("%s is under %q, which is neither required nor given a default, so a call may have no value to put it beneath",
+			where, a.Under)
+	}
+	if !sibling {
+		return fmt.Errorf("%s is under %q and opens %q, another plugin's capability, whose inputs are not known here",
+			where, a.Under, a.Target)
+	}
+	seeded, ok := positional(target)
+	if !ok {
+		return fmt.Errorf("%s is under %q, and %q takes no positional input to hold the path", where, a.Under, a.Target)
+	}
+	if seeded.Type != Path {
+		return fmt.Errorf("%s is under %q, and %q takes %q as a %s, not a path", where, a.Under, a.Target, seeded.Name, seeded.Type)
+	}
+	return nil
+}
+
 // checkActionKey admits one key: a single printable character nobody's
-// screen owns, or enter for a row's own page, and not one this capability
+// screen owns, or enter for a line's own page, and not one this capability
 // has already bound in the same section — taken is keyed by both, so enter
 // may open a different detail from each list of a page.
 func checkActionKey(capID, key, section string, detailPage bool, taken map[string]bool) error {
 	where := fmt.Sprintf("capability %q", capID)
 	if key == "enter" {
 		if !detailPage {
-			return fmt.Errorf("%s: enter opens a row's own page and nothing else; an action bound to it reads the row", where)
+			return fmt.Errorf("%s: enter opens a row's own page, or a node's, and nothing else; an action bound to it reads the row or the node", where)
 		}
 	} else {
 		r, size := utf8.DecodeRuneInString(key)
 		if size == 0 || size != len(key) || !unicode.IsGraphic(r) || unicode.IsSpace(r) {
-			return fmt.Errorf("%s: key %q; want one printable character, or enter for a row's page", where, key)
+			return fmt.Errorf("%s: key %q; want one printable character, or enter for the page of a row or a node", where, key)
 		}
 		if why, reserved := reservedActionKeys[key]; reserved {
 			return fmt.Errorf("%s binds %q, which every screen already uses for %s", where, key, why)
@@ -380,6 +462,17 @@ func (f Field) Seedable() bool {
 // rather than a box left for a form.
 func seedsFlag(a Action, f Field) bool {
 	return a.Seed[f.Name] != "" && f.Seedable()
+}
+
+// positional is the input of c an action seeds with what a row or a node is called:
+// the first that is given by its place.
+func positional(c Capability) (Field, bool) {
+	for _, f := range c.Inputs {
+		if f.Positional {
+			return f, true
+		}
+	}
+	return Field{}, false
 }
 
 func inputOf(c Capability, name string) (Field, bool) {

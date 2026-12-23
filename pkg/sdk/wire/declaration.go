@@ -149,6 +149,7 @@ var actionSources = []struct {
 	{plugin.ActionNone, rtav1.ActionSource_ACTION_SOURCE_UNSPECIFIED},
 	{plugin.ActionRow, rtav1.ActionSource_ACTION_SOURCE_ROW},
 	{plugin.ActionSelf, rtav1.ActionSource_ACTION_SOURCE_SELF},
+	{plugin.ActionNode, rtav1.ActionSource_ACTION_SOURCE_NODE},
 }
 
 // ActionSourceToProto encodes what an action acts on.
@@ -165,7 +166,10 @@ func ActionSourceToProto(s plugin.ActionSource) rtav1.ActionSource {
 // decodes to ActionNone — the safe direction, as with EndpointRole: an
 // action that seeds nothing opens the target's form and asks, which is
 // visible and costs a keystroke, where refusing the whole plugin over one
-// key would cost every capability it declares.
+// key would cost every capability it declares. It is so for a key that needs no
+// source, and for no other: Validate refuses enter, bare or a seed on nothing. An
+// SDK therefore sends a source added since apart (strict), where an action this
+// host cannot read whole is left out.
 func ActionSourceFromProto(s rtav1.ActionSource) plugin.ActionSource {
 	for _, m := range actionSources {
 		if m.pb == s {
@@ -185,7 +189,40 @@ func ActionToProto(a plugin.Action) *rtav1.Action {
 		Bare:    a.Bare,
 		Seed:    a.Seed,
 		Section: a.Section,
+		Under:   a.Under,
 	}
+}
+
+// strict reports whether a says something an rta built before it was sayable would
+// read past, and offer another key for: a source it has no name for, or a folder its
+// value is beneath. What an action says that changes what it opens joins this, and
+// what is only drawn does not.
+func strict(a plugin.Action) bool { return a.Source == plugin.ActionNode || a.Under != "" }
+
+// actionsToProto sorts a capability's actions into those any rta may read and those
+// one must read whole (Capability.strict_actions).
+func actionsToProto(all []plugin.Action) (actions, whole []*rtav1.Action) {
+	for _, a := range all {
+		if strict(a) {
+			whole = append(whole, ActionToProto(a))
+		} else {
+			actions = append(actions, ActionToProto(a))
+		}
+	}
+	return actions, whole
+}
+
+// actionsFromProto is both lists as the one an author wrote, less each strict one
+// that says something this host has no name for: the key is not offered, where the
+// rest of it read alone would be a key that opens something else.
+func actionsFromProto(actions, whole []*rtav1.Action) []plugin.Action {
+	var all []plugin.Action
+	for _, a := range whole {
+		if unread("", a.ProtoReflect(), func(string, string) bool { return false }) {
+			all = append(all, ActionFromProto(a))
+		}
+	}
+	return append(all, mapSlice(actions, ActionFromProto)...)
 }
 
 // ActionFromProto decodes one. An empty seed map comes back nil so that a
@@ -203,6 +240,7 @@ func ActionFromProto(a *rtav1.Action) plugin.Action {
 		Bare:    a.GetBare(),
 		Seed:    seed,
 		Section: a.GetSection(),
+		Under:   a.GetUnder(),
 	}
 }
 
@@ -498,33 +536,35 @@ func CapabilityToProto(c plugin.Capability) *rtav1.Capability {
 
 // declared is c field by field, before what it requires is read off it.
 func declared(c plugin.Capability) *rtav1.Capability {
+	actions, whole := actionsToProto(c.Actions)
 	return &rtav1.Capability{
-		Id:           c.ID,
-		Summary:      c.Summary,
-		Description:  c.Description,
-		Safety:       SafetyToProto(c.Safety),
-		Idempotent:   c.Idempotent,
-		Inputs:       mapSlice(c.Inputs, FieldToProto),
-		MinWidth:     int32Of(c.MinWidth),
-		Detailed:     c.Detailed,
-		NoPreview:    c.NoPreview,
-		NeedsGrant:   c.NeedsGrant,
-		Scope:        c.Scope,
-		ScopeAlso:    c.ScopeAlso,
-		HasPrefill:   c.Prefill != nil,
-		HostSpecific: c.HostSpecific,
-		HumanOnly:    c.HumanOnly,
-		Reveals:      c.Reveals,
-		Keywords:     c.Keywords,
-		Examples:     mapSlice(c.Examples, ExampleToProto),
-		Primary:      c.Primary,
-		Agent:        c.Agent,
-		Title:        c.Title,
-		Actions:      mapSlice(c.Actions, ActionToProto),
-		Toggles:      mapSlice(c.Toggles, ToggleToProto),
-		Copy:         c.Copy,
-		Live:         c.Live,
-		Flash:        c.Flash,
+		Id:            c.ID,
+		Summary:       c.Summary,
+		Description:   c.Description,
+		Safety:        SafetyToProto(c.Safety),
+		Idempotent:    c.Idempotent,
+		Inputs:        mapSlice(c.Inputs, FieldToProto),
+		MinWidth:      int32Of(c.MinWidth),
+		Detailed:      c.Detailed,
+		NoPreview:     c.NoPreview,
+		NeedsGrant:    c.NeedsGrant,
+		Scope:         c.Scope,
+		ScopeAlso:     c.ScopeAlso,
+		HasPrefill:    c.Prefill != nil,
+		HostSpecific:  c.HostSpecific,
+		HumanOnly:     c.HumanOnly,
+		Reveals:       c.Reveals,
+		Keywords:      c.Keywords,
+		Examples:      mapSlice(c.Examples, ExampleToProto),
+		Primary:       c.Primary,
+		Agent:         c.Agent,
+		Title:         c.Title,
+		Actions:       actions,
+		StrictActions: whole,
+		Toggles:       mapSlice(c.Toggles, ToggleToProto),
+		Copy:          c.Copy,
+		Live:          c.Live,
+		Flash:         c.Flash,
 		// Whole seconds: a tile's pace is minutes or hours, and a duration
 		// finer than that on the wire would be precision nothing reads.
 		RefreshSeconds: int64(c.Refresh / time.Second),
@@ -592,7 +632,7 @@ func CapabilityFromProto(c *rtav1.Capability) (plugin.Capability, []string) {
 		Primary:      c.GetPrimary(),
 		Agent:        c.GetAgent(),
 		Title:        c.GetTitle(),
-		Actions:      mapSlice(c.GetActions(), ActionFromProto),
+		Actions:      actionsFromProto(c.GetActions(), c.GetStrictActions()),
 		Toggles:      mapSlice(c.GetToggles(), ToggleFromProto),
 		Copy:         c.GetCopy(),
 		Live:         c.GetLive(),

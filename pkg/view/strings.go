@@ -342,6 +342,8 @@ func mapSeries(in []Series, f func(string) string) ([]Series, bool) {
 	return out, true
 }
 
+// mapNodes maps what is drawn of a tree, and drops a Ref f would change rather than
+// rewrite it: it is a name a key acts on, and a name cleaned is another (mapValues).
 func mapNodes(in []Node, f func(string) string) ([]Node, bool) {
 	if len(in) == 0 {
 		return in, false
@@ -350,8 +352,11 @@ func mapNodes(in []Node, f func(string) string) ([]Node, bool) {
 	out := make([]Node, len(in))
 	for i, n := range in {
 		kids, kc := mapNodes(n.Children, f)
-		out[i] = Node{Label: f(n.Label), Detail: f(n.Detail), Children: kids}
-		if kc || out[i].Label != n.Label || out[i].Detail != n.Detail {
+		out[i] = Node{Label: f(n.Label), Detail: f(n.Detail), Children: kids, Ref: n.Ref}
+		if f(n.Ref) != n.Ref {
+			out[i].Ref = ""
+		}
+		if kc || out[i].Label != n.Label || out[i].Detail != n.Detail || out[i].Ref != n.Ref {
 			changed = true
 		}
 	}

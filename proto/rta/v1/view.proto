@@ -273,6 +273,11 @@ message Node {
   string label = 1;
   string detail = 2;
   repeated Node children = 3;
+  // What the node is called by the capability a key opens on it, whole and as it
+  // is where label is a drawing of it. Empty for a node with nothing to open.
+  // Held to what a name's value in a table is (Row.values): one a host cannot
+  // read is dropped, and the node is drawn all the same.
+  string ref = 4;
 }
 
 message Tree {

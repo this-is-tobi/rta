@@ -531,6 +531,21 @@ type Node struct {
 	Label    string `json:"label"`
 	Detail   string `json:"detail,omitempty"`
 	Children []Node `json:"children,omitempty"`
+	// Ref is what the node is called by the capability a key opens on it
+	// (plugin.ActionNode): a key's whole name, a file's path beneath the tree's
+	// root. Empty for a node with nothing to open, such as a folder whose
+	// contents are drawn or the line that says what was left out, and a key on
+	// a node is offered only where there is one.
+	//
+	// **Never read back from Label**, which is a drawing: one segment of a path,
+	// with a slash after it, quoted where the name would not read as itself. Ref
+	// is the name as it is, held to what a KindName column's value is (ValueOK),
+	// and dropped by what would clean it (MapStrings) as that value is.
+	//
+	// Not encoded: the labels down to a node already spell what it is called, and
+	// a tree of a thousand objects would send every path twice, to a program or an
+	// agent that has no key to press.
+	Ref string `json:"-"`
 }
 
 // Tree is hierarchical data (schemas, key prefixes, cert chains, ...).

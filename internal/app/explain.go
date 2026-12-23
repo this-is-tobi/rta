@@ -408,15 +408,19 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		case a.Section != "":
 			// One key per list of a page: enter opens a different record
 			// from each, so the key alone would name two rows of the card.
-			detail += ", from a row of section " + a.Section
+			detail += ", from a " + string(a.Source) + " of section " + a.Section
 			key += " (" + a.Section + ")"
 		case a.Source == plugin.ActionRow && len(sectionsBinding(c, a.Key)) > 0:
 			// The same key bound on a section too: the card says which list each
 			// answers, and this one never answers the rows of those sections
 			// (plugin.Action.Section).
 			detail += ", from a row of the answer's only list, outside section " + strings.Join(sectionsBinding(c, a.Key), " or ")
+		case a.Source == plugin.ActionNode && len(sectionsBinding(c, a.Key)) > 0:
+			detail += ", from a node of the answer's only tree, outside section " + strings.Join(sectionsBinding(c, a.Key), " or ")
 		case a.Source == plugin.ActionRow:
 			detail += ", from the row"
+		case a.Source == plugin.ActionNode:
+			detail += ", from the node"
 		case a.Source == plugin.ActionSelf:
 			detail += ", from this record"
 		}
@@ -425,6 +429,9 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		}
 		for _, input := range slices.Sorted(maps.Keys(a.Seed)) {
 			detail += fmt.Sprintf(", %s read from %q", input, a.Seed[input])
+		}
+		if a.Under != "" {
+			detail += ", beneath " + a.Under
 		}
 		pairs = append(pairs, view.Pair{Key: key, Value: detail, Status: view.StatusPlain})
 	}

@@ -895,6 +895,13 @@ func checkSections(t reporter, c plugin.Capability, page view.Sections) {
 			if it.Key() != a.Section {
 				continue
 			}
+			if _, isTree := it.View.(view.Tree); a.Source == plugin.ActionNode {
+				if !isTree {
+					t.Errorf("sdktest: %s: %s's action %q names section %q, which holds a %s; a node action reads a tree",
+						RuleActions, c.ID, a.Key, a.Section, view.TypeOf(it.View))
+				}
+				break
+			}
 			tbl, isTable := it.View.(view.Table)
 			if !isTable {
 				t.Errorf("sdktest: %s: %s's action %q names section %q, which holds a %s; a row action reads a table",

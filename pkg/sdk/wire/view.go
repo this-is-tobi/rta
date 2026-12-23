@@ -418,8 +418,19 @@ func markFromProto(m *rtav1.Mark) *view.Mark {
 
 func nodesToProto(in []view.Node) []*rtav1.Node {
 	return mapSlice(in, func(n view.Node) *rtav1.Node {
-		return &rtav1.Node{Label: n.Label, Detail: n.Detail, Children: nodesToProto(n.Children)}
+		return &rtav1.Node{Label: n.Label, Detail: n.Detail, Children: nodesToProto(n.Children), Ref: nodeRef(n.Ref)}
 	})
+}
+
+// nodeRef is what a node is called, or nothing where it is not a name a value may be
+// (view.ValueOK), read on both sides. On the way out it is one node that cannot be
+// opened in place of a whole answer lost: a file's name need not be UTF-8, and a
+// string that is not is refused with the message it is in.
+func nodeRef(ref string) string {
+	if !view.ValueOK(view.KindName, ref) {
+		return ""
+	}
+	return ref
 }
 
 // ViewFromProto decodes a view. nil in, nil out, which every renderer treats as
@@ -516,6 +527,6 @@ func warningsFromProto(in []*rtav1.Error) []view.Error {
 
 func nodesFromProto(in []*rtav1.Node) []view.Node {
 	return mapSlice(in, func(n *rtav1.Node) view.Node {
-		return view.Node{Label: n.GetLabel(), Detail: n.GetDetail(), Children: nodesFromProto(n.GetChildren())}
+		return view.Node{Label: n.GetLabel(), Detail: n.GetDetail(), Children: nodesFromProto(n.GetChildren()), Ref: nodeRef(n.GetRef())}
 	})
 }
