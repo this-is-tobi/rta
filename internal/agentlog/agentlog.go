@@ -1543,6 +1543,41 @@ type Report struct {
 // it in memory would be a verification an operator learns not to run.
 func Verify() (Report, error) { return verify(nil) }
 
+// lastVerdict is the verdict VerifyWithin last reached, on the record at path.
+var lastVerdict struct {
+	sync.Mutex
+	path string
+	at   time.Time
+	rep  Report
+}
+
+// brokenKept is the longest VerifyWithin repeats that a record is broken without
+// looking again: a repair is looked for sooner than a break.
+const brokenKept = time.Minute
+
+// VerifyWithin is Verify, or the verdict this process reached no longer than age ago.
+//
+// For a screen that is drawn again every few seconds and shows the verdict each time.
+// A walk is half a second of one core on a record at its retention ceiling, and a break
+// is as worth knowing a few minutes after it as at once. A verdict the walk could not
+// reach is not kept: the next call asks again.
+func VerifyWithin(age time.Duration) (Report, error) {
+	lastVerdict.Lock()
+	defer lastVerdict.Unlock()
+	if lastVerdict.rep.Broken != 0 {
+		age = min(age, brokenKept)
+	}
+	if lastVerdict.path == Path() && time.Since(lastVerdict.at) < age {
+		return lastVerdict.rep, nil
+	}
+	rep, err := Verify()
+	if err != nil {
+		return rep, err
+	}
+	lastVerdict.path, lastVerdict.at, lastVerdict.rep = Path(), time.Now(), rep
+	return rep, nil
+}
+
 // VerifyCalls is Verify and Calls in one walk: the verdict on the record, and
 // each handed the labels of every entry the verdict was reached over, with how
 // many there were.

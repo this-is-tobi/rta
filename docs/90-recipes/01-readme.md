@@ -333,6 +333,8 @@ rta agent log --detail
 
 That makes tampering *visible*, not impossible — which is the realistic goal for a local file, and enough to catch the quiet single-line edit.
 
+Nobody has to ask for it to be told: `rta agent overview` and its dashboard tile open on `fail` while the record does not verify, and name the entry it breaks at. The tile looks again every five minutes, and the page `enter` opens looks every time.
+
 ## Set up a machine with no terminal
 
 Everything here is idempotent, so it belongs in a provisioning script, a Dockerfile, or a dotfiles bootstrap that runs on every login:
