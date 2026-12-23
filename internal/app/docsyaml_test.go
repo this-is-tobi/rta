@@ -2,13 +2,16 @@ package app
 
 import (
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/goccy/go-yaml"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/pluginconf"
+	"github.com/this-is-tobi/rta/internal/profile"
+	"github.com/this-is-tobi/rta/internal/registry"
 )
 
 // The profile chapter showed a connection as
@@ -31,13 +34,20 @@ import (
 // profile is held to when it loads. A plugin's own section that carries a
 // connection's `kube:`, `ssh:` or `secrets:` is the first example above with
 // its profile missing, which strict reading cannot see: a plugin section is
-// free-form, since only the plugin knows its keys. A block that is only a fragment (`secrets:`
+// free-form, since only the plugin knows its keys.
+//
+// What the plugin knows is asked of the recorded declarations
+// (documentedRegistry), by the calls `rta config check` makes: a key the plugin
+// renamed stops every call of it, and the examples that still said pg's
+// `sslmode:` after it became `tls:` read as well as any other to a check that
+// did not ask. A block that is only a fragment (`secrets:`
 // alone, a policy file, an index manifest) names a key the config does not have
 // and is left to the reader's judgement, which is the line that keeps a gate
 // like this from being turned off: it fires on what is plainly a config file,
 // not on anything that happens to be yaml.
 func TestEveryConfigBlockTheDocsShowLoadsAsWritten(t *testing.T) {
-	repo := repoRoot(t)
+	isolate(t)
+	repo, reg := repoRoot(t), documentedRegistry(t)
 	checked := 0
 	for _, rel := range markdownPages(t, repo) {
 		for _, block := range yamlFences(readDoc(t, repo, rel)) {
@@ -45,9 +55,13 @@ func TestEveryConfigBlockTheDocsShowLoadsAsWritten(t *testing.T) {
 				continue
 			}
 			checked++
-			var cfg config.Config
-			if err := yaml.UnmarshalWithOptions([]byte(block.text), &cfg, yaml.Strict()); err != nil {
+			if err := yaml.UnmarshalWithOptions([]byte(block.text), new(config.Config), yaml.Strict()); err != nil {
 				t.Errorf("%s:%d: the config block does not read as the config file: %v", rel, block.line, err)
+				continue
+			}
+			cfg, err := config.Parse([]byte(block.text))
+			if err != nil {
+				t.Errorf("%s:%d: the loader refuses the config block: %v", rel, block.line, err)
 				continue
 			}
 			for name, section := range cfg.Plugins {
@@ -59,28 +73,56 @@ func TestEveryConfigBlockTheDocsShowLoadsAsWritten(t *testing.T) {
 					}
 				}
 			}
-			for name, p := range cfg.Profiles {
-				where := rel + ":" + strconv.Itoa(block.line) + ": profile " + name
-				if p.BadTTL() || p.BadColor() {
-					t.Errorf("%s has a ttl or a color the loader refuses", where)
-				}
-				for key, conn := range p.Plugins {
-					if bad := conn.BadSecretRefs(); len(bad) > 0 {
-						t.Errorf("%s, %s: %s is not a kv: or kube: reference", where, key, strings.Join(bad, ", "))
-					}
-					if conn.Kube != "" && conn.SSH != "" {
-						t.Errorf("%s, %s: states both kube and ssh, which a call cannot open at once", where, key)
-					}
-					if conn.TunnelTLS && !conn.Tunnelled() {
-						t.Errorf("%s, %s: tunnel-tls with no forward to describe", where, key)
-					}
-				}
+			for _, problem := range blockProblems(cfg, reg) {
+				t.Errorf("%s:%d: %s", rel, block.line, problem)
 			}
 		}
 	}
 	if checked < 5 {
 		t.Fatalf("found only %d config blocks in the docs, which cannot be right — has the fence changed?", checked)
 	}
+}
+
+// blockProblems is what `rta config check` finds wrong with the plugin sections
+// and the profiles of cfg, sorted, as far as the block alone shows it. A heading
+// is judged without the digest it is pinned to, which is a build on the
+// reader's machine and not something a page can get right, and one naming a
+// plugin that is neither built in nor first-party is an example's own and is
+// left out.
+func blockProblems(cfg config.Config, reg *registry.Registry) []string {
+	judged := func(heading string) (string, bool) {
+		ns, _, pin := config.SplitKey(heading)
+		_, known := reg.Origin(ns)
+		return strings.TrimSuffix(heading, "@"+pin), known
+	}
+	sections := map[string]map[string]any{}
+	for heading, section := range cfg.Plugins {
+		if name, known := judged(heading); known {
+			sections[name] = section
+		}
+	}
+	cfg.Plugins = sections
+	for profileName, p := range cfg.Profiles {
+		entries := map[string]config.Connection{}
+		for heading, conn := range p.Plugins {
+			if name, known := judged(heading); known {
+				entries[name] = conn
+			}
+		}
+		p.Plugins = entries
+		cfg.Profiles[profileName] = p
+	}
+
+	var out []string
+	resolver, stated := pluginconf.Resolve(cfg, reg)
+	for _, p := range append(stated, resolver.Check(reg)...) {
+		out = append(out, "plugins."+p.Section+": "+p.Reason)
+	}
+	for _, p := range profile.Check(cfg, reg) {
+		out = append(out, "profile "+p.Name+", "+p.Plugin+": "+p.Reason)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // yamlBlock is one fenced yaml block and the line its first row is on.
