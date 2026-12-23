@@ -310,7 +310,9 @@ func (m Model) whoAsked(a capAction, at rowCursor) map[string]string {
 		switch a.src {
 		case srcRow:
 			r := min(max(at.row, 0), len(at.table.Rows)-1)
-			name, _ = seedCell(at.table, r, columnNamed(at.table, at.table.Rows[r], string(kind)))
+			if col := columnNamed(at.table, at.table.Rows[r], string(kind)); !namesNone(at.table, r, col) {
+				name, _ = seedCell(at.table, r, col)
+			}
 		case srcSelf:
 			name = pairNamed(pageRecord(m.result.raw), string(kind))
 		}

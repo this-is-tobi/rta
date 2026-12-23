@@ -332,3 +332,22 @@ func TestARowWhoseCellsDoNotReadBackIsNotExact(t *testing.T) {
 		}
 	}
 }
+
+// A name column's value is the name, and a dash is one: a kv key can be named so,
+// and an agent can name one to be read as having named none.
+func TestANameSpelledLikeTheMarkForNoneIsStillAName(t *testing.T) {
+	tbl := view.Table{Columns: []view.Column{{Name: "Key", Kind: view.KindName}}}
+	tbl.Add(view.Name("—"))
+	tbl.Add(view.Plain("—"))
+	if namesNone(tbl, 0, 0) || !namesNone(tbl, 1, 0) {
+		t.Error("a key named — and a dash with no name behind it read alike")
+	}
+	m := Model{reg: realRegistry(t)}
+	open := capAction{key: "enter", label: "show", cap: mustCap(t, m.reg, "kv.show"), src: srcRow, bare: true, from: "kv.list"}
+	if base, _, ok := m.actionSeed(open, rowCursor{table: tbl}); !ok || base["key"] != "—" {
+		t.Errorf("enter on it seeds %v, want the key", base)
+	}
+	if _, missing, ok := m.actionSeed(open, rowCursor{table: tbl, row: 1}); ok || missing.column != "Key" {
+		t.Errorf("enter on a row with no key went ahead, missing %+v", missing)
+	}
+}

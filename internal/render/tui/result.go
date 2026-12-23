@@ -1184,7 +1184,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			}
 			column = columnSpelled(tbl, column)
 			raw, escaped := seedCell(tbl, r, col)
-			if col < 0 || escaped || cli.NoValue(raw) {
+			if col < 0 || escaped || namesNone(tbl, r, col) {
 				if a.bare {
 					return nil, seedGap{column: column, escaped: escaped}, false
 				}
@@ -1245,7 +1245,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				unread = true
 				continue
 			}
-			if cli.NoValue(raw) {
+			if namesNone(tbl, r, col) {
 				continue
 			}
 			if v, err := rowKey(f, raw); err == nil {
@@ -1475,6 +1475,19 @@ func seedCell(tbl view.Table, i, col int) (cell string, escaped bool) {
 		return text, false
 	}
 	return "", true
+}
+
+// namesNone reports whether row i's cell in column col names nothing: it is empty,
+// or the dash a table draws for none (cli.NoValue).
+//
+// A name sent beside its drawing is one whatever it is spelled like. A kv key can
+// be a dash, and an agent can ask for a record named one: read as none, enter on
+// the key said the row had no key, and a grant opened from the refusal named no
+// record, which is every record there is.
+func namesNone(tbl view.Table, i, col int) bool {
+	cell, _ := seedCell(tbl, i, col)
+	named := col >= 0 && col < len(tbl.Columns) && tbl.Columns[col].Kind == view.KindName && tbl.Value(i, col) != ""
+	return cli.NoValue(cell) && !named
 }
 
 func rowKey(f plugin.Field, raw string) (any, error) {
