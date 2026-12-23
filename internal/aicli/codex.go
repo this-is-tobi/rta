@@ -30,7 +30,11 @@ var codex = Client{
 		AddTo: "~/.codex/config.toml, or config.toml in $CODEX_HOME when it is set",
 		// It takes env and http_headers as static values, and reads a
 		// credential from the environment through keys that name the variable:
-		// env_vars, env_http_headers and bearer_token_env_var.
+		// env_vars, env_http_headers and bearer_token_env_var. It also asks a
+		// command for the headers of a server it reaches itself: run by sh, in
+		// an environment of HOME, PATH and little else, and given ten seconds
+		// (codex-rs/http-headers-helper).
+		HeadersHelper: "http_headers_helper",
 		Refer: func(key, variable string, header bool) string {
 			if header {
 				return "drop it from http_headers, which Codex sends as written, and name the variable " +

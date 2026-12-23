@@ -36,6 +36,10 @@ type MCP struct {
 	// or, with header, of a headers block; nil for a client where spelling the
 	// first of Refs is the whole of it.
 	Refer func(key, variable string, header bool) string
+	// HeadersHelper is the key under which a declaration of the client names a
+	// command that prints the headers of a remote server, "" for a client that
+	// asks no command for them.
+	HeadersHelper string
 	// Emptied are the variables the client reads as empty in the url and the
 	// headers of a remote server.
 	Emptied []string

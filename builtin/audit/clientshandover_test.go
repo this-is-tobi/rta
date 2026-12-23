@@ -123,3 +123,33 @@ func TestTheVariablesRtaIsHandedAreTheOperators(t *testing.T) {
 		t.Errorf("a value where the name of an entry goes: %+v", got)
 	}
 }
+
+func TestEntryUsesNamesEveryServerThatIsHandedOne(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	home, wd := t.TempDir(), t.TempDir()
+	writeClientFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {
+		"context7": {"type": "http", "url": "https://mcp.example.com/", "headersHelper": "rta kv headers 'K: {ctx}' 'A: Bearer {db}'"},
+		"fetched": {"command": "npx", "args": ["kv", "exec", "db", "--", "thing"]},
+		"plain": {"command": "npx", "args": ["thing"]}}}`)
+	writeClientFile(t, filepath.Join(home, ".codex", "config.toml"),
+		"[mcp_servers.pg]\ncommand = \"rta\"\nargs = [\"kv\", \"exec\", \"PGPASSWORD=db\", \"PGPASS2=db\", \"--\", \"pg-mcp\"]\n")
+	writeClientFile(t, filepath.Join(wd, ".mcp.json"),
+		`{"mcpServers": {"theirs": {"command": "rta", "args": ["kv", "exec", "db", "--", "x"]}}}`)
+	writeClientFile(t, filepath.Join(home, ".cursor", "mcp.json"), "{ this is not json")
+	want := []EntryUse{
+		{Key: "ctx", Server: "context7", Label: "Claude Code", Header: true},
+		{Key: "db", Server: "context7", Label: "Claude Code", Header: true},
+		{Key: "db", Server: "pg", Label: "Codex"},
+		{Key: "db", Server: "theirs", Label: "Claude Code (this project)", Project: true},
+	}
+	got := EntryUses(home, wd)
+	for i := range got {
+		if got[i].Project {
+			got[i].Label = strings.Replace(got[i].Label, ".mcp.json", "Claude Code", 1)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("uses = %+v\nwant   %+v", got, want)
+	}
+}

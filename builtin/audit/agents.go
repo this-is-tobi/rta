@@ -338,6 +338,8 @@ type serverDecl struct {
 	// `rta kv exec` (handedOver).
 	entries []handover.Entry
 	before  []string
+	// helper is the command the client asks for the headers of a remote server.
+	helper string
 }
 
 // remoteTransports are the `type` values a client writes for the remote form.
@@ -404,6 +406,20 @@ func remoteServer(obj map[string]any, among bool) (string, bool) {
 
 // serverLists are the keys the clients list their servers under.
 var serverLists = []string{"mcpServers", "servers", "mcp_servers"}
+
+// headersCommand is the command a declaration names to print the headers its server
+// is called with, "" for none.
+func headersCommand(obj map[string]any) string {
+	for _, c := range aicli.Clients() {
+		if c.MCP == nil || c.MCP.HeadersHelper == "" {
+			continue
+		}
+		if command, ok := obj[c.MCP.HeadersHelper].(string); ok {
+			return command
+		}
+	}
+	return ""
+}
 
 // headerKeys are the names a declaration gives the headers it is called
 // with: `headers` in the JSON clients, `http_headers` in Codex's TOML.
@@ -481,6 +497,8 @@ func collectAt(node any, at []string, out *[]serverDecl) {
 						}
 					}
 				}
+				d.helper = headersCommand(obj)
+				d.entries = handover.Headers(d.helper)
 				*out = append(*out, d)
 				continue
 			}

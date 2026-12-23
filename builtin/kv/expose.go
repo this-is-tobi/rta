@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/builtin/audit"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/near"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -268,6 +270,7 @@ func runUnexpose(_ context.Context, req plugin.Request) (view.View, error) {
 				" locked again — a program that has read "+format.Plural(len(locked), "it", "them")+" keeps the value")
 		}
 	}
+	lines = append(lines, stopped(locked)...)
 	if len(absent) > 0 {
 		lines = append(lines, notExposed(absent, c.names()))
 	}
@@ -285,8 +288,9 @@ func unexposeAll(req plugin.Request) (view.View, error) {
 	if names := c.names(); len(names) > 0 {
 		which = listed(names)
 	}
+	stops := stopped(c.names())
 	if req.DryRun {
-		return view.Text{Body: "would lock " + which + " again"}, nil
+		return view.Text{Body: strings.Join(slices.Concat([]string{"would lock " + which + " again"}, stops), "\n")}, nil
 	}
 	if err := removeCopy(); err != nil {
 		return nil, copyLeft(err)
@@ -297,7 +301,33 @@ func unexposeAll(req plugin.Request) (view.View, error) {
 				which, exposedIdentity(), err).WithHint("remove that file yourself before exposing anything")
 		}
 	}
-	return view.Text{Body: "locked again: " + which + " — a program that has read a value keeps it"}, nil
+	return view.Text{Body: strings.Join(slices.Concat(
+		[]string{"locked again: " + which + " — a program that has read a value keeps it"}, stops), "\n")}, nil
+}
+
+// stopped says which MCP servers an AI client can start or call no more once keys
+// are locked again: nothing in the client does, but that the server failed. Nothing
+// is said when it is none.
+func stopped(keys []string) []string {
+	var starts, headers []string
+	for _, u := range uses() {
+		who := inClient(u)
+		switch {
+		case !slices.Contains(keys, u.Key):
+		case u.Header && !slices.Contains(headers, who):
+			headers = append(headers, who)
+		case !u.Header && !slices.Contains(starts, who):
+			starts = append(starts, who)
+		}
+	}
+	var lines []string
+	if len(starts) > 0 {
+		lines = append(lines, "no longer starts: "+strings.Join(starts, ", "))
+	}
+	if len(headers) > 0 {
+		lines = append(lines, "no longer called with its header: "+strings.Join(headers, ", "))
+	}
+	return lines
 }
 
 // rewriteCopy writes c, the copy with entries taken out of it, still saying which
@@ -341,11 +371,8 @@ func runExposed(_ context.Context, req plugin.Request) (view.View, error) {
 	if state == copyBroken {
 		return nil, brokenCopy(sf)
 	}
-	usedBy := map[string][]string{}
-	if cfg, err := config.Load(); err == nil {
-		usedBy = cfg.KVUsers()
-	}
 	names := c.names()
+	usedBy := readers(len(names) > 0)
 	withUsers := slices.ContainsFunc(names, func(k string) bool { return len(usedBy[k]) > 0 })
 	t := view.Table{
 		Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Variable"}},
@@ -374,6 +401,39 @@ func runExposed(_ context.Context, req plugin.Request) (view.View, error) {
 	}
 	return t, nil
 }
+
+// readers are who has rta read each entry, by what is configured on this machine:
+// the profiles whose credential it is and, when anything is exposed, the servers.
+// Those read nothing else, and finding them opens every client's file.
+func readers(exposed bool) map[string][]string {
+	by := map[string][]string{}
+	if cfg, err := config.Load(); err == nil {
+		by = cfg.KVUsers()
+	}
+	if exposed {
+		for key, names := range servers() {
+			by[key] = slices.Concat(by[key], names)
+		}
+	}
+	return by
+}
+
+// servers are the MCP servers of the AI clients that each entry is handed to by
+// `rta kv exec` and `rta kv headers`, named with the client: "argocd in Cursor".
+func servers() map[string][]string {
+	by := map[string][]string{}
+	for _, u := range uses() {
+		by[u.Key] = append(by[u.Key], inClient(u))
+	}
+	return by
+}
+
+func uses() []audit.EntryUse {
+	wd, _ := os.Getwd()
+	return audit.EntryUses(aicli.HostEnv().Home, wd)
+}
+
+func inClient(u audit.EntryUse) string { return textclean.Record(u.Server) + " in " + u.Label }
 
 // exposeHere marks keys for this machine's copy, making the copy's key when there
 // is none. env is the variable to hand the entry over as, "" for no change: an

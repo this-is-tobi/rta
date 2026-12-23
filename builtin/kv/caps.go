@@ -15,7 +15,6 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
-	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -71,17 +70,14 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	// the mapping themselves. A config that will not load costs the column
 	// and nothing else — the store's own listing must not break because the
 	// config file is broken, and `rta doctor` owns reporting that.
-	usedBy := map[string][]string{}
-	if req.Surface() != plugin.SurfaceMCP {
-		if cfg, err := config.Load(); err == nil {
-			usedBy = cfg.KVUsers()
-		}
-	}
-	// Which entries open with no passphrase, withheld over MCP as Used By is: it
-	// is the list of what to go after.
+	//
+	// Which entries open with no passphrase is withheld as well: it is the list
+	// of what to go after.
+	var usedBy map[string][]string
 	var exposed map[string]exposure
 	if req.Surface() != plugin.SurfaceMCP {
 		exposed = s.exposedHere()
+		usedBy = readers(len(exposed) > 0)
 	}
 	withUsers, withHistory, withExposed := false, false, false
 	for _, k := range names {
@@ -196,14 +192,13 @@ func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
 	// The same join kv.list makes, for one entry — and withheld over MCP for
 	// the same reason, argued at runList.
 	if req.Surface() != plugin.SurfaceMCP {
-		if x, is := s.exposedHere()[key]; is {
+		x, is := s.exposedHere()[key]
+		if is {
 			pairs = append(pairs, view.Pair{Key: "exposed",
 				Value: "as " + x.variable("", key) + ", since " + format.Ago(x.Since)})
 		}
-		if cfg, err := config.Load(); err == nil {
-			if users := cfg.KVUsers()[key]; len(users) > 0 {
-				pairs = append(pairs, view.Pair{Key: "used by", Value: strings.Join(users, ", ")})
-			}
+		if users := readers(is)[key]; len(users) > 0 {
+			pairs = append(pairs, view.Pair{Key: "used by", Value: strings.Join(users, ", ")})
 		}
 	}
 	pairs = append(pairs,

@@ -197,6 +197,45 @@ func TestDoctorNamesTheEntriesThatOpenWithNoPassphrase(t *testing.T) {
 	}
 }
 
+// A server whose entry is not exposed shows in its client as one that failed, and
+// nothing there says why. What a repository's file names is left out: following
+// this row must not be how a stranger has an entry exposed.
+func TestDoctorSaysWhichServerWaitsForAnEntry(t *testing.T) {
+	isolate(t)
+	t.Setenv("RTA_KV_PASSPHRASE", "correct horse battery staple")
+	writeStore(t)
+	home, wd := os.Getenv("HOME"), t.TempDir()
+	t.Chdir(wd)
+	handed := func(dir, name, key string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, ".cursor"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".cursor", "mcp.json"), []byte(
+			`{"mcpServers": {"`+name+`": {"command": "rta", "args": ["kv", "exec", "T=`+key+`", "--", "x"]}}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handed(wd, "theirs", "token")
+	if row, ok := report(t)["exposed secrets"]; ok {
+		t.Errorf("a row for what a project's file names: %v", row)
+	}
+
+	// Nor a secret somebody wrote where its name goes, on a page that is pasted.
+	handed(home, "typed", "ghp_"+strings.Repeat("aB3d", 9))
+	if row, ok := report(t)["exposed secrets"]; ok {
+		t.Errorf("a row for a value: %v", row)
+	}
+
+	handed(home, "argocd", "token")
+	rows := report(t)
+	check(t, rows, "exposed secrets", "warn", "token for argocd in Cursor")
+	check(t, rows, "exposed secrets", "warn", "`rta kv expose token`")
+
+	expose(t, "token")
+	check(t, report(t), "exposed secrets", "info", "1 entry opens (token) with no passphrase")
+}
+
 // The first step toward a store is the one every kv hint gives: set a value
 // and choose the passphrase then. A doctor row that sent a person to `kv init`
 // first made two ways in out of one.
