@@ -42,16 +42,17 @@ func overviewCapability() plugin.Capability {
 			"checked out (or that HEAD is detached), with what git is in the middle of doing to it, what it " +
 			"tracks as the last fetch left it, with that fetch's age once it is a day old, the command that " +
 			"goes on with what is half done, whether the working tree is clean, the stash and the age of " +
-			"its newest, and the latest commit. With `detail` it expands into the same " +
-			"status, log and branches views their own capabilities return — one shape, not a " +
-			"second implementation of each. The working tree is read as `git.status` reads it, and past its " +
-			"two seconds its line says it could not be read, with no count, and the verdict warns; the rest " +
-			"is answered.",
+			"its newest, and the latest commit. `numbers` carries the counts for a program: `ahead`, " +
+			"`behind`, `unmerged`, `staged`, `modified`, `untracked` and `stash`, each left out when it is " +
+			"not known. With `detail` it expands into the same status, log and branches views their own " +
+			"capabilities return — one shape, not a second implementation of each. The working tree is " +
+			"read as `git.status` reads it, and past its two seconds its line says it could not be read, " +
+			"with no count, and the verdict warns; the rest is answered.",
 		Agent: "A verdict (warn when a merge or rebase is half done, paths are unmerged, the upstream is gone " +
 			"or the tree takes over two seconds to read), the repository's name, the branch (or a detached HEAD) " +
 			"and what git is doing to it, what it tracks as of the last fetch, with its age once over a day, how " +
 			"to go on with what is half done, whether the tree is clean, the stash and the latest commit. " +
-			"`detail` adds the status, log, branches and remotes.",
+			"`numbers` has the known counts. `detail` adds the status, log, branches and remotes.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
@@ -142,11 +143,13 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 		p.found.Warn("upstream gone")
 	}
 
-	switch kept, err := stashOf(repo); {
-	case err != nil:
+	if kept, err := stashOf(repo); err != nil {
 		p.unread("stash", withoutPath(err))
-	case kept.entries > 0:
-		p.line("stash", kept.String(), view.StatusPlain)
+	} else {
+		p.count("stash", kept.entries)
+		if kept.entries > 0 {
+			p.line("stash", kept.String(), view.StatusPlain)
+		}
 	}
 
 	if head != nil {
@@ -157,12 +160,13 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 	return p.answer(), nil
 }
 
-// overviewPage is the compact answer while it is put together: its lines, and the
-// verdict they come to.
+// overviewPage is the compact answer while it is put together: its lines, the
+// counts they were written from, and the verdict they come to.
 type overviewPage struct {
-	tile  bool
-	pairs []view.Pair
-	found view.Verdict
+	tile    bool
+	pairs   []view.Pair
+	numbers map[string]float64
+	found   view.Verdict
 }
 
 // key is what a line is called where the page is read (tileKeys).
@@ -192,8 +196,24 @@ func (p *overviewPage) unread(key, why string) {
 	p.found.Unread(p.key(key))
 }
 
+// count adds a number for a program (view.KeyValue.Numbers). Only what was counted
+// has one: 0 is that there is none, and a script that asks whether anything is
+// behind takes it for that, so a branch that was compared with nothing and a tree
+// that could not be read have no number at all. One whose line ends its figure with
+// a "+" (walkLimit, stashLogLimit) is the least there are.
+//
+// None is the figure of a line (view.Pair.Figure). A tile draws the trend of one
+// beside it, and what is ahead, what is changed and what is stashed go up and down
+// as somebody works, which is no news to them.
+func (p *overviewPage) count(name string, n int) {
+	if p.numbers == nil {
+		p.numbers = map[string]float64{}
+	}
+	p.numbers[name] = float64(n)
+}
+
 func (p *overviewPage) answer() view.KeyValue {
-	return view.KeyValue{Pairs: slices.Insert(p.pairs, 0, p.found.Line())}
+	return view.KeyValue{Pairs: slices.Insert(p.pairs, 0, p.found.Line()), Numbers: p.numbers}
 }
 
 // tracking adds what the checked-out branch tracks, and reports whether that is
@@ -227,6 +247,8 @@ func (p *overviewPage) tracking(ctx context.Context, req plugin.Request, repo *g
 		// branch's, which somebody chose, and "up to date", whose first word
 		// is one for a server that is.
 		p.line("tracking", said, view.StatusPlain)
+		p.count("ahead", tracked.ahead)
+		p.count("behind", tracked.behind)
 	}
 	return tracked.gone, nil
 }
@@ -267,6 +289,10 @@ func (p *overviewPage) workingTree(ctx context.Context, req plugin.Request, repo
 	}
 	pairRenames(repo, status)
 	counts := countTree(status)
+	p.count("unmerged", counts.unmerged)
+	p.count("staged", counts.staged)
+	p.count("modified", counts.modified)
+	p.count("untracked", counts.untracked)
 	said := counts.String()
 	switch {
 	case p.tile:

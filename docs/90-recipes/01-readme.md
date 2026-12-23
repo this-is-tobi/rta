@@ -207,6 +207,7 @@ rta kv get tls-cert --out /tmp/server.pem   # written at 0600
 
 ```bash
 rta git overview
+rta git overview -o json | jq '.numbers.behind'
 rta git status -o json | jq '.rows'
 rta git blame internal/grant/grant.go
 ```
@@ -218,6 +219,8 @@ rta git blame internal/grant/grant.go
 - `tracking` is what the branch tracks and how far it has drifted: `none — never pushed` for one with no upstream, and `fetched 9d ago` inside the brackets once the last fetch is more than a day old, since `up to date` is only the picture that fetch left. The fetch age is the modification time of the repository's `FETCH_HEAD`, so a clone nobody has fetched since shows none, and nothing here reaches the network.
 - `working tree` tells staged, modified and untracked apart. One that takes more than two seconds to read is `could not be read`, with no count and a verdict that warns, and the other rows are answered all the same.
 - `stash` says how many there are and how old the newest is, and `last commit` ends with its age.
+
+For a script, `-o json` carries the counts under `numbers`: `ahead`, `behind`, `unmerged`, `staged`, `modified`, `untracked` and `stash`. One that is not known is not there, so `null` is a branch with nothing to compare it with or a tree that could not be read, and `0` is that there are none. `ahead` and `behind` are counted to 500, so 500 is that many or more.
 
 A dashboard tile says the same in fewer words, what decides the next command first: `1 ahead, 1 behind origin`. It works against a local checkout or a remote URL cloned in memory, and it is read-only.
 
