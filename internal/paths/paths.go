@@ -16,6 +16,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -253,6 +254,38 @@ func ConfigFile() string {
 		return filepath.Join(dir, "config.yaml")
 	}
 	return filepath.Join(".", ".rta.yaml")
+}
+
+// KVIdentityFile is the name of the key `kv init --generate` makes, kept beside
+// the config file and away from the store it opens.
+const KVIdentityFile = "kv.identity"
+
+// ConfigDropIns is the directory whose files are read after the config file:
+// the file's own name with `.d` for its extension, `config.d` beside
+// `config.yaml`. Whether it is honoured is internal/config's to say.
+func ConfigDropIns() string {
+	file := ConfigFile()
+	base := filepath.Base(file)
+	return filepath.Join(filepath.Dir(file), strings.TrimSuffix(base, filepath.Ext(base))+".d")
+}
+
+// BesideConfig is what rta reads or keeps beside the config file, wherever that
+// file is. In OwnConfigDir these need no naming, everything there being rta's.
+// RTA_CONFIG can put the file in a directory that is not, a project's say, and
+// then what is rta's in it has to be told from what is not.
+//
+// One list for that question, because it was asked once and answered with the
+// one neighbour thought of that day: an agent served such a directory could
+// name the key that opens the store, and write a drop-in, which is
+// configuration the next command reads.
+func BesideConfig() []string {
+	dir := filepath.Dir(ConfigFile())
+	return []string{
+		filepath.Join(dir, "policy.yaml"),
+		filepath.Join(dir, "remotes.yaml"),
+		filepath.Join(dir, KVIdentityFile),
+		ConfigDropIns(),
+	}
 }
 
 // OwnConfigDir is rta's configuration directory: $XDG_CONFIG_HOME/rta, else
