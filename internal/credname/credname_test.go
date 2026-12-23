@@ -13,6 +13,9 @@ func TestAVariableIsNamedForACredential(t *testing.T) {
 		"PATH": false, "HOME": false, "SSH_AUTH_SOCK": false, "GIT_AUTHOR_NAME": false, "GIT_AUTHOR_EMAIL": false,
 		"AWS_SHARED_CREDENTIALS_FILE": false, "KEYCHAIN_PATH": false, "TOKEN_URL": false, "VAULT_ADDR": false,
 		"author": false, "CO_AUTHORS": false, "AUTHOR_TOKEN": true, "AUTHORIZATION": true, "PROXY_AUTHORIZATION": true,
+		"RTA_KV_PASSPHRASE": true, "DB_PASS": true, "MYSQL_PWD": true, "SSHPASS": true, "PWD": false, "OLDPWD": false,
+		"BYPASS": false, "PASSPHRASE_FILE": false, "DB_PASS_FILE": false,
+		"AUTH_MODE": false, "TOKEN_TYPE": false, "PASSWORD_STDIN": false, "TOKEN_LIMIT": false,
 		"SESSION_TIMEOUT": false, "TOKEN_TTL": false, "GNUPG_SOCKET": false, "SECRETS_DIR": false, "": false,
 	} {
 		if got := Env(name); got != want {
@@ -80,7 +83,8 @@ func TestAPathIsACredentialsByWhereItIsKept(t *testing.T) {
 func TestAFieldIsACredentialByItsName(t *testing.T) {
 	for name, want := range map[string]bool{
 		"password": true, "db-password": true, "bearer": true, "basic-auth": true, "apikey": true,
-		"host": false, "database": false, "": false,
+		"passphrase": true, "api-key": true, "api_key": true, "db-pass": true, "pass": true, "passin": true,
+		"host": false, "database": false, "pwd": false, "bypass": false, "compass": false, "": false,
 	} {
 		if got := Field(name); got != want {
 			t.Errorf("Field(%q) = %v, want %v", name, got, want)

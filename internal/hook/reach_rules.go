@@ -122,7 +122,7 @@ const cloudVerbs = "create delete put update modify attach detach terminate run 
 const (
 	mcpRevealVerbs = "get read fetch show reveal view export decrypt access retrieve print"
 	mcpMintVerbs   = "create generate"
-	mcpSecretNouns = "secret secrets password passwords passwd token tokens credential credentials apikey"
+	mcpSecretNouns = "secret secrets password passwords passwd passphrase token tokens credential credentials apikey"
 )
 
 // mcpReach is whether another MCP server's tool acts out of the session, by

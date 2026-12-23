@@ -44,7 +44,7 @@ import (
 // this is here because the next plugin to get it wrong will not be one this
 // repo can edit.
 var fieldWords = []string{
-	"secret", "token", "password", "passwd", "credential", "auth", "bearer", "apikey",
+	"secret", "token", "password", "passwd", "passphrase", "credential", "auth", "bearer", "apikey",
 }
 
 // headerWords are what a header that carries a credential has in its name,
@@ -53,16 +53,34 @@ var fieldWords = []string{
 var headerWords = append([]string{"cookie", "session", "signature", "key"}, fieldWords...)
 
 // Field reports whether a field, an input or a setting, named name holds a
-// credential.
+// credential, whatever separators its name is spelled with.
 func Field(name string) bool {
-	return containsAny(strings.ToLower(name), fieldWords)
+	folded := fold(name)
+	return containsAny(folded, fieldWords) || slices.Contains(shortFields, folded) || shortened(name)
+}
+
+// shortFields are a field's whole name where it is a password's: `--pass` of curl
+// and of openssl, which has one for each file. As a header's or in a sentence,
+// `pass: 12` is what a test run says.
+var shortFields = []string{"pass", "passin", "passout"}
+
+// shortened reports whether name is one that shortens password: DB_PASS and
+// MYSQL_PWD, whose last word it is, and SSHPASS, which is one word. The last word
+// and no other place, since it is part of bypass and compass; and not the whole
+// name, since PWD is the working directory.
+func shortened(name string) bool {
+	last := max(strings.LastIndexByte(name, '_'), strings.LastIndexByte(name, '-'))
+	if last <= 0 {
+		return strings.EqualFold(name, "sshpass")
+	}
+	return strings.EqualFold(name[last+1:], "pass") || strings.EqualFold(name[last+1:], "pwd")
 }
 
 // Header reports whether a header named name carries a credential. The
 // separators go first, so that `X-Api-Key`, `x_api_key` and `XApiKey` are one
 // word.
 func Header(name string) bool {
-	return containsAny(fold(name), headerWords)
+	return containsAny(fold(name), headerWords) || shortened(name)
 }
 
 // Param reports whether a URL query parameter named name carries a
@@ -71,15 +89,15 @@ func Header(name string) bool {
 // `pwd`: words too short to look for inside other names.
 func Param(name string) bool {
 	folded := fold(name)
-	return folded == "sig" || folded == "pwd" || containsAny(folded, headerWords)
+	return folded == "sig" || folded == "pwd" || Header(name)
 }
 
-// placeSuffixes end a variable's name that holds where a credential is kept,
-// how long one lasts, or who someone is, and not a credential: SSH_AUTH_SOCK,
-// AWS_SHARED_CREDENTIALS_FILE, TOKEN_TTL, GIT_AUTHOR_NAME.
+// placeSuffixes end a variable's name that holds where a credential is kept, how
+// it is given, how long one lasts, or who someone is, and not a credential:
+// SSH_AUTH_SOCK, AWS_SHARED_CREDENTIALS_FILE, AUTH_MODE, TOKEN_TTL, GIT_AUTHOR_NAME.
 var placeSuffixes = []string{
 	"_SOCK", "_SOCKET", "_FILE", "_PATH", "_DIR", "_ADDR", "_URL", "_HOST", "_PORT", "_NAME", "_EMAIL", "_TTL",
-	"_TIMEOUT",
+	"_TIMEOUT", "_TYPE", "_MODE", "_METHOD", "_SCHEME", "_PROVIDER", "_STDIN", "_LIMIT",
 }
 
 // Env reports whether an environment variable named name holds a credential:

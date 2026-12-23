@@ -68,6 +68,7 @@ func TestReachOfACall(t *testing.T) {
 		{activity.KindMCP, "notion", u},
 		{activity.KindMCP, "vault/read_secret", u | s},
 		{activity.KindMCP, "aws/get_secret_value", u | s},
+		{activity.KindMCP, "store/get_passphrase", u | s},
 		{activity.KindMCP, "github/list_secrets", u},
 		{activity.KindMCP, "github/create_secret", u | o},
 		{activity.KindMCP, "gitlab/create_access_token", u | s | o},
