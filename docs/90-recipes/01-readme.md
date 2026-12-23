@@ -114,6 +114,8 @@ rta sys overview --detail
 rta agent log --refused
 ```
 
+`--detail` opens with the same lines, then the five heaviest processes, by memory when memory is what is short and by CPU otherwise, then every core, filesystem and sensor.
+
 ## Certificate expiry as a cron job
 
 ```bash

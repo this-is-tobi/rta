@@ -611,14 +611,15 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 // when the page does not open with a verdict of its own.
 //
 // A tile is the compact answer and enter opens the detailed one, and the two are
-// different pages: sys.overview's tile said "warn — memory pressure" and its page
-// opened on the host's name and fourteen CPU bars, with the word "pressure"
-// nowhere on it. The person who pressed enter asked why the tile was amber and
-// was told what the machine is called. Asking every capability to repeat its
-// compact answer on its own page works for the ones that do (kv's, net's, git's
-// and the agent's open with their summary) and for no plugin that did not
-// think of it, so the shell does it here, for every capability, from the answer
-// the capability already gives.
+// different pages: a tile said "warn — memory pressure" and its page opened on the
+// host's name and fourteen CPU bars, with the word "pressure" nowhere on it. The
+// person who pressed enter asked why the tile was amber and was told what the
+// machine is called. Asking every capability to repeat its compact answer on its
+// own page works for the ones that do (sys's, net's, kv's, git's and the agent's
+// open with their summary, which a terminal and an agent need of them, since
+// neither is given this glance) and for no plugin that did not think of it, so the
+// shell does it here, for every capability, from the answer the capability already
+// gives.
 //
 // Run again rather than taken from the tile, so the verdict and the breakdown
 // under it are one moment: the tile's answer is up to a refresh old when enter

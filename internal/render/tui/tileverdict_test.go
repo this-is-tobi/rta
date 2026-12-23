@@ -16,8 +16,8 @@ import (
 )
 
 // detailedTile is a capability with a compact answer that leads with its
-// verdict and a detailed page that does not: the shape of sys.overview, whose
-// page opens on the host's name. compact counts the compact runs.
+// verdict and a detailed page that does not: a page that opens on the host's
+// name, as sys.overview's did. compact counts the compact runs.
 func detailedTile(id string, opensWithVerdict, noPreview bool, compact *atomic.Int32) plugin.Capability {
 	return plugin.Capability{
 		ID: id, Summary: "a detailed overview", Safety: plugin.Read, Detailed: true, NoPreview: noPreview,
