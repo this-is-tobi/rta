@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.81.0](https://github.com/this-is-tobi/rta/compare/v0.80.0...v0.81.0) (2026-12-23)
+
+
+### Features
+
+* a picture that is a page is read by its width ([2eb9801](https://github.com/this-is-tobi/rta/commit/2eb9801de0cb5f9f2a8b0e6dc385b20a4ccd342e))
+* **audit:** a server turned off in a word its client does not read is said to be on ([05c6364](https://github.com/this-is-tobi/rta/commit/05c6364e507a9718818790754f53cc63ea38acd2))
+* **audit:** moving a secret out of OpenCode's file says where it is read then ([83989b2](https://github.com/this-is-tobi/rta/commit/83989b2b96ebbc6c52447cfbd89533a50b92b07a))
+* **fs:** a picture is shown as one ([b7776cc](https://github.com/this-is-tobi/rta/commit/b7776cccf6f5ae029c73efd6a381dd7b1bb194f8))
+* **fs:** enter on a line of a listing shows what it names ([4a6c4b7](https://github.com/this-is-tobi/rta/commit/4a6c4b743a3148161ab69459c7ba120ba36e6208))
+* **fs:** show a file as what it is ([5fa5e86](https://github.com/this-is-tobi/rta/commit/5fa5e8607a5f57f29724c5ef32b93838dafea39a))
+* **kv:** enter on a key of the store's tree opens its page ([b935afa](https://github.com/this-is-tobi/rta/commit/b935afa43a7839e8cfbaee9d39b1f68ca78b6062))
+* **mcp:** register rta and other servers with OpenCode, through its own command ([7a10dba](https://github.com/this-is-tobi/rta/commit/7a10dba5fa5022454e5116b15020bddd8b937825))
+* **plugin:** a tree says what its nodes are, and a key opens one ([7df8b97](https://github.com/this-is-tobi/rta/commit/7df8b9714533007b1bfd1fff551ffed582ffad56))
+* **render:** a log is drawn by how bad its lines are ([b1a7d44](https://github.com/this-is-tobi/rta/commit/b1a7d44a803c92f1c6b0fa5d0f19b168802ee74e))
+* **render:** a terminal draws a picture, and a pipe is handed the file ([8092c2f](https://github.com/this-is-tobi/rta/commit/8092c2fd2c73a673a45cba5153d84b5d1343c65c))
+* **sdk:** an answer can be a picture ([d919f3f](https://github.com/this-is-tobi/rta/commit/d919f3f4deb336956571ae489e5f35ab54240b5b))
+* **tui:** [ and ] turn the pages of an answer ([34a2fce](https://github.com/this-is-tobi/rta/commit/34a2fcebf5e9bfefbda328cfec005617e4f29606))
+* **tui:** / filters a tree to the nodes it finds and the branches they are under ([c2e9141](https://github.com/this-is-tobi/rta/commit/c2e914101b401c2d4195c9af24b6c5de9cf21d68))
+* **tui:** a key opens the node under the cursor, beneath the folder listed ([595b980](https://github.com/this-is-tobi/rta/commit/595b980dbb9a43e90f499521876a212ad900abca))
+* **tui:** a picture is drawn in the pane, in pixels where the terminal can ([782132a](https://github.com/this-is-tobi/rta/commit/782132a6e7f58b9f5a85babb0fe3ff6114cad9f5))
+* **tui:** a tree is walked a node at a time, as a table is a row ([aa0b1c8](https://github.com/this-is-tobi/rta/commit/aa0b1c821a66050aaa03af5e1cfc7c9642662f7a))
+
+
+### Bug Fixes
+
+* **audit:** a client's file with comments in it is graded as one without ([69797fb](https://github.com/this-is-tobi/rta/commit/69797fb54511981bbcd6fc71e04237231a670c22))
+* **doctor:** a registration that is off, or beside a file nobody can read, is said to be ([67077a6](https://github.com/this-is-tobi/rta/commit/67077a61398da867b9df654ba901811fb1fd74cd))
+* **jsonc:** a trailing comma with a comment after it is dropped too ([7aa6b58](https://github.com/this-is-tobi/rta/commit/7aa6b58ef017998ce4189c20e5cf60d0511b9af7))
+* **render:** markdown that is the whole answer goes into a pipe as it was written ([5e0c7f8](https://github.com/this-is-tobi/rta/commit/5e0c7f872a6b3a7a8b3bee9571bd7f334530dc9a))
+
+
+### Code Refactoring
+
+* **aicli:** a client's entry says how its file writes a server, and where its files are ([d747502](https://github.com/this-is-tobi/rta/commit/d747502172001310bf71f84e0b82d89cf4abc37d))
+
 ## [0.80.0](https://github.com/this-is-tobi/rta/compare/v0.79.0...v0.80.0) (2026-12-23)
 
 
