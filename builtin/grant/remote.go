@@ -72,8 +72,9 @@ func remoteList(ctx context.Context, req plugin.Request, server string) (view.Vi
 	// Each row's build as the server judged it, against its own plugins, and
 	// the warnings beside the marks worded for that server — the local
 	// roster's column and sentences, since the operator is deciding the same
-	// things about these rows.
-	t := grantsTable(grants, nil, states, false, compact.For(req))
+	// things about these rows. Never a tile's: a server's roster is refused
+	// `detail`, so the page a person opens it on looks like one (compact.Tile).
+	t := grantsTable(grants, nil, states, rosterOpts{terse: compact.For(req)})
 	t.Warnings = append(t.Warnings, artifactWarnings(req.Surface(), grants, states, nil, server)...)
 	// The table even when the server holds nothing, with the sentence beside
 	// it for a person (view.Table.Empty), as the local listing answers: the

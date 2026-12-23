@@ -1,6 +1,7 @@
 package grant
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	core "github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -51,6 +53,41 @@ func TestOnATerminalTheRosterIsOneShortLinePerGrant(t *testing.T) {
 		if w := len(strings.Join(row, "  ")); w > 60 {
 			t.Errorf("row %d is %d cells wide: %q", i, w, row)
 		}
+	}
+}
+
+// The dashboard's roster is the terminal's in fewer cells: the agent beside the
+// grant, since a tile gives its last plain column up first, and headings no
+// wider than what is under them. The page enter opens from it, and a terminal,
+// keep the words a script's table has.
+func TestTheRosterTilePutsTheAgentBesideTheGrant(t *testing.T) {
+	setup(t)
+	issueRows(t,
+		core.Grant{Target: "kv.get", Scope: "db-password", Agent: "claude", Profile: "staging", MaxUses: 3},
+		core.Grant{Target: "net.dns", Agent: "copilot"})
+	on := func(values map[string]any) view.View {
+		t.Helper()
+		v, err := listH(context.Background(), req(values).WithSurface(plugin.SurfaceTUI))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	tile := listed(t, on(nil))
+	if got, want := names(tile), []string{"Grant", "Agent", "Profile", "Record", "Left", "Budget"}; !slices.Equal(got, want) {
+		t.Errorf("columns of the tile = %v, want %v", got, want)
+	}
+	if want := []string{"kv.get", "claude", "staging (changed)", "db-password", "1h", "3 of 3 uses"}; !slices.Equal(tile.Rows[0], want) {
+		t.Errorf("row of the tile = %q, want %q", tile.Rows[0], want)
+	}
+	page, ok := on(map[string]any{"detail": true}).(view.Sections)
+	if !ok {
+		t.Fatal("the page is not sections")
+	}
+	at := slices.IndexFunc(page.Items, func(s view.Section) bool { return s.ID == grantedSection })
+	want := []string{"Capability", "Artifact", "Profile", "Record", "Agent", "Expires In", "Budget Left"}
+	if got := names(page.Items[at].View.(view.Table)); !slices.Equal(got, want) {
+		t.Errorf("columns of the page = %v, want %v", got, want)
 	}
 }
 

@@ -37,6 +37,23 @@ func TestTheTUIIsCompactWhateverDetailSays(t *testing.T) {
 	}
 }
 
+// The box on the dashboard and the page enter opens from it are both the TUI's,
+// and only the first is short of room.
+func TestATileIsTheTUIWithoutDetail(t *testing.T) {
+	defer Pretend(true)()
+	if !Tile(request(plugin.SurfaceTUI, nil)) {
+		t.Error("the dashboard's run is not a tile's")
+	}
+	if Tile(request(plugin.SurfaceTUI, map[string]any{"detail": true})) {
+		t.Error("the page has the screen, and is not a tile")
+	}
+	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP, plugin.SurfaceUnknown} {
+		if Tile(request(sf, nil)) {
+			t.Errorf("surface %v is a tile", sf)
+		}
+	}
+}
+
 func TestNothingElseIsCompact(t *testing.T) {
 	defer Pretend(true)()
 	for _, sf := range []plugin.Surface{plugin.SurfaceMCP, plugin.SurfaceUnknown} {

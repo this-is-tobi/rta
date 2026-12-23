@@ -1262,7 +1262,7 @@ func runList(ctx context.Context, req plugin.Request, catalog func() []plugin.Ca
 	}
 	opts := rosterOpts{
 		role: strings.TrimSpace(req.String("role")), agent: strings.TrimSpace(req.String("agent")),
-		detail: req.Bool("detail"), terse: compact.For(req),
+		detail: req.Bool("detail"), terse: compact.For(req), tile: compact.Tile(req),
 	}
 	r, verr := heldRoster(req.Surface(), opts, artifact, refused)
 	if verr != nil {
@@ -1371,11 +1371,12 @@ func reachTable(caps []plugin.Capability, holds func(plugin.Capability) bool) vi
 }
 
 // rosterOpts is what narrows and shapes the roster: the role and the agent it
-// is read for, whether it is `grant list --detail`'s page, and whether it is
-// drawn compact (compact.For).
+// is read for, whether it is `grant list --detail`'s page, whether it is drawn
+// compact (compact.For), and whether in a tile of the dashboard (compact.Tile),
+// which is compact too.
 type rosterOpts struct {
-	role, agent   string
-	detail, terse bool
+	role, agent         string
+	detail, terse, tile bool
 }
 
 // roster is the table, and the two facts about the grants standing that a
@@ -1434,7 +1435,7 @@ func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (strin
 			// text view when no guard section led the page, so `jq '.rows[]'`
 			// met a view with no rows in the state somebody most needs a
 			// script to catch, and -o csv a text cell where a header was.
-			t := grantsTable(nil, func(core.Grant) bool { return false }, nil, opts.detail, opts.terse)
+			t := grantsTable(nil, func(core.Grant) bool { return false }, nil, opts)
 			t.Empty = "No grant is honoured while the guard is orphaned."
 			// Under the guard's own line (--detail), which says the same
 			// thing and how to recover, that is all it needs. Without one,
@@ -1462,7 +1463,7 @@ func heldRoster(sf plugin.Surface, opts rosterOpts, artifact func(string) (strin
 		// profile exists and that consent was once given for it — so the person
 		// has to be able to find out here instead.
 		return cfgErr == nil && g.Stale(profiles.ConnStampFor(cfg, g.Profile, core.Namespace(g.Target)))
-	}, states, opts.detail, opts.terse)
+	}, states, opts)
 	if w := olderServerWarning(); w != nil {
 		t.Warnings = append(t.Warnings, *w)
 	}
@@ -1591,8 +1592,8 @@ func rolesInForce(grants []core.Grant) string {
 // row, how each grant's artifact compares with the plugin answering now:
 // judged here against this machine's registry (judged), or by the server
 // that holds the rows against its own (remoteStates), since the plugins
-// that answer there are the server's; nil judges nothing. detail is `grant
-// list --detail`'s page.
+// that answer there are the server's; nil judges nothing. opts says where it is
+// drawn (rosterOpts); who it is read for was settled when the rows were chosen.
 //
 // **Two shapes.** The whole table, a column for every field a grant has, is
 // what a script and `--detail` read: eight columns drawn at eighty cells are
@@ -1608,9 +1609,20 @@ func rolesInForce(grants []core.Grant) string {
 // and `--note`'s help says the roster shows it: the reason somebody wrote for a
 // grant is what a person reviewing grants reads beside it, and it showed only
 // in -o json and --detail.
+//
+// **A tile has the second shape in fewer cells**, and what it cannot do without
+// is who holds the grant. A tile gives up its plain columns from the last one
+// back, and the agent came after the record there: beside a long record it was
+// the first to go, and two agents' grants of one capability read as one grant
+// twice. So the agent is beside the capability, the record is what a short line
+// gives up or cuts, and the headings are no wider than what is under them, since
+// a heading is never cut and `Expires In` over "9m" is eight cells the record
+// would have had. Record and Agent keep their names, which a row's keys read it
+// by, and the capability stays first, for the same reason.
 func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core.ArtifactState,
-	detail, terse bool,
+	opts rosterOpts,
 ) view.Table {
+	detail, terse := opts.detail, opts.terse
 	// The Agent column appears only once something has one, and that is the
 	// point rather than a saving. An operator who has never named an agent has
 	// exactly one principal, so a column of em dashes answers a question they
@@ -1688,18 +1700,24 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 			cols = append(cols, column{c, cell})
 		}
 	}
-	add(true, view.Column{Name: "Capability", Role: view.RoleTitle}, func(_ int, g core.Grant, _ time.Time) string { return g.Target })
+	capability, left, budget := view.Column{Name: "Capability", Role: view.RoleTitle},
+		view.Column{Name: "Expires In", Kind: view.KindDuration}, view.Column{Name: "Budget Left", Priority: ranked(2)}
+	if opts.tile {
+		capability.Name, left.Name, budget.Name = "Grant", "Left", "Budget"
+	}
+	// An em dash for the same reason the Profile column uses one: an
+	// empty agent is not a wildcard. It is the server launched without a
+	// name, and beside a row that names one the difference is exactly what the
+	// operator needs to see.
+	agent := func(_ int, g core.Grant, _ time.Time) string { return dash(g.Agent) }
+	add(true, capability, func(_ int, g core.Grant, _ time.Time) string { return g.Target })
+	add(opts.tile && named, view.Column{Name: "Agent"}, agent)
 	add(artifacts, view.Column{Name: "Artifact"}, func(i int, g core.Grant, _ time.Time) string {
 		return core.RosterArtifact(g.Digest, states[i])
 	})
 	add(profiled, view.Column{Name: "Profile"}, func(_ int, g core.Grant, _ time.Time) string {
 		return core.RosterProfile(g.Profile, stale != nil && stale(g))
 	})
-	// An em dash for the same reason the Profile column uses one: an
-	// empty agent is not a wildcard. It is the server launched without a
-	// name, and beside a row that names one the difference is exactly what the
-	// operator needs to see.
-	agent := func(_ int, g core.Grant, _ time.Time) string { return dash(g.Agent) }
 	role := func(_ int, g core.Grant, _ time.Time) string { return dash(g.Role) }
 	// As the gate compares it, byte for byte: a record holding a no-break
 	// space, or a space at its end, is shown quoted with the character named,
@@ -1713,7 +1731,7 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 	roleColumn := view.Column{Name: "Role", Priority: ranked(3)}
 	if terse {
 		add(true, recordColumn, record)
-		add(named, view.Column{Name: "Agent"}, agent)
+		add(named && !opts.tile, view.Column{Name: "Agent"}, agent)
 		add(roled, roleColumn, role)
 	} else {
 		add(named, view.Column{Name: "Agent"}, agent)
@@ -1721,7 +1739,7 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 		add(true, recordColumn, record)
 	}
 	add(unwatched, view.Column{Name: "Origin", Priority: ranked(1)}, func(_ int, g core.Grant, _ time.Time) string { return originLabel(g) })
-	add(true, view.Column{Name: "Expires In", Kind: view.KindDuration}, func(_ int, g core.Grant, now time.Time) string {
+	add(true, left, func(_ int, g core.Grant, now time.Time) string {
 		return format.Left(g.Expires.Sub(now))
 	})
 	// The deadline as a clock reads it, beside the time left. "29m55s" is for
@@ -1730,7 +1748,7 @@ func grantsTable(grants []core.Grant, stale func(core.Grant) bool, states []core
 	add(!terse, view.Column{Name: "Expires At", Kind: view.KindTimestamp}, func(_ int, g core.Grant, _ time.Time) string {
 		return g.Expires.UTC().Format(time.RFC3339)
 	})
-	add(true, view.Column{Name: "Budget Left", Priority: ranked(2)}, func(_ int, g core.Grant, now time.Time) string { return budgetLeft(g, now) })
+	add(true, budget, func(_ int, g core.Grant, now time.Time) string { return budgetLeft(g, now) })
 	// On a terminal the note is the column given up first when the row does not
 	// fit (Column.Priority): it is the reason beside the grant, not the grant.
 	noted := has(func(g core.Grant) bool { return g.Note != "" })
