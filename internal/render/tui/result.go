@@ -585,8 +585,11 @@ func (m Model) resultMeta() string {
 	case view.Chart:
 		parts = append(parts, theme.Subtle.Render(seriesCount(v)))
 	case view.Text:
-		if v.Markdown {
+		switch {
+		case v.Markdown:
 			parts = append(parts, theme.Subtle.Render("markdown"))
+		case v.Syntax != "":
+			parts = append(parts, theme.Subtle.Render(v.Syntax))
 		}
 	case view.Sections:
 		// Which row the cursor is on, as a table's own line says; on a page
