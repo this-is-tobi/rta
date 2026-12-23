@@ -29,6 +29,13 @@ func pathField(help string) plugin.Field {
 	return plugin.Field{Name: "path", Type: plugin.Path, Positional: true, Default: ".", Help: help}
 }
 
+// opens is enter on a line of a listing: what the line names is shown, where the listing
+// found it. source is what the lines are, and section the table or the tree they are in
+// on a page that holds several.
+func opens(source plugin.ActionSource, section string) plugin.Action {
+	return plugin.Action{Key: "enter", Label: "show", Target: "fs.show", Source: source, Section: section, Under: "path"}
+}
+
 // usageRefresh is how often a dashboard tile of fs.usage is re-run, a floor an
 // operator's file can lengthen and never shorten. A run walks the tree it was
 // pointed at: 0.46 s of one core for 100,000 files, more for a home directory,
@@ -87,6 +94,9 @@ func Plugin() plugin.Plugin {
 					{Name: "apparent", Type: plugin.Bool, Config: "apparent",
 						Help: "count each file by its length rather than the disk it takes"},
 				},
+				Actions: []plugin.Action{
+					opens(plugin.ActionRow, ""), opens(plugin.ActionRow, "entries"), opens(plugin.ActionRow, "largest-files"),
+				},
 				Run: runUsage,
 			},
 			{
@@ -123,7 +133,8 @@ func Plugin() plugin.Plugin {
 					{Name: "limit", Type: plugin.Int, Config: "tree.limit", Default: 12, Min: 1, Max: 500, Help: "entries to show per directory"},
 					{Name: "all", Type: plugin.Bool, Config: "all", Help: "include hidden entries"},
 				},
-				Run: runTree,
+				Actions: []plugin.Action{opens(plugin.ActionNode, ""), opens(plugin.ActionRow, "largest")},
+				Run:     runTree,
 			},
 			{
 				ID:           "fs.show",
@@ -145,7 +156,8 @@ func Plugin() plugin.Plugin {
 				Inputs: []plugin.Field{
 					{Name: "path", Type: plugin.Path, Positional: true, Required: true, Help: "file or directory to show"},
 				},
-				Run: runShow,
+				Actions: []plugin.Action{opens(plugin.ActionRow, "")},
+				Run:     runShow,
 			},
 			{
 				ID:           "fs.hash",

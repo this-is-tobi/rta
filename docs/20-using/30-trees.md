@@ -57,6 +57,8 @@ docs/ /Users/you/project/docs
 
 Directories first, then by name — the order a person reads a listing in.
 
+In the TUI the cursor walks the tree, and `enter` on a line opens it as `rta fs show` does: a file in its colours or as a picture, a directory as the list of what it holds, hidden entries included. The entries of `fs usage` and those of a directory you opened that way are opened with the same key, so you can go down a directory a level at a time, and `esc` goes back up.
+
 `--detail` is the one worth knowing about. It reports what the walk *covered* and everything it left out — depth, per-directory limits, hidden entries, mount points and unreadable directories — gathered in one place instead of scattered through whichever branches they happened in:
 
 ```bash

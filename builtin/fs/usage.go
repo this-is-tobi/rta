@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -439,12 +440,15 @@ func humanBytes(n int64) string { return format.Bytes(n) }
 
 // resolvePath expands ~ and makes the path absolute, so that every message
 // names the same thing the caller would name.
+//
+// The blanks around a path came with what was pasted, unless something is called just
+// that: a key pressed on `notes ` in a listing showed `notes`, another file, where there
+// was one, and said there was none where there was not.
 func resolvePath(raw string) (string, *view.Error) {
-	p := strings.TrimSpace(raw)
-	if p == "" {
-		p = "."
+	p := pathguard.ExpandTilde(raw)
+	if _, err := os.Lstat(p); err != nil {
+		p = pathguard.ExpandTilde(cmp.Or(strings.TrimSpace(raw), "."))
 	}
-	p = pathguard.ExpandTilde(p)
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", view.Errorf("fs.path", "resolving %q: %v", raw, err).WithInput("path")
