@@ -19,9 +19,11 @@ import "strings"
 // refuses may hold a password. A forward turned the mode off as it opened, so the
 // mode is not said through one either, and what turned TLS back on is.
 //
-// A file written for this call alone (Request.Temporary) is gone before the next
-// one runs, and the profile that is named fills it again. A client certificate and
-// its key go together, or a call given one of them is refused for the other.
+// A file is said by its whole path, since the call is pasted wherever its reader
+// is, and ./ca.pem is another file there. One written for this call alone
+// (Request.Temporary) is gone before the next one runs, and the profile that is
+// named fills it again. A client certificate and its key go together, or a call
+// given one of them is refused for the other.
 //
 // To an agent it is the profile alone: the rest are Local, and the bridge drops
 // what an agent sends of them.
@@ -48,6 +50,12 @@ func (s Service) ReachArgs(req Request, own ...string) []Arg {
 		value := req.String(name)
 		if strings.TrimSpace(value) == "" || req.Temporary(name) || pairGone && (name == "cert-file" || name == "key-file") {
 			continue
+		}
+		switch name {
+		case "ca-file", "cert-file", "key-file":
+			if whole, err := AbsPath(value); err == nil {
+				value = whole
+			}
 		}
 		args = append(args, Arg{Name: name, Value: value})
 	}
