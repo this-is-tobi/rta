@@ -207,3 +207,16 @@ func TestDataWritesYAMLBinaryAsTheBase64ItIs(t *testing.T) {
 		}
 	}
 }
+
+// Whoever draws the answer is told what it is written in, and a CSV is in nothing.
+func TestDataSaysWhatItWrote(t *testing.T) {
+	for to, want := range map[string]string{"json": "json", "ndjson": "json", "yaml": "yaml", "csv": "", "tsv": ""} {
+		v, err := runData(t.Context(), req(map[string]any{"value": `[{"a":1}]`, "from": "json", "to": to}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.(view.Text).Syntax; got != want {
+			t.Errorf("%s is said to be in %q, want %q", to, got, want)
+		}
+	}
+}

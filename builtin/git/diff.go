@@ -347,7 +347,7 @@ func diffCommit(ctx context.Context, repo *git.Repository, spec string, gate fun
 	// renders that — `old mode`, `new mode` — as `git show` does. What is left
 	// is a commit whose tree is its first parent's: an empty one, or a merge
 	// that kept that parent's side.
-	return view.Text{Body: body, Empty: shortHash(commit.Hash) + " changed nothing this can show — " +
+	return view.Text{Body: body, Syntax: "diff", Empty: shortHash(commit.Hash) + " changed nothing this can show — " +
 		"an empty commit, or a merge that kept its first parent's tree"}, nil
 }
 
@@ -1367,7 +1367,7 @@ func isBinary(content string) bool {
 // a clean tree wrote "no uncommitted changes" into the patch, and -o json
 // handed it to a script as the diff. The sentence is for a screen alone.
 func textOrEmpty(body string) view.View {
-	return view.Text{Body: body, Empty: "no uncommitted changes"}
+	return view.Text{Body: body, Syntax: "diff", Empty: "no uncommitted changes"}
 }
 
 // The four small types below implement plumbing/format/diff's Patch,

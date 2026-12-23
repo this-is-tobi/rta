@@ -123,8 +123,9 @@ func TestAnExposedEntryOpensWithNoPassphraseAndNoOtherDoes(t *testing.T) {
 			if got := opensWithNothing(t, "vault"); got != l.code {
 				t.Errorf("vault = %q, want %q", got, l.code)
 			}
-			if got := body(t, runEnv, nobody(map[string]any{"key": []string{"a-token"}})); got != "export A_TOKEN='tok-1'" {
-				t.Errorf("kv env = %q", got)
+			env := run(t, runEnv, nobody(map[string]any{"key": []string{"a-token"}})).(view.Text)
+			if env.Body != "export A_TOKEN='tok-1'" || env.Syntax != "shell" {
+				t.Errorf("kv env = %q in %q", env.Body, env.Syntax)
 			}
 			if got, verr := Reveal("a-token"); verr != nil || got != "tok-1" {
 				t.Errorf("a profile's credential = %q, %v", got, verr)

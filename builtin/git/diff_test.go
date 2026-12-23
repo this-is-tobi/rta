@@ -569,3 +569,19 @@ func TestDiffWorktreeShowsALinkByItsTextOnlyWhereTheCallerMayReadTheName(t *test
 		t.Errorf("at a terminal, the diff does not show the link's text:\n%s", body)
 	}
 }
+
+// A patch is told from prose by what it is said to be, whichever way it was asked for.
+func TestAPatchIsSaidToBeOne(t *testing.T) {
+	dir, repo := testRepo(t)
+	commitFile(t, repo, dir, "a.txt", "line one\n", "initial")
+	writeFile(t, dir, "a.txt", "line two\n")
+	for _, values := range []map[string]any{nil, {"commit": "HEAD"}} {
+		v, err := runDiff(context.Background(), req(t, dir, values))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.(view.Text).Syntax; got != "diff" {
+			t.Errorf("the patch for %v is said to be in %q", values, got)
+		}
+	}
+}

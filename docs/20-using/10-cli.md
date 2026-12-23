@@ -95,6 +95,8 @@ A column may carry a `kind` — a semantic hint the renderers style by, never st
 
 Not every percentage is one. `fs usage`'s Share is a directory's proportion of a tree and 95% is the answer you ran it for; `sys ps`'s CPU% passes 100 on a second core; `kube metrics pressure` reports stall time, where a node is already in trouble far below 80. Those stay `percent` — ungraded, and deliberately so.
 
+A text in a language is drawn in its colours: the patch of `rta git diff`, what `rta codec data` converts to, the body `rta http get` was answered with, a block of `rta config get`, a `.gitignore`. A patch is green and red for the lines it adds and takes away, and in everything else the comments are grey, the keys are in the colour of a label, and strings and numbers each have one of theirs, all of them out of [your palette](./25-dashboard-and-theme.md#colours). Only the colour changes: the lines are broken where they are without it, a pipe and `--no-color` get the text alone, and `-o json` names the language as `syntax`. `-o md` writes it as a code block with that name, which an issue or a report then draws in colours of its own.
+
 Markdown is drawn too, a note's body or an advisory's: headings, lists, links with their address beside them, a block of code in the colours of the language it is labelled with, and a table as rta draws its own, fitted to the terminal. In a pipe a table keeps its `|`, since another program may read it as one.
 
 Colour is never the only signal. `sys disk` states the same band as a word in a `Status` column beside its `Use%`, which is the half that survives `--no-color`, a pipe and `-o json`.

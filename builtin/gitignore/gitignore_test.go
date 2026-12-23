@@ -156,6 +156,9 @@ func show(t *testing.T, src *source, names ...string) (string, error) {
 	if !ok {
 		t.Fatalf("show answered a %T, want text", v)
 	}
+	if txt.Syntax != "gitignore" {
+		t.Errorf("the file is said to be in %q", txt.Syntax)
+	}
 	return txt.Body, nil
 }
 

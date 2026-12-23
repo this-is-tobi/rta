@@ -124,8 +124,11 @@ func runData(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return nil, view.Errorf("codec.data.unwritable", "%v", err).WithInput("to")
 	}
-	return view.Text{Body: out}, nil
+	return view.Text{Body: out, Syntax: syntaxOf[to]}, nil
 }
+
+// syntaxOf is the word for each format that is a language. A CSV is its values.
+var syntaxOf = map[string]string{"json": "json", "ndjson": "json", "yaml": "yaml"}
 
 // dataValue is the argument, or the pipe read up to maxData.
 func dataValue(req plugin.Request) (string, *view.Error) {

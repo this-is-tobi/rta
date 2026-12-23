@@ -178,7 +178,7 @@ func runShowAt(ctx context.Context, req plugin.Request, src *source) (view.View,
 		}
 		bodies, verr := fetchAll(ctx, src, picked)
 		if verr == nil {
-			return view.Text{Body: compose(cat, picked, bodies)}, nil
+			return view.Text{Body: compose(cat, picked, bodies), Syntax: "gitignore"}, nil
 		}
 		if !contradictsListing(verr) {
 			return nil, verr

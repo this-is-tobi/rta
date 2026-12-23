@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -438,6 +439,22 @@ func TestConfigGetPrintsTheBareValueForAScript(t *testing.T) {
 		out, errOut, _, err := configRun(t, reg, text, "config", "get", key, "-o", "pretty")
 		if err != nil || out != want {
 			t.Errorf("get %s = %q, want %q (%v)\n%s", key, out, want, err, errOut)
+		}
+	}
+}
+
+// A block of the file is YAML, and says so; one setting is its value and nothing else.
+func TestConfigGetOfABlockSaysWhatItIsWrittenIn(t *testing.T) {
+	reg := configRegistry(t)
+	text := "output: yaml\ntheme:\n  good: \"#00ff00\"\n"
+	for key, want := range map[string]string{"theme": "yaml", "output": "", "theme.good": ""} {
+		out, errOut, _, err := configRun(t, reg, text, "config", "get", key, "-o", "json")
+		if err != nil {
+			t.Fatalf("get %s: %v\n%s", key, err, errOut)
+		}
+		var got view.Text
+		if err := json.Unmarshal([]byte(out), &got); err != nil || got.Syntax != want {
+			t.Errorf("get %s is in %q, want %q (%v)", key, got.Syntax, want, err)
 		}
 	}
 }

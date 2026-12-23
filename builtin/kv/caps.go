@@ -368,7 +368,7 @@ func runEnv(ctx context.Context, req plugin.Request) (view.View, error) {
 		sb.WriteString(shellQuote(string(e.Value)))
 		sb.WriteString("\n")
 	}
-	return view.Text{Body: strings.TrimRight(sb.String(), "\n")}, nil
+	return view.Text{Body: strings.TrimRight(sb.String(), "\n"), Syntax: "shell"}, nil
 }
 
 // apart is how two entries that become one variable are told apart. A variable

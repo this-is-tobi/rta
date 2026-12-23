@@ -269,6 +269,24 @@ func TestMCPInstallDrawsTheBlockAsItIsOnANarrowTerminal(t *testing.T) {
 	}
 }
 
+// The block is in the language of the file it is for, and says so, which is what it is
+// drawn in the colours of.
+func TestTheBlockSaysWhatItIsWrittenIn(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	for name, want := range map[string]string{"codex": "toml", "cursor": "json", "a-client-of-mine": "json"} {
+		out, errOut, err := run(t, testRegistry(t), "mcp", "install", name, "--show", "-o", "json")
+		if err != nil {
+			t.Fatalf("%s: %v %q", name, err, errOut)
+		}
+		for _, p := range answerPairsList(t, out) {
+			if got := p.Syntax; p.Key == "block" && got != want || p.Key != "block" && got != "" {
+				t.Errorf("%s: %s is in %q", name, p.Key, got)
+			}
+		}
+	}
+}
+
 // The note under a block said that without the name "every MCP client on this
 // machine shares one set of permissions". `rta mcp serve` has refused to start
 // without a name for a long time, so there is no nameless client to share

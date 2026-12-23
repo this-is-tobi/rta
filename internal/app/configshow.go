@@ -213,7 +213,7 @@ func runConfigGet(reg *registry.Registry, raw string) (view.View, *view.Error) {
 		if merr != nil {
 			return nil, view.Errorf("core.config.read", "encoding %s: %v", name, merr)
 		}
-		return view.Text{Body: strings.TrimRight(string(out), "\n")}, nil
+		return view.Text{Body: strings.TrimRight(string(out), "\n"), Syntax: "yaml"}, nil
 	}
 	if verr != nil {
 		return nil, verr
