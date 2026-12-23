@@ -38,6 +38,9 @@ func (v *Verdict) Fail(why string) {
 	}
 }
 
+// OK is whether nothing has been noted.
+func (v Verdict) OK() bool { return v.grade < warn }
+
 // String is the line: "ok", or "warn — <why>" or "fail — <why>".
 func (v Verdict) String() string {
 	switch v.grade {

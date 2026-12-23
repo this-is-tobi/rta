@@ -197,18 +197,18 @@ dashboard:
     # By service type.
     shop:
       sections:
-        this machine: {collapsed: true}
+        system: {width: 4}                  # this machine, what the agents on it are doing and its network, on one row
         databases: {width: 6, height: 12}   # two to a row, tall enough for a cluster's whole status
       tiles:
+        - {id: sys.overview, section: system}
+        - {id: agent.overview, section: system}
+        - {id: net.overview, section: system}
         - {id: kube.overview, profile: shop, section: kubernetes}
         - {id: kube.metrics.node, profile: shop, section: kubernetes}
         - {id: cnpg.status, profile: shop, section: databases}   # one panel per cnpg connection
         - {id: eol.watch, profile: shop, section: versions}
         - {id: pkg.tools, profile: shop, section: versions}
-        - {id: agent.overview, section: agents}
         - {id: grant.list, section: agents}
-        - {id: sys.overview, section: this machine}
-        - {id: net.overview, section: this machine}
 
     # By application: each one's pods and its database side by side.
     shop-apps:

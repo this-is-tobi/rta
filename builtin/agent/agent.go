@@ -67,7 +67,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				Description: "A verdict first (ok, warn or fail), then the last hour of calls that " +
 					"arrived over MCP, the refusals told apart " +
 					"by who can act on them — what needs your grant, what the agent got wrong — " +
-					"and how many requests are parked waiting for you to answer right now. The lines " +
+					"how many requests are parked waiting for you to answer right now, and what each " +
+					"live session of your AI CLIs is doing, as their hooks report it. The lines " +
 					"that say nothing is the matter (nothing locked, no role standing) are left out " +
 					"until they do, and `detail` lists them. With " +
 					"`agent`: one agent's part of it. With " +
@@ -504,15 +505,30 @@ func waitingView(sf plugin.Surface, reqs []consent.Request, err error, reveals f
 //
 // spare marks a line the compact answer keeps only while it has room: past
 // compactRows, the answer is a busy hour, and what it holds then — calls
-// waiting, refusals — is what a person acts on before anything spare.
+// waiting, refusals — is what a person acts on before anything spare. The room
+// there is goes to the lowest number first, and among equals to the first row.
+//
+// none marks a line that counts nothing: no refusal a grant would answer, no
+// client attached, no call. On a tile that has only rta's own server to speak of
+// it is what there is to say, and it gives its line up once what the CLIs did,
+// their plans or their cost has something in its place.
 type activityRow struct {
 	view.Pair
 	quiet bool
-	spare bool
+	spare int
+	none  bool
 }
 
+const (
+	spareSession = iota + 1 // what a live session is doing
+	spareCall               // what rta's own server was last asked, on a tile
+	spareCost               // what the CLIs spent
+)
+
 // compactRows is the most lines the compact answer holds with its spare ones:
-// a tile a third of the screen wide shows about that many under its title.
+// a tile a third of the screen wide shows about that many under its title. A
+// tile has one more while the verdict is ok, a line the dashboard then says in
+// the tile's head and does not draw.
 const compactRows = 8
 
 // waitingVerdict and needsGrantVerdict are the verdict's words for the two things
@@ -664,7 +680,7 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	}
 	rows := []activityRow{
 		{Pair: view.Pair{Key: "waiting on you", Value: nowWaiting}},
-		{Pair: view.Pair{Key: "needs your grant", Value: needs}},
+		{Pair: view.Pair{Key: "needs your grant", Value: needs}, none: needs == "0"},
 	}
 	// Only when there are some: a zero on a tile is read as a thing that is
 	// watched, and these are not what an operator watches for. Beside the grant
@@ -720,17 +736,20 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	case n == 0:
 		connected = "none — no client has an rta server open; `rta mcp install claude`, then restart the client"
 	}
-	rows = append(rows, activityRow{Pair: view.Pair{Key: "connected now", Value: connected}})
+	rows = append(rows, activityRow{Pair: view.Pair{Key: "connected now", Value: connected}, none: connErr == nil && n == 0})
 	if clis.activity != nil {
 		rows = append(rows, *clis.activity)
 	}
+	rows = append(rows, clis.doing...)
+	// Whether a tile has more to show than what rta's own server was asked.
+	more := clis.numbers != nil
 	numbers := clis.numbers
 	var fig spendFigures
 	var tallyErr error
 	if agent == "" {
 		fig, tallyErr = tallyFor(req, time.Now(), glanceBudget)
 		if row, used, counted, ok := plansRow(tile, req.Bool("detail"), time.Now(), fig, &found); ok {
-			rows = append(rows, row)
+			rows, more = append(rows, row), true
 			if counted {
 				if numbers == nil {
 					numbers = map[string]float64{}
@@ -741,7 +760,7 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	}
 	if agent == "" {
 		if row, today, ok := overviewCost(fig, tallyErr, tile, time.Now()); ok {
-			rows = append(rows, row)
+			rows, more = append(rows, row), true
 			if row.Figure != "" {
 				if numbers == nil {
 					numbers = map[string]float64{}
@@ -774,29 +793,35 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	}
 	rows = append(rows, activityRow{Pair: view.Pair{Key: "roles in force", Value: roles}, quiet: roles == "none"})
 
+	last, spareCalls := lastCallOn(agent, tile), 0
+	if tile {
+		spareCalls = spareCall
+	}
 	rows = append(rows,
-		activityRow{Pair: view.Pair{Key: "calls in the last hour", Value: fmt.Sprintf("%d", recent)}},
+		activityRow{Pair: view.Pair{Key: "calls in the last hour", Value: fmt.Sprintf("%d", recent)}, spare: spareCalls, none: recent == 0},
 		activityRow{Pair: view.Pair{Key: "you approved live", Value: fmt.Sprintf("%d", approved)}, quiet: approved == 0},
-		activityRow{Pair: view.Pair{Key: "last call", Value: lastCallOn(agent, tile)}})
+		activityRow{Pair: view.Pair{Key: "last call", Value: last}, spare: spareCalls, none: last == noCallYet})
 
 	all := []view.Pair{{Key: "status", Value: found.String()}}
 	compact := slices.Clone(all)
 	room := compactRows - len(compact)
-	for _, r := range rows {
-		if !r.quiet && !r.spare {
+	if tile && found.OK() {
+		room++
+	}
+	kept := make([]bool, len(rows))
+	for rank := 0; rank <= spareCost; rank++ {
+		for i, r := range rows {
+			if r.spare != rank || r.quiet || r.none && tile && more {
+				continue
+			}
+			kept[i] = rank == 0 || room > 0
 			room--
 		}
 	}
-	for _, r := range rows {
+	for i, r := range rows {
 		all = append(all, r.Pair)
-		if r.quiet {
+		if !kept[i] {
 			continue
-		}
-		if r.spare {
-			if room <= 0 {
-				continue
-			}
-			room--
 		}
 		if short, ok := tileKeys[r.Key]; ok && tile {
 			r.Key = short
@@ -821,10 +846,13 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 func lastCallOn(agent string, tile bool) string {
 	last := lastCall(agent)
 	if tile && strings.HasPrefix(last, "nothing recorded yet") {
-		return "none yet"
+		return noCallYet
 	}
 	return last
 }
+
+// noCallYet is a tile's last call on an empty record.
+const noCallYet = "none yet"
 
 // lastCall is the newest call on the record, or the newest one an agent made
 // when the overview is that agent's: a line about another agent's call, under

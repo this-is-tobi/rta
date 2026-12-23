@@ -1108,12 +1108,14 @@ func orDash(s string) string {
 // cliRows are the overview's rows about the AI CLIs' own hooks: what asks for
 // something — a session that reached outward after it took in untrusted input
 // and touched a secret, one that ran with its permission checks off, hooks
-// that are not what this rta wrote — the activity, and what the rules told the
-// person of, each only when it has something to say; under detail the
-// activity row also when it has not, to say how to start the record.
+// that are not what this rta wrote — the activity, what the live sessions are
+// doing, and what the rules told the person of, each only when it has
+// something to say; under detail the activity row also when it has not, to say
+// how to start the record.
 type cliRows struct {
 	warns    []activityRow
 	activity *activityRow
+	doing    []activityRow
 	told     *activityRow
 	numbers  map[string]float64
 }
@@ -1142,7 +1144,7 @@ func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *ver
 		out.activity = &activityRow{Pair: view.Pair{Key: "in your CLIs", Value: view.CouldNotRead(err.Error())}}
 		return out
 	}
-	var today []activity.Session
+	var today, live []activity.Session
 	var off []string
 	callsToday, callsHour := 0, 0
 	var last time.Time
@@ -1165,6 +1167,9 @@ func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *ver
 		}
 		today = append(today, s)
 		perCLI.add(labelOf(s.CLI))
+		if s.Live(now) {
+			live = append(live, s)
+		}
 		if s.Last.After(last) {
 			last = s.Last
 		}
@@ -1188,22 +1193,31 @@ func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *ver
 
 	switch {
 	case len(today) > 0:
-		value := ""
-		if len(perCLI) == 1 {
-			for label := range perCLI {
-				value = format.Count(len(today), label+" session", label+" sessions") + " today"
-			}
-		} else {
-			value = format.CountOf(len(today), "session") + " today · " + perCLICounts(perCLI)
+		value, liveNow := "", ""
+		if len(live) > 0 {
+			liveNow = ", " + strconv.Itoa(len(live)) + " live"
 		}
 		if tile {
-			value += " · " + strconv.Itoa(callsHour) + " calls last hour"
+			// The row's own trend is the calls of the hour, and the rows under it
+			// say which CLI: what is left to count is short enough not to be cut.
+			if len(live) > 0 {
+				value = strconv.Itoa(len(live)) + " live · "
+			}
+			value += strconv.Itoa(len(today)) + " today · " + format.CountOf(callsHour, "call") + "/h"
+		} else if len(perCLI) == 1 {
+			for label := range perCLI {
+				value = format.Count(len(today), label+" session", label+" sessions") + " today" + liveNow
+			}
 		} else {
+			value = format.CountOf(len(today), "session") + " today" + liveNow + " · " + perCLICounts(perCLI)
+		}
+		if !tile {
 			value += " · " + format.CountOf(callsToday, "call") + ", " + strconv.Itoa(callsHour) +
 				" in the last hour · last " + format.Ago(last)
 		}
 		out.activity = &activityRow{Pair: view.Pair{Key: "in your CLIs", Value: value, Figure: "cli_calls_hour"}}
 		out.numbers = map[string]float64{"cli_calls_hour": float64(callsHour)}
+		out.doing = doingRows(tile, detail, live, projects, now)
 		if row, ok := toldRow(sf, tile, today, projects, midnight, now); ok {
 			out.told = &row
 		}
