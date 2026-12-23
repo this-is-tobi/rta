@@ -150,7 +150,8 @@ func (m Model) record() recordPane {
 // masks the one row it is handed: nothing here reads a cell of it.
 func (m Model) recordIn(w, h int) recordPane {
 	cur, ok := m.cursorIn(m.result.raw)
-	p := recordPane{table: cur.table, at: -1, w: w}
+	tbl, row := cur.record()
+	p := recordPane{table: tbl, at: -1, w: w}
 	p.head = m.recordHead(w, h)
 	p.room = max(h-len(p.head), 1)
 	if ok && cur.heading {
@@ -162,14 +163,14 @@ func (m Model) recordIn(w, h int) recordPane {
 	}
 	fates := m.rowFates(cur)
 	opts := cli.InspectOptions{Width: w, Fates: fates, Cursor: true, Field: -1}
-	drawn, err := cli.Inspect(cur.table, cur.row, opts)
+	drawn, err := cli.Inspect(tbl, row, opts)
 	if err != nil {
 		return p
 	}
 	if m.inspect.focus && len(drawn.Fields) > 0 {
-		p.at = fieldAmong(m.inspect.field.column(cur.table), drawn.Fields, fates)
+		p.at = fieldAmong(m.inspect.field.column(tbl), drawn.Fields, fates)
 		opts.Field = drawn.Fields[p.at].Column
-		if marked, err := cli.Inspect(cur.table, cur.row, opts); err == nil {
+		if marked, err := cli.Inspect(tbl, row, opts); err == nil {
 			drawn = marked
 		}
 	}
@@ -178,7 +179,8 @@ func (m Model) recordIn(w, h int) recordPane {
 }
 
 // rowFates is what the list did with each column of the row at cur, from the
-// plan it is drawn with. Over the list, the list behind the sheet.
+// plan it is drawn with. Over the list, the list behind the sheet. Nothing of a node,
+// which a tree draws whole.
 func (m Model) rowFates(cur rowCursor) []cli.Fate {
 	plan, tbl, ok := m.result.drawn.planFor(m.result.raw, cur.section, m.resultOptions())
 	if !ok {
@@ -279,7 +281,7 @@ func (m Model) recordTitle() string {
 	if cur.heading {
 		return cmp.Or(oneLine(cur.title), cur.section)
 	}
-	return cmp.Or(rowTitle(cur.table, cur.row), fmt.Sprintf("(row %d)", cur.row+1))
+	return cmp.Or(rowTitle(cur.record()), fmt.Sprintf("(%s %d)", cur.line(), cur.row+1))
 }
 
 // recordView is the record's panel, w by h cells.
@@ -293,7 +295,7 @@ func (m Model) recordView(shape inspectShape, w, h int) string {
 	p := m.recordIn(max(w-4, 1), max(h-2, 1))
 	head := panelHead{Title: m.recordTitle(), Heavy: m.noColor}
 	list := ""
-	if len(walkedTables(m.result.raw)) > 1 && !cur.heading {
+	if len(walkedLists(m.result.raw)) > 1 && !cur.heading {
 		list = cmp.Or(cur.title, cur.section)
 	}
 	top, far := min(m.inspect.top, p.last()), ""
@@ -301,7 +303,7 @@ func (m Model) recordView(shape inspectShape, w, h int) string {
 		far = scrollPercent(top == 0, top == p.last(), float64(top)/float64(p.last()))
 	}
 	if shape == inspectSheet {
-		head.Note, head.Right = m.current.ID, fmt.Sprintf("%d/%d", cur.row+1, len(cur.table.Rows))
+		head.Note, head.Right = m.current.ID, fmt.Sprintf("%d/%d", cur.row+1, cur.stops())
 		// The line that says so is on the list, which is under this.
 		if all, ok := tableAt(m.result.returned, cur.section); ok && m.result.lens.filters[cur.section] != "" {
 			head.Right += fmt.Sprintf(", filtered from %d", len(all.table.Rows))

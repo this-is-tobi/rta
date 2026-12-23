@@ -251,7 +251,7 @@ func (m Model) hiddenHold() rowHold {
 	if !was.held || was.at != m.row {
 		return rowHold{}
 	}
-	tables := walkedTables(m.result.returned)
+	tables := walkedLists(m.result.returned)
 	return holdAt(tables, flatIndex(tables, was.section, was.row))
 }
 
@@ -262,7 +262,7 @@ func (m Model) backOnHidden(h rowHold) Model {
 	if !h.held {
 		return m
 	}
-	tables := walkedTables(m.result.returned)
+	tables := walkedLists(m.result.returned)
 	i, gone := rowNamedIn(tables, h, 0)
 	if at := i - flatIndex(tables, h.section, 0); !gone && at >= 0 {
 		return m.standOn(h.section, at)

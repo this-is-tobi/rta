@@ -246,6 +246,8 @@ func sizeOf(v view.View) string {
 		return rowCount(v)
 	case view.KeyValue:
 		return format.CountOf(len(v.Pairs), "field")
+	case view.Tree:
+		return format.CountOf(countNodes(v.Roots), "node")
 	case view.Chart:
 		return seriesCount(v)
 	case view.Sections:
@@ -300,9 +302,9 @@ func (r resultMsg) foldedAs(l lens) resultMsg {
 	if !ok {
 		return r
 	}
-	starts, spots, listed := startsFolded(page), sectionSpots(page), map[int]bool{}
-	for _, t := range walkedTables(page) {
-		listed[t.at] = true
+	starts, spots, listed, places := startsFolded(page), sectionSpots(page), map[int]bool{}, map[int]int{}
+	for _, t := range walkedLists(page) {
+		listed[t.at], places[t.at] = true, t.stops()
 	}
 	quiet, folds, steered := map[sectionSpot]bool{}, cli.Folds{}, map[int]bool{}
 	for i, spot := range spots {
@@ -320,8 +322,7 @@ func (r resultMsg) foldedAs(l lens) resultMsg {
 			folds[i] = foldedSaid(it.View)
 			continue
 		}
-		t, _ := it.View.(view.Table)
-		steered[i] = r.lens.folds[spot].steered && (!listed[i] || len(t.Rows) == 0)
+		steered[i] = r.lens.folds[spot].steered && places[i] == 0
 	}
 	r.folds, r.steered = &folds, steered
 	return r
@@ -337,7 +338,7 @@ func (r resultMsg) folded(at int) bool {
 }
 
 // stopsIn are the places of v the cursor walks, in page order: the rows of each open
-// list (walkedTables), and the heading of each folded section, which is one stop with
+// list and the nodes of each open tree (walkedLists), and the heading of each folded section, which is one stop with
 // no row on it.
 //
 // And the heading of a section with no row to stand on that was opened from it: the
@@ -346,7 +347,7 @@ func (r resultMsg) folded(at int) bool {
 //
 // v is the answer on screen, as drawn, as arranged or as returned.
 func (r resultMsg) stopsIn(v view.View) []rowCursor {
-	lists := walkedTables(v)
+	lists := walkedLists(v)
 	page, ok := v.(view.Sections)
 	if !ok || r.folds == nil {
 		return lists
@@ -373,7 +374,7 @@ func (r resultMsg) stopsIn(v view.View) []rowCursor {
 func firstRow(stops []rowCursor) int {
 	i := 0
 	for _, t := range stops {
-		if !t.heading && len(t.table.Rows) > 0 {
+		if !t.heading && t.stops() > 0 {
 			return i
 		}
 		i += t.stops()
@@ -387,7 +388,7 @@ func (m Model) onHeading() (rowCursor, bool) {
 	return cur, ok && cur.heading && m.walked()
 }
 
-// onRow reports whether the cursor is on a row, which is what a row's keys and its
+// onRow reports whether the cursor is on a row or a node, which is what its keys and its
 // record ask, where walked asks for any place of its own.
 func (m Model) onRow() bool {
 	cur, ok := m.cursorIn(m.result.raw)
@@ -486,7 +487,7 @@ func (m Model) sectionAtTop() (at int, ok bool) {
 func (m Model) heldOpen(at int) bool {
 	page, _ := foldable(m.result.returned)
 	return at < len(page.Items) && m.result.lens.filters[drawnKey(page.Items[at])] != "" &&
-		slices.ContainsFunc(walkedTables(page), func(t rowCursor) bool { return t.at == at })
+		slices.ContainsFunc(walkedLists(page), func(t rowCursor) bool { return t.at == at })
 }
 
 // foldHere folds the section at place at, or opens it, with the cursor on its heading

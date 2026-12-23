@@ -12,11 +12,11 @@ import (
 
 // Which rows of a result the cursor walks, and where it stands among them.
 //
-// Every table of a result is walked: the table that is the result, or each
-// table a page holds as one of its own sections, in page order, and the cursor
-// is one index over their rows together. Up and down cross from one list to
-// the next with no special case, and the highlight names the section it is in
-// (cli.RowMark). A forge's morning page is several lists — the pull requests
+// Every table of a result is walked, and every tree (walkedTree): the one that is
+// the result, or each one a page holds as one of its own sections, in page order,
+// and the cursor is one index over their rows and nodes together. Up and down
+// cross from one list to the next with no special case, and the highlight names
+// the section it is in (cli.RowMark). A forge's morning page is several lists — the pull requests
 // waiting on you, the red runs, the open incidents — and fs.usage's detail page
 // is two, and a row of any of them is as much worth reaching as a row of a
 // list on its own.
@@ -31,19 +31,23 @@ import (
 // The top level only. A section names its list by its key (cli.RowMark), keys
 // repeat across the levels of a nested page, and a table two levels down is
 // another capability's answer composed into a detail page, walked on that
-// capability's own page. The first table of each key only, because that is
-// the table a render marks under it: a second one was a cursor on a row no
+// capability's own page. The first list of each key only, because that is
+// the one a render marks under it: a second one was a cursor on a row no
 // highlight showed.
 
 // rowCursor is a table the cursor walks, and a row of it: the section the
 // table is in ("" for a result that is the table), its title, its place among
 // the page's sections (-1 for a result that is the table), and the row.
 //
+// Or a tree, and a node of it (walkedTree): row counts its nodes, and table is empty,
+// which is what whoever asks for a cell is to find.
+//
 // Or it is the heading of a section, which is one place with no row and no table on it,
 // so that nothing asked of the row under the cursor finds one there (stopsIn): list says
 // the section is the list its key names, and nth which section of that key it is.
 type rowCursor struct {
 	table          view.Table
+	tree           *walkedTree
 	section, title string
 	at, row        int
 	heading, list  bool
@@ -52,35 +56,54 @@ type rowCursor struct {
 
 // stops is how many places t has for the cursor.
 func (t rowCursor) stops() int {
-	if t.heading {
+	switch {
+	case t.heading:
 		return 1
+	case t.tree != nil:
+		return t.tree.size
 	}
 	return len(t.table.Rows)
 }
 
-// walkedTables are the tables of v the cursor walks, in page order, each at
-// its row 0: v itself when it is a table, or the tables a page holds as its own
+// walkedLists are the lists of v the cursor walks, in page order, each at its first
+// place: v itself when it is a table or a tree, or the ones a page holds as its own
 // sections, the first of each key. Each keyed and titled as the page is drawn
 // (drawnKey).
-func walkedTables(v view.View) []rowCursor {
+func walkedLists(v view.View) []rowCursor {
+	if list, ok := asList(v); ok {
+		list.at = -1
+		return []rowCursor{list}
+	}
+	page, _ := v.(view.Sections)
+	var out []rowCursor
+	seen := map[string]bool{}
+	for i, it := range page.Items {
+		key := drawnKey(it)
+		list, ok := asList(it.View)
+		if !ok || seen[key] {
+			continue
+		}
+		seen[key] = true
+		list.section, list.title, list.at = key, textclean.Terminal(it.Title), i
+		out = append(out, list)
+	}
+	return out
+}
+
+// asList is v as a list the cursor walks, and false where it is none.
+func asList(v view.View) (rowCursor, bool) {
 	switch t := v.(type) {
 	case view.Table:
-		return []rowCursor{{table: t, at: -1}}
-	case view.Sections:
-		var out []rowCursor
-		seen := map[string]bool{}
-		for i, it := range t.Items {
-			key := drawnKey(it)
-			tbl, isTable := it.View.(view.Table)
-			if !isTable || seen[key] {
-				continue
-			}
-			seen[key] = true
-			out = append(out, rowCursor{table: tbl, section: key, title: textclean.Terminal(it.Title), at: i})
-		}
-		return out
+		return rowCursor{table: t}, true
+	case view.Tree:
+		return rowCursor{tree: treeOf(t)}, true
 	}
-	return nil
+	return rowCursor{}, false
+}
+
+// walkedTables are the ones of walkedLists that are tables, for what is asked of cells.
+func walkedTables(v view.View) []rowCursor {
+	return slices.DeleteFunc(walkedLists(v), func(t rowCursor) bool { return t.tree != nil })
 }
 
 // drawnKey is the key of section it as a render draws the page, which is the
@@ -92,7 +115,7 @@ func walkedTables(v view.View) []rowCursor {
 // row.
 func drawnKey(it view.Section) string { return textclean.Terminal(it.Key()) }
 
-// cursorIn is the table of v the cursor is in and its row there, or the heading it is
+// cursorIn is the list of v the cursor is in and its row there, or the heading it is
 // on. A cursor past the last row stands on the last row, as a list's cursor always has.
 //
 // v is the answer as drawn (m.result.view) or as returned (m.result.raw), and
@@ -123,7 +146,7 @@ func (m *Model) attend() { m.resting, m.adrift = false, false }
 // readsOlder reports whether an older row than the newest is being read in the log on
 // screen: the cursor is on one, or the pane was turned past the log.
 func (m Model) readsOlder() bool {
-	lists := walkedTables(m.result.view)
+	lists := walkedLists(m.result.view)
 	if len(lists) != 1 || !lists[0].table.Tail || len(lists[0].table.Rows) == 0 {
 		return false
 	}
@@ -198,6 +221,9 @@ func (m Model) rests() bool {
 //
 // The heading of a folded section is in that section for this, so that a row's key
 // says why there is no row there to act on, and not that it acts somewhere else.
+//
+// A node of a tree is no row, and answers no key that reads one: a page's one table is
+// read from its own rows, and not from the tree beside it.
 func (m Model) actionsHere() []capAction {
 	tables := walkedTables(m.result.raw)
 	cur, onRow := m.cursorIn(m.result.raw)
@@ -216,6 +242,8 @@ func (m Model) actionsHere() []capAction {
 	out := make([]capAction, 0, len(all))
 	for _, a := range all {
 		switch {
+		case a.src == srcRow && cur.onNode():
+			continue
 		case a.section != "" && onRow && a.section != cur.section:
 			continue
 		case a.section == "" && a.src == srcRow && !plainReads(a):
@@ -244,7 +272,7 @@ func severalTables(v view.View) bool {
 
 // keyElsewhere is what key says when an action of the view binds it and the
 // cursor's place answers none (actionsHere): where it acts, which is a row of
-// another list, or of a page holding one list. Said, and not passed on to the
+// another list, or of a page holding one list, or nowhere on this page. Said, and not passed on to the
 // keys after the view's own, because next in line is the pane's pager: a key
 // that paged in one list and acted in the next acted on whatever row the
 // cursor had crossed into while paging — d, half a page down, is a plugin's to
@@ -254,13 +282,20 @@ func (m Model) keyElsewhere(key string) (string, bool) {
 	if len(bound) == 0 {
 		return "", false
 	}
-	if bound[0].section == "" {
+	tables, lists := walkedTables(m.result.raw), []string(nil)
+	switch {
+	case bound[0].section != "":
+		lists = listsOf(tables, bound)
+	case severalTables(m.result.raw):
 		return fmt.Sprintf("%s %s acts on a row of a page's only list, and this page holds several", key, bound[0].label), true
+	case len(tables) == 1:
+		lists = []string{cmp.Or(tables[0].title, tables[0].section)}
 	}
-	tables := walkedTables(m.result.raw)
-	cur, _ := m.cursorIn(m.result.raw)
-	return fmt.Sprintf("%s acts on %s; the cursor is in %s",
-		keyWithLabel(key, bound), rowsOfLists(listsOf(tables, bound)), cmp.Or(cur.title, cur.section)), true
+	said := fmt.Sprintf("%s acts on %s", keyWithLabel(key, bound), rowsOfLists(lists))
+	if cur, _ := m.cursorIn(m.result.raw); cmp.Or(cur.title, cur.section) != "" {
+		said += "; the cursor is in " + cmp.Or(cur.title, cur.section)
+	}
+	return said, true
 }
 
 // headingRefusal is what a row's key says on the heading of a section, where there is no

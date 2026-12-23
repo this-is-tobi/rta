@@ -78,7 +78,7 @@ func (m Model) copyField() (tea.Model, tea.Cmd) {
 		m.refuse("this row has no field to copy — y copies it as JSON")
 		return m, nil
 	}
-	col, one := p.fields[p.at].Column, maskedRow(cur.table, cur.row)
+	col, one := p.fields[p.at].Column, maskedRow(cur.record())
 	label := copyLabel(one, col)
 	if one.IsRedacted(one.Columns[col].Name) {
 		said := label + " is masked on this page"
@@ -157,7 +157,7 @@ func (m Model) startRecordPick() (tea.Model, tea.Cmd) {
 	if m.width > 0 {
 		room = formWidth(m.width) - 4
 	}
-	copies := recordCopies(m.current, maskedRow(cur.table, cur.row), room)
+	copies := recordCopies(m.current, maskedRow(cur.record()), room)
 	if len(copies) == 0 {
 		return m, nil
 	}

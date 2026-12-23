@@ -478,8 +478,8 @@ func (m Model) wrappable() bool {
 }
 
 // cursorMark is the mark, in marks, of the row the cursor is on: the first one
-// of its section and its row number, as the first table of a key is the one a
-// page is walked by (walkedTables). False where the drawing has none, which is
+// of its section and its row number, as the first list of a key is the one a
+// page is walked by (walkedLists). False where the drawing has none, which is
 // a list it drew nothing of.
 func (m Model) cursorMark(marks []cli.Mark) (cli.Mark, bool) {
 	cur, _ := m.cursorIn(m.result.raw)
@@ -593,6 +593,13 @@ func (m Model) resultMeta() string {
 		}
 	case view.KeyValue:
 		parts = append(parts, theme.Subtle.Render(format.CountOf(len(v.Pairs), "field")))
+	case view.Tree:
+		if n := countNodes(v.Roots); n > 0 || v.Empty == "" {
+			parts = append(parts, theme.Subtle.Render(format.CountOf(n, lineWord(true))))
+			if m.walked() {
+				parts = append(parts, theme.Subtle.Render(fmt.Sprintf("%s %d/%d", lineWord(true), m.row+1, n)))
+			}
+		}
 	case view.Chart:
 		parts = append(parts, theme.Subtle.Render(seriesCount(v)))
 	case view.Text:
@@ -610,8 +617,8 @@ func (m Model) resultMeta() string {
 		// last first (fitMeta): the forge's seven section titles fill 120
 		// columns, and after them, the count went whenever they did.
 		if cur, ok := m.cursorIn(v); ok && m.walked() {
-			name, at := "row", fmt.Sprintf("%d/%d", cur.row+1, len(cur.table.Rows))
-			if len(walkedTables(v)) > 1 || cur.heading {
+			name, at := cur.line(), fmt.Sprintf("%d/%d", cur.row+1, cur.stops())
+			if len(walkedLists(v)) > 1 || cur.heading {
 				name = cmp.Or(cur.title, cur.section)
 			}
 			if cur.heading {
@@ -1610,7 +1617,7 @@ func (m Model) resultFooterItems() []hintItem {
 	// aliases of the arrows, which a hand reaches for and a bar need not say.
 	switch {
 	case m.walked():
-		keys = append(keys, alias(labelled(bindColumn, "row"), "home", "end"))
+		keys = append(keys, alias(labelled(bindColumn, m.line()), "home", "end"))
 	case scrolls || !m.atTop():
 		keys = append(keys, alias(item(bindScroll), "home", "end"))
 	}

@@ -86,7 +86,8 @@ func (s SortMark) at(key string) SortMark {
 
 // RowMark names the row a person is steering (Options.Highlight): Row,
 // 1-based, of the table in the section keyed Section on a page, or of the
-// table that is the whole view for "". The zero mark marks nothing.
+// table that is the whole view for "". Of a tree, it is the node drawn at that
+// place (Mark). The zero mark marks nothing.
 //
 // A section and not only a row, because a page of several lists has its
 // cursor in one of them: a bare row number reached every table a page drew,
@@ -187,8 +188,9 @@ type Options struct {
 	// row's band to the width. Every table and not only the one with the
 	// cursor in it, and on every row whether or not it is marked, so a column
 	// does not move as the cursor walks the rows or crosses from one table of
-	// a page to the next. A host that walks rows sets it; one that draws once
-	// does not, and has the two cells for its columns.
+	// a page to the next, nor from a table to a tree, whose nodes keep the same
+	// lead. A host that walks rows sets it; one that draws once does not, and has
+	// the two cells for its columns.
 	Cursor bool
 	// HiddenHint follows the line under a table that names the columns it left
 	// off, and says how to see them: the CLI's "--wide shows all". Empty says
@@ -722,7 +724,7 @@ func renderPretty(w io.Writer, v view.View, opts Options, st styles) error {
 		// The footer draws them, under the count and the cursor.
 		return prettyTable(w, t, st, opts.Highlight.at("").Row, opts.Sorted.at(""))
 	case view.Tree:
-		err = prettyTree(w, t, st)
+		err = prettyTree(w, t, st, opts.Highlight.at("").Row)
 	case view.Chart:
 		err = prettyChart(w, t, st)
 	case view.Sections:
@@ -811,6 +813,16 @@ func warningNote(e view.Error, g glyphs) string {
 	return note
 }
 
+// isList reports whether v is drawn as lines a host's cursor walks one by one: the rows
+// of a table, or the nodes of a tree.
+func isList(v view.View) bool {
+	switch v.(type) {
+	case view.Table, view.Tree:
+		return true
+	}
+	return false
+}
+
 // prettySections renders a composite view: each section gets an accented
 // heading rule, then its own view rendered by the same pipeline. Sections
 // nest, so composites of composites just work.
@@ -853,13 +865,12 @@ func prettySections(w io.Writer, s view.Sections, st styles, opts Options) error
 		if item.View == nil || folded != nil {
 			continue
 		}
-		// The mark goes to the one table it names, as that table's own: the
-		// first table of the section key it names, which is the table a host
-		// walks and sorts by that key. A second table under the same key was
-		// lit as well, a highlighted row and a sorted heading on a table
+		// The mark goes to the one list it names, as that list's own: the
+		// first table or tree of the section key it names, which is the one a
+		// host walks and sorts by that key. A second table under the same key
+		// was lit as well, a highlighted row and a sorted heading on a table
 		// nothing pointed at.
-		_, isTable := item.View.(view.Table)
-		first := isTable && !marked[item.Key()]
+		first := isList(item.View) && !marked[item.Key()]
 		if first {
 			marked[item.Key()] = true
 		}
@@ -1232,45 +1243,6 @@ func continues(t view.Table) string {
 		return ""
 	}
 	return "more rows after " + t.Page.Next
-}
-
-func prettyTree(w io.Writer, t view.Tree, st styles) error {
-	if len(t.Roots) == 0 {
-		return drawEmpty(w, t.Empty, st)
-	}
-	var walk func(nodes []view.Node, prefix string) error
-	walk = func(nodes []view.Node, prefix string) error {
-		for i, n := range nodes {
-			connector, childPrefix := st.glyphs.branch, prefix+st.glyphs.trunk
-			if i == len(nodes)-1 {
-				connector, childPrefix = st.glyphs.last, prefix+st.glyphs.gap
-			}
-			line := prefix + st.muted.Render(connector) + n.Label
-			if n.Detail != "" {
-				line += " " + st.muted.Render(n.Detail)
-			}
-			if _, err := fmt.Fprintln(w, wrap(line, st.width, prefix+"    ")); err != nil {
-				return err
-			}
-			if err := walk(n.Children, childPrefix); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	for _, root := range t.Roots {
-		label := st.key.Render(root.Label)
-		if root.Detail != "" {
-			label += " " + st.muted.Render(root.Detail)
-		}
-		if _, err := fmt.Fprintln(w, wrap(label, st.width, "  ")); err != nil {
-			return err
-		}
-		if err := walk(root.Children, ""); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // chartWidth/chartHeight size a line chart whose host does not (a pane does:

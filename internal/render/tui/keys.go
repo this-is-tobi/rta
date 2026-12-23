@@ -295,7 +295,7 @@ var (
 	// every list: a letter is some plugin's already. Of its own, though
 	// bindToggle holds space too, whose other key is a row action's on a result.
 	bindInspect = binding{display: "space", keys: []string{" ", "space"}, label: "inspect", rank: rankPrimary, group: groupOpen,
-		detail: "the row whole, every field of it", words: []string{"record", "details", "preview", "peek", "whole"}}
+		detail: "the row or node whole, every field of it", words: []string{"record", "details", "preview", "peek", "whole"}}
 	// bindFields hands the keys from a list to the record beside it and back.
 	bindFields = binding{display: "tab", keys: []string{"tab", "shift+tab"}, label: "fields", rank: rankPrimary, group: groupOpen,
 		detail: "step into the record beside the list"}

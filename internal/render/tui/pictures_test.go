@@ -345,7 +345,7 @@ func TestAPictureIsNeverOverAnythingButItsLines(t *testing.T) {
 			case key == "esc" && !m.help && m.commands == nil && m.mode == modeResult && !m.recordKeyed():
 				continue // off the page, where there is nothing more to see
 			default:
-				m = stepped(t, m, r, key)
+				m = stepped(t, m, r, nil, key)
 			}
 			if m.mode != modeResult {
 				break

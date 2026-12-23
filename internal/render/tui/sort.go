@@ -129,22 +129,17 @@ type placedTable struct {
 // Keyed and titled as the page is drawn (drawnKey), and the first table of a
 // key only, because an order names its table by key to the render that marks
 // its heading, and the render keys the copy it cleans for itself and marks the
-// first table of a key. Keyed as returned, a key with a terminal control in it
-// marked no heading; offered the second table of a key, a sort by one of its
-// columns sorted the first, or nothing.
+// first table of a key, or none of it where a tree has the key first. Keyed as
+// returned, a key with a terminal control in it marked no heading; offered the
+// second table of a key, a sort by one of its columns sorted the first, or nothing.
 func tablesOf(v view.View) []placedTable {
 	switch t := v.(type) {
 	case view.Table:
 		return []placedTable{{table: t}}
 	case view.Sections:
 		var out []placedTable
-		seen := map[string]bool{}
-		for _, it := range t.Items {
-			tbl, ok := it.View.(view.Table)
-			if key := drawnKey(it); ok && !seen[key] {
-				seen[key] = true
-				out = append(out, placedTable{section: key, title: textclean.Terminal(it.Title), table: tbl})
-			}
+		for _, l := range walkedTables(t) {
+			out = append(out, placedTable{section: l.section, title: l.title, table: l.table})
 		}
 		return out
 	}
@@ -297,7 +292,7 @@ func (m Model) sortable() bool {
 func (m Model) sortOptions() []pickOption {
 	options := orderOptions(m.result.returned)
 	section, ok := m.listHere()
-	if !ok || len(walkedTables(m.result.raw)) < 2 {
+	if !ok || len(walkedLists(m.result.raw)) < 2 {
 		return options
 	}
 	return slices.DeleteFunc(options, func(o pickOption) bool {
@@ -408,6 +403,9 @@ func (m *Model) keepOnTrail() {
 // held by its place, with no column: nothing names it to be found by, or to say
 // it went.
 //
+// A node of a tree is held by what its capability calls it (byRef), or by the labels
+// down to it where nothing opens on it (nodeName).
+//
 // The list, because on a page of several the same cell can name a row of two
 // of them — a pull request and an issue are both #412; the index in it, for the
 // row that took its place when it went, wherever the lists above it moved; the
@@ -426,6 +424,8 @@ type rowHold struct {
 	column  view.Column
 	cell    string
 	masked  bool // the table masks column: cell finds the row and is never shown
+	node    bool
+	byRef   bool
 	row     int
 	after   []string
 	bare    bool
@@ -445,9 +445,13 @@ func holdAt(tables []rowCursor, i int) rowHold {
 	for k, t := range tables {
 		if j := i - offset; j >= 0 && j < t.stops() {
 			h := rowHold{held: true, whole: t.at < 0, section: t.section, row: j}
-			if t.heading {
+			switch {
+			case t.heading:
 				h.bare, h.nth = !t.list, t.nth
-			} else {
+			case t.tree != nil:
+				h.node, h.column = true, view.Column{Kind: view.KindName}
+				h.cell, h.byRef = nodeName(t.tree.path(j))
+			default:
 				h.column, h.cell = rowName(t.table, j)
 				h.masked = t.table.IsRedacted(h.column.Name)
 			}
@@ -507,23 +511,14 @@ func rowNamedIn(tables []rowCursor, h rowHold, i int) (int, bool) {
 		if t.heading {
 			return offset, false
 		}
-		col := -1
-		if h.cell != "" {
-			col = slices.IndexFunc(t.table.Columns, func(c view.Column) bool { return c.Name == h.column.Name })
-		}
-		found := -1
-		for j, row := range t.table.Rows {
-			if col >= 0 && col < len(row) && row[col] == h.cell && (found < 0 || abs(j-h.row) < abs(found-h.row)) {
-				found = j
-			}
-		}
+		found, named := h.foundIn(t)
 		switch {
 		case found >= 0:
 			return offset + found, false
-		case len(t.table.Rows) == 0:
+		case t.stops() == 0:
 			return min(offset, last), gone
 		}
-		return offset + min(h.row, len(t.table.Rows)-1), gone && col >= 0
+		return offset + min(h.row, t.stops()-1), gone && named
 	}
 	if len(tables) > 0 && h.whole != (tables[0].at < 0) {
 		return min(max(i, 0), last), false
@@ -534,6 +529,27 @@ func rowNamedIn(tables []rowCursor, h rowHold, i int) (int, bool) {
 		}
 	}
 	return last, gone
+}
+
+// foundIn is the place in t of the row or the node h names, the one nearest its old
+// place where several are called that, and -1 for none. named is false where t could
+// not be asked for it: a table that lost the column h was named by, a tree where h held
+// a row, or a table where it held a node.
+func (h rowHold) foundIn(t rowCursor) (found int, named bool) {
+	if h.cell == "" || h.node != (t.tree != nil) {
+		return -1, false
+	}
+	if h.node {
+		return t.tree.named(h), true
+	}
+	col := slices.IndexFunc(t.table.Columns, func(c view.Column) bool { return c.Name == h.column.Name })
+	found = -1
+	for j, row := range t.table.Rows {
+		if col >= 0 && col < len(row) && row[col] == h.cell && (found < 0 || abs(j-h.row) < abs(found-h.row)) {
+			found = j
+		}
+	}
+	return found, col >= 0
 }
 
 // leftNotice is what the footer says when a refresh no longer lists the row
@@ -565,15 +581,17 @@ type leftNotice struct {
 // deploy that finished under a filter of the ones that run has left the screen
 // and not the list.
 func (m Model) leftSaid(h rowHold, hides bool) string {
-	rest := " left the list on refresh; this is the row now in its place"
+	line := lineWord(h.node)
+	rest := " left the list on refresh; this is the " + line + " now in its place"
 	if hides {
-		rest = " no longer matches the filter; this is the row now in its place"
+		rest = " no longer matches the filter; this is the " + line + " now in its place"
 	}
 	if h.masked {
 		return view.Mask + rest
 	}
 	room := max(m.width-3-len(rest), 12)
-	return cli.Shorten(h.cell, room, cli.ShapeOf(h.column, h.cell), false) + rest
+	name := h.heldName()
+	return cli.Shorten(name, room, cli.ShapeOf(h.column, name), false) + rest
 }
 
 func abs(n int) int { return max(n, -n) }
