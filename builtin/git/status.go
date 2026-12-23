@@ -503,9 +503,10 @@ func firstControlPath(names iter.Seq[string]) (string, bool) {
 
 // controlPathError is a status that listed a path holding a control character.
 //
-// Not a *view.Error on its way out of worktreeStatus: the one that is, is the
-// refusal of the call's time, which fails an overview whole, where a status it
-// could not read is a row of it. readFailed makes the refusal from it.
+// Not a *view.Error on its way out of worktreeStatus: one that is, is a refusal
+// of the call, and but for the one of its time (statusTimeout) it fails an overview
+// whole, where a status it could not read is a row of it. readFailed makes the
+// refusal from it.
 type controlPathError struct{ name string }
 
 func (e controlPathError) Error() string {
@@ -582,6 +583,10 @@ func statusDeadline(ctx context.Context) time.Time {
 	return deadline
 }
 
+// statusTimeout is the code of the refusal of a status that ran past its time,
+// which an overview tells from every other: its other lines stand without the tree.
+const statusTimeout = "git.status.timeout"
+
 // errStatusTime is a read the status's budget no longer allows.
 var errStatusTime = errors.New("the status ran past its time")
 
@@ -638,7 +643,7 @@ func (b *statusBudget) refusal(root string) *view.Error {
 		read = fmt.Sprintf("it had matched %d of its %s against the ignore patterns by then", b.matched,
 			format.CountOf(b.untracked, "untracked file"))
 	}
-	return view.Errorf("git.status.timeout", "the status of the working tree at %s took longer than the %v one "+
+	return view.Errorf(statusTimeout, "the status of the working tree at %s took longer than the %v one "+
 		"call spends reading it: %s", root, statusTime, read).
 		WithHint("`git status` reads it at a terminal; rta refuses rather than answer with the part it had " +
 			"read, which would show a cleaner tree than the one there")
