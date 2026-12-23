@@ -18,6 +18,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/paths"
@@ -86,16 +87,8 @@ func catchUp(now time.Time, budget, every time.Duration) (spendFigures, error) {
 		h = cfg.TrustedHooks()
 	}
 	usageKeep, allowance, over := h.Usage()
-	env := hook.HostEnv()
-	home := func(name string) string {
-		if c, ok := hook.Find(name); ok {
-			return c.HomeIn(env)
-		}
-		return ""
-	}
 	o := usage.Options{Budget: budget, Every: every, Keep: keep, UsageKeep: usageKeep, Now: now}
-	t, p, err := usage.CatchUp(paths.Data(),
-		usage.Roots{Claude: home("claude"), Codex: home("codex"), Copilot: home("copilot")}, o)
+	t, p, err := usage.CatchUp(paths.Data(), usage.RootsIn(hook.HostEnv()), o)
 	return spendFigures{tally: t, progress: p, prices: usage.NewPrices(over), allowance: allowance}, err
 }
 
@@ -198,14 +191,6 @@ func projectName(root string) string {
 	return filepath.Base(root)
 }
 
-// cliLabel is how the page names a CLI the tally keeps by its short name.
-func cliLabel(name string) string {
-	if c, ok := hook.Find(name); ok {
-		return c.Label
-	}
-	return name
-}
-
 // spendPage is the Spend table, the By day chart below it and the When grid
 // under that, with what the figures are short of: a catch-up not done yet,
 // lines too long to read, history this account could not read, a tally that
@@ -299,7 +284,7 @@ func spendSection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 		if detail && s.Tier != "" {
 			model += " (" + s.Tier + ")"
 		}
-		cells := []view.Cell{view.Plain(cliLabel(s.CLI)), view.Plain(model)}
+		cells := []view.Cell{view.Plain(labelOf(s.CLI)), view.Plain(model)}
 		if detail {
 			cells = append(cells, view.Plain(cmp.Or(projectName(s.Project), "—")))
 		}
@@ -325,7 +310,7 @@ func spendSection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 	}
 	tbl.Total = len(tbl.Rows)
 	if len(tbl.Rows) == 0 {
-		tbl.Empty = emptySpend
+		tbl.Empty = emptySpend()
 		if !since.IsZero() && len(fig.tally.Rows(time.Time{})) > 0 {
 			tbl.Empty = "No tokens spent since " + format.ClockAt(since, now) + "."
 		}
@@ -345,8 +330,21 @@ func spendSection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 }
 
 // emptySpend is the Spend table with no history at all.
-const emptySpend = "No history from Claude Code, Codex or Copilot CLI on this machine. Antigravity reports " +
-	"through its status line: `rta hook install antigravity` prints it."
+func emptySpend() string {
+	read := usage.Histories()
+	for i, name := range read {
+		if c, ok := aicli.Find(name); ok {
+			read[i] = c.ShortLabel()
+		}
+	}
+	said := []string{"No history from " + format.Or(read) + " on this machine."}
+	for _, c := range aicli.Clients() {
+		if c.NoHistory != "" {
+			said = append(said, c.NoHistory)
+		}
+	}
+	return strings.Join(said, " ")
+}
 
 func tokenCell(n int64) view.Cell { return view.Number(tokens(n), float64(n)) }
 
@@ -467,7 +465,7 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 		chart.Labels = append(chart.Labels, d.Format("Jan 2"))
 	}
 	for _, name := range names {
-		chart.Series = append(chart.Series, view.Series{Name: cliLabel(name), Points: spent[name]})
+		chart.Series = append(chart.Series, view.Series{Name: labelOf(name), Points: spent[name]})
 	}
 	title := fmt.Sprintf("By day — %s to %s", chart.Labels[0], chart.Labels[len(chart.Labels)-1])
 	// Said over the lines, since a day spent on a model with no price is drawn
@@ -530,27 +528,26 @@ func whenSection(rows []usage.Row, now time.Time, zone *time.Location) (view.Sec
 	return view.Section{ID: "when", Title: "When — model calls by weekday and hour", View: chart}, true
 }
 
-// creditsRow is Copilot's month as the plans section shows it: the credits
-// (or premium requests) this machine's Copilot CLI spent since the 1st at
-// 00:00 UTC, when every Copilot allowance resets, against the allowance a
-// person stated under hooks.plans.copilot. Copilot keeps no figure of the
-// allowance itself, so without one the row says what was spent and where to
-// say the rest. Nothing spent and no allowance is no row.
-func creditsRow(rows []usage.Row, allowance map[string]config.Allowance, now time.Time) (planRow, bool) {
+// creditsRow is the month of c, a CLI whose plan a person states, as the plans
+// section shows it: the credits (or premium requests) this machine's Copilot
+// CLI spent since the 1st at 00:00 UTC, when every Copilot allowance resets,
+// against the allowance a person stated under hooks.plans.copilot. Copilot
+// keeps no figure of the allowance itself, so without one the row says what was
+// spent and where to say the rest. Nothing spent and no allowance is no row.
+func creditsRow(c hook.CLI, rows []usage.Row, allowance map[string]config.Allowance, now time.Time) (planRow, bool) {
 	utc := now.UTC()
 	month := time.Date(utc.Year(), utc.Month(), 1, 0, 0, 0, 0, time.UTC)
 	var credits, premium float64
 	for _, r := range rows {
-		if r.CLI != "copilot" || r.Hour.Before(month) {
+		if r.CLI != c.Name || r.Hour.Before(month) {
 			continue
 		}
 		credits += float64(r.NanoAIU) / 1e9
 		premium += r.Premium
 	}
-	label := cliLabel("copilot")
-	row := planRow{CLI: label, Window: "credits", Resets: month.AddDate(0, 1, 0), State: plans.StateCurrent,
-		Source: "this machine's Copilot CLI history"}
-	a, stated := allowance["copilot"]
+	row := planRow{CLI: c.Label, Window: "credits", Resets: month.AddDate(0, 1, 0), State: plans.StateCurrent,
+		Source: "this machine's " + c.ShortLabel() + " history"}
+	a, stated := allowance[c.Name]
 	if !stated {
 		switch {
 		case credits > 0:
@@ -561,7 +558,7 @@ func creditsRow(rows []usage.Row, allowance map[string]config.Allowance, now tim
 		default:
 			return planRow{}, false
 		}
-		row.Source += " — set hooks.plans.copilot to see the allowance"
+		row.Source += " — set " + allowanceKey(c) + " to see the allowance"
 		return row, true
 	}
 	used := credits
@@ -613,8 +610,8 @@ func refusalRows(refusals []usage.Refusal, snaps []plans.Snapshot, root, label s
 	return out
 }
 
-// planCallSince says a call went through on Copilot's plan after its quota
-// refused one: credits bought since, or an allowance raised, end the refusal
+// planCallSince says a call went through on a stated plan, Copilot's, after its
+// quota refused one: credits bought since, or an allowance raised, end the refusal
 // before the month does. The tally counts by the hour, so only a call in a
 // later hour than the refusal's says so.
 //
@@ -622,9 +619,6 @@ func refusalRows(refusals []usage.Refusal, snaps []plans.Snapshot, root, label s
 // through a window that is still used up, and the window says so until it
 // resets or a status line hands over a newer figure.
 func planCallSince(t *usage.Tally, r usage.Refusal) bool {
-	if r.CLI != "copilot" {
-		return false
-	}
 	return slices.ContainsFunc(t.Rows(r.At.Truncate(time.Hour).Add(time.Hour)), func(row usage.Row) bool {
 		return row.CLI == r.CLI && row.Provider == usage.ProviderPlan && row.Calls > 0
 	})

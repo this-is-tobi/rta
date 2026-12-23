@@ -19,6 +19,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/usage"
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -235,7 +236,8 @@ func cliMetrics(b *strings.Builder, now time.Time) {
 		costSamples(spent, fig.prices))
 	metric(b, "rta_cli_plan_used_ratio", "gauge",
 		"Share of an AI CLI's plan window used, 0 to 1, as the CLIs' own history files recorded it on this machine, "+
-			"not sealed (Claude Code's and Antigravity's reach rta through its status line). "+
+			"not sealed ("+format.And(eachOne(plansOnLine(), owning))+
+			" reach rta through its status line). "+
 			"Absent for a window that has reset since its figure was seen.",
 		used)
 	metric(b, "rta_cli_plan_resets_timestamp_seconds", "gauge",

@@ -93,7 +93,7 @@ func costRow(tile bool, rows []usage.Row, p usage.Prices, prog usage.Progress, n
 		})
 		var parts []string
 		for _, c := range clis[:min(2, len(clis))] {
-			parts = append(parts, cliLabel(c)+" "+dollars(byCLI[c]))
+			parts = append(parts, labelOf(c)+" "+dollars(byCLI[c]))
 		}
 		row.Value += " — " + strings.Join(parts, " · ")
 		if unpriced {
@@ -221,7 +221,7 @@ func usageSections(s activity.Session, rows []usage.Row, p usage.Prices, snaps [
 		if premium > 0 {
 			parts = append(parts, amount(premium, "premium request"))
 		}
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: "Copilot", Value: strings.Join(parts, " · ")})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: shortLabelOf(s.CLI), Value: strings.Join(parts, " · ")})
 	}
 	if line := sessionPlan(s, snaps, now); line != "" {
 		kv.Pairs = append(kv.Pairs, view.Pair{Key: "plan", Value: line})

@@ -49,7 +49,7 @@ func oldTranscripts(t *testing.T, n int) (Roots, []string) {
 		}
 		writtenAt(t, paths[i], at)
 	}
-	return Roots{Claude: home}, paths
+	return Roots{"claude": home}, paths
 }
 
 func tallySize(t *testing.T, dataDir string) int {
@@ -221,7 +221,7 @@ func TestATranscriptThatCouldNotBeReadIsCountedOnceItCan(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			roots, paths := oldTranscripts(t, 40)
-			other := ofAnotherProject(t, roots.Claude)
+			other := ofAnotherProject(t, roots["claude"])
 			open := closeTo(t, closes(other))
 			whole := t.TempDir()
 			mustCatchUp(t, whole, roots, catchUpOptions(time.Minute))
@@ -257,7 +257,7 @@ func TestATranscriptThatCouldNotBeReadIsCountedOnceItCan(t *testing.T) {
 // closes next, and was taken for counted with the directory.
 func TestATranscriptThatCouldNotBeReadStaysUncountedWhenItsDirectoryCloses(t *testing.T) {
 	roots, paths := oldTranscripts(t, 40)
-	other := ofAnotherProject(t, roots.Claude)
+	other := ofAnotherProject(t, roots["claude"])
 	openFile := closeTo(t, other)
 	whole := t.TempDir()
 	mustCatchUp(t, whole, roots, catchUpOptions(time.Minute))
@@ -287,7 +287,7 @@ func TestATranscriptThatCouldNotBeReadStaysUncountedWhenItsDirectoryCloses(t *te
 // the home has come to be.
 func TestATranscriptLetGoOfBeforeItsDirectoryClosedIsNotCountedAgain(t *testing.T) {
 	roots, paths := oldTranscripts(t, 40)
-	other := ofAnotherProject(t, roots.Claude)
+	other := ofAnotherProject(t, roots["claude"])
 	whole := t.TempDir()
 	mustCatchUp(t, whole, roots, catchUpOptions(time.Minute))
 	boundTally(t, tallySize(t, whole)*2/3)

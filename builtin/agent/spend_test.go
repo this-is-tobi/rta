@@ -274,7 +274,7 @@ func TestByDayLeavesOutWhatTheTotalLeavesOut(t *testing.T) {
 		t.Fatal("no chart")
 	}
 	for _, s := range section.View.(view.Chart).Series {
-		if s.Name == cliLabel("copilot") {
+		if s.Name == labelOf("copilot") {
 			t.Errorf("a model whose cost the total leaves out has a line: %v", s.Points)
 		}
 	}
@@ -372,6 +372,16 @@ func TestByDayNamesEachDayItPlots(t *testing.T) {
 	}
 }
 
+// theCLI is the CLI of the registry named name.
+func theCLI(t *testing.T, name string) hook.CLI {
+	t.Helper()
+	c, ok := hook.Find(name)
+	if !ok {
+		t.Fatalf("no CLI %s in the registry", name)
+	}
+	return c
+}
+
 func TestCopilotCreditsResetOnTheFirstInUTC(t *testing.T) {
 	credit := func(at time.Time, credits float64) usage.Row {
 		return usage.Row{Hour: at.Truncate(time.Hour), Key: usage.Key{CLI: "copilot", Provider: usage.ProviderPlan},
@@ -381,20 +391,24 @@ func TestCopilotCreditsResetOnTheFirstInUTC(t *testing.T) {
 		credit(time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC), 400),
 		credit(time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC), 250),
 	}
+	// What another CLI bills in the same units is on another plan.
+	other := credit(time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC), 90)
+	other.CLI, other.Premium = "codex", 5
+	rows = append(rows, other)
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 
-	row, ok := creditsRow(rows, nil, now)
+	row, ok := creditsRow(theCLI(t, "copilot"), rows, nil, now)
 	if !ok || row.Used != nil || !strings.Contains(row.Text, "250 credits") || !strings.Contains(row.Source, "hooks.plans.copilot") {
 		t.Errorf("without an allowance: %+v", row)
 	}
-	row, _ = creditsRow(rows, map[string]config.Allowance{"copilot": {N: 1000, Unit: config.AllowanceCredits}}, now)
+	row, _ = creditsRow(theCLI(t, "copilot"), rows, map[string]config.Allowance{"copilot": {N: 1000, Unit: config.AllowanceCredits}}, now)
 	if row.Used == nil || *row.Used != 25 {
 		t.Errorf("used %v of a 1000-credit allowance, want 25%%", row.Used)
 	}
 	if want := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC); !row.Resets.Equal(want) || row.Window != "credits" {
 		t.Errorf("row %+v, want credits resetting %v", row, want)
 	}
-	row, _ = creditsRow([]usage.Row{{Hour: now.Add(-time.Hour), Key: usage.Key{CLI: "copilot"}, Counts: usage.Counts{Premium: 7}}},
+	row, _ = creditsRow(theCLI(t, "copilot"), []usage.Row{other, {Hour: now.Add(-time.Hour), Key: usage.Key{CLI: "copilot"}, Counts: usage.Counts{Premium: 7}}},
 		map[string]config.Allowance{"copilot": {N: 300, Unit: config.AllowanceRequests}}, now)
 	if row.Window != "premium requests" || row.Used == nil || fmt.Sprintf("%.2f", *row.Used) != "2.33" {
 		t.Errorf("premium requests %+v", row)
@@ -513,6 +527,27 @@ func TestACopilotRefusalEndsWithALaterPlanCall(t *testing.T) {
 	tally.Add(0, now.Add(-time.Hour), usage.Key{CLI: "copilot", Model: "gpt-6.1-sol", Provider: usage.ProviderPlan}, usage.Counts{Calls: 1, Input: 10})
 	if usedUp() {
 		t.Error("a later call on the plan went through, and the credits still read used up")
+	}
+}
+
+// Claude Code goes on through a window that is used up when the plan has extra
+// usage, so a call after a refusal says nothing of the window, whatever its
+// history says the call was billed to: it stays used up until it resets.
+func TestAClaudeRefusalOutlivesALaterCall(t *testing.T) {
+	planHome(t)
+	now := time.Now()
+	env, c := hook.HostEnv(), theCLI(t, "claude")
+	for _, provider := range []string{"", usage.ProviderPlan} {
+		tally := usage.New()
+		tally.Refuse(usage.Refusal{CLI: "claude", Root: c.HomeIn(env), Window: "five_hour",
+			At: now.Add(-3 * time.Hour), Resets: now.Add(time.Hour)})
+		tally.Add(0, now.Add(-time.Hour), usage.Key{CLI: "claude", Model: "claude-opus-5-5", Provider: provider}, usage.Counts{Calls: 1, Input: 10})
+		rows := withTallyRows(nil, spendFigures{tally: tally}, tally.Rows(time.Time{}), "", env, now)
+		if !slices.ContainsFunc(rows, func(r planRow) bool {
+			return r.CLI == "Claude Code" && r.Window == "5h" && r.Used != nil && *r.Used == 100
+		}) {
+			t.Errorf("a later call billed to %q ended the refusal: %+v", provider, rows)
+		}
 	}
 }
 

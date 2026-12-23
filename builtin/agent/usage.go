@@ -37,20 +37,25 @@ const codeUsageUnreadable = "agent.usage.unreadable"
 const figureFresh = 15 * time.Minute
 
 func usageCapabilities() []plugin.Capability {
+	lined, kept, stated := plansOnLine(), plansInHistory(), plansStated()
 	return []plugin.Capability{{
 		ID:      "agent.usage",
 		Title:   "Plan usage",
 		Summary: "How much of each AI CLI's plan is used, and when it comes back",
-		Description: "One row per window of each AI CLI's plan — Claude Code's five hours and week, " +
-			"Antigravity's quota buckets, Codex's five hours and week — with how much of it is used, " +
+		Description: "One row per window of each AI CLI's plan — " +
+			strings.Join(append(eachOne(lined, windowsOf), eachOne(kept, windowsOf)...), ", ") +
+			" — with how much of it is used, " +
 			"when it resets, when the figure was seen and where it came from: the status line, for " +
-			"Claude Code and Antigravity, which hand their plan's figures only to the command that " +
-			"draws it (`rta hook install` says how to make rta that command), or the history Codex " +
-			"keeps of its sessions. A window that has reset since its figure was seen says so, and " +
+			format.And(eachOne(lined, named)) + ", which hand their plan's figures only to the command that " +
+			"draws it (`rta hook install` says how to make rta that command), or the history " +
+			format.And(eachOne(kept, named)) + " " + format.Plural(len(kept), "keeps of its", "keep of their") +
+			" sessions. A window that has reset since its figure was seen says so, and " +
 			"not the old figure; a limit that refused a request since is shown in its place. A CLI on " +
 			"this machine without figures says why. The figures are the CLI's own, as its plan's " +
-			"server reported them: rta knows no plan's allowance and works none out, except Copilot's, " +
-			"which a person states under hooks.plans.copilot. Below the plans, what the calls in the " +
+			"server reported them: rta knows no plan's allowance and works none out, except " +
+			format.And(eachOne(stated, func(c hook.CLI) string { return c.ShortLabel() + "'s" })) +
+			", which a person states under " +
+			format.And(eachOne(stated, allowanceKey)) + ". Below the plans, what the calls in the " +
 			"CLIs' own histories spent, by CLI and model — tokens, and dollars at API list price from " +
 			"rta's dated table or hooks.prices — a line per CLI of its dollars by day, and a grid of " +
 			"when the model calls were made, by weekday and hour.",
@@ -103,8 +108,8 @@ func planWindows(dataDir string, env hook.Env, now time.Time) ([]planRow, error)
 			continue
 		}
 		mine := slices.DeleteFunc(slices.Clone(snaps), func(s plans.Snapshot) bool { return s.CLI != c.Name })
-		if c.Name == "codex" {
-			s, ok, cerr := plans.Codex(c.HomeIn(env))
+		if c.PlanInHistory != nil {
+			s, ok, cerr := c.PlanInHistory(c.HomeIn(env))
 			if cerr != nil && err == nil {
 				err = cerr
 			}
@@ -143,41 +148,67 @@ func planWindows(dataDir string, env hook.Env, now time.Time) ([]planRow, error)
 			}
 		}
 		if len(mine) == 0 && c.Found(env) {
-			if note := notYet(c); note != "" {
-				out = append(out, planRow{CLI: c.Label, Note: note})
-			}
+			out = append(out, planRow{CLI: c.Label, Note: c.Plan.NoneYet})
 		}
 	}
 	return out, err
 }
 
-// notYet is why a CLI on this machine has no figures rta has read.
-func notYet(c hook.CLI) string {
-	switch c.Name {
-	case "claude":
-		return "none yet — Claude Code hands its plan's figures to its status line, which `rta hook install claude` " +
-			"says how to make rta's; it sends them to Pro, Max and Ultra subscribers only, once a session's first answer is in"
-	case "antigravity":
-		return "none yet — Antigravity hands its quota to its status line, which `rta hook install antigravity` says how to make rta's"
-	case "codex":
-		return "none in its history — Codex writes them with each answer when it is signed in with a ChatGPT plan"
-	case "copilot":
-		return "Copilot CLI keeps no figure of its plan's allowance on this machine"
-	}
-	return ""
-}
-
 // noFigures is why a CLI's status line ran and carried no plan.
 func noFigures(c hook.CLI) string {
-	if c.Name == "claude" {
-		return "Claude Code sent no plan figures — it sends them to Pro, Max and Ultra subscribers only, and not for an API key"
+	if c.Plan.NoneSent != "" {
+		return c.Plan.NoneSent
 	}
 	return c.Label + " sent no plan figures"
 }
 
 // emptyPlans is the page when no CLI has handed rta a plan's figures.
-const emptyPlans = "No AI CLI has handed rta its plan's figures yet. Claude Code and Antigravity hand theirs " +
-	"to their status line, which `rta hook install` says how to make rta's; Codex's are read from its history."
+func emptyPlans() string {
+	kept := plansInHistory()
+	return "No AI CLI has handed rta its plan's figures yet. " + format.And(eachOne(plansOnLine(), named)) + " hand theirs " +
+		"to their status line, which `rta hook install` says how to make rta's; " +
+		format.And(eachOne(kept, owning)) + " are read from " +
+		format.Plural(len(kept), "its history", "their histories") + "."
+}
+
+// plansOnLine are the CLIs that hand their plan's figures to their status line,
+// plansInHistory those whose own history has them, and plansStated those whose
+// plan a person states: three ways a figure gets here, in the order of the CLI
+// table.
+func plansOnLine() []hook.CLI {
+	return cliWhere(func(c hook.CLI) bool { return c.ReadLine != nil })
+}
+
+func plansInHistory() []hook.CLI {
+	return cliWhere(func(c hook.CLI) bool { return c.PlanInHistory != nil })
+}
+
+func plansStated() []hook.CLI { return cliWhere(planStated) }
+
+func planStated(c hook.CLI) bool { return c.Plan != nil && c.Plan.Stated }
+
+func cliWhere(has func(hook.CLI) bool) []hook.CLI {
+	return slices.DeleteFunc(hook.CLIs(), func(c hook.CLI) bool { return !has(c) })
+}
+
+// eachOne is what say has to say of each of clis, for a sentence that lists
+// them.
+func eachOne(clis []hook.CLI, say func(hook.CLI) string) []string {
+	out := make([]string, len(clis))
+	for i, c := range clis {
+		out[i] = say(c)
+	}
+	return out
+}
+
+func named(c hook.CLI) string { return c.Label }
+
+func owning(c hook.CLI) string { return c.Label + "'s" }
+
+func windowsOf(c hook.CLI) string { return owning(c) + " " + c.Plan.Windows }
+
+// allowanceKey is where a person states c's plan in the configuration.
+func allowanceKey(c hook.CLI) string { return "hooks.plans." + c.Name }
 
 func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 	now := time.Now()
@@ -225,7 +256,7 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 			{Name: "Seen", Kind: view.KindTimestamp, Priority: 1},
 			{Name: "From", Priority: 2},
 		},
-		Empty: emptyPlans,
+		Empty: emptyPlans(),
 	}
 	var without view.KeyValue
 	for _, r := range rows {
@@ -269,18 +300,18 @@ func runUsage(_ context.Context, req plugin.Request) (view.View, error) {
 // a status line's last figures. only is the one CLI whose rows are wanted, ""
 // for all of them.
 func withTallyRows(rows []planRow, fig spendFigures, spent []usage.Row, only string, env hook.Env, now time.Time) []planRow {
-	if only == "" || only == "copilot" {
-		if credits, ok := creditsRow(spent, fig.allowance, now); ok {
-			rows = mergeRows(rows, []planRow{credits})
-		}
-	}
 	snaps, _ := plans.Load(paths.Data()) // planWindows said if they could not be read
 	for _, c := range hook.CLIs() {
 		if only != "" && c.Name != only {
 			continue
 		}
+		if planStated(c) {
+			if credits, ok := creditsRow(c, spent, fig.allowance, now); ok {
+				rows = mergeRows(rows, []planRow{credits})
+			}
+		}
 		refused := slices.DeleteFunc(slices.Clone(fig.tally.Refusals), func(r usage.Refusal) bool {
-			return r.CLI != c.Name || planCallSince(fig.tally, r)
+			return r.CLI != c.Name || planStated(c) && planCallSince(fig.tally, r)
 		})
 		rows = mergeRows(rows, refusalRows(refused, snaps, c.HomeIn(env), c.Label, now))
 	}
