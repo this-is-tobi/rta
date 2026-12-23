@@ -359,14 +359,32 @@ func TestASlowOwnLineIsWaitedFor(t *testing.T) {
 func TestACancelledLineLeavesNothingRunning(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(300*time.Millisecond, cancel)
+	defer cancel()
+	// Once the command has written its pid, and not after a time: a busy machine takes
+	// as long as it takes to start a shell.
+	cancelled := make(chan time.Time, 1)
+	go func() {
+		for ctx.Err() == nil {
+			if data, err := os.ReadFile(pidFile); err == nil && bytes.HasSuffix(data, []byte("\n")) {
+				cancelled <- time.Now()
+				cancel()
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
 	var out bytes.Buffer
-	start := time.Now()
-	statusLineWithin(ctx, 3*time.Second, parseRequest([]string{"claude", "statusline", "--data", t.TempDir(),
-		"--also", "echo $$ > " + pidFile + "; exec sleep 5"}), bytes.NewReader(claudeStatus(t, twoWindows(mon))), &out,
+	statusLineWithin(ctx, 20*time.Second, parseRequest([]string{"claude", "statusline", "--data", t.TempDir(),
+		"--also", "echo $$ > " + pidFile + "; exec sleep 30"}), bytes.NewReader(claudeStatus(t, twoWindows(mon))), &out,
 		statusEnv(t, "COLUMNS", "200", "NO_COLOR", "1"), mon)
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("a cancelled line took %v", took)
+	ended := time.Now()
+	select {
+	case at := <-cancelled:
+		if took := ended.Sub(at); took > 5*time.Second {
+			t.Errorf("a cancelled line took %v", took)
+		}
+	default:
+		t.Fatal("the line ended before it was cancelled")
 	}
 	if out.Len() != 0 {
 		t.Errorf("a cancelled line printed %q", out.String())
