@@ -184,6 +184,61 @@ func TestOverviewSaysHowOldAStaleFigureIs(t *testing.T) {
 	}
 }
 
+// **A plan near its limit is one a person waits for, so the tile says until when.**
+// The share alone is what a tile has cells for beside a plan with room; past the
+// band that warns, when it comes back is what decides what to do next. The line is
+// cut from its end, so that plan is the first of it, and its figure the first of
+// the plan: "warn — Claude…" was a warning with the number cut off, and another
+// CLI's 9% under the colour of one is a wrong one.
+func TestTheTileSaysWhenAPlanNearItsLimitComesBack(t *testing.T) {
+	home := planHome(t)
+	root := filepath.Join(home, ".claude")
+	now := time.Now()
+	resets := now.Add(2 * time.Hour)
+	back := ", back " + plans.Clock(resets, now)
+	onTile := func() string {
+		t.Helper()
+		row, ok := anyPair(overviewOn(t, plugin.SurfaceTUI, nil), "plans")
+		if !ok {
+			t.Fatal("no plans row on the tile")
+		}
+		return row.Value
+	}
+	codexRollout(t, home, 9, 41)
+	for _, tc := range []struct {
+		name  string
+		plans func()
+		want  string
+	}{
+		{"room to spare", func() { savePlan(t, "claude", root, window("five_hour", "5h", 62, resets)) }, "Claude Code 62% · Codex 41%"},
+		{"graded as it is printed", func() { savePlan(t, "claude", root, window("five_hour", "5h", 79.6, resets)) }, "warn — 80% Claude Code" + back + " · Codex 41%"},
+		{"near its limit", func() { savePlan(t, "claude", root, window("five_hour", "5h", 92, resets)) }, "warn — 92% Claude Code" + back + " · Codex 41%"},
+		{"used up", func() { savePlan(t, "claude", root, window("five_hour", "5h", 100, resets)) }, "fail — 100% Claude Code" + back + " · Codex 41%"},
+		{"no reset known", func() { savePlan(t, "claude", root, window("five_hour", "5h", 92, time.Time{})) }, "warn — 92% Claude Code · Codex 41%"},
+	} {
+		tc.plans()
+		if got := onTile(); got != tc.want {
+			t.Errorf("%s: plans = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestThePlanNearestItsLimitLeadsTheTile(t *testing.T) {
+	home := planHome(t)
+	now := time.Now()
+	savePlan(t, "claude", filepath.Join(home, ".claude"), window("five_hour", "5h", 12, now.Add(time.Hour)))
+	codexRollout(t, home, 9, 93)
+	week := now.Add(96 * time.Hour)
+	row, _ := anyPair(overviewOn(t, plugin.SurfaceTUI, nil), "plans")
+	if want := "warn — 93% Codex, back " + plans.Clock(week, now) + " · Claude Code 12%"; row.Value != want {
+		t.Errorf("plans = %q, want %q", row.Value, want)
+	}
+	// A page has the room for all of them, in the order it always lists them in.
+	if page := overviewPair(t, mustOverview(t), "plans"); !strings.HasPrefix(page, "warn — Claude Code 5h 12%") {
+		t.Errorf("a terminal's plans = %q, want the order of the page", page)
+	}
+}
+
 // A window is graded as it is printed: 79.6 reads "80%", and a reader told
 // 80% with no warning, or 100% with only a warning, has been told two things.
 func TestOverviewGradesThePercentageItPrints(t *testing.T) {

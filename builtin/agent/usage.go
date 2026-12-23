@@ -10,6 +10,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"os/exec"
@@ -332,6 +333,10 @@ func withTallyRows(rows []planRow, fig spendFigures, spent []usage.Row, only str
 // request) are the page's Plans too, and a glance that left them out would
 // say all is well with the allowance spent. A count with no allowance to read
 // it against is not headroom, and stays on the page.
+//
+// On a tile the plan nearest its limit leads the row once the row warns of it
+// (planOnATile): a line there is cut from its end, and what was left of it could be
+// a plan with room under the colour of one without.
 func plansRow(tile, detail bool, now time.Time, fig spendFigures, found *view.Verdict) (activityRow, float64, bool, bool) {
 	// The notes on CLIs without figures are the page's, so whether a CLI is on
 	// PATH changes nothing here, and a tile refreshed every few seconds need
@@ -363,15 +368,20 @@ func plansRow(tile, detail bool, now time.Time, fig spendFigures, found *view.Ve
 		}
 		return activityRow{}, 0, false, false
 	}
+	if tile {
+		slices.SortStableFunc(groups, func(a, b []planRow) int {
+			return cmp.Compare(nearLimit(nearest(b)), nearLimit(nearest(a)))
+		})
+	}
 	var parts []string
 	worst, worstOK := planRow{}, false
 	for _, g := range groups {
 		name := g[0].CLI
-		if tile {
-			name = shortName(name)
-		}
-		part := name + " " + windowLine(nearest(g), tile, now)
-		if detail && !tile {
+		part := name + " " + windowLine(nearest(g), false, now)
+		switch {
+		case tile:
+			part = planOnATile(shortName(name), nearest(g), now)
+		case detail:
 			var ws []string
 			for _, r := range g {
 				ws = append(ws, windowLine(r, false, now))
@@ -439,6 +449,34 @@ func nearest(g []planRow) planRow {
 		}
 	}
 	return best
+}
+
+// nearLimit is how much of r's window is used, as it is printed, where that is
+// enough to warn of, and 0 where it is not or is not known now.
+func nearLimit(r planRow) float64 {
+	if r.State != plans.StateCurrent || r.Used == nil {
+		return 0
+	}
+	if printed := math.Round(*r.Used); printed >= view.UsageWarn {
+		return printed
+	}
+	return 0
+}
+
+// planOnATile is the plan called name on a tile, r being its window nearest the
+// limit: "Claude Code 62%", and once that is near, "92% Claude Code, back 15:51".
+// How much and until when are what somebody waits by, and the line is cut from its
+// end: after the name, a tile a third of a screen wide had no cell for the figure
+// it warned of.
+func planOnATile(name string, r planRow, now time.Time) string {
+	if nearLimit(r) == 0 {
+		return name + " " + windowLine(r, true, now)
+	}
+	line := percent(*r.Used) + " " + name
+	if !r.Resets.IsZero() {
+		line += ", back " + plans.Clock(r.Resets, now)
+	}
+	return line
 }
 
 // windowLine is one window as the overview says it: "5h 62%, back 15:51", or
