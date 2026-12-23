@@ -91,8 +91,15 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		if name == "" {
 			name = HostOf(endpoint)
 		}
-		return view.Errorf(s.Namespace+".host.unknown", "no address for %q", name).
+		unknown := view.Errorf(s.Namespace+".host.unknown", "no address for %q", name).
 			WithHint(sf.DNSHint(name) + through(proxy, target))
+		// The setting is marked for its reader to correct only when the resolver said
+		// that the host it names does not exist: one that failed says nothing of the
+		// name, and through a proxy the name is the proxy's.
+		if proxy == nil && dnsErr.IsNotFound && strings.EqualFold(name, HostOf(endpoint)) {
+			unknown = unknown.WithInput(setting)
+		}
+		return unknown
 	}
 	if verr := s.proxyHandshake(req, err, proxy, target); verr != nil {
 		return verr

@@ -65,12 +65,15 @@ func keyPEM(t *testing.T, key *ecdsa.PrivateKey) string {
 	return writePEM(t, "EC PRIVATE KEY", der)
 }
 
-// useProxy stands in for the environment's proxy, raw for every request.
+// useProxy stands in for the environment's proxy, raw for every request, or none.
 func useProxy(t *testing.T, raw string) {
 	t.Helper()
 	proxy, err := url.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if raw == "" {
+		proxy = nil
 	}
 	previous := proxyFromEnvironment
 	proxyFromEnvironment = func(*http.Request) (*url.URL, error) { return proxy, nil }
@@ -718,6 +721,39 @@ func TestNoRefusalPutsAnArticleBeforeTheProduct(t *testing.T) {
 		}
 		if said := verr.Message + " " + verr.Hint; strings.Contains(said, "a etcd") || strings.Contains(said, "an etcd") {
 			t.Errorf("%s: an article before the product: %s", what, said)
+		}
+	}
+}
+
+// The setting is marked for its reader to correct only when the resolver answered
+// that the host it names does not exist. Through a proxy the name asked about is the
+// proxy's, and a resolver that failed says nothing of any name.
+func TestAHostThatDoesNotExistIsTheSettingsToCorrect(t *testing.T) {
+	missing := func(name string) error {
+		return &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}}
+	}
+	url := map[string]any{"url": "https://vault.internal:8200"}
+	for _, tc := range []struct {
+		name    string
+		service Service
+		values  map[string]any
+		err     error
+		proxy   string
+		input   string
+	}{
+		{"a url's", vaultService, url, missing("vault.internal"), "", "url"},
+		{"in another case", vaultService, url, missing("Vault.internal"), "", "url"},
+		{"an address's", redisService, map[string]any{"address": "redis.lan"}, missing("redis.lan"), "", "address"},
+		{"a host's", pgService, map[string]any{"host": "db.lan", "port": 5432}, missing("db.lan"), "", "host"},
+		{"another host's", vaultService, url, missing("storage.internal"), "", ""},
+		{"a proxy's", vaultService, url, missing("vault.internal"), "http://vault.internal:3128", ""},
+		{"a resolver that failed", vaultService, url,
+			&net.OpError{Op: "dial", Err: &net.DNSError{Err: "server misbehaving", Name: "vault.internal", IsTemporary: true}}, "", ""},
+	} {
+		useProxy(t, tc.proxy)
+		verr := tc.service.Refusal(asked(tc.values), tc.err)
+		if codeOf(verr) != tc.service.Namespace+".host.unknown" || verr.Input != tc.input {
+			t.Errorf("%s: %+v, want it to mark %q", tc.name, verr, tc.input)
 		}
 	}
 }
