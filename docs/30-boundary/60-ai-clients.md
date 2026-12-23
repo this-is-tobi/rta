@@ -202,6 +202,8 @@ OpenCode reads several files and takes a server whole from the last one that has
 - **A variable that is not set is an empty value.** OpenCode says nothing of it. The server is called with `Bearer ` and no token, and refuses every call.
 - **OpenCode reads it in the environment of its background server**, which keeps the one it was started with. After you set a variable, `opencode service restart` gives it the environment of the shell you run that in, and `rta kv exec NAME=<entry> -- opencode service restart` one with the entry in it. The commands OpenCode's agent runs have that environment as well, so the value is out of the file and not out of the agent's reach.
 
+What turns a server off is `"disabled": true` in an entry under `mcp.servers`, and `"enabled": false` in one under `mcp` itself, where OpenCode 1 kept it. OpenCode does not read the other of the two and does not say so: it uses the server in every session. `rta audit clients` warns of such an entry, and `rta doctor` counts rta as on there.
+
 rta hears nothing of what OpenCode does [outside rta](#what-the-clis-do-outside-rta): there is no `rta hook install` for it, and it is in none of the pages about sessions, tokens or plans.
 
 ## Any other MCP client

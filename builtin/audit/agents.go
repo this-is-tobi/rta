@@ -336,8 +336,12 @@ type serverDecl struct {
 	before  []string
 	// helper is the command the client asks for the headers of a remote server.
 	helper string
-	// off is one the client keeps and does not start.
-	off bool
+	// off is one the client keeps and does not start. unread is what the file says that
+	// it is off with where the client goes by another word (aicli.Form.TurnedOff), and
+	// older that it sits where an older release kept them.
+	off    bool
+	unread string
+	older  bool
 }
 
 // program is what the file itself names to start d with.
@@ -499,8 +503,8 @@ func collectAt(node any, form aicli.Form, at []string, out *[]serverDecl) {
 			// one that exists. Worth another look if that ever stops being
 			// true.
 			if program, args, isServer := startedBy(obj, form, among); isServer {
-				d := serverDecl{name: key, at: where(), command: program, args: args, env: map[string]string{}}
-				d.off, _ = form.TurnedOff(obj, !among)
+				d := serverDecl{name: key, at: where(), command: program, args: args, env: map[string]string{}, older: !among}
+				d.off, d.unread = form.TurnedOff(obj, d.older)
 				if raw, ok := obj[form.EnvKey()].(map[string]any); ok {
 					for k, val := range raw {
 						if s, ok := val.(string); ok {
@@ -513,8 +517,8 @@ func collectAt(node any, form aicli.Form, at []string, out *[]serverDecl) {
 			}
 			if remoteURL, isServer := remoteServer(obj, form, among); isServer {
 				d := serverDecl{name: key, at: where(), url: remoteURL, env: map[string]string{},
-					headers: map[string]string{}}
-				d.off, _ = form.TurnedOff(obj, !among)
+					headers: map[string]string{}, older: !among}
+				d.off, d.unread = form.TurnedOff(obj, d.older)
 				for _, key := range headerKeys {
 					raw, _ := obj[key].(map[string]any)
 					for k, val := range raw {
@@ -593,6 +597,7 @@ func gradeServers(r *agentReport, f agentFile, servers []serverDecl) {
 		gradeHelper(r, f, name, d)
 		gradeAddress(r, f, name, d)
 		gradeEmptied(r, f, name, d)
+		gradeSwitch(r, f, name, d)
 		if host, plaintext := plaintextEndpoint(d.url); plaintext {
 			r.Add(grpAgentServers, name, findings.Fail,
 				"called over plain http:// at "+host+" — on this transport the header is the entire "+
@@ -612,6 +617,21 @@ func gradeServers(r *agentReport, f agentFile, servers []serverDecl) {
 				pinFix(fetch, f, quotable(d)))
 		}
 	}
+}
+
+// gradeSwitch warns about a server that its file says is off in a word its client does
+// not go by: somebody has turned it off, and it is started in every session.
+func gradeSwitch(r *agentReport, f agentFile, name string, d serverDecl) {
+	if d.unread == "" {
+		return
+	}
+	c, off := f.client, f.client.MCP.Form.OffSetting(d.older)
+	r.Add(grpAgentServers, name, findings.Warn,
+		"on, though its entry has `"+d.unread+"` — what turns a server off there is `"+off+"`, and "+c.Label+
+			" says nothing of the other", findings.Reference{})
+	r.addFix("switch", name+" — turn it off in the word "+c.Label+" goes by",
+		"In "+shortPath(f.path)+", write `"+off+"` for `"+d.unread+"` in the entry of "+name+", or take that "+
+			"line out if "+name+" is to be on. As the file is, "+c.Label+" uses it in every session.")
 }
 
 // plaintextEndpoint reports a remote server reached over http:// across a
