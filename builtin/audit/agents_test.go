@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -304,16 +305,35 @@ func TestTwoServersSharingANameAreBothGraded(t *testing.T) {
 	}
 }
 
-// A JSONC file's servers go ungraded, and a clean overall above that row was
-// a claim about servers nobody read.
+// A file that does not parse has servers that go ungraded, and a clean overall above that
+// row was a claim about servers nobody read.
 func TestAConfigThisCouldNotParseIsNamedInTheOverall(t *testing.T) {
 	fakeHome(t, map[string]struct {
 		body string
 		mode os.FileMode
-	}{".cursor/mcp.json": {"// servers\n{\"mcpServers\": {}}", 0o600}})
-	overall := agentRows(t, plugin.SurfaceCLI)["overall"]
-	if overall == nil || !strings.Contains(overall[2], "1 check could not run") {
-		t.Errorf("the overall does not say a file's servers went ungraded: %v", overall)
+	}{".cursor/mcp.json": {"// servers\n{\"mcpServers\": {", 0o600}})
+	rows := agentRowList(t)
+	said := func(part string) bool {
+		return slices.ContainsFunc(rows, func(row []string) bool { return strings.Contains(row[2], part) })
+	}
+	if !said("1 check could not run") || !said("servers and credentials were not graded") {
+		t.Errorf("nothing says a file's servers went ungraded: %v", rows)
+	}
+}
+
+// Somebody who writes the file by hand annotates it, and most of the clients take that:
+// a comment is no reason to leave a token in it unsaid.
+func TestAConfigWithCommentsIsGradedAsOneWithout(t *testing.T) {
+	fakeHome(t, map[string]struct {
+		body string
+		mode os.FileMode
+	}{".cursor/mcp.json": {"// servers\n{\"mcpServers\": {\n  /* mine */ \"svc\": {\"command\": \"svc\", \"env\": {\"API_TOKEN\": \"" + tokenValue +
+		"\",}, // the old one\n  },\n}}", 0o600}})
+	rows := agentRowList(t)
+	if !slices.ContainsFunc(rows, func(row []string) bool {
+		return row[0] == "svc" && row[1] == findings.Fail && strings.Contains(row[2], "API_TOKEN in its env block")
+	}) {
+		t.Errorf("no row for the token: %v", rows)
 	}
 }
 

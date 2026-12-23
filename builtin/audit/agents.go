@@ -2,7 +2,6 @@ package audit
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
@@ -207,11 +206,10 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 			clients = append(clients, f.client)
 		}
 		auditFileMode(r, f, info.Mode().Perm())
-		switch strings.ToLower(filepath.Ext(f.path)) {
-		case ".json":
-			auditAgentJSON(r, f)
-		case ".toml":
+		if f.toml() {
 			auditAgentTOML(r, f)
+		} else {
+			auditAgentJSON(r, f)
 		}
 	}
 	if len(unreadable) > 0 {
@@ -295,15 +293,14 @@ func auditAgentJSON(r *agentReport, f agentFile) {
 	if !ok {
 		return
 	}
-	var doc any
-	if json.Unmarshal(data, &doc) != nil {
-		// Not a failure worth grading: several of these files are JSONC, and
-		// a comment is not a security finding. Not nothing either — the
-		// servers in it went ungraded, and the overall says so rather than
-		// "no issues found".
+	doc, ok := configTree(f.path, data)
+	if !ok {
+		// Not a failure worth grading: its client reads no more of it than this does.
+		// Not nothing either — the servers in it went ungraded, and the overall says so
+		// rather than "no issues found". The point first, as in auditAgentTOML.
 		r.AddUnchecked(grpAgentFiles, shortPath(f.path),
-			f.label+" config is not plain JSON (comments are allowed in some of these), "+
-				"so only its permissions were graded", findings.Reference{})
+			f.label+" config's servers and credentials were not graded, only its permissions — "+
+				"it does not parse as JSON, comments and trailing commas allowed for", findings.Reference{})
 		return
 	}
 	var servers []serverDecl
