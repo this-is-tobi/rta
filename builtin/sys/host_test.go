@@ -35,6 +35,12 @@ func TestHostAnswersWhenTheSystemToolsAreNotOnPATH(t *testing.T) {
 			t.Errorf("no %s row in %v", key, kv.Pairs)
 		}
 	}
+	// A name somebody gave the machine, and "failover" is not one that failed.
+	for i, p := range kv.Pairs {
+		if got := kv.GradeWord(i); p.Key == "hostname" && got != view.StatusPlain {
+			t.Errorf("the host's name is graded by %q", got)
+		}
+	}
 }
 
 // And the overview, whose host line was dropped without a word when the same

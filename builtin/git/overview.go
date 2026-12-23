@@ -89,7 +89,8 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	case herr != nil:
 		add("branch", "no commits yet")
 	case head.Name().IsBranch():
-		add("branch", head.Name().Short())
+		// A name somebody chose, and "failover" is no failure.
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: "branch", Value: head.Name().Short(), Status: view.StatusPlain})
 	default:
 		add("branch", "detached at "+shortHash(head.Hash()))
 	}

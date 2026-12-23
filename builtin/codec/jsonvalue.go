@@ -356,7 +356,7 @@ func keyValueOf(o object) rendered {
 		if hidden || key != name {
 			r.escaped = append(r.escaped, key)
 		}
-		r.kv.Pairs = append(r.kv.Pairs, view.Pair{Key: key, Value: value})
+		r.kv.Pairs = append(r.kv.Pairs, view.Pair{Key: key, Value: value, Status: view.StatusPlain})
 	}
 	return r
 }

@@ -212,3 +212,22 @@ func TestATTLdLockSaysWhenItLifts(t *testing.T) {
 		t.Errorf("the listing's stands cell: %+v", v)
 	}
 }
+
+// The note an operator leaves for whoever is locked out is quoted on the receipt.
+func TestALocksNoteIsNoVerdict(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	v, err := capByID(t, "lock.add").Run(context.Background(),
+		req(map[string]any{"kind": "agent", "name": "claude", "note": "expired contract"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv := v.(view.KeyValue)
+	for i, p := range kv.Pairs {
+		if p.Value == "expired contract" && kv.GradeWord(i) != view.StatusPlain {
+			t.Errorf("%s is graded by %q", p.Key, kv.GradeWord(i))
+		}
+	}
+	if got := pairValue(t, v, "shown to them"); got != "expired contract" {
+		t.Errorf("shown to them = %q", got)
+	}
+}

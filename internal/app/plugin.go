@@ -1363,8 +1363,8 @@ func buildPlugin(ctx context.Context, dir string, keep bool, stderr io.Writer) (
 func devReport(reg *registry.Registry, c *pluginhost.Client) view.View {
 	p := c.Declared
 	pairs := []view.Pair{
-		{Key: "name", Value: p.Name},
-		{Key: "summary", Value: p.Summary},
+		{Key: "name", Value: p.Name, Status: view.StatusPlain},
+		{Key: "summary", Value: p.Summary, Status: view.StatusPlain},
 		{Key: "binary", Value: c.Identity.Path + " (" + c.Identity.Short() + ")"},
 		{Key: "confinement", Value: confinementLine(p.Needs...)},
 	}

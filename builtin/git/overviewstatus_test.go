@@ -308,3 +308,35 @@ func TestAnInMemoryRepositoryHasNoStashAndNoFetchTime(t *testing.T) {
 		t.Error("an in-memory repository was fetched at a time")
 	}
 }
+
+// A branch is named by whoever made it: on one called "failover" the line that
+// names it was drawn as a failure, under a status that said "ok".
+func TestABranchsNameIsNoVerdict(t *testing.T) {
+	dir, repo := testRepo(t)
+	first := commitFile(t, repo, dir, "a.txt", "v1\n", "initial commit")
+	if err := repo.Storer.SetReference(plumbing.NewHashReference("refs/heads/failover", first)); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, "refs/heads/failover")); err != nil {
+		t.Fatal(err)
+	}
+	fetched(t, repo, "expired", "failover", first)
+
+	v, err := runOverview(context.Background(), req(t, dir, nil).WithSurface(plugin.SurfaceTUI))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv := v.(view.KeyValue)
+	if got := valueIn(t, kv.Pairs, "tracking"); !strings.HasPrefix(got, "expired/failover") {
+		t.Fatalf("tracking = %q, want the remote's branch", got)
+	}
+	for i, p := range kv.Pairs {
+		want := theme.StatusNeutral
+		if p.Key == "status" {
+			want = theme.StatusGood
+		}
+		if got := theme.ClassifyStatus(kv.GradeWord(i)); got != want {
+			t.Errorf("%s %q is drawn as %v, want %v", p.Key, p.Value, got, want)
+		}
+	}
+}

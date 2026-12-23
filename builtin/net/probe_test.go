@@ -3,6 +3,7 @@ package net
 import (
 	"context"
 	stdnet "net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -446,4 +447,22 @@ func TestSendIsDestructive(t *testing.T) {
 		}
 	}
 	t.Fatal("net.send is not declared")
+}
+
+// The name on a certificate is whatever its owner had put there.
+func TestACertificatesNameIsNoVerdict(t *testing.T) {
+	p := tlsPeer(t, time.Now().Add(24*time.Hour), "failover.example.com", "127.0.0.1")
+	v, err := runProbe(context.Background(), req(map[string]any{
+		"host": "127.0.0.1", "port": p.port, "tls": true, "timeout": "2s"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv := v.(view.Sections).Items[0].View.(view.KeyValue)
+	i := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == "certificate" })
+	if i < 0 || kv.Pairs[i].Value != "failover.example.com" {
+		t.Fatalf("no certificate on the page: %+v", kv.Pairs)
+	}
+	if got := kv.GradeWord(i); got != view.StatusPlain {
+		t.Errorf("the certificate's name is graded by %q", got)
+	}
 }

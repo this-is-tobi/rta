@@ -755,7 +755,9 @@ func runHost(ctx context.Context, _ plugin.Request) (view.View, error) {
 			pairs = append(pairs, view.Pair{Key: key, Value: value})
 		}
 	}
-	add("hostname", info.Hostname)
+	if strings.TrimSpace(info.Hostname) != "" {
+		pairs = append(pairs, view.Pair{Key: "hostname", Value: info.Hostname, Status: view.StatusPlain})
+	}
 	add("os", osLine(info))
 	add("kernel", info.KernelVersion)
 	if info.Uptime > 0 {
