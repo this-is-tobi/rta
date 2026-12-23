@@ -1703,6 +1703,13 @@ func (m Model) resultFooterItems() []hintItem {
 		}
 		keys = append(keys, wrap)
 	}
+	if offered, wide := m.widens(); offered {
+		widen := item(bindWiden)
+		if wide {
+			widen.label = theme.GoodText.Render("✓") + " " + widen.label
+		}
+		keys = append(keys, widen)
+	}
 	if _, ok := m.moreRows(); ok {
 		keys = append(keys, item(bindMore))
 	}

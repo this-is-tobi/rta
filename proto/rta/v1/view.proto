@@ -327,6 +327,9 @@ message Image {
   // What the picture could not show, or a reader should know beside it: see
   // Table.warnings.
   repeated Error warnings = 3;
+  // The picture is a page to read, drawn as wide as the screen and scrolled, and not one
+  // to see whole.
+  bool page = 4;
 }
 
 // View is the closed union of result types a capability can return.

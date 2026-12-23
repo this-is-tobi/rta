@@ -283,7 +283,10 @@ type Model struct {
 	// message, and cell how many pixels a cell of it has, which it says when it is shown
 	// its first (withCell).
 	pictures bool
-	cell     image.Point
+	// pictureFit is whether they are drawn whole or as wide as the pane, once the person
+	// has said (bindWiden).
+	pictureFit cli.PictureFit
+	cell       image.Point
 	// noColorFlag is --no-color: the person asked for no colour whatever the
 	// terminal could show (WithNoColor).
 	noColorFlag bool

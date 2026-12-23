@@ -37,11 +37,27 @@ type Pictures struct {
 	// Rows is the most lines one is drawn in, and 0 is pictureRows. It is a part of the
 	// screen: a picture is looked at whole, and one taller than the window is not.
 	Rows int
+	// Fit is whether one is drawn whole or as wide as there is room for, where the
+	// person has said, and the zero value leaves it to what the picture is (view.Image.Page).
+	Fit PictureFit
 	// Cell is how many pixels a cell of the screen has, for a host that lays pictures
 	// over the text: the drawing leaves the lines blank and says what goes there
 	// (Drawing.Pictures). The zero value draws them in the text, in half blocks.
 	Cell image.Point
 }
+
+// PictureFit is what a picture is fitted to.
+type PictureFit int
+
+const (
+	// PictureFitsItself is a page as wide as there is room for, and any other whole.
+	PictureFitsItself PictureFit = iota
+	// PictureFitsRows is every one whole, in the lines there are (Pictures.Rows).
+	PictureFitsRows
+	// PictureFitsWidth is every one as wide as there is room for, however many lines
+	// that takes.
+	PictureFitsWidth
+)
 
 // PlacedPicture is a picture a drawing leaves room for, for the host to put there.
 type PlacedPicture struct {
@@ -53,6 +69,8 @@ type PlacedPicture struct {
 	// for the same ones, so that a host can tell without reading them.
 	Pixels *image.RGBA
 	Key    string
+	// Wide is whether it was drawn for the width there is and not to be seen whole.
+	Wide bool
 }
 
 // pictureRows is how many lines a picture is drawn in at most where the host does not
@@ -129,17 +147,24 @@ func prettyImage(w io.Writer, i view.Image, st styles, pictures Pictures) error 
 	if room.Y <= 0 {
 		room.Y = pictureRows
 	}
+	wide := pictures.Fit == PictureFitsWidth || pictures.Fit == PictureFitsItself && i.Page
+	fitted := func(cell image.Point) (*image.RGBA, image.Point) {
+		if wide {
+			return shown.Wide(room.X, cell)
+		}
+		return shown.Fitted(room, cell)
+	}
 	if pictures.Cell == (image.Point{}) {
-		pixels, _ := shown.Fitted(room, picture.Half)
+		pixels, _ := fitted(picture.Half)
 		_, err := fmt.Fprint(w, "\n"+picture.Blocks(pixels))
 		return err
 	}
-	pixels, cells := shown.Fitted(room, pictures.Cell)
+	pixels, cells := fitted(pictures.Cell)
 	if _, err := fmt.Fprintln(w); err != nil {
 		return err
 	}
 	st.rec.place(PlacedPicture{
-		Line: st.rec.line(), Size: cells, Pixels: pixels,
+		Line: st.rec.line(), Size: cells, Pixels: pixels, Wide: wide,
 		Key: fmt.Sprintf("%s %v in %v", shown.ID, pixels.Rect.Size(), cells),
 	})
 	// A space to a line, since a host takes off the empty lines an answer ends in, and

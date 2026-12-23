@@ -315,7 +315,7 @@ func TestCopyingAnAnswerLeavesItsPicturesOut(t *testing.T) {
 // opened over it, a picture is over the lines left for it and nothing else.
 func TestAPictureIsNeverOverAnythingButItsLines(t *testing.T) {
 	keys := []string{
-		"down", "down", "up", "pgdown", "pgup", "ctrl+d", "ctrl+u", "home", "end", "space", "tab", "W", "z", "Z", "wheel", "wheel", "click", "click",
+		"down", "down", "up", "pgdown", "pgup", "ctrl+d", "ctrl+u", "home", "end", "space", "tab", "W", "+", "z", "Z", "wheel", "wheel", "click", "click",
 		"resize", "sort", "filter", "columns", "?", "ctrl+k", "esc", "cell", "waiting", "flash", "refresh",
 	}
 	drawn := 0
@@ -371,5 +371,67 @@ func TestATileSaysAPictureInWords(t *testing.T) {
 	}
 	if got := plain(drawn.Text); !strings.Contains(got, "invoice.pdf") || !strings.Contains(got, "400x300") || strings.Contains(got, "▀") {
 		t.Errorf("a tile says\n%s", got)
+	}
+}
+
+// A photograph is seen whole and a page is read by its width, and one key turns either
+// into the other.
+func TestAPictureIsDrawnAcrossThePane(t *testing.T) {
+	photograph := view.Image{Data: viewtest.PNG(600, 900), Alt: "a tower"}
+	page := photograph
+	page.Page = true
+	for name, i := range map[string]view.Image{"a photograph": photograph, "a page": page} {
+		m := onPictures(t, i, 84, 30)
+		offered := func(m Model) bool { return strings.Contains(plainFooter(m), "+ full width") }
+		checked := func(m Model) bool { return strings.Contains(plainFooter(m), "+ ✓ full width") }
+		wide := func(m Model) bool { return seen(m.View().Images[0]).Dx() == m.viewport.Width() }
+		if wide(m) != i.Page || checked(m) != i.Page || offered(m) == i.Page {
+			t.Errorf("%s comes as wide as the pane %v:\n%s", name, wide(m), plainFooter(m))
+		}
+		turned := send(t, m, "+")
+		if wide(turned) == i.Page || checked(turned) == i.Page {
+			t.Errorf("%s is then as wide as the pane %v:\n%s", name, wide(turned), plainFooter(turned))
+		}
+		if next := sent(t, turned, resultMsg{cap: m.current, view: i, pictures: picture.ReadAll(i)}); wide(next) != wide(turned) {
+			t.Errorf("%s: the next answer is not read as this one was", name)
+		}
+		if back := send(t, turned, "+"); seen(back.View().Images[0]) != seen(m.View().Images[0]) {
+			t.Errorf("%s is at %v once turned back, and was at %v", name, seen(back.View().Images[0]), seen(m.View().Images[0]))
+		}
+	}
+}
+
+// All of a page is reached by scrolling, a pane at a time.
+func TestAPageIsReadToItsEnd(t *testing.T) {
+	m := onPictures(t, view.Image{Data: viewtest.PNG(600, 900), Alt: "page 1 of 3", Page: true}, 84, 30)
+	size := m.View().Images[0].Height
+	if size != 60 {
+		t.Fatalf("a page in 80 columns is %d lines", size)
+	}
+	read := map[int]bool{}
+	for range 10 {
+		checkPictures(t, "reading", m)
+		i := m.View().Images[0]
+		for y := seen(i).Min.Y; y < seen(i).Max.Y; y++ {
+			read[y-i.Y] = true
+		}
+		m = send(t, m, "pgdown")
+	}
+	if len(read) != size {
+		t.Errorf("%d lines of %d were on the pane", len(read), size)
+	}
+}
+
+func TestOnlyAPictureThatGainsFromItIsWidened(t *testing.T) {
+	for name, v := range map[string]view.View{
+		"a text": view.Text{Body: "nothing to see"}, "a panorama": view.Image{Data: viewtest.PNG(1600, 200), Alt: "a panorama"},
+	} {
+		m := onPictures(t, v, 84, 30)
+		if strings.Contains(plainFooter(m), "full width") {
+			t.Errorf("%s is offered the width of the pane", name)
+		}
+		if after := send(t, m, "+"); after.View().Content != m.View().Content {
+			t.Errorf("+ does something to %s", name)
+		}
 	}
 }

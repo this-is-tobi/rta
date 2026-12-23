@@ -45,7 +45,7 @@ func (m Model) picturesAsked() cli.Pictures {
 	if !m.pictures || m.result.pictures == nil {
 		return cli.Pictures{}
 	}
-	return cli.Pictures{Held: m.result.pictures, Rows: max(m.height-pictureChrome, pictureLeast), Cell: m.cell}
+	return cli.Pictures{Held: m.result.pictures, Rows: max(m.height-pictureChrome, pictureLeast), Fit: m.pictureFit, Cell: m.cell}
 }
 
 // withColours is m told what colours the terminal has. A picture takes 256 of them: with
@@ -73,6 +73,28 @@ func (m Model) redrawnPictures() Model {
 		m.renderResult()
 	}
 	return m
+}
+
+// widens reports whether bindWiden does something to a picture on the page, and whether
+// they are drawn as wide as the pane now. A picture that is that wide seen whole has
+// nothing to gain, and a page with none has nothing to widen.
+func (m Model) widens() (offered, wide bool) {
+	for _, p := range m.placed {
+		wide = wide || p.Wide
+		offered = offered || p.Wide || p.Size.X < m.viewport.Width()
+	}
+	return offered, wide
+}
+
+// widened draws every picture as wide as the pane, or all of them whole where one is that
+// wide already. It holds for the next answers as well: whoever turns the pages of a
+// document has said how to read it once.
+func (m Model) widened(wide bool) Model {
+	m.pictureFit = cli.PictureFitsRows
+	if wide {
+		m.pictureFit = cli.PictureFitsWidth
+	}
+	return m.redrawnPictures()
 }
 
 // picturesShown are the pictures of the answer where the frame has them, each over the
