@@ -20,6 +20,8 @@ func WarningsOf(v View) []Error {
 		return t.Warnings
 	case Sections:
 		return t.Warnings
+	case Image:
+		return t.Warnings
 	}
 	return nil
 }
@@ -62,6 +64,9 @@ func WithWarnings(v View, ws []Error) View {
 		t.Warnings = ws
 		return t
 	case Sections:
+		t.Warnings = ws
+		return t
+	case Image:
 		t.Warnings = ws
 		return t
 	}

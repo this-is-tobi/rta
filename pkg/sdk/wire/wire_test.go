@@ -280,6 +280,10 @@ func everyViewType() map[string]view.View {
 			Warnings: []view.Error{{Code: "x.partial", Message: "one sensor failed", Hint: "try later", Retryable: true}},
 			Empty:    "nothing to paste",
 		},
+		"image": view.Image{
+			Data: []byte{0x89, 'P', 'N', 'G', 0, 0xff}, Alt: "a page of an invoice",
+			Warnings: []view.Error{{Code: "x.partial", Message: "drawn without the font it asks for", Advisory: true}},
+		},
 		// Refusal and Advisory set so the round-trip proves the flags survive
 		// the wire: a plugin's policy gate that arrives stripped would ledger
 		// host-side as the work breaking, and an advisory warning stripped
@@ -490,13 +494,13 @@ func TestEveryViewUnionMemberIsInTheFixture(t *testing.T) {
 	// The union as pkg/view names it. This list is checked against the source
 	// by the wire encoder itself: a member missing here would have to be
 	// missing from ViewToProto's switch too, which the next assertion catches.
-	for _, want := range []string{"text", "keyvalue", "table", "tree", "chart", "sections", "error"} {
+	for _, want := range []string{"text", "keyvalue", "table", "tree", "chart", "sections", "image", "error"} {
 		if !seen[want] {
 			t.Errorf("view type %q is not in the round-trip fixture", want)
 		}
 	}
-	if len(seen) != 7 {
-		t.Errorf("the fixture covers %d view types, not 7: %v", len(seen), seen)
+	if len(seen) != 8 {
+		t.Errorf("the fixture covers %d view types, not 8: %v", len(seen), seen)
 	}
 	// And the encoder must actually have a branch for each: a type falling
 	// through ViewToProto's switch encodes with no kind, which a round-trip

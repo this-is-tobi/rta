@@ -512,7 +512,7 @@ func TestThePluginChaptersNameEveryFieldAPluginDeclares(t *testing.T) {
 	for _, decl := range []any{
 		plugin.Plugin{}, plugin.Capability{}, plugin.Field{}, plugin.Action{}, plugin.Toggle{},
 		view.Text{}, view.Table{}, view.Column{}, view.KeyValue{}, view.Pair{}, view.Tree{}, view.Node{},
-		view.Chart{}, view.Series{}, view.Sections{}, view.Section{},
+		view.Chart{}, view.Series{}, view.Sections{}, view.Section{}, view.Image{},
 	} {
 		typ := reflect.TypeOf(decl)
 		for i := range typ.NumField() {
@@ -755,8 +755,8 @@ func TestTheReadmeListsEveryDocsPage(t *testing.T) {
 func TestTheGlossaryExplainsEveryAcronymTheDocsUse(t *testing.T) {
 	root := repoRoot(t)
 	known := map[string]bool{}
-	for _, w := range strings.Fields(`AI API ASCII CI CPU CSV DNS ES256 GID HEAD HMAC HTTP IAM ID IP JSON
-		JSONL JWT KV MB OS PATH PEM PS256 README RPC RPM RS256 S3 SDK SQL SSH TCP TOML UI UID URL UTF UUID VPN VS YAML`) {
+	for _, w := range strings.Fields(`AI API ASCII CI CPU CSV DNS ES256 GID GIF HEAD HMAC HTTP IAM ID IP JPEG JSON
+		JSONL JWT KV MB OS PATH PEM PNG PS256 README RPC RPM RS256 S3 SDK SQL SSH TCP TOML UI UID URL UTF UUID VPN VS YAML`) {
 		known[w] = true
 	}
 	glossary := readDoc(t, root, "docs/95-reference/10-glossary.md")

@@ -382,6 +382,10 @@ func ViewToProto(v view.View) *rtav1.View {
 			Warnings: warningsToProto(t.Warnings),
 			Empty:    t.Empty,
 		}}}
+	case view.Image:
+		return &rtav1.View{Kind: &rtav1.View_Image{Image: &rtav1.Image{
+			Data: t.Data, Alt: t.Alt, Warnings: warningsToProto(t.Warnings),
+		}}}
 	case *view.Error:
 		if t == nil {
 			return nil
@@ -480,6 +484,10 @@ func ViewFromProto(v *rtav1.View) view.View {
 			}),
 			Warnings: warningsFromProto(k.Sections.GetWarnings()),
 			Empty:    k.Sections.GetEmpty(),
+		}
+	case *rtav1.View_Image:
+		return view.Image{
+			Data: k.Image.GetData(), Alt: k.Image.GetAlt(), Warnings: warningsFromProto(k.Image.GetWarnings()),
 		}
 	case *rtav1.View_Error:
 		return ErrorFromProto(k.Error)

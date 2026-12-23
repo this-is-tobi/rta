@@ -487,11 +487,11 @@ func csvNote(w io.Writer, note string) {
 // shape of a result is only known once it exists, so the one answer that
 // cannot follow a write that landed is a refusal.
 //
-// A key/value view is its pairs and a text view its body, the shapes a person
-// would draw them in. Anything else — a tree, a chart, a page of sections — is
-// every value it holds under the path `-o json` gives it, sorted: complete,
-// and saying what each value is, which no column layout invented for one of
-// those shapes would do for all of them.
+// A key/value view is its pairs, a text view its body and a picture what it is
+// (imageTable), the shapes a person would draw them in. Anything else — a tree,
+// a chart, a page of sections — is every value it holds under the path
+// `-o json` gives it, sorted: complete, and saying what each value is, which no
+// column layout invented for one of those shapes would do for all of them.
 //
 // A line chart's labels are among them: labels.2 names series.0.points.2 and
 // the same point of every other series, by the index their paths end in. A
@@ -516,12 +516,15 @@ func csvTable(v view.View) (view.Table, error) {
 			out.Rows = [][]string{{t.Body}}
 		}
 		return out, nil
+	case view.Image:
+		return imageTable(t), nil
 	}
 	t := view.Table{Columns: []view.Column{{Name: "path"}, {Name: "value"}}}
 	if holdsNothing(v) {
 		return t, nil
 	}
-	m, err := view.ToMap(v)
+	// A picture in a page is what it is alone (imageTable), and its bytes no more a cell.
+	m, err := view.ToMap(view.WithoutImageData(v))
 	if err != nil {
 		return view.Table{}, err
 	}
@@ -719,6 +722,8 @@ func renderPretty(w io.Writer, v view.View, opts Options, st styles) error {
 		err = prettyChart(w, t, st)
 	case view.Sections:
 		return prettySections(w, t, st, opts)
+	case view.Image:
+		return prettyImage(w, t, st)
 	case *view.Error:
 		return RenderError(w, t, opts)
 	default:
