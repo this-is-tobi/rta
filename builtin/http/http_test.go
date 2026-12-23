@@ -862,3 +862,53 @@ func TestADryRunGradesNothingItWouldSend(t *testing.T) {
 		t.Errorf("%d of the header and the body are shown: %+v", quoted, kv.Pairs)
 	}
 }
+
+func TestABodyIsSaidToBeInTheLanguageItIsIn(t *testing.T) {
+	for _, tc := range []struct{ body, contentType, want string }{
+		{`{"a":1}`, "application/json; charset=utf-8", "json"},
+		{`{"a":1}`, "application/problem+json", "json"},
+		{"a: 1", "application/yaml", "yaml"},
+		{"<p>a</p>", "text/html", "html"},
+		{"<p>a</p>", "application/xhtml+xml", "html"},
+		{"<a/>", "image/svg+xml", "xml"},
+		// What the server calls it says nothing, and the body does.
+		{`[1, 2]`, "text/plain", "json"},
+		{`{"a":1}`, "", "json"},
+		{"{not json", "text/plain", ""},
+		{"hello", "text/plain", ""},
+		// Shown as a dump of its bytes, which is in no language.
+		{"\x00\x01\x02\x03", "application/json", ""},
+	} {
+		if got := bodySyntax([]byte(tc.body), tc.contentType); got != tc.want {
+			t.Errorf("%q as %q is in %q, want %q", tc.body, tc.contentType, got, tc.want)
+		}
+	}
+
+	srv := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"a":1}`))
+	}))
+	defer srv.Close()
+	for _, values := range []map[string]any{{"url": srv.URL}, {"url": srv.URL, "data": `{"b":2}`}} {
+		r := req(values)
+		_, posts := values["data"]
+		r.DryRun = posts
+		method := stdhttp.MethodGet
+		if posts {
+			method = stdhttp.MethodPost
+		}
+		v, err := doRequest(t.Context(), method, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := ""
+		for _, p := range v.(view.KeyValue).Pairs {
+			if p.Key == "body" {
+				said = p.Syntax
+			}
+		}
+		if said != "json" {
+			t.Errorf("the body of %s is said to be in %q", method, said)
+		}
+	}
+}

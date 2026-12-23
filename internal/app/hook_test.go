@@ -99,6 +99,24 @@ func TestHookInstallShowWritesNothing(t *testing.T) {
 	}
 }
 
+// Each file shown is in the language its name says.
+func TestTheHookFilesShownSayWhatTheyAreWrittenIn(t *testing.T) {
+	hookMachine(t, "claude")
+	out, _, err := hookRun(t, "hook", "install", "claude", "--show", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := answerPairsList(t, out)
+	if len(files) == 0 {
+		t.Fatalf("no file is shown: %s", out)
+	}
+	for _, p := range files {
+		if p.Syntax != "json" {
+			t.Errorf("%s is in %q, want json", p.Key, p.Syntax)
+		}
+	}
+}
+
 func TestHookInstallAtNoTerminalWithoutYesIsRefused(t *testing.T) {
 	home, _ := hookMachine(t, "claude")
 	_, _, err := hookRun(t, "hook", "install")

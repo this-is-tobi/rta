@@ -774,7 +774,8 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 			pairs = append(pairs, view.Pair{Key: "body shown",
 				Value: fmt.Sprintf("the first %d B of %s", len(body), size)})
 		}
-		pairs = append(pairs, view.Pair{Key: "body", Value: body, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "body", Value: body, Status: view.StatusPlain,
+			Syntax: bodySyntax(bodyBytes, resp.Header.Get("Content-Type"))})
 	}
 	answer := view.KeyValue{Pairs: pairs}
 	if cutAtTheCap {
@@ -948,9 +949,37 @@ func dryRunView(method, url string, httpReq *stdhttp.Request, data string, from 
 	if data != "" {
 		pairs = append(pairs,
 			view.Pair{Key: "body size", Value: fmt.Sprintf("%d B", len(data))},
-			view.Pair{Key: "body", Value: data, Status: view.StatusPlain})
+			view.Pair{Key: "body", Value: data, Status: view.StatusPlain,
+				Syntax: bodySyntax([]byte(data), httpReq.Header.Get("Content-Type"))})
 	}
 	return view.KeyValue{Pairs: pairs, Redacted: redacted}
+}
+
+// bodySyntax is the language a body is written in, as its content type says or, where that
+// says nothing of use, as the body does for JSON alone: an API that answers JSON as
+// text/plain is common, and nothing else is told from prose by reading it. "" for a body
+// shown as a dump of its bytes, which is in none.
+func bodySyntax(body []byte, contentType string) string {
+	if !format.PlainText(body) {
+		return ""
+	}
+	kind, _, _ := strings.Cut(strings.ToLower(contentType), ";")
+	for _, l := range bodyLanguages {
+		if strings.Contains(kind, l.says) {
+			return l.syntax
+		}
+	}
+	if isJSONDocument(string(bytes.TrimPrefix(body, utf8BOM))) {
+		return "json"
+	}
+	return ""
+}
+
+// bodyLanguages in the order they are asked for: application/xhtml+xml is HTML first,
+// and image/svg+xml is XML.
+var bodyLanguages = []struct{ says, syntax string }{
+	{"json", "json"}, {"yaml", "yaml"}, {"toml", "toml"}, {"html", "html"}, {"xml", "xml"}, {"javascript", "javascript"},
+	{"x-sh", "shell"}, {"x-diff", "diff"}, {"x-patch", "diff"},
 }
 
 // formatBody pretty-prints JSON responses, truncates the rest of the text

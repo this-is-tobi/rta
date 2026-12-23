@@ -367,7 +367,7 @@ func renderFiles(cmd *cobra.Command, opts *globalOpts, env hook.Env, shown []sho
 	if f != cli.Pretty {
 		var files view.KeyValue
 		for _, s := range shown {
-			files.Pairs = append(files.Pairs, view.Pair{Key: s.path, Value: s.content})
+			files.Pairs = append(files.Pairs, view.Pair{Key: s.path, Value: s.content, Syntax: view.SyntaxOf(s.path)})
 		}
 		return renderView(cmd, opts, files)
 	}
@@ -389,7 +389,7 @@ func renderFiles(cmd *cobra.Command, opts *globalOpts, env hook.Env, shown []sho
 		}
 		block := o
 		block.Width = 0
-		if err := cli.Render(out, view.Text{Body: s.content}, block); err != nil {
+		if err := cli.Render(out, view.TextOf(s.path, s.content), block); err != nil {
 			return err
 		}
 	}

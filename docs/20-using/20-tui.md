@@ -428,6 +428,8 @@ A heat chart, a grid of shaded cells such as the usage page's model calls by wee
 
 Markdown bodies — notes, `audit` findings, anything returning prose — are rendered rather than dumped, their tables laid out in columns and their blocks of code in the colours of the language each is labelled with.
 
+A text in a language, such as a patch, a manifest or the body of a response, is drawn in its colours too, and the line over it says which language that is. A line wider than the pane is wrapped.
+
 ## Related
 
 - [Your config file](./22-your-config-file.md) — where it lives and the commands that change it

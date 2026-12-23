@@ -1061,11 +1061,11 @@ func renderClientBlock(cmd *cobra.Command, opts *globalOpts, answer view.KeyValu
 	if format != cli.Pretty {
 		return renderView(cmd, opts, answer)
 	}
-	var block string
+	var block view.Text
 	pairs := make([]view.Pair, 0, len(answer.Pairs))
 	for _, p := range answer.Pairs {
 		if p.Key == "block" {
-			block = p.Value
+			block = view.Text{Body: p.Value, Syntax: p.Syntax}
 			continue
 		}
 		pairs = append(pairs, p)
@@ -1079,7 +1079,7 @@ func renderClientBlock(cmd *cobra.Command, opts *globalOpts, answer view.KeyValu
 		return err
 	}
 	o.Width = 0
-	return cli.Render(out, view.Text{Body: block}, o)
+	return cli.Render(out, block, o)
 }
 
 // describeClient is what to add and where, which is all rta does for a client
@@ -1103,7 +1103,7 @@ func describeClient(c *aicli.Client, server aicli.Server, as string, global bool
 	}
 	pairs = append(pairs,
 		view.Pair{Key: "add to", Value: file},
-		view.Pair{Key: "block", Value: strings.TrimRight(c.MCP.Block(ownName, server), "\n")},
+		view.Pair{Key: "block", Value: strings.TrimRight(c.MCP.Block(ownName, server), "\n"), Syntax: blockSyntax(c)},
 		view.Pair{Key: "as", Value: as},
 	)
 	pairs = append(pairs, o.pairs()...)
@@ -1117,4 +1117,12 @@ func describeClient(c *aicli.Client, server aicli.Server, as string, global bool
 				"client does not reach it, and `rta lock add " + as + "` freezes it"},
 		view.Pair{Key: "then",
 			Value: "restart " + c.Label + ", " + o.smokeTest() + ", and `rta agent overview` shows it connected"})}
+}
+
+// blockSyntax is what a client's own file, and so the block for it, is written in.
+func blockSyntax(c *aicli.Client) string {
+	if c.MCP.TOML {
+		return "toml"
+	}
+	return "json"
 }
