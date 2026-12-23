@@ -14,7 +14,8 @@ import (
 // field so named, the password forms that take no name (`mysql -p…`,
 // `sshpass -p …`, `curl -u user:…`), and the tokens whose shape says what they
 // are wherever they stand (GitHub's, GitLab's, Slack's, a model provider's, an
-// AWS access key, a JWT, a private key block).
+// AWS access key, a JWT, a private key block, and those of the other services that
+// give theirs a prefix).
 //
 // For the text an AI CLI reports to its hooks, which rta keeps for the person
 // to read later: a shell command an agent ran, the title of a prompt, the
@@ -390,6 +391,22 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			`|hv[sbr]\.[A-Za-z0-9_\-]{20,}` +
 			`|npm_[A-Za-z0-9]{36}\b` +
 			`|hf_[A-Za-z0-9]{30,}` +
+			`|ctx7sk[-_][A-Za-z0-9\-]{16,}` +
+			`|dckr_[op]at_[A-Za-z0-9_\-]{20,}` +
+			`|gl(?:sa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}|c_[A-Za-z0-9+/]{32,}={0,3})` +
+			`|do[opr]_v1_[a-f0-9]{64}` +
+			`|dp\.[a-z]{2,5}\.(?:[a-z0-9_\-]+\.)?[A-Za-z0-9]{40,}` +
+			`|dapi[a-f0-9]{32}` +
+			`|lin_api_[A-Za-z0-9]{40}` +
+			`|ntn_[A-Za-z0-9]{46}` +
+			`|pplx-[A-Za-z0-9]{48}` +
+			`|PMAK-[a-f0-9]{24}-[a-f0-9]{34}` +
+			`|pypi-[A-Za-z0-9_\-]{60,}` +
+			`|rubygems_[a-f0-9]{48}` +
+			`|SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{32,}` +
+			`|shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}` +
+			`|sntryu_[a-f0-9]{64}` +
+			`|AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{50,}` +
 			`|eyJ[A-Za-z0-9_\-]{5,}\.eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]*` +
 			`)`),
 	}
