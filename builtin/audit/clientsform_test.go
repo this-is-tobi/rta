@@ -102,7 +102,7 @@ func TestAnEntryInAClientsOwnFormIsReadWhole(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &entry); err != nil {
 			t.Fatal(err)
 		}
-		return declaredIn(entry, madeUp.MCP)
+		return declaredIn(entry, madeUp.MCP, false)
 	}
 	local := read(`{"type": "here", "command": ["svc", "-a"], "variables": {"MODE": "1"}, "cwd": "/x", "disabled": true}`)
 	if s := local.Server; s.Command != "svc" || !slices.Equal(s.Args, []string{"-a"}) || !slices.Equal(s.Env, []string{"MODE=1"}) {
@@ -127,7 +127,7 @@ func TestAHeaderIsOfTheEntryUnlessItHoldsACredential(t *testing.T) {
 	value := "correct-" + "horse"
 	d := declaredIn(map[string]any{"type": "there", "url": "https://x/mcp", "headers": map[string]any{
 		"X-Team": "a", "Authorization": "Bearer {env:T}", "X-Api-Key": value,
-	}}, madeUp.MCP)
+	}}, madeUp.MCP, false)
 	if want := []string{"Authorization: Bearer {env:T}", "X-Team: a"}; !slices.Equal(d.Server.Sent, want) {
 		t.Errorf("sent %q, want %q", d.Server.Sent, want)
 	}

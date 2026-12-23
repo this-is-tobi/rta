@@ -58,9 +58,12 @@ var opencode = Client{
 		Everywhere: "every project — rta has `opencode mcp add` write your own configuration",
 		Key:        "mcp.servers",
 		OlderKey:   "mcp",
-		Form:       Form{Local: "local", Remote: "remote", OneList: true, Env: "environment"},
-		AddTo:      "~/.config/opencode/opencode.json (or opencode.json for one project)",
-		AddToUser:  "~/.config/opencode/opencode.json",
+		// The older place is read by the older release's rules, which know no disabled, and
+		// today's by ones that know no enabled.
+		Form: Form{Local: "local", Remote: "remote", OneList: true, Env: "environment",
+			Off: "disabled", OlderOff: "enabled"},
+		AddTo:     "~/.config/opencode/opencode.json (or opencode.json for one project)",
+		AddToUser: "~/.config/opencode/opencode.json",
 		Note: "an opencode.jsonc beside the file is read too, and goes before it. The block is for OpenCode 2: OpenCode 1, " +
 			"whose command is `opencode` as well, takes no --global and reads no server under mcp.servers. " +
 			"`opencode --version` says which is here",

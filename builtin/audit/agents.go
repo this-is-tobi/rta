@@ -336,6 +336,8 @@ type serverDecl struct {
 	before  []string
 	// helper is the command the client asks for the headers of a remote server.
 	helper string
+	// off is one the client keeps and does not start.
+	off bool
 }
 
 // program is what the file itself names to start d with.
@@ -498,6 +500,7 @@ func collectAt(node any, form aicli.Form, at []string, out *[]serverDecl) {
 			// true.
 			if program, args, isServer := startedBy(obj, form, among); isServer {
 				d := serverDecl{name: key, at: where(), command: program, args: args, env: map[string]string{}}
+				d.off, _ = form.TurnedOff(obj, !among)
 				if raw, ok := obj[form.EnvKey()].(map[string]any); ok {
 					for k, val := range raw {
 						if s, ok := val.(string); ok {
@@ -511,6 +514,7 @@ func collectAt(node any, form aicli.Form, at []string, out *[]serverDecl) {
 			if remoteURL, isServer := remoteServer(obj, form, among); isServer {
 				d := serverDecl{name: key, at: where(), url: remoteURL, env: map[string]string{},
 					headers: map[string]string{}}
+				d.off, _ = form.TurnedOff(obj, !among)
 				for _, key := range headerKeys {
 					raw, _ := obj[key].(map[string]any)
 					for k, val := range raw {

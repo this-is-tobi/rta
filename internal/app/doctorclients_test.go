@@ -228,6 +228,44 @@ func TestEveryOtherClientOnTheMachineIsAskedWhetherRtaIsRegistered(t *testing.T)
 	}
 }
 
+// A client that reads several files is told about rta in one, and another that nobody
+// can read may have something else of that name: both are said.
+func TestAFileNobodyCanReadIsSaidBesideARegistration(t *testing.T) {
+	a, dir := openCode(t, "")
+	writeAt(t, filepath.Join(dir, "opencode.json"), inMCP(t, "rta", ownAs(t, "mine"), false))
+	writeAt(t, filepath.Join(dir, "opencode.jsonc"), `{"mcp": {"servers": {`)
+	rows := otherClientRows(a.home, a.wd)
+	if len(rows) != 2 || rows[0][1] != "ok" || !strings.Contains(rows[0][2], "starts rta as mine") ||
+		rows[1][1] != "warn" || !strings.Contains(rows[1][2], "opencode.jsonc") || !strings.Contains(rows[1][2], "another rta there is not known") {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+// A server that is turned off is registered and starts nothing. A client writes that it
+// is either way round.
+func TestARegistrationThatIsTurnedOffIsNotSaidToStartRta(t *testing.T) {
+	a, dir := openCode(t, "")
+	for _, tc := range []struct {
+		off    string
+		older  bool
+		status string
+	}{
+		{`"disabled": true, `, false, "info"}, {`"disabled": false, `, false, "ok"},
+		// Which OpenCode does not read there, and reads alone in the older place.
+		{`"enabled": false, `, false, "ok"},
+		{`"enabled": false, `, true, "info"}, {`"enabled": true, `, true, "ok"},
+		{`"disabled": true, `, true, "ok"},
+	} {
+		own := inMCP(t, "rta", ownAs(t, "mine"), tc.older)
+		writeAt(t, filepath.Join(dir, "opencode.json"), strings.Replace(own, `"type"`, tc.off+`"type"`, 1))
+		rows := otherClientRows(a.home, a.wd)
+		if len(rows) != 1 || rows[0][1] != tc.status || !strings.Contains(rows[0][2], "opencode.json") ||
+			strings.Contains(rows[0][2], "turned off") != (tc.status == "info") {
+			t.Errorf("with %solder %v: rows = %v", tc.off, tc.older, rows)
+		}
+	}
+}
+
 // Antigravity is found by its command, or by a directory only its CLI, app or
 // IDE keeps under ~/.gemini, as `rta hook install` finds it; and rta is
 // registered with it by a declaration in its user-level file.
