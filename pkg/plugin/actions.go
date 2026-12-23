@@ -173,7 +173,7 @@ var reservedActionKeys = map[string]string{
 	"q": "quit", "esc": "back", "enter": "open", "r": "re-run", "e": "edit inputs", "y": "copy json",
 	"b": "browse", ":": "commands", "/": "search", "?": "help", "tab": "next",
 	"h": "left", "j": "down", "k": "up", "l": "right", "S": "sort", "C": "columns", "W": "wrap", "M": "more rows",
-	"+": "full width",
+	"+": "full width", "[": "previous page", "]": "next page", "<": "previous page", ">": "next page",
 	"z": "fold", "Z": "fold all",
 }
 

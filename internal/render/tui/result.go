@@ -1679,6 +1679,9 @@ func (m Model) resultFooterItems() []hintItem {
 	if hint, ok := copyHint(m.current, m.result.view); ok {
 		keys = append(keys, leads(hint))
 	}
+	if _, _, ok := m.turnable(); ok {
+		keys = append(keys, leads(item(bindTurn)))
+	}
 	if m.onRow() {
 		keys = append(keys, m.inspectHint())
 	}
