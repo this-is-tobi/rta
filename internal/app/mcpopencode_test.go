@@ -120,6 +120,30 @@ func TestAnEntryOfAnOlderOpenCodeIsReadAndSaidToStay(t *testing.T) {
 	}
 }
 
+// It is turned off by one setting where OpenCode keeps it today, and by another where
+// version 1 did.
+func TestTheInstallSaysWhichRegistrationIsTurnedOff(t *testing.T) {
+	_, dir := openCode(t, "exit 0")
+	for _, tc := range []struct {
+		setting string
+		older   bool
+		off     bool
+	}{
+		{`"disabled": true, `, false, true}, {`"enabled": false, `, false, false},
+		{`"disabled": true, `, true, false}, {`"enabled": false, `, true, true},
+	} {
+		own := inMCP(t, "rta", ownAs(t, "opencode"), tc.older)
+		writeAt(t, filepath.Join(dir, "opencode.json"), strings.Replace(own, `"type"`, tc.setting+`"type"`, 1))
+		out, errOut, err := hookRun(t, "mcp", "install", "opencode", "-o", "json")
+		if err != nil {
+			t.Fatal(errOut)
+		}
+		if next := answerPairs(t, out)["next"]; strings.HasPrefix(next, "turn it on in OpenCode") != tc.off {
+			t.Errorf("with %solder %v, next is %q", tc.setting, tc.older, next)
+		}
+	}
+}
+
 // Version 1 has the same command name, and refuses the flag it does not know: what a
 // person gets is the block, and which OpenCode it is for.
 func TestAnOpenCodeThatRefusesTheCommandGetsTheBlock(t *testing.T) {

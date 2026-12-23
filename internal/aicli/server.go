@@ -54,6 +54,42 @@ type Form struct {
 	OneList bool
 	// Env is what the variables are under where that is not env (EnvKey).
 	Env string
+	// Off is the setting that turns a server off, `disabled` or `enabled`, and OlderOff
+	// the one that does where an older release kept them (MCP.OlderKey), for a client
+	// that goes by that one there and starts a server the other says is off. "" is a
+	// client that either is taken of.
+	Off, OlderOff string
+}
+
+// offSettings are the two ways the clients' files say that a server is off.
+var offSettings = []struct {
+	key   string
+	value bool
+}{{"disabled", true}, {"enabled", false}}
+
+// TurnedOff reports whether a server is one the client keeps and does not start, from
+// its entry and whether that is where an older release kept them. unread is what the
+// entry says so with, as the file has it, when that is not what the client goes by there:
+// the server is started all the same.
+func (f Form) TurnedOff(entry map[string]any, older bool) (off bool, unread string) {
+	by := f.offBy(older)
+	for _, s := range offSettings {
+		switch {
+		case entry[s.key] != any(s.value):
+		case by == "" || by == s.key:
+			return true, ""
+		default:
+			unread = fmt.Sprintf("%q: %t", s.key, s.value)
+		}
+	}
+	return false, unread
+}
+
+func (f Form) offBy(older bool) string {
+	if older {
+		return f.OlderOff
+	}
+	return f.Off
 }
 
 // EnvKey is what the variables of a server are under.

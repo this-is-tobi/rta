@@ -110,6 +110,38 @@ func TestTheBlockIsInTheClientsOwnFormat(t *testing.T) {
 	}
 }
 
+// A client that goes by one setting starts a server that only the other turns off, and
+// which of the two it goes by is another matter where an older release kept them.
+func TestAServerIsOffByTheSettingItsClientGoesBy(t *testing.T) {
+	either, one := Form{}, Form{Off: "disabled", OlderOff: "enabled"}
+	disabled, notEnabled := map[string]any{"disabled": true}, map[string]any{"enabled": false}
+	const saysDisabled, saysNotEnabled = `"disabled": true`, `"enabled": false`
+	for _, tc := range []struct {
+		name   string
+		form   Form
+		entry  map[string]any
+		older  bool
+		off    bool
+		unread string
+	}{
+		{"either, disabled", either, disabled, false, true, ""},
+		{"either, not enabled", either, notEnabled, false, true, ""},
+		{"either, not enabled, older", either, notEnabled, true, true, ""},
+		{"by disabled, disabled", one, disabled, false, true, ""},
+		{"by disabled, not enabled", one, notEnabled, false, false, saysNotEnabled},
+		{"by enabled, not enabled", one, notEnabled, true, true, ""},
+		{"by enabled, disabled", one, disabled, true, false, saysDisabled},
+		{"both", one, map[string]any{"disabled": true, "enabled": false}, false, true, ""},
+		{"on", one, map[string]any{"disabled": false, "enabled": true}, false, false, ""},
+		{"as text", either, map[string]any{"disabled": "true", "enabled": "false"}, false, false, ""},
+		{"said nothing of", one, map[string]any{}, false, false, ""},
+	} {
+		if off, unread := tc.form.TurnedOff(tc.entry, tc.older); off != tc.off || unread != tc.unread {
+			t.Errorf("%s: off %v, unread %q, want %v and %q", tc.name, off, unread, tc.off, tc.unread)
+		}
+	}
+}
+
 // Where the clients differ in how a file writes one server is said by its Form alone.
 func TestABlockFollowsTheFormAndTheKeysOfItsClient(t *testing.T) {
 	m := &MCP{Key: "tools.mcp.servers", Form: Form{Local: "here", Remote: "there", OneList: true, Env: "variables"}}

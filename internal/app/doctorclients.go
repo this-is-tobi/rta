@@ -173,15 +173,16 @@ func otherClientRows(home, wd string) [][3]string {
 				continue
 			}
 			registered = true
-			if r.As() == "" {
-				rows = append(rows, [3]string{c.Name, "warn", "starts rta with no --as in " + plugin.ShortHome(r.File, home) +
+			file := plugin.ShortHome(r.File, home)
+			switch {
+			case r.Off:
+				rows = append(rows, [3]string{c.Name, "info", "has rta registered and turned off, so it starts none — " + file})
+			case r.As() == "":
+				rows = append(rows, [3]string{c.Name, "warn", "starts rta with no --as in " + file +
 					", and the server refuses to start without one; `rta mcp install " + c.Name + "` registers it again"})
-				continue
+			default:
+				rows = append(rows, [3]string{c.Name, "ok", "starts rta as " + r.As() + " — " + file})
 			}
-			rows = append(rows, [3]string{c.Name, "ok", "starts rta as " + r.As() + " — " + plugin.ShortHome(r.File, home)})
-		}
-		if registered {
-			continue
 		}
 		var cannot []string
 		for _, u := range unread {
@@ -189,12 +190,16 @@ func otherClientRows(home, wd string) [][3]string {
 				cannot = append(cannot, plugin.ShortHome(u.File, home))
 			}
 		}
-		if len(cannot) > 0 {
+		switch {
+		case len(cannot) > 0 && registered:
+			rows = append(rows, [3]string{c.Name, "warn", "could not read " + strings.Join(cannot, ", ") +
+				", so whether " + c.Label + " goes by another rta there is not known"})
+		case len(cannot) > 0:
 			rows = append(rows, [3]string{c.Name, "warn", "could not read " + strings.Join(cannot, ", ") +
 				", so whether rta is registered with " + c.Label + " is not known"})
-			continue
+		case !registered:
+			rows = append(rows, [3]string{c.Name, "info", c.Label + " is here and rta is not registered with it — `rta mcp install " + c.Name + "`"})
 		}
-		rows = append(rows, [3]string{c.Name, "info", c.Label + " is here and rta is not registered with it — `rta mcp install " + c.Name + "`"})
 	}
 	return rows
 }

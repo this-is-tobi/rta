@@ -203,7 +203,7 @@ func DeclaredAs(c *aicli.Client, env aicli.Env, dir, name string) (found []Decla
 		if !ok {
 			continue
 		}
-		d := declaredIn(entry, c.MCP)
+		d := declaredIn(entry, c.MCP, at.older)
 		d.Scope, d.File, d.Older = at.scope, at.file, at.older
 		d.Over = at.scope == aicli.ScopeUser && at.file != writes
 		found = append(found, d)
@@ -318,9 +318,10 @@ func typed(entries map[string]any, form aicli.Form) map[string]any {
 }
 
 // declaredIn reads one entry, sorted into what a registration makes again and what it
-// does not.
-func declaredIn(entry map[string]any, m *aicli.MCP) Declared {
+// does not; older is one where an older release kept them.
+func declaredIn(entry map[string]any, m *aicli.MCP, older bool) Declared {
 	d := Declared{helper: m.HeadersHelper}
+	d.Off, _ = m.Form.TurnedOff(entry, older)
 	d.Server.URL, _ = remoteServer(entry, m.Form, true)
 	d.Server.Command, d.Server.Args, _ = startedBy(entry, m.Form, true)
 	for key, value := range entry {
@@ -406,15 +407,14 @@ func (d *Declared) readHeaders(set map[string]any) {
 func (d *Declared) readOther(key string, value any) {
 	set, isMap := value.(map[string]any)
 	list, isList := value.([]any)
+	_, isSwitch := value.(bool)
 	switch {
 	case slices.Contains(headerKeys, key):
 		d.readHeaders(set)
 	case value == nil, isMap && len(set) == 0, isList && len(list) == 0,
-		// What a client writes itself for a server that is on and has all its tools.
-		key == "enabled" && value == true, key == "disabled" && value == false,
+		// Whether it is on is Off, and all its tools is what a client writes itself.
+		isSwitch && (key == "enabled" || key == "disabled"),
 		key == "tools" && isList && len(list) == 1 && list[0] == "*":
-	case key == "enabled" && value == false, key == "disabled" && value == true:
-		d.Off = true
 	default:
 		d.Lost = append(d.Lost, named(key))
 	}

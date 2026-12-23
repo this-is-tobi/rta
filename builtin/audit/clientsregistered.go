@@ -46,6 +46,8 @@ type Registration struct {
 	Name    string
 	Command string
 	Args    []string
+	// Off is one the client keeps and does not start.
+	Off bool
 }
 
 // As is the agent name the declaration starts the server as, or "" for one
@@ -330,7 +332,7 @@ func registrationsIn(f agentFile) ([]Registration, bool) {
 	for _, s := range servers {
 		if s.command != "" && launchesRta(s) {
 			found = append(found, Registration{Client: f.client.Name, Label: f.label, Project: f.project, File: f.path,
-				Name: s.name, Command: s.command, Args: s.args})
+				Name: s.name, Command: s.command, Args: s.args, Off: s.off})
 		}
 	}
 	return found, true
