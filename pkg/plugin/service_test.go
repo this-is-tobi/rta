@@ -671,6 +671,62 @@ func TestARefusalWordsEachFailureUnderItsCode(t *testing.T) {
 	}
 }
 
+// A certificate that names no host has no name to give in tls-server-name, which is
+// where the refusal of one for another name sends its reader. Told apart from it on
+// both ways a verifier words it, and still handed over to be trusted as it is.
+func TestACertificateThatNamesNoHostIsNotAnsweredWithANameToGive(t *testing.T) {
+	bare := &x509.Certificate{Raw: []byte("bare")}
+	byName := &tls.CertificateVerificationError{UnverifiedCertificates: []*x509.Certificate{bare},
+		Err: x509.HostnameError{Certificate: bare, Host: "db.lan"}}
+	byIssuer := &tls.CertificateVerificationError{UnverifiedCertificates: []*x509.Certificate{bare}, Err: x509.UnknownAuthorityError{}}
+	full := map[string]any{"host": "db.lan", "port": 5432, "tls": "verify-full"}
+	atEnd := map[string]any{"host": "127.0.0.1", "port": 5000, "tls": "disable", "ca-file": "/ca.pem"}
+	named := map[string]any{"host": "127.0.0.1", "port": 5000, "tls": "disable", "tls-server-name": "db.lan"}
+	for _, tc := range []struct {
+		name    string
+		service Service
+		req     Request
+		err     error
+		hint    string
+	}{
+		{"a mode", pgService, asked(full), byName, "reissued with db.lan among them, or --tls verify-ca checks it against the CA in --ca-file"},
+		{"macOS's verdict", pgService, asked(full), byIssuer, "reissued with db.lan among them, or --tls verify-ca"},
+		{"no such mode", vaultService, asked(map[string]any{"url": "https://vault.lan:8200"}), byName, "reissued with vault.lan among them"},
+		{"a forward", pgService, forwarded(atEnd), byName, "the server's name among them, which --tls-server-name then gives"},
+		{"a forward and a name", pgService, forwarded(named), byIssuer, "reissued with db.lan among them"},
+	} {
+		verr := tc.service.Refusal(tc.req, tc.err)
+		if codeOf(verr) != tc.service.Namespace+".tls.name" || !strings.Contains(verr.Message, "names no host") {
+			t.Errorf("%s: %+v, want .tls.name for a certificate that names no host", tc.name, verr)
+			continue
+		}
+		if !strings.Contains(verr.Hint, tc.hint) || strings.Contains(verr.Hint, "one the certificate is for") {
+			t.Errorf("%s: hint = %q, want %q", tc.name, verr.Hint, tc.hint)
+		}
+		if offers := tc.service.Switch == TLSModes && tc.req.Tunnel() == TunnelNone; strings.Contains(verr.Hint, "verify-ca") != offers {
+			t.Errorf("%s: hint = %q, want verify-ca offered only where it can be asked for: %v", tc.name, verr.Hint, offers)
+		}
+		if tc.req.String("ca-file") == "" && !samePresented(verr.Presented, bare) {
+			t.Errorf("%s: presents %d certificates, want the one to trust", tc.name, len(verr.Presented))
+		}
+	}
+	// One for an address alone names a host, and a failure that carries no
+	// certificate says nothing of its names.
+	for what, cert := range map[string]*x509.Certificate{"an address": {IPAddresses: []net.IP{net.IPv4(10, 0, 0, 5)}}, "no certificate": nil} {
+		err := &tls.CertificateVerificationError{Err: x509.HostnameError{Certificate: cert, Host: "db.lan"}}
+		if verr := pgService.Refusal(asked(full), err); verr == nil || !strings.Contains(verr.Message, "not for db.lan") {
+			t.Errorf("%s: %+v, want it refused as a certificate for another name", what, verr)
+		}
+	}
+	// A CA that was named and did not issue it is said to be that, which is what
+	// there is to put right first.
+	ca, _ := issue(t, nil, nil, time.Hour, true)
+	other := asked(map[string]any{"host": "db.lan", "tls": "verify-full", "ca-file": writePEM(t, "CERTIFICATE", ca.Raw)})
+	if verr := pgService.Refusal(other, byIssuer); codeOf(verr) != "pg.tls.untrusted" {
+		t.Errorf("beside a CA that did not issue it: %+v, want pg.tls.untrusted", verr)
+	}
+}
+
 // Through a proxy, a dial that failed is the proxy's, and every refusal that
 // may be the proxy's answer names it and NO_PROXY.
 func TestARefusalNamesTheProxyTheCallWentThrough(t *testing.T) {
