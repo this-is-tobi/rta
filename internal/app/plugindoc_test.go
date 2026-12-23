@@ -256,3 +256,17 @@ func TestPluginDocCardsCarryTheGroupOfEachInput(t *testing.T) {
 		t.Errorf("input:bucket = %q, want the declared group", got)
 	}
 }
+
+// The settings pkg/plugin gives a connection to a service include one that a profile
+// may read a file for. It is a plugin's to declare, so its page can be written.
+func TestPluginDocDescribesAPluginThatConnectsThroughTheSDK(t *testing.T) {
+	p := docFixture()
+	service := plugin.Service{Namespace: "shelf", Product: "Shelf", Reach: plugin.EndpointURL,
+		Default: "http://127.0.0.1:8080", Switch: plugin.TLSByScheme}
+	for i := range p.Capabilities {
+		p.Capabilities[i].Inputs = append(p.Capabilities[i].Inputs, service.Fields()...)
+	}
+	if page := renderDoc(t, p); !strings.Contains(page, "a file of certificates, which a profile's secrets: can read for each call") {
+		t.Errorf("the page does not say what the setting takes:\n%s", page)
+	}
+}
