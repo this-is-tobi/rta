@@ -1701,20 +1701,23 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 		pairs = append(pairs, view.Pair{Key: "identical calls", Value: n + " wait — approving runs one of them, denying refuses them all"})
 	}
 	pairs = append(pairs, view.Pair{Key: "safety", Value: class})
+	// What the agent wrote is plain on this page whatever it says: a person decides
+	// by it, and a record called "validators" was drawn in the green of a check
+	// that passed.
 	if shown := textclean.CallRecords(r.Scopes); shown != "" {
-		pairs = append(pairs, view.Pair{Key: "record", Value: shown})
+		pairs = append(pairs, view.Pair{Key: "record", Value: shown, Status: view.StatusPlain})
 	}
 	if r.Profile != "" {
-		pairs = append(pairs, view.Pair{Key: "connection", Value: r.Profile})
+		pairs = append(pairs, view.Pair{Key: "connection", Value: r.Profile, Status: view.StatusPlain})
 	}
 	// Which agent asked, on the page where the operator decides. Omitted when
 	// nothing was named, because "agent: —" on a detail page reads as a fact
 	// about this request rather than as an absence of configuration.
 	if r.Agent != "" {
-		pairs = append(pairs, view.Pair{Key: "agent", Value: r.Agent})
+		pairs = append(pairs, view.Pair{Key: "agent", Value: r.Agent, Status: view.StatusPlain})
 	}
 	if r.Credential != "" {
-		pairs = append(pairs, view.Pair{Key: "credential", Value: r.Credential})
+		pairs = append(pairs, view.Pair{Key: "credential", Value: r.Credential, Status: view.StatusPlain})
 	}
 	if hint := roleHint(sf, r); hint != "" {
 		pairs = append(pairs, view.Pair{Key: "role", Value: hint})
@@ -1728,7 +1731,7 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 		why = strings.ReplaceAll(why, plugin.ToolName(r.Cap), r.Cap)
 	}
 	pairs = append(pairs,
-		view.Pair{Key: "why you are being asked", Value: why},
+		view.Pair{Key: "why you are being asked", Value: why, Status: view.StatusPlain},
 		view.Pair{Key: "asked", Value: format.Ago(r.AskedAt)},
 		view.Pair{Key: "expires in", Value: format.Left(left)},
 	)
@@ -1744,7 +1747,7 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			arg = append(arg, view.Pair{Key: k, Value: argValue(r.Args[k])})
+			arg = append(arg, view.Pair{Key: k, Value: argValue(r.Args[k]), Status: view.StatusPlain})
 		}
 		sections = append(sections, view.Section{
 			ID: "arguments", Title: "Arguments", View: view.KeyValue{Pairs: arg}})
