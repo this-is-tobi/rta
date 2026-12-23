@@ -60,7 +60,7 @@ func TestTheCataloguesHelpSaysWhatThePermissionWordsMean(t *testing.T) {
 }
 
 // needAlone is what an agent needs for c on a machine where nothing is configured.
-func needAlone(c plugin.Capability) toolcall.Need { return toolcall.NeedOf(c, nil) }
+func needAlone(c plugin.Capability) agentNeed { return agentNeed{Need: toolcall.NeedOf(c, nil)} }
 
 // Every word the column can have is on that page: a new one is a word nobody explains.
 func TestEveryPermissionWordIsExplained(t *testing.T) {

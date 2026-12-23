@@ -337,7 +337,7 @@ func (m Model) helpList() (lines []string, visible int) {
 	}
 	var legend []string
 	if m.mode == modeBrowse {
-		legend = append([]string{""}, permissionLegend(avail)...)
+		legend = append([]string{""}, m.permissionLegend(avail)...)
 	}
 	keys := stackBlocks(helpBlocks(items, keyW, avail))
 	if m.height <= 0 {

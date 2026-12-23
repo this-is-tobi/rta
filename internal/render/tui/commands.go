@@ -613,7 +613,7 @@ func (m Model) runHighlighted() (tea.Model, tea.Cmd) {
 // A key entry is the key, pressed through update as the keyboard presses it, so
 // the flash is reset and the press goes to the handler the key goes to, gate and
 // guard included. Update is around this already, and what it does after every
-// message is done once: a page that arms a tick as it opens (watchProfiles) armed
+// message is done once: a page that arms a tick as it opens (watchGate) armed
 // two. A capability is opened as a name typed into the search bar
 // opens one, with a fresh trail and nothing of the page under the list carried:
 // the trail and the last run's values are also what aim a row's actions at
