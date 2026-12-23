@@ -211,6 +211,9 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	}
 	if refused {
 		hint := "is the server up, and is " + sf.SettingName(setting) + " right?"
+		if s.Reach == EndpointHost {
+			hint = "is the server up, and are " + sf.SettingName("host", "port") + " right?"
+		}
 		if s.Port != 0 {
 			hint += " " + s.Product + " listens on " + strconv.Itoa(s.Port) + " by default"
 		}
