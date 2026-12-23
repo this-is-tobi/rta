@@ -699,6 +699,21 @@ func TestACutVerdictKeepsItsColour(t *testing.T) {
 	}
 }
 
+// A line cut to its tile keeps the colour of the word declared for it, which the text
+// that is left does not say.
+func TestACutLineKeepsItsDeclaredColour(t *testing.T) {
+	const text = "every replica of the primary has stopped answering"
+	page := view.KeyValue{Pairs: []view.Pair{{Key: "replicas", Value: text, Status: "fail"}}}
+	drawn := strings.TrimRight(tileBody(page, 34, everyLine, nil).Text, "\n")
+	cut := strings.TrimSpace(strings.TrimPrefix(plain(drawn), "replicas"))
+	if strings.Contains(cut, "answering") || !strings.HasSuffix(cut, "…") {
+		t.Fatalf("the line was not cut, so this proves nothing: %q", cut)
+	}
+	if want := theme.StatusStyle("fail").Render(cut); !strings.Contains(drawn, want) {
+		t.Errorf("the cut line %q is not drawn in its declared colour:\n%q", cut, drawn)
+	}
+}
+
 // The prose goes before the verdict does. A path is what the box gives up when
 // it cannot hold the path and the grade, and "a glance is for a verdict".
 func TestAProseColumnGoesBeforeTheVerdictDoes(t *testing.T) {

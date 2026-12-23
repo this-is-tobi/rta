@@ -32,7 +32,7 @@ func (t tile) glance(selected bool) view.View {
 	if !ok || !t.said().restated {
 		return v
 	}
-	status := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return textclean.Terminal(p.Key) == statusKey })
+	status := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return textclean.Terminal(p.Key) == view.StatusKey })
 	if status < 0 {
 		return v
 	}

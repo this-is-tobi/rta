@@ -240,6 +240,57 @@ func TestARowIsGradedByItsDeclaredWordAndSaidInItsText(t *testing.T) {
 	assertFacts(t, "a masked status", masked)
 }
 
+// declaredLines is a page of facts with the word each line's producer declared for it:
+// a line is its key, what it says, and that word.
+func declaredLines(lines ...[3]string) view.KeyValue {
+	var out view.KeyValue
+	for _, l := range lines {
+		out.Pairs = append(out.Pairs, view.Pair{Key: l[0], Value: l[1], Status: l[2]})
+	}
+	return out
+}
+
+// A line is graded by its declared word as a row is: a count that is a failure is one,
+// and a title that begins with a word for trouble is somebody's sentence and no fact.
+func TestALineIsGradedByItsDeclaredWordAndSaidInItsText(t *testing.T) {
+	assertFacts(t, "facts", declaredLines(
+		[3]string{"title", "Fail fast when the config is empty", view.StatusPlain},
+		[3]string{"writes", "writes 120/s", view.StatusPlain},
+		[3]string{"replicas", "0 of 3 ready", "fail"},
+		[3]string{"lag", "4h behind, and growing", "warn"},
+		[3]string{"disk", "warn — 81% of 1.0 TB", ""},
+	),
+		`bad ×1 "replicas" "0 of 3 ready" ""`, `warn ×1 "lag" "4h behind" "and growing"`, `warn ×1 "disk" "warn" "81% of 1.0 TB"`)
+	assertFacts(t, "a status line said in other words",
+		declaredLines([3]string{"status", "all 3 nodes answer", "ok"}, [3]string{"host", "a", ""}), `good ×1 "" "" ""`)
+	assertFacts(t, "a status line that is no verdict",
+		declaredLines([3]string{"status", "error budget 98% left", view.StatusPlain}))
+
+	masked := declaredLines([3]string{"token", "0 of 3", "fail"})
+	masked.Redacted = []string{"token"}
+	assertFacts(t, "a masked line", masked)
+}
+
+// A tile leaves its status line out where the line says only "ok", which the dot in
+// its head says as well. One declared ok says more than that, and one that says "ok"
+// and is declared something worse is where the fact is, so both are drawn.
+func TestATileLeavesOutNoStatusLineThatSaysMoreThanOk(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text, word string
+		left       bool
+	}{
+		"ok":                          {"ok", "", true},
+		"ok, declared":                {"ok", "ok", true},
+		"declared ok, in other words": {"all 3 nodes answer", "ok", false},
+		"ok, declared a warning":      {"ok", "warn", false},
+	} {
+		page := declaredLines([3]string{"status", tc.text, tc.word}, [3]string{"host", "a", ""})
+		if got := gradedFacts(page).restated; got != tc.left {
+			t.Errorf("%s: the line is left out %v, want %v", name, got, tc.left)
+		}
+	}
+}
+
 // The word a fact is said in is the answer's own: what grades it, without the
 // "warn" and "fail" that only lead to it, and without the reason after it.
 func TestAVerdictIsSaidInTheAnswersOwnWords(t *testing.T) {

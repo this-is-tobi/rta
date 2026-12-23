@@ -134,6 +134,28 @@ func TestAPageThatOpensWithItsVerdictIsNotGivenItTwice(t *testing.T) {
 	}
 }
 
+// Whether a page opens with a verdict is asked of the word its first line is graded by:
+// a count declared a failure is one, and the title of somebody's issue is not, so the
+// page of it is still given what its tile said.
+func TestAPageOpensWithAVerdictWhereItsFirstLineIsGraded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first view.Pair
+		want  bool
+	}{
+		"a word":           {view.Pair{Key: "status", Value: "ok"}, true},
+		"a declared word":  {view.Pair{Key: "replicas", Value: "0 of 3 ready", Status: "fail"}, true},
+		"a title":          {view.Pair{Key: "title", Value: "Fail fast", Status: view.StatusPlain}, false},
+		"a name":           {view.Pair{Key: "hostname", Value: "pear.example"}, false},
+		"what is masked":   {view.Pair{Key: "token", Value: "expired", Status: "fail"}, false},
+		"nothing declared": {view.Pair{Key: "title", Value: "Fail fast"}, true},
+	} {
+		page := view.Sections{Items: []view.Section{{ID: "a", View: view.KeyValue{Pairs: []view.Pair{tc.first}, Redacted: []string{"token"}}}}}
+		if got := opensWithVerdict(page); got != tc.want {
+			t.Errorf("%s: opens with a verdict %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // The compact answer is a second run, which is only free for a capability the
 // dashboard may run on its own. One that declines to run unasked is opened as
 // it returned, and so is a page somebody asked for in a particular shape.

@@ -261,6 +261,31 @@ func TestAMaskedStatusIsDrawnInNoColour(t *testing.T) {
 	}
 }
 
+// A line of a page is drawn as a cell beside its label is: in the colour of the word
+// its producer declared for it, on the words of its text, and in no colour where that
+// word has none, whatever its text begins with.
+func TestALineIsDrawnInTheColourOfTheWordDeclaredForIt(t *testing.T) {
+	page := view.KeyValue{}
+	for i, s := range declaredStatuses {
+		page.Pairs = append(page.Pairs, view.Pair{Key: "line-" + string(rune('a'+i)), Value: s.text, Status: s.word})
+	}
+	out := renderColoured(t, page, 100)
+	for _, s := range declaredStatuses {
+		kind := s.kind
+		if kind == theme.StatusMuted {
+			kind = theme.StatusNeutral
+		}
+		drawnAs(t, out, s.painted, theme.Grade(kind))
+		if s.rest != "" {
+			drawnAs(t, out, s.rest, theme.Plain)
+		}
+	}
+
+	page.Redacted = []string{"line-b"}
+	masked := renderColoured(t, page, 100)
+	drawnAs(t, masked, view.Mask, theme.Plain)
+}
+
 // What a call may do is the word its producer declares for it, whatever the cell calls
 // it, so a `write` said as "hands it over" keeps the colour of a write under every
 // setting. A cell that reads as a cue and is declared something else is no cue: it is

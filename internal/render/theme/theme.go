@@ -761,10 +761,10 @@ const (
 // use it to color KindStatus cells; the vocabulary is deliberately small and
 // grows only with real usage.
 //
-// Of a table's cell it is asked the word view.Table.GradeWord gives, which is the one
-// the producer declared for it before the cell's text: read here, the text of a cell
-// with a declared word is graded by what it happens to begin with. A line of a page has
-// no declared word, and is its text.
+// Of a table's cell it is asked the word view.Table.GradeWord gives, and of a page's
+// line the one view.KeyValue.GradeWord does, which is the word the producer declared
+// before it is the text: read here, the text of either with a declared word is graded by
+// what it happens to begin with.
 //
 // **An unrecognised word is Neutral, which means it renders with no colour at
 // all** — and that failed quietly in the worst direction. `sys load` graded

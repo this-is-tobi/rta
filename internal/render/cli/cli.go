@@ -910,9 +910,9 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 	trendAt, sparks := trendsOf(kv, width+2, st, trends)
 	for i, p := range kv.Pairs {
 		val := p.Value
-		if st.color && gradedBesideItsName(val) {
+		if word := kv.GradeWord(i); st.color && gradedBesideItsName(word) {
 			verdict, _ := theme.SplitVerdict(val)
-			val = st.paintVerdict(verdict, val, theme.StatusStyle(val))
+			val = st.paintVerdict(verdict, val, theme.StatusStyle(word))
 		}
 		key, line := st.fieldName().Render(pad(p.Key, width)), "%s  %s\n"
 		spark, trends := sparks[i]
@@ -942,12 +942,13 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 }
 
 // gradedBesideItsName is whether a value drawn beside its name, on a page's
-// line or in a record's field, takes a colour for its grade. A muted word does
+// line or in a record's field, takes a colour for the word it is graded by
+// (view.KeyValue.GradeWord, view.Table.GradeWord). A muted word does
 // not: the name is muted, and grey beside grey reads as two names. A table's
 // cell keeps its grey (cellStyle), where a finished row must not be louder than
 // its neighbours.
-func gradedBesideItsName(val string) bool {
-	k := theme.ClassifyStatus(val)
+func gradedBesideItsName(word string) bool {
+	k := theme.ClassifyStatus(word)
 	return k != theme.StatusNeutral && k != theme.StatusMuted
 }
 
