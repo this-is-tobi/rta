@@ -77,7 +77,7 @@ func TestATileThroughAFencedEnvironmentIsRefused(t *testing.T) {
 	ti.values = map[string]any{"schema": "prod"}
 	conn := config.Connection{Only: map[string]any{"schema": []any{"app"}}}
 
-	msg := tileCmd(0, ti, statedConfig{}, "staging", nil, conn)().(tileMsg)
+	msg := tileCmd(ti, statedConfig{}, "staging", nil, conn)().(tileMsg)
 	if msg.err == nil || msg.err.Code != "core.profile.fenced" {
 		t.Fatalf("the tile's error = %v, want core.profile.fenced", msg.err)
 	}
@@ -85,7 +85,7 @@ func TestATileThroughAFencedEnvironmentIsRefused(t *testing.T) {
 		t.Errorf("the handler ran anyway, against %s", seen)
 	}
 	ti.values = map[string]any{"schema": "app"}
-	if msg := tileCmd(0, ti, statedConfig{}, "staging", nil, conn)().(tileMsg); msg.err != nil {
+	if msg := tileCmd(ti, statedConfig{}, "staging", nil, conn)().(tileMsg); msg.err != nil {
 		t.Errorf("a tile inside the fence was refused: %v", msg.err)
 	}
 }

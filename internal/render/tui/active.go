@@ -110,7 +110,7 @@ func (m *Model) syncActive() tea.Cmd {
 		return nil
 	}
 	m.active, m.bound, m.bindErr, m.activeUntil, m.boundStamp = name, nil, nil, nil, stamp
-	m.activeColor, m.speaksOf = profileColor(name), coveredBy(name)
+	m.activeColor = profileColor(name)
 	// The screen follows the switch too: the environment's own view, unless
 	// this session picked one, which a switch undoes.
 	m.viewPick = ""
@@ -128,7 +128,7 @@ func (m *Model) syncActive() tea.Cmd {
 		// Nothing to bind, so no landing to ask the tiles again (the boundMsg
 		// arm of Update): what they say is the environment that was switched
 		// off, for as long as their pace, unless it is let go of here.
-		m.connectionChanged("")
+		resetDue(m.tiles, "")
 		return pins
 	}
 	m.activeUntil = sel.Until
@@ -333,42 +333,6 @@ func (m Model) profileFor(c plugin.Capability) (string, map[string]any, config.C
 // no environment can speak to do not wait for a bind that is not about them.
 func (m Model) awaitsBind(c plugin.Capability) bool {
 	return m.active != "" && m.bound == nil && plugin.Profilable(c)
-}
-
-// environmentOf is the environment tile t is about: the switched-on one for a tile that
-// follows it, where it states anything of the tile's plugin, and "" for every other. It
-// is what an answer is kept as an answer of, and what one that is kept is held against.
-//
-// "" is an environment here as much as a name is. What the base configuration answered is
-// as wrong under prod as what staging did, and a tile that no environment speaks of is
-// about the base configuration in all of them, so a switch says nothing of its answer.
-func (m Model) environmentOf(t tile) string {
-	switch {
-	case t.profile != "" || !plugin.Profilable(t.cap):
-		return ""
-	case m.speaksOf != nil && !m.speaksOf(plugin.Namespace(t.cap.ID)):
-		return ""
-	}
-	return m.active
-}
-
-// coveredBy is the namespaces the environment states something of, nil where that cannot
-// be told: a profile that is not there or a file that does not read, whose tiles say so
-// and do not run against anything else (awaitsBind).
-//
-// From the file at the switch, and not from the bind, which says the same a second later:
-// until then every tile of a plugin the environment never mentions would be drawn as
-// another one's, and then as its own again.
-func coveredBy(name string) func(namespace string) bool {
-	cfg, err := config.LoadFile()
-	if err != nil {
-		return nil
-	}
-	p, ok := cfg.Profiles[config.RefName(name)]
-	if !ok {
-		return nil
-	}
-	return p.Covers
 }
 
 // pinBind is one pinned profile's binding: what m.bound is for the
@@ -614,12 +578,11 @@ func takeDown(verr *view.Error, t tile) *view.Error {
 // title would name prod while the numbers came from localhost.
 func (m Model) connFor(t tile) tileConn {
 	if t.profile == "" {
-		env := m.environmentOf(t)
 		if m.awaitsBind(t.cap) {
-			return tileConn{pending: m.bindErr == nil, err: m.bindErr, env: env}
+			return tileConn{pending: m.bindErr == nil, err: m.bindErr}
 		}
 		name, filled, conn, verr := m.profileFor(t.cap)
-		return tileConn{name: name, filled: filled, conn: conn, err: verr, env: env}
+		return tileConn{name: name, filled: filled, conn: conn, err: verr}
 	}
 	pin, ok := m.pins[t.profile]
 	if !ok || !pin.ready {

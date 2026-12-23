@@ -918,7 +918,8 @@ func TestGenericEditInputsIsReachableOnACapabilityWithItsOwnAction(t *testing.T)
 // reproduced exactly as first seen: two tiles, same
 // capability, different host. tileIndexFor used to match by capability ID
 // alone, always finding the first of the two, so the second tile's own
-// results were silently painted into the first tile's slot.
+// results were silently painted into the first tile's slot; and then by where
+// the tile had been when it was asked, which is not where it is once moved.
 func TestTileIndexForDisambiguatesTwoTilesOfTheSameCapability(t *testing.T) {
 	reg := registry.New()
 	err := reg.Register(plugin.Plugin{
@@ -945,11 +946,11 @@ func TestTileIndexForDisambiguatesTwoTilesOfTheSameCapability(t *testing.T) {
 		t.Fatalf("tiles = %+v, want alpha at 1 and beta at 2", m.tiles)
 	}
 
-	betaResult := tileMsg{key: "obj.get", idx: 2, v: view.Text{Body: "beta's own result"}}
+	betaResult := tileMsg{asks: m.tiles[2].asks, v: view.Text{Body: "beta's own result"}}
 	if got := m.tileIndexFor(betaResult); got != 2 {
 		t.Fatalf("tileIndexFor(beta's result) = %d, want 2 (beta's own slot), not alpha's", got)
 	}
-	alphaResult := tileMsg{key: "obj.get", idx: 1, v: view.Text{Body: "alpha's own result"}}
+	alphaResult := tileMsg{asks: m.tiles[1].asks, v: view.Text{Body: "alpha's own result"}}
 	if got := m.tileIndexFor(alphaResult); got != 1 {
 		t.Fatalf("tileIndexFor(alpha's result) = %d, want 1", got)
 	}
@@ -1150,7 +1151,7 @@ func TestTilePreviewIsCompactDetailIsFull(t *testing.T) {
 	reg := detailRegistry(t)
 	tiles := buildTiles(reg, config.Dashboard{Tiles: []config.Tile{{ID: "deep.thing"}}})
 	// Tile 1 is the capability (0 is the search bar); its refresh is compact.
-	msg := tileCmd(1, tiles[1], statedConfig{}, "", nil, config.Connection{})().(tileMsg)
+	msg := tileCmd(tiles[1], statedConfig{}, "", nil, config.Connection{})().(tileMsg)
 	if body := msg.v.(view.Text).Body; body != "COMPACT" {
 		t.Errorf("tile preview = %q, want COMPACT", body)
 	}
@@ -2295,7 +2296,7 @@ func TestNothingADashboardTileStoresCarriesAnEscape(t *testing.T) {
 	if runErr != nil {
 		t.Fatal(runErr)
 	}
-	updated, _ = m.Update(tileMsg{idx: idx, v: v})
+	updated, _ = m.Update(tileMsg{asks: m.tiles[idx].asks, v: v})
 	m = updated.(Model)
 
 	stored, ok := m.tiles[idx].view.(view.KeyValue)

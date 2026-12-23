@@ -76,7 +76,7 @@ func TestATileUnderAClusterConnectionRunsThroughTheForward(t *testing.T) {
 	ti := reachedTile(t, &seen)
 	conn := config.Connection{Kube: "homelab/databases/svc/postgres:5432"}
 
-	msg := tileCmd(0, ti, statedConfig{}, "homelab", nil, conn)().(tileMsg)
+	msg := tileCmd(ti, statedConfig{}, "homelab", nil, conn)().(tileMsg)
 	if msg.err != nil {
 		t.Fatalf("tile: %v", msg.err)
 	}
@@ -121,7 +121,7 @@ func TestARunAndATileTellTheHandlerTheProfileAndItsForward(t *testing.T) {
 	}
 
 	told = ""
-	if msg := tileCmd(0, tile{cap: c}, statedConfig{}, "homelab", nil, conn)().(tileMsg); msg.err != nil {
+	if msg := tileCmd(tile{cap: c}, statedConfig{}, "homelab", nil, conn)().(tileMsg); msg.err != nil {
 		t.Fatalf("tile: %v", msg.err)
 	}
 	if told != "homelab/kube" {
@@ -143,7 +143,7 @@ func TestATileWithoutAClusterConnectionIsUnaffected(t *testing.T) {
 
 	var seen string
 	ti := reachedTile(t, &seen)
-	msg := tileCmd(0, ti, statedConfig{}, "", map[string]any{"host": "db.internal", "port": 6543},
+	msg := tileCmd(ti, statedConfig{}, "", map[string]any{"host": "db.internal", "port": 6543},
 		config.Connection{})().(tileMsg)
 	if msg.err != nil {
 		t.Fatalf("tile: %v", msg.err)
@@ -171,7 +171,7 @@ func TestATileReportsAForwardItCouldNotOpen(t *testing.T) {
 	var seen string
 	ti := reachedTile(t, &seen)
 	conn := config.Connection{Kube: "homelab/databases/svc/postgres:5432"}
-	msg := tileCmd(0, ti, statedConfig{}, "homelab", nil, conn)().(tileMsg)
+	msg := tileCmd(ti, statedConfig{}, "homelab", nil, conn)().(tileMsg)
 
 	if msg.err == nil {
 		t.Fatalf("a tile whose forward failed reported success, having reached %q", seen)

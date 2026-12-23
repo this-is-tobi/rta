@@ -85,7 +85,7 @@ func board(t *testing.T, w, h int, sections map[string]config.DashboardSection, 
 		if tiles[at].v == nil && tiles[at].err == nil {
 			continue
 		}
-		next, _ := m.Update(tileMsg{key: m.tiles[i].key(), idx: i, v: tiles[at].v, err: tiles[at].err})
+		next, _ := m.Update(tileMsg{asks: m.tiles[i].asks, v: tiles[at].v, err: tiles[at].err})
 		m = next.(Model)
 	}
 	return m
@@ -552,7 +552,7 @@ func TestAnOldAnswerIsNotSaidAsACurrentOne(t *testing.T) {
 	}
 	// A refresh that failed is current: what is said is the failure, and nothing of the
 	// answer the tile still draws.
-	next, _ := m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, err: view.Errorf("sys.x", "no")})
+	next, _ := m.Update(tileMsg{asks: m.tiles[1].asks, err: view.Errorf("sys.x", "no")})
 	if got := stripSays(t, next.(Model)); !strings.HasPrefix(got, " ● System refresh failed") || strings.Contains(got, "memory") {
 		t.Errorf("a failed refresh is said as %q", got)
 	}
@@ -707,7 +707,7 @@ func TestTheStripReadsNoAnswerAgain(t *testing.T) {
 		pods.Rows[i*7][2] = "CrashLoopBackOff"
 	}
 	m := largeDashboard(t)
-	next, _ := m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: pods})
+	next, _ := m.Update(tileMsg{asks: m.tiles[1].asks, v: pods})
 	m = next.(Model)
 	if got := stripSays(t, m); !strings.Contains(got, "40 CrashLoopBackOff") {
 		t.Fatalf("the strip says %q", got)

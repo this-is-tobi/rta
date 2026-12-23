@@ -269,7 +269,7 @@ func TestTheDocsNameTheProblemKey(t *testing.T) {
 	if !slices.ContainsFunc(m.footerItems(modeDashboard), func(it hintItem) bool { return it.display == "!" }) {
 		t.Error("! is not among the keys of a dashboard with something wrong")
 	}
-	next, _ = m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: view.View(ok)})
+	next, _ = m.Update(tileMsg{asks: m.tiles[1].asks, v: view.View(ok)})
 	if slices.ContainsFunc(next.(Model).footerItems(modeDashboard), func(it hintItem) bool { return it.display == "!" }) {
 		t.Error("! is still offered once nothing is wrong")
 	}

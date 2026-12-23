@@ -101,7 +101,7 @@ func TestARefusedConfigValueNamesTheKeyItCameFrom(t *testing.T) {
 	if rm.err == nil || !strings.Contains(rm.err.Message, want) {
 		t.Errorf("run: %+v", rm.err)
 	}
-	tm := tileCmd(0, tile{cap: c}, cfg, "", nil, config.Connection{})().(tileMsg)
+	tm := tileCmd(tile{cap: c}, cfg, "", nil, config.Connection{})().(tileMsg)
 	if tm.err == nil || !strings.Contains(tm.err.Message, want) {
 		t.Errorf("tile: %+v", tm.err)
 	}

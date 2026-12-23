@@ -248,6 +248,9 @@ func (m Model) saveConfigForm() (tea.Model, tea.Cmd) {
 	}
 	resolver, _ := pluginconf.Resolve(written, m.reg)
 	m.pluginCfg = resolver
+	// Here and not at the next look at the file, which sees the dashboard and the
+	// profiles move and not this: a tile's section is part of what it asks.
+	m.rebuildTiles()
 	m.plugins = m.pluginInventory()
 
 	m.flash = "saved plugins." + heading

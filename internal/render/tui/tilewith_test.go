@@ -32,7 +32,7 @@ func TestATileWithAnInputItsCapabilityDoesNotTakeDrawsTheRefusal(t *testing.T) {
 	}
 	m := New(reg, config.Dashboard{Tiles: []config.Tile{{ID: "db.status", With: map[string]any{"sslmode": "verify-full"}}}}, nil)
 	m = filled(t, m, 80, 24)
-	msg, ok := tileCmd(1, m.tiles[1], statedConfig{}, "", nil, config.Connection{})().(tileMsg)
+	msg, ok := tileCmd(m.tiles[1], statedConfig{}, "", nil, config.Connection{})().(tileMsg)
 	if !ok {
 		t.Fatal("the tile's command answered with no tile message")
 	}

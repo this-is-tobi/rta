@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -36,7 +37,7 @@ func TestAnAnswerIsDrawnOnce(t *testing.T) {
 		t.Errorf("four keys, a click and their paints drew %d answers again", drew)
 	}
 	if drew := drawnBy(func() {
-		next, _ := m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: podList(20)})
+		next, _ := m.Update(tileMsg{asks: m.tiles[1].asks, v: podList(20)})
 		m = next.(Model)
 		_ = m.View()
 		_ = m.View()
@@ -131,20 +132,25 @@ func TestADraggedWindowDoesNotPileUpDrawings(t *testing.T) {
 		}
 	}
 	first := rawOf(m).drawings
-	next, _ := m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: podList(2)})
+	next, _ := m.Update(tileMsg{asks: m.tiles[1].asks, v: podList(2)})
 	if rawOf(next.(Model)).drawings == first {
 		t.Error("an answer keeps the drawings of the one it replaced")
 	}
 }
 
-// The connection a tile reads can move under it, and nothing drawn of the one
-// before stays with it.
+// The connection a tile reads can move under it, and nothing drawn of the one before
+// stays with it.
 func TestAMovedConnectionDropsWhatWasDrawnOfTheLast(t *testing.T) {
-	m := largeDashboard(t)
+	m, runs := siteOn(t, "prod", siteTiles, nil, timedOut())
 	_ = m.View()
-	m.connectionChanged("")
-	if n := len(rawOf(m).drawings.kept); n != 0 {
-		t.Errorf("%d drawings of the connection before are kept", n)
+	runs.answer = func(string) (view.View, error) { return nil, timedOut() }
+	editProfile(t, "prod", moveHost("moved.internal"))
+	m = tickedOver(t, m)
+	if screen := plain(m.View().Content); strings.Contains(screen, "prod.internal") {
+		t.Errorf("the connection before is still drawn:\n%s", screen)
+	}
+	if r := rawOf(m); r.good != nil || r.read != nil || r.trend != nil {
+		t.Errorf("the connection before is still held: %+v", r)
 	}
 }
 
@@ -152,7 +158,7 @@ func TestAMovedConnectionDropsWhatWasDrawnOfTheLast(t *testing.T) {
 func TestSelectingAnEmptyListDrawsItOnceForEachSentence(t *testing.T) {
 	m := largeDashboard(t)
 	m.tiles[1].cap.Actions = []plugin.Action{{Key: "a"}}
-	next, _ := m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: view.Table{Columns: []view.Column{{Name: "Name"}}, Empty: "Nothing yet, press a to add one."}})
+	next, _ := m.Update(tileMsg{asks: m.tiles[1].asks, v: view.Table{Columns: []view.Column{{Name: "Name"}}, Empty: "Nothing yet, press a to add one."}})
 	m = next.(Model)
 	paints := func() {
 		for _, selected := range []int{1, 2, 1, 2} {

@@ -35,7 +35,7 @@ func TestARunWithoutARequiredInputIsRefusedBeforeTheHandler(t *testing.T) {
 	}
 	// Worded for a tile, which has no box to fill in: its entry's with: is
 	// where the input goes.
-	tm := tileCmd(0, tile{cap: c}, statedConfig{}, "", nil, config.Connection{})().(tileMsg)
+	tm := tileCmd(tile{cap: c}, statedConfig{}, "", nil, config.Connection{})().(tileMsg)
 	if tm.err == nil || tm.err.Code != "core.input.missing" ||
 		tm.err.Message != "`demo.pick` needs kinds, and a tile has no form to ask with" ||
 		tm.err.Hint != "`with: {kinds: <value>}` in its dashboard entry states it for every run" {
@@ -71,7 +71,7 @@ func TestARunWithoutAPipedInputIsRefusedInTheTUI(t *testing.T) {
 	}
 	// A tile is not told to write a credential into its entry, which `--with`
 	// refuses: the same way out `rta dashboard add` gives.
-	tm := tileCmd(0, tile{cap: c}, statedConfig{}, "", nil, config.Connection{})().(tileMsg)
+	tm := tileCmd(tile{cap: c}, statedConfig{}, "", nil, config.Connection{})().(tileMsg)
 	if tm.err == nil || tm.err.Code != "core.input.missing" || ran ||
 		tm.err.Hint != "token is a credential, which a tile cannot be given — run `demo.decode` when you have one" {
 		t.Errorf("a tile leaving the token out: %+v (ran %v)", tm.err, ran)

@@ -30,7 +30,7 @@ func kvTile(t *testing.T, env string) view.KeyValue {
 		t.Fatal("kv.overview is not registered")
 	}
 	t.Setenv("RTA_KV_PASSPHRASE", env)
-	msg := tileCmd(0, tile{cap: c}, statedConfig{}, "", nil, config.Connection{})().(tileMsg)
+	msg := tileCmd(tile{cap: c}, statedConfig{}, "", nil, config.Connection{})().(tileMsg)
 	if msg.err != nil {
 		t.Fatalf("the kv tile errored: %v", msg.err)
 	}

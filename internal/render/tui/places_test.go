@@ -101,7 +101,7 @@ func linesOf(n int) view.View {
 // answeredBy is m once tile i has answered v.
 func answeredBy(t *testing.T, m Model, i int, v view.View) Model {
 	t.Helper()
-	return sent(t, m, tileMsg{key: m.tiles[i].key(), idx: i, fired: m.tiles[i].lastFired, v: v})
+	return sent(t, m, tileMsg{asks: m.tiles[i].asks, fired: m.tiles[i].lastFired, v: v})
 }
 
 // randomAnswers is m once each of its tiles but a few has answered something of any
@@ -496,7 +496,7 @@ func TestABoxNeverShrinksWhileTheScreenIsUp(t *testing.T) {
 
 			i := 1 + r.IntN(len(m.tiles)-1)
 			if r.IntN(8) == 0 {
-				m = sent(t, m, tileMsg{key: m.tiles[i].key(), idx: i, fired: m.tiles[i].lastFired, err: &view.Error{Code: "alpha.away", Message: "nobody answers", Hint: "wait"}})
+				m = sent(t, m, tileMsg{asks: m.tiles[i].asks, fired: m.tiles[i].lastFired, err: &view.Error{Code: "alpha.away", Message: "nobody answers", Hint: "wait"}})
 			} else {
 				m = answeredBy(t, m, i, linesOf(r.IntN(30)))
 			}

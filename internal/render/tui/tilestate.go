@@ -141,7 +141,7 @@ type keptAnswer struct {
 // under a name that was not theirs. They are still worth more than an empty tile, and
 // their lines are drawn as they were, so that nothing under the tile moves twice.
 func (t tile) keptFromAnother() *keptAnswer {
-	return &keptAnswer{view: t.current().view, from: cmp.Or(t.from, baseName)}
+	return &keptAnswer{view: t.current().view, from: cmp.Or(t.from.env, baseName)}
 }
 
 // baseName is what an answer is said to be from when no environment was switched on.

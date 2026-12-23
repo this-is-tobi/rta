@@ -154,7 +154,7 @@ func TestTheLandingDashboardHoldsTogetherAtEverySize(t *testing.T) {
 	answers := map[string]tileMsg{}
 	for i, tl := range seed.tiles {
 		if !tl.search {
-			answers[tl.key()] = tileMsg{key: tl.key(), idx: i, v: seed.tileReturned(i), err: tl.err}
+			answers[tl.key()] = tileMsg{asks: tl.asks, v: seed.tileReturned(i), err: tl.err}
 		}
 	}
 	for _, searching := range []bool{false, true} {
@@ -163,9 +163,8 @@ func TestTheLandingDashboardHoldsTogetherAtEverySize(t *testing.T) {
 				m := New(reg, config.Dashboard{}, nil)
 				next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 				m = next.(Model)
-				for i, tl := range m.tiles {
+				for _, tl := range m.tiles {
 					if msg, ok := answers[tl.key()]; ok {
-						msg.idx = i
 						next, _ = m.Update(msg)
 						m = next.(Model)
 					}

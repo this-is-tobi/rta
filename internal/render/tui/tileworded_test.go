@@ -90,7 +90,7 @@ func TestATilesRunNamesTheProfileItsSettingIsIn(t *testing.T) {
 			WithHint(req.Surface().SettingName("ca-file") + " names a copy: export it again").WithInput("ca-file")
 	})
 	c.Run = plugin.GuardInputs(c)
-	tm := tileCmd(0, tile{cap: c}, statedConfig{}, "ohmlab",
+	tm := tileCmd(tile{cap: c}, statedConfig{}, "ohmlab",
 		map[string]any{"ca-file": "/srv/ca.crt"}, config.Connection{})().(tileMsg)
 	if tm.err == nil || tm.err.Hint != "profile ohmlab's `ca-file` names a copy: export it again" {
 		t.Fatalf("got %+v", tm.err)
@@ -111,14 +111,14 @@ func TestATilesRefusalBeforeItsRunNamesItsEntry(t *testing.T) {
 	c.Run = plugin.GuardInputs(c)
 
 	fenced := config.Connection{Only: map[string]any{"mode": []any{"on"}}}
-	tm := tileCmd(0, tile{cap: c, values: map[string]any{"mode": "off"}}, statedConfig{}, "ohmlab", nil, fenced)().(tileMsg)
+	tm := tileCmd(tile{cap: c, values: map[string]any{"mode": "off"}}, statedConfig{}, "ohmlab", nil, fenced)().(tileMsg)
 	if ran || tm.err == nil || strings.Contains(tm.err.Message+tm.err.Hint, "box") ||
 		!strings.Contains(tm.err.Message+tm.err.Hint, "the tile's `mode`") {
 		t.Errorf("fence: %+v (ran %v)", tm.err, ran)
 	}
 
 	forwarded := config.Connection{Kube: "lab/db/svc/pg:5432"}
-	tm = tileCmd(0, tile{cap: c, values: map[string]any{"tls": true}}, statedConfig{}, "ohmlab", nil, forwarded)().(tileMsg)
+	tm = tileCmd(tile{cap: c, values: map[string]any{"tls": true}}, statedConfig{}, "ohmlab", nil, forwarded)().(tileMsg)
 	if ran || tm.err == nil || tm.err.Code != "core.profile.tls.forward" ||
 		strings.Contains(tm.err.Message+tm.err.Hint, "box") || !strings.Contains(tm.err.Message, "the tile's `tls` set to true") {
 		t.Errorf("forward: %+v (ran %v)", tm.err, ran)
@@ -135,7 +135,7 @@ func TestATilesRefusalOfAProfilesValueOffersNoRunOfOne(t *testing.T) {
 		return view.Text{Body: "ran"}, nil
 	})
 	c.Run = plugin.GuardInputs(c)
-	tm := tileCmd(0, tile{cap: c}, statedConfig{}, "ohmlab",
+	tm := tileCmd(tile{cap: c}, statedConfig{}, "ohmlab",
 		map[string]any{"mode": "sideways"}, config.Connection{})().(tileMsg)
 	if ran || tm.err == nil || tm.err.Code != "core.input.option" {
 		t.Fatalf("got %+v (ran %v)", tm.err, ran)

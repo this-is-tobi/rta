@@ -325,7 +325,7 @@ func TestAnAnswerIsReadForItsFactsOnce(t *testing.T) {
 	if read := answersRead.Load() - before; read != 0 {
 		t.Errorf("five paints and four events read %d answers again", read)
 	}
-	next, _ := m.Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: podList(20)})
+	next, _ := m.Update(tileMsg{asks: m.tiles[1].asks, v: podList(20)})
 	_ = next.(Model).View()
 	if read := answersRead.Load() - before; read != 1 {
 		t.Errorf("an answer and its paint read %d answers, want the one that arrived", read)
@@ -347,7 +347,7 @@ func TestAFoldedSectionOfHealthyOverviewsSaysOk(t *testing.T) {
 		if m.tiles[i].search {
 			continue
 		}
-		next, _ := m.Update(tileMsg{key: m.tiles[i].key(), idx: i, v: pairsOf("status", "ok", "route", "via 192.0.2.1")})
+		next, _ := m.Update(tileMsg{asks: m.tiles[i].asks, v: pairsOf("status", "ok", "route", "via 192.0.2.1")})
 		m = next.(Model)
 	}
 	if header := strings.Split(plain(m.View().Content), "\n")[m.gridTop()]; !strings.Contains(header, "2 tiles · ok") {

@@ -65,7 +65,7 @@ func dbDashboard(t *testing.T, script *scriptedRuns) Model {
 // that came due does.
 func askedAgain(t *testing.T, m Model) Model {
 	t.Helper()
-	next, _ := m.Update(tileCmd(1, m.tiles[1], statedConfig{}, "", nil, config.Connection{})())
+	next, _ := m.Update(tileCmd(m.tiles[1], statedConfig{}, "", nil, config.Connection{})())
 	return next.(Model)
 }
 

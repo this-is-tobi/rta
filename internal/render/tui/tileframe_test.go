@@ -72,12 +72,12 @@ func dashboardOf(tb testing.TB, count, rows, width, height int) Model {
 	}
 	sized, _ := New(reg, config.Dashboard{Tiles: tiles}, nil).Update(tea.WindowSizeMsg{Width: width, Height: height})
 	m := sized.(Model)
-	for i, t := range m.tiles {
+	for _, t := range m.tiles {
 		if t.search {
 			continue
 		}
 		v, _ := t.cap.Run(context.Background(), plugin.Request{})
-		next, _ := m.Update(tileMsg{key: t.key(), idx: i, v: v})
+		next, _ := m.Update(tileMsg{asks: t.asks, v: v})
 		m = next.(Model)
 	}
 	m.selected = 1
@@ -127,7 +127,7 @@ func TestNoKeyClickOrAnswerLeavesALayoutBehind(t *testing.T) {
 	if next.(Model).layout != nil {
 		t.Error("an arrow key left its layout on the model")
 	}
-	answered, _ := next.(Model).Update(tileMsg{key: m.tiles[1].key(), idx: 1, v: podList(3)})
+	answered, _ := next.(Model).Update(tileMsg{asks: m.tiles[1].asks, v: podList(3)})
 	if answered.(Model).layout != nil {
 		t.Error("an answer left its layout on the model")
 	}
@@ -153,7 +153,7 @@ func TestABoxFollowsItsTileFromOnePaintToTheNext(t *testing.T) {
 	m := largeDashboard(t)
 	_ = m.View()
 	before := placed(t, m, 2).h
-	next, _ := m.Update(tileMsg{key: m.tiles[2].key(), idx: 2, v: podList(500)})
+	next, _ := m.Update(tileMsg{asks: m.tiles[2].asks, v: podList(500)})
 	if after := placed(t, next.(Model), 2).h; after <= before {
 		t.Errorf("the second tile is %d lines before and %d after its list filled", before, after)
 	}
@@ -178,7 +178,7 @@ func BenchmarkALargeDashboardClick(b *testing.B) {
 // while nobody touches it.
 func BenchmarkALargeDashboardAnswer(b *testing.B) {
 	m := largeDashboard(b)
-	answer := tileMsg{key: m.tiles[1].key(), idx: 1, v: podList(500)}
+	answer := tileMsg{asks: m.tiles[1].asks, v: podList(500)}
 	for b.Loop() {
 		next, _ := m.Update(answer)
 		_ = next.(Model).View()

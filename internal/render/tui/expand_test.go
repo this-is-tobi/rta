@@ -118,24 +118,36 @@ func TestAFollowingTileExpandsIntoTheSwitchedOnEnvironmentAndBack(t *testing.T) 
 	}
 }
 
-// A stale answer finds its panel by key: a switch rebuilds the grid while
-// the previous environment's answers are still in flight, and matched by
-// capability alone, prod's numbers landed under the panel now about
-// something else.
+// A stale answer finds the panel that asked for it: a switch rebuilds the grid
+// while the previous environment's answers are still in flight, and matched by
+// capability alone, prod's numbers landed under the panel now about something
+// else.
 func TestAnAnswerForAnotherConnectionIsDropped(t *testing.T) {
 	m := pinnedModel(t, twoInstanceConfig(), config.Dashboard{})
 	if got := strings.Join(tileKeys(m.tiles), " "); got != "db.status" {
 		t.Fatalf("tiles = %q", got)
 	}
-	next, _ := m.Update(tileMsg{key: "db.status@prod", idx: 1, v: view.Text{Body: "prod's numbers"}})
-	m = next.(Model)
-	if m.tiles[1].view != nil {
-		t.Errorf("the following panel took prod's answer: %+v", m.tiles[1].view)
+	prods := m.tiles[1]
+	prods.profile = "prod"
+	asked := []tile{prods}
+	m.ask(asked, savedConfig(t))
+	underProd := m.tiles[1].asks
+	underProd.of.env = "prod"
+	edited := m.tiles[1].asks
+	edited.of.conn = "the connection before an edit"
+	for of, asks := range map[string]question{
+		"a panel pinned to prod": asked[0].asks, "this one while prod was on": underProd, "this one before an edit": edited,
+	} {
+		next, _ := m.Update(tileMsg{asks: asks, v: view.Text{Body: "prod's numbers"}})
+		m = next.(Model)
+		if m.tiles[1].view != nil {
+			t.Errorf("the following panel took the answer to %s: %+v", of, m.tiles[1].view)
+		}
 	}
-	next, _ = m.Update(tileMsg{key: "db.status", idx: 7, v: view.Text{Body: "its own"}})
+	next, _ := m.Update(tileMsg{asks: m.tiles[1].asks, v: view.Text{Body: "its own"}})
 	m = next.(Model)
 	if body, ok := m.tiles[1].view.(view.Text); !ok || body.Body != "its own" {
-		t.Errorf("its own answer, sent from a stale index, was not found by key: %+v", m.tiles[1].view)
+		t.Errorf("its own answer did not reach it: %+v", m.tiles[1].view)
 	}
 }
 
@@ -228,9 +240,10 @@ func TestHOnAnExpandedPanelHidesItsKeyAndKeepsItsSiblings(t *testing.T) {
 
 // A rebuild keeps what a panel already shows: switching environments
 // must not blank the tiles that are still there.
-func TestARebuildKeepsAPanelsContentByKey(t *testing.T) {
+func TestARebuildKeepsWhatAPanelShows(t *testing.T) {
 	m := pinnedModel(t, twoInstanceConfig(), config.Dashboard{Add: []config.Tile{{ID: "db.status", Profile: "prod"}}})
-	m.tiles[2].view = view.Text{Body: "kept"}
+	next, _ := m.Update(tileMsg{asks: m.tiles[2].asks, v: view.Text{Body: "kept"}})
+	m = next.(Model)
 	m.rebuildTiles()
 	if body, ok := m.tiles[2].view.(view.Text); !ok || body.Body != "kept" {
 		t.Errorf("the panel's content was lost in the rebuild: %+v", m.tiles[2].view)
