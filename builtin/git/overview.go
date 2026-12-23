@@ -4,11 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
+	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage/filesystem"
 
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -29,7 +35,8 @@ func overviewCapability() plugin.Capability {
 		Idempotent:   true,
 		Detailed:     true,
 		Description: "A one-line answer to \"what state is this repository in\": a verdict (warn when a " +
-			"merge or rebase is half done, paths are unmerged or the upstream is gone), which branch is " +
+			"merge or rebase is half done, paths are unmerged or the upstream is gone), which repository " +
+			"it is, by its path, or by its name alone on a dashboard tile and to an agent, which branch is " +
 			"checked out (or that HEAD is detached), what it tracks as the last fetch left it, with " +
 			"that fetch's age once it is a day old, whether the working tree is clean, the stash, and " +
 			"the latest commit. With `detail` it expands into the same " +
@@ -37,11 +44,10 @@ func overviewCapability() plugin.Capability {
 			"second implementation of each. The working tree is read as `git.status` reads it, and past its " +
 			"two seconds the overview is refused as git.status.timeout.",
 		Agent: "A verdict (warn when a merge or rebase is half done, paths are unmerged or the upstream is " +
-			"gone), the branch checked out (or a detached HEAD), what it tracks as of the last fetch, with " +
-			"that fetch's age once it is a day old, whether the tree is clean, the stash and the latest " +
-			"commit. `detail` expands into the status, log and branches views their own tools return. The " +
-			"tree is read as `git.status` reads it, and past two seconds the overview is refused as " +
-			"git.status.timeout.",
+			"gone), the repository's name, the branch checked out (or a detached HEAD), what it tracks as of the " +
+			"last fetch, with its age once over a day, whether the tree is clean, the stash and the latest " +
+			"commit. `detail` adds the status, log, branches and remotes. Past two seconds of reading the tree it " +
+			"is refused as git.status.timeout.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
@@ -70,9 +76,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 }
 
 // compactOverview answers "what state is this repository in", verdict first, then
-// the facts a push or a pull depends on, and last the ones that name the
-// repository rather than describe its state: the branch, then what it tracks,
-// what is half done, what is changed, what is stashed, and the last commit.
+// which repository that is, then the facts a push or a pull depends on: the
+// branch, what it tracks, what is half done, what is changed, what is stashed,
+// and the last commit.
 // A tile is cut from the bottom, and at the end of each line, so there each
 // opens with what it is read for, in the words a tile has room for.
 //
@@ -100,6 +106,11 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 	var op string
 	var unmerged int
 	var treeUnreadable, upstreamGone bool
+
+	// Before anything said of it, since that is only as good as knowing what it is
+	// said of: two tiles pinned to two checkouts have the same head and the same
+	// rows, and a tile is cut from the bottom.
+	addAs("repo", repoLine(req, repo, tile), view.StatusPlain)
 
 	head, herr := repo.Head()
 	switch {
@@ -213,6 +224,60 @@ func compactOverview(ctx context.Context, req plugin.Request, tile bool) (view.V
 	}
 	kv.Pairs = slices.Insert(kv.Pairs, 0, found.Line())
 	return kv, nil
+}
+
+// repoLine names the repository the answer is about: its path, with the home
+// directory as ~, and on a tile, which has no room for one, its directory's name.
+//
+// **An agent is given the name and no path.** It asked about "." or about a path
+// it already had, and the path in full says where this machine's home directory
+// is, which is the operator's name on most of them. A repository that is the home
+// directory itself is ~ on every surface, since there the name is that name.
+//
+// One cloned into memory has no directory: it is the URL it came from, with a
+// credential in it masked before anything is cut out of it.
+func repoLine(req plugin.Request, repo *git.Repository, tile bool) string {
+	root, onDisk := repoDir(repo)
+	if !onDisk {
+		url := maskURLCredentials(req.String("path"))
+		if tile {
+			url = strings.TrimRight(url, "/")
+			url = strings.TrimSuffix(url[strings.LastIndexAny(url, "/:")+1:], ".git")
+		}
+		return textclean.Name(url)
+	}
+	shown := shortHome(root)
+	if (tile || req.Surface() == plugin.SurfaceMCP) && shown != "~" {
+		shown = filepath.Base(root)
+	}
+	return textclean.Name(shown)
+}
+
+// shortHome is dir with the home directory as ~, which may be spelled through a
+// link where dir, the root go-git opened, never is (realPath): /home/you for a
+// home kept in /var/home/you.
+func shortHome(dir string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return dir
+	}
+	if shown := plugin.ShortHome(dir, home); shown != dir {
+		return shown
+	}
+	return plugin.ShortHome(dir, realPath(home))
+}
+
+// repoDir is the directory a repository on this disk is known by: its working
+// tree, or its own git directory where it has none.
+func repoDir(repo *git.Repository) (dir string, onDisk bool) {
+	store, ok := repo.Storer.(*filesystem.Storage)
+	if !ok {
+		return "", false
+	}
+	if wt, err := repo.Worktree(); err == nil {
+		return wt.Filesystem.Root(), true
+	}
+	return store.Filesystem().Root(), true
 }
 
 // lastCommit is the commit as a row says it: its hash, subject and author, and

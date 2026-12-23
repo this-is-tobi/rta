@@ -80,8 +80,8 @@ func TestACalmRepositoryIsAVerdictAndTheFactsBehindIt(t *testing.T) {
 	fetched(t, repo, "origin", "master", first)
 
 	for sf, want := range map[plugin.Surface][]string{
-		plugin.SurfaceCLI: {"status", "branch", "tracking", "working tree", "last commit"},
-		plugin.SurfaceTUI: {"status", "branch", "tracking", "tree", "commit"},
+		plugin.SurfaceCLI: {"status", "repo", "branch", "tracking", "working tree", "last commit"},
+		plugin.SurfaceTUI: {"status", "repo", "branch", "tracking", "tree", "commit"},
 	} {
 		pairs := overviewPairsOn(t, dir, sf)
 		if !slices.Equal(keysOfOverview(pairs), want) {
@@ -254,7 +254,7 @@ func TestTheRowsAreInTheOrderOfWhatIsWorthActingOn(t *testing.T) {
 	stashed(t, dir, 1)
 
 	pairs := overviewPairsOn(t, dir, plugin.SurfaceCLI)
-	want := []string{"status", "branch", "tracking", "state", "working tree", "stash", "last commit"}
+	want := []string{"status", "repo", "branch", "tracking", "state", "working tree", "stash", "last commit"}
 	if !slices.Equal(keysOfOverview(pairs), want) {
 		t.Errorf("rows = %v, want %v", keysOfOverview(pairs), want)
 	}
