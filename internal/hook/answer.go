@@ -55,7 +55,7 @@ type Said struct {
 // the zero Answer is no opinion.
 type Answer struct {
 	Says []Said
-	// ChecksOff is a call the CLI runs with its own checks off (CLI.ModesOff).
+	// ChecksOff is a call the CLI runs with its own checks off (aicli.Hooks.ModesOff).
 	// Whether a CLI shows a hook's question in that mode is not documented
 	// anywhere, so an ask then tells as well: the person and the agent hear
 	// of it whichever way the CLI reads it.
@@ -102,27 +102,6 @@ func (a Answer) channels() (person, agent string) {
 		}
 	}
 	return strings.Join(p, "\n"), strings.Join(g, "\n")
-}
-
-// Asking is how a CLI's hooks answer before a call.
-type Asking struct {
-	// Event is the CLI's pre-call event.
-	Event string
-	// Records says the pre-call is recorded as the call. Copilot CLI's is
-	// not: its payloads carry no call id, so the result is the call (CLI's
-	// comment says why), and the pre-call is there only to be answered.
-	Records bool
-	// CanAsk is false for a CLI that cannot put a hook's question in its
-	// prompt (Codex parses an ask and runs the call): its asks are told.
-	CanAsk bool
-	// CanTell is a CLI that shows the person and the agent what a hook says
-	// before a call; elsewhere a tell is in rta's views alone.
-	CanTell bool
-	// Unattended is what becomes of an ask where nobody can answer it, when
-	// the CLI says.
-	Unattended string
-	// Encode is the reply that carries an answer, in the CLI's shape.
-	Encode func(Answer) string
 }
 
 // What a rule does in a CLI, as `rta hook rules` and the install's plan say

@@ -7,31 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/pkg/format"
 )
-
-// SessionDir is where a CLI keeps what it writes as a session runs, read for
-// when the CLI was last used: the one thing on disk that says it ran, whether
-// or not its hooks said so.
-type SessionDir struct {
-	// Path is the folder under the CLI's home.
-	Path string
-	// Depth is how many levels below Path a session is: 1 for Path/<session>,
-	// 4 for Codex's sessions/<year>/<month>/<day>/<session>.
-	Depth int
-	// File is, for a session that is a folder, the file in it the CLI writes
-	// as the session runs. "" is a session that is one file.
-	File string
-}
-
-// Unheard is what to look at when a CLI ran and its hooks did not report it,
-// which is never rta's to fix: the CLI did not run them.
-type Unheard struct {
-	// Next is where, in a few words, for status's column.
-	Next string
-	// Hint is the sentence that says why there.
-	Hint string
-}
 
 // maxUsedEntries is the most entries LastUsed reads for one CLI. A home with
 // years of sessions in one folder is read up to it and no further: the newest
@@ -77,7 +55,7 @@ func (c CLI) LastUsed(env Env) time.Time {
 
 // newestSession is the time of the newest session depth levels under dir,
 // reading no more entries than budget holds, and taking from it what it read.
-func newestSession(dir string, s SessionDir, depth int, budget *int) time.Time {
+func newestSession(dir string, s aicli.SessionDir, depth int, budget *int) time.Time {
 	if *budget <= 0 {
 		return time.Time{}
 	}

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/internal/aicli"
 )
 
 // machine is a home of its own with the named CLIs on its PATH and none of
@@ -171,7 +173,8 @@ func TestInstallWritesOnlyWhatRtaOwns(t *testing.T) {
 	if len(hooks.Hooks) != len(claude.Events) {
 		t.Errorf("hooks.json has %d events, want the %d the entry maps", len(hooks.Hooks), len(claude.Events))
 	}
-	for event := range claude.Events {
+	for _, e := range claude.Events {
+		event := e.Name
 		groups := hooks.Hooks[event]
 		if len(groups) != 1 || len(groups[0].Hooks) != 1 {
 			t.Errorf("%s: %+v, want one group of one hook", event, groups)
@@ -202,7 +205,8 @@ func TestInstallWritesOnlyWhatRtaOwns(t *testing.T) {
 	if drop.Version != 1 || len(drop.Hooks) != len(copilot.Events) {
 		t.Errorf("rta.json: version %d with %d events, want version 1 with %d", drop.Version, len(drop.Hooks), len(copilot.Events))
 	}
-	for event := range copilot.Events {
+	for _, e := range copilot.Events {
+		event := e.Name
 		hs := drop.Hooks[event]
 		wantCmd := "/opt/rta/bin/rta hook copilot " + event + " --data '" + p.DataDir + "'"
 		if len(hs) != 1 || hs[0].Type != "command" || hs[0].Bash != wantCmd || hs[0].TimeoutSec != 5 {
@@ -217,7 +221,7 @@ func TestInstallWritesOnlyWhatRtaOwns(t *testing.T) {
 // for.
 func TestTheClaudePlanSaysWhichHookIsWaitedFor(t *testing.T) {
 	claude := entry(t, "claude")
-	files, err := claude.Install.Render(claude, params(t))
+	files, err := claude.Render(claude, params(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,6 +545,25 @@ func TestParamsAHookCommandCannotCarryAreRefused(t *testing.T) {
 	}
 	if got := filesUnder(t, env.Home); len(got) != 0 {
 		t.Errorf("a refused install wrote %v", got)
+	}
+}
+
+// An entry that says rta installs its hooks, with no code in table.go to write
+// them, is a CLI half added: what reads the files says which half is missing,
+// where it was a panic that named neither the CLI nor the table.
+func TestAnEntryWithNoCodeToWriteItsHooksSaysSo(t *testing.T) {
+	c := withCode(&aicli.Client{Name: "pulsar", Label: "Pulsar", HomeDir: ".pulsar",
+		Hooks: &aicli.Hooks{Install: &aicli.Install{Kind: "hooks file"}}})
+	env, p, rec := machine(t), params(t), emptyRecord()
+	_, _, checked := Check(c, env, p, rec)
+	_, _, applied := Apply(c, env, p, &rec)
+	for doing, err := range map[string]error{"a check": checked, "an install": applied} {
+		if err == nil || !strings.Contains(err.Error(), "Pulsar") || !strings.Contains(err.Error(), "internal/hook/table.go") {
+			t.Errorf("%s says %v, want the CLI and the table its code goes into", doing, err)
+		}
+	}
+	if there, dir := Present(c, env), RecordsTo(c, env); len(there) != 0 || dir != "" {
+		t.Errorf("its files are %v and record to %q, with no code that says where they are", there, dir)
 	}
 }
 

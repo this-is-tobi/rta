@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/paths"
 )
@@ -224,12 +224,10 @@ func record(r request, stdin io.Reader, now, until time.Time, v *verdict) {
 // recorded events leave it out (Copilot CLI, whose hooks name it only when a
 // rule is on).
 func withCallRule(c CLI) CLI {
-	if _, ok := c.Events[c.Asks.Event]; ok {
+	if _, ok := c.Event(c.Asks.Event); ok {
 		return c
 	}
-	events := maps.Clone(c.Events)
-	events[c.Asks.Event] = Rule{Event: activity.EventCall}
-	c.Events = events
+	c.Events = append(slices.Clone(c.Events), aicli.Event{Name: c.Asks.Event, As: activity.EventCall})
 	return c
 }
 
@@ -251,7 +249,7 @@ func answerCall(c CLI, dir string, e activity.Event, made call, home string, unt
 			a = a.told()
 		}
 		a.ChecksOff = slices.Contains(c.ModesOff, e.Mode)
-		if !v.answer(c.Asks.Encode(a)) {
+		if !v.answer(c.Encode(a)) {
 			return errAbandoned
 		}
 		// One event per rule, so that the record says which rule said what. That

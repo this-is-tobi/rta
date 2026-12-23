@@ -75,7 +75,7 @@ type Condition struct {
 // Conditions reads every CLI rta puts hooks into, against what p writes.
 func Conditions(env Env, p Params, rec Record) ([]Condition, error) {
 	var out []Condition
-	for _, c := range table() {
+	for _, c := range CLIs() {
 		if c.Install == nil {
 			continue
 		}

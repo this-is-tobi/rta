@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/aicli"
 )
 
 // Options are what normalising a payload needs besides the payload.
@@ -28,10 +29,8 @@ type Options struct {
 	Head int
 }
 
-// idLength bounds an identifier a CLI sends: a session's, a call's, a tool's
-// name. Real ones are a few dozen characters; a payload that sends more is
-// cut rather than allowed to fill a line.
-const idLength = 200
+// idLength bounds an identifier a CLI sends.
+const idLength = aicli.MaxID
 
 // Normalize turns one payload of one of c's events into the event rta keeps.
 // It reports false for an event c's entry does not record, and for a payload
@@ -47,7 +46,7 @@ const idLength = 200
 // Beside the event comes the call as it was sent, for the rules to judge:
 // whole, where the event keeps a line of it.
 func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, Sent, bool) {
-	rule, ok := c.Events[event]
+	rule, ok := c.Event(event)
 	if !ok {
 		return activity.Event{}, Sent{}, false
 	}
@@ -60,8 +59,8 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 	} else if other, ok := markedBy(top, c.Name); ok {
 		from = other
 	}
-	str := func(pick func(Fields) string) string {
-		for _, f := range []Fields{from.Fields, c.Fields} {
+	str := func(pick func(aicli.Fields) string) string {
+		for _, f := range []aicli.Fields{from.Fields, c.Fields} {
 			if key := pick(f); key != "" {
 				if v, ok := stringField(top, key); ok {
 					return v
@@ -70,11 +69,11 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 		}
 		return ""
 	}
-	e := activity.Event{V: 1, At: o.Now, CLI: from.Name, Event: rule.Event, Outcome: rule.Outcome, Reason: rule.Reason}
+	e := activity.Event{V: 1, At: o.Now, CLI: from.Name, Event: rule.As, Outcome: rule.Outcome, Reason: rule.Reason}
 	if from.Name != c.Name {
 		e.Via = c.Name
 	}
-	e.Session = clip(str(func(f Fields) string { return f.Session }), idLength, false)
+	e.Session = clip(str(func(f aicli.Fields) string { return f.Session }), idLength, false)
 	if e.Session == "" {
 		return activity.Event{}, Sent{}, false
 	}
@@ -84,7 +83,7 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 	// subagent's, not a second start of the session or the end of its turn.
 	// Its prompt is what the agent asked of it, and a page that lists what the
 	// person asked would list it as theirs.
-	if own := clip(str(func(f Fields) string { return f.Own }), idLength, false); own != "" && own != e.Session {
+	if own := clip(str(func(f aicli.Fields) string { return f.Own }), idLength, false); own != "" && own != e.Session {
 		switch e.Event {
 		case activity.EventSessionStart:
 			e.Event = activity.EventSubagentStart
@@ -94,29 +93,29 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 			return activity.Event{}, Sent{}, false
 		}
 	}
-	e.Cwd = str(func(f Fields) string { return f.Cwd })
-	e.Mode = clip(str(func(f Fields) string { return f.Mode }), idLength, false)
-	e.Model = clip(str(func(f Fields) string { return f.Model }), idLength, false)
+	e.Cwd = str(func(f aicli.Fields) string { return f.Cwd })
+	e.Mode = clip(str(func(f aicli.Fields) string { return f.Mode }), idLength, false)
+	e.Model = clip(str(func(f aicli.Fields) string { return f.Model }), idLength, false)
 	switch e.Event {
 	case activity.EventSessionStart:
-		e.History = str(func(f Fields) string { return f.History })
-		e.Reason = clip(str(func(f Fields) string { return f.Source }), idLength, false)
+		e.History = str(func(f aicli.Fields) string { return f.History })
+		e.Reason = clip(str(func(f aicli.Fields) string { return f.Source }), idLength, false)
 		if o.Titles {
-			e.Title = shapeText(str(func(f Fields) string { return f.InitialPrompt }), 80, false)
+			e.Title = shapeText(str(func(f aicli.Fields) string { return f.InitialPrompt }), 80, false)
 		}
 	case activity.EventPrompt:
 		if o.Titles {
-			e.Title = shapeText(str(func(f Fields) string { return f.Prompt }), 80, false)
+			e.Title = shapeText(str(func(f aicli.Fields) string { return f.Prompt }), 80, false)
 		}
 	case activity.EventCall, activity.EventResult:
-		tool := str(func(f Fields) string { return f.Tool })
+		tool := str(func(f aicli.Fields) string { return f.Tool })
 		e.Tool = clip(tool, idLength, false)
-		e.Call = clip(str(func(f Fields) string { return f.Call }), idLength, false)
-		if rule.Event == activity.EventResult {
+		e.Call = clip(str(func(f aicli.Fields) string { return f.Call }), idLength, false)
+		if rule.As == activity.EventResult {
 			switch {
 			case boolField(top, c.Fields.Interrupt):
 				e.Outcome = activity.OutcomeStopped
-			case str(func(f Fields) string { return f.Failure }) != "":
+			case str(func(f aicli.Fields) string { return f.Failure }) != "":
 				e.Outcome = activity.OutcomeFailed
 			}
 		}
@@ -127,19 +126,19 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 			e.Kind, e.Subject, sent = describe(from, c, tool, input(top, c.Fields.Input), e.Cwd, o.Home)
 		}
 	case activity.EventTurnEnd:
-		e.History = str(func(f Fields) string { return f.History })
-		if slices.Contains(from.Cancels, str(func(f Fields) string { return f.Reason })) {
+		e.History = str(func(f aicli.Fields) string { return f.History })
+		if slices.Contains(from.Cancels, str(func(f aicli.Fields) string { return f.Reason })) {
 			e.Reason = activity.ReasonInterrupt
 		}
-		if str(func(f Fields) string { return f.Failure }) != "" {
+		if str(func(f aicli.Fields) string { return f.Failure }) != "" {
 			e.Outcome = activity.OutcomeFailed
 		}
 	case activity.EventSessionEnd:
-		if reason := str(func(f Fields) string { return f.Reason }); reason != "" {
+		if reason := str(func(f aicli.Fields) string { return f.Reason }); reason != "" {
 			e.Reason = clip(reason, idLength, false)
 		}
 	case activity.EventSubagentStart, activity.EventSubagentEnd:
-		e.Agent = shapeText(str(func(f Fields) string { return f.Agent }), 80, false)
+		e.Agent = shapeText(str(func(f aicli.Fields) string { return f.Agent }), 80, false)
 	}
 	return e, sent, true
 }
@@ -147,13 +146,13 @@ func Normalize(c CLI, event string, payload []byte, o Options) (activity.Event, 
 // markedBy is the entry, other than the receiver's, whose mark the payload
 // carries.
 func markedBy(top map[string]json.RawMessage, receiver string) (CLI, bool) {
-	for _, c := range CLIs() {
-		if c.Name == receiver {
+	for _, c := range aicli.Clients() {
+		if c.Hooks == nil || c.Name == receiver {
 			continue
 		}
-		for _, mark := range c.Marks {
+		for _, mark := range c.Hooks.Marks {
 			if _, ok := top[mark]; ok {
-				return c, true
+				return withCode(c), true
 			}
 		}
 	}
@@ -176,7 +175,7 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 	if spec.Kind == "" {
 		return activity.KindOther, "", Sent{}
 	}
-	if spec.Shape == asJoined || spec.Shape == asMCP {
+	if spec.Shape == aicli.AsJoined || spec.Shape == aicli.AsMCP {
 		var parts []string
 		for _, key := range spec.Keys {
 			if v, ok := stringField(in, key); ok && strings.TrimSpace(v) != "" {
@@ -184,7 +183,7 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 			}
 		}
 		sep := ": "
-		if spec.Shape == asMCP {
+		if spec.Shape == aicli.AsMCP {
 			sep = "/"
 		}
 		whole := strings.Join(parts, sep)
@@ -196,12 +195,12 @@ func describe(from, receiver CLI, tool string, in map[string]json.RawMessage, cw
 			continue
 		}
 		switch spec.Shape {
-		case asPath:
+		case aicli.AsPath:
 			return spec.Kind, shapePath(v, cwd, home, spec.Max), sentOf(spec.Kind, v)
-		case asPatch:
+		case aicli.AsPatch:
 			files, more := patchFiles(v)
 			return spec.Kind, shapePatch(files, cwd, home, spec.Max), Sent{kind: spec.Kind, files: files, short: more}
-		case asURL:
+		case aicli.AsURL:
 			return spec.Kind, shapeURL(v, spec.Max), sentOf(spec.Kind, v)
 		}
 		return spec.Kind, shapeText(v, spec.Max, spec.Lines), sentOf(spec.Kind, v)
@@ -218,17 +217,18 @@ func describeStart(from, receiver CLI, tool string, head []byte, cwd, home strin
 	kind, _, sent = describe(from, receiver, tool, in, cwd, home)
 	spec := toolOf(from, receiver, tool)
 	sent.short = sent.short || (sent.text == "" && len(sent.files) == 0) || slices.Contains(spec.Keys, last) ||
-		spec.Shape == asMCP && slices.ContainsFunc(spec.Keys, func(key string) bool { return in[key] == nil })
+		spec.Shape == aicli.AsMCP && slices.ContainsFunc(spec.Keys, func(key string) bool { return in[key] == nil })
 	return kind, sent
 }
 
 // toolOf is a tool's entry in the CLI whose payload it is, else in the
-// receiver's; the zero Tool when neither has one.
-func toolOf(from, receiver CLI, tool string) Tool {
-	if spec, ok := from.Tools[tool]; ok {
+// receiver's; the zero one when neither has one.
+func toolOf(from, receiver CLI, tool string) aicli.Tool {
+	if spec, ok := from.Tool(tool); ok {
 		return spec
 	}
-	return receiver.Tools[tool]
+	spec, _ := receiver.Tool(tool)
+	return spec
 }
 
 // input is a tool's arguments. Copilot CLI sends them parsed "when possible",
@@ -246,7 +246,7 @@ func input(top map[string]json.RawMessage, key string) map[string]json.RawMessag
 	return nil
 }
 
-// stringField is the string at key (Fields): of its alternatives, the first
+// stringField is the string at key (aicli.Fields): of its alternatives, the first
 // that holds a non-empty string, else the first that holds an empty one. A
 // value of another type is no value: an id a CLI sends as a number is not one
 // rta can place.
@@ -271,7 +271,7 @@ func stringField(m map[string]json.RawMessage, key string) (string, bool) {
 	return "", found
 }
 
-// rawField is the value at key (Fields): the first of its alternatives the
+// rawField is the value at key (aicli.Fields): the first of its alternatives the
 // payload holds.
 func rawField(m map[string]json.RawMessage, key string) (json.RawMessage, bool) {
 	for rest := key; rest != ""; {
@@ -321,7 +321,7 @@ func intField(m map[string]json.RawMessage, key string) int64 {
 // losing the event. A dotted key is looked for after its object opens, and
 // handed back nested the way the payload held it; a path deeper than one
 // object is not looked for.
-func scanStrings(payload []byte, f Fields) map[string]json.RawMessage {
+func scanStrings(payload []byte, f aicli.Fields) map[string]json.RawMessage {
 	out := map[string]json.RawMessage{}
 	objects := map[string]map[string]json.RawMessage{}
 	for _, key := range []string{f.Session, f.Own, f.Tool, f.Call, f.Cwd, f.Mode} {

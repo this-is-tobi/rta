@@ -25,7 +25,7 @@ type handler struct {
 // shape it is in.
 func handlers(t *testing.T, c CLI, p Params) map[string][]handler {
 	t.Helper()
-	files, err := c.Install.Render(c, p)
+	files, err := c.Render(c, p)
 	if err != nil {
 		t.Fatal(err)
 	}

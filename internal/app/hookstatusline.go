@@ -117,7 +117,7 @@ func doctorStatusLine(add func(check, status, detail string)) {
 	}
 	var set, notSet, names []string
 	for _, c := range installableCLIs() {
-		if c.StatusLine == nil || !c.Found(env) {
+		if c.StatusLine == "" || !c.Found(env) {
 			continue
 		}
 		s, _ := c.StatusLineIn(env, p)

@@ -34,7 +34,7 @@ const maxSettings = 1 << 20
 // **Read, never written.** The settings file is the person's and the CLI's:
 // it holds their permissions, and the CLI rewrites it. So rta says what to
 // put there (Want), and a person who wants the line pastes it — the same
-// reason rta's hooks go into files of rta's own (Install).
+// reason rta's hooks go into files of rta's own (install.go).
 type StatusLineSetting struct {
 	// Path is the settings file.
 	Path  string
@@ -61,10 +61,10 @@ type StatusLineSetting struct {
 // written.
 func (c CLI) StatusLineIn(env Env, p Params) (StatusLineSetting, bool) {
 	home := c.HomeIn(env)
-	if c.StatusLine == nil || home == "" {
+	if c.StatusLine == "" || home == "" {
 		return StatusLineSetting{}, false
 	}
-	s := StatusLineSetting{Path: filepath.Join(home, c.StatusLine.Settings)}
+	s := StatusLineSetting{Path: filepath.Join(home, c.StatusLine)}
 	mine := c.StatusLineCommand(p, "")
 	command := mine
 	data, err := atomicfile.ReadCapped(s.Path, maxSettings)

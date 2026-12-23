@@ -603,27 +603,33 @@ func TestAnAskIsAWarningByItself(t *testing.T) {
 
 // A session the record does not hold from its beginning may have touched anything
 // before it: hooks installed while it ran, one resumed after its first days were
-// dropped, one a CLI carried on in another.
+// dropped, one a CLI carried on in another. Each CLI has its own words for a start
+// that carries on what came before it.
 func TestTheVerdictSaysWhenTheRecordStartsLate(t *testing.T) {
 	isolate(t)
 	at := recent().Add(-time.Hour)
 	const did = "it reached outward, and did not take in untrusted input or touch a secret"
-	const unseen = "unclear — " + did + ", as far as the record shows: the record starts after the session did"
-	for reason, want := range map[string]string{
-		"": unseen, "resume": unseen, "compact": unseen, "fork": unseen, "startup": "ok — " + did, "clear": "ok — " + did,
+	const unseen, whole = "unclear — " + did + ", as far as the record shows: the record starts after the session did", "ok — " + did
+	// "" is a session with no start in the record.
+	for cli, started := range map[string]map[string]string{
+		"claude":  {"": unseen, "resume": unseen, "compact": unseen, "fork": unseen, "startup": whole, "clear": whole},
+		"codex":   {"": unseen, "resume": unseen, "compact": unseen, "fork": unseen, "startup": whole, "clear": whole},
+		"copilot": {"": unseen, "resume": unseen, "startup": whole, "new": whole},
 	} {
-		id := "l4te-" + reason
-		if reason != "" {
-			start := began(id, at)
-			start.Reason = reason
-			recordActivity(t, start)
-		}
-		touchedSession(t, id, at, pushCall)
-		if got := pairValue(showSections(t, map[string]any{"session": id})["rule"], "verdict"); got != want {
-			t.Errorf("started by %q: %q, want %q", reason, got, want)
-		}
-		if got := pairValue(callShown(t, id+"/1"), "before it"); strings.HasPrefix(got, "unclear — ") != (want == unseen) {
-			t.Errorf("started by %q: before its call %q", reason, got)
+		for reason, want := range started {
+			id := "l4te-" + cli + "-" + reason
+			if reason != "" {
+				recordActivity(t, hookEvent(at.Add(-time.Second), cli, id, activity.EventSessionStart, func(e *activity.Event) { e.Reason = reason }))
+			}
+			push := hookCall(at, cli, id, pushCall[0], pushCall[1], activity.OutcomeOK, 10)
+			push.Cwd = repoDir(t, "app")
+			recordActivity(t, push)
+			if got := pairValue(showSections(t, map[string]any{"session": id})["rule"], "verdict"); got != want {
+				t.Errorf("%s started by %q: %q, want %q", cli, reason, got, want)
+			}
+			if got := pairValue(callShown(t, id+"/1"), "before it"); strings.HasPrefix(got, "unclear — ") != (want == unseen) {
+				t.Errorf("%s started by %q: before its call %q", cli, reason, got)
+			}
 		}
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,8 +18,8 @@ import (
 	"github.com/this-is-tobi/rta/internal/shellquote"
 )
 
-// Install is how rta puts its hooks into one CLI: the files it writes, and
-// what a person is told before and after.
+// How rta puts its hooks into one CLI: the files it writes (Code.Render), with
+// what a person is told before and after in the CLI's entry (aicli.Install).
 //
 // **Only files of rta's own.** A CLI's settings file is the person's: it holds
 // their permissions and their own hooks, and the CLI rewrites it. A hook
@@ -30,37 +29,7 @@ import (
 // plugin directory, a drop-in — which the CLI combines with theirs, and rta
 // changes or removes one only while it is byte for byte what rta wrote there
 // (Record). A CLI that reads its hooks from one file of the person's gets
-// that file only where there is none (Shared).
-type Install struct {
-	// Kind is what the files are to the CLI, as status names them: "plugin",
-	// "drop-in", "hooks file".
-	Kind string
-	// Writes follows the files' path in the plan: what they are, and what is
-	// left untouched.
-	Writes string
-	// Never is what the hooks never do to a call; Takes, when they take effect.
-	Never, Takes string
-	// NeverRules is Never when a rule is on and the hooks before a call and on
-	// its result are waited for; Waits says that wait, which is the rule's
-	// cost, so the person deciding sees it under its own name.
-	NeverRules, Waits string
-	// Needs is the oldest release of the CLI known to read these files, when
-	// not every release does. An older one ignores them without a word: the
-	// install succeeds and nothing ever reports, so the plan says it where the
-	// person decides, and the answer to every install says it again, since an
-	// install run with --yes shows no plan, and one run again because nothing
-	// reported finds the files already there.
-	Needs string
-	// Unheard is what to look at when the CLI ran and these hooks did not
-	// report it.
-	Unheard Unheard
-	// Render is the files for p, by path under the CLI's home, in the order they
-	// are written. The paths do not depend on p. For a Shared CLI it is one
-	// file, the CLI's hooks file.
-	Render func(c CLI, p Params) ([]File, error)
-	// Shared is set for a CLI whose hooks file is the person's own.
-	Shared *Shared
-}
+// that file only where there is none (shared.go).
 
 // Params are what the hook commands are written with.
 type Params struct {
@@ -131,77 +100,6 @@ func (c CLI) StatusLineCommand(p Params, also string) string {
 		cmd += " --also " + shellquote.Arg(also)
 	}
 	return cmd
-}
-
-// Env is the machine a CLI is looked for on: a home, the environment, and
-// PATH. A value, so that a test is a machine of its own.
-type Env struct {
-	Home     string
-	Getenv   func(string) string
-	LookPath func(string) (string, error)
-}
-
-// HostEnv is this machine.
-func HostEnv() Env {
-	home, _ := os.UserHomeDir()
-	return Env{Home: home, Getenv: os.Getenv, LookPath: exec.LookPath}
-}
-
-// Shown is path as a person reads it: from ~ when it is under the home.
-func (env Env) Shown(path string) string {
-	rel, ok := under(env.Home, path)
-	switch {
-	case !ok:
-		return path
-	case rel == ".":
-		return "~"
-	}
-	return "~/" + filepath.ToSlash(rel)
-}
-
-// HomeIn is the CLI's directory: its home variable when that is set, as the CLI
-// itself reads it, and its directory under the home otherwise; "" when there is
-// neither.
-func (c CLI) HomeIn(env Env) string {
-	if c.HomeEnv != "" && env.Getenv != nil {
-		if v := env.Getenv(c.HomeEnv); v != "" {
-			if abs, err := filepath.Abs(v); err == nil {
-				return abs
-			}
-		}
-	}
-	if env.Home == "" || c.HomeDir == "" {
-		return ""
-	}
-	return filepath.Join(env.Home, c.HomeDir)
-}
-
-// Found says whether the CLI is on this machine: its command on PATH, or its
-// directory present, or one of its Signs in it when it has any.
-func (c CLI) Found(env Env) bool {
-	if c.Bin != "" && env.LookPath != nil {
-		if _, err := env.LookPath(c.Bin); err == nil {
-			return true
-		}
-	}
-	home := c.HomeIn(env)
-	if home == "" {
-		return false
-	}
-	if len(c.Signs) == 0 {
-		return isDir(home)
-	}
-	for _, sign := range c.Signs {
-		if isDir(filepath.Join(home, sign)) {
-			return true
-		}
-	}
-	return false
-}
-
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }
 
 // RecordFile is the record of what rta wrote into the CLIs' homes, in the data
@@ -348,6 +246,9 @@ func render(c CLI, env Env, p Params) ([]File, string, error) {
 	if c.Install == nil {
 		return nil, "", fmt.Errorf("rta puts no hooks into %s", c.Label)
 	}
+	if c.Render == nil {
+		return nil, "", fmt.Errorf("%s has hooks to install and no code that writes them: add it a line in internal/hook/table.go", c.Label)
+	}
 	if err := p.check(); err != nil {
 		return nil, "", err
 	}
@@ -355,7 +256,7 @@ func render(c CLI, env Env, p Params) ([]File, string, error) {
 	if home == "" {
 		return nil, "", fmt.Errorf("%s has no directory here: this account has no home directory", c.Label)
 	}
-	files, err := c.Install.Render(c, p)
+	files, err := c.Render(c, p)
 	return files, home, err
 }
 
@@ -363,7 +264,7 @@ func render(c CLI, env Env, p Params) ([]File, string, error) {
 // what it recorded writing. Anything but a regular file is changed: rta never
 // writes through a link, or over something that is not a file of its own. A
 // shared hooks file that is not rta's is the person's, read for rta's entries
-// instead (Shared).
+// instead (shared.go).
 func stateOf(c CLI, p Params, path string, want []byte, rec Record) FileState {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -379,8 +280,8 @@ func stateOf(c CLI, p Params, path string, want []byte, rec Record) FileState {
 			return StateOutdated
 		}
 	}
-	if shared := c.Install.Shared; shared != nil {
-		return shared.state(c, p, path)
+	if c.Commands != nil {
+		return sharedState(c, p, path)
 	}
 	return StateChanged
 }
@@ -488,7 +389,7 @@ func Removable(c CLI, env Env, rec Record) (remove, kept []string, err error) {
 				continue
 			}
 		}
-		if c.Install.Shared != nil && !holdsRta(c, path) {
+		if c.Commands != nil && !holdsRta(c, path) {
 			continue
 		}
 		kept = append(kept, path)
@@ -558,14 +459,14 @@ func within(path, dir string) bool {
 // an install writes them; none when rta puts no hooks into it or it has no
 // directory here. The paths do not depend on Params.
 func hookPaths(c CLI, env Env) []string {
-	if c.Install == nil {
+	if c.Install == nil || c.Render == nil {
 		return nil
 	}
 	home := c.HomeIn(env)
 	if home == "" {
 		return nil
 	}
-	files, err := c.Install.Render(c, Params{})
+	files, err := c.Render(c, Params{})
 	if err != nil {
 		return nil
 	}
@@ -588,7 +489,7 @@ func Present(c CLI, env Env) []string {
 		if _, err := os.Lstat(path); err != nil {
 			continue
 		}
-		if c.Install.Shared != nil && !holdsRta(c, path) {
+		if c.Commands != nil && !holdsRta(c, path) {
 			continue
 		}
 		out = append(out, path)

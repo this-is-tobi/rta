@@ -20,15 +20,6 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// StatusLine is how a CLI runs a command as its status line: the settings
-// file, under the CLI's home, where a person names the command, and what rta
-// reads of the payload the CLI writes on the command's standard input. The
-// payload is the one place a CLI hands its plan's figures to anything else.
-type StatusLine struct {
-	Settings string
-	Read     func(payload []byte) (plans.Reading, bool)
-}
-
 // statusLineEvent is the receiver's word for the status line, in place of a
 // hook event: `rta hook <cli> statusline`.
 const statusLineEvent = "statusline"
@@ -111,7 +102,7 @@ func statusLineWithin(ctx context.Context, deadline time.Duration, r request, st
 func statusLine(ctx context.Context, r request, stdin io.Reader, env func(string) string, now time.Time, wait time.Duration) string {
 	payload, _ := readPayload(stdin)
 	c, ok := Find(r.cli)
-	if !ok || c.StatusLine == nil {
+	if !ok || c.ReadLine == nil {
 		return ""
 	}
 	var theirs chan string
@@ -119,7 +110,7 @@ func statusLine(ctx context.Context, r request, stdin io.Reader, env func(string
 		theirs = make(chan string, 1)
 		go func() { theirs <- runAlso(ctx, r.also, payload, wait) }()
 	}
-	reading, read := c.StatusLine.Read(payload)
+	reading, read := c.ReadLine(payload)
 	mark := false
 	if dir, ok := dataDir(r.data); read && ok {
 		if reading.Session != "" {
