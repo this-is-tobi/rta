@@ -359,6 +359,15 @@ func TestReachOfACall(t *testing.T) {
 		{activity.KindShell, `eval "$(ssh-agent -s)"`, 0},
 		{activity.KindShell, `watch -n 5 "kubectl delete pod x"`, o},
 
+		// A flag before the subcommand hides neither what it runs nor what it prints.
+		{activity.KindShell, "rta -o json kv get a", s},
+		{activity.KindShell, "rta --profile prod vault kv get a", s},
+		{activity.KindShell, "rta -o json kv list", 0},
+		{activity.KindShell, "doppler --silent -p api run -- git push", s | o},
+		{activity.KindShell, "aws-vault --debug exec prod -- git push", s | o},
+		{activity.KindShell, "sops --verbose exec-env secrets.yaml 'git push'", s | o},
+		{activity.KindShell, "doppler configure run", 0},
+
 		// What the record cut or could not make sense of.
 		{activity.KindShell, "echo 'unbalanced", 0},
 		{activity.KindShell, `echo "$(curl -s https://x)"`, u},

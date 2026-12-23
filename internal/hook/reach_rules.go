@@ -989,11 +989,10 @@ func decrypts(sub string) rule {
 // rtaCLI is rta's own command line run from the shell, which prints a stored
 // value as its MCP tools would hand one over.
 func rtaCLI(args []string) Reach {
-	pos := positionals(args)
-	switch {
-	case len(pos) > 1 && pos[0] == "kv" && oneOf(pos[1], "get show env"),
-		len(pos) > 2 && pos[0] == "vault" && pos[1] == "kv" && pos[2] == "get":
-		return Secret
+	for _, path := range []string{"kv get", "kv show", "kv env", "vault kv get"} {
+		if (RTACommand{Path: path}).namedIn(args) {
+			return Secret
+		}
 	}
 	return 0
 }
