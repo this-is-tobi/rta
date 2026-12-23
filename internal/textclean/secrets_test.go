@@ -162,6 +162,34 @@ func pemLines(kind string) (head, body, tail string) {
 	return lines[0], lines[1], lines[len(lines)-1]
 }
 
+// The services that give their tokens a prefix, each with one of its length.
+func TestSecretsKnowsATokenByItsPrefix(t *testing.T) {
+	hex, word := strings.Repeat("0a1b2c3d", 16), strings.Repeat("a1B2c3D4", 16)
+	for service, token := range map[string]string{
+		"age":          "AGE-SECRET-KEY-1" + strings.ToUpper(word[:58]),
+		"Context7":     "ctx7sk-" + hex[:8] + "-" + hex[:4] + "-" + hex[:4] + "-" + hex[:4] + "-" + hex[:12],
+		"Databricks":   "dapi" + hex[:32],
+		"DigitalOcean": "dop_v1_" + hex[:64],
+		"Docker":       "dckr_pat_" + word[:27],
+		"Doppler":      "dp.st.prod_api." + word[:43],
+		"Grafana":      "glsa_" + word[:32] + "_" + hex[:8],
+		"Hugging Face": "hf_" + word[:34],
+		"Linear":       "lin_api_" + word[:40],
+		"Notion":       "ntn_" + word[:46],
+		"Perplexity":   "pplx-" + word[:48],
+		"Postman":      "PMAK-" + hex[:24] + "-" + hex[:34],
+		"PyPI":         "pypi-" + word[:80],
+		"RubyGems":     "rubygems_" + hex[:48],
+		"SendGrid":     "SG." + word[:22] + "." + word[:43],
+		"Sentry":       "sntryu_" + hex[:64],
+		"Shopify":      "shpat_" + hex[:32],
+	} {
+		if got := Secrets("run " + token + " now"); got != "run "+Masked+" now" || !HasToken(token) {
+			t.Errorf("%s: %q", service, got)
+		}
+	}
+}
+
 // What is not a secret is left exactly as it was: the record exists to say
 // what an agent ran, and a mask on an ordinary word would make it say less.
 func TestSecretsLeavesWhatIsNotOneAlone(t *testing.T) {
@@ -189,6 +217,9 @@ func TestSecretsLeavesWhatIsNotOneAlone(t *testing.T) {
 		"PWD=/srv/app OLDPWD=/srv make",
 		"BYPASS=1 make",
 		"3 tests, pass: 2, fail: 1",
+		"kubectl -n dp.prod.example get pods",
+		"pypi-server run -p 8080 ./packages",
+		"rta kv exec ctx7sk -- npx -y @upstash/context7-mcp",
 	} {
 		if got := Secrets(in); got != in {
 			t.Errorf("%q became %q, want it unchanged", in, got)
