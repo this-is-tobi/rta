@@ -1318,8 +1318,8 @@ func TestOverviewCountsWhatMatters(t *testing.T) {
 	// The count, and where to go — the tile is where somebody finds out there
 	// is a queue at all. A key to press is the TUI's; a command line is told
 	// the command, which is what it can type.
-	if got["waiting on you"] != "1 — see `rta agent pending`" {
-		t.Fatalf("waiting = %q", got["waiting on you"])
+	if got := got["waiting on you"]; !strings.HasPrefix(got, "1, ") || !strings.HasSuffix(got, " left — see `rta agent pending`") {
+		t.Fatalf("waiting = %q", got)
 	}
 	c := capability(t, "agent.overview")
 	tui, err := c.Run(context.Background(), plugin.NewRequest(
@@ -1328,7 +1328,7 @@ func TestOverviewCountsWhatMatters(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range tui.(view.KeyValue).Pairs {
-		if p.Key == "waiting on you" && p.Value != "1 — w to answer" {
+		if p.Key == "waiting on you" && (!strings.HasPrefix(p.Value, "1, ") || !strings.HasSuffix(p.Value, " left — w")) {
 			t.Fatalf("in the TUI, waiting = %q", p.Value)
 		}
 	}

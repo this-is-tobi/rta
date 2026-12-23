@@ -532,6 +532,43 @@ const (
 // the tile's head and does not draw.
 const compactRows = 8
 
+// waitingLine is how many calls wait for an answer, how long is left to give the
+// first of them one, and where to give it: the one line of the overview that is
+// about the present rather than the past, and the only one that asks for anything.
+// A bare count reads as another statistic beside the others; the number, the clock
+// and the key to press together are what turn a tile somebody glances at into a
+// queue somebody clears.
+//
+// The time left is the soonest one's, and past one call the line says so. A call
+// nobody answered is refused when its time is up, so without it the line read the
+// same with an hour to go and with ten seconds.
+//
+// The dashboard reads the count off the front of this line, up to the comma
+// (internal/render/tui, waitingKey).
+func waitingLine(waiting []consent.Request, sf plugin.Surface, tile bool, now time.Time) string {
+	count := strconv.Itoa(len(waiting))
+	if len(waiting) == 0 {
+		return count
+	}
+	soonest := slices.MinFunc(waiting, func(a, b consent.Request) int { return a.Deadline.Compare(b.Deadline) })
+	left := format.Left(soonest.Deadline.Sub(now)) + " left"
+	if tile {
+		// Nineteen cells are what a tile has beside this key, and "w to answer"
+		// would be cut to a word of it: the key is the part that is pressed.
+		return count + ", " + left + " — w"
+	}
+	if len(waiting) > 1 {
+		left = "the soonest with " + left
+	}
+	if sf == plugin.SurfaceTUI {
+		return count + ", " + left + " — w to answer"
+	}
+	// A key is the TUI's, and a terminal command line has none: the same line
+	// printed there told somebody to press a key their shell does not bind, in the
+	// one place that should name the command that answers.
+	return count + ", " + left + " — see " + sf.CapabilityName("agent.pending")
+}
+
 // waitingVerdict and needsGrantVerdict are the verdict's words for the two things
 // that ask something of the operator. A tile's are shorter: the room beside the
 // key is the room the verdict has, and the row under it says the rest.
@@ -631,26 +668,10 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 		rows = append(rows, activityRow{Pair: view.Pair{Key: "rewritten", Value: rewrittenLine(n, tile, sf)}})
 		found.Warn(format.CountOf(n, "waiting call") + " rewritten")
 	}
-	// The one line on this tile that is about the present rather than the
-	// past, and the only one that asks for anything. A bare count reads as
-	// another statistic beside the other three; the number and the key to
-	// press together are what turn a tile somebody glances at into a queue
-	// somebody clears.
-	nowWaiting := fmt.Sprintf("%d", len(waiting))
-	switch {
-	case pendingErr != nil:
+	nowWaiting := waitingLine(waiting, sf, tile, now)
+	if pendingErr != nil {
 		nowWaiting = view.CouldNotRead(pendingErr.Error())
 		found.Warn("waiting queue could not be read")
-	case len(waiting) > 0 && sf == plugin.SurfaceTUI:
-		// The words of the line the TUI draws above every screen while a
-		// call waits. "press w to answer" was a cell wider than a tile has
-		// beside this key, and went on to a line of its own.
-		nowWaiting += " — w to answer"
-	case len(waiting) > 0:
-		// A key is the TUI's, and a terminal command line has none: the same
-		// line printed there told somebody to press a key their shell does not
-		// bind, in the one place that should name the command that answers.
-		nowWaiting += " — see " + sf.CapabilityName("agent.pending")
 	}
 	if len(waiting) > 0 {
 		found.Warn(waitingVerdict(len(waiting), tile))

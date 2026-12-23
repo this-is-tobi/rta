@@ -370,7 +370,7 @@ func TestAPhraseIsTheAnswersOwnWordsCutAtAWord(t *testing.T) {
 		"several rows":           {statusTable([]string{"a", "pending"}, []string{"b", "failed"}, []string{"c", "failed"}), "2 failed, 1 pending", "2 failed, 1 pending", false},
 		"a list with no names":   {view.Table{Columns: []view.Column{{Name: "Status", Kind: view.KindStatus}}, Rows: [][]string{{"failed"}}}, "failed failed", "failed failed", false},
 		"a gap in the answer":    {partial, "partial answer: one namespace was…", "partial answer: one…", false},
-		"calls a page speaks of": {pairsOf(waitingKey, "3 — w to answer"), "3 waiting", "3 waiting", false},
+		"calls a page speaks of": {pairsOf(waitingKey, "3, 1m20s left — w"), "3 waiting", "3 waiting", false},
 	} {
 		got := gradedFacts(tc.v).phrases
 		if len(got) != 1 {

@@ -305,18 +305,24 @@ func waitingCalls(v view.View) int {
 		if p.Key != waitingKey {
 			continue
 		}
-		if n := callsIn(p.Value); n > 0 {
+		if n, _ := callsIn(p.Value); n > 0 {
 			return n
 		}
 	}
 	return 0
 }
 
-// callsIn is the count a value of that line leads with, 0 for one that has none.
-func callsIn(value string) int {
-	digits, _, _ := strings.Cut(value, " ")
-	if n, err := strconv.Atoi(digits); err == nil && n > 0 {
-		return n
+// callsIn is the count a value of that line leads with, 0 for one that has none,
+// and what the value says after it: "2, 1m20s left — w". The count ends at the
+// comma, at a space or with the value, and at nothing else, so that a word that
+// begins with a figure is not one.
+func callsIn(value string) (count int, says string) {
+	end := strings.IndexAny(value, ", ")
+	if end < 0 {
+		end = len(value)
 	}
-	return 0
+	if n, err := strconv.Atoi(value[:end]); err == nil && n > 0 {
+		return n, value[end:]
+	}
+	return 0, ""
 }

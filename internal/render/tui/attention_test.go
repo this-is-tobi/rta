@@ -148,8 +148,8 @@ func TestAStatusLineIsASummaryAndNotASecondFact(t *testing.T) {
 		pairsOf("status", "fail — no route, no dns", "route", "fail — no default route", "dns", "fail — none configured"),
 		`bad ×1 "route" "fail" "no default route"`, `bad ×1 "dns" "fail" "none configured"`)
 	assertFacts(t, "a call waiting is a line of its grade",
-		pairsOf("status", "warn — 2 waiting", waitingKey, "2 — w to answer", "needs grant", "warn — 4 refused"),
-		`warn ×2 "waiting on you" "waiting" "w to answer"`, `warn ×1 "needs grant" "warn" "4 refused"`)
+		pairsOf("status", "warn — 2 waiting", waitingKey, "2, 1m20s left — w", "needs grant", "warn — 4 refused"),
+		`warn ×2 "waiting on you" "waiting" "1m20s left — w"`, `warn ×1 "needs grant" "warn" "4 refused"`)
 	assertFacts(t, "none of its grade",
 		pairsOf("status", "fail — the daemon did not answer", "context", "lab", "nodes", "could not be read — forbidden"),
 		`bad ×1 "" "fail" "the daemon did not answer"`, `warn ×1 "nodes" "could not be read" "forbidden"`)
