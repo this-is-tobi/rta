@@ -518,3 +518,27 @@ func TestTheLiveOverviewHasTheVerdictFirstAndAllItsRows(t *testing.T) {
 		t.Errorf("no load5_per_core_percent in %v", kv.Numbers)
 	}
 }
+
+// A row declares the grade of its reading, and the host's name is one somebody
+// chose: a machine called "failover" is not one that failed.
+func TestARowDeclaresTheGradeOfItsReading(t *testing.T) {
+	f := calm()
+	f.host.name = "failover"
+	f.disk.used, f.disk.percent = 480*gib, 96
+	kv, ok := f.page(false)
+	if !ok {
+		t.Fatal("a page was expected, got none")
+	}
+	graded := map[string]theme.StatusKind{}
+	for i, p := range kv.Pairs {
+		graded[p.Key] = theme.ClassifyStatus(kv.GradeWord(i))
+		if strings.Contains(p.Value, "failover") && kv.GradeWord(i) != view.StatusPlain {
+			t.Errorf("%s %q is graded by %q", p.Key, p.Value, kv.GradeWord(i))
+		}
+	}
+	for key, want := range map[string]theme.StatusKind{"status": theme.StatusBad, "disk": theme.StatusBad} {
+		if graded[key] != want {
+			t.Errorf("%s is drawn as %v, want %v (rows %+v)", key, graded[key], want, kv.Pairs)
+		}
+	}
+}

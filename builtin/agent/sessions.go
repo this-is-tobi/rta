@@ -31,7 +31,6 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
-	"github.com/this-is-tobi/rta/builtin/internal/verdict"
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/config"
@@ -1127,7 +1126,7 @@ type cliRows struct {
 	numbers  map[string]float64
 }
 
-func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *verdict.Verdict) cliRows {
+func readCLIRows(sf plugin.Surface, tile, detail bool, now time.Time, found *view.Verdict) cliRows {
 	var out cliRows
 	// Each warning is noted in the order its row is shown, which the verdict
 	// keeps the first of: the sessions' before the hooks'.
@@ -1263,7 +1262,7 @@ func sessionName(s activity.Session, projects projectNames, tile bool, now time.
 // from the order a view reads, as the page's section says why. rta's record
 // not reading leaves its reveals out of the count, and is said by the rows of
 // the overview that read the record for themselves.
-func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projects projectNames, now time.Time, found *verdict.Verdict) (activityRow, bool) {
+func ruleOfTwoRow(sf plugin.Surface, tile bool, today []activity.Session, projects projectNames, now time.Time, found *view.Verdict) (activityRow, bool) {
 	marks, _ := touchedAll(today, placesOf(projects), now)
 	refs := refsOf(today, today)
 	var names, ids []string
@@ -1424,7 +1423,7 @@ func perCLICounts(t tally) string {
 // the way `rta hook status` reads them (hook.Conditions), with what fixes
 // each on a page and the problem in a word on a tile. Nothing to say is no
 // row: a CLI without hooks is a choice, and status is where it is listed.
-func hooksRow(sf plugin.Surface, tile bool, now time.Time, found *verdict.Verdict) (activityRow, bool) {
+func hooksRow(sf plugin.Surface, tile bool, now time.Time, found *view.Verdict) (activityRow, bool) {
 	p, err := hook.HostParams(true)
 	if err != nil {
 		return activityRow{}, false

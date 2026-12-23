@@ -399,3 +399,23 @@ func TestTheLiveOverviewHasTheVerdictFirst(t *testing.T) {
 		t.Errorf("no default_route in %v", kv.Numbers)
 	}
 }
+
+// A row declares the grade its facts were given, so the colour is not read back
+// from the sentence the row says them in.
+func TestARowDeclaresTheGradeOfItsFacts(t *testing.T) {
+	f := calm()
+	f.dns = dnsFact{}
+	f.hosts = hostsFact{err: errors.New("denied")}
+	for _, terse := range []bool{false, true} {
+		kv := f.page(terse)
+		for i, p := range kv.Pairs {
+			want := map[string]string{"status": "fail", "dns": "fail", "hosts": "warn"}[p.Key]
+			if want == "" {
+				want = view.StatusPlain
+			}
+			if got := kv.GradeWord(i); got != want {
+				t.Errorf("%s %q is graded by %q, want %q", p.Key, p.Value, got, want)
+			}
+		}
+	}
+}

@@ -1,6 +1,10 @@
 package theme
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/view"
+)
 
 func TestClassifyStatus(t *testing.T) {
 	tests := []struct {
@@ -47,5 +51,30 @@ func TestTheTextColoursAreReadableOnLightAndDarkTerminals(t *testing.T) {
 		if onBlack := (l + 0.05) / 0.05; onBlack < 3 {
 			t.Errorf("%s %s is %.2f:1 on black, under 3:1", name, hex, onBlack)
 		}
+	}
+}
+
+// The words a line declares have to be words this list grades: the three a verdict
+// is made of, and the one that says a line has none.
+func TestTheWordsAVerdictDeclaresAreGraded(t *testing.T) {
+	var none, warned, failed, unread view.Verdict
+	warned.Warn("w")
+	failed.Fail("f")
+	unread.Unread("u")
+	for name, tt := range map[string]struct {
+		line view.Pair
+		want StatusKind
+	}{
+		"ok":     {none.Line(), StatusGood},
+		"warn":   {warned.Line(), StatusWarn},
+		"fail":   {failed.Line(), StatusBad},
+		"unread": {unread.Line(), StatusWarn},
+	} {
+		if got := ClassifyStatus(tt.line.Status); got != tt.want {
+			t.Errorf("%s: %+v is drawn as %v, want %v", name, tt.line, got, tt.want)
+		}
+	}
+	if got := ClassifyStatus(view.StatusPlain); got != StatusNeutral {
+		t.Errorf("%q is drawn as %v, want no colour", view.StatusPlain, got)
 	}
 }

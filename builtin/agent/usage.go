@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/this-is-tobi/rta/builtin/internal/verdict"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
@@ -333,7 +332,7 @@ func withTallyRows(rows []planRow, fig spendFigures, spent []usage.Row, only str
 // request) are the page's Plans too, and a glance that left them out would
 // say all is well with the allowance spent. A count with no allowance to read
 // it against is not headroom, and stays on the page.
-func plansRow(tile, detail bool, now time.Time, fig spendFigures, found *verdict.Verdict) (activityRow, float64, bool, bool) {
+func plansRow(tile, detail bool, now time.Time, fig spendFigures, found *view.Verdict) (activityRow, float64, bool, bool) {
 	// The notes on CLIs without figures are the page's, so whether a CLI is on
 	// PATH changes nothing here, and a tile refreshed every few seconds need
 	// not look.

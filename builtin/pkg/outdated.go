@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/this-is-tobi/rta/builtin/internal/verdict"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -291,7 +290,7 @@ func overviewWith(ctx context.Context, req plugin.Request, c *registryClient) (v
 	wg.Go(func() { st = osReader(ctx) })
 	wg.Wait()
 
-	var found verdict.Verdict
+	var found view.Verdict
 	var rows, unreadable, behindRows, okRows []overviewRow
 	var unreadableNames []string
 	total := 0
@@ -397,7 +396,7 @@ func overviewWith(ctx context.Context, req plugin.Request, c *registryClient) (v
 	rows = append(rows, toolsRow)
 
 	detail := req.Bool("detail")
-	kv := view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: found.String()}}}
+	kv := view.KeyValue{Pairs: []view.Pair{found.Line()}}
 	for _, r := range rows {
 		if (r.shown == compactOnly && detail) || (r.shown == detailOnly && !detail) {
 			continue
