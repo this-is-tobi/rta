@@ -490,7 +490,7 @@ func TestDetailedOverviewComposesCapabilities(t *testing.T) {
 			t.Errorf("section %q has no view", item.Title)
 			continue
 		}
-		titles[item.Title] = view.TypeOf(item.View)
+		titles[item.Key()] = view.TypeOf(item.View)
 	}
 	// Composition reuses the capabilities' own view types.
 	if titles["host"] != "keyvalue" {
@@ -499,11 +499,11 @@ func TestDetailedOverviewComposesCapabilities(t *testing.T) {
 	if titles["cpu"] != "chart" {
 		t.Errorf("cpu section = %q, want chart (per-core bars)", titles["cpu"])
 	}
-	if titles["storage"] != "table" {
-		t.Errorf("storage section = %q, want table", titles["storage"])
+	if titles["disk"] != "table" {
+		t.Errorf("disk section = %q, want table", titles["disk"])
 	}
-	if titles["top processes"] != "table" {
-		t.Errorf("top processes section = %q, want table", titles["top processes"])
+	if titles["ps"] != "table" {
+		t.Errorf("ps section = %q, want table", titles["ps"])
 	}
 	// The compact view stays a flat KeyValue for the tile.
 	compact, err := runOverview(context.Background(), plugin.NewRequest(nil, false, false))

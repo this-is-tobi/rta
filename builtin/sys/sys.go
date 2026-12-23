@@ -60,13 +60,14 @@ func Plugin() plugin.Plugin {
 					"memory by the kernel's pressure level (used memory where the kernel publishes none), " +
 					"load per core, cpu, swap, then the host's name and uptime. A line that cannot be read says so, and so " +
 					"does the status. `numbers` carries the figures behind the lines for a program. " +
-					"With `detail` it expands into a full report: identity, per-core usage, " +
-					"memory and swap breakdown, every filesystem, sensors and top processes.",
+					"With `detail` it expands into a full report: the same lines, the top processes, " +
+					"by memory when memory is short and by CPU otherwise, then identity, per-core usage, " +
+					"memory and swap breakdown, load, every filesystem and sensors.",
 				Agent: "One line per subsystem, worst first: `status` (ok, or the worst fact), the fullest " +
 					"filesystem by bytes or inodes, memory by the kernel's pressure level (else by use), load per " +
 					"core, cpu, swap, host and uptime. A line that cannot be read says so, as does `status`. " +
-					"`numbers` has the figures. `detail` adds identity, every core, filesystem and sensor and " +
-					"the top processes.",
+					"`numbers` has the figures. `detail` adds the top processes (by memory when short, else " +
+					"by CPU), every core, filesystem and sensor.",
 				Run: runOverview,
 			},
 			{
@@ -180,31 +181,64 @@ func isTile(req plugin.Request) bool {
 	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
 }
 
-// detailedOverview is the full-page report, composed rather than rebuilt:
-// each section is the view another sys capability already returns. Adding a
-// capability to the report is one line here, and the section's rendering,
-// JSON shape and MCP payload come along for free (plugin.Page).
+// detailedOverview is the full-page report of this machine.
+func detailedOverview(ctx context.Context, req plugin.Request) (view.View, error) {
+	return overviewPage(ctx, req, Plugin(), readOverview(ctx))
+}
+
+// overviewPage is the report of a host with the facts f, composed rather than
+// rebuilt: each section after the first is the view another capability of declared
+// already returns. Adding a capability to the report is one line here, and the
+// section's rendering, JSON shape and MCP payload come along for free (plugin.Page).
+//
+// **It opens with the compact page, in a terminal's words on every surface.** It
+// opened with the host's name, so an agent or a script that asked for more was given
+// less: no verdict, nothing of the memory pressure that made it ask, which no
+// section says, and no numbers. The processes come next and not last, because on a
+// machine that is short of something they are the reason, and they are listed by
+// what it is short of (heaviest).
 //
 // Sections whose capability fails on this platform (sensors, typically) are
 // simply absent — a partial report beats a failed one.
-func detailedOverview(ctx context.Context, req plugin.Request) (view.View, error) {
-	p, declared := plugin.NewPage(ctx, req), Plugin()
+func overviewPage(ctx context.Context, req plugin.Request, declared plugin.Plugin, f overviewFacts) (view.View, error) {
+	p := plugin.NewPage(ctx, req)
+	if summary, ok := f.page(false); ok {
+		p.PutAs("summary", "summary", summary)
+	}
 	// The id is the capability the section came from, not a slug of its
 	// heading: a reader of `sys overview --detail` in JSON can line the
 	// "storage" section up with `rta sys disk` and get the same shape, and
 	// the heading stays free to be reworded. See view.Section.
+	order, by := f.heaviest()
+	p.AddAs("ps", "top processes by "+by, declared.Capability("sys.ps"), map[string]any{"limit": detailTopN, "sort": order})
 	p.AddAs("host", "host", declared.Capability("sys.host"), nil)
 	p.AddAs("cpu", "cpu", declared.Capability("sys.cpu"), map[string]any{"cores": true}) // per-core bar chart
 	p.AddAs("mem", "memory", declared.Capability("sys.mem"), nil)
 	p.AddAs("load", "load", declared.Capability("sys.load"), nil)
 	p.AddAs("disk", "storage", declared.Capability("sys.disk"), nil)
 	p.AddAs("temp", "sensors", declared.Capability("sys.temp"), nil)
-	p.AddAs("ps", "top processes", declared.Capability("sys.ps"), map[string]any{"limit": detailTopN, "sort": "cpu"})
 
 	if p.Empty() {
 		return nil, view.Errorf("sys.overview.unavailable", "no host telemetry readable on this platform")
 	}
 	return p.View(), nil
+}
+
+// heaviest is what sys.ps lists the processes of this host by, and what the
+// section is headed with: the memory they hold while memory is short, and
+// otherwise the CPU they use.
+//
+// Of a memory that is short and cores that are overloaded, the worse, and memory
+// where they are as bad: the order of the lines above, so the processes are the
+// ones behind the line the verdict took. The swap needs no question of its own,
+// since it is a warning only beside a memory that is short (swapRow). A memory that
+// could not be read is no word that it is short.
+func (f overviewFacts) heaviest() (order, by string) {
+	short := f.memRow(false).grade
+	if f.mem.err == nil && short >= gradeWarn && short >= f.loadRow(false).grade {
+		return "mem", "memory"
+	}
+	return "cpu", "cpu"
 }
 
 // detailTopN bounds the process list in the detailed report: enough to be

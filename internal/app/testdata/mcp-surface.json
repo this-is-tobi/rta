@@ -2417,7 +2417,7 @@
   },
   {
     "name": "sys_overview",
-    "description": "One-screen host health: cpu, memory, load, disk, uptime\n\nOne line per subsystem, worst first: `status` (ok, or the worst fact), the fullest filesystem by bytes or inodes, memory by the kernel's pressure level (else by use), load per core, cpu, swap, host and uptime. A line that cannot be read says so, as does `status`. `numbers` has the figures. `detail` adds identity, every core, filesystem and sensor and the top processes.\n\nSafety: read.",
+    "description": "One-screen host health: cpu, memory, load, disk, uptime\n\nOne line per subsystem, worst first: `status` (ok, or the worst fact), the fullest filesystem by bytes or inodes, memory by the kernel's pressure level (else by use), load per core, cpu, swap, host and uptime. A line that cannot be read says so, as does `status`. `numbers` has the figures. `detail` adds the top processes (by memory when short, else by CPU), every core, filesystem and sensor.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
