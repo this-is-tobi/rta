@@ -10,6 +10,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -504,5 +505,36 @@ func TestAPageAtATerminalNamesACallToOpen(t *testing.T) {
 	}
 	if !slices.ContainsFunc(capability(t, "agent.session.show").Toggles, func(tg plugin.Toggle) bool { return tg.Key == "T" && tg.Input == "touched" }) {
 		t.Error("T does not keep the timeline to what touched something")
+	}
+}
+
+// What a session's CLI reported is quoted on a call's page: a prompt that begins
+// with a word the theme knows is no verdict of rta's.
+func TestACallsPageQuotesWhatItsCLIReported(t *testing.T) {
+	isolate(t)
+	at := recent().Add(-time.Hour)
+	call := hookEvent(at.Add(time.Second), "claude", "7f3a9c21-0b1e", activity.EventCall, func(e *activity.Event) {
+		e.Kind, e.Tool, e.Subject, e.Call, e.Mode, e.Model = activity.KindShell, "Bash", "fail2ban-client status", "t1", "ready", "open-weights"
+	})
+	result := call
+	result.Event, result.At, result.Outcome, result.Millis = activity.EventResult, call.At.Add(time.Second), activity.OutcomeOK, 1000
+	recordActivity(t,
+		hookEvent(at, "claude", "7f3a9c21-0b1e", activity.EventPrompt, func(e *activity.Event) { e.Title = "ok, ban them" }),
+		call, result)
+
+	kv := callShown(t, "7f3a9c21/1")
+	quoted := 0
+	for i, p := range kv.Pairs {
+		if !slices.ContainsFunc([]string{"ok, ban them", "fail2ban-client status", "ready", "open-weights"},
+			func(s string) bool { return strings.Contains(p.Value, s) }) {
+			continue
+		}
+		quoted++
+		if got := theme.ClassifyStatus(kv.GradeWord(i)); got != theme.StatusNeutral {
+			t.Errorf("%s %q is drawn as %v, want it plain", p.Key, p.Value, got)
+		}
+	}
+	if quoted < 4 {
+		t.Errorf("%d lines quote the call, want its prompt, command, mode and model: %+v", quoted, kv.Pairs)
 	}
 }

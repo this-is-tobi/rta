@@ -12,6 +12,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -276,5 +277,30 @@ func TestTheNumberCompletesWithWhatEachCallWas(t *testing.T) {
 	offered := inputs[at].Suggest(t.Context(), plugin.NewRequest(nil, false, false))
 	if len(offered) != 7 || !strings.HasPrefix(offered[0], "7\tkv.get db-password · refused · no grant, ") || !strings.HasPrefix(offered[6], "1\t") {
 		t.Errorf("offered %q, want the seven calls, the newest first and each with what it was", offered)
+	}
+}
+
+// One call's page grades the fields its list grades and no other: the arguments an
+// agent gave and the sentence it was refused with are quoted, whatever they begin
+// with.
+func TestACallsPageGradesWhatItsColumnsDo(t *testing.T) {
+	defer compact.Pretend(true)()
+	seed(t)
+	appendRow(t, agentlog.Entry{Cap: "kv.get", Agent: "failover", Client: "claude-code", Session: "aaaa1111",
+		Records: []string{"ready"}, Args: map[string]any{"ok": true},
+		Outcome: agentlog.Refused, Auth: agentlog.Blocked, Code: "core.grant.required", Reason: "ok, no active grant"})
+	v, err := run(t, "agent.log", map[string]any{"seq": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv := v.(view.KeyValue)
+	for i, p := range kv.Pairs {
+		want := theme.StatusNeutral
+		if p.Key == "result" {
+			want = theme.StatusWarn
+		}
+		if got := theme.ClassifyStatus(kv.GradeWord(i)); got != want && p.Key != "authorized" {
+			t.Errorf("%s %q is drawn as %v, want %v", p.Key, p.Value, got, want)
+		}
 	}
 }

@@ -84,17 +84,25 @@ func entryPage(e agentlog.Entry, terse bool) view.KeyValue {
 	if terse {
 		between = "\n"
 	}
-	add := func(key, value string) { page.Pairs = append(page.Pairs, view.Pair{Key: key, Value: value}) }
 	if terse {
-		add("result", resultPhrase(e))
+		page.Pairs = append(page.Pairs, view.Pair{Key: "result", Value: resultPhrase(e)})
 	}
 	for _, c := range logColumns([]agentlog.Entry{e}, false, true) {
+		// A field is graded where its column is in the list: what an agent asked with
+		// is no verdict, whatever it begins with.
+		add := func(value string) {
+			p := view.Pair{Key: c.Name, Value: value}
+			if c.Kind != view.KindStatus {
+				p.Status = view.StatusPlain
+			}
+			page.Pairs = append(page.Pairs, p)
+		}
 		value := c.cell(e, "")
 		if c.Name == "arguments" {
 			value = strings.Join(argsGiven(e.Args), between)
 		}
 		if !terse {
-			add(c.Name, value)
+			add(value)
 			continue
 		}
 		switch c.Name {
@@ -104,7 +112,7 @@ func entryPage(e agentlog.Entry, terse bool) view.KeyValue {
 			value = e.At.In(timefmt.Zone()).Format("2006-01-02 15:04:05") + " (" + format.Ago(e.At) + ")"
 		}
 		if value != "" && value != dashed("") {
-			add(c.Name, value)
+			add(value)
 		}
 	}
 	return page

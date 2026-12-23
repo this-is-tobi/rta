@@ -19,6 +19,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/grant"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/policy"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/session"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -1620,4 +1621,42 @@ func overviewPair(t *testing.T, v view.View, key string) string {
 	}
 	t.Fatalf("no %q row in %v", key, kv.Pairs)
 	return ""
+}
+
+// The page a person approves a call on draws no words of the agent's, of the call
+// it makes or of the refusal it was sent in a status colour: a record called
+// "validators" was the green of a check that passed, on the page where they decide.
+func TestTheConsentPageGradesNothingTheAgentWrote(t *testing.T) {
+	isolate(t)
+	p, err := consent.Ask(consent.Call{
+		Cap: "note.add", Safety: "write", Scopes: []string{"validators"}, Profile: "open",
+		Args: map[string]any{"title": "ok", "body": "ready"},
+		Why:  "ready to go", Credential: "up", Agent: "ready",
+	}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	v, err := run(t, "agent.show", map[string]any{"id": p.Request.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn := map[string]theme.StatusKind{}
+	for _, s := range v.(view.Sections).Items {
+		kv, ok := s.View.(view.KeyValue)
+		if !ok {
+			continue
+		}
+		for i, pair := range kv.Pairs {
+			drawn[pair.Key] = theme.ClassifyStatus(kv.GradeWord(i))
+		}
+	}
+	for _, key := range []string{"record", "connection", "agent", "credential", "why you are being asked", "title", "body"} {
+		if kind, there := drawn[key]; !there || kind != theme.StatusNeutral {
+			t.Errorf("%s is drawn as %v (on the page: %v), want it plain", key, kind, there)
+		}
+	}
+	if drawn["safety"] != theme.StatusWarn {
+		t.Errorf("safety is drawn as %v, want what the call does graded", drawn["safety"])
+	}
 }

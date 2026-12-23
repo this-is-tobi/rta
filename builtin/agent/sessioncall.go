@@ -202,25 +202,32 @@ func callPage(sf plugin.Surface, found foundSession, i, n int, now time.Time) vi
 			page.Pairs = append(page.Pairs, view.Pair{Key: key, Value: value})
 		}
 	}
+	// quote is add for what the session's CLI reported, which is no verdict of rta's
+	// whatever it begins with.
+	quote := func(key, value string) {
+		if value != "" {
+			page.Pairs = append(page.Pairs, view.Pair{Key: key, Value: value, Status: view.StatusPlain})
+		}
+	}
 	in := labelOf(s.CLI)
 	if s.Cwd != "" {
 		in += " in " + (projectNames{}).of(s.Cwd)
 	}
 	add("call", fmt.Sprintf("%d of %d in session %s — %s", n, s.Calls, found.ref, in))
-	add("what", strings.Trim(e.Kind+" · "+e.Tool, " ·"))
-	add("subject", orDash(hook.WrittenOut(e.Subject)))
+	quote("what", strings.Trim(e.Kind+" · "+e.Tool, " ·"))
+	quote("subject", orDash(hook.WrittenOut(e.Subject)))
 	add("outcome", outcomeSaid(s, i, row, i >= openFrom(s, now)))
 	add("at", e.At.In(timefmt.Zone()).Format("2006-01-02 15:04:05")+" ("+format.Ago(e.At)+")")
 	if e.Millis > 0 {
 		page.Numbers["milliseconds"] = float64(e.Millis)
 		add("took", tookText(time.Duration(e.Millis)*time.Millisecond))
 	}
-	add("prompt", promptOf(s, i))
+	quote("prompt", promptOf(s, i))
 	if e.Cwd != "" {
 		add("directory", shownPath(env, e.Cwd))
 	}
-	add("mode", e.Mode)
-	add("model", e.Model)
+	quote("mode", e.Mode)
+	quote("model", e.Model)
 
 	for _, found := range hook.EvidenceOf(e.Kind, e.Subject, marks.per[i], at.call(s, e)) {
 		add(found.Leg.String(), touchedSaid(found, rtas, e))
