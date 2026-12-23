@@ -128,12 +128,11 @@ func profileSetCommand(reg *registry.Registry, render renderFn, opts *globalOpts
 	cmd.Flags().String("kube", "", "reach it through a port-forward: `context/namespace/kind/name:port`")
 	cmd.Flags().String("ssh", "", "or through an ssh host: `[user@]host[:port]/desthost:destport`")
 	cmd.Flags().Bool("direct", false, "connect directly: remove any `kube:` or `ssh:` forward")
-	// Named apart from a plugin's own --set tls=... (etcd, qdrant, s3) or
-	// --set sslmode=... (pg) — those are that plugin's on/off toggle in its
-	// own library's vocabulary, forced off by the host over a tunnel; this
-	// is a different fact at a different layer, about the coordinate itself
-	// rather than about any plugin's configuration. config.Connection.
-	// TunnelTLS's doc comment has the full reasoning.
+	// Named apart from a plugin's own --set tls=... (etcd, redis, pg, mysql,
+	// mariadb) — that is the plugin's own setting, forced off by the host over
+	// a tunnel; this is a different fact at a different layer, about the
+	// coordinate itself rather than about any plugin's configuration.
+	// config.Connection.TunnelTLS's doc comment has the full reasoning.
 	cmd.Flags().Bool("tunnel-tls", false,
 		"the far side of the forward speaks TLS on its own — fill the endpoint as https, not http")
 	completeFlag(cmd, "plugin", completeInstalledPlugins)
@@ -748,7 +747,7 @@ func applyConnectionFlags(cmd *cobra.Command, name string, p *config.Profile,
 
 	// What a restated block leaves behind. Stating the whole block is what
 	// makes the command idempotent, and it is also how somebody changing a
-	// host loses the `sslmode: require` line sitting beside it — a security
+	// host loses the `tls: require` line sitting beside it — a security
 	// setting, gone, because they restated one key of four.
 	//
 	// Not a reason to merge instead: a merge makes a key impossible to remove

@@ -457,7 +457,7 @@ func (c Capability) validate(ns string) error {
 			// unambiguous. A String is whatever the author's library spells
 			// "off", so it has to enumerate its Options and one of them has to
 			// be a spelling the host knows — otherwise the host would fill
-			// `sslmode` with a word the plugin rejects, and the failure is an
+			// `tls` with a word the plugin rejects, and the failure is an
 			// argument error on a call the operator did not know was tunnelled.
 			if f.Endpoint == EndpointTLS {
 				switch {

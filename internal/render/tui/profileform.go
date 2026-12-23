@@ -348,8 +348,8 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 			Help:    "an ssh host: [user@]host[:port]/desthost:destport"},
 		// Below both boxes, not beside either: it is a fact about whichever one
 		// is filled, not a third destination. Named apart from a plugin's own
-		// `set.tls`/`set.sslmode` box below (etcd, pg, mysql, mariadb, qdrant,
-		// s3 all declare one) on purpose — config.Connection.TunnelTLS's doc
+		// `set.tls` box below (etcd, redis, pg, mysql and mariadb declare
+		// one) on purpose — config.Connection.TunnelTLS's doc
 		// comment has the reasoning, and this screen can show both at once
 		// without either explaining the other.
 		{Name: profileTLSField, Type: plugin.Bool,
@@ -371,7 +371,7 @@ func (m Model) connForm(key, chosen string, seed map[string]any) (tea.Model, tea
 			// box "so it could be cleared", which assumed clearing is
 			// something every widget can do: a select always holds one of
 			// its Options and a toggle always holds a bool, so a stated
-			// `sslmode` or `tls` was a box whose one legal action the
+			// `tls`, a mode or a switch, was a box whose one legal action the
 			// widget could not perform — and the save guard then refused
 			// every save of the entry. The save is the repair instead:
 			// it drops the file's dead endpoint keys and the flash names

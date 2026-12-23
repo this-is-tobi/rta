@@ -168,7 +168,7 @@ const (
 	// as opposed to transport the forward provides — plain http is a
 	// downgrade this default cannot see, because nothing about the forward
 	// says so. config.Connection's `tunnel-tls: true` is how the operator says
-	// it — named apart from any plugin's own tls/sslmode field, which is a
+	// it — named apart from any plugin's own tls field, which is a
 	// different fact at a different layer; see config.Connection.TunnelTLS's
 	// doc comment. internal/profile's endpointValues makes the resulting
 	// scheme choice.
@@ -199,10 +199,10 @@ const (
 	// plugin's own: the host neither fills it nor refuses it beside a forward,
 	// and with this one forced off nothing reads it unless the plugin says
 	// otherwise. A plugin that should still verify a server it was handed a CA
-	// for asks Request.Tunnel and turns TLS back on itself, as plugins/etcd's
-	// ca-file, plugins/pg's sslrootcert and plugins/mysql's ca-file do. One that
-	// does not leaves a value no call reads, or refuses it in its handler,
-	// naming its own input, which the host's generic sentence could not.
+	// for asks Request.Tunnel and turns TLS back on itself, as the ca-file of a
+	// Service does. One that does not leaves a value no call reads, or refuses
+	// it in its handler, naming its own input, which the host's generic sentence
+	// could not.
 	EndpointTLS EndpointRole = "tls"
 )
 
@@ -531,8 +531,8 @@ type Field struct {
 	// every plugin that has not opted in.
 	Endpoint EndpointRole
 	// File says what the file this setting names holds: FileCertificates for a
-	// CA bundle — the `ca-file` a server's certificate is checked against, pg's
-	// `sslrootcert`. Zero, FileNone, for every other input.
+	// CA bundle — the `ca-file` a server's certificate is checked against. Zero,
+	// FileNone, for every other input.
 	//
 	// **It lets a profile read the file from where the CA is kept.** A CA a
 	// cluster keeps renews itself in place, and the copy an operator exported

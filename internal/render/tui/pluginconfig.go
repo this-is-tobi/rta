@@ -24,8 +24,8 @@ import (
 // configFields merges the Config-bearing inputs of every capability a plugin
 // declares into one list, deduplicated by config key — and renamed to it.
 //
-// pg's five capabilities all declare the same host/port/user/database/
-// sslmode — cap() appends connFields() to each one so no two can disagree
+// pg's capabilities all declare the same host/port/user/database/tls
+// — cap() appends connFields() to each one so no two can disagree
 // about a default (plugins/pg/main.go) — so without dedup this form would
 // ask "host" five times over.
 //
