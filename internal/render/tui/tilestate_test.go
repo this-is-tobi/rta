@@ -102,8 +102,13 @@ func TestWaitingCallsReadsTheCountTheAgentTileStates(t *testing.T) {
 		want int
 	}{
 		{parked("0"), 0},
+		{parked("2, 1m20s left — w"), 2},
+		{parked("12, the soonest with 1m20s left — see rta agent pending"), 12},
 		{parked("2 — w to answer"), 2},
-		{parked("1 — see rta agent pending"), 1},
+		{parked("3"), 3},
+		{parked("2nd call"), 0},
+		{parked("1.5 of them"), 0},
+		{parked(", 2"), 0},
 		{parked("unreadable — the queue is not readable"), 0},
 		{view.KeyValue{Pairs: []view.Pair{{Key: "connected now", Value: "3"}}}, 0},
 		{view.Text{Body: waitingKey + " 4"}, 0},

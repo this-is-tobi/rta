@@ -311,10 +311,9 @@ func (w *factWalk) lines(kv view.KeyValue) {
 		summary := key == view.StatusKey && at < 0
 		kind := theme.ClassifyStatus(textclean.Terminal(kv.GradeWord(i)))
 		f := fact{grade: gradeOf(kind), count: 1}
-		if n := callsIn(value); key == waitingKey && n > 0 {
+		if n, says := callsIn(value); key == waitingKey && n > 0 {
 			f.grade, f.count = gradeWarn, n
-			_, value, _ = strings.Cut(value, " ")
-			f.word, f.says, f.calls = "waiting", afterVerdict(value), true
+			f.word, f.says, f.calls = "waiting", afterVerdict(says), true
 		} else if f.grade >= gradeWarn {
 			f.word, f.says = verdictOf(value, kind)
 		}

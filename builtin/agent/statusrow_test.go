@@ -128,11 +128,48 @@ func TestACallWaitingOnYouIsTheVerdictAndTheRowsBelowIt(t *testing.T) {
 	if got := keysOf(pairs)[:3]; !slices.Equal(got, []string{"status", "waiting on you", "needs grant"}) {
 		t.Errorf("the first rows are %v, want what asks something of the operator right under the verdict", got)
 	}
-	// The dashboard reads the number off this line, and the key it promises, in
-	// the words of the line above every screen: "press w to answer" was a
-	// cell too wide beside its key and went on to a line of its own.
-	if got := valueOf(t, pairs, "waiting on you"); got != "2 — w to answer" {
+	// The dashboard reads the number off this line, and the key it promises.
+	if got := valueOf(t, pairs, "waiting on you"); !strings.HasPrefix(got, "2, ") || !strings.HasSuffix(got, " left — w") {
 		t.Errorf("waiting on you = %q", got)
+	}
+}
+
+// **A call that waits is on a clock, and the line that says it waits says how
+// long is left.** "2 — w to answer" read the same with an hour to go and with ten
+// seconds, and a person who looked up from the tile to finish something else came
+// back to a call that had been refused for them. The soonest one's, since that is
+// the one there is to be late for, and on a tile it is all in the nineteen cells
+// beside the key.
+func TestTheWaitingLineSaysHowLongIsLeftToAnswer(t *testing.T) {
+	now := time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)
+	in := func(left ...time.Duration) (calls []consent.Request) {
+		for _, d := range left {
+			calls = append(calls, consent.Request{Deadline: now.Add(d)})
+		}
+		return calls
+	}
+	soon, later, hours := 80*time.Second, 9*time.Minute+20*time.Second, 23*time.Hour+59*time.Minute
+	for _, tc := range []struct {
+		name            string
+		calls           []consent.Request
+		tile, page, cli string
+	}{
+		{"none", nil, "0", "0", "0"},
+		{"one", in(soon), "1, 1m20s left — w", "1, 1m20s left — w to answer", "1, 1m20s left — see `rta agent pending`"},
+		{"the soonest of several, whatever their order", in(later, soon, hours), "3, 1m20s left — w",
+			"3, the soonest with 1m20s left — w to answer", "3, the soonest with 1m20s left — see `rta agent pending`"},
+		{"the longest there is", in(slices.Repeat([]time.Duration{hours}, 12)...), "12, 23h59m left — w",
+			"12, the soonest with 23h59m left — w to answer", "12, the soonest with 23h59m left — see `rta agent pending`"},
+	} {
+		if got := waitingLine(tc.calls, plugin.SurfaceTUI, true, now); got != tc.tile || utf8.RuneCountInString(got) > 19 {
+			t.Errorf("%s: the tile says %q (%d cells), want %q in 19", tc.name, got, utf8.RuneCountInString(got), tc.tile)
+		}
+		if got := waitingLine(tc.calls, plugin.SurfaceTUI, false, now); got != tc.page {
+			t.Errorf("%s: the page says %q, want %q", tc.name, got, tc.page)
+		}
+		if got := waitingLine(tc.calls, plugin.SurfaceCLI, false, now); got != tc.cli {
+			t.Errorf("%s: the terminal says %q, want %q", tc.name, got, tc.cli)
+		}
 	}
 }
 
