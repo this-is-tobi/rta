@@ -646,45 +646,42 @@ func pageWarnings(v view.View) []view.Error {
 
 // flashText condenses an action result into a one-line footer notice.
 //
-// Only a capability that declares Flash, with a genuine one-liner Text, is
-// drawn as itself; anything else folds to "<capability> done". The
-// declaration is checked first, because the shape alone is the wrong test:
-// a revealed secret is a short Text too, and gating on the shape would have
-// painted it onto the list the moment a reveal happened to fit. Flash is a
-// claim about the capability — "my result is a confirmation, never the
-// value acted on" — and a Read capability cannot make it (Validate refuses),
-// which is what keeps kv.get's answer on a page of its own.
+// Only a capability that declares Flash is drawn as itself: a Text that is one line, or
+// the first line of a receipt of several (receiptLine). Anything else folds to
+// "<capability> done".
+//
+// The declaration is checked first, because the shape alone is the wrong test: a
+// revealed secret is a short Text too, and gating on the shape would have painted it
+// onto the list the moment a reveal happened to fit. Flash is a claim about the
+// capability — "my result is a confirmation, never the value acted on" — and a Read
+// capability cannot make it (Validate refuses), which is what keeps kv.get's answer on
+// a page of its own.
 func flashText(msg resultMsg) string {
 	if msg.cap.Flash {
-		if t, ok := msg.view.(view.Text); ok && !strings.Contains(t.Body, "\n") && len(t.Body) <= maxFlashLen {
-			return t.Body
+		var line string
+		switch t := msg.view.(type) {
+		case view.Text:
+			line = t.Body
+		case view.KeyValue:
+			line = receiptLine(t)
 		}
-		if line, ok := lockReceipt(msg); ok {
+		if line != "" && !strings.Contains(line, "\n") && len(line) <= maxFlashLen {
 			return line
 		}
 	}
 	return msg.cap.ID + " done"
 }
 
-// lockReceipt is the line a placed lock leaves in the footer: the capability's
-// own receipt, "locked agent claude", where "lock.add done" left a person who
-// had pressed the key on a row to find out from `rta lock list` whom it was.
-// Taken from what the capability answered and not from what the form meant to
-// ask, so a lock on every agent, or one placed on a server, says that.
-func lockReceipt(msg resultMsg) (string, bool) {
-	if msg.cap.ID != lockCapability {
-		return "", false
+// receiptLine is the first line of a receipt as the footer says it: what was done, and to
+// what, "restarted web-1" or "locked agent claude", where the name of the command and "done"
+// left a person who had pressed a key on a row to find out which record that was. Taken from
+// what the capability answered and not from what the form meant to ask, so a lock on every
+// agent, or one placed on a server, says that.
+func receiptLine(kv view.KeyValue) string {
+	if len(kv.Pairs) == 0 || kv.IsRedacted(kv.Pairs[0].Key) || strings.TrimSpace(kv.Pairs[0].Value) == "" {
+		return ""
 	}
-	kv, ok := msg.view.(view.KeyValue)
-	if !ok {
-		return "", false
-	}
-	for _, p := range kv.Pairs {
-		if line := "locked " + p.Value; p.Key == "locked" && !strings.Contains(line, "\n") && len(line) <= maxFlashLen {
-			return line, true
-		}
-	}
-	return "", false
+	return kv.Pairs[0].Key + " " + kv.Pairs[0].Value
 }
 
 // maxFlashLen bounds a flashed one-liner. Generous for an ordinary

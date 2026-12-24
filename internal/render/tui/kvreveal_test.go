@@ -169,6 +169,36 @@ func TestFlashTextFallsBackForAnythingThatIsNotAOneLiner(t *testing.T) {
 	}
 }
 
+// A receipt of several lines opens with what was done and to what, and the footer says that
+// line: "restarted web-1" where "docker.container.restart done" names a command. Not one the
+// receipt masks, and nothing of a page that is no receipt.
+func TestTheFooterSaysTheFirstLineOfAReceipt(t *testing.T) {
+	restart := plugin.Capability{ID: "docker.container.restart", Flash: true}
+	receipt := func(value string, redacted ...string) view.KeyValue {
+		return view.KeyValue{Pairs: []view.Pair{{Key: "restarted", Value: value}, {Key: "image", Value: "nginx"}}, Redacted: redacted}
+	}
+	const fallback = "docker.container.restart done"
+	for name, tc := range map[string]struct {
+		v    view.View
+		want string
+	}{
+		"a receipt":        {receipt("web-1"), "restarted web-1"},
+		"one it masks":     {receipt("web-1", "restarted"), fallback},
+		"one of two lines": {receipt("web-1\nweb-2"), fallback},
+		"one too long":     {receipt(strings.Repeat("x", maxFlashLen)), fallback},
+		"one with nothing": {receipt(" "), fallback},
+		"an empty one":     {view.KeyValue{}, fallback},
+		"a list":           {view.Table{Columns: []view.Column{{Name: "restarted"}}, Rows: [][]string{{"web-1"}}}, fallback},
+	} {
+		if got := flashText(resultMsg{cap: restart, view: tc.v}); got != tc.want {
+			t.Errorf("%s: the footer says %q, want %q", name, got, tc.want)
+		}
+	}
+	if got := flashText(resultMsg{cap: plugin.Capability{ID: "kv.get"}, view: receipt("hunter2")}); got != "kv.get done" {
+		t.Errorf("a capability that does not say its answer is a receipt had it drawn: %q", got)
+	}
+}
+
 // The first layer: a capability that declares no Flash — because its result
 // is the value acted on, or because nobody recorded an opinion — never has
 // its result drawn as itself, whatever its shape, because flashText never
