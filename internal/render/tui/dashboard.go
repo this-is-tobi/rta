@@ -958,7 +958,6 @@ func expandTiles(tiles []tile, instances Instances) []tile {
 	if instances == nil {
 		return tiles
 	}
-	colors := map[string]string{}
 	out := make([]tile, 0, len(tiles))
 	for _, t := range tiles {
 		refs := instances(t.profile, plugin.Namespace(t.cap.ID))
@@ -969,12 +968,8 @@ func expandTiles(tiles []tile, instances Instances) []tile {
 			continue
 		}
 		for _, ref := range refs {
-			name := config.RefName(ref)
-			if _, seen := colors[name]; !seen {
-				colors[name] = profileColor(name)
-			}
 			panel := t
-			panel.profile, panel.color, panel.expanded, panel.entry = ref, colors[name], true, t.key()
+			panel.profile, panel.expanded, panel.entry = ref, true, t.key()
 			// An entry that became several panels is a group by being one: the
 			// panels of a profile's five databases are the dashboard growing
 			// by five at a time, and the section is what lets it fold back. One
@@ -982,7 +977,7 @@ func expandTiles(tiles []tile, instances Instances) []tile {
 			// where the entry is read, and an entry that names its own section
 			// keeps it.
 			if panel.section == "" {
-				panel.section = config.AutoSectionName(plugin.Namespace(t.cap.ID), name)
+				panel.section = config.AutoSectionName(plugin.Namespace(t.cap.ID), config.RefName(ref))
 			}
 			out = append(out, panel)
 		}
@@ -1004,6 +999,9 @@ func (m *Model) rebuildTiles() {
 	fresh := buildTilesWith(m.reg, m.dash, InstancesOf(cfg, m.active))
 	m.ask(fresh, cfg)
 	for i := range fresh {
+		if fresh[i].profile != "" {
+			fresh[i].color = colorOf(cfg, config.RefName(fresh[i].profile))
+		}
 		if prev, ok := old[fresh[i].asks.ofAnyone()]; ok {
 			fresh[i].takeOver(prev)
 		}
@@ -1067,9 +1065,6 @@ func statedTiles(reg *registry.Registry, entries []config.Tile, source tileSourc
 		// A value that cannot be read is the config check's to name; the tile runs
 		// at the pace it would have had without the line.
 		t.refresh, _ = config.ParseRefresh(ct.Refresh)
-		if t.profile != "" {
-			t.color = profileColor(config.RefName(t.profile))
-		}
 		tiles = append(tiles, t)
 	}
 	return tiles

@@ -110,7 +110,7 @@ func (m *Model) syncActive() tea.Cmd {
 		return nil
 	}
 	m.active, m.bound, m.bindErr, m.activeUntil, m.boundStamp = name, nil, nil, nil, stamp
-	m.activeColor = profileColor(name)
+	m.activeColor = colorOf(m.readStated(), name)
 	// The screen follows the switch too: the environment's own view, unless
 	// this session picked one, which a switch undoes.
 	m.viewPick = ""
@@ -536,8 +536,11 @@ func (m *Model) notePins(s stamps) []string {
 		}
 		m.pins[t.profile] = pin
 		// The colour rides on the stamp: it is part of the profile's text,
-		// so an edit that changes it is an edit that changes the stamp.
-		m.tiles[i].color = colorOf(s.cfg, config.RefName(t.profile))
+		// so an edit that changes it is an edit that changes the stamp. And a file
+		// that does not read, which has a stamp of its own, says nothing of it.
+		if s.err == nil {
+			m.tiles[i].color = colorOf(s.cfg, config.RefName(t.profile))
+		}
 	}
 	for ref := range m.pins {
 		if !named[ref] {
@@ -783,22 +786,13 @@ func (m Model) paintBadge(badge string) string {
 	return mark
 }
 
-// profileColor is the active environment's colour, or "" — read here, off the
-// paint path, for the same reason the name is. A colour that is not a colour
-// reads as none at all: `rta doctor` is where that gets reported, and a header
-// is no place to raise it.
-func profileColor(name string) string {
-	if name == "" {
-		return ""
-	}
-	cfg, err := config.LoadFile()
-	if err != nil {
-		return ""
-	}
-	return colorOf(cfg, name)
-}
-
-// colorOf is profileColor from a config already in hand.
+// colorOf is the colour of the environment called name in cfg, or "". A colour that is
+// not a colour reads as none at all: `rta doctor` is where that gets reported, and a
+// header is no place to raise it.
+//
+// Asked of the config as it last read (readStated), and off the paint path: a typo saved
+// while production is switched on took the red off its badge and gave it the green of an
+// environment nobody marked.
 func colorOf(cfg config.Config, name string) string {
 	p, ok := cfg.Profiles[name]
 	if !ok || p.BadColor() {

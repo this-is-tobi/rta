@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -464,5 +465,47 @@ func TestAnUnreadableConfigLeavesTheColoursAlone(t *testing.T) {
 	}
 	if got := theme.Current()["primary"]; got != "#dd3333" {
 		t.Errorf("primary = %s after the file broke, want what was drawn", got)
+	}
+}
+
+// Nor does the environment's own colour come off its badge, or off a tile pinned to it: the
+// green of an environment nobody marked, over one marked red, is the one thing the mark is
+// there to prevent. The file is believed again once it reads.
+func TestAnUnreadableConfigLeavesTheEnvironmentsMark(t *testing.T) {
+	resetTheme(t)
+	cfg := themedProfiles()
+	cfg.Dashboard = config.Dashboard{Tiles: []config.Tile{{ID: "db.status", Profile: "staging"}}}
+	m := profileModel(t, cfg)
+	t.Cleanup(func() { _ = profile.SaveSelection(profile.Selection{}) })
+	switchOn(t, &m, "staging")
+	m.dash = cfg.Dashboard
+	m.rebuildTiles()
+	marks := func() []string { return []string{m.activeColor, m.tiles[len(m.tiles)-1].color} }
+	red := []string{"#dd3333", "#dd3333"}
+	if got := marks(); !slices.Equal(got, red) {
+		t.Fatalf("the badge and the tile are %q, want %q", got, red)
+	}
+	if err := os.WriteFile(config.Path(), []byte("profiles: [unclosed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.syncActive()
+	if got := marks(); !slices.Equal(got, red) {
+		t.Errorf("with a file that does not read, the badge and the tile are %q, want %q", got, red)
+	}
+	m.pins = nil
+	m.syncTiles()
+	if got := marks(); !slices.Equal(got, red) {
+		t.Errorf("once the tiles were bound again, the badge and the tile are %q, want %q", got, red)
+	}
+
+	staging := cfg.Profiles["staging"]
+	staging.Color = "#33aa44"
+	cfg.Profiles["staging"] = staging
+	if err := config.Write(cfg); err != nil {
+		t.Fatal(err)
+	}
+	m.syncActive()
+	if got, want := marks(), []string{"#33aa44", "#33aa44"}; !slices.Equal(got, want) {
+		t.Errorf("with the file repaired, the badge and the tile are %q, want %q", got, want)
 	}
 }
