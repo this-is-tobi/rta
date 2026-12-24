@@ -224,7 +224,9 @@ func (r *Report) Table(summary bool) view.Table {
 		{Name: "Check"},
 		{Name: "Status", Kind: view.KindStatus},
 		{Name: "Detail"},
-		{Name: "Reference"},
+		// First to go where the width is short: what a finding says is why its row
+		// is read, and what it cites is under the page's references whole.
+		{Name: "Reference", Priority: 1},
 	}}
 	links := r.linked()
 	if links {
