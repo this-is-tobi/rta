@@ -175,6 +175,20 @@ n = "second"
 	}
 }
 
+// Codex documents an exporter as an inline table that runs over several lines, with a comma
+// after the last of its entries or none. Refused, the whole file went ungraded for it.
+func TestAnInlineTableOverSeveralLinesIsRead(t *testing.T) {
+	want := map[string]any{"otel": map[string]any{"exporter": map[string]any{"otlp-http": map[string]any{
+		"endpoint": "https://otel.example.com/v1/logs", "headers": map[string]any{"x-otlp-meta": "abc"}}}}}
+	for _, last := range []string{"", ",", ", # the last"} {
+		text := "[otel]\nexporter = { otlp-http = { # where to\n  endpoint = \"https://otel.example.com/v1/logs\",\n" +
+			"  headers = { \"x-otlp-meta\" = \"abc\" }" + last + "\n}}\n"
+		if got, err := tomlTree(text); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("tomlTree(%q) = %#v, %v", text, got, err)
+		}
+	}
+}
+
 // A hand-written reader over a file anything on the machine may have written:
 // whatever the bytes, it answers a tree or an error, and never a panic that
 // takes the audit down with it.

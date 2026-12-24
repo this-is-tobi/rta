@@ -323,6 +323,8 @@ func (p *tomlParser) array() ([]any, error) {
 	}
 }
 
+// inlineTable reads one, over several lines and with a comma after its last entry as well:
+// TOML allows both since 1.1, and so are the examples written that Codex gives.
 func (p *tomlParser) inlineTable() (map[string]any, error) {
 	defer func() { p.depth-- }()
 	if err := p.nest(); err != nil {
@@ -331,7 +333,7 @@ func (p *tomlParser) inlineTable() (map[string]any, error) {
 	p.i++ // {
 	out := map[string]any{}
 	for {
-		p.skipBlank(false)
+		p.skipBlank(true)
 		if p.done() {
 			return nil, fmt.Errorf("an inline table is not closed")
 		}
@@ -342,7 +344,7 @@ func (p *tomlParser) inlineTable() (map[string]any, error) {
 		if err := p.keyValue(out); err != nil {
 			return nil, err
 		}
-		p.skipBlank(false)
+		p.skipBlank(true)
 		if !p.done() && p.peek() == ',' {
 			p.i++
 		}
