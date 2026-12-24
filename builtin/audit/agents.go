@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"os/user"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
@@ -78,9 +80,19 @@ func clientFile(c *aicli.Client, f aicli.File) agentFile {
 	return out
 }
 
+// machineRoot is what the paths of the whole machine are under, elsewhere for a test,
+// which reads nothing of the machine it runs on.
+var machineRoot = ""
+
 // machine is where the clients of the account whose home directory is home keep
 // their files, with the variables of this process.
-func machine(home string) aicli.Env { return aicli.Env{Home: home, Getenv: os.Getenv} }
+func machine(home string) aicli.Env {
+	env := aicli.Env{Home: home, Getenv: os.Getenv, Root: machineRoot}
+	if account, err := user.Current(); err == nil {
+		env.User = account.Username
+	}
+	return env
+}
 
 // agentFiles are the files each client actually keeps, resolved for this
 // machine: the paths of its entry (aicli.Client.Configs), and not the sentence
@@ -186,6 +198,7 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 	var found int
 	var clients []*aicli.Client
 	var unreadable []string
+	openCode := openCodeIn(machine(home), wd)
 	for _, f := range agentFiles(home, wd) {
 		info, err := os.Stat(f.path)
 		if err != nil {
@@ -196,6 +209,7 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 			// would be the audit answering for a machine it never saw.
 			if !os.IsNotExist(err) {
 				unreadable = append(unreadable, f.path)
+				openCode.add(r, f, nil, false)
 			}
 			continue
 		}
@@ -210,15 +224,19 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 		if f.toml() {
 			auditAgentTOML(r, f)
 		} else {
-			auditAgentJSON(r, f)
+			data, read := auditAgentJSON(r, f)
+			openCode.add(r, f, data, read)
 		}
 	}
+	openCode.readAgentFiles(r)
+	openCode.sayUnread(r)
+	gradeOpenCode(r, *openCode)
 	if len(unreadable) > 0 {
 		r.AddFailed(grpAgentFiles, "unreadable", findings.Warn,
 			findings.Plural(len(unreadable), "file")+" could not be read, so nothing here grades "+
 				strings.Join(unreadable, ", "), findings.Reference{})
 	}
-	if found == 0 && len(unreadable) == 0 {
+	if len(r.Findings) == 0 {
 		r.Add(grpAgentFiles, "config", findings.Info,
 			"no agent configuration found in the usual places — nothing to grade", findings.Reference{})
 	}
@@ -288,11 +306,12 @@ func readAgentConfig(r *agentReport, f agentFile) ([]byte, bool) {
 	return nil, false
 }
 
-// auditAgentJSON walks one file for the shapes worth grading.
-func auditAgentJSON(r *agentReport, f agentFile) {
+// auditAgentJSON walks one file for the shapes worth grading, and is what the file holds
+// for what is graded of several at once; false for one that is not read, or not as JSON.
+func auditAgentJSON(r *agentReport, f agentFile) ([]byte, bool) {
 	data, ok := readAgentConfig(r, f)
 	if !ok {
-		return
+		return nil, false
 	}
 	doc, ok := configTree(f.path, data)
 	if !ok {
@@ -302,12 +321,13 @@ func auditAgentJSON(r *agentReport, f agentFile) {
 		r.AddUnchecked(grpAgentFiles, shortPath(f.path),
 			f.label+" config's servers and credentials were not graded, only its permissions — "+
 				"it does not parse as JSON, comments and trailing commas allowed for", findings.Reference{})
-		return
+		return data, false
 	}
 	var servers []serverDecl
 	collectServers(doc, f.client.MCP.Form, &servers)
 	gradeServers(r, f, servers)
 	gradePermissions(r, f, doc)
+	return data, true
 }
 
 // serverDecl is what one MCP server declaration says, whatever key it was
@@ -547,12 +567,13 @@ func collectAt(node any, form aicli.Form, at []string, out *[]serverDecl) {
 // them — "projects./work/a.mcpServers" — and "…" for any further out, which
 // no config nests deep enough to need.
 func placeOf(at []string) string {
-	const nearest = 4
-	if len(at) <= nearest {
+	if len(at) <= nearestKeys {
 		return strings.Join(at, ".")
 	}
-	return "…." + strings.Join(at[len(at)-nearest:], ".")
+	return "…." + strings.Join(at[len(at)-nearestKeys:], ".")
 }
+
+const nearestKeys = 4
 
 // pathKey is one key as placeOf shows it: whole, or its first few dozen bytes
 // and "…" — cut once, when the walk enters it, so a key of any length costs
@@ -924,9 +945,9 @@ func pinFix(l launch, f agentFile, quotable bool) string {
 // gradePermissions reads Claude Code's own tool allowlist, which is the
 // setting that decides whether anything else here is enforceable.
 //
-// Claude-specific on purpose, and named as such: it is the only one of these
-// clients that writes its tool permissions to a file rta can read. The others
-// get no row rather than a guess.
+// Claude-specific on purpose, and named as such: each file of it says by itself what
+// it opens. OpenCode's rules are read from all of its files at once (gradeOpenCode),
+// and the others get no row rather than a guess.
 func gradePermissions(r *agentReport, f agentFile, doc any) {
 	root, ok := doc.(map[string]any)
 	if !ok {
@@ -1176,7 +1197,7 @@ func auditRtaReach(r *agentReport, clients []*aicli.Client, home string, catalog
 				"The ordinary shape of an agent reaching past rta's gates is a handful of its own "+
 					"commands: issuing itself a grant, answering its own parked request, reading the "+
 					"store, trusting a plugin. Deny them by name, in "+shortPath(c.PathIn(machine(home), "", f))+":\n\n"+
-					denyBlock(catalog)+
+					denyIn(c, catalog)+
 					"A string match is a seatbelt and not a wall — a shell can reach the same commands "+
 					"other ways, and rta's own gates stay where they are precisely because of that. "+
 					"What it refuses is the ordinary reach, and the ordinary reach is what happens. "+
@@ -1256,13 +1277,24 @@ var handDenied = []string{"kv", "mcp add", "plugin trust", "plugin access", "plu
 // tree to them.
 func HandDenied() []string { return slices.Clone(handDenied) }
 
+// deniedCommands are all of them, as the shell would run each after `rta`.
+func deniedCommands(catalog func() []plugin.Capability) []string {
+	return append(append(HumanOnlyPlugins(catalog), handDenied...), HumanOnlyVerbs(catalog)...)
+}
+
 func denyBlock(catalog func() []plugin.Capability) string {
-	names := append(append(HumanOnlyPlugins(catalog), handDenied...), HumanOnlyVerbs(catalog)...)
+	names := deniedCommands(catalog)
 	lines := make([]string, 0, len(names))
 	for _, n := range names {
 		lines = append(lines, "      \"Bash(rta "+n+":*)\"")
 	}
 	return "  \"permissions\": {\n    \"deny\": [\n" + strings.Join(lines, ",\n") + "\n    ]\n  }\n\n"
+}
+
+// lazily is the pattern expr, compiled where it is first asked for: every command pays for
+// one that is compiled as the program starts.
+func lazily(expr string) func() *regexp.Regexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })
 }
 
 // shortPath puts ~ back, so a finding names a path the reader recognises and

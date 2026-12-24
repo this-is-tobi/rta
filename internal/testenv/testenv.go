@@ -113,12 +113,15 @@ var gitRepositoryVariables = []string{
 // terminalVariables are the variables rta reads to decide what the terminal can draw.
 var terminalVariables = []string{"TERM", "LC_ALL", "LC_CTYPE", "LANG"}
 
-// agentCLIVariables are the variables that put an AI CLI's files elsewhere than in HOME.
+// agentCLIVariables are the variables that put an AI CLI's files elsewhere than in HOME,
+// and those that hold what goes over them.
 func agentCLIVariables() []string {
 	var names []string
 	for _, c := range aicli.Clients() {
-		if c.HomeEnv != "" {
-			names = append(names, c.HomeEnv)
+		for _, name := range []string{c.HomeEnv, c.Over.Env} {
+			if name != "" {
+				names = append(names, name)
+			}
 		}
 		for _, f := range c.Configs {
 			if f.Env != "" {

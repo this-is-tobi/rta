@@ -15,15 +15,21 @@ var opencode = Client{
 	// The same two on macOS, where it follows the XDG variables as well.
 	HomeDir: ".config/opencode", HomeEnv: "OPENCODE_CONFIG_DIR", HomeBase: "XDG_CONFIG_HOME",
 	DataDir: ".local/share/opencode", DataBase: "XDG_DATA_HOME",
-	// A server is taken whole from the last of them that has its name. After these come
-	// what no file of the person's says: OPENCODE_CONFIG_CONTENT, and what an
-	// administrator set for the machine.
+	// A server is taken whole from the last of them that has its name.
 	Configs: []Config{
-		{Path: "opencode.json"}, {Path: "opencode.jsonc"},
+		// What denies there is a policy, which no later file undoes, so the first will do.
+		{Path: "opencode.json", Deny: true}, {Path: "opencode.jsonc"},
 		{Env: "OPENCODE_CONFIG"},
 		{Path: "opencode.json", Place: InProject, Above: true}, {Path: "opencode.jsonc", Place: InProject, Above: true},
 		{Path: ".opencode/opencode.json", Place: InProject, Above: true}, {Path: ".opencode/opencode.jsonc", Place: InProject, Above: true},
+		// Its terminal's own, which is one file and has none of a project's over it.
+		{Path: "cli.json", NoServers: true},
 	},
+	// The variable is that of its background server, which keeps the one it was started
+	// with, so what a shell holds is a guess at what OpenCode goes by. What an
+	// administrator set is nothing the person can change.
+	Over: Over{Env: "OPENCODE_CONFIG_CONTENT", Dir: "/etc/opencode", MacDir: "/Library/Application Support/opencode",
+		MacProfile: "ai.opencode.managed.plist"},
 	MCP: &MCP{
 		// Left alone it writes in the directory it is run in. A header can name a variable
 		// as a value in the environment can, so a remote server that takes a credential is
