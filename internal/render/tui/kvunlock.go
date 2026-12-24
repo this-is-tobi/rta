@@ -35,10 +35,10 @@ const unlockID = "kv.unlock"
 // carries the argument); an agent has no way to press this key, and an MCP
 // server is another process.
 func (m Model) unlockStore() (tea.Model, tea.Cmd) {
-	if until, held := kv.SessionUntil(); held {
+	if left, held := kv.SessionLeft(); held {
 		// Locking is one key away from the keys beside it and costs the
 		// passphrase again, so it asks (dialog.go).
-		return m.openDialog(lockStoreDialog(time.Until(until))), nil
+		return m.openDialog(lockStoreDialog(left)), nil
 	}
 	prompt, ok := kv.UnlockPrompt()
 	if !ok {

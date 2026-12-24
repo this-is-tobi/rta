@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -137,6 +138,32 @@ func TestTheSessionExpiresWhenIdle(t *testing.T) {
 	}
 	if _, verr := Reveal("k"); verr == nil {
 		t.Error("Reveal opened the store on an expired session")
+	}
+}
+
+// A store unlocked at the end of a day, with the lid closed five minutes later, was open
+// the next morning for the rest of its hour: the clock the deadline was measured by stands
+// still while the machine sleeps.
+func TestTheSessionExpiresWhileTheMachineSleeps(t *testing.T) {
+	setup(t)
+	orig, at := now, time.Now()
+	now = func() time.Time { return at }
+	t.Cleanup(func() { now = orig; forgetSession() })
+	unlockedFromTheTUI(t, "correct horse battery staple")
+
+	at = testenv.Slept(t, at.Add(time.Minute), sessionIdle-2*time.Minute)
+	if left, held := SessionLeft(); !held || left != time.Minute {
+		t.Errorf("held %v with %v left, want the last minute of it", held, left)
+	}
+	at = testenv.Slept(t, at, 2*time.Minute)
+	if left, held := SessionLeft(); held || left != 0 {
+		t.Error("the store is open for longer than it was unlocked for, the machine having slept")
+	}
+	if _, verr := Reveal("k"); verr == nil {
+		t.Error("Reveal opened the store on a session that ended in the night")
+	}
+	if _, held := SessionPassphrase(); held {
+		t.Error("the passphrase is still handed out")
 	}
 }
 

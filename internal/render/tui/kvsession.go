@@ -2,7 +2,6 @@ package tui
 
 import (
 	"strings"
-	"time"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/render/theme"
@@ -132,12 +131,8 @@ func hasInput(c plugin.Capability, name string) bool {
 // is still in force. Peeking at the deadline is not a use, so drawing this
 // on every render does not keep the store open.
 func (m Model) storeBadge() string {
-	until, ok := kv.SessionUntil()
-	if !ok {
-		return ""
-	}
-	left := time.Until(until)
-	if left <= 0 {
+	left, held := kv.SessionLeft()
+	if !held {
 		return ""
 	}
 	return theme.WarnText.Render(" ◐ store unlocked · " + format.Left(left))

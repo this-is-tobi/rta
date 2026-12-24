@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -34,7 +35,8 @@ import (
 //     the one place a same-uid attacker cannot reach.
 //   - **Idle, not absolute, and only a person's use counts.** A kv action the
 //     person ran pushes the deadline out, so a TUI in steady use never asks
-//     again, and one left open on a desk relocks itself. A tile reading a
+//     again, and one left open on a desk relocks itself, as does one whose lid
+//     was closed: the time asleep counts (internal/clock). A tile reading a
 //     profile's credential does not: it runs every few seconds with nobody
 //     there, and if it counted the session could never end. Fifteen minutes is
 //     sudo's number for the same trade; an unlock the person asked for names
@@ -113,7 +115,7 @@ func forgetSession() {
 func sessionPassphrase() (string, bool) {
 	sessionMu.Lock()
 	defer sessionMu.Unlock()
-	if sessionPass == "" || !now().Before(sessionUntil) {
+	if sessionPass == "" || clock.Reached(sessionUntil, now()) {
 		sessionPass, sessionTTL, sessionUntil = "", 0, time.Time{}
 		return "", false
 	}
@@ -126,7 +128,7 @@ func sessionPassphrase() (string, bool) {
 func peekSession() (string, bool) {
 	sessionMu.Lock()
 	defer sessionMu.Unlock()
-	if sessionPass == "" || !now().Before(sessionUntil) {
+	if sessionPass == "" || clock.Reached(sessionUntil, now()) {
 		sessionPass, sessionTTL, sessionUntil = "", 0, time.Time{}
 		return "", false
 	}
@@ -226,10 +228,19 @@ func SessionPassphrase() (string, bool) { return sessionPassphrase() }
 func SessionUntil() (time.Time, bool) {
 	sessionMu.Lock()
 	defer sessionMu.Unlock()
-	if sessionPass == "" || !now().Before(sessionUntil) {
+	if sessionPass == "" || clock.Reached(sessionUntil, now()) {
 		return time.Time{}, false
 	}
 	return sessionUntil, true
+}
+
+// SessionLeft is how long that is from now, by the clock that ends it.
+func SessionLeft() (time.Duration, bool) {
+	until, held := SessionUntil()
+	if !held {
+		return 0, false
+	}
+	return clock.Until(until, now()), true
 }
 
 // hostPassphrase is what a host-side open (Reveal, Names, Store) unlocks
