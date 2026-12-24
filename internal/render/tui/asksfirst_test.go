@@ -373,6 +373,42 @@ func builtinPage(t *testing.T, id string, width int) Model {
 	return m
 }
 
+// The line of a key onto another plugin's capability, as the docs show it: a row that
+// answers every input of cert.forget asks in cert's words, whatever the key is labelled.
+// The docs' example was one no key could ask, since lock.rm's `all` is a box a row never
+// answers, so a key onto it opens the form.
+func TestAKeyOntoAnotherPluginsCapabilityAsksInItsWords(t *testing.T) {
+	reg, err := all.Registry(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Register(plugin.Plugin{Name: "gate", Summary: "gates", Capabilities: []plugin.Capability{
+		{ID: "gate.server.list", Summary: "servers", Safety: plugin.Read,
+			Actions: []plugin.Action{{Key: "f", Label: "drop", Target: "cert.forget", Source: plugin.ActionRow}},
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return view.Table{Columns: []view.Column{{Name: "Server"}, {Name: "Plugin"}}, Rows: [][]string{{"vault.internal:8200", "vault"}}, Total: 1}, nil
+			}},
+		{ID: "gate.lock.list", Summary: "locks", Safety: plugin.Read,
+			Actions: []plugin.Action{{Key: "L", Label: "lift", Target: "lock.rm", Source: plugin.ActionRow}},
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return view.Table{Columns: []view.Column{{Name: "Kind"}, {Name: "Name"}}, Rows: [][]string{{"agent", "ci-bot"}}, Total: 1}, nil
+			}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	m := sent(t, New(reg, config.Dashboard{}, nil), tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.current = mustCap(t, reg, "gate.server.list")
+	m = delivered(t, m, m.startRun(m.current, nil, false))
+	if got := footLine(pressing(t, m, "f")); got != "enter cert.forget vault.internal:8200 (plugin vault) · esc cancel" {
+		t.Errorf("f asks %q", got)
+	}
+	m.current = mustCap(t, reg, "gate.lock.list")
+	m = delivered(t, m, m.startRun(m.current, nil, false))
+	if lift := pressing(t, m, "L"); lift.armed != nil || lift.mode != modeForm {
+		t.Errorf("L onto lock.rm asked %v in mode %v, want its form", lift.armed != nil, lift.mode)
+	}
+}
+
 // One press trusted whatever waited for the server of the row, which the list said
 // nothing of but that it was another certificate. The yes is to the one on the row.
 func TestTrustingACertificateAsksAboutTheOneOnTheRow(t *testing.T) {
