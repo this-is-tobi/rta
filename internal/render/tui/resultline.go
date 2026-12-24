@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -17,8 +18,8 @@ import (
 
 // resultMeta is the line under the panel's title, in the order it is needed: what the
 // call may have changed, where the answer came from, how much came back and where in it
-// the cursor is, how it is arranged, and what is in it. A line too narrow for all of that
-// gives up the last of it first (fitMeta).
+// the cursor is, how old it is, how it is arranged, and what is in it. A line too narrow
+// for all of that gives up the last of it first (fitMeta).
 //
 // **What is not worth a decision is not on it.** It opened with the safety class and
 // `idempotent` on every answer, and on the most of them that was two words to say that
@@ -35,7 +36,7 @@ func (m Model) resultMeta() string {
 		parts = append(parts, metaPart{forms: []string{class}})
 	}
 	parts = append(parts, m.fromSaid()...)
-	for _, said := range [][]string{m.countSaid(), m.arrangedSaid(), m.contentsSaid()} {
+	for _, said := range [][]string{m.countSaid(), m.ageSaid(time.Now()), m.arrangedSaid(), m.contentsSaid()} {
 		for _, words := range said {
 			parts = append(parts, quiet(words))
 		}
