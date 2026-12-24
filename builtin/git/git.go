@@ -298,16 +298,9 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		}
 		return view.Errorf("git.notarepo", "%s is not a git repository: %v", path, err).WithHint(hint).WithInput("path")
 	}
-	// A directory that is not there is not a repository that is absent:
-	// "/srv/app is not a git repository: stat /srv/app: no such file or
-	// directory" sent a mistyped path to git init.
-	noSuchDirectory := func() *view.Error {
-		return view.Errorf("git.path.notfound", "no such directory: %s", root).
-			WithHint("name a directory inside a git repository").WithInput("path")
-	}
 	top, err := files.at(root)
 	if errors.Is(err, iofs.ErrNotExist) {
-		return nil, noSuchDirectory()
+		return nil, noSuchDirectory(root)
 	}
 	if err != nil {
 		return nil, notARepo(err)
@@ -346,7 +339,7 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		// With no .git in it the directory is its own git directory, so a
 		// missing one is the directory that is missing.
 		if wt == nil && errors.Is(err, iofs.ErrNotExist) {
-			return nil, noSuchDirectory()
+			return nil, noSuchDirectory(root)
 		}
 		return nil, notARepo(err)
 	}
@@ -404,6 +397,15 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 	// which every capability here asks for by its type.
 	repo.Storer = storage
 	return repo, nil
+}
+
+// noSuchDirectory is the refusal of a path that is not there. A directory that
+// is missing is not a repository that is absent: "/srv/app is not a git
+// repository: stat /srv/app: no such file or directory" sent a mistyped path to
+// git init.
+func noSuchDirectory(path string) *view.Error {
+	return view.Errorf("git.path.notfound", "no such directory: %s", path).
+		WithHint("name a directory inside a git repository").WithInput("path")
 }
 
 // maxPointerBytes bounds a file that points at a directory — a `.git` file
@@ -786,6 +788,14 @@ const gitDirName = ".git"
 // directory whose .git led to something outside was taken for a checkout and
 // failed to open, and one whose .git led nowhere sent the walk on up to the
 // gate's refusal of the root's parent.
+//
+// **The path itself has to be there.** The walk is for somebody who stands in a
+// directory of the checkout, and it climbed from a name that is nothing just as
+// well: `rta git status nope` answered for the whole repository, clean, and exit
+// 0, where the same word outside a checkout is refused. git refuses it too
+// (`git -C nope status`). A file will do, as it did, since it says as well as its
+// directory which repository is meant; one that is gone from the checkout and
+// that git still knows is what the file inputs take (repoFile), never this one.
 func repoRoot(req plugin.Request, path string) (string, *view.Error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -800,6 +810,11 @@ func repoRoot(req plugin.Request, path string) (string, *view.Error) {
 		}
 		if verr != nil {
 			return "", verr
+		}
+		if cur == abs {
+			if _, err := look.Stat(checked); errors.Is(err, iofs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+				return "", noSuchDirectory(abs)
+			}
 		}
 		_, err := look.Stat(filepath.Join(checked, gitDirName))
 		if err == nil || isGitDir(look, checked) {
