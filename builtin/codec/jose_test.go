@@ -654,10 +654,9 @@ func TestAKeyInTheHeaderIsNamedByItsThumbprint(t *testing.T) {
 	}
 }
 
-// With no argument the token comes from a pipe — on the CLI. Everywhere else
-// stdin is not the call's to read, and the answer is a refusal, not a hang.
-func TestNoTokenOffTheCLIIsRefusedRatherThanReadFromStdin(t *testing.T) {
-	for _, s := range []plugin.Surface{plugin.SurfaceMCP, plugin.SurfaceTUI} {
+// The CLI reads a pipe for the token before this runs, and there may be none.
+func TestNoTokenIsRefused(t *testing.T) {
+	for _, s := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP, plugin.SurfaceTUI} {
 		_, err := runJWT(context.Background(), req(map[string]any{}).WithSurface(s))
 		if verr := view.AsError(err, "test"); verr.Code != "codec.jwt.empty" {
 			t.Errorf("%s: code = %q, want codec.jwt.empty", s, verr.Code)
@@ -666,11 +665,10 @@ func TestNoTokenOffTheCLIIsRefusedRatherThanReadFromStdin(t *testing.T) {
 }
 
 // b64, hex and url take their value from a pipe on the CLI, as jwt takes its
-// token, and refuse rather than hang everywhere else: `echo hello | rta codec
-// b64` was refused as a call missing its value.
-func TestNoValueOffTheCLIIsRefusedRatherThanReadFromStdin(t *testing.T) {
+// token: `echo hello | rta codec b64` was refused as a call missing its value.
+func TestNoValueIsRefused(t *testing.T) {
 	for id, run := range map[string]plugin.Handler{"codec.b64": runB64, "codec.hex": runHex, "codec.url": runURL} {
-		for _, s := range []plugin.Surface{plugin.SurfaceMCP, plugin.SurfaceTUI} {
+		for _, s := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP, plugin.SurfaceTUI} {
 			_, err := run(context.Background(), req(map[string]any{}).WithSurface(s))
 			if verr := view.AsError(err, "test"); verr.Code != id+".empty" || verr.Input != "value" {
 				t.Errorf("%s on %s: %s on %q, want %s.empty on value", id, s, verr.Code, verr.Input, id)
@@ -705,5 +703,21 @@ func TestAPartThatDoesNotDecodeSaysWhatATokenIs(t *testing.T) {
 		if strings.Contains(verr.Message, "\\u") {
 			t.Errorf("%q: the message names an escaped byte: %q", token, verr.Message)
 		}
+	}
+}
+
+// The bound is one for a value typed, piped or sent by an agent: what a pipe may
+// hold is far more (plugin.MaxPiped), for a data file.
+func TestAValueLargerThanACodecReadsIsRefused(t *testing.T) {
+	for id, run := range map[string]plugin.Handler{"codec.b64": runB64, "codec.jwt": runJWT, "codec.jwk": runJWK} {
+		input := map[string]string{"codec.b64": "value", "codec.jwt": "token", "codec.jwk": "key"}[id]
+		_, err := run(context.Background(), req(map[string]any{input: strings.Repeat("a", maxValue+1)}))
+		if verr := view.AsError(err, "test"); err == nil || verr.Code != id+".toolarge" || verr.Input != input ||
+			!strings.Contains(verr.Message, "1.0 MiB") {
+			t.Errorf("%s: %v, want %s.toolarge naming %s and the bound", id, err, id, input)
+		}
+	}
+	if _, err := runB64(context.Background(), req(map[string]any{"value": strings.Repeat("a", maxValue)})); err != nil {
+		t.Errorf("a value of the bound itself: %v", err)
 	}
 }

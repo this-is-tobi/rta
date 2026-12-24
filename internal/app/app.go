@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"regexp"
@@ -2293,10 +2294,14 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	if err != nil {
 		return usageError(cmd, err)
 	}
+	piped, verr := pipedValue(ctx, cmd.ErrOrStderr(), c, values)
+	if verr != nil {
+		return refuse(cmd, verr, renderOpts)
+	}
 	// A read that names an environment and none of its targets runs on each
 	// (fanout.go); everything else resolves exactly one.
 	if targets := fanOutTargets(cmd, c, values, opts); len(targets) > 0 {
-		return runFanOut(ctx, cmd, c, values, opts, renderOpts, targets)
+		return runFanOut(ctx, cmd, c, values, piped, opts, renderOpts, targets)
 	}
 	// The profile, and the values it contributes. A person at a terminal
 	// needs no grant for any of this: the gate is on the MCP surface, because
@@ -2310,7 +2315,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	if verr != nil {
 		return refuse(cmd, verr, renderOpts)
 	}
-	inputs, req, verr := preparedRun(c, values, bound, opts)
+	inputs, req, verr := preparedRun(c, values, piped, bound, opts)
 	if verr != nil {
 		return refuse(cmd, verr, renderOpts)
 	}
@@ -2374,19 +2379,21 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 }
 
 // preparedRun is the request a capability runs with once its environment is
-// resolved: what was typed and what the environment fills, with the plugin's
-// configuration, held to the inputs it must carry.
+// resolved: what was typed or piped and what the environment fills, with the
+// plugin's configuration, held to the inputs it must carry.
 //
 // It and ranAs are the run of a single call (runCapability) and of each target
 // of a fan-out (runOnTarget) alike. Fan-out began as a copy of the single
 // path, and the rules the single path gained after it — a warning's undeclared
 // input cut, an answered failure's table kept, what was typed remembered —
 // did not reach the copy; one run in two places is how the next one does.
-func preparedRun(c plugin.Capability, values map[string]any, bound boundProfile,
+func preparedRun(c plugin.Capability, values, piped map[string]any, bound boundProfile,
 	opts *globalOpts,
 ) (plugin.Inputs, plugin.Request, *view.Error) {
+	given := maps.Clone(values)
+	maps.Copy(given, piped)
 	inputs := plugin.Inputs{
-		Caller:      values,
+		Caller:      given,
 		Profile:     bound.filled,
 		ProfileName: bound.name,
 		Tunnel:      bound.tunnel,

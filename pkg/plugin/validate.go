@@ -321,6 +321,7 @@ func (c Capability) validate(ns string) error {
 	scoped := c.Scope == ""
 	seenInputs := map[string]bool{}
 	seenShorts := map[string]string{}
+	piped := ""
 	for _, f := range c.Inputs {
 		if !fieldRe.MatchString(f.Name) {
 			return fmt.Errorf("capability %q: field name %q must be lowercase [a-z0-9-]", c.ID, f.Name)
@@ -617,6 +618,13 @@ func (c Capability) validate(ns string) error {
 		}
 		if err := checkPiped(c.ID, f); err != nil {
 			return err
+		}
+		if f.Piped && piped != "" {
+			return fmt.Errorf("capability %q declares inputs %q and %q Piped, and a command has one standard "+
+				"input: mark the one somebody pipes", c.ID, piped, f.Name)
+		}
+		if f.Piped {
+			piped = f.Name
 		}
 		if err := checkBounds(c.ID, f); err != nil {
 			return err
@@ -1102,11 +1110,9 @@ func checkDurationBounds(id string, f Field) error {
 // pipe is looked at; Local takes it off MCP, where it would be required; and
 // a pipe carries text, which a number, a switch or a list does not read as.
 //
-// Nor Options. The handler reads the pipe itself (builtin/internal/pipein),
-// after the host has held the call's arguments to their closed sets, so the
-// one channel the CLI offers for the input is the one no check reaches: the
-// MCP enum and the TUI's select would promise a value from the set while
-// `echo anything | rta …` handed the capability whatever was piped.
+// Nor Options. The host holds what was piped to the set as it holds an
+// argument, and `echo json | rta …` would still be refused for the line break
+// echo ends with.
 func checkPiped(id string, f Field) error {
 	if !f.Piped {
 		return nil
@@ -1127,7 +1133,7 @@ func checkPiped(id string, f Field) error {
 			"fills a %s, a %s or a %s", id, f.Name, f.Type, String, Text, Secret)
 	case len(f.Options) > 0:
 		return fmt.Errorf("capability %q: input %q declares Piped beside Options; a pipe carries free text, "+
-			"which reaches the handler past the host's check against the set — drop one of them", id, f.Name)
+			"line break and all, and not one of a few words — drop one of them", id, f.Name)
 	}
 	return nil
 }

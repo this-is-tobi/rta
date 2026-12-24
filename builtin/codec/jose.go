@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pipein"
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -48,11 +47,11 @@ import (
 // signature — because that is what somebody debugging a rejected token came
 // to find out.
 
-// maxPiped bounds what a codec reads from a pipe. A token
+// maxValue bounds the value a codec reads, typed or piped. A token
 // in an Authorization header is a few kilobytes, a key set a few dozen and a
 // value to encode is what a shell pipeline hands over, so this is generous
 // for each and still a bound.
-const maxPiped = 1 << 20
+const maxValue = 1 << 20
 
 // maxNesting bounds how deep codec.jwt follows a token whose payload is
 // another token. Real nesting is one level — sign, then encrypt, and the
@@ -140,12 +139,10 @@ func verifierFrom(ctx context.Context, req plugin.Request) (*verifier, *view.Err
 	return v, nil
 }
 
-// joseInput reads a JOSE input from the argument, or from a pipe when the
-// argument is empty. A pipe is the channel worth offering for a token in
-// particular: an argument lands in the shell's history and, for as long as the
-// call runs, in a process table every user on the machine can read.
+// joseInput is a JOSE input with the space around it dropped, or the refusal of a
+// call that gave none.
 func joseInput(req plugin.Request, field, code, what, hint string) (string, *view.Error) {
-	raw, verr := argOrPipe(req, field, code, what)
+	raw, verr := bounded(req, field, code, what)
 	if verr != nil {
 		return "", verr
 	}
@@ -160,21 +157,14 @@ func joseInput(req plugin.Request, field, code, what, hint string) (string, *vie
 	return raw, nil
 }
 
-// argOrPipe is a Piped input: the argument, or what was piped when the argument
-// is left out, as it came.
-func argOrPipe(req plugin.Request, field, code, what string) (string, *view.Error) {
-	if raw := req.String(field); raw != "" {
-		return raw, nil
+// bounded is the input as it came, held to maxValue.
+func bounded(req plugin.Request, field, code, what string) (string, *view.Error) {
+	raw := req.String(field)
+	if len(raw) > maxValue {
+		return "", view.Errorf(code+".toolarge", "this is more than the %s a %s can be",
+			format.Bytes(maxValue), what).WithInput(field)
 	}
-	piped, err := pipein.Read(req, maxPiped)
-	switch {
-	case errors.Is(err, pipein.ErrTooLarge):
-		return "", view.Errorf(code+".stdin", "stdin holds more than the %s a %s can be",
-			format.Bytes(maxPiped), what).WithInput(field)
-	case err != nil:
-		return "", view.Errorf(code+".stdin", "reading stdin: %v", err)
-	}
-	return piped, nil
+	return raw, nil
 }
 
 // unwrapToken removes what surrounds a token copied from where it was found

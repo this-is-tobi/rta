@@ -53,17 +53,22 @@ func TestATextOfAsManyRowsAsAreShownIsWhole(t *testing.T) {
 	}
 }
 
-// An argument is held to what a pipe is: the bound was on the pipe alone, which
-// only the CLI has, and an agent's text came in without one.
-func TestATextLargerThanAPipeMayBringIsRefused(t *testing.T) {
-	r := req(map[string]any{"input": strings.Repeat("a", maxInput+1)}).WithSurface(plugin.SurfaceMCP)
-	_, err := runAnsi(context.Background(), r)
-	if err == nil {
-		t.Fatal("explained, want a refusal")
-	}
-	verr := view.AsError(err, "test")
-	if verr.Code != "debug.ansi.toolarge" || !strings.Contains(verr.Message, "1.0 MiB") || verr.Hint == "" || verr.Input != "input" {
-		t.Errorf("got %+v, want debug.ansi.toolarge naming the bound and the input", verr)
+// Whoever hands the text over, the bound is one, and only the CLI is told how to
+// pipe less of it.
+func TestATextLargerThanAnsiExplainsIsRefused(t *testing.T) {
+	for s, hint := range map[plugin.Surface]string{
+		plugin.SurfaceMCP: "give the part that misbehaves", plugin.SurfaceCLI: "pipe the part that misbehaves",
+	} {
+		r := req(map[string]any{"input": strings.Repeat("a", maxInput+1)}).WithSurface(s)
+		_, err := runAnsi(context.Background(), r)
+		if err == nil {
+			t.Fatal("explained, want a refusal")
+		}
+		verr := view.AsError(err, "test")
+		if verr.Code != "debug.ansi.toolarge" || !strings.Contains(verr.Message, "1.0 MiB") ||
+			!strings.Contains(verr.Hint, hint) || verr.Input != "input" {
+			t.Errorf("%s: got %+v, want debug.ansi.toolarge naming the bound and the input", s, verr)
+		}
 	}
 	if _, err := runAnsi(context.Background(), req(map[string]any{"input": strings.Repeat("a", maxInput)})); err != nil {
 		t.Errorf("a text of the bound itself: %v", err)

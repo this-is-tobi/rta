@@ -671,19 +671,10 @@ func TestResolveWordsPrefersTheExplicitFlag(t *testing.T) {
 }
 
 func TestResolveWordsOnANonCliSurfaceWithNothingSuppliedErrorsRatherThanBlocking(t *testing.T) {
-	// Mirrors builtin/debug's equivalent test: proves readPipedWords short-
-	// circuits on surface before ever touching stdio.Real()/term.IsTerminal.
 	r := req(map[string]any{}).WithSurface(plugin.SurfaceMCP)
 	_, verr := resolveWords(r)
 	if verr == nil || verr.Code != "keys.restore.nowords" {
 		t.Errorf("code = %v, want keys.restore.nowords", verr)
-	}
-}
-
-func TestReadPipedWordsNeverTouchesStdinOnANonCliSurface(t *testing.T) {
-	got, verr := readPipedWords(req(map[string]any{}).WithSurface(plugin.SurfaceMCP))
-	if verr != nil || got != "" {
-		t.Errorf("got %q, %v; want \"\", nil", got, verr)
 	}
 }
 

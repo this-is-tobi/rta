@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pipein"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
-	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -41,9 +39,9 @@ import (
 //     when someone opens it.
 
 const (
-	// maxData is the most a pipe may hand codec.data: a data file, where
-	// maxPiped is sized for a token.
-	maxData = 64 << 20
+	// maxData is the most codec.data writes: as much as a pipe may hand it
+	// (plugin.MaxPiped), a data file, where maxValue is sized for a token.
+	maxData = plugin.MaxPiped
 	// maxValues bounds the values a conversion visits, aliases expanded, and the
 	// cells of a CSV, most of which can be empty.
 	maxValues = 2_000_000
@@ -130,24 +128,15 @@ func runData(ctx context.Context, req plugin.Request) (view.View, error) {
 // syntaxOf is the word for each format that is a language. A CSV is its values.
 var syntaxOf = map[string]string{"json": "json", "ndjson": "json", "yaml": "yaml"}
 
-// dataValue is the argument, or the pipe read up to maxData.
+// dataValue is the value to convert, or the refusal of a call that gave none.
 func dataValue(req plugin.Request) (string, *view.Error) {
-	if raw := req.String("value"); raw != "" {
-		return raw, nil
-	}
-	piped, err := pipein.Read(req, maxData)
-	switch {
-	case errors.Is(err, pipein.ErrTooLarge):
-		return "", view.Errorf("codec.data.stdin", "stdin holds more than the %s codec.data reads", format.Bytes(maxData)).
-			WithInput("value")
-	case err != nil:
-		return "", view.Errorf("codec.data.stdin", "reading stdin: %v", err)
-	case piped == "":
+	value := req.String("value")
+	if value == "" {
 		hint := "pass it as an argument, or pipe it: `rta codec data --to json < file.yaml`"
 		if s := req.Surface(); s == plugin.SurfaceTUI || s == plugin.SurfaceMCP {
 			hint = "give it in " + s.InputName("value")
 		}
 		return "", view.Errorf("codec.data.empty", "no value to convert").WithHint(hint).WithInput("value")
 	}
-	return piped, nil
+	return value, nil
 }
