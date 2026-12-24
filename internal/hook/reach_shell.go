@@ -941,11 +941,13 @@ func (l *lexer) endCommand() {
 	l.cur, l.noted, l.named, l.target, l.test, l.naming = shellCommand{}, nil, false, 0, false, false
 	l.from, l.to, l.kept, l.pipes, l.ended = 0, 0, false, false, nil
 	words, _ := programOf(c.words)
+	before := len(c.words) - len(words)
+	h, xargs := underXargs(c.words[:before])
 	r, all := readerOf(words), passesOn(words)
 	switch {
 	case len(c.words) == 0 && ended != nil:
 		r, all = ended.reader, ended.settled
-	case underXargs(c.words[:len(c.words)-len(words)]):
+	case xargs:
 		r, all = reader{}, true
 	}
 	docs := span{len(l.docs), len(l.docs)}
@@ -959,14 +961,25 @@ func (l *lexer) endCommand() {
 		l.run(c, words, r, notes, 0)
 		return
 	}
+	runs, said := []shellCommand{c}, !xargs
+	if xargs {
+		if handed := l.handed(c, before, h); len(handed) > 0 {
+			runs, said = handed, len(handed) == 1
+		}
+	}
 	if len(c.reads) == 0 && len(c.fed) == 0 && docs.from == docs.to {
-		notes = l.reads(&c, notes, r, all)
+		notes = l.reads(&runs[0], notes, r, all)
 	}
 	var next *feed
 	if pipes {
-		next = l.writes(c, words, notes, docs)
+		next = &feed{at: runs[0].at}
+		if said {
+			next = l.writes(runs[0], runs[0].words[before:], notes, docs)
+		}
 	}
-	l.run(c, words, r, notes, 0)
+	for _, c := range runs {
+		l.run(c, c.words[before:], r, notes, 0)
+	}
 	l.feed = next
 }
 
@@ -1535,8 +1548,8 @@ func wrapper(name string) ([]string, bool) {
 	case "stdbuf":
 		return []string{"-i", "-o", "-e", "--input", "--output", "--error"}, true
 	case "xargs":
-		return []string{"-I", "-L", "-n", "-P", "-s", "-E", "-d", "-a", "--max-args", "--max-procs",
-			"--delimiter", "--arg-file", "--max-chars", "--eof", "--replace", "--max-lines"}, true
+		return []string{"-I", "-J", "-L", "-n", "-P", "-R", "-S", "-s", "-E", "-d", "-a", "--max-args", "--max-procs",
+			"--delimiter", "--arg-file", "--max-chars"}, true
 	case "sshpass":
 		return []string{"-p", "-f", "-d", "-P"}, true
 	case "caffeinate":

@@ -122,6 +122,109 @@ func TestAScriptIsReadByTheFirstShellAlone(t *testing.T) {
 	}
 }
 
+// What an xargs reads are words of the command it runs, and the line says which
+// they are where a find looks for them or it writes them itself.
+func TestTheWordsThatXargsGivesACommandAreRead(t *testing.T) {
+	holdTouched(t, map[string]string{
+		`find . -name '*.pem' | xargs cat`:                                         "secret",
+		`find . -name '*.pem' -print0 | xargs -0 -n1 sudo cat`:                     "secret",
+		`find . -name '*.pem' 2>/dev/null | xargs cat`:                             "secret",
+		`find . -name '*.pem' | sort -u -k 2 | head -n 1 | xargs cat`:              "secret",
+		`find . -name '*.pem' | grep -v node_modules | uniq | tail -5 | xargs cat`: "secret",
+		`find . -name '*.pem' | tee names | xargs cat`:                             "secret",
+		`find . -name '*.pem' | xargs -I{} sh -c 'cat {}'`:                         "secret",
+		`find . -name '*.pem' | xargs -I % cat %`:                                  "secret",
+		`find . -name '*.pem' | xargs -J % cat % x`:                                "secret",
+		`find . -name '*.pem' | xargs -t -i cat {}`:                                "secret",
+		`find . -name '*.pem' | xargs -iF cat F`:                                   "secret",
+		`find . -name '*.pem' | xargs --replace cat {}`:                            "secret",
+		`find . -name '*.pem' | xargs --replace=F cat F`:                           "secret",
+		`find . -name '*.pem' | { cd x; xargs cat; }`:                              "secret",
+		`find ~/.aws -type f | while true; do xargs cat; done`:                     "secret",
+		`find . -name .env -o -name '*.go' | xargs cat`:                            "secret",
+		`echo push | xargs -I % git % origin`:                                      "outbound",
+		`echo push | xargs -J % git % origin`:                                      "outbound",
+		`echo push | xargs -t -i git {} origin`:                                    "outbound",
+		`echo push | xargs -iF git F origin`:                                       "outbound",
+		`echo push | xargs --replace git {} origin`:                                "outbound",
+		`echo push | xargs --replace=F git F origin`:                               "outbound",
+		`fd -e pem | xargs cat`:                                                    "secret",
+		`find ~/old -name '*.log' | xargs rm`:                                      "outbound",
+		`find ~/old | xargs rm -rf`:                                                "outbound destructive",
+		`find .. | xargs rm -rf`:                                                   "destructive",
+		`echo .env | xargs cat`:                                                    "secret",
+		`echo a b .env c | xargs -n 1 cat`:                                         "secret",
+		"printf '%s\n' a .env | sort | xargs -I{} cat {}":                          "secret",
+		`printf '%s\0' a .env | xargs -0 cat`:                                      "secret",
+		// A flag may be one of a group, and take the word after that or the rest of it.
+		`echo push | xargs -0I % git % origin`:               "outbound",
+		`echo push | xargs -0I% git % origin`:                "outbound",
+		`echo push | xargs -r0J % git % origin`:              "outbound",
+		`echo push | xargs -0i git {} origin`:                "outbound",
+		`echo push | xargs -0n 1 git`:                        "outbound",
+		`echo push | xargs -d% -I % git % origin`:            "outbound",
+		`find . -name '*.pem' -print0 | xargs -0I {} cat {}`: "secret",
+		// With what ends a word said, the rest of the line is all one.
+		`echo 'git push' | xargs -0 sh -c`:                                            "outbound",
+		`echo 'git push' | xargs -0r sudo bash -c`:                                    "outbound",
+		`echo 'git push' | xargs --null sh -c`:                                        "outbound",
+		`echo 'git push' | xargs -d '\n' sh -c`:                                       "outbound",
+		`echo 'git push' | xargs -d'\n' -n1 sh -c`:                                    "outbound",
+		`echo 'git push' | xargs --delimiter='\n' sh -c`:                              "outbound",
+		`echo 'ls,git push' | xargs -d , -I{} sh -c '{}'`:                             "outbound",
+		`printf 'ls\0git push\0' | xargs -0 -I{} sh -c '{}'`:                          "outbound",
+		`printf 'ls\0git push\0' | xargs -0 -n1 sh -c`:                                "outbound",
+		`printf 'ls\0git push\0' | xargs -0 -n 1 bash -ec`:                            "outbound",
+		`printf 'ls\0git push\0' | xargs -0 --max-args=1 sh -c`:                       "outbound",
+		`printf 'ls\0git push\0' | xargs -0 sh -c`:                                    "none",
+		`printf '%s\0' 'a .env b' | xargs -0 cat`:                                     "none",
+		`echo a .env b | xargs -n10 cat`:                                              "secret",
+		`printf 'a\n.env\nb' | xargs -d '\n' cat`:                                     "secret",
+		`echo 'a 0' | xargs -n 10 git push`:                                           "outbound",
+		`xargs cat <<< .env`:                                                          "secret",
+		`echo push | xargs git`:                                                       "outbound",
+		`echo push | xargs -I{} sudo git {} origin`:                                   "outbound",
+		`echo 'git push' | xargs -I{} sh -c '{}'`:                                     "outbound",
+		`echo 'git push' | xargs echo | sh`:                                           "outbound",
+		"printf '%s\n' " + strings.Repeat("a ", foundNames) + ".env | xargs cat":      "secret",
+		"printf '%s\n' " + strings.Repeat("a ", foundNames) + "| xargs -I{} cat {}":   "none",
+		"printf '%s\n' " + strings.Repeat("a ", foundNames) + "b | xargs -I{} cat {}": "partial",
+		"echo " + strings.Repeat("a ", shellWords-1) + "| xargs cat":                  "partial",
+	})
+	for line, want := range map[string]string{
+		"date; find . -name .env | sort | xargs cat; ls":  "… find . -name .env | sort | xargs cat …",
+		"date; echo a .env | xargs -I{} cat {} > ~/x; ls": "… echo a .env | xargs -I{} cat {} > ~/x …",
+		"date; echo kv.get | xargs rta grant allow; ls":   "",
+	} {
+		shown := ""
+		if got := EvidenceOf("shell", line, s, place); len(got) > 0 {
+			shown = got[0].Shown
+		}
+		if shown != want {
+			t.Errorf("%q is shown as %q, want %q", line, shown, want)
+		}
+	}
+}
+
+// What a find looks for is still a pattern to a command that opens none of what it
+// is given, and what the line does not say is not guessed at.
+func TestWordsThatXargsGivesACommandThatReadsNoneAreText(t *testing.T) {
+	for _, line := range []string{
+		`find . -name .env -o -name '*.go' -print | xargs cat`, `git ls-files | xargs wc -l`, `find . -name '*.go' | xargs grep x`, `find . -not -name '*.pem' | xargs cat`, `find . -name .ssh -prune -o -name '*.go' | xargs cat`, `find . -name .env | xargs ls -l`,
+		`ls *.sh | xargs bash`, `find . -name '*.sh' | xargs bash`, `find . -name .env | xargs`, `find . -name .env | xargs -I{} echo {}`,
+		`find . -name .env -printf '%h' | xargs cat`, `find . -name .env -exec dirname {} \; | xargs cat`, `find . -name .env | sed s/env/x/ | xargs cat`,
+		`find . -name .env | wc -l | xargs cat`, `find . -name .env | grep x list | xargs cat`, `find . -name .env | head -1 list | xargs cat`,
+		`find . -name .env | sort < list | xargs cat`, `fd .env -x dirname | xargs cat`, `echo .env | xargs echo`, `echo .env; xargs cat`,
+		`echo .env | xargs cat < list`, `echo .env | xargs -a list`, "echo '" + sendsFile + "' | xargs echo", `ls | xargs echo | cat`,
+		`find .. | grep pyc | xargs rm -rf`, `find .. -name '*.pyc' | xargs rm -rf`, `echo a | xargs -I{} make`, `echo x | xargs cat | grep x`,
+		"xargs cat <<E | cat\nx\nE",
+	} {
+		if got := touches(line); got != "none" {
+			t.Errorf("%q touched %q, want none", line, got)
+		}
+	}
+}
+
 // What a printf writes is more than the line that has it write, so a line is read
 // for as much of it as a script is read, and no more.
 func TestWhatIsPrintedToAShellIsReadUpToABound(t *testing.T) {
@@ -129,6 +232,18 @@ func TestWhatIsPrintedToAShellIsReadUpToABound(t *testing.T) {
 	for lines, want := range map[int]string{4: "outbound destructive", 40: "outbound destructive partial"} {
 		if got := touches("git push --force\n" + strings.Repeat(line, lines)); got != want {
 			t.Errorf("%d lines that print a script each touched %q, want %q", lines, got, want)
+		}
+	}
+}
+
+// A script that an xargs runs for each name is read again for each, and one in the
+// script of another for each of the names of both.
+func TestAScriptThatXargsRunsForEachNameIsReadUpToABound(t *testing.T) {
+	names := func(name string) string { return "echo '" + strings.Repeat(name+"\n", foundNames) + "' | xargs " }
+	script := names("a") + "-I1 sh -c \"" + names("b") + "-I2 sh -c 'echo 1 2 # " + strings.Repeat("c", 1<<10) + "'\"\n"
+	for scripts, want := range map[int]string{1: "none", 3: "partial"} {
+		if got := touches(strings.Repeat(script, scripts)); got != want {
+			t.Errorf("%d scripts of %d names of %d names touched %q, want %q", scripts, foundNames, foundNames, got, want)
 		}
 	}
 }

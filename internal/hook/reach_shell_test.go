@@ -414,6 +414,11 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"a long pipe":            {"", "cat|", ""},
 		"texts printed":          {"", "printf '" + strings.Repeat("a;", 256) + "%s' " + strings.Repeat("a ", 256) + "| bash\n", ""},
 		"variables printed":      {"", "printf '" + strings.Repeat("$X", 250) + "%s' " + strings.Repeat("a ", 250) + "| sh\n", ""},
+		"names xargs gives":      {"", "find a b c d -name a -o -name b | xargs -I% rm %a %b\n", ""},
+		"words xargs gives":      {"echo " + strings.Repeat("a ", shellWords) + "| { ", "xargs cat;", ""},
+		"xargs in each other": {"", "echo '" + strings.Repeat("a\n", foundNames) + "' | xargs -I1 sh -c \"echo '" + strings.Repeat("b\n", foundNames) +
+			"' | xargs -I2 sh -c 'echo 1 2 " + strings.Repeat("c", 1024) + "'\"\n", ""},
+		"xargs of one long text": {"printf '%s\\n' a b c d e f g h | xargs -I% sh -c '", "a ", "'"},
 		"finds in each other":    {"", "find a b c d \\( -name a -o -name b \\) -exec ", "rm {}"},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after
