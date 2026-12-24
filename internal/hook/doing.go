@@ -187,7 +187,7 @@ func Program(line string) string {
 	level := shellLevels + 1
 	for _, c := range commands(line) {
 		words, _ := programOf(c.words)
-		if len(words) == 0 || c.level >= level {
+		if len(words) == 0 || c.level >= level || c.set {
 			continue
 		}
 		program := programName(words[0])

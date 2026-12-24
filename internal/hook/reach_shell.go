@@ -82,6 +82,9 @@ type shellCommand struct {
 	// away is a command that runs in a container or on another machine, where the
 	// files it names are.
 	away bool
+	// set is a command that a variable names, for another program to run and not
+	// this line.
+	set bool
 	// code is what an interpreter is given to run, in an argument or on its
 	// standard input, which is no word of a shell's (code.go). The argument that
 	// held it is left with what the shell expands in it.
@@ -912,17 +915,6 @@ func (l *lexer) endCommand() {
 			d.placed, d.reader, d.level, d.at = true, reader, c.level, c.at
 		}
 	}
-	// Text of many lines given to a program that only says it: a commit's
-	// message, a page echoed into a file. Only what the shell expands in it is
-	// the command's.
-	for _, w := range notes {
-		switch {
-		case w.broken && w.fed && reader.input == inputData:
-			c.fed[w.at] = w.live
-		case w.broken && !w.fed && saysText(words):
-			c.words[w.at] = w.live
-		}
-	}
 	l.run(c, words, reader, notes, 0)
 }
 
@@ -933,6 +925,18 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	if hops > shellDepth {
 		l.r.partial = true
 		return
+	}
+	named := namedBy(c.words[:len(c.words)-len(words)], words)
+	// Text of many lines given to a program that only says it: a commit's
+	// message, a page echoed into a file. Only what the shell expands in it is
+	// the command's.
+	for _, w := range notes {
+		switch {
+		case w.broken && w.fed && reader.input == inputData:
+			c.fed[w.at] = w.live
+		case w.broken && !w.fed && saysText(words):
+			c.words[w.at] = w.live
+		}
 	}
 	coded := len(words) > 0 && interprets(programName(words[0]))
 	if coded {
@@ -965,6 +969,9 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	}
 	for _, s := range fed {
 		l.sub(s, c.at, l.away || c.away || reader.away)
+	}
+	for _, n := range named {
+		l.runNamed(n, c)
 	}
 	runs, all := carries(words)
 	l.r.partial = l.r.partial || !all

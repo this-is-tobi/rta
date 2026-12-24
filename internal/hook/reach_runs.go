@@ -2,7 +2,7 @@ package hook
 
 // This file reads the commands that the words of another command are: what a
 // find runs on each file it finds, what an env splits a text into, what is run in
-// a container or a pod.
+// a container or a pod, what a variable names for git or a shell to run.
 //
 // **They are commands of the line, and not arguments.** Read as arguments they
 // are judged by the rule of the program that runs them, which for most is none:
@@ -473,3 +473,88 @@ func (r *reading) filled(words []string, mark, name string) ([]string, bool) {
 
 // wordBytes is what a word takes beside its letters.
 const wordBytes = 16
+
+// commandVariables are the variables whose value is a command that something
+// runs: git, what shows its pages or edits its messages, the shell before each
+// prompt.
+const commandVariables = "GIT_SSH_COMMAND GIT_SSH GIT_EXTERNAL_DIFF GIT_ASKPASS SSH_ASKPASS GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_PAGER " +
+	"PAGER MANPAGER EDITOR VISUAL PROMPT_COMMAND"
+
+// gitCommands are the keys of git's configuration whose value is a command, in
+// lower case, as git compares them.
+const gitCommands = "core.sshcommand core.pager core.editor core.askpass core.fsmonitor sequence.editor diff.external"
+
+// namedCommand is a command that a variable, or a key of git's, names.
+type namedCommand struct{ name, script string }
+
+// namedBy are the commands that a line's variables name: before are a command's
+// words up to its program, where what is set for it alone is, and words those
+// from it on.
+//
+// Whatever program comes after it: a line that sets one for a git that never
+// opens a pager has still written down a command for the next that does.
+func namedBy(before, words []string) (named []namedCommand) {
+	set := func(w string) {
+		name, value, _ := strings.Cut(w, "=")
+		if name = strings.TrimSuffix(name, "+"); value != "" && oneOf(name, commandVariables) {
+			named = append(named, namedCommand{name, value})
+		}
+	}
+	for _, w := range before {
+		set(w)
+	}
+	if len(words) == 0 {
+		return named
+	}
+	switch programName(words[0]) {
+	case "export", "declare", "typeset", "readonly", "local":
+		for _, w := range words[1:] {
+			set(w)
+		}
+	case "git":
+		named = append(named, gitSettings(words[1:])...)
+	}
+	return named
+}
+
+// gitSettings are the commands that the -c of git's own flags, the ones before
+// its command, name. An alias is a command of git's, and one of the shell's
+// behind a !, which a credential helper that is not the name of one is too.
+func gitSettings(args []string) (named []namedCommand) {
+	for i := 0; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
+		if !slices.Contains(gitValued, args[i]) {
+			continue
+		}
+		i++
+		key, value, _ := strings.Cut(wordAt(args, i), "=")
+		key = strings.ToLower(key)
+		script, shell := strings.CutPrefix(value, "!")
+		alias, helper := strings.HasPrefix(key, "alias."), strings.HasPrefix(key, "credential.") && strings.HasSuffix(key, ".helper")
+		switch {
+		case args[i-1] != "-c" || value == "":
+		case (alias || helper) && shell, oneOf(key, gitCommands), strings.HasPrefix(key, "pager."):
+			named = append(named, namedCommand{key, script})
+		case alias:
+			named = append(named, namedCommand{key, "git " + value})
+		}
+	}
+	return named
+}
+
+// runNamed reads the command n, which c sets.
+//
+// **The ssh that git connects with is git's connection**, and git's rule says
+// whether that sends: a fetch told which key to use is still a fetch. So it goes
+// by the name of the setting, which has no rule, and only its words are judged.
+func (l *lexer) runNamed(n namedCommand, c shellCommand) {
+	from := len(l.r.commands)
+	l.sub(n.script, c.at, l.away || c.away)
+	for i := from; i < len(l.r.commands); i++ {
+		k := &l.r.commands[i]
+		k.set = true
+		words, _ := programOf(k.words)
+		if len(words) > 0 && programName(words[0]) == "ssh" && oneOf(n.name, "GIT_SSH_COMMAND GIT_SSH core.sshcommand") {
+			words[0] = n.name
+		}
+	}
+}
