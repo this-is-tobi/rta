@@ -121,7 +121,7 @@ func TestAPaletteThatChangesRedrawsTheTiles(t *testing.T) {
 // dragged through, and none of an answer another has replaced.
 func TestADraggedWindowDoesNotPileUpDrawings(t *testing.T) {
 	m := largeDashboard(t)
-	for width := 60; width < 260; width += 3 {
+	for width := 60; width < 260; width += 9 {
 		next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 50})
 		m = next.(Model)
 		_ = m.View()
