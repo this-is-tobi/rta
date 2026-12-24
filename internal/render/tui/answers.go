@@ -557,6 +557,9 @@ func connectedAgent() (string, bool) {
 // Opening the form instead meant retyping, from a glance at a tile, what the
 // row would have supplied.
 //
+// A key about the page's own record says so in place of a row: a tile of one cluster has
+// none, and "pick a row" sent its reader looking for one.
+//
 // The page is the one the tile drew, a list with a row to stand on, and not the
 // detail page a capability opens on by default: that one is several tables
 // and a few paragraphs, and no row of it can be picked. Unless every list the key
@@ -573,7 +576,12 @@ func (m Model) rowActionOnATile(a capAction) (tea.Model, tea.Cmd) {
 	m.lastValues, m.lastYes = values, false
 	m.trail = nil
 	m.toFirstRow()
-	m.guide(fmt.Sprintf("pick a %s, then %s %s", a.src.line(), a.key, labelsOf(t.actions, a.key)))
+	does := a.key + " " + labelsOf(t.actions, a.key)
+	if a.src.picks() {
+		m.guide(fmt.Sprintf("pick a %s, then %s", a.src.line(), does))
+	} else {
+		m.guide(does + " acts on what this page is about — press it here")
+	}
 	return m, m.startRun(t.cap, values, false)
 }
 

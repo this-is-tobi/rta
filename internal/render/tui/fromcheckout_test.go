@@ -165,3 +165,19 @@ func TestAKeyOfATileTakesTheRepositoryTheCheckoutGaveTheTile(t *testing.T) {
 		t.Errorf("while work is late to answer the key of the tile ran %q, want %q", got, there)
 	}
 }
+
+// A tile about one record has no row to pick: its key opens the page of the record, which
+// is where the key acts.
+func TestAKeyOfATileAboutOneRecordAsksForNoRow(t *testing.T) {
+	m := pinnedModel(t, config.Config{}, config.Dashboard{Tiles: []config.Tile{{ID: "forge.run.show", With: map[string]any{"id": 7}}}},
+		forge(func(string, plugin.Request) view.View { return view.Text{Body: "run 7"} }))
+	m = tickedOver(t, m)
+	m.selected = slices.IndexFunc(m.tiles, func(tl tile) bool { return tl.cap.ID == "forge.run.show" })
+	page := pressing(t, m, "u")
+	if page.mode != modeResult || page.current.ID != "forge.run.show" {
+		t.Fatalf("the key left mode %v on %q, want the page of the run", page.mode, page.current.ID)
+	}
+	if want := "u act acts on what this page is about"; !strings.Contains(page.flash, want) {
+		t.Errorf("the page says %q, want %q", page.flash, want)
+	}
+}
