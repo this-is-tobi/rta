@@ -100,6 +100,11 @@ func TestTheRecordCannotSpeakForTheLine(t *testing.T) {
 				if len(name) > size[0] && !strings.Contains(footLine(m), "…") {
 					t.Errorf("a name longer than the screen is not shortened: %q", footLine(m))
 				}
+				// The record has what the keys leave, so where there is room for both they
+				// share the row: given the whole of it, the record put the keys under it.
+				if size[0] == 80 && strings.Contains(plain(m.footerFor(m.mode)), "\n") {
+					t.Errorf("the record took the row of the keys:\n%s", plain(m.footerFor(m.mode)))
+				}
 				if !strings.Contains(footLine(m), "web-1") || !strings.Contains(footLine(m), name[len(name)-3:]) {
 					t.Errorf("the name has lost one of its ends: %q", footLine(m))
 				}
