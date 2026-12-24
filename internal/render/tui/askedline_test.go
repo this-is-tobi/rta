@@ -110,3 +110,56 @@ func TestTheRecordCannotSpeakForTheLine(t *testing.T) {
 		}
 	}
 }
+
+// joined is the footer of m with no space in it, which is where its rows broke a value.
+func joined(m Model) string { return strings.Join(strings.Fields(plain(m.footerFor(m.mode))), "") }
+
+// What the call goes out with is what the line is for, so an input the line has rows for
+// is shown whole: one was cut at the end of the line's first row, where the record and
+// the environment were, and enter sent it as nobody had read it.
+func TestTheLineShowsEveryInputItHasRowsFor(t *testing.T) {
+	cells := map[string]string{"unit": "web-1", "namespace": "payments-" + strings.Repeat("x", 30), "node": "the-real-node"}
+	for _, size := range [][2]int{{36, 12}, {60, 16}, {80, 24}} {
+		var ran []string
+		m := pressing(t, rowBoard(t, &ran, size[0], size[1], cells, nil), "R")
+		if got := joined(m); !strings.Contains(got, "namespace"+cells["namespace"]+",nodethe-real-node)") || strings.Contains(got, "…") {
+			t.Errorf("at %d the line says:\n%s", size[0], plain(m.footerFor(m.mode)))
+		}
+		if !strings.Contains(screenSays(m), "esc cancel") {
+			t.Errorf("at %d the line put the keys off the screen:\n%s", size[0], plain(m.View().Content))
+		}
+	}
+}
+
+// Where the rows are not enough the line says how many inputs it leaves out, and e opens
+// the form with every value in its box, whatever else it has to ask.
+func TestTheLineCountsWhatItCannotShow(t *testing.T) {
+	cells := map[string]string{"unit": "web-1"}
+	for _, name := range lineColumns {
+		cells[name] = name + "-" + strings.Repeat("v", 14)
+	}
+	var ran []string
+	m := pressing(t, rowBoard(t, &ran, 36, 8, cells, nil), "R")
+	foot := joined(m)
+	left := 0
+	for _, name := range lineColumns {
+		if !strings.Contains(foot, name+cells[name]) {
+			left++
+		}
+	}
+	if left == 0 || !strings.Contains(foot, fmt.Sprintf(",%dmore)", left)) || !strings.Contains(foot, "eallinputs") {
+		t.Fatalf("with %d inputs left out the line says:\n%s", left, plain(m.footerFor(m.mode)))
+	}
+	if rows := strings.Count(plain(m.footerFor(m.mode)), "\n") + 1; rows > 8/2+1 {
+		t.Errorf("the line takes %d rows of a screen of 8", rows)
+	}
+	all := pressing(t, m, "e")
+	if all.mode != modeForm || all.form == nil || len(ran) != 0 {
+		t.Fatalf("e left mode %v and ran %q, want the form", all.mode, ran)
+	}
+	for name, value := range cells {
+		if box, ok := all.form.bindings[name]; !ok || *box != value {
+			t.Errorf("the box of %s is %v, want %q", name, box, value)
+		}
+	}
+}

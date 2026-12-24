@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/internal/profile"
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -31,6 +33,9 @@ type askedLine struct {
 	// the line says it.
 	word, record, where string
 	rest                []string
+	// boxed is every value the line says, for the boxes of the form `e` opens where the
+	// line leaves some out. Not a secret, which the line does not show either.
+	boxed map[string]any
 	// at is where the call is made, nil for one that is made nowhere in particular.
 	at *callPlace
 	// more says the call takes inputs the line does not hold, which `e` opens the form for.
@@ -56,7 +61,7 @@ type askedLine struct {
 // staging (namespace shop)` read as web-1, in staging, in the namespace shop: the line
 // said where the call went in the words of the row it was about.
 func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any) *askedLine {
-	line := &askedLine{word: a.label}
+	line := &askedLine{word: a.label, boxed: map[string]any{}}
 	if a.foreign() {
 		line.word = c.ID
 	}
@@ -69,6 +74,10 @@ func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any)
 			continue
 		case f.Type.Sensitive():
 			line.rest = append(line.rest, "with a "+f.Name)
+			continue
+		}
+		line.boxed[f.Name] = v
+		switch {
 		case f.Positional && !named:
 			line.record, named = textclean.Record(text), true
 		case v == true:
@@ -92,7 +101,7 @@ func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any)
 }
 
 // said is the whole of the line, whatever of it the footer has room for: what a yes is to.
-func (l *askedLine) said() string { return l.start(-1) + inputsSaid(l.rest) }
+func (l *askedLine) said() string { return l.start(-1) + inputsSaid(l.rest, 0) }
 
 // start is what is done, to which record and where, with the record in room cells, or
 // whole for a room below 0.
@@ -114,8 +123,11 @@ func (l *askedLine) start(room int) string {
 	return s + l.where
 }
 
-// inputsSaid is the inputs of a line as it says them.
-func inputsSaid(rest []string) string {
+// inputsSaid is the inputs of a line as it says them, and how many more it leaves out.
+func inputsSaid(rest []string, left int) string {
+	if left > 0 {
+		rest = append(rest[:len(rest):len(rest)], strconv.Itoa(left)+" more")
+	}
 	if len(rest) == 0 {
 		return ""
 	}
@@ -180,25 +192,49 @@ func (p callPlace) insteadOf(from callPlace) string {
 }
 
 // askedItems is the footer while the question is up.
-//
-// The record has the room the first row leaves beside the word, the environment and the
-// other keys, or recordRoom where that is less.
 func (m Model) askedItems(line *askedLine) []hintItem {
+	label, left := m.askedLabel(line)
+	said := hintItem{display: "enter", label: label, rank: rankAction, keys: []string{"enter"}, group: groupAct}
+	return append([]hintItem{m.inRows(said, label, m.width-8)}, askedKeys(line, left > 0)...)
+}
+
+// askedKeys are the keys of the footer beside the line, given whether it leaves inputs out.
+func askedKeys(line *askedLine, leaves bool) []hintItem {
 	var keys []hintItem
-	if line.more {
+	switch {
+	case leaves:
+		keys = append(keys, hintItem{display: "e", label: "all inputs", rank: rankAction, keys: []string{"e"}, group: groupAct})
+	case line.more:
 		keys = append(keys, hintItem{display: "e", label: "other inputs", rank: rankAction, keys: []string{"e"}, group: groupAct})
 	}
-	keys = append(keys, labelled(bindBack, "cancel"))
-	w, start := m.width-8, line.start(-1)
-	if m.width > 0 {
-		room := w - lipgloss.Width(line.word) - 1 - lipgloss.Width(line.where)
-		for _, k := range keys {
-			room -= lipgloss.Width(" · " + k.display + " " + k.label)
-		}
-		start = line.start(max(room, recordRoom))
+	return append(keys, labelled(bindBack, "cancel"))
+}
+
+// askedLabel is the line in the rows the footer has for it, and how many of its inputs it
+// leaves out.
+//
+// The record has the room the first row leaves beside the word, the environment and the
+// other keys, or recordRoom where that is less. The inputs have as many rows as a line in
+// the footer may take (inRows), and are each shown whole or not at all: one cut at the edge
+// read as the value the call goes out with, and it went out with the rest of it. So where
+// they still do not fit, the last ones give their place to how many are left out, and `e`
+// opens the form that shows them all (armedKeys).
+func (m Model) askedLabel(line *askedLine) (label string, left int) {
+	if m.width <= 0 {
+		return line.said(), 0
 	}
-	said := hintItem{display: "enter", label: start + inputsSaid(line.rest), rank: rankAction, keys: []string{"enter"}, group: groupAct}
-	return append([]hintItem{m.inRows(said, start, w)}, keys...)
+	w, most := max(m.width-8, 8), max(m.height/2, 1)
+	room := w - lipgloss.Width(line.word) - 1 - lipgloss.Width(line.where)
+	for _, k := range askedKeys(line, false) {
+		room -= lipgloss.Width(" · " + k.display + " " + k.label)
+	}
+	start := line.start(max(room, recordRoom))
+	for shown := len(line.rest); ; shown-- {
+		label = start + inputsSaid(line.rest[:shown], len(line.rest)-shown)
+		if shown == 0 || len(cli.WrapCell(label, w)) <= most {
+			return label, len(line.rest) - shown
+		}
+	}
 }
 
 // recordRoom is the fewest cells a record of the line is shortened to: enough for both
