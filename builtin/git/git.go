@@ -293,7 +293,8 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 		// repository at any level, so the directory is named whole, and as
 		// being outside one.
 		if errors.Is(err, git.ErrRepositoryNotExists) {
-			return view.Errorf("git.notarepo", "%s is not inside a git repository", root).WithHint(hint).WithInput("path")
+			return view.Errorf("git.notarepo", "%s is not inside a git repository", root).WithHint(hint).WithInput("path").
+				WithAbsent("Not inside a git repository — start rta in a checkout and this tile fills in.")
 		}
 		return view.Errorf("git.notarepo", "%s is not a git repository: %v", path, err).WithHint(hint).WithInput("path")
 	}

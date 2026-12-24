@@ -63,7 +63,7 @@ func TestATileBorderIsDrawnInTheGradeOfWhatItSays(t *testing.T) {
 		"not yet run":  {tile{cap: plugin.Capability{ID: "db.status"}}, quiet},
 		"nothing to say from here": {tile{
 			cap: plugin.Capability{ID: "git.overview"},
-			err: view.Errorf("git.notarepo", "not inside a git repository"),
+			err: view.Errorf("git.notarepo", "not inside a git repository").WithAbsent("not in a checkout"),
 		}, quiet},
 	} {
 		if got := borderOf(t, renderTile(tc.tile, 40, 8, false, false)); got != tc.want {

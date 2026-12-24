@@ -359,7 +359,7 @@ func TestAnErrorIsBadExceptWhereThePanelSaysItQuietly(t *testing.T) {
 	if g != gradeBad || !answered {
 		t.Errorf("an error graded %v, answered %v", g, answered)
 	}
-	g, answered = tileGrade(tile{err: view.Errorf("git.notarepo", "not here")})
+	g, answered = tileGrade(tile{err: view.Errorf("git.notarepo", "not here").WithAbsent("not in a checkout")})
 	if g != gradeNone || !answered {
 		t.Errorf("a quiet error graded %v, answered %v", g, answered)
 	}

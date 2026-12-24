@@ -22,7 +22,8 @@ func gitRegistry(t *testing.T) *registry.Registry {
 		Inputs: []plugin.Field{{Name: "path", Type: plugin.String, Help: "a directory"}},
 		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
 			return nil, view.Errorf("git.notarepo", "%s is not inside a git repository", "/home/somebody/projects").
-				WithHint("run this against a directory inside a git repository")
+				WithHint("run this against a directory inside a git repository").
+				WithAbsent("Not inside a git repository — start rta in a checkout.")
 		},
 	}}})
 	if err != nil {
@@ -86,6 +87,29 @@ func TestAGitTileGivenADirectoryStillReportsTheError(t *testing.T) {
 	frame := plain(m.View().Content)
 	if !strings.Contains(frame, "ERROR") || !strings.Contains(frame, "git.notarepo") {
 		t.Errorf("a tile pointed at a directory lost its error:\n%s", frame)
+	}
+}
+
+// The sentence is the error's own, so a plugin's tile has it as git's does, and it is
+// said only where nothing in particular was asked about.
+func TestATileWithNothingToBeAboutSaysSoInTheWordsOfItsError(t *testing.T) {
+	absent := view.Errorf("kube.noconfig", "there is no kubeconfig on this machine").
+		WithAbsent("No kubeconfig on this machine.\nOne \x1b[31mfills\x1b[0m this tile in.")
+	overview := plugin.Capability{ID: "kube.overview"}
+	const says = "No kubeconfig on this machine. One fills this tile in."
+
+	if say, quiet := quietSentence(tile{cap: overview, err: absent}); !quiet || say != says {
+		t.Errorf("the tile says %q, quietly %v, want %q", say, quiet, says)
+	}
+	for name, asked := range map[string]tile{
+		"no error":                     {cap: overview},
+		"an error with no sentence":    {cap: overview, err: view.Errorf("kube.noconfig", "there is no kubeconfig")},
+		"an input of its own":          {cap: overview, err: absent, values: map[string]any{"context": "lab"}},
+		"a connection a profile holds": {cap: overview, err: absent, asks: question{of: subject{conn: "a stamp"}}},
+	} {
+		if say, quiet := quietSentence(asked); quiet {
+			t.Errorf("%s: the tile says %q in place of its error", name, say)
+		}
 	}
 }
 
