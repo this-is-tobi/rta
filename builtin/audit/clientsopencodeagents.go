@@ -73,6 +73,7 @@ func (c *openCodeConfig) readAgentFiles(r *agentReport) {
 				unread = append(unread, textclean.Name(shortPath(path)))
 				continue
 			}
+			gradeSettings(r, f, agent.asSettings())
 			files = append(files, openCodeFile{agentFile: f, agents: []openCodeAgent{agent}})
 		}
 	}
