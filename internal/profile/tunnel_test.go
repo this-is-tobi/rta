@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/internal/tunnel"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -32,7 +33,7 @@ func fakeKubectl(t *testing.T, body string) (calls func() []string) {
 	t.Helper()
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls")
-	script := "#!/bin/sh\necho \"$@\" >> " + log + "\n" + body
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + log + "\n" + body
 	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -46,8 +47,7 @@ func fakeKubectl(t *testing.T, body string) (calls func() []string) {
 	}
 }
 
-// secretJSON is what `kubectl get secret -o json` prints, values base64 as the
-// API returns them.
+// secretJSON is the Secret as the API returns it, values base64.
 func secretJSON(data map[string]string) string {
 	var b strings.Builder
 	b.WriteString(`{"data":{`)
@@ -226,9 +226,9 @@ func TestAnEndpointRoleCannotReachAnInputAProfileMayNotFill(t *testing.T) {
 // invocation log is the only place that shows it: three inputs filled from one
 // Secret and three filled from one Secret look identical in the returned map.
 func TestKubeSecretsReadsEachSecretOnce(t *testing.T) {
-	calls := fakeKubectl(t, "echo '"+secretJSON(map[string]string{
+	calls := fakeKubectl(t, testenv.SecretCommand(t, secretJSON(map[string]string{
 		"username": "app", "password": "hunter2", "dbname": "orders",
-	})+"'\n")
+	})))
 
 	conn := config.Connection{
 		Kube: kubeCoord,
@@ -259,7 +259,7 @@ func TestKubeSecretsReadsEachSecretOnce(t *testing.T) {
 // another one would turn a coordinate for one service into a general-purpose
 // cluster reader, and a Secret somewhere else is a different connection.
 func TestKubeSecretsReadsEachDistinctSecretInTheCoordinatesNamespace(t *testing.T) {
-	calls := fakeKubectl(t, "echo '"+secretJSON(map[string]string{"k": "v"})+"'\n")
+	calls := fakeKubectl(t, testenv.SecretCommand(t, secretJSON(map[string]string{"k": "v"})))
 
 	conn := config.Connection{
 		Kube: kubeCoord,

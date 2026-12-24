@@ -3,11 +3,13 @@ package tunnel
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/kubeerr"
@@ -67,7 +69,8 @@ func Secrets(ctx context.Context, name string, t Target) (map[string]string, *vi
 
 	// One call, not one per key: N invocations is N cluster round trips and N
 	// chances to see a secret mid-rotation and assemble a username from
-	// before it with a password from after.
+	// before it with a password from after. It asks for the mapped keys' values
+	// and nobody else's (mappedKeys).
 	//
 	// The namespace is the coordinate's own. A coordinate already names
 	// context/namespace, and letting a reference reach into a different one
@@ -80,7 +83,7 @@ func Secrets(ctx context.Context, name string, t Target) (map[string]string, *vi
 	// naming an exec credential plugin runs it.
 	cmd := exec.CommandContext(ctx, kubectl,
 		"--context", kctx, "--namespace", ns,
-		"get", "secret", "-o", "json", "--", t.Secret)
+		"get", "secret", "-o", mappedKeys(t.From), "--", t.Secret)
 	// The same bound the completion path pays, for a stronger reason: this
 	// runs on every call whose connection names `secret:`, so a kubeconfig
 	// whose credential helper leaves something behind wedged the whole rta
@@ -93,9 +96,9 @@ func Secrets(ctx context.Context, name string, t Target) (map[string]string, *vi
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	// ErrWaitDelay means the process finished and something else was holding
-	// the pipes; the bytes may be the whole answer or a prefix of it. JSON is
-	// self-delimiting, so Unmarshal below is a better judge of which than a
-	// blanket refusal that throws away a complete answer.
+	// the pipes; the bytes may be the whole answer or a prefix of it. The
+	// answer says itself where it ends, so readKeys below is a better judge of
+	// which than a blanket refusal that throws away a complete answer.
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		// The caller's own clock, before what kubectl said: a kubectl killed
 		// for running out of it says nothing, and the empty-stderr branch of
@@ -111,12 +114,12 @@ func Secrets(ctx context.Context, name string, t Target) (map[string]string, *vi
 		return nil, secretFailed(name, ns, t.Secret, stderr.String())
 	}
 
-	var payload struct {
-		Data map[string]string `json:"data"`
-	}
-	if err := json.Unmarshal(out, &payload); err != nil {
+	keys, whole := readKeys(string(out))
+	if !whole {
 		return nil, view.Errorf("tunnel.secret.unreadable",
-			"profile %q: could not read secret %q: %v", name, t.Secret, err)
+			"profile %q: kubectl's answer for secret %q does not end where it should", name, t.Secret).
+			WithHint("nothing of it was used: a password cut short is still a password, and a wrong one. " +
+				"Run it again")
 	}
 
 	// Sorted, so a connection that maps three missing keys names the same one
@@ -130,16 +133,13 @@ func Secrets(ctx context.Context, name string, t Target) (map[string]string, *vi
 	filled := make(map[string]string, len(t.From))
 	for _, input := range inputs {
 		key := t.From[input]
-		encoded, ok := payload.Data[key]
+		encoded, ok := keys[key]
 		if !ok {
 			return nil, view.Errorf("tunnel.secret.key.missing",
 				"profile %q maps %q to key %q, which secret %q does not have",
 				name, input, key, t.Secret).
-				WithHint("it has: " + strings.Join(keysOf(payload.Data), ", "))
+				WithHint("it has: " + strings.Join(keysOf(keys), ", "))
 		}
-		// Only the mapped keys are decoded. The rest stay base64 in a buffer
-		// that goes out of scope — not a security boundary, but there is no
-		// reason to render a credential nobody asked for.
 		value, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
 			return nil, view.Errorf("tunnel.secret.undecodable",
@@ -148,6 +148,43 @@ func Secrets(ctx context.Context, name string, t Target) (map[string]string, *vi
 		filled[input] = string(value)
 	}
 	return filled, nil
+}
+
+// answerEnds is the last line of what mappedKeys has kubectl print: Kubernetes takes
+// no key of that name, so it is none of the Secret's.
+const answerEnds = "."
+
+// mappedKeys is the output kubectl is asked for: a line for each key the Secret has,
+// with the value beside the ones from maps, and answerEnds after the last.
+//
+// **A Secret is granted whole and is not read whole.** One commonly holds more than a
+// connection names, as cert-manager and CloudNativePG keep a certificate authority's
+// private key beside the certificate a profile trusts, and `-o json` put all of it in
+// the memory of a process an agent's calls run in. The names of the others are asked for
+// because a mapping that names no key is answered with the ones there are.
+//
+// A key is the operator's text and goes in as a string of the template's own language,
+// which is Go's, so that no spelling of one is read as part of the template.
+func mappedKeys(from map[string]string) string {
+	var named strings.Builder
+	for _, key := range slices.Compact(slices.Sorted(maps.Values(from))) {
+		named.WriteString(" " + strconv.Quote(key))
+	}
+	return `go-template={{range $k, $v := .data}}{{$k}}{{if eq $k` + named.String() +
+		`}} {{$v}}{{end}}{{"\n"}}{{end}}` + answerEnds + `{{"\n"}}`
+}
+
+// readKeys is what mappedKeys had kubectl print: the Secret's keys, with the value, still
+// base64, of the mapped ones, and whether the answer is there to its end.
+func readKeys(answer string) (keys map[string]string, whole bool) {
+	lines, whole := strings.CutSuffix("\n"+answer, "\n"+answerEnds+"\n")
+	keys = map[string]string{}
+	for line := range strings.SplitSeq(lines, "\n") {
+		if key, encoded, _ := strings.Cut(line, " "); key != "" {
+			keys[key] = encoded
+		}
+	}
+	return keys, whole
 }
 
 // secretFailed classifies kubectl's refusal.
