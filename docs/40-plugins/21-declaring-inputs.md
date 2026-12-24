@@ -107,7 +107,6 @@ A dotted key is one key however it is written: as one key, the way `rta explain`
 | `-r` | `ref` | `gitlab` |
 | `-s` | `schema` | `pg` |
 | `-s` | `state` | `github`, `gitlab` |
-| `-t` | `table` | `mariadb`, `mysql` |
 | `-t` | `target` | `gitlab` |
 | `-t` | `ttl` | `s3` |
 | `-t` | `type` | `keycloak` |
