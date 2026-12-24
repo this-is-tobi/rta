@@ -121,6 +121,73 @@ func TestEveryShellIsReadAsOne(t *testing.T) {
 	})
 }
 
+// The script that a shell is given starts another on the same input, which is then
+// that one's script.
+func TestAShellInAScriptReadsWhatTheScriptIsFed(t *testing.T) {
+	for _, shell := range []string{
+		"bash -c 'cd x && bash'", "sh -c 'set -e; exec sh -s'", "docker exec -i c sh -c 'cd /x && sh'", "ssh host 'cd /x && sudo bash'", "sudo sh -c 'cd x; sh'",
+		"bash -c '{ cd x; bash; }'", "bash -c '(cd x && bash)'", "bash -c \"bash -c 'cd x; bash'\"", "eval 'cd x && bash'", "su ada -c 'cd x; sh'", "su - ada -c 'sh -s'",
+		"bash -c 'cat | bash'", "bash -c 'tee log | (cd x; bash)'", "bash -c 'date; bash; bash'", "env -S 'bash -c \"cd x; bash\"'",
+		"kubectl exec -i p -- sh -c 'cd /x && ash'", "bash -c 'ssh host \"cd x; bash\"'", "find a b -exec sh -c 'cd x; bash' \\;",
+	} {
+		for _, line := range []string{
+			shell + " <<'E'\n" + sendsFile + "\nE", shell + " <<< '" + sendsFile + "'", "echo '" + sendsFile + "' | " + shell, "cat <<'E' | " + shell + "\n" + sendsFile + "\nE",
+			"echo '" + sendsFile + "' | { cd y; " + shell + "; }",
+		} {
+			if got := touches(line); got != "untrusted outbound" {
+				t.Errorf("%q touched %q, want untrusted outbound", line, got)
+			}
+		}
+	}
+	// What a group is fed goes to the script in it.
+	for _, group := range []string{"{ bash -c 'cd x && bash'; }", "( cd y; sh -c 'sh' )", "if true; then docker exec -i c sh -c 'cd /x && sh'; fi"} {
+		if line := group + " <<'E'\n" + sendsFile + "\nE"; touches(line) != "untrusted outbound" {
+			t.Errorf("%q touched %q, want untrusted outbound", line, touches(line))
+		}
+	}
+	holdTouched(t, map[string]string{
+		"sops exec-env f.yaml 'cd x; sh' <<'E'\ngit push\nE":                 "secret outbound",
+		"docker exec -i c sh -c 'cd /x && python3 -' <<'E'\nopen('.env')\nE": "secret",
+		"bash -c 'cd x && bash' <<< \"$X\"":                                  "partial",
+		"echo \"$X\" | bash -c 'cd x && bash'":                               "partial",
+		// The shell here fills it in, wherever what it goes to runs.
+		"docker exec -i c sh -c 'cd /x && sh' <<E\nls $(rm -rf ~/x)\nE":   "outbound destructive",
+		"docker exec -i c sh -c 'cd /x && sh' <<'E'\nls $(rm -rf ~/x)\nE": "none",
+	})
+}
+
+// A script none of whose commands runs its input leaves that the text it is.
+func TestWhatFeedsAScriptThatRunsNoneOfItIsText(t *testing.T) {
+	for _, shell := range []string{
+		"bash -c 'cat > a; bash'", "bash -c 'bash run.sh'", "bash -c 'while read -r l; do echo $l; done'", "docker exec -i c sh -c 'psql -U x'",
+		"ssh host 'cat > f && bash f'", "bash -c 'cat' && bash -c 'ls'", "bash -c 'x=$(bash run.sh); cat'", "trap 'bash' EXIT; cat", "bash -c 'bash < f.sh'",
+		"bash -c 'date'", "bash -c 'bash <<< ls'", "bash -c 'ls | xargs bash'", "find . -exec sh -c 'cat {}' \\;", "echo ls | bash; bash -c 'bash' < f.sh; cat",
+	} {
+		if line := shell + " <<'E'\n" + sendsFile + "\nE"; touches(line) != "none" && touches(line) != "outbound" {
+			t.Errorf("%q touched %q, want none", line, touches(line))
+		}
+	}
+	for _, line := range []string{
+		"echo '" + sendsFile + "' | { cat; bash -c 'bash'; }", "echo '" + sendsFile + "' | bash -c 'bash' < f.sh", "echo '" + sendsFile + "' | alias x='bash'",
+		"echo '" + sendsFile + "' | xargs -I{} sh -c 'bash'", "{ bash -c 'cat'; bash; } <<'E'\n" + sendsFile + "\nE", "{ bash -c 'bash'; cat; } < f.sh",
+	} {
+		if got := touches(line); got != "none" {
+			t.Errorf("%q touched %q, want none", line, got)
+		}
+	}
+	for _, line := range []string{"echo 'git push' | bash -c 'bash; bash'", "bash -c 'bash; bash' <<< 'git push'", "bash -c 'bash; bash' <<'E'\ngit push\nE", "{ bash -c bash; bash; } <<< 'git push'"} {
+		pushes := 0
+		for _, c := range commands(line) {
+			if len(c.words) > 1 && c.words[0] == "git" {
+				pushes++
+			}
+		}
+		if pushes != 1 {
+			t.Errorf("%q: its script is read %d times, want once", line, pushes)
+		}
+	}
+}
+
 // What is piped to anything else is text, whatever it spells.
 func TestATextPipedToAProgramIsText(t *testing.T) {
 	for _, line := range []string{

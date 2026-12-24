@@ -233,6 +233,9 @@ type lexer struct {
 	pipes  bool
 	groups []group
 	ended  *group
+	// base is the command whose script this text is, for what is fed to that, and
+	// input what is fed to the command being run, for the scripts it is given.
+	base, input *group
 	// cases are the parts of the cases open, the innermost last, and glob how
 	// many parentheses of a pattern are.
 	cases []byte
@@ -991,10 +994,16 @@ func (l *lexer) endCommand() {
 			next = l.writes(runs[0], runs[0].words[before:], notes, docs)
 		}
 	}
+	if r.input == inputData && !all {
+		l.input = l.fedTo(runs[0], notes, docs)
+	}
 	for _, c := range runs {
 		l.run(c, c.words[before:], r, notes, 0)
 	}
-	l.feed = next
+	if l.input != nil && l.input.feed == nil && l.input.settled {
+		l.settle(l.input.reader)
+	}
+	l.feed, l.input = next, nil
 }
 
 // run keeps c, a command whose words from its program on are words, and reads
@@ -1047,8 +1056,15 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	if l.r.flat {
 		return
 	}
+	input := l.input
+	if len(words) > 0 && oneOf(programName(words[0]), "trap alias watch parallel") {
+		// It is run later, or for what the program itself reads.
+		input = nil
+	}
 	for _, s := range scripts {
-		l.sub(s, c.at, l.away || c.away || programName(words[0]) == "ssh", filledIn(notes, false, before+from, before+to))
+		in := l.under(s, c.at, l.away || c.away || programName(words[0]) == "ssh")
+		in.composed, in.base = filledIn(notes, false, before+from, before+to), input
+		l.script(in)
 	}
 	for i, s := range fed {
 		l.sub(s, c.at, l.away || c.away || reader.away, filledIn(notes, true, i, i+1))
@@ -1107,7 +1123,14 @@ func (l *lexer) emit(c shellCommand) {
 // of the command it is part of. s came out of what was already read, the piece
 // of the line that in is, with something filled into it where composed says so.
 func (l *lexer) sub(s string, in span, away, composed bool) {
-	l.script(&lexer{t: &text{s: s, counted: len(s), in: &in}, level: l.level + l.parens + 1, away: away, composed: composed})
+	k := l.under(s, in, away)
+	k.composed = composed
+	l.script(k)
+}
+
+// under is what reads such a script, before it does.
+func (l *lexer) under(s string, in span, away bool) *lexer {
+	return &lexer{t: &text{s: s, counted: len(s), in: &in}, level: l.level + l.parens + 1, away: away}
 }
 
 // script reads the text of in, which the one being read hands a shell.

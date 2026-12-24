@@ -82,13 +82,15 @@ func TestAScriptMadeWhileTheLineRunsIsReadInPart(t *testing.T) {
 		"printf '%s\n' ls \"$X\" | xargs -I{} sh -c '{}'": "partial",
 		"cat jobs | xargs -I{} sh -c '{}'":                "partial",
 		"cat jobs | xargs -0 -n1 bash -c":                 "partial",
-		// To a shell by another name.
-		"cat f.sh | ash":               "partial",
-		"cat f.sh | source /dev/stdin": "partial",
-		"cat f.sh | sudo -s":           "partial",
-		"cat f.sh | sudo -iu root":     "partial",
-		"cat f.sh | su - ada":          "partial",
-		"bash -c 'cat f.sh | bash'":    "partial",
+		// To a shell by another name, or in the script of another.
+		"cat f.sh | ash":                               "partial",
+		"cat f.sh | source /dev/stdin":                 "partial",
+		"cat f.sh | sudo -s":                           "partial",
+		"cat f.sh | sudo -iu root":                     "partial",
+		"cat f.sh | su - ada":                          "partial",
+		"cat f.sh | sudo bash -c 'cd x && bash'":       "partial",
+		"cat f.sh | docker exec -i c sh -c 'cd x; sh'": "partial",
+		"bash -c 'cat f.sh | bash'":                    "partial",
 		// Flags that hold no code, and are not the ones that only check a script.
 		"./generate | perl -w":           "partial",
 		"./generate | perl -Mstrict":     "partial",

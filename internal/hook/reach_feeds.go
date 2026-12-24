@@ -5,10 +5,10 @@ package hook
 //
 // **A script is one wherever a shell gets it from.** `bash <<EOF` hands a shell
 // what the lines after it hold, and so do `cat <<EOF | bash`, `{ cd x; bash; }
-// <<EOF` and `echo '…' | bash`, which are written as often. What a pipe carries
-// is known where the line holds it: what echo and printf say, and what cat and
-// tee pass on. Anything else is what a program makes of something, and the line
-// does not hold it.
+// <<EOF`, `ssh host 'cd x && bash' <<EOF` and `echo '…' | bash`, which are written
+// as often. What a pipe carries is known where the line holds it: what echo and
+// printf say, and what cat and tee pass on. Anything else is what a program makes
+// of something, and the line does not hold it.
 
 import (
 	"slices"
@@ -28,8 +28,10 @@ type feed struct {
 	// and picked says that a program between let through some of the lines alone.
 	found  []string
 	picked bool
-	// docs are which of the lexer's here-documents they are, on its line-th line.
+	// docs are which of the here-documents of the lexer by they are, on its line-th
+	// line.
 	docs  span
+	by    *lexer
 	line  int
 	at    span
 	taken bool
@@ -68,12 +70,52 @@ func (l *lexer) end() {
 	}
 }
 
-// source is what is piped to the command being read, or to the group it is in.
-func (l *lexer) source() *feed {
-	if l.feed != nil || len(l.groups) == 0 {
-		return l.feed
+// around is what the command being read is in: the innermost group, or else the
+// command whose script the text is, and nil where that is the line.
+func (l *lexer) around() *group {
+	if n := len(l.groups); n > 0 {
+		return &l.groups[n-1]
 	}
-	return l.groups[len(l.groups)-1].feed
+	return l.base
+}
+
+// source is what is piped to the command being read, or fed to what it is in.
+func (l *lexer) source() *feed {
+	if g := l.around(); l.feed == nil && g != nil {
+		return g.feed
+	}
+	return l.feed
+}
+
+// settle has r be the one that reads what the command being read is in is fed,
+// where nothing before it did.
+func (l *lexer) settle(r reader) {
+	r.away = r.away || l.away
+	if g := l.around(); g != nil && !g.settled {
+		g.reader, g.settled = r, true
+	}
+}
+
+// fedTo is what the scripts of the command c find on its standard input, docs being
+// its here-documents.
+func (l *lexer) fedTo(c shellCommand, notes []notedWord, docs span) *group {
+	switch {
+	case docs.to > docs.from:
+		return &group{feed: &feed{docs: docs, by: l, line: l.line, at: c.at}}
+	case len(c.fed) > 0:
+		last := len(c.fed) - 1
+		f := &feed{text: c.fed[last], known: true, at: c.at}
+		for _, n := range notes {
+			if n.fed && n.at == last {
+				f.filled, f.live = n.filled, n.live
+			}
+		}
+		return &group{feed: f}
+	case len(c.reads) > 0:
+		// A file with a name, which is a script that has one.
+		return &group{feed: &feed{taken: true}}
+	}
+	return &group{feed: l.source()}
 }
 
 // reads gives the command c, whose input the line does not redirect, what is
@@ -85,9 +127,7 @@ func (l *lexer) reads(c *shellCommand, notes []notedWord, r reader, all bool) []
 	}
 	f := l.source()
 	if f == nil {
-		if n := len(l.groups); n > 0 && !l.groups[n-1].settled {
-			l.groups[n-1].reader, l.groups[n-1].settled = r, true
-		}
+		l.settle(r)
 		return notes
 	}
 	if f.taken {
@@ -103,9 +143,11 @@ func (l *lexer) reads(c *shellCommand, notes []notedWord, r reader, all bool) []
 		notes = append(notes, notedWord{at: len(c.fed), fed: true, broken: strings.Contains(f.text, "\n"), filled: f.filled, live: f.live})
 		c.fed = append(c.fed, f.text)
 		c.at = cover(f.at, c.at)
-	case f.docs.to > f.docs.from && f.line == l.line:
+	case f.docs.to > f.docs.from && f.line == f.by.line:
+		r.away = r.away || l.away
 		for i := f.docs.from; i < f.docs.to; i++ {
-			l.docs[i].reader, l.docs[i].level, l.docs[i].at = r, c.level, cover(f.at, c.at)
+			d := &f.by.docs[i]
+			d.reader, d.level, d.at = r, c.level, cover(f.at, c.at)
 		}
 	default:
 		// What it runs is what a program before it made.
@@ -120,7 +162,7 @@ func cover(a, b span) span { return span{min(a.from, b.from), max(a.to, b.to)} }
 // writes is what the command c, whose words from its program on are words and
 // whose here-documents are docs, writes to the pipe after it.
 func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs span) *feed {
-	f := &feed{at: c.at, line: l.line}
+	f := &feed{at: c.at, by: l, line: l.line}
 	if len(words) == 0 {
 		return f
 	}
