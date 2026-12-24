@@ -91,6 +91,9 @@ type resultMsg struct {
 	// folders are the paths the run had for the inputs that what a key of cap takes is
 	// beneath (foldersOf), by the name of each.
 	folders map[string]string
+	// checkout is what the git checkout rta works in gave the run (checkoutGave), by the
+	// name of each input.
+	checkout map[string]any
 	// columns are the columns lens leaves each table, as the pane is drawn
 	// with them (lens.columnsOf), nil for every column. Made once for each
 	// lens and kept, because the pane's drawing is kept by its options

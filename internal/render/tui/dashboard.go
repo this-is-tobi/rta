@@ -115,6 +115,9 @@ type tile struct {
 	// The tile keeps them across a switch, until the new environment has answered, and
 	// this is what tells the two apart.
 	from subject
+	// checkout is what the checkout gave the run that answered, as a page keeps it
+	// (checkoutGave), for a key of the tile.
+	checkout map[string]any
 	// search marks the live search tile: a full-width query bar over the
 	// registry, always first.
 	search bool
@@ -1155,6 +1158,8 @@ type tileMsg struct {
 	fired time.Time
 	v     view.View
 	err   *view.Error
+	// checkout is resultMsg.checkout of the run, nil for one that was never sent.
+	checkout map[string]any
 }
 
 // tickMsg schedules the next dashboard refresh. gen names which refresh
@@ -1260,19 +1265,21 @@ func tileCmd(t tile, cfg statedConfig, profileName string,
 			}
 			filled = merged
 		}
-		req := plugin.ResolveRequest(t.cap, cfg.inputs(plugin.Inputs{
+		inputs := cfg.inputs(plugin.Inputs{
 			Caller: t.values, Profile: filled, ProfileName: profileName, Tunnel: via,
 			Coordinate: profile.Coordinate(conn, via), Fence: profile.FenceOf(conn),
-		}), false, false).WithSurface(plugin.SurfaceTUI)
+		})
+		req := plugin.ResolveRequest(t.cap, inputs, false, false).WithSurface(plugin.SurfaceTUI)
+		ran := tileMsg{asks: t.asks, checkout: checkoutGave(t.cap, inputs)}
 		v, err := t.cap.Run(ctx, req)
-		if err != nil {
-			if timed := deadlineHit(); timed != nil {
-				return tileMsg{asks: t.asks, err: timed}
-			}
-			return tileMsg{asks: t.asks,
-				err: worded(tileNeeds(view.AsError(err, t.cap.ID+".failed"), t.cap, req.Values()))}
+		if err == nil {
+			ran.v = v
+			return ran
 		}
-		return tileMsg{asks: t.asks, v: v}
+		if ran.err = deadlineHit(); ran.err == nil {
+			ran.err = worded(tileNeeds(view.AsError(err, t.cap.ID+".failed"), t.cap, req.Values()))
+		}
+		return ran
 	}
 }
 
@@ -1485,6 +1492,7 @@ func (m *Model) tileBack(msg tileMsg) {
 	if i := m.tileIndexFor(msg); i >= 0 {
 		m.tiles[i].inFlight = false
 		m.landTile(i, msg.v, msg.err)
+		m.tiles[i].checkout = msg.checkout
 	}
 }
 
@@ -1510,6 +1518,9 @@ func (m *Model) tileBack(msg tileMsg) {
 func (m *Model) landTile(i int, v view.View, err *view.Error) {
 	reading := m.hold()
 	t := &m.tiles[i]
+	if t.from != t.asks.of {
+		t.checkout = nil
+	}
 	t.refused, t.failed = refusedAfter(t.refused, err), failedAfter(t.failed, err)
 	t.view, t.err, t.from = view.MapStrings(v, textclean.Terminal), view.MapErrorStrings(err, textclean.Terminal), t.asks.of
 	raw := make(map[string]returned, len(m.tiles))
