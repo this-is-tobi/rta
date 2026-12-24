@@ -122,10 +122,11 @@ func TestTheRefusalIsProportionalToTheBytesNotTheExpansion(t *testing.T) {
 // sources are the packages that turn YAML somebody wrote into rta's own values.
 // Named rather than derived, because the list is the point: a config shared
 // between machines, a policy file a cloned repository can ship, a manifest from
-// an index somebody else merges to, a list of servers, and whatever an agent
-// sends codec.data. Every one of them is read before anything about it is
-// trusted, and a renamed package silently stopping to be checked is the one way
-// the test below lies.
+// an index somebody else merges to, a list of servers, whatever an agent sends
+// codec.data, and what stands in front of an agent that a project brings for an
+// AI client. Every one of them is read before anything about it is trusted, and
+// a renamed package silently stopping to be checked is the one way the test below
+// lies.
 //
 // A package joining this list is a real decision: it means rta reads YAML from
 // a new source. Make it here, in one line, rather than discovering it later.
@@ -135,6 +136,7 @@ var sources = []string{
 	"internal/policy",
 	"internal/plugindist",
 	"internal/operator",
+	"builtin/audit",
 	"builtin/codec",
 }
 

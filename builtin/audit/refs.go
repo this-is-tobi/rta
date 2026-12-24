@@ -29,6 +29,7 @@ var (
 	refSpoofing       = findings.Reference{OWASP: findings.OWASPAuth, CWE: "CWE-290", Title: "Authentication Bypass by Spoofing"}
 	refVulnerableDep  = findings.Reference{OWASP: findings.OWASPSupplyChain, CWE: "CWE-1395", Title: "Dependency on Vulnerable Third-Party Component"}
 	refUnpinnedDep    = findings.Reference{OWASP: findings.OWASPIntegrity, CWE: "CWE-494", Title: "Download of Code Without Integrity Check"}
+	refUntrustedCode  = findings.Reference{OWASP: findings.OWASPIntegrity, CWE: "CWE-829", Title: "Inclusion of Functionality from Untrusted Control Sphere"}
 	// A credential a configuration file holds in plain text, and a file whose
 	// mode lets somebody else read it, are two different weaknesses with two
 	// different fixes — move the secret, or change the mode — so they cite

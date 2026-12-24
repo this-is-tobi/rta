@@ -151,6 +151,11 @@ func TestIsolateForgetsWhereTheAICLIsKeepTheirFiles(t *testing.T) {
 		t.Setenv(name, os.Getenv(name))
 	}
 	moving := agentCLIVariables()
+	for _, c := range aicli.Clients() {
+		if c.Over.Env != "" && !slices.Contains(moving, c.Over.Env) {
+			t.Errorf("%s holds what %s goes by over its files, and is left set", c.Over.Env, c.Label)
+		}
+	}
 	if len(moving) < 3 {
 		t.Fatalf("the variables that move an AI CLI's files are %v, want at least Claude Code's, Codex's and Copilot CLI's", moving)
 	}

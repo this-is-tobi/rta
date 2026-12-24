@@ -20,17 +20,19 @@ import (
 var mayName = map[string]string{
 	"internal/hook/table.go": "attaches to each entry the code that lays out its hooks file, " +
 		"encodes an answer and reads its status line",
-	"internal/usage/claude.go":           "reads the format of Claude Code's transcripts",
-	"internal/usage/codex.go":            "reads the format of Codex's rollouts",
-	"internal/usage/copilot.go":          "reads the format of Copilot CLI's session events",
-	"internal/plans/codex.go":            "reads the plan's figures out of Codex's rollouts",
-	"builtin/audit/clientsregistered.go": "reads Claude Code's scopes and Codex's project layers, each by that client's own rules",
-	"internal/config/hooks.go":           "keeps the configuration key hooks.plans.copilot",
-	"internal/config/schema.go":          "describes the configuration key hooks.plans.copilot",
-	"builtin/gitignore/catalogue.go":     "keeps the names the .gitignore templates are asked for by, an editor's among them",
-	"builtin/gitignore/gitignore.go":     "shows an example with the template of an editor",
-	"internal/app/configschema.go":       "names the editors that read the configuration's schema",
-	"internal/render/tui/carried.go":     "names the inputs that say where a list goes on from, a cursor among them",
+	"internal/usage/claude.go":             "reads the format of Claude Code's transcripts",
+	"internal/usage/codex.go":              "reads the format of Codex's rollouts",
+	"internal/usage/copilot.go":            "reads the format of Copilot CLI's session events",
+	"internal/plans/codex.go":              "reads the plan's figures out of Codex's rollouts",
+	"builtin/audit/clientsopencode.go":     "reads the rules of what OpenCode asks about, which it layers in a way of its own",
+	"builtin/audit/clientsopencodetext.go": "reads the text of OpenCode's files as OpenCode does, which puts variables and files into it",
+	"builtin/audit/clientsregistered.go":   "reads Claude Code's scopes and Codex's project layers, each by that client's own rules",
+	"internal/config/hooks.go":             "keeps the configuration key hooks.plans.copilot",
+	"internal/config/schema.go":            "describes the configuration key hooks.plans.copilot",
+	"builtin/gitignore/catalogue.go":       "keeps the names the .gitignore templates are asked for by, an editor's among them",
+	"builtin/gitignore/gitignore.go":       "shows an example with the template of an editor",
+	"internal/app/configschema.go":         "names the editors that read the configuration's schema",
+	"internal/render/tui/carried.go":       "names the inputs that say where a list goes on from, a cursor among them",
 }
 
 // What rta knows of a client was written in several tables, and the tables came

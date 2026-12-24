@@ -65,6 +65,10 @@ type Client struct {
 	// what it goes by. Its own command writes in the first of the user's that is there
 	// (MCP.Add).
 	Configs []Config
+	// Over is what the client goes by over every one of Configs and rta does not read,
+	// for a page that grades what is in those to say so; the zero value for a client
+	// that has none, or that nobody has looked at for one.
+	Over Over
 	// MCP is how rta is registered with the client; nil for one rta only hears
 	// through another's hooks.
 	MCP *MCP
@@ -96,6 +100,18 @@ type Config struct {
 	// NoServers says the client takes no MCP server from the file: what looks like one
 	// there is started by nobody.
 	NoServers bool
+}
+
+// Over is configuration that goes over every file of a client's Configs: what a variable
+// holds, and what an administrator sets for the whole machine.
+type Over struct {
+	// Env is the variable that holds it, and not the name of a file.
+	Env string
+	// Dir is the administrator's directory, and MacDir where macOS has it.
+	Dir, MacDir string
+	// MacProfile is the file that a profile installed on a Mac leaves among its managed
+	// preferences, for one account or for all of them.
+	MacProfile string
 }
 
 // Place is the directory a Config is under.
@@ -169,6 +185,9 @@ type Env struct {
 	Home     string
 	Getenv   func(string) string
 	LookPath func(string) (string, error)
+	// User is the name of the account, and Root what a path of the whole machine is
+	// under: "" on every machine but a test's.
+	User, Root string
 }
 
 // HostEnv is this machine.
@@ -307,6 +326,36 @@ func (c *Client) FilesIn(env Env, dir string) []File {
 		}
 	}
 	return files
+}
+
+// UnreadIn is what c goes by on env's machine that is no file of FilesIn: the variable
+// that holds a configuration, "" when it is not set, and where an administrator has put
+// one. A directory with nothing in it says nothing, and one that cannot be looked in may.
+func (c *Client) UnreadIn(env Env) (variable string, files []string) {
+	if c.Over.Env != "" && env.Getenv != nil && env.Getenv(c.Over.Env) != "" {
+		variable = c.Over.Env
+	}
+	dir := c.Over.Dir
+	if runtime.GOOS == "darwin" {
+		dir = c.Over.MacDir
+	}
+	if dir != "" {
+		dir = filepath.Join(env.Root, dir)
+		if entries, err := os.ReadDir(dir); len(entries) > 0 || err != nil && !os.IsNotExist(err) {
+			files = append(files, dir)
+		}
+	}
+	if runtime.GOOS != "darwin" || c.Over.MacProfile == "" {
+		return variable, files
+	}
+	// The account's own goes before the one for all, which is not looked at then.
+	for _, whose := range []string{env.User, ""} {
+		profile := filepath.Join(env.Root, "/Library/Managed Preferences", whose, c.Over.MacProfile)
+		if _, err := os.Stat(profile); err == nil {
+			return variable, append(files, profile)
+		}
+	}
+	return variable, files
 }
 
 // downTo are the directories from the root down to dir, none for "".
