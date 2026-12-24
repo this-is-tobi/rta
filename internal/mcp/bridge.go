@@ -928,7 +928,10 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// And how much of an answer the host takes: a plugin's is held whole
 			// as it arrives, and an answer an agent cannot read is not worth the
 			// memory it costs (plugin.DefaultResultLimit).
-			WithResultLimit(opts.resultLimit())
+			WithResultLimit(opts.resultLimit()).
+			// And how much of it is handed on, for the answers fitResult cannot cut: a
+			// tree over it used to be walked and built whole to be refused.
+			WithAnswerBudget(min(maxResultBytes, opts.resultLimit()))
 		for field, l := range links {
 			run = run.WithLink(field, l.path, l.target)
 		}

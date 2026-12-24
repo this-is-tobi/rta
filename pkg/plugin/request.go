@@ -86,6 +86,7 @@ type Request struct {
 	targets    func(dir, target string) string
 	bounds     Bounds
 	limit      int
+	budget     int
 	DryRun     bool
 	Yes        bool
 
@@ -384,6 +385,24 @@ func (r Request) WithResultLimit(bytes int) Request {
 
 // ResultLimit is the bound WithResultLimit stamped, or 0.
 func (r Request) ResultLimit() int { return r.limit }
+
+// WithAnswerBudget stamps how much of an answer the surface hands on, in bytes of the
+// JSON it is sent as. It is far less than WithResultLimit, which is what the host can
+// take: this is what a reader can.
+//
+// The surface cuts a table or a text to it and says it did. A tree cannot be cut from
+// outside, since half of one reads as a whole one, so a handler that walks something to
+// answer with a tree stops at the budget itself and says what it left out. One that does
+// not look has its answer refused when it is over, after all of it was walked. Not
+// carried across the plugin-host wire.
+func (r Request) WithAnswerBudget(bytes int) Request {
+	r.budget = bytes
+	return r
+}
+
+// AnswerBudget is what WithAnswerBudget stamped, or 0 for a surface that shows an
+// answer of any size.
+func (r Request) AnswerBudget() int { return r.budget }
 
 // WithPipedPrimary stamps that the command line will write this call's Primary
 // value to a pipe or a file, and nothing else of the answer. Called once, at the

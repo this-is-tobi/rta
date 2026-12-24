@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/levels"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -50,17 +51,33 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 	if depth < 1 {
 		depth = 1
 	}
-	b := &treeBuilder{
-		maxDepth: depth,
-		limit:    req.Int("limit"),
-		hidden:   req.Bool("all"),
-		surface:  req.Surface(),
-		target:   req.LinkTarget,
+	budget := req.AnswerBudget()
+	if budget > 0 && req.Bool("detail") {
+		budget = max(budget-besideTheTree, 1)
 	}
-	if here, err := dir.Stat(); err == nil {
-		b.device, _ = deviceOfInfo(here)
-	}
-	children := b.children(ctx, dir, ".", 1)
+	// One for each number of levels tried, since the one tried last may not be the one
+	// that is shown.
+	walks := map[int]*treeBuilder{}
+	tree, shown := levels.Fit(budget, depth, func(n int, room *levels.Room) view.Tree {
+		b := &treeBuilder{
+			maxDepth: n,
+			limit:    req.Int("limit"),
+			hidden:   req.Bool("all"),
+			surface:  req.Surface(),
+			target:   req.LinkTarget,
+			room:     room,
+		}
+		if here, err := dir.Stat(); err == nil {
+			b.device, _ = deviceOfInfo(here)
+		}
+		walks[n] = b
+		return view.Tree{Roots: []view.Node{{
+			Label:    textclean.Name(filepath.Base(path)) + "/",
+			Detail:   path,
+			Children: b.children(ctx, dir, ".", 1),
+			Ref:      ".",
+		}}}
+	})
 	// **A walk the deadline cut short is not a tree.** children returns nil
 	// on cancellation with no marker of its own, and nothing looked again —
 	// so a timeout partway through produced a normally-shaped, apparently
@@ -69,15 +86,11 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, view.Errorf("fs.tree.cancelled", "walk of %s was interrupted", path)
 	}
-	root := view.Node{
-		Label:    textclean.Name(filepath.Base(path)) + "/",
-		Detail:   path,
-		Children: children,
-		Ref:      ".",
+	if shown < depth {
+		tree.Warnings = []view.Error{levels.Cut(shown, "name a directory below it as "+req.Surface().InputName("path")+" to see further down")}
 	}
-	tree := view.Tree{Roots: []view.Node{root}}
 	if req.Bool("detail") {
-		return treeDetail(ctx, req, path, tree, b), nil
+		return treeDetail(ctx, req, path, tree, walks[shown]), nil
 	}
 	return tree, nil
 }
@@ -102,7 +115,14 @@ type treeBuilder struct {
 	// only places under the roots, and every target at a terminal, is shown
 	// as written.
 	target func(dir, target string) string
+	// room is what is left of the surface's budget for the answer, nil for one with no
+	// end. A walk that has spent it stops, and what it found is not shown (levels.Fit).
+	room *levels.Room
 }
+
+// besideTheTree is what a detail page is given of the budget for what stands beside the
+// tree on it: the summary, what is not shown and the largest entries.
+const besideTheTree = 4 << 10
 
 // treeStats is what the walk learned on its way past. The compact tree says
 // each of these in the branch it happened in — "3 more", "12 hidden (--all)"
@@ -136,7 +156,7 @@ func (b *treeBuilder) sameDevice(info os.FileInfo) bool {
 // so in its own label: a tree that quietly stopped listing looks exactly like
 // a directory that is empty, and that is a lie about the filesystem.
 func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, rel string, depth int) []view.Node {
-	if err := ctx.Err(); err != nil {
+	if ctx.Err() != nil || b.room.Spent() {
 		return nil
 	}
 	items, err := dir.ReadDir()
@@ -229,6 +249,7 @@ func (b *treeBuilder) children(ctx context.Context, dir *pathin.Dir, rel string,
 	if hiddenCount > 0 {
 		nodes = append(nodes, view.Node{Label: view.CutLabel, Detail: fmt.Sprintf("%d hidden (%s)", hiddenCount, b.surface.InputName("all"))})
 	}
+	b.room.Take(nodes)
 	return nodes
 }
 
