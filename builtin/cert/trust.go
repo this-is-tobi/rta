@@ -46,8 +46,7 @@ func trustCapabilities() []plugin.Capability {
 			Inputs: []plugin.Field{
 				{Name: "server", Type: plugin.String, Positional: true, Suggest: suggestWaiting, Help: serverHelp},
 				pluginField,
-				{Name: digestInput, Type: plugin.String,
-					Help: "trust it only if this is its SHA-256, as cert.inspect or openssl prints it"},
+				{Name: digestInput, Type: plugin.String, Help: "trust it only if this is its SHA-256: " + digestSpellings("cert.inspect")},
 			},
 			HumanOnly: true,
 			Run:       runTrust,
@@ -122,24 +121,70 @@ const (
 // digestGiven is the digest a call names, in the spelling Fingerprint gives one, and ""
 // for a call that names none. Whole: the start of one is what a list shows, and
 // the shorter it is, the less it takes to make another certificate that starts the same.
+//
+// **Given empty is no digest left out.** Read as one, `--sha256 ""` trusted whatever
+// waited, with no card shown and no terminal to show it on: the very call the input is
+// there to stop.
 func digestGiven(req plugin.Request) (string, *view.Error) {
-	raw := strings.TrimSpace(req.String(digestInput))
-	if raw == "" {
+	if _, given := req.Values()[digestInput]; !given {
 		return "", nil
 	}
-	// `openssl x509 -fingerprint -sha256` prints "sha256 Fingerprint=AB:CD:…", and a
-	// page about a server "SHA256:" before one as often as not.
-	digest := raw[strings.LastIndexByte(raw, '=')+1:]
-	if name, rest, prefixed := strings.Cut(digest, ":"); prefixed && len(name) > 2 {
-		digest = rest
+	raw := strings.TrimSpace(req.String(digestInput))
+	if raw == "" {
+		return "", view.Errorf("core.trust.digest", "%s is empty, and names no certificate", req.Surface().InputName(digestInput)).
+			WithHint("give the SHA-256 its administrator gave you, " + digestSpellings(req.Surface().CapabilityName("cert.inspect")) +
+				", or leave it out to look at " +
+				"the certificate before trusting it").WithInput(digestInput)
 	}
-	digest = strings.ToLower(strings.ReplaceAll(digest, ":", ""))
-	if b, err := hex.DecodeString(digest); err != nil || len(b) != sha256.Size {
+	digest, ok := spelledDigest(raw)
+	if !ok {
 		return "", view.Errorf("core.trust.digest", "that is no SHA-256 of a certificate").
-			WithHint("the whole of it, 64 hexadecimal digits with or without colons, as " +
-				req.Surface().CapabilityName("cert.inspect") + " or openssl prints it").WithInput(digestInput)
+			WithHint("the whole of it: " + digestSpellings(req.Surface().CapabilityName("cert.inspect"))).WithInput(digestInput)
 	}
 	return digest, nil
+}
+
+// digestSpellings are the spellings of a digest digestGiven reads, as the help and a
+// refusal say them, with inspect the name of cert.inspect.
+func digestSpellings(inspect string) string {
+	return "64 hexadecimal digits, with or without a colon between each pair, as " + inspect + " prints them, alone or " +
+		"after what openssl x509 -noout -fingerprint -sha256 or openssl dgst -sha256 prints before them"
+}
+
+// spelledDigest is raw in the spelling Fingerprint gives a digest, and whether raw is one
+// in a spelling a tool prints: the 64 hexadecimal digits as `rta cert inspect` prints them,
+// a colon between each pair after "sha256 Fingerprint=" as `openssl x509 -noout -fingerprint
+// -sha256` prints them ("SHA256 Fingerprint=" before OpenSSL 3), and after
+// "SHA2-256(file)= " as `openssl dgst -sha256` does ("SHA256(file)= " before OpenSSL 3).
+//
+// **Those and no other.** A digest is read off one screen and typed or pasted into
+// another, and a spelling none of them prints is one that changed on the way. Read
+// loosely, colons were dropped wherever they stood, and "SHA256:" was taken off the
+// front, which is how ssh-keygen begins the digest of a key, in base64.
+func spelledDigest(raw string) (string, bool) {
+	digest := raw
+	switch fingerprint := "sha256 Fingerprint="; {
+	case len(raw) > len(fingerprint) && strings.EqualFold(raw[:len(fingerprint)], fingerprint):
+		digest = raw[len(fingerprint):]
+	case strings.HasPrefix(raw, "SHA2-256("), strings.HasPrefix(raw, "SHA256("):
+		end := strings.LastIndex(raw, ")= ")
+		if end < 0 {
+			return "", false
+		}
+		digest = raw[end+len(")= "):]
+	}
+	if strings.Contains(digest, ":") {
+		pairs := strings.Split(digest, ":")
+		if len(pairs) != sha256.Size || slices.ContainsFunc(pairs, func(p string) bool { return len(p) != 2 }) {
+			return "", false
+		}
+		digest = strings.Join(pairs, "")
+	}
+	digest = strings.ToLower(digest)
+	if b, err := hex.DecodeString(digest); err != nil || len(b) != sha256.Size {
+		return "", false
+	}
+	return digest, true
 }
 
 // otherThan refuses to trust what waits, none of which is the certificate digest is of.
@@ -159,6 +204,10 @@ func waitingOnly(s tlstrust.Server) bool { return s.Pending != nil }
 func runTrust(_ context.Context, req plugin.Request) (view.View, error) {
 	sf := req.Surface()
 	named := strings.TrimSpace(req.String("server")) != ""
+	digest, verr := digestGiven(req)
+	if verr != nil {
+		return nil, verr
+	}
 	waiting, verr := chosen(req, waitingOnly)
 	if verr != nil {
 		return nil, verr
@@ -178,10 +227,6 @@ func runTrust(_ context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("core.trust.unnamed", "%d certificates wait, and none is named", len(waiting)).
 			WithHint("name the server to trust what it presented — " + sf.CapabilityName("cert.trusted") +
 				" lists them — or run this at a terminal, which shows each and asks").WithInput("server")
-	}
-	digest, verr := digestGiven(req)
-	if verr != nil {
-		return nil, verr
 	}
 	if digest != "" {
 		named := slices.DeleteFunc(slices.Clone(waiting), func(s tlstrust.Server) bool { return s.Pending.Fingerprint() != digest })
