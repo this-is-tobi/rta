@@ -124,6 +124,7 @@ func (c *openCodeConfig) add(r *agentReport, f agentFile, data []byte, read bool
 		}
 		return
 	}
+	gradeSettings(r, f, text.written)
 	file := openCodeFileOf(f, text.said)
 	file.text = text
 	if text.dropped {
