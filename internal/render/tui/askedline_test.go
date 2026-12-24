@@ -214,6 +214,50 @@ func TestALineEnterAskedIsAnsweredByY(t *testing.T) {
 	}
 }
 
+// A name the row shows escaped has no value to send, and a key that runs with what the row
+// says has no form to leave its box to: the line asked about web-1 and nothing else, and
+// the yes restarted it in no namespace, which is the default one of whatever restarts it.
+// It stops, saying why, and a key that opens a form leaves the box to the person.
+func TestAKeyThatRunsAtOnceStopsOnACellShownEscaped(t *testing.T) {
+	unit := plugin.Field{Name: "unit", Type: plugin.String, Help: "u", Required: true, Positional: true}
+	var ran []string
+	p := plugin.Plugin{Name: "site", Summary: "sites", Capabilities: []plugin.Capability{
+		{ID: "site.unit.list", Summary: "units", Safety: plugin.Read,
+			Actions: []plugin.Action{
+				{Key: "R", Label: "restart", Target: "site.unit.restart", Source: plugin.ActionRow, Confirm: true},
+				{Key: "B", Label: "bounce", Target: "site.unit.restart", Source: plugin.ActionRow, Bare: true},
+				{Key: "o", Label: "open", Target: "site.unit.restart", Source: plugin.ActionRow},
+			},
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				tb := view.Table{Columns: []view.Column{{Name: "Unit", Kind: view.KindName}, {Name: "Namespace", Kind: view.KindName}}}
+				tb.Add(view.Name("web-1"), view.Name("sh\xffop"))
+				return tb, nil
+			}},
+		{ID: "site.unit.restart", Summary: "restart", Safety: plugin.Write, Flash: true,
+			Inputs: []plugin.Field{unit, {Name: "namespace", Type: plugin.String, Help: "where"}},
+			Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+				ran = append(ran, req.String("namespace")+"/"+req.String("unit"))
+				return view.Text{Body: "done"}, nil
+			}},
+	}}
+	m := sent(t, pinnedModel(t, config.Config{}, config.Dashboard{}, p), tea.WindowSizeMsg{Width: 100, Height: 20})
+	m.current = mustCap(t, m.reg, "site.unit.list")
+	m = delivered(t, m, m.startRun(m.current, nil, false))
+	for key, label := range map[string]string{"R": "restart", "B": "bounce"} {
+		got := pressing(t, m, key)
+		if got.armed != nil || len(ran) != 0 || got.flashBad != "this row's Namespace is shown escaped, and the list sent no name to "+label+" with it" {
+			t.Errorf("%s on a row whose namespace is shown escaped: asked %v, ran %q, said %q", key, got.armed != nil, ran, got.flashBad)
+		}
+	}
+	form := pressing(t, m, "o")
+	if form.mode != modeForm || form.form == nil {
+		t.Fatalf("o left mode %v, want the form", form.mode)
+	}
+	if box := form.form.bindings["namespace"]; box != nil && *box != "" {
+		t.Errorf("the form read the escaped namespace into its box as %q", *box)
+	}
+}
+
 // A URL may carry a password, and the line is on a screen whoever stands behind the person
 // reads: the password is left out as url.URL.Redacted leaves it, the user it goes as kept,
 // and the call goes out with it. A URL url.Parse refuses, a space in its password, loses

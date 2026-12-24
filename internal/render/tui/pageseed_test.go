@@ -122,19 +122,24 @@ func TestAMaskedCellOfARowIsNeverReadIntoABox(t *testing.T) {
 
 // A name drawn quoted on a page is a drawing of a name the page sent no other way, and is
 // not the name: read into a box, the key acted on `"sh\u200bop"`, a namespace nobody has.
-// The box is left to the person, as a row's is, and a key that needs it stops.
+// The box is left to the person, as a row's is, and a key with no box to leave it to stops,
+// whether the target insists on the line or not: left out, the call went without it.
 func TestANameAPageDrawsQuotedIsNotReadAsItsDrawing(t *testing.T) {
 	quoted := plugin.ListedName("sh" + string(rune(0x200b)) + "op")
 	var ran []string
-	m := pressing(t, unitPage(t, &ran, []view.Pair{{Key: "Zone", Value: quoted}, {Key: "Badge", Value: "b7"}, {Key: "Join key", Value: "a b"}}), "R")
-	if m.armed == nil || strings.Contains(footLine(m), "zone") || !strings.Contains(footLine(m), `note "a b", badge b7`) {
-		t.Fatalf("the line says %q", footLine(m))
+	page := unitPage(t, &ran, []view.Pair{{Key: "Zone", Value: quoted}, {Key: "Badge", Value: "b7"}, {Key: "Join key", Value: "a b"}})
+	act := capActions(page.reg, "site.unit.show")[0]
+	act.bare, act.confirm = false, false
+	if base, _, ok := page.actionSeed(act, rowCursor{}); !ok || base["zone"] != nil || base["note"] != "a b" || base["badge"] != "b7" {
+		t.Errorf("a key with a form on the page reads %v (ok %v), want the zone box left empty", base, ok)
 	}
-	if pressing(t, m, "enter"); !slices.Equal(ran, []string{"note=a b zone= badge=b7"}) {
-		t.Errorf("enter ran %q", ran)
-	}
-	m = pressing(t, unitPage(t, &ran, []view.Pair{{Key: "Badge", Value: quoted}}), "R")
-	if m.armed != nil || len(ran) != 1 || m.flashBad != "this page shows its Badge escaped, and sent no name to restart with it" {
-		t.Errorf("R on a page that draws the line of a box it needs quoted: asked %v, ran %q, said %q", m.armed != nil, ran, m.flashBad)
+	for line, pairs := range map[string][]view.Pair{
+		"Zone":  {{Key: "Zone", Value: quoted}, {Key: "Badge", Value: "b7"}},
+		"Badge": {{Key: "Badge", Value: quoted}},
+	} {
+		m := pressing(t, unitPage(t, &ran, pairs), "R")
+		if m.armed != nil || len(ran) != 0 || m.flashBad != "this page shows its "+line+" escaped, and sent no name to restart with it" {
+			t.Errorf("R on a page that draws its %s quoted: asked %v, ran %q, said %q", line, m.armed != nil, ran, m.flashBad)
+		}
 	}
 }

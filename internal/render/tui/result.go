@@ -1170,8 +1170,16 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				base[f.Name] = value
 				continue
 			}
-			// A name shown escaped leaves its box for the form the same way.
+			// A name shown escaped leaves its box for the form the same way,
+			// and stops a key that has no form to leave it to, as the
+			// identity does above. Left out, the call went without it: the
+			// line asked about web-1 on a row that says shop, and the yes
+			// restarted web-1 in no namespace, which is whatever the target
+			// takes for none.
 			raw, escaped := seedCell(tbl, r, col)
+			if escaped && a.bare {
+				return nil, seedGap{column: columnSpelled(tbl, column), escaped: true}, false
+			}
 			if escaped {
 				unread = true
 				continue
@@ -1260,12 +1268,15 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		}
 		// And every other input Seed names a line for, as on a row: the page need not have
 		// the line, and one that holds nothing, does not read or is masked leaves its box to
-		// the person.
+		// the person. One drawn quoted stops a key with no box, as a row's cell does.
 		for _, f := range a.cap.Inputs {
 			if a.seed[f.Name] == "" || !f.Seedable() {
 				continue
 			}
 			raw, why := pageLine(record, a.seed[f.Name])
+			if why.escaped && a.bare {
+				return nil, seedGap{column: a.seed[f.Name], escaped: true, page: true}, false
+			}
 			if v, err := rowKey(f, raw); err == nil && why == (seedGap{}) && !cli.NoValue(raw) {
 				base[f.Name] = v
 			}
