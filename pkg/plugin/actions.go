@@ -145,6 +145,13 @@ type Action struct {
 	// **An ID and never a title**, because a title is wording, free to change
 	// in the next release, and a renamed heading would quietly cut every key
 	// on its rows. A page whose rows are acted on sets its sections' IDs.
+	//
+	// **Not guessed from the columns**, though a table that has the column the key
+	// reads looks like the one it is for. A row's first column is what a key takes
+	// where none is named, and every table has one: a page of findings has the same
+	// columns under each of its headings, and a package's name in one of them only.
+	// Which lists a page holds is known when it is run, so what says that a plain
+	// key has none is the conformance suite (sdktest.RuleActions).
 	Section string
 }
 
@@ -269,7 +276,11 @@ func (p Plugin) checkActions() error {
 					where, a.Target)
 			}
 			switch a.Source {
-			case ActionNone, ActionRow, ActionSelf:
+			case ActionNone, ActionSelf:
+			case ActionRow:
+				if err := checkRowAction(where, a, target, sibling); err != nil {
+					return err
+				}
 			case ActionNode:
 				if err := checkNodeAction(where, a, target, sibling); err != nil {
 					return err
@@ -365,6 +376,25 @@ func (p Plugin) checkActions() error {
 		}
 	}
 	return nil
+}
+
+// checkRowAction refuses a key on a row whose target has nothing for the row to say: no
+// input given by its place, and no required one that Seed names a column for. An optional
+// flag is filled from its column beside those and never in their place, since which
+// record the key is for is not something a call may be made without. Such a key was
+// offered on every row and did nothing on any, with no word of why.
+func checkRowAction(where string, a Action, target Capability, sibling bool) error {
+	if !sibling {
+		return nil
+	}
+	if _, ok := positional(target); ok {
+		return nil
+	}
+	if slices.ContainsFunc(target.Inputs, func(f Field) bool { return f.Required && seedsFlag(a, f) }) {
+		return nil
+	}
+	return fmt.Errorf("%s acts on a row, and %q takes nothing a row can fill: a positional input, or a required one Seed names a column for",
+		where, a.Target)
 }
 
 // checkNodeAction admits what is asked of a key on a node beyond what a key on a

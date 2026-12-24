@@ -80,7 +80,7 @@ func checkViews(t reporter, seen []observed, cfg config) {
 	t.Helper()
 
 	for _, o := range seen {
-		if cfg.skipped(RuleViews, o.cap.ID) {
+		if o.page || cfg.skipped(RuleViews, o.cap.ID) {
 			continue
 		}
 		if o.err != nil {
@@ -709,7 +709,7 @@ func checkRedaction(t reporter, seen []observed, cfg config) {
 	t.Helper()
 
 	for _, o := range seen {
-		if cfg.skipped(RuleRedaction, o.cap.ID) || o.err != nil && o.view == nil {
+		if o.page || cfg.skipped(RuleRedaction, o.cap.ID) || o.err != nil && o.view == nil {
 			continue
 		}
 		nameable, pointed := false, false
@@ -841,7 +841,8 @@ func secretReason(c plugin.Capability) string {
 // sees a well-formed name; a name that misses the view is a copy key that
 // hints on the footer and never fires, or a pipe that is handed nothing,
 // which is exactly the shape a conformance suite exists to catch. So is the
-// section a row action names on a page (checkSections). The rest of the
+// section a row action names on a page (checkSections), and the lack of one on
+// a page of several lists (checkPlainKeys). The rest of the
 // declaration — keys, targets, bare, toggles, live, flash — is admitted by
 // Validate, which checkDeclaration already runs.
 func checkActions(t reporter, seen []observed, cfg config) {
@@ -862,6 +863,10 @@ func checkActions(t reporter, seen []observed, cfg config) {
 		}
 		if page, isPage := o.view.(view.Sections); isPage {
 			checkSections(t, c, page)
+			checkPlainKeys(t, c, page)
+		}
+		if o.page {
+			continue
 		}
 		if c.Copy != "" {
 			checkNamed(t, c, o.view, "Copy", c.Copy)
@@ -914,6 +919,48 @@ func checkSections(t reporter, c plugin.Capability, page view.Sections) {
 				}
 			}
 			break
+		}
+	}
+}
+
+// checkPlainKeys holds a key on a row or a node that names no section to a page
+// with one list for it. On a page of several the host reads none, since which of
+// them its columns are would be a guess that takes one list's record off another's
+// row, so the key is offered nowhere on the page and refused where it is pressed.
+//
+// Not where the same key is bound on a section too: the plain one is then for the
+// list shown bare, which is another answer (plugin.Action.Section). And only where a
+// list of the page itself could have been named, which a list nested in a page of its
+// own cannot.
+func checkPlainKeys(t reporter, c plugin.Capability, page view.Sections) {
+	t.Helper()
+
+	for _, a := range c.Actions {
+		if a.Section != "" || !onALine(a) || slices.ContainsFunc(c.Actions, func(b plugin.Action) bool {
+			return b.Key == a.Key && b.Source == a.Source && b.Section != ""
+		}) {
+			continue
+		}
+		reads, lists := view.TypeOf(view.Table{}), "tables"
+		if a.Source == plugin.ActionNode {
+			reads, lists = view.TypeOf(view.Tree{}), "trees"
+		}
+		several := 0
+		walkViews(page, func(v view.View) {
+			if view.TypeOf(v) == reads {
+				several++
+			}
+		})
+		var named []string
+		for _, it := range page.Items {
+			if view.TypeOf(it.View) == reads {
+				named = append(named, it.Key())
+			}
+		}
+		if several > 1 && len(named) > 0 {
+			t.Errorf("sdktest: %s: %s's action %q names no section, and its page holds several %s (%s), so the key answers on "+
+				"none of them; bind it with the Section it reads, beside this one if that list is also an answer of its own",
+				RuleActions, c.ID, a.Key, lists, strings.Join(named, ", "))
 		}
 	}
 }
