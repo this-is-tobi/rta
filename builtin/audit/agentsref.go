@@ -51,7 +51,7 @@ func gradeCredentials(r *agentReport, f agentFile, name string, d serverDecl) {
 		var held, misnamed []string
 		named := map[string]string{}
 		for k, v := range block.entries {
-			if textclean.HasToken(v) || !block.header && len(inURL(v)) > 0 {
+			if textclean.HasToken(v) || !block.header && ofServer.inVariable(k, v) {
 				held = append(held, k)
 				continue
 			}

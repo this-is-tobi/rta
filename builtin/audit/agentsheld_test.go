@@ -57,6 +57,8 @@ func TestACredentialIsFoundWhereverADeclarationHoldsIt(t *testing.T) {
 			"launched with --api-key, DB_PASS in its"},
 		"a variable that is a URL": {map[string]any{"command": "/opt/server",
 			"env": map[string]string{"DATABASE_URL": "postgresql://app:hunter2@db/app"}}, "launched with DATABASE_URL in its env block"},
+		"a variable that is a list of headers": {map[string]any{"command": "/opt/server",
+			"env": map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "x-team=a,authorization=Bearer " + tokenValue}}, "launched with OTEL_EXPORTER_OTLP_HEADERS in its env block"},
 		"a token whatever its variable is called": {map[string]any{"command": "/opt/server",
 			"env": map[string]string{"SETTING": "ghp_" + strings.Repeat("a1B2", 9)}}, "launched with SETTING in its env block"},
 		"a token whatever its header is called": {map[string]any{"url": "https://mcp.example.com/mcp",
@@ -131,6 +133,8 @@ func TestWhatHoldsNoCredentialIsNotGradedAsOne(t *testing.T) {
 		"a variable with a path":           env("GOOGLE_APPLICATION_CREDENTIALS", "/home/me/key.json"),
 		"a variable with a path from home": env("SSH_KEY", "$HOME/.ssh/id"),
 		"a variable with a URL":            env("API_URL", "https://api.example.com/v1?page=2"),
+		"a list of headers naming one":     env("OTEL_EXPORTER_OTLP_HEADERS", "x-team=a,authorization=Bearer ${env:API_KEY}"),
+		"a list of headers without one":    env("ANTHROPIC_CUSTOM_HEADERS", "X-Team: a\nX-Org: b"),
 		"a URL whose parameter names one":  {"url": "https://mcp.example.com/mcp?apiKey=${env:API_KEY}"},
 		"a URL with nothing in it":         {"url": "https://mcp.example.com/mcp"},
 	} {
