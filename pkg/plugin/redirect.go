@@ -132,7 +132,17 @@ func (p RedirectPolicy) CheckRedirect(next *http.Request, via []*http.Request) e
 // whole of it, with the base path the service has at the new address, or, when
 // the redirect does not say, why it does not and no URL (movedTo).
 func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) *view.Error {
+	return e.refusal(req, namespace, setting, redirectWords{hint: hint})
+}
+
+// redirectWords are a product's own words for a refused redirect, each "" for
+// none: a Service's RedirectHint and URLForm.
+type redirectWords struct{ hint, form string }
+
+// refusal is Refusal with everything a Service has to say of its product.
+func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words redirectWords) *view.Error {
 	sf := req.Surface()
+	form := holding(sf.SettingName(setting), words.form)
 	from, to := req.Reached(e.From.String()), e.To.String()
 	moved, unsaid := e.movedTo(sf.SettingName(setting), req.String(setting))
 	forward := req.Tunnel() != TunnelNone
@@ -145,12 +155,12 @@ func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) 
 		case forward:
 			fix = "the address it named is the service's own, outside the forward the profile opened, and rta " +
 				"follows a redirect only within the address it was given: give the profile a connection that reaches it"
-		case hint != "":
-			fix = hint + " — " + follow
+		case words.hint != "":
+			fix = words.hint + " — " + follow
 		case moved != "":
 			fix = "if the service answers there, what reaches it is " + sf.SettingTo(setting, moved) + "; " + follow
 		default:
-			fix = unsaid + "; " + follow
+			fix = unsaid + form + "; " + follow
 		}
 	case RedirectUpgrade:
 		msg = fmt.Sprintf("%s answered with a redirect to %s: it serves this over HTTPS, and this call went out over plain HTTP", from, to)
@@ -158,7 +168,7 @@ func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) 
 			fix = "`tunnel-tls: true` on that connection addresses the forward over HTTPS — the call crossed the " +
 				"network in the clear before the redirect came back"
 		} else {
-			fix = unsaid
+			fix = unsaid + form
 			if moved != "" {
 				fix = sf.SettingTo(setting, moved) + " reaches it directly"
 			}
@@ -179,7 +189,7 @@ func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) 
 		fix = "the service, or a proxy in front of it, redirects in a loop"
 	default:
 		msg = fmt.Sprintf("%s answered with a redirect to %s, which this client never follows", from, to)
-		fix = "point " + sf.SettingName(setting) + " at the address the service answers on"
+		fix = "point " + sf.SettingName(setting) + " at the address the service answers on" + form
 	}
 	return view.Errorf(namespace+".redirect.refused", "%s", msg).WithHint(fix)
 }
