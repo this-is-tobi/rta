@@ -286,7 +286,8 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 					"the model may run, which MCP servers launch with it, whether any of them is " +
 					"handed a credential in plain text — in its environment or its arguments or, for " +
 					"one declared as a url to call rather than a binary to launch, in its headers or " +
-					"that url — whether a remote " +
+					"that url — or the client's own settings hold one, in the variables it hands its " +
+					"agent, a command, a header or a permission rule, whether a remote " +
 					"one is reached over plain http, whether one is fetched from a registry at " +
 					"launch rather than pinned, whether the files are readable by anybody else, and " +
 					"whether the endpoint every prompt is sent to is the one you expect. " +

@@ -287,6 +287,25 @@ It goes through the same command of each client as `rta mcp install`, and prints
 
 It is a command for the person at the terminal. An agent that could run it would hand itself an entry, so it is among the commands [the deny list](./10-the-boundary.md) of `rta audit clients --fix` stops, and it exposes an entry only with somebody at a terminal, whatever flags it is given. [Secrets for programs](../20-using/51-secrets-for-programs.md#a-server-your-editor-or-ai-client-starts) has the rest: what it replaces, how to undo it, and what an exposed entry is worth.
 
+## A credential in the settings of a client
+
+A client's settings can hold a credential that belongs to no server. `rta audit clients` looks in these places, and names what it finds by where it stands, never by its value:
+
+- **Claude Code**, in `settings.json` and `settings.local.json`, yours and a project's: the variables under `env`, the commands it runs itself (`apiKeyHelper` and the other helpers, `statusLine`, `fileSuggestion`, the hooks), the headers and the url of a hook that calls one, and the permission rules.
+- **Codex**, in `config.toml`: a model provider's `experimental_bearer_token`, `http_headers`, `query_params`, `base_url` and the command that prints its key, the headers under `otel` and the command that prints those, the variables under `shell_environment_policy.set`, `notify`, and the hooks. Codex takes providers, `otel` and `notify` from your own file and not from a project's. One in a project's file is still a finding, since the file goes where the project goes.
+- **Gemini CLI**, in `settings.json`: the headers and the address under `telemetry`, the commands under `tools` and `mcp`, and the hooks.
+
+**Permission rules collect them without anybody meaning to.** When you approve `PGPASSWORD=… psql …` with "Yes, and don't ask again", Claude Code writes a rule to `.claude/settings.local.json`, and what you typed in the command can go with it. One row counts the rules of a file that hold a credential and says where the first few stand.
+
+The address of a Slack, Discord, Teams or Telegram webhook counts as a credential, since whoever has it can post there. A value that only names another, such as `$TOKEN` or `$(rta kv get token)`, is no finding. Neither is a word that stands in for one, such as `TOKEN=test` or `PGPASSWORD=postgres`, so a real password as plain as that is not found either.
+
+[`--fix`](./10-the-boundary.md#should-agents-just-be-denied-the-cli) says how the client gets the value without the file, in the way that client documents:
+
+- **A variable** goes in the environment the client is started in, and `rta kv exec GITHUB_TOKEN=github-token -- claude` starts it with an entry of the store there. The commands the agent runs inherit that environment, so the value is out of the file and not out of the agent's reach. Where a `shell_environment_policy` has Codex pass on only a part of that environment, what needs the value asks rta for it.
+- **Claude Code's own API key** has a better place: `apiKeyHelper` names a command that prints it, which `rta kv get anthropic-api-key` does for an entry that is [exposed](../20-using/51-secrets-for-programs.md). Codex asks a command for the headers of its telemetry in the same way, with `headers_helper`.
+- **In a command**, `$(rta kv get <entry>)` stands where the value stood. A program that is started without a shell gets it in a variable, with `rta kv exec` in front of its own words.
+- **A command that only prints headers** becomes [`rta kv headers`](../20-using/51-secrets-for-programs.md) with every header it printed.
+
 ## Related
 
 - [MCP and the safety gate](./20-mcp.md) — what is exposed before you decide anything

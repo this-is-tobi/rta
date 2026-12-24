@@ -1,6 +1,10 @@
 package aicli
 
-import "github.com/this-is-tobi/rta/internal/activity"
+import (
+	"strings"
+
+	"github.com/this-is-tobi/rta/internal/activity"
+)
 
 // claudeFields are Claude Code's, which Codex names its own as.
 var claudeFields = Fields{Session: "session_id", Cwd: "cwd", Tool: "tool_name", Input: "tool_input",
@@ -8,16 +12,49 @@ var claudeFields = Fields{Session: "session_id", Cwd: "cwd", Tool: "tool_name", 
 	History: "transcript_path", Millis: "duration_ms", Interrupt: "is_interrupt", Source: "source",
 	Reason: "reason", Agent: "agent_type"}
 
+// savedRules is its page on permissions (code.claude.com/docs/en/permissions).
+const savedRules = "Claude Code writes a rule there when a command is approved with \"Yes, and don't ask again\", with what was typed in it"
+
 var claude = Client{
 	Name: "claude", Label: "Claude Code", Bin: "claude", HomeEnv: "CLAUDE_CONFIG_DIR", HomeDir: ".claude",
 	Configs: []Config{
-		{Path: "settings.json", Deny: true, NoServers: true},
-		{Path: "settings.local.json", NoServers: true},
+		{Path: "settings.json", Deny: true, NoServers: true, Settings: true},
+		{Path: "settings.local.json", NoServers: true, Settings: true},
 		// Its registrations for the user and for each directory.
 		{Path: ".claude.json", Place: BesideHome},
 		{Path: ".mcp.json", Place: InProject},
-		{Path: ".claude/settings.json", Place: InProject, NoServers: true},
-		{Path: ".claude/settings.local.json", Place: InProject, NoServers: true},
+		{Path: ".claude/settings.json", Place: InProject, NoServers: true, Settings: true},
+		{Path: ".claude/settings.local.json", Place: InProject, NoServers: true, Settings: true},
+	},
+	// Its settings reference, hooks and permissions pages (code.claude.com/docs), read
+	// 2026-12-24. What it says of env is that a value there is plain text in the file and
+	// reaches every subprocess, and that apiKeyHelper is for an API credential; it says
+	// nothing of a reference in one, so nothing is said of it here.
+	//
+	// Not here: primaryApiKey, oauthAccount and customApiKeyResponses of ~/.claude.json,
+	// which are its own store of what a person signed in with.
+	Settings: []Setting{
+		{At: "env", Holds: Variables, Helper: "apiKeyHelper", HelperFor: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}},
+		{At: "apiKeyHelper", Holds: Command, Prompts: true, Prints: PrintsKey},
+		{At: "awsAuthRefresh", Holds: Command, Prompts: true},
+		{At: "awsCredentialExport", Holds: Command, Prompts: true},
+		{At: "gcpAuthRefresh", Holds: Command, Prompts: true},
+		{At: "customHeadersHelper", Holds: Command, Prompts: true, Prints: PrintsHeaders, OwnOnly: true},
+		{At: "otelHeadersHelper", Holds: Command, Prompts: true, Prints: PrintsHeaders},
+		{At: "statusLine", Holds: Command},
+		{At: "fileSuggestion", Holds: Command},
+		{At: "hooks.*.*.hooks.*", Holds: Command},
+		{At: "hooks.*.*.hooks.*.headers", Holds: Headers, Refs: []Ref{RefBracesOnly, RefBare}, Refer: func(_, scheme, variable string) string {
+			return "write `" + strings.TrimSpace(scheme+" "+RefBare.Spell(variable)) + "` for the value and list it in the hook's `\"allowedEnvVars\": [\"" + variable +
+				"\"]`, which has Claude Code fill it in from the environment that launches it"
+		}},
+		{At: "hooks.*.*.hooks.*.url", Holds: Address, Refer: func(_, _, variable string) string {
+			return "send it in a header where the service takes it there: `\"Authorization\": \"Bearer " + RefBare.Spell(variable) +
+				"\"` with `\"allowedEnvVars\": [\"" + variable + "\"]` in the hook is filled in from the environment that launches Claude Code"
+		}},
+		{At: "permissions.allow", Holds: Rules, Note: savedRules},
+		{At: "permissions.ask", Holds: Rules, Note: savedRules},
+		{At: "permissions.deny", Holds: Rules, Note: savedRules},
 	},
 	MCP: &MCP{
 		// Verified against claude 2026-08-29: `claude mcp add <name>

@@ -365,7 +365,13 @@ func refer(c *aicli.Client, key, variable string, header bool) string {
 	if c.MCP.Refer != nil {
 		return c.MCP.Refer(key, variable, header)
 	}
-	return "reference it from the file as `" + c.MCP.Refs[0].Spell(variable) + "`, which " + c.Label +
+	return spelled(c, c.MCP.Refs[0], variable, "")
+}
+
+// spelled is the sentence for a client that expands ref, scheme being the word that stands
+// before the credential there, "" for none.
+func spelled(c *aicli.Client, ref aicli.Ref, variable, scheme string) string {
+	return "reference it from the file as `" + strings.TrimSpace(scheme+" "+ref.Spell(variable)) + "`, which " + c.Label +
 		" expands from the environment that launches it, and set " + variable + " there"
 }
 

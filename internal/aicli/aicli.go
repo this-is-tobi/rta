@@ -69,6 +69,10 @@ type Client struct {
 	// for a page that grades what is in those to say so; the zero value for a client
 	// that has none, or that nobody has looked at for one.
 	Over Over
+	// Settings are the places in those of Configs that have the client's own settings
+	// where a credential can stand beside its servers, for whoever looks for one in a
+	// file; none for a client whose page on them nobody has read for it.
+	Settings []Setting
 	// MCP is how rta is registered with the client; nil for one rta only hears
 	// through another's hooks.
 	MCP *MCP
@@ -100,6 +104,8 @@ type Config struct {
 	// NoServers says the client takes no MCP server from the file: what looks like one
 	// there is started by nobody.
 	NoServers bool
+	// Settings says that the file has the client's own settings (Client.Settings).
+	Settings bool
 }
 
 // Over is configuration that goes over every file of a client's Configs: what a variable

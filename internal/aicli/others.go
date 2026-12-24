@@ -47,7 +47,17 @@ var vscode = Client{
 
 var gemini = Client{
 	Name: "gemini", Label: "Gemini CLI", Bin: "gemini", HomeDir: ".gemini",
-	Configs: []Config{{Path: "settings.json"}, {Path: ".gemini/settings.json", Place: InProject}},
+	Configs: []Config{{Path: "settings.json", Settings: true}, {Path: ".gemini/settings.json", Place: InProject, Settings: true}},
+	// Its configuration reference (geminicli.com/docs), read 2026-12-24: every string of
+	// settings.json has its references resolved, as the ones under MCP have.
+	Settings: []Setting{
+		{At: "telemetry.otlpHeaders", Holds: Headers, Prompts: true, Refs: []Ref{RefBraces, RefBare}},
+		{At: "telemetry.otlpEndpoint", Holds: Address, Prompts: true, Refs: []Ref{RefBraces, RefBare}},
+		{At: "tools.discoveryCommand", Holds: Command},
+		{At: "tools.callCommand", Holds: Command},
+		{At: "mcp.serverCommand", Holds: Command},
+		{At: "hooks.*.*.hooks.*", Holds: Command},
+	},
 	MCP: &MCP{
 		// Read in its source (packages/cli/src/commands/mcp/add.ts) and not
 		// verified, as codex. Left alone it writes the settings of the project it is

@@ -211,17 +211,29 @@ func headersFromStore(f agentFile, d serverDecl, names []string) string {
 	if held, _ := inHelper(d); !more || len(held) > 0 || !quotable(d) {
 		line = HeadersLine(rtaPath(), headers)
 		if d.helper != "" {
-			also = "It takes the place of the command that is there now: the headers that one prints have to be in it as well. "
+			also = inPlaceOfOne
 		}
 	}
 	return how + f.setting(helper, line) + "\n\n" + also
 }
+
+// inPlaceOfOne is said of a command for headers where there is one already.
+const inPlaceOfOne = "It takes the place of the command that is there now: the headers that one prints have to be in it as well. "
 
 // startedWith is headersFromStore for a client that reads what a header names in the
 // environment of a server of its own, which a person can start again with the entries in
 // it. The store asks that person for its passphrase, so no other program has to be able
 // to read them.
 func startedWith(c *aicli.Client, keys, variables []string) string {
+	if len(c.MCP.Restart) == 0 {
+		return ""
+	}
+	return launchedWith(c, keys, variables, "with that reference in the file this starts ")
+}
+
+// launchedWith is the command that starts c with the entries in keys as variables, and
+// this what a fix says of it; "" for no variable, or one twice.
+func launchedWith(c *aicli.Client, keys, variables []string, this string) string {
 	words := make([]string, len(keys))
 	for i, key := range keys {
 		if slices.Contains(variables[:i], variables[i]) {
@@ -229,10 +241,10 @@ func startedWith(c *aicli.Client, keys, variables []string) string {
 		}
 		words[i] = variables[i] + "=" + key
 	}
-	if len(c.MCP.Restart) == 0 {
+	if len(keys) == 0 {
 		return ""
 	}
-	return storeFirst(keys, false) + "with that reference in the file this starts " + c.Label + " with it:\n\n  rta kv exec " + strings.Join(words, " ") + " -- " + c.Launch() + "\n\n"
+	return storeFirst(keys, false) + this + c.Label + " with it:\n\n  rta kv exec " + strings.Join(words, " ") + " -- " + c.Launch() + "\n\n"
 }
 
 // HeadersLine is the command a client asks for the headers of a remote server, rta
@@ -249,6 +261,16 @@ func movedWords() []string {
 		words[i] = name + "=" + plugin.ShellWord(value)
 	}
 	return words
+}
+
+// asProgram is the program and the arguments that have rta do what words say, where there is
+// no shell to set a variable in front of them.
+func asProgram(words ...string) []string {
+	program := []string{rtaPath()}
+	if moved := paths.Moved(); len(moved) > 0 {
+		program = slices.Concat([]string{"/usr/bin/env"}, moved, program)
+	}
+	return append(program, words...)
 }
 
 // rtaPath is rta as a client's file names it: by its path, since a client started

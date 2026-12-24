@@ -69,11 +69,13 @@ type agentFile struct {
 	path    string
 	client  *aicli.Client
 	project bool // under the working directory, and not the user's own
+	// settings says that it has the client's own settings (aicli.Client.Settings).
+	settings bool
 }
 
 // clientFile is f, one of c's files.
 func clientFile(c *aicli.Client, f aicli.File) agentFile {
-	out := agentFile{label: c.Label, path: f.At, client: c, project: f.Place == aicli.InProject}
+	out := agentFile{label: c.Label, path: f.At, client: c, project: f.Place == aicli.InProject, settings: f.Settings}
 	if out.project {
 		out.label += " (this project)"
 	}
@@ -327,6 +329,7 @@ func auditAgentJSON(r *agentReport, f agentFile) ([]byte, bool) {
 	collectServers(doc, f.client.MCP.Form, &servers)
 	gradeServers(r, f, servers)
 	gradePermissions(r, f, doc)
+	gradeOwnSettings(r, f, doc)
 	return data, true
 }
 
@@ -993,7 +996,7 @@ func gradePermissions(r *agentReport, f agentFile, doc any) {
 		// `Bash` with no bracketed pattern is every command. `Bash(git
 		// status:*)` is a decision; `Bash` is the absence of one.
 		if how := shellRule(rule); how != shellScoped {
-			rule = strings.TrimSpace(rule)
+			rule = shownRule(strings.TrimSpace(rule))
 			detail := "`" + rule + "` is allowed unrestricted in " + shortPath(f.path) +
 				" — the agent can run any command, which includes every tool that reaches " +
 				"the things rta gates"
@@ -1020,6 +1023,19 @@ func gradePermissions(r *agentReport, f agentFile, doc any) {
 		}
 	}
 }
+
+// shownRule is a rule as a row has it: without a credential, and without what looks like one
+// where nothing says that it is, as in `env PIN=…` and `xargs -I…`.
+func shownRule(rule string) string {
+	return ruleWord().ReplaceAllStringFunc(textclean.Secrets(rule), func(word string) string {
+		if givenOut(word) {
+			return textclean.Masked
+		}
+		return word
+	})
+}
+
+var ruleWord = lazily(`[A-Za-z0-9_+~-]{16,}`)
 
 // How a Bash permission rule bounds the shell.
 const (

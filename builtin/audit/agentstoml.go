@@ -50,6 +50,7 @@ func auditAgentTOML(r *agentReport, f agentFile) {
 	var servers []serverDecl
 	collectServers(doc, f.client.MCP.Form, &servers)
 	gradeServers(r, f, servers)
+	gradeOwnSettings(r, f, doc)
 }
 
 // tomlTree reads text as TOML into the tree encoding/json would build.
