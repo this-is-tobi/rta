@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -337,6 +339,74 @@ func TestACredentialLeftOutAtATerminalIsAskedFor(t *testing.T) {
 	}
 	if len(*asked) != 0 {
 		t.Errorf("asked %q", *asked)
+	}
+}
+
+// fieldsRegistry has a call that takes the fields of a secret as a list, from a plugin,
+// and says each one it was given.
+func fieldsRegistry(t *testing.T) *registry.Registry {
+	t.Helper()
+	reg := registry.New()
+	if err := reg.RegisterFrom(plugin.Plugin{Name: "vlt", Summary: "vlt plugin", Capabilities: []plugin.Capability{{
+		ID: "vlt.kv.set", Summary: "set", Safety: plugin.Read,
+		Inputs: []plugin.Field{{Name: "data", Type: plugin.SecretSlice, Piped: true, Help: "key=value"}},
+		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+			return view.Text{Body: fmt.Sprintf("set %q", req.StringSlice("data"))}, nil
+		},
+	}}}, registry.Origin{Path: "/usr/local/bin/rta-plugin-vlt", Digest: strings.Repeat("a", 64)}); err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+// A list of credentials is given the pipe as its one element, whole: only the handler
+// knows what separates two of them, and a comma or a line break may be in either.
+func TestAListOfCredentialsIsGivenThePipeAsOneElement(t *testing.T) {
+	const piped = "user=app,db\npassword=a b\n"
+	withStdin(t, piped)
+	out, errOut, err := run(t, fieldsRegistry(t), "vlt", "kv", "set")
+	if err != nil || !strings.Contains(out, fmt.Sprintf("set %q", []string{piped})) {
+		t.Fatalf("out %q, err %v, stderr %q", out, err, errOut)
+	}
+	withStdin(t, piped)
+	if out, _, err := run(t, fieldsRegistry(t), "vlt", "kv", "set", "--data", "a=1", "--data", "b=2"); err != nil ||
+		!strings.Contains(out, `set ["a=1" "b=2"]`) {
+		t.Errorf("given on the line: out %q, err %v", out, err)
+	}
+	withStdin(t, "")
+	_, _, err = run(t, fieldsRegistry(t), "vlt", "kv", "set")
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr.Code != "core.input.missing" || verr.Input != "data" {
+		t.Errorf("an empty pipe: err = %v, want core.input.missing naming data", err)
+	}
+
+	asked := atTerminal(t, "password=s3cret", false, nil)
+	if out, _, err := run(t, fieldsRegistry(t), "vlt", "kv", "set"); err != nil || !strings.Contains(out, `set ["password=s3cret"]`) {
+		t.Errorf("at a terminal: out %q, err %v", out, err)
+	}
+	if len(*asked) != 1 || (*asked)[0] != "--data for rta vlt kv set: " {
+		t.Errorf("asked %q", *asked)
+	}
+}
+
+// What is read is handed over as the input's own type, and only where nothing was given: a
+// variable that is not set leaves an empty word behind it, which is nothing.
+func TestWhatIsReadFromThePipeIsOfTheInputsType(t *testing.T) {
+	c := plugin.Capability{ID: "vlt.kv.set", Inputs: []plugin.Field{{Name: "data", Type: plugin.SecretSlice, Piped: true}}}
+	for name, tc := range map[string]struct {
+		given map[string]any
+		want  map[string]any
+	}{
+		"nothing":            {nil, map[string]any{"data": []string{"a=b"}}},
+		"no entry":           {map[string]any{"data": []string{}}, map[string]any{"data": []string{"a=b"}}},
+		"an empty entry":     {map[string]any{"data": []string{""}}, map[string]any{"data": []string{"a=b"}}},
+		"an entry among two": {map[string]any{"data": []string{"", "c=d"}}, nil},
+	} {
+		withStdin(t, "a=b")
+		got, verr := pipedValue(context.Background(), io.Discard, c, tc.given, true)
+		if verr != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: the pipe gave %#v (%v), want %#v", name, got, verr, tc.want)
+		}
 	}
 }
 

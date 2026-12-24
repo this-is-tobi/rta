@@ -331,6 +331,11 @@ type Field struct {
 	// is the handler's to drop where it says nothing. One input of a
 	// capability at most, since there is one pipe.
 	//
+	// A SecretSlice is given the text whole, as its one element, for the
+	// handler to read as the entries it holds: only the handler knows what
+	// separates two of them. Several credentials were the one thing left that
+	// could be given on the command line alone.
+	//
 	// No other surface has a pipe to read — the TUI owns the terminal, and
 	// MCP's standard input is the agent's request stream — so everywhere
 	// else a Piped input is required: the MCP schema lists it and a call
@@ -351,7 +356,7 @@ type Field struct {
 	//
 	// Validate refuses it beside Required, a Default, a Config key or Local —
 	// each fills or hides the input before a pipe could — on anything but a
-	// String, Text or Secret, and beside Options, one of a few words being
+	// String, Text, Secret or SecretSlice, and beside Options, one of a few words being
 	// nothing anybody pipes.
 	Piped bool
 	// Local marks an input a remote caller may never supply: the passphrase
