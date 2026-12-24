@@ -60,14 +60,15 @@ func maskOnce(s string) string {
 	for _, r := range p.rules {
 		s = r.mask(s)
 	}
+	s = p.webhooks.ReplaceAllString(s, "${at}"+Masked)
 	return p.tokens.ReplaceAllString(s, Masked)
 }
 
-// HasToken reports whether s holds a token of a shape that says so by itself, or a
-// private key.
+// HasToken reports whether s holds a token of a shape that says so by itself, the address
+// of a webhook, or a private key.
 func HasToken(s string) bool {
 	p := secretShapes()
-	return p.tokens.MatchString(s) || p.privateKey.MatchString(s)
+	return p.tokens.MatchString(s) || p.webhooks.MatchString(s) || p.privateKey.MatchString(s)
 }
 
 // rule is one way a credential's value is written down, read in two steps:
@@ -323,8 +324,8 @@ func nextFlag(value string) bool { return strings.HasPrefix(value, "-") }
 func maskedAlready(value string) bool { return strings.HasPrefix(value, Masked) }
 
 type secretPatterns struct {
-	privateKey, tokens *regexp.Regexp
-	rules              []rule
+	privateKey, webhooks, tokens *regexp.Regexp
+	rules                        []rule
 }
 
 // secretShapes is compiled on first use and not at init: the receiver of the
@@ -358,6 +359,8 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			{needs: `\"`, at: re(`\\"` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^"\\\r\n]|\\[^"\r\n])+)`), named: credname.Header},
 			{needs: `"`, at: re(`(?:^|[^\\])"` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^"\\\r\n]|\\[^\r\n]|\\$)+)`), named: credname.Header},
 			{needs: `:`, at: re(`(?m)(?:^|[\s(])` + headerName), value: matching(`^[ \t]*(?P<value>[^\r\n]+)`), named: credname.Header},
+			// npm's, whose names begin with the address of a registry.
+			{needs: `_`, at: re(`:(?P<name>_(?:authToken|auth|password))=`), value: word, named: credname.Header},
 			{needs: `-`, at: re(`(?:^|[\s"'])(?P<name>--?[A-Za-z][A-Za-z0-9_\-]*)`), value: wordAfter(`^(?:=|[ \t]+)`), named: credentialFlag, refuses: nextFlag},
 			// A name after a quote is of a value quoted whole, blanks and all, but in
 			// a command for a shell, which has words of its own.
@@ -377,6 +380,12 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)"[^\s:"]+:`), value: matching(`^(?P<value>(?:[^"\\]|\\(?s:.)|\\$)+)`)},
 			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)[^\s:'"]+:`), value: word},
 		},
+		// Whoever has the address can post to it, so the service gives it out as it does
+		// a token. What is before that part says which service it is.
+		webhooks: re(`(?P<at>\bhooks\.slack\.com/(?:services|workflows|triggers)/` +
+			`|\bdiscord(?:app)?\.com/api/(?:v[0-9]+/)?webhooks/[0-9]+/` +
+			`|\bapi\.telegram\.org/(?:file/)?bot` +
+			`|\.webhook\.office\.com/webhookb2/)[A-Za-z0-9/_:@.%-]{20,}`),
 		// A boundary in front, so that a word merely containing a prefix — the
 		// sk- of risk-assessment — is not taken for a key.
 		tokens: re(`\b(?:` +
