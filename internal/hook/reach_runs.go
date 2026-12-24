@@ -1,7 +1,8 @@
 package hook
 
 // This file reads the commands that the words of another command are: what a
-// find runs on each file it finds, what an env splits a text into.
+// find runs on each file it finds, what an env splits a text into, what is run in
+// a container or a pod.
 //
 // **They are commands of the line, and not arguments.** Read as arguments they
 // are judged by the rule of the program that runs them, which for most is none:
@@ -19,13 +20,15 @@ import (
 const foundNames = 16
 
 // carried is a command that the words of another are: which of them, from the
-// program on, and what comes before them and after. mark is what stands in it for each of
+// program on, what comes before them and after, and whether it runs somewhere
+// else than here. mark is what stands in it for each of
 // names, and it is read once for each.
 type carried struct {
 	at           span
 	before, more []string
 	mark         string
 	names        []string
+	away         bool
 }
 
 // carries are the commands that words, a command's from its program on, have it
@@ -42,7 +45,89 @@ func carries(words []string) (runs []carried, all bool) {
 	case "env":
 		return envRuns(words)
 	}
+	if run, ok := elsewhere(words); ok {
+		return []carried{run}, true
+	}
 	return nil, true
+}
+
+// elsewhere is the command that words run in a container or a pod, and whether
+// they run one there.
+func elsewhere(words []string) (carried, bool) {
+	i, before := len(words), []string(nil)
+	switch programName(words[0]) {
+	case "docker", "podman", "nerdctl", "docker-compose":
+		i, before = containerCommand(words)
+	case "kubectl", "oc":
+		pos := positionals(words[1:], kubeValued...)
+		if end := slices.Index(words, "--"); end > 0 && oneOf(wordAt(pos, 0), "exec run debug rsh") {
+			i = end + 1
+		}
+	}
+	return carried{at: span{i, len(words)}, before: before, away: true}, i < len(words) || len(before) > 0
+}
+
+// containerValued are the flags that take the word after them of docker's exec, run
+// and create, then of compose's, podman's and nerdctl's own beside those. One that
+// is missing here hides the command, which is then taken for the image's.
+var containerValued = []string{"-e", "--env", "--env-file", "-u", "--user", "-w", "--workdir", "--detach-keys", "--index",
+	"-v", "--volume", "--volume-driver", "--volumes-from", "--mount", "--tmpfs", "-p", "--publish", "--expose", "--name",
+	"--hostname", "--domainname", "-h", "--network", "--net", "--network-alias", "--ip", "--ip6", "--link-local-ip",
+	"--mac-address", "--dns", "--dns-option", "--dns-search", "--add-host", "--link", "--entrypoint", "--platform", "--pull",
+	"-l", "--label", "--label-file", "--annotation", "--restart", "--blkio-weight", "--blkio-weight-device", "--cpus",
+	"-c", "--cpu-shares", "--cpu-count", "--cpu-percent", "--cpu-period", "--cpu-quota", "--cpu-rt-period", "--cpu-rt-runtime",
+	"--cpuset-cpus", "--cpuset-mems", "-m", "--memory", "--memory-reservation", "--memory-swap", "--memory-swappiness",
+	"--oom-score-adj", "--shm-size", "--ulimit", "--umask", "--pids-limit", "--gpus", "--device", "--device-cgroup-rule",
+	"--device-read-bps", "--device-read-iops", "--device-write-bps", "--device-write-iops", "--io-maxbandwidth", "--io-maxiops",
+	"--cap-add", "--cap-drop", "--security-opt", "--group-add", "--userns", "--ipc", "--pid", "--uts", "--cgroupns",
+	"--cgroup-parent", "--runtime", "--sysctl", "--log-driver", "--log-opt", "--cidfile", "--stop-signal", "--stop-timeout",
+	"--health-cmd", "--health-interval", "--health-retries", "--health-start-interval", "--health-start-period",
+	"--health-timeout", "-a", "--attach", "--isolation", "--storage-opt",
+	"--env-from-file",
+	"--arch", "--authfile", "--cert-dir", "--cgroup-conf", "--cgroups", "--chrootdirs", "--conmon-pidfile", "--creds",
+	"--decryption-key", "--env-merge", "--gidmap", "--group-entry", "--health-log-destination", "--health-max-log-count",
+	"--health-max-log-size", "--health-on-failure", "--health-startup-cmd", "--health-startup-interval",
+	"--health-startup-retries", "--health-startup-success", "--health-startup-timeout", "--hosts-file", "--hostuser",
+	"--image-volume", "--init-ctr", "--init-path", "--os", "--passwd-entry", "--personality", "--pidfile", "--pod",
+	"--pod-id-file", "--preserve-fd", "--preserve-fds", "--rdt-class", "--requires", "--retry", "--retry-delay",
+	"--sched-policy", "--sdnotify", "--seccomp-policy", "--secret", "--shm-size-systemd", "--subgidname", "--subuidname",
+	"--systemd", "--timeout", "--tz", "--uidmap", "--unsetenv", "--variant",
+	"--cosign-certificate-identity", "--cosign-certificate-identity-regexp", "--cosign-certificate-oidc-issuer",
+	"--cosign-certificate-oidc-issuer-regexp", "--cosign-key", "--init-binary", "--ipfs-address", "--verify"}
+
+// containerCommand is where in a docker's words, or its kin's, the command is
+// that a container runs, and the program it is given to when that is one of its
+// flags' (--entrypoint): the last of them, which compose splits into words, and none
+// for an empty one, which puts the image's own away. Past the words where it runs
+// none, or the image's.
+func containerCommand(words []string) (int, []string) {
+	rest := words[1:]
+	if programName(words[0]) != "docker-compose" {
+		rest = skipFlags(rest, containersValued...)
+	}
+	if programName(words[0]) == "docker-compose" || wordAt(rest, 0) == "compose" {
+		if wordAt(rest, 0) == "compose" {
+			rest = rest[1:]
+		}
+		rest = skipFlags(rest, composeValued...)
+	} else if wordAt(rest, 0) == "container" {
+		rest = rest[1:]
+	}
+	if !oneOf(wordAt(rest, 0), "exec run create") {
+		return len(words), nil
+	}
+	flags := rest[1:]
+	// The container, the image or the service, then what it runs.
+	rest = skipFlags(flags, containerValued...)
+	if len(rest) == 0 {
+		return len(words), nil
+	}
+	rest = rest[1:]
+	var program []string
+	if given := flagValues(flags[:len(flags)-len(rest)-1], "--entrypoint", "--entrypoint"); len(given) > 0 {
+		program = strings.Fields(given[len(given)-1])
+	}
+	return len(words) - len(rest), program
 }
 
 // envRuns is the command that an env is given as one text, which it splits into
@@ -354,7 +439,7 @@ func (l *lexer) carry(c shellCommand, words []string, h carried, notes []notedWo
 			return
 		}
 		program, _ := programOf(k)
-		l.run(shellCommand{words: k, level: c.level + 1, at: c.at}, program, inputData, in, hops+1)
+		l.run(shellCommand{words: k, level: c.level + 1, at: c.at, away: c.away || h.away}, program, reader{}, in, hops+1)
 	}
 }
 

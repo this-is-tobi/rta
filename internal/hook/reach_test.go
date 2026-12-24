@@ -624,6 +624,7 @@ func FuzzReachOf(f *testing.F) {
 		"a[1<<2]=b $[c[d]<<2] \"$[\" \r#\ncat <<E\r\nE\r\n", "cat <<E\n\\\nE\\\n\nE", "python -c 'open(\"a\") # \"' <<E\n'''a\nE",
 		"node -e \"/* `a ${b}` */ c='d'\"", "bash -euo -c", "bash -c --",
 		"$'a\\'b' $\"c\" ${d%%(*} ${e:-\"}\"}", "ssh h bash -s <<A\nb\nA\n", "<<", "a <<<", "[[", "case", "case a in", "${", "$'",
+		"bash <<E\n'$(a' # `b\\\n$(c) \\'\nE", "ssh h <<E\n# '\\",
 	} {
 		f.Add(seed)
 	}

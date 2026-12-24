@@ -208,7 +208,7 @@ func (p Place) destructiveOf(cs []shellCommand) []string {
 			return
 		}
 		for _, r := range destructiveFor(name) {
-			if !slices.Contains(does, r.Does) && r.match(p, args, *dir) {
+			if !slices.Contains(does, r.Does) && r.match(p.where(c), args, *dir) {
 				does = append(does, r.Does)
 			}
 		}
@@ -313,7 +313,8 @@ func containersDo(match func(pos, args []string) bool) func(Place, []string, str
 	}
 }
 
-var composeValued = []string{"-f", "--file", "-p", "--project-name", "--env-file", "--profile", "--project-directory"}
+var composeValued = []string{"-f", "--file", "-p", "--project-name", "--env-file", "--profile", "--project-directory",
+	"--ansi", "--parallel", "--progress"}
 
 // composeDownVolumes reports whether a compose command takes a project down
 // with its volumes, where a database keeps its data.

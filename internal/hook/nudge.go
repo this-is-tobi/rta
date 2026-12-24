@@ -76,12 +76,13 @@ type nudged struct {
 
 // nudgeOf is the programs of a command rta has tools for, in the order it runs
 // them and each once, read through what only runs a command (sudo, env, xargs,
-// sh -c).
+// sh -c). One that runs in a container or on another machine is not among them:
+// rta's tools act from here.
 func nudgeOf(cs []shellCommand) []nudged {
 	var out []nudged
 	for _, c := range cs {
 		words, _ := programOf(c.words)
-		if len(words) == 0 {
+		if len(words) == 0 || c.away {
 			continue
 		}
 		program := programName(words[0])

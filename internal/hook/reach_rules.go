@@ -869,7 +869,14 @@ func gradle(args []string) Reach {
 	return 0
 }
 
-var containersValued = []string{"-H", "--host", "--context", "-c", "--config", "-l", "--log-level"}
+// containersValued are the flags of docker's own that take the word after them,
+// before its command, then of podman's and nerdctl's beside those.
+var containersValued = []string{"-H", "--host", "--context", "-c", "--config", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey",
+	"--cdi-spec-dir", "--cgroup-manager", "--connection", "--events-backend", "--hooks-dir", "--identity", "--imagestore", "--module",
+	"--network-config-dir", "--out", "--root", "--runroot", "--runtime", "--runtime-flag", "--ssh", "--storage-driver", "--storage-opt",
+	"--tls-ca", "--tls-cert", "--tls-details", "--tls-key", "--tmpdir", "--url", "--volumepath",
+	"--address", "-n", "--namespace", "--snapshotter", "--cni-path", "--cni-netconfpath", "--data-root", "--host-gateway-ip",
+	"--userns-remap", "--log-file"}
 
 func containers(args []string) Reach {
 	pos := positionals(args, containersValued...)
