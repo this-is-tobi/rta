@@ -35,8 +35,10 @@ type shares struct {
 	// have not come back.
 	runs []string
 	out  map[string]int
-	// late is what a run that was held says once its host is back, nil for its answer.
-	late error
+	// late is what a run that was held says once its host is back, nil for its answer, and
+	// wrong what each host answers instead, at once.
+	late  error
+	wrong map[string]error
 }
 
 func newShares(down ...string) *shares {
@@ -90,6 +92,9 @@ func (s *shares) run(_ context.Context, req plugin.Request) (view.View, error) {
 	s.out[host]--
 	if gate != nil && s.late != nil {
 		return nil, s.late
+	}
+	if err := s.wrong[host]; err != nil {
+		return nil, err
 	}
 	return view.Table{Columns: []view.Column{{Name: "Host"}, {Name: "Runs"}},
 		Rows: [][]string{{host, fmt.Sprintf("%d runs", len(s.runs))}}}, nil

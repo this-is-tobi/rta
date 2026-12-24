@@ -49,6 +49,9 @@ type resultMsg struct {
 	now  callPlace
 	// at is when the answer came, on the wall clock alone (cleaned).
 	at time.Time
+	// missed is why the last refresh of a live page brought nothing, its rows being the
+	// ones from before, and nil when it did.
+	missed *view.Error
 	// err is the capability's own, never cleaned here: the one thing that
 	// draws it is cli.RenderError, which cleans its own copy.
 	err *view.Error

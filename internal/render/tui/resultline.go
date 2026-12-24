@@ -18,7 +18,7 @@ import (
 
 // resultMeta is the line under the panel's title, in the order it is needed: what the
 // call may have changed, where the answer came from, how much came back and where in it
-// the cursor is, how old it is, how it is arranged, and what is in it. A line too narrow
+// the cursor is, when it is from, how it is arranged, and what is in it. A line too narrow
 // for all of that gives up the last of it first (fitMeta).
 //
 // **What is not worth a decision is not on it.** It opened with the safety class and
@@ -36,11 +36,10 @@ func (m Model) resultMeta() string {
 		parts = append(parts, metaPart{forms: []string{class}})
 	}
 	parts = append(parts, m.fromSaid()...)
-	for _, said := range [][]string{m.countSaid(), m.ageSaid(time.Now()), m.arrangedSaid(), m.contentsSaid()} {
-		for _, words := range said {
-			parts = append(parts, quiet(words))
-		}
-	}
+	parts = append(parts, quietEach(m.countSaid())...)
+	parts = append(parts, m.timeSaid(time.Now())...)
+	parts = append(parts, quietEach(m.arrangedSaid())...)
+	parts = append(parts, quietEach(m.contentsSaid())...)
 	// What the answer could not produce, or what a person should know about
 	// it, said above the fold for every kind of answer that can carry it. A
 	// page's title list is its table of contents, and a page that lost three
@@ -191,6 +190,15 @@ func quiet(forms ...string) metaPart { return metaPart{forms: drawnIn(theme.Subt
 
 func warns(forms ...string) metaPart {
 	return metaPart{forms: drawnIn(theme.WarnText, forms), kept: true}
+}
+
+// quietEach is each of said as a part of its own.
+func quietEach(said []string) []metaPart {
+	parts := make([]metaPart, 0, len(said))
+	for _, words := range said {
+		parts = append(parts, quiet(words))
+	}
+	return parts
 }
 
 func drawnIn(style lipgloss.Style, forms []string) []string {

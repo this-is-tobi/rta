@@ -1064,14 +1064,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.releaseRun()
-		// A live view's refresh whose connection's credential could not be
-		// fetched never ran, and what is on screen stays, flashed, with the
-		// next refresh armed: the promise refreshInPlace keeps for a resolve
-		// failure, which this was until the fetch moved into the run. Landed
-		// as an answer, a kv sitting that ran out or a slow `kube:` Secret
-		// read put an error page over the rows until the next tick.
-		if msg.live && msg.unfilled {
-			m.refuse(msg.err.Message)
+		// A live view's refresh that brought nothing leaves what is on screen,
+		// says so over it, and arms the next: the promise refreshInPlace keeps
+		// for a resolve failure. One whose connection's credential could not be
+		// fetched never ran, and one the service refused did; landed as an
+		// answer, a kv sitting that ran out, a slow `kube:` Secret read or a
+		// service that restarts put an error page over the rows until a refresh
+		// went through.
+		if m.result.outlives(msg) {
+			m.missRefresh(msg.err)
 			return m, m.liveTick()
 		}
 		// Cleaned once, at the top, rather than at each place a string is

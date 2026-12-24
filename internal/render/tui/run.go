@@ -714,11 +714,11 @@ func (m *Model) refreshInPlace(c plugin.Capability, values map[string]any, yes b
 		// live view refreshing forever, silently, until the reader left and
 		// came back. Rescheduled by hand instead, so a transient failure
 		// costs one missed refresh and not the rest of the session, and
-		// flashed rather than replacing what is on screen: a live view's
-		// own promise is that the result already shown stays until a new
-		// one lands, which a resolve failure is not a reason to break on
+		// said over what is on screen rather than put in its place: a live
+		// view's own promise is that the result already shown stays until a
+		// new one lands, which a resolve failure is not a reason to break on
 		// top of everything else.
-		m.refuse(verr.Message)
+		m.missRefresh(verr)
 		return m.liveTick()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)

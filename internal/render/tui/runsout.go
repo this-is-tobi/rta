@@ -34,8 +34,8 @@ type runsOut struct {
 	came map[question]bool
 	// left is how often questions with a run out have stopped being asked (leave).
 	left int
-	// said is what the live page on screen was last told of them, to be taken off it when
-	// it is no longer so (pageBack).
+	// said is why the last refresh of the live page on screen brought nothing, to be taken
+	// off it when it is no longer so (pageBack).
 	said string
 }
 
@@ -299,12 +299,11 @@ func (m *Model) pageBack(msg resultMsg) {
 	}
 }
 
-// sayPageOverdue puts it on the live page, whose rows stay: in the footer, as a refresh
-// that could not be sent is told (refreshInPlace).
+// sayPageOverdue puts it on the live page, whose rows stay, as a refresh that could not
+// be sent is told (missRefresh).
 func (m *Model) sayPageOverdue(asks question, id string, now time.Time) {
 	if why := m.runs.overdue(asks, id, now); why != nil {
-		m.refuse(why.Message)
-		m.runs.said = why.Message
+		m.missRefresh(why)
 	}
 }
 
