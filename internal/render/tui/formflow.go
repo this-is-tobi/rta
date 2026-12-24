@@ -196,11 +196,19 @@ func partition(c plugin.Capability, values map[string]any, declared bool) map[st
 //
 // Read before m.current moves, so "where this came from" is still the view on
 // screen rather than the capability about to replace it.
+//
+// What the checkout gave the result is part of it (checkoutGave), under what a person
+// did. Nothing else that nobody typed is: the configuration and the defaults answer the
+// next call as they answered this one, and the checkout does not.
 func (m Model) continuing(c plugin.Capability) map[string]any {
 	if m.current.ID == "" || plugin.Namespace(c.ID) != plugin.Namespace(m.current.ID) {
 		return nil
 	}
-	return asked(c, m.lastValues)
+	producedWith := m.lastValues
+	if m.result.cap.ID == m.current.ID {
+		producedWith = over(m.result.checkout, producedWith)
+	}
+	return asked(c, producedWith)
 }
 
 // over returns base with top's entries laid on it, without touching either.

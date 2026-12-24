@@ -567,10 +567,11 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 		}
 		// Resolve rather than "fill defaults only when nothing was given":
 		// a caller who supplies one value must not lose the other defaults.
-		req := plugin.ResolveRequest(c, cfg.inputs(plugin.Inputs{
+		inputs := cfg.inputs(plugin.Inputs{
 			Caller: values, Profile: filled, ProfileName: profileName, Tunnel: via,
 			Coordinate: profile.Coordinate(conn, via), Fence: profile.FenceOf(conn),
-		}), dryRun, yes).WithSurface(plugin.SurfaceTUI)
+		})
+		req := plugin.ResolveRequest(c, inputs, dryRun, yes).WithSurface(plugin.SurfaceTUI)
 		// A default, not an override. Forcing detail on unconditionally made
 		// the D toggle on kv.list dead: toggleView set detail=false, this put
 		// it back to true one line later, and the handler only ever saw true.
@@ -606,7 +607,7 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 		recent.Record(plugin.SurfaceTUI, c, profileName, collected)
 		return resultMsg{
 			cap: c, view: v, pictures: picture.ReadAll(v), elapsed: elapsed, seq: seq, via: via,
-			folders: foldersOf(c, req),
+			folders: foldersOf(c, req), checkout: checkoutGave(c, inputs),
 		}
 	}
 }

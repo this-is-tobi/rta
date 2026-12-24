@@ -114,3 +114,24 @@ func cursorInputs(v view.View) []string {
 	}
 	return nil
 }
+
+// checkoutGave is what the checkout rta works in gives a run of c with in, by input: the
+// repository a page is about when nobody named one (plugin.Field.Checkout).
+//
+// Kept with the answer, because the next call may not be given it. A read declares that
+// the checkout fills its repository and a call that changes something cannot, so a page
+// that found one there had keys that found none, or the configuration's: `retry` on a run
+// of the clone's own repository went to another.
+func checkoutGave(c plugin.Capability, in plugin.Inputs) map[string]any {
+	var gave, resolved map[string]any
+	for name, from := range plugin.Sources(c, in) {
+		if from.Layer != plugin.LayerCheckout {
+			continue
+		}
+		if gave == nil {
+			gave, resolved = map[string]any{}, plugin.Resolve(c, in)
+		}
+		gave[name] = resolved[name]
+	}
+	return gave
+}
