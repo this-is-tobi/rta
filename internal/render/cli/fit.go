@@ -150,6 +150,10 @@ const (
 	// page: the column a row is read by, below which the rows of a listing
 	// stop being told apart.
 	minTitle = 20
+	// subjectLine is the width a title is given before the columns a table can do without
+	// get more than their floors: what the subject of a commit is kept to, and most
+	// titles are shorter.
+	subjectLine = 72
 	// minCut is the least any other column of text is cut to: below it a cut
 	// value is its ellipsis and a few cells that say nothing, a stub nobody can
 	// read, which is no better than the column gone. A tile gives such a column
@@ -240,9 +244,10 @@ const (
 //   - What is left over goes first to a column of names or ids whose values a
 //     cut would make alike, until they are told apart. Then to an id somebody
 //     types, to the title up to half the line, to a status's reason, to any
-//     other id, to the other required text, to the rest of the title, and last to
-//     the optional columns, each up to its natural width. Nothing is spread past
-//     that: a borderless grid has no right edge for a gap to show against.
+//     other id, to the other required text, to the title up to a subject line, and
+//     last to the rest of it and the optional columns, each up to its natural width.
+//     Nothing is spread past that: a borderless grid has no right edge for a gap to
+//     show against.
 //
 // For a tile (Options.Tile) the same steps run with the changes of giveUpRanking:
 // only the title is required, a column that says the same in every row is left
@@ -552,9 +557,10 @@ func idNeed(natural, floor int) int {
 // and any other id, both what a person acts on. Then the other required text, in
 // equal shares and not in proportion: neither the column with a forty-character
 // outlier nor the one with a sentence has a better claim to the last cell. Then
-// the title to its whole width, since it is the last long column a cut should
-// reach. And last the optional columns, which were let in at their floors and are
-// owed nothing past them.
+// the title to the width of a subject line (subjectLine), since it is the last long
+// column a cut should reach. And last the rest of it and the optional columns, which
+// were let in at their floors, in equal shares: given to the title alone, one title of
+// two hundred characters kept every one of them a stub in every row, on any terminal.
 //
 // Ahead of all of them, where values are cut rather than wrapped, a column that
 // rows are told apart by (tellsRows) whose values a cut would make alike, up to the width that tells
@@ -605,6 +611,8 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 			text = append(text, i)
 		}
 	}
+	subject := slices.Clone(natural)
+	subject[title] = min(natural[title], max(need[title], subjectLine))
 	apart := make([]int, len(t.Columns))
 	var alike []int
 	for _, i := range kept {
@@ -621,8 +629,8 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 	grow(status, natural)
 	grow(ids, natural)
 	grow(text, natural)
-	grow([]int{title}, natural)
-	grow(extra, natural)
+	grow([]int{title}, subject)
+	grow(append(extra, title), natural)
 	return widths
 }
 

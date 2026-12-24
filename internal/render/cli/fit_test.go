@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -174,7 +175,7 @@ func TestTheTitleKeepsHalfTheLine(t *testing.T) {
 		{false, "paths", pathsTable(12), 120, LayoutGrid, every, "Path", 94},
 		{false, "paths", pathsTable(12), 200, LayoutGrid, every, "Path", 106},
 		{false, "commits", commitsTable(), 80, LayoutGrid, everyCommit, "Subject", 41},
-		{false, "commits", commitsTable(), 120, LayoutGrid, everyCommit, "Subject", 81},
+		{false, "commits", commitsTable(), 120, LayoutGrid, everyCommit, "Subject", 76},
 		{false, "commits", commitsTable(), 200, LayoutGrid, everyCommit, "Subject", 104},
 	} {
 		p := Fit(tc.table, Options{Format: Pretty, Width: tc.width, Wrap: tc.wrap})
@@ -193,6 +194,32 @@ func TestTheTitleKeepsHalfTheLine(t *testing.T) {
 		}
 		if got := widthOf(tc.table, p, tc.title); got < min(tc.titleW, tc.width/2) {
 			t.Errorf("%s at %d, wrap %v: the title has %d cells, less than half the line", tc.name, tc.width, tc.wrap, got)
+		}
+	}
+}
+
+// One title of two hundred characters in a listing took every cell of a wide terminal, and
+// the labels beside it were drawn at ten, in each row, those of a short title too. Past the
+// width a subject line needs, a title and the columns let in beside it grow together, so a
+// short value is whole first and a long title still has most of the line.
+func TestAVeryLongTitleLeavesRoomForTheColumnsBesideIt(t *testing.T) {
+	table := view.Table{Columns: []view.Column{{Name: "#", Kind: view.KindNumber}, {Name: "Title", Role: view.RoleTitle},
+		{Name: "Author", Priority: 1}, {Name: "Labels", Priority: 2}}}
+	for i, title := range []string{"fix login", strings.Repeat("every word of a very long title ", 7), "bump a dependency"} {
+		table.Add(view.Count(100+i), view.Plain(title), view.Plain("Katherine Johnson"),
+			view.Plain([]string{"kind/bug", "area/importer, kind/bug, priority/urgent, good first issue, help wanted", "dependencies"}[i]))
+	}
+	for width := 60; width <= 320; width++ {
+		p := Fit(table, Options{Format: Pretty, Width: width})
+		title, author, labels := widthOf(table, p, "Title"), widthOf(table, p, "Author"), widthOf(table, p, "Labels")
+		if title < min(subjectLine, width/2) {
+			t.Errorf("at %d the title has %d cells", width, title)
+		}
+		if title > subjectLine+7 && title > width/2 && author >= 0 && author < 17 {
+			t.Errorf("at %d the title has %d cells and the author, let in beside it, %d of 17", width, title, author)
+		}
+		if width >= 160 && labels < 28 {
+			t.Errorf("at %d the labels have %d cells beside a title of %d", width, labels, title)
 		}
 	}
 }
