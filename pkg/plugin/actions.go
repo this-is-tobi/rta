@@ -304,7 +304,7 @@ func (p Plugin) checkActions() error {
 				// the key on a row that lacks it — so only an unseeded flag,
 				// or any input from nothing, can strand it.
 				for _, f := range target.Inputs {
-					if f.Required && (a.Source == ActionNone || !f.Positional && !seedsFlag(a, f)) {
+					if f.RequiredOn(SurfaceTUI) && (a.Source == ActionNone || !f.Positional && !seedsFlag(a, f)) {
 						return fmt.Errorf("%s is bare and %q requires %q, which a bare action never asks for",
 							where, a.Target, f.Name)
 					}

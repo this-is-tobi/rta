@@ -1017,6 +1017,9 @@ func (c *Client) attach(dst *plugin.Capability, raw *rtav1.Capability) {
 		if verr := c.deny.namedFile(id, declared, req); verr != nil {
 			return nil, verr
 		}
+		if verr := notText(declared, req); verr != nil {
+			return nil, verr
+		}
 		v, err := c.trusting(ctx, id, declared, req)
 		return v, c.deny.deniedOpen(id, c.Identity.execPath(), req, err)
 	}

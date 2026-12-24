@@ -577,9 +577,9 @@ func fullDeclaration() plugin.Plugin {
 				{Name: "timeout", Type: plugin.Duration, Help: "timeout", Default: "30s", Min: "1s", Max: "5m"},
 				{Name: "force", Type: plugin.Bool, Help: "force", Default: true},
 				{Name: "tags", Type: plugin.StringSlice, Help: "tags", Default: []string{"x", "y"}},
-				// Piped crosses so the host can refuse it: a plugin never
-				// sees the CLI's pipe, and a marker dropped on the way would
-				// leave the input optional on every surface instead.
+				// Piped crosses as data: the host reads the pipe the plugin
+				// never sees, and one that lost it would refuse every call
+				// that left the input to it.
 				{Name: "body", Type: plugin.Text, Help: "body", Piped: true},
 				{Name: "file", Type: plugin.Path, Help: "file"},
 				{Name: "token", Type: plugin.Secret, Help: "token", Local: true, EnvFallback: true},

@@ -342,12 +342,17 @@ type Field struct {
 	// credential, so `rta dashboard add debug.ansi` wrote a tile that
 	// failed on every refresh.
 	//
-	// **For built-ins only.** A plugin runs in its own process and never
-	// sees the CLI's standard input, so the host refuses a plugin declaring
-	// one when it loads it. Validate refuses it beside Required, a Default, a
-	// Config key or Local — each fills or hides the input before a pipe
-	// could — on anything but a String, Text or Secret, and beside Options,
-	// one of a few words being nothing anybody pipes.
+	// A plugin's input may be Piped as a built-in's is, though the plugin runs
+	// in a process of its own that never sees the CLI's standard input: the host
+	// reads it and hands the text over. Its handler never runs without the
+	// input, since the host refuses the call for one when nothing was piped
+	// either. A built-in's does run, and says so itself. The text has to be
+	// text: a pipe holding other bytes is refused before the plugin is called.
+	//
+	// Validate refuses it beside Required, a Default, a Config key or Local —
+	// each fills or hides the input before a pipe could — on anything but a
+	// String, Text or Secret, and beside Options, one of a few words being
+	// nothing anybody pipes.
 	Piped bool
 	// Local marks an input a remote caller may never supply: the passphrase
 	// that unlocks a store, the path a revealed secret gets written to, the

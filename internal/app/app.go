@@ -2294,7 +2294,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	if err != nil {
 		return usageError(cmd, err)
 	}
-	piped, verr := pipedValue(ctx, cmd.ErrOrStderr(), c, values)
+	piped, verr := pipedValue(ctx, cmd.ErrOrStderr(), c, values, opts.external != nil && opts.external(c))
 	if verr != nil {
 		return refuse(cmd, verr, renderOpts)
 	}

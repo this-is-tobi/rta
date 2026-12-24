@@ -376,11 +376,12 @@ func TunnelFromProto(t rtav1.Tunnel) plugin.Tunnel {
 // FieldToProto encodes one input declaration.
 func FieldToProto(f plugin.Field) *rtav1.Field {
 	return &rtav1.Field{
-		Name:        f.Name,
-		Type:        FieldTypeToProto(f.Type),
-		Help:        f.Help,
-		Default:     ValueToProto(f.Default),
-		Required:    f.Required,
+		Name:    f.Name,
+		Type:    FieldTypeToProto(f.Type),
+		Help:    f.Help,
+		Default: ValueToProto(f.Default),
+		// Beside ReadsPipe, for a host that does not know it: see the contract.
+		Required:    f.Required || f.Piped,
 		Positional:  f.Positional,
 		Local:       f.Local,
 		Remote:      f.Remote,
@@ -401,7 +402,7 @@ func FieldToProto(f plugin.Field) *rtav1.Field {
 		// to every caller including the ones that must never see them.
 		HasSuggest: f.Suggest != nil,
 		Live:       f.Live,
-		Piped:      f.Piped,
+		ReadsPipe:  f.Piped,
 		Short:      f.Short,
 		Group:      f.Group,
 	}
@@ -419,7 +420,7 @@ func FieldFromProto(f *rtav1.Field) (plugin.Field, bool) {
 		Type:        t,
 		Help:        f.GetHelp(),
 		Default:     ValueFromProto(f.GetDefault()),
-		Required:    f.GetRequired(),
+		Required:    f.GetRequired() && !f.GetReadsPipe(),
 		Positional:  f.GetPositional(),
 		Local:       f.GetLocal(),
 		Remote:      f.GetRemote(),
@@ -434,7 +435,7 @@ func FieldFromProto(f *rtav1.Field) (plugin.Field, bool) {
 		Min:         ValueFromProto(f.GetMin()),
 		Max:         ValueFromProto(f.GetMax()),
 		Live:        f.GetLive(),
-		Piped:       f.GetPiped(),
+		Piped:       f.GetReadsPipe(),
 		Short:       f.GetShort(),
 		Group:       f.GetGroup(),
 	}, ok
@@ -486,9 +487,8 @@ var restrictions = []string{
 	// The address a call goes to, which decides whether the credential
 	// configured for another one goes with it.
 	"inputs.endpoint",
-	// A listing that reads the service, and a value read from a pipe only the
-	// host's own process has.
-	"inputs.live", "inputs.piped",
+	// A listing that reads the service.
+	"inputs.live",
 }
 
 // restrictionsOf is the restrictions c makes, by name, in the order of the list.

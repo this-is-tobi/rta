@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
@@ -138,6 +140,29 @@ func failure(id string, sf plugin.Surface, e *rtav1.Error) *view.Error {
 				"returns a nil *view.Error as its error — " + next + ", and its author can rebuild it on a current SDK")
 	}
 	return wire.ErrorFromProto(e)
+}
+
+// notText refuses a call one of whose inputs holds bytes that are not text, which the
+// connection to a plugin cannot carry: a file piped to an input that takes a text, most
+// of all (plugin.Field.Piped). Left to the transport, the refusal was about talking to
+// the plugin and named no input. A built-in is handed the bytes as they are.
+func notText(inputs []plugin.Field, req plugin.Request) *view.Error {
+	values := req.Values()
+	for _, f := range inputs {
+		held := true
+		switch v := values[f.Name].(type) {
+		case string:
+			held = utf8.ValidString(v)
+		case []string:
+			held = !slices.ContainsFunc(v, func(s string) bool { return !utf8.ValidString(s) })
+		}
+		if !held {
+			return view.Errorf("core.input.text", "%s is not text: it holds bytes no text does", req.Surface().FieldName(f)).
+				WithHint("encode it before it is given, " + req.Surface().CapabilityName("codec.b64") + " for one").
+				WithInput(f.Name)
+		}
+	}
+	return nil
 }
 
 // callRequest is what the plugin is sent for one call of capability id.

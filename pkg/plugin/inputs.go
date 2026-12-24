@@ -172,7 +172,7 @@ func fromSource(verr *view.Error, how string, c Capability, f Field, req Request
 	if how == "" {
 		how = "change it there"
 	}
-	give := "give " + fieldName(s, f) + " on the call"
+	give := "give " + s.FieldName(f) + " on the call"
 	if s == SurfaceTUI {
 		give = "fill in " + s.InputName(f.Name)
 	}
@@ -180,18 +180,8 @@ func fromSource(verr *view.Error, how string, c Capability, f Field, req Request
 	return &out
 }
 
-// fieldName is f as the caller on s names it: Surface.ArgumentName for a
-// Positional input, which no flag gives on the CLI, and Surface.InputName for
-// the rest.
-func fieldName(s Surface, f Field) string {
-	if f.Positional {
-		return s.ArgumentName(f.Name)
-	}
-	return s.InputName(f.Name)
-}
-
 // refusedInput names f in a refusal of a value given for it, the way the
-// caller on s gives it (fieldName): --grant or <kind> at a terminal, the
+// caller on s gives it (FieldName): --grant or <kind> at a terminal, the
 // "grant" argument to an agent, the grant box in a form. Except a Local input
 // over MCP, which the tool's schema hides and the bridge strips unread: named
 // as an argument, it sent an agent looking for one its schema does not have,
@@ -205,7 +195,7 @@ func refusedInput(s Surface, f Field) string {
 	if s == SurfaceMCP && f.Local {
 		return f.Name
 	}
-	return fieldName(s, f)
+	return s.FieldName(f)
 }
 
 // declared says where the caller on s reads what c declares about an input —
@@ -778,6 +768,10 @@ func missingWords(c Capability, f Field, s Surface) *view.Error {
 	call := s.CapabilityName(c.ID)
 	switch s {
 	case SurfaceCLI:
+		if f.Piped {
+			return view.Errorf(code, "%s needs %s", call, s.FieldName(f)).
+				WithHint("give it on the command line, or pipe it in: `… | " + commandLine(c.ID) + "`")
+		}
 		if f.Positional {
 			return view.Errorf(code, "%s needs %s", call, s.ArgumentName(f.Name)).
 				WithHint("give it as an argument — `rta " + strings.Join(c.Words(), " ") +
@@ -809,7 +803,7 @@ func missingWords(c Capability, f Field, s Surface) *view.Error {
 		return view.Errorf(code, "%s needs %s", call, f.Name).
 			WithHint("fill in " + s.InputName(f.Name) + config)
 	}
-	return view.Errorf(code, "%s needs %s", call, fieldName(s, f))
+	return view.Errorf(code, "%s needs %s", call, s.FieldName(f))
 }
 
 // CheckRequest is everything GuardInputs holds a call to — what it must carry,

@@ -40,8 +40,14 @@ func withStdin(t *testing.T, text string) {
 // environment may hold several of, and says what it was given.
 func pipeRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
+	return pipeRegistryFrom(t, registry.Origin{})
+}
+
+// pipeRegistryFrom is pipeRegistry with its plugin come from origin.
+func pipeRegistryFrom(t *testing.T, origin registry.Origin) *registry.Registry {
+	t.Helper()
 	reg := registry.New()
-	err := reg.Register(plugin.Plugin{
+	err := reg.RegisterFrom(plugin.Plugin{
 		Name: "db", Summary: "db plugin",
 		Capabilities: []plugin.Capability{{
 			ID: "db.query", Summary: "query", Safety: plugin.Read,
@@ -56,7 +62,7 @@ func pipeRegistry(t *testing.T) *registry.Registry {
 				return view.Text{Body: req.String("host") + " ran " + strings.TrimSpace(req.String("sql"))}, nil
 			},
 		}},
-	})
+	}, origin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +116,31 @@ func TestATerminalIsNotReadAsAPipe(t *testing.T) {
 	var verr *view.Error
 	if !errors.As(err, &verr) || verr.Code != "db.query.empty" {
 		t.Errorf("err = %v, want the handler's own refusal of a call with no statement", err)
+	}
+}
+
+// A plugin's handler never runs without the input. A built-in's does, and says itself
+// what is missing, which an author of a plugin would have to be told to do.
+func TestAPluginIsHandedAPipeAndNeverAnEmptyOne(t *testing.T) {
+	outside := func() *registry.Registry {
+		return pipeRegistryFrom(t, registry.Origin{Path: "/usr/local/bin/rta-plugin-db", Digest: strings.Repeat("a", 64)})
+	}
+	withStdin(t, "select 1\n")
+	if out, errOut, err := run(t, outside(), "db", "query"); err != nil || !strings.Contains(out, "ran select 1") {
+		t.Fatalf("out %q, err %v, stderr %q", out, err, errOut)
+	}
+
+	saved := stdinIsTerminal
+	t.Cleanup(func() { stdinIsTerminal = saved })
+	for name, terminal := range map[string]bool{"an empty pipe": false, "a terminal": true} {
+		withStdin(t, "")
+		stdinIsTerminal = func() bool { return terminal }
+		_, errOut, err := run(t, outside(), "db", "query")
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != "core.input.missing" || verr.Input != "sql" ||
+			!strings.Contains(verr.Hint, "`… | rta db query`") {
+			t.Errorf("%s: err = %v, stderr %q, want core.input.missing naming sql", name, err, errOut)
+		}
 	}
 }
 
@@ -239,7 +270,7 @@ func TestTheWaitIsSaidOnStandardError(t *testing.T) {
 		_, _ = io.WriteString(w, "select 1")
 		_ = w.Close()
 	}()
-	got, verr := pipedValue(context.Background(), said, c, map[string]any{})
+	got, verr := pipedValue(context.Background(), said, c, map[string]any{}, false)
 	if verr != nil || got["sql"] != "select 1" || said.String() != "reading <sql> from standard input\n" {
 		t.Errorf("got %v, %v, said %q", got, verr, said)
 	}

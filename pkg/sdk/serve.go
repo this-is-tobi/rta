@@ -38,7 +38,7 @@ func Serve(p plugin.Plugin) {
 // ServeErr is Serve, returning instead of exiting. Tests and embedders use
 // it; a plugin's main does not need it.
 func ServeErr(p plugin.Plugin) error {
-	if err := p.ValidateOutOfProcess(); err != nil {
+	if err := p.Validate(); err != nil {
 		return err
 	}
 	// The rules a config key follows, met by the author on the first `go run`
@@ -51,9 +51,19 @@ func ServeErr(p plugin.Plugin) error {
 	goplugin.Serve(&goplugin.ServeConfig{
 		HandshakeConfig: Handshake,
 		Plugins:         goplugin.PluginSet{PluginSetName: &grpcPlugin{decl: p}},
-		GRPCServer:      goplugin.DefaultGRPCServer,
+		GRPCServer:      grpcServer,
 	})
 	return nil
+}
+
+// maxCall is the most a call may weigh: gRPC's own bound on what a server takes,
+// 4 MiB, for the values a caller types, and beside them what a pipe may hold
+// (plugin.MaxPiped), which would otherwise be read whole by the host and refused
+// here.
+const maxCall = 4<<20 + plugin.MaxPiped
+
+func grpcServer(opts []grpc.ServerOption) *grpc.Server {
+	return grpc.NewServer(append(opts, grpc.MaxRecvMsgSize(maxCall))...)
 }
 
 // grpcPlugin adapts a declaration to go-plugin's plugin interface.
