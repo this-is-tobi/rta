@@ -189,3 +189,14 @@ func TestTheEndOfInputOnAnEmptyLineIsNoAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestTheFirstLineOfAValueThatSpansLinesIsTold(t *testing.T) {
+	for line, want := range map[string]bool{
+		"-----BEGIN PUBLIC " + "KEY-----": true, " { ": true, "[": true,
+		"": false, "s3cret": false, `{"kty":"oct"}`: false, "BEGIN": false,
+	} {
+		if got := OpensBlock([]byte(line)); got != want {
+			t.Errorf("OpensBlock(%q) = %v", line, got)
+		}
+	}
+}

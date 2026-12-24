@@ -267,7 +267,11 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		case f.Piped:
 			// Optional on one surface only, and the card is where somebody
 			// looks up why an agent's call or a form insists on it.
-			detail += ", read from a pipe on the CLI when left out, required everywhere else"
+			detail += ", read from a pipe on the CLI when left out"
+			if f.Type.Sensitive() {
+				detail += " or asked for at a terminal"
+			}
+			detail += ", required everywhere else"
 		}
 		// The block a form shows the input in, from the one function every
 		// surface asks (plugin.Group), so a connection input a plugin never

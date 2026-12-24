@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -273,5 +275,132 @@ func TestTheWaitIsSaidOnStandardError(t *testing.T) {
 	got, verr := pipedValue(context.Background(), said, c, map[string]any{}, false)
 	if verr != nil || got["sql"] != "select 1" || said.String() != "reading <sql> from standard input\n" {
 		t.Errorf("got %v, %v, said %q", got, verr, said)
+	}
+}
+
+// sealRegistry has a plugin's capability that takes a credential from a pipe, and says
+// what it was given.
+func sealRegistry(t *testing.T) *registry.Registry {
+	t.Helper()
+	reg := registry.New()
+	if err := reg.RegisterFrom(plugin.Plugin{Name: "vlt", Summary: "vlt plugin", Capabilities: []plugin.Capability{{
+		ID: "vlt.wrap.set", Summary: "wrap", Safety: plugin.Read,
+		Inputs: []plugin.Field{{Name: "value", Type: plugin.Secret, Positional: true, Piped: true, Help: "the value"}},
+		Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+			return view.Text{Body: "wrapped " + strconv.Itoa(len(req.String("value")))}, nil
+		},
+	}}}, registry.Origin{Path: "/usr/local/bin/rta-plugin-vlt", Digest: strings.Repeat("a", 64)}); err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+// atTerminal answers a prompt for a credential with typed, as somebody at a terminal
+// would, and hands back what they were asked.
+func atTerminal(t *testing.T, typed string, more bool, err error) *[]string {
+	t.Helper()
+	asked := &[]string{}
+	stdin, person, ask := stdinIsTerminal, confirmTerminal, askSecretLine
+	stdinIsTerminal, confirmTerminal = func() bool { return true }, func() bool { return true }
+	askSecretLine = func(prompt string) ([]byte, bool, error) {
+		*asked = append(*asked, prompt)
+		return []byte(typed), more, err
+	}
+	t.Cleanup(func() { stdinIsTerminal, confirmTerminal, askSecretLine = stdin, person, ask })
+	return asked
+}
+
+// A credential left out at a terminal is asked for, since what is left to somebody told
+// to give it on the command line is the shell's history.
+func TestACredentialLeftOutAtATerminalIsAskedFor(t *testing.T) {
+	asked := atTerminal(t, "s3cret", false, nil)
+	out, errOut, err := run(t, sealRegistry(t), "vlt", "wrap", "set")
+	if err != nil || !strings.Contains(out, "wrapped 6") {
+		t.Fatalf("out %q, err %v, stderr %q", out, err, errOut)
+	}
+	if len(*asked) != 1 || (*asked)[0] != "<value> for rta vlt wrap set: " {
+		t.Errorf("asked %q", *asked)
+	}
+	if got := recent.Load()[recent.Key("", "vlt.wrap.set", "value")]; len(got) != 0 {
+		t.Errorf("what was typed at the prompt is offered back: %q", got)
+	}
+
+	// Given on the line, nothing is asked. What is no credential is not asked for either:
+	// a statement is worth seeing as it is typed.
+	*asked = nil
+	if out, _, err := run(t, sealRegistry(t), "vlt", "wrap", "set", "abc"); err != nil || !strings.Contains(out, "wrapped 3") {
+		t.Errorf("out %q, err %v", out, err)
+	}
+	outside := pipeRegistryFrom(t, registry.Origin{Path: "/usr/local/bin/rta-plugin-db", Digest: strings.Repeat("a", 64)})
+	if _, _, err := run(t, outside, "db", "query"); err == nil {
+		t.Error("a query with no statement ran")
+	}
+	if len(*asked) != 0 {
+		t.Errorf("asked %q", *asked)
+	}
+}
+
+// A question written where nobody reads it is a command that hangs.
+func TestACredentialIsNotAskedForWithNobodyThere(t *testing.T) {
+	asked := atTerminal(t, "s3cret", false, nil)
+	confirmTerminal = func() bool { return false }
+	_, _, err := run(t, sealRegistry(t), "vlt", "wrap", "set")
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr.Code != "core.input.missing" || len(*asked) != 0 {
+		t.Errorf("err = %v, asked %q", err, *asked)
+	}
+}
+
+func TestAnAnswerThatIsNoCredentialIsRefused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		typed string
+		more  bool
+		err   error
+		code  string
+		says  string
+	}{
+		"an empty line":                  {code: "core.input.missing", says: "or run it at a terminal"},
+		"a terminal that cannot be read": {typed: "s3", err: io.ErrUnexpectedEOF, code: "core.input.missing", says: "pipe it in"},
+		"lines":                          {typed: "s3cret", more: true, code: codePasted, says: "spans lines"},
+		"the first line of a key":        {typed: "-----BEGIN PUBLIC " + "KEY-----", code: codePasted, says: "opens a value"},
+	} {
+		atTerminal(t, tc.typed, tc.more, tc.err)
+		out, _, err := run(t, sealRegistry(t), "vlt", "wrap", "set")
+		var verr *view.Error
+		if out != "" || !errors.As(err, &verr) || verr.Code != tc.code || verr.Input != "value" ||
+			!strings.Contains(verr.Message+" "+verr.Hint, tc.says) {
+			t.Errorf("%s: out %q, err %#v, want %s saying %q", name, out, err, tc.code, tc.says)
+			continue
+		}
+		if tc.typed != "" && strings.Contains(verr.Message+verr.Hint, tc.typed) {
+			t.Errorf("%s: the refusal repeats what was typed: %+v", name, verr)
+		}
+	}
+}
+
+// Every built-in credential that can be piped is asked for one way or another: by rta,
+// or by the capability itself, which is then named among those that do.
+func TestABuiltInsPipedCredentialIsAskedFor(t *testing.T) {
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	itself := maps.Clone(asksItself)
+	for _, c := range reg.Capabilities() {
+		f, left := leftToPipe(c, nil)
+		if !left || !f.Type.Sensitive() {
+			continue
+		}
+		asked := atTerminal(t, "x", false, nil)
+		if _, verr := pipedValue(context.Background(), io.Discard, c, map[string]any{}, false); verr != nil {
+			t.Errorf("%s: %v", c.ID, verr)
+		}
+		if got := len(*asked) == 0; got != itself[c.ID] {
+			t.Errorf("%s: asked %q, said to ask for itself: %v", c.ID, *asked, itself[c.ID])
+		}
+		delete(itself, c.ID)
+	}
+	if len(itself) != 0 {
+		t.Errorf("said to ask for a credential of its own, and takes none from a pipe: %v", itself)
 	}
 }

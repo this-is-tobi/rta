@@ -769,8 +769,14 @@ func missingWords(c Capability, f Field, s Surface) *view.Error {
 	switch s {
 	case SurfaceCLI:
 		if f.Piped {
+			// Not on the command line, for a credential: that is the shell's
+			// history, and the CLI asks for one at a terminal.
+			give, also := "give it on the command line, or ", ""
+			if f.Type.Sensitive() {
+				give, also = "", ", or run it at a terminal and type it when it is asked for"
+			}
 			return view.Errorf(code, "%s needs %s", call, s.FieldName(f)).
-				WithHint("give it on the command line, or pipe it in: `… | " + commandLine(c.ID) + "`")
+				WithHint(give + "pipe it in: `… | " + commandLine(c.ID) + "`" + also)
 		}
 		if f.Positional {
 			return view.Errorf(code, "%s needs %s", call, s.ArgumentName(f.Name)).
