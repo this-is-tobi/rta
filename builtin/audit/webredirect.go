@@ -83,18 +83,18 @@ func auditRedirect(sf plugin.Surface, r *findings.Report, requested *url.URL, re
 	switch {
 	case to != nil && !sameHost(requested, to):
 		r.Add(grpTransport, "redirect", findings.Warn,
-			"not followed — "+to.String()+" is a different host, so the checks below grade this "+
-				"redirect and not the page it points at. "+sf.CapabilityName("audit.web")+" on "+to.String()+
+			"not followed — "+findings.Clip(to.String())+" is a different host, so the checks below grade this "+
+				"redirect and not the page it points at. "+sf.CapabilityName("audit.web")+" on "+findings.Clip(to.String())+
 				" audits that; the request stops at the host you named because a grant on this "+
 				"capability names one host", findings.Reference{})
 	case to != nil:
 		// Same host and still redirecting: the hop bound is the only way here.
 		r.Add(grpTransport, "redirect", findings.Warn,
-			"still redirecting after "+findings.Plural(maxRedirects, "hop")+" — "+landed.String()+" → "+
-				to.String()+", so the checks below grade a redirect rather than a page", findings.Reference{})
+			"still redirecting after "+findings.Plural(maxRedirects, "hop")+" — "+findings.Clip(landed.String())+" → "+
+				findings.Clip(to.String())+", so the checks below grade a redirect rather than a page", findings.Reference{})
 	case landed.String() != requested.String():
 		r.Add(grpTransport, "redirect", findings.Info,
-			requested.String()+" → "+landed.String()+" ("+strconv.Itoa(resp.StatusCode)+
+			requested.String()+" → "+findings.Clip(landed.String())+" ("+strconv.Itoa(resp.StatusCode)+
 				") — same host, followed", findings.Reference{})
 	}
 }

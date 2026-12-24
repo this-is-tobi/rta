@@ -275,6 +275,44 @@ func TestAuditGradesEachCookieAttributeSeparately(t *testing.T) {
 	}
 }
 
+// A host writes its headers, its cookies and where it sends a visitor, and may write megabytes
+// of them: each finding quotes a bounded part, and what the check says of it is still there.
+func TestAHostsAnswerIsQuotedToABound(t *testing.T) {
+	long := strings.Repeat("w0rd ", 4000)
+	for status, want := range map[int]map[string]string{
+		http.StatusOK: {
+			"server-header": "discloses: w0rd", "x-xss-protection": "superseded by CSP: w0rd", "cors": "restricted to: w0rd",
+			"referrer-policy": "w0rd", "permissions-policy": "w0rd", "cookie-secure": "… — ",
+		},
+		http.StatusFound: {"redirect": "a grant on this capability names one host"},
+	} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			for _, name := range []string{"Server", "X-XSS-Protection", "Access-Control-Allow-Origin", "Referrer-Policy", "Permissions-Policy"} {
+				w.Header().Set(name, long)
+			}
+			w.Header().Set("Content-Security-Policy", "frame-ancestors "+long)
+			w.Header().Set("Location", "https://elsewhere.test/"+strings.Repeat("a", 20000))
+			for i := range 300 {
+				http.SetCookie(w, &http.Cookie{Name: fmt.Sprintf("a-cookie-with-a-name-%d", i), Value: "x"})
+			}
+			w.WriteHeader(status)
+		}))
+		t.Cleanup(srv.Close)
+
+		rows := auditRows(t, srv)
+		for check, says := range want {
+			if row, ok := rows[check]; !ok || !strings.Contains(row[2], says) {
+				t.Errorf("%d: %s does not say %q: %.200q", status, check, says, row)
+			}
+		}
+		for check, row := range rows {
+			if len(row[2]) > 3000 {
+				t.Errorf("%d: %s quotes %d characters", status, check, len(row[2]))
+			}
+		}
+	}
+}
+
 func TestAuditFlagsPlaintextHTTP(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
