@@ -126,11 +126,13 @@ rta cert expiry example.com api.example.com -o json \
 
 The fourth column is the verdict — `ok`, `WARN <30d` (the window is `--warn-within`) or `EXPIRED` — and the second is the time left as text, `83d` or `expired 4191d ago`, not a number to compare; the third is the date. Rows are the most urgent first, not in the order the hosts were listed: a host that could not be checked, then by the time left, soonest first, each row naming its host in the first column. A `cert.expiry` tile re-runs every ten minutes at the soonest, since the answer moves by the day and each run is a handshake with every host listed.
 
-The exit code says whether the check could be made, not what it found: an expired certificate exits 0, and a host that cannot be reached does not — the table is printed whole, an `ERROR` row for each host that was down, and the exit code is then `1`. To make a finding fail a job, ask for the verdict:
+The exit code says whether the check could be made, not what it found: an expired certificate exits 0, and a host that cannot be reached does not — the table is printed whole, an `ERROR` row for each host that was down, and the exit code is then `1`. To make a finding fail a job, say how bad it has to be:
 
 ```bash
-rta cert expiry example.com -o json | jq -e 'all(.rows[]; .[3] == "ok")' >/dev/null || echo "check failed" >&2
+rta cert expiry example.com --fail-on warn
 ```
+
+That exits `4` when a certificate is expired or inside the window, and `--fail-on fail` only when one is expired or a host could not be checked. The table is printed either way, and one line on standard error says how many and names the worst ([exit codes](../20-using/10-cli.md#exit-codes)).
 
 ## Dependency review before a release
 

@@ -135,14 +135,16 @@ Exit codes make the loop safe to write, and they are the next thing worth knowin
 | `1` | rta refused, or the operation failed — a structured error with a code and a hint |
 | `2` | The command line was wrong — an unknown command or flag, a missing or extra argument, a value a flag cannot take — so nothing ran. The error's code is `core.usage`; or `core.input.range`, `core.input.option`, `core.input.type` or `core.input.missing` when the value parsed and what the capability declares refuses it — a number outside its range, a word that is not one of its options, an empty value where one is required — whether it was typed or came from the config or a profile; or `core.input.privatekey` when the config or a profile gives a setting that is no credential a PEM private key; or `core.output.invalid` when the format is `RTA_OUTPUT`'s or `output:`'s and names none. A failure rta has no code for exits `2` as well, written as plain text whatever `-o` says |
 | `3` | Confirmation required: `--yes` was not given where nobody could be asked, or the answer to the question was no |
+| `4` | The answer was given, and something in it is as bad as the grade `--fail-on` names, described below. The error is `core.failon.found` |
 | `130`, `143` | A signal stopped rta: `SIGINT` (`^C`) or `SIGTERM`. The command has three seconds after the first one to stop on its own, and exits with its own code if it does; past that, rta exits without it, with the error `core.signal`, once a write under way has finished — a store's, or the whole of a plugin install or remove, of one version a prune takes out, or of a key pair — ends the plugins it started, one still starting included, gives back the locks the command held, and puts back the terminal mode a prompt changed. A second signal exits at once. `rta mcp serve` and the TUI stop on their own terms and the three seconds are not theirs: `mcp serve` cancels the calls in flight and waits ten seconds for any that do not end, then exits `0`, and the TUI hands the terminal back |
 
 Code `3` is the one worth handling in scripts. It means the command was destructive, or changes another tool's configuration as `rta init` does, and nobody confirmed, or a person said no to the question `rta grant allow` asks about a whole plugin — not that anything failed.
 
-`rta doctor` is a check, and exits like one: `1` when any row of its report is an `error`, and with `--strict` when any is a `warn` too. The report is printed before it exits, in the format asked for, so a CI step or a pre-commit hook can gate on `rta doctor --strict` and the log still says which rows failed. The pretty report folds the checks that passed into one line that names them, and `--detail` lists them; every other format has every row. `rta cert expiry` does the same for the hosts it could not check: the table is printed whole, each host that was down an `ERROR` row, and the exit code is `1` if there was one, while an expired certificate is a finding in its row and exits `0`. So do the audits, `rta audit mail`, `rta audit deps`, `rta audit clients` and `rta audit kube eol`: a DNS lookup that failed, a lockfile or a configuration file that could not be read, or a product endoflife.date did not answer for is a check that could not be made, so the report is printed whole and the exit code is `1`, with `audit.mail.incomplete` and the like. What an audit found wrong exits `0`, and so does what it was asked to leave out, such as the advisories under `--offline`.
+`rta doctor` is a check, and exits like one: `1` when any row of its report is an `error`, and with `--strict` when any is a `warn` too. The report is printed before it exits, in the format asked for, so a CI step or a pre-commit hook can gate on `rta doctor --strict` and the log still says which rows failed. The pretty report folds the checks that passed into one line that names them, and `--detail` lists them; every other format has every row. `rta cert expiry` does the same for the hosts it could not check: the table is printed whole, each host that was down an `ERROR` row, and the exit code is `1` if there was one, while an expired certificate is a finding in its row and exits `0`. So do the audits, `rta audit mail`, `rta audit deps`, `rta audit clients` and `rta audit kube eol`: a DNS lookup that failed, a lockfile or a configuration file that could not be read, or a product endoflife.date did not answer for is a check that could not be made, so the report is printed whole and the exit code is `1`, with `audit.mail.incomplete` and the like. What an audit found wrong exits `0`, and so does what it was asked to leave out, such as the advisories under `--offline`. `--fail-on`, below, is how a finding fails a job.
 
 ```bash
 rta note rm 4 || case $? in
+  4) echo "it found what --fail-on names" ;;
   3) echo "needs --yes" ;;
   2) echo "the command line is wrong" ;;
   1) echo "refused or failed" ;;
@@ -247,6 +249,29 @@ The command has run by then, so its answer and its exit code are what they would
 ```bash
 rta sys ps --columns name,cpu%,pid
 ```
+
+## `--fail-on`
+
+Makes what an answer found its exit status, for a job that has to stop on it. The answer is written first, whole and in the format you asked for. Then the exit code is `4` if something in it is at least as bad as the word you give: `fail` is what a terminal draws in red, and `warn` what it draws in amber or in red.
+
+```bash
+rta audit deps --fail-on fail
+rta cert expiry example.com --fail-on warn
+rta sys disk --fail-on fail
+```
+
+One line on standard error, in the format of the answer, says how many there are and which is the worst:
+
+```
+ERROR core.failon.found found 2 failing and 1 warning, the worst is lodash
+HINT the answer says what and why; the exit status is 4, for --fail-on warn
+```
+
+It goes by the grade that colours the answer, so every command that a capability is behind has it, a plugin's included: a `status` column, a `usage` column, which is amber from 80% and red from 90, a line of a page that says how it stands, and any of these inside a page of sections. A row counts once, however many of its cells are red, and a column you left out with `--columns` counts, since what is hidden is not what is right. A warning that a part of the answer is missing counts as a `warn`. A masked value has no grade.
+
+**What it cannot judge does not pass.** An answer in which nothing has a grade, such as that of `rta gen uuid`, exits `1` with `core.failon.ungraded`. A list cut to the number of rows it shows by default, with nothing wrong in those, exits `1` with `core.failon.cut`, since the row that is wrong may be one of the others; a `--limit` you type is taken as the rows you mean, so `--limit 1` asks about the last one alone. Either is known only once the command has run, so what it wrote stays written. A check that could not be made is said as it is without the flag and exits `1`, or `4` when something else reached the grade. An empty table with a `status` column passes: there was nothing wrong to list.
+
+It is typed each time, and has no key in the config file and no variable, which would change the exit status of every script on the machine. An agent is not offered it. `rta doctor` has `--strict` in its place.
 
 ## `rta explain`
 

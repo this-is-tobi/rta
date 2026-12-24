@@ -10,6 +10,15 @@ import "strings"
 // it says nothing the tile does not (docs, "What needs attention").
 const StatusKey = "status"
 
+// GradeKey and OverallRow are the same said by a report of findings (pkg/findings): the
+// key of the line its page has for the worst of what it found, and the name of the row its
+// table opens with. A host that counts what an answer found reads each for the summary it
+// is, and not for one thing more.
+const (
+	GradeKey   = "grade"
+	OverallRow = "overall"
+)
+
 // StatusLine is the line an overview opens with, graded by word and saying why:
 // "ok", "warn — 2 calls waiting on you". why may be empty.
 //

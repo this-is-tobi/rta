@@ -49,7 +49,8 @@ import (
 
 // ExitCode maps an error returned by Execute to the fixed exit-code contract:
 // 0 ok, 1 capability error, 2 usage error (or an error nothing coded), 3
-// confirmation declined. 130 and 143 are a signal's, and never an error's:
+// confirmation declined, 4 an answer that reached the grade --fail-on names
+// (failon.go). 130 and 143 are a signal's, and never an error's:
 // they are what rta exits with when it stops without the command
 // (WatchSignals), which then has returned nothing to map.
 //
@@ -72,6 +73,8 @@ func ExitCode(err error) int {
 		switch {
 		case ve.Code == CodeConfirmRequired:
 			return 3
+		case ve.Code == codeFound:
+			return 4
 		case ve.Code == CodeUsage, ve.Code == CodeOutputInvalid, strings.HasPrefix(ve.Code, codeInputFamily):
 			return 2
 		}
@@ -1393,6 +1396,7 @@ func attach(parent *cobra.Command, c plugin.Capability, opts *globalOpts) {
 	if c.Detailed && cmd.Flags().Lookup("detail") == nil {
 		cmd.Flags().Bool("detail", false, "show the full detailed view")
 	}
+	addFailOnFlag(cmd, c)
 	// Per capability rather than persistent on the root, for the same reason
 	// --detail is: a flag that exists everywhere and does something nowhere
 	// teaches people it is decoration. `rta sys cpu --profile x` should say
@@ -1584,6 +1588,10 @@ func refuseMissingOption(err error, c *plugin.Capability) *view.Error {
 	if m == nil || c == nil {
 		return nil
 	}
+	if m[1] == failOnFlag {
+		return &view.Error{Code: CodeUsage, Message: err.Error(),
+			Hint: "--" + failOnFlag + " takes one of " + failOnWarn + ", " + failOnFail}
+	}
 	for _, f := range c.Inputs {
 		if f.Name == m[1] && len(f.Options) > 0 {
 			return &view.Error{Code: CodeUsage, Message: err.Error(),
@@ -1649,6 +1657,8 @@ func refuseFlagValue(cmd *cobra.Command, err error, c *plugin.Capability) *view.
 		if _, declared := flag.Value.(*durationValue); declared {
 			want = "a duration such as 30s, 15m, 2h or 1d"
 		}
+	case failOnFlag:
+		want = failOnWarn + " or " + failOnFail
 	default:
 		return nil
 	}
@@ -2379,12 +2389,14 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 				return err
 			}
 		}
-		return refuse(cmd, ve, renderOpts)
+		return judged(cmd, c, []view.Section{{View: v}}, refuse(cmd, ve, renderOpts), renderOpts)
 	}
-	if v == nil {
-		return nil
+	if v != nil {
+		if err := show(v); err != nil {
+			return err
+		}
 	}
-	return show(v)
+	return judged(cmd, c, []view.Section{{View: v}}, nil, renderOpts)
 }
 
 // preparedRun is the request a capability runs with once its environment is

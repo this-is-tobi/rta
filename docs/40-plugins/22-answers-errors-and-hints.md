@@ -50,7 +50,7 @@ if failed > 0 {
 return table, nil
 ```
 
-The view has to say by itself what failed, in the row of the host that could not be reached. Only the command line has an exit status, so a page, a tile and an agent are given the view and not the error. An rta older than this reads the error alone.
+What it *found* is no failure: the rows say so in a `view.KindStatus` column, and a person who wants a finding to fail a job adds `--fail-on fail`, which every command has and which reads the grades the column is coloured by. There is nothing to declare for it, and no input may be named `fail-on`. The view has to say by itself what failed, in the row of the host that could not be reached. Only the command line has an exit status, so a page, a tile and an agent are given the view and not the error. An rta older than this reads the error alone.
 
 ## A credential the service refused
 

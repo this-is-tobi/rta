@@ -241,7 +241,7 @@ func (r *Report) Table(summary bool) view.Table {
 	}
 	if summary {
 		status, detail := r.Worst()
-		t.Rows = append(t.Rows, row("overall", status, detail))
+		t.Rows = append(t.Rows, row(view.OverallRow, status, detail))
 	}
 	for _, f := range r.Findings {
 		t.Rows = append(t.Rows, row(f.Check, f.Status, oneLine(f.Detail), f.Ref.String(), f.Link))
@@ -271,7 +271,7 @@ func (r *Report) Grade() []view.Pair {
 		checks += f.checks()
 	}
 	return []view.Pair{
-		{Key: "grade", Value: status + " — " + tally},
+		{Key: view.GradeKey, Value: status + " — " + tally},
 		{Key: "checks", Value: strconv.Itoa(checks)},
 	}
 }
