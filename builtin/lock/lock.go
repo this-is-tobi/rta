@@ -104,10 +104,13 @@ func Plugin() plugin.Plugin {
 				HumanOnly: true,
 				// Lifting a lock is a row action on the list itself, where both halves of
 				// the principal are on the row and the surface matches them to lock.rm's
-				// inputs by column name; `a` places one from the same screen.
+				// inputs by column name; `a` places one from the same screen. It asks
+				// first, and not in a form: lifting is the direction that lets an
+				// agent back in, and the one box a form has beside the row is for
+				// another lock than the row's.
 				Actions: []plugin.Action{
 					{Key: "a", Label: "lock", Target: "lock.add"},
-					{Key: "x", Label: "lift", Target: "lock.rm", Source: plugin.ActionRow},
+					{Key: "x", Label: "lift", Target: "lock.rm", Source: plugin.ActionRow, Confirm: true},
 				},
 				Run: runList,
 			},

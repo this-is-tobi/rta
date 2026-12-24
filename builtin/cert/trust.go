@@ -66,12 +66,13 @@ func trustCapabilities() []plugin.Capability {
 			HumanOnly:  true,
 			// Trusting and forgetting are row actions on the list itself, where both
 			// halves of what they act on are on the row, matched to their inputs by
-			// column name. Trusting takes the row's digest along: the list may be an hour old, and
+			// column name. That leaves a form nothing to ask, so each asks in a line.
+			// Trusting takes the row's digest along: the list may be an hour old, and
 			// the certificate that waits by then is one nobody looked at.
 			Actions: []plugin.Action{
-				{Key: "t", Label: "trust", Target: "cert.trust", Source: plugin.ActionRow,
+				{Key: "t", Label: "trust", Target: "cert.trust", Source: plugin.ActionRow, Confirm: true,
 					Seed: map[string]string{digestInput: digestColumn}},
-				{Key: "x", Label: "forget", Target: "cert.forget", Source: plugin.ActionRow},
+				{Key: "x", Label: "forget", Target: "cert.forget", Source: plugin.ActionRow, Confirm: true},
 			},
 			Run: runTrusted,
 		},

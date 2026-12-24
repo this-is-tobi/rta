@@ -2,14 +2,24 @@ package tui
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/lockdown"
+	"github.com/this-is-tobi/rta/internal/tlstrust"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -343,5 +353,105 @@ func TestAKeyOfATileOntoAnotherPluginAsks(t *testing.T) {
 	}
 	if pressing(t, m, "enter"); !slices.Equal(ran, []string{"open"}) {
 		t.Errorf("enter ran %q", ran)
+	}
+}
+
+// builtinPage is a TUI of the size given on the answer of id, a built-in capability.
+func builtinPage(t *testing.T, id string, width int) Model {
+	t.Helper()
+	reg, err := all.Registry(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := sent(t, New(reg, config.Dashboard{}, nil), tea.WindowSizeMsg{Width: width, Height: 30})
+	c, _ := reg.Capability(id)
+	m.current = c
+	m = delivered(t, m, m.startRun(c, nil, false))
+	if m.mode != modeResult || !m.walked() {
+		t.Fatalf("mode %v with %v, want %s", m.mode, m.result.err, id)
+	}
+	return m
+}
+
+// One press trusted whatever waited for the server of the row, which the list said
+// nothing of but that it was another certificate. The yes is to the one on the row.
+func TestTrustingACertificateAsksAboutTheOneOnTheRow(t *testing.T) {
+	const server = "vault.internal:8200"
+	presents := func(auto bool) string {
+		t.Helper()
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "vault"},
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, verr := tlstrust.Record("vault", server, "", [][]byte{der}, auto); verr != nil {
+			t.Fatal(verr)
+		}
+		return tlstrust.Fingerprint([][]byte{der})
+	}
+	trusted := func() string {
+		chain, verr := tlstrust.Trusted("vault", server)
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		return tlstrust.Fingerprint(chain)
+	}
+	first, second := presents(true), presents(false)
+
+	page := builtinPage(t, "cert.trusted", 160)
+	onTheOld := pressing(t, pressing(t, page, "t"), "enter")
+	if trusted() != first || onTheOld.mode != modeResult || !strings.Contains(plain(onTheOld.resultView()), "already trusted for "+server) {
+		t.Errorf("t on the row of the certificate that is trusted already:\n%s", plain(onTheOld.resultView()))
+	}
+
+	asked := pressing(t, pressing(t, page, "down"), "t")
+	if got := footLine(asked); !strings.HasPrefix(got, "enter trust "+server+" (plugin vault, sha256 "+second[:16]) || trusted() != first {
+		t.Fatalf("the footer asks %q", got)
+	}
+	third := presents(false)
+	late := pressing(t, asked, "enter")
+	if trusted() != first || !strings.Contains(plain(late.resultView()), "is another certificate than that") {
+		t.Errorf("a yes to the one trusted what came after it (%v):\n%s", trusted() == third, plain(late.resultView()))
+	}
+
+	page = pressing(t, pressing(t, builtinPage(t, "cert.trusted", 160), "down"), "t")
+	if pressing(t, page, "enter"); trusted() != third {
+		t.Error("a yes trusted nothing")
+	}
+	if forget := pressing(t, builtinPage(t, "cert.trusted", 160), "x"); footLine(forget) != "enter forget "+server+" (plugin vault) · esc cancel" {
+		t.Errorf("x asks %q", footLine(forget))
+	}
+}
+
+// `x` on the list of locks opened a form whose one box was for another lock than the
+// row's: a form about the one that is on every agent.
+func TestLiftingALockAsksInOneLine(t *testing.T) {
+	for _, name := range []string{"claude", "codex"} {
+		l, verr := lockdown.Build("agent", name, "", "", "test")
+		if verr == nil {
+			verr = lockdown.Add(l)
+		}
+		if verr != nil {
+			t.Fatal(verr)
+		}
+	}
+	m := pressing(t, builtinPage(t, "lock.list", 120), "x")
+	row := m.result.view.(view.Table).Rows[0]
+	name := row[slices.IndexFunc(m.result.view.(view.Table).Columns, func(c view.Column) bool { return strings.EqualFold(c.Name, "name") })]
+	if got := footLine(m); !strings.HasPrefix(got, "enter lift "+name+" (kind agent) · ") {
+		t.Fatalf("the footer asks %q", got)
+	}
+	m = pressing(t, m, "enter")
+	left, verr := lockdown.Load()
+	if verr != nil || len(left) != 1 || left[0].Name == name {
+		t.Errorf("after lifting %s: %+v, %v", name, left, verr)
+	}
+	if m.mode != modeResult || m.current.ID != "lock.list" {
+		t.Errorf("it came back to mode %v on %s", m.mode, m.current.ID)
 	}
 }

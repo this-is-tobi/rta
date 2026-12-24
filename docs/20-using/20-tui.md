@@ -219,7 +219,7 @@ The grant [roster](../95-reference/10-glossary.md#terms) answers the same way. O
 
 `grant list --detail` answers `x` and `n` on the rows of its `granted` table as the roster does; on a row of what an agent reaches with no grant, they say which list they act on and do nothing.
 
-On the lock list `x` lifts the lock under the cursor. The queue refreshes itself every few seconds while it is on screen, so a call that parks while you are reading appears, and one that expires leaves. A form opened from one of these screens asks only about this machine: the `--server` box that aims the same command at a remote queue, and the operator passphrase that signs it, are offered when you type the command's name, not when you act on a row.
+On the lock list `x` lifts the lock under the cursor, once you have said yes to [the line that names it](#a-key-that-asks-first). The queue refreshes itself every few seconds while it is on screen, so a call that parks while you are reading appears, and one that expires leaves. A form opened from one of these screens asks only about this machine: the `--server` box that aims the same command at a remote queue, and the operator passphrase that signs it, are offered when you type the command's name, not when you act on a row.
 
 ## The catalogue
 
@@ -369,7 +369,7 @@ A key that changes something may ask before it does, in one line of the footer, 
 enter restart web-1 on staging (namespace shop) · e other inputs · esc cancel
 ```
 
-The line is everything the call goes out with: what is done, to which record and in which environment, which are never cut, then the inputs that came off the row or off what the page was read with. A secret is said to be there and not shown. `enter` does it, `e` opens the form with the same values in its boxes when there are other inputs to give, and any other key does nothing but take the line away. What `enter` runs is what the line said: if the environment was switched in another terminal in between, nothing runs, and the line comes back saying where the call would go now. A plugin's own keys may ask this way. A plugin's key onto what another plugin declares always asks, and the line then names that capability, `lock.rm ci-bot (kind agent)`, and not the word on the key. A call that cannot be undone still opens the page that shows what it would do.
+The line is everything the call goes out with: what is done, to which record and in which environment, which are never cut, then the inputs that came off the row or off what the page was read with. A secret is said to be there and not shown. `enter` does it, `e` opens the form with the same values in its boxes when there are other inputs to give, and any other key does nothing but take the line away. What `enter` runs is what the line said: if the environment was switched in another terminal in between, nothing runs, and the line comes back saying where the call would go now. Lifting a lock, trusting the certificate a server presented and forgetting one ask this way, and so may a plugin's own keys. A plugin's key onto what another plugin declares always asks, and the line then names that capability, `lock.rm ci-bot (kind agent)`, and not the word on the key. A call that cannot be undone still opens the page that shows what it would do.
 
 ### Folding the sections of a page
 
