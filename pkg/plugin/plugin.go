@@ -1105,8 +1105,10 @@ type Capability struct {
 	// Flash says a run of this capability launched from another view
 	// answers with a fixed confirmation — "removed x", "ran: brew upgrade
 	// jq" — safe to draw on that view's footer, after which the view
-	// reloads. Without it the result opens as its own page, which is right
-	// for anything whose answer is or could become the value acted on:
+	// reloads. A receipt of pairs opens with that line, `restarted` and
+	// `web-1`, and the footer says the first of them. Without it the result
+	// opens as its own page, which is right for anything whose answer is or
+	// could become the value acted on:
 	// kv.get returns the secret, and a secret on a list's footer is a secret
 	// shown by accident. A Read capability's result is always a page, so
 	// Flash is refused on one.
