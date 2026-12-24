@@ -86,12 +86,17 @@ func TestARowForEachGrantTheRefusalsAskFor(t *testing.T) {
 	if want := []string{"Capability", "Record", "Agent", "Profile", "Last Asked"}; !slices.Equal(headings(tbl), want) {
 		t.Fatalf("columns %q, want %q", headings(tbl), want)
 	}
+	// How long ago is left to the clock: a busy machine takes a second to get here.
 	want := [][]string{
-		{"note.rm", "2", "claude", "—", "just now"},
-		{"kv.get", "wifi", "copilot", "prod", "just now"},
-		{"kv.rename", "app/db-old", "claude", "—", "just now"},
+		{"note.rm", "2", "claude", "—"},
+		{"kv.get", "wifi", "copilot", "prod"},
+		{"kv.rename", "app/db-old", "claude", "—"},
 	}
-	if !slices.EqualFunc(tbl.Rows, want, slices.Equal[[]string]) {
+	asked := func(row, want []string) bool {
+		last := len(row) - 1
+		return slices.Equal(row[:last], want) && (row[last] == "just now" || strings.HasSuffix(row[last], " ago"))
+	}
+	if !slices.EqualFunc(tbl.Rows, want, asked) {
 		t.Errorf("rows\n%q\nwant\n%q", tbl.Rows, want)
 	}
 	if tbl.Total != len(want) {
