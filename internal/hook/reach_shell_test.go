@@ -407,6 +407,13 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"containers in others":   {"", "docker exec c ", "a"},
 		"ssh through others":     {"", "ssh h ", "a <<< b"},
 		"aliases":                {"alias ", "a='b c' ", ""},
+		"groups":                 {"", "{ ", ""},
+		"loops of shells":        {"", "while a; do bash; done;", ""},
+		"pipes to shells":        {"", "echo 'a b' | bash\n", ""},
+		"a pipe to many shells":  {"echo '" + strings.Repeat("a ", 1<<15) + "' | { ", "bash;", ""},
+		"a long pipe":            {"", "cat|", ""},
+		"texts printed":          {"", "printf '" + strings.Repeat("a;", 256) + "%s' " + strings.Repeat("a ", 256) + "| bash\n", ""},
+		"variables printed":      {"", "printf '" + strings.Repeat("$X", 250) + "%s' " + strings.Repeat("a ", 250) + "| sh\n", ""},
 		"finds in each other":    {"", "find a b c d \\( -name a -o -name b \\) -exec ", "rm {}"},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after

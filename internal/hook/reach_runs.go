@@ -446,8 +446,10 @@ func (l *lexer) carry(c shellCommand, words []string, h carried, notes []notedWo
 // filled is words with name where mark stands for it, and false where as much
 // was made of the command by then as may be (shellMade).
 func (r *reading) filled(words []string, mark, name string) ([]string, bool) {
+	if !r.make(len(words) * wordBytes) {
+		return nil, false
+	}
 	out := slices.Clone(words)
-	made := len(words) * wordBytes
 	for i, w := range words {
 		switch {
 		case mark == "":
@@ -455,24 +457,28 @@ func (r *reading) filled(words []string, mark, name string) ([]string, bool) {
 			out[i] = name
 		default:
 			if n := strings.Count(w, mark); n > 0 {
-				made += len(w) + n*len(name)
-				if made > r.made {
-					r.partial = true
+				if !r.make(len(w) + n*len(name)) {
 					return nil, false
 				}
 				out[i] = strings.ReplaceAll(w, mark, name)
 			}
 		}
 	}
-	if r.made -= made; r.made < 0 {
-		r.made, r.partial = 0, true
-		return nil, false
-	}
 	return out, true
 }
 
 // wordBytes is what a word takes beside its letters.
 const wordBytes = 16
+
+// make takes n bytes from what may be made beside the command, and reports
+// whether it had them.
+func (r *reading) make(n int) bool {
+	if r.made -= n; r.made >= 0 {
+		return true
+	}
+	r.made, r.partial = 0, true
+	return false
+}
 
 // commandVariables are the variables whose value is a command that something
 // runs: git, what shows its pages or edits its messages, the shell before each

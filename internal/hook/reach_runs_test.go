@@ -174,6 +174,7 @@ func TestAScriptIsReadWhateverIsHandedIt(t *testing.T) {
 		"time -p until " + send + "; do sleep 1; done",
 		"time ! " + send,
 		"time for i in 1 2; do " + send + "; done",
+		"echo '" + send + "' | time { cd x; sh; }",
 		"eval -- '" + send + "'",
 		"parallel -j 4 " + send + " ::: a b",
 		"parallel '" + send + "' ::: a",
@@ -352,8 +353,8 @@ func TestAPathElsewhereIsNotOneHere(t *testing.T) {
 func TestAScriptForAShellElsewhereIsFilledInHere(t *testing.T) {
 	const removes = "rm -rf ~/other"
 	for _, shell := range []string{
-		"docker exec -i c sh <<EOF\n%\nEOF", "kubectl exec -i p -- bash <<EOF\n%\nEOF",
-		"docker exec -i c sh <<A <<EOF\nA\n%\nEOF", "bash <<EOF\n%\nEOF",
+		"docker exec -i c sh <<EOF\n%\nEOF", "kubectl exec -i p -- bash <<EOF\n%\nEOF", "cat <<EOF | docker exec -i c sh\n%\nEOF",
+		"docker exec -i c sh <<A <<EOF\nA\n%\nEOF", "{ docker exec -i c sh; } <<EOF\n%\nEOF", "bash <<EOF\n%\nEOF",
 	} {
 		for _, script := range []string{
 			"ls $(" + removes + ")", "ls `" + removes + "`", "ls \"$(" + removes + ")\"", "ls ${x:-$(" + removes + ")}", "ls '$(" + removes + ")'", "ls 'a `" + removes + "`'",

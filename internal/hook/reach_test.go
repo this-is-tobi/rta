@@ -628,6 +628,10 @@ func FuzzReachOf(f *testing.F) {
 		"node -e \"/* `a ${b}` */ c='d'\"", "bash -euo -c", "bash -c --",
 		"$'a\\'b' $\"c\" ${d%%(*} ${e:-\"}\"}", "ssh h bash -s <<A\nb\nA\n", "<<", "a <<<", "[[", "case", "case a in", "${", "$'",
 		"bash <<E\n'$(a' # `b\\\n$(c) \\'\nE", "ssh h <<E\n# '\\",
+		"echo 'a\\nb' | { c; bash; } <<E\nd\nE", "cat <<E |\na\nE\n(sh)", "printf 'a %s %b\\n' b c d | sh; printf %", "x | ((a) <<E | b) }\nE\n",
+		"{ (bash) <<< a; } <<A | while b; do sh; done\nA", "find a -name b -o ! \\( -name c \\) -exec sh -c '{}' \\; -delete", "fd -e a '^b$' -x",
+		"env -S", "env -uS'a \"b\" c' d", "env -iS", "trap", "trap -- a b", "alias a='b c' d=", "parallel :::", "docker run --entrypoint a b c", "docker compose exec",
+		"ssh -p", "ssh h docker exec c python3 <<< 'a'", "A='b' PAGER='c' git -c alias.d='!e' -c", "function f { function", "time { a; } | coproc b",
 	} {
 		f.Add(seed)
 	}

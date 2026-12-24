@@ -58,11 +58,11 @@ const (
 	shellAhead = 4 * shellBytes
 	// shellMade is how much is made in one reading that the command does not
 	// hold: the words of a command that another runs, with the name of what it is
-	// run on where they have a place for one (reach_runs.go). A line written for
-	// real makes a few hundred bytes, and one whose every word is such a place
-	// would make them all over again for each name: all of it is judged as what the
-	// line holds is, and the hook has as long for that as for a line of the longest
-	// that is read.
+	// run on where they have a place for one (reach_runs.go), and what a printf
+	// writes to a shell (reach_feeds.go). A line written for real makes a few
+	// hundred bytes, and one whose every word is such a place would make them all
+	// over again for each name: all of it is judged as what the line holds is, and
+	// the hook has as long for that as for a line of the longest that is read.
 	shellMade = 4 * shellBytes
 	// paramSpan is how much of a ${…} its word keeps.
 	paramSpan = 256
@@ -216,9 +216,19 @@ type lexer struct {
 	// delimiter, 's' a here-string, 'n' none of them.
 	target byte
 	// indented is a here-document whose lines may be indented (<<-), and docs
-	// are those whose bodies start at the next line.
+	// are those whose bodies start at the next line, line being how many of those
+	// there were.
 	indented bool
 	docs     []hereDoc
+	line     int
+	// feed is what is piped to the command being read, pipes says that cur writes
+	// to a pipe, groups are the compound commands cur is in, the innermost last,
+	// and ended is the one whose end the words being read come after
+	// (reach_feeds.go).
+	feed   *feed
+	pipes  bool
+	groups []group
+	ended  *group
 	// cases are the parts of the cases open, the innermost last, and glob how
 	// many parentheses of a pattern are.
 	cases []byte
@@ -356,8 +366,18 @@ func (l *lexer) step(s string, i int) int {
 			return i + 3
 		}
 		return i + 2
+	case c == '|' && at(s, i+1) != '|':
+		l.pipes = true
+		l.endCommand()
+		if at(s, i+1) == '&' {
+			return i + 2
+		}
+		return i + 1
 	case c == '&' || c == '|' || c == ';':
 		l.endCommand()
+		if at(s, i+1) == c && c != ';' {
+			return i + 2
+		}
 		return i + 1
 	case c == '(':
 		if at(s, i+1) == '(' && !l.inWord && i >= l.sums {
@@ -365,6 +385,7 @@ func (l *lexer) step(s string, i int) int {
 		}
 		array := l.inWord && strings.HasSuffix(l.word.String(), "=") && assignment(l.word.String())
 		l.endCommand()
+		l.open()
 		l.parens++
 		if array {
 			l.array = l.parens
@@ -376,6 +397,7 @@ func (l *lexer) step(s string, i int) int {
 			l.array = 0
 		}
 		l.parens = max(l.parens-1, 0)
+		l.end()
 		return i + 1
 	}
 	l.add(s[i : i+1])
@@ -776,6 +798,7 @@ func (l *lexer) endWord() {
 	if l.matching() {
 		if w == "esac" && !marked {
 			l.cases = l.cases[:len(l.cases)-1]
+			l.end()
 		}
 		return
 	}
@@ -823,11 +846,18 @@ func (l *lexer) operand(w string, marked bool, live string) {
 	if l.naming = l.naming && w != "{"; l.naming {
 		return
 	}
-	if !marked && timing(l.cur.words) && (keyword(w) || w == "case") {
+	if !marked && timing(l.cur.words) && (keyword(w) || oneOf(w, groupOpens)) {
 		// What it times is a compound command, and not a program of that name.
 		l.cur.words, l.named = nil, false
 	}
-	switch first := len(l.cur.words) == 0 && !marked; {
+	first := len(l.cur.words) == 0 && !marked
+	switch {
+	case first && oneOf(w, groupOpens):
+		l.open()
+	case first && oneOf(w, groupEnds):
+		l.end()
+	}
+	switch {
 	case first && keyword(w):
 		return
 	case first && w == "function":
@@ -906,17 +936,38 @@ func (l *lexer) newline(i int) int {
 func (l *lexer) endCommand() {
 	l.endWord()
 	c, notes := l.cur, l.noted
+	pipes, ended := l.pipes, l.ended
 	c.level, c.at = l.level+l.parens, l.t.at(l.from, l.to)
 	l.cur, l.noted, l.named, l.target, l.test, l.naming = shellCommand{}, nil, false, 0, false, false
-	l.from, l.to, l.kept = 0, 0, false
+	l.from, l.to, l.kept, l.pipes, l.ended = 0, 0, false, false, nil
 	words, _ := programOf(c.words)
-	reader := readerOf(words)
-	for i := range l.docs {
-		if d := &l.docs[i]; !d.placed {
-			d.placed, d.reader, d.level, d.at = true, reader, c.level, c.at
-		}
+	r, all := readerOf(words), passesOn(words)
+	switch {
+	case len(c.words) == 0 && ended != nil:
+		r, all = ended.reader, ended.settled
+	case underXargs(c.words[:len(c.words)-len(words)]):
+		r, all = reader{}, true
 	}
-	l.run(c, words, reader, notes, 0)
+	docs := span{len(l.docs), len(l.docs)}
+	for docs.from > 0 && !l.docs[docs.from-1].placed {
+		docs.from--
+		d := &l.docs[docs.from]
+		d.placed, d.reader, d.level, d.at = true, r, c.level, c.at
+	}
+	if len(c.words) == 0 && ended == nil && !pipes {
+		// The end of a line after a pipe, which goes on over it.
+		l.run(c, words, r, notes, 0)
+		return
+	}
+	if len(c.reads) == 0 && len(c.fed) == 0 && docs.from == docs.to {
+		notes = l.reads(&c, notes, r, all)
+	}
+	var next *feed
+	if pipes {
+		next = l.writes(c, words, notes, docs)
+	}
+	l.run(c, words, r, notes, 0)
+	l.feed = next
 }
 
 // run keeps c, a command whose words from its program on are words, and reads
@@ -956,9 +1007,9 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	case reader.input == inputScript:
 		fed, c.fed = c.fed, nil
 	case reader.input == inputProgram && !coded:
-		// The code of an interpreter that runs somewhere else, which is a command
-		// of its own.
-		l.emit(shellCommand{words: []string{reader.program}, code: c.fed, level: c.level + 1, at: c.at, away: true})
+		// The code of an interpreter that is not this command: one that runs
+		// somewhere else, or in the group that this is the end of.
+		l.emit(shellCommand{words: []string{reader.program}, code: c.fed, level: c.level + 1, at: c.at, away: reader.away})
 		c.fed = nil
 	}
 	l.emit(c)
@@ -1055,6 +1106,7 @@ type hereDoc struct {
 func (l *lexer) bodies(i int) int {
 	docs := l.docs
 	l.docs = nil
+	l.line++
 	for _, d := range docs {
 		body, next, ends := hereBody(l.t.s, i, d, l.closes)
 		t := &text{s: body, counted: min(max(l.t.counted-i, 0), len(body)), in: &d.at}
