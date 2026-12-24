@@ -13,9 +13,8 @@
 // its ten-thousandth. None of them needed either: a PEM bundle, a hosts file
 // and a resolv.conf are small regular files, and fs.hash streams.
 //
-// The package is the sibling of pipein, which reads what was piped to a
-// call's standard input, and takes the same line on surfaces: a stream is a
-// command line's business. `echo -n hello | rta fs hash /dev/stdin` is how
+// It takes the line on surfaces that a Piped input does (plugin.Field): a
+// stream is a command line's business. `echo -n hello | rta fs hash /dev/stdin` is how
 // the CLI's guide says a Path input takes a pipe, and a person who names a
 // FIFO at their own terminal is waiting on a writer they started, with ^C to
 // hand. Everywhere else — an agent over MCP, a form in the TUI, whose stdin

@@ -113,8 +113,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 	}
 }
 
-// Seed words left out, and a pipe holding far more than a phrase, are the
-// words input refused: the form opens on its box, and nothing is written.
+// Seed words left out, and far more than a phrase, are the words input refused: the form opens on its box, and nothing is written.
 func TestSeedWordsNotGivenOrNotAPhraseNameTheWords(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "id_ed25519")
 	_, err := runRestore(context.Background(), req(map[string]any{"out": out}).WithSurface(plugin.SurfaceTUI))
@@ -122,23 +121,11 @@ func TestSeedWordsNotGivenOrNotAPhraseNameTheWords(t *testing.T) {
 		t.Errorf("no words in the TUI: %s naming %q, want keys.restore.nowords naming words", code, input)
 	}
 
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved := os.Stdin
-	os.Stdin = r
-	t.Cleanup(func() {
-		os.Stdin = saved
-		_ = r.Close()
-	})
-	go func() {
-		_, _ = w.Write([]byte(strings.Repeat("word ", maxPipedWords/4)))
-		_ = w.Close()
-	}()
-	_, err = runRestore(context.Background(), req(map[string]any{"out": out}).WithSurface(plugin.SurfaceCLI))
-	if code, input := refusedInput(t, err, "keys.restore"); code != "keys.restore.stdin" || input != "words" {
-		t.Errorf("a pipe far larger than a phrase: %s naming %q, want keys.restore.stdin naming words", code, input)
+	_, err = runRestore(context.Background(), req(map[string]any{
+		"out": out, "words": strings.Repeat("word ", maxWords/4),
+	}).WithSurface(plugin.SurfaceCLI))
+	if code, input := refusedInput(t, err, "keys.restore"); code != "keys.restore.words" || input != "words" {
+		t.Errorf("far more than a phrase: %s naming %q, want keys.restore.words naming words", code, input)
 	}
 }
 

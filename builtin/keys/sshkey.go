@@ -17,7 +17,6 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pipein"
 	"github.com/this-is-tobi/rta/builtin/internal/sshkeys"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
@@ -70,11 +69,10 @@ func checkComment(comment string) *view.Error {
 	return nil
 }
 
-// maxPipedWords bounds what readPipedWords takes from a pipe: 24 BIP39 words
-// are under 250 bytes, so this is generous, and it keeps a stray `cat` of
-// something large from being read into memory whole and offered as a
-// phrase.
-const maxPipedWords = 4 << 10
+// maxWords bounds what is taken for a seed phrase: 24 BIP39 words are under 250
+// bytes, so this is generous, and it keeps a stray `cat` of something large from
+// being offered as one.
+const maxWords = 4 << 10
 
 // keyPassphraseTries is how many attempts a person gets before this gives
 // up, the same count builtin/kv allows for a store's own identity.
@@ -177,22 +175,6 @@ func passphraseReceipt(out string, passphrase []byte) string {
 var promptWords = func() (string, bool, error) {
 	secret, more, err := stdio.ReadSecretLine("Seed words: ")
 	return string(secret), more, err
-}
-
-// readPipedWords returns the seed phrase piped to a CLI call, or "" when
-// there is no pipe to read — see pipein.Read for which calls those are. The
-// surface half is moot today, since keys.restore is HumanOnly and the TUI
-// never reaches this function through its own masked form field.
-func readPipedWords(req plugin.Request) (string, *view.Error) {
-	data, err := pipein.Read(req, maxPipedWords)
-	switch {
-	case errors.Is(err, pipein.ErrTooLarge):
-		return "", view.Errorf("keys.restore.stdin", "stdin holds far more than a seed phrase").
-			WithHint("pipe the 24 words alone, or give them in " + req.Surface().InputName("words")).WithInput("words")
-	case err != nil:
-		return "", view.Errorf("keys.restore.stdin", "reading stdin: %v", err)
-	}
-	return strings.TrimSpace(data), nil
 }
 
 // canPrompt reports whether this request can reach a person at a terminal —

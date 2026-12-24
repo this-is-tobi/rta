@@ -19,9 +19,7 @@ package debug
 
 import (
 	"context"
-	"errors"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pipein"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -74,9 +72,7 @@ func Plugin() plugin.Plugin {
 
 // maxInput bounds the text debug.ansi explains, piped or given. The
 // explanation is a row per sequence and per printable run, so an input past
-// this size is a capture to be cut down rather than one to be read whole — and
-// an unbounded read was one `cat /dev/urandom | rta debug ansi` away from
-// holding the machine's memory.
+// this size is a capture to be cut down rather than one to be explained whole.
 const maxInput = 1 << 20
 
 // maxRows bounds the explanation, which maxInput does not: a control character
@@ -89,13 +85,6 @@ const maxRows = 50_000
 func runAnsi(_ context.Context, req plugin.Request) (view.View, error) {
 	input := req.String("input")
 	if input == "" {
-		piped, err := pipein.Read(req, maxInput)
-		if verr := stdinError(err); verr != nil {
-			return nil, verr
-		}
-		input = piped
-	}
-	if input == "" {
 		// The pipe is the CLI's alone, so only the CLI is told about it, as
 		// codec's joseInput does. Every other surface requires the input
 		// (Piped) and reaches this only with it given empty.
@@ -106,9 +95,12 @@ func runAnsi(_ context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("debug.ansi.noinput", "no text to explain").WithHint(hint).WithInput("input")
 	}
 	if len(input) > maxInput {
+		hint := "give the part that misbehaves"
+		if req.Surface() == plugin.SurfaceCLI {
+			hint = "pipe the part that misbehaves: head -c 65536 capture.log | rta debug ansi"
+		}
 		return nil, view.Errorf("debug.ansi.toolarge", "the text is more than the %s debug ansi explains",
-			format.Bytes(maxInput)).
-			WithHint("give the part that misbehaves").WithInput("input")
+			format.Bytes(maxInput)).WithHint(hint).WithInput("input")
 	}
 	input, spelled := unspell(input)
 	t := explainAnsi(input)
@@ -116,17 +108,4 @@ func runAnsi(_ context.Context, req plugin.Request) (view.View, error) {
 		t.Warnings = append(t.Warnings, spelledWarning(spelled))
 	}
 	return t, nil
-}
-
-func stdinError(err error) *view.Error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, pipein.ErrTooLarge):
-		return view.Errorf("debug.ansi.stdin", "stdin holds more than the %s debug ansi explains",
-			format.Bytes(maxInput)).
-			WithHint("pipe the part that misbehaves: head -c 65536 capture.log | rta debug ansi").WithInput("input")
-	default:
-		return view.Errorf("debug.ansi.stdin", "reading stdin: %v", err)
-	}
 }

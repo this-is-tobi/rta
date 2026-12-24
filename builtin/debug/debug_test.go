@@ -2,11 +2,9 @@ package debug
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pipein"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -31,36 +29,6 @@ func TestRunAnsiUsesTheArgumentWhenGiven(t *testing.T) {
 	table := v.(view.Table)
 	if table.Total != 1 || table.Rows[0][0] != "hi" {
 		t.Errorf("got %+v", table)
-	}
-}
-
-// A non-CLI request must never block on stdin — pipein.Read has to
-// short-circuit before it ever touches stdio.Real()/term.IsTerminal, which
-// this proves indirectly: an MCP request with no argument reaches the
-// "nothing to explain" error rather than hanging.
-func TestRunAnsiOnANonCliSurfaceWithNoArgumentErrorsRatherThanReadingStdin(t *testing.T) {
-	r := req(map[string]any{}).WithSurface(plugin.SurfaceMCP)
-	_, err := runAnsi(context.Background(), r)
-	verr := view.AsError(err, "debug.test")
-	if verr.Code != "debug.ansi.noinput" {
-		t.Errorf("code = %q, want debug.ansi.noinput", verr.Code)
-	}
-}
-
-// A read failure and an oversized pipe are both this capability's to word:
-// pipein reports what happened, and only debug.ansi knows what the pipe was
-// supposed to hold.
-func TestStdinErrorWordsBothFailures(t *testing.T) {
-	if verr := stdinError(errors.New("boom")); verr == nil || verr.Code != "debug.ansi.stdin" ||
-		!strings.Contains(verr.Message, "boom") {
-		t.Errorf("read failure = %v, want code debug.ansi.stdin naming the cause", verr)
-	}
-	verr := stdinError(pipein.ErrTooLarge)
-	if verr == nil || verr.Code != "debug.ansi.stdin" || !strings.Contains(verr.Message, "1.0 MiB") {
-		t.Errorf("oversized pipe = %v, want the bound named", verr)
-	}
-	if stdinError(nil) != nil {
-		t.Error("no error became one")
 	}
 }
 

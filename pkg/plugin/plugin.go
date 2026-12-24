@@ -325,9 +325,11 @@ type Field struct {
 	// explains, the words keys.restore rebuilds a key from. A pipe is the
 	// channel worth offering for those, because an argument lands in the
 	// shell's history and, while the call runs, in a process table every
-	// user on the machine can read. The handler reads the pipe itself
-	// (builtin/internal/pipein); the marker is what tells every other
-	// surface about it.
+	// user on the machine can read. The host reads it, up to MaxPiped, and
+	// the handler finds the text in the input as though it had been typed,
+	// byte for byte as it came: the line break `echo` ends with is there, and
+	// is the handler's to drop where it says nothing. One input of a
+	// capability at most, since there is one pipe.
 	//
 	// No other surface has a pipe to read — the TUI owns the terminal, and
 	// MCP's standard input is the agent's request stream — so everywhere
@@ -345,7 +347,7 @@ type Field struct {
 	// one when it loads it. Validate refuses it beside Required, a Default, a
 	// Config key or Local — each fills or hides the input before a pipe
 	// could — on anything but a String, Text or Secret, and beside Options,
-	// a closed set the piped text would reach the handler without meeting.
+	// one of a few words being nothing anybody pipes.
 	Piped bool
 	// Local marks an input a remote caller may never supply: the passphrase
 	// that unlocks a store, the path a revealed secret gets written to, the

@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // A comment lands after the key on the one line of the .pub file, and
@@ -49,26 +47,12 @@ func TestACommentWithALineBreakIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 	}
 }
 
-// The pipe is read for a phrase, not for whatever is on it: a stray `cat` of
-// something large is refused rather than read whole and offered to the
-// checksum as twenty-four words.
-func TestPipedInputFarLargerThanAPhraseIsRefused(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved := os.Stdin
-	os.Stdin = r
-	t.Cleanup(func() {
-		os.Stdin = saved
-		_ = r.Close()
-	})
-	go func() {
-		_, _ = w.Write([]byte(strings.Repeat("word ", maxPipedWords/4)))
-		_ = w.Close()
-	}()
-	_, verr := readPipedWords(req(map[string]any{}).WithSurface(plugin.SurfaceCLI))
-	if verr == nil || verr.Code != "keys.restore.stdin" {
-		t.Fatalf("verr = %v, want keys.restore.stdin", verr)
+// The words are a phrase, not whatever was piped for one: a stray `cat` of
+// something large is refused rather than offered to the checksum as twenty-four
+// words.
+func TestWordsFarLargerThanAPhraseAreRefused(t *testing.T) {
+	_, verr := resolveWords(req(map[string]any{"words": strings.Repeat("word ", maxWords/4)}))
+	if verr == nil || verr.Code != "keys.restore.words" || verr.Input != "words" {
+		t.Fatalf("verr = %v, want keys.restore.words naming words", verr)
 	}
 }

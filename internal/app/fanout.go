@@ -108,7 +108,7 @@ func typedWhatTargetsSet(p config.Profile, c plugin.Capability, ns string, value
 
 // runFanOut runs the capability once for each target and renders what came
 // back as one page.
-func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values map[string]any,
+func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values, piped map[string]any,
 	opts *globalOpts, renderOpts cli.Options, targets []string,
 ) error {
 	flag := cmd.Flags().Lookup("profile")
@@ -122,7 +122,7 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 	failed := 0
 	for _, target := range targets {
 		_ = flag.Value.Set(target)
-		v, verr := runOnTarget(ctx, cmd, c, values, opts)
+		v, verr := runOnTarget(ctx, cmd, c, values, piped, opts)
 		if verr != nil {
 			failed++
 			w := *verr
@@ -156,7 +156,7 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 // target's connection resolved, its forward opened for this call and closed
 // after it, then the run, which is runCapability's own (preparedRun, ranAs).
 // A refusal can come back with a view beside it, the answer a failure carried.
-func runOnTarget(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values map[string]any,
+func runOnTarget(ctx context.Context, cmd *cobra.Command, c plugin.Capability, values, piped map[string]any,
 	opts *globalOpts,
 ) (view.View, *view.Error) {
 	bound, closeTunnel, verr := resolveProfile(ctx, cmd, c, values, opts)
@@ -164,7 +164,7 @@ func runOnTarget(ctx context.Context, cmd *cobra.Command, c plugin.Capability, v
 	if verr != nil {
 		return nil, verr
 	}
-	_, req, verr := preparedRun(c, values, bound, opts)
+	_, req, verr := preparedRun(c, values, piped, bound, opts)
 	if verr != nil {
 		return nil, verr
 	}

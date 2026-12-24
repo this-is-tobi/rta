@@ -173,7 +173,7 @@ func Plugin() plugin.Plugin {
 // does not; decoding reads past the space around a value, which no encoding
 // holds.
 func valueOf(req plugin.Request, code string) (string, *view.Error) {
-	value, verr := argOrPipe(req, "value", code, "value")
+	value, verr := bounded(req, "value", code, "value")
 	if verr != nil || value != "" {
 		return value, verr
 	}

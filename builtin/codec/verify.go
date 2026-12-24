@@ -26,7 +26,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
-	"github.com/this-is-tobi/rta/builtin/internal/pipein"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -100,9 +99,11 @@ func secretFrom(path string, s plugin.Surface) (candidate, *view.Error) {
 			WithInput(pathin.Input("secret-file", err))
 	}
 	defer func() { _ = f.Close() }()
-	raw, err := pipein.ReadFrom(f, maxSecretFile)
+	read, err := pathin.ReadAll(f, path, maxSecretFile)
+	raw := string(read)
+	var tooLarge *pathin.TooLargeError
 	switch {
-	case errors.Is(err, pipein.ErrTooLarge):
+	case errors.As(err, &tooLarge):
 		return candidate{}, view.Errorf("codec.jwt.secret", "%s holds more than the %s a shared secret could be",
 			quote(path), format.Bytes(maxSecretFile)).
 			WithHint(s.InputName("secret-file") + " names a file holding the secret and nothing else").WithInput("secret-file")

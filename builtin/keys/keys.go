@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/builtin/internal/sshkeys"
@@ -403,21 +404,16 @@ func runRestore(_ context.Context, req plugin.Request) (view.View, error) {
 	}}, nil
 }
 
-// resolveWords gets the seed phrase from wherever it was offered: the flag,
-// a pipe, or a masked terminal prompt — the same layered resolution
-// builtin/kv uses for a passphrase, plus the stdin fallback builtin/debug
-// uses for bulk text, since typing a 24-word phrase as a bare CLI argument
-// puts the private key it reconstructs into shell history.
+// resolveWords gets the seed phrase from wherever it was offered: the words
+// input, which a pipe fills as well as the flag (Field.Piped), or a masked
+// terminal prompt, since typing a 24-word phrase as a bare CLI argument puts
+// the private key it reconstructs into shell history.
 func resolveWords(req plugin.Request) (string, *view.Error) {
-	if w := req.String("words"); w != "" {
+	if w := strings.TrimSpace(req.String("words")); len(w) > maxWords {
+		return "", view.Errorf("keys.restore.words", "this is far more than a seed phrase").
+			WithHint("give the 24 words alone").WithInput("words")
+	} else if w != "" {
 		return w, nil
-	}
-	piped, verr := readPipedWords(req)
-	if verr != nil {
-		return "", verr
-	}
-	if piped != "" {
-		return piped, nil
 	}
 	if canPrompt(req) {
 		words, more, err := promptWords()

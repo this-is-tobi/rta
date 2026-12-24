@@ -547,6 +547,12 @@ func NumberText(v any) string {
 // the config, the declared default — so a layer that fills an input fills it
 // before this looks, and nothing after this fills one: the handler is next.
 
+// MaxPiped is the most the CLI reads for a Piped input, in bytes. A document
+// somebody converts is the largest thing worth piping whole; what is a stream
+// has no end to read to. A handler that takes less holds the value to its own
+// bound, on every surface alike.
+const MaxPiped = 64 << 20
+
 // RequiredOn reports whether a call arriving through s must carry a value for
 // f: a Required input on every surface, and a Piped one on the surfaces with
 // no pipe behind them — MCP, whose standard input is the agent's request
