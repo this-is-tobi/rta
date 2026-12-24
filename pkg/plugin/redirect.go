@@ -143,14 +143,12 @@ type redirectWords struct{ hint, cause, form string }
 func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words redirectWords) *view.Error {
 	sf := req.Surface()
 	form := holding(sf.SettingName(setting), words.form)
-	from, to := req.Reached(e.From.String()), e.To.String()
 	moved, unsaid := e.movedTo(sf.SettingName(setting), req.String(setting))
 	forward := req.Tunnel() != TunnelNone
-	var msg, fix string
+	fix := e.because()
 	switch e.Reason {
 	case RedirectElsewhere:
-		msg = fmt.Sprintf("%s answered with a redirect to %s, another address, which rta does not follow", from, to)
-		follow := "rta follows a redirect only within the address it was given, since a credential goes with every request"
+		follow := fix
 		switch {
 		case forward:
 			fix = "the address it named is the service's own, outside the forward the profile opened, and rta " +
@@ -163,32 +161,16 @@ func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words 
 			fix = unsaid + form + "; " + follow
 		}
 	case RedirectUpgrade:
-		msg = fmt.Sprintf("%s answered with a redirect to %s: it serves this over HTTPS, and this call went out over plain HTTP", from, to)
-		if forward {
+		switch {
+		case forward:
 			fix = "`tunnel-tls: true` on that connection addresses the forward over HTTPS — the call crossed the " +
 				"network in the clear before the redirect came back"
-		} else {
-			fix = unsaid + form
-			if moved != "" {
-				fix = sf.SettingTo(setting, moved) + " reaches it directly"
-			}
-			fix += " — the call and its credential crossed the network in the clear before the redirect came back, and " +
-				"following it would do so again on every call"
+		case moved != "":
+			fix = sf.SettingTo(setting, moved) + " reaches it directly — " + fix
+		default:
+			fix = unsaid + form + " — " + fix
 		}
-	case RedirectDowngrade:
-		msg = fmt.Sprintf("%s answered with a redirect to %s, over plain HTTP, which rta never follows", from, to)
-		fix = "following it would send the credential in the clear: the service, or a proxy in front of it, sends " +
-			"HTTPS clients to plain HTTP, and that is theirs to fix"
-	case RedirectRewrite:
-		msg = fmt.Sprintf("%s answered this %s with %d, which would have sent it again as a GET without its body; "+
-			"it was not sent again", from, e.Method, e.Status)
-		fix = "rta follows a redirect of a write only when it is a 307 or 308, which keep it a write — a proxy in " +
-			"front of the service that answers writes with 301, 302 or 303 does this"
-	case RedirectLoop:
-		msg = fmt.Sprintf("%s redirected this call more than five times", from)
-		fix = "the service, or a proxy in front of it, redirects in a loop"
-	default:
-		msg = fmt.Sprintf("%s answered with a redirect to %s, which this client never follows", from, to)
+	case RedirectPolicyNever:
 		fix = "point " + sf.SettingName(setting) + " at the address the service answers on" + form
 	}
 	// Not of an upgrade or a rewrite, which are a front's doing whatever is behind
@@ -197,7 +179,48 @@ func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words 
 	if words.cause != "" && explained {
 		fix = words.cause + "; " + fix
 	}
-	return view.Errorf(namespace+".redirect.refused", "%s", msg).WithHint(fix)
+	return view.Errorf(namespace+".redirect.refused", "%s", e.said(req.Reached(e.From.String()))).WithHint(fix)
+}
+
+// said is what happened, of a server named by from.
+func (e *RedirectRefusal) said(from string) string {
+	to := e.To.String()
+	switch e.Reason {
+	case RedirectElsewhere:
+		return fmt.Sprintf("%s answered with a redirect to %s, another address, which rta does not follow", from, to)
+	case RedirectUpgrade:
+		return fmt.Sprintf("%s answered with a redirect to %s: it serves this over HTTPS, and this call went out over plain HTTP", from, to)
+	case RedirectDowngrade:
+		return fmt.Sprintf("%s answered with a redirect to %s, over plain HTTP, which rta never follows", from, to)
+	case RedirectRewrite:
+		return fmt.Sprintf("%s answered this %s with %d, which would have sent it again as a GET without its body; "+
+			"it was not sent again", from, e.Method, e.Status)
+	case RedirectLoop:
+		return fmt.Sprintf("%s redirected this call more than five times", from)
+	}
+	return fmt.Sprintf("%s answered with a redirect to %s, which this client never follows", from, to)
+}
+
+// because is why it was not followed, and whose it is to fix where that is not the
+// reader: all there is to say of a redirect from a host no setting names. "" for a
+// client that follows none, which is the plugin's own reason.
+func (e *RedirectRefusal) because() string {
+	switch e.Reason {
+	case RedirectElsewhere:
+		return "rta follows a redirect only within the address it was given, since a credential goes with every request"
+	case RedirectUpgrade:
+		return "the call and its credential crossed the network in the clear before the redirect came back, and " +
+			"following it would do so again on every call"
+	case RedirectDowngrade:
+		return "following it would send the credential in the clear: the service, or a proxy in front of it, sends " +
+			"HTTPS clients to plain HTTP, and that is theirs to fix"
+	case RedirectRewrite:
+		return "rta follows a redirect of a write only when it is a 307 or 308, which keep it a write — a proxy in " +
+			"front of the service that answers writes with 301, 302 or 303 does this"
+	case RedirectLoop:
+		return "the service, or a proxy in front of it, redirects in a loop"
+	}
+	return ""
 }
 
 // movedTo is what the setting, whose value is now, has to be for the service to

@@ -116,6 +116,71 @@ func TestAProxyTheNamedCADoesNotVouchForIsRefusedOnThatSetting(t *testing.T) {
 	}
 }
 
+// A CA that was renewed in place leaves its old copy in the file that is named, and Go
+// calls the proxy's certificate the one that expired.
+func TestAProxyIsNotToldToRenewWhatACopyOfItsCAMakesExpired(t *testing.T) {
+	ca, _ := issue(t, nil, nil, time.Hour, true)
+	old, oldKey := issue(t, nil, nil, -time.Minute, true)
+	cert, key := issue(t, old, oldKey, time.Hour, false)
+	proxy := carrying(t, cert, key, neverRead(t))
+	req := asked(map[string]any{"url": "http://weather.internal/api/v3", "ca-file": bundle(t, ca, old)})
+	client, verr := proxying().HTTPClient(req)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	verr = proxying().Refusal(req, calling(t, client, "http://weather.internal/api/v3/now"))
+	if want := "the CA in --ca-file that signed the certificate behind the proxy HTTP_PROXY names, " + proxy + ", expired on "; codeOf(verr) != "weather.tls.ca.expired" ||
+		!strings.HasPrefix(verr.Message, want) || verr.Input != "ca-file" {
+		t.Errorf("%+v, want weather.tls.ca.expired saying %q", verr, want)
+	}
+}
+
+// Read for the proxy, that CA is all the client checks anybody against, so what it
+// issued for another host would pass there with nobody having said so. A plugin that
+// asks one with this client is told before anything is sent; the client for such a host
+// checks it against this machine's own trust store.
+func TestACANamedForTheProxyVouchesForNoOtherHost(t *testing.T) {
+	ca, caKey := issue(t, nil, nil, time.Hour, true)
+	cert, key := issue(t, ca, caKey, time.Hour, false)
+	carrying(t, cert, key, neverRead(t))
+	other := secured(t, tls.Certificate{Certificate: [][]byte{cert.Raw}, PrivateKey: key}, func(http.ResponseWriter, *http.Request) {
+		t.Error("the other host was reached")
+	})
+	values := map[string]any{"url": "http://weather.internal/api/v3", "ca-file": writePEM(t, "CERTIFICATE", ca.Raw)}
+	client, verr := proxying().HTTPClient(asked(values))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	verr = proxying().Refusal(asked(values), calling(t, client, other.URL+"/day?sig=hunter2"))
+	if want := other.URL + " is not Weather, whose client checks only a proxy against the CA it is given"; codeOf(verr) != "weather.conn.invalid" ||
+		verr.Message != want || !strings.Contains(verr.Hint, "ElsewhereClient") {
+		t.Errorf("%+v, want weather.conn.invalid saying %q", verr, want)
+	}
+}
+
+// That CA is the server's as ever when url is https://: it is read for a proxy only
+// beside an http:// one, and only then does the client keep to that proxy.
+func TestAServiceThatReadsItsCAForAProxyReadsItForItsServer(t *testing.T) {
+	useProxy(t, "")
+	ca, caKey := issue(t, nil, nil, time.Hour, true)
+	cert, key := issue(t, ca, caKey, time.Hour, false)
+	srv := secured(t, tls.Certificate{Certificate: [][]byte{cert.Raw}, PrivateKey: key}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "sunny")
+	})
+	client, verr := proxying().HTTPClient(asked(map[string]any{"url": srv.URL, "ca-file": writePEM(t, "CERTIFICATE", ca.Raw)}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	resp, err := client.Get(srv.URL + "/now")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if body, _ := io.ReadAll(resp.Body); string(body) != "sunny" {
+		t.Errorf("the server answered %q", body)
+	}
+}
+
 // A CA is written for the server's https:// address and is still there the day url
 // is pointed at an http:// one. Sent on by a proxy the call crosses the rest of the
 // way in the clear, so an https:// proxy that happens to be there makes that CA no

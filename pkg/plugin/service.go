@@ -131,6 +131,19 @@ const (
 	// operator learns that the call would go out in the clear. The proxy sends it on
 	// that way too: read for the proxy, the CA lets it.
 	CAForProxy
+	// CAForEveryHost: that of every host the plugin's calls meet: its server, each
+	// host no setting names that the plugin asks with ElsewhereClient, and an https://
+	// proxy on the way to one of those or to an http:// url. Never refused beside an
+	// http:// url, whatever is on the way there: those other hosts are asked over
+	// https all the same. An https:// url behind such a proxy is refused as ever
+	// (<ns>.proxy.tls).
+	//
+	// **For a product that hands a call on to such hosts**, the storage of its logs
+	// or the services of a cloud's catalog, since an organisation's one CA has as
+	// often as not issued every one of their certificates and only the operator
+	// knows. The cost is CAForProxy's, and is paid with no proxy at all: that a call
+	// to an http:// url goes out in the clear is no longer said by a CA beside it.
+	CAForEveryHost
 )
 
 // The five modes TLSModes offers, as libpq spells them and MySQL's
@@ -214,11 +227,18 @@ func (s Service) Fields() []Field {
 		nameClause = " — read by verify-full" + forward
 		certClause = " — sent under any mode but disable" + forward
 	}
+	caHelp := "PEM bundle of the CA the server's certificate is checked against, in place of this machine's own trust store" +
+		caClause
+	// Whole, and not a clause after the server's: that one says an https:// url is
+	// what reads the CA, and here the other hosts do, beside an http:// one.
+	if s.CA == CAForEveryHost {
+		caHelp = "PEM bundle of the CA that the certificates of " + s.Product + ", and of every other host its calls go " +
+			"to, are checked against, in place of this machine's own trust store — read for whichever of them answer over https"
+		nameClause += "; " + s.Product + "'s alone, each other host being checked for its own"
+	}
 	fields = append(fields,
 		Field{Name: "ca-file", Type: String, Default: "", Config: "ca-file", Local: true, Group: "tls",
-			File: FileCertificates, Suggest: SuggestPath("ca-file"),
-			Help: "PEM bundle of the CA the server's certificate is checked against, in place of this machine's own " +
-				"trust store" + caClause},
+			File: FileCertificates, Suggest: SuggestPath("ca-file"), Help: caHelp},
 		Field{Name: "tls-server-name", Type: String, Default: "", Config: "tls-server-name", Local: true, Group: "tls",
 			Help: "name the server's certificate is checked for, in place of the host the call reaches" + nameClause})
 	if s.ClientCert {
@@ -283,10 +303,11 @@ func (s Service) problem() string {
 		return fmt.Sprintf("has Reach %q: a Service is reached by a URL, an address, or a host and its port", s.Reach)
 	case s.Switch < TLSByScheme || s.Switch > TLSModes:
 		return fmt.Sprintf("has Switch %d, which is no TLSSwitch", s.Switch)
-	case s.CA < CAForServer || s.CA > CAForProxy:
+	case s.CA < CAForServer || s.CA > CAForEveryHost:
 		return fmt.Sprintf("has CA %d, which is no CAUse", s.CA)
 	case s.Reach != EndpointURL && s.CA != CAForServer:
-		return "reads ca-file for a proxy and is reached by no URL, so nothing here knows the proxy its driver chose"
+		return "reads ca-file for more than its server and is reached by no URL: its driver dials what it is told to, and " +
+			"nothing here knows what else"
 	case s.Reach == EndpointURL && s.Switch != TLSByScheme:
 		return "is reached by URL, whose scheme is its TLS switch: a second switch beside it would one day say the opposite"
 	case s.Reach != EndpointURL && s.Switch == TLSByScheme:
