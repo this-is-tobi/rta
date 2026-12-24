@@ -531,12 +531,13 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	if rule, ok := programRules()[name]; ok {
 		r |= rule(args)
 	}
-	if !namesOnly(name) {
+	if !namesOnly(name, args) {
 		// A script among them is read for what it does with a file it names.
 		before := len(c.words) - len(args)
 		from := min(max(c.script[0]-before, 0), len(args))
 		to := min(max(c.script[1]-before, from), len(args))
-		if p.secretIn(args[:from], *dir) || p.secretIn(args[to:], *dir) {
+		files := opened(name, args)
+		if p.secretIn(files[:from], *dir) || p.secretIn(files[to:], *dir) {
 			r |= Secret
 		}
 	}
