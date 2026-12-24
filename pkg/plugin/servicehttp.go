@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -52,7 +53,9 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // the server on first use (<ns>.proxy.tls): Go reaches the proxy with the TLS
 // settings meant for the server behind it, so what vouches for the one would
 // vouch for the other, and what names the operator to the one would name them to
-// the other, which the operator never said.
+// the other, which the operator never said. Beside an http:// url there is no
+// server to vouch for, and a Service that says so (CAForProxy) checks the proxy
+// against ca-file's CA in place of the system's roots.
 //
 // **The proxy is asked about again for every request**, since it is chosen by the
 // host a request is for. A plugin that calls another host with this client went
@@ -81,7 +84,7 @@ func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 	if verr := s.proxyTLS(req, target); verr != nil {
 		return nil, verr
 	}
-	transport := s.transport(plan.Config)
+	transport := s.transport(cmp.Or(plan.Config, plan.proxy))
 	transport.Proxy = func(r *http.Request) (*url.URL, error) {
 		if verr := s.proxyTLS(req, r.URL); verr != nil {
 			return nil, verr
@@ -149,7 +152,8 @@ func (s Service) transport(cfg *tls.Config) *http.Transport {
 // proxyTLS refuses an https:// proxy for a call whose TLS settings would reach
 // the proxy too (sharedWithProxy), before anything is dialled. An http:// proxy
 // carries the call as a tunnel, its TLS end to end, and a call with none of
-// them checks the proxy against the system's roots.
+// them checks the proxy against the system's roots, or against the CA a Service
+// reads for it (checksProxy).
 func (s Service) proxyTLS(req Request, target *url.URL) *view.Error {
 	shared := s.sharedWithProxy(req)
 	if shared == "" {

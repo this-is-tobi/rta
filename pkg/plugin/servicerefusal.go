@@ -268,7 +268,9 @@ func (s Service) AnswerRefusal(req Request, status int, body []byte) *view.Error
 // the proxy was let through, answered as the server, and was sent the
 // credential. So nothing of it is handed over, and no hint names a setting that
 // is the server's: what vouches for a proxy the machine's environment names is
-// the machine's own trust store.
+// the machine's own trust store. Or the CA in ca-file, on a call in the clear to a
+// Service that reads it for the proxy (checksProxy), where it stands in for that
+// store: a CA added to the store then changed nothing.
 func (s Service) proxyHandshake(req Request, err error, proxy, target *url.URL) *view.Error {
 	if !AtProxy(err) || !handshook(err) && !hungUp(proxy, err) {
 		return nil
@@ -292,6 +294,12 @@ func (s Service) proxyHandshake(req Request, err error, proxy, target *url.URL) 
 	} else if CertUntrusted(err) {
 		hint = "the CA that issued it belongs in this machine's own trust store, which is what an https:// proxy is " +
 			"checked against"
+		set := s.tlsSettings(req)
+		if mode, verr := s.mode(req, set); verr == nil && s.checksProxy(mode, set) {
+			hint = "the CA that issued it belongs in " + req.Surface().SettingName("ca-file") + ", which is what the proxy " +
+				"is checked against in place of this machine's own trust store"
+			refusal = refusal.WithInput("ca-file")
+		}
 	}
 	// Not said of a plain call: its credential crosses to an https:// proxy
 	// inside the proxy's TLS, and to an http:// one with nothing around it.

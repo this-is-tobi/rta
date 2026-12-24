@@ -60,6 +60,9 @@ type Service struct {
 	// ClientCert offers cert-file and key-file, for a service that
 	// authenticates a client by its certificate.
 	ClientCert bool
+	// CA is whose certificates the CA in ca-file is asked about: the server's
+	// alone when zero, CAForServer.
+	CA CAUse
 	// Redirects is an HTTP API's redirect policy; the zero value is
 	// RedirectSameOrigin.
 	Redirects RedirectPolicy
@@ -109,6 +112,25 @@ const (
 	// is refused. Through a forward, where the host turns the mode off, any of
 	// them turns it back on, at verify-full.
 	TLSModes
+)
+
+// CAUse is whose certificates a Service checks against the CA in ca-file.
+type CAUse int
+
+const (
+	// CAForServer: the server's alone. Beside an http:// url nothing reads it, and
+	// it is refused (<ns>.tls.ca.unused).
+	CAForServer CAUse = iota
+	// CAForProxy: beside an http:// url, that of an https:// proxy on the way there
+	// as well, which is the only one such a call meets. With no such proxy on the
+	// way nothing reads it, and it is refused as ever.
+	//
+	// **For a product whose operators do put its http:// address behind such a
+	// proxy, and never by default.** A CA written for the server's https:// address
+	// is still there the day url names the http:// one, and being refused is how the
+	// operator learns that the call would go out in the clear. The proxy sends it on
+	// that way too: read for the proxy, the CA lets it.
+	CAForProxy
 )
 
 // The five modes TLSModes offers, as libpq spells them and MySQL's
@@ -171,6 +193,9 @@ func (s Service) Fields() []Field {
 	switch s.Switch {
 	case TLSByScheme:
 		caClause, nameClause, certClause = " — an https:// URL only", " — an https:// URL only", " — an https:// URL only"
+		if s.CA == CAForProxy {
+			caClause += ", or an https:// proxy on the way to an http:// one"
+		}
 	case TLSOnOff:
 		on := "connect over TLS — also on when ca-file, tls-server-name"
 		if s.ClientCert {
@@ -258,6 +283,10 @@ func (s Service) problem() string {
 		return fmt.Sprintf("has Reach %q: a Service is reached by a URL, an address, or a host and its port", s.Reach)
 	case s.Switch < TLSByScheme || s.Switch > TLSModes:
 		return fmt.Sprintf("has Switch %d, which is no TLSSwitch", s.Switch)
+	case s.CA < CAForServer || s.CA > CAForProxy:
+		return fmt.Sprintf("has CA %d, which is no CAUse", s.CA)
+	case s.Reach != EndpointURL && s.CA != CAForServer:
+		return "reads ca-file for a proxy and is reached by no URL, so nothing here knows the proxy its driver chose"
 	case s.Reach == EndpointURL && s.Switch != TLSByScheme:
 		return "is reached by URL, whose scheme is its TLS switch: a second switch beside it would one day say the opposite"
 	case s.Reach != EndpointURL && s.Switch == TLSByScheme:
