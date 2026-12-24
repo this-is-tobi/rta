@@ -133,7 +133,8 @@ type Action struct {
 	//
 	// Not beside Bare, and not onto a Read, which has nothing to ask about, nor onto a
 	// Destructive target, which has a page for the question and shows there what it would
-	// do.
+	// do. Not on enter either, which is the yes to the line: pressed twice, it would ask
+	// and run.
 	Confirm bool
 	// Seed maps an input of the target to the column (or the page's key) it
 	// is read from, when that is not the column of the same name: lock.add's
@@ -427,7 +428,9 @@ func (a Action) manner() string {
 }
 
 // checkConfirm refuses a question about nothing: beside Bare, which says not to ask, and
-// onto a target that only reads.
+// onto a target that only reads. And one on enter, which is the key that says yes to it: a
+// press that slips into two, or a key held down, would ask and then answer, the slipped
+// finger the line is there to stop.
 func checkConfirm(where string, a Action, target Capability, sibling bool) error {
 	switch {
 	case !a.Confirm:
@@ -435,6 +438,9 @@ func checkConfirm(where string, a Action, target Capability, sibling bool) error
 		return fmt.Errorf("%s is Bare, which runs at once, and Confirm, which asks first; say one", where)
 	case sibling && target.Safety == Read:
 		return fmt.Errorf("%s asks before %q, which only reads; say Bare for one that runs at once", where, a.Target)
+	case a.Key == "enter":
+		return fmt.Errorf("%s asks first on enter, and enter is the key that says yes to the line, so a double press "+
+			"would ask and run; bind it to another key", where)
 	}
 	return nil
 }

@@ -165,6 +165,9 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 			list(p).Actions[0].Bare, list(p).Actions[0].Confirm = false, true
 		}, "only reads"},
 		{"a key that asks before a page that asks", func(p *Plugin) { list(p).Actions[2].Confirm = true }, "a key that confirms onto destructive"},
+		{"a key that asks on enter", func(p *Plugin) {
+			list(p).Actions[0] = Action{Key: "enter", Label: "retitle", Target: "demo.item.add", Source: ActionRow, Confirm: true}
+		}, "enter is the key that says yes to the line"},
 		{"a key that asks with a required flag", func(p *Plugin) {
 			list(p).Actions[3].Confirm = true
 			p.Capabilities[2].Inputs = append(p.Capabilities[2].Inputs, Field{Name: "format", Type: String, Help: "f", Required: true})
