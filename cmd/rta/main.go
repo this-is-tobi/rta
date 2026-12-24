@@ -218,7 +218,7 @@ func main() {
 	// color, never the run.
 	app.ApplyTheme(cfg, profile.Active())
 
-	root := app.NewRoot(reg, buildVersion(), app.WithReading(reading, cfgErr))
+	root := app.NewRoot(reg, buildVersion(), app.WithReading(reading, cfgErr), app.ForLine(os.Args[1:]))
 	interrupts.Attach(root, host.CloseAll)
 
 	err = app.Execute(ctx, root, buildVersion(), buildCommit(), cfgErr)

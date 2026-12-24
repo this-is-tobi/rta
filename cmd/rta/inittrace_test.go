@@ -90,3 +90,25 @@ func TestAStartIsOverBeforeTheFirstCollection(t *testing.T) {
 		t.Fatalf("GODEBUG=gctrace=1 stopped reporting, or its format changed (%v):\n%s", err, out)
 	}
 }
+
+// main hands NewRoot the line it is to answer (app.ForLine): the same call with a flag in
+// front of it has the whole tree, and collects more often on the way to its answer.
+func TestACommandIsNotStartedWithTheWholeTree(t *testing.T) {
+	if testing.Short() {
+		t.Skip("e2e builds the binary")
+	}
+	dir := t.TempDir()
+	collections := func(args ...string) int {
+		cmd := exec.Command(binary, args...)
+		cmd.Env = append(os.Environ(), "RTA_DATA_DIR="+filepath.Join(dir, "data"), "RTA_CONFIG="+filepath.Join(dir, "config.yaml"),
+			"GODEBUG=gctrace=1", "GOGC=10")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return strings.Count("\n"+string(out), "\ngc ")
+	}
+	if line, whole := collections("gen", "uuid"), collections("--yes", "gen", "uuid"); line >= whole {
+		t.Errorf("`rta gen uuid` collects %d times and `rta --yes gen uuid`, over the whole tree, %d", line, whole)
+	}
+}
