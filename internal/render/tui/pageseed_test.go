@@ -119,3 +119,22 @@ func TestAMaskedCellOfARowIsNeverReadIntoABox(t *testing.T) {
 		t.Errorf("R on a row whose name is masked: asked %v, said %q", m.armed != nil, m.flashBad)
 	}
 }
+
+// A name drawn quoted on a page is a drawing of a name the page sent no other way, and is
+// not the name: read into a box, the key acted on `"sh\u200bop"`, a namespace nobody has.
+// The box is left to the person, as a row's is, and a key that needs it stops.
+func TestANameAPageDrawsQuotedIsNotReadAsItsDrawing(t *testing.T) {
+	quoted := plugin.ListedName("sh" + string(rune(0x200b)) + "op")
+	var ran []string
+	m := pressing(t, unitPage(t, &ran, []view.Pair{{Key: "Zone", Value: quoted}, {Key: "Badge", Value: "b7"}, {Key: "Join key", Value: "a b"}}), "R")
+	if m.armed == nil || strings.Contains(footLine(m), "zone") || !strings.Contains(footLine(m), `note "a b", badge b7`) {
+		t.Fatalf("the line says %q", footLine(m))
+	}
+	if pressing(t, m, "enter"); !slices.Equal(ran, []string{"note=a b zone= badge=b7"}) {
+		t.Errorf("enter ran %q", ran)
+	}
+	m = pressing(t, unitPage(t, &ran, []view.Pair{{Key: "Badge", Value: quoted}}), "R")
+	if m.armed != nil || len(ran) != 1 || m.flashBad != "this page shows its Badge escaped, and sent no name to restart with it" {
+		t.Errorf("R on a page that draws the line of a box it needs quoted: asked %v, ran %q, said %q", m.armed != nil, ran, m.flashBad)
+	}
+}
