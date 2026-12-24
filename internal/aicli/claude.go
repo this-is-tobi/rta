@@ -66,6 +66,11 @@ var claude = Client{
 	// The first five up to the root of the machine; of the rules it shows how to leave the
 	// ones above out, and not where it stops. Skills and agents end with the repository.
 	ReadsAbove: []string{"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/CLAUDE.md", ".claude/AGENTS.md", ".claude/rules/"},
+	// Its page on authentication, read 2026-12-24, with macOS's keychain before the first. A
+	// Console account it is signed in to without an API key is a profile that Anthropic's other
+	// tools have as well, wherever its own directory is; what is beside it in configs has no
+	// secret in it (platform.claude.com/docs).
+	SignIn: []Config{{Path: ".credentials.json"}, {Path: ".config/anthropic/credentials/", Place: UnderHome}},
 	MCP: &MCP{
 		// Verified against claude 2026-08-29: `claude mcp add <name>
 		// <command> [args...]`, with `--` before rta's own flags. --scope user

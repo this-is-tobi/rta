@@ -95,6 +95,15 @@ type Client struct {
 	// client that stops at the first directory of the repository. One whose documentation
 	// says that it reads above and not where it stops has them here.
 	ReadsAbove []string
+	// SignIn are the files that hold what the client is signed in with, to its own service, to
+	// a server and to another provider, and the directories that hold nothing else (a path
+	// that ends in /). As its documentation or its source has them, where there is no
+	// keychain or it asks none; none for a client that has them in the keychain and nowhere
+	// else, or that nobody has found one of.
+	//
+	// None of Configs, which can have a credential in them because a person wrote it there:
+	// Settings are for finding that one.
+	SignIn []Config
 	// MCP is how rta is registered with the client; nil for one rta only hears
 	// through another's hooks.
 	MCP *MCP
@@ -153,6 +162,10 @@ const (
 	BesideHome
 	// InProject is the directory the client is run in.
 	InProject
+	// InData is where the client keeps what it writes as it runs (Client.DataIn).
+	InData
+	// UnderHome is the home directory, whatever moves the client's own.
+	UnderHome
 )
 
 // Plan is what a page says of a CLI's plan around its figures, which the CLI
@@ -316,13 +329,34 @@ func (c *Client) PathIn(env Env, dir string, f Config) string {
 	switch {
 	case f.Place == InProject:
 		under = dir
-	case f.Place == BesideHome && c.movedTo(env) == "":
+	case f.Place == InData:
+		under = c.DataIn(env)
+	case f.Place == UnderHome, f.Place == BesideHome && c.movedTo(env) == "":
 		under = env.Home
 	}
 	if under == "" {
 		return ""
 	}
 	return filepath.Join(under, f.Path)
+}
+
+// SignIns are the files and the directories that the clients keep what they signed in with
+// in (Client.SignIn): where the variables of env put them, and where they are without, since
+// a client whose directory is moved leaves the one it had.
+//
+// Under a home directory of ~ they are as a person writes them.
+func SignIns(env Env) []string {
+	var files []string
+	for _, c := range clients {
+		for _, f := range c.SignIn {
+			for _, env := range []Env{env, {Home: env.Home}} {
+				if at := c.PathIn(env, "", f); at != "" && !slices.Contains(files, at) {
+					files = append(files, at)
+				}
+			}
+		}
+	}
+	return files
 }
 
 // File is one of a client's files where it is for one directory.

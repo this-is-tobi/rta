@@ -23,6 +23,10 @@ var copilot = Client{
 	// The rest ends with the repository. Of these it says that the ones of a parent directory
 	// are read, and not of which.
 	ReadsAbove: []string{".github/skills/"},
+	// Its pages on authentication and on its configuration directory (docs.github.com/copilot),
+	// read 2026-12-24: where there is no keychain its token, the servers it signed in to and
+	// what they are sent, and with one as well the keys of other providers, in plain text.
+	SignIn: []Config{{Path: "config.json"}, {Path: "mcp-oauth-config/"}, {Path: "mcp-secrets/"}, {Path: "providers.json"}},
 	MCP: &MCP{
 		// Declared from its documentation on MCP and not verified, as codex. A
 		// release without the command leaves the block, which its /mcp prompt takes

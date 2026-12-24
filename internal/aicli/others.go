@@ -67,6 +67,8 @@ var gemini = Client{
 	// Its pages on GEMINI.md, custom commands, skills and subagents (geminicli.com/docs), read
 	// 2026-12-24. context.fileName has it read files of another name.
 	Reads: []string{"GEMINI.md", ".gemini/commands/", ".gemini/skills/", ".gemini/agents/", ".agents/skills/"},
+	// Its source, read 2026-12-24 (packages/core/src/config/storage.ts and services/fileKeychain.ts).
+	SignIn: []Config{{Path: "oauth_creds.json"}, {Path: "gemini-credentials.json"}, {Path: "mcp-oauth-tokens.json"}, {Path: "a2a-oauth-tokens.json"}},
 	MCP: &MCP{
 		// Read in its source (packages/cli/src/commands/mcp/add.ts) and not
 		// verified, as codex. Left alone it writes the settings of the project it is
@@ -139,6 +141,10 @@ var grok = Client{
 	// 2026-12-24.
 	Reads: []string{"AGENTS.md", "AGENT.md", "CLAUDE.md", "CLAUDE.local.md", ".grok/rules/", ".grok/skills/", ".grok/agents/",
 		".grok/personas/", ".grok/workflows/", ".claude/rules/", ".claude/skills/", ".claude/agents/", ".cursor/rules/"},
+	// Its pages on MCP servers and for an enterprise (docs.grok.com/build), read 2026-12-24. The
+	// second names auth.json and not its directory, which is taken to be the one all the rest of
+	// its files are in.
+	SignIn: []Config{{Path: ".grok/auth.json", Place: UnderHome}, {Path: ".grok/mcp_credentials.json", Place: UnderHome}},
 	Hooks: &Hooks{
 		Fields: Fields{Session: "conversation_id", Model: "model"},
 		Marks:  []string{"cursor_version"},
