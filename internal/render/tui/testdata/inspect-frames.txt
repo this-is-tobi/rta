@@ -1,6 +1,6 @@
 === 160x40 beside the list, which has the keys ===
 ┏━ relay.deploys  Deployments, newest first ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓╭─ notifications-dispatcher ───────────────────────────────────╮
-┃  read · idempotent · 30 of 30 rows · row 3/30                                                ┃│ enter show · p promote ✎ · x roll back ⚠                     │
+┃  30 of 30 rows · row 3/30                                                                    ┃│ enter show · p promote ✎ · x roll back ⚠                     │
 ┃                                                                                              ┃│                                                              │
 ┃   SERVICE                   STATUS                                                   STARTED ┃│ notifications-dispatcher · dep_01JG4T8M2X9K7P88WQC           │
 ┃   orbit-api                 ok                                                       12m ago ┃│                                                              │
@@ -41,7 +41,7 @@
  ↑↓ row · tab fields · space close · ctrl+k commands · ? help
 === 160x40 beside the list, with the keys ===
 ╭─ relay.deploys  Deployments, newest first ───────────────────────────────────────────────────╮┏━ notifications-dispatcher ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-│  read · idempotent · 30 of 30 rows · row 3/30                                                │┃ enter show · p promote ✎ · x roll back ⚠                     ┃
+│  30 of 30 rows · row 3/30                                                                    │┃ enter show · p promote ✎ · x roll back ⚠                     ┃
 │                                                                                              │┃                                                              ┃
 │   SERVICE                   STATUS                                                   STARTED │┃ notifications-dispatcher · dep_01JG4T8M2X9K7P88WQC           ┃
 │   orbit-api                 ok                                                       12m ago │┃                                                              ┃
