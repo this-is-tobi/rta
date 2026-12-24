@@ -168,7 +168,7 @@ func passesOn(words []string) bool {
 	}
 	switch programName(words[0]) {
 	case "cat":
-		return !slices.ContainsFunc(positionals(words[1:]), func(w string) bool { return w != "-" })
+		return !slices.ContainsFunc(positionals(words[1:]), func(w string) bool { return w != "-" && !standardInput(w) })
 	case "tee":
 		return true
 	}

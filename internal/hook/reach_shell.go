@@ -1306,6 +1306,10 @@ func readerOf(words []string) (r reader) {
 			return reader{}
 		}
 		name := programName(words[0])
+		if startsShell(words) || oneOf(name, "source .") && standardInput(wordAt(words, 1)) {
+			r.input = inputScript
+			return r
+		}
 		if isShell(name) {
 			if readsScript(words) {
 				r.input = inputScript
@@ -1314,7 +1318,7 @@ func readerOf(words []string) (r reader) {
 			return reader{}
 		}
 		if interprets(name) {
-			if pos := positionals(words[1:]); (len(pos) == 0 || pos[0] == "-") && !codeGiven(name, words[1:]) {
+			if pos := positionals(words[1:]); (len(pos) == 0 || pos[0] == "-" || standardInput(pos[0])) && !codeGiven(name, words[1:]) {
 				r.input, r.program = inputProgram, words[0]
 				return r
 			}
@@ -1357,13 +1361,35 @@ func sshCommand(args []string) []string {
 var sshValued = []string{"-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-P",
 	"-p", "-Q", "-R", "-S", "-W", "-w"}
 
-func isShell(name string) bool { return oneOf(name, "sh bash zsh dash ksh") }
+func isShell(name string) bool {
+	return oneOf(name, "sh bash zsh dash ksh ash mksh yash fish csh tcsh rbash ksh93 oksh")
+}
+
+// startsShell is whether words run a program that starts the shell of a user, where
+// it is given no command to run as them: sudo -i, su ada.
+func startsShell(words []string) bool {
+	args := words[1:]
+	switch name := programName(words[0]); name {
+	case "sudo", "doas":
+		valued, _ := wrapper(name)
+		return len(skipFlags(args, valued...)) == 0 && flagged(args, "is", "--login", "--shell")
+	case "su":
+		who := positionals(args, "-s", "--shell", "-g", "--group", "-G", "--supp-group", "-w", "--whitelist-environment")
+		who = slices.DeleteFunc(who, func(w string) bool { return w == "-" })
+		return len(who) <= 1 && len(flagValues(args, "-c", "--command")) == 0
+	}
+	return false
+}
+
+// standardInput is whether w is the name of the file that a program's standard input
+// is to it.
+func standardInput(w string) bool { return oneOf(w, "/dev/stdin /dev/fd/0 /proc/self/fd/0") }
 
 // readsScript is whether words run a shell on the script its standard input
 // holds: one given no script and no file to run.
 func readsScript(words []string) bool {
 	from, i := shellArgs(words[1:])
-	return isShell(programName(words[0])) && (from == fromInput || from == fromFile && words[1+i] == "/dev/stdin")
+	return isShell(programName(words[0])) && (from == fromInput || from == fromFile && standardInput(words[1+i]))
 }
 
 // scriptFrom is where a shell has the script that it runs from.
@@ -1494,6 +1520,7 @@ func pastDashes(args []string) []string {
 // xargs, npx...). Secret, when one of those hands the program a store's
 // secrets in its environment, or when env is run to print the environment. An
 // env given a text to split stays the program: its words are not these (carries).
+// So does a sudo that is given none to run, and starts a shell (startsShell).
 func programOf(words []string) ([]string, Reach) {
 	var r Reach
 	for range programHops {
@@ -1504,7 +1531,7 @@ func programOf(words []string) ([]string, Reach) {
 			return nil, r
 		}
 		name := path.Base(words[0])
-		if valued, ok := wrapper(name); ok {
+		if valued, ok := wrapper(name); ok && !startsShell(words) {
 			flags := words[1:]
 			if name == "env" {
 				if _, _, split := envSplits(flags); split {
@@ -1595,7 +1622,7 @@ func wrapper(name string) ([]string, bool) {
 		return []string{"-t", "-w"}, true
 	case "ionice":
 		return []string{"-c", "-n", "-p"}, true
-	case "command", "builtin", "nohup", "setsid", "unbuffer", "chronic", "noglob", "nocorrect":
+	case "command", "builtin", "nohup", "setsid", "unbuffer", "chronic", "noglob", "nocorrect", "busybox", "toybox":
 		return nil, true
 	}
 	return nil, false

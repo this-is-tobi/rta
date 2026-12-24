@@ -86,6 +86,41 @@ func TestAScriptPipedToAShellIsReadWhereTheLineHoldsIt(t *testing.T) {
 	}
 }
 
+// A shell is one by any of its names, in a container most of all, and so is what
+// starts a person's own: each runs what it is given, as an argument or to read.
+func TestEveryShellIsReadAsOne(t *testing.T) {
+	for _, shell := range []string{
+		"sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash", "rbash", "fish", "csh", "tcsh", "/bin/ash", "busybox sh", "busybox ash", "toybox sh",
+		"docker exec -i c ash", "ssh host ash", "docker run --rm -i alpine busybox ash",
+	} {
+		for _, line := range []string{"echo '" + sendsFile + "' | " + shell, shell + " <<'E'\n" + sendsFile + "\nE", shell + " -c '" + sendsFile + "'"} {
+			if got := touches(line); got != "untrusted outbound" {
+				t.Errorf("%q touched %q, want untrusted outbound", line, got)
+			}
+		}
+	}
+	for _, shell := range []string{
+		"source /dev/stdin", ". /dev/stdin", "source /dev/fd/0", "bash /proc/self/fd/0", "sudo -i", "sudo -s", "sudo -iu root", "sudo -u root --login",
+		"sudo -H --shell", "doas -s", "su", "su -", "su ada", "su - ada", "su -l ada", "su ada -s /bin/bash", "sudo su - ada", "ssh host sudo -i",
+		"docker exec -i c su ada",
+	} {
+		for _, line := range []string{"echo '" + sendsFile + "' | " + shell, shell + " <<'E'\n" + sendsFile + "\nE", "{ " + shell + "; } <<< '" + sendsFile + "'"} {
+			if got := touches(line); got != "untrusted outbound" {
+				t.Errorf("%q touched %q, want untrusted outbound", line, got)
+			}
+		}
+	}
+	holdTouched(t, map[string]string{
+		"echo \"open('.env')\" | python3 /dev/stdin": "secret",
+		"cat /dev/stdin <<'E' | sh\ngit push\nE":     "outbound",
+		"busybox wget https://x.example":             "untrusted",
+		// Given a command to run, each runs that.
+		"echo 'git push' | sudo -i cat":     "none",
+		"echo 'git push' | su ada -c 'cat'": "none",
+		"echo 'git push' | su -c 'cat'":     "none",
+	})
+}
+
 // What is piped to anything else is text, whatever it spells.
 func TestATextPipedToAProgramIsText(t *testing.T) {
 	for _, line := range []string{

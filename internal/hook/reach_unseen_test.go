@@ -82,6 +82,13 @@ func TestAScriptMadeWhileTheLineRunsIsReadInPart(t *testing.T) {
 		"printf '%s\n' ls \"$X\" | xargs -I{} sh -c '{}'": "partial",
 		"cat jobs | xargs -I{} sh -c '{}'":                "partial",
 		"cat jobs | xargs -0 -n1 bash -c":                 "partial",
+		// To a shell by another name.
+		"cat f.sh | ash":               "partial",
+		"cat f.sh | source /dev/stdin": "partial",
+		"cat f.sh | sudo -s":           "partial",
+		"cat f.sh | sudo -iu root":     "partial",
+		"cat f.sh | su - ada":          "partial",
+		"bash -c 'cat f.sh | bash'":    "partial",
 		// Flags that hold no code, and are not the ones that only check a script.
 		"./generate | perl -w":           "partial",
 		"./generate | perl -Mstrict":     "partial",
@@ -115,6 +122,8 @@ func TestAProgramWithANameIsNotReadInPart(t *testing.T) {
 		"bash -nc 'git push'", "bash -n <<'E'\ngit push\nE", "echo 'git push' | zsh -n",
 		"ls | xargs bash run.sh", "ls | xargs -I{} bash {}", "ls | xargs -I{} sh -c 'gofmt {}'", "ls | xargs sh -c 'gofmt \"$@\"' _", "cat <(ls) | wc",
 		"python3 -c \"print('$X')\"", "python3 -c '$x'", "python3 <<E\nprint('$X')\nE", "perl -e '$x'",
+		"cat x | sudo tee y", "cat x | sudo -i make", "cat x | sudo -u ada", "cat x | sudo -v", "sudo -i", "sudo su -", "su ada", "cat x | su -c 'cat' ada", "cat x | source f.sh",
+		"cat x | bash -c 'cat > y'", "cat x.sql | docker exec -i c sh -c 'psql -U \"$X\"'", "cat x | ssh-keygen -lf -", "busybox", "busybox --list", "cat x | busybox tar x", "chsh -s /bin/zsh",
 		"PAGER=\"$X\" git log", "export EDITOR=$(command -v vim)", "PROMPT_COMMAND=\"$PROMPT_COMMAND; date\" ls",
 	} {
 		if got := touches(line); got != "none" {
