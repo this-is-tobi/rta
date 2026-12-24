@@ -232,14 +232,159 @@ func tests(name string) bool {
 // namesOnly is a program that looks at a file's name, its size or its mode,
 // and not what it holds, or destroys that unread: naming a key's file to it
 // reads no secret.
-func namesOnly(name string) bool {
+func namesOnly(name string, args []string) bool {
 	switch name {
+	case "git":
+		return oneOf(wordAt(skipFlags(args, gitValued...), 0), "check-ignore check-attr rm status branch switch push fetch pull merge cherry-pick revert remote")
 	case "ls", "stat", "test", "[", "[[", "file", "find", "fd", "du", "wc", "which", "type", "realpath",
 		"readlink", "dirname", "basename", "echo", "printf", "touch", "mkdir", "rmdir", "rm", "shred", "truncate",
 		"chmod", "chown", "chgrp", "cd", "pushd", "popd", "tree", "exa", "eza", "lsd":
 		return true
 	}
 	return false
+}
+
+// opened is args with "" for each that names no file the program name opens: text it
+// is given to look for, to run or to write down, and what it is told to leave out.
+//
+// Only what is sure is taken away, since a file taken for a text is a secret not
+// seen: of a flag that is not known here, the word after it is as likely a value as
+// not, and what may then be the text stays and is judged as a file.
+func opened(name string, args []string) []string {
+	unread, rest := excluded(name, args), args
+	switch name {
+	case "git":
+		rest = skipFlags(args, gitValued...)
+		name += " " + wordAt(rest, 0)
+		rest = rest[min(1, len(rest)):]
+	case "yq":
+		if oneOf(wordAt(args, 0), "e eval ea eval-all") {
+			rest = args[1:]
+		}
+	}
+	if w, ok := wordings()[name]; ok {
+		for _, i := range w.texts(rest) {
+			unread = append(unread, len(args)-len(rest)+i)
+		}
+	}
+	if len(unread) == 0 {
+		return args
+	}
+	args = slices.Clone(args)
+	for _, i := range unread {
+		if i < len(args) {
+			args[i] = ""
+		}
+	}
+	return args
+}
+
+// wording is how a program is given text: whether its first word that is no flag is one,
+// and by which flags. One of those, or one that takes the place of the text, as a grep's
+// -f does, leaves that first word to be a file. The rest take a word after them, or two.
+type wording struct {
+	first                  bool
+	text, instead          []string
+	valued, takesTwo, both []string
+}
+
+var wordings = sync.OnceValue(func() map[string]wording {
+	of := func(first bool, text, instead, valued, takesTwo string) wording {
+		w := wording{first: first, text: strings.Fields(text), instead: strings.Fields(instead), valued: strings.Fields(valued), takesTwo: strings.Fields(takesTwo)}
+		w.both = slices.Concat(w.text, w.instead, w.valued)
+		return w
+	}
+	const context = " -m --max-count -A --after-context -B --before-context -C"
+	grep := of(true, "-e --regexp", "-f --file", "-d -D --include --exclude --exclude-dir --exclude-from --label"+context, "")
+	// How many lines ag shows around one may be left out, so what follows -C may be the pattern.
+	ag := of(true, "--match", "-f -g", "-G --ignore --ignore-dir -m --max-count --depth", "")
+	jq := of(true, "--expression", "-f --from-file", "-L --library-path --indent -o --output-format -p --input-format -I", "--arg --argjson --slurpfile --rawfile")
+	log := of(false, "-S -G --grep --author --committer --format --pretty", "", "-n -L -O -U", "")
+	written := of(false, "-m --message", "", "-F -C -c -t -u -S", "")
+	forge := of(false, "-t --title -b --body -n --notes -m --message --subject --desc --description -q --jq", "", "-F -f -R -H -X", "")
+	return map[string]wording{
+		"grep": grep, "egrep": grep, "fgrep": grep, "zgrep": grep, "git grep": grep, "ag": ag, "ack": ag,
+		"rg": of(true, "-e --regexp", "-f --file --files", "-g --glob --iglob -t --type -T --type-not --context -j --threads -r --replace -M --max-columns "+
+			"-d --max-depth --sort --sortr -E --encoding --ignore-file --max-filesize --engine --pre --pre-glob"+context, ""),
+		"jq": jq, "gojq": jq, "jaq": jq, "yq": jq,
+		"git log": log, "git show": log, "git diff": log, "git shortlog": log,
+		"git commit": written, "git tag": written, "git checkout": of(false, "-b -B --orphan", "", "", ""),
+		"gh": forge, "glab": forge,
+	}
+})
+
+// texts is where in args the texts are. An index may be past the end: a flag may stand
+// there without its value.
+func (w wording) texts(args []string) (at []int) {
+	first, given := -1, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			if first < 0 {
+				first = i + 1
+			}
+			break
+		}
+		if len(a) < 2 || a[0] != '-' {
+			if first < 0 {
+				first = i
+			}
+			continue
+		}
+		flag, _, _ := strings.Cut(a, "=")
+		if letter := valuedLetter(a, w.both); letter > 0 {
+			flag = "-" + a[letter:letter+1]
+		}
+		takes := takesNext(a, w.both)
+		if slices.Contains(w.text, flag) {
+			if at = append(at, i); takes {
+				at = append(at, i+1)
+			}
+		}
+		// A long flag may be cut short: --reg=x is --regexp=x.
+		short := func(f string) bool { return f == flag || len(flag) > 2 && strings.HasPrefix(f, flag) }
+		given = given || slices.ContainsFunc(w.text, short) || slices.ContainsFunc(w.instead, short)
+		if takes {
+			i++
+		}
+		if slices.Contains(w.takesTwo, flag) {
+			i += 2
+		}
+	}
+	if w.first && !given && first >= 0 {
+		at = append(at, first)
+	}
+	return at
+}
+
+// excluded is where in args are the names that a program is told to leave out. One that
+// is a word of its own is only so to a program that is known to take it: a cat given
+// `--exclude .env` may well read it.
+func excluded(name string, args []string) (at []int) {
+	takes := oneOf(name, "tar gtar bsdtar rsync rclone aws restic borg grep egrep fgrep zgrep")
+	for i := 0; i < len(args); i++ {
+		flag, value, joined := strings.Cut(args[i], "=")
+		excludes := flag == "--exclude" || flag == "--exclude-dir"
+		switch {
+		case excludes && joined, strings.HasPrefix(value, "!"), negated(args[i]):
+			at = append(at, i)
+		case excludes && takes && i+1 < len(args):
+			i++
+			at = append(at, i)
+		case name == "zip" && flag == "-x":
+			for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				at = append(at, i)
+			}
+		}
+	}
+	return at
+}
+
+// negated is a pattern for the names to leave out: rg's `!*.pem`, and `-g!*.pem` with
+// its flag, and git's `:!*.pem`.
+func negated(word string) bool {
+	return slices.ContainsFunc([]string{"!", "-g!", ":!", ":^", ":(exclude"}, func(not string) bool { return strings.HasPrefix(word, not) })
 }
 
 // writtenBy are the files a command writes by its arguments: a copy's

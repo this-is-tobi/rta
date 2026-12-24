@@ -475,6 +475,61 @@ func TestAWildcardNamesTheFileItsLettersSpell(t *testing.T) {
 	}
 }
 
+// A program is given text in the same way as files: `grep credentials src` opens no
+// file called credentials, nor does a jq by `.items[].key`, a commit by its message or
+// a push by its branch. Nor does a copy open what it is told to leave out, which is a
+// reason to name a credential's file and not to have read one.
+func TestATextOrAnExclusionIsNoFileThatIsRead(t *testing.T) {
+	for _, line := range []string{
+		"grep -rn credentials src", `grep -rn '\.env' .`, "grep -rn 'id_*' src", "grep -e credentials src", "grep -rne credentials src", "grep -re.env src", "grep --regexp=credentials src",
+		"grep --regexp credentials src", "grep -m 1 -A 3 -B3 credentials src", "grep -- credentials src", "egrep credentials src", "fgrep .env a.txt", "zgrep kubeconfig x.gz", "grep -e x -e .env src",
+		"rg credentials", `rg '\.pem' docs`, "rg -tgo -C 3 kubeconfig", "rg -tmake credentials", "rg -r x credentials src", "rg --type go credentials", "git grep credentials", "git -C web grep -n .env", "git grep -n -e .env -- src",
+		"cat a | grep .env", "sudo grep credentials /var/log/x", "find . -name '*.go' -exec grep credentials {} +",
+
+		"tar czf out.tgz --exclude=.env .", "tar czf out.tgz --exclude='*.pem' .", "tar czf out.tgz --exclude .env .", "bsdtar -cf x --exclude 'id_*' .", "rsync -a --exclude .env ./ /tmp/x",
+		"rsync -a --exclude '.env*' --exclude='*.key' ./ /tmp/x", "grep -r --exclude='*.key' foo .", "grep -r --exclude '*.key' foo .", "cd && grep -r --exclude-dir=.ssh foo .", "du -a --exclude=.env",
+		"zip -r x.zip . -x '*.env'", "zip -r x.zip . -x '.env*' '*.pem' -q", "rg foo -g '!.env*'", "rg foo -g '!*.pem'", "rg foo '-g!*.pem'", "rg foo --glob='!*.pem'",
+		"git diff -- . ':!*.pem'", "git diff -- . ':^.env'", "git diff -- . ':(exclude).env'",
+
+		"ag credentials", "ag -m 3 credentials src", "ack --match credentials",
+		"jq .env x.json", "jq -r '.items[].key' x.json", "jq '.[] | .key' x.json", "curl -s https://x | jq -r '.spec.key'", "jq --arg k v '.a.key' f.json", "jq -n --argjson a 1 '$a.key'", "jq --indent 2 .a.key", "jq --rawfile e x .a.key f", "jq --slurpfile e x .a.key f",
+		"yq '.spec.env' f.yaml", "yq eval .env f.yaml", "yq e -i .env f.yaml", "yq --expression .env f.yaml", "gojq .key x",
+
+		"git commit -m 'chore: ignore .env'", "git commit -am 'docs: explain .env*'", "git commit --message='read server.pem'", "git commit -m'read .env'", "git tag -a v1 -m 'rotate server.key'",
+		"git log --grep=credentials", "git log -S .env", "git log -S.env --oneline", "git log -n 5 -G credentials", "git show --format=%H.key", "git diff -S credentials",
+		"git checkout -b fix/credentials", "git switch credentials", "git branch -D fix/id_rsa", "git push origin fix/credentials", "git fetch origin fix/credentials", "git merge fix/credentials",
+		"git check-ignore .env", "git -C web rm --cached .env", "git status .env",
+		"gh pr create --title 'read .env' --body 'the key is in server.key'", "gh pr create -t 'read .env' -b x.key", "gh api repos/x/y --jq '.[].key'", "gh api repos/x/y -q .key", "glab mr create --description 'read .env'",
+		"git commit -m", "grep --", "grep -e", "jq --arg k",
+	} {
+		if got := place.shellReach(commands(line)); got&s != 0 {
+			t.Errorf("%q: %s, want no secret in it", line, got)
+		}
+	}
+	for _, line := range []string{
+		"grep DB_ .env", "grep -r TOKEN .env.production", "grep '' .env", "grep -e x .env", "grep .env -e x", "grep -ex .env", "grep -ie x .env", "grep --regexp=x .env", "grep --regex=x .env", "grep --regexp x .env",
+		"grep -f .env x", "grep -f words .env", "grep -fwords .env", "grep --file=words .env", "grep --fil=words .env", "grep -m 1 x .env", "grep -c x -- .env", "grep -- -x .env", "grep x -- a .env", "grep .env .env", "grep x .env*",
+		"rg x .env", "rg --files .env", "rg -e x .env", "rg -g '*.pem' x", "rg -tpy x .env", "git grep x -- .env", "git grep -e x .env", "xargs grep x .env", "grep --unknown 3 x .env",
+
+		"tar czf out.tgz --exclude=x .env", "tar czf out.tgz --exclude x .env", "tar czf out.tgz --exclude-from .gitignore .env", "cat --exclude .env", "rsync -a --exclude x .env /tmp/x", "zip x.zip .env -x a", "diff -x a .env b",
+		"zip x.zip -x a -q .env", "cat ! .env", "git diff .env", "git add .env", "git show HEAD:.env", "git diff -- '*.pem'", "git ls-files '*.pem' | xargs cat",
+		"grep -r --include=.env KEY .", "grep -r --include .env KEY .", "grep --context 3 x .env", "rg KEY --hidden -g '.env*'", "rg -E none . .env", "find . -name .env | xargs grep KEY", "git -c color.ui=never grep KEY .env",
+		"ag KEY .env", "ag -C KEY .env", "ag --match KEY .env", "ack -f .env", "ack .env --match KEY",
+		"jq . .env", "jq -n --rawfile e .env '$e'", "jq --slurpfile e .env . x", "jq -f x.jq .env", "jq --from-file x.jq .env", "jq -rf x.jq .env", "jq .env -f x.jq", "yq .env --expression .a", "jq --arg k v . .env", "yq eval . .env", "yq --expression . .env", "yq -i .a=1 .env",
+		"git commit -F .env", "git commit -Fm.env", "git commit -m x .env", "git commit -am x -- .env", "git log -p -- .env", "git log -S x -- .env", "git log -L1,5:S.env", "git checkout .env", "git checkout -b x credentials", "git stash push .env",
+		"gh gist create .env", "gh gist create -d x .env", "gh release create v1 -d server.pem", "gh release create v1 -t x server.pem", "gh pr create -F .env", "gh pr create --title x --body-file .env", "gh secret set -f .env", "gh api x -F f=@.env",
+		"gh api x -Fb=@.env", "glab snippet create -t x .env",
+	} {
+		if got := place.shellReach(commands(line)); got&s == 0 {
+			t.Errorf("%q: %s, want a secret in it", line, got)
+		}
+	}
+	cs := commands("grep credentials src")
+	if place.shellReach(cs); !slices.Equal(cs[0].words, []string{"grep", "credentials", "src"}) {
+		t.Errorf("judging a command left its words at %q", cs[0].words)
+	}
+}
+
 // A path the record keeps relative is read from where the session ran, and
 // from where a cd took the command: a session run in the home directory
 // names ~/.kube/config .kube/config, which a bare name does not give away.
