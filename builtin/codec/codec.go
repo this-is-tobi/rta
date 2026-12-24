@@ -363,7 +363,7 @@ func decoded(raw []byte) view.View {
 	case !utf8.Valid(raw):
 		return view.Text{Body: format.Dump(raw, maxDump)}
 	case showsAsItIs(string(raw)):
-		return view.Text{Body: string(raw)}
+		return view.Text{Body: string(raw), Syntax: view.SyntaxIn(string(raw))}
 	}
 	return view.Sections{Items: []view.Section{
 		{ID: "value", Title: "value", View: view.Text{Body: string(raw)}},

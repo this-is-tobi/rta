@@ -957,9 +957,9 @@ func dryRunView(method, url string, httpReq *stdhttp.Request, data string, from 
 }
 
 // bodySyntax is the language a body is written in, as its content type says or, where that
-// says nothing of use, as the body does for JSON alone: an API that answers JSON as
-// text/plain is common, and nothing else is told from prose by reading it. "" for a body
-// shown as a dump of its bytes, which is in none.
+// says nothing of use, as the body does (view.SyntaxIn): an API that answers JSON as
+// text/plain is common, and so is a host of files that sends each of them as one. "" for a
+// body shown as a dump of its bytes, which is in none.
 func bodySyntax(body []byte, contentType string) string {
 	if !format.PlainText(body) {
 		return ""
@@ -970,10 +970,7 @@ func bodySyntax(body []byte, contentType string) string {
 			return l.syntax
 		}
 	}
-	if isJSONDocument(string(bytes.TrimPrefix(body, utf8BOM))) {
-		return "json"
-	}
-	return ""
+	return view.SyntaxIn(string(body))
 }
 
 // bodyLanguages in the order they are asked for: application/xhtml+xml is HTML first,

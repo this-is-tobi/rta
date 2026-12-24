@@ -851,6 +851,8 @@ func TestABodyIsSaidToBeInTheLanguageItIsIn(t *testing.T) {
 		// What the server calls it says nothing, and the body does.
 		{`[1, 2]`, "text/plain", "json"},
 		{`{"a":1}`, "", "json"},
+		{"replicas: 3\nimage: api\n", "text/plain; charset=utf-8", "yaml"},
+		{"#!/bin/sh\nexit 0\n", "application/octet-stream", "shell"},
 		{"{not json", "text/plain", ""},
 		{"hello", "text/plain", ""},
 		// Shown as a dump of its bytes, which is in no language.

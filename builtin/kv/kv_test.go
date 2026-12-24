@@ -210,6 +210,23 @@ func TestSetGetRoundTrip(t *testing.T) {
 	}
 }
 
+// An entry's name says nothing of what is in it, so the value has to.
+func TestAValueSaysWhatItIsWrittenIn(t *testing.T) {
+	setup(t)
+	for value, want := range map[string]string{
+		"s3cr3t": "", `{"type":"service_account"}`: "json", "DB_USER=orbit\nDB_HOST=db\n": "env", "server:\n  port: 80\n": "yaml",
+	} {
+		text(t, runSet, map[string]any{"key": "entry", "value": value}, false)
+		v, err := runGet(context.Background(), req(map[string]any{"key": "entry"}, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.(view.Text); got.Body != value || got.Syntax != want {
+			t.Errorf("%q comes back as %q, in %q, want it in %q", value, got.Body, got.Syntax, want)
+		}
+	}
+}
+
 // A regression test for a real bug: kv's
 // write handlers (set, rename, remove, rekey) decrypt the whole store,
 // mutate one entry in memory, and write the whole thing back, with nothing
