@@ -2,6 +2,11 @@ package view
 
 import "slices"
 
+// CodeNotText is the warning of an answer that shows U+FFFD in place of bytes that are not
+// text, which nothing between a plugin and rta can carry (pkg/sdk/wire): what it shows
+// there is not the value.
+const CodeNotText = "plugin.view.text"
+
 // WarningsOf is the warnings v carries itself: a page's own and not its
 // sections', which a reader walks as it walks the sections. Every kind of
 // answer carries them in one field of one name (Table.Warnings); nothing to

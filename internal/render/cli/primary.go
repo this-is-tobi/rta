@@ -42,9 +42,13 @@ func PrimaryAlone(name string, opts Options) bool {
 // value the view marks Redacted, which would print as its mask and so is
 // never what a pipe was asking for; and for a shape that is neither a table
 // nor a key/value list.
-func PrintPrimary(w io.Writer, v view.View, name string, opts Options) bool {
+//
+// It refuses, writing nothing, a value that lost a character on its way from a plugin
+// (view.CodeNotText). The whole view says so beside the value, and here there is no beside:
+// a script kept a password one character away from the one stored, on exit 0.
+func PrintPrimary(w io.Writer, v view.View, name string, opts Options) (printed bool, refused *view.Error) {
 	if v == nil || !PrimaryAlone(name, opts) {
-		return false
+		return false, nil
 	}
 	v = view.Redact(sanitize(v))
 	var values []string
@@ -53,7 +57,7 @@ func PrintPrimary(w io.Writer, v view.View, name string, opts Options) bool {
 	case view.Table:
 		col := columnNamed(t.Columns, name)
 		if col < 0 || len(t.Rows) == 0 {
-			return false
+			return false, nil
 		}
 		for _, row := range t.Rows {
 			if col < len(row) {
@@ -85,23 +89,28 @@ func PrintPrimary(w io.Writer, v view.View, name string, opts Options) bool {
 			}
 		}
 		if !found {
-			return false
+			return false, nil
 		}
 	default:
-		return false
+		return false, nil
+	}
+	lost := slices.ContainsFunc(view.WarningsOf(v), func(e view.Error) bool { return e.Code == view.CodeNotText })
+	if lost && slices.ContainsFunc(values, func(s string) bool { return strings.Contains(s, "\ufffd") }) {
+		return false, view.Errorf("core.output.text", "%s holds bytes that are not text, and what came of it is not the value", name).
+			WithHint("nothing was written — -o json gives the answer with each of those bytes as U+FFFD, and says so beside it")
 	}
 	for _, e := range view.WarningsOf(v) {
 		notes = append(notes, warningNote(e, glyphsFor(opts.ASCII)))
 	}
 	if len(values) == 0 || slices.Contains(values, view.Mask) {
-		return false
+		return false, nil
 	}
 	for _, val := range values {
 		if !strings.HasSuffix(val, "\n") {
 			val += "\n"
 		}
 		if _, err := io.WriteString(w, val); err != nil {
-			return true
+			return true, nil //nolint:nilerr // a reader that went away ends the writing, and is no failure of the call
 		}
 	}
 	if opts.Notes != nil {
@@ -109,7 +118,7 @@ func PrintPrimary(w io.Writer, v view.View, name string, opts Options) bool {
 			csvNote(opts.Notes, n)
 		}
 	}
-	return true
+	return true, nil
 }
 
 func columnNamed(cols []view.Column, name string) int {

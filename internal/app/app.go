@@ -2350,8 +2350,14 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 		})
 	}
 	show := func(v view.View) error {
-		if piping && cli.PrintPrimary(cmd.OutOrStdout(), v, c.Primary, renderOpts) {
-			return nil
+		if piping {
+			printed, verr := cli.PrintPrimary(cmd.OutOrStdout(), v, c.Primary, renderOpts)
+			if verr != nil {
+				return refuse(cmd, verr, renderOpts)
+			}
+			if printed {
+				return nil
+			}
 		}
 		// Not a dry run's, whose view is what would be done and not the file.
 		if !opts.dryRun {

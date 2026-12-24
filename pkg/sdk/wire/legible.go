@@ -126,7 +126,7 @@ func notText(lost int) *view.Error {
 	if lost > 1 {
 		what = strconv.Itoa(lost) + " values here hold"
 	}
-	return view.Errorf("plugin.view.text", "%s bytes that are not text, each shown as \ufffd", what).
+	return view.Errorf(view.CodeNotText, "%s bytes that are not text, each shown as \ufffd", what).
 		WithHint("what is shown is not the value as it is stored: do not copy it from here")
 }
 

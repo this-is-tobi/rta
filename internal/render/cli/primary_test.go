@@ -12,7 +12,10 @@ func primaryOut(t *testing.T, v view.View, name string, opts Options) (stdout, n
 	t.Helper()
 	var out, note bytes.Buffer
 	opts.Notes = &note
-	did = PrintPrimary(&out, v, name, opts)
+	did, verr := PrintPrimary(&out, v, name, opts)
+	if verr != nil {
+		t.Fatal(verr)
+	}
 	return out.String(), note.String(), did
 }
 
