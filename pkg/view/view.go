@@ -64,7 +64,7 @@ type Pair struct {
 	// Figure names the number in KeyValue.Numbers this line is the sentence
 	// of: "mem_percent" beside "79% of 16 GiB". "" for a line that is no one
 	// number's. It is how a reader that keeps a page's numbers over time — a
-	// dashboard tile drawing a trend beside the line — knows which line a
+	// dashboard tile drawing how it moved beside the line — knows which line a
 	// number belongs to, and how a program reading `-o json` knows which
 	// number to read for the line it found; the value is written for a person
 	// and says neither.

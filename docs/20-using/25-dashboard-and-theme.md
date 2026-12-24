@@ -130,14 +130,18 @@ dashboard:
 
 A value takes a unit, `30s`, `5m`, `1h30m`, and at most `24h`; nothing below the five-second tick is possible and nothing below a declared pace is accepted. `rta dashboard add pg.status --profile prod/orders --refresh 10s` writes the same entry and refuses a pace the capability cannot run at, `rta config set dashboard.refresh 1m` sets the screen's, and `rta dashboard list` prints each tile's pace with where it was stated, `every 10s (tile)`, and `rta dashboard sections` each section's. Switching environments re-runs every tile that follows the switch, since its inputs just changed ([until it has answered it says whose answer it shows](./20-tui.md#what-a-tile-tells-you)), and leaves a pinned tile inside its pace, since its did not.
 
-**A tile keeps what its runs said, and draws how it moved.** A line of a key/value tile that names its figure keeps that figure's last 60 readings, one per run, and draws as many of the latest as fit in a column after the values: `sys.overview`'s disk, memory and CPU shares, its swap (a share on Linux, an amount on macOS), and its load per core.
+**A tile draws how full a share is, and how it moved.** A line of a key/value tile that names its figure draws it in a column after the values: `sys.overview`'s disk, memory and CPU shares, its load per core, and its swap (a share on Linux, an amount on macOS).
 
 ```
-mem   ok — 24.0/36.0 GiB  ▅▅▅▅▅▆▆▆▆▇▇
-load  ok — 27%/core       ▂▂▃▃▂▂▂▃▃▄▃
+disk  ok — 66% of 926.4 GiB  ━━━━━━╾───
+mem   ok — 27.9/36.0 GiB     ━━━━━━━━──  ▄▄▅▅▅▅▅▅
+load  warn — 86%/core        ━━━━━━━━╾─  ▂▂▃▄▅▆▆▆
+swap  31.3 GiB used                      ▃▃▅▅▇▇▇▇
 ```
 
-A share is drawn against 0–100, so a steady 79% is a flat line high up and two tiles of it compare; any other figure against zero and the largest reading in view. The readings are in memory only, for as long as the tile is on the screen: nothing is written to disk, and the trend starts again when the TUI does. A run that fails adds nothing and takes nothing away. A tile too narrow for four readings beside its values draws none, and so does a line that is masked. A plugin names a line's figure with `view.Pair.Figure` ([writing a plugin](../40-plugins/20-writing-a-plugin.md)).
+A share has a bar from the first answer, ten cells for its 0–100, in the colour of the line when that warns or failed and in grey when it is well. After the bar, fainter, comes how the figure moved: the tile keeps the last 60 readings, one per run, and draws as many of the latest as fit, a share against 0–100 and any other figure against zero and the largest reading in view. A figure that stayed where it was draws none, since its line has already said where that is: that is why `disk` has a bar alone. A tile too narrow for both draws the bar and leaves the readings out, and one with less than four cells beside its values draws neither. A masked line draws nothing, and a terminal that draws ASCII only has the bar, `#######...`, and no readings.
+
+The readings are in memory only, for as long as the tile is on the screen: nothing is written to disk, and they start again when the TUI does. A run that fails adds nothing and takes nothing away. A plugin names a line's figure with `view.Pair.Figure` ([writing a plugin](../40-plugins/20-writing-a-plugin.md)).
 
 A table on a tile with the room draws a bar beside each `usage` cell, as the CLI does on a terminal ([the shape of a result](./10-cli.md#the-shape-of-a-result)).
 

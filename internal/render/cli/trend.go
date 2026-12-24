@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -23,76 +24,153 @@ func (t *Trends) readings() map[string][]float64 {
 	return t.Readings
 }
 
-// minTrend is the fewest cells a trend is drawn in. Two readings already draw
-// one, but a line with room for only two or three cuts every trend to its last
-// moments, which says up or down and nothing about whether it is climbing.
+// minTrend is the fewest cells a trend or a bar is drawn in beside a line. Two
+// readings already draw a trend, but a line with room for only two or three cuts
+// every one to its last moments, which says up or down and nothing about whether
+// it is climbing.
 const minTrend = 4
 
-// trendGap is the space between a value and its trend.
+// trendGap is the space between a value and what is drawn after it, and between
+// its bar and its trend.
 const trendGap = 2
 
-// trendsOf is the trend each line of kv draws, by the line's index, and the
-// cell the trends start at: one column, after the longest value that draws
-// one, so they read down the page and compare. Nothing for a page that has
-// none to draw.
+// figureLine is a line of a page that names its figure (view.Pair.Figure).
+type figureLine struct {
+	at       int
+	number   float64
+	share    bool
+	readings []float64
+}
+
+// figuresOf is what each line of a tile draws after its value, by the line's
+// index, and the cell all of it starts at: one column, after the longest value
+// that draws something, so it reads down the page and compares. Nothing for a
+// page that has none to draw.
 //
-// A line draws one when it names a figure (view.Pair.Figure), the host has two
-// readings or more of that figure, the value is one line and the trend has
-// minTrend cells after it at the width the page has. As many of the latest
-// readings are drawn as fit. On a screen only, and not in ASCII, which has no
-// glyphs for eight heights: a trend is a picture of numbers a person already
-// has, and a pipe gets the numbers.
-func trendsOf(kv view.KeyValue, keyCol int, st styles, series map[string][]float64) (int, map[int]string) {
-	if !st.screen || st.width <= 0 || len(st.glyphs.levels) == 0 || len(series) == 0 {
+// **How full, and then how it moved.** They are two questions, and a trend
+// answers the second alone: the heights of a disk that stays at 66% are a flat
+// row of cells, which is a picture of nothing, and under another such row a slab
+// that looks like something used up. So a share (a figure named `_percent`)
+// draws its bar, from the first answer on, in the colour of a line that warns or
+// failed; and its trend after that, where the tile is wide enough for both. Any
+// other figure has no whole to be a part of, and draws its trend alone.
+//
+// A trend is drawn only of a figure that moved, among the latest readings that
+// fit. On a screen only: it is a picture of numbers a person already has, and a
+// pipe gets the numbers. On a tile only, where one line is all a figure has: a
+// page has the room to say more in words.
+func figuresOf(kv view.KeyValue, keyCol int, st styles, series map[string][]float64) (int, map[int]string) {
+	if !st.screen || !st.tile || st.width <= 0 {
 		return 0, nil
 	}
-	valueCol := 0
-	var drawn []int
+	var lines []figureLine
+	valueCol, shares := 0, false
 	for i, p := range kv.Pairs {
-		if p.Figure == "" || len(series[p.Figure]) < 2 || strings.Contains(p.Value, "\n") {
+		number, named := kv.Numbers[p.Figure]
+		if p.Figure == "" || !named || math.IsNaN(number) || strings.Contains(p.Value, "\n") {
 			continue
 		}
-		valueCol = max(valueCol, lipgloss.Width(p.Value))
-		drawn = append(drawn, i)
+		f := figureLine{at: i, number: number, share: strings.HasSuffix(p.Figure, "_percent"), readings: series[p.Figure]}
+		if !f.share && f.trend(st.glyphs.levels) == "" {
+			continue
+		}
+		lines = append(lines, f)
+		valueCol, shares = max(valueCol, lipgloss.Width(p.Value)), shares || f.share
 	}
 	at := keyCol + valueCol + trendGap
 	room := st.width - at
-	if len(drawn) == 0 || room < minTrend {
+	if len(lines) == 0 || room < minTrend {
 		return 0, nil
 	}
-	out := make(map[int]string, len(drawn))
-	for _, i := range drawn {
-		p := kv.Pairs[i]
-		readings := series[p.Figure]
-		readings = readings[max(len(readings)-room, 0):]
-		out[i] = sparkline(readings, strings.HasSuffix(p.Figure, "_percent"), st.glyphs.levels)
+	bar, trend := 0, room
+	if shares {
+		bar = min(room, usageBarWidth)
+		trend = room - bar - trendGap
+	}
+	out := make(map[int]string, len(lines))
+	for _, f := range lines {
+		if drawn := f.draw(bar, trend, room, st, st.barStyle(kv.GradeWord(f.at))); drawn != "" {
+			out[f.at] = drawn
+		}
 	}
 	return at, out
 }
 
-// sparkline is one glyph per reading, its height the reading's place on the
-// scale. A share (share is true: a figure named `_percent`) is placed between 0
-// and 100, so that 79% stands as high in every tile and a steady 79% is a flat
-// line high up rather than noise stretched to fill the box. Anything else is
-// placed between zero and the largest reading of the window, the one honest
-// autoscale (prettyBars says why), and the lowest reading when one is under
-// zero.
-func sparkline(readings []float64, share bool, levels []string) string {
+// draw is the figure's bar in bar cells and its trend in the trend cells after
+// it, the fainter of the two: heights are solid cells beside a thin line, and in
+// one grey the past would be read before the present. Where the bars of a page leave no room for a second column, a figure that
+// has no bar has the first one, all of its room, to itself.
+func (f figureLine) draw(bar, trend, room int, st styles, style lipgloss.Style) string {
+	before := ""
+	switch {
+	case f.share:
+		full, rest := barOf(f.number, bar, st.glyphs)
+		before = style.Render(full) + st.faint.Render(rest)
+		if trend < minTrend {
+			return before
+		}
+	case trend < minTrend:
+		bar, trend = 0, room
+	}
+	f.readings = f.readings[max(len(f.readings)-trend, 0):]
+	moved := f.trend(st.glyphs.levels)
+	if moved == "" {
+		return before
+	}
+	if bar > 0 {
+		before += strings.Repeat(" ", bar+trendGap-lipgloss.Width(before))
+	}
+	return before + st.faint.Render(moved)
+}
+
+// barStyle is the colour of the bar of a line graded by word: of the grade when
+// it is one to look at, and no colour of its own otherwise. A dashboard is green
+// all over when nothing is wrong, and a bar is a louder green than a word.
+func (st styles) barStyle(word string) lipgloss.Style {
+	if k := theme.ClassifyStatus(word); st.color && (k == theme.StatusWarn || k == theme.StatusBad) {
+		return theme.Grade(k)
+	}
+	return st.muted
+}
+
+// trend is one glyph per reading, its height the reading's place on the scale. A
+// share is placed between 0 and 100, so that 79% stands as high in every tile.
+// Anything else is placed between zero and the largest reading of the window, the
+// one honest autoscale (prettyBars says why), and the lowest reading when one is
+// under zero.
+//
+// Nothing where the figure did not move by half the step from one height to the
+// next: its line has said where it is. On a scale that ends at the largest reading
+// that is the top, and a row of the highest cells beside "31.3 GiB used" reads as
+// used up. The heights alone cannot tell: a share that wavers between two of them
+// would draw a step for one percent.
+func (f figureLine) trend(levels []string) string {
+	if len(levels) == 0 {
+		return ""
+	}
 	lo, hi := 0.0, 100.0
-	if !share {
+	if !f.share {
 		hi = 0
-		for _, r := range readings {
-			lo, hi = min(lo, r), max(hi, r)
+		for _, r := range f.readings {
+			if !math.IsNaN(r) {
+				lo, hi = min(lo, r), max(hi, r)
+			}
 		}
 	}
-	top := len(levels) - 1
+	step := (hi - lo) / float64(len(levels))
 	var b strings.Builder
-	for _, r := range readings {
-		level := 0
-		if hi > lo && !math.IsNaN(r) {
-			level = int(math.Round((min(max(r, lo), hi) - lo) / (hi - lo) * float64(top)))
+	least, most := hi, lo
+	for _, r := range f.readings {
+		height := 1
+		if step > 0 && !math.IsNaN(r) {
+			r = min(max(r, lo), hi)
+			least, most = min(least, r), max(most, r)
+			height = max(int(math.Round((r-lo)/step)), 1)
 		}
-		b.WriteString(levels[level])
+		b.WriteString(levels[height-1])
 	}
-	return b.String()
+	if step > 0 && most-least >= step/2 {
+		return b.String()
+	}
+	return ""
 }

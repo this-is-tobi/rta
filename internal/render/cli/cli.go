@@ -284,10 +284,10 @@ type Options struct {
 	// is not rewritten.
 	ASCII bool
 	// Trends are the readings a host kept of a page's figures: a dashboard
-	// tile's, kept across the runs it makes. A key/value page draws the latest
-	// of them beside the line that names the figure, on a screen and where they
-	// fit (trendsOf). nil draws none, which is every host that keeps none: the
-	// CLI runs once.
+	// tile's, kept across the runs it makes. A key/value page on a tile draws
+	// the latest of them after the line that names the figure, on a screen and
+	// where they fit (figuresOf). nil draws none, which is every host that keeps
+	// none: the CLI runs once.
 	//
 	// A pointer, so that Options stays comparable: a result page keys the
 	// drawing it keeps on them (tui's keptDrawing), and a map in this struct is
@@ -936,7 +936,7 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 	for _, p := range kv.Pairs {
 		width = max(width, lipgloss.Width(p.Key))
 	}
-	trendAt, sparks := trendsOf(kv, width+2, st, trends)
+	drawnAt, figures := figuresOf(kv, width+2, st, trends)
 	for i, p := range kv.Pairs {
 		text, syntax := p.Value, p.Syntax
 		if syntax != "" || p.Status == "" || p.Status == view.StatusPlain {
@@ -948,7 +948,7 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 			val = st.paintVerdict(verdict, val, theme.StatusStyle(word))
 		}
 		key, line := st.fieldName().Render(pad(p.Key, width)), "%s  %s\n"
-		spark, trends := sparks[i]
+		drawn, beside := figures[i]
 		switch {
 		case hangsUnderKey(val, width+2, st.width):
 			key, line = st.fieldName().Render(p.Key), "%s\n%s\n"
@@ -956,14 +956,14 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 		case hasNoRoomBesideKey(val, width+2, st.width):
 			key, line = st.fieldName().Render(p.Key), "%s\n%s\n"
 			val = hangIndent + strings.ReplaceAll(wrap(val, st.width-len(hangIndent), ""), "\n", "\n"+hangIndent)
-		case trends:
-			// One line that fits with its trend after it, so nothing to wrap:
-			// trendsOf measured it.
-			val = pad(val, trendAt-width-2-trendGap) + strings.Repeat(" ", trendGap) + st.muted.Render(spark)
+		case beside:
+			// One line that fits with what is drawn after it, so nothing to
+			// wrap: figuresOf measured it.
+			val = pad(val, drawnAt-width-2-trendGap) + strings.Repeat(" ", trendGap) + drawn
 		default:
 			val = wrap(val, st.width, strings.Repeat(" ", width+2))
 		}
-		if document && !trends {
+		if document && !beside {
 			val = st.paintCode(val, text, syntax)
 		}
 		from := st.rec.line()

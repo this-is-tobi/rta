@@ -542,7 +542,7 @@ func TestInspectDrawsTheBarAndTheStatusColour(t *testing.T) {
 		if got, want := themetest.ColourBefore(t, out, "failed"), themetest.Drawn(mode, theme.StatusBad); got != want {
 			t.Errorf("the status is drawn in %q under status: %s, want %q", got, mode, want)
 		}
-		if got, want := themetest.ColourBefore(t, out, "███████▎"), themetest.Drawn(mode, theme.StatusGood); got != want {
+		if got, want := themetest.ColourBefore(t, out, "━━━━━━━───"), themetest.Drawn(mode, theme.StatusGood); got != want {
 			t.Errorf("the usage is drawn in %q under status: %s, want %q", got, mode, want)
 		}
 	})

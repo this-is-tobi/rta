@@ -71,7 +71,7 @@ func TestBarsShareABaseline(t *testing.T) {
 	if err := Render(&buf, v, Options{Format: Pretty, NoColor: true, Width: 60}); err != nil {
 		t.Fatal(err)
 	}
-	allSame(t, "bars", columns(buf.String(), "█"), buf.String())
+	allSame(t, "bars", columns(buf.String(), "━"), buf.String())
 }
 
 // A cell with no column is not drawn at all, in any format.

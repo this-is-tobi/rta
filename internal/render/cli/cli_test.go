@@ -412,7 +412,7 @@ func TestPrettyChartBar(t *testing.T) {
 		t.Errorf("bar row missing label/value: %q", lines[0])
 	}
 	// 100% fills the whole bar; 50% fills half.
-	if strings.Count(lines[1], "█") != strings.Count(lines[0], "█")*2 {
+	if strings.Count(lines[1], "━") != strings.Count(lines[0], "━")*2 {
 		t.Errorf("bar scaling wrong:\n%s", out)
 	}
 }

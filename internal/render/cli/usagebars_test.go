@@ -19,15 +19,15 @@ func renderOnScreen(t *testing.T, v view.View, opts Options) string {
 	return buf.String()
 }
 
-// A bar is ten cells at an eighth of a cell each, so 31% is 24.8 eighths,
-// drawn as 25: three whole cells and one eighth. The number stays beside it,
+// A bar is ten cells at half a cell each, so 84% is 16.8 halves, drawn as 17:
+// eight whole cells and one half. The number stays beside it,
 // since the bar is how full and the number is how much.
 func TestAUsageCellOnAScreenCarriesABarBesideItsNumber(t *testing.T) {
 	out := renderOnScreen(t, usageTable(view.KindUsage), Options{NoColor: true, Width: 100})
 	for _, want := range []string{
-		"███▏░░░░░░ 31%",
-		"████████▍░ 84%",
-		"█████████▋ 96%",
+		"━━━─────── 31%",
+		"━━━━━━━━╾─ 84%",
+		"━━━━━━━━━╾ 96%",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
@@ -41,7 +41,7 @@ func TestAPipeGetsTheNumberWithoutABar(t *testing.T) {
 	if err := Render(&buf, usageTable(view.KindUsage), Options{NoColor: true, Width: 100}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(buf.String(), "█") || strings.Contains(buf.String(), "░") {
+	if strings.ContainsAny(buf.String(), "━╾") {
 		t.Errorf("a bar reached a pipe:\n%s", buf.String())
 	}
 }
@@ -50,7 +50,7 @@ func TestAPipeGetsTheNumberWithoutABar(t *testing.T) {
 // percentage with no full end, and a bar would say it has one.
 func TestAPlainPercentageGetsNoBar(t *testing.T) {
 	out := renderOnScreen(t, usageTable(view.KindPercent), Options{NoColor: true, Width: 100})
-	if strings.Contains(out, "█") {
+	if strings.ContainsAny(out, "━╾") {
 		t.Errorf("a KindPercent column drew a bar:\n%s", out)
 	}
 }
@@ -65,14 +65,14 @@ func TestBarsLineUpAndACellThatIsNotANumberIsLeftAsItIs(t *testing.T) {
 	out := renderOnScreen(t, tbl, Options{NoColor: true, Width: 100})
 	var starts []int
 	for _, line := range strings.Split(out, "\n") {
-		if i := strings.IndexAny(line, "█░▏▎▍▌▋▊▉"); i >= 0 {
+		if i := strings.IndexAny(line, "━╾"); i >= 0 {
 			starts = append(starts, len([]rune(line[:i])))
 		}
 	}
 	if len(starts) != 2 || starts[0] != starts[1] {
 		t.Errorf("bars start at %v, want two at one column:\n%s", starts, out)
 	}
-	if !strings.Contains(out, "▊░░░░░░░░░   7%") || !strings.Contains(out, "██████████ 100%") {
+	if !strings.Contains(out, "╾─────────   7%") || !strings.Contains(out, "━━━━━━━━━━ 100%") {
 		t.Errorf("the numbers are not padded to the widest:\n%s", out)
 	}
 	if !strings.Contains(out, "\n/proc") || !strings.Contains(out, " -\n") {
@@ -87,8 +87,25 @@ func TestABarIsClampedToItsScale(t *testing.T) {
 		Rows:    [][]string{{"over", "130%"}, {"under", "-4%"}},
 	}
 	out := renderOnScreen(t, tbl, Options{NoColor: true, Width: 100})
-	if !strings.Contains(out, "██████████ 130%") || !strings.Contains(out, "░░░░░░░░░░  -4%") {
+	if !strings.Contains(out, "━━━━━━━━━━ 130%") || !strings.Contains(out, "──────────  -4%") {
 		t.Errorf("not clamped:\n%s", out)
+	}
+}
+
+// All of it and none of it are what a bar is read for without its number, so a
+// volume with one percent left is not drawn as full, nor one with a file on it as
+// empty.
+func TestABarIsFullOnlyWhereNothingIsLeft(t *testing.T) {
+	for pct, want := range map[float64][2]string{
+		0: {"──────────", ".........."}, 0.4: {"╾─────────", "#........."},
+		99.6: {"━━━━━━━━━╾", "#########."}, 100: {"━━━━━━━━━━", "##########"},
+	} {
+		if got := usageBar(pct, unicodeGlyphs); got != want[0] {
+			t.Errorf("%v%% is drawn as %s, want %s", pct, got, want[0])
+		}
+		if got := usageBar(pct, asciiGlyphs); got != want[1] {
+			t.Errorf("%v%% is drawn in ASCII as %s, want %s", pct, got, want[1])
+		}
 	}
 }
 
@@ -98,7 +115,7 @@ func TestABarIsGivenUpBeforeAColumn(t *testing.T) {
 	tbl := usageTable(view.KindUsage)
 	tbl.Columns[1].Priority = 1
 	out := renderOnScreen(t, tbl, Options{NoColor: true, Width: 20})
-	if strings.Contains(out, "█") {
+	if strings.ContainsAny(out, "━╾") {
 		t.Errorf("a bar was drawn where it does not fit:\n%s", out)
 	}
 	if !strings.Contains(out, "96%") || !isGrid(out) {
@@ -108,7 +125,7 @@ func TestABarIsGivenUpBeforeAColumn(t *testing.T) {
 
 func TestAnASCIIBarIsWholeCells(t *testing.T) {
 	out := renderOnScreen(t, usageTable(view.KindUsage), Options{NoColor: true, Width: 100, ASCII: true})
-	if !strings.Contains(out, "###....... 31%") || !strings.Contains(out, "########## 96%") {
+	if !strings.Contains(out, "###....... 31%") || !strings.Contains(out, "#########. 96%") {
 		t.Errorf("no whole-cell ASCII bar:\n%s", out)
 	}
 }
@@ -116,10 +133,10 @@ func TestAnASCIIBarIsWholeCells(t *testing.T) {
 // The grade colours the cell it always coloured, bar and number together.
 func TestABarCarriesItsCellsGrade(t *testing.T) {
 	out := renderOnScreen(t, usageTable(view.KindUsage), Options{Width: 100})
-	if !strings.Contains(out, theme.BadText.Render("█████████▋ 96%")) {
+	if !strings.Contains(out, theme.BadText.Render("━━━━━━━━━╾ 96%")) {
 		t.Errorf("the full volume's bar is not in its band:\n%q", out)
 	}
-	if !strings.Contains(out, theme.GoodText.Render("███▏░░░░░░ 31%")) {
+	if !strings.Contains(out, theme.GoodText.Render("━━━─────── 31%")) {
 		t.Errorf("the comfortable volume's bar is not in its band:\n%q", out)
 	}
 }
