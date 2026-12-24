@@ -71,6 +71,10 @@ var codex = Client{
 		// the repository.
 		{Path: ".codex/config.toml", Place: InProject, Settings: true},
 	},
+	// Its pages on AGENTS.md, on skills and on subagents (learn.chatgpt.com/docs), read
+	// 2026-12-24, and its source for the skills beside its configuration, which the pages
+	// leave out (codex-rs/ext/skills/src/host_roots.rs).
+	Reads: []string{"AGENTS.override.md", "AGENTS.md", ".agents/skills/", ".codex/skills/", ".codex/agents/"},
 	// Its configuration reference (learn.chatgpt.com/docs/config-file), read 2026-12-24,
 	// which also lists what it passes over in a project's file. It says of no value
 	// here that a reference in it is expanded, nor that it is not; and of headers_helper

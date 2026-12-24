@@ -15,6 +15,14 @@ var copilot = Client{
 	Name: "copilot", Label: "GitHub Copilot CLI", Short: "Copilot CLI", Bin: "copilot",
 	HomeEnv: "COPILOT_HOME", HomeDir: ".copilot",
 	Configs: []Config{{Path: "mcp-config.json"}},
+	// Its command reference and its page on custom instructions (docs.github.com/copilot),
+	// read 2026-12-24.
+	Reads: []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md",
+		".github/instructions/", ".github/agents/", ".github/skills/", ".agents/skills/",
+		".claude/rules/", ".claude/agents/", ".claude/skills/", ".claude/commands/"},
+	// The rest ends with the repository. Of these it says that the ones of a parent directory
+	// are read, and not of which.
+	ReadsAbove: []string{".github/skills/"},
 	MCP: &MCP{
 		// Declared from its documentation on MCP and not verified, as codex. A
 		// release without the command leaves the block, which its /mcp prompt takes

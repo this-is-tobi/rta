@@ -25,6 +25,11 @@ var opencode = Client{
 		// Its terminal's own, which is one file and has none of a project's over it.
 		{Path: "cli.json", NoServers: true},
 	},
+	// Its source (packages/core/src/config), which follows a link in every one of them. Not
+	// its plugins, which are code.
+	Reads: openCodeReads,
+	// The files up to the home directory, and what is in a directory up to the root.
+	ReadsAbove: openCodeReads,
 	// The variable is that of its background server, which keeps the one it was started
 	// with, so what a shell holds is a guess at what OpenCode goes by. What an
 	// administrator set is nothing the person can change.
@@ -86,3 +91,6 @@ var opencode = Client{
 			"there is an empty value, and OpenCode does not say so. The commands its agent runs have the variable as well",
 	},
 }
+
+var openCodeReads = []string{"AGENTS.md", "CLAUDE.md", ".opencode/agent/", ".opencode/agents/", ".opencode/mode/", ".opencode/modes/",
+	".opencode/command/", ".opencode/commands/", ".opencode/skill/", ".opencode/skills/", ".claude/skills/", ".agents/skills/"}

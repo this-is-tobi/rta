@@ -73,6 +73,28 @@ type Client struct {
 	// where a credential can stand beside its servers, for whoever looks for one in a
 	// file; none for a client whose page on them nobody has read for it.
 	Settings []Setting
+	// Reads are the places of a project that the client takes instructions from without
+	// being told to, so that the text of a file there goes to the model: the files of its
+	// instructions, and the directories it has commands, agents, skills, rules, prompts
+	// and workflows from. A path that ends in / is a directory, and everything under it is
+	// read. None for a client that nobody has looked them up for, which is not to say that
+	// it reads none.
+	//
+	// Each is a place in any directory of a project, and not in its first one alone: most
+	// clients read those of the directory they are started in and of the ones above it,
+	// and of another as soon as the agent opens a file there.
+	//
+	// None of Configs, which the client goes by and sends to no model, and none that a
+	// setting has to name before it is read.
+	//
+	// The files of a skill are the exception to unasked: the client has the names of its
+	// skills, and reads one when it is called for (OnCall).
+	Reads []string
+	// ReadsAbove are the ones of Reads that the client reads in the directories above the
+	// repository as well, up to the home directory or to the root of the machine; none for a
+	// client that stops at the first directory of the repository. One whose documentation
+	// says that it reads above and not where it stops has them here.
+	ReadsAbove []string
 	// MCP is how rta is registered with the client; nil for one rta only hears
 	// through another's hooks.
 	MCP *MCP
@@ -156,6 +178,11 @@ var clients = []*Client{&claude, &vscode, &copilot, &codex, &gemini, &antigravit
 // Clients is every client rta knows, in the order pages list them. They are
 // the package's own: read, never written.
 func Clients() []*Client { return clients }
+
+// OnCall reports whether read, one of a client's Reads, is a directory of skills.
+func OnCall(read string) bool {
+	return strings.HasSuffix(read, "/skills/") || strings.HasSuffix(read, "/skill/")
+}
 
 // Launch is the command that has the client read the environment it is run in, for
 // whoever hands it a variable (MCP.Restart).
