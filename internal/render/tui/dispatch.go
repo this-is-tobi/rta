@@ -8,7 +8,6 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -256,31 +255,24 @@ func (m Model) openDashboard() (tea.Model, tea.Cmd) {
 }
 
 // tileAction runs the selected tile's action on key: one key opens a sibling
-// capability (e.g. `a` on the note tile opens the add form). A bare Read
-// action skips open's form and runs on its defaults — openTile's own fast
-// path, for the tile promise that names it: "w to answer" has to land on
-// the queue, not on a form for the optional remote-flow inputs the local queue
-// never needs. A key that is no action of the tile does nothing.
+// capability (e.g. `a` on the note tile opens the add form), as the key on the
+// tile's page does, with what the tile was asked and the profile it is pinned to.
+// It used to open what it leads to and nothing more, so the key of a tile about
+// prod opened a form about whichever environment was switched on. A key that is no
+// action of the tile does nothing.
 func (m Model) tileAction(key string) (tea.Model, tea.Cmd, bool) {
 	a, ok := m.selectedAction(key)
 	if !ok {
 		return m, nil, true
 	}
-	m.origin = modeDashboard
-	m.trail = nil
-	m.backQuery, m.formBehind = "", false
 	if a.src != srcNone {
+		m.origin = modeDashboard
+		m.trail = nil
+		m.backQuery, m.formBehind = "", false
 		nm, cmd := m.rowActionOnATile(a)
 		return nm, cmd, true
 	}
-	if a.bare && a.cap.Safety == plugin.Read {
-		m.current = a.cap
-		m.lastValues, m.lastYes = nil, false
-		m.toFirstRow()
-		m.refreshPending = false
-		return m, m.startRun(a.cap, nil, false), true
-	}
-	nm, cmd := m.openAction(a.cap)
+	nm, cmd := m.runsOnATile(a)
 	return nm, cmd, true
 }
 

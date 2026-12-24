@@ -2,6 +2,7 @@ package tui
 
 import (
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -86,7 +87,8 @@ func TestTheLockFormOpensOnTheConnectedAgent(t *testing.T) {
 	if got["name"] != "claude" {
 		t.Fatalf("suggested %v, want the agent both servers run as", got)
 	}
-	opened, _ := m.openAction(c)
+	m.selected = slices.IndexFunc(m.tiles, func(tl tile) bool { return tl.cap.ID == "agent.overview" })
+	opened, _, _ := m.tileAction("L")
 	form := opened.(Model)
 	if form.mode != modeForm || form.form.seed["name"] != "claude" {
 		t.Errorf("the lock form opened %v seeded %v, want the connected agent in the name box", form.mode, form.form.seed)
