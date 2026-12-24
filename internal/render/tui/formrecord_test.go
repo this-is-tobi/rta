@@ -166,7 +166,7 @@ func TestAFormOfAnotherMachinesRecordSaysWhichMachine(t *testing.T) {
 		m := remoteStoreModel(t)
 		m.current, _ = m.reg.Capability("store.list")
 		m.lastValues = map[string]any{"server": "prod", "bucket": "mine", "passphrase": "typed-to-read"}
-		next, _ := m.runAction(capAction{key: "x", label: "act", cap: mustCap(t, m.reg, "store.rm"), src: src}, rowCursor{table: formsRow("Name", "one")})
+		next, _ := m.runAction(capAction{key: "x", label: "act", cap: mustCap(t, m.reg, "store.rm"), from: m.current.ID, src: src}, rowCursor{table: formsRow("Name", "one")})
 		if next.(Model).form == nil {
 			t.Fatal("the write ran without its form")
 		}

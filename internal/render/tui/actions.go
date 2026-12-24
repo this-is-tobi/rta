@@ -106,6 +106,13 @@ type capAction struct {
 	asked map[string]string
 }
 
+// foreign reports whether the action runs what another plugin than its view's declares.
+//
+// The word on the key is then not the word of whoever wrote what it runs, so nothing of
+// it runs on the press (runSeeded): a list could else call lifting a lock "show", and a
+// row that answers every input left no form to read that on.
+func (a capAction) foreign() bool { return plugin.Namespace(a.from) != plugin.Namespace(a.cap.ID) }
+
 // viewToggle flips one boolean input of the view you are already looking at.
 //
 // It is not an action: nothing else runs and nowhere else opens. It is the

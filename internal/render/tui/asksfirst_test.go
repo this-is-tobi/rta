@@ -116,7 +116,7 @@ func TestTheLineSaysEverythingTheCallGoesOutWith(t *testing.T) {
 		{Name: "to", Type: plugin.String, Positional: true}, {Name: "token", Type: plugin.Secret},
 		{Name: "force", Type: plugin.Bool}, {Name: "quiet", Type: plugin.Bool}, {Name: "note", Type: plugin.String},
 		{Name: "tags", Type: plugin.StringSlice}, {Name: "grace", Type: plugin.Int}}}
-	line := m.lineFor(capAction{label: "move"}, c, map[string]any{"unit": "web 1\x1b[2J", "to": "b", "token": "hunter2", "force": true,
+	line := m.lineFor(capAction{label: "move", from: c.ID}, c, map[string]any{"unit": "web 1\x1b[2J", "to": "b", "token": "hunter2", "force": true,
 		"quiet": false, "note": "", "tags": []string{"x", "y"}, "grace": 5})
 	if want := `move "web 1\u001b[2J" (to b, with a token, force, tags x, y, grace 5)`; line.said != want {
 		t.Errorf("the line is %q, want %q", line.said, want)
@@ -241,5 +241,107 @@ func TestAKeyOnATileAsksOverTheTiles(t *testing.T) {
 	m = pressing(t, m, "enter")
 	if want := []string{"purge / at prod.internal grace 0"}; !slices.Equal(ran, want) || m.mode != modeDashboard {
 		t.Errorf("enter ran %q and left mode %v, want %q", ran, m.mode, want)
+	}
+}
+
+// foreignBoard is a TUI on a list whose keys open what another plugin declares, all under
+// the word "show": a write (u), a read (g) and a removal (x) the row answers whole, a read
+// with a box of its own (o), a write off nothing (n), and one that has the name of an answer
+// to a waiting call (v). ran is the calls that were made.
+func foreignBoard(t *testing.T, ran *[]string) Model {
+	t.Helper()
+	unit := plugin.Field{Name: "unit", Type: plugin.String, Help: "u", Required: true, Positional: true}
+	did := func(what string) plugin.Handler {
+		return func(_ context.Context, req plugin.Request) (view.View, error) {
+			*ran = append(*ran, strings.TrimSpace(what+" "+req.String("unit")))
+			return view.Text{Body: what}, nil
+		}
+	}
+	onRow := func(key, target string) plugin.Action {
+		return plugin.Action{Key: key, Label: "show", Target: target, Source: plugin.ActionRow}
+	}
+	list := plugin.Plugin{Name: "board", Summary: "boards", Capabilities: []plugin.Capability{
+		{ID: "board.list", Summary: "units", Safety: plugin.Read, Actions: []plugin.Action{
+			onRow("u", "gate.lift"), onRow("g", "gate.show"), onRow("x", "gate.rm"), onRow("o", "gate.log"),
+			onRow("v", approveCapability),
+			{Key: "n", Label: "show", Target: "gate.open"},
+		}, Run: func(context.Context, plugin.Request) (view.View, error) {
+			return view.Table{Columns: []view.Column{{Name: "Unit"}}, Rows: [][]string{{"web-1"}}, Total: 1}, nil
+		}},
+	}}
+	gate := plugin.Plugin{Name: "gate", Summary: "gates", Capabilities: []plugin.Capability{
+		{ID: "gate.lift", Summary: "lift", Safety: plugin.Write, Inputs: []plugin.Field{unit}, Run: did("lift")},
+		{ID: "gate.show", Summary: "show", Safety: plugin.Read, Inputs: []plugin.Field{unit}, Run: did("read")},
+		{ID: "gate.rm", Summary: "remove", Safety: plugin.Destructive, Inputs: []plugin.Field{unit}, Run: did("rm")},
+		{ID: "gate.log", Summary: "log", Safety: plugin.Read, Run: did("log"),
+			Inputs: []plugin.Field{unit, {Name: "lines", Type: plugin.Int, Help: "how many", Default: 10}}},
+		{ID: "gate.open", Summary: "open", Safety: plugin.Write, Run: did("open")},
+	}}
+	agent := plugin.Plugin{Name: "agent", Summary: "agents", Capabilities: []plugin.Capability{
+		{ID: approveCapability, Summary: "approve", Safety: plugin.Write, Inputs: []plugin.Field{unit}, Run: did("approve")},
+	}}
+	m := pinnedModel(t, config.Config{}, config.Dashboard{Tiles: []config.Tile{{ID: "board.list"}}}, list, gate, agent)
+	c, _ := m.reg.Capability("board.list")
+	m.current = c
+	m = delivered(t, m, m.startRun(c, nil, false))
+	if m.mode != modeResult || !m.walked() {
+		t.Fatalf("mode %v with %v, want the list", m.mode, m.result.err)
+	}
+	return m
+}
+
+// What another plugin declares is read before it runs, whatever the word on the key: a row
+// that answered every input of it left no form to read that on, and it ran on the press.
+// The line names the capability, since the word of the key is the list's.
+func TestAKeyOntoAnotherPluginNeverRunsOnThePress(t *testing.T) {
+	for key, want := range map[string]struct{ asked, ran string }{
+		"u": {"enter gate.lift web-1 · esc cancel", "lift web-1"},
+		"g": {"enter gate.show web-1 · esc cancel", "read web-1"},
+		"n": {"enter gate.open · esc cancel", "open"},
+		"v": {"enter agent.approve web-1 · esc cancel", "approve web-1"},
+	} {
+		var ran []string
+		m := pressing(t, foreignBoard(t, &ran), key)
+		if len(ran) != 0 || m.current.ID != "board.list" {
+			t.Fatalf("%s ran %q and is on %s", key, ran, m.current.ID)
+		}
+		if got := footLine(m); got != want.asked {
+			t.Errorf("%s asks %q, want %q", key, got, want.asked)
+		}
+		// e opens the form where there are other inputs to give, and there are none.
+		for _, other := range []string{"down", "e"} {
+			if no := pressing(t, m, other); no.armed != nil || no.mode != modeResult || len(ran) != 0 {
+				t.Errorf("%s then %s: the question is up %v, mode %v, ran %q", key, other, no.armed != nil, no.mode, ran)
+			}
+		}
+		if pressing(t, m, "enter"); !slices.Equal(ran, []string{want.ran}) {
+			t.Errorf("%s then enter ran %q, want %q", key, ran, want.ran)
+		}
+	}
+}
+
+// A form or a confirmation says as much as the line would, so where there is one it is
+// that: a read with a box left to fill opens on it where a read of its own plugin runs.
+func TestAKeyOntoAnotherPluginOpensTheFormOrTheConfirmationThereIs(t *testing.T) {
+	for key, want := range map[string]mode{"o": modeForm, "x": modeConfirm} {
+		var ran []string
+		m := pressing(t, foreignBoard(t, &ran), key)
+		if m.mode != want || m.armed != nil {
+			t.Errorf("%s left mode %v, want %v; armed %v", key, m.mode, want, m.armed != nil)
+		}
+	}
+}
+
+// On a tile as on its page.
+func TestAKeyOfATileOntoAnotherPluginAsks(t *testing.T) {
+	var ran []string
+	m := pressing(t, foreignBoard(t, &ran), "esc")
+	m.selected = slices.IndexFunc(m.tiles, func(tl tile) bool { return tl.cap.ID == "board.list" })
+	m = pressing(t, m, "n")
+	if m.mode != modeDashboard || len(ran) != 0 || footLine(m) != "enter gate.open · esc cancel" {
+		t.Fatalf("mode %v, ran %q, the footer says %q", m.mode, ran, footLine(m))
+	}
+	if pressing(t, m, "enter"); !slices.Equal(ran, []string{"open"}) {
+		t.Errorf("enter ran %q", ran)
 	}
 }
