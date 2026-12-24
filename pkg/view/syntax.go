@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"strings"
@@ -17,13 +18,13 @@ var syntaxWord = regexp.MustCompile(`^[a-z][a-z0-9+#._-]{0,31}$`)
 func SyntaxOK(word string) bool { return syntaxWord.MatchString(word) }
 
 // TextOf is body as the text a file called name holds: markdown, a text in the syntax
-// the name says it is in, or a plain one. For an answer that is a file's content, whose
-// producer has the name and has no reason to read the body.
+// the name says it is in or, for a name that says nothing, the text itself, or a plain
+// one. For an answer that is a file's content.
 func TextOf(name, body string) Text {
 	if ext := strings.ToLower(path.Ext(name)); ext == ".md" || ext == ".markdown" {
 		return Text{Body: body, Markdown: true}
 	}
-	return Text{Body: body, Syntax: SyntaxOf(name)}
+	return Text{Body: body, Syntax: cmp.Or(SyntaxOf(name), SyntaxIn(body))}
 }
 
 // SyntaxOf is the word for the language a file called name is written in, by the end of

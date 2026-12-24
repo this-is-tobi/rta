@@ -45,6 +45,8 @@ func TestAFileIsShownAsTheTextItsNameSaysItIs(t *testing.T) {
 		{"Dockerfile", "FROM scratch\n", view.Text{Body: "FROM scratch\n", Syntax: "dockerfile"}},
 		{"README.md", "# Title\n", view.Text{Body: "# Title\n", Markdown: true}},
 		{"LICENSE", "Apache\n", view.Text{Body: "Apache\n"}},
+		// The name says nothing, and the file does.
+		{"pre-commit", "#!/bin/sh\nmake lint\n", view.Text{Body: "#!/bin/sh\nmake lint\n", Syntax: "shell"}},
 	} {
 		got := shownText(t, write(t, c.name, []byte(c.body)))
 		if got.Body != c.want.Body || got.Syntax != c.want.Syntax || got.Markdown != c.want.Markdown {

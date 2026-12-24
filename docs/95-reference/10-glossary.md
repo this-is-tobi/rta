@@ -40,6 +40,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **gRPC** — the remote procedure call protocol a plugin serves its declaration over.
 - **HTML** — the markup a web page is written in; `convert` reads it as Markdown and writes it from Markdown.
 - **IDE** — integrated development environment, an editor with a project's tools built in; Antigravity's reads the same hooks file as its CLI. [What your AI CLIs did](../30-boundary/42-what-your-ai-clis-did.md)
+- **INI** — the plain settings format of `name = value` lines under `[section]` headings, which `~/.gitconfig` and many programs' files are written in.
 - **ISO** — the International Organization for Standardization; ISO 8601 is how a table's time with no zone is valued in `-o json`, `2026-10-31T14:02:05`, and a date, `2026-10-31`.
 - **JSONC** — JSON with comments, the format VS Code's `mcp.json` is written in, which is why rta prints its block instead of editing the file.
 - **JWK** — JSON Web Key, a key written as JSON; `rta codec jwk` reads one and says its type, size and thumbprint, and whether it is private.
@@ -63,3 +64,4 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **TTY** — a terminal. A form "at a TTY" is one a person fills in, as opposed to a script or a pipe, which has none.
 - **TUI** — terminal user interface: `rta` with no arguments. [The TUI](../20-using/20-tui.md)
 - **UTC** — Coordinated Universal Time, the zone `rta time at` shows an instant in beside the local one.
+- **XML** — Extensible Markup Language, a document of named elements inside one another; a feed, a Maven project and an SVG picture are written in it.
