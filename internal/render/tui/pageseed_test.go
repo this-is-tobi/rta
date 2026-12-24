@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"maps"
-	"slices"
 	"strings"
 	"testing"
 
@@ -76,21 +75,19 @@ func unitPage(t *testing.T, ran *[]string, pairs []view.Pair, masked ...string) 
 }
 
 // A line the page masks is not read into a box: the page showed `Join key ••••••`, and the
-// line of the key that read it said the key in the clear. A box it would fill is the
-// person's; one the target insists on stops the key, saying why.
+// line of the key that read it said the key in the clear. Nor is the call made without it,
+// whether the target insists on the box or not: a key with no box to leave to the person
+// stops, saying why.
 func TestAMaskedLineOfAPageIsNeverReadIntoABox(t *testing.T) {
 	word := "hunt" + "er2"
 	var ran []string
 	m := pressing(t, unitPage(t, &ran, []view.Pair{{Key: "Join key", Value: word}, {Key: "Zone", Value: "eu-1"}, {Key: "Badge", Value: "b7"}},
 		"Join key"), "R")
-	if m.armed == nil || strings.Contains(plain(m.View().Content), word) || !strings.Contains(footLine(m), "zone eu-1, badge b7") {
-		t.Fatalf("the screen says:\n%s", plain(m.View().Content))
-	}
-	if pressing(t, m, "enter"); !slices.Equal(ran, []string{"note= zone=eu-1 badge=b7"}) {
-		t.Errorf("enter ran %q", ran)
+	if m.armed != nil || strings.Contains(plain(m.View().Content), word) || m.flashBad != "this page masks its Join key, and restart reads nothing masked" {
+		t.Fatalf("asked %v, and the screen says:\n%s", m.armed != nil, plain(m.View().Content))
 	}
 	m = pressing(t, unitPage(t, &ran, []view.Pair{{Key: "Zone", Value: "eu-1"}, {Key: "Badge", Value: word}}, "Badge"), "R")
-	if m.armed != nil || len(ran) != 1 || m.flashBad != "this page masks its Badge, and restart reads nothing masked" {
+	if m.armed != nil || len(ran) != 0 || m.flashBad != "this page masks its Badge, and restart reads nothing masked" {
 		t.Errorf("R on a page that masks the line of a box it needs: asked %v, ran %q, said %q", m.armed != nil, ran, m.flashBad)
 	}
 }
@@ -104,11 +101,8 @@ func TestAMaskedCellOfARowIsNeverReadIntoABox(t *testing.T) {
 	table.Redacted = []string{"owner"}
 	m.result.view, m.result.raw = table, table
 	m = pressing(t, m, "R")
-	if m.armed == nil || strings.Contains(footLine(m), word) || !strings.Contains(footLine(m), "zone eu-1") {
-		t.Fatalf("the line says %q", footLine(m))
-	}
-	if pressing(t, m, "enter"); len(ran) != 1 || strings.Contains(ran[0], word) {
-		t.Errorf("enter ran %q", ran)
+	if m.armed != nil || len(ran) != 0 || strings.Contains(footLine(m), word) || m.flashBad != "this row's owner is masked, and restart reads nothing masked" {
+		t.Fatalf("asked %v, ran %q, and the line says %q", m.armed != nil, ran, footLine(m))
 	}
 	// One the key acts on stops it.
 	m = rowBoard(t, &ran, 120, 24, map[string]string{"unit": "web-1"}, nil)

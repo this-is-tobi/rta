@@ -773,6 +773,10 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 			m.refuse(fmt.Sprintf("this page shows its %s escaped, and sent no name to %s with it", missing.column, a.label))
 		case missing.escaped:
 			m.refuse(fmt.Sprintf("this row's %s is shown escaped, and the list sent no name to %s with it", missing.column, a.label))
+		case missing.garbled && missing.page:
+			m.refuse(fmt.Sprintf("this page's %s does not read as what %s takes", missing.column, a.label))
+		case missing.garbled:
+			m.refuse(fmt.Sprintf("this row's %s does not read as what %s takes", missing.column, a.label))
 		case missing.page:
 			m.refuse(fmt.Sprintf("this page shows no %s to %s", missing.column, a.label))
 		case missing.column != "":
@@ -804,10 +808,10 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	if a.cap.ID == lockCapability {
 		a.asked = m.whoAsked(a, at)
 	}
-	a.unread = missing.column
+	a.unread = missing != (seedGap{})
 	next, cmd := m.runSeeded(a, base)
-	if form, ok := next.(Model); ok && a.unread != "" && form.mode == modeForm {
-		form.guide(a.unread + " is shown escaped, and no name was sent with it — look over its box")
+	if form, ok := next.(Model); ok && a.unread && form.mode == modeForm {
+		form.guide(missing.leftToABox())
 		return form, cmd
 	}
 	return next, cmd
@@ -944,7 +948,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// could not say (capAction.unread): the form says where the key goes before it goes
 	// there. A read that needs nothing more ran without it, so enter on the web-1 of a
 	// namespace shown escaped opened the web-1 of the default one.
-	if len(a.boxed) > 0 || asked || a.unread != "" {
+	if len(a.boxed) > 0 || asked || a.unread {
 		a.bare = false
 	} else if a.bare {
 		more := len(fieldsAfter(cap, base)) > 0
@@ -1081,8 +1085,8 @@ func (m Model) editable(c plugin.Capability) bool {
 // already about, or from nowhere at all (add).
 // ok is false when the screen has nothing to act on, and missing then names
 // the column of the row that could not serve as the record's identity, or
-// no column when the reason is not one cell. With ok, missing names a cell shown escaped
-// that fills no input of its own and leaves it to a form (capAction.unread).
+// no column when the reason is not one cell. With ok, missing names a cell that holds
+// something and could not be read: the call is then made from a form (capAction.unread).
 //
 // **missing, because a row that names no record used to do nothing.** A dash
 // or a word in a number column failed to parse, this returned false, and
@@ -1092,6 +1096,7 @@ func (m Model) editable(c plugin.Capability) bool {
 // stop at the row, which says which of its cells it lacks.
 func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missing seedGap, ok bool) {
 	var left seedGap
+	leave := func(gap seedGap) { left = cmp.Or(left, gap) }
 	tbl := at.table
 	base = map[string]any{}
 	keys, _ := keyFields(a.cap)
@@ -1136,15 +1141,19 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			column = columnSpelled(tbl, column)
 			raw, escaped := keyCell(tbl, r, col)
 			masked := maskedCell(tbl, col)
-			if col < 0 || escaped || masked || namesNone(tbl, r, col) {
+			if unread := escaped || masked; unread || col < 0 || namesNone(tbl, r, col) {
+				gap := seedGap{column: column, escaped: escaped, masked: masked}
 				if a.bare {
-					return nil, seedGap{column: column, escaped: escaped, masked: masked}, false
+					return nil, gap, false
+				}
+				if unread {
+					leave(gap)
 				}
 				continue
 			}
 			v, err := rowKey(f, raw)
 			if err != nil {
-				return nil, seedGap{column: column}, false
+				return nil, seedGap{column: column, garbled: true}, false
 			}
 			base[f.Name] = v
 		}
@@ -1156,49 +1165,29 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		//
 		// An input Seed maps reads the column it names and no other: the
 		// mapping says the column of its own name is not it.
-		unread := false
+		//
+		// A cell that holds something a key cannot read leaves its box for the
+		// form, and stops a key that has no form to leave it to, as the
+		// identity does above. Left out, the call went without it: the line
+		// asked about web-1 on a row that says shop, and the yes restarted
+		// web-1 in no namespace, which is whatever the target takes for none.
 		for _, f := range a.cap.Inputs {
 			if _, done := base[f.Name]; done || !f.Seedable() {
 				continue
 			}
 			column, col := a.columnFor(f, tbl, row)
-			if col < 0 || maskedCell(tbl, col) {
+			if col < 0 {
 				continue
 			}
-			if read := cellReader[a.from][strings.ToLower(column)]; read != nil {
-				// The value the cell is drawn from, exactly, or nothing: a
-				// cell that reads back as no value leaves its box for the
-				// form, like the dash below.
-				value, ok := read(row[col])
-				if !ok {
-					unread = true
-					continue
+			v, gap := a.besideCell(f, tbl, r, col)
+			if gap.column = columnSpelled(tbl, column); gap != (seedGap{column: gap.column}) {
+				if a.bare {
+					return nil, gap, false
 				}
-				if value == "" {
-					continue
-				}
-				base[f.Name] = value
+				leave(gap)
 				continue
 			}
-			// A name shown escaped leaves its box for the form the same way,
-			// and stops a key that has no form to leave it to, as the
-			// identity does above. Left out, the call went without it: the
-			// line asked about web-1 on a row that says shop, and the yes
-			// restarted web-1 in no namespace, which is whatever the target
-			// takes for none.
-			raw, escaped := keyCell(tbl, r, col)
-			if escaped && a.bare {
-				return nil, seedGap{column: columnSpelled(tbl, column), escaped: true}, false
-			}
-			if escaped {
-				unread = true
-				left = seedGap{column: columnSpelled(tbl, column), escaped: true}
-				continue
-			}
-			if namesNone(tbl, r, col) {
-				continue
-			}
-			if v, err := rowKey(f, raw); err == nil {
+			if v != nil {
 				base[f.Name] = v
 			}
 		}
@@ -1211,7 +1200,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		// cells name it alone. Not set when a cell could not be read back:
 		// its box is left for the form, and exact would read an empty box
 		// as none rather than as the grant the row shows.
-		if in := rowNamesOne[a.from]; in != "" && !unread && hasBoolInput(a.cap, in) {
+		if in := rowNamesOne[a.from]; in != "" && left == (seedGap{}) && hasBoolInput(a.cap, in) {
 			base[in] = true
 		}
 	case srcNode:
@@ -1252,9 +1241,12 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 					continue
 				}
 				if raw != "" {
-					if v, err := rowKey(f, raw); err == nil {
-						base[f.Name] = v
+					v, err := rowKey(f, raw)
+					if err != nil {
+						unread[f.Name] = seedGap{garbled: true}
+						continue
 					}
+					base[f.Name] = v
 				}
 			}
 		}
@@ -1278,25 +1270,59 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			}
 		}
 		// And every other input Seed names a line for, as on a row: the page need not have
-		// the line, and one that holds nothing, does not read or is masked leaves its box to
-		// the person. One drawn quoted stops a key with no box, as a row's cell does.
+		// the line, and one that holds nothing leaves its box to the person. One that holds
+		// what a key cannot read stops a key with no box, as a row's cell does.
 		for _, f := range a.cap.Inputs {
-			if a.seed[f.Name] == "" || !f.Seedable() {
+			if _, done := base[f.Name]; done || a.seed[f.Name] == "" || !f.Seedable() {
 				continue
 			}
-			raw, why := pageLine(record, a.seed[f.Name])
-			if why.escaped {
-				left = seedGap{column: a.seed[f.Name], escaped: true, page: true}
-				if a.bare {
-					return nil, left, false
+			raw, gap := pageLine(record, a.seed[f.Name])
+			if gap == (seedGap{}) {
+				if cli.NoValue(raw) {
+					continue
 				}
+				v, err := rowKey(f, raw)
+				if err == nil {
+					base[f.Name] = v
+					continue
+				}
+				gap.garbled = true
 			}
-			if v, err := rowKey(f, raw); err == nil && why == (seedGap{}) && !cli.NoValue(raw) {
-				base[f.Name] = v
+			gap.column, gap.page = a.seed[f.Name], true
+			if a.bare {
+				return nil, gap, false
 			}
+			leave(gap)
 		}
 	}
 	return base, left, true
+}
+
+// besideCell is what row r's cell in column col gives the input f, which is not the one the
+// row is known by: nil for a cell that names none, and with gap for one that holds something
+// a key cannot read, whose column the caller names.
+//
+// A cell cellReader reads is the value it is drawn from, exactly, or a gap.
+func (a capAction) besideCell(f plugin.Field, tbl view.Table, r, col int) (v any, gap seedGap) {
+	if maskedCell(tbl, col) {
+		return nil, seedGap{masked: true}
+	}
+	if read := cellReader[a.from][strings.ToLower(tbl.Columns[col].Name)]; read != nil {
+		value, ok := read(tbl.Rows[r][col])
+		if !ok || value == "" {
+			return nil, seedGap{garbled: !ok}
+		}
+		return value, seedGap{}
+	}
+	raw, escaped := keyCell(tbl, r, col)
+	if escaped || namesNone(tbl, r, col) {
+		return nil, seedGap{escaped: escaped}
+	}
+	v, err := rowKey(f, raw)
+	if err != nil {
+		return nil, seedGap{garbled: true}
+	}
+	return v, seedGap{}
 }
 
 // columnFor is the column of row that an input of a's target is read from, and its place,
@@ -1334,10 +1360,25 @@ type seedGap struct {
 	column  string
 	escaped bool
 	masked  bool
+	// garbled is a cell that does not read as the value its input takes: a word where the
+	// input is a number.
+	garbled bool
 	// page is a record's own page lacking the line column names, where the
 	// rest is a row lacking a cell. Without it a key on the page that could
 	// not say what it acts on did nothing at all, and said nothing either.
 	page bool
+}
+
+// leftToABox is what the form opened for want of this cell says of it.
+func (g seedGap) leftToABox() string {
+	why := " does not read as what its box takes"
+	switch {
+	case g.escaped:
+		why = " is shown escaped, and no name was sent with it"
+	case g.masked:
+		why = " is masked, and nothing masked is read"
+	}
+	return g.column + why + " — look over its box"
 }
 
 // columnSpelled is name as tbl spells its column — cellNamed matches without
