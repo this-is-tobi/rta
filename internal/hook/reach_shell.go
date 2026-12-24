@@ -360,8 +360,10 @@ func (l *lexer) step(s string, i int) int {
 		}
 		return i + 2
 	case c == ';' && l.in(caseBody) && (at(s, i+1) == ';' || at(s, i+1) == '&'):
-		l.endCommand()
-		l.cases[len(l.cases)-1] = casePattern
+		if l.endCommand(); l.in(caseBody) {
+			// The word it ended may be the esac, after which there is no clause.
+			l.cases[len(l.cases)-1] = casePattern
+		}
 		if at(s, i+2) == '&' {
 			return i + 3
 		}

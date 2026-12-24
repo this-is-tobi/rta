@@ -71,6 +71,7 @@ func TestAScriptIsReadToItsEnd(t *testing.T) {
 		"a case in a substitution":      {lines("x=$(case $1 in a) b;; *) c;; esac)", "d"), []string{"case/1", "b/1", "c/1", "x=$()", "d"}},
 		"a case in a case":              {lines("case a in", "b) case c in curl) d;; esac;;", "wget) e;;", "esac", "f"), []string{"case", "case", "d", "e", "f"}},
 		"a case with a wide pattern":    {lines("case $1 in", "@(curl|wget)) a;;", "'x)') b;;", "esac"), []string{"case", "a", "b"}},
+		"a case ended in its clause":    {lines("case $1 in", "a) b; esac;&", "c"), []string{"case", "b", "c"}},
 		"a case whose in is below":      {lines("case $1", "in curl) a;; esac"), []string{"case", "a"}},
 		"arithmetic that shifts":        {lines("x=$((1 << 4))", "((y = x<<2))", "for ((i=0; i<3; i++)); do a; done", "b"), []string{"1/2", "x=$()", "y/2", "for", "i=0/2", "i/2", "i++/2", "a", "b"}},
 		"arithmetic in brackets":        {lines(`a $[1<<2] "$[ (1<<2) + b[1] ]"`, "c"), []string{"a", "c"}},
