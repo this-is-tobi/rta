@@ -93,16 +93,18 @@ func Param(name string) bool {
 }
 
 // placeSuffixes end a variable's name that holds where a credential is kept, how
-// it is given, how long one lasts, or who someone is, and not a credential:
-// SSH_AUTH_SOCK, AWS_SHARED_CREDENTIALS_FILE, AUTH_MODE, TOKEN_TTL, GIT_AUTHOR_NAME.
+// it is given, how long one lasts, what it is for, or who someone is, and not a
+// credential: SSH_AUTH_SOCK, AWS_SHARED_CREDENTIALS_FILE, AUTH_MODE, TOKEN_TTL,
+// OAUTH_SCOPES, GIT_AUTHOR_NAME.
 var placeSuffixes = []string{
 	"_SOCK", "_SOCKET", "_FILE", "_PATH", "_DIR", "_ADDR", "_URL", "_HOST", "_PORT", "_NAME", "_EMAIL", "_TTL",
 	"_TIMEOUT", "_TYPE", "_MODE", "_METHOD", "_SCHEME", "_PROVIDER", "_STDIN", "_LIMIT",
+	"_MS", "_SCOPES", "_HOSTS", "_CLIENT_ID",
 }
 
 // Env reports whether an environment variable named name holds a credential:
-// named as a header that carries one is, but for the names placeSuffixes end
-// and an author, whose name begins as authorization does.
+// named as a header that carries one is, but for the names placeSuffixes end, and for
+// an author and a tokenizer, whose names begin as authorization and token do.
 // Narrower than the record's masking (internal/textclean), which holds a
 // variable to the header list: a value masked for nothing costs nothing there,
 // where a mark set for nothing (internal/hook) costs a warning nobody can
@@ -114,12 +116,12 @@ func Env(name string) bool {
 			return false
 		}
 	}
-	return Header(author.Replace(upper))
+	return Header(otherWords.Replace(upper))
 }
 
-// author takes an author out of a variable's name, and leaves the start of
-// authorization and authority as it is.
-var author = strings.NewReplacer("AUTHORI", "AUTHORI", "AUTHOR", "")
+// otherWords takes an author and a tokenizer out of a variable's name, and leaves the
+// start of authorization and authority as it is.
+var otherWords = strings.NewReplacer("AUTHORI", "AUTHORI", "AUTHOR", "", "TOKENIZER", "")
 
 // HomeLocations are where in a home directory the standard tools keep their
 // credentials, relative to it.
