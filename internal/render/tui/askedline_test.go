@@ -163,3 +163,53 @@ func TestTheLineCountsWhatItCannotShow(t *testing.T) {
 		}
 	}
 }
+
+// A key held down sends itself again and again, and the terminal says so: the press that
+// put the line up, or one that went on past it, is no answer, nor a no.
+func TestAHeldKeyNeverAnswersTheLine(t *testing.T) {
+	var ran []string
+	m := pressing(t, unitBoard(t, &ran, nil), "R")
+	for _, held := range []tea.KeyPressMsg{{Code: tea.KeyEnter, IsRepeat: true}, {Text: "R", Code: 'R', IsRepeat: true}} {
+		next, cmd := m.Update(held)
+		if m = delivered(t, next.(Model), cmd); len(ran) != 0 || m.armed == nil {
+			t.Fatalf("a held %s ran %q, and the line is up %v", held.String(), ran, m.armed != nil)
+		}
+	}
+	if pressing(t, m, "enter"); len(ran) != 1 {
+		t.Errorf("enter after the held keys ran %q", ran)
+	}
+}
+
+// A key onto another plugin's capability may be enter, the key that opens a row, and then
+// enter is no yes: pressed twice, it asked and ran. Its line is answered by y.
+func TestALineEnterAskedIsAnsweredByY(t *testing.T) {
+	unit := plugin.Field{Name: "unit", Type: plugin.String, Help: "u", Required: true, Positional: true}
+	var ran []string
+	list := plugin.Plugin{Name: "board", Summary: "boards", Capabilities: []plugin.Capability{
+		{ID: "board.list", Summary: "units", Safety: plugin.Read,
+			Actions: []plugin.Action{{Key: "enter", Label: "open", Target: "gate.lift", Source: plugin.ActionRow}},
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return view.Table{Columns: []view.Column{{Name: "Unit"}}, Rows: [][]string{{"web-1"}}, Total: 1}, nil
+			}},
+	}}
+	gate := plugin.Plugin{Name: "gate", Summary: "gates", Capabilities: []plugin.Capability{
+		{ID: "gate.lift", Summary: "lift", Safety: plugin.Write, Inputs: []plugin.Field{unit},
+			Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+				ran = append(ran, req.String("unit"))
+				return view.Text{Body: "lifted"}, nil
+			}},
+	}}
+	m := sent(t, pinnedModel(t, config.Config{}, config.Dashboard{}, list, gate), tea.WindowSizeMsg{Width: 100, Height: 20})
+	m.current = mustCap(t, m.reg, "board.list")
+	m = delivered(t, m, m.startRun(m.current, nil, false))
+	asked := pressing(t, m, "enter")
+	if asked.armed == nil || footLine(asked) != "y gate.lift web-1 · esc cancel" {
+		t.Fatalf("enter asks %q", footLine(asked))
+	}
+	if again := pressing(t, asked, "enter"); len(ran) != 0 || again.armed != nil || again.flashBad != "nothing ran" {
+		t.Errorf("enter on the line enter asked ran %q, and left it up %v", ran, again.armed != nil)
+	}
+	if pressing(t, asked, "y"); len(ran) != 1 || ran[0] != "web-1" {
+		t.Errorf("y on the line ran %q", ran)
+	}
+}

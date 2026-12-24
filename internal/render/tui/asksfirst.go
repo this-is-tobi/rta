@@ -42,6 +42,11 @@ type askedLine struct {
 	more bool
 	// tile is the one the key was pressed on, nil on a page.
 	tile *tile
+	// yes is the key that answers: enter, and y for a line enter put up, which a press of
+	// enter that slipped into two would otherwise ask and answer. A key of a plugin's own
+	// that asks is refused on enter (plugin.Action.Confirm); one onto another plugin's
+	// capability always asks, and enter opens a row.
+	yes string
 }
 
 // lineFor is what a key says it is about to do: its own word, the record and where, then
@@ -61,7 +66,10 @@ type askedLine struct {
 // staging (namespace shop)` read as web-1, in staging, in the namespace shop: the line
 // said where the call went in the words of the row it was about.
 func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any) *askedLine {
-	line := &askedLine{word: a.label, boxed: map[string]any{}}
+	line := &askedLine{word: a.label, boxed: map[string]any{}, yes: "enter"}
+	if a.key == "enter" {
+		line.yes = "y"
+	}
 	if a.foreign() {
 		line.word = c.ID
 	}
@@ -169,32 +177,32 @@ func (m Model) goAhead(armed *armedAnswer) (tea.Model, tea.Cmd) {
 // unlike is why l is not the question that was up, and "" when it is.
 func (l *askedLine) unlike(was *askedLine) string {
 	if l.at != nil && was.at != nil {
-		if why := l.at.insteadOf(*was.at); why != "" {
+		if why := l.at.insteadOf(*was.at, l.yes); why != "" {
 			return why
 		}
 	}
 	if l.said() != was.said() {
-		return "the call is another one by now; enter runs it as it is said here"
+		return "the call is another one by now; " + l.yes + " runs it as it is said here"
 	}
 	return ""
 }
 
 // insteadOf is why a call that goes to p now is not the one that was to go to from, and
-// "" when it is.
-func (p callPlace) insteadOf(from callPlace) string {
+// "" when it is, said for yes the key that makes it.
+func (p callPlace) insteadOf(from callPlace, yes string) string {
 	switch {
 	case p.of == from.of:
 		return ""
 	case p.name() != from.name():
-		return "it would go to " + cmp.Or(p.name(), baseName) + " now; enter runs it there"
+		return "it would go to " + cmp.Or(p.name(), baseName) + " now; " + yes + " runs it there"
 	}
-	return "its connection was edited; enter runs it as it is now"
+	return "its connection was edited; " + yes + " runs it as it is now"
 }
 
 // askedItems is the footer while the question is up.
 func (m Model) askedItems(line *askedLine) []hintItem {
 	label, left := m.askedLabel(line)
-	said := hintItem{display: "enter", label: label, rank: rankAction, keys: []string{"enter"}, group: groupAct}
+	said := hintItem{display: line.yes, label: label, rank: rankAction, keys: []string{line.yes}, group: groupAct}
 	return append([]hintItem{m.inRows(said, label, m.width-8)}, askedKeys(line, left > 0)...)
 }
 
