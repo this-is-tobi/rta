@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/levels"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -21,11 +22,11 @@ import (
 // Read beside `kv list`. A store with no slashes in it is one folder of
 // leaves, and says so by looking like one.
 //
-// Not bounded, unlike the other trees, because this store is on the local
-// disk and its whole listing is what `kv list` already prints. Narrowed by
-// folder as `kv list` is: a store of a few thousand keys drew a tree past what
-// an MCP answer holds, and the refusal told the agent to narrow a call that
-// took no input to narrow it with.
+// No input bounds it, unlike the other trees, because this store is on the
+// local disk and its whole listing is what `kv list` already prints. Narrowed by
+// folder as `kv list` is, and held to what an answer over MCP holds by closing
+// the folders below the last level that fits (levels.Fit): a store of a few
+// thousand keys drew a tree past it, which was refused.
 func treeCapability() plugin.Capability {
 	return plugin.Capability{
 		ID: "kv.tree", Title: "Folders", Summary: "The store as a tree of the folders its keys share",
@@ -81,8 +82,10 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 	if folder != "" {
 		top = root.child(folder, true)
 	}
+	deepest := 1
 	for _, k := range names {
 		parts := strings.Split(strings.TrimPrefix(k, folderPrefix(folder)), "/")
+		deepest = max(deepest, len(parts))
 		cur := top
 		for _, p := range parts[:len(parts)-1] {
 			cur = cur.child(p, true)
@@ -90,7 +93,16 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 		leaf := cur.child(parts[len(parts)-1], false)
 		leaf.key, leaf.kind = k, s.Entries[k].Kind
 	}
-	return view.Tree{Roots: root.render()}, nil
+	if folder != "" {
+		deepest++
+	}
+	tree, shown := levels.Fit(req.AnswerBudget(), deepest, func(n int, room *levels.Room) view.Tree {
+		return view.Tree{Roots: root.render(n, room)}
+	})
+	if shown < deepest {
+		tree.Warnings = []view.Error{levels.Cut(shown, "name a folder as "+req.Surface().InputName("folder")+" to see inside it")}
+	}
+	return tree, nil
 }
 
 // folderPrefix is folder as the start of a key under it, "" for the whole store.
@@ -134,17 +146,24 @@ func (n *treeNode) child(label string, folder bool) *treeNode {
 // whatever its writer typed, and cleaned of its control characters two names
 // that differ drew alike, while a newline in one started a line of the map a
 // reader took for another entry.
-func (n *treeNode) render() []view.Node {
+//
+// down is how many levels are drawn. A folder at the last of them is closed, and
+// the count beside it says what is in it as it does on an open one.
+func (n *treeNode) render(down int, room *levels.Room) []view.Node {
+	if down == 0 || room.Spent() {
+		return nil
+	}
 	out := make([]view.Node, 0, len(n.children))
 	for _, c := range n.children {
 		node := view.Node{Label: plugin.ListedName(c.label), Detail: c.kind, Ref: c.key}
 		if c.folder {
 			node.Label += "/"
 			node.Detail = format.CountOf(c.leaves(), "key")
-			node.Children = c.render()
+			node.Children = c.render(down-1, room)
 		}
 		out = append(out, node)
 	}
+	room.Take(out)
 	return out
 }
 

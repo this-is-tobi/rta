@@ -41,6 +41,8 @@ nightly/    412 objects, 8.1 GiB — not expanded, raise --depth
 
 The count survives the collapse, which is usually the answer you wanted anyway. **A tree that quietly ended would claim a directory is smaller than it is** — the same failure mode as a listing that silently returns its first two hundred rows.
 
+An agent is handed at most [80 KiB of any answer](../30-boundary/20-mcp.md), so over [MCP](../95-reference/10-glossary.md#acronyms) `fs tree` and `kv tree` have one more bound: they show as many whole levels as fit, and say that there is more and how to name the branch to go on with.
+
 ## `fs tree`
 
 ```bash
