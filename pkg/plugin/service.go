@@ -67,6 +67,14 @@ type Service struct {
 	// address: what in this product sends one, and what to point url at
 	// instead.
 	RedirectHint string
+	// RedirectCause, when set, says what in this product sends a redirect, as a
+	// clause of its own: "a standby node answers what it cannot serve by naming the
+	// active node". It opens the hint of every refused redirect it can be behind:
+	// one to another address, through a forward too, one down to plain HTTP and one
+	// that loops. RedirectHint is said of the first alone, reached without a
+	// forward, and takes the place of the url the redirect gave, which this leaves
+	// where it was.
+	RedirectCause string
 	// ResponseTimeout is how long HTTPClient's requests wait for a response's
 	// headers, 30 seconds when zero. An API that answers one request only once
 	// long work is done — a snapshot made before a byte of it is sent — sets

@@ -127,3 +127,47 @@ func TestARedirectThatSaysNoURLIsToldWhatOneHolds(t *testing.T) {
 		}
 	}
 }
+
+// Why this product sends a redirect opens every refusal it can be behind, in front
+// of what that refusal offers and not in its place: behind a forward or a load
+// balancer a standby answers as it does anywhere, and the reader was told only that
+// the service redirects. A front that adds TLS, or answers a write as a read, is no
+// doing of the product, and a client that follows none is told of every redirect.
+func TestWhyAProductRedirectsIsSaidOfEveryRedirectItCanBeBehind(t *testing.T) {
+	const cause = "a mirror answers what it cannot serve by naming the first one"
+	mirrored := weatherService
+	mirrored.RedirectCause = cause
+	hinted := mirrored
+	hinted.RedirectHint = "point url at the first one"
+	direct := asked(map[string]any{"url": "https://weather.internal/api/v3"})
+	through := forwarded(map[string]any{"url": "https://127.0.0.1:5000"})
+	for _, tc := range []struct {
+		name   string
+		svc    Service
+		req    Request
+		reason RedirectReason
+		to     string
+		opens  bool
+		says   string
+	}{
+		{"another address", mirrored, direct, RedirectElsewhere, "https://first.internal", true, "--url https://first.internal/api/v3;"},
+		{"another address, and a hint", hinted, direct, RedirectElsewhere, "https://first.internal", true, "; point url at the first one — rta follows"},
+		{"another address, through a forward", hinted, through, RedirectElsewhere, "https://first.internal", true, "outside the forward"},
+		{"down to plain HTTP", mirrored, direct, RedirectDowngrade, "http://weather.internal", true, "theirs to fix"},
+		{"a loop", mirrored, direct, RedirectLoop, "https://weather.internal", true, "redirects in a loop"},
+		{"up to HTTPS", mirrored, direct, RedirectUpgrade, "https://weather.internal", false, "in the clear"},
+		{"a write sent again as a read", mirrored, direct, RedirectRewrite, "https://weather.internal", false, "307 or 308"},
+		{"a client that follows none", mirrored, direct, RedirectPolicyNever, "https://weather.internal", false, "point --url at"},
+		{"nothing said", weatherService, direct, RedirectLoop, "https://weather.internal", false, "redirects in a loop"},
+	} {
+		at := "https://weather.internal"
+		if tc.req.Tunnel() != TunnelNone {
+			at = "https://127.0.0.1:5000"
+		}
+		verr := tc.svc.Refusal(tc.req, &RedirectRefusal{Status: http.StatusTemporaryRedirect, Method: http.MethodGet, Reason: tc.reason,
+			From: mustURL(t, at), To: mustURL(t, tc.to), asked: "/api/v3/items", sent: "/api/v3/items"})
+		if strings.HasPrefix(verr.Hint, cause+"; ") != tc.opens || strings.Contains(verr.Hint, cause) != tc.opens || !strings.Contains(verr.Hint, tc.says) {
+			t.Errorf("%s: hint %q, want it to say %q, and why first: %v", tc.name, verr.Hint, tc.says, tc.opens)
+		}
+	}
+}

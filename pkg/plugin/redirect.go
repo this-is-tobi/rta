@@ -136,8 +136,8 @@ func (e *RedirectRefusal) Refusal(req Request, namespace, setting, hint string) 
 }
 
 // redirectWords are a product's own words for a refused redirect, each "" for
-// none: a Service's RedirectHint and URLForm.
-type redirectWords struct{ hint, form string }
+// none: a Service's RedirectHint, RedirectCause and URLForm.
+type redirectWords struct{ hint, cause, form string }
 
 // refusal is Refusal with everything a Service has to say of its product.
 func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words redirectWords) *view.Error {
@@ -190,6 +190,12 @@ func (e *RedirectRefusal) refusal(req Request, namespace, setting string, words 
 	default:
 		msg = fmt.Sprintf("%s answered with a redirect to %s, which this client never follows", from, to)
 		fix = "point " + sf.SettingName(setting) + " at the address the service answers on" + form
+	}
+	// Not of an upgrade or a rewrite, which are a front's doing whatever is behind
+	// it, nor of any redirect at all to a client that follows none.
+	explained := e.Reason == RedirectElsewhere || e.Reason == RedirectDowngrade || e.Reason == RedirectLoop
+	if words.cause != "" && explained {
+		fix = words.cause + "; " + fix
 	}
 	return view.Errorf(namespace+".redirect.refused", "%s", msg).WithHint(fix)
 }
