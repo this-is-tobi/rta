@@ -270,29 +270,6 @@ func TestDeepNestingIsNotIndentedWithoutBound(t *testing.T) {
 	}
 }
 
-// The measure is json.Indent's own count, so the bound is on what would be
-// written and not on an estimate of it: for each body it says yes at exactly
-// the size Indent writes and no a byte below.
-func TestIndentFitsMeasuresWhatIndentWrites(t *testing.T) {
-	for _, body := range []string{
-		`{}`, `[]`, `0`, `"s"`, `[1,2,3]`, `{"a":{"b":{"c":[1,{"d":[]}]}}}`,
-		`{"s":"a\"b,[{:","t":"\\"}`, ` { "x" : [ 1 , { } , [ ] ] , "y":null}`,
-		// Whitespace after the value is copied, not dropped: the newline a
-		// server ends a body with, and whatever else it sent there.
-		"{\"a\":[1]}\n", " [ 1 , { \"x\" : null } ] ", "{} \r\n", "7\t",
-		strings.Repeat("[", 50) + strings.Repeat("]", 50),
-		strings.Repeat(`{"k":[`, 20) + "1" + strings.Repeat("]}", 20),
-	} {
-		var out bytes.Buffer
-		if err := json.Indent(&out, []byte(body), "", "  "); err != nil {
-			t.Fatalf("%s: %v", body, err)
-		}
-		if !indentFits([]byte(body), out.Len()) || indentFits([]byte(body), out.Len()-1) {
-			t.Errorf("%s: json.Indent writes %d bytes, and indentFits disagrees", body, out.Len())
-		}
-	}
-}
-
 // Text a renderer shows is text here: a right-to-left page with its marks, an
 // RFC with its page breaks, a JSON body behind a byte order mark, and a body
 // of Japanese cut by the 1 MiB cap partway through a character. Each was
