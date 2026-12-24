@@ -568,7 +568,7 @@ func New(reg *registry.Registry, dash config.Dashboard,
 	// loop: resolving a `secrets:` reference is a key derivation, and a shell
 	// that takes a second to appear is a shell people stop opening.
 	m.active = profile.Active()
-	m.activeColor = profileColor(m.active)
+	m.activeColor = colorOf(m.readStated(), m.active)
 	m.boundStamp = environmentStamp(m.active)
 	// Resolved again now that the environment is known, since a tile that
 	// follows it may expand into its connections; the first build above
