@@ -17,6 +17,8 @@ func TestAVariableIsNamedForACredential(t *testing.T) {
 		"BYPASS": false, "PASSPHRASE_FILE": false, "DB_PASS_FILE": false,
 		"AUTH_MODE": false, "TOKEN_TYPE": false, "PASSWORD_STDIN": false, "TOKEN_LIMIT": false,
 		"SESSION_TIMEOUT": false, "TOKEN_TTL": false, "GNUPG_SOCKET": false, "SECRETS_DIR": false, "": false,
+		"API_KEY_HELPER_TTL_MS": false, "OAUTH_SCOPES": false, "CREDENTIAL_HOSTS": false, "OAUTH_CLIENT_ID": false, "OAUTH_CLIENT_SECRET": true,
+		"TOKENIZER": false, "TOKENIZERS_PARALLELISM": false, "TOKENIZER_TOKEN": true,
 	} {
 		if got := Env(name); got != want {
 			t.Errorf("Env(%q) = %v, want %v", name, got, want)
