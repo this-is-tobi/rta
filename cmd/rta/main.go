@@ -12,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/app"
 	"github.com/this-is-tobi/rta/internal/checkout"
+	_ "github.com/this-is-tobi/rta/internal/collector"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
