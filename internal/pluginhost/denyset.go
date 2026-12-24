@@ -359,8 +359,9 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 }
 
 // Launching is d for one launch: the artifact's own directory readable when
-// it lies inside the managed store, the system root's or the directory staged
-// copies are run from, and d unchanged otherwise. See Own.
+// it lies inside the managed store, the system root's, the directory an
+// install downloads into or the one staged copies are run from, and d
+// unchanged otherwise. See Own.
 //
 // Validated like every other entry, because it is rendered into the same
 // policy string — and refused rather than dropped for the same reason
@@ -368,9 +369,11 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 // noticed shrinking, in either direction.
 func (d DenySet) Launching(exe string) (DenySet, error) {
 	dir := filepath.Dir(exe)
-	stores := append(withTarget(ManagedStore()), withTarget(ManagedRun())...)
-	if system := SystemStore(); system != "" {
-		stores = append(stores, withTarget(system)...)
+	var stores []string
+	for _, kept := range []string{ManagedStore(), SystemStore(), ManagedStaging(), ManagedRun()} {
+		if kept != "" {
+			stores = append(stores, withTarget(kept)...)
+		}
 	}
 	for _, store := range stores {
 		if !inside(dir, store) {

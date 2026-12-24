@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/plugindist"
+	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/registry"
 )
 
@@ -84,6 +86,40 @@ func TestPluginRemoveOfAGhostIsNotAskedAbout(t *testing.T) {
 	}
 	if len(*asked) != 0 {
 		t.Errorf("a plugin nothing manages was asked about: %q", *asked)
+	}
+}
+
+// The copies plugins on $PATH are run from are space rta holds, and the command
+// that gives space back names them beside the stored versions.
+func TestPluginPruneNamesTheCopiesOfPluginsOnThePath(t *testing.T) {
+	run := session(t, registry.New())
+	then := time.Now().Add(-48 * time.Hour)
+	old := filepath.Join(pluginhost.ManagedRun(), strings.Repeat("ab", 32))
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "rta-plugin-probe"), make([]byte, 2048), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, then, then); err != nil {
+		t.Fatal(err)
+	}
+
+	asked := askedOf(t, "y\n", nil)
+	out, errOut, err := run("plugin", "prune", "--no-color")
+	if err != nil {
+		t.Fatalf("prune: %v (%s)", err, errOut)
+	}
+	if len(*asked) != 1 {
+		t.Errorf("asked %q, want the one question", *asked)
+	}
+	for _, text := range []string{errOut, out} {
+		if !strings.Contains(text, "found on $PATH") || !strings.Contains(text, "1 private copy") || !strings.Contains(text, "2.0 KiB") {
+			t.Errorf("%q does not name the copy and what it held", text)
+		}
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the copy is still there")
 	}
 }
 

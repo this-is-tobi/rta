@@ -10,7 +10,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/plugintrust"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -115,11 +114,8 @@ func TestUpgradeStopsAtAnOlderClaimBeforeFetchingIt(t *testing.T) {
 	if stored := StoredDigests("hello"); len(stored) != 1 {
 		t.Errorf("stored = %v, want the installed build alone", stored)
 	}
-	entries, _ := os.ReadDir(filepath.Join(paths.Data(), "plugins"))
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".staging-") {
-			t.Errorf("%s was left behind", e.Name())
-		}
+	if left := stagingDirs(t); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
 	}
 }
 
