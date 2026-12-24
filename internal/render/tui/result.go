@@ -47,6 +47,8 @@ type resultMsg struct {
 	// (retell), which is another place once somebody switched environments.
 	from *callPlace
 	now  callPlace
+	// at is when the answer came, on the wall clock alone (cleaned).
+	at time.Time
 	// err is the capability's own, never cleaned here: the one thing that
 	// draws it is cli.RenderError, which cleans its own copy.
 	err *view.Error
@@ -267,8 +269,13 @@ func headingsOf(marks []cli.Mark, above int) []pinned {
 // cleaned once on its way to the screen, not once per layer. What is left
 // for view is the TUI's own drawing around the pane: the meta line's section
 // titles, a flashed one-liner.
+//
+// It is stamped here too, being what every answer goes through as it comes. Without the
+// monotonic reading time.Now carries, which stands still while a laptop sleeps: an answer
+// left open overnight was then a minute old in the morning.
 func (r resultMsg) cleaned() resultMsg {
 	r.raw, r.returned, r.drawn = r.view, r.view, &keptDrawing{}
+	r.at = time.Now().Round(0)
 	r.view = view.MapStrings(r.view, textclean.Terminal)
 	return r
 }
