@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/hook"
@@ -94,7 +95,7 @@ func caughtWithin(dataDir string, every time.Duration) bool {
 	caught.Lock()
 	defer caught.Unlock()
 	at, ok := caught.at[dataDir]
-	return ok && time.Since(at) < every
+	return ok && clock.Since(at, time.Now()) < every
 }
 
 func markCaught(dataDir string) {

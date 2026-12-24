@@ -103,6 +103,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/seal"
@@ -1567,7 +1568,7 @@ func VerifyWithin(age time.Duration) (Report, error) {
 	if lastVerdict.rep.Broken != 0 {
 		age = min(age, brokenKept)
 	}
-	if lastVerdict.path == Path() && time.Since(lastVerdict.at) < age {
+	if lastVerdict.path == Path() && clock.Since(lastVerdict.at, time.Now()) < age {
 		return lastVerdict.rep, nil
 	}
 	rep, err := Verify()
