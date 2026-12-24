@@ -116,6 +116,7 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 				"part of it — narrow the path to audit the rest",
 			refVulnerableDep)
 	}
+	proj.place(r, names, shown)
 
 	if req.Bool("detail") {
 		summary := append([]view.Pair{
@@ -493,6 +494,7 @@ func gradeDeps(r *findings.Report, inv inventory, vulns map[string][]string,
 	for _, m := range inv.unreadable {
 		r.AddFailed(grpInventory, "manifest", findings.Warn,
 			m.path+" could not be read, so nothing in it was checked: "+m.reason, refVulnerableDep)
+		r.InFile(m.path)
 	}
 
 	if len(inv.all) == 0 {
@@ -506,6 +508,7 @@ func gradeDeps(r *findings.Report, inv inventory, vulns map[string][]string,
 		r.Add(grpInventory, "unpinned", findings.Warn,
 			u.path+" lists "+findings.Plural(len(u.names), "requirement")+" this does not check — a range or a URL "+
 				"names no version, and an included file is read only if it is found itself: "+listed(u.names), refUnpinnedDep)
+		r.InFile(u.path)
 	}
 
 	// Vulnerable packages first, one finding each: a dependency is the unit
@@ -529,9 +532,16 @@ func gradeDeps(r *findings.Report, inv inventory, vulns map[string][]string,
 			detail += " — " + where
 		}
 		detail += " — " + advisoryLine(c, classes)
+		// One finding, on the first of the files that name it: a package is the unit
+		// somebody upgrades, and fixed in that one alone the project still has it.
+		files := c.files()
+		if len(files) > 1 {
+			detail += " — also in " + listed(files[1:])
+		}
 		// Linked to the worst rather than the first: classify sorts by grade,
 		// so the page this opens is the one that says how bad this is.
 		r.AddLinked(grpVulnerable, c.name, findings.Fail, detail, refVulnerableDep, osvURL(classes[0].id))
+		r.InFile(files[0])
 	}
 	switch {
 	case offline:
@@ -583,6 +593,7 @@ func gradeDeps(r *findings.Report, inv inventory, vulns map[string][]string,
 		r.Add(grpInventory, "unchecked", findings.Warn,
 			findings.Plural(len(inv.unknown), "component")+" declare no ecosystem OSV recognises, so nothing was "+
 				"asked about them: "+strings.Join(names, ", "), refVulnerableDep)
+		r.InFile(inv.unknown[0].files()[0])
 	}
 }
 

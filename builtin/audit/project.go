@@ -8,12 +8,14 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/go-git/go-billy/v5/helper/iofs"
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
+	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -38,6 +40,9 @@ type project struct {
 	// repository for a clone, where an absolute path in a memory filesystem
 	// would name a file nobody can open.
 	shown func(string) string
+	// file is what the repository calls the same path (findings.Finding.File): from its
+	// root, wherever in it the scan began.
+	file func(string) string
 	// only is set when the caller named one file rather than a directory,
 	// and it is that file — no walk, no directory listing.
 	only string
@@ -65,13 +70,78 @@ func openProject(ctx context.Context, req plugin.Request, target string) (*proje
 	case !info.IsDir():
 		return namedProject(req, target)
 	}
+	// Rebuilt from the path that was typed, so a relative --path stays
+	// relative in the output and an absolute one stays absolute — what
+	// the reader sees is what they could paste back.
+	shown := func(p string) string { return filepath.Join(target, filepath.FromSlash(p)) }
 	return &project{
-		fsys: pathin.FS(req, target),
-		// Rebuilt from the path that was typed, so a relative --path stays
-		// relative in the output and an absolute one stays absolute — what
-		// the reader sees is what they could paste back.
-		shown: func(p string) string { return filepath.Join(target, filepath.FromSlash(p)) },
+		fsys:  pathin.FS(req, target),
+		shown: shown,
+		file:  func(p string) string { return inRepository(statOf(req), shown(p)) },
 	}, nil
+}
+
+// statOf is os.Stat held to what the call may read.
+func statOf(req plugin.Request) func(string) (fs.FileInfo, error) {
+	return func(p string) (fs.FileInfo, error) { return pathin.Stat(req, p) }
+}
+
+// inRepository is p written from the root of the repository it is in, with slashes, which
+// is how a code host knows a file: neither the directory rta was started in nor the path
+// that was typed is anything to it. p as it is where no repository is around it, or none
+// that stat may see.
+//
+// The file itself and not a link to it, since a link in a repository is a file of its own
+// that holds a path, and what a finding is about is what is written in the other one.
+func inRepository(stat func(string) (fs.FileInfo, error), p string) string {
+	file, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	if real, err := filepath.EvalSymlinks(file); err == nil {
+		file = real
+	}
+	for dir := filepath.Dir(file); ; dir = filepath.Dir(dir) {
+		if _, err := stat(filepath.Join(dir, ".git")); err == nil {
+			rel, err := filepath.Rel(dir, file)
+			if err != nil {
+				return p
+			}
+			return filepath.ToSlash(rel)
+		}
+		if dir == filepath.Dir(dir) {
+			return p
+		}
+	}
+}
+
+// place writes the file of each finding of r the way the repository names it. names are
+// the manifests of the scan and shown the same as the findings name them.
+//
+// **What is wrong with the scan as a whole stands on the first lockfile of it**, that it
+// stopped at its bound or could not open a directory. A code host takes no result without
+// a file, and refuses the whole of a report for one: the vulnerable packages would be
+// lost to a directory nobody could list.
+func (p *project) place(r *findings.Report, names, shown []string) {
+	if len(names) == 0 {
+		return
+	}
+	first := max(0, slices.IndexFunc(names, func(n string) bool { return !isSBOMName(n) }))
+	known := map[string]string{}
+	for i := range r.Findings {
+		f := &r.Findings[i]
+		at := first
+		switch {
+		case f.File != "":
+			at = max(0, slices.Index(shown, f.File))
+		case f.Status != findings.Warn && f.Status != findings.Fail:
+			continue
+		}
+		if _, ok := known[names[at]]; !ok {
+			known[names[at]] = p.file(names[at])
+		}
+		f.File = known[names[at]]
+	}
 }
 
 // maxManifestBytes is more than any manifest this reads: a package-lock.json
@@ -125,7 +195,12 @@ func namedProject(req plugin.Request, target string) (*project, *view.Error) {
 			return nil, notAManifest(target)
 		}
 	}
-	return &project{fsys: named, shown: func(string) string { return target }, only: named.name}, nil
+	return &project{
+		fsys:  named,
+		shown: func(string) string { return target },
+		file:  func(string) string { return inRepository(statOf(req), target) },
+		only:  named.name,
+	}, nil
 }
 
 // notAManifest refuses a file named on its own that is no manifest this
@@ -206,7 +281,8 @@ func cloneProject(ctx context.Context, req plugin.Request, url string) (*project
 	// The path inside the repository is the whole name a finding can carry:
 	// "go.mod" from a clone is unambiguous next to the URL in the header, and
 	// "/go.mod" would look like a file on this machine.
-	return &project{fsys: iofs.New(wt.Filesystem), shown: func(p string) string { return p }}, nil
+	inside := func(p string) string { return p }
+	return &project{fsys: iofs.New(wt.Filesystem), shown: inside, file: inside}, nil
 }
 
 // manifests lists what this project declares, and how to name each one.

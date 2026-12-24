@@ -37,7 +37,8 @@ type component struct {
 	ecosystem string // OSV's exact, case-sensitive name: "Go", "npm", "PyPI", ...
 	name      string
 	version   string
-	source    string // the file it was read from, so a finding can be acted on
+	source    string   // the file it was read from, so a finding can be acted on
+	also      []string // the other files that name it (dedupe)
 }
 
 func (c component) key() string { return c.ecosystem + "/" + c.name + "@" + c.version }
@@ -817,16 +818,42 @@ func fromPURL(purl, source string) (component, bool) {
 
 // dedupe collapses the same package reported by more than one manifest — an
 // SBOM sitting next to the lockfile it was generated from is the normal case,
-// not an odd one.
+// not an odd one. The first keeps it, and remembers the others that name it.
 func dedupe(in []component) []component {
-	seen := make(map[string]bool, len(in))
+	seen := make(map[string]int, len(in))
 	out := make([]component, 0, len(in))
 	for _, c := range in {
-		if c.name == "" || c.version == "" || seen[c.key()] {
+		if c.name == "" || c.version == "" {
 			continue
 		}
-		seen[c.key()] = true
-		out = append(out, c)
+		at, again := seen[c.key()]
+		if !again {
+			seen[c.key()] = len(out)
+			out = append(out, c)
+			continue
+		}
+		if first := &out[at]; c.source != first.source && !slices.Contains(first.also, c.source) {
+			first.also = append(first.also, c.source)
+		}
 	}
 	return out
+}
+
+// files are the files that name c, the one to open for it first.
+//
+// An SBOM is left out where a lockfile names it as well: it is read first, as the more
+// complete answer, and it is what a build wrote, so nobody upgrades a package in it.
+func (c component) files() []string {
+	all := append([]string{c.source}, c.also...)
+	if locks := slices.DeleteFunc(slices.Clone(all), isSBOMName); len(locks) > 0 {
+		return locks
+	}
+	return all
+}
+
+// isSBOMName is whether a manifest is an SBOM by its name. Every JSON file this reads is
+// one, but npm's lockfile (namedProject).
+func isSBOMName(name string) bool {
+	base := path.Base(filepath.ToSlash(name))
+	return strings.HasSuffix(base, ".json") && base != "package-lock.json"
 }
