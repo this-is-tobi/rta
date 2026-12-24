@@ -199,7 +199,7 @@ func record(r request, stdin io.Reader, now, until time.Time, v *verdict) {
 	made := call{kind: e.Kind, subject: e.Subject, sent: sent}
 	if sent.kind != "" {
 		made.place = PlaceOf(e.Cwd, home)
-		made.judgement = judgeIn(time.Until(until)/judgeShare, func() judgement { return sent.judge(made.place) })
+		made.judgement = judgeIn(time.Until(until)/judgeShare, func(found func(judgement)) judgement { return sent.judging(made.place, found) })
 		e.Touched = made.touched()
 	}
 	dir, ok := dataDir(r.data)

@@ -17,6 +17,7 @@ package hook
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/activity"
@@ -71,7 +72,11 @@ type judgement struct {
 
 // judge is what the call s, made in p, does. A call to rta's own server is
 // not judged: rta's record says what it did (JudgeCall).
-func (s Sent) judge(p Place) judgement {
+func (s Sent) judge(p Place) judgement { return s.judging(p, func(judgement) {}) }
+
+// judging is judge, which hands found what it has before it goes on to what costs
+// most: to look for a credential in a command that nothing else says touches one.
+func (s Sent) judging(p Place, found func(judgement)) judgement {
 	j := judgement{judged: true, partial: s.short}
 	switch s.kind {
 	case activity.KindShell:
@@ -79,6 +84,7 @@ func (s Sent) judge(p Place) judgement {
 		j.commands, j.reach, j.destroys = r.commands, reached.commandsReach(r.commands), erased.destructiveOf(r.commands)
 		j.partial = j.partial || r.partial || reached.paths.short || erased.paths.short
 		if j.reach&Secret == 0 {
+			found(j)
 			written, all := credentialIn(r.commands)
 			if written {
 				j.reach |= Secret
@@ -105,34 +111,52 @@ func (s Sent) judge(p Place) judgement {
 	return j
 }
 
+// judges is something that judges a call, and hands found as much as it has of the
+// judgement each time that is more.
+type judges func(found func(judgement)) judgement
+
 // judgeIn is what judge answers when it does in the time given, and otherwise
-// that the call was read in part, which is true of one nobody finished reading.
+// that the call was read in part, which is true of one nobody finished reading,
+// with what it had found by then.
 //
 // **The record does not wait on the judgement.** What a call costs to judge is
-// bounded (shellBytes, pathBytes), on a machine with nothing else to do; on one
-// that swaps, or where the reader itself failed, a call that took the whole of
-// the hook's time to judge would be one that left no trace that it was made.
-func judgeIn(within time.Duration, judge func() judgement) judgement {
-	unread := judgement{judged: true, partial: true}
+// bounded (shellBytes, shellMade, pathBytes), on a machine with nothing else to
+// do; on one that swaps, or where the reader itself failed, a call that took the
+// whole of the hook's time to judge would be one that left no trace that it was
+// made.
+func judgeIn(within time.Duration, judge judges) judgement {
 	if within <= 0 {
-		return unread
+		return judgement{judged: true, partial: true}
 	}
-	found := make(chan judgement, 1)
-	go func() {
-		j := unread
-		defer func() {
-			_ = recover()
-			found <- j
-		}()
-		j = judge()
-	}()
 	timer := time.NewTimer(within)
 	defer timer.Stop()
-	select {
-	case j := <-found:
+	return judgeUntil(timer.C, judge)
+}
+
+func judgeUntil(over <-chan time.Time, judge judges) judgement {
+	var so atomic.Pointer[judgement]
+	unread := func() judgement {
+		j := judgement{judged: true}
+		if found := so.Load(); found != nil {
+			j = *found
+		}
+		j.partial = true
 		return j
-	case <-timer.C:
-		return unread
+	}
+	done := make(chan judgement, 1)
+	go func() {
+		defer func() {
+			if recover() != nil {
+				done <- unread()
+			}
+		}()
+		done <- judge(func(j judgement) { so.Store(&j) })
+	}()
+	select {
+	case j := <-done:
+		return j
+	case <-over:
+		return unread()
 	}
 }
 
