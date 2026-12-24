@@ -938,7 +938,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 		if a.confirm && !a.sure {
 			return was.asks(a, cap, pressed, base, more), nil
 		}
-	} else if values, quick := m.quickRunFrom(cap, over(base, given)); quick {
+	} else if values, quick := m.quickRunFrom(cap, over(base, given)); quick && !a.foreign() {
 		base, a.bare = values, true
 	}
 	if !a.bare && len(fieldsAfter(cap, base)) > 0 {
@@ -946,6 +946,9 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	}
 	if cap.Safety == plugin.Destructive {
 		return m, m.startConfirm(cap, base)
+	}
+	if a.foreign() && !a.sure {
+		return was.asks(a, cap, pressed, base, false), nil
 	}
 	m.lastValues, m.lastYes = base, false
 	return m, m.startRun(cap, base, false)

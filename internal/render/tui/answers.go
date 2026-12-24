@@ -80,8 +80,9 @@ type armedAnswer struct {
 // the declared behaviour — the form — when it did not.
 func (m Model) answer(a capAction, base map[string]any) (tea.Model, tea.Cmd, bool) {
 	// The form is what A asks for, and the form is what an answer aimed at a
-	// remote server is: that one is signed, and its passphrase is asked.
-	if a.form || len(m.aimedElsewhere(a.cap)) > 0 {
+	// remote server is: that one is signed, and its passphrase is asked. The key of
+	// another plugin's list is no answer of the queue's.
+	if a.form || a.foreign() || len(m.aimedElsewhere(a.cap)) > 0 {
 		return m, nil, false
 	}
 	switch a.cap.ID {

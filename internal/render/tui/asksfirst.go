@@ -42,8 +42,14 @@ type askedLine struct {
 // Every one of them, since what goes along with a key was read by nobody (goesAlong), and
 // this is where it is. Not the value of a secret, which is said to be given and no more,
 // nor a switch that is off or a box that is empty, which are what the call is without.
+//
+// What another plugin declares goes by its own name and not by the word of the key, which
+// is the word of whoever drew the list.
 func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any) *askedLine {
 	whole := a.label
+	if a.foreign() {
+		whole = c.ID
+	}
 	var rest []string
 	named := false
 	for _, f := range c.Inputs {

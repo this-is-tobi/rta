@@ -87,7 +87,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				// server this machine's own waiting calls are on. `L` opens the lock form
 				// from the same screen you notice you need it on: another plugin's
 				// capability, which is why it is never bare — what another plugin runs is
-				// always on a form the operator reads first. `s` opens the sessions the
+				// always read before it runs. `s` opens the sessions the
 				// AI CLIs ran, bare like `w`: the list needs nothing a form would ask.
 				//
 				// The page holds the queue itself, so its rows answer there as they do on

@@ -79,7 +79,7 @@ func TestRevealingOpensTheUnlockFormRatherThanTheValue(t *testing.T) {
 		Columns: []view.Column{{Name: "Key"}, {Name: "Kind"}},
 		Rows:    [][]string{{"api-token", "token"}, {"db-password", "password"}},
 	}
-	model, _ := m.runAction(capAction{key: "v", label: "reveal", cap: get, src: srcRow}, rowCursor{table: tbl, row: m.row})
+	model, _ := m.runAction(capAction{key: "v", label: "reveal", cap: get, from: m.current.ID, src: srcRow}, rowCursor{table: tbl, row: m.row})
 	next := model.(Model)
 	if next.form == nil {
 		t.Fatal("revealing ran straight to the value: one keystroke on a list put a secret on screen")
@@ -126,7 +126,7 @@ func TestRevealingLandsOnItsOwnPageRatherThanFlashingTheValue(t *testing.T) {
 		Columns: []view.Column{{Name: "Key"}, {Name: "Kind"}},
 		Rows:    [][]string{{"api-token", "token"}, {"db-password", "password"}},
 	}
-	model, _ := m.runAction(capAction{key: "v", label: "reveal", cap: get, src: srcRow}, rowCursor{table: tbl, row: m.row})
+	model, _ := m.runAction(capAction{key: "v", label: "reveal", cap: get, from: m.current.ID, src: srcRow}, rowCursor{table: tbl, row: m.row})
 	next := model.(Model)
 	if next.refreshPending {
 		t.Fatal("refreshPending is true for kv.get — its result would take the flash-and-reload " +

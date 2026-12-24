@@ -145,7 +145,7 @@ func TestARowActionActsOnTheListingItWasPressedIn(t *testing.T) {
 	m.row = 1
 
 	tbl := view.Table{Columns: []view.Column{{Name: "Name"}}, Rows: [][]string{{"one"}, {"two"}}}
-	model, _ := m.runAction(capAction{key: "x", label: "remove", cap: rm, src: srcRow}, rowCursor{table: tbl, row: m.row})
+	model, _ := m.runAction(capAction{key: "x", label: "remove", cap: rm, from: m.current.ID, src: srcRow}, rowCursor{table: tbl, row: m.row})
 	next := model.(Model)
 	if next.form == nil {
 		t.Fatal("a destructive row action did not open a form")
@@ -185,7 +185,7 @@ func TestARowActionFromARemoteListingKeepsItsAim(t *testing.T) {
 	m.row = 0
 
 	tbl := view.Table{Columns: []view.Column{{Name: "Name"}}, Rows: [][]string{{"one"}}}
-	model, _ := m.runAction(capAction{key: "x", label: "remove", cap: rm, src: srcRow}, rowCursor{table: tbl, row: m.row})
+	model, _ := m.runAction(capAction{key: "x", label: "remove", cap: rm, from: m.current.ID, src: srcRow}, rowCursor{table: tbl, row: m.row})
 	next := model.(Model)
 	if next.form == nil {
 		t.Fatal("x on another machine's listing ran without a form — the passphrase must be asked for")
@@ -216,7 +216,7 @@ func TestARowActionFromALocalListingAsksForNoServer(t *testing.T) {
 	m.row = 0
 
 	tbl := view.Table{Columns: []view.Column{{Name: "Name"}}, Rows: [][]string{{"one"}}}
-	model, _ := m.runAction(capAction{key: "x", label: "remove", cap: rm, src: srcRow}, rowCursor{table: tbl, row: m.row})
+	model, _ := m.runAction(capAction{key: "x", label: "remove", cap: rm, from: m.current.ID, src: srcRow}, rowCursor{table: tbl, row: m.row})
 	next := model.(Model)
 	if next.form != nil {
 		if _, asked := next.form.bindings["server"]; asked {
@@ -303,7 +303,7 @@ func TestARowSeedsEveryInputItShowsAColumnFor(t *testing.T) {
 		Columns: []view.Column{{Name: "Target"}, {Name: "Agent"}, {Name: "Record"}, {Name: "Profile"}},
 		Rows:    [][]string{{"note.rm", "claude", "1", "—"}, {"note.rm", "cursor", "2", "—"}},
 	}
-	model, _ := m.runAction(capAction{key: "x", label: "revoke", cap: revoke, src: srcRow}, rowCursor{table: tbl, row: m.row})
+	model, _ := m.runAction(capAction{key: "x", label: "revoke", cap: revoke, from: m.current.ID, src: srcRow}, rowCursor{table: tbl, row: m.row})
 	next := model.(Model)
 	if next.form == nil {
 		t.Fatal("a destructive row action did not open a form")
@@ -374,7 +374,7 @@ func openRow(m Model, bare bool) Model {
 func pressOnRow(m Model, target string, bare bool) Model {
 	c, _ := m.reg.Capability(target)
 	tbl := view.Table{Columns: []view.Column{{Name: "Name"}}, Rows: [][]string{{"one"}}}
-	model, _ := m.runAction(capAction{key: "enter", label: "act", cap: c, src: srcRow, bare: bare},
+	model, _ := m.runAction(capAction{key: "enter", label: "act", cap: c, from: m.current.ID, src: srcRow, bare: bare},
 		rowCursor{table: tbl})
 	return model.(Model)
 }

@@ -295,10 +295,12 @@ func (p Plugin) checkActions() error {
 			// the host at run time, since only the host knows what else is
 			// installed; an action onto something absent simply does not
 			// appear. What is never allowed across plugins is bare: what
-			// another plugin runs is always on a form the operator reads
-			// first, seeded values and all, so a list cannot dress up a
-			// keypress on its own row as "show" and have it run somebody
-			// else's capability on values the row chose.
+			// another plugin runs is always read before it runs, so a list
+			// cannot dress up a keypress on its own row as "show" and have it
+			// run somebody else's capability on values the row chose. The host
+			// holds to that where a row answers every input too, which leaves
+			// no form to read: it asks in one line, by the capability's own
+			// name.
 			target, sibling := caps[a.Target]
 			switch {
 			case sibling:
@@ -307,7 +309,7 @@ func (p Plugin) checkActions() error {
 			case strings.HasPrefix(a.Target, p.Name+"."):
 				return fmt.Errorf("%s targets %q, which this plugin does not declare", where, a.Target)
 			case a.Bare || a.Confirm:
-				return fmt.Errorf("%s is %s onto %q, another plugin's capability; what another plugin runs is always on a form",
+				return fmt.Errorf("%s is %s onto %q, another plugin's capability, whose key always asks first; declare neither",
 					where, a.manner(), a.Target)
 			}
 			switch a.Source {

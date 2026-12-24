@@ -75,7 +75,7 @@ func TestAWarmSessionSkipsTheUnlockFormForANonDisclosingAction(t *testing.T) {
 	warmStore(t, m)
 	show, _ := m.reg.Capability("kv.show")
 
-	model, _ := m.runAction(capAction{key: "enter", label: "show", cap: show, src: srcRow}, rowCursor{table: tbl, row: m.row})
+	model, _ := m.runAction(capAction{key: "enter", label: "show", cap: show, from: m.current.ID, src: srcRow}, rowCursor{table: tbl, row: m.row})
 	next := model.(Model)
 	if next.form != nil {
 		asked := make([]string, 0, len(next.form.fields))
@@ -97,7 +97,7 @@ func TestADisclosingActionStillAsksForTheUnlockOnAWarmSession(t *testing.T) {
 	warmStore(t, m)
 	get, _ := m.reg.Capability("kv.get")
 
-	model, _ := m.runAction(capAction{key: "v", label: "reveal", cap: get, src: srcRow}, rowCursor{table: tbl, row: m.row})
+	model, _ := m.runAction(capAction{key: "v", label: "reveal", cap: get, from: m.current.ID, src: srcRow}, rowCursor{table: tbl, row: m.row})
 	next := model.(Model)
 	if next.form == nil {
 		t.Fatal("a warm session turned `v` into a one-keystroke reveal")
