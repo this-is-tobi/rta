@@ -76,8 +76,15 @@ func (s Sent) judge(p Place) judgement {
 	switch s.kind {
 	case activity.KindShell:
 		r, reached, erased := readShell(s.text), p.bounded(), p.bounded()
-		j.commands, j.reach, j.destroys = r.commands, reached.shellReach(r.commands), erased.destructiveOf(r.commands)
+		j.commands, j.reach, j.destroys = r.commands, reached.commandsReach(r.commands), erased.destructiveOf(r.commands)
 		j.partial = j.partial || r.partial || reached.paths.short || erased.paths.short
+		if j.reach&Secret == 0 {
+			written, all := credentialIn(r.commands)
+			if written {
+				j.reach |= Secret
+			}
+			j.partial = j.partial || !all
+		}
 	case activity.KindRead:
 		j.reach = p.readReach(s.files)
 	case activity.KindEdit:

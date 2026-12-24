@@ -56,6 +56,14 @@ const (
 	// a ((…)) ends: each of a script's once, and enough over for no more than a
 	// few that never close, which would each be looked for to the end.
 	shellAhead = 4 * shellBytes
+	// shellMade is how much is made in one reading that the command does not
+	// hold: the words of a command that another runs, with the name of what it is
+	// run on where they have a place for one (reach_runs.go). A line written for
+	// real makes a few hundred bytes, and one whose every word is such a place
+	// would make them all over again for each name: all of it is judged as what the
+	// line holds is, and the hook has as long for that as for a line of the longest
+	// that is read.
+	shellMade = 4 * shellBytes
 	// paramSpan is how much of a ${…} its word keeps.
 	paramSpan = 256
 )
@@ -88,7 +96,7 @@ func commands(line string) []shellCommand { return readShell(line).commands }
 
 // readShell reads a shell line or script, up to the bounds above.
 func readShell(s string) *reading {
-	r := &reading{left: shellBytes, ahead: shellAhead}
+	r := &reading{left: shellBytes, ahead: shellAhead, made: shellMade}
 	(&lexer{r: r, t: &text{s: s}}).read(0)
 	return r
 }
@@ -107,10 +115,10 @@ type reading struct {
 	commands []shellCommand
 	partial  bool
 	// left is how many bytes may still be read, ahead how many may be looked at
-	// before they are, and stopped says that nothing more is read, whatever is
-	// left.
-	left, ahead int
-	stopped     bool
+	// before they are, made how many may be made beside them, and stopped says
+	// that nothing more is read, whatever is left.
+	left, ahead, made int
+	stopped           bool
 }
 
 // text is a piece of shell being read, and how far into it the reading has
@@ -854,6 +862,17 @@ func (l *lexer) endCommand() {
 			c.words[w.at] = w.live
 		}
 	}
+	l.run(c, words, input, notes, 0)
+}
+
+// run keeps c, a command whose words from its program on are words, and reads
+// what it runs: the script it hands a shell, and the commands its words are
+// (carries), hops of which c is inside.
+func (l *lexer) run(c shellCommand, words []string, input inputKind, notes []notedWord, hops int) {
+	if hops > shellDepth {
+		l.r.partial = true
+		return
+	}
 	coded := len(words) > 0 && interprets(programName(words[0]))
 	if coded {
 		c.takeCode(words, input, notes)
@@ -874,6 +893,11 @@ func (l *lexer) endCommand() {
 	l.emit(c)
 	for _, s := range scripts {
 		l.sub(s, c.at)
+	}
+	runs, all := carries(words)
+	l.r.partial = l.r.partial || !all
+	for _, r := range runs {
+		l.carry(c, words, r, notes, hops)
 	}
 }
 
