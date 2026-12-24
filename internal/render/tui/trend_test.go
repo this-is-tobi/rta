@@ -82,18 +82,18 @@ func TestAFigureTheAnswerDropsOrMasksIsNotKept(t *testing.T) {
 }
 
 // The readings reach the panel: a tile answered four times draws them beside
-// the line, and a tile answered once draws none.
+// the bar, and a tile answered once draws how full it is and no trend.
 func TestATileDrawsTheTrendOfItsFigure(t *testing.T) {
 	script := &scriptedRuns{errs: []*view.Error{nil}, answer: memAt(10)}
 	m := answered(t, script, time.Minute)
-	if strings.ContainsAny(plain(drawn(m, 60)), "▁▂▃▄▅▆▇█") {
-		t.Errorf("one reading drew a trend:\n%s", plain(drawn(m, 60)))
+	if body := plain(drawn(m, 60)); !strings.Contains(body, "━─────────") || strings.ContainsAny(body, "▁▂▃▄▅▆▇") {
+		t.Errorf("one reading of 10 is not a bar alone:\n%s", body)
 	}
 	for _, pct := range []float64{40, 70, 100} {
 		script.answer = memAt(pct)
 		m = askedAgain(t, m)
 	}
-	if body := plain(drawn(m, 60)); !strings.Contains(body, "▂▄▆█") {
+	if body := plain(drawn(m, 60)); !strings.Contains(body, "━━━━━━━━━━  ▁▃▅▇") {
 		t.Errorf("the panel draws no trend of 10, 40, 70, 100:\n%s", body)
 	}
 }

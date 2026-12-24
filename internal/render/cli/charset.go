@@ -67,13 +67,19 @@ type glyphs struct {
 	join, dash string
 	// branch, last, trunk and gap are a tree's connectors, each four cells.
 	branch, last, trunk, gap string
-	// full and empty are a bar's two halves, and eighths the cell between
-	// them that is one to seven eighths full, for a bar that has to say 31%
-	// in ten cells (usageBar). None in ASCII, which rounds to whole cells.
-	full, empty string
-	eighths     []string
-	// levels are a trend's eight heights, lowest first (sparkline). None in
-	// ASCII, which draws no trend: no eight of its characters read as heights.
+	// full and empty are a bar's two parts, and half the cell between them that
+	// is full to its middle, for a bar that has to say 35% in ten cells
+	// (barOf). None in ASCII, which rounds to whole cells.
+	//
+	// A heavy line and a light one, and not blocks: a block is as high as its
+	// line, so the bars of a column touch from row to row and are one slab with a
+	// ragged edge. Lines keep the rows apart, and two weights are told apart
+	// where there is no colour.
+	full, empty, half string
+	// levels are the heights of a trend, lowest first (figureLine.trend). None in
+	// ASCII, which draws no trend: no seven of its characters read as heights.
+	// Seven and not eight, since the eighth is a full cell, which touches the
+	// line over it.
 	levels []string
 	// shades are a heat chart's four levels of a cell above zero, lightest
 	// first, and zero the cell of nothing. The glyph is what says the level
@@ -121,9 +127,8 @@ var unicodeGlyphs = glyphs{
 	join:   " · ",
 	dash:   " — ",
 	branch: "├── ", last: "└── ", trunk: "│   ", gap: "    ",
-	full: "█", empty: "░",
-	eighths:   []string{"▏", "▎", "▍", "▌", "▋", "▊", "▉"},
-	levels:    []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"},
+	full: "━", empty: "─", half: "╾",
+	levels:    []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇"},
 	shades:    []string{"░", "▒", "▓", "█"},
 	zero:      "·",
 	mark:      "◆",

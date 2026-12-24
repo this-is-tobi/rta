@@ -11,10 +11,10 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// usageBarWidth is the cells a usage cell's bar takes. Ten, at an eighth of a
-// cell each, draws a step of 1.25%, finer than any grade it sits beside, and is
-// short enough that a table of two usage columns keeps its grid on a terminal
-// of eighty.
+// usageBarWidth is the cells the bar of a usage cell takes, and of a line of a
+// tile. Ten, at half a cell each, draws a step of 5%, as fine as the grades it
+// sits beside are apart, and is short enough that a table of two usage columns
+// keeps its grid on a terminal of eighty.
 const usageBarWidth = 10
 
 // usageBars is t's rows, one cell per column, with every view.KindUsage cell
@@ -70,19 +70,30 @@ func barred(cell string, widest int, g glyphs) (string, bool) {
 	return usageBar(pct, g) + " " + strings.Repeat(" ", max(widest-lipgloss.Width(number), 0)) + number, true
 }
 
-// usageBar is pct of usageBarWidth cells, full to the nearest eighth of a cell
-// (to the nearest cell in ASCII), and the rest of them empty. Past 100 is a
-// full bar and under 0 an empty one: the number beside it says by how much.
+// usageBar is a usage cell's bar, all of it in the colour of the cell.
 func usageBar(pct float64, g glyphs) string {
-	steps := len(g.eighths) + 1
-	n := int(math.Round(min(max(pct, 0), 100) / 100 * usageBarWidth * float64(steps)))
-	full, part := n/steps, n%steps
-	var b strings.Builder
-	b.WriteString(strings.Repeat(g.full, full))
-	if part > 0 {
-		b.WriteString(g.eighths[part-1])
-		full++
+	full, rest := barOf(pct, usageBarWidth, g)
+	return full + rest
+}
+
+// barOf is pct of width cells, the part that is full and the rest: to the nearest half of a
+// cell, and to the nearest cell in ASCII. Past 100 is a full bar and under 0 an empty one: the
+// number beside it says by how much. What is short of the whole is never drawn as all of it,
+// and what is more than nothing never as nothing: those two are read off a bar, and the
+// number for the rest.
+func barOf(pct float64, width int, g glyphs) (full, rest string) {
+	steps := 1
+	if g.half != "" {
+		steps = 2
 	}
-	b.WriteString(strings.Repeat(g.empty, usageBarWidth-full))
-	return b.String()
+	most := width * steps
+	n := int(math.Round(min(max(pct, 0), 100) / 100 * float64(most)))
+	if pct > 0 && pct < 100 {
+		n = min(max(n, 1), most-1)
+	}
+	full = strings.Repeat(g.full, n/steps)
+	if n%steps > 0 {
+		full += g.half
+	}
+	return full, strings.Repeat(g.empty, width-lipgloss.Width(full))
 }
