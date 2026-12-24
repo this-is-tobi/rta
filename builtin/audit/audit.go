@@ -192,11 +192,16 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 				// pulled that package in — which decides whether the fix is a version bump
 				// in a file you own or somebody else's release. `w` rather than a letter
 				// already spoken for, and the same word every package manager uses for it.
-				// The form it opens is seeded with the path the listing ran against, so
-				// the answer is about the project on screen rather than the working
-				// directory.
-				Actions: []plugin.Action{{Key: "w", Label: "why", Target: "audit.why", Source: plugin.ActionRow}},
-				Run:     runDeps,
+				//
+				// Bound on the packages of the page and plain. The page is what the TUI
+				// opens the audit on, and holds the inventory and the references beside
+				// them, whose rows name no package; the plain one is for the single table
+				// that is the whole answer anywhere else.
+				Actions: []plugin.Action{
+					{Key: "w", Label: "why", Target: "audit.why", Source: plugin.ActionRow},
+					{Key: "w", Label: "why", Target: "audit.why", Source: plugin.ActionRow, Section: grpVulnerable.ID},
+				},
+				Run: runDeps,
 			},
 			{
 				ID:           "audit.why",

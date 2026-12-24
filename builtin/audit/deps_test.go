@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/redirect/redirecttest"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 func TestParseGoMod(t *testing.T) {
@@ -680,6 +682,43 @@ func TestAnOSVAnswerPastAnyRealOneIsRefusedNotBuffered(t *testing.T) {
 	}
 	if _, ok := fetchOSVRecord(context.Background(), srv.Client(), srv.URL+"/GHSA-1"); ok {
 		t.Error("a record past the bound was read and kept")
+	}
+}
+
+// w on a finding asks what pulled its package in, so on a page of several tables it is
+// bound on the one whose every row is a package: the rest say what was read and which
+// control a row cites, under the same first column.
+func TestTheWhyKeyReadsTheSectionThatListsPackages(t *testing.T) {
+	comps := []component{{ecosystem: "Go", name: "example.com/bad", version: "v0.1.0"}, {ecosystem: "npm", name: "worse", version: "1.0.0"}}
+	r := &findings.Report{}
+	gradeDeps(r, inventory{all: comps, queryable: comps, manifests: []string{"go.mod"}, structure: newGraph()},
+		map[string][]string{comps[0].key(): {"GHSA-1"}, comps[1].key(): {"GHSA-2"}}, nil, false, false, plugin.SurfaceCLI)
+	page := r.Page(context.Background(), plugin.Request{}, depsGroupOrder, view.KeyValue{}).(view.Sections)
+
+	var bound []string
+	for _, c := range Plugin(nil, nil).Capabilities {
+		if c.ID != "audit.deps" {
+			continue
+		}
+		for _, a := range c.Actions {
+			if a.Target == "audit.why" {
+				bound = append(bound, a.Section)
+			}
+		}
+	}
+	if want := []string{"", grpVulnerable.ID}; !slices.Equal(bound, want) {
+		t.Fatalf("audit.why is bound on sections %q, want %q: the table alone, and the packages of the page", bound, want)
+	}
+	i := slices.IndexFunc(page.Items, func(it view.Section) bool { return it.Key() == grpVulnerable.ID })
+	if i < 0 {
+		t.Fatalf("the page has no section %q", grpVulnerable.ID)
+	}
+	var named []string
+	for _, row := range page.Items[i].View.(view.Table).Rows {
+		named = append(named, row[0])
+	}
+	if want := []string{"example.com/bad", "worse"}; !slices.Equal(named, want) {
+		t.Errorf("the rows w acts on are %q, want the packages %q", named, want)
 	}
 }
 
