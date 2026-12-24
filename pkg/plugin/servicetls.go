@@ -32,6 +32,11 @@ type TLSPlan struct {
 	// The files as named, ~ expanded and each read once already, and the name,
 	// for a driver that takes paths rather than a tls.Config.
 	CAFile, CertFile, KeyFile, ServerName string
+
+	// proxy is what an https:// proxy on the way to an http:// url is checked with
+	// (Service.CA), nil for the system's roots. Apart from Config, which a driver
+	// that dials the server itself would take for a server that speaks TLS.
+	proxy *tls.Config
 }
 
 // TLS reads the call's TLS settings into a plan, every file they name read
@@ -41,6 +46,8 @@ type TLSPlan struct {
 // .ca.expired, .cert.missing, .key.missing, .cert.unreadable, .key.unreadable
 // and .pair.invalid; .ca.unused, .name.unused and .cert.unused for a
 // setting the mode would not read; and .ca.missing for verify-ca with no CA.
+// A CA beside an http:// url is one of the former unless something else on the
+// call's way reads it (Service.CA).
 func (s Service) TLS(req Request) (*TLSPlan, *view.Error) {
 	set := s.tlsSettings(req)
 	mode, verr := s.mode(req, set)
@@ -54,12 +61,15 @@ func (s Service) TLS(req Request) (*TLSPlan, *view.Error) {
 		return nil, s.anyIssuer(req)
 	}
 	plan := &TLSPlan{Mode: mode, CAFile: set.ca, CertFile: set.cert, KeyFile: set.key, ServerName: set.name}
-	if mode == TLSDisable {
-		return plan, nil
-	}
 	roots, verr := CAPool(req, s.Namespace, "ca-file")
 	if verr != nil {
 		return nil, verr
+	}
+	if mode == TLSDisable {
+		if roots != nil {
+			plan.proxy = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+		}
+		return plan, nil
 	}
 	pair, verr := s.clientPair(req, set)
 	if verr != nil {
@@ -278,7 +288,7 @@ func (s Service) anyIssuer(req Request) *view.Error {
 func (s Service) unread(req Request, mode string, set tlsSettings) *view.Error {
 	var setting, code, what string
 	switch {
-	case set.ca != "" && mode != TLSVerifyCA && mode != TLSVerifyFull:
+	case set.ca != "" && mode != TLSVerifyCA && mode != TLSVerifyFull && !s.behindTLSProxy(req, mode, set):
 		setting, code, what = "ca-file", "ca", "names a CA"
 	case set.name != "" && mode != TLSVerifyFull:
 		setting, code, what = "tls-server-name", "name", "names a certificate to check"
@@ -319,6 +329,22 @@ func (s Service) unread(req Request, mode string, set tlsSettings) *view.Error {
 	}
 	return view.Errorf(s.Namespace+".tls."+code+".unused", "%s %s, and %s", sf.SettingName(setting), what, because).
 		WithHint(fix + s.clearInstead(req, mode, setting)).WithInput(setting)
+}
+
+// checksProxy reports whether ca-file's CA is what an https:// proxy on the way of
+// this call is checked against, and no other setting of the server's is: a call
+// in the clear, for a Service that reads the CA for the proxy.
+func (s Service) checksProxy(mode string, set tlsSettings) bool {
+	return s.CA != CAForServer && set.ca != "" && mode == TLSDisable
+}
+
+// behindTLSProxy reports whether that proxy is there, on the way to the server.
+func (s Service) behindTLSProxy(req Request, mode string, set tlsSettings) bool {
+	if !s.checksProxy(mode, set) {
+		return false
+	}
+	target, verr := s.Target(req)
+	return verr == nil && httpsProxy(target) != nil
 }
 
 // clearInstead is the second way out of a refusal of a TLS setting the mode
