@@ -390,12 +390,13 @@ func at(s string, i int) byte {
 	return 0
 }
 
-// keep takes the text from from to to as part of the command being read.
+// keep takes the text from from to to as part of the command being read. What
+// closes a construct is counted as read where the text ends before it.
 func (l *lexer) keep(from, to int) {
 	if !l.kept {
 		l.from, l.kept = from, true
 	}
-	l.to = max(l.to, to)
+	l.to = max(l.to, min(to, len(l.t.s)))
 }
 
 func (l *lexer) add(s string) {
