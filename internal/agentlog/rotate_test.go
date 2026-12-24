@@ -505,9 +505,6 @@ func TestATruncationIsStillVisibleAfterTheNextCall(t *testing.T) {
 	if rep.Why != want {
 		t.Fatalf("why = %q\nwant %q", rep.Why, want)
 	}
-	if rep.Unanchored {
-		t.Fatal("a cut was offered for re-anchoring, which would erase it")
-	}
 	got, _ := Read(0)
 	if len(got) != 4 || got[2].Cut != 5 || got[3].Cut != 0 {
 		t.Fatalf("the cut is not sealed into entry 3 alone: %+v", got)

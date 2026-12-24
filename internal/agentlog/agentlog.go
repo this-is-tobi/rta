@@ -1508,23 +1508,6 @@ type Report struct {
 	// wrote a file pretending to be part of the ledger, and whatever can do
 	// that is the thing to go and look at.
 	Foreign []string
-	// Unanchored marks the one fault that is repairable, and the distinction
-	// it draws is the whole reason Reanchor can exist safely.
-	//
-	// Broken is set for three different situations and an operator reading it
-	// cannot act on any of them differently: an entry that fails its own
-	// seal, a record shorter than the mark says it should be, and a mark that
-	// is simply not there. Only the last one is a lost *marker* rather than
-	// lost *evidence* — every entry on disk verified, and what is missing is
-	// the note saying where the record was supposed to stop. Re-anchoring
-	// that is bookkeeping.
-	//
-	// Re-anchoring either of the others would be destroying the finding. A
-	// failed seal means a line was edited; a record short of its mark means
-	// entries were removed from the end. In both cases the chain is doing its
-	// job, and a repair command that could not tell them apart would be a
-	// tool for erasing the thing the record exists to show.
-	Unanchored bool
 	// MarkLost lists the entries written while the end mark was missing
 	// or unverifiable (Entry.MarkLost). The mark was healed by each of
 	// them; what is permanent is the admission that, before each, the end
@@ -1696,7 +1679,6 @@ func verify(each func(Entry)) (Report, error) {
 	switch {
 	case !ok && rep.Entries > 0:
 		rep.Broken = seq
-		rep.Unanchored = true
 		rep.Why = "nothing records where this record is supposed to end, so entries could have been removed from it without trace"
 	case ok && h.Seq > seq:
 		rep.Broken = seq + 1
