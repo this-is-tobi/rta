@@ -1,7 +1,7 @@
 package hook
 
 // This file reads the commands that the words of another command are: what a
-// find runs on each file it finds.
+// find runs on each file it finds, what an env splits a text into.
 //
 // **They are commands of the line, and not arguments.** Read as arguments they
 // are judged by the rule of the program that runs them, which for most is none:
@@ -19,13 +19,13 @@ import (
 const foundNames = 16
 
 // carried is a command that the words of another are: which of them, from the
-// program on, and what else it is given. mark is what stands in it for each of
+// program on, and what comes before them and after. mark is what stands in it for each of
 // names, and it is read once for each.
 type carried struct {
-	at    span
-	more  []string
-	mark  string
-	names []string
+	at           span
+	before, more []string
+	mark         string
+	names        []string
 }
 
 // carries are the commands that words, a command's from its program on, have it
@@ -39,8 +39,71 @@ func carries(words []string) (runs []carried, all bool) {
 		return findRuns(words)
 	case "fd", "fdfind":
 		return fdRuns(words)
+	case "env":
+		return envRuns(words)
 	}
 	return nil, true
+}
+
+// envRuns is the command that an env is given as one text, which it splits into
+// words as a shell does and puts before the rest of its own: the program, or
+// other flags and variables before it, so it is read as another env's.
+func envRuns(words []string) ([]carried, bool) {
+	text, i, ok := envSplits(words[1:])
+	if !ok {
+		return nil, true
+	}
+	split, all := wordsOf(text)
+	return []carried{{at: span{i + 1, len(words)}, before: append([]string{"env"}, split...)}}, all
+}
+
+// envSplits is the text that args, an env's, have it split into words, and
+// which of them comes after it.
+func envSplits(args []string) (text string, next int, ok bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" || len(a) < 2 || a[0] != '-' {
+			break
+		}
+		if a[1] == '-' {
+			name, value, given := strings.Cut(a, "=")
+			switch {
+			case name == "--split-string" && given:
+				return value, i + 1, true
+			case name == "--split-string":
+				return wordAt(args, i+1), min(i+2, len(args)), i+1 < len(args)
+			case !given && (name == "--unset" || name == "--chdir"):
+				i++
+			}
+			continue
+		}
+		// The first letter of a group that takes a value has the rest of it for
+		// its own, or the next word.
+		j := strings.IndexAny(a, "SuCP")
+		switch {
+		case j < 0:
+		case a[j] == 'S' && j+1 < len(a):
+			return a[j+1:], i + 1, true
+		case a[j] == 'S':
+			return wordAt(args, i+1), min(i+2, len(args)), i+1 < len(args)
+		case j+1 == len(a):
+			i++
+		}
+	}
+	return "", 0, false
+}
+
+// wordsOf is s split into words as a shell splits a line, and false where it
+// was not read whole. What the words do is not read here.
+func wordsOf(s string) (words []string, all bool) {
+	r := &reading{left: shellBytes, ahead: shellAhead, flat: true}
+	(&lexer{r: r, t: &text{s: s}}).read(0)
+	for _, c := range r.commands {
+		if c.level == 0 {
+			words = append(words, c.words...)
+		}
+	}
+	return words, !r.partial
 }
 
 // findRuns are the commands of a find's -exec and its kin. Its -delete is the
@@ -272,12 +335,12 @@ func foundByFd(args []string) (names []string, all bool) {
 // runs: once for each name of what it is run on. It leaves none of it among
 // c's own words, which are what the judge of c reads.
 func (l *lexer) carry(c shellCommand, words []string, h carried, notes []notedWord, hops int) {
-	from := len(c.words) - len(words) + h.at.from
-	run := slices.Concat(words[h.at.from:h.at.to], h.more)
+	from := len(c.words) - len(words) + h.at.from - len(h.before)
+	run := slices.Concat(h.before, words[h.at.from:h.at.to], h.more)
 	clear(words[h.at.from:h.at.to])
 	var in []notedWord
 	for _, n := range notes {
-		if n.at -= from; !n.fed && n.at >= 0 && n.at < h.at.to-h.at.from {
+		if n.at -= from; !n.fed && n.at >= len(h.before) && n.at < len(h.before)+h.at.to-h.at.from {
 			in = append(in, n)
 		}
 	}
