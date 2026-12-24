@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -996,10 +997,15 @@ const (
 	shellInterpreter
 )
 
-// shellInterpreters are the programs that run whatever they are handed, so a
+// anyShellProgram are the programs that run whatever they are handed, so a
 // rule allowing one with a wildcard allows every command by another way in. A
-// version of python is one too (python3, python3.12).
-var shellInterpreters = regexp.MustCompile(`^(sh|bash|zsh|env|xargs|npx|node|python(\d+(\.\d+)*)?)$`)
+// version of python is one too (python3, python3.12). By what each is handed: a script, a
+// program to start with its words, or a package to fetch and run.
+var (
+	anyShellProgram = strings.Fields("sh bash zsh dash ksh fish busybox node bun deno python python3 perl ruby php osascript " +
+		"env xargs command exec eval sudo doas nohup time npx bunx pnpx uvx pipx")
+	pythonVersion = regexp.MustCompile(`^python\d+(\.\d+)*$`)
+)
 
 // shellRule reads a Claude Code permission rule for how much of a shell it
 // allows.
@@ -1012,6 +1018,8 @@ var shellInterpreters = regexp.MustCompile(`^(sh|bash|zsh|env|xargs|npx|node|pyt
 // decision about git, and `Bash(python3 script.py)` about one script. A prefix
 // with another word in it (`python3 -m pytest`, `npx prettier`, `xargs grep`)
 // names what runs and is left alone, even though a wildcard follows.
+//
+// An interpreter is one by its path too, and behind `env`, which runs what it is given.
 func shellRule(rule string) int {
 	rule = strings.TrimSpace(rule)
 	name, args, bracketed := strings.Cut(rule, "(")
@@ -1034,15 +1042,30 @@ func shellRule(rule string) int {
 		return shellScoped
 	}
 	words := strings.Fields(strings.TrimSuffix(strings.TrimSpace(prefix), ":"))
-	if len(words) == 0 || !shellInterpreters.MatchString(words[0]) {
+	if len(words) == 0 {
 		return shellScoped
 	}
-	for _, w := range words[1:] {
-		if !strings.HasPrefix(w, "-") {
-			return shellScoped
-		}
+	name, given := programOf(words)
+	if !slices.Contains(anyShellProgram, name) && !pythonVersion.MatchString(name) || slices.ContainsFunc(given, func(w string) bool { return !strings.HasPrefix(w, "-") }) {
+		return shellScoped
 	}
 	return shellInterpreter
+}
+
+// programOf is the name of the program that words run, and what it is given. Of `env` that
+// is the one it starts, behind the flags and the variables, or itself where none is named.
+func programOf(words []string) (string, []string) {
+	for {
+		name, given := path.Base(words[0]), words[1:]
+		if name != "env" {
+			return name, given
+		}
+		at := slices.IndexFunc(given, func(w string) bool { return !strings.HasPrefix(w, "-") && !strings.Contains(w, "=") })
+		if at < 0 {
+			return name, nil
+		}
+		words = given[at:]
+	}
 }
 
 // orElse fills a hole a shallow parse could not, so a fix never prints an
