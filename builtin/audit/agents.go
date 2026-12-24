@@ -636,7 +636,7 @@ func gradeServers(r *agentReport, f agentFile, servers []serverDecl) {
 				"launched with `"+fetch.String()+"`, which fetches and runs whatever the registry serves "+
 					"at that moment — no version pinned, no digest checked", refUnpinnedDep)
 			r.addFix("pin", name+" — pin what launches with your editor",
-				pinFix(fetch, f, quotable(d)))
+				pinFix(fetch, f, quotable(d) && !fetch.afterALetter()))
 		}
 	}
 }
@@ -916,6 +916,19 @@ func (f agentFile) quoted(words ...string) string {
 		quoted[i] = aicli.Quote(word, f.toml())
 	}
 	return strings.Join(quoted, ", ")
+}
+
+// afterALetter reports whether the server l fetches is given something of letters and digits
+// after a flag of one letter, which does not say what it is for: -p is a password to some.
+func (l launch) afterALetter() bool {
+	args := l.args[l.pkgAt+1:]
+	for i := 1; i < len(args); i++ {
+		if flag := args[i-1]; len(flag) == 2 && flag[0] == '-' &&
+			strings.ContainsAny(args[i], "0123456789") && strings.IndexFunc(args[i], letter) >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // pinFix spells the edit for a server fetched at launch: its args with the

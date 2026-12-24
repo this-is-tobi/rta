@@ -65,7 +65,9 @@ func written(value string) bool {
 // inURL names what holds a credential in raw: the password before its host, the
 // parameters of its query that are named for one, or anywhere else a token by its
 // shape. nil for what is not a URL.
-func inURL(raw string) []string {
+func inURL(raw string) []string { return ofServer.inURL(raw) }
+
+func (holds reading) inURL(raw string) []string {
 	scheme, rest, ok := strings.Cut(raw, "://")
 	if !ok || strings.ContainsAny(scheme, " /?#") {
 		return nil
@@ -76,7 +78,7 @@ func inURL(raw string) []string {
 		authority = rest[:end]
 	}
 	if at := strings.LastIndexByte(authority, '@'); at > 0 {
-		if _, password, _ := strings.Cut(authority[:at], ":"); password != "" && written(password) {
+		if _, password, _ := strings.Cut(authority[:at], ":"); holds("password", password, asParameter) {
 			held = append(held, "a password")
 		}
 	}
@@ -87,8 +89,8 @@ func inURL(raw string) []string {
 		if plain, err := url.QueryUnescape(value); err == nil {
 			value = plain
 		}
-		if credname.Param(name) && written(value) && credentialIn(name, value) {
-			held = append(held, textclean.Record(name))
+		if holds(name, value, asParameter) {
+			held = append(held, textclean.Record(pathKey(name)))
 		}
 	}
 	if len(held) == 0 && textclean.HasToken(raw) {
@@ -98,63 +100,12 @@ func inURL(raw string) []string {
 	return held
 }
 
-// inArgs names what holds a credential in a program's arguments: a flag, a variable
-// it is told to set (`docker run -e NAME=value`), a header, a part of a URL, or a
-// word in the shape of a token. first is a name for a variable that would hold the
-// first of them.
+// inArgs names what holds a credential in a program's arguments. first is a name for a
+// variable that would hold the first of them.
 func inArgs(server string, args []string) (held []string, first string) {
-	add := func(what, variable string) {
-		if first == "" {
-			first = variable
-		}
-		if !slices.Contains(held, what) {
-			held = append(held, what)
-		}
-	}
-	token := variableFor(server, "Authorization", true)
-	words := shellWords(args)
-	for i := 0; i < len(words); i++ {
-		word := words[i]
-		if strings.HasPrefix(word, "-") {
-			flag, value, inline := strings.Cut(word, "=")
-			if !inline && i+1 < len(words) && !strings.HasPrefix(words[i+1], "-") {
-				value = words[i+1]
-			}
-			name := strings.ReplaceAll(strings.TrimLeft(flag, "-"), "-", "_")
-			if credentialNamed(name, false) && written(value) && credentialIn(name, value) {
-				add(textclean.Record(flag), variableFor(server, name, true))
-				if !inline {
-					i++
-				}
-				continue
-			}
-			if !inline {
-				continue
-			}
-			word = value // --env=NAME=value, --header=Name: value
-		}
-		if name, value, ok := strings.Cut(word, "="); ok && variableName.MatchString(name) {
-			if credentialNamed(name, false) && written(value) && credentialIn(name, value) {
-				add(name, name)
-				continue
-			}
-			word = value
-		}
-		if name, value, ok := strings.Cut(word, ":"); ok && variableName.MatchString(strings.ReplaceAll(name, "-", "_")) {
-			value = strings.TrimSpace(value)
-			if credentialNamed(name, true) && written(value) && credentialIn(name, value) && !authSchemes[strings.ToLower(value)] {
-				add("the header "+name, token)
-				continue
-			}
-		}
-		if parts := inURL(word); len(parts) > 0 {
-			for _, part := range parts {
-				add(part+" in a URL", variableFor(server, "url", true))
-			}
-			continue
-		}
-		if textclean.HasToken(word) {
-			add("a token", token)
+	for _, found := range ofServer.words(server, commandWords(args)) {
+		if held = append(held, found.what); first == "" {
+			first = found.variable
 		}
 	}
 	return held, first
@@ -167,28 +118,6 @@ func credentialsOf(d serverDecl) (held []string, first string) {
 }
 
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-// shellWords is args with the command line a shell is given (`sh -c "…"`) taken
-// apart. By its blanks and without its quotes, which is enough to see a name and
-// what comes after it, but for a header in its quotes: that is one word, or its name
-// and its value come apart.
-func shellWords(args []string) []string {
-	var words []string
-	for i, a := range args {
-		if i == 0 || !shellCommand.MatchString(args[i-1]) {
-			words = append(words, a)
-			continue
-		}
-		for _, w := range shellWord.FindAllString(a, -1) {
-			words = append(words, strings.Trim(w, `"';`))
-		}
-	}
-	return words
-}
-
-var shellWord = regexp.MustCompile(`["'][A-Za-z][A-Za-z0-9-]*:\s[^"']*["']|\S+`)
-
-var shellCommand = regexp.MustCompile(`^-[a-z]*c$`)
 
 // gradeArguments reports a credential written in a server's arguments, by where it
 // stands and never by its value, as gradeHeld does.
