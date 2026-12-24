@@ -807,7 +807,13 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	if a.cap.ID == lockCapability {
 		a.asked = m.whoAsked(a, at)
 	}
-	return m.runSeeded(a, base)
+	a.unread = missing.column
+	next, cmd := m.runSeeded(a, base)
+	if form, ok := next.(Model); ok && a.unread != "" && form.mode == modeForm {
+		form.guide(a.unread + " is shown escaped, and no name was sent with it — look over its box")
+		return form, cmd
+	}
+	return next, cmd
 }
 
 // runSeeded is the rest of an action once the record it acts on is known: what
@@ -937,9 +943,11 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// the row's keys stand either way.
 	//
 	// Nor does a place the view on screen named by itself run (putBeneath), or a call
-	// that would leave out what only a person gives (goesAlong): the form says where the
-	// key goes before it goes there.
-	if len(a.boxed) > 0 || asked {
+	// that would leave out what only a person gives (goesAlong) or what the row shows and
+	// could not say (capAction.unread): the form says where the key goes before it goes
+	// there. A read that needs nothing more ran without it, so enter on the web-1 of a
+	// namespace shown escaped opened the web-1 of the default one.
+	if len(a.boxed) > 0 || asked || a.unread != "" {
 		a.bare = false
 	} else if a.bare {
 		more := len(fieldsAfter(cap, base)) > 0
@@ -1076,7 +1084,8 @@ func (m Model) editable(c plugin.Capability) bool {
 // already about, or from nowhere at all (add).
 // ok is false when the screen has nothing to act on, and missing then names
 // the column of the row that could not serve as the record's identity, or
-// no column when the reason is not one cell.
+// no column when the reason is not one cell. With ok, missing names a cell shown escaped
+// that fills no input of its own and leaves it to a form (capAction.unread).
 //
 // **missing, because a row that names no record used to do nothing.** A dash
 // or a word in a number column failed to parse, this returned false, and
@@ -1085,6 +1094,7 @@ func (m Model) editable(c plugin.Capability) bool {
 // refused it for an input the person was never shown a box for. Both now
 // stop at the row, which says which of its cells it lacks.
 func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missing seedGap, ok bool) {
+	var left seedGap
 	tbl := at.table
 	base = map[string]any{}
 	keys, _ := keyFields(a.cap)
@@ -1185,6 +1195,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			}
 			if escaped {
 				unread = true
+				left = seedGap{column: columnSpelled(tbl, column), escaped: true}
 				continue
 			}
 			if namesNone(tbl, r, col) {
@@ -1277,15 +1288,18 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				continue
 			}
 			raw, why := pageLine(record, a.seed[f.Name])
-			if why.escaped && a.bare {
-				return nil, seedGap{column: a.seed[f.Name], escaped: true, page: true}, false
+			if why.escaped {
+				left = seedGap{column: a.seed[f.Name], escaped: true, page: true}
+				if a.bare {
+					return nil, left, false
+				}
 			}
 			if v, err := rowKey(f, raw); err == nil && why == (seedGap{}) && !cli.NoValue(raw) {
 				base[f.Name] = v
 			}
 		}
 	}
-	return base, seedGap{}, true
+	return base, left, true
 }
 
 // columnFor is the column of row that an input of a's target is read from, and its place,
