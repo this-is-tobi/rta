@@ -71,14 +71,13 @@ func runMail(ctx context.Context, req plugin.Request) (view.View, error) {
 // mailReport is the answer made of what the lookups found.
 func mailReport(ctx context.Context, req plugin.Request, f mailFacts) (view.View, error) {
 	r := gradeMail(f)
-	clipForScreens(req, r)
 
 	if req.Bool("detail") {
 		summary := append([]view.Pair{{Key: "domain", Value: f.domain}}, r.Grade()...)
 		summary = append(summary, mailDeeper(f.domain)...)
 		return r.Answer(r.Page(ctx, req, mailGroupOrder, view.KeyValue{Pairs: summary}), "audit.mail.incomplete")
 	}
-	return r.Answer(r.TableFor(req.Surface(), true), "audit.mail.incomplete")
+	return r.Answer(r.Table(true), "audit.mail.incomplete")
 }
 
 // mailDomain accepts what people have to hand: a domain, an address they were

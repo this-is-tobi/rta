@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -86,109 +87,44 @@ func TestAnUncheckedFindingIsCountedAndNeverGraded(t *testing.T) {
 	}
 }
 
-// A finding's link has to reach the table whole. It used to be the tail of
-// the detail string, so Clip cut it in half on every screen — the report
-// said "… — https…" and the advisory page it named was unreachable.
-func TestALinkSurvivesClipping(t *testing.T) {
-	r := &Report{}
-	long := strings.Repeat("lodash 4.17.20 is named in a great many advisories ", 4)
-	r.AddLinked(grpVulnerable, "lodash", Fail, long, refVulnerableDep,
-		"https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm")
-
-	tbl := r.Table(false)
-	link := columnIndex(t, tbl, "Link")
-	if len(tbl.Rows) != 1 {
-		t.Fatalf("want one row, got %d", len(tbl.Rows))
-	}
-	if got := tbl.Rows[0][link]; got != "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm" {
-		t.Errorf("link cell = %q", got)
-	}
-	if detail := tbl.Rows[0][columnIndex(t, tbl, "Detail")]; !strings.HasSuffix(detail, "…") {
-		t.Fatalf("this detail is meant to be long enough to clip, so the test proves something: %q", detail)
-	}
-}
-
-// The compact bound is a layout decision for a row that is one line of a
-// terminal. A model has no line to fit, and was handed the next step an audit
-// recommends cut off mid-word.
-func TestAModelIsHandedEachDetailWhole(t *testing.T) {
-	long := strings.Repeat("run osv-scanner against this project for reachability. ", 6)
-	r := &Report{}
-	r.Add(grpInventory, "next step", Info, long, refVulnerableDep)
-
-	detail := func(tbl view.Table) string { return tbl.Rows[0][columnIndex(t, tbl, "Detail")] }
-	if got := detail(r.TableFor(plugin.SurfaceMCP, false)); got != strings.TrimSpace(long) {
-		t.Errorf("over MCP the detail was cut: %q", got)
-	}
-	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI} {
-		if got := detail(r.TableFor(sf, false)); !strings.HasSuffix(got, "…") {
-			t.Errorf("%v: a long detail was not clipped to a line: %q", sf, got)
-		}
-	}
-}
-
-// A detail page's bound is a layout decision as much as the compact row's is,
-// and a model has no screen either way. The page clipped at 240 on every
-// surface, so the untracked-images row of audit.kube.eol and a long wildcard
-// list reached an agent cut off in the one place the table was meant to be
-// whole.
-func TestAModelIsHandedEachPageSectionDetailWhole(t *testing.T) {
-	long := strings.Repeat("a long list that names every verb a role was given. ", 14)
+// How much of a detail fits is the width's to say, and the drawing's to cut. Cut here, it
+// was cut for every reader there is: a flag that shows every character of a table showed an
+// ellipsis, and so did json, which is exact.
+func TestEveryDetailIsHandedOverWhole(t *testing.T) {
+	long := strings.Repeat("a long list that names every verb\n\ta role was given. ", 14)
 	whole := strings.Join(strings.Fields(long), " ")
 	r := &Report{}
 	r.Add(grpInventory, "next step", Info, long, refVulnerableDep)
 
-	detail := func(sf plugin.Surface) string {
+	detail := func(tbl view.Table) string { return tbl.Rows[len(tbl.Rows)-1][columnIndex(t, tbl, "Detail")] }
+	if got := detail(r.Table(true)); got != whole {
+		t.Errorf("the table has %d of %d characters, on one line: %q", len(got), len(whole), got)
+	}
+	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI, plugin.SurfaceMCP} {
 		page, ok := r.Page(context.Background(), plugin.Request{}.WithSurface(sf), []Group{grpInventory},
 			view.KeyValue{Pairs: r.Grade()}).(view.Sections)
 		if !ok {
 			t.Fatal("Page did not return sections")
 		}
-		tbl := page.Items[1].View.(view.Table)
-		return tbl.Rows[0][columnIndex(t, tbl, "Detail")]
-	}
-	if got := detail(plugin.SurfaceMCP); got != whole {
-		t.Errorf("over MCP the page's detail was cut: %d of %d characters", len([]rune(got)), len([]rune(whole)))
-	}
-	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI} {
-		got := detail(sf)
-		if !strings.HasSuffix(got, "…") || len([]rune(got)) != pageDetail {
-			t.Errorf("%v: a long detail on a page was not clipped to a paragraph: %d characters", sf, len([]rune(got)))
+		if got := detail(page.Items[1].View.(view.Table)); got != whole {
+			t.Errorf("%v: the page has %d of %d characters", sf, len(got), len(whole))
 		}
 	}
 }
 
-// **The clip is a screen's, and a report says whether its reader has one.**
-// `-o json` is the one exact format and `audit web -o md >> report` is a
-// document: both ended their rows in an ellipsis, because the cut was made
-// here for every reader but a model's. Whole is the producer's word that the
-// reader is a program, and it sends every detail as written in the compact
-// table and on the page alike.
-func TestAReportMarkedWholeSendsEveryDetailUnclipped(t *testing.T) {
-	long := strings.Repeat("a long list that names every verb a role was given. ", 14)
-	whole := strings.Join(strings.Fields(long), " ")
-	r := &Report{Whole: true}
-	r.Add(grpInventory, "next step", Info, long, refVulnerableDep)
-
-	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI} {
-		tbl := r.TableFor(sf, false)
-		if got := tbl.Rows[0][columnIndex(t, tbl, "Detail")]; got != whole {
-			t.Errorf("%v: the compact table cut a whole report's detail to %d of %d characters", sf, len([]rune(got)), len([]rune(whole)))
-		}
-		page, ok := r.Page(context.Background(), plugin.Request{}.WithSurface(sf), []Group{grpInventory},
-			view.KeyValue{Pairs: r.Grade()}).(view.Sections)
-		if !ok {
-			t.Fatal("Page did not return sections")
-		}
-		pt := page.Items[1].View.(view.Table)
-		if got := pt.Rows[0][columnIndex(t, pt, "Detail")]; got != whole {
-			t.Errorf("%v: the page cut a whole report's detail to %d of %d characters", sf, len([]rune(got)), len([]rune(whole)))
-		}
+// Nothing bounds a detail after the check that wrote it, so a text somebody else chose is
+// bounded where it is quoted: high enough for the longest mail policy a domain can publish,
+// and far below what a name server can send.
+func TestAQuotedTextIsBounded(t *testing.T) {
+	policy := "v=spf1 " + strings.Repeat("include:_spf.example.com ", 18) + "-all"
+	if got := Clip(policy); got != policy {
+		t.Errorf("a policy of %d characters was cut to %d", len(policy), len(got))
 	}
-
-	r.Whole = false
-	if got := r.Table(false).Rows[0][2]; !strings.HasSuffix(got, "…") || len([]rune(got)) != compactDetail {
-		t.Errorf("a report not marked whole is no longer clipped for a screen: %d characters", len([]rune(got)))
+	if got := Clip(strings.Repeat("policy ", 9000)); utf8.RuneCountInString(got) != mostQuoted || !strings.HasSuffix(got, "…") {
+		t.Errorf("sixty-three thousand characters became %d", utf8.RuneCountInString(got))
+	}
+	if got := Clip("a\n  b\tc"); got != "a b c" {
+		t.Errorf("a quote over three lines = %q", got)
 	}
 }
 
@@ -311,7 +247,7 @@ func TestWorstSumsCountedUncheckedFindings(t *testing.T) {
 
 // A page can carry a table that is not a group of findings: what could not be
 // graded and why is a table of its own, one row per thing, and a joined cell
-// in a finding is how it came to be clipped past reading. The extra sections
+// in a finding is how it came to be past reading. The extra sections
 // sit after the groups and before the references.
 func TestPageAppendsExtraSections(t *testing.T) {
 	r := &Report{}

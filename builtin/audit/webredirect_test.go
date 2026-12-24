@@ -154,10 +154,10 @@ func TestAStoppedRedirectHandsOverTheNextCommand(t *testing.T) {
 	if !strings.Contains(got, target) {
 		t.Errorf("the redirect finding does not name where it points: %q", got)
 	}
-	// Clipped, the destination must still be there — it is the one fact the
-	// row exists to carry.
-	if !strings.Contains(findings.Clip(got), target) {
-		t.Errorf("the destination is lost to the compact clip: %q", findings.Clip(got))
+	// Said early, since it is the one fact the row exists to carry and a list has
+	// one line for it.
+	if strings.Index(got, target)+len(target) > 96 {
+		t.Errorf("the destination comes too late to be read on a line: %q", got)
 	}
 }
 

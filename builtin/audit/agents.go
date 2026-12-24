@@ -248,14 +248,13 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 	if req.Bool("fix") {
 		return fixPage(req.Surface(), r), nil
 	}
-	clipForScreens(req, &r.Report)
 	if req.Bool("detail") {
 		summary := append([]view.Pair{
 			{Key: "files read", Value: findings.Plural(found, "file")},
 		}, r.Grade()...)
 		return r.Answer(r.Page(ctx, req, agentsGroupOrder, view.KeyValue{Pairs: summary}), "audit.clients.incomplete")
 	}
-	return r.Answer(r.TableFor(req.Surface(), true), "audit.clients.incomplete")
+	return r.Answer(r.Table(true), "audit.clients.incomplete")
 }
 
 // auditFileMode grades who else on this machine can read the file.
@@ -1196,8 +1195,8 @@ func endpointForDisplay(raw string) string {
 // What it can do is stop the misunderstanding, which is the one that makes
 // people trust a boundary further than it goes.
 func auditRtaReach(r *agentReport, clients []*aicli.Client, home string, catalog func() []plugin.Capability) {
-	// The path is last and the point is first, because the compact table
-	// clips: "an agent that can run commands can run /very/long/path…" would
+	// The path is last and the point is first, because a list has one line for
+	// it: "an agent that can run commands can run /very/long/path…" would
 	// spend the whole row on a path and lose the sentence it is there for.
 	detail := "an agent that can run commands can run rta itself: issue a grant, then call " +
 		"capabilities the MCP record never sees. rta bounds an agent with no shell; with one, " +
