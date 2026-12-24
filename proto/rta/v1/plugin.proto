@@ -423,10 +423,13 @@ message Capability {
   // this field skips it and offers no such key, and one built after it leaves
   // out each action that says something it does not know.
   //
-  // The SDK sorts them, and an author writes one list. They come before those
-  // of actions in it: the order is the order a footer offers them in, and what
-  // opens a thing is declared first.
+  // The SDK sorts them, and an author writes one list. Its order is the order a
+  // footer offers them in, and strict_places puts it back.
   repeated Action strict_actions = 29;
+  // The place of each of strict_actions in the one list the author wrote,
+  // counted from 0. Without it, or with another number of them, they come before
+  // those of actions.
+  repeated uint32 strict_places = 30;
 }
 
 // Example is one call of a capability, as the values it is given.
@@ -474,6 +477,10 @@ message Action {
   // The input of the declaring capability, a path, that the value the action
   // takes from a row or a node is beneath. Only in Capability.strict_actions.
   string under = 8;
+  // Say in one line what the key is about to do, and do it on enter. Only in
+  // Capability.strict_actions: a host that does not know it would do it at once
+  // wherever the source gave every input.
+  bool confirm = 9;
 }
 
 // Toggle is a key that flips one Bool input of the capability whose result

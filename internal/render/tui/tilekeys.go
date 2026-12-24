@@ -15,7 +15,14 @@ func (m Model) onTile(t tile) Model {
 }
 
 // runsOnATile is a key of the selected tile that reads no row, as on the tile's page: what
-// it runs or opens.
+// it runs or opens, or its question, which is asked over the tiles it was pressed on.
 func (m Model) runsOnATile(a capAction) (tea.Model, tea.Cmd) {
-	return m.onTile(m.tiles[m.selected]).runSeeded(a, map[string]any{})
+	t := m.tiles[m.selected]
+	next, cmd := m.onTile(t).runSeeded(a, map[string]any{})
+	if asked, ok := next.(Model); ok && asked.armed != nil {
+		m.armed = asked.armed
+		m.armed.line.tile = &t
+		return m, cmd
+	}
+	return next, cmd
 }

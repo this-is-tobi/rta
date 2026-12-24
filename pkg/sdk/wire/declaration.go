@@ -190,39 +190,49 @@ func ActionToProto(a plugin.Action) *rtav1.Action {
 		Seed:    a.Seed,
 		Section: a.Section,
 		Under:   a.Under,
+		Confirm: a.Confirm,
 	}
 }
 
 // strict reports whether a says something an rta built before it was sayable would
-// read past, and offer another key for: a source it has no name for, or a folder its
-// value is beneath. What an action says that changes what it opens joins this, and
-// what is only drawn does not.
-func strict(a plugin.Action) bool { return a.Source == plugin.ActionNode || a.Under != "" }
+// read past, and offer another key for: a source it has no name for, a folder its value
+// is beneath, or a question before it runs. What an action says that changes what it
+// opens or when joins this, and what is only drawn does not.
+func strict(a plugin.Action) bool {
+	return a.Source == plugin.ActionNode || a.Under != "" || a.Confirm
+}
 
 // actionsToProto sorts a capability's actions into those any rta may read and those
-// one must read whole (Capability.strict_actions).
-func actionsToProto(all []plugin.Action) (actions, whole []*rtav1.Action) {
-	for _, a := range all {
+// one must read whole (Capability.strict_actions), with the place of each of those.
+func actionsToProto(all []plugin.Action) (actions, whole []*rtav1.Action, places []uint32) {
+	for i, a := range all {
 		if strict(a) {
-			whole = append(whole, ActionToProto(a))
+			whole, places = append(whole, ActionToProto(a)), append(places, uint32(i))
 		} else {
 			actions = append(actions, ActionToProto(a))
 		}
 	}
-	return actions, whole
+	return actions, whole, places
 }
 
 // actionsFromProto is both lists as the one an author wrote, less each strict one
 // that says something this host has no name for: the key is not offered, where the
 // rest of it read alone would be a key that opens something else.
-func actionsFromProto(actions, whole []*rtav1.Action) []plugin.Action {
+func actionsFromProto(actions, whole []*rtav1.Action, places []uint32) []plugin.Action {
 	var all []plugin.Action
-	for _, a := range whole {
+	rest := mapSlice(actions, ActionFromProto)
+	for i, a := range whole {
+		if len(places) == len(whole) {
+			// The others the author wrote before this one, less those that are in already.
+			placed := len(actions) - len(rest)
+			before := min(max(int(places[i])-i-placed, 0), len(rest))
+			all, rest = append(all, rest[:before]...), rest[before:]
+		}
 		if unread("", a.ProtoReflect(), func(string, string) bool { return false }) {
 			all = append(all, ActionFromProto(a))
 		}
 	}
-	return append(all, mapSlice(actions, ActionFromProto)...)
+	return append(all, rest...)
 }
 
 // ActionFromProto decodes one. An empty seed map comes back nil so that a
@@ -241,6 +251,7 @@ func ActionFromProto(a *rtav1.Action) plugin.Action {
 		Seed:    seed,
 		Section: a.GetSection(),
 		Under:   a.GetUnder(),
+		Confirm: a.GetConfirm(),
 	}
 }
 
@@ -536,7 +547,7 @@ func CapabilityToProto(c plugin.Capability) *rtav1.Capability {
 
 // declared is c field by field, before what it requires is read off it.
 func declared(c plugin.Capability) *rtav1.Capability {
-	actions, whole := actionsToProto(c.Actions)
+	actions, whole, places := actionsToProto(c.Actions)
 	return &rtav1.Capability{
 		Id:            c.ID,
 		Summary:       c.Summary,
@@ -561,6 +572,7 @@ func declared(c plugin.Capability) *rtav1.Capability {
 		Title:         c.Title,
 		Actions:       actions,
 		StrictActions: whole,
+		StrictPlaces:  places,
 		Toggles:       mapSlice(c.Toggles, ToggleToProto),
 		Copy:          c.Copy,
 		Live:          c.Live,
@@ -632,7 +644,7 @@ func CapabilityFromProto(c *rtav1.Capability) (plugin.Capability, []string) {
 		Primary:      c.GetPrimary(),
 		Agent:        c.GetAgent(),
 		Title:        c.GetTitle(),
-		Actions:      actionsFromProto(c.GetActions(), c.GetStrictActions()),
+		Actions:      actionsFromProto(c.GetActions(), c.GetStrictActions(), c.GetStrictPlaces()),
 		Toggles:      mapSlice(c.GetToggles(), ToggleFromProto),
 		Copy:         c.GetCopy(),
 		Live:         c.GetLive(),

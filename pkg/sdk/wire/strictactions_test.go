@@ -2,6 +2,7 @@ package wire
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,24 +24,27 @@ func treed() plugin.Capability {
 			{Key: "o", Label: "open", Target: "demo.file.show", Source: plugin.ActionRow, Under: "root"},
 			{Key: "x", Label: "remove", Target: "demo.file.rm", Source: plugin.ActionRow},
 			{Key: "a", Label: "add", Target: "demo.file.add"},
+			{Key: "u", Label: "unlock", Target: "demo.file.unlock", Source: plugin.ActionRow, Confirm: true},
+			{Key: "d", Label: "done", Target: "demo.file.done", Source: plugin.ActionRow},
 		}}
 }
 
 // A host drops a field it was built without, and an action read in part is another
 // action: enter on a source it does not know is refused with the whole plugin, and a
 // row's path without the folder it is beneath opens the file of that name in the
-// folder rta runs in. So neither is where such a host looks.
+// folder rta runs in, and one that asks first would run on one press. So none of them is
+// where such a host looks.
 func TestAnOlderHostIsNotSentAnActionItWouldReadInPart(t *testing.T) {
 	sent := CapabilityToProto(treed())
 	for _, a := range sent.GetActions() {
-		if a.GetUnder() != "" || a.GetSource() == rtav1.ActionSource_ACTION_SOURCE_NODE {
+		if a.GetUnder() != "" || a.GetConfirm() || a.GetSource() == rtav1.ActionSource_ACTION_SOURCE_NODE {
 			t.Errorf("%s %s is sent where a host that cannot read it whole reads it", a.GetKey(), a.GetLabel())
 		}
 	}
 	// What that host reads: the message less the field it has no name for.
-	sent.StrictActions = nil
+	sent.StrictActions, sent.StrictPlaces = nil, nil
 	got, unknown := CapabilityFromProto(crossed(t, sent))
-	if len(unknown) != 0 || !reflect.DeepEqual(got.Actions, treed().Actions[2:]) {
+	if want := slices.Delete(treed().Actions[2:], 2, 3); len(unknown) != 0 || !reflect.DeepEqual(got.Actions, want) {
 		t.Errorf("it offers %+v and reports %v", got.Actions, unknown)
 	}
 }
@@ -64,6 +68,36 @@ func TestAnActionThisHostCannotReadWholeIsNotOffered(t *testing.T) {
 	}
 	if got, _ := CapabilityFromProto(crossed(t, CapabilityToProto(treed()))); !reflect.DeepEqual(got.Actions, treed().Actions) {
 		t.Errorf("read whole, it offers %+v", got.Actions)
+	}
+}
+
+// The order an author wrote is the order a footer offers the keys in, and the two lists
+// they cross in have none between them. A plugin built before that was said has the keys
+// that must be read whole first, as it always had, and so has one that says it wrongly.
+func TestKeysAreOfferedInTheOrderTheyWereWritten(t *testing.T) {
+	keysOf := func(mutate func(*rtav1.Capability)) string {
+		sent := CapabilityToProto(treed())
+		mutate(sent)
+		got, _ := CapabilityFromProto(crossed(t, sent))
+		var keys []string
+		for _, a := range got.Actions {
+			keys = append(keys, a.Key)
+		}
+		return strings.Join(keys, " ")
+	}
+	for name, tc := range map[string]struct {
+		mutate func(*rtav1.Capability)
+		want   string
+	}{
+		"as written":           {func(*rtav1.Capability) {}, "enter o x a u d"},
+		"no places":            {func(c *rtav1.Capability) { c.StrictPlaces = nil }, "enter o u x a d"},
+		"a place too few":      {func(c *rtav1.Capability) { c.StrictPlaces = c.StrictPlaces[1:] }, "enter o u x a d"},
+		"places out of range":  {func(c *rtav1.Capability) { c.StrictPlaces = []uint32{90, 0, 1 << 31} }, "x a d enter o u"},
+		"one that is not read": {func(c *rtav1.Capability) { c.StrictActions[0].Source = 99 }, "o x a u d"},
+	} {
+		if got := keysOf(tc.mutate); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
 	}
 }
 

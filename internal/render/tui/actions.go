@@ -76,6 +76,10 @@ type capAction struct {
 	// the counterexample that keeps this per-action (kv.list's own
 	// declaration tells that story).
 	bare bool
+	// confirm says the call in the footer and waits for enter (plugin.Action.Confirm),
+	// and is bare in what it asks for. sure says that enter was pressed; never set by a
+	// declaration.
+	confirm, sure bool
 	// form asks for the form even where the shell would answer in one key: the
 	// capital of a key that has a shortcut (answers.go). Never set by a
 	// declaration.
@@ -173,7 +177,7 @@ func capActions(reg *registry.Registry, capID string) []capAction {
 		}
 		out = append(out, capAction{
 			key: a.Key, label: a.Label, cap: target,
-			src: sourceOf(a.Source), bare: a.Bare, seed: a.Seed, from: capID, section: a.Section, under: a.Under,
+			src: sourceOf(a.Source), bare: a.Bare || a.Confirm, confirm: a.Confirm, seed: a.Seed, from: capID, section: a.Section, under: a.Under,
 		})
 	}
 	return out

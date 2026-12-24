@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -806,6 +807,8 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 // pressed on and run on that one later, whatever the list under it has become
 // by then.
 func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) {
+	// As it was before any of this, for a key that only asks yet.
+	was, pressed := m, maps.Clone(base)
 	// What the action opens is the capability without the inputs that point
 	// it at another machine — see hereOnly — unless the view it was pressed
 	// in was itself pointed at one.
@@ -830,6 +833,10 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// read a list.
 	cap := a.cap
 	aim := m.aimedElsewhere(cap)
+	if a.confirm && len(aim) > 0 {
+		// A call to another machine is signed, and what unlocks the signature is a box.
+		a.bare, a.confirm = false, false
+	}
 	if len(aim) == 0 {
 		cap.Inputs = hereOnly(cap.Inputs)
 	}
@@ -926,7 +933,11 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	if len(a.boxed) > 0 || asked {
 		a.bare = false
 	} else if a.bare {
+		more := len(fieldsAfter(cap, base)) > 0
 		base = over(base, given)
+		if a.confirm && !a.sure {
+			return was.asks(a, cap, pressed, base, more), nil
+		}
 	} else if values, quick := m.quickRunFrom(cap, over(base, given)); quick {
 		base, a.bare = values, true
 	}

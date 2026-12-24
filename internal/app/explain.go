@@ -428,8 +428,11 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		case a.Source == plugin.ActionSelf:
 			detail += ", from this record"
 		}
-		if a.Bare {
+		switch {
+		case a.Bare:
 			detail += ", without a form"
+		case a.Confirm:
+			detail += ", once a line saying what it does is confirmed"
 		}
 		for _, input := range slices.Sorted(maps.Keys(a.Seed)) {
 			detail += fmt.Sprintf(", %s read from %q", input, a.Seed[input])

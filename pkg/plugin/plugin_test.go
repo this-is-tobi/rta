@@ -70,6 +70,11 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 		t.Fatalf("an actionable plugin was refused: %v", err)
 	}
 	list := func(p *Plugin) *Capability { return &p.Capabilities[0] }
+	asks := actionable()
+	list(&asks).Actions[3].Confirm = true
+	if err := asks.Validate(); err != nil {
+		t.Errorf("a key that asks before a write was refused: %v", err)
+	}
 	// Another plugin's capability may be a target — the consent queue opens
 	// the host's lock form — as long as the action is not bare, and the
 	// host's own detail flag may be toggled on a page that opens detailed.
@@ -150,6 +155,20 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 		}, "\"demo.item.add\" takes nothing a row can fill"},
 		{"a source that is not one", func(p *Plugin) { list(p).Actions[1].Source = "column" }, "source"},
 		{"bare onto a destructive target", func(p *Plugin) { list(p).Actions[2].Bare = true }, "bare"},
+		{"a key that asks onto another plugin", func(p *Plugin) {
+			list(p).Actions[1] = Action{Key: "a", Label: "lock", Target: "lock.add", Confirm: true}
+		}, "another plugin"},
+		{"a key that asks and runs at once", func(p *Plugin) {
+			list(p).Actions[3].Bare, list(p).Actions[3].Confirm = true, true
+		}, "say one"},
+		{"a key that asks before a read", func(p *Plugin) {
+			list(p).Actions[0].Bare, list(p).Actions[0].Confirm = false, true
+		}, "only reads"},
+		{"a key that asks before a page that asks", func(p *Plugin) { list(p).Actions[2].Confirm = true }, "a key that confirms onto destructive"},
+		{"a key that asks with a required flag", func(p *Plugin) {
+			list(p).Actions[3].Confirm = true
+			p.Capabilities[2].Inputs = append(p.Capabilities[2].Inputs, Field{Name: "format", Type: String, Help: "f", Required: true})
+		}, "is a key that confirms and \"demo.item.add\" requires \"format\""},
 		{"bare with a required input nothing seeds", func(p *Plugin) {
 			list(p).Actions[1] = Action{Key: "a", Label: "show", Target: "demo.item.show", Bare: true}
 		}, "requires \"id\""},
