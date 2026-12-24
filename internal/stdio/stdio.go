@@ -102,11 +102,12 @@ func Real() *os.File {
 var readPassword = readTerminalSecret
 
 // ReadSecret asks the person at the terminal for a secret: prompt on standard
-// error, one line read from the real standard input with echo off, and the
+// error, one line read from the terminal (Terminal) with echo off, and the
 // line the answer was not echoed on ended. Standard error, never standard
 // output: `eval "$(rta kv env x)"` must not eval a prompt, and a redirected
 // `kv get > file` must not hold one. The caller has already decided a person
-// is there to ask — a CLI request with a terminal on standard input.
+// is there to ask: a CLI request with a terminal on standard input, or one
+// whose pipe is the person's own (OwnTerminal).
 //
 // The prompt is marked open while it waits (shutdown.Prompting): an exit taken
 // inside it reports on a line of its own rather than after the prompt's words.
@@ -124,7 +125,9 @@ var readPassword = readTerminalSecret
 func ReadSecret(prompt string) ([]byte, error) {
 	defer shutdown.Prompting()()
 	fmt.Fprint(os.Stderr, prompt)
-	secret, err := readPassword(int(Real().Fd()))
+	in, done := Terminal()
+	defer done()
+	secret, err := readPassword(int(in.Fd()))
 	fmt.Fprintln(os.Stderr)
 	return noAnswer(secret, err)
 }

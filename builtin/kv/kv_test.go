@@ -41,6 +41,7 @@ func TestMain(m *testing.M) {
 	// No test reads the terminal: one that lets a person be asked answers
 	// this question itself (newTerminal), and every other is answered no.
 	promptWhoReads = func() (bool, error) { return false, nil }
+	behindPipe = func() bool { return false }
 	os.Exit(m.Run())
 }
 

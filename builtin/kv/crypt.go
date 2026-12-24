@@ -335,7 +335,7 @@ func unlockSSHKey(req plugin.Request, path string, data []byte) (any, *view.Erro
 	// there is one --passphrase and two things it could be unlocking, and
 	// migrating a passphrase store to a key needs both at once. The prompt
 	// names the file, so which one is being asked for is never in doubt.
-	if canPrompt(req) {
+	if canUnlock(req) {
 		for range keyPassphraseTries {
 			pass, err := promptKeyPassphrase(path)
 			if err != nil || pass == "" {

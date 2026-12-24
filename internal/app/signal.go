@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/shutdown"
+	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -146,7 +146,7 @@ func WatchSignals(parent context.Context) (context.Context, *Interrupts) {
 		lent:       shutdown.TerminalLent,
 		settle:     shutdown.Settle,
 		atExit:     shutdown.Exiting,
-		restore:    saved.restore,
+		restore:    func() { stdio.GiveBack(); saved.restore() },
 		exit:       os.Exit,
 		stderr:     os.Stderr,
 		onTTY:      stderrIsTerminal(),
@@ -343,7 +343,8 @@ func signalName(sig os.Signal) string {
 // terminal is the mode standard input's terminal was in when rta started, to
 // put back on an exit that did not wait for whatever changed it: a passphrase
 // prompt turns echo off and turns it back on when it returns, and an exit
-// inside it left the shell after it typing blind.
+// inside it left the shell after it typing blind. A prompt asked anywhere else,
+// standard input being a pipe, is put back by stdio.GiveBack.
 type terminal struct {
 	fd    int
 	state *term.State
@@ -369,15 +370,8 @@ func savedTerminal() *terminal {
 // SIGTTOU rather than exiting, and the mode it would set is no longer its own
 // to decide — the foreground job's is.
 func (t *terminal) restore() {
-	if t == nil || !foreground(t.fd) {
+	if t == nil || !stdio.Foreground(t.fd) {
 		return
 	}
 	_ = term.Restore(t.fd, t.state)
-}
-
-// foreground reports whether this process's group is the one the terminal on
-// fd is talking to.
-func foreground(fd int) bool {
-	group, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP)
-	return err == nil && group == unix.Getpgrp()
 }
