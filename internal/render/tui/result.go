@@ -1137,7 +1137,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				}
 			}
 			column = columnSpelled(tbl, column)
-			raw, escaped := seedCell(tbl, r, col)
+			raw, escaped := keyCell(tbl, r, col)
 			masked := maskedCell(tbl, col)
 			if col < 0 || escaped || masked || namesNone(tbl, r, col) {
 				if a.bare {
@@ -1189,7 +1189,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			// line asked about web-1 on a row that says shop, and the yes
 			// restarted web-1 in no namespace, which is whatever the target
 			// takes for none.
-			raw, escaped := seedCell(tbl, r, col)
+			raw, escaped := keyCell(tbl, r, col)
 			if escaped && a.bare {
 				return nil, seedGap{column: columnSpelled(tbl, column), escaped: true}, false
 			}
@@ -1404,7 +1404,7 @@ func pageLine(kv view.KeyValue, key string) (raw string, unread seedGap) {
 		switch {
 		case kv.IsRedacted(p.Key):
 			return "", seedGap{masked: true}
-		case !cli.NoValue(raw) && textclean.Name(raw) != raw:
+		case !cli.NoValue(raw) && textclean.Name(raw) != raw, lostCharacter(raw):
 			return "", seedGap{escaped: true}
 		}
 		return raw, seedGap{}
@@ -1511,6 +1511,22 @@ func seedCell(tbl view.Table, i, col int) (cell string, escaped bool) {
 	}
 	return "", true
 }
+
+// keyCell is seedCell for a key that acts on the row: a cell with a character lost in it is
+// no name either, in a column of any kind.
+//
+// U+FFFD is what stands in a plugin's answer for a byte that is not text (pkg/sdk/wire), and
+// nothing says which byte it was. Taken for the name, the key acted on whatever is really
+// called that.
+func keyCell(tbl view.Table, i, col int) (cell string, escaped bool) {
+	cell, escaped = seedCell(tbl, i, col)
+	if !lostCharacter(cell) || tbl.Value(i, col) == cell {
+		return cell, escaped
+	}
+	return "", true
+}
+
+func lostCharacter(s string) bool { return strings.Contains(s, "\ufffd") }
 
 // namesNone reports whether row i's cell in column col names nothing: it is empty,
 // or the dash a table draws for none (cli.NoValue).

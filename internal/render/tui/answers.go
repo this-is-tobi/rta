@@ -425,7 +425,7 @@ func (m Model) whoAsked(a capAction, at rowCursor) map[string]string {
 		case srcRow:
 			r := min(max(at.row, 0), len(at.table.Rows)-1)
 			if col := columnNamed(at.table, at.table.Rows[r], string(kind)); !namesNone(at.table, r, col) {
-				name, _ = seedCell(at.table, r, col)
+				name, _ = keyCell(at.table, r, col)
 			}
 		case srcSelf:
 			name, _ = pageLine(pageRecord(m.result.raw), string(kind))

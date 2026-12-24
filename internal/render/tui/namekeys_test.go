@@ -99,6 +99,34 @@ func TestANameWithNothingToReadBackIsNeverGuessed(t *testing.T) {
 	}
 }
 
+// A byte that is not text is U+FFFD by the time a plugin's answer is read, and a name with
+// one in it is as much a guess, in a column of either kind. A name that really holds that
+// character is sent beside its drawing.
+func TestANameWithACharacterLostIsNeverGuessed(t *testing.T) {
+	const lost = "caf\ufffd"
+	rm := capAction{key: "x", label: "remove", src: srcRow, bare: true,
+		cap: keyCap(plugin.Field{Name: "key", Type: plugin.String, Positional: true, Required: true})}
+	valued := view.Table{Columns: []view.Column{{Name: "Key", Kind: view.KindName}}}
+	valued.Add(view.Name(lost))
+	for name, c := range map[string]struct {
+		tbl  view.Table
+		want any
+	}{
+		"a text column":        {view.Table{Columns: []view.Column{{Name: "Key"}}, Rows: [][]string{{lost}}}, nil},
+		"a name with no value": {view.Table{Columns: []view.Column{{Name: "Key", Kind: view.KindName}}, Rows: [][]string{{lost}}}, nil},
+		"a name with its own":  {valued, lost},
+		"the bytes themselves": {view.Table{Columns: []view.Column{{Name: "Key"}}, Rows: [][]string{{"caf\xe9"}}}, "caf\xe9"},
+	} {
+		base, missing, ok := Model{}.actionSeed(rm, rowCursor{table: c.tbl})
+		if base["key"] != c.want || ok != (c.want != nil) || missing.escaped != (c.want == nil) {
+			t.Errorf("%s: the key took %q (ok %v, missing %+v), want %q", name, base["key"], ok, missing, c.want)
+		}
+	}
+	if raw, why := pageLine(view.KeyValue{Pairs: []view.Pair{{Key: "Name", Value: lost}}}, "name"); raw != "" || !why.escaped {
+		t.Errorf("a line of a page gave %q (%+v), want it left", raw, why)
+	}
+}
+
 // The refusal names the column and says the list sent no name to act on,
 // where "this row has no Key" would deny what the row plainly shows.
 func TestABareActionOnAnEscapedNameSaysWhy(t *testing.T) {
