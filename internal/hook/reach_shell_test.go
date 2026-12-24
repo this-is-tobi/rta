@@ -396,6 +396,11 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"deep files written":     {deep, ">a ", ""},
 		"deep files read":        {deep, "<a ", ""},
 		"what ssh is fed, deep":  {deep + "ssh h <<EOF\n", "a\n", "\nEOF\n"},
+		"what find runs":         {"", "find a b c d \\( -name a -o -name b \\) -exec rm {}a {}b \\;\n", ""},
+		"one long find":          {"find a b c d \\( -name a -o -name b \\) -exec rm ", "{} ", ""},
+		"finds of a long name":   {"", "find " + strings.Repeat("z/", 1500) + " -exec cat " + strings.Repeat("{} ", 50) + "\\;\n", ""},
+		"a find of a long name":  {"find " + strings.Repeat("a", 1<<14) + " -exec echo ", "x{} ", ""},
+		"finds in each other":    {"", "find a b c d \\( -name a -o -name b \\) -exec ", "rm {}"},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after
 		reached, erased := place.bounded(), place.bounded()

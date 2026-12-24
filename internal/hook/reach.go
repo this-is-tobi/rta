@@ -173,24 +173,47 @@ func (p Place) editReach(files []string) Reach {
 // order. A credential written in one of them is looked for last, where nothing
 // else said the command touched one: finding one costs more than all the rest.
 func (p Place) shellReach(cs []shellCommand) Reach {
-	var r Reach
-	p.walk(cs, func(c shellCommand, dir *string) { r |= p.judge(c, dir) })
-	if r&Secret == 0 && masked(textclean.Secrets(writtenIn(cs))) {
-		r |= Secret
+	r := p.commandsReach(cs)
+	if r&Secret == 0 {
+		if written, _ := credentialIn(cs); written {
+			r |= Secret
+		}
 	}
 	return r
 }
 
+// commandsReach is what simple commands reached for, by the rules on their words.
+func (p Place) commandsReach(cs []shellCommand) Reach {
+	var r Reach
+	p.walk(cs, func(c shellCommand, dir *string) { r |= p.judge(c, dir) })
+	return r
+}
+
+// credentialIn is whether a credential is written in one of commands, and whether
+// all of them were looked at for it.
+func credentialIn(cs []shellCommand) (written, all bool) {
+	text, all := writtenIn(cs)
+	return masked(textclean.Secrets(text)), all
+}
+
+// writtenBytes is how much of what commands hold a credential is looked for in:
+// more than there is in any but one that makes its words many times over
+// (shellMade), and what those hold the line held once.
+const writtenBytes = 2 * shellBytes
+
 // writtenIn is the words of commands, a line for each: what a credential
-// written in one is looked for in. It is what a shell would run and not the
-// text it came from, whose comments, messages and here-documents hold tokens
-// that are examples as often as not.
+// written in one is looked for in, up to a bound, and whether that is all of them.
+// It is what a shell would run and not the text it came from, whose comments,
+// messages and here-documents hold tokens that are examples as often as not.
 //
 // Of the code an interpreter is given it is the strings: `sorted(a, key=b)`
 // assigns nothing.
-func writtenIn(cs []shellCommand) string {
+func writtenIn(cs []shellCommand) (text string, all bool) {
 	var b strings.Builder
 	for _, c := range cs {
+		if b.Len() > writtenBytes {
+			break
+		}
 		c.codeStrings(func(text, name string) {
 			b.WriteString(credentialText(text, name))
 			b.WriteByte('\n')
@@ -209,7 +232,8 @@ func writtenIn(cs []shellCommand) string {
 		}
 		b.WriteByte('\n')
 	}
-	return b.String()
+	text = b.String()
+	return text[:min(len(text), writtenBytes)], len(text) <= writtenBytes
 }
 
 // walk hands f each of a command's simple commands in order with where it

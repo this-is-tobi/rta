@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/activity"
-	"github.com/this-is-tobi/rta/internal/textclean"
 )
 
 // Evidence is what in a recorded call shows that it touched something.
@@ -154,8 +153,10 @@ func (p Place) shellParts(line string) []part {
 		before := *dir
 		judged := p.judge(c, dir)
 		r := judged
-		if r&Secret == 0 && masked(textclean.Secrets(writtenIn([]shellCommand{c}))) {
-			r |= Secret
+		if r&Secret == 0 {
+			if written, _ := credentialIn([]shellCommand{c}); written {
+				r |= Secret
+			}
 		}
 		from := since(c.at)
 		if first, ok := went[before]; ok {
