@@ -769,6 +769,8 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 			m.refuse(fmt.Sprintf("this page masks its %s, and %s reads nothing masked", missing.column, a.label))
 		case missing.masked:
 			m.refuse(fmt.Sprintf("this row's %s is masked, and %s reads nothing masked", missing.column, a.label))
+		case missing.page && missing.escaped:
+			m.refuse(fmt.Sprintf("this page shows its %s escaped, and sent no name to %s with it", missing.column, a.label))
 		case missing.escaped:
 			m.refuse(fmt.Sprintf("this row's %s is shown escaped, and the list sent no name to %s with it", missing.column, a.label))
 		case missing.page:
@@ -1353,21 +1355,31 @@ func pageRecord(v view.View) view.KeyValue {
 }
 
 // pageLine is the line of a record's page named key as a key reads it, and why it is not
-// read where it is not: a line the page masks.
+// read where it is not: a line the page masks, or one that is a name drawn quoted.
 //
 // **Masked is not to be read.** The page draws the mask and holds the value, and a key
 // that read it put it in the clear on the line that asks about the call, and in the title
 // of the form it opened: the page said `Join key ••••••` above `restart web-1 (note
 // hunter2)`.
+//
+// **Nor is a drawing**, by seedCell's rule for a row. A page has no value beside a line, so
+// a name that does not read as itself is sent drawn, quoted and spelled out, and read back
+// as that drawing the key acted on a namespace named with the quotation marks and the
+// backslash in it, which nobody has. Whatever a list would draw as it is reads, a sentence
+// with spaces in it included.
 func pageLine(kv view.KeyValue, key string) (raw string, unread seedGap) {
 	for _, p := range kv.Pairs {
 		if !strings.EqualFold(p.Key, key) {
 			continue
 		}
-		if kv.IsRedacted(p.Key) {
+		raw = strings.TrimSpace(p.Value)
+		switch {
+		case kv.IsRedacted(p.Key):
 			return "", seedGap{masked: true}
+		case !cli.NoValue(raw) && textclean.Name(raw) != raw:
+			return "", seedGap{escaped: true}
 		}
-		return strings.TrimSpace(p.Value), seedGap{}
+		return raw, seedGap{}
 	}
 	return "", seedGap{}
 }
