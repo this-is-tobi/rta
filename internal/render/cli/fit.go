@@ -246,6 +246,8 @@ const (
 //     types, to the title up to half the line, to a status's reason, to any
 //     other id, to the other required text, to the title up to a subject line, and
 //     last to the rest of it and the optional columns, each up to its natural width.
+//     What a column of paths does not fill of its own, being cut at a directory, is
+//     handed on the same way (filledWidths).
 //     Nothing is spread past that: a borderless grid has no right edge for a gap to
 //     show against.
 //
@@ -562,6 +564,9 @@ func idNeed(natural, floor int) int {
 // were let in at their floors, in equal shares: given to the title alone, one title of
 // two hundred characters kept every one of them a stub in every row, on any terminal.
 //
+// What a column of paths was given and none of its cells reaches is then handed on, in
+// the same order (filledWidths).
+//
 // Ahead of all of them, where values are cut rather than wrapped, a column that
 // rows are told apart by (tellsRows) whose values a cut would make alike, up to the width that tells
 // them apart (apartAt): two files cut to one text are one file on the screen,
@@ -624,14 +629,97 @@ func allocate(t view.Table, kept []int, admitted map[int]bool, floor, need, natu
 		}
 	}
 	grow(alike, apart)
-	grow(ids, need)
-	grow([]int{title}, need)
-	grow(status, natural)
-	grow(ids, natural)
-	grow(text, natural)
-	grow([]int{title}, subject)
-	grow(append(extra, title), natural)
+	share := func(need, subject, natural []int) {
+		grow(ids, need)
+		grow([]int{title}, need)
+		grow(status, natural)
+		grow(ids, natural)
+		grow(text, natural)
+		grow([]int{title}, subject)
+		grow(append(extra, title), natural)
+	}
+	share(need, subject, natural)
+
+	filled := filledWidths(t, kept, widths, floor, natural, st)
+	need, subject, natural = slices.Clone(need), slices.Clone(subject), slices.Clone(natural)
+	for _, i := range kept {
+		if filled[i] < widths[i] {
+			slack += widths[i] - filled[i]
+			widths[i], need[i], subject[i], natural[i] = filled[i], filled[i], filled[i], filled[i]
+		}
+	}
+	share(need, subject, natural)
 	return widths
+}
+
+// filledWidths is what each column needs of the width it was given for its cells to
+// be drawn as they are at that width, which is less only for a column of paths or URLs.
+// One is cut at its directories, so a column of them can end in cells that none
+// reaches: ten of fifty-five, beside a sentence that was cut for want of them. The
+// column keeps them where no other sort of column is cut, there being none to hand
+// them to, and where cutting to what is left would change what a cell shows. Its
+// heading is counted with its cells, and the floor, which on a page is the heading with
+// the mark of a sort; a tile's floor is no promise of one, and one that fitted there is
+// not cut for this.
+//
+// It reads a column's cells once more, and stops at the first that fills it, which in
+// a long list is soon.
+func filledWidths(t view.Table, kept, widths, floor, natural []int, st styles) []int {
+	filled := slices.Clone(widths)
+	var paths []int
+	wanted := false
+	for _, i := range kept {
+		switch {
+		case widths[i] >= natural[i] || st.wraps(t.Columns[i]):
+		case cutsPathsOnly(t, i, widths[i]):
+			paths = append(paths, i)
+		default:
+			wanted = true
+		}
+	}
+	if !wanted {
+		return filled
+	}
+	cells := newCuts(t, t.Rows, st.ascii)
+	for _, i := range paths {
+		n := max(filledBy(cells, i, widths[i]), floor[i], textWidth(t.Columns[i].Name))
+		if n < widths[i] && cutsAlike(cells, i, widths[i], n) {
+			filled[i] = n
+		}
+	}
+	return filled
+}
+
+// cutsPathsOnly reports whether every cell of column i that is wider than width is a
+// path or a URL.
+func cutsPathsOnly(t view.Table, i, width int) bool {
+	return !slices.ContainsFunc(t.Rows, func(row []string) bool {
+		if textWidth(row[i]) <= width {
+			return false
+		}
+		shape := ShapeOf(t.Columns[i], row[i])
+		return shape != ShapePath && shape != ShapeURL
+	})
+}
+
+// filledBy is the width of the widest cell of column i cut to width, read no further
+// than the first that fills it.
+func filledBy(cells *cuts, i, width int) int {
+	widest := 0
+	for _, row := range cells.rows {
+		if widest = max(widest, textWidth(cells.cell(i, row[i], width))); widest == width {
+			break
+		}
+	}
+	return widest
+}
+
+// cutsAlike reports whether every cell of column i is drawn the same cut to either of
+// two widths.
+func cutsAlike(cells *cuts, i, a, b int) bool {
+	return !slices.ContainsFunc(cells.rows, func(row []string) bool {
+		return cells.cell(i, row[i], a) != cells.cell(i, row[i], b)
+	})
 }
 
 // tellsRows reports whether rows are told apart by column i of a table titled by the

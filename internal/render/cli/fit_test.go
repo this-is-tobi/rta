@@ -225,6 +225,91 @@ func TestAVeryLongTitleLeavesRoomForTheColumnsBesideIt(t *testing.T) {
 }
 
 // What a grid draws never runs past the width it was given.
+// A path is cut at its directories, so a column of them can end short of the width it
+// was given: what no path reaches goes to the text beside it that is cut too.
+func TestWhatACutPathDoesNotFillGoesToTheTextBesideIt(t *testing.T) {
+	for _, root := range []string{"/srv/checkouts/orbit/services/", "https://git.example.invalid/orbit/services/"} {
+		table := view.Table{Columns: []view.Column{{Name: "File", Kind: view.KindName}, {Name: "What was found"}}}
+		for _, dir := range []string{"importer", "exporter", "scheduler"} {
+			table.Add(view.Name(root+dir+"-with-a-long-name/configuration/.mcp.json"),
+				view.Plain("a server of "+dir+" "+strings.Repeat("is started with a command nobody pinned ", 5)))
+		}
+		handed := false
+		for width := 60; width <= 200; width++ {
+			p := Fit(table, Options{Format: Pretty, Width: width})
+			file, found := widthOf(table, p, "File"), widthOf(table, p, "What was found")
+			if file+columnGap+found != width {
+				t.Fatalf("%s at %d: the columns take %d and %d cells", root, width, file, found)
+			}
+			filled := filledBy(newCuts(table, table.Rows, false), 0, file)
+			if filled < file && file > minTitle {
+				t.Errorf("%s at %d: the paths have %d cells and fill %d, beside a sentence cut to %d", root, width, file, filled, found)
+			}
+			handed = handed || file < width/2
+		}
+		if !handed {
+			t.Errorf("%s: the paths fill their half of the line at every width, so this shows nothing", root)
+		}
+	}
+}
+
+// Two columns of paths have no use for the cells of each other: each is a directory
+// short of them.
+func TestColumnsOfPathsAloneKeepTheirWidths(t *testing.T) {
+	table := view.Table{Columns: []view.Column{{Name: "From", Kind: view.KindName}, {Name: "To"}}}
+	table.Add(view.Name("/srv/checkouts/orbit/services/importer-with-a-long-name/configuration/.mcp.json"),
+		view.Plain("/srv/checkouts/orbit/services/exporter-with-a-long-name/configuration/settings.json"))
+	for width := 60; width <= 160; width++ {
+		p := Fit(table, Options{Format: Pretty, Width: width})
+		if from, to := widthOf(table, p, "From"), widthOf(table, p, "To"); from+columnGap+to != width {
+			t.Errorf("at %d the columns take %d and %d cells", width, from, to)
+		}
+	}
+}
+
+// Paths that end on one name are told apart by what is shown beside it, and what that is
+// depends on the room: a column that gives cells up still shows what it showed.
+func TestAColumnOfPathsGivesUpNoCellThatChangesWhatItShows(t *testing.T) {
+	table := view.Table{Columns: []view.Column{{Name: "File", Kind: view.KindName}, {Name: "What was found"}}}
+	for _, path := range []string{
+		"/configuration/v2/internal/orbit/scheduler-worker", "/scheduler-worker/importer/a/internal/handler_test.go/v2/v2",
+		"/configuration/importer/v2/a/v2/services/scheduler-worker", "/importer/services/internal",
+	} {
+		table.Add(view.Name(path), view.Plain(strings.Repeat("is started with a command nobody pinned ", 5)))
+	}
+	cells := newCuts(table, table.Rows, false)
+	if n := filledBy(cells, 0, 35); n >= 35 || cutsAlike(cells, 0, 35, n) {
+		t.Fatalf("the paths fill %d cells of 35 and read the same cut to them: this table shows nothing", n)
+	}
+	if p := Fit(table, Options{Format: Pretty, Width: 70}); widthOf(table, p, "File") != 35 {
+		t.Errorf("the paths have %d cells, want the 35 their cuts were chosen for", widthOf(table, p, "File"))
+	}
+}
+
+// A heading that fitted its column is not cut to hand the cells under it on: not by a
+// tile, which may cut one, nor under the mark of a sort.
+func TestAColumnOfPathsKeepsItsHeading(t *testing.T) {
+	const name = "Where it is kept on this host"
+	table := view.Table{Columns: []view.Column{{Name: name, Kind: view.KindName}, {Name: "Why"}}}
+	for _, file := range []string{"one.json", "two.json"} {
+		table.Add(view.Name("/configuration-of-the-importer/services-of-the-importer/"+file),
+			view.Plain(file+" "+strings.Repeat("is read before anything else ", 4)))
+	}
+	for _, tc := range []struct {
+		what string
+		o    Options
+		want int
+	}{
+		{"on a tile", Options{Format: Pretty, Screen: true, Tile: true, Width: 45}, textWidth(name)},
+		{"on a page", Options{Format: Pretty, Width: 66}, textWidth(name)},
+		{"sorted", Options{Format: Pretty, Width: 66, Sorted: SortMark{Column: name}}, textWidth(name + " ▲")},
+	} {
+		if got := widthOf(table, Fit(table, tc.o), name); got != tc.want {
+			t.Errorf("%s the column has %d cells, want the %d of its heading", tc.what, got, tc.want)
+		}
+	}
+}
+
 func TestAGridIsNeverWiderThanItsWidth(t *testing.T) {
 	for _, tbl := range []view.Table{deploysTable(12), rankedDeploys(), pathsTable(12), commitsTable(), podTable(), findingsTable()} {
 		for width := 30; width <= 260; width++ {
