@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
 )
@@ -36,15 +35,21 @@ const (
 
 // gradeFronts names the markdown files that have code in front.
 func (c openCodeConfig) gradeFronts(r *agentReport) {
-	var code []string
+	var code, refused []string
 	past, left := "", mostRead
 	look := func(dir string, places []markdownPlace) {
-		paths, _, all := c.markdownUnder(dir, places, &left)
+		paths, closed, all := c.markdownUnder(dir, places, &left)
 		if !all && past == "" {
 			past = dir
 		}
+		// What this account cannot list, OpenCode cannot either.
+		for _, path := range closed {
+			if asksAHost(path, c.named...) != nil {
+				refused = append(refused, textclean.Name(shortPath(path)))
+			}
+		}
 		for _, path := range paths {
-			if runsInFront(path) {
+			if runsInFront(path, c.named...) {
 				code = append(code, textclean.Name(shortPath(path)))
 			}
 		}
@@ -52,8 +57,15 @@ func (c openCodeConfig) gradeFronts(r *agentReport) {
 	for _, dir := range c.readDirs() {
 		look(dir, openCodeRead)
 	}
-	for _, dir := range c.skillDirs() {
+	skills, theirs := c.skillDirs()
+	c.named = theirs
+	for _, dir := range skills {
 		look(dir, []markdownPlace{{names: []string{"."}, under: true}})
+	}
+	if len(refused) > 0 {
+		slices.Sort(refused)
+		r.AddUnchecked(grpAgentTools, "markdown", "not looked at: "+firstFew(slices.Compact(refused))+", on another host or by a way "+
+			"that rta does not follow — OpenCode goes there, and runs the code that a file can have in front", findings.Reference{})
 	}
 	if past != "" {
 		r.AddUnchecked(grpAgentTools, "markdown", "not looked at: what is past the first "+findings.Plural(mostRead, "file")+", from "+
@@ -74,8 +86,8 @@ func (c openCodeConfig) gradeFronts(r *agentReport) {
 
 // runsInFront reports whether OpenCode runs what stands in front of the file at path. A
 // first line with no end to it is no line anybody wrote.
-func runsInFront(path string) bool {
-	f, _, err := pathin.OpenFile(path)
+func runsInFront(path string, named ...string) bool {
+	f, err := localOpen(path, named...)
 	if err != nil {
 		return false
 	}
@@ -94,9 +106,9 @@ func (c openCodeConfig) readDirs() []string {
 }
 
 // skillDirs are where it reads skills from beside those, each once: the ones of other
-// clients, where OpenCode is there to read them, and the ones its files name.
-func (c openCodeConfig) skillDirs() []string {
-	var dirs []string
+// clients, where OpenCode is there to read them, and the ones its files name, named being those
+// of the person's own files.
+func (c openCodeConfig) skillDirs() (dirs, named []string) {
 	had := map[string]bool{}
 	add := func(dir string) {
 		if !had[dir] {
@@ -120,16 +132,19 @@ func (c openCodeConfig) skillDirs() []string {
 			rest, inHome := strings.CutPrefix(from, "~/")
 			switch {
 			case inHome:
-				add(filepath.Join(c.env.Home, rest))
+				from = filepath.Join(c.env.Home, rest)
 			case filepath.IsAbs(from):
-				add(filepath.Clean(from))
+				from = filepath.Clean(from)
 			default:
 				// An address as well: one OpenCode cannot read as one is a directory to it.
-				add(filepath.Join(c.wd, from))
+				from = filepath.Join(c.wd, from)
+			}
+			if add(from); !f.project {
+				named = append(named, from)
 			}
 		}
 	}
-	return dirs
+	return dirs, named
 }
 
 // skillsIn are the directories and the addresses a file has OpenCode take skills from, in

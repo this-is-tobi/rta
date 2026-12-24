@@ -17,7 +17,6 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/handover"
@@ -116,7 +115,7 @@ func agentFiles(home, wd string) []agentFile {
 	seen := map[string]bool{}
 	env := machine(home)
 	for _, c := range aicli.Clients() {
-		for _, f := range c.FilesIn(env, wd) {
+		for _, f := range localFiles(c, env, wd) {
 			if seen[f.At] {
 				continue
 			}
@@ -168,7 +167,8 @@ func (r *agentReport) about(from int, file string) {
 // it is in none. Only a project's file has a name for a finding to carry
 // (findings.Finding.File): one in the home directory is the person's own, on no code host.
 func inProject(wd, file string) string {
-	if at := inRepository(os.Stat, file); at != file {
+	stat := func(path string) (os.FileInfo, error) { return localStat(path) }
+	if at := inRepository(stat, file); at != file {
 		return at
 	}
 	if rel, err := filepath.Rel(wd, file); err == nil {
@@ -222,7 +222,7 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 	var unreadable []string
 	openCode := openCodeIn(machine(home), wd)
 	for _, f := range agentFiles(home, wd) {
-		info, err := os.Stat(f.path)
+		info, err := localStat(f.path)
 		if err != nil {
 			// A file that is not there is the ordinary case and says
 			// nothing at all. A file this could not stat is a configuration
@@ -230,7 +230,11 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 			// cannot traverse is the realistic case, and "nothing to grade"
 			// would be the audit answering for a machine it never saw.
 			if !os.IsNotExist(err) {
-				unreadable = append(unreadable, f.path)
+				what := f.path
+				if isRefused(err) {
+					what += " (" + err.Error() + ")"
+				}
+				unreadable = append(unreadable, what)
 				openCode.add(r, f, nil, false)
 			}
 			continue
@@ -322,7 +326,7 @@ const maxAgentConfigBytes = 64 << 20
 // place of one held the audit for good, open(2) waiting on a writer nobody
 // started, while a file of any size was read whole.
 func readAgentConfig(r *agentReport, f agentFile) ([]byte, bool) {
-	data, err := pathin.ReadFile(f.path, maxAgentConfigBytes)
+	data, err := localRead(f.path, maxAgentConfigBytes)
 	if err == nil {
 		return data, true
 	}

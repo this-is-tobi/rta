@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/jsonc"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
@@ -160,7 +159,7 @@ func (p *putFiles) at(path string) ([]byte, bool) {
 	if p.read <= 0 {
 		return nil, false
 	}
-	data, err := pathin.ReadFile(path, maxAgentFileBytes)
+	data, err := localRead(path, maxAgentFileBytes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, false
 	}
@@ -208,11 +207,11 @@ func (f agentFile) hasInProject(put string) bool {
 		return false
 	}
 	// Through links, which a repository can have as well.
-	real, err := filepath.EvalSymlinks(path)
+	real, err := localPath(path)
 	if err != nil {
 		return errors.Is(err, fs.ErrNotExist) // and then there is nothing to put in
 	}
-	root, err = filepath.EvalSymlinks(root)
+	root, err = localPath(root)
 	return err == nil && isUnder(root, real)
 }
 

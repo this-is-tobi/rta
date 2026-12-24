@@ -83,6 +83,8 @@ type openCodeConfig struct {
 	// one of the person's own could not be read, or that something goes over all of them
 	// which is not: then nobody knows what is left out.
 	here, guessed bool
+	// named are the directories that the person's own files name, wherever they are.
+	named []string
 	// answers is the file that has it answer its own questions, "" for none.
 	answers string
 	// before are the rules that go before the ones lets is asked about, for what takes more
@@ -166,7 +168,7 @@ func (c openCodeConfig) fromHome(rules []openCodeRule) {
 func (c *openCodeConfig) sayUnread(r *agentReport) {
 	// One of these is about a project by a number that rta does not have for it.
 	ofOne := filepath.Join(c.client.HomeIn(c.env), "project")
-	if entries, err := os.ReadDir(ofOne); len(entries) > 0 || err != nil && !os.IsNotExist(err) {
+	if entries, err := localList(ofOne); len(entries) > 0 || err != nil && !os.IsNotExist(err) {
 		r.AddUnchecked(grpAgentTools, "configuration", "rta does not read "+shortPath(ofOne)+", where OpenCode has what you set for one project "+
 			"alone — it goes by that over the files of the project", findings.Reference{})
 	}
@@ -1066,7 +1068,7 @@ func (c openCodeConfig) refusesPlugin(name, target string) bool {
 // root down to where it is opened.
 func (c openCodeConfig) projectDirs() []string {
 	var dirs []string
-	for _, f := range c.client.FilesIn(c.env, c.wd) {
+	for _, f := range localFiles(c.client, c.env, c.wd) {
 		dir := filepath.Dir(f.At)
 		if f.Place == aicli.InProject && filepath.Dir(f.Path) != "." && !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
@@ -1080,13 +1082,19 @@ func (c openCodeConfig) projectDirs() []string {
 func pluginFiles(dir string) []string {
 	var found []string
 	for _, under := range []string{"plugin", "plugins"} {
-		entries, _ := os.ReadDir(filepath.Join(dir, under))
+		entries, err := localList(filepath.Join(dir, under))
+		if isRefused(err) {
+			found = append(found, filepath.Join(dir, under))
+		}
 		for _, entry := range entries {
 			path := filepath.Join(dir, under, entry.Name())
-			// Through a link, as OpenCode goes.
-			info, err := os.Stat(path)
+			// Through a link, as OpenCode goes. It goes to another host as well, for what may
+			// be either.
+			info, err := localStat(path)
 			ext := filepath.Ext(path)
 			switch {
+			case isRefused(err):
+				found = append(found, path)
 			case err != nil:
 			case info.Mode().IsRegular() && (ext == ".ts" || ext == ".js"), info.IsDir() && hasEntry(path):
 				found = append(found, path)
@@ -1097,7 +1105,7 @@ func pluginFiles(dir string) []string {
 }
 
 func hasEntry(dir string) bool {
-	entries, _ := os.ReadDir(dir)
+	entries, _ := localList(dir)
 	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
 		name, _, _ := strings.Cut(entry.Name(), ".")
 		return entry.Name() == "package.json" || name == "index" || name == "server"
