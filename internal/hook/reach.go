@@ -25,8 +25,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/credname"
 	"github.com/this-is-tobi/rta/internal/textclean"
 )
@@ -150,7 +152,7 @@ func ReachOf(kind, subject string, p Place) Reach {
 // readReach is what a read of files touches: a secret where one is kept.
 func (p Place) readReach(files []string) Reach {
 	for _, f := range files {
-		if credname.Path(p.named(f, p.Cwd)) {
+		if name := p.named(f, p.Cwd); credname.Path(name) || isSignIn(name) {
 			return Secret
 		}
 	}
@@ -459,9 +461,47 @@ func (p Place) secretIn(args []string, dir string) bool {
 func (p Place) keepsCredential(word, dir string) bool {
 	name := p.named(word, dir)
 	if strings.ContainsAny(word, "*?[") {
-		return credname.Sought(name, true)
+		return credname.Sought(name, true) || isSignIn(name)
 	}
-	return credname.Path(name)
+	return credname.Path(name) || isSignIn(name)
+}
+
+// signIns is a function, not a table built at start, as credname's places are: most calls
+// name no file at all.
+var signIns = sync.OnceValue(func() []string { return aicli.SignIns(aicli.Env{Home: "~"}) })
+
+// isSignIn reports whether name, as named gives it, is a file that an AI CLI keeps what it is
+// signed in with in, or is in a directory of them. By where it is and never by what it is
+// called, as credname has a credential's name: auth.json and config.json are half the
+// projects'.
+//
+// A wildcard may stand for some of the name. Not for all of it, nor for all but its extension:
+// `~/.codex/*.json` finds the file and says no more of it than of the others there.
+func isSignIn(name string) bool {
+	rel, ok := credname.HomeRelative(name)
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(signIns(), func(file string) bool {
+		file, _ = credname.HomeRelative(file)
+		at := firstNames(rel, 1+strings.Count(file, "/"))
+		if found, err := path.Match(at, file); !found || err != nil {
+			return false
+		}
+		return !strings.HasPrefix(path.Ext(file), credname.Letters(path.Base(at)))
+	})
+}
+
+// firstNames is the first n names of the path p, or all of them where it has no more.
+func firstNames(p string, n int) string {
+	for i := range len(p) {
+		if p[i] == '/' {
+			if n--; n == 0 {
+				return p[:i]
+			}
+		}
+	}
+	return p
 }
 
 // cd is where a cd to args from dir leaves the commands after it: "" where

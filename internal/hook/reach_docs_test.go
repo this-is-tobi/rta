@@ -55,6 +55,11 @@ func TestEveryReachRuleIsDocumented(t *testing.T) {
 			t.Errorf("%s never names `~/%s`, where a credential is kept", reachPage, loc)
 		}
 	}
+	for _, file := range signIns() {
+		if !spans[file] {
+			t.Errorf("%s never names `%s`, where an AI CLI keeps its sign-in", reachPage, file)
+		}
+	}
 }
 
 // tellSection is the part of reachPage on the rules that tell, which lists

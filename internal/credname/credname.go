@@ -231,13 +231,12 @@ func credentialName(base string) bool {
 // nothing, nor does `*config*`, which is a kubeconfig's and everything else's.
 func Sought(pattern string, whole bool) bool {
 	base := pattern[strings.LastIndexByte(pattern, '/')+1:]
-	pieces := spelled(base)
-	name := strings.Join(pieces, "")
+	pieces, name := spelled(base), Letters(base)
 	if strings.HasSuffix(name, ".pub") || strings.HasPrefix(name, "known_hosts") {
 		return false
 	}
 	if whole {
-		letters := strings.Join(spelled(pattern), "")
+		letters := Letters(pattern)
 		if slices.ContainsFunc(homeLocations(), func(loc string) bool { return strings.Contains("/"+letters+"/", "/"+loc+"/") }) {
 			return true
 		}
@@ -268,6 +267,10 @@ func begins(piece string) bool {
 var begun = []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk",
 	"credentials", "credentials.json", "credentials.yaml", "credentials.yml", "credentials.toml",
 	"secret.json", "secret.yaml", "secret.yml", "secret.toml", "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml"}
+
+// Letters is what pattern says by itself of the names it finds: what is left of it without its
+// wildcards.
+func Letters(pattern string) string { return strings.Join(spelled(pattern), "") }
 
 // spelled is the letters of a pattern between its wildcards, from the ones before
 // the first: a [ ] is one, but for a [ ] of a single letter, which is that letter.
