@@ -2,6 +2,7 @@ package kv
 
 import (
 	"context"
+	"runtime"
 	"testing"
 	"time"
 
@@ -112,5 +113,43 @@ func TestAKeyStoreDoesNotWaitForADerivation(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("a store locked to a key waited for a passphrase derivation")
+	}
+}
+
+// handedBack is how many of the collections so far something asked for, which is what
+// handing memory back to the system is.
+func handedBack() uint32 {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.NumForcedGC
+}
+
+// A derivation that took a store's worth of memory hands it back before the next has its
+// turn, and one that took little asks for nothing: a collection walks all the process holds,
+// so each read of a store made at a low work factor cost what everything else in it weighed.
+func TestOnlyALargeDerivationHandsItsMemoryBack(t *testing.T) {
+	setup(t)
+	before := handedBack()
+	text(t, runSet, map[string]any{"key": "first", "value": "x"}, false)
+	if verr := <-opening(nil); verr != nil {
+		t.Fatal(verr)
+	}
+	if n := handedBack() - before; n != 0 {
+		t.Errorf("a store at work factor %d asked for %d collections, want none", ScryptWorkFactor, n)
+	}
+
+	release, err := takeTurn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A quarter of what one takes at age's own work factor, so that a store made two steps
+	// below it still counts.
+	derived := make([]byte, 64<<20)
+	derived[0] = 1
+	runtime.KeepAlive(derived)
+	before = handedBack()
+	release()
+	if n := handedBack() - before; n != 1 {
+		t.Errorf("a derivation that took %d MiB asked for %d collections, want one", len(derived)>>20, n)
 	}
 }
