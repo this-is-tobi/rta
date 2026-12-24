@@ -129,30 +129,6 @@ func fieldTypeList() string {
 	return strings.Join(names, ", ")
 }
 
-// ValidateOutOfProcess is Validate plus the one rule that tells a plugin from
-// a built-in. Piped says the CLI reads the input from its standard input when
-// the call leaves it out, and a plugin runs in a process of its own that never
-// sees that pipe: the input would be required on every surface but the CLI and
-// read from nowhere on the CLI. Validate cannot refuse it, because built-ins
-// declare it and go through Validate too. The host runs this on every
-// declaration it loads, and the SDK's Serve runs it before serving, so the
-// author meets the refusal at `go run .` and not first at `rta plugin install`.
-func (p Plugin) ValidateOutOfProcess() error {
-	if err := p.Validate(); err != nil {
-		return err
-	}
-	for _, c := range p.Capabilities {
-		for _, f := range c.Inputs {
-			if f.Piped {
-				return fmt.Errorf("capability %q marks input %q Piped, which only a built-in can honour — "+
-					"a plugin never sees the CLI's standard input; declare it Required, or refuse an "+
-					"empty value in the handler", c.ID, f.Name)
-			}
-		}
-	}
-	return nil
-}
-
 // Validate checks structural correctness of a plugin declaration. It is used
 // by the registry at load time and by the sdktest conformance suite.
 func (p Plugin) Validate() error {

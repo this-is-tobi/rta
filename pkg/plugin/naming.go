@@ -391,6 +391,15 @@ func (s Surface) ArgumentName(name string) string {
 	return s.InputName(name)
 }
 
+// FieldName is f as the caller on s names it: ArgumentName for a Positional
+// input, which no flag gives on the CLI, and InputName for the rest.
+func (s Surface) FieldName(f Field) string {
+	if f.Positional {
+		return s.ArgumentName(f.Name)
+	}
+	return s.InputName(f.Name)
+}
+
 // WithoutInputs is how a caller on s leaves inputs out of a call, for a hint
 // that sends them back to run it with less: "without --key" on the CLI, and
 // without the argument over MCP. A TUI form's boxes are there whether or not

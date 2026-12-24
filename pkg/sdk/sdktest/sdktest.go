@@ -543,7 +543,7 @@ func drive(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[strin
 		// reported on a call that cannot happen. Refused, it is a capability
 		// the suite did not drive, and said so the way a missing required
 		// input is.
-		if verr := plugin.CheckRequest(c, req); verr != nil {
+		if verr := refused(c, req); verr != nil {
 			if mutating {
 				t.Errorf("sdktest: %s: %s was never run — the host refuses the inputs supplied: %s. "+
 					"Supply values its declaration accepts with sdktest.WithInputs.",
@@ -668,7 +668,7 @@ func Run(ctx context.Context, p plugin.Plugin, id string, values map[string]any,
 			continue
 		}
 		req := request(c, values, dryRun)
-		if verr := plugin.CheckRequest(c, req); verr != nil {
+		if verr := refused(c, req); verr != nil {
 			return nil, verr
 		}
 		return outcome(ctx, c, req)
@@ -676,13 +676,27 @@ func Run(ctx context.Context, p plugin.Plugin, id string, values map[string]any,
 	return nil, fmt.Errorf("sdktest.Run: %s has no capability %q", p.Name, id)
 }
 
+// missing is the inputs the host never runs a plugin's handler without: the required
+// ones, and one marked Piped, which the CLI reads from a pipe before the handler runs
+// and refuses the call for when there is none. A run of the suite has no pipe.
+func missing(c plugin.Capability, values map[string]any) []plugin.Field {
+	return plugin.Missing(c, values, plugin.SurfaceMCP)
+}
+
+// refused is the host's refusal of req before any handler runs, or nil.
+func refused(c plugin.Capability, req plugin.Request) *view.Error {
+	if left := missing(c, req.Values()); len(left) > 0 {
+		return plugin.MissingInput(c, left[0], req.Surface())
+	}
+	return plugin.CheckInputs(c, req)
+}
+
 // missingRequired names the required inputs that have no value, which is what
 // makes a capability undrivable rather than broken. "No value" is the host's
-// (plugin.Missing), asked as the CLI the suite stands in for: a WithInputs
-// value of "" for a required input is one rta refuses before the handler, so
-// the suite does not drive it on the handler's behalf.
+// (missing): a WithInputs value of "" for a required input is one rta refuses
+// before the handler, so the suite does not drive it on the handler's behalf.
 func missingRequired(c plugin.Capability, values map[string]any) []string {
-	fields := plugin.Missing(c, values, plugin.SurfaceCLI)
+	fields := missing(c, values)
 	missing := make([]string, 0, len(fields))
 	for _, f := range fields {
 		missing = append(missing, f.Name)

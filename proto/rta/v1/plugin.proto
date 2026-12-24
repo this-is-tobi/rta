@@ -196,13 +196,12 @@ message Field {
   // those builds put there.
   reserved 16;
   reserved "tls_adjacent";
-  // An input rta's own CLI reads from its standard input when the call
-  // leaves it out, and every other surface requires. For built-ins only: a
-  // plugin runs in its own process and never sees that pipe, so the host
-  // refuses a plugin declaration setting it. Carried so the refusal can
-  // happen, rather than the marker being dropped on the way and the input
-  // quietly treated as optional everywhere.
-  bool piped = 20;
+  // Number 20 and the name piped were this marker while only a built-in could
+  // set it, sent so that a host could refuse a plugin that did. Hosts of that
+  // time are still about and refuse the whole plugin for it, so what a plugin
+  // may now say is said under a number of its own (reads_pipe).
+  reserved 20;
+  reserved "piped";
   // The one-letter form of this input's flag on the CLI: -n for --limit. A
   // convenience for the few inputs somebody types every day, so it is declared
   // by the plugin that knows which those are, and refused at load when it
@@ -237,6 +236,12 @@ message Field {
   // never a destination. Only on a string a caller may give, with a config key,
   // in a capability with a url-role input; a host refuses it anywhere else.
   CheckoutPart checkout = 25;
+  // An input the CLI fills from its standard input when the call leaves it out,
+  // and every other surface requires. The host reads the pipe, which a plugin's
+  // process never sees, and hands over the text as though it had been typed.
+  // required is set beside it, which is what a host without this field goes by:
+  // there the input has to be typed, on the CLI as everywhere.
+  bool reads_pipe = 26;
 }
 
 // CheckoutPart is what of the git checkout rta works in fills an input.

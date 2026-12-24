@@ -47,28 +47,48 @@ var quietPipe = 3 * time.Second
 // while a pipe is waited on and every target is given the one text. Nothing resolved
 // later could have filled the input: no config key, profile or environment does
 // (checkPiped in pkg/plugin).
-func pipedValue(ctx context.Context, w io.Writer, c plugin.Capability, values map[string]any) (map[string]any, *view.Error) {
+//
+// external is a capability from outside this binary, whose handler is not run without
+// the input. A built-in's is, because it may have a way of its own to get one: the seed
+// words `keys restore` asks for, once it knows where it would write the key.
+func pipedValue(ctx context.Context, w io.Writer, c plugin.Capability, values map[string]any, external bool,
+) (map[string]any, *view.Error) {
 	f, left := leftToPipe(c, values)
-	if !left || stdinIsTerminal() {
+	if !left {
 		return nil, nil
 	}
-	name := plugin.SurfaceCLI.InputName(f.Name)
-	if f.Positional {
-		name = plugin.SurfaceCLI.ArgumentName(f.Name)
+	text := ""
+	if !stdinIsTerminal() {
+		var verr *view.Error
+		if text, verr = readStdin(ctx, w, plugin.SurfaceCLI.FieldName(f)); verr != nil {
+			return nil, verr.WithInput(f.Name)
+		}
 	}
+	switch {
+	case text != "":
+		return map[string]any{f.Name: text}, nil
+	case external:
+		return nil, plugin.MissingInput(c, f, plugin.SurfaceCLI)
+	}
+	return nil, nil
+}
+
+// readStdin is what was piped to the command, read as the input called name, with a
+// line on w once it has waited a while.
+func readStdin(ctx context.Context, w io.Writer, name string) (string, *view.Error) {
 	text, err := readPiped(ctx, stdio.Real(), plugin.MaxPiped, func() {
 		fmt.Fprintf(w, "reading %s from standard input\n", name)
 	})
 	switch {
+	case err == nil:
+		return text, nil
 	case errors.Is(err, errPipeTooLarge):
-		return nil, view.Errorf(codePiped, "standard input holds more than the %s rta reads for %s",
-			format.Bytes(plugin.MaxPiped), name).WithInput(f.Name)
-	case err != nil:
-		return nil, view.Errorf(codePiped, "reading %s from standard input: %v", name, err)
-	case text == "":
-		return nil, nil
+		return "", view.Errorf(codePiped, "standard input holds more than the %s rta reads for %s",
+			format.Bytes(plugin.MaxPiped), name)
+	case ctx.Err() != nil:
+		return "", view.Errorf(codePiped, "stopped while reading %s from standard input", name)
 	}
-	return map[string]any{f.Name: text}, nil
+	return "", view.Errorf(codePiped, "reading %s from standard input: %v", name, err)
 }
 
 // leftToPipe is the Piped input of c, and whether values leaves it out. Given empty is

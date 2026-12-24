@@ -63,6 +63,7 @@ var ignorable = map[string]string{
 	"inputs.checkout":     "a value the checkout does not fill",
 	"inputs.remote":       "a box a form about this machine shows and need not",
 	"inputs.with":         "a box a form shows on its own",
+	"inputs.reads_pipe":   "the input is required on the CLI too, and no pipe is read for it",
 
 	"inputs.default.string_value":             kindOfValue,
 	"inputs.default.int_value":                kindOfValue,
@@ -273,5 +274,28 @@ func TestAClassOrATypeThisHostDoesNotKnowIsReported(t *testing.T) {
 	c, unknown := CapabilityFromProto(crossed(t, sent))
 	if len(unknown) != 0 || c.Safety != "" || c.Inputs[1].Type != "" {
 		t.Errorf("a class and a type nobody gave came back as %q and %q, reported as %q", c.Safety, c.Inputs[1].Type, unknown)
+	}
+}
+
+// A host built before a plugin could have a piped input reads the declaration without
+// the marker, and has to be told something it keeps to: that the input is required,
+// everywhere. Told nothing, it would run the handler with the input empty.
+func TestAHostThatReadsNoPipeRequiresTheInput(t *testing.T) {
+	sent := FieldToProto(plugin.Field{Name: "text", Type: plugin.Text, Help: "the text", Piped: true})
+	if !sent.GetReadsPipe() || !sent.GetRequired() {
+		t.Fatalf("it is sent as reads_pipe %v, required %v", sent.GetReadsPipe(), sent.GetRequired())
+	}
+	if f, _ := FieldFromProto(crossed(t, sent)); !f.Piped || f.Required {
+		t.Errorf("this host reads it as Piped %v, Required %v", f.Piped, f.Required)
+	}
+	sent.ReadsPipe = false // what is left of it for that host
+	if f, _ := FieldFromProto(crossed(t, sent)); f.Piped || !f.Required {
+		t.Errorf("an older host reads it as Piped %v, Required %v", f.Piped, f.Required)
+	}
+	for _, f := range []plugin.Field{{Name: "a", Type: plugin.Text}, {Name: "a", Type: plugin.Text, Required: true}} {
+		if got, _ := FieldFromProto(crossed(t, FieldToProto(f))); got.Required != f.Required || got.Piped {
+			t.Errorf("an input that reads no pipe came back as Piped %v, Required %v, want Required %v",
+				got.Piped, got.Required, f.Required)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package sdktest
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -62,5 +63,33 @@ func TestRunReadsAnErrorViewAsTheFailureItIs(t *testing.T) {
 	v, err := Run(context.Background(), p, "demo.item.show", nil, false)
 	if got := view.AsError(err, ""); v != nil || got == nil || got.Code != "demo.gone" {
 		t.Errorf("Run = %#v, %#v, want no view and demo.gone", v, err)
+	}
+}
+
+// A Piped input is optional in the declaration, and no handler of a plugin runs without
+// it: the host refuses the call when nothing was piped. The suite has no pipe, so a
+// capability given no value for one was not driven, and a handler run on an empty one
+// would be judged on a call rta never makes.
+func TestAPipedInputIsAskedForAsARequiredOneIs(t *testing.T) {
+	ran := 0
+	c := plugin.Capability{ID: "demo.item.add", Summary: "add", Safety: plugin.Write,
+		Inputs: []plugin.Field{{Name: "text", Type: plugin.Text, Positional: true, Piped: true}},
+		Run: func(context.Context, plugin.Request) (view.View, error) {
+			ran++
+			return view.Text{Body: "would add"}, nil
+		}}
+	p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{c}}
+	rec := &recorder{}
+	drive(rec, p, noConfig(), t.TempDir(), nil)
+	if ran != 0 || !strings.Contains(rec.errText(), "was never run \u2014 no value for required input text") {
+		t.Errorf("ran %d times, errs %q", ran, rec.errText())
+	}
+	_, err := Run(context.Background(), p, "demo.item.add", nil, false)
+	var verr *view.Error
+	if ran != 0 || !errors.As(err, &verr) || verr.Code != "core.input.missing" || !strings.Contains(verr.Hint, "pipe it in") {
+		t.Errorf("ran %d times, err %v; want the refusal rta gives at a terminal", ran, err)
+	}
+	if _, err := Run(context.Background(), p, "demo.item.add", map[string]any{"text": "a"}, false); err != nil || ran != 1 {
+		t.Errorf("given the text: %v, ran %d times", err, ran)
 	}
 }

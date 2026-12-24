@@ -79,7 +79,7 @@ func checked(decl plugin.Plugin, refused []registry.Refused, refusedRuns []plugi
 			Run: func(context.Context, plugin.Request) (view.View, error) { return nil, f.Refusal() },
 		})
 	}
-	if err := whole.ValidateOutOfProcess(); err != nil {
+	if err := whole.Validate(); err != nil {
 		return err
 	}
 	if len(decl.Capabilities) > 0 || len(refused) == 0 {
