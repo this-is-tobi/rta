@@ -154,6 +154,14 @@ func (r *Registry) Register(p plugin.Plugin) error {
 	return r.RegisterFrom(p, Origin{})
 }
 
+// RegisterHeld is Register for a plugin whose declaration a test has held to the same
+// rules: builtin/all's, which is the same in every run of one binary, where reading
+// every text of it for what forges a frame was most of what the catalogue costs a
+// command. What a run decides is still asked: whether the namespace is free.
+func (r *Registry) RegisterHeld(p plugin.Plugin) error {
+	return r.add(p, Origin{})
+}
+
 // RegisterFrom adds a plugin loaded from somewhere, recording where.
 // Namespaces are exclusive: two plugins cannot share one.
 //
@@ -171,6 +179,11 @@ func (r *Registry) RegisterFrom(p plugin.Plugin, origin Origin, refused ...Refus
 	if err := checkRefused(p, refused); err != nil {
 		return fmt.Errorf("registering plugin: %w", err)
 	}
+	return r.add(p, origin, refused...)
+}
+
+// add indexes a plugin whose declaration has been read (RegisterFrom, RegisterHeld).
+func (r *Registry) add(p plugin.Plugin, origin Origin, refused ...Refused) error {
 	if _, exists := r.plugins[p.Name]; exists {
 		return fmt.Errorf("namespace %q already registered", p.Name)
 	}

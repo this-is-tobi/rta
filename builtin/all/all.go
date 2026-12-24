@@ -61,7 +61,18 @@ func RegistryWith(conf func(plugin.Capability) map[string]any,
 	if report != nil {
 		doctor = func() view.View { return report(reg) }
 	}
-	for _, p := range []plugin.Plugin{
+	for _, p := range plugins(reg, doctor) {
+		if err := reg.RegisterHeld(p); err != nil {
+			return nil, err
+		}
+	}
+	return reg, nil
+}
+
+// plugins is the catalogue, which this package's tests hold to every rule a
+// declaration has (registry.Register) so that no run has to.
+func plugins(reg *registry.Registry, doctor func() view.View) []plugin.Plugin {
+	return []plugin.Plugin{
 		sys.Plugin(),
 		cert.Plugin(),
 		rtanet.Plugin(),
@@ -91,10 +102,5 @@ func RegistryWith(conf func(plugin.Capability) map[string]any,
 		// across the network surfaces now, without restarting anything.
 		rtalock.Plugin(),
 		pkg.Plugin(),
-	} {
-		if err := reg.Register(p); err != nil {
-			return nil, err
-		}
 	}
-	return reg, nil
 }
