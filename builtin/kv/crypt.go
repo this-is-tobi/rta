@@ -26,6 +26,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -590,6 +591,11 @@ var scryptTurn = make(chan struct{}, 1)
 // derivation was given fresh pages beside it. A few milliseconds against the
 // derivation's few hundred.
 //
+// Only for a derivation that took handBack or more. Handing memory back collects
+// first, and a collection costs what the whole process holds, whatever the
+// derivation did: a store made at a lower work factor takes a megabyte, and paid
+// for a walk of everything else to give that back.
+//
 // A call whose context ends while it waits gives its place up and returns
 // ctx's error. The wait used to know nothing of the call: an MCP client that
 // sent a burst of kv.list and then cancelled them, or closed its session, left
@@ -602,10 +608,25 @@ func takeTurn(ctx context.Context) (release func(), err error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	before := allocated()
 	return func() {
-		debug.FreeOSMemory()
+		if allocated()-before >= handBack {
+			debug.FreeOSMemory()
+		}
 		<-scryptTurn
 	}, nil
+}
+
+// handBack is how much a turn has to have allocated for its memory to be handed back at
+// once: an eighth of what a derivation takes at age's own work factor.
+const handBack = 32 << 20
+
+// allocated is every byte this process has allocated so far, freed since or not. What
+// other calls allocate meanwhile counts too, which at worst hands back a small turn's.
+func allocated() uint64 {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.TotalAlloc
 }
 
 // ended is the refusal for a call that ended while it waited its turn: the store
