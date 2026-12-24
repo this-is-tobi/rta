@@ -7,6 +7,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -50,5 +51,45 @@ func TestACommandWithAPrimaryValueWritesItAloneToAPipe(t *testing.T) {
 	out, _, err = run(t, reg, "mint", "key", "make", "-o", "json")
 	if err != nil || !strings.Contains(out, `"strength"`) || !strings.Contains(out, `"type": "keyvalue"`) {
 		t.Errorf("-o json is %q (%v), want the whole view", out, err)
+	}
+}
+
+// A value that is not text arrives from a plugin with its odd bytes replaced and a warning
+// beside it. Written alone, there is no beside: a script kept a password that is not the one
+// stored, on exit 0.
+func TestAValueThatLostACharacterIsNotWrittenAlone(t *testing.T) {
+	stored := view.KeyValue{Pairs: []view.Pair{{Key: "key", Value: "k-\xe9"}, {Key: "owner", Value: "ana"}}}
+	reg := func(v view.View) *registry.Registry {
+		reg := registry.New()
+		if err := reg.Register(plugin.Plugin{Name: "mint", Summary: "makes a value", Capabilities: []plugin.Capability{{
+			ID: "mint.key.get", Summary: "get a key", Safety: plugin.Read, Primary: "key",
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return wire.ViewFromProto(wire.ViewToProto(v)), nil
+			},
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+		return reg
+	}
+	out, errOut, err := run(t, reg(stored), "mint", "key", "get")
+	if err == nil || out != "" || !strings.Contains(errOut, "key holds bytes that are not text") {
+		t.Errorf("a pipe was handed %q (%v), and stderr says %q", out, err, errOut)
+	}
+	if strings.Contains(errOut, "k-") {
+		t.Errorf("the refusal repeats the value: %q", errOut)
+	}
+	// Whole, it says so beside it, and what was lost elsewhere is not the value's.
+	out, _, err = run(t, reg(stored), "mint", "key", "get", "-o", "json")
+	if err != nil || !strings.Contains(out, view.CodeNotText) {
+		t.Errorf("-o json is %q (%v), want the answer and its warning", out, err)
+	}
+	stored.Pairs[0].Value, stored.Pairs[1].Value = "k-1", "an\xe9"
+	if out, _, err = run(t, reg(stored), "mint", "key", "get"); err != nil || out != "k-1\n" {
+		t.Errorf("a pipe was handed %q (%v), want the value", out, err)
+	}
+	// A value that holds that character is whole.
+	stored.Pairs[0].Value, stored.Pairs[1].Value = "k-\ufffd", "ana"
+	if out, _, err = run(t, reg(stored), "mint", "key", "get"); err != nil || out != "k-\ufffd\n" {
+		t.Errorf("a pipe was handed %q (%v), want the value as it is stored", out, err)
 	}
 }
