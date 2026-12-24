@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/render/picture"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -69,7 +71,8 @@ func (m *Model) startConfirm(c plugin.Capability, values map[string]any) tea.Cmd
 			m.cancelRun = nil
 		}
 		m.runSeq++
-		m.showConfirm(resultMsg{cap: c, view: inputsOnly(c, values, m.external(c)), seq: m.runSeq})
+		m.showConfirm(resultMsg{cap: c, view: inputsOnly(c, values, m.external(c)), seq: m.runSeq,
+			from: m.madeAt(c, values, profile.Active())})
 		return nil
 	}
 	if m.cancelRun != nil {
@@ -165,13 +168,17 @@ func inputsOnly(c plugin.Capability, values map[string]any, external bool) view.
 func (m Model) confirmKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	switch msg.String() {
 	case "enter":
-		m.lastYes = true
 		// The form the preview was of goes on to the run it now starts, so
 		// the run's refusal of one of its boxes is answered there too.
 		sub := m.submitted
 		if sub != nil && sub.seq != m.runSeq {
 			sub = nil
 		}
+		if why := m.goesElsewhere(); why != "" {
+			nm, cmd := m.confirmAgain(sub, why)
+			return nm, cmd, true
+		}
+		m.lastYes = true
 		m.submitted = nil
 		if sub == nil {
 			cmd := m.startRun(m.current, m.lastValues, true)
@@ -195,6 +202,44 @@ func (m Model) confirmKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m.quit()
 	}
 	return m, nil, false
+}
+
+// goesElsewhere is why the call would not go where its confirmation says it goes, and ""
+// when it would.
+//
+// A run settles its connection as it is sent, so that `rta use` in another terminal is
+// followed, and for a call that destroys something that was the hole in the gate: what
+// staging said it would do was on the screen, and enter did it to prod.
+func (m *Model) goesElsewhere() string {
+	from := m.result.from
+	if from == nil {
+		return ""
+	}
+	now := m.goesNow(m.current, from)
+	switch {
+	case now.of == from.of:
+		return ""
+	case now.name() != from.name():
+		return "it would go to " + cmp.Or(now.name(), baseName) + " now; enter runs it there"
+	}
+	return "its connection was edited; enter runs it as it is now"
+}
+
+// confirmAgain puts the confirmation up another time for the place the call goes to by
+// now, and says why nothing ran. sub is the form it was sent from, if any.
+func (m Model) confirmAgain(sub *submission, why string) (tea.Model, tea.Cmd) {
+	byName := m.byName
+	cmd := m.startConfirm(m.current, m.lastValues)
+	m.byName = byName
+	// A connection that cannot be resolved has its refusal on the screen, which says it.
+	if m.mode != modeResult {
+		m.refuse("nothing ran — " + why)
+	}
+	if sub == nil {
+		return m, cmd
+	}
+	again := *sub
+	return m.sent(&again, cmd)
 }
 
 // cancelConfirm leaves without running: back to the list the action came
