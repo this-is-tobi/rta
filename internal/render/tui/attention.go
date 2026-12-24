@@ -521,7 +521,8 @@ func (t tile) said() *reading {
 
 // failedReading is what a tile whose run failed says, which is the failure and
 // none of the facts of the answer it may still be drawn from: those are no longer
-// what is true. Nothing for an error the tile draws as a quiet sentence (notHere).
+// what is true. Nothing for an error the tile draws as a quiet sentence
+// (quietSentence).
 func failedReading(t tile) *reading {
 	if _, quiet := quietSentence(t); quiet {
 		return &reading{}

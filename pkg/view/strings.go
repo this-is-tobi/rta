@@ -405,6 +405,7 @@ func mapErrors(in []Error, f func(string) string) ([]Error, bool) {
 
 func mapError(e Error, f func(string) string) Error {
 	e.Code, e.Message, e.Hint, e.Input = f(e.Code), f(e.Message), f(e.Hint), f(e.Input)
+	e.Absent = f(e.Absent)
 	return e
 }
 
@@ -413,7 +414,7 @@ func mapError(e Error, f func(string) string) Error {
 // change, and a chain of certificates (Presented) makes Error a value == cannot
 // compare.
 func sameStrings(a, b Error) bool {
-	return a.Code == b.Code && a.Message == b.Message && a.Hint == b.Hint && a.Input == b.Input
+	return a.Code == b.Code && a.Message == b.Message && a.Hint == b.Hint && a.Input == b.Input && a.Absent == b.Absent
 }
 
 // MapErrorStrings is MapStrings for the pointer form the error surfaces carry.

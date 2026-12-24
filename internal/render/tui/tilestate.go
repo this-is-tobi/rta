@@ -17,33 +17,24 @@ import (
 
 // What a tile says about its own state, read from what it returned.
 
-// notHere names the error codes that mean a tile has nothing to say from where
-// rta was started, which is a different thing from something being broken, with
-// the sentence the tile draws in place of an error badge.
+// quietSentence is what a tile draws instead of an error when it asked about "here"
+// and here has nothing to ask about (view.Error.Absent), muted, as an empty notebook's
+// is. The full error, with its hint, is what enter opens.
 //
-// git.overview is the case that made the list: the landing screen is opened
-// from wherever the shell happens to be, which is usually not a repository, and
-// the first thing a newcomer saw was a red ERROR badge and a hint about bare
-// repositories on a tile they never asked for. The sentence is muted, the way an
-// empty notebook's is, and the full error, with its hint, is what enter opens.
+// git.overview is the case that made it: the landing screen is opened from wherever the
+// shell happens to be, which is usually not a repository, and the first thing a newcomer
+// saw was a red ERROR badge and a hint about bare repositories on a tile they never
+// asked for.
 //
-// Host-side, with the rest of what the landing screen decides (leftOff): the
-// capability's error is right for `rta git overview`, which is asked about a
-// directory, and wrong for a glance that was never asked.
-var notHere = map[string]string{
-	"git.notarepo": "Not inside a git repository — start rta in a checkout and this tile fills in.",
-}
-
-// quietSentence is what a tile draws instead of an error when it asked about
-// "here" and here has no answer. A tile that was given inputs asked about
-// something particular, and a particular directory that is not a repository is
-// a mistake worth a badge.
+// The error's author says the sentence and the screen decides who hears it. A tile that
+// was given inputs, or that a profile gives a connection, asked about something in
+// particular, and a particular directory that is not a repository is a mistake worth a
+// badge.
 func quietSentence(t tile) (string, bool) {
-	if t.err == nil || len(t.values) > 0 {
+	if t.err == nil || t.err.Absent == "" || len(t.values) > 0 || t.asks.of.conn != "" {
 		return "", false
 	}
-	say, ok := notHere[t.err.Code]
-	return say, ok
+	return oneLine(textclean.Terminal(t.err.Absent)), true
 }
 
 // pausedAs is the error a tile draws: its own, or — once its credential has been
@@ -274,7 +265,7 @@ func gradeOf(k theme.StatusKind) grade {
 
 // tileGrade is the worst a tile says about itself, and whether it has said
 // anything yet. An error is bad, except the ones the panel itself draws as a
-// quiet sentence (notHere): a tile that has nothing to say from here is not a
+// quiet sentence (quietSentence): a tile that has nothing to say from here is not a
 // tile with a problem. A tile that has not answered is not graded; the header
 // says it is still loading instead, and so it does of one that has only another
 // environment's answer.

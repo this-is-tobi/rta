@@ -51,6 +51,11 @@ message Error {
   // the host remembers for the operator to trust on first use. The host's
   // to read and nobody's to be shown, and empty on every other error.
   repeated bytes presented = 8;
+  // What a glance says in place of this failure, when the question has nothing
+  // to be about where rta runs: no repository in this folder, no kubeconfig on
+  // this machine. A host draws it on a dashboard's tile that was given nothing
+  // to ask about, and the failure everywhere else.
+  string absent = 9;
 }
 
 // Text is free-form text, optionally markdown for the host to render.

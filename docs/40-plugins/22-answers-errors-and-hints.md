@@ -30,6 +30,16 @@ A verdict only macOS gives is tested on Linux CI too: `sdktest.VerifierSystem(t,
 
 **An overview that cannot reach its backend answers with a page when it can still say something useful, and with an error when it cannot.** It is the capability somebody runs because something is wrong, and the one a dashboard tile runs on a timer, so `kube.overview` and `docker.overview` open on what they could learn without the backend — the context, server and namespace a kubeconfig names — and put the failure in a headline row in words that say what happened: `cluster` reads `did not answer`, `answered, and refused` or `was never contacted`, and `daemon` reads `did not answer`, with a `what to check` row under it. A setting that is wrong is not the backend's silence, and is the error any capability would return. rta draws a headline that starts with one of those phrases as bad, in a terminal and on a dashboard tile, so a dashboard of green tiles does not hide a dead cluster. The page is an answer, so the command exits 0 with it: a script that needs an exit status asks a capability that returns an error, `kube.namespace.list` or `docker.container.list`, and not the overview.
 
+**A question that has nothing to be about here says so in a sentence.** A dashboard opens with a tile for each overview, most of which nobody asked for, and on a machine with no kubeconfig a red badge says that something is broken where nothing is. Give that error the sentence the tile says in its place, with what would fill the tile in, and rta draws it muted and counts nothing wrong:
+
+```go
+return nil, view.Errorf("kube.noconfig", "there is no kubeconfig on this machine").
+	WithHint("...").
+	WithAbsent("No kubeconfig on this machine — one at ~/.kube/config fills this tile in.")
+```
+
+It is said only for a tile that was given nothing to ask about. A tile with an input of its own, or with a connection from a profile, asked about something in particular, so it shows the error, as every command, form and agent does. A server that does not answer is no such case: it is broken, however few people asked.
+
 ## A credential the service refused
 
 A dashboard stops running a tile whose credential is refused twice in a row, because asking again every few seconds with a wrong password is how an account that locks gets locked, and it reads the refusal from the error's code alone (`Error.CredentialRefused` in `pkg/view`). A refused credential ends `.auth.failed` when the service did not accept the account (`pg.auth.failed`) and `.denied` when the account is known and may not do this (`pg.denied`, `mysql.database.denied`), and no other code ends either way. The rule is as strict the other way: a refusal worded `.forbidden`, `.unauthorized` or `.unauthenticated` is never taken for one and its tile keeps refreshing, which `sdktest` notes when it reads your source. A credential that is missing (no token configured, a login plugin not installed or failing before it asked anything), a timeout, a refused connection and a rate limit are not refusals and end in neither, because a tile has to keep asking about them to say the service is back.

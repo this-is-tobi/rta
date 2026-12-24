@@ -98,7 +98,7 @@ func TestATileIsColouredExactlyWhenItHasAFactToSay(t *testing.T) {
 			kept: &keptAnswer{view: pairsOf("status", "ok"), at: time.Now(), failed: true}}, gradeBad},
 		"an old answer that warns": {tile{cap: failing, view: pairsOf("mem", "warn — 29.8/32.0 GiB"),
 			kept: &keptAnswer{view: pairsOf("mem", "warn — 29.8/32.0 GiB"), at: time.Now()}}, gradeWarn},
-		"nothing to say from here": {tile{cap: plugin.Capability{ID: "git.overview"}, err: view.Errorf("git.notarepo", "not here")}, gradeNone},
+		"nothing to say from here": {tile{cap: plugin.Capability{ID: "git.overview"}, err: view.Errorf("git.notarepo", "not here").WithAbsent("not in a checkout")}, gradeNone},
 		"loading":                  {tile{cap: failing}, gradeNone},
 		"not run yet":              {tile{cap: failing, notBefore: time.Now().Add(time.Hour)}, gradeNone},
 	} {

@@ -180,4 +180,7 @@ func TestTheDetailPageOutsideARepositoryNamesWhy(t *testing.T) {
 	if err == nil || verr.Code != "git.notarepo" || verr.Hint == "" {
 		t.Errorf("git.overview detail outside a repository = %v, want git.notarepo with its hint", err)
 	}
+	if !strings.HasPrefix(verr.Absent, "Not inside a git repository") {
+		t.Errorf("a tile outside a repository says %q", verr.Absent)
+	}
 }

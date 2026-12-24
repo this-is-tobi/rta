@@ -1,6 +1,10 @@
 package view
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 // **The rule is read from the codes that exist, not made up.** Each case is a
 // code the first-party plugins or the host return, under the reason it is or is
@@ -147,5 +151,29 @@ func TestNoErrorIsNotACredentialRefused(t *testing.T) {
 	var none *Error
 	if none.CredentialRefused() {
 		t.Error("no error is read as a refused credential")
+	}
+}
+
+// The sentence a glance says is a screen's: a script and an agent asked, and are told
+// the failure.
+func TestTheSentenceForAGlanceIsInNoOutput(t *testing.T) {
+	plain := Errorf("git.notarepo", "/srv is not inside a git repository").WithHint("name a directory in one")
+	quiet := plain.WithAbsent("Not inside a git repository.")
+	if quiet.Absent != "Not inside a git repository." || plain.Absent != "" || quiet.Code != plain.Code || quiet.Hint != plain.Hint {
+		t.Errorf("WithAbsent made %+v of %+v", quiet, plain)
+	}
+	got, err := json.Marshal(quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := json.Marshal(plain); string(got) != string(want) {
+		t.Errorf("in JSON it is %s, want %s", got, want)
+	}
+	if up := MapErrorStrings(quiet, strings.ToUpper); up.Absent != "NOT INSIDE A GIT REPOSITORY." {
+		t.Errorf("mapped, it says %q", up.Absent)
+	}
+	onlyAbsent := &Error{Absent: "a"}
+	if up := MapErrorStrings(onlyAbsent, strings.ToUpper); up.Absent != "A" {
+		t.Errorf("an error with nothing else to map keeps %q", up.Absent)
 	}
 }

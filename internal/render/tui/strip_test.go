@@ -578,7 +578,7 @@ func TestWithoutColourWhatIsBadHasItsOwnMark(t *testing.T) {
 func TestTheStripIsQuietWhenNothingNeedsAttention(t *testing.T) {
 	healthy, silent := troubled()[2], boardTile{id: "relay.job.list", installed: true, v: view.Text{Body: "failed"}}
 	loading := boardTile{id: "grant.list", title: "Grants"}
-	notHere := boardTile{id: "git.overview", title: "Repository", err: view.Errorf("git.notarepo", "not here")}
+	notHere := boardTile{id: "git.overview", title: "Repository", err: view.Errorf("git.notarepo", "not here").WithAbsent("not in a checkout")}
 	for want, tiles := range map[string][]boardTile{
 		" nothing needs attention · 1 tile":  {healthy},
 		" nothing needs attention · 3 tiles": {healthy, silent, notHere},

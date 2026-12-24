@@ -257,6 +257,7 @@ func ErrorToProto(e *view.Error) *rtav1.Error {
 		Advisory:  e.Advisory,
 		Input:     e.Input,
 		Presented: e.Presented,
+		Absent:    e.Absent,
 	}
 }
 
@@ -274,6 +275,7 @@ func ErrorFromProto(e *rtav1.Error) *view.Error {
 		Advisory:  e.GetAdvisory(),
 		Input:     e.GetInput(),
 		Presented: e.GetPresented(),
+		Absent:    e.GetAbsent(),
 	}
 }
 

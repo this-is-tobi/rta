@@ -68,6 +68,22 @@ type Error struct {
 	// to read, and a page of base64 under an agent's refusal is an answer
 	// nobody asked for, in the one channel that costs a model its context.
 	Presented [][]byte `json:"-"`
+	// Absent is what a glance says in place of this failure, "" for one that is a
+	// failure wherever it is read. It is for a question that has nothing to be about
+	// where rta runs, and that a person never asked: a repository's overview in a
+	// folder that is none, a cluster's on a machine with no kubeconfig. A dashboard
+	// opens on such a tile as often as not, and a red badge there says that something
+	// is broken where nothing is.
+	//
+	// A sentence, saying what is not here and what would fill the tile in. It is drawn
+	// muted, and only for a tile that was given nothing to ask about: one with an input
+	// or a connection of its own asked about something in particular, and there the
+	// failure is a mistake worth its badge. Everywhere else this is the error it is,
+	// Message and Hint, since whoever ran the command did ask.
+	//
+	// Not for a service that does not answer or a credential it refuses, which are
+	// broken however few people asked. In no output: it is a screen's to say.
+	Absent string `json:"-"`
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -77,6 +93,14 @@ func (e *Error) Error() string { return e.Message }
 func (e *Error) WithPresented(chain [][]byte) *Error {
 	c := *e
 	c.Presented = chain
+	return &c
+}
+
+// WithAbsent returns a copy of the error with the sentence a glance says in its
+// place (Absent).
+func (e *Error) WithAbsent(sentence string) *Error {
+	c := *e
+	c.Absent = sentence
 	return &c
 }
 
