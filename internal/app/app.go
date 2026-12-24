@@ -548,6 +548,17 @@ func LoadPlugins(ctx context.Context, reg *registry.Registry, args []string) (*p
 	return h, h.LoadInto(ctx, reg)
 }
 
+// ReadConfigWhile reads the configuration beside load, which loads the plugins and
+// needs nothing of what is read. Both are done when it returns, so what is said of
+// either is said in the order it always was.
+func ReadConfigWhile(load func()) (reading config.Reading, err error) {
+	var read sync.WaitGroup
+	read.Go(func() { reading, err = readConfig() })
+	load()
+	read.Wait()
+	return reading, err
+}
+
 // handsOver are the commands under `rta kv` that hand entries to a program.
 var handsOver = []string{"env", "exec", "headers"}
 

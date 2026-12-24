@@ -13,7 +13,6 @@ import (
 	"github.com/this-is-tobi/rta/internal/app"
 	"github.com/this-is-tobi/rta/internal/checkout"
 	_ "github.com/this-is-tobi/rta/internal/collector"
-	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
@@ -166,7 +165,9 @@ func main() {
 	// would mean any third-party binary on $PATH can stop rta from starting,
 	// which is a thing a user experiences once and then stops installing
 	// plugins over.
-	host, problems := app.LoadPlugins(ctx, reg, os.Args[1:])
+	var host *pluginhost.Host
+	var problems []error
+	reading, cfgErr := app.ReadConfigWhile(func() { host, problems = app.LoadPlugins(ctx, reg, os.Args[1:]) })
 	app.ReportLoadProblems(os.Stderr, problems, os.Args[1:])
 	// Everything else worth knowing about a loaded plugin goes to `rta
 	// doctor` instead of here: this runs before every command, and a fact
@@ -186,7 +187,7 @@ func main() {
 	// somebody's `-o json` is a line they have to strip out of what they
 	// copied off the screen.
 
-	// After the plugins, because a section is matched to the artifact that
+	// Resolved after the plugins, because a section is matched to the artifact that
 	// registered the namespace and there is nothing to match against until
 	// they are loaded. Before the command tree, because every surface reads
 	// the same answer and a capability must not discover its own
@@ -203,7 +204,6 @@ func main() {
 	// RTA_OUTPUT laid over the file and asks the same read every later
 	// question of the files (app.WithReading), and nothing between here and
 	// there writes the config back.
-	reading, cfgErr := config.Read()
 	cfg := reading.Config()
 	app.ReportConfigError(os.Stderr, cfgErr, os.Args[1:])
 	app.SetPluginConfig(pluginconf.Resolve(cfg, reg))
