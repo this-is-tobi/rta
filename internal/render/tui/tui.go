@@ -145,7 +145,13 @@ type Model struct {
 	// which heading. nil means nothing is configured, which is the ordinary
 	// state.
 	pluginCfg PluginConfig
-	list      list.Model
+	// list is the catalogue's, and never changed in place (changedList).
+	//
+	// Behind a pointer because it is four fifths of a Model by its size, and a Model is
+	// copied for every method called on one. A copy on the stack costs more than its
+	// making: the compiler writes down which words of it are pointers for every call made
+	// while it is there, and those tables were megabytes of the binary.
+	list      *list.Model
 	viewport  viewport.Model
 	spinner   spinner.Model
 	form      *capForm
@@ -543,7 +549,7 @@ func New(reg *registry.Registry, dash config.Dashboard,
 	m := Model{
 		reg:        reg,
 		pluginCfg:  pluginCfg,
-		list:       l,
+		list:       &l,
 		viewport:   viewport.New(),
 		spinner:    sp,
 		cell:       cellUnknown,
@@ -851,7 +857,7 @@ func (m Model) fitCatalogue() Model {
 	h, _ := m.catalogueRows(m.browseFooter())
 	w := m.width
 	if m.list.Width() != w || m.list.Height() != h {
-		m.list.SetSize(w, h)
+		m.changedList().SetSize(w, h)
 	}
 	return m
 }
@@ -1309,12 +1315,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m.mode {
 	case modeBrowse:
 		before := m.list.Index()
-		m.list, cmd = m.list.Update(msg)
+		next, asked := m.list.Update(msg)
+		m.list, cmd = &next, asked
 		// New matches mean a new list: the cursor starts at its top, because
 		// the index it was left at belonged to the catalogue with its section
 		// headers in, and in a filtered list that index is the second match.
 		if _, matched := msg.(list.FilterMatchesMsg); matched {
-			m.list.Select(0)
+			m.changedList().Select(0)
 			before = 0
 		}
 		// Put the cursor somewhere enter can act on: not a section label, and
