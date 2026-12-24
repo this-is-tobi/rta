@@ -34,8 +34,9 @@ import (
 // token in the query.
 //
 // **It names the server by the setting**, which is where a plugin's calls go. A
-// call of its own to another service is the plugin's to word, and only the proxy
-// that call went through is read from the request that failed (proxied).
+// call of its own to a host no setting names is ElsewhereRefusal's to word, and only
+// the proxy that call went through is read here from the request that failed
+// (proxied).
 //
 // In the order the plugins settled on, each reading only what it names: a
 // refused redirect, or one to an address that does not parse; an answer with a
@@ -68,15 +69,8 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	if errors.As(err, &moved) {
 		return moved.refusal(req, s.Namespace, setting, redirectWords{hint: s.RedirectHint, cause: s.RedirectCause, form: s.URLForm})
 	}
-	if redirect.Unread(err) {
-		return view.Errorf(s.Namespace+".redirect.refused", "%s answered with a redirect to an address that does not parse",
-			req.Reached(endpoint)).
-			WithHint("the service, or a proxy in front of it, sends that address, and it is theirs to fix")
-	}
-	if redirect.Garbled(err) {
-		return view.Errorf(s.Namespace+".response.malformed", "%s answered with a header that does not parse",
-			req.Reached(endpoint)).
-			WithHint("the service, or a proxy in front of it, sends that header, and it is theirs to fix")
+	if verr := s.misread(req.Reached(endpoint), err); verr != nil {
+		return verr
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return s.timedOut(endpoint, proxy, target)
@@ -124,12 +118,8 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	// the operator named, whatever Go called it: an expired root is reported
 	// as the certificate that expired, which read as the server's own.
 	ca := s.tlsSettings(req).ca
-	if ca != "" {
-		if expired, ok := expiredSigner(ca, verifyErr); ok {
-			return view.Errorf(s.Namespace+".tls.ca.expired", "the CA in %s that signed the certificate behind %s expired on %s",
-				sf.SettingName("ca-file"), req.Reached(endpoint), expired.UTC().Format(time.DateOnly)).
-				WithHint(staleCopy(req, "ca-file")).WithInput("ca-file")
-		}
+	if verr := s.staleCA(req, ca, req.Reached(endpoint), verifyErr); verr != nil {
+		return verr
 	}
 	if CertUntrusted(err) {
 		if ca != "" {
@@ -142,11 +132,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 			return s.presenting(req, s.nameless(req, endpoint), err)
 		}
 		hint := "behind an internal CA, " + s.Product + " wants that CA rather than verification turned off: " +
-			sf.CAHint("ca-file")
-		if proxy != nil {
-			hint += "; the call goes through the proxy at " + proxy.Host + ", and a proxy that inspects TLS presents " +
-				"a certificate of its own"
-		}
+			sf.CAHint("ca-file") + inspected(proxy)
 		return s.presenting(req, view.Errorf(s.Namespace+".tls.untrusted", "%s presented a certificate nothing here trusts",
 			req.Reached(endpoint)).WithHint(hint), err)
 	}
@@ -189,15 +175,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 	// for: the server is the proxy's to reach, and "nothing is listening" about
 	// the server sent its reader to check a server the call never got near.
 	if AtProxy(err) && !late {
-		code := s.Namespace + ".conn.failed"
-		switch {
-		case unroutable:
-			code = s.Namespace + ".conn.unreachable"
-		case refused:
-			code = s.Namespace + ".conn.refused"
-		}
-		return view.Errorf(code, "%s did not take the call: %v", proxyNamed(proxy, target), dialReason(err)).
-			WithHint("is the proxy up? " + s.withoutProxy(target))
+		return s.notTaken(err, proxy, target)
 	}
 	// Short of the host, before the port: a dial that found no way there
 	// reached nothing that could refuse it, and read as refused, a server
@@ -272,6 +250,21 @@ func (s Service) AnswerRefusal(req Request, status int, body []byte) *view.Error
 // Service that reads it for the proxy (checksProxy), where it stands in for that
 // store: a CA added to the store then changed nothing.
 func (s Service) proxyHandshake(req Request, err error, proxy, target *url.URL) *view.Error {
+	set := s.tlsSettings(req)
+	mode, verr := s.mode(req, set)
+	refusal := s.proxyVerdict(req, err, proxy, target, verr == nil && s.checksProxy(mode, set))
+	// Only a client a plugin built for itself gets here with them: HTTPClient
+	// refuses the pair before anything is dialled.
+	var verifyErr *tls.CertificateVerificationError
+	if refusal != nil && errors.As(err, &verifyErr) && s.sharedWithProxy(req) != "" {
+		return refusal.WithHint(sharedTLS + ", and " + s.withoutProxy(target))
+	}
+	return refusal
+}
+
+// proxyVerdict is that refusal for a proxy checked against the CA in ca-file, or
+// against this machine's own trust store when byCA is false.
+func (s Service) proxyVerdict(req Request, err error, proxy, target *url.URL, byCA bool) *view.Error {
 	if !AtProxy(err) || !handshook(err) && !hungUp(proxy, err) {
 		return nil
 	}
@@ -282,20 +275,19 @@ func (s Service) proxyHandshake(req Request, err error, proxy, target *url.URL) 
 			WithHint("an https:// proxy is spoken to over TLS itself, whatever the call it carries: one that speaks " +
 				"plain HTTP is named with http://, and " + without)
 	}
-	refusal := view.Errorf(s.Namespace+".proxy.tls", "%s presented a certificate that does not verify: %v", named, verifyErr.Err)
-	// Only a client a plugin built for itself gets here with them: HTTPClient
-	// refuses the pair before anything is dialled.
-	if s.sharedWithProxy(req) != "" {
-		return refusal.WithHint(sharedTLS + ", and " + without)
+	if byCA {
+		if verr := s.staleCA(req, s.tlsSettings(req).ca, named, verifyErr); verr != nil {
+			return verr
+		}
 	}
+	refusal := view.Errorf(s.Namespace+".proxy.tls", "%s presented a certificate that does not verify: %v", named, verifyErr.Err)
 	hint := "what the proxy presents has to be renewed, or reissued for the name the environment gives it"
 	if policy := CertPolicyHint(err); policy != "" {
 		hint = policy
 	} else if CertUntrusted(err) {
 		hint = "the CA that issued it belongs in this machine's own trust store, which is what an https:// proxy is " +
 			"checked against"
-		set := s.tlsSettings(req)
-		if mode, verr := s.mode(req, set); verr == nil && s.checksProxy(mode, set) {
+		if byCA {
 			hint = "the CA that issued it belongs in " + req.Surface().SettingName("ca-file") + ", which is what the proxy " +
 				"is checked against in place of this machine's own trust store"
 			refusal = refusal.WithInput("ca-file")
@@ -307,6 +299,44 @@ func (s Service) proxyHandshake(req Request, err error, proxy, target *url.URL) 
 		hint += "; an http:// proxy carries the call with its TLS still end to end"
 	}
 	return refusal.WithHint(hint + "; and " + without)
+}
+
+// notTaken is the refusal of a call the proxy on its way could not be dialled for.
+func (s Service) notTaken(err error, proxy, target *url.URL) *view.Error {
+	code := s.Namespace + ".conn.failed"
+	switch {
+	case DialUnroutable(err):
+		code = s.Namespace + ".conn.unreachable"
+	case DialRefused(err):
+		code = s.Namespace + ".conn.refused"
+	}
+	return view.Errorf(code, "%s did not take the call: %v", proxyNamed(proxy, target), dialReason(err)).
+		WithHint("is the proxy up? " + s.withoutProxy(target))
+}
+
+// misread is the refusal of an answer from at that Go could not read, a redirect to
+// an address that does not parse or a header that does not, or nil for any other
+// failure. Go quotes either whole, and this neither.
+func (s Service) misread(at string, err error) *view.Error {
+	switch {
+	case redirect.Unread(err):
+		return view.Errorf(s.Namespace+".redirect.refused", "%s answered with a redirect to an address that does not parse", at).
+			WithHint("the service, or a proxy in front of it, sends that address, and it is theirs to fix")
+	case redirect.Garbled(err):
+		return view.Errorf(s.Namespace+".response.malformed", "%s answered with a header that does not parse", at).
+			WithHint("the service, or a proxy in front of it, sends that header, and it is theirs to fix")
+	}
+	return nil
+}
+
+// inspected is the clause the refusal of a certificate nothing here trusts ends
+// with when the call went through a proxy, "" when it went direct.
+func inspected(proxy *url.URL) string {
+	if proxy == nil {
+		return ""
+	}
+	return "; the call goes through the proxy at " + proxy.Host + ", and a proxy that inspects TLS presents a certificate " +
+		"of its own"
 }
 
 // hungUp reports whether err, which AtProxy says is the proxy's, is an https://
@@ -446,6 +476,22 @@ func (s Service) nameless(req Request, endpoint string) *view.Error {
 	}
 	return view.Errorf(s.Namespace+".tls.name", "%s presented a certificate that names no host",
 		req.Reached(endpoint)).WithHint(hint)
+}
+
+// staleCA is the refusal of the certificate behind at when the CA that signed it is
+// in ca, the bundle the operator named, as a copy that has expired. Nil for any other
+// certificate, and where no bundle is named.
+func (s Service) staleCA(req Request, ca, at string, verifyErr *tls.CertificateVerificationError) *view.Error {
+	if ca == "" {
+		return nil
+	}
+	expired, ok := expiredSigner(ca, verifyErr)
+	if !ok {
+		return nil
+	}
+	return view.Errorf(s.Namespace+".tls.ca.expired", "the CA in %s that signed the certificate behind %s expired on %s",
+		req.Surface().SettingName("ca-file"), at, expired.UTC().Format(time.DateOnly)).
+		WithHint(staleCopy(req, "ca-file")).WithInput("ca-file")
 }
 
 // expiredSigner is the end date of an expired certificate in the bundle at

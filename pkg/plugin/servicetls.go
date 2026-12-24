@@ -288,7 +288,7 @@ func (s Service) anyIssuer(req Request) *view.Error {
 func (s Service) unread(req Request, mode string, set tlsSettings) *view.Error {
 	var setting, code, what string
 	switch {
-	case set.ca != "" && mode != TLSVerifyCA && mode != TLSVerifyFull && !s.behindTLSProxy(req, mode, set):
+	case set.ca != "" && mode != TLSVerifyCA && mode != TLSVerifyFull && !s.readInTheClear(req, mode, set):
 		setting, code, what = "ca-file", "ca", "names a CA"
 	case set.name != "" && mode != TLSVerifyFull:
 		setting, code, what = "tls-server-name", "name", "names a certificate to check"
@@ -338,10 +338,15 @@ func (s Service) checksProxy(mode string, set tlsSettings) bool {
 	return s.CA != CAForServer && set.ca != "" && mode == TLSDisable
 }
 
-// behindTLSProxy reports whether that proxy is there, on the way to the server.
-func (s Service) behindTLSProxy(req Request, mode string, set tlsSettings) bool {
+// readInTheClear reports whether a call in the clear has something that CA is read
+// for: that proxy, when it is there on the way to the server, or the other hosts a
+// Service reads the CA for.
+func (s Service) readInTheClear(req Request, mode string, set tlsSettings) bool {
 	if !s.checksProxy(mode, set) {
 		return false
+	}
+	if s.CA == CAForEveryHost {
+		return true
 	}
 	target, verr := s.Target(req)
 	return verr == nil && httpsProxy(target) != nil

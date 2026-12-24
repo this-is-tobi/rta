@@ -54,14 +54,15 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // settings meant for the server behind it, so what vouches for the one would
 // vouch for the other, and what names the operator to the one would name them to
 // the other, which the operator never said. Beside an http:// url there is no
-// server to vouch for, and a Service that says so (CAForProxy) checks the proxy
-// against ca-file's CA in place of the system's roots.
+// server to vouch for, and a Service that says so (CAForProxy, CAForEveryHost)
+// checks the proxy against ca-file's CA in place of the system's roots.
 //
 // **The proxy is asked about again for every request**, since it is chosen by the
 // host a request is for. A plugin that calls another host with this client went
 // through an https:// proxy with every one of those settings where NO_PROXY
 // names url's host and not that one. Such a call fails before the proxy is
-// dialled, with this same refusal, which Refusal answers as it is.
+// dialled, with this same refusal, which Refusal answers as it is. ElsewhereClient
+// is the one to call such a host with.
 //
 // So does an https:// call that a proxy took and did not carry
 // (<ns>.proxy.auth.missing, .proxy.auth.failed, .proxy.refused), which Go says in
@@ -69,9 +70,8 @@ var proxyFromEnvironment = http.ProxyFromEnvironment
 // answer is the plugin's to read, a proxy's 407 among them: nothing but a
 // transport of another type could look at it first.
 func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
-	if s.Reach != EndpointURL {
-		return nil, view.Errorf(s.Namespace+".conn.invalid", "%s is not reached over HTTP, so it has no HTTP client", s.Product).
-			WithHint("Service.HTTPClient is for a Service whose Reach is EndpointURL")
+	if verr := s.overHTTP(); verr != nil {
+		return nil, verr
 	}
 	target, verr := s.Target(req)
 	if verr != nil {
@@ -89,15 +89,25 @@ func (s Service) HTTPClient(req Request) (*http.Client, *view.Error) {
 		if verr := s.proxyTLS(req, r.URL); verr != nil {
 			return nil, verr
 		}
+		// The CA stands in for the system's roots for all this client meets, and it
+		// was named for the proxy: a certificate of its issuer would pass for any
+		// https:// host.
+		if s.CA == CAForProxy && plan.proxy != nil && r.URL.Scheme == "https" {
+			return nil, view.Errorf(s.Namespace+".conn.invalid", "%s is not %s, whose client checks only a proxy against the CA it is given",
+				originOf(r.URL), s.Product).WithHint("Service.ElsewhereClient is the client for a host no setting names")
+		}
 		return proxyFromEnvironment(r)
 	}
-	transport.OnProxyConnectResponse = func(_ context.Context, proxy *url.URL, connect *http.Request, resp *http.Response) error {
-		if resp.StatusCode == http.StatusOK {
-			return nil
-		}
-		return s.notCarried(proxy, &url.URL{Scheme: "https", Host: connect.Host}, resp.StatusCode)
-	}
 	return &http.Client{Transport: transport, CheckRedirect: s.Redirects.CheckRedirect}, nil
+}
+
+// overHTTP refuses an HTTP client to a Service that is not reached by a URL.
+func (s Service) overHTTP() *view.Error {
+	if s.Reach == EndpointURL {
+		return nil
+	}
+	return view.Errorf(s.Namespace+".conn.invalid", "%s is not reached over HTTP, so it has no HTTP client", s.Product).
+		WithHint("Service.HTTPClient is for a Service whose Reach is EndpointURL")
 }
 
 // notCarried is the refusal of a call to target that proxy answered with status in
@@ -126,7 +136,8 @@ func (s Service) notCarried(proxy, target *url.URL, status int) *view.Error {
 }
 
 // transport is the transport an HTTP API's calls go through, with cfg as its
-// TLS settings.
+// TLS settings. A proxy that does not carry a call is worded here, where its answer
+// is still a proxy's (notCarried).
 func (s Service) transport(cfg *tls.Config) *http.Transport {
 	wait := s.ResponseTimeout
 	switch {
@@ -146,6 +157,12 @@ func (s Service) transport(cfg *tls.Config) *http.Transport {
 		ExpectContinueTimeout: time.Second,
 		ResponseHeaderTimeout: wait,
 		TLSClientConfig:       cfg,
+		OnProxyConnectResponse: func(_ context.Context, proxy *url.URL, connect *http.Request, resp *http.Response) error {
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+			return s.notCarried(proxy, &url.URL{Scheme: "https", Host: connect.Host}, resp.StatusCode)
+		},
 	}
 }
 
@@ -209,15 +226,12 @@ func (s Service) sharedWithProxy(req Request) string {
 	return ""
 }
 
-// httpsProxy is the https:// proxy a call to target goes through, or nil. A
-// proxy setting that does not parse is the transport's to refuse, in its own
-// words, when the call is made.
+// httpsProxy is the https:// proxy a call to target goes through, or nil.
 func httpsProxy(target *url.URL) *url.URL {
-	proxy, err := proxyFromEnvironment(&http.Request{URL: target})
-	if err != nil || proxy == nil || proxy.Scheme != "https" {
-		return nil
+	if proxy := proxyTo(target); proxy != nil && proxy.Scheme == "https" {
+		return proxy
 	}
-	return proxy
+	return nil
 }
 
 // proxied is the proxy the HTTP API's call that failed with err went through, nil
@@ -245,12 +259,17 @@ func (s Service) proxied(req Request, err error) (proxy, target *url.URL) {
 	if s.Reach != EndpointURL {
 		return nil, target
 	}
-	// A proxy setting that does not parse is the transport's to refuse.
-	proxy, perr := proxyFromEnvironment(&http.Request{URL: target})
-	if perr != nil {
-		return nil, target
+	return proxyTo(target), target
+}
+
+// proxyTo is the proxy a call to target goes through, or nil. A setting net/http
+// refuses, HTTP_PROXY in a CGI's environment, is the transport's to say.
+func proxyTo(target *url.URL) *url.URL {
+	proxy, err := proxyFromEnvironment(&http.Request{URL: target})
+	if err != nil {
+		return nil
 	}
-	return proxy, target
+	return proxy
 }
 
 // proxyVariable is the variable that names the proxy a call to target goes
