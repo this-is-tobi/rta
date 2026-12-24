@@ -493,19 +493,6 @@ func connectedAgent() (string, bool) {
 	return name, name != ""
 }
 
-// openAction opens the capability an action on a tile leads to, with whatever
-// the shell can suggest for it.
-func (m Model) openAction(c plugin.Capability) (tea.Model, tea.Cmd) {
-	if sug := m.suggested(c); sug != nil && hasInputs(c) {
-		m.current = c
-		m.trail = nil
-		m.toFirstRow()
-		m.refreshPending = false
-		return m.startForm(c, sug)
-	}
-	return m.open(c)
-}
-
 // rowActionOnATile is what a key that acts on a row does on a tile, which has
 // none: it opens the page whose rows they are, and says what to do there.
 // Opening the form instead meant retyping, from a glance at a tile, what the
