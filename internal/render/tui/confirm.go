@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -215,14 +214,7 @@ func (m *Model) goesElsewhere() string {
 	if from == nil {
 		return ""
 	}
-	now := m.goesNow(m.current, from)
-	switch {
-	case now.of == from.of:
-		return ""
-	case now.name() != from.name():
-		return "it would go to " + cmp.Or(now.name(), baseName) + " now; enter runs it there"
-	}
-	return "its connection was edited; enter runs it as it is now"
+	return m.goesNow(m.current, from).insteadOf(*from)
 }
 
 // confirmAgain puts the confirmation up another time for the place the call goes to by

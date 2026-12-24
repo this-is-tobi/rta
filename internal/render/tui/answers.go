@@ -48,10 +48,10 @@ import (
 // All of it is keyed by the capability the key leads to, in the shell, the way
 // cellReader and rowNamesOne key what a roster's cells mean: the declarations
 // say which keys exist and where they lead, and this is the shell's own
-// reading of the three it answers differently. A declaration that could say
-// "run this one on its row's identity after a line" would be the better home
-// for it; until one can, the table is here and the declared keys are left as
-// they are.
+// reading of the three it answers differently. A key whose line is its own word
+// and the row's record declares that instead (plugin.Action.Confirm). These say
+// what no declaration holds: what an approval lets through, which the call's own
+// preview tells, and whether a row names one grant or several.
 
 const (
 	approveCapability = "agent.approve"
@@ -70,6 +70,9 @@ type armedAnswer struct {
 	act  capAction
 	base map[string]any
 	call waitingCall
+	// line is the question of a key that was declared to ask one, and nil for the
+	// approval of a call, whose question is the call's own (approveLine).
+	line *askedLine
 }
 
 // answer is the shell's reading of a key that leads to one of the answers
@@ -143,6 +146,10 @@ func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "ctrl+c":
 		return m.quit()
 	case "enter":
+		if armed.line != nil {
+			nm, cmd := m.goAhead(armed)
+			return nm, cmd, true
+		}
 		// The call is read again before it is approved, so that the line the
 		// operator confirmed is the call that gets answered: whatever the file
 		// says now has to be what was shown. The decision itself is bound to
@@ -164,17 +171,35 @@ func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		nm, cmd := m.runSeeded(armed.act, armed.base)
 		return nm, cmd, true
 	case "A":
+		if armed.line != nil {
+			break
+		}
 		armed.act.bare = false
 		nm, cmd := m.runSeeded(armed.act, armed.base)
 		return nm, cmd, true
+	case "e":
+		if armed.line == nil || !armed.line.more {
+			break
+		}
+		armed.act.bare, armed.act.confirm = false, false
+		if armed.line.tile != nil {
+			m = m.onTile(*armed.line.tile)
+		}
+		nm, cmd := m.runSeeded(armed.act, armed.base)
+		return nm, cmd, true
 	}
+	m.armed = armed
 	return m.disarm(), nil, true
 }
 
 // disarm lets go of the armed answer and says that nothing was answered.
 func (m Model) disarm() Model {
+	said := "nothing ran"
+	if m.armed != nil && m.armed.line == nil {
+		said = "nothing approved — the call is still waiting"
+	}
 	m.armed = nil
-	m.refuse("nothing approved — the call is still waiting")
+	m.refuse(said)
 	return m
 }
 
@@ -183,6 +208,9 @@ func (m Model) disarm() Model {
 // the form again: whose it is and which it is take the rows they need, and what
 // it would do is cut to fit them.
 func (m Model) armedItems() []hintItem {
+	if m.armed.line != nil {
+		return m.askedItems(m.armed.line)
+	}
 	items := []hintItem{
 		m.inRows(hintItem{display: "enter", label: m.armed.call.approveLine(), rank: rankAction, keys: []string{"enter"}, group: groupAct},
 			m.armed.call.approves(), m.width-8),

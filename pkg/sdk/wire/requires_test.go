@@ -46,6 +46,7 @@ var ignorable = map[string]string{
 	"inputs":          "every host reads them, and each field of one is below",
 	"actions":         "keys a result does not offer",
 	"strict_actions":  "keys a result does not offer",
+	"strict_places":   "the order of keys: those it knows are offered in another",
 	"toggles":         "keys a result does not offer",
 	"requires":        "this list",
 
@@ -82,6 +83,7 @@ var ignorable = map[string]string{
 	"actions.seed":    "the form of the target asks for what it was not given",
 	"actions.section": "a key offered on the only list of a page",
 	"actions.under":   "a key a result does not offer: an action with one is among strict_actions",
+	"actions.confirm": "a key a result does not offer: an action with it is among strict_actions",
 	"toggles.key":     "a key a result does not offer",
 	"toggles.label":   "words",
 	"toggles.input":   "a key that flips nothing: what it flips is held to its own declaration",

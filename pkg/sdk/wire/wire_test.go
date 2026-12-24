@@ -550,13 +550,14 @@ func fullDeclaration() plugin.Plugin {
 			// What the TUI may do with the result crosses as data: a host
 			// that lost it would show a third-party list with no row
 			// actions, which is the second-class plugin the fields exist to
-			// end. Two actions so that Seed and Bare are each set somewhere, after
-			// one an older host is not to read, which crosses before them.
+			// end. Two actions so that Seed and Bare are each set somewhere, between
+			// two an older host is not to read, which cross in a list of their own.
 			Actions: []plugin.Action{
 				{Key: "o", Label: "open", Target: "demo.thing.get", Source: plugin.ActionNode, Section: "files", Under: "file"},
 				{Key: "enter", Label: "show", Target: "demo.thing.get", Source: plugin.ActionRow, Bare: true, Section: "items"},
 				{Key: "x", Label: "remove", Target: "demo.thing.get", Source: plugin.ActionSelf,
 					Seed: map[string]string{"key": "name"}},
+				{Key: "R", Label: "restart", Target: "demo.thing.get", Source: plugin.ActionSelf, Confirm: true},
 			},
 			Toggles: []plugin.Toggle{{Key: "A", Label: "show all", Input: "force"}},
 			Copy:    "name",

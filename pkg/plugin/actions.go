@@ -120,6 +120,21 @@ type Action struct {
 	// identity the key acts on, so a row without that column, or with it
 	// empty, stops the key there and opens nothing.
 	Bare bool
+	// Confirm says in one line in the footer what the key is about to do, and does it on
+	// enter: `restart web-1 on staging (namespace shop)`. For a key whose target changes
+	// something nobody loses anything by, and that ought not happen because a finger
+	// slipped: restart, stop, retry, lift a lock.
+	//
+	// It asks for no more than Bare does, by the same rules: the source supplies what the
+	// target requires. The line names the record, every other input the call goes out with
+	// that is no secret, and the environment. `e` opens the form for the rest, and any
+	// other key does nothing at all. What would have been read off a form is read off the
+	// line, so a call with something in it that only a form may show opens the form.
+	//
+	// Not beside Bare, and not onto a Read, which has nothing to ask about, nor onto a
+	// Destructive target, which has a page for the question and shows there what it would
+	// do.
+	Confirm bool
 	// Seed maps an input of the target to the column (or the page's key) it
 	// is read from, when that is not the column of the same name: lock.add's
 	// `name` is the queue's `agent`. An input seeded from a column the row
@@ -291,9 +306,9 @@ func (p Plugin) checkActions() error {
 				return fmt.Errorf("%s targets %q, which is not a capability ID", where, a.Target)
 			case strings.HasPrefix(a.Target, p.Name+"."):
 				return fmt.Errorf("%s targets %q, which this plugin does not declare", where, a.Target)
-			case a.Bare:
-				return fmt.Errorf("%s is bare onto %q, another plugin's capability; what another plugin runs is always on a form",
-					where, a.Target)
+			case a.Bare || a.Confirm:
+				return fmt.Errorf("%s is %s onto %q, another plugin's capability; what another plugin runs is always on a form",
+					where, a.manner(), a.Target)
 			}
 			switch a.Source {
 			case ActionNone, ActionSelf:
@@ -317,15 +332,18 @@ func (p Plugin) checkActions() error {
 			if a.Key == "c" && c.Copy != "" {
 				return fmt.Errorf("%s binds c, which already copies %q from this view", where, c.Copy)
 			}
-			if a.Bare {
+			if err := checkConfirm(where, a, target, sibling); err != nil {
+				return err
+			}
+			if a.Bare || a.Confirm {
 				// The run path checks Destructive before bare, so the flag
 				// would be inert there — which is exactly why it is refused
 				// here: a bare destructive action is a claim the code quietly
 				// does not honour, waiting for the next refactor of that
 				// ordering to become true.
 				if target.Safety == Destructive {
-					return fmt.Errorf("%s is bare onto destructive %q; the confirmation screen is reached with or without a form",
-						where, a.Target)
+					return fmt.Errorf("%s is %s onto destructive %q; the confirmation screen is reached with or without a form",
+						where, a.manner(), a.Target)
 				}
 				// bare waives only the optional-field form; a required input
 				// it never asks for turns the one-key action into a validation
@@ -336,8 +354,8 @@ func (p Plugin) checkActions() error {
 				// or any input from nothing, can strand it.
 				for _, f := range target.Inputs {
 					if f.RequiredOn(SurfaceTUI) && (a.Source == ActionNone || !f.Positional && !seedsFlag(a, f)) {
-						return fmt.Errorf("%s is bare and %q requires %q, which a bare action never asks for",
-							where, a.Target, f.Name)
+						return fmt.Errorf("%s is %s and %q requires %q, which such a key never asks for",
+							where, a.manner(), a.Target, f.Name)
 					}
 				}
 			}
@@ -394,6 +412,27 @@ func (p Plugin) checkActions() error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// manner is how a runs its target without the form, in the words of a refusal.
+func (a Action) manner() string {
+	if a.Confirm {
+		return "a key that confirms"
+	}
+	return "bare"
+}
+
+// checkConfirm refuses a question about nothing: beside Bare, which says not to ask, and
+// onto a target that only reads.
+func checkConfirm(where string, a Action, target Capability, sibling bool) error {
+	switch {
+	case !a.Confirm:
+	case a.Bare:
+		return fmt.Errorf("%s is Bare, which runs at once, and Confirm, which asks first; say one", where)
+	case sibling && target.Safety == Read:
+		return fmt.Errorf("%s asks before %q, which only reads; say Bare for one that runs at once", where, a.Target)
 	}
 	return nil
 }
