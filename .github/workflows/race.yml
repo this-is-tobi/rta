@@ -50,6 +50,10 @@ jobs:
       # results, no ordering luck, no data races, on each of the three machines
       # the suite reads.
       RACE: true
+      # Each package runs whole here, where ci.yml splits the two longest, and
+      # go's own ten minutes for one is what the terminal screens' tests take
+      # under the detector. A test that hangs is still ended.
+      TIMEOUT: "20m"
       SHUFFLE: true
       COUNT: "1"
       CACHE: false
