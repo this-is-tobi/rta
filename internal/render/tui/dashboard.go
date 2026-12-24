@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/profile"
@@ -1306,7 +1307,7 @@ func (t tile) due(now time.Time) bool {
 	// The timer is the tick: a pace no longer than it is every tick, whatever
 	// the few microseconds between a dispatch and the tick scheduled after it.
 	pace := t.pace()
-	return pace <= tileRefreshInterval || now.Sub(t.lastFired) >= pace
+	return pace <= tileRefreshInterval || clock.Since(t.lastFired, now) >= pace
 }
 
 // resetDue forgets the last run of every tile about the named connection —

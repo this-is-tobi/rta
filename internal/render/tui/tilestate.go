@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -80,7 +81,7 @@ func deferSlowLaunches(tiles []tile, now time.Time) {
 // deferred is whether this tile has been left unrun at launch and its first pace
 // has not yet elapsed.
 func (t tile) deferred(now time.Time) bool {
-	return t.lastFired.IsZero() && now.Before(t.notBefore)
+	return t.lastFired.IsZero() && !clock.Reached(t.notBefore, now)
 }
 
 // answered is whether the tile has something to show for a run, the answer or why there
@@ -170,7 +171,7 @@ func keepAnswer(t tile, r returned, now time.Time) *keptAnswer {
 			return nil
 		}
 		return &keptAnswer{view: r.good, at: r.goodAt, failed: true, why: t.err.Code}
-	case t.view != nil && !r.at.IsZero() && now.Sub(r.at) > 2*t.pace():
+	case t.view != nil && !r.at.IsZero() && clock.Since(r.at, now) > 2*t.pace():
 		return &keptAnswer{view: t.view, at: r.at}
 	}
 	return nil
