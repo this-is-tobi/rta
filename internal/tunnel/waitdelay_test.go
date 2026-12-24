@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
 // **A credential helper that outlives kubectl must not wedge rta.**
@@ -23,7 +25,7 @@ import (
 // the whole rta invocation with no error and no ceiling. Over MCP it is a tool
 // call that never answers.
 func TestSecretsDoesNotHangBehindAnOrphanedCredentialHelper(t *testing.T) {
-	fakeKubectl(t, "(sleep 30) &\necho '{\"data\":{\"password\":\"cHc=\"}}'\nexit 0\n")
+	fakeKubectl(t, "(sleep 30) &\n"+testenv.SecretCommand(t, `{"data":{"password":"cHc="}}`)+"\nexit 0\n")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
@@ -44,9 +46,9 @@ func TestSecretsDoesNotHangBehindAnOrphanedCredentialHelper(t *testing.T) {
 
 // The answer survives the bound. ErrWaitDelay here means "the process finished
 // and something else was holding the pipes", which is not a reason to throw
-// away bytes that parse — so the credential still comes back.
+// away an answer that ends where it should — so the credential still comes back.
 func TestSecretsStillReturnsTheCredentialWhenTheDelayFires(t *testing.T) {
-	fakeKubectl(t, "(sleep 30) &\necho '{\"data\":{\"password\":\"aHVudGVyMg==\"}}'\nexit 0\n")
+	fakeKubectl(t, "(sleep 30) &\n"+testenv.SecretCommand(t, `{"data":{"password":"aHVudGVyMg=="}}`)+"\nexit 0\n")
 
 	got, verr := Secrets(context.Background(), "homelab-pg", Target{Kube: homelab,
 		Secret: "pg", From: map[string]string{"password": "password"}})

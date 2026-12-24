@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/testenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -58,7 +59,7 @@ func noEnvironment(string) (string, bool) { return "", false }
 // not the CA's private key the Secret keeps beside it.
 func TestACASettingIsReadFromTheSecretForEachCall(t *testing.T) {
 	ca := caPEM(t, time.Now().Add(30*24*time.Hour))
-	fakeKubectl(t, "cat <<'JSON'\n"+secretJSON(map[string]string{"ca.crt": ca, "ca.key": keyPEM})+"\nJSON\n")
+	fakeKubectl(t, testenv.SecretCommand(t, secretJSON(map[string]string{"ca.crt": ca, "ca.key": keyPEM})))
 	conn := config.Connection{SecretsFrom: "lab/db", Secrets: map[string]string{"ca-file": "kube:pg-ca/ca.crt"}}
 	got, verr := Fill(context.Background(), "ohmlab", conn, certCap(), nil, noEnvironment, nil)
 	if verr != nil {
@@ -155,7 +156,7 @@ func TestPEMIsRefusedOnASettingThatDoesNotNameAFileOfIt(t *testing.T) {
 // run, the first in order, so a rerun is about the Secret and not about the
 // order a map happened to give.
 func TestTwoRefusedSettingsFromASecretNameTheFirst(t *testing.T) {
-	fakeKubectl(t, "cat <<'JSON'\n"+secretJSON(map[string]string{"ca.crt": keyPEM, "root": keyPEM})+"\nJSON\n")
+	fakeKubectl(t, testenv.SecretCommand(t, secretJSON(map[string]string{"ca.crt": keyPEM, "root": keyPEM})))
 	conn := config.Connection{SecretsFrom: "lab/db",
 		Secrets: map[string]string{"ca-file": "kube:pg-ca/ca.crt", "sslrootcert": "kube:pg-ca/root"}}
 	for range 20 {

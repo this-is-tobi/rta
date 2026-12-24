@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/testenv"
 )
 
 // b64 is what a Secret's `data` holds. Written out so the fixtures read like
@@ -52,9 +56,8 @@ func TestAnExpiredLoginReadingASecretIsNotReportedAsRBAC(t *testing.T) {
 }
 
 func TestSecretsFillTheInputsTheOperatorMapped(t *testing.T) {
-	fakeKubectl(t, "cat <<'JSON'\n"+
-		secretJSON(t, map[string]string{"username": "appuser", "password": "s3cr3t", "unused": "x"})+
-		"\nJSON\n")
+	fakeKubectl(t, testenv.SecretCommand(t,
+		secretJSON(t, map[string]string{"username": "appuser", "password": "s3cr3t", "unused": "x"})))
 
 	got, verr := Secrets(context.Background(), "homelab-pg", creds(t))
 	if verr != nil {
@@ -71,6 +74,73 @@ func TestSecretsFillTheInputsTheOperatorMapped(t *testing.T) {
 	// not name.
 	if _, leaked := got["unused"]; leaked {
 		t.Error("an unmapped key reached the caller")
+	}
+}
+
+// **What nobody mapped never leaves kubectl.** A Secret is granted whole and holds more
+// than a connection names: a certificate authority's private key beside its certificate, an
+// administrator's password beside the application's. What rta is handed it holds in its
+// memory, and the object itself repeats every value in the annotation `kubectl apply`
+// leaves.
+func TestOnlyTheMappedValuesOfASecretAreRead(t *testing.T) {
+	const kept = "the-authority-key"
+	printed := filepath.Join(t.TempDir(), "printed")
+	object := `{"metadata":{"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"` + b64(kept) + `"}},` +
+		secretJSON(t, map[string]string{"ca.crt": "certificate", "ca.key": kept, "empty": ""})[1:]
+	fakeKubectl(t, testenv.SecretCommand(t, object)+" | tee "+printed)
+
+	got, verr := Secrets(context.Background(), "homelab-pg", Target{
+		Kube: homelab, Secret: "pg-ca",
+		From: map[string]string{"ca-file": "ca.crt", "root": "ca.crt", "blank": "empty"},
+	})
+	if verr != nil {
+		t.Fatalf("Secrets: %v", verr)
+	}
+	if got["ca-file"] != "certificate" || got["root"] != "certificate" {
+		t.Errorf("filled %v, want the certificate in both", got)
+	}
+	if blank, ok := got["blank"]; !ok || blank != "" {
+		t.Errorf("a key that is there and empty = %q, %v", blank, ok)
+	}
+	said, err := os.ReadFile(printed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(said), b64(kept)) {
+		t.Errorf("kubectl was asked for a value nobody mapped:\n%s", said)
+	}
+	if !strings.Contains(string(said), "ca.key") {
+		t.Errorf("the keys the Secret has are not known, and a missing one names them:\n%s", said)
+	}
+}
+
+// A mapped key is the operator's text inside a template: whatever it holds, it is compared
+// with the Secret's keys and never read as part of the template.
+func TestAMappedKeyIsNeverPartOfTheTemplate(t *testing.T) {
+	const kept = "s3cr3t"
+	printed := filepath.Join(t.TempDir(), "printed")
+	fakeKubectl(t, testenv.SecretCommand(t, secretJSON(t, map[string]string{"password": kept}))+" | tee "+printed)
+	for _, key := range []string{`x" "password`, `x"}}{{.data.password}}{{if eq $k "x`, "x`y", "x\ny", `x\`} {
+		_, verr := Secrets(context.Background(), "homelab-pg", Target{
+			Kube: homelab, Secret: "pg", From: map[string]string{"password": key},
+		})
+		if verr == nil || verr.Code != "tunnel.secret.key.missing" {
+			t.Errorf("key %q = %v, want tunnel.secret.key.missing", key, verr)
+		}
+		if said, err := os.ReadFile(printed); err != nil || strings.Contains(string(said), b64(kept)) {
+			t.Errorf("key %q had kubectl print a value nobody mapped: %q %v", key, said, err)
+		}
+	}
+}
+
+// A Secret that holds nothing says so, and is not an answer that was cut.
+func TestASecretWithNoKeysSaysSo(t *testing.T) {
+	for _, object := range []string{`{"data":{}}`, `{}`} {
+		fakeKubectl(t, testenv.SecretCommand(t, object))
+		_, verr := Secrets(context.Background(), "homelab-pg", creds(t))
+		if verr == nil || verr.Code != "tunnel.secret.key.missing" || !strings.Contains(verr.Hint, "(no keys)") {
+			t.Errorf("%s = %+v, want the missing key and no keys", object, verr)
+		}
 	}
 }
 
@@ -109,8 +179,17 @@ func TestSecretFailuresAreClassified(t *testing.T) {
 		{"something else entirely",
 			`echo 'error: something nobody has seen before' >&2; exit 1`,
 			"tunnel.secret.unreadable"},
-		{"not json",
-			`echo 'not json at all'`,
+		{"an answer that is no Secret",
+			`echo 'nothing of the kind'`,
+			"tunnel.secret.unreadable"},
+		// A value cut short is still base64 more often than not, and would be a
+		// credential the cluster never held, refused by a database that is not at
+		// fault.
+		{"an answer cut inside a value",
+			`printf 'password czNj'`,
+			"tunnel.secret.unreadable"},
+		{"an answer cut between two keys",
+			`printf 'password czNjcjN0\nusername YXBwdXNlcg==\n'`,
 			"tunnel.secret.unreadable"},
 	}
 	for _, tc := range cases {
@@ -133,9 +212,8 @@ func TestSecretFailuresAreClassified(t *testing.T) {
 // would surface as "authentication failed", which names the wrong thing
 // entirely.
 func TestAMappedKeyThatIsMissingSaysWhichKeysExist(t *testing.T) {
-	fakeKubectl(t, "cat <<'JSON'\n"+
-		secretJSON(t, map[string]string{"username": "appuser", "pgpass": "s3cr3t"})+
-		"\nJSON\n")
+	fakeKubectl(t, testenv.SecretCommand(t,
+		secretJSON(t, map[string]string{"username": "appuser", "pgpass": "s3cr3t"})))
 
 	_, verr := Secrets(context.Background(), "homelab-pg", creds(t))
 	if verr == nil {
@@ -150,7 +228,7 @@ func TestAMappedKeyThatIsMissingSaysWhichKeysExist(t *testing.T) {
 }
 
 func TestAnUndecodableValueIsNotHandedOverAsGarbage(t *testing.T) {
-	fakeKubectl(t, `echo '{"data":{"username":"appuser","password":"!!!not base64!!!"}}'`+"\n")
+	fakeKubectl(t, testenv.SecretCommand(t, `{"data":{"username":"appuser","password":"!!!not base64!!!"}}`))
 	_, verr := Secrets(context.Background(), "homelab-pg", creds(t))
 	if verr == nil || verr.Code != "tunnel.secret.undecodable" {
 		t.Fatalf("verr = %v, want tunnel.secret.undecodable", verr)
@@ -162,9 +240,8 @@ func TestAnUndecodableValueIsNotHandedOverAsGarbage(t *testing.T) {
 // scrollback and whatever an agent does with the text it is handed.
 func TestNoFailureMessageCarriesTheCredential(t *testing.T) {
 	const password = "s3cr3t-do-not-print"
-	fakeKubectl(t, "cat <<'JSON'\n"+
-		secretJSON(t, map[string]string{"username": "appuser", "password": password})+
-		"\nJSON\n")
+	fakeKubectl(t, testenv.SecretCommand(t,
+		secretJSON(t, map[string]string{"username": "appuser", "password": password})))
 
 	target := creds(t)
 	target.From["missing"] = "nope" // force a failure with the secret in hand
