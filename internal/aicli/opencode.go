@@ -30,6 +30,9 @@ var opencode = Client{
 	Reads: openCodeReads,
 	// The files up to the home directory, and what is in a directory up to the root.
 	ReadsAbove: openCodeReads,
+	// Its source: OpenCode 1's two files, which OpenCode 2 takes into its database and leaves
+	// where they were.
+	SignIn: []Config{{Path: "auth.json", Place: InData}, {Path: "mcp-auth.json", Place: InData}, {Path: "opencode.db", Place: InData}},
 	// The variable is that of its background server, which keeps the one it was started
 	// with, so what a shell holds is a guess at what OpenCode goes by. What an
 	// administrator set is nothing the person can change.

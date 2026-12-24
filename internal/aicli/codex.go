@@ -75,6 +75,9 @@ var codex = Client{
 	// 2026-12-24, and its source for the skills beside its configuration, which the pages
 	// leave out (codex-rs/ext/skills/src/host_roots.rs).
 	Reads: []string{"AGENTS.override.md", "AGENTS.md", ".agents/skills/", ".codex/skills/", ".codex/agents/"},
+	// Its page on authentication, read 2026-12-24, and its source: codex-rs/login for the first
+	// and codex-rs/rmcp-client for the servers it signed in to.
+	SignIn: []Config{{Path: "auth.json"}, {Path: ".credentials.json"}},
 	// Its configuration reference (learn.chatgpt.com/docs/config-file), read 2026-12-24,
 	// which also lists what it passes over in a project's file. It says of no value
 	// here that a reference in it is expanded, nor that it is not; and of headers_helper

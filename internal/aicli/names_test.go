@@ -142,6 +142,11 @@ func factsOf(clients []*Client) []fact {
 		for _, read := range c.Reads {
 			out = append(out, fact{"a place " + c.Label + " reads", regexp.MustCompile(before + regexp.QuoteMeta(strings.TrimSuffix(read, "/")) + after)})
 		}
+		for _, f := range c.SignIn {
+			if at := strings.TrimSuffix(f.Path, "/"); f.Place == UnderHome {
+				out = append(out, fact{"where " + c.Label + " keeps its sign-in", regexp.MustCompile(before + regexp.QuoteMeta(at) + after)})
+			}
+		}
 		for _, f := range c.Configs {
 			if f.Env != "" {
 				out = append(out, fact{"the variable of a file of " + c.Label, regexp.MustCompile(before + regexp.QuoteMeta(f.Env) + after)})
@@ -154,7 +159,7 @@ func factsOf(clients []*Client) []fact {
 func TestAWrittenNameIsRecognised(t *testing.T) {
 	facts := factsOf([]*Client{{Name: "thing", Label: "Big Thing", Short: "Thing", HomeDir: ".thing",
 		MacHomeDir: "Library/Thing Files", HomeEnv: "THING_HOME", DataDir: ".share/thing", Configs: []Config{{Env: "THING_FILE"}},
-		Reads: []string{"THING.md", ".things/rules/"}}})
+		Reads: []string{"THING.md", ".things/rules/"}, SignIn: []Config{{Path: "auth.json"}, {Path: ".thingy/keys/", Place: UnderHome}}}})
 	hit := func(text string) bool {
 		for _, f := range facts {
 			if f.in.MatchString(text) {
@@ -165,13 +170,15 @@ func TestAWrittenNameIsRecognised(t *testing.T) {
 	}
 	for _, text := range []string{"thing", "Big Thing", "in Big Thing's file", "found by Thing.", "~/.thing/config.toml",
 		"/.thing", ".thing", "$THING_HOME is set", "Library/Thing Files/User", "~/.share/thing", "$THING_FILE",
-		"THING.md", "the THING.md of a project", ".things/rules/x.md", ".things/rules"} {
+		"THING.md", "the THING.md of a project", ".things/rules/x.md", ".things/rules",
+		"~/.thingy/keys/main.json"} {
 		if !hit(text) {
 			t.Errorf("%q names the client and was not seen", text)
 		}
 	}
 	for _, text := range []string{"", "a thing or two", "Things", "hooks.plans.thing", ".thing-plugin/plugin.json",
-		"a.thing", "MY_THING_HOME", "THING_HOMES", "SOMETHING.md", ".things/rulesets", ".things"} {
+		"a.thing", "MY_THING_HOME", "THING_HOMES", "SOMETHING.md", ".things/rulesets", ".things",
+		"auth.json", ".thingy"} {
 		if hit(text) {
 			t.Errorf("%q does not name the client and was taken for one that does", text)
 		}
