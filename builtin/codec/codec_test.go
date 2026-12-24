@@ -39,6 +39,23 @@ func TestB64RoundTrips(t *testing.T) {
 	}
 }
 
+// A Kubernetes Secret holds whole files in base64.
+func TestADecodedTextSaysWhatItIsWrittenIn(t *testing.T) {
+	for value, want := range map[string]string{"hello": "", "a: 1\nb: 2\n": "yaml", `{"a":1}`: "json"} {
+		enc, err := runB64(context.Background(), req(map[string]any{"value": value}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec, err := runB64(context.Background(), req(map[string]any{"value": enc.(view.Text).Body, "decode": true}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dec.(view.Text); got.Body != value || got.Syntax != want {
+			t.Errorf("%q decodes to %q, in %q, want it in %q", value, got.Body, got.Syntax, want)
+		}
+	}
+}
+
 // A caller who already has an unpadded or URL-safe base64 string should not
 // have to know which dialect produced it.
 func TestB64DecodeAcceptsUnpaddedAndURLSafeVariants(t *testing.T) {

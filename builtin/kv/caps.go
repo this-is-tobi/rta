@@ -231,7 +231,8 @@ func runGet(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	out := req.String("out")
 	if out == "" {
-		return view.Text{Body: string(e.Value)}, nil
+		value := string(e.Value)
+		return view.Text{Body: value, Syntax: view.SyntaxIn(value)}, nil
 	}
 	if req.DryRun {
 		return view.Text{Body: fmt.Sprintf("would write %s (%s) to %s", textclean.Record(key), format.Bytes(len(e.Value)), out)}, nil
