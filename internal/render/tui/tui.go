@@ -445,6 +445,8 @@ type Model struct {
 	// placed are the pictures of the answer, each at the line of the pane's content that
 	// is left for it (picturesShown), found with the headings too.
 	placed []cli.PlacedPicture
+	// lineDrawn is the line over the answer as the pane holds it (retell).
+	lineDrawn string
 	// drawnW is the width the result on the pane was last drawn at, which a
 	// resize while another screen is up leaves behind (fitResult).
 	drawnW int
@@ -880,6 +882,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg.calls[i] = m.told(call)
 		}
 		m.waiting = msg.calls
+		m.retell()
 		return m, m.pollWaiting(waitingPoll)
 
 	case tea.ColorProfileMsg:
@@ -1036,7 +1039,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return nm, cmd
 			}
 		}
-		m.showConfirm(resultMsg{cap: msg.cap, view: msg.view, pictures: msg.pictures, err: msg.err, elapsed: msg.elapsed, seq: msg.seq})
+		m.showConfirm(resultMsg{cap: msg.cap, view: msg.view, pictures: msg.pictures, err: msg.err, elapsed: msg.elapsed, seq: msg.seq, from: msg.from})
 		return m, nil
 
 	case resultMsg:
@@ -1086,6 +1089,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// see resultMsg.cleaned. The error is not cleaned here: the one
 		// thing that draws it is cli.RenderError, which cleans its own copy.
 		msg = msg.cleaned()
+		msg.now = m.goesNow(msg.cap, msg.from)
 		if msg.err == nil {
 			staleAfter(m.tiles, msg.cap)
 		}

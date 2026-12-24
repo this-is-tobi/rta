@@ -42,6 +42,11 @@ type resultMsg struct {
 	// straight to what was typed. The result pane names where a run went from
 	// this, and not from the environment the picker named (adHocNote).
 	via plugin.Tunnel
+	// from is where the call was made, settled as it was sent (madeAt), and nil for one
+	// that takes no connection; now is where the same call would be made at the last look
+	// (retell), which is another place once somebody switched environments.
+	from *callPlace
+	now  callPlace
 	// err is the capability's own, never cleaned here: the one thing that
 	// draws it is cli.RenderError, which cleans its own copy.
 	err *view.Error
@@ -301,7 +306,8 @@ func (m *Model) renderResult() {
 		lines = lines[:len(lines)-1]
 	}
 	m.held, m.placed = nil, nil
-	if meta := m.resultMeta(); meta != "" {
+	m.lineDrawn = m.resultMeta()
+	if meta := m.lineDrawn; meta != "" {
 		filter := m.filterLine()
 		if filter != "" {
 			m.held = m.heldLines()

@@ -724,7 +724,8 @@ func (m *Model) refreshInPlace(c plugin.Capability, values map[string]any, yes b
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 	m.cancelRun = cancel
 	m.runSeq++
-	run := runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false)
+	run := madeWith(m.madeAt(c, values, name),
+		runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false))
 	m.runs.started(asks, c.ID, nil, now)
 	// The clock beside it is what notices that it has not come back. The answer, when
 	// there is one, arms a chain of its own (liveTick), and this one is then nobody's.
@@ -810,7 +811,8 @@ func (m *Model) startRunThen(c plugin.Capability, values map[string]any, yes boo
 	m.runSeq++
 	m.mode = modeRunning
 	m.previewing = false
-	run := runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false)
+	run := madeWith(m.madeAt(c, values, name),
+		runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false))
 	if then == nil {
 		return tea.Batch(m.spinner.Tick, run)
 	}

@@ -501,6 +501,7 @@ func TestARunThroughTheHeldConnectionReachesTheForwardAndSaysSo(t *testing.T) {
 	}
 	show := func(rm resultMsg, values map[string]any) string {
 		shown := nm
+		rm.from = nm.madeAt(c, values, profile.AdHocName)
 		shown.current, shown.mode, shown.result, shown.lastValues = c, modeResult, rm, values
 		return plain(shown.resultView())
 	}
@@ -1003,8 +1004,9 @@ func TestTheResultHeadKeepsTheMarkerWhereTheCoordinateDoesNotFit(t *testing.T) {
 	long := "gke_acme-prod_europe-west1_main/databases/svc/postgres-rw:5432"
 	m = holding(m, "pgx", config.Connection{Kube: long})
 	m.current, m.mode = c, modeResult
-	m.result = resultMsg{cap: c, elapsed: 12 * time.Millisecond, via: plugin.TunnelKube}
 	m.lastValues = map[string]any{profileInput: adHocLabel(m.adHoc["pgx"])}
+	m.result = resultMsg{cap: c, elapsed: 12 * time.Millisecond, via: plugin.TunnelKube,
+		from: m.madeAt(c, m.lastValues, profile.AdHocName)}
 
 	for _, width := range []int{60, 80, 100, 140} {
 		m.width = width

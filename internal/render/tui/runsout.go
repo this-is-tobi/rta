@@ -273,8 +273,7 @@ func (m *Model) shareRuns(tiles []tile) {
 //
 // Whose answer it asks for is settled as it is for its run (pickedConn): what the picker of
 // its form names, or the environment that is on by now, whether or not the dashboard has
-// seen it switched. A connection stated for this session alone is in no file, and is
-// stamped as it is held.
+// seen it switched.
 //
 // The inputs are the ones that read the same, as a tile's are (rawKey), whether the config
 // states them or a form gave them back. Stamped here and not written out, since what is
@@ -288,16 +287,8 @@ func (m *Model) pageAsks(c plugin.Capability, values map[string]any) question {
 	if !picked {
 		on = profile.Active()
 	}
-	adHoc := isAdHocPick(pick)
-	if adHoc {
-		pick = ""
-	}
-	of := m.subjectOf(c, pick, on, m.readStated())
-	if adHoc {
-		of.conn = profile.ConnStamp(profile.AdHocName, m.adHoc[plugin.Namespace(c.ID)])
-	}
 	inputs := profile.ValuesStamp(c.ID, map[string]any{"inputs": fmt.Sprint(values)})
-	return question{page: true, tile: inputs, of: of}
+	return question{page: true, tile: inputs, of: m.callPlaceOf(c, pick, picked, on).of}
 }
 
 // pageBack lets go of the refresh of a live page that msg is, wherever the reader is by
