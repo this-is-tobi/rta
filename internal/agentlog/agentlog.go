@@ -1595,16 +1595,11 @@ func verify(each func(Entry)) (Report, error) {
 	var seq int64
 	started := false
 	for _, seg := range snap.files {
-		sc := newLineReader(io.LimitReader(seg.f, seg.size))
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
+		for c, err := range checkedLines(seg, snap.key, func() bool { return rep.Broken == 0 }) {
+			if err != nil {
+				return rep, err
 			}
-			var e Entry
-			if err := json.Unmarshal([]byte(line), &e); err != nil {
-				continue
-			}
+			e := c.Entry
 			if each != nil {
 				each(e)
 			}
@@ -1647,7 +1642,7 @@ func verify(each func(Entry)) (Report, error) {
 			case e.Prev != prev:
 				rep.Broken, rep.Why = e.Seq, "it does not follow the entry before it"
 			default:
-				if !verifies(snap.key, []byte(line), e) {
+				if !c.sealed {
 					rep.Broken, rep.Why = e.Seq, "its contents do not match its seal"
 				} else if e.Cut > 0 {
 					rep.Broken, rep.Why = e.Seq, cutWhy(e)
@@ -1661,9 +1656,6 @@ func verify(each func(Entry)) (Report, error) {
 			}
 			prev = e.Seal
 			seq = e.Seq
-		}
-		if err := sc.Err(); err != nil {
-			return rep, err
 		}
 	}
 	if rep.Broken != 0 {
