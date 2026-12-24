@@ -45,6 +45,8 @@ func TestEvidenceIsThePartThatTouchedIt(t *testing.T) {
 		{activity.KindShell, "git push origin main (+29 more lines)", o, "git push origin main (+29 more lines)"},
 		{activity.KindShell, "make; git push origin main; ls (+1 more line)", o, "… git push origin main … (+1 more line)"},
 		{activity.KindShell, "git push origin main; echo aaaa…", o, "git push origin main …"},
+		{activity.KindShell, "date; git push >(tee `mktemp", o, "… git push >(tee `mktemp"},
+		{activity.KindShell, `date; git push >(tee a\`, o, `… git push >(tee a\`},
 
 		// As it was written: the quotes that keep a text one word, the escapes that
 		// a shell reads, and what a substitution runs.
