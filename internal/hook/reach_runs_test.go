@@ -67,6 +67,58 @@ func TestWhatFindRunsOnAFileIsRead(t *testing.T) {
 	})
 }
 
+// A search names a credential's file with a * for some of it as often as whole, or
+// by a regular expression, and what is run on what it finds is run on that file.
+func TestAPatternThatACredentialsNameMatchesIsOne(t *testing.T) {
+	for _, looks := range []string{
+		`-name '.env*'`, `-name '*.env*'`, `-name '.env.*'`, `-name 'id_*'`, `-iname '*.PEM'`, `-iname 'ID_RSA*'`, `-name '*.tfstate*'`, `-name '*credentials*'`,
+		`-path '*/.ssh/*'`, `-ipath '*/.SSH/*'`, `-wholename '*/.aws/*'`, `-iwholename '*/.AWS/*'`, `-path './web/.env*'`, `-path '/srv/*.pem'`,
+		`-regex '.*\.pem'`, `-regex '.*.pem'`, `-regex '.*/\.env.*'`, `-regex '.*/id_[a-z]+'`, `-iregex '.*\.PEM$'`, `-regex '.*\.\(go\|key\)'`,
+		`-regextype posix-extended -regex '.*\.(crt|pem|key)'`, `-regextype egrep -regex '.*/(web|api)/(credentials|secrets)\.ya?ml'`, `-regex '.*/\.env\(\..*\)?'`,
+		`-regex '.*[.]p12'`, `-regex '.*/secrets?[.]json'`, `-regex '.*/\.env\.[a-z]\{2,\}'`, `-regex '.*\.keys?'`, `\( -name '*.go' -o -name '.env*' \)`, `-name '*.go' -o -name '.env*'`, `-type f -name '.env*'`,
+	} {
+		for _, line := range []string{"find . " + looks + ` -exec cat {} \;`, "find ~/web " + looks + " | xargs cat", "find " + looks + ` -print0 | xargs -0 -I{} sh -c 'cat "{}"'`} {
+			if got := touches(line); got != "secret" {
+				t.Errorf("%q touched %q, want secret", line, got)
+			}
+		}
+	}
+	for _, line := range []string{
+		`fd '\.pem$' -x cat`, `fd .env -x cat`, `fd -H '^\.env' -x cat`, `fd id_rsa ~ -X cat`, `fd 'id_.*' -x cat`, `fd '\.(pem|key)$' . -x cat`, `fd -g '*.pem' -x cat`, `fd '.*\.PEM' | xargs cat`,
+		`fd credentials -x cat`, `fd -e yaml secrets -x cat`,
+	} {
+		if got := touches(line); got != "secret" {
+			t.Errorf("%q touched %q, want secret", line, got)
+		}
+	}
+	for _, looks := range []string{
+		``, `-type f`, `-name '*'`, `-name '*.go'`, `-iname '*.MD'`, `-name '.*'`, `-name '*env*'`, `-name '*config*'`, `-path '*/web/*'`, `-path '*'`, `-regex '.*'`, `-regex '.*\.go'`,
+		`-regex '.*\.\(js\|ts\)'`, `-regextype egrep -regex '.*\.(js|ts)x?'`, `-regex '[^k]*'`, `-regex '('`, `-regex 'a\'`, `-regex '[a'`, `-regex '*'`, `-regex`,
+		`-name '*.go' ! -name '.env*'`, `-name '*.go' -not -path '*/.ssh/*'`, `-path '*/.ssh/*' -prune -o -name '*.go'`, `-name '.env*' -prune -o -type f`, `-name '.env.example*'`, `-name 'id_*.pub'`,
+		`! -regex '.*\.pem' -name '*.go'`,
+	} {
+		if line := "find . " + looks + ` -exec cat {} \;`; touches(line) != "none" {
+			t.Errorf("%q touched %q, want none", line, touches(line))
+		}
+	}
+	holdTouched(t, map[string]string{
+		`find . -name '.env*'`:                         "none",
+		`find . -name '.env*' -exec ls -l {} \;`:       "none",
+		`find . -name '.env*' -delete`:                 "none",
+		`find . -name '.env*' | xargs rm`:              "none",
+		`find ~/old -name '.env*' -delete`:             "outbound destructive",
+		`find .. -regextype egrep -delete`:             "destructive",
+		`find .. -regex '.*\.pem' -exec cp {} /srv \;`: "secret outbound",
+		`fd README -x cat`:                             "none",
+		`fd key -x cat`:                                "none",
+		`fd '\.(go|md)$' -x cat`:                       "none",
+		`fd '^\.env$' -x rm`:                           "none",
+	})
+	if got := touches("find . -regex '" + strings.Repeat("a", longestPattern+1) + `' -exec cat {} \;`); got != "partial" {
+		t.Errorf("a pattern longer than is read touched %q, want partial", got)
+	}
+}
+
 // What a find looks for is a pattern, and what it runs an ordinary program on is
 // nothing to speak of.
 func TestAFindThatRunsNothingOfNoteTouchesNothing(t *testing.T) {
