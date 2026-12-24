@@ -79,6 +79,12 @@ func req(values map[string]any) plugin.Request {
 	return plugin.NewRequest(values, false, false)
 }
 
+// expiry is what cert.expiry answers req, read as the host reads it.
+func expiry(req plugin.Request) (view.View, error) {
+	v, err := runExpiry(context.Background(), req)
+	return plugin.Outcome(req.Surface().Exits(), v, err)
+}
+
 func TestPluginIsValid(t *testing.T) {
 	if err := Plugin().Validate(); err != nil {
 		t.Fatal(err)
@@ -161,7 +167,7 @@ func TestChain(t *testing.T) {
 
 func TestExpiryTable(t *testing.T) {
 	addr, _ := startTLS(t)
-	v, err := runExpiry(context.Background(), req(map[string]any{
+	v, err := expiry(req(map[string]any{
 		"targets":     []string{addr, "closed.invalid:1"},
 		"warn-within": "30d",
 	}))
@@ -192,7 +198,7 @@ func TestExpiryFailsAfterItsTableWhenAHostCouldNotBeChecked(t *testing.T) {
 	live, _ := startTLS(t)
 	values := map[string]any{"targets": []string{live, "127.0.0.1:1"}, "warn-within": "30d", "timeout": "2s"}
 
-	v, err := runExpiry(context.Background(), req(values).WithSurface(plugin.SurfaceCLI))
+	v, err := expiry(req(values).WithSurface(plugin.SurfaceCLI))
 	var answered *plugin.AnsweredError
 	if !errors.As(err, &answered) {
 		t.Fatalf("at a terminal: err = %v (view %v), want the table carried by a failure", err, v)
@@ -208,7 +214,7 @@ func TestExpiryFailsAfterItsTableWhenAHostCouldNotBeChecked(t *testing.T) {
 	}
 
 	for _, surface := range []plugin.Surface{plugin.SurfaceMCP, plugin.SurfaceTUI, plugin.SurfaceUnknown} {
-		v, err := runExpiry(context.Background(), req(values).WithSurface(surface))
+		v, err := expiry(req(values).WithSurface(surface))
 		if err != nil {
 			t.Errorf("surface %q: err = %v, want the table alone", surface, err)
 		} else if n := len(v.(view.Table).Rows); n != 2 {
@@ -217,14 +223,14 @@ func TestExpiryFailsAfterItsTableWhenAHostCouldNotBeChecked(t *testing.T) {
 	}
 
 	ok := map[string]any{"targets": []string{live}, "warn-within": "30d", "timeout": "2s"}
-	if _, err := runExpiry(context.Background(), req(ok).WithSurface(plugin.SurfaceCLI)); err != nil {
+	if _, err := expiry(req(ok).WithSurface(plugin.SurfaceCLI)); err != nil {
 		t.Errorf("every host checked: err = %v, want none", err)
 	}
 	// A certificate that has ended is a finding the exit status leaves to the
 	// verdict column, as the recipe says: the host could be checked.
 	expired, key := chainOf(t, -day, 400*day, 400*day)
 	gone := map[string]any{"targets": []string{serveChain(t, expired, key)}, "warn-within": "30d", "timeout": "2s"}
-	if _, err := runExpiry(context.Background(), req(gone).WithSurface(plugin.SurfaceCLI)); err != nil {
+	if _, err := expiry(req(gone).WithSurface(plugin.SurfaceCLI)); err != nil {
 		t.Errorf("an expired certificate: err = %v, want none", err)
 	}
 }
@@ -478,7 +484,7 @@ func TestExpiryChecksTargetsConcurrentlyAndNamesEveryRow(t *testing.T) {
 	targets := []string{live, blackhole(t), blackhole(t), blackhole(t), blackhole(t)}
 
 	start := time.Now()
-	v, err := runExpiry(context.Background(), req(map[string]any{
+	v, err := expiry(req(map[string]any{
 		"targets": targets, "warn-within": "30d", "timeout": "1s",
 	}))
 	if err != nil {

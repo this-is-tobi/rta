@@ -40,6 +40,18 @@ return nil, view.Errorf("kube.noconfig", "there is no kubeconfig on this machine
 
 It is said only for a tile that was given nothing to ask about. A tile with an input of its own, or with a connection from a profile, asked about something in particular, so it shows the error, as every command, form and agent does. A server that does not answer is no such case: it is broken, however few people asked.
 
+**A check that found something wrong can answer and fail.** `rta cert expiry` prints a row for every host and still exits 1 when one could not be reached, so a script notices and a person reads the rows. Return both, and the command line draws the view, then fails with the error:
+
+```go
+if failed > 0 {
+	return nil, &plugin.AnsweredError{View: table, Err: view.Errorf("acme.check.failed",
+		"%d of %s could not be checked", failed, format.Count(len(hosts), "host", "hosts"))}
+}
+return table, nil
+```
+
+The view has to say by itself what failed, in the row of the host that could not be reached. Only the command line has an exit status, so a page, a tile and an agent are given the view and not the error. An rta older than this reads the error alone.
+
 ## A credential the service refused
 
 A dashboard stops running a tile whose credential is refused twice in a row, because asking again every few seconds with a wrong password is how an account that locks gets locked, and it reads the refusal from the error's code alone (`Error.CredentialRefused` in `pkg/view`). A refused credential ends `.auth.failed` when the service did not accept the account (`pg.auth.failed`) and `.denied` when the account is known and may not do this (`pg.denied`, `mysql.database.denied`), and no other code ends either way. The rule is as strict the other way: a refusal worded `.forbidden`, `.unauthorized` or `.unauthenticated` is never taken for one and its tile keeps refreshing, which `sdktest` notes when it reads your source. A credential that is missing (no token configured, a login plugin not installed or failing before it asked anything), a timeout, a refused connection and a rate limit are not refusals and end in neither, because a tile has to keep asking about them to say the service is back.

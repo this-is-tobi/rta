@@ -8,6 +8,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -700,20 +701,18 @@ type Handler func(ctx context.Context, req Request) (view.View, error)
 
 // AnsweredError is the failure of a call that has its whole answer and still
 // failed: a table with a row for every host, one of which could not be reached.
-// It is how a handler asks the surface that can exit to draw View first and
-// then fail with Err, the way `rta doctor` prints its report before it exits 1,
-// so a script gating on the status and a person reading the log read the same
-// rows.
+// The command line draws View first and then fails with Err, the way `rta doctor`
+// prints its report before it exits 1, so a script gating on the status and a
+// person reading the log read the same rows.
 //
-// **Only for a surface that exits.** Every other reader of a handler's error
-// takes it for a plain failure (Unwrap gives Err) and drops View, which would
-// throw away the rows that did answer: an agent asking about forty hosts must
-// not get one error back for the one that was down. A handler therefore
-// returns it when req.Surface() is SurfaceCLI and returns the View alone
-// everywhere else.
+// **View has to say by itself what failed**, in the row of the host that could not
+// be reached. Err is what the exit status is for, and a surface that has none is
+// handed View alone (Outcome): an agent asking about forty hosts must not get one
+// error back for the one that was down, and a tile must not lose the thirty-nine.
+// So a handler returns this on every surface and asks which it is on for none of it.
 //
-// A built-in's. A plugin in its own process sends the host only the failure,
-// the wire has no place for the answer beside it, so there it is a plain error.
+// With no Err it is no failure, and the call has answered: a handler can hand on
+// what counts its failures as it came.
 type AnsweredError struct {
 	View view.View
 	Err  *view.Error
@@ -721,6 +720,15 @@ type AnsweredError struct {
 
 func (e *AnsweredError) Error() string { return e.Err.Error() }
 func (e *AnsweredError) Unwrap() error { return e.Err }
+
+// answered is the AnsweredError in err that holds an answer, nil for none.
+func answered(err error) *AnsweredError {
+	var held *AnsweredError
+	if errors.As(err, &held) && held != nil && held.View != nil {
+		return held
+	}
+	return nil
+}
 
 // Failure is what err, returned by a handler, says about its call: err
 // itself, or nil when err is a *view.Error that is nil.
@@ -764,8 +772,14 @@ func Failure(err error) error {
 //
 // A nil *view.Error is no view, for the reason it is no failure: it is the
 // variable a helper left unset.
-func Outcome(v view.View, err error) (view.View, error) {
+//
+// exits is whether the reader ends with a status (Surface.Exits). A failure that
+// carries its answer (AnsweredError) is that answer to a reader that does not.
+func Outcome(exits bool, v view.View, err error) (view.View, error) {
 	if err = Failure(err); err != nil {
+		if held := answered(err); held != nil && (!exits || held.Err == nil) {
+			return Outcome(exits, held.View, nil)
+		}
 		return nil, err
 	}
 	if verr, ok := v.(*view.Error); ok {

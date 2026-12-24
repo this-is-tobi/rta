@@ -1,7 +1,6 @@
 package cert
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -12,7 +11,7 @@ import (
 
 func expiryTable(t *testing.T, targets []string) view.Table {
 	t.Helper()
-	v, err := runExpiry(context.Background(), req(map[string]any{
+	v, err := expiry(req(map[string]any{
 		"targets": targets, "warn-within": "30d", "timeout": "1s",
 	}))
 	if err != nil {

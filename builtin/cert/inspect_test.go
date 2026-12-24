@@ -141,7 +141,7 @@ func TestACertificateNotValidYetIsSaidSo(t *testing.T) {
 		t.Errorf("a certificate valid now has a validity row: %q", v)
 	}
 
-	v, err := runExpiry(context.Background(), req(map[string]any{
+	v, err := expiry(req(map[string]any{
 		"targets": []string{serveCert(t, future), serveCert(t, &x509.Certificate{
 			Subject:   pkix.Name{CommonName: "ok"},
 			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(200 * 24 * time.Hour),
@@ -181,7 +181,7 @@ func TestAPathThatNamesNoFileIsNotDialledAsAHost(t *testing.T) {
 		}
 	}
 
-	v, err := runExpiry(context.Background(), req(map[string]any{
+	v, err := expiry(req(map[string]any{
 		"targets": []string{"/etc/ssl/leaf.pem"}, "warn-within": "30d", "timeout": "2s",
 	}).WithSurface(plugin.SurfaceMCP))
 	if err != nil {
@@ -192,7 +192,7 @@ func TestAPathThatNamesNoFileIsNotDialledAsAHost(t *testing.T) {
 	}
 	// At a terminal expiry reads files too, so the same mistyped path is a
 	// missing file there, not a host and not a lookup.
-	v, err = runExpiry(context.Background(), req(map[string]any{
+	v, err = expiry(req(map[string]any{
 		"targets": []string{"/etc/ssl/leaf.pem"}, "warn-within": "30d", "timeout": "2s",
 	}))
 	if err != nil {
@@ -257,7 +257,7 @@ func TestAnHTTPSURLIsReadAsTheHostItNames(t *testing.T) {
 		}
 	}
 
-	v, err := runExpiry(context.Background(), req(map[string]any{
+	v, err := expiry(req(map[string]any{
 		"targets": []string{"https://" + addr}, "warn-within": "30d", "timeout": "5s",
 	}))
 	if err != nil {

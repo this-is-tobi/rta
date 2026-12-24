@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -97,11 +98,17 @@ func (s *server) Call(ctx context.Context, req *rtav1.CallRequest) (resp *rtav1.
 		pr = pr.WithConfinement(refuseDerived).WithLinkTargets(untoldTarget)
 	}
 
-	v, runErr := plugin.Outcome(c.Run(ctx, pr))
+	v, runErr := c.Run(ctx, pr)
+	v, runErr = plugin.Outcome(surface.Exits(), v, runErr)
 	if runErr != nil {
-		return &rtav1.CallResponse{Result: &rtav1.CallResponse_Error{
+		failed := &rtav1.CallResponse{Result: &rtav1.CallResponse_Error{
 			Error: wire.ErrorToProto(plugin.HandlerFailure(runErr, c.ID, c.ID+".failed")),
-		}}, nil
+		}}
+		var answered *plugin.AnsweredError
+		if errors.As(runErr, &answered) {
+			failed.Answered = wire.ViewToProto(answered.View)
+		}
+		return failed, nil
 	}
 	return wire.AnswerToProto(v), nil
 }

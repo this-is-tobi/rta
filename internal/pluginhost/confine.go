@@ -106,7 +106,7 @@ func explainDenied(id string, sf plugin.Surface, err error, allows func(path str
 		}
 		out := *verr
 		out.Hint = hint
-		return &out
+		return reworded(err, &out)
 	}
 	return err
 }

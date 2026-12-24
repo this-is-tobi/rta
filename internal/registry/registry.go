@@ -286,7 +286,8 @@ func settled(id string, run plugin.Handler) plugin.Handler {
 		return nil
 	}
 	return func(ctx context.Context, req plugin.Request) (view.View, error) {
-		v, err := plugin.Outcome(run(ctx, req))
+		v, err := run(ctx, req)
+		v, err = plugin.Outcome(req.Surface().Exits(), v, err)
 		return v, worded(err, id, id+".failed")
 	}
 }
