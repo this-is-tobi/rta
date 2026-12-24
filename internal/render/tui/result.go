@@ -1243,6 +1243,17 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				return nil, seedGap{column: cmp.Or(a.seed[f.Name], f.Name), page: true}, false
 			}
 		}
+		// And every other input Seed names a line for, as on a row: the page need not have
+		// the line, and one that holds nothing or does not read leaves its box to the person.
+		for _, f := range a.cap.Inputs {
+			if a.seed[f.Name] == "" || !f.Seedable() {
+				continue
+			}
+			raw := pairNamed(record, a.seed[f.Name])
+			if v, err := rowKey(f, raw); err == nil && !cli.NoValue(raw) {
+				base[f.Name] = v
+			}
+		}
 	}
 	return base, seedGap{}, true
 }
