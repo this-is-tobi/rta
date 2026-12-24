@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -19,8 +20,8 @@ import (
 // A forced exit taken while an install fetches leaves no staged download
 // behind. The fetch and the verification launch are not held off an exit, so
 // one can land in either, and the deferred removal of the staging directory is
-// a defer os.Exit skips: the partial artifact stayed in a dot-directory under
-// plugins/ that nothing lists and nothing removed. A named pipe stands in for
+// a defer os.Exit skips: the partial artifact stayed in a directory nothing
+// lists. A named pipe stands in for
 // the artifact, so the fetch is under way for as long as the test says.
 func TestAnExitDuringAnInstallsFetchRemovesWhatItStaged(t *testing.T) {
 	testData(t)
@@ -112,15 +113,13 @@ func openFeed(t *testing.T, fifo string, installed <-chan *view.Error) *os.File 
 
 func stagingDirs(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(paths.Data(), "plugins"))
-	if err != nil {
+	entries, err := os.ReadDir(pluginhost.ManagedStaging())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
 	var out []string
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".staging-") {
-			out = append(out, e.Name())
-		}
+		out = append(out, e.Name())
 	}
 	return out
 }

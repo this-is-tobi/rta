@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/plugintrust"
@@ -96,6 +97,38 @@ func TestPruneKeepsWhatRunsAndWithdrawsTrustFromTheRest(t *testing.T) {
 	again, verr := Prune()
 	if verr != nil || len(again) != 0 {
 		t.Errorf("a second prune found %+v, want nothing", again)
+	}
+}
+
+// The copies plugins on $PATH are run from count as space a prune gives back,
+// once nobody has started one in a day; the preview touches nothing.
+func TestPruneCopiesTakesWhatNobodyStartedInADay(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	then := time.Now().Add(-48 * time.Hour)
+	for _, name := range []string{"old", "older", "fresh"} {
+		dir := filepath.Join(pluginhost.ManagedRun(), name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "rta-plugin-hello"), []byte("ten bytes."), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if name != "fresh" {
+			if err := os.Chtimes(dir, then, then); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, dryRun := range []bool{true, false} {
+		if n, size := PruneCopies(dryRun); n != 2 || size != 20 {
+			t.Fatalf("PruneCopies(%v) = %d copies, %d bytes; want 2 and 20", dryRun, n, size)
+		}
+	}
+	if n, size := PruneCopies(false); n != 0 || size != 0 {
+		t.Errorf("a second prune took %d copies, %d bytes", n, size)
+	}
+	if entries, err := os.ReadDir(pluginhost.ManagedRun()); err != nil || len(entries) != 1 {
+		t.Errorf("left %v, %v; want the fresh copy", entries, err)
 	}
 }
 

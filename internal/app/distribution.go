@@ -380,7 +380,9 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 			"held ten copies. This removes every\n" +
 			"stored version that is neither the one bin/ points at nor the one rta.lock\n" +
 			"records, withdrawing trust from each the way remove does. A plugin whose\n" +
-			"store names no current version is left alone, and the row says so.",
+			"store names no current version is left alone, and the row says so.\n\n" +
+			"A plugin found on $PATH runs from a private copy. The copies nobody has\n" +
+			"started in a day go too, and your approval of the plugin stays.",
 		Example: "  rta plugin prune --dry-run\n" +
 			"  rta plugin prune --yes",
 		Args: cobra.NoArgs,
@@ -406,7 +408,8 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 			if verr != nil {
 				return verr
 			}
-			if len(pruned) == 0 {
+			copies, copied := plugindist.PruneCopies(opts.dryRun)
+			if len(pruned) == 0 && copies == 0 {
 				opts.nothingToDo = true
 				return renderView(cmd, opts, view.Text{Body: "nothing to prune — every stored version is the one its plugin runs"})
 			}
@@ -424,6 +427,10 @@ func newPluginPruneCommand(opts *globalOpts) *cobra.Command {
 				}
 				total += p.Bytes
 				t.Rows = append(t.Rows, []string{p.Name, shortAll(p.Kept), shortAll(p.Removed), format.Bytes(p.Bytes)})
+			}
+			if copies > 0 {
+				total += copied
+				t.Rows = append(t.Rows, []string{"found on $PATH", "-", format.Count(copies, "private copy", "private copies"), format.Bytes(copied)})
 			}
 			t.Rows = append(t.Rows, []string{"total", "", "", format.Bytes(total)})
 			return renderView(cmd, opts, t)

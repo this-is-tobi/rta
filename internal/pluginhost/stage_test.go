@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -127,28 +128,33 @@ func TestAStagedCopyThatNoLongerMatchesIsWrittenAgain(t *testing.T) {
 }
 
 // An artifact in a directory rta keeps is run where it is: it is not copied,
-// and the sandbox's own-directory rule names the directory it sits in.
-func TestAnArtifactInTheStoreIsNotCopied(t *testing.T) {
+// and the sandbox's own-directory rule names the directory it sits in. A
+// download an install is checking is one of them.
+func TestAnArtifactInADirectoryRtaKeepsIsNotCopied(t *testing.T) {
 	data, err := os.ReadFile(hello(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(ManagedStore(), "staged", "abc")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(filepath.Join(ManagedStore(), "staged")) })
-	path := filepath.Join(dir, BinaryName("rta-plugin-staged"))
-	if err := os.WriteFile(path, data, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	id, err := Identify(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	exe, err := stage(id)
-	if err != nil || exe != id.Path {
-		t.Fatalf("stage = %q, %v; want the artifact itself %q", exe, err, id.Path)
+	for _, kept := range []string{
+		filepath.Join(ManagedStore(), "staged"), filepath.Join(ManagedStaging(), "staged"),
+	} {
+		dir := filepath.Join(kept, "abc")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(kept) })
+		path := filepath.Join(dir, BinaryName("rta-plugin-staged"))
+		if err := os.WriteFile(path, data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		id, err := Identify(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exe, err := stage(id)
+		if err != nil || exe != id.Path {
+			t.Errorf("stage = %q, %v; want the artifact itself %q", exe, err, id.Path)
+		}
 	}
 }
 
@@ -202,5 +208,35 @@ func TestStaleStagedCopiesAreSweptAway(t *testing.T) {
 	}
 	if _, err := os.Stat(old); err == nil {
 		t.Error("a copy untouched for two days was kept")
+	}
+}
+
+// What an install sweeps: the copies nobody has started in a day and the
+// downloads an install that was killed left, and neither when it is recent.
+func TestSweepTakesOldCopiesAndOldDownloadsAlone(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	then := time.Now().Add(-48 * time.Hour)
+	for _, dir := range []string{ManagedRun(), ManagedStaging()} {
+		for _, name := range []string{"old", "fresh"} {
+			if err := os.MkdirAll(filepath.Join(dir, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(filepath.Join(dir, "old"), then, then); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := StaleCopies(), []string{filepath.Join(ManagedRun(), "old")}; !slices.Equal(got, want) {
+		t.Errorf("StaleCopies() = %v, want %v", got, want)
+	}
+	Sweep()
+	for _, dir := range []string{ManagedRun(), ManagedStaging()} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "fresh" {
+			t.Errorf("%s holds %v, want the fresh one alone", dir, entries)
+		}
 	}
 }

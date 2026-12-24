@@ -81,6 +81,33 @@ func TestACarveOutThatCouldCloseThePolicyFormIsRefused(t *testing.T) {
 	}
 }
 
+// A download an install is checking is launched from the directory it landed
+// in, which is rta's own and refused to a plugin like the rest of the data
+// directory: it reads its own way out of that one directory and not of another
+// download's.
+func TestADownloadUnderCheckMayReadItsOwnDirectory(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "cfg", "config.yaml"))
+	d, err := Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(ManagedStaging(), "123", "rta-plugin-pg")
+	launched, err := d.Launching(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsPath(launched.Own, filepath.Dir(own)) {
+		t.Errorf("the download's directory is not readable to it: %v", launched.Own)
+	}
+	resolved := resolveDeepest(filepath.Dir(own))
+	for _, p := range launched.Own {
+		if p != filepath.Dir(own) && p != resolved {
+			t.Errorf("Own names %s, which is not the download's directory", p)
+		}
+	}
+}
+
 // An artifact the image installed is launched with its own directory
 // readable, the same carve-out the operator's store gets and for the same
 // reason: the system root is a store, at a different path, that a different

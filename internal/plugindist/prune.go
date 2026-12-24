@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -104,6 +105,24 @@ func prune(dryRun bool) ([]Pruned, *view.Error) {
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// PruneCopies removes the private copies of plugins on $PATH that nobody has
+// started in a day (pluginhost.ManagedRun), and answers how many went and what
+// they held, or would have. A launch and an install sweep the same ones: this
+// is for the person who asks rta for its space back and does neither. No trust
+// goes with them, since it was given to the plugin on $PATH, which is still
+// there; and one that cannot be removed is one nobody misses, left uncounted.
+func PruneCopies(dryRun bool) (copies int, size int64) {
+	for _, dir := range pluginhost.StaleCopies() {
+		held := dirSize(dir)
+		if !dryRun && os.RemoveAll(dir) != nil {
+			continue
+		}
+		copies++
+		size += held
+	}
+	return copies, size
 }
 
 // pruneStored takes one stored version out: its trust, then its copy.

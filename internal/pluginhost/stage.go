@@ -18,15 +18,29 @@ import (
 // private, content-addressed copy, one directory per digest.
 func ManagedRun() string { return filepath.Join(paths.Data(), "plugins", "run") }
 
-// staleRun is how long a copy nobody asked for is kept. A plugin developer
-// rebuilds a binary on every run and each build is a digest of its own, so
-// the directory would otherwise hold every build they ever made.
-const staleRun = 24 * time.Hour
+// ManagedStaging is where an install puts what it downloads until the store
+// has it: <data>/plugins/staging, one directory per install. Beside the store,
+// so that the move into it is a rename. Here because the launch has to know it
+// (inStore), as it does the store.
+func ManagedStaging() string { return filepath.Join(paths.Data(), "plugins", "staging") }
+
+// stale is how long a copy nobody asked for is kept, and a download whose
+// install never finished. A plugin developer rebuilds a binary on every run
+// and each build is a digest of its own, so the directory would otherwise hold
+// every build they ever made.
+const stale = 24 * time.Hour
 
 // inStore reports whether exe lies in a directory rta itself keeps: the
-// managed store, the system root's, or the copies staged below.
+// managed store, the system root's, a download being checked, or the copies
+// staged below.
+//
+// The download is one of them because an install starts it from there, to ask
+// it what it declares. Copied first, as a plugin on $PATH is, it left that
+// copy behind once the store had the plugin, and every install and upgrade
+// held its size on disk twice. No confined process can write there any more
+// than in the store, which is what the copy is for.
 func inStore(exe string) bool {
-	for _, store := range []string{ManagedStore(), SystemStore(), ManagedRun()} {
+	for _, store := range []string{ManagedStore(), SystemStore(), ManagedStaging(), ManagedRun()} {
 		if Beneath(exe, store) {
 			return true
 		}
@@ -48,9 +62,9 @@ func inStore(exe string) bool {
 // installed was reported as found on $PATH, and `rta doctor` warned that the
 // managed copy was shadowed, naming that very copy as the one that ran.
 //
-// Asked of the store, the system root's and the staged copies by the launch,
-// and of the first two by every screen that says where a plugin came from, so
-// they cannot disagree about which artifact is which.
+// Asked of every directory inStore names by the launch, and of the two stores
+// by every screen that says where a plugin came from, so they cannot disagree
+// about which artifact is which.
 func Beneath(path, dir string) bool {
 	if path == "" || dir == "" {
 		return false
@@ -164,16 +178,42 @@ func matches(path, digest string) bool {
 // process running from one keeps its file: removing it unlinks the name and
 // leaves the process its inode.
 func sweepRun(keep string) {
-	entries, err := os.ReadDir(ManagedRun())
-	if err != nil {
-		return
+	for _, dir := range untouched(ManagedRun()) {
+		if filepath.Base(dir) != keep {
+			_ = os.RemoveAll(dir)
+		}
 	}
+}
+
+// Sweep removes what nothing will ask for again from the directories a launch
+// and an install fill: the copies nobody has started in a day, and the
+// downloads left by an install that was killed. For an install to call: a
+// launch sweeps the copies when it makes one, which on a machine that no
+// longer has a plugin on $PATH is never.
+func Sweep() {
+	sweepRun("")
+	for _, dir := range untouched(ManagedStaging()) {
+		_ = os.RemoveAll(dir)
+	}
+}
+
+// StaleCopies names the copies Sweep would remove.
+func StaleCopies() []string { return untouched(ManagedRun()) }
+
+// untouched is every directory in dir that nothing has touched in a day.
+func untouched(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
 	for _, e := range entries {
-		if e.Name() == keep || !e.IsDir() {
+		if !e.IsDir() {
 			continue
 		}
-		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > staleRun {
-			_ = os.RemoveAll(filepath.Join(ManagedRun(), e.Name()))
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > stale {
+			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}
+	return out
 }

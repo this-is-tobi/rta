@@ -331,6 +331,37 @@ func TestPreviewInstallWritesNothing(t *testing.T) {
 	}
 }
 
+// An install starts what it downloaded to check the index's claims, from the
+// directory the download landed in. Started like a plugin on $PATH it was
+// copied into plugins/run first, and the copy stayed there after the store had
+// the plugin: every install and every upgrade left the size of the plugin once
+// more. What an install that was killed left goes at the next one.
+func TestAnInstallLeavesNoSecondCopyOfThePlugin(t *testing.T) {
+	testData(t)
+	attach(t, helloManifest(t, hello(t), ""))
+	killed := filepath.Join(pluginhost.ManagedStaging(), "killed")
+	if err := os.MkdirAll(killed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	then := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(killed, then, then); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, verr := PreviewInstall(context.Background(), "hello"); verr != nil {
+		t.Fatalf("preview install: %v", verr)
+	}
+	if _, verr := Install(context.Background(), "hello"); verr != nil {
+		t.Fatalf("install: %v", verr)
+	}
+	if copies, err := os.ReadDir(pluginhost.ManagedRun()); err == nil && len(copies) != 0 {
+		t.Errorf("the install left %v in %s", copies, pluginhost.ManagedRun())
+	}
+	if left := stagingDirs(t); len(left) != 0 {
+		t.Errorf("staging holds %v after the install", left)
+	}
+}
+
 // A checksum that does not match the bytes is the index lying or the
 // transport rewriting; either way the bytes are refused, the index is named,
 // and nothing durable happens.
@@ -410,17 +441,9 @@ func assertNothingInstalled(t *testing.T, digest string) {
 	if _, held := LockedFor("hello"); held {
 		t.Error("a refused install wrote a lock entry")
 	}
-	entries, _ := os.ReadDir(filepath.Join(dataDirOf(t), "plugins"))
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".staging-") {
-			t.Errorf("staging debris left behind: %s", e.Name())
-		}
+	if left := stagingDirs(t); len(left) != 0 {
+		t.Errorf("staging debris left behind: %v", left)
 	}
-}
-
-func dataDirOf(t *testing.T) string {
-	t.Helper()
-	return os.Getenv("RTA_DATA_DIR")
 }
 
 // A digest that is not in the store is not "current" — otherwise anything

@@ -157,25 +157,22 @@ func installFrom(ctx context.Context, listed Listed, dryRun bool,
 		return Report{}, verr
 	}
 
-	// Staging lives beside the store so the final rename is atomic — and in a
-	// dot-directory so a crash leaves nothing a directory listing mistakes
-	// for an installed plugin.
 	if _, err := paths.EnsureData(); err != nil {
 		return Report{}, view.Errorf("plugin.install.place", "%v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(paths.Data(), "plugins"), 0o700); err != nil {
+	if err := os.MkdirAll(pluginhost.ManagedStaging(), 0o700); err != nil {
 		return Report{}, view.Errorf("plugin.install.place", "%v", err)
 	}
+	pluginhost.Sweep()
 	// The fetch into staging and the verification launch from it are not held
 	// off a forced exit (the hold is on the writes that land the plugin,
 	// below), and os.Exit skips a deferred removal, so an exit taken during
-	// either left the staged download here for good: nothing lists a
-	// dot-directory, and nothing ever removed one. The exit removes it
-	// instead. Made, and its removal registered, under a brief hold of their
-	// own so that no exit falls between the two, and unregistered only after
-	// the install's own removal has run.
+	// either left the staged download here until an install a day later swept
+	// it. The exit removes it instead. Made, and its removal registered, under a
+	// brief hold of their own so that no exit falls between the two, and
+	// unregistered only after the install's own removal has run.
 	release := shutdown.Hold()
-	staging, err := os.MkdirTemp(filepath.Join(paths.Data(), "plugins"), ".staging-*")
+	staging, err := os.MkdirTemp(pluginhost.ManagedStaging(), "*")
 	if err != nil {
 		release()
 		return Report{}, view.Errorf("plugin.install.place", "%v", err)
