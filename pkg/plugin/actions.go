@@ -73,6 +73,24 @@ func (s ActionSource) picks() bool { return s == ActionRow || s == ActionNode }
 // finds the key by reading `press <key>` in either case, with the key not run
 // into a word after it, so a sentence that says `press a name` for a key `a`
 // is read as naming it, and one that already says to select is left alone.
+//
+// **What the page was read with goes along.** A key that runs its target at once also
+// hands it each input somebody gave the page on screen that the target declares under
+// the same name and type, unless the row has a column for that input, and never a
+// secret, a Local input, one that says which part of a list the page shows (`limit`,
+// `since`, `all` and their like, and the one view.Cursor.Input names), nor a switch
+// where the target changes something or the switch reads past another input (Widens).
+//
+// A row of a page read in the namespace `prod` is a record of `prod`, and most rows do
+// not say so: without this the key looked for it wherever a call that names no
+// namespace looks. So name an input alike on a list and on what its rows open, and
+// give the row a column for it where one page holds several. The connection goes by a
+// rule of its own (Connection), its Local inputs included. Any other Local input the
+// page was given is one only a person hands over, so the key opens the target's form
+// with it in its box, Bare or not. What the configuration, a profile or a default gave
+// the page is not handed on: the target reads its own. An action with no Source is not
+// handed what the page takes by its place either, which is the record it is about: the
+// action for that record is ActionSelf.
 type Action struct {
 	// Key is what the person presses: one printable character, or "enter"
 	// for a row's or a node's own page. Validate refuses the keys every screen

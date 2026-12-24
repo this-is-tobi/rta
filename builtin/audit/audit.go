@@ -192,6 +192,8 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 				// pulled that package in — which decides whether the fix is a version bump
 				// in a file you own or somebody else's release. `w` rather than a letter
 				// already spoken for, and the same word every package manager uses for it.
+				// It asks about the project on screen and not the folder rta runs in:
+				// `path` and `recursive` are inputs of both, so they go along with the key.
 				//
 				// Bound on the packages of the page and plain. The page is what the TUI
 				// opens the audit on, and holds the inventory and the references beside

@@ -412,10 +412,11 @@ func TestARowReadThatRunsAtOnceStaysOnItsListsServer(t *testing.T) {
 	}
 }
 
-// Only the connection travels. A limit or a switch such as `all` is a question
-// the list asked, and a page that took them would answer another one: `all`
-// is the input that must never ride along unseen.
-func TestOnlyTheConnectionTravelsFromAListToItsRow(t *testing.T) {
+// The connection travels, and what the list was asked does not. A limit or a
+// switch such as `all` is a question about the list, and a page that took them
+// would answer another one: `all` is the input that must never ride along
+// unseen.
+func TestAQuestionAboutTheListDoesNotTravelToItsRow(t *testing.T) {
 	next := openRow(connListing(t, false, map[string]any{"url": "https://b.example", "limit": 5, "all": true}), true)
 	if got := next.lastValues["url"]; got != "https://b.example" {
 		t.Errorf("url = %v, want the list's", got)

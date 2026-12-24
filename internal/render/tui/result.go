@@ -790,6 +790,7 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 		m.refuse(outside)
 		return m, nil
 	}
+	a.said = a.saidByRow(at)
 	if nm, cmd, answered := m.answer(a, base); answered {
 		return nm, cmd
 	}
@@ -856,8 +857,8 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// Read before m.current moves: an action carries on from the view it was
 	// pressed in, so the form has to open on that view's inputs and not on
 	// the declared defaults of the capability replacing it.
-	onScreen := m.continuing(cap)
-	prev := over(over(m.suggested(cap), onScreen), a.boxed)
+	page, onScreen := m.current, m.continuing(cap)
+	prev := over(over(m.suggested(cap), a.leftOpen(onScreen)), a.boxed)
 	// The environment travels with it, and it is not one of those inputs:
 	// `profile` is reserved on a capability a profile can fill, so `asked`
 	// filters it out by construction. Without this, a row from a listing run
@@ -883,10 +884,9 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// server instead, because an action that runs without its form runs on
 	// what the row held and the configuration fills the rest: enter on
 	// `default` in a vault overview read from B fetched A's policy of that
-	// name, under a title that does not say which server it came from. Only
-	// the connection travels (plugin.Connection) — never a limit or an `all`,
-	// which are questions the list asked and not where it was read — and
-	// never over what the action already holds.
+	// name, under a title that does not say which server it came from. The
+	// call's own inputs travel by the rule beside it (goesAlong), and neither
+	// replaces what the action already holds.
 	//
 	// A credential the view was given travels with its server or not at all.
 	// The server alone would hand the credential the environment supplies to
@@ -903,6 +903,8 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	if credential && cap.Safety != plugin.Read {
 		return m.startFormWith(cap, base, prev)
 	}
+	along, asked := m.goesAlong(a, cap, page, onScreen, base)
+	given = over(along, given)
 	// A bare action waives only the optional-field form — never the
 	// destructive gate, which is the confirmation screen and is reached
 	// whether or not a form came first: with inputs still to ask, the form
@@ -915,9 +917,10 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// that the view keeps. connectionGiven never names what base holds, so
 	// the row's keys stand either way.
 	//
-	// Nor does a place the view on screen named by itself run (putBeneath): the form
-	// says where the key goes before it goes there.
-	if len(a.boxed) > 0 {
+	// Nor does a place the view on screen named by itself run (putBeneath), or a call
+	// that would leave out what only a person gives (goesAlong): the form says where the
+	// key goes before it goes there.
+	if len(a.boxed) > 0 || asked {
 		a.bare = false
 	} else if a.bare {
 		base = over(base, given)
@@ -1134,18 +1137,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			if _, done := base[f.Name]; done || !f.Seedable() {
 				continue
 			}
-			column := a.seed[f.Name]
-			var col int
-			switch {
-			case column != "":
-				col = columnNamed(tbl, row, column)
-			default:
-				column = f.Name
-				if col = columnNamed(tbl, row, column); col < 0 {
-					column = columnAlias[f.Name]
-					col = columnNamed(tbl, row, column)
-				}
-			}
+			column, col := a.columnFor(f, tbl, row)
 			if col < 0 {
 				continue
 			}
@@ -1246,6 +1238,20 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		}
 	}
 	return base, seedGap{}, true
+}
+
+// columnFor is the column of row that an input of a's target is read from, and its place,
+// or -1 where the row has none: the one Seed maps it to and no other, or the one of its
+// own name, or of the word a list shows it under (columnAlias).
+func (a capAction) columnFor(f plugin.Field, tbl view.Table, row []string) (column string, col int) {
+	if column = a.seed[f.Name]; column != "" {
+		return column, columnNamed(tbl, row, column)
+	}
+	if col = columnNamed(tbl, row, f.Name); col >= 0 {
+		return f.Name, col
+	}
+	column = columnAlias[f.Name]
+	return column, columnNamed(tbl, row, column)
 }
 
 // seededFlags are the required inputs of a's target that are not positional
