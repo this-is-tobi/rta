@@ -230,6 +230,8 @@ func TestAFailureOfAnotherHostsIsSaidOfThatHost(t *testing.T) {
 			"archive.internal:9000 presented a certificate that names no host", "archive.internal among them", ""},
 		{"any other verdict", "", refusing(leaf, x509.CertificateInvalidError{Reason: x509.Expired}), ".tls.rejected",
 			"archive.internal:9000 presented a certificate that does not verify: ", "its dates and the use", ""},
+		{"a client certificate that is wanted", "", errors.New("remote error: tls: certificate required"), ".tls.client.required",
+			"archive.internal:9000 wants a client certificate, and was given none", "says who you are to Weather, and is given to no other host", ""},
 		{"anything else", "", io.ErrUnexpectedEOF, ".conn.failed", "the call to archive.internal:9000 failed: unexpected EOF", "", ""},
 		{"a header that does not parse", "", textproto.ProtocolError("malformed MIME header line: Location: https://far.internal/?sig=hunter2"), ".response.malformed",
 			"archive.internal:9000 answered with a header that does not parse", "theirs to fix", ""},
@@ -341,6 +343,12 @@ func TestAProxyOnTheWayToAnotherHostIsNamed(t *testing.T) {
 	named("another CA's", carrying(t, stranger, strangerKey, neverRead(t)), "proxy.tls", "belongs in --ca-file")
 
 	var connects int
+	useProxy(t, "https://proxy.corp:3128")
+	wanted := &url.Error{Op: "Get", URL: "https://archive.internal/day", Err: errors.New("remote error: tls: certificate required")}
+	if verr := svc.ElsewhereRefusal(req, nil, "", wanted); codeOf(verr) != "weather.tls.client.required" ||
+		!strings.HasPrefix(verr.Message, "archive.internal, or the proxy HTTPS_PROXY names, proxy.corp:3128, on the way to it, wants a client certificate") {
+		t.Errorf("a certificate the proxy may have wanted: %+v", verr)
+	}
 	carrying(t, cert, key, func(r *http.Request) {
 		connects++
 		if r.Method != http.MethodConnect || r.Header.Get("X-Token") != "" {

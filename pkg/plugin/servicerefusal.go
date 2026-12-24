@@ -46,12 +46,13 @@ import (
 // nothing here trusts, one that names no host at all, one for another name —
 // through a forward, ForwardNameRefusal — and any other verdict, each carrying
 // the chain the server presented when no CA the operator named was the judge
-// (presenting); the proxy not taking the call, whatever stopped it; no route;
-// nothing listening; a timeout; plain HTTP to a server that speaks only TLS, and
-// TLS to one that answers in the clear. The certificate is asked before the
-// dial, since the dial's questions read words where no errno is, and a
-// certificate's names are the server's to choose; and whose it is before what is
-// wrong with it, since every answer after that one is about the server.
+// (presenting); a client certificate that is wanted; the proxy not taking the call,
+// whatever stopped it; no route; nothing listening; a timeout; plain HTTP to a
+// server that speaks only TLS, and TLS to one that answers in the clear. The
+// certificate is asked before the dial, since the dial's questions read words where
+// no errno is, and a certificate's names are the server's to choose; and whose it is
+// before what is wrong with it, since every answer after that one is about the
+// server.
 func (s Service) Refusal(req Request, err error) *view.Error {
 	if err == nil {
 		return nil
@@ -168,6 +169,9 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		return s.presenting(req, rejected.WithHint("a certificate is checked for "+s.nameChecked(req)+"its dates and the "+
 			"use it was issued for, as well as for who issued it"), err)
 	}
+	if clientWanted(err) {
+		return s.wantsClient(req, endpoint, proxy, target)
+	}
 	unroutable, refused := DialUnroutable(err), DialRefused(err)
 	var netErr net.Error
 	late := errors.As(err, &netErr) && netErr.Timeout()
@@ -201,14 +205,19 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 		return s.timedOut(endpoint, proxy, target)
 	}
 	if TLSExpected(err) && s.plain(req) {
-		return view.Errorf(s.Namespace+".tls.expected", "this call reached %s in the clear, and it speaks only TLS",
-			req.Reached(endpoint)).WithHint(s.toTLS(req) + through(proxy, target))
+		return s.onlyTLS(req, endpoint, proxy, target)
 	}
 	if TLSUnexpected(err) && !s.plain(req) {
 		return view.Errorf(s.Namespace+".tls.unexpected", "this call reached %s over TLS, and it answers in the clear",
 			req.Reached(endpoint)).WithHint(s.toPlain(req) + through(proxy, target))
 	}
 	return nil
+}
+
+// onlyTLS is the refusal of a call in the clear that reached a port that speaks TLS.
+func (s Service) onlyTLS(req Request, endpoint string, proxy, target *url.URL) *view.Error {
+	return view.Errorf(s.Namespace+".tls.expected", "this call reached %s in the clear, and it speaks only TLS",
+		req.Reached(endpoint)).WithHint(s.toTLS(req) + through(proxy, target))
 }
 
 // AnswerRefusal words an HTTP answer that the service never gave, or answers nil
@@ -224,8 +233,11 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 func (s Service) AnswerRefusal(req Request, status int, body []byte) *view.Error {
 	switch status {
 	case http.StatusBadRequest:
-		if said := errors.New(string(body)); TLSExpected(said) {
-			return s.Refusal(req, said)
+		// Not handed to Refusal, which reads a failure's words: the rest of these are
+		// whatever answered's to choose.
+		if TLSExpected(errors.New(string(body))) && s.plain(req) {
+			proxy, target := s.proxied(req, nil)
+			return s.onlyTLS(req, s.endpoint(req), proxy, target)
 		}
 	case http.StatusProxyAuthRequired:
 		if proxy, target := s.proxied(req, nil); proxy != nil && target.Scheme == "http" {
@@ -421,6 +433,67 @@ func (s Service) unvouched(req Request, endpoint string) *view.Error {
 	}
 	return view.Errorf(s.Namespace+".tls.untrusted", "%s presented a certificate the CA in %s does not vouch for",
 		req.Reached(endpoint), setting).WithHint(hint).WithInput("ca-file")
+}
+
+// clientWanted reports whether err is a server's that takes no caller without a
+// client certificate, which TLS 1.3 has an alert for. The server sends it once the
+// client's side of the handshake is over, so Go reports it from the first read, and
+// a call with a body to send may fail on the write instead, with nothing of it.
+//
+// By how the error ends, which is how Go spells an alert that was received and how a
+// driver that flattened one keeps it: a server's own words are quoted, or have words
+// after them. TLS 1.2 has no such alert, and a server says the one it has for any
+// handshake it did not like.
+func clientWanted(err error) bool {
+	return strings.HasSuffix(err.Error(), "remote error: tls: certificate required")
+}
+
+// wantsClient is the refusal of a call that a server wanting a client certificate
+// ended, or the https:// proxy on the way to it: Go says the same of both, and with
+// nothing of whose it is (AtProxy), since the proxy too says it after the handshake.
+//
+// **Beside such a proxy the server's client certificate is never the cure.** The
+// proxy would be presented it (sharedWithProxy), and may be what asked.
+func (s Service) wantsClient(req Request, endpoint string, proxy, target *url.URL) *view.Error {
+	at := req.Reached(endpoint)
+	if verr := s.proxyWants(at, proxy, target); verr != nil {
+		return verr
+	}
+	sf := req.Surface()
+	switch {
+	case !s.ClientCert:
+		return view.Errorf(s.Namespace+".tls.client.required", "%s %s", at, wants+none).
+			WithHint("no setting here names one: what is to be reached is an address of " + s.Product + "'s that asks for none")
+	case s.tlsSettings(req).cert == "":
+		return view.Errorf(s.Namespace+".tls.client.required", "%s %s", at, wants+none).
+			WithHint(sf.SettingName("cert-file", "key-file") + " name one and its key, issued by a CA that " + s.Product +
+				" takes client certificates from").WithInput("cert-file")
+	}
+	// Sent nothing, and not refused what it was sent: that is another alert.
+	return view.Errorf(s.Namespace+".tls.client.required", "%s %sthe one in %s is not of a kind it asked for", at, wants,
+		sf.SettingName("cert-file")).
+		WithHint("the server says which CAs it takes one from, and a certificate none of them issued is not sent: name one " +
+			"that " + s.Product + "'s own CA issued").WithInput("cert-file")
+}
+
+const (
+	wants = "wants a client certificate, and "
+	none  = "was given none"
+)
+
+// proxyWants is the refusal of a call an https:// proxy may be what ended, wanting a
+// client certificate, on its way to the host at says; nil with no such proxy.
+func (s Service) proxyWants(at string, proxy, target *url.URL) *view.Error {
+	const noSetting = "no setting gives a proxy one"
+	if proxy == nil || proxy.Scheme != "https" {
+		return nil
+	}
+	named, without := proxyNamed(proxy, target), s.withoutProxy(target)
+	if target.Scheme == "http" {
+		return view.Errorf(s.Namespace+".proxy.tls", "%s %s", named, wants+none).WithHint(noSetting + ": " + without)
+	}
+	return view.Errorf(s.Namespace+".tls.client.required", "%s, or %s on the way to it, %s", at, named, wants+none).
+		WithHint(without + ", and says which of the two it is; " + noSetting)
 }
 
 // nameChecked is the setting a certificate was checked for, for the list of what a

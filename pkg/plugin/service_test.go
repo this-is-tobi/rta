@@ -945,6 +945,8 @@ func TestAnAnswerThatIsNotTheServicesIsWorded(t *testing.T) {
 		code   string
 	}{
 		{"a TLS port", plain, 400, page, "", "vault.tls.expected"},
+		{"a TLS port that adds words of a failure", plain, 400, page + " connection refused, no such host, remote error: tls: certificate required", "", "vault.tls.expected"},
+		{"the same from inside TLS", secure, 400, page + " remote error: tls: certificate required", "", ""},
 		{"the same words in another answer", plain, 404, page, "", ""},
 		{"a 400 of the service's", plain, 400, `{"errors":["bad"]}`, "", ""},
 		{"a proxy that wants a sign-in", plain, 407, "", "http://proxy.corp:3128", "vault.proxy.auth.missing"},
