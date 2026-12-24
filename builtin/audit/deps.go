@@ -117,7 +117,6 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 			refVulnerableDep)
 	}
 
-	clipForScreens(req, r)
 	if req.Bool("detail") {
 		summary := append([]view.Pair{
 			{Key: "path", Value: remoteLabel(path)},
@@ -127,7 +126,7 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 		summary = append(summary, depsDeeper(req.Surface(), remoteLabel(path), gitclone.IsRemote(path), shown)...)
 		return r.Answer(r.Page(ctx, req, depsGroupOrder, view.KeyValue{Pairs: summary}), "audit.deps.incomplete")
 	}
-	return r.Answer(r.TableFor(req.Surface(), true), "audit.deps.incomplete")
+	return r.Answer(r.Table(true), "audit.deps.incomplete")
 }
 
 // How much of a chain is worth printing. Three explanations, eight links: a

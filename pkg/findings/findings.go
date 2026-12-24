@@ -24,7 +24,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/this-is-tobi/rta/pkg/format"
-	"math"
 	"strconv"
 	"strings"
 
@@ -64,12 +63,10 @@ type Finding struct {
 	Detail string
 	Ref    Reference
 	// Link is the one URL that answers this finding, and it is a field rather
-	// than the tail of Detail because Detail is clipped and a clipped URL is
-	// not a URL. Every vulnerable-dependency row read "… — https…" — on a
-	// hundred-column terminal as much as a forty-column one, since the cut
-	// happens here and not in the renderer. The advisory page is the single
-	// most useful thing a hit can carry, and it was the one part guaranteed
-	// to be thrown away.
+	// than the tail of Detail because a detail is cut to the width it is drawn
+	// at, and a cut URL is not a URL. Every vulnerable-dependency row read
+	// "… — https…". The advisory page is the single most useful thing a hit can
+	// carry, and it was the one part guaranteed to be thrown away.
 	Link string
 	// Unchecked marks a check that could not run — a lookup that failed or
 	// timed out, a file that could not be parsed. It is Info, since it says
@@ -102,14 +99,6 @@ func (f Finding) checks() int {
 // Report collects findings as the checks run. The zero value is ready to use.
 type Report struct {
 	Findings []Finding
-	// Whole says the reader is a program or a document and not a screen, so
-	// every detail is sent as written. A detail is cut at the length a person
-	// can scan (compactDetail, pageDetail), and that is a layout decision:
-	// `-o json` is the one exact format, and `audit web -o md >> report` is a
-	// document, and both ended their rows in an ellipsis. The producer knows
-	// whom it answers, so it says so; the zero value keeps the cut, which is
-	// what a plugin that never sets it has always had.
-	Whole bool
 }
 
 // Add records one graded check.
@@ -223,46 +212,14 @@ func (r *Report) linked() bool {
 
 // Table is the compact one-table view: one line per finding, and with
 // summary the overall grade as the first row.
-func (r *Report) Table(summary bool) view.Table { return r.build(summary, compactDetail) }
-
-// TableFor is Table for the surface that asked. Over MCP a detail is sent
-// whole: the bound is a layout decision, a row that is one screen line, and a
-// model has no screen. It cost the part that says what to do: audit_deps
-// ended its one next step on "Run osv-scanner, trivy or grype ag…", and the
-// only way to the rest was the detail page, many times the size, whose rows
-// are clipped too. What could run away is the producer's to bound (Clip), and
-// the bridge bounds what is sent in all.
-func (r *Report) TableFor(sf plugin.Surface, summary bool) view.Table {
-	if sf == plugin.SurfaceMCP {
-		return r.build(summary, math.MaxInt)
-	}
-	return r.Table(summary)
-}
-
-// section is one group of a detail page, which is a different promise from
-// the compact table and needs a different bound.
 //
-// A summary row is a line: it says which check and how it went, and a
-// sprawling CSP truncated at ninety-six characters is the right amount of a
-// policy dump to put on it. A detail page is what somebody opens *because*
-// the line was not enough, and it was clipping to exactly the same
-// ninety-six — so the page that exists to say more said precisely as much,
-// and the advisory list a hit is actually made of ended in an ellipsis on
-// every screen.
-//
-// Per surface for the reason TableFor is: the bound is a paragraph on a screen
-// and nothing at all for a model, which has none.
-func (r *Report) section(sf plugin.Surface) view.Table {
-	if sf == plugin.SurfaceMCP {
-		return r.build(false, math.MaxInt)
-	}
-	return r.build(false, pageDetail)
-}
-
-func (r *Report) build(summary bool, maxDetail int) view.Table {
-	if r.Whole {
-		maxDetail = math.MaxInt
-	}
+// **A detail is handed over whole, whoever reads it.** How much of one fits is
+// the width's to say, and the drawing cuts a row to it (cli.Fit): a page wraps a
+// detail where a person asks for the rest of it, and json, csv and an agent have no
+// width. It was cut here, at the length of one line, and so everywhere at once: what
+// `--wide` and `--no-trunc` show every character of ended in an ellipsis, and a
+// plugin, which is not told what its answer is written to, cut `-o json` as well.
+func (r *Report) Table(summary bool) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "Check"},
 		{Name: "Status", Kind: view.KindStatus},
@@ -285,7 +242,7 @@ func (r *Report) build(summary bool, maxDetail int) view.Table {
 		t.Rows = append(t.Rows, row("overall", status, detail))
 	}
 	for _, f := range r.Findings {
-		t.Rows = append(t.Rows, row(f.Check, f.Status, clipTo(f.Detail, maxDetail), f.Ref.String(), f.Link))
+		t.Rows = append(t.Rows, row(f.Check, f.Status, oneLine(f.Detail), f.Ref.String(), f.Link))
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -294,7 +251,7 @@ func (r *Report) build(summary bool, maxDetail int) view.Table {
 // only narrows a report to one group, so a section renders through exactly
 // the same table builder the compact view uses.
 func (r *Report) only(g Group) *Report {
-	out := &Report{Whole: r.Whole}
+	out := &Report{}
 	for _, f := range r.Findings {
 		if f.Group == g {
 			out.Findings = append(out.Findings, f)
@@ -339,8 +296,8 @@ func (r *Report) Grade() []view.Pair {
 // extra are sections that are not groups of findings, placed after the groups
 // and before the references: a table of its own where each row is a thing and
 // not a check, such as the images an audit could not grade and why. A finding's
-// detail is one clipped cell, and a list of fifty-seven names in one cell is
-// how that list came to be unreadable; as a table it is whole on every format.
+// detail is one cell, and a list of fifty-seven names in one cell is how that
+// list came to be unreadable; as a table each has a row.
 func (r *Report) Page(ctx context.Context, req plugin.Request, order []Group, summary view.KeyValue, extra ...view.Section) view.View {
 	p := plugin.NewPage(ctx, req)
 	p.PutAs("summary", "summary", summary)
@@ -349,7 +306,7 @@ func (r *Report) Page(ctx context.Context, req plugin.Request, order []Group, su
 		// came back) gets no heading: an empty section reads as a check that
 		// failed to run rather than one that had no subject.
 		if sub := r.only(g); len(sub.Findings) > 0 {
-			p.PutAs(g.ID, g.Title, sub.section(req.Surface()))
+			p.PutAs(g.ID, g.Title, sub.Table(false))
 		}
 	}
 	for _, s := range extra {
@@ -359,33 +316,19 @@ func (r *Report) Page(ctx context.Context, req plugin.Request, order []Group, su
 	return p.View()
 }
 
-// How much of a detail is worth showing, per surface.
-//
-// compactDetail is a line: the compact table is one row per finding and the
-// point of it is the grade, so a sprawling CSP or SPF record is present rather
-// than quoted. pageDetail is a paragraph: a detail page is what somebody opens
-// because the line was not enough, and the things that actually run past a
-// line there — an advisory list, a chain of packages, a policy — are worth two
-// or three wrapped lines and are still not worth a screen.
-const (
-	compactDetail = 96
-	pageDetail    = 240
-)
+// mostQuoted is how much of a text somebody else wrote a detail quotes: a mail
+// policy record in full, which is meant to fit a DNS answer of 512 bytes, and not the
+// sixty-four thousand a name server may send in its place.
+const mostQuoted = 1000
 
-// Clip keeps a piece of prose scannable at compact length. A producer uses it
-// on the part of a detail that could run away — a DNS record, an error
-// message — so the words around it survive on the compact row, where the
-// whole detail is clipped again at the same bound.
-func Clip(s string) string { return clipTo(s, compactDetail) }
+// Clip bounds a text somebody else chose, such as a DNS record or an error message,
+// where a detail quotes it: nothing after it does (Report.Table). On one line, as a
+// detail is.
+func Clip(s string) string { return format.Clip(oneLine(s), mostQuoted) }
 
-// clipTo is Clip at a stated bound. The renderer wraps and never truncates,
-// so this is the only thing between a 2 KB Permissions-Policy header and a
-// cell that fills the screen with it — which is a producer's judgement about
-// what is worth reading, not a layout decision, and belongs here rather than
-// there.
-func clipTo(s string, max int) string {
-	return format.Clip(strings.Join(strings.Fields(s), " "), max) // collapse whitespace/newlines
-}
+// oneLine is s with every run of blanks, line breaks among them, as one space: a row
+// is a line.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // Plural counts a noun: Plural(2, "advisory") is "2 advisories".
 //

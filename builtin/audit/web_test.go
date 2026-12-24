@@ -19,7 +19,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/pkg/findings"
@@ -811,17 +810,6 @@ func TestAValueThatNamesNoHostIsRefused(t *testing.T) {
 	}
 	if n := requests.Load(); n != 0 {
 		t.Errorf("values naming no host still sent %d requests", n)
-	}
-}
-
-func TestClipCollapsesAndTruncates(t *testing.T) {
-	long := strings.Repeat("policy ", 40)
-	got := findings.Clip(long)
-	if utf8.RuneCountInString(got) > 96 || !strings.HasSuffix(got, "…") {
-		t.Errorf("clip did not truncate: runes=%d", utf8.RuneCountInString(got))
-	}
-	if findings.Clip("a\n  b\tc") != "a b c" {
-		t.Errorf("clip did not collapse whitespace: %q", findings.Clip("a\n  b\tc"))
 	}
 }
 

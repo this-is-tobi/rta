@@ -742,12 +742,12 @@ func TestDepsGradesAffectedPackages(t *testing.T) {
 		t.Errorf("advisory list not sorted: %q", f.Detail)
 	}
 	// Followable through a field of its own. The URL used to be the tail of
-	// detail, which is the half findings.Clip() cuts.
+	// detail, which is the half a narrow table cuts.
 	if f.Link != "https://osv.dev/vulnerability/GHSA-aaa" {
 		t.Errorf("the finding should be followable: link %q", f.Link)
 	}
 	if strings.Contains(f.Detail, "http") {
-		t.Errorf("a URL inside clippable prose does not survive: %q", f.Detail)
+		t.Errorf("a URL inside a sentence that is cut does not survive: %q", f.Detail)
 	}
 	if _, ok := find(r, "example.com/clean"); ok {
 		t.Error("a package with no advisories got a finding of its own")

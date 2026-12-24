@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
-	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // madeUp is a client no release of one is: what the readers and the fixes do with how a
@@ -170,7 +169,7 @@ func TestAnEditToALaunchIsWrittenInTheClientsOwnForm(t *testing.T) {
 		if strings.Contains(bodies.String(), `"args"`) || strings.Contains(bodies.String(), value) {
 			t.Errorf("%s: %s", tc.what, bodies.String())
 		}
-		if rows := r.TableFor(plugin.SurfaceCLI, true); !slices.ContainsFunc(rows.Rows, func(row []string) bool {
+		if rows := r.Table(true); !slices.ContainsFunc(rows.Rows, func(row []string) bool {
 			return strings.Contains(strings.Join(row, " "), key+" in its variables block")
 		}) {
 			t.Errorf("%s: no row names the block as the file does: %v", tc.what, rows.Rows)

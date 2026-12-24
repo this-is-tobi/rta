@@ -40,7 +40,7 @@ func auditAgentTOML(r *agentReport, f agentFile) {
 	}
 	doc, err := tomlTree(string(data))
 	if err != nil {
-		// The point first: the compact row clips, and what was not graded is
+		// The point first: a list has one line for it, and what was not graded is
 		// the part a reader must not lose to the parser's complaint.
 		r.AddUnchecked(grpAgentFiles, shortPath(f.path),
 			f.label+" config's servers and credentials were not graded, only its permissions — "+
