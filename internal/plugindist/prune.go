@@ -108,15 +108,16 @@ func prune(dryRun bool) ([]Pruned, *view.Error) {
 }
 
 // PruneCopies removes the private copies of plugins on $PATH that nobody has
-// started in a day (pluginhost.ManagedRun), and answers how many went and what
-// they held, or would have. A launch and an install sweep the same ones: this
-// is for the person who asks rta for its space back and does neither. No trust
-// goes with them, since it was given to the plugin on $PATH, which is still
-// there; and one that cannot be removed is one nobody misses, left uncounted.
+// started in a day and no rta is running (pluginhost.ManagedRun), and answers
+// how many went and what they held, or would have. A launch and an install
+// sweep the same ones: this is for the person who asks rta for its space back
+// and does neither. No trust goes with them, since it was given to the plugin
+// on $PATH, which is still there; and one that cannot be removed is left
+// uncounted.
 func PruneCopies(dryRun bool) (copies int, size int64) {
 	for _, dir := range pluginhost.StaleCopies() {
 		held := dirSize(dir)
-		if !dryRun && os.RemoveAll(dir) != nil {
+		if !dryRun && !pluginhost.RemoveStale(dir) {
 			continue
 		}
 		copies++
