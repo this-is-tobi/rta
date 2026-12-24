@@ -193,13 +193,28 @@ func codexTrusts(user map[string]any, cwd string) bool {
 // .git, and never project_root_markers: Codex's trust lookup reads that
 // marker alone, whatever the markers its config layers start from.
 func repositoryForTrust(cwd string) string {
-	for dir := cwd; ; {
-		dot := filepath.Join(dir, ".git")
-		if info, err := os.Stat(dot); err == nil {
-			if info.IsDir() {
+	dir := dirHolding(cwd, ".git")
+	if dir == "" {
+		return ""
+	}
+	dot := filepath.Join(dir, ".git")
+	if info, err := os.Stat(dot); err == nil && info.IsDir() {
+		return dir
+	}
+	if common := worktreeOf(dot); filepath.Base(common) == ".git" {
+		return filepath.Dir(common)
+	}
+	return ""
+}
+
+// dirHolding is the nearest directory at or above dir that has something of one of names
+// in it; "" when there is none.
+func dirHolding(dir string, names ...string) string {
+	for {
+		for _, name := range names {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 				return dir
 			}
-			return worktreeOwner(dot)
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -209,12 +224,27 @@ func repositoryForTrust(cwd string) string {
 	}
 }
 
-// worktreeOwner is the checkout a linked worktree's .git file at dot belongs
-// to: it reads `gitdir: <checkout>/.git/worktrees/<name>`, and that
-// directory's own gitdir file names dot back. Without the second half, any
-// directory could claim a trusted repository's worktree with a line of text,
-// which is why Codex checks it too.
-func worktreeOwner(dot string) string {
+// worktreeOf is the directory git keeps the repository in that the linked worktree with the
+// .git file dot is one of, "" for a file of anything else: it names
+// `<repository>/worktrees/<name>`, and that directory's own gitdir file names dot back.
+// Without the second half, any directory could claim a trusted repository's worktree with a
+// line of text, which is why Codex checks it too.
+func worktreeOf(dot string) string {
+	gitdir := gitDirNamed(dot)
+	if filepath.Base(filepath.Dir(gitdir)) != "worktrees" {
+		return ""
+	}
+	back, err := pathin.ReadFile(filepath.Join(gitdir, "gitdir"), 4096)
+	if err != nil || !sameFile(strings.TrimSpace(string(back)), dot) {
+		return ""
+	}
+	return filepath.Dir(filepath.Dir(gitdir))
+}
+
+// gitDirNamed is the directory that the .git file dot says git keeps this checkout's own
+// things in, as a linked worktree and a submodule have one: `gitdir: <directory>`. "" when
+// it says none.
+func gitDirNamed(dot string) string {
 	data, err := pathin.ReadFile(dot, 4096)
 	if err != nil {
 		return ""
@@ -227,16 +257,7 @@ func worktreeOwner(dot string) string {
 	if !filepath.IsAbs(gitdir) {
 		gitdir = filepath.Join(filepath.Dir(dot), gitdir)
 	}
-	gitdir = filepath.Clean(gitdir)
-	common := filepath.Dir(filepath.Dir(gitdir))
-	if filepath.Base(filepath.Dir(gitdir)) != "worktrees" || filepath.Base(common) != ".git" {
-		return ""
-	}
-	back, err := pathin.ReadFile(filepath.Join(gitdir, "gitdir"), 4096)
-	if err != nil || !sameFile(strings.TrimSpace(string(back)), dot) {
-		return ""
-	}
-	return filepath.Dir(common)
+	return filepath.Clean(gitdir)
 }
 
 // sameFile reports whether a and b name one file, however each is spelled.
@@ -275,18 +296,10 @@ func codexProjectRoot(user map[string]any, cwd string) string {
 	if len(markers) == 0 {
 		return cwd
 	}
-	for dir := cwd; ; {
-		for _, name := range markers {
-			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-				return dir
-			}
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return cwd
-		}
-		dir = parent
+	if root := dirHolding(cwd, markers...); root != "" {
+		return root
 	}
+	return cwd
 }
 
 // dirsDown are the directories from root down to dir, which is at or under
