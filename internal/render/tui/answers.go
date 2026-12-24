@@ -141,14 +141,29 @@ func revokedLine(base map[string]any) string {
 // the same call, ctrl+c quits, and every other key disarms and is spent doing
 // so: a cancel that also moved the cursor would make the safe answer do
 // something, the reason the profile panes' delete gate works the same way.
+//
+// A key held down is neither: it is the press that put the question up, or one
+// that went on past its answer, sent again. Taken for a key, enter held a moment
+// too long answered the line it had just put up.
 func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	if msg.IsRepeat && msg.String() != "ctrl+c" {
+		return m, nil, true
+	}
 	armed := m.armed
 	m.armed = nil
-	switch msg.String() {
+	switch key := msg.String(); key {
 	case "ctrl+c":
 		return m.quit()
+	case "y":
+		if armed.line != nil && armed.line.yes == key {
+			nm, cmd := m.goAhead(armed)
+			return nm, cmd, true
+		}
 	case "enter":
 		if armed.line != nil {
+			if armed.line.yes != key {
+				break
+			}
 			nm, cmd := m.goAhead(armed)
 			return nm, cmd, true
 		}

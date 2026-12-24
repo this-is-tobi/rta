@@ -214,7 +214,7 @@ func (m *Model) goesElsewhere() string {
 	if from == nil {
 		return ""
 	}
-	return m.goesNow(m.current, from).insteadOf(*from)
+	return m.goesNow(m.current, from).insteadOf(*from, "enter")
 }
 
 // confirmAgain puts the confirmation up another time for the place the call goes to by
