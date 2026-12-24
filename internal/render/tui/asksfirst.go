@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -60,11 +61,11 @@ type askedLine struct {
 // What another plugin declares goes by its own name and not by the word of the key, which
 // is the word of whoever drew the list.
 //
-// Each value as a record is shown to whoever decides about it (textclean.Record), as a
-// form's title says it (aboutRecord): quoted where it holds a space. Whoever named the
-// record chose its spelling, and drawn as a list draws a name, the record `web-1 on
-// staging (namespace shop)` read as web-1, in staging, in the namespace shop: the line
-// said where the call went in the words of the row it was about.
+// Each value as a record is shown to whoever decides about it (valueSaid), as a form's
+// title says it (aboutRecord): quoted where it holds a space. Whoever named the record
+// chose its spelling, and drawn as a list draws a name, the record `web-1 on staging
+// (namespace shop)` read as web-1, in staging, in the namespace shop: the line said where
+// the call went in the words of the row it was about.
 func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any) *askedLine {
 	line := &askedLine{word: a.label, boxed: map[string]any{}, yes: "enter"}
 	if a.key == "enter" {
@@ -87,15 +88,15 @@ func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any)
 		line.boxed[f.Name] = v
 		switch {
 		case f.Positional && !named:
-			line.record, named = textclean.Record(text), true
+			line.record, named = valueSaid(text), true
 		case v == true:
 			line.rest = append(line.rest, f.Name)
 		default:
-			shown := []string{textclean.Record(text)}
+			shown := []string{valueSaid(text)}
 			if list, ok := v.([]string); ok {
 				shown = make([]string, len(list))
 				for i, s := range list {
-					shown[i] = textclean.Record(s)
+					shown[i] = valueSaid(s)
 				}
 			}
 			line.rest = append(line.rest, f.Name+" "+strings.Join(shown, ", "))
@@ -106,6 +107,32 @@ func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any)
 		line.where = " on " + textclean.Terminal(line.at.name())
 	}
 	return line
+}
+
+// valueSaid is a value as the line says it: as a record is shown (textclean.Record), with
+// the password of a URL left out.
+//
+// **A URL is a box that may hold a credential, and only its value says so.** A Secret is
+// said to be given and no more; a host or an endpoint is not one, and the line said `host
+// https://bob:hunter2@db.internal`, typed into a form by the person, on a footer whoever
+// stands behind them reads. The password goes as url.URL.Redacted puts it and the user
+// stays, since who the call goes as is part of what a yes is to. A value url.Parse refuses
+// for its userinfo, a space in the password, which clients percent-encode and send all the
+// same, loses the whole of it (textclean.Userinfo): which part of it is the password,
+// nothing but that parse would have said.
+func valueSaid(v string) string {
+	u, err := url.Parse(v)
+	switch {
+	case err == nil && u.User != nil:
+		if _, set := u.User.Password(); set {
+			v = u.Redacted()
+		}
+	case err != nil:
+		if i := strings.Index(v, "://"); i > 0 && strings.Contains(v[i:], "@") {
+			v = textclean.Userinfo(v)
+		}
+	}
+	return textclean.Record(v)
 }
 
 // said is the whole of the line, whatever of it the footer has room for: what a yes is to.

@@ -213,3 +213,22 @@ func TestALineEnterAskedIsAnsweredByY(t *testing.T) {
 		t.Errorf("y on the line ran %q", ran)
 	}
 }
+
+// A URL may carry a password, and the line is on a screen whoever stands behind the person
+// reads: the password is left out as url.URL.Redacted leaves it, the user it goes as kept,
+// and the call goes out with it. A URL url.Parse refuses, a space in its password, loses
+// its whole userinfo.
+func TestTheLineNeverShowsThePasswordOfAURL(t *testing.T) {
+	word := "hunt" + "er2"
+	host := "https://bob:" + word + "@db.internal"
+	var ran []string
+	cells := map[string]string{"unit": "web-1", "node": "https://ops:a " + word + "@n1.internal"}
+	m := pressing(t, rowBoard(t, &ran, 160, 24, cells, map[string]any{"host": host}), "R")
+	foot := plain(m.footerFor(m.mode))
+	if strings.Contains(foot, word) || !strings.Contains(foot, "host https://bob:xxxxx@db.internal") || !strings.Contains(foot, "node https://***@n1.internal") {
+		t.Fatalf("the line says %q", foot)
+	}
+	if pressing(t, m, "enter"); len(ran) != 1 || !strings.Contains(ran[0], "host="+host) || !strings.Contains(ran[0], "node="+cells["node"]) {
+		t.Errorf("enter ran %q", ran)
+	}
+}
