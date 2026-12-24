@@ -260,10 +260,22 @@ func TestEveryInputTheDocsStateWithSetIsOneItsPluginTakes(t *testing.T) {
 	isolate(t)
 	reg := documentedRegistry(t)
 	checked := 0
-	forEachDocumentedCommand(t, reg, func(where, text string, words []string, _ *cobra.Command) {
-		// A root of its own for each line: a flag set on a command stays set
-		// on it, and `--with` and `--set` are arrays that would carry the last line's keys
-		// into this one.
+	stated := map[string]func(*registry.Registry, *cobra.Command) *view.Error{
+		"rta dashboard add": tileProblem, "rta profile set": connectionProblem,
+	}
+	forEachDocumentedCommand(t, reg, func(where, text string, words []string, root *cobra.Command) {
+		cmd, _, err := root.Find(words)
+		if err != nil {
+			return
+		}
+		problem := stated[cmd.CommandPath()]
+		if problem == nil {
+			return
+		}
+		// A root of its own for each line that states inputs: a flag set on a command stays
+		// set on it, and `--with` and `--set` are arrays that would carry the last line's
+		// keys into this one. For these lines alone, since the docs hold hundreds and a tree
+		// once built is never freed (cobra keeps every flag's completion).
 		cmd, args, err := NewRoot(reg, "test").Find(words)
 		if err != nil || slices.Contains(args, "--help") {
 			return
@@ -271,20 +283,11 @@ func TestEveryInputTheDocsStateWithSetIsOneItsPluginTakes(t *testing.T) {
 		if cmd.ParseFlags(args) != nil {
 			return // the parse test reports it
 		}
-		var verr *view.Error
-		switch cmd.CommandPath() {
-		case "rta dashboard add":
-			if len(cmd.Flags().Args()) != 1 {
-				return // the parse test reports it
-			}
-			verr = tileProblem(reg, cmd)
-		case "rta profile set":
-			verr = connectionProblem(reg, cmd)
-		default:
-			return
+		if cmd.ValidateArgs(cmd.Flags().Args()) != nil {
+			return // the parse test reports it
 		}
 		checked++
-		if verr != nil {
+		if verr := problem(reg, cmd); verr != nil {
 			t.Errorf("%s: `%s` — %s: %s", where, text, verr.Code, verr.Message)
 		}
 	})
