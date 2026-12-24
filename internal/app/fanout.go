@@ -138,7 +138,17 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 			page.Items = append(page.Items, view.Section{Title: target, View: v})
 		}
 	}
-	if err := cli.Render(cmd.OutOrStdout(), page, renderOpts); err != nil {
+	said := "the page says which and why"
+	if opts.sarif {
+		if err := writeSARIF(cmd, c, opts.version, page.Items, page.Warnings); err != nil {
+			return err
+		}
+		// The log has them too, where there is one, and is a file for a host to read.
+		for i := range page.Warnings {
+			_ = refuse(cmd, &page.Warnings[i], renderOpts)
+		}
+		said = "each is named above"
+	} else if err := cli.Render(cmd.OutOrStdout(), page, renderOpts); err != nil {
 		return err
 	}
 	if failed == 0 {
@@ -147,7 +157,7 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 	partial := &view.Error{
 		Code:    "core.profile.fanout.failed",
 		Message: fmt.Sprintf("%d of %d targets failed", failed, len(targets)),
-		Hint:    "the page says which and why; name one to run it alone, for example `--profile " + targets[0] + "`",
+		Hint:    said + "; name one to run it alone, for example `--profile " + targets[0] + "`",
 	}
 	// Of the targets that answered. What the page warns of, one that did not, is what
 	// partial says.

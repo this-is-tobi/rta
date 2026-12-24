@@ -227,6 +227,28 @@ func (r *Report) filed() bool {
 	return slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.File != "" })
 }
 
+// columns are the columns of a table of findings, by which Read knows one: with those of
+// the links and of the files where the report has any.
+func columns(links, files bool) []view.Column {
+	cols := []view.Column{
+		{Name: "Check"},
+		{Name: "Status", Kind: view.KindStatus},
+		{Name: "Detail"},
+		// First to go where the width is short: what a finding says is why its row
+		// is read, and what it cites is under the page's references whole.
+		{Name: "Reference", Priority: 1},
+	}
+	if links {
+		cols = append(cols, view.Column{Name: "Link"})
+	}
+	if files {
+		// Before the reference to go: what is written of a finding names the file
+		// already where a person has to know it.
+		cols = append(cols, view.Column{Name: "File", Kind: view.KindName, Priority: 2})
+	}
+	return cols
+}
+
 // Table is the compact one-table view: one line per finding, and with
 // summary the overall grade as the first row.
 //
@@ -237,27 +259,15 @@ func (r *Report) filed() bool {
 // `--wide` and `--no-trunc` show every character of ended in an ellipsis, and a
 // plugin, which is not told what its answer is written to, cut `-o json` as well.
 func (r *Report) Table(summary bool) view.Table {
-	t := view.Table{Columns: []view.Column{
-		{Name: "Check"},
-		{Name: "Status", Kind: view.KindStatus},
-		{Name: "Detail"},
-		// First to go where the width is short: what a finding says is why its row
-		// is read, and what it cites is under the page's references whole.
-		{Name: "Reference", Priority: 1},
-	}}
 	links, files := r.linked(), r.filed()
-	if links {
-		t.Columns = append(t.Columns, view.Column{Name: "Link"})
-	}
-	if files {
-		// Before the reference to go: what is written of a finding names the file
-		// already where a person has to know it.
-		t.Columns = append(t.Columns, view.Column{Name: "File", Kind: view.KindName, Priority: 2})
-	}
+	t := view.Table{Columns: columns(links, files)}
 	// Exactly as many cells as there are columns, always: a renderer that
 	// masks by column name cannot mask a cell that has no column.
 	add := func(f Finding) {
 		cells := view.PlainRow(f.Check, f.Status, oneLine(f.Detail), f.Ref.String())
+		if f.Unchecked {
+			cells[1] = view.Status(f.Status, unchecked)
+		}
 		if links {
 			cells = append(cells, view.Plain(f.Link))
 		}
@@ -332,7 +342,7 @@ func (r *Report) Grade() []view.Pair {
 // list came to be unreadable; as a table each has a row.
 func (r *Report) Page(ctx context.Context, req plugin.Request, order []Group, summary view.KeyValue, extra ...view.Section) view.View {
 	p := plugin.NewPage(ctx, req)
-	p.PutAs("summary", "summary", summary)
+	p.PutAs(summarySection, summarySection, summary)
 	for _, g := range order {
 		// A group with nothing to say (no cookies were set, no CORS headers
 		// came back) gets no heading: an empty section reads as a check that
@@ -344,9 +354,16 @@ func (r *Report) Page(ctx context.Context, req plugin.Request, order []Group, su
 	for _, s := range extra {
 		p.PutAs(s.ID, s.Title, s.View)
 	}
-	p.PutAs("references", "references", r.References())
+	p.PutAs(referencesSection, referencesSection, r.References())
 	return p.View()
 }
+
+// The two sections every page of a report has, around its groups: what it is about with
+// its grade, and what it cites.
+const (
+	summarySection    = "summary"
+	referencesSection = "references"
+)
 
 // mostQuoted is how much of a text somebody else wrote a detail quotes: a mail
 // policy record in full, which is meant to fit a DNS answer of 512 bytes, and not the

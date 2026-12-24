@@ -459,6 +459,9 @@ func capabilityAnnotations(c plugin.Capability) map[string]string {
 	if len(c.Keywords) > 0 {
 		notes[annotKeywords] = strings.Join(c.Keywords, " ")
 	}
+	if audits(c) {
+		notes[annotAudit] = "true"
+	}
 	return notes
 }
 

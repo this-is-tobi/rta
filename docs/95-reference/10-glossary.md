@@ -56,6 +56,7 @@ The words this documentation uses in one particular way, and the acronyms it ass
 - **RFC** — Request for Comments, the numbered series the internet's standards are published in; RFC 3339 is how a table's times with a zone are valued in `-o json`, `2026-10-31T13:02:00Z`.
 - **RTA** — short for *Rule Them All*, the name of the project; `rta` is the binary and how it is typed.
 - **RWX** — ReadWriteMany, a volume that several pods mount at once. The chart refuses it: two rta processes on one data directory would disagree about the grants. [Kubernetes](../30-boundary/80-kubernetes.md)
+- **SARIF** — Static Analysis Results Interchange Format, the JSON file a code host reads findings from; `rta audit deps -o sarif` writes one. [SARIF, for code scanning](../20-using/10-cli.md#sarif-for-code-scanning)
 - **SBOM** — software bill of materials, the list of what a build contains; `rta audit deps` reads one, and a release publishes its own.
 - **SIEM** — security information and event management, the system a log is shipped to; the codes in the record are what to match on there, not the wording.
 - **SLSA** — Supply-chain Levels for Software Artifacts; the build provenance a release is published with. [Verify a download](./30-verify-a-download.md)

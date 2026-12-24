@@ -10,7 +10,7 @@ import (
 // format is a value of the one flag every command takes, `-o`.
 var formatWords = []string{"json", "yaml", "csv", "md"}
 
-// outputFlagHint is what to say to `--json`, `--yaml`, `--csv`, `--md` or
+// outputFlagHint is what to say to `--json`, `--yaml`, `--csv`, `--md`, `--sarif` or
 // `--format` on a command that has no such flag: the `-o` that does it. "" for
 // any other flag, which keeps the guess at the nearest spelling.
 //
@@ -21,6 +21,8 @@ func outputFlagHint(typed string) string {
 	switch {
 	case slices.Contains(formatWords, typed):
 		return "the output format is chosen with -o, on every command: `-o " + typed + "`"
+	case typed == string(sarifFormat):
+		return "the output format is chosen with -o: `-o " + typed + "`, on an audit"
 	case typed == "format":
 		return "the output format is chosen with -o, on every command: `-o <format>`, one of " + formatNames()
 	}

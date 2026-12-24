@@ -67,9 +67,10 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		"destructive": StatusBad,
 		"active":      StatusGood,
 		// audit's own register (report.go: stOK/stWarn/stFail/stInfo)
-		"warn": StatusWarn,
-		"fail": StatusBad,
-		"info": StatusMuted,
+		"warn":      StatusWarn,
+		"fail":      StatusBad,
+		"info":      StatusMuted,
+		"unchecked": StatusMuted,
 		// pkg
 		"outdated":       StatusWarn,
 		"pending reboot": StatusWarn,
