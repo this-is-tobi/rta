@@ -10,6 +10,7 @@ Worked examples. Each one is a real shape rather than a demonstration of a flag.
 | [Morning triage](#morning-triage) | everyday | nothing | 3 |
 | [Certificate expiry as a cron job](#certificate-expiry-as-a-cron-job) | everyday | `jq` and a scheduler | 5 |
 | [Dependency review before a release](#dependency-review-before-a-release) | everyday | a project with a lockfile | 3 |
+| [Dependency findings in code scanning](#dependency-findings-in-code-scanning) | team | a repository on GitHub with Actions | 10 |
 | [Audit every repository a team owns](#audit-every-repository-a-team-owns) | team | the `gh` CLI and `jq` | 10 |
 | [What in the cluster is out of support](#what-in-the-cluster-is-out-of-support) | everyday | `kubectl` with a context | 3 |
 | [A security review you can paste into an issue](#a-security-review-you-can-paste-into-an-issue) | everyday | a host name | 3 |
@@ -142,6 +143,39 @@ rta audit why some-package
 ```
 
 `audit deps` checks what you already declare against [OSV](../95-reference/10-glossary.md#acronyms), and each hit says whether **you** asked for that package or something else pulled it in — which is the difference between a fix you make and a fix you wait for. `audit why` draws the whole route from the lockfile.
+
+## Dependency findings in code scanning
+
+One job says no to a vulnerable dependency, and leaves the reason in GitHub's code scanning, as an alert beside the lockfile it is in:
+
+```yaml
+# .github/workflows/dependencies.yml
+name: dependencies
+on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write # the upload
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install rta
+        run: gh release download --repo this-is-tobi/rta --pattern 'rta_*_linux_amd64.tar.gz' --output - | sudo tar -xzC /usr/local/bin rta
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Audit the dependencies
+        run: rta audit deps --fail-on fail -o sarif > rta.sarif
+      - name: Upload the report
+        if: always() # the step before has failed when there is something to upload
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: rta.sarif
+```
+
+The audit exits `4` when an advisory is graded `fail`, and `1` when it could not make a check ([exit codes](../20-using/10-cli.md#exit-codes)), so either fails the job, and the log names the worst. The [SARIF](../95-reference/10-glossary.md#acronyms) file has the warnings in it too, which are alerts and fail nothing. `--recursive` audits every project of a repository that holds several.
+
+Two things to know before believing the list of alerts. Code scanning takes an alert that is not in the last report for one that was fixed, so a lockfile the audit could not read has its alerts closed until a run reads it: the job exits `1` and a line of the report says which one. A run that could not reach osv.dev writes no report, the upload of the empty file fails as well, and the alerts stay as they were. And the upload warns that the fingerprints in the file are not the ones it would have made. That is on purpose: its own come from the first line of the lockfile, and every alert would be a new one each time that line changes ([what keeps an alert the same](../20-using/10-cli.md#sarif-for-code-scanning)).
 
 ## Audit every repository a team owns
 

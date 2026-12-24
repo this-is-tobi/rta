@@ -23,6 +23,7 @@ rta fs usage ~/Downloads --depth 2
 | `yaml` | A config file, and diffing |
 | `csv` | Spreadsheets and appending to a file |
 | `md` | Dropping into a report or an issue |
+| `sarif` | Code scanning. The report of an audit and nothing else, [below](#sarif-for-code-scanning) |
 
 **`-o json` is the one exact format**: every string reads back exactly as it was. The others are cleaned the way `pretty` is, because they are read on a screen as often as by a program: control characters are removed, and the nine characters that reorder text (U+202A to U+202E, U+2066 to U+2069) are spelled out as a backslash, a `u` and the four hex digits of the code point, so a file named with one reads as what it is rather than as the name it imitates. That spelling is a display, not an encoding, and a parser reading it gets the spelled-out text. Read any value a script acts on — a file name, a key, a host — from `json`.
 
@@ -42,6 +43,19 @@ The config file's `output:` key sets it too, under `RTA_OUTPUT`, and a typed `-o
 **A command whose answer is one value prints that value into a pipe.** `rta gen password | pbcopy` copies the password and not the table drawn around it, `rta gen uuid` and `rta gen token` print the identifier and the token, and `rta http get URL | jq .` is handed the response body, as the server sent it and not as a terminal shows it: a text or JSON body is not cut to a screenful or laid out again, up to the 1 MiB rta reads, and a longer one is written as far as it goes before the command exits `1` with `http.body.truncated`. A value a plugin holds as bytes that are not text cannot be handed over whole, so nothing is written and the command exits `1` with `core.output.text`. One value to a line, so `--count 3` is three lines. What else the answer says, such as the entropy of a password or the status and size of a response, goes to standard error, each line marked `#`, so a script keeps the data and a person still sees whether the request was a 404. So do the warnings of an answer that is text, such as a diff or an object's content: a terminal shows them under the text, and a pipe is handed the text alone, so `rta git diff > x.patch` still applies. An answer that is a picture is written as the file it is, so `> page.png` is the page, and its warnings go the same way. A terminal, `-o json` and the other formats are unchanged, and so is a response with no body, such as a `HEAD`.
 
 **Say what you want in a script.** `pretty` is a rendering choice made for humans, and it is the one format whose shape is allowed to change.
+
+### SARIF, for code scanning
+
+```bash
+rta audit deps -o sarif > rta.sarif
+```
+
+That is the report of an audit as [SARIF](../95-reference/10-glossary.md#acronyms) 2.1.0, which GitHub's code scanning, other hosts and editors read. Every audit that grades something has it, a plugin's too (`rta keycloak audit`). The format has a place for what is wrong and where, and for nothing else, so any other answer is refused as `core.usage`, with the commands that have one; and it is typed and never a default, since as `RTA_OUTPUT` or `output:` it would stop every other command. A recipe has [the job that uploads it](../90-recipes/01-readme.md#dependency-findings-in-code-scanning).
+
+- **What is wrong is a result**: a `fail` is an `error`, a `warn` a `warning`, and `ok` and `info` are none. `--detail` changes nothing here, and `--fail-on` and the exit code are what they are in any other format.
+- **A check that could not be made is a notification of the run**, not a result, and `executionSuccessful` is `false` where the command failed for it. A command that answered nothing writes nothing, since a file with no results says that nothing is wrong. Errors are the `ERROR` and `HINT` lines, on standard error.
+- **An alert stays the same alert.** The rule is the capability and the check, `audit.deps/lodash`, and the fingerprint is made of those, the file and the page the finding links to. Another version of the package or one more advisory changes what the alert says and not which it is; another advisory as the worst is another alert, so that dismissing one does not dismiss the next.
+- **A finding is in a file, or it is about something.** The file is written from the root of its repository. An audit of an address, a domain or a cluster has none and names what it is about as a logical location. GitHub's code scanning shows only findings with a file and refuses a whole upload for one that has none, so `rta audit deps` is the one to send it; other readers take either.
 
 ### The shape of a result
 
@@ -111,7 +125,7 @@ Colour is never the only signal. `sys disk` states the same band as a word in a 
 
 On a terminal a `usage` cell also draws a bar beside its number, `██████▌░░░  65%`: ten cells, filled to the nearest eighth of one, full past 100 and empty below 0, in the colour of the cell's grade. The number stays, padded so the bars of a column start together, and a cell that holds no number (`-` for a pod with no limit) draws none. A bar is drawn only when the table still fits the terminal whole with it: a narrower one gives up the bars before it hides a column or turns the grid into records, since the number already says what the bar does. A pipe, `-o csv|md|json|yaml` and an agent over MCP never get one.
 
-**A machine-readable format means machine consumption, and rta treats it that way.** With `-o json|yaml|csv|md`, stdout carries the view and nothing else — errors go to stderr, as json, yaml or md when that is what you asked for (under `csv` an error is the plain `ERROR` and `HINT` lines: one coded fact is not rows a spreadsheet can use), and the startup notice about untrusted artifacts is suppressed entirely. So the output on your screen is the output a parser accepts, which is where copy-and-paste gets it from:
+**A machine-readable format means machine consumption, and rta treats it that way.** With `-o json|yaml|csv|md|sarif`, stdout carries the view and nothing else — errors go to stderr, as json, yaml or md when that is what you asked for (under `csv` and `sarif` an error is the plain `ERROR` and `HINT` lines: one coded fact is not rows a spreadsheet can use, nor a finding), and the startup notice about untrusted artifacts is suppressed entirely. So the output on your screen is the output a parser accepts, which is where copy-and-paste gets it from:
 
 ```bash
 # Approve every artifact rta found and refused to run. With nothing waiting
@@ -140,7 +154,7 @@ Exit codes make the loop safe to write, and they are the next thing worth knowin
 
 Code `3` is the one worth handling in scripts. It means the command was destructive, or changes another tool's configuration as `rta init` does, and nobody confirmed, or a person said no to the question `rta grant allow` asks about a whole plugin — not that anything failed.
 
-`rta doctor` is a check, and exits like one: `1` when any row of its report is an `error`, and with `--strict` when any is a `warn` too. The report is printed before it exits, in the format asked for, so a CI step or a pre-commit hook can gate on `rta doctor --strict` and the log still says which rows failed. The pretty report folds the checks that passed into one line that names them, and `--detail` lists them; every other format has every row. `rta cert expiry` does the same for the hosts it could not check: the table is printed whole, each host that was down an `ERROR` row, and the exit code is `1` if there was one, while an expired certificate is a finding in its row and exits `0`. So do the audits, `rta audit mail`, `rta audit deps`, `rta audit clients` and `rta audit kube eol`: a DNS lookup that failed, a lockfile or a configuration file that could not be read, or a product endoflife.date did not answer for is a check that could not be made, so the report is printed whole and the exit code is `1`, with `audit.mail.incomplete` and the like. What an audit found wrong exits `0`, and so does what it was asked to leave out, such as the advisories under `--offline`. `--fail-on`, below, is how a finding fails a job.
+`rta doctor` is a check, and exits like one: `1` when any row of its report is an `error`, and with `--strict` when any is a `warn` too. The report is printed before it exits, in the format asked for, so a CI step or a pre-commit hook can gate on `rta doctor --strict` and the log still says which rows failed. The pretty report folds the checks that passed into one line that names them, and `--detail` lists them; every other format has every row. `rta cert expiry` does the same for the hosts it could not check: the table is printed whole, each host that was down an `ERROR` row, and the exit code is `1` if there was one, while an expired certificate is a finding in its row and exits `0`. So do the audits, `rta audit mail`, `rta audit deps`, `rta audit clients` and `rta audit kube eol`: a DNS lookup that failed, a lockfile or a configuration file that could not be read, or a product endoflife.date did not answer for is a check that could not be made, so the report is printed whole and the exit code is `1`, with `audit.mail.incomplete` and the like. The row of such a check reads `info`, as a fact does, and its status is `unchecked` in `values`. What an audit found wrong exits `0`, and so does what it was asked to leave out, such as the advisories under `--offline`. `--fail-on`, below, is how a finding fails a job.
 
 ```bash
 rta note rm 4 || case $? in
@@ -151,7 +165,7 @@ rta note rm 4 || case $? in
 esac
 ```
 
-Errors carry a stable code and an actionable hint, in the format you asked for — `csv` excepted, as above:
+Errors carry a stable code and an actionable hint, in the format you asked for — `csv` and `sarif` excepted, as above:
 
 ```bash
 rta kv get missing-key -o json

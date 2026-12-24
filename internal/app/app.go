@@ -234,9 +234,14 @@ func namedArity(cmd *cobra.Command, args []string) error {
 // config file is not a mistake on this command line, and is refused beside
 // this as what it is, by the commands it stops — see CodeOutputInvalid.
 func checkCommandLine(cmd *cobra.Command, output string) error {
-	if _, err := cli.ParseFormat(output); err != nil && cmd.Flags().Changed("output") {
+	if typedSARIF(cmd) {
+		// Only a read has findings to report: anything else is told before it runs.
+		if cmd.Annotations[annotSafety] != string(plugin.Read) {
+			return noReport(cmd)
+		}
+	} else if _, err := cli.ParseFormat(output); err != nil && cmd.Flags().Changed("output") {
 		return &view.Error{Code: CodeUsage, Message: err.Error(),
-			Hint: "--output takes " + formatNames()}
+			Hint: "--output takes " + formatNames() + ", and sarif on an audit"}
 	}
 	if err := cmd.ValidateRequiredFlags(); err != nil {
 		return usageErrorOn(cmd, err, missingFlagInput(cmd))
@@ -326,6 +331,9 @@ func needsOutputFormat(cmd *cobra.Command) bool {
 // reaches here: checkCommandLine refused it as CodeUsage before the command
 // ran.
 func (o *globalOpts) format() (cli.Format, error) {
+	if o.sarif {
+		return sarifFormat, nil
+	}
 	f, err := cli.ParseFormat(o.output)
 	if err != nil {
 		return "", invalidOutputDefault(o.output)
@@ -731,7 +739,12 @@ func groupLoadProblems(problems []error) []loadProblem {
 }
 
 type globalOpts struct {
-	output  string
+	output string
+	// sarif is whether output is that format and was typed, where alone it is one
+	// (sarifFormat).
+	sarif bool
+	// version is rta's own.
+	version string
 	noColor bool
 	yes     bool
 	dryRun  bool
@@ -1029,7 +1042,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 	// init both diagnose it, so they need the binary to still run.
 	reading, cfgErr := settings.read()
 	cfg := reading.Config()
-	opts := &globalOpts{config: func() (config.Config, error) { return cfg, cfgErr }}
+	opts := &globalOpts{version: version, config: func() (config.Config, error) { return cfg, cfgErr }}
 	defaultOutput := cfg.Output
 	if defaultOutput == "" {
 		defaultOutput = "pretty"
@@ -1055,6 +1068,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 			if cmd.Name() == cobra.ShellCompRequestCmd || cmd.Name() == cobra.ShellCompNoDescRequestCmd {
 				return nil
 			}
+			opts.sarif = typedSARIF(cmd)
 			if err := checkCommandLine(cmd, opts.output); err != nil {
 				return err
 			}
@@ -1153,7 +1167,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 		},
 	}
 	pf := root.PersistentFlags()
-	pf.StringVarP(&opts.output, "output", "o", defaultOutput, "output format: pretty|json|yaml|csv|md")
+	pf.StringVarP(&opts.output, "output", "o", defaultOutput, "output format: pretty|json|yaml|csv|md, and sarif on an audit")
 	pf.BoolVar(&opts.noColor, "no-color", false, "disable styled output")
 	pf.Bool("wide", false, "draw tables at their natural width: every column, every value whole")
 	pf.Bool("no-trunc", false, "fit tables to the width, wrapping a long value rather than cutting it (--wide wins)")
@@ -1164,8 +1178,12 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 	// case Field.Options already gets for free on a plugin's own inputs, which
 	// is what makes its absence here conspicuous rather than acceptable.
 	completeFlag(root, "output",
-		func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			return cli.Formats(), cobra.ShellCompDirectiveNoFileComp
+		func(cmd *cobra.Command, _ []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			formats := cli.Formats()
+			if cmd.Annotations[annotAudit] != "" {
+				formats = append(formats, string(sarifFormat)+"\tfor code scanning")
+			}
+			return formats, cobra.ShellCompDirectiveNoFileComp
 		})
 
 	// Namespace commands host their capabilities as subcommands.
@@ -2307,6 +2325,11 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	if err != nil {
 		return usageError(cmd, err)
 	}
+	// The page of a report and never its table, which has not what a rule is described by:
+	// what a control it cites says, and where that is read.
+	if opts.sarif && c.Detailed {
+		values["detail"] = true
+	}
 	piped, verr := pipedValue(ctx, cmd.ErrOrStderr(), c, values, opts.external != nil && opts.external(c))
 	if verr != nil {
 		return refuse(cmd, verr, renderOpts)
@@ -2359,7 +2382,10 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 			return askToProceed(ctx, w)
 		})
 	}
-	show := func(v view.View) error {
+	show := func(v view.View, failed ...view.Error) error {
+		if opts.sarif {
+			return writeSARIF(cmd, c, opts.version, []view.Section{{View: v}}, failed)
+		}
 		if piping {
 			printed, verr := cli.PrintPrimary(cmd.OutOrStdout(), v, c.Primary, renderOpts)
 			if verr != nil {
@@ -2385,7 +2411,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 		// the table either way, and stderr and the status say it was not a clean
 		// one.
 		if v != nil {
-			if err := show(v); err != nil {
+			if err := show(v, *ve); err != nil {
 				return err
 			}
 		}

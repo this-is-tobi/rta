@@ -881,6 +881,8 @@ func ClassifyStatus(s string) StatusKind {
 		// What a plugin declares for a thing put away or shut down on purpose, a
 		// closed issue or a stopped server, whose own word for it says neither.
 		isWord(v, "off") ||
+		// A check of a report that could not run, whose row says info (pkg/findings).
+		isWord(v, "unchecked") ||
 		// A call in a session's timeline that the person cut short: neither
 		// its success nor its failure, and drawn plain beside them before.
 		// One that ended without its CLI saying how is neither either.
