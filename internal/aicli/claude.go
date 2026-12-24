@@ -56,6 +56,16 @@ var claude = Client{
 		{At: "permissions.ask", Holds: Rules, Note: savedRules},
 		{At: "permissions.deny", Holds: Rules, Note: savedRules},
 	},
+	// Its pages on memory, on skills and on the .claude directory (code.claude.com/docs),
+	// read 2026-12-24. It asks before it follows a CLAUDE.md or a rule that is a link out of
+	// the directory it is run in, and says so of nothing else here: of a skill it says that
+	// the link is followed.
+	Reads: []string{"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/CLAUDE.md", ".claude/AGENTS.md", ".claude/loop.md",
+		".claude/rules/", ".claude/commands/", ".claude/agents/", ".claude/skills/", ".claude/output-styles/", ".claude/workflows/",
+		".claude/agent-memory/", ".claude/agent-memory-local/"},
+	// The first five up to the root of the machine; of the rules it shows how to leave the
+	// ones above out, and not where it stops. Skills and agents end with the repository.
+	ReadsAbove: []string{"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/CLAUDE.md", ".claude/AGENTS.md", ".claude/rules/"},
 	MCP: &MCP{
 		// Verified against claude 2026-08-29: `claude mcp add <name>
 		// <command> [args...]`, with `--` before rta's own flags. --scope user

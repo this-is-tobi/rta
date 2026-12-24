@@ -10,6 +10,12 @@ var vscode = Client{
 	Name: "vscode", Label: "VS Code", Bin: "code",
 	HomeDir: ".config/Code", MacHomeDir: "Library/Application Support/Code",
 	Configs: []Config{{Path: "User/mcp.json"}},
+	// Its references on custom instructions, agent skills and custom agents and its settings
+	// (code.visualstudio.com/docs), read 2026-12-24: what it looks in when no setting says
+	// otherwise.
+	Reads: []string{"AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".github/copilot-instructions.md",
+		".github/instructions/", ".github/prompts/", ".github/agents/", ".github/skills/", ".agents/skills/",
+		".claude/rules/", ".claude/agents/", ".claude/skills/"},
 	MCP: &MCP{
 		// Verified against code 2026-08-29 by running it against a throwaway
 		// --user-data-dir: it takes {"name","command","args"} and writes
@@ -58,6 +64,9 @@ var gemini = Client{
 		{At: "mcp.serverCommand", Holds: Command},
 		{At: "hooks.*.*.hooks.*", Holds: Command},
 	},
+	// Its pages on GEMINI.md, custom commands, skills and subagents (geminicli.com/docs), read
+	// 2026-12-24. context.fileName has it read files of another name.
+	Reads: []string{"GEMINI.md", ".gemini/commands/", ".gemini/skills/", ".gemini/agents/", ".agents/skills/"},
 	MCP: &MCP{
 		// Read in its source (packages/cli/src/commands/mcp/add.ts) and not
 		// verified, as codex. Left alone it writes the settings of the project it is
@@ -100,6 +109,14 @@ var gemini = Client{
 var cursor = Client{
 	Name: "cursor", Label: "Cursor", HomeDir: ".cursor",
 	Configs: []Config{{Path: "mcp.json"}, {Path: ".cursor/mcp.json", Place: InProject}},
+	// Its pages on rules, skills and subagents and its help on them (docs.grok.com/build, where
+	// cursor.com/docs leads now), read 2026-12-24. The commands are the ones it offers to make
+	// skills of.
+	Reads: []string{"AGENTS.md", "CLAUDE.md", ".cursorrules", ".cursor/rules/", ".cursor/commands/", ".cursor/skills/", ".cursor/agents/",
+		".agents/skills/", ".claude/skills/", ".codex/skills/", ".claude/agents/", ".grok/agents/"},
+	// It puts these together with the ones of the parent directories, and does not say up to
+	// which.
+	ReadsAbove: []string{"AGENTS.md", "CLAUDE.md"},
 	MCP: &MCP{
 		// No command: Cursor is configured by editing the file.
 		Key:   "mcpServers",
@@ -118,6 +135,10 @@ var cursor = Client{
 // payloads of its own, which are recorded as its.
 var grok = Client{
 	Name: "grok", Label: "Grok Build",
+	// Its pages on AGENTS.md, skills, subagents and workflows (docs.grok.com/build), read
+	// 2026-12-24.
+	Reads: []string{"AGENTS.md", "AGENT.md", "CLAUDE.md", "CLAUDE.local.md", ".grok/rules/", ".grok/skills/", ".grok/agents/",
+		".grok/personas/", ".grok/workflows/", ".claude/rules/", ".claude/skills/", ".claude/agents/", ".cursor/rules/"},
 	Hooks: &Hooks{
 		Fields: Fields{Session: "conversation_id", Model: "model"},
 		Marks:  []string{"cursor_version"},

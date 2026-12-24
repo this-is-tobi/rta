@@ -21,6 +21,11 @@ var antigravity = Client{
 		// workspace is trusted.
 		{Path: ".agents/mcp_config.json", Place: InProject},
 	},
+	// Its pages on rules, on skills, on subagents and on the workflows that skills took the
+	// place of (antigravity.google/docs), read 2026-12-24. .agent is where an older release
+	// kept its own.
+	Reads: []string{"AGENTS.md", "GEMINI.md", ".agents/AGENTS.md", ".agents/GEMINI.md",
+		".agents/rules/", ".agents/skills/", ".agents/agents/", ".agents/workflows/", ".agent/rules/", ".agent/skills/"},
 	MCP: &MCP{
 		// Declared from Antigravity's documentation on MCP, and not verified
 		// against agy, as codex is not. Its command has no scope: it writes the
