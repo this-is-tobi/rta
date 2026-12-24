@@ -772,7 +772,8 @@ func prettyText(w io.Writer, t view.Text, st styles, notes io.Writer) error {
 			return err
 		}
 	default:
-		if _, err := fmt.Fprintln(w, st.paintCode(wrap(body, st.width, ""), body, t.Syntax)); err != nil {
+		drawn, syntax := st.document(body, t.Syntax, st.width)
+		if _, err := fmt.Fprintln(w, st.paintCode(wrap(drawn, st.width, ""), drawn, syntax)); err != nil {
 			return err
 		}
 	}
@@ -937,8 +938,11 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 	}
 	trendAt, sparks := trendsOf(kv, width+2, st, trends)
 	for i, p := range kv.Pairs {
-		val := p.Value
-		document := st.paintsCode(p.Syntax, val)
+		text, syntax := p.Value, p.Syntax
+		if syntax != "" || p.Status == "" || p.Status == view.StatusPlain {
+			text, syntax = st.document(text, syntax, st.width-width-2)
+		}
+		val, document := text, st.paintsCode(syntax, text)
 		if word := kv.GradeWord(i); st.color && !document && gradedBesideItsName(word) {
 			verdict, _ := theme.SplitVerdict(val)
 			val = st.paintVerdict(verdict, val, theme.StatusStyle(word))
@@ -960,7 +964,7 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 			val = wrap(val, st.width, strings.Repeat(" ", width+2))
 		}
 		if document && !trends {
-			val = st.paintCode(val, p.Value, p.Syntax)
+			val = st.paintCode(val, text, syntax)
 		}
 		from := st.rec.line()
 		if _, err := fmt.Fprintf(w, line, key, val); err != nil {
