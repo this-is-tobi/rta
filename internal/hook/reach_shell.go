@@ -119,6 +119,8 @@ type reading struct {
 	// that nothing more is read, whatever is left.
 	left, ahead, made int
 	stopped           bool
+	// flat is a reading of the words alone, for a text that is no script.
+	flat bool
 }
 
 // text is a piece of shell being read, and how far into it the reading has
@@ -186,6 +188,8 @@ type lexer struct {
 	// named says cur has its program: a word that assigns nothing came. Before
 	// it, a name and a [ begin an array's index.
 	named bool
+	// naming is a word that names a function, up to the { its commands are in.
+	naming bool
 	// noted are the words of cur that hold a line break or a $, and what a shell
 	// would expand in each.
 	noted  []notedWord
@@ -767,8 +771,18 @@ func (l *lexer) operand(w string, marked bool, live string) {
 		}
 		l.cases = l.cases[:len(l.cases)-1]
 	}
+	if l.naming = l.naming && w != "{"; l.naming {
+		return
+	}
+	if !marked && timing(l.cur.words) && (keyword(w) || w == "case") {
+		// What it times is a compound command, and not a program of that name.
+		l.cur.words, l.named = nil, false
+	}
 	switch first := len(l.cur.words) == 0 && !marked; {
 	case first && keyword(w):
+		return
+	case first && w == "function":
+		l.naming = true
 		return
 	case first && w == "esac":
 		if l.in(caseBody) {
@@ -792,6 +806,11 @@ func (l *lexer) operand(w string, marked bool, live string) {
 	l.named = l.named || !assignment(w)
 	l.cur.words = append(l.cur.words, w)
 	l.keep(l.began, l.pos)
+}
+
+// timing is whether words are the shell's own time, and nothing after it so far.
+func timing(words []string) bool {
+	return len(words) > 0 && words[0] == "time" && (len(words) == 1 || len(words) == 2 && words[1] == "-p")
 }
 
 // in reports whether the innermost case open is in part.
@@ -839,7 +858,7 @@ func (l *lexer) endCommand() {
 	l.endWord()
 	c, notes := l.cur, l.noted
 	c.level, c.at = l.level+l.parens, l.t.at(l.from, l.to)
-	l.cur, l.noted, l.named, l.target, l.test = shellCommand{}, nil, false, 0, false
+	l.cur, l.noted, l.named, l.target, l.test, l.naming = shellCommand{}, nil, false, 0, false, false
 	l.from, l.to, l.kept = 0, 0, false
 	words, _ := programOf(c.words)
 	input := inputOf(words)
@@ -880,17 +899,19 @@ func (l *lexer) run(c shellCommand, words []string, input inputKind, notes []not
 	if len(c.words) == 0 && len(c.writes) == 0 && len(c.reads) == 0 && len(c.fed) == 0 {
 		return
 	}
-	var scripts []string
-	if from, to := scriptOf(words); to > from {
+	scripts, from, to := scriptsOf(words)
+	if len(scripts) > 0 {
 		before := len(c.words) - len(words)
 		c.script = [2]int{before + from, before + to}
-		scripts = []string{strings.Join(words[from:to], " ")}
 	} else if input == inputScript {
 		scripts, c.fed = c.fed, nil
 	} else if input == inputProgram && !coded {
 		c.words, c.fed = append(c.words, c.fed...), nil
 	}
 	l.emit(c)
+	if l.r.flat {
+		return
+	}
 	for _, s := range scripts {
 		l.sub(s, c.at)
 	}
@@ -1080,7 +1101,7 @@ func hereBody(s string, i int, d hereDoc, closes bool) (body string, next int, e
 // naming a program: what follows it is the command.
 func keyword(w string) bool {
 	switch w {
-	case "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}":
+	case "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "coproc", "!", "{", "}":
 		return true
 	}
 	return false
@@ -1207,35 +1228,77 @@ flags:
 	return 0, false, args[i]
 }
 
-// scriptOf is which of the words of a command, from its program on
-// (programOf), are the script it hands a shell to run, from the one up to the
-// other: sh -c's, eval's, watch's, and the command sops runs with a file's
-// secrets.
-func scriptOf(words []string) (from, to int) {
+// scriptsOf are the scripts that the words of a command, from its program on
+// (programOf), hand a shell to run, now or later, and which of the words they
+// are in, from the one up to the other: sh -c's, eval's, watch's, the one trap
+// keeps for a signal and alias under a name, and the command sops runs with a
+// file's secrets.
+func scriptsOf(words []string) (scripts []string, from, to int) {
 	if len(words) == 0 {
-		return 0, 0
+		return nil, 0, 0
 	}
+	args := words[1:]
 	switch name := path.Base(words[0]); {
 	case isShell(name):
-		if i, given, _ := shellArgs(words[1:]); given && i+1 < len(words) {
-			return i + 1, i + 2
+		i, given, _ := shellArgs(args)
+		if !given {
+			return nil, 0, 0
 		}
+		from, to = i+1, i+2
 	case name == "eval":
-		return 1, len(words)
+		from, to = len(words)-len(pastDashes(args)), len(words)
 	case name == "watch":
-		return len(words) - len(skipFlags(words[1:], "-n", "--interval", "-q", "--equexit")), len(words)
+		from, to = len(words)-len(skipFlags(args, "-n", "--interval", "-q", "--equexit")), len(words)
+	case name == "parallel":
+		from, to = len(words)-len(skipFlags(args, parallelValued...)), len(words)
+		// Past a ::: are what it runs the command for, each in turn.
+		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, ":::") }); i >= 0 {
+			to = i
+		}
+	case name == "su":
+		scripts = flagValues(args, "-c", "--command")
+		return scripts, 0, len(words)
+	case name == "trap":
+		// With a signal alone it is put back to what it was.
+		if rest := pastDashes(args); len(rest) > 1 && rest[0] != "-" {
+			from = len(words) - len(rest)
+			to = from + 1
+		}
+	case name == "alias":
+		for _, a := range args {
+			if _, script, ok := strings.Cut(a, "="); ok {
+				scripts = append(scripts, script)
+			}
+		}
+		return scripts, 1, len(words)
 	case name == "sops":
 		if at, _ := sopsScript(words); at > 0 {
-			return at, at + 1
+			from, to = at, at+1
 		}
 	}
-	return 0, 0
+	if from >= to || to > len(words) {
+		return nil, 0, 0
+	}
+	return []string{strings.Join(words[from:to], " ")}, from, to
+}
+
+var parallelValued = []string{"-j", "--jobs", "-n", "--max-args", "-N", "-L", "-I", "-a", "--arg-file", "-d", "--delimiter",
+	"--colsep", "-C", "--delay", "--timeout", "--retries", "--joblog", "--results", "--halt", "-S", "--sshlogin", "--env", "--workdir"}
+
+// pastDashes is args without the -- that ends the flags of a command that has
+// none.
+func pastDashes(args []string) []string {
+	if len(args) > 0 && args[0] == "--" {
+		return args[1:]
+	}
+	return args
 }
 
 // programOf is a command's words from its program on: past the variables
 // assigned for it and the programs that only run it (sudo, env, timeout,
 // xargs, npx...). Secret, when one of those hands the program a store's
-// secrets in its environment, or when env is run to print the environment.
+// secrets in its environment, or when env is run to print the environment. An
+// env given a text to split stays the program: its words are not these (carries).
 func programOf(words []string) ([]string, Reach) {
 	var r Reach
 	for range programHops {
@@ -1248,6 +1311,11 @@ func programOf(words []string) ([]string, Reach) {
 		name := path.Base(words[0])
 		if valued, ok := wrapper(name); ok {
 			flags := words[1:]
+			if name == "env" {
+				if _, _, split := envSplits(flags); split {
+					return words, r
+				}
+			}
 			words = skipFlags(flags, valued...)
 			switch {
 			case name == "command" && (slices.Contains(flags[:len(flags)-len(words)], "-v") || slices.Contains(flags[:len(flags)-len(words)], "-V")):
@@ -1267,7 +1335,7 @@ func programOf(words []string) ([]string, Reach) {
 		if rest, ok := injected(words); ok {
 			r |= Secret
 			if len(rest) == len(words) {
-				// sops, whose command is a script it hands a shell (scriptOf).
+				// sops, whose command is a script it hands a shell (scriptsOf).
 				return words, r
 			}
 			words = rest
@@ -1355,7 +1423,7 @@ func injected(words []string) ([]string, bool) {
 		return handover.Command(words[1:])
 	case "sops":
 		// Its command is a script of its own: sops stays the program, and
-		// scriptOf reads what it runs.
+		// scriptsOf reads what it runs.
 		_, ok = sopsScript(words)
 		return words, ok
 	case "envchain":

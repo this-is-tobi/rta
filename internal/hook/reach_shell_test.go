@@ -400,6 +400,9 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"one long find":          {"find a b c d \\( -name a -o -name b \\) -exec rm ", "{} ", ""},
 		"finds of a long name":   {"", "find " + strings.Repeat("z/", 1500) + " -exec cat " + strings.Repeat("{} ", 50) + "\\;\n", ""},
 		"a find of a long name":  {"find " + strings.Repeat("a", 1<<14) + " -exec echo ", "x{} ", ""},
+		"texts env splits":       {"", "env -S 'a b' c\n", ""},
+		"a text env splits":      {"env -S '", "a ", "'"},
+		"aliases":                {"alias ", "a='b c' ", ""},
 		"finds in each other":    {"", "find a b c d \\( -name a -o -name b \\) -exec ", "rm {}"},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after
