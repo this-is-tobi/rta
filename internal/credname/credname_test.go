@@ -100,10 +100,10 @@ func TestASearchIsForACredentialByTheLettersOfItsPattern(t *testing.T) {
 	}
 	for pattern, want := range map[string]bool{
 		"*/.ssh/*": true, "*/.ssh": true, "./.ssh/*": true, "*/.aws/*": true, "*.aws/*": true, "*/.kube/config*": true, "*/.docker/config.json": true, "/etc/shadow": true,
-		"*/web/.env*": true, "*.pem": true, "*/id_*": true, "*/.config/gcloud/*": true, "/proc/*/environ": true,
+		"*/web/.env*": true, "*.pem": true, "*/id_*": true, "*/.config/gcloud/*": true, "/proc/*/environ": true, "~/.ssh/*": true, "$HOME/.aws/cred*": true, "/etc/shado[w]": true,
 
 		"*/web/*": false, "*": false, "*/*": false, "./vendor/*": false, "*/.sshrc/*": false, "*/.ssh/*.pub": false, "*/.ssh/known_hosts*": false, "*/.config/*": false, "*/.env/*": false,
-		"*ssh/*": false, "*/environ": false,
+		"*ssh/*": false, "*/environ": false, "*/web/.env.example*": false, "~/.ssh/*.pub": false,
 	} {
 		if got := Sought(pattern, true); got != want {
 			t.Errorf("Sought(%q, true) = %v, want %v", pattern, got, want)

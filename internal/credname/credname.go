@@ -233,8 +233,12 @@ func Sought(pattern string, whole bool) bool {
 		return false
 	}
 	if whole {
-		p := "/" + strings.Join(spelled(pattern), "") + "/"
-		if slices.ContainsFunc(homeLocations(), func(loc string) bool { return strings.Contains(p, "/"+loc+"/") }) || Path(pattern) {
+		letters := strings.Join(spelled(pattern), "")
+		if slices.ContainsFunc(homeLocations(), func(loc string) bool { return strings.Contains("/"+letters+"/", "/"+loc+"/") }) {
+			return true
+		}
+		// `.env/*` is what a directory holds, and names none of it.
+		if !strings.HasSuffix(letters, "/") && Path(letters) {
 			return true
 		}
 	}
