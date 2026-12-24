@@ -963,6 +963,77 @@ func TestAnAnswerThatIsNotTheServicesIsWorded(t *testing.T) {
 	}
 }
 
+// A server of another kind says back what it could not make sense of, and Go quotes the
+// line, or the header it reads for itself. None of it is repeated, over a page of the
+// service's own or of another host.
+func TestAnAnswerThatIsNotHTTPIsNotRepeated(t *testing.T) {
+	useProxy(t, "")
+	var answer string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = io.WriteString(conn, answer+"\r\n")
+		_ = conn.Close()
+	}))
+	t.Cleanup(srv.Close)
+	req := asked(map[string]any{"url": srv.URL})
+	client, verr := vaultService.HTTPClient(req)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	const other, header = " answered with something that is not HTTP", " answered with a header that does not parse"
+	for _, tc := range []struct{ answer, says string }{
+		{"-ERR:/day?sig=s3cret", other},
+		{"-ERR /day?sig=s3cret is no command", other},
+		{"HTTP/1.1 s3cret OK", other},
+		{"HTTP/s3cret 200 OK", other},
+		{"HTTP/1.1 200 OK\r\nContent-Length: s3cret\r\n", header},
+		{"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: s3cret\r\n", header},
+		{"HTTP/1.1 200 OK\r\nTransfer-Encoding: s3cret\r\n", header},
+		{"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: s3cret\r\n", header},
+	} {
+		answer = tc.answer
+		err := calling(t, client, srv.URL+"/v1/sys/health")
+		if !strings.Contains(err.Error(), "s3cret") {
+			t.Fatalf("%q: %v holds nothing to leave out", tc.answer, err)
+		}
+		host := strings.TrimPrefix(srv.URL, "http://")
+		for at, verr := range map[string]*view.Error{srv.URL: vaultService.Refusal(req, err), host: vaultService.ElsewhereRefusal(req, nil, "", err)} {
+			if codeOf(verr) != "vault.response.malformed" || verr.Message != at+tc.says || strings.Contains(verr.Hint, "s3cret") {
+				t.Errorf("%q: %+v, want vault.response.malformed saying %q", tc.answer, verr, at+tc.says)
+			}
+		}
+	}
+}
+
+// The alert a server that speaks only TLS answers a call in the clear with is no HTTP
+// either, and what to do about it is known: it is reached over TLS.
+func TestATLSAlertIsNotAnotherKindOfServer(t *testing.T) {
+	useProxy(t, "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = conn.Write([]byte{0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x46})
+		_ = conn.Close()
+	}))
+	t.Cleanup(srv.Close)
+	req := asked(map[string]any{"url": srv.URL})
+	client, verr := vaultService.HTTPClient(req)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	err := calling(t, client, srv.URL+"/v1/sys/health")
+	if verr := vaultService.Refusal(req, err); codeOf(verr) != "vault.tls.expected" || !strings.Contains(verr.Message, "speaks only TLS") {
+		t.Errorf("%v: %+v, want vault.tls.expected", err, verr)
+	}
+}
+
 // What the next call takes to reach the same server, checked the same way: no less, or
 // it reaches another, and nothing that is gone once this call is over.
 func TestReachArgsReachTheSameServerAgain(t *testing.T) {

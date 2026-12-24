@@ -40,19 +40,19 @@ import (
 //
 // In the order the plugins settled on, each reading only what it names: a
 // refused redirect, or one to an address that does not parse; an answer with a
-// header that does not; a deadline; a name that did not resolve; a TLS handshake
-// that failed with the proxy the call goes through (proxyHandshake); a
-// certificate other than the one trusted for the server on first use, one
-// nothing here trusts, one that names no host at all, one for another name —
-// through a forward, ForwardNameRefusal — and any other verdict, each carrying
-// the chain the server presented when no CA the operator named was the judge
-// (presenting); a client certificate that is wanted; the proxy not taking the call,
-// whatever stopped it; no route; nothing listening; a timeout; plain HTTP to a
-// server that speaks only TLS, and TLS to one that answers in the clear. The
-// certificate is asked before the dial, since the dial's questions read words where
-// no errno is, and a certificate's names are the server's to choose; and whose it is
-// before what is wrong with it, since every answer after that one is about the
-// server.
+// header that does not, or that is not HTTP; a deadline; a name that did not
+// resolve; a TLS handshake that failed with the proxy the call goes through
+// (proxyHandshake); a certificate other than the one trusted for the server on
+// first use, one nothing here trusts, one that names no host at all, one for
+// another name — through a forward, ForwardNameRefusal — and any other verdict,
+// each carrying the chain the server presented when no CA the operator named was
+// the judge (presenting); a client certificate that is wanted; the proxy not
+// taking the call, whatever stopped it; no route; nothing listening; a timeout;
+// plain HTTP to a server that speaks only TLS, and TLS to one that answers in
+// the clear. The certificate is asked before the dial, since the dial's
+// questions read words where no errno is, and a certificate's names are the
+// server's to choose; and whose it is before what is wrong with it, since every
+// answer after that one is about the server.
 func (s Service) Refusal(req Request, err error) *view.Error {
 	if err == nil {
 		return nil
@@ -327,8 +327,8 @@ func (s Service) notTaken(err error, proxy, target *url.URL) *view.Error {
 }
 
 // misread is the refusal of an answer from at that Go could not read, a redirect to
-// an address that does not parse or a header that does not, or nil for any other
-// failure. Go quotes either whole, and this neither.
+// an address that does not parse, a header that does not or a first line that is not
+// HTTP's, or nil for any other failure. Go quotes each whole, and this none.
 func (s Service) misread(at string, err error) *view.Error {
 	switch {
 	case redirect.Unread(err):
@@ -337,6 +337,10 @@ func (s Service) misread(at string, err error) *view.Error {
 	case redirect.Garbled(err):
 		return view.Errorf(s.Namespace+".response.malformed", "%s answered with a header that does not parse", at).
 			WithHint("the service, or a proxy in front of it, sends that header, and it is theirs to fix")
+	// A TLS alert is one too, of a server that has only to be spoken to over TLS.
+	case redirect.NotHTTP(err) && !TLSExpected(err):
+		return view.Errorf(s.Namespace+".response.malformed", "%s answered with something that is not HTTP", at).
+			WithHint("another kind of server may be listening there, or a proxy in front of it gave that answer")
 	}
 	return nil
 }

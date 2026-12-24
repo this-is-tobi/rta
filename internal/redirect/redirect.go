@@ -112,6 +112,8 @@ func Cause(asked string, err error) error {
 		cause = errUnread
 	case Garbled(err):
 		cause = errGarbled
+	case NotHTTP(err):
+		cause = errNotHTTP
 	}
 	var refused refusal
 	if at := Elsewhere(asked, failed.URL); at != "" && !errors.As(cause, &refused) {
@@ -134,6 +136,7 @@ func Elsewhere(asked, last string) string {
 var (
 	errUnread  = errors.New("the answer is a redirect to an address that does not parse")
 	errGarbled = errors.New("the answer holds a header that does not parse")
+	errNotHTTP = errors.New("the answer is not HTTP")
 )
 
 // Unread reports whether err is net/http's for a redirect to an address it
@@ -149,10 +152,33 @@ func Unread(err error) bool {
 // Garbled reports whether err is net/http's for an answer with a header that
 // does not parse, which it quotes whole: a Location with a control character in
 // it is one, refused before it is read as an address (Unread), and a cookie is
-// another.
+// another. So is one net/http reads for itself, to know where the answer ends.
 func Garbled(err error) bool {
 	var said textproto.ProtocolError
-	return errors.As(err, &said) && strings.HasPrefix(string(said), "malformed MIME header")
+	return errors.As(err, &said) && strings.HasPrefix(string(said), "malformed MIME header") ||
+		opens(err, "bad Content-Length ", "http: message cannot contain multiple Content-Length headers",
+			"unsupported transfer encoding: ", "too many transfer encodings: ")
+}
+
+// NotHTTP reports whether err is net/http's for an answer whose first line is not
+// one of HTTP's. It quotes that line, and a server of another kind says there what
+// it could not make sense of: the request, with its path and its query.
+func NotHTTP(err error) bool {
+	return opens(err, "malformed HTTP response ", "malformed HTTP status code ", "malformed HTTP version ")
+}
+
+// opens reports whether what net/http says went wrong opens on one of words, which
+// it gives no type.
+func opens(err error, words ...string) bool {
+	if err == nil {
+		return false
+	}
+	var failed *url.Error
+	if errors.As(err, &failed) && failed.Err != nil {
+		err = failed.Err
+	}
+	said := strings.TrimPrefix(err.Error(), "net/http: HTTP/1.x transport connection broken: ")
+	return slices.ContainsFunc(words, func(w string) bool { return strings.HasPrefix(said, w) })
 }
 
 // origin is a URL as a refusal names it: scheme and host, never the path or
