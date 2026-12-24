@@ -125,9 +125,9 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Key: "dependencies", Value: strconv.Itoa(len(inv.all))},
 		}, r.Grade()...)
 		summary = append(summary, depsDeeper(req.Surface(), remoteLabel(path), gitclone.IsRemote(path), shown)...)
-		return r.Page(ctx, req, depsGroupOrder, view.KeyValue{Pairs: summary}), nil
+		return r.Answer(r.Page(ctx, req, depsGroupOrder, view.KeyValue{Pairs: summary}), "audit.deps.incomplete")
 	}
-	return r.TableFor(req.Surface(), true), nil
+	return r.Answer(r.TableFor(req.Surface(), true), "audit.deps.incomplete")
 }
 
 // How much of a chain is worth printing. Three explanations, eight links: a
@@ -492,7 +492,7 @@ func everyAdvisory(vulns map[string][]string) []string {
 func gradeDeps(r *findings.Report, inv inventory, vulns map[string][]string,
 	records map[string]osvRecord, capped, offline bool, sf plugin.Surface) {
 	for _, m := range inv.unreadable {
-		r.Add(grpInventory, "manifest", findings.Warn,
+		r.AddFailed(grpInventory, "manifest", findings.Warn,
 			m.path+" could not be read, so nothing in it was checked: "+m.reason, refVulnerableDep)
 	}
 

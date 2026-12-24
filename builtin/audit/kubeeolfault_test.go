@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -28,11 +29,8 @@ func TestKubeEOLOneProductFailingKeepsTheRestOfTheReport(t *testing.T) {
 	})
 	pods := podsRunning(t, "postgres:15.4", "redis:7.2.4", "redis:6.2.1-alpine")
 
-	out, err := runEOLAgainst(t, srv.URL, pods, nil)
-	if err != nil {
-		t.Fatalf("one product failing sank the audit: %v", err)
-	}
-	rendered := renderText(t, out)
+	_, err := runEOLAgainst(t, srv.URL, pods, nil)
+	rendered := renderText(t, incomplete(t, err, "audit.kube.eol.incomplete"))
 	for _, want := range []string{
 		"control plane: v1.30.2+k3s1 | ok",
 		"image postgres:15.4 (1 pod in 1 namespace) | ok",
@@ -49,11 +47,8 @@ func TestKubeEOLOneProductFailingKeepsTheRestOfTheReport(t *testing.T) {
 		t.Errorf("redis was asked %d times: one failed lookup serves every image of the product", redisHits)
 	}
 
-	out, err = runEOLAgainst(t, srv.URL, pods, map[string]any{"detail": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := notGradedByImage(t, out)
+	_, err = runEOLAgainst(t, srv.URL, pods, map[string]any{"detail": true})
+	rows := notGradedByImage(t, incomplete(t, err, "audit.kube.eol.incomplete"))
 	for _, image := range []string{"redis:7.2.4", "redis:6.2.1-alpine"} {
 		row, ok := rows[image]
 		if !ok {
@@ -96,7 +91,9 @@ func TestKubeEOLACancelledRunIsAnErrorNotAReportOfUnansweredProducts(t *testing.
 	fakeKubectl(t, map[string]string{"version": clusterVersionBody, "nodes": clusterNodesBody,
 		"pods": podsRunning(t, "redis:7.2.4")})
 
-	if _, err := runKubeEOLAt(ctx, eolRequest(nil), srv.URL); err == nil {
-		t.Fatal("a cancelled run answered with a report")
+	_, err := runKubeEOLAt(ctx, eolRequest(nil), srv.URL)
+	var answered *plugin.AnsweredError
+	if err == nil || errors.As(err, &answered) {
+		t.Fatalf("a cancelled run answered with a report: %v", err)
 	}
 }

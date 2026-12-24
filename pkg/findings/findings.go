@@ -83,6 +83,12 @@ type Finding struct {
 	// overall line does not call fifty-seven checks that could not run one.
 	// Set by AddUncheckedN.
 	Count int
+	// Failed is how many of the checks this finding stands for were tried and
+	// could not be made: a lookup nobody answered, a file nobody could open. Not
+	// the ones a report leaves out by what it was asked (one namespace, no
+	// network) or by what it is, which say so in a row and are no failure. Set by
+	// AddFailed, and what Answer reads.
+	Failed int
 }
 
 // checks is how many checks the finding stands for.
@@ -130,6 +136,35 @@ func (r *Report) AddUnchecked(g Group, check, detail string, ref Reference) {
 func (r *Report) AddUncheckedN(g Group, check, detail string, ref Reference, n int) {
 	r.Findings = append(r.Findings,
 		Finding{Group: g, Check: check, Status: Info, Detail: detail, Ref: ref, Unchecked: true, Count: n})
+}
+
+// AddFailed records a check that was tried and could not be made, and why.
+// status is Info for one that says nothing about the subject, a DNS lookup that
+// timed out, which is then counted by Worst as AddUnchecked's are; and Warn for
+// one the subject's owner has to put right, a lockfile that cannot be read.
+func (r *Report) AddFailed(g Group, check, status, detail string, ref Reference) {
+	r.Findings = append(r.Findings,
+		Finding{Group: g, Check: check, Status: status, Detail: detail, Ref: ref, Unchecked: status == Info, Failed: 1})
+}
+
+// Answer is v, the report as it was drawn, the way a capability returns it: by
+// itself, or beside a failure with the given code when a check was tried and
+// could not be made (plugin.AnsweredError).
+//
+// **The exit status says whether everything was checked, and not what was
+// found.** What is wrong is in the rows. A lookup that timed out has no row that
+// says the domain is wrong, so a job built on the status, or on there being no
+// "fail" among the rows, passed on the night nothing could be read.
+func (r *Report) Answer(v view.View, code string) (view.View, error) {
+	var failed int
+	for _, f := range r.Findings {
+		failed += f.Failed
+	}
+	if failed == 0 {
+		return v, nil
+	}
+	return nil, &plugin.AnsweredError{View: v, Err: view.Errorf(code, "%s could not be made", Plural(failed, "check")).
+		WithHint("the report says which, and why; what it did check stands")}
 }
 
 // Worst returns the report's overall grade and a tally to explain it.

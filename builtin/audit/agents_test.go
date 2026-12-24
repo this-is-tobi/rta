@@ -45,11 +45,13 @@ func fakeHome(t *testing.T, files map[string]struct {
 	return home
 }
 
+// agentRows is what the audit reports on this home, whole or beside a check
+// that could not be made.
 func agentRows(t *testing.T, surface plugin.Surface) map[string][]string {
 	t.Helper()
 	v, err := runClients(t.Context(), req(map[string]any{}).WithSurface(surface), testCatalog)
 	if err != nil {
-		t.Fatal(err)
+		v = incomplete(t, err, "audit.clients.incomplete")
 	}
 	tbl, ok := v.(view.Table)
 	if !ok {
@@ -253,6 +255,8 @@ func TestAConfigDirectoryThatCannotBeTraversedIsNotNothingToGrade(t *testing.T) 
 	}
 	t.Cleanup(func() { _ = os.Chmod(blind, 0o755) })
 
+	_, err := runClients(t.Context(), req(map[string]any{}), testCatalog)
+	incomplete(t, err, "audit.clients.incomplete")
 	rows := agentRows(t, plugin.SurfaceCLI)
 	if _, quiet := rows["config"]; quiet {
 		t.Error("a home this could not read was reported as a home with no agent configuration")

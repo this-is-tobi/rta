@@ -180,7 +180,7 @@ func runKubeEOLAt(ctx context.Context, req plugin.Request, base string) (view.Vi
 	}
 	extra := reportNotGraded(r, ungraded, len(running), ns == "")
 
-	return finishKube(ctx, req, r, kubeGroupOrder5, sc, extra...), nil
+	return r.Answer(finishKube(ctx, req, r, kubeGroupOrder5, sc, extra...), "audit.kube.eol.incomplete")
 }
 
 // grader looks each product up once and grades versions against it.

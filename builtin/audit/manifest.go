@@ -144,7 +144,7 @@ func addCoverage(r *findings.Report, cov coverage) {
 			more = fmt.Sprintf(" and %d more", len(shown)-5)
 			shown = shown[:5]
 		}
-		r.Add(grpInventory, "scan", findings.Warn,
+		r.AddFailed(grpInventory, "scan", findings.Warn,
 			format.CountOf(len(cov.unreadable), "directory")+" could not be read, so anything declared "+
 				"inside is missing from this audit: "+strings.Join(shown, ", ")+more,
 			refVulnerableDep)
