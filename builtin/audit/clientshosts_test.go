@@ -538,7 +538,13 @@ func TestACheckoutIsNotLookedForOnAnotherHost(t *testing.T) {
 // each function that goes to the file system by itself has its reason here.
 func TestTheFilesOfClientsAreReadWhereNoHostIsCalled(t *testing.T) {
 	ofTheSession := "for the directory of the session"
-	byItself := map[string]string{"ownDirectory": ofTheSession, "ClaudeRegistrations": ofTheSession}
+	byItself := map[string]string{
+		"linkWalks": ofTheSession, "linksAbove": ofTheSession, "newLinkWalk": ofTheSession, "ownDirectory": ofTheSession, "ClaudeRegistrations": ofTheSession,
+		"linkWalkOf": "for a walk, which asks at each step",
+		"at":         "for the directories a walk starts from",
+		"list":       "for a directory of the project, through no link",
+		"gitDirsOf":  "for what is in such a directory",
+	}
 	reads := map[string][]string{
 		"os":         {"Stat", "Lstat", "Open", "OpenFile", "ReadFile", "ReadDir", "Readlink", "DirFS", "OpenRoot"},
 		"filepath":   {"EvalSymlinks", "Glob", "Walk", "WalkDir"},

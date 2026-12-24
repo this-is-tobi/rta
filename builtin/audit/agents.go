@@ -187,7 +187,7 @@ func (r *agentReport) addFix(id, title, body string) {
 // that grants an agent access to your secrets changes by your hand, with the
 // change already written for you. Findings with no mechanical answer (a
 // redirected endpoint that may be your gateway, a credential in this shell's
-// environment) print nothing here; the grades are where they live.
+// environment, a link somebody may have meant) print nothing here; the grades are where they live.
 //
 // With nothing to fix it is still the page, with no sections, and a person
 // is told why beside it (view.Sections.Empty). It answered with the sentence
@@ -261,6 +261,9 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 	openCode.readAgentFiles(r)
 	openCode.sayUnread(r)
 	gradeOpenCode(r, *openCode)
+	if err := gradeLinks(ctx, r, machine(home), wd); err != nil {
+		return nil, err
+	}
 	if len(unreadable) > 0 {
 		r.AddFailed(grpAgentFiles, "unreadable", findings.Warn,
 			findings.Plural(len(unreadable), "file")+" could not be read, so nothing here grades "+
