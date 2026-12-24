@@ -18,8 +18,9 @@ import (
 
 // resultMeta is the line under the panel's title, in the order it is needed: what the
 // call may have changed, where the answer came from, how much came back and where in it
-// the cursor is, when it is from, how it is arranged, and what is in it. A line too narrow
-// for all of that gives up the last of it first (fitMeta).
+// the cursor is, when it is from, how it is arranged, what is in it, and how long it took
+// where that was long. A line too narrow for all of that gives up the last of it first
+// (fitMeta).
 //
 // **What is not worth a decision is not on it.** It opened with the safety class and
 // `idempotent` on every answer, and on the most of them that was two words to say that
@@ -40,6 +41,9 @@ func (m Model) resultMeta() string {
 	parts = append(parts, m.timeSaid(time.Now())...)
 	parts = append(parts, quietEach(m.arrangedSaid())...)
 	parts = append(parts, quietEach(m.contentsSaid())...)
+	if took := m.result.tookSaid(); took != "" {
+		parts = append(parts, quiet(took))
+	}
 	// What the answer could not produce, or what a person should know about
 	// it, said above the fold for every kind of answer that can carry it. A
 	// page's title list is its table of contents, and a page that lost three

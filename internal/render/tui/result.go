@@ -1849,12 +1849,11 @@ func (m Model) pagingHint(others []hintItem) hintItem {
 }
 
 // scrollMark is how far down the pane is in an answer taller than it, as the
-// percentage of the way, for the top border beside the time. A percentage, and
-// not the words "↓ more": it is three or four cells where the words are six, in
-// a border that at forty-four columns already holds the capability's id, its
-// summary and the time, and it says where in the answer the pane is as well as
-// that there is more of it. Nothing for an answer that fits, which has nowhere
-// to be.
+// percentage of the way, for the top border. A percentage, and not the words
+// "↓ more": it is three or four cells where the words are six, in a border that
+// at forty-four columns already holds the capability's id and its summary, and
+// it says where in the answer the pane is as well as that there is more of it.
+// Nothing for an answer that fits, which has nowhere to be.
 //
 // 0% is the top and 100% the bottom and neither is anything else: a line down
 // from the top is 1% however long the answer, and a line up from the bottom 99%,
@@ -1882,17 +1881,17 @@ func scrollPercent(atTop, atBottom bool, fraction float64) string {
 }
 
 // resultView frames the result in a titled panel: identity in the top
-// border, cost on the right, contextual keys below.
+// border, how far down it the pane is on the right, contextual keys below.
 func (m Model) resultView() string {
 	head := capHead(m.current)
-	// How far down the answer the pane is, and what the run cost; the ad hoc
+	// How far down the answer the pane is, or what a refusal cost; the ad hoc
 	// marker joins them below and outlasts both on a narrow terminal.
 	var right []string
 	if mark := m.scrollMark(); mark != "" {
 		right = append(right, mark)
 	}
-	if m.result.elapsed > 0 {
-		right = append(right, m.result.elapsed.Round(time.Millisecond).String())
+	if took := m.result.refusalTook(); took != "" {
+		right = append(right, took)
 	}
 	head.Right = strings.Join(right, " · ")
 	shape, listW, recordW := m.inspectLayout()

@@ -295,3 +295,46 @@ func TestAFailedRefreshIsSaidWhateverTheWidth(t *testing.T) {
 		}
 	}
 }
+
+// The border said of every answer how many milliseconds it had taken, which is nothing
+// to a person who did not wait for it.
+func TestTheLineSaysHowLongACallTookOnlyWhenItWasSlow(t *testing.T) {
+	const titles = "Files › About the disk they are on"
+	c := plugin.Capability{ID: "x.y", Safety: plugin.Read}
+	page := view.Sections{Items: []view.Section{
+		{ID: "files", Title: "Files", View: view.Text{Body: "none"}},
+		{ID: "about", Title: "About the disk they are on", View: view.Text{Body: "ext4"}},
+	}}
+	for took, want := range map[time.Duration]map[int]string{
+		12 * time.Millisecond:           {120: titles, 80: titles, 36: titles},
+		slowFrom - time.Millisecond:     {120: titles, 80: titles, 36: titles},
+		slowFrom:                        {120: titles + " · took 2s", 80: titles + " · took 2s", 36: titles},
+		72*time.Second + time.Second/10: {120: titles + " · took 1m12s", 80: titles + " · took 1m12s", 36: titles},
+	} {
+		m := Model{current: c, mode: modeResult, width: 100, height: 30, result: resultMsg{cap: c, view: page, elapsed: took}}
+		for width, line := range want {
+			if got := lineAt(m, width); got != line {
+				t.Errorf("after %s at %d columns the line reads %q, want %q", took, width, got, line)
+			}
+		}
+		if head, _, _ := strings.Cut(plain(m.resultView()), "\n"); strings.Contains(head, "took") || strings.Contains(head, "ms") {
+			t.Errorf("after %s the border says it too: %q", took, head)
+		}
+	}
+}
+
+// A refusal has no line over it, and how long it took is half of what it says: a call
+// that ran into its deadline and one that was turned away at the door read the same.
+func TestTheBorderOfARefusalSaysHowLongItTookWhenItWasSlow(t *testing.T) {
+	c := plugin.Capability{ID: "x.y", Safety: plugin.Destructive}
+	for took, want := range map[time.Duration]string{31 * time.Second: "took 31s", 12 * time.Millisecond: ""} {
+		m := Model{current: c, mode: modeResult, width: 100, height: 30,
+			result: resultMsg{cap: c, err: view.Errorf("x.y.failed", "no answer"), elapsed: took}}
+		for name, page := range map[string]string{"the page": m.resultView(), "the preview": m.confirmView()} {
+			head, _, _ := strings.Cut(plain(page), "\n")
+			if want != "" && !strings.Contains(head, " "+want+" ") || want == "" && (strings.Contains(head, "took") || strings.Contains(head, "ms")) {
+				t.Errorf("after %s the border of %s reads %q, want %q in it", took, name, head, want)
+			}
+		}
+	}
+}

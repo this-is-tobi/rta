@@ -51,6 +51,30 @@ func (m Model) timeSaid(now time.Time) []metaPart {
 	return parts
 }
 
+// slowFrom is how long a call takes before the page says how long it took.
+//
+// Two seconds. A call over a network is a second away without anything being wrong, and
+// the milliseconds of the others are nobody's concern; from two on it was waited for, and
+// whether to press r, or to ask for less, turns on it.
+const slowFrom = 2 * time.Second
+
+// tookSaid is how long the call took, and "" for one that nobody waited for.
+func (r resultMsg) tookSaid() string {
+	if r.elapsed < slowFrom {
+		return ""
+	}
+	return "took " + format.Duration(r.elapsed)
+}
+
+// refusalTook is that for the border of a page that has no line to say it: a refusal,
+// which is drawn as itself, and which a deadline and a closed door word alike.
+func (r resultMsg) refusalTook() string {
+	if r.err == nil {
+		return ""
+	}
+	return r.tookSaid()
+}
+
 // outlives says the rows on the page stay under msg, a refresh of it that brought none:
 // the last answer is still the best there is, and what a person was reading when the
 // service went away is what they need to go on with. `r` is the person asking, and is

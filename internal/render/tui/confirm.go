@@ -223,9 +223,7 @@ func (m Model) confirmFooterItems() []hintItem {
 func (m Model) confirmView() string {
 	head := capHead(m.current)
 	head.Note = "nothing has run yet"
-	if m.result.elapsed > 0 {
-		head.Right = m.result.elapsed.Round(time.Millisecond).String()
-	}
+	head.Right = m.result.refusalTook()
 	footer := m.footerFor(modeConfirm)
 	return panel(head, m.viewport.View(), m.width, m.height-lipgloss.Height(footer), false) + "\n" + footer
 }
