@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.83.0](https://github.com/this-is-tobi/rta/compare/v0.82.0...v0.83.0) (2026-12-24)
+
+
+### Features
+
+* **audit:** a credential in OpenCode's own settings is found, and not only in a server's entry ([e24c7cd](https://github.com/this-is-tobi/rta/commit/e24c7cd04122cc5d5975cd9736281dd698b824cf))
+* **audit:** a credential in the settings of Claude Code, Codex and Gemini CLI is found ([a0d5c63](https://github.com/this-is-tobi/rta/commit/a0d5c632e6daa7a9986d296fd703344d67675c44))
+* **audit:** a password after curl's -u, mysql's -p and sshpass's is found in a command ([6e673c8](https://github.com/this-is-tobi/rta/commit/6e673c828cedb861bb7db736f14dffda20d74824))
+* **audit:** more of the programs that run any command are known ([d95e6c1](https://github.com/this-is-tobi/rta/commit/d95e6c1249e43f6e53d6364b836ea6db8d9b3845))
+* **audit:** what a project's files have OpenCode run and send is named ([c14b2fa](https://github.com/this-is-tobi/rta/commit/c14b2fa373aadf2bae99dd276c90b1557d0efe48))
+* **audit:** what OpenCode does without asking is graded, from all of its files at once ([459d0f7](https://github.com/this-is-tobi/rta/commit/459d0f741d609d51bcbfe09009aa0b1f0acad669))
+* **jsonc:** where the strings and the comments of a document are, and a mistake that is passed over ([4e42a4d](https://github.com/this-is-tobi/rta/commit/4e42a4df712383964e5462b0d088aad90ba229a4))
+* **plugin:** a Service can check the https:// proxy of a plain server against the CA it is given ([771ba42](https://github.com/this-is-tobi/rta/commit/771ba42ed21aeae5001028447ede186b2c3dbf73))
+* **plugin:** a Service has a client and a refusal for a host that no setting names ([65735e9](https://github.com/this-is-tobi/rta/commit/65735e9372abac9f82cf84855063333aeae8c155))
+* **plugin:** a Service says that a server wants a client certificate ([c8a4902](https://github.com/this-is-tobi/rta/commit/c8a49024d68215a33b43544bd6dd0a5a5f5f6ee2))
+* **plugin:** a Service says what its url holds ([59b3767](https://github.com/this-is-tobi/rta/commit/59b3767592075deb4259242994791ee7bd6714b9))
+* **plugin:** a Service says why its product sends a redirect, wherever one can be behind it ([ab3c596](https://github.com/this-is-tobi/rta/commit/ab3c59601782ac2fdd1a5d010dfdf4d40dc56010))
+
+
+### Bug Fixes
+
+* **audit:** a credential in a variable's list of headers is found ([78d5a23](https://github.com/this-is-tobi/rta/commit/78d5a2368efc47e7e538fd10477af50d91171e4d))
+* **audit:** a line that prints into a line that prints is read in time ([b60fda2](https://github.com/this-is-tobi/rta/commit/b60fda22151f8bf86693ce5825ac1c7cbd60861c))
+* **audit:** a scope, a host, a tokenizer, a client's id and a time are no credentials ([e485f9d](https://github.com/this-is-tobi/rta/commit/e485f9da9d8af1488214d5ec8eb30581ad170ab2))
+* **audit:** a table of Codex's written over several lines is read ([8dde31f](https://github.com/this-is-tobi/rta/commit/8dde31f38e343b6689ec8a5b45c161b7287070eb))
+* **audit:** an audit that could not make a check exits 1 ([6c6b262](https://github.com/this-is-tobi/rta/commit/6c6b26274f8243d26dfbb84727473f12040b2dc8))
+* **doctor:** a proxy setting that does not read is said ([924f8c0](https://github.com/this-is-tobi/rta/commit/924f8c08f6426313a2e92db81a7484a009d1286a))
+* **hook:** a call that took too long to judge keeps what was found in it ([c14c3d0](https://github.com/this-is-tobi/rta/commit/c14c3d0e5d2b337dfc47ad38c89de1b272b7a93b))
+* **hook:** a command that a variable names for git or a shell to run is read ([43e0e48](https://github.com/this-is-tobi/rta/commit/43e0e48017016fb1ad8052dbcfb02aabff5cb6ff))
+* **hook:** a script kept by trap or alias, or split by env -S, is read ([e91db1b](https://github.com/this-is-tobi/rta/commit/e91db1b745fad3686e74d34aa2d3a47d27edd6b4))
+* **hook:** a script that reaches a shell through a group or a pipe is read ([b8445ea](https://github.com/this-is-tobi/rta/commit/b8445ea23e0468fc839a1c8efc0fd74d0254adfb))
+* **hook:** a script the line makes while it runs is said to be read in part ([76b41ef](https://github.com/this-is-tobi/rta/commit/76b41ef463c7d730d78d221ad07757ed5a506c4e))
+* **hook:** a search for a credential's file is one with a wildcard in its name ([af4b5ec](https://github.com/this-is-tobi/rta/commit/af4b5eca0c4bc1eb39bed9ce860d362acee88cbc))
+* **hook:** a shell is one by any name, and so is what sudo or su starts ([381d9d9](https://github.com/this-is-tobi/rta/commit/381d9d994413c45769a04559f781e0694b89089e))
+* **hook:** a shell that a script starts reads what the script is fed ([57f959a](https://github.com/this-is-tobi/rta/commit/57f959a76b7854f220caffc7eb7b655ec03d93a8))
+* **hook:** a wildcard that spells a credential's file is a read of one ([c2def68](https://github.com/this-is-tobi/rta/commit/c2def6853c4668664f604ff1622de5dbaf7c7465))
+* **hook:** a word that is a pattern, a filter, a message or a branch is not a file ([7ef224c](https://github.com/this-is-tobi/rta/commit/7ef224c4300486dcfc8fe55b4c29b0ab26eb5a3a))
+* **hook:** an esac before the end of its clause no longer fails the reading ([32b8444](https://github.com/this-is-tobi/rta/commit/32b844415db393dc9a1f1e1af4d492554b7288cd))
+* **hook:** an option of ssh's that names a key or a password is no credential ([e4a158f](https://github.com/this-is-tobi/rta/commit/e4a158f2ed3dda3c14588656dfd961f7c1ecbed5))
+* **hook:** the command an xargs runs is read with the words it is given ([64dc741](https://github.com/this-is-tobi/rta/commit/64dc7419dc5b70e9991b3dc80a192bf02ba50484))
+* **hook:** the last of a group of short flags takes the word after it ([779fddb](https://github.com/this-is-tobi/rta/commit/779fddb6dc6779a2dffbd6b5b3f0b79d50ad0d94))
+* **hook:** the page of a call no longer fails on a line cut inside a substitution ([5cd27b7](https://github.com/this-is-tobi/rta/commit/5cd27b7c2bd45c4932bb58615cb62f47d0d0dc3f))
+* **hook:** what a container, a pod or another machine runs is read ([6383436](https://github.com/this-is-tobi/rta/commit/63834364795eda3eff9f6c35ae17ea7524ef62d2))
+* **hook:** what find runs on a file it finds is judged as the command it is ([5fdf97e](https://github.com/this-is-tobi/rta/commit/5fdf97efb8ee4ec994c4bc0dc2e8d98e9d6b060f))
+* **kv:** a value that is piped in leaves the passphrase to ask ([2a1070f](https://github.com/this-is-tobi/rta/commit/2a1070f6d864425c8747b8fd171cab0237040aeb))
+* **plugin:** a redirect to a host that only looks the same is refused ([28239c0](https://github.com/this-is-tobi/rta/commit/28239c037b6f3caef42b13406a2db44b2323a556))
+* **plugin:** a running plugin keeps the private copy it was started from ([4aaa24b](https://github.com/this-is-tobi/rta/commit/4aaa24be52b62b61bd6839519371e72bb910ec38))
+* **plugin:** an answer that is not HTTP is said without its words ([5afef6d](https://github.com/this-is-tobi/rta/commit/5afef6d5b12eacc95b3899eddf757ed9928df45d))
+* **plugin:** an install leaves no second copy of the plugin ([8599dde](https://github.com/this-is-tobi/rta/commit/8599dde4b9170f6b5f9e116fcb4b548a2677a899))
+* the address of a webhook, npm's token and a password after --pw are masked ([db124df](https://github.com/this-is-tobi/rta/commit/db124df06db2a286efc00e77936878d421521239))
+* **tui:** a config that does not read leaves an environment its colour ([fba9ae9](https://github.com/this-is-tobi/rta/commit/fba9ae923e92c4ea63b6bedf530acd65b1d5c002))
+* **tui:** a refused tile is named once in the line over the tiles ([d4a554a](https://github.com/this-is-tobi/rta/commit/d4a554aba9871fde6f9f1de0b2b9df1a2710e3bd))
+
+
+### Code Refactoring
+
+* **agent:** drop a field of the record's report that nothing reads ([563b8c2](https://github.com/this-is-tobi/rta/commit/563b8c2d8be0ed6f780ed01f9c459544229d1f56))
+
 ## [0.82.0](https://github.com/this-is-tobi/rta/compare/v0.81.0...v0.82.0) (2026-12-24)
 
 
