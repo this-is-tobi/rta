@@ -921,7 +921,11 @@ func (m Model) dashOwnItems() []hintItem {
 // A key once, with every label it has: several lists of a page may bind one
 // key (plugin.Action.Section), and a tile has no row to say which list it is
 // for, so offered once per action, the footer read "o show · o open".
+//
+// And none that acts on a record while the tile says it has nothing to ask about here
+// (quietSentence): there is no row to pick, on the tile or on the page the key opens.
 func (m Model) offeredTileActions(i int) []capAction {
+	_, quiet := quietSentence(m.tiles[i])
 	claimed := map[string]bool{}
 	for _, h := range append(m.dashOwnItems(), item(bindNextProblem)) {
 		for _, k := range h.keys {
@@ -932,6 +936,9 @@ func (m Model) offeredTileActions(i int) []capAction {
 	for _, a := range m.tiles[i].actions {
 		if a.key == "enter" {
 			continue // enter opens the tile itself
+		}
+		if quiet && a.src != srcNone {
+			continue
 		}
 		if claimed[a.key] {
 			continue

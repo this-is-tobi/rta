@@ -272,3 +272,30 @@ func TestTheAgentTilesWaitingLineIsTheOneTheDashboardReads(t *testing.T) {
 	}
 	t.Fatal("the landing dashboard has no agent.overview tile")
 }
+
+// A tile that says it has nothing to ask about here has no row, and its footer offered
+// what its rows' keys do: pressed, each opened a page to say again that there is nothing.
+// What reads no row is offered as before, and so is every key of a tile that answered.
+func TestAQuietTileOffersNoKeyOfItsRows(t *testing.T) {
+	act := func(key string, src actionSource) capAction {
+		return capAction{key: key, label: "act on " + key, src: src}
+	}
+	asked := tile{cap: mustCap(t, gitRegistry(t), "git.overview"), actions: []capAction{act("X", srcRow), act("Y", srcSelf),
+		act("Z", srcNode), act("W", srcNone)}}
+	quiet, failed := asked, asked
+	quiet.err = view.Errorf("git.notarepo", "not inside a git repository").WithAbsent("No repository here.")
+	failed.err = view.Errorf("git.failed", "git did not answer")
+	for name, tc := range map[string]struct {
+		tile tile
+		want string
+	}{"quiet": {quiet, "W"}, "failed": {failed, "XYZW"}, "answered": {asked, "XYZW"}} {
+		m := Model{tiles: []tile{tc.tile}, selected: 0}
+		var keys string
+		for _, a := range m.offeredTileActions(0) {
+			keys += a.key
+		}
+		if keys != tc.want {
+			t.Errorf("%s: the tile offers %q, want %q", name, keys, tc.want)
+		}
+	}
+}
