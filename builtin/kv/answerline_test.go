@@ -17,9 +17,9 @@ func TestTheFirstStoreQuestionReadsItsWholeLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	was := os.Stdin
-	os.Stdin = r
-	t.Cleanup(func() { os.Stdin = was; _ = r.Close() })
+	was := answerFrom
+	answerFrom = func() (*os.File, func()) { return r, func() {} }
+	t.Cleanup(func() { answerFrom = was; _ = r.Close() })
 	go func() {
 		_, _ = w.WriteString(strings.Repeat("y", 100) + "\nnext\n")
 		_ = w.Close()

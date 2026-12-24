@@ -186,7 +186,7 @@ func lockPath() string { return filepath.Join(itemstore.DataDir(), "kv.lock") }
 // to be at once. The answer is remembered (prompted, keyPassphrases), so the load
 // under the lock asks nothing; it is also what checks it.
 func lockToWrite(ctx context.Context, req plugin.Request) (release func(), verr *view.Error) {
-	if canPrompt(req) {
+	if canUnlock(req) {
 		if data, err := atomicfile.ReadFile(storePath()); err == nil {
 			if _, verr := readKeys(ctx, req, data); verr != nil {
 				return nil, verr
@@ -313,7 +313,7 @@ func askWhoReads(req plugin.Request) bool {
 	if req.Bool("generate") {
 		return true
 	}
-	if !canPrompt(req) || req.DryRun || lookupPassphrase(req) != "" || prompted != "" {
+	if !canUnlock(req) || req.DryRun || lookupPassphrase(req) != "" || prompted != "" {
 		return false
 	}
 	if newLock == "" {
@@ -345,10 +345,12 @@ var promptWhoReads = func() (key bool, err error) {
 // longer line for that prompt, which took it as the first answer.
 var readAnswer = func(prompt string) (string, error) {
 	fmt.Fprint(os.Stderr, prompt)
+	in, done := answerFrom()
+	defer done()
 	var line []byte
 	one := make([]byte, 1)
 	for {
-		n, err := stdio.Real().Read(one)
+		n, err := in.Read(one)
 		if n == 1 && one[0] == '\n' {
 			break
 		}
@@ -361,6 +363,9 @@ var readAnswer = func(prompt string) (string, error) {
 	}
 	return string(line), nil
 }
+
+// answerFrom is where readAnswer reads, overridable in tests.
+var answerFrom = stdio.Terminal
 
 // promptNewPassphrase asks for the passphrase of a store about to be created,
 // twice, and after the question that chose it (askWhoReads): a typo in the only
@@ -418,6 +423,25 @@ var canPrompt = func(req plugin.Request) bool {
 	return req.Surface() == plugin.SurfaceCLI && term.IsTerminal(int(stdio.Real().Fd()))
 }
 
+// canUnlock reports whether a person can be asked for what opens or locks the store: at the
+// terminal on standard input (canPrompt), or, for a call that took its value from there, at
+// the terminal the pipe was typed at.
+//
+// `… | rta kv set <key> --file /dev/stdin` is how what another command prints is stored
+// with nothing in argv, and at a terminal a store with a passphrase refused it and said to
+// run it at a terminal. What opens the store is asked for once the value has been read to
+// its end, so a command in the pipe with a question of its own has had its answer.
+//
+// For that call and no other. Standard input that is a pipe is somebody else's in every
+// other one, and what is on the terminal may be too (stdio.OwnTerminal).
+var canUnlock = func(req plugin.Request) bool {
+	return canPrompt(req) ||
+		req.Surface() == plugin.SurfaceCLI && throughDescriptor(req.String("file")) && behindPipe()
+}
+
+// behindPipe is overridable in tests.
+var behindPipe = stdio.OwnTerminal
+
 // prompted caches what the terminal prompt returned. A single command often
 // both reads and rewrites the store (kv set, kv rm), and being asked for the
 // same passphrase twice in a row reads as a failure. The cache lives as long
@@ -472,7 +496,7 @@ func givenOrAskedPassphrase(req plugin.Request) (string, *view.Error) {
 		return prompted, nil
 	}
 	hint := passphraseHint(req.Surface())
-	if canPrompt(req) {
+	if canUnlock(req) {
 		p, verr := askPassphrase()
 		if verr != nil {
 			return "", verr
@@ -485,6 +509,10 @@ func givenOrAskedPassphrase(req plugin.Request) (string, *view.Error) {
 		// call with no terminal to ask at would send somebody who is at one to
 		// where they already are.
 		hint = "nothing was typed at the prompt — run it again and type one, or set " + passphraseEnv
+	} else if req.Surface() == plugin.SurfaceCLI && behindPipe() {
+		// At a terminal already, with something else on standard input.
+		hint = "nobody was asked, since standard input is not the terminal here — run it with nothing piped " +
+			"or redirected into it, or set " + passphraseEnv
 	}
 	return "", view.Errorf("kv.passphrase.missing", "no passphrase provided").WithHint(hint).
 		WithInput("passphrase")

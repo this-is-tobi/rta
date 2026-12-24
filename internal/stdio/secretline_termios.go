@@ -59,7 +59,11 @@ func readTerminal(fd int, drainPaste bool, draining func()) ([]byte, bool, error
 	if err := unix.IoctlSetTermios(fd, ioctlSetTermios, &t); err != nil {
 		return nil, false, err
 	}
-	defer func() { _ = unix.IoctlSetTermios(fd, ioctlSetTermios, old) }()
+	open.Store(&taken{fd: fd, found: old})
+	defer func() {
+		open.Store(nil)
+		_ = unix.IoctlSetTermios(fd, ioctlSetTermios, old)
+	}()
 
 	if !drainPaste {
 		line, _, err := keysOf(old).readLine(byteReader{terminalReader(fd)})
