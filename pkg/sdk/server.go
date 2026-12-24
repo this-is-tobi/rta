@@ -7,7 +7,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
@@ -223,7 +225,32 @@ func (s *server) Prefill(ctx context.Context, req *rtav1.PrefillRequest) (resp *
 	if prefillErr = plugin.Failure(prefillErr); prefillErr != nil {
 		return &rtav1.PrefillResponse{Error: wire.ErrorToProto(plugin.HandlerFailure(prefillErr, c.ID+"'s prefill", c.ID+".prefill.failed"))}, nil
 	}
+	if name := notText(values); name != "" {
+		return &rtav1.PrefillResponse{Error: wire.ErrorToProto(view.Errorf("plugin.prefill.text",
+			"the current %s holds bytes that are not text, and no form can show it", name).
+			WithHint("changed in a form, it would be saved as another value: give the new one whole on the command line, " +
+				"or change it where it is kept"))}, nil
+	}
 	return &rtav1.PrefillResponse{Values: wire.ValuesToProto(values)}, nil
+}
+
+// notText is the first by name of the values that holds bytes that are not text, which the
+// wire carries for none of them, or "" for none. Never sent with the bytes replaced, as an
+// answer is: what a form opens on is what it saves.
+func notText(values map[string]any) string {
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		held := []string{}
+		switch v := values[name].(type) {
+		case string:
+			held = append(held, v)
+		case []string:
+			held = v
+		}
+		if slices.ContainsFunc(held, func(s string) bool { return !utf8.ValidString(s) }) {
+			return name
+		}
+	}
+	return ""
 }
 
 // Suggest completes one input from what exists right now.
@@ -256,7 +283,10 @@ func (s *server) Suggest(ctx context.Context, req *rtav1.SuggestRequest) (resp *
 			WithSurface(wire.SurfaceFromProto(req.GetSurface())).
 			WithTrusted(req.GetTrusted()).
 			WithTemporary(written...)
-		return &rtav1.SuggestResponse{Values: f.Suggest(ctx, pr)}, nil
+		// One that is not text is left out: it could not be given to the call either, and
+		// the wire refuses the others with it.
+		values := slices.DeleteFunc(slices.Clone(f.Suggest(ctx, pr)), func(v string) bool { return !utf8.ValidString(v) })
+		return &rtav1.SuggestResponse{Values: values}, nil
 	}
 	return &rtav1.SuggestResponse{}, nil
 }

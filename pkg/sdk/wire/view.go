@@ -2,7 +2,10 @@ package wire
 
 import (
 	"math"
+	"slices"
+	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
@@ -41,17 +44,21 @@ var columnRoles = []struct {
 }
 
 // rowsToProto is t's rows, each with its values beside its cells where it has
-// any.
+// any. A value that is not text is left out, as a node's ref is (nodeRef).
 func rowsToProto(t view.Table) []*rtav1.Row {
 	if len(t.Rows) == 0 {
 		return nil
 	}
 	out := make([]*rtav1.Row, len(t.Rows))
 	for i, cells := range t.Rows {
-		out[i] = &rtav1.Row{Cells: cells}
+		out[i] = &rtav1.Row{Cells: namesDrawn(t, i)}
 		if i < len(t.Values) && len(t.Values[i]) > 0 {
 			values := make([]string, len(cells))
-			copy(values, t.Values[i])
+			for j, v := range t.Values[i][:min(len(cells), len(t.Values[i]))] {
+				if utf8.ValidString(v) {
+					values[j] = v
+				}
+			}
 			out[i].Values = values
 		}
 	}
@@ -243,12 +250,39 @@ func chartKindFromProto(k rtav1.ChartKind) view.ChartKind {
 	return ""
 }
 
+// namesDrawn is row i's cells, each name that is not text drawn as a list of names draws
+// one: quoted, with its odd bytes spelled by their values (glyph.Quote).
+//
+// Sent as the other strings are (legible), such a name read as an ordinary one, with
+// U+FFFD in it, and a key on the row acted on that: a name nobody has, or one somebody made
+// to be found there. Quoted and sent with no value, it is seen for what it is, and no key
+// takes it for a name.
+func namesDrawn(t view.Table, i int) []string {
+	cells, own := t.Rows[i], false
+	for j, name := range cells {
+		if j >= len(t.Columns) || t.Columns[j].Kind != view.KindName {
+			continue
+		}
+		if i < len(t.Values) && j < len(t.Values[i]) && t.Values[i][j] != "" {
+			name = t.Values[i][j]
+		}
+		if utf8.ValidString(name) {
+			continue
+		}
+		if !own {
+			cells, own = slices.Clone(cells), true
+		}
+		cells[j] = glyph.Quote(name)
+	}
+	return cells
+}
+
 // ErrorToProto encodes a *view.Error. nil in, nil out.
 func ErrorToProto(e *view.Error) *rtav1.Error {
 	if e == nil {
 		return nil
 	}
-	return &rtav1.Error{
+	out := &rtav1.Error{
 		Code:      e.Code,
 		Message:   e.Message,
 		Hint:      e.Hint,
@@ -259,6 +293,8 @@ func ErrorToProto(e *view.Error) *rtav1.Error {
 		Presented: e.Presented,
 		Absent:    e.Absent,
 	}
+	legible(out.ProtoReflect())
+	return out
 }
 
 // ErrorFromProto decodes an Error. nil in, nil out.
@@ -331,6 +367,14 @@ func unknownForm(declared bool) *view.Error {
 // host could only read an answer it did not understand as an answer with
 // nothing in it.
 func ViewToProto(v view.View) *rtav1.View {
+	pb := viewToProto(v)
+	if pb != nil {
+		sayLegible(pb)
+	}
+	return pb
+}
+
+func viewToProto(v view.View) *rtav1.View {
 	switch t := v.(type) {
 	case nil:
 		return nil
@@ -359,9 +403,9 @@ func ViewToProto(v view.View) *rtav1.View {
 			Warnings: warningsToProto(t.Warnings),
 			Empty:    t.Empty,
 		}
-		if t.Page != nil {
-			tbl.Page = &rtav1.Cursor{Next: t.Page.Next, Input: t.Page.Input}
-		}
+		var cut []*rtav1.Error
+		tbl.Page, cut = cursorToProto(t.Page)
+		tbl.Warnings = append(tbl.Warnings, cut...)
 		return &rtav1.View{Kind: &rtav1.View_Table{Table: tbl}}
 	case view.Tree:
 		return &rtav1.View{Kind: &rtav1.View_Tree{Tree: &rtav1.Tree{
@@ -379,7 +423,7 @@ func ViewToProto(v view.View) *rtav1.View {
 	case view.Sections:
 		return &rtav1.View{Kind: &rtav1.View_Sections{Sections: &rtav1.Sections{
 			Items: mapSlice(t.Items, func(s view.Section) *rtav1.Section {
-				return &rtav1.Section{Id: s.ID, Title: s.Title, View: ViewToProto(s.View)}
+				return &rtav1.Section{Id: s.ID, Title: s.Title, View: viewToProto(s.View)}
 			}),
 			Warnings: warningsToProto(t.Warnings),
 			Empty:    t.Empty,
