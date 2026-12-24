@@ -197,13 +197,14 @@ func TestAPipeThatStaysQuietIsSaidToBeWaitedOn(t *testing.T) {
 		t.Errorf("got %q, %v, said %d times, want the text and one line", got, err, times)
 	}
 
+	// Long enough for a busy machine to have begun to write, and the pause a little longer.
+	quietPipe = 500 * time.Millisecond
 	r, w = io.Pipe()
 	go func() {
 		_, _ = io.WriteString(w, "a")
-		time.Sleep(10 * quietPipe)
+		time.Sleep(quietPipe + 100*time.Millisecond)
 		_ = w.Close()
 	}()
-	quietPipe = time.Second
 	if _, err := readPiped(context.Background(), r, 64, func() { t.Error("a pipe that had begun was called quiet") }); err != nil {
 		t.Error(err)
 	}
