@@ -154,7 +154,7 @@ func (m Model) adHocPicked(c plugin.Capability, label string) (string, config.Co
 
 // adHocNote is where the run on screen went, in the words of its picker, or ""
 // when it did not go through a connection stated here. The result pane says so
-// beside the time because an answer from a Service somebody named a minute ago
+// in its border because an answer from a Service somebody named a minute ago
 // and an answer from the base configuration look the same, and the difference is
 // the one thing the reader has to know.
 //
@@ -191,7 +191,7 @@ func (m Model) adHocNote() string {
 // cluster and one that did not would look the same on any terminal narrower than
 // the coordinate. "ad hoc" always fits, and is what is left when nothing longer
 // does. width is the panel's.
-func markedRight(head panelHead, width int, where, elapsed string) string {
+func markedRight(head panelHead, width int, where, rest string) string {
 	join := func(parts ...string) string {
 		return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
 	}
@@ -201,7 +201,7 @@ func markedRight(head panelHead, width int, where, elapsed string) string {
 		return width-lipgloss.Width(s)-2-7 >= lipgloss.Width(head.Title)
 	}
 	for _, candidate := range []string{
-		join(where, elapsed), where, join(profile.AdHocName, elapsed),
+		join(where, rest), where, join(profile.AdHocName, rest),
 	} {
 		if fits(candidate) {
 			return candidate

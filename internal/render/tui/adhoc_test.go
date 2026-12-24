@@ -995,9 +995,9 @@ func TestTheAdHocBoxesAreTitledByWhatTheyAskFor(t *testing.T) {
 	}
 }
 
-// The result's head keeps the marker where the title and the time would push it
-// out: "ad hoc" survives any width the panel can draw, and the time and the
-// coordinate come back as there is room for them.
+// The result's head keeps the marker where the title and what is beside it would push it
+// out: "ad hoc" survives any width the panel can draw, and the rest and the coordinate
+// come back as there is room for them.
 func TestTheResultHeadKeepsTheMarkerWhereTheCoordinateDoesNotFit(t *testing.T) {
 	m := adHocModel(t, adHocPlugin(nil))
 	c := capNamed(t, m, "pgx.status")
@@ -1005,8 +1005,8 @@ func TestTheResultHeadKeepsTheMarkerWhereTheCoordinateDoesNotFit(t *testing.T) {
 	m = holding(m, "pgx", config.Connection{Kube: long})
 	m.current, m.mode = c, modeResult
 	m.lastValues = map[string]any{profileInput: adHocLabel(m.adHoc["pgx"])}
-	m.result = resultMsg{cap: c, elapsed: 12 * time.Millisecond, via: plugin.TunnelKube,
-		from: m.madeAt(c, m.lastValues, profile.AdHocName)}
+	m.result = resultMsg{cap: c, elapsed: 31 * time.Second, via: plugin.TunnelKube,
+		err: view.Errorf("pgx.failed", "no answer"), from: m.madeAt(c, m.lastValues, profile.AdHocName)}
 
 	for _, width := range []int{60, 80, 100, 140} {
 		m.width = width
@@ -1019,13 +1019,13 @@ func TestTheResultHeadKeepsTheMarkerWhereTheCoordinateDoesNotFit(t *testing.T) {
 		}
 	}
 	m.width = 140
-	if first := strings.SplitN(plain(m.resultView()), "\n", 2)[0]; !strings.Contains(first, "through "+long+" · 12ms") {
-		t.Errorf("a wide head does not say where the call went beside the time:\n%s", first)
+	if first := strings.SplitN(plain(m.resultView()), "\n", 2)[0]; !strings.Contains(first, "through "+long+" · took 31s") {
+		t.Errorf("a wide head does not say where the call went beside how long it took:\n%s", first)
 	}
 	m.result.elapsed = 0
 	first := strings.SplitN(plain(m.resultView()), "\n", 2)[0]
 	if trimmed := strings.TrimRight(first, "─╮ "); strings.HasSuffix(trimmed, "·") {
-		t.Errorf("the head ends in a separator with no time after it:\n%s", first)
+		t.Errorf("the head ends in a separator with nothing after it:\n%s", first)
 	}
 }
 
