@@ -65,15 +65,20 @@ func runMail(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := requireDomain(ctx, res, f); verr != nil {
 		return nil, verr
 	}
+	return mailReport(ctx, req, f)
+}
+
+// mailReport is the answer made of what the lookups found.
+func mailReport(ctx context.Context, req plugin.Request, f mailFacts) (view.View, error) {
 	r := gradeMail(f)
 	clipForScreens(req, r)
 
 	if req.Bool("detail") {
-		summary := append([]view.Pair{{Key: "domain", Value: domain}}, r.Grade()...)
-		summary = append(summary, mailDeeper(domain)...)
-		return r.Page(ctx, req, mailGroupOrder, view.KeyValue{Pairs: summary}), nil
+		summary := append([]view.Pair{{Key: "domain", Value: f.domain}}, r.Grade()...)
+		summary = append(summary, mailDeeper(f.domain)...)
+		return r.Answer(r.Page(ctx, req, mailGroupOrder, view.KeyValue{Pairs: summary}), "audit.mail.incomplete")
 	}
-	return r.TableFor(req.Surface(), true), nil
+	return r.Answer(r.TableFor(req.Surface(), true), "audit.mail.incomplete")
 }
 
 // mailDomain accepts what people have to hand: a domain, an address they were
@@ -321,7 +326,7 @@ func pick(records []string, prefix string) []string {
 
 func auditSPF(r *findings.Report, f mailFacts) {
 	if f.apexErr != nil {
-		r.AddUnchecked(grpSenderAuth, "spf", "lookup failed: "+f.apexErr.Error(), refSpoofing)
+		r.AddFailed(grpSenderAuth, "spf", findings.Info, "lookup failed: "+f.apexErr.Error(), refSpoofing)
 		return
 	}
 	spf := pick(f.apexTXT, "v=spf1")
@@ -453,7 +458,7 @@ func auditDKIM(r *findings.Report, f mailFacts) {
 	}
 	name := f.dkimName
 	if f.dkimErr != nil {
-		r.AddUnchecked(grpSenderAuth, "dkim", "lookup of "+name+" failed: "+f.dkimErr.Error(), refSpoofing)
+		r.AddFailed(grpSenderAuth, "dkim", findings.Info, "lookup of "+name+" failed: "+f.dkimErr.Error(), refSpoofing)
 		return
 	}
 	records := f.dkim
@@ -631,7 +636,7 @@ func dmarcPct(record string) (int, bool) {
 func auditDMARC(r *findings.Report, f mailFacts) {
 	name := "_dmarc." + f.domain
 	if f.dmarcErr != nil {
-		r.AddUnchecked(grpSenderAuth, "dmarc", "lookup of "+name+" failed: "+f.dmarcErr.Error(), refSpoofing)
+		r.AddFailed(grpSenderAuth, "dmarc", findings.Info, "lookup of "+name+" failed: "+f.dmarcErr.Error(), refSpoofing)
 		return
 	}
 	dmarc := pick(f.dmarc, "v=dmarc1")
@@ -745,7 +750,7 @@ func auditMailTransport(r *findings.Report, f mailFacts) {
 	}
 	switch {
 	case f.stsErr != nil:
-		r.AddUnchecked(grpMailTLS, "mta-sts", "lookup failed: "+f.stsErr.Error(), refCleartext)
+		r.AddFailed(grpMailTLS, "mta-sts", findings.Info, "lookup failed: "+f.stsErr.Error(), refCleartext)
 	case len(pick(f.sts, "v=stsv1")) == 0:
 		// DANE (RFC 7672) is the other standard answer to the same problem,
 		// and Go's resolver has no way to ask for a TLSA record, so its
@@ -775,7 +780,7 @@ func auditMailTransport(r *findings.Report, f mailFacts) {
 	rpt := pick(f.rpt, "v=tlsrptv1")
 	switch {
 	case f.rptErr != nil:
-		r.AddUnchecked(grpMailTLS, "tls-rpt", "lookup failed: "+f.rptErr.Error(), refCleartext)
+		r.AddFailed(grpMailTLS, "tls-rpt", findings.Info, "lookup failed: "+f.rptErr.Error(), refCleartext)
 	case len(rpt) == 0:
 		r.Add(grpMailTLS, "tls-rpt", findings.Info,
 			"no TLS-RPT record — failed TLS deliveries to this domain are not reported to anybody",
@@ -856,7 +861,7 @@ func auditMailRouting(r *findings.Report, f mailFacts) {
 	// not receive mail" is the confident lie mailFacts' own doc warns about.
 	// Every other lookup in this file already says so; mx was the one left.
 	if f.mxErr != nil {
-		r.AddUnchecked(grpRouting, "mx", "lookup failed: "+f.mxErr.Error(), refSpoofing)
+		r.AddFailed(grpRouting, "mx", findings.Info, "lookup failed: "+f.mxErr.Error(), refSpoofing)
 		return
 	}
 	if len(mx) == 0 {

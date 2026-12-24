@@ -93,6 +93,13 @@ func reportNotGraded(r *findings.Report, ungraded []notGraded, total int, cluste
 		r.AddUncheckedN(grpKubeEOLImages,
 			fmt.Sprintf("images not graded (%d of %d)", len(could), total-excluded),
 			tallyUngraded(could)+" — the detail page lists each", refUnmaintained, len(could))
+		// Of those, the ones that were asked about and got no answer: the others
+		// are what this audit cannot grade on any day.
+		for _, n := range could {
+			if n.reason == reasonUnanswered {
+				r.Findings[len(r.Findings)-1].Failed++
+			}
+		}
 	}
 	if excluded > 0 {
 		r.Add(grpKubeEOLImages, fmt.Sprintf("images excluded (%d)", excluded), findings.Info,

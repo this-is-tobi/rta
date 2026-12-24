@@ -2,6 +2,7 @@ package findings
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -368,4 +369,62 @@ func columnIndex(t *testing.T, tbl view.Table, name string) int {
 	}
 	t.Fatalf("no %q column in %v", name, tbl.Columns)
 	return -1
+}
+
+// A check that was tried and could not be made fails the call, with the whole
+// report beside the failure; one the report leaves out, by what it was asked or
+// by what it is, does not, and nor does what it found.
+func TestAnswerFailsForACheckThatCouldNotBeMadeAndForNothingElse(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		add  func(r *Report)
+		want string
+	}{
+		{"nothing wrong", func(r *Report) { r.Add(grpInventory, "a", OK, "d", refVulnerableDep) }, ""},
+		{"a finding", func(r *Report) { r.Add(grpInventory, "a", Fail, "d", refVulnerableDep) }, ""},
+		{"left out", func(r *Report) { r.AddUnchecked(grpInventory, "a", "d", refVulnerableDep) }, ""},
+		{"many left out", func(r *Report) { r.AddUncheckedN(grpInventory, "a", "d", refVulnerableDep, 9) }, ""},
+		{"a lookup that failed", func(r *Report) { r.AddFailed(grpInventory, "a", Info, "d", refVulnerableDep) },
+			"1 check could not be made"},
+		{"two, one a warning", func(r *Report) {
+			r.AddFailed(grpInventory, "a", Info, "d", refVulnerableDep)
+			r.AddUnchecked(grpInventory, "b", "d", refVulnerableDep)
+			r.AddFailed(grpVulnerable, "c", Warn, "d", refVulnerableDep)
+		}, "2 checks could not be made"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &Report{}
+			tc.add(r)
+			drawn := r.Table(true)
+			v, err := r.Answer(drawn, "audit.test.incomplete")
+			if tc.want == "" {
+				if err != nil || v == nil {
+					t.Fatalf("Answer = %v, %v; want the report alone", v, err)
+				}
+				return
+			}
+			var answered *plugin.AnsweredError
+			if !errors.As(err, &answered) || v != nil {
+				t.Fatalf("Answer = %v, %v; want the report beside a failure", v, err)
+			}
+			if held, ok := answered.View.(view.Table); !ok || len(held.Rows) != len(drawn.Rows) {
+				t.Errorf("the failure carries %v, want the whole report", answered.View)
+			}
+			if answered.Err.Code != "audit.test.incomplete" || answered.Err.Message != tc.want || answered.Err.Hint == "" {
+				t.Errorf("err = %+v, want %q and a hint", answered.Err, tc.want)
+			}
+		})
+	}
+}
+
+// A failed check is counted where its status puts it: with the checks that did
+// not run when it says nothing about the subject, and as the warning it is
+// otherwise, not as both.
+func TestAFailedCheckIsCountedOnce(t *testing.T) {
+	r := &Report{}
+	r.AddFailed(grpInventory, "a", Info, "d", refVulnerableDep)
+	r.AddFailed(grpInventory, "b", Warn, "d", refVulnerableDep)
+	if status, tally := r.Worst(); status != Warn || tally != "1 warning, 1 check could not run" {
+		t.Errorf("Worst() = %q, %q", status, tally)
+	}
 }

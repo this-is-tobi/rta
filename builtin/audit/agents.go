@@ -213,7 +213,7 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 		}
 	}
 	if len(unreadable) > 0 {
-		r.Add(grpAgentFiles, "unreadable", findings.Warn,
+		r.AddFailed(grpAgentFiles, "unreadable", findings.Warn,
 			findings.Plural(len(unreadable), "file")+" could not be read, so nothing here grades "+
 				strings.Join(unreadable, ", "), findings.Reference{})
 	}
@@ -232,9 +232,9 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 		summary := append([]view.Pair{
 			{Key: "files read", Value: findings.Plural(found, "file")},
 		}, r.Grade()...)
-		return r.Page(ctx, req, agentsGroupOrder, view.KeyValue{Pairs: summary}), nil
+		return r.Answer(r.Page(ctx, req, agentsGroupOrder, view.KeyValue{Pairs: summary}), "audit.clients.incomplete")
 	}
-	return r.TableFor(req.Surface(), true), nil
+	return r.Answer(r.TableFor(req.Surface(), true), "audit.clients.incomplete")
 }
 
 // auditFileMode grades who else on this machine can read the file.
@@ -282,7 +282,7 @@ func readAgentConfig(r *agentReport, f agentFile) ([]byte, bool) {
 	if err == nil {
 		return data, true
 	}
-	r.Add(grpAgentFiles, shortPath(f.path), findings.Warn,
+	r.AddFailed(grpAgentFiles, shortPath(f.path), findings.Warn,
 		f.label+" config could not be read: "+findings.Clip(whyUnread(err)), findings.Reference{})
 	return nil, false
 }
