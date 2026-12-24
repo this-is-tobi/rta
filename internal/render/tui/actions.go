@@ -104,10 +104,10 @@ type capAction struct {
 	// asked is who the call under the cursor came from, for the key that opens the lock
 	// form (whoAsked). Never set by a declaration.
 	asked map[string]string
-	// unread is the column of the row, or the line of the page, that the action would have
-	// taken a value from and could not, for being shown escaped: the call is then made from
-	// a form, where its box is. "" when there is none, and never set by a declaration.
-	unread string
+	// unread says that a cell of the row, or a line of the page, holds a value the action
+	// takes and could not be read (seedGap): the call is then made from a form, where its box
+	// is. Never set by a declaration.
+	unread bool
 }
 
 // foreign reports whether the action runs what another plugin than its view's declares.

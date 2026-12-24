@@ -319,7 +319,8 @@ func TestARowActionThatCannotFollowARemoteRosterIsNotOffered(t *testing.T) {
 
 // A cell the roster's reading cannot read back leaves its box for the form,
 // and exact is not set then: an empty box would read as none, not as the
-// grant the row shows.
+// grant the row shows. The key is told which cell, so that one with no form
+// stops there: revoking without the record is revoking every record's grant.
 func TestARowWhoseCellsDoNotReadBackIsNotExact(t *testing.T) {
 	m := Model{reg: realRegistry(t)}
 	tbl := view.Table{
@@ -327,8 +328,9 @@ func TestARowWhoseCellsDoNotReadBackIsNotExact(t *testing.T) {
 		Rows:    [][]string{{"kv.get", "—", "claude", "\"not quoted right"}},
 	}
 	for _, a := range grantRowActions(t, m) {
-		if base, _, _ := m.actionSeed(a, rowCursor{table: tbl, row: m.row}); base["exact"] != nil {
-			t.Errorf("%s on a row whose record does not read back seeded %v, want no exact", a.cap.ID, base)
+		base, missing, _ := m.actionSeed(a, rowCursor{table: tbl, row: m.row})
+		if base["exact"] != nil || missing != (seedGap{column: "Record", garbled: true}) {
+			t.Errorf("%s on a row whose record does not read back seeded %v and missed %+v, want no exact and the record", a.cap.ID, base, missing)
 		}
 	}
 }
