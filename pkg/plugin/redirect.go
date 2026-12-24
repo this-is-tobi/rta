@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -110,7 +111,7 @@ func (p RedirectPolicy) CheckRedirect(next *http.Request, via []*http.Request) e
 	case prev.URL.Scheme == "https" && next.URL.Scheme != "https":
 		return refuse(RedirectDowngrade)
 	case !sameOrigin(prev.URL, next.URL):
-		if prev.URL.Scheme == "http" && next.URL.Scheme == "https" && strings.EqualFold(prev.URL.Hostname(), next.URL.Hostname()) {
+		if prev.URL.Scheme == "http" && next.URL.Scheme == "https" && redirect.SameHost(prev.URL, next.URL) {
 			return refuse(RedirectUpgrade)
 		}
 		return refuse(RedirectElsewhere)
@@ -241,10 +242,10 @@ func (e *RedirectRefusal) movedTo(setting, now string) (moved, unsaid string) {
 	return because("the path changed too, as it does on the way to a sign-in page")
 }
 
-// sameOrigin reports whether a and b are one scheme, one host in any case,
-// and one port, an omitted port being the scheme's.
+// sameOrigin reports whether a and b are one scheme, one host
+// (redirect.SameHost), and one port, an omitted port being the scheme's.
 func sameOrigin(a, b *url.URL) bool {
-	return a.Scheme == b.Scheme && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
+	return a.Scheme == b.Scheme && redirect.SameHost(a, b) && port(a) == port(b)
 }
 
 // port is u's port, its scheme's when it names none.

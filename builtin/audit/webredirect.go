@@ -4,8 +4,8 @@ import (
 	stdhttp "net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
+	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -50,8 +50,8 @@ func followSameHost(requested *url.URL) func(*stdhttp.Request, []*stdhttp.Reques
 
 // sameHost compares hostnames and deliberately ignores the port: an
 // http://host -> https://host upgrade changes the port and is the single
-// most common hop there is. DNS is case-insensitive, so the comparison is.
-func sameHost(a, b *url.URL) bool { return strings.EqualFold(a.Hostname(), b.Hostname()) }
+// most common hop there is.
+func sameHost(a, b *url.URL) bool { return redirect.SameHost(a, b) }
 
 // redirectTarget is where an unfollowed response points, absolute, or nil if
 // it points nowhere. A 304 is a 3xx that carries no Location, which is why
