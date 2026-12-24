@@ -22,6 +22,10 @@ type feed struct {
 	text  string
 	live  string
 	known bool
+	// found are the words of the find, or the fd, that names what it finds here,
+	// and picked says that a program between let through some of the lines alone.
+	found  []string
+	picked bool
 	// docs are which of the lexer's here-documents they are, on its line-th line.
 	docs  span
 	line  int
@@ -129,6 +133,14 @@ func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs s
 		f.text, f.known = spelled(strings.Join(args, " ")), true
 	case name == "printf":
 		f.text, f.known = printed(pastDashes(words[1:]))
+	case name == "find" || name == "fd" || name == "fdfind":
+		if !slices.ContainsFunc(words, writesElse) {
+			f.found = words
+		}
+	case picks(words) && len(c.reads) == 0 && len(c.fed) == 0 && docs.to == docs.from && l.source() != nil:
+		before := l.source()
+		f.found, f.text, f.picked = before.found, before.text, true
+		f.at = cover(before.at, c.at)
 	case !passesOn(words):
 	case docs.to > docs.from:
 		f.docs = docs
@@ -157,11 +169,172 @@ func passesOn(words []string) bool {
 	return false
 }
 
+// writesElse is a word that has a find or an fd write something else than the
+// names of what it finds.
+func writesElse(w string) bool {
+	return findExecutes(w) || oneOf(w, "-printf -fprint -fprintf -fls -ls -delete -x --exec -X --exec-batch -l --list-details")
+}
+
+// picks is a command that writes some of the lines it reads, or all of them in
+// another order: one that is given no file to read them in.
+func picks(words []string) bool {
+	args, most := words[1:], 0
+	switch programName(words[0]) {
+	case "head", "tail":
+		args = positionals(args, "-n", "-c", "--lines", "--bytes")
+	case "sort":
+		args = positionals(args, "-k", "-t", "-S", "-T", "--key", "--field-separator")
+	case "uniq", "tac", "shuf":
+		args = positionals(args, "-f", "-s", "-w", "-n")
+	case "grep", "egrep", "fgrep":
+		// Its first is what it looks for, unless a flag says that.
+		if len(flagValues(args, "-e", "--regexp")) == 0 {
+			most = 1
+		}
+		args = positionals(args, "-e", "--regexp", "-m", "--max-count", "-A", "-B", "-C")
+	default:
+		return false
+	}
+	return len(args) <= most
+}
+
+// handing is how an xargs gives the words that it reads to the command it runs: mark
+// is what stands in that for one of them, "" where they go after the rest, ends the
+// letter that each ends with, "" where any space does, and single a command run for
+// each of them.
+type handing struct {
+	mark, ends string
+	single     bool
+}
+
 // underXargs is whether an xargs is among before, the words of a command up to its
-// program. It reads what the command is fed, and gives it to the program as words:
-// what comes down a pipe to `xargs bash` is the name of a script and not one.
-func underXargs(before []string) bool {
-	return slices.ContainsFunc(before, func(w string) bool { return programName(w) == "xargs" })
+// program, and how it hands that what it reads. It reads what the command is fed,
+// and gives it to the program as words: what comes down a pipe to `xargs bash` is
+// the name of a script and not one.
+func underXargs(before []string) (h handing, ok bool) {
+	i := slices.IndexFunc(before, func(w string) bool { return programName(w) == "xargs" })
+	if i < 0 {
+		return h, false
+	}
+	valued, _ := wrapper("xargs")
+	flags := before[i+1:]
+	flags = flags[:len(flags)-len(skipFlags(flags, valued...))]
+	// The letters whose value is what is left of the word, or none.
+	glued := append([]string{"-i", "-e", "-l"}, valued...)
+	for i := 0; i < len(flags); i++ {
+		name, value, _ := strings.Cut(flags[i], "=")
+		if !strings.HasPrefix(name, "--") {
+			letters := flags[i]
+			if at := valuedLetter(letters, glued); at > 0 {
+				name, value, letters = "-"+letters[at:at+1], letters[at+1:], letters[:at]
+			}
+			if strings.Contains(letters, "0") {
+				h.ends = "\x00"
+			}
+		}
+		if takesNext(flags[i], valued) {
+			i++
+			value = wordAt(flags, i)
+		}
+		switch name {
+		case "-I", "-J":
+			h.mark = value
+		case "-i", "--replace":
+			if h.mark = value; value == "" {
+				h.mark = "{}"
+			}
+		case "--null":
+			h.ends = "\x00"
+		case "-d", "--delimiter":
+			h.ends = firstOf(spelled(value))
+		case "-n", "--max-args":
+			h.single = value == "1"
+		}
+	}
+	return h, true
+}
+
+func firstOf(s string) string { return s[:min(1, len(s))] }
+
+// handed are the commands that an xargs makes of c, whose program is at from,
+// where the line says what the xargs reads: c with those words after its own, or
+// once for each where a mark stands for one. None where it does not say.
+func (l *lexer) handed(c shellCommand, from int, h handing) (runs []shellCommand) {
+	f := l.source()
+	switch {
+	case from == len(c.words) || len(c.reads) > 0:
+		return nil
+	case len(c.fed) > 0:
+		f = &feed{text: c.fed[len(c.fed)-1], known: true, at: c.at}
+	case f == nil || f.taken:
+		return nil
+	}
+	names, all := f.names(h)
+	mark := h.mark
+	if h.single && mark == "" && scriptHanded(c.words[from:], mark) {
+		// Each of the words is a script, and not only the first.
+		mark = "{}"
+		c.words = append(slices.Clone(c.words), mark)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	c.at = cover(f.at, c.at)
+	if room := shellWords - len(c.words); mark == "" && len(names) > room {
+		names, all = names[:room], false
+	}
+	l.r.partial = l.r.partial || !all
+	if mark == "" {
+		if l.r.make(len(names) * wordBytes) {
+			c.words = slices.Concat(c.words, names)
+		}
+		return []shellCommand{c}
+	}
+	for _, name := range names {
+		words, ok := l.r.filled(c.words[from:], mark, name)
+		if !ok {
+			break
+		}
+		k := c
+		k.words = slices.Concat(c.words[:from], words)
+		runs = append(runs, k)
+	}
+	return runs
+}
+
+// scriptHanded is whether words, which an xargs runs on what it reads, have a shell
+// run that as its script: where it has none of its own, or only the mark that
+// stands for it.
+func scriptHanded(words []string, mark string) bool {
+	if len(words) == 0 || !isShell(programName(words[0])) {
+		return false
+	}
+	i, given, _ := shellArgs(words[1:])
+	return given && (i+1 >= len(words) || mark != "" && strings.TrimSpace(words[i+1]) == mark)
+}
+
+// names are the words that an xargs makes of f, as h says, each line one where a mark
+// stands for it, and whether they are all of them.
+func (f *feed) names(h handing) (names []string, all bool) {
+	switch {
+	case len(f.found) > 0 && programName(f.found[0]) == "find":
+		return foundBy(f.found[1:], f.picked)
+	case len(f.found) > 0:
+		return foundByFd(f.found[1:])
+	}
+	ends := h.ends
+	switch {
+	case ends != "":
+	case h.mark != "":
+		ends = "\n\x00"
+	default:
+		ends = " \t\n\x00"
+	}
+	names = strings.FieldsFunc(f.text, func(c rune) bool { return strings.ContainsRune(ends, c) })
+	if h.mark != "" && len(names) > foundNames {
+		return names[:foundNames], false
+	}
+	return names, true
 }
 
 // spelled is a text as echo writes it, its escapes read: bash's does so when it

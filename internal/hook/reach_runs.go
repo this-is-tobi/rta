@@ -212,7 +212,7 @@ func findRuns(words []string) ([]carried, bool) {
 	if at == nil && !deletes {
 		return nil, true
 	}
-	names, all := foundBy(words[1:])
+	names, all := foundBy(words[1:], false)
 	runs := make([]carried, 0, len(at)+1)
 	for _, s := range at {
 		runs = append(runs, carried{at: s, mark: "{}", names: names})
@@ -233,14 +233,14 @@ func endsExec(words []string, i int) bool {
 
 // foundBy is what a find run with args calls the files it finds, as far as its
 // words say: each name it looks for in each place it looks, and the place itself
-// where it takes all that is there. all is false where there are more of them
-// than are read.
+// where it takes all that is there, unless some of it was picked since. all is
+// false where there are more of them than are read.
 //
 // **A pattern is not always what is found.** What comes after a ! is what the
 // find leaves out, as what comes before a -prune is, and a search that names a
 // key's file to step over it reads none. Nor does an -exec run on what the other
 // side of an -o found: in `-name .env -o -name x -exec cat {} +` the cat is x's.
-func foundBy(args []string) (names []string, all bool) {
+func foundBy(args []string, picked bool) (names []string, all bool) {
 	i := 0
 	for i < len(args) && oneOf(args[i], "-H -L -P") {
 		i++
@@ -257,7 +257,7 @@ func foundBy(args []string) (names []string, all bool) {
 	// any parentheses, open how many of those there are, and did whether that side
 	// does something with what it finds. whole is whether nothing narrows that.
 	var patterns []sought
-	side, open, did, whole := 0, 0, false, true
+	side, open, did, whole := 0, 0, false, !picked
 	acts := slices.ContainsFunc(args[i:], findActs)
 	for ; i < len(args); i++ {
 		switch a := args[i]; {
@@ -445,8 +445,15 @@ func (l *lexer) carry(c shellCommand, words []string, h carried, notes []notedWo
 
 // filled is words with name where mark stands for it, and false where as much
 // was made of the command by then as may be (shellMade).
+//
+// Every word counts for all its letters, though a slice of them is made: one of
+// them may be a script, which is read over again for each name.
 func (r *reading) filled(words []string, mark, name string) ([]string, bool) {
-	if !r.make(len(words) * wordBytes) {
+	size := len(words) * wordBytes
+	for _, w := range words {
+		size += len(w)
+	}
+	if !r.make(size) {
 		return nil, false
 	}
 	out := slices.Clone(words)
@@ -457,7 +464,7 @@ func (r *reading) filled(words []string, mark, name string) ([]string, bool) {
 			out[i] = name
 		default:
 			if n := strings.Count(w, mark); n > 0 {
-				if !r.make(len(w) + n*len(name)) {
+				if !r.make(n * len(name)) {
 					return nil, false
 				}
 				out[i] = strings.ReplaceAll(w, mark, name)
