@@ -85,6 +85,12 @@ func TestALeftOutPipedInputIsAskedForByPipe(t *testing.T) {
 		verr.Hint != "give it on the command line, or pipe it in: `… | rta demo seal`" {
 		t.Errorf("at a terminal: %+v", verr)
 	}
+	// Nobody is sent to put a credential in the shell's history.
+	c.Inputs[0].Type = Secret
+	if verr := MissingInput(c, c.Inputs[0], SurfaceCLI); verr.Hint != "pipe it in: `… | rta demo seal`, or run it at a "+
+		"terminal and type it when it is asked for" {
+		t.Errorf("a credential, at a terminal: %+v", verr)
+	}
 	for _, s := range []Surface{SurfaceMCP, SurfaceTUI} {
 		if verr := MissingInput(c, f, s); strings.Contains(verr.Hint, "pipe") {
 			t.Errorf("surface %q has no pipe and is told of one: %q", s, verr.Hint)

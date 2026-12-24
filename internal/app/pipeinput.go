@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/term"
@@ -17,15 +18,19 @@ import (
 )
 
 // Where a Piped input the command line left out comes from: what was piped to
-// the command.
+// the command, or, for a credential, the person at the terminal.
 //
 // The host reads it, for every capability alike. Each built-in that took a pipe
 // read it for itself, which was four readers with four limits and four wordings
 // of one refusal, and which nothing running in a process of its own could do at
 // all: a plugin never sees this stream (internal/stdio).
 
-// codePiped is the refusal of what standard input held.
-const codePiped = "core.input.piped"
+const (
+	// codePiped is the refusal of what standard input held.
+	codePiped = "core.input.piped"
+	// codePasted is the refusal of a paste the prompt could not take whole.
+	codePasted = "core.input.multiline"
+)
 
 // quietPipe is how long a pipe may say nothing before the person is told what the
 // command is waiting for. A command left waiting on an input nobody will ever
@@ -34,10 +39,18 @@ const codePiped = "core.input.piped"
 // A variable, so a test need not wait for it.
 var quietPipe = 3 * time.Second
 
+// asksItself names the capabilities that ask for their Piped credential on their own,
+// after something only they can check: `keys restore` looks at where it would write the
+// key before it has anybody type 24 words.
+var asksItself = map[string]bool{"keys.restore": true}
+
 // pipedValue is what was piped to the command for the Piped input values leaves out,
-// under that input's name, or nil when there is nothing of the kind to read: every
-// input given, or a terminal behind the command, where reading would wait for an end
-// of input nobody types.
+// under that input's name, or nil when there is nothing of the kind: every input given,
+// or a terminal behind the command, where reading would wait for an end of input nobody
+// types.
+//
+// A credential is asked for there instead. What is left to somebody who has one in front
+// of them and is told to give it on the command line is the shell's history.
 //
 // Apart from values, what the caller typed, because a pipe is not something to offer
 // back: ranAs remembers what was typed, and what came down a pipe is a document or a
@@ -49,22 +62,25 @@ var quietPipe = 3 * time.Second
 // (checkPiped in pkg/plugin).
 //
 // external is a capability from outside this binary, whose handler is not run without
-// the input. A built-in's is, because it may have a way of its own to get one: the seed
-// words `keys restore` asks for, once it knows where it would write the key.
+// the input. A built-in's is, since nothing at all may be a value to it, and says itself
+// when it is not.
 func pipedValue(ctx context.Context, w io.Writer, c plugin.Capability, values map[string]any, external bool,
 ) (map[string]any, *view.Error) {
 	f, left := leftToPipe(c, values)
 	if !left {
 		return nil, nil
 	}
-	text := ""
-	if !stdinIsTerminal() {
-		var verr *view.Error
-		if text, verr = readStdin(ctx, w, plugin.SurfaceCLI.FieldName(f)); verr != nil {
-			return nil, verr.WithInput(f.Name)
-		}
+	var text string
+	var verr *view.Error
+	switch name := plugin.SurfaceCLI.FieldName(f); {
+	case !stdinIsTerminal():
+		text, verr = readStdin(ctx, w, name)
+	case f.Type.Sensitive() && confirmTerminal() && !asksItself[c.ID]:
+		text, verr = askForPiped(c, name)
 	}
 	switch {
+	case verr != nil:
+		return nil, verr.WithInput(f.Name)
 	case text != "":
 		return map[string]any{f.Name: text}, nil
 	case external:
@@ -89,6 +105,35 @@ func readStdin(ctx context.Context, w io.Writer, name string) (string, *view.Err
 		return "", view.Errorf(codePiped, "stopped while reading %s from standard input", name)
 	}
 	return "", view.Errorf(codePiped, "reading %s from standard input: %v", name, err)
+}
+
+// askSecretLine asks at the terminal with nothing shown (stdio.ReadSecretLine). A
+// variable, so a test can answer without one.
+var askSecretLine = stdio.ReadSecretLine
+
+// askForPiped is what the person at the terminal types for the credential called name,
+// or nothing when they give nothing: an empty line, ^D, a terminal that cannot be read.
+//
+// The prompt reads one line, so a value that spans lines is refused, whether its other
+// lines were read and dropped or came too late to be.
+func askForPiped(c plugin.Capability, name string) (string, *view.Error) {
+	typed, more, err := askSecretLine(name + " for rta " + strings.Join(c.Words(), " ") + ": ")
+	if err != nil {
+		typed, more = nil, false
+	}
+	switch {
+	case more:
+		return "", view.Errorf(codePasted, "what was pasted for %s spans lines, and the prompt reads one", name).
+			WithHint("nothing was run, and the lines that arrived with the first were read and dropped rather " +
+				"than left for your shell — any that arrived later, from a paste slower than the prompt waits, " +
+				"went on to it; pipe in a value that spans lines")
+	case stdio.OpensBlock(typed):
+		return "", view.Errorf(codePasted, "what was typed for %s opens a value that spans lines, and the prompt "+
+			"reads one", name).
+			WithHint("nothing was run, and any of the value's other lines the prompt did not read went on to your " +
+				"shell, whose history may now hold them; pipe in a value that spans lines")
+	}
+	return string(typed), nil
 }
 
 // leftToPipe is the Piped input of c, and whether values leaves it out. Given empty is

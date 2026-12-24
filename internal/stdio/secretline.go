@@ -1,10 +1,12 @@
 package stdio
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/shutdown"
@@ -35,6 +37,16 @@ func ReadSecretLine(prompt string) (line []byte, more bool, err error) {
 	fmt.Fprintln(os.Stderr)
 	line, err = noAnswer(line, err)
 	return line, more, err
+}
+
+// OpensBlock reports whether line is the first line of a value that spans
+// lines and nothing on its own: a PEM block's armour, a certificate's or a
+// key's, or the lone brace or bracket a JSON document opens with. Whatever
+// asked for it with ReadSecretLine has half of what was pasted, though no more
+// arrived in time to be counted.
+func OpensBlock(line []byte) bool {
+	t := string(bytes.TrimSpace(line))
+	return strings.HasPrefix(t, "-----BEGIN ") || t == "{" || t == "["
 }
 
 // readSecretLine is the terminal's line reader, a var so a test can answer

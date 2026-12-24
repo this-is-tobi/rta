@@ -2219,7 +2219,10 @@ func flagUsage(c plugin.Capability, f plugin.Field) string {
 		}
 	}
 	if f.Piped {
-		const pipe = "read from standard input when left out"
+		pipe := "read from standard input when left out"
+		if f.Type.Sensitive() {
+			pipe += ", or asked for at a terminal"
+		}
 		if usage == "" {
 			usage = pipe
 		} else {

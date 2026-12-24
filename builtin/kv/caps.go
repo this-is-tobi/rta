@@ -1,7 +1,6 @@
 package kv
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/pathguard"
+	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -959,7 +959,7 @@ func askValue(req plugin.Request, key string) ([]byte, *view.Error) {
 				"prompt waits, went on to it; give a value that spans lines with " + file)
 	case len(typed) == 0:
 		return nil, nil
-	case opensBlock(typed):
+	case stdio.OpensBlock(typed):
 		return nil, view.Errorf("kv.set.multiline",
 			"what was typed for %s opens a value that spans lines, and the prompt reads one", textclean.Record(key)).
 			WithHint("nothing was stored, and any of the value's other lines the prompt did not read " +
@@ -967,14 +967,6 @@ func askValue(req plugin.Request, key string) ([]byte, *view.Error) {
 				"lines with " + file)
 	}
 	return typed, nil
-}
-
-// opensBlock reports whether line is the first line of a value that spans
-// lines and nothing on its own: a PEM block's armour, a certificate's or a
-// key's, or the lone brace or bracket a JSON document opens with.
-func opensBlock(line []byte) bool {
-	t := string(bytes.TrimSpace(line))
-	return strings.HasPrefix(t, "-----BEGIN ") || t == "{" || t == "["
 }
 
 // runRename moves an entry to another name inside the store.

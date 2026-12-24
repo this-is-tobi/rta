@@ -148,6 +148,9 @@ func TestCLIHelpSaysAPipedInputIsReadFromStandardInput(t *testing.T) {
 		if got := flagUsage(c, piped); !strings.Contains(got, "read from standard input when left out") {
 			t.Errorf("%s --help says %q of %s, and not that it is read from standard input", id, got, piped.Name)
 		}
+		if got := flagUsage(c, piped); strings.Contains(got, "asked for at a terminal") != piped.Type.Sensitive() {
+			t.Errorf("%s --help says %q of %s, a %s", id, got, piped.Name, piped.Type)
+		}
 		if strings.Contains(c.Description, "pipe") {
 			t.Errorf("%s: the description talks about a pipe the help already mentions: %q", id, c.Description)
 		}
