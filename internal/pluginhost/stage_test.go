@@ -159,9 +159,8 @@ func TestAnArtifactInADirectoryRtaKeepsIsNotCopied(t *testing.T) {
 }
 
 // A copy that is started again is a copy somebody asked for today, however long
-// ago it was made: the sweep another plugin's launch makes judges it by its
-// directory's time, and one that was reused without touching it would be
-// removed from under a launch that had just found it.
+// ago it was made: once the rta that started it has ended, a sweep judges it by
+// its directory's time.
 func TestAReusedCopyIsNotSweptByTheNextLaunch(t *testing.T) {
 	id, _ := pathPlugin(t)
 	exe, err := stage(id)
@@ -175,6 +174,7 @@ func TestAReusedCopyIsNotSweptByTheNextLaunch(t *testing.T) {
 	if _, err := stage(id); err != nil {
 		t.Fatal(err)
 	}
+	rtaEnds(t, filepath.Dir(exe))
 	elsewhere := filepath.Join(t.TempDir(), BinaryName("rta-plugin-another"))
 	if err := os.WriteFile(elsewhere, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)

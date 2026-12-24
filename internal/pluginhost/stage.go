@@ -113,18 +113,19 @@ func stage(id Identity) (string, error) {
 	if exe == id.Path {
 		return exe, nil
 	}
-	defer sweepRun(id.Digest)
-	// Before the look at the copy, and not after: the sweep judges a copy by
-	// when its directory was last touched, and a copy that was reused without
-	// touching it would be a day old to a sweep started by another plugin's
-	// launch in the same moment, removed between this look and the exec.
+	defer sweepRun()
+	// Before the look at the copy, and not after: a sweep that had judged the
+	// copy old would remove it between this look and the exec.
+	if err := holdCopy(filepath.Dir(exe)); err != nil {
+		return "", fmt.Errorf("staging plugin %q: %w", id.Path, err)
+	}
+	// The hold ends with this rta. What the next sweep then judges the copy
+	// by is when its directory was last touched, so a copy started again is
+	// touched again.
 	now := time.Now()
 	_ = os.Chtimes(filepath.Dir(exe), now, now)
 	if matches(exe, id.Digest) {
 		return exe, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
-		return "", fmt.Errorf("staging plugin %q: %w", id.Path, err)
 	}
 	src, err := atomicfile.Open(id.Path)
 	if err != nil {
@@ -174,14 +175,11 @@ func matches(path, digest string) bool {
 	return hex.EncodeToString(h.Sum(nil)) == digest
 }
 
-// sweepRun removes the copies of other digests nobody has started in a day. A
-// process running from one keeps its file: removing it unlinks the name and
-// leaves the process its inode.
-func sweepRun(keep string) {
+// sweepRun removes the copies nobody has started in a day and no rta is
+// running a plugin from.
+func sweepRun() {
 	for _, dir := range untouched(ManagedRun()) {
-		if filepath.Base(dir) != keep {
-			_ = os.RemoveAll(dir)
-		}
+		RemoveStale(dir)
 	}
 }
 
@@ -191,14 +189,34 @@ func sweepRun(keep string) {
 // launch sweeps the copies when it makes one, which on a machine that no
 // longer has a plugin on $PATH is never.
 func Sweep() {
-	sweepRun("")
+	sweepRun()
 	for _, dir := range untouched(ManagedStaging()) {
-		_ = os.RemoveAll(dir)
+		RemoveStale(dir)
 	}
 }
 
 // StaleCopies names the copies Sweep would remove.
-func StaleCopies() []string { return untouched(ManagedRun()) }
+func StaleCopies() []string {
+	var out []string
+	for _, dir := range untouched(ManagedRun()) {
+		if release, ok := claim(dir); ok {
+			release()
+			out = append(out, dir)
+		}
+	}
+	return out
+}
+
+// RemoveStale removes dir, a directory Sweep or StaleCopies judged stale, and
+// reports whether it did: one a launch has taken since is left as it is.
+func RemoveStale(dir string) bool {
+	release, ok := claim(dir)
+	if !ok {
+		return false
+	}
+	defer release()
+	return os.RemoveAll(dir) == nil
+}
 
 // untouched is every directory in dir that nothing has touched in a day.
 func untouched(dir string) []string {
@@ -211,9 +229,11 @@ func untouched(dir string) []string {
 		if !e.IsDir() {
 			continue
 		}
-		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > stale {
+		if info, err := e.Info(); err == nil && isStale(info) {
 			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}
 	return out
 }
+
+func isStale(info os.FileInfo) bool { return time.Since(info.ModTime()) > stale }
