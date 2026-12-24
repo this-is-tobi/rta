@@ -280,19 +280,27 @@ func (p Place) where(c shellCommand) Place {
 // or by the record before it: any mask but one on a variable assigned whose
 // name is no credential's as a variable's, which is masked all the same
 // (GIT_AUTHOR_NAME, for its auth: textclean leans to masking, and credname.Env
-// says why this does not).
+// says why this does not), nor on an option of ssh's that says how a key or a
+// password is asked for.
 func masked(line string) bool {
 	for {
 		i := strings.Index(line, textclean.Masked)
 		if i < 0 {
 			return false
 		}
-		if name := assigned(line[:i]); name == "" || credname.Env(name) {
+		if name := assigned(line[:i]); name == "" || credname.Env(name) && !oneOf(name, sshOptions) {
 			return true
 		}
 		line = line[i+len(textclean.Masked):]
 	}
 }
+
+// sshOptions are the options of `ssh -o` with a credential's word in their name
+// and none in their value.
+const sshOptions = "AddKeysToAgent GSSAPIAuthentication HostbasedAuthentication HostKeyAlgorithms HostKeyAlias " +
+	"KbdInteractiveAuthentication NoHostAuthenticationForLocalhost NumberOfPasswordPrompts PasswordAuthentication " +
+	"PreferredAuthentications PubkeyAcceptedAlgorithms PubkeyAcceptedKeyTypes PubkeyAuthentication SessionType " +
+	"StrictHostKeyChecking UpdateHostKeys VerifyHostKeyDNS VisualHostKey"
 
 // assigned is the variable that before, a line up to a value, ends assigning
 // (FOO= in `FOO=bar make`, `export FOO=bar`), and "" when it ends otherwise: a
