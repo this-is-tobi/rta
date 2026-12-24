@@ -93,6 +93,10 @@ type capAction struct {
 	// for the form to open with it (putBeneath). boxed is never set by a declaration.
 	under string
 	boxed map[string]any
+	// said are the inputs of cap the row has a column for (saidByRow). An empty cell of
+	// one says there is none, so nothing the page was read with takes its place. Never
+	// set by a declaration.
+	said map[string]bool
 	// asked is who the call under the cursor came from, for the key that opens the lock
 	// form (whoAsked). Never set by a declaration.
 	asked map[string]string

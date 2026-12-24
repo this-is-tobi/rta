@@ -30,6 +30,7 @@ var mayName = map[string]string{
 	"builtin/gitignore/catalogue.go":     "keeps the names the .gitignore templates are asked for by, an editor's among them",
 	"builtin/gitignore/gitignore.go":     "shows an example with the template of an editor",
 	"internal/app/configschema.go":       "names the editors that read the configuration's schema",
+	"internal/render/tui/carried.go":     "names the inputs that say where a list goes on from, a cursor among them",
 }
 
 // What rta knows of a client was written in several tables, and the tables came

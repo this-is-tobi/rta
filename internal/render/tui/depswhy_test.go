@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -61,5 +62,18 @@ func TestWhyIsNotAskedOfARowThatNamesNoPackage(t *testing.T) {
 		if want := "w why acts on a row of known vulnerabilities; the cursor is in " + section; said.mode != modeResult || said.flashBad != want {
 			t.Errorf("w on a row of %s left mode %v and said %q, want %q", section, said.mode, said.flashBad, want)
 		}
+	}
+}
+
+// The question is about the project the page was read for: asked without its path, w
+// traced the package through the folder rta runs in, where it may be no dependency at all
+// or come in by another way.
+func TestWhyIsAskedOfTheProjectThePageWasReadFor(t *testing.T) {
+	m := homeResult(t, realRegistry(t), "audit.deps", depsPage())
+	m.lastValues = map[string]any{"path": "/work/shop", "recursive": true, "offline": true, "timeout": "5s"}
+	asked := press(t, m, "w")
+	want := map[string]any{"package": "lodash", "path": "/work/shop", "recursive": true}
+	if asked.current.ID != "audit.why" || !maps.Equal(asked.lastValues, want) {
+		t.Errorf("w ran %s with %v, want audit.why with %v", asked.current.ID, asked.lastValues, want)
 	}
 }
