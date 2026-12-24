@@ -19,6 +19,12 @@ func issued(t *testing.T, name string, ca bool, parent []byte, by *ecdsa.Private
 	if err != nil {
 		t.Fatal(err)
 	}
+	return issuedAround(t, name, key, ca, parent, by), key
+}
+
+// issuedAround is issued with a key there is already.
+func issuedAround(t *testing.T, name string, key *ecdsa.PrivateKey, ca bool, parent []byte, by *ecdsa.PrivateKey) []byte {
+	t.Helper()
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: name},
 		DNSNames: []string{name}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		IsCA: ca, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature}
@@ -27,16 +33,17 @@ func issued(t *testing.T, name string, ca bool, parent []byte, by *ecdsa.Private
 	}
 	signer, issuer := key, tmpl
 	if parent != nil {
-		if issuer, err = x509.ParseCertificate(parent); err != nil {
+		c, err := x509.ParseCertificate(parent)
+		if err != nil {
 			t.Fatal(err)
 		}
-		signer = by
+		signer, issuer = by, c
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, issuer, &key.PublicKey, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return der, key
+	return der
 }
 
 // What a server sent beside its certificate is kept only where it signed it: a CA sent with
@@ -61,6 +68,24 @@ func TestOnlyWhatSignedACertificateIsKeptWithIt(t *testing.T) {
 		if _, rec, verr := Record("vault", server, "", tc.presented, false); verr != nil || !sameChain(rec.Pending.Chain, tc.kept) {
 			t.Errorf("%s: kept %d certificates, want %d (%v)", tc.name, len(rec.Pending.Chain), len(tc.kept), verr)
 		}
+	}
+	// Nor do certificates sent in front of its issuer push it out of what is kept: the next
+	// renewal would be one nobody trusts. What is kept has a bound of its own.
+	var crowd [][]byte
+	for range maxChain {
+		padding, _ := issued(t, "padding", true, nil, nil)
+		crowd = append(crowd, padding)
+	}
+	if _, rec, verr := Record("vault", "crowded:8200", "", append(append([][]byte{leaf}, crowd...), middle), false); verr != nil ||
+		!sameChain(rec.Pending.Chain, [][]byte{leaf, middle}) {
+		t.Errorf("the issuer behind %d other certificates: %d kept (%v)", len(crowd), len(rec.Pending.Chain), verr)
+	}
+	copies := [][]byte{leaf}
+	for range maxChain + 1 {
+		copies = append(copies, issuedAround(t, "middle", middleKey, true, root, rootKey))
+	}
+	if _, rec, verr := Record("vault", "copied:8200", "", copies, false); verr != nil || len(rec.Pending.Chain) != maxChain {
+		t.Errorf("%d certificates of one issuer: %d kept, want %d (%v)", len(copies)-1, len(rec.Pending.Chain), maxChain, verr)
 	}
 	// A store written before this holds the stranger, trusted at one server and waiting at
 	// another. Nothing hands it out, lists it, or trusts it on the digest.

@@ -361,6 +361,9 @@ func Trusted(ns, server string) ([][]byte, *view.Error) {
 // vouched is s with what its certificate vouches for and nothing else that came with it
 // (certchain.Vouched), nil for nil. Applied to what is read as well as to what is kept: a
 // store written before kept everything a server sent.
+//
+// maxChain bounds what is left, and never what was sent: cut first, a chain padded with
+// certificates of a stranger's lost its issuer, and the server's next renewal with it.
 func (s *Seen) vouched() *Seen {
 	if s == nil {
 		return nil
@@ -368,6 +371,9 @@ func (s *Seen) vouched() *Seen {
 	kept := *s
 	kept.Chain = nil
 	for _, c := range certchain.Vouched(certchain.Parse(s.Chain)) {
+		if len(kept.Chain) == maxChain {
+			break
+		}
 		kept.Chain = append(kept.Chain, c.Raw)
 	}
 	return &kept
@@ -400,9 +406,6 @@ const (
 func Record(ns, server, profile string, chain [][]byte, auto bool) (Outcome, Server, *view.Error) {
 	if !plausible(chain) {
 		return Known, Server{}, nil
-	}
-	if len(chain) > maxChain {
-		chain = chain[:maxChain]
 	}
 	outcome, rec := Known, Server{}
 	var full bool

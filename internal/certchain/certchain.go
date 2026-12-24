@@ -21,7 +21,8 @@ import "crypto/x509"
 // public key, signed the server's certificate as surely as the real one, and whoever made
 // it signed it with a CA of theirs. Only the issuer's key is proven, so only what that key
 // signs is the server's renewal, and a server moved to another issuer under the same root is
-// one to look at again.
+// one to look at again. For the same reason, all a certificate kept beside the first says but
+// its key, its dates and constraints included, is the word of whoever sent it.
 func Vouched(certs []*x509.Certificate) []*x509.Certificate {
 	if len(certs) == 0 {
 		return nil
