@@ -3,7 +3,10 @@ package sdk
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
@@ -105,6 +108,57 @@ func TestAnExternalPluginsLiveListSuggestIsHandedTheElementBeingTyped(t *testing
 		}
 		if !slices.Equal(asList, want) {
 			t.Errorf("req.StringSlice = %q for %q typed, want %q", asList, typed, want)
+		}
+	}
+}
+
+// A completion that is not text could not be given to the call, and the wire refuses the
+// others with it: one file somebody named in another encoding left the box with none.
+func TestASuggestionThatIsNotTextLeavesTheOthers(t *testing.T) {
+	kept := []string{"one", "caf\xe9", "two"}
+	s := newServer(plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{{
+		ID: "demo.run", Summary: "r", Safety: plugin.Read,
+		Inputs: []plugin.Field{{Name: "name", Type: plugin.String, Suggest: func(context.Context, plugin.Request) []string { return kept }}},
+		Run:    func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
+	}}})
+	resp, err := s.Suggest(context.Background(), &rtav1.SuggestRequest{CapabilityId: "demo.run", Field: "name"})
+	if err != nil || !slices.Equal(resp.GetValues(), []string{"one", "two"}) {
+		t.Errorf("the suggestions came back as %q (%v)", resp.GetValues(), err)
+	}
+	if !slices.Equal(kept, []string{"one", "caf\xe9", "two"}) {
+		t.Errorf("the slice the handler keeps is %q now", kept)
+	}
+}
+
+// What a form opens on is what it saves, so a value that is not text is named and never
+// shown as another. Sent, it was refused by the wire as an error about talking to the plugin.
+func TestAFormDoesNotOpenOnAValueThatIsNotText(t *testing.T) {
+	for name, tc := range map[string]struct {
+		current map[string]any
+		said    string
+	}{
+		"a text": {map[string]any{"title": "fine", "body": "caf\xe9"}, "the current body holds bytes that are not text"},
+		"a list": {map[string]any{"title": "fine", "tags": []string{"a", "caf\xe9"}}, "the current tags holds bytes that are not text"},
+		"none":   {map[string]any{"title": "fine", "tags": []string{"a", "café"}, "count": 3}, ""},
+	} {
+		s := newServer(plugin.Plugin{Name: "demo", Summary: "d", Capabilities: []plugin.Capability{{
+			ID: "demo.edit", Summary: "e", Safety: plugin.Write,
+			Inputs:  []plugin.Field{{Name: "title", Type: plugin.String}, {Name: "body", Type: plugin.String}, {Name: "tags", Type: plugin.StringSlice}, {Name: "count", Type: plugin.Int}},
+			Prefill: func(context.Context, plugin.Request) (map[string]any, error) { return tc.current, nil },
+			Run:     func(context.Context, plugin.Request) (view.View, error) { return view.Text{}, nil },
+		}}})
+		resp, err := s.Prefill(context.Background(), &rtav1.PrefillRequest{CapabilityId: "demo.edit"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := proto.Marshal(resp); err != nil {
+			t.Errorf("%s: the wire refuses it: %v", name, err)
+		}
+		if said := resp.GetError().GetMessage(); (tc.said == "") != (said == "") || !strings.Contains(said, tc.said) {
+			t.Errorf("%s: said %q, want %q", name, said, tc.said)
+		}
+		if tc.said == "" && len(resp.GetValues()) != len(tc.current) {
+			t.Errorf("%s: the form opened on %v", name, resp.GetValues())
 		}
 	}
 }
