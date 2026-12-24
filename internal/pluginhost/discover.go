@@ -215,6 +215,13 @@ func (h *Host) LoadNamed(ctx context.Context, reg *registry.Registry, name strin
 	return h.load(ctx, reg, named)
 }
 
+// identify and resolve are Identify and Resolve: vars, for a test that holds the
+// load to doing the two at the same time.
+var (
+	identify = Identify
+	resolve  = Resolve
+)
+
 func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) []error {
 	var problems []error
 	// Which clients this loop actually registered. Open is a cache keyed on
@@ -248,13 +255,14 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 	// confinement hole — wrap() still prepends the sandbox and the exec still
 	// fails — but a diagnostic worth keeping.
 	availErr := available()
-	// Resolved at the first plugin that is about to be launched, not before
-	// the sweep: the deny set is every credential location on the machine
-	// resolved through its symlinks, a thousand allocations or more and 0.7 ms
-	// measured, and a machine with no plugin installed, or none trusted, never
-	// launches anything for it to confine. The answer is the same once asked,
-	// so a failure is still reported against each plugin that needed it.
-	resolveDeny := sync.OnceValues(Resolve)
+	// Resolved only where a plugin may be about to be launched, and beside the
+	// hashes rather than after them: the deny set is every credential location
+	// on the machine resolved through its symlinks, a thousand allocations or
+	// more, and a read of the configuration, and a machine with no plugin
+	// installed, or none trusted, never launches anything for it to confine.
+	// The answer is the same once asked, so a failure is still reported against
+	// each plugin that needed it.
+	resolveDeny := sync.OnceValues(resolve)
 
 	// Hashed here rather than inside Open, so the digest the operator
 	// approved is the digest that gets launched — one read of the file, no
@@ -273,6 +281,9 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 	ids := make([]Identity, len(found))
 	errs := make([]error, len(found))
 	var wg sync.WaitGroup
+	if len(found) > 0 && trusted.Len() > 0 {
+		wg.Go(func() { _, _ = resolveDeny() })
+	}
 	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, f := range found {
 		wg.Add(1)
@@ -280,7 +291,7 @@ func (h *Host) load(ctx context.Context, reg *registry.Registry, found []Found) 
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			ids[i], errs[i] = Identify(f.Path)
+			ids[i], errs[i] = identify(f.Path)
 		}()
 	}
 	wg.Wait()
