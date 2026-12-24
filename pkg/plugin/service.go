@@ -42,6 +42,13 @@ type Service struct {
 	// Default is where a call goes when nothing says, in Reach's form: a URL,
 	// host[:port], or a host.
 	Default string
+	// URLForm says what `url` holds in this product, in the words that follow
+	// "url is": the base its API answers under and what that looks like, "the REST
+	// API's base, https://<host>/api/v3 for a GitHub Enterprise Server". It is said
+	// wherever a reader has to write one: in url's Help, in the refusal of one that
+	// cannot be used, and beside a refused redirect that does not say where the
+	// service is now. Never beside one that does, which gives the whole url.
+	URLForm string
 	// Port is the service's own port: what an address naming none is given,
 	// `port`'s default, and what a refusal of a port nothing listens on names.
 	// A URL's scheme says its own, so a URL service may leave it 0.
@@ -133,8 +140,12 @@ func (s Service) Fields() []Field {
 	var fields []Field
 	switch s.Reach {
 	case EndpointURL:
+		help := s.Product + " URL, https:// for TLS"
+		if s.URLForm != "" {
+			help += " — " + s.URLForm
+		}
 		fields = append(fields, Field{Name: "url", Type: String, Default: s.Default, Config: "url", Local: true,
-			Endpoint: EndpointURL, Group: "network", Help: s.Product + " URL, https:// for TLS"})
+			Endpoint: EndpointURL, Group: "network", Help: help})
 	case EndpointAddress:
 		fields = append(fields, Field{Name: "address", Type: String, Default: s.Default, Config: "address",
 			Local: true, Endpoint: EndpointAddress, Group: "network",
@@ -243,6 +254,8 @@ func (s Service) problem() string {
 		return "is reached by URL, whose scheme is its TLS switch: a second switch beside it would one day say the opposite"
 	case s.Reach != EndpointURL && s.Switch == TLSByScheme:
 		return "switches TLS by a URL's scheme and is reached by no URL"
+	case s.Reach != EndpointURL && s.URLForm != "":
+		return "says what a URL holds and is reached by no URL"
 	case s.Reach != EndpointURL && (s.Port < 1 || s.Port > 65535):
 		return fmt.Sprintf("has Port %d: an address or a host is given the service's own port, 1 to 65535", s.Port)
 	}
@@ -299,7 +312,8 @@ func (s Service) targetURL(req Request) (*url.URL, *view.Error) {
 	raw := strings.TrimSpace(req.String("url"))
 	setting := req.Surface().SettingName("url")
 	invalid := func(what, hint string) *view.Error {
-		return view.Errorf(s.Namespace+".url.invalid", "%s %s", setting, what).WithHint(setting + hint).WithInput("url")
+		return view.Errorf(s.Namespace+".url.invalid", "%s %s", setting, what).
+			WithHint(setting + hint + holding(setting, s.URLForm)).WithInput("url")
 	}
 	shape := " is http:// or https://, a host, and its port when it is not the scheme's" + s.byDefault()
 	scheme, _, _ := strings.Cut(raw, "://")
@@ -368,6 +382,15 @@ func (s Service) byDefault() string {
 		return ""
 	}
 	return ", " + s.Default + " by default"
+}
+
+// holding is the clause saying what setting holds, form being a Service's URLForm,
+// or "" for one that says none.
+func holding(setting, form string) string {
+	if form == "" {
+		return ""
+	}
+	return "; " + setting + " is " + form
 }
 
 // port is the port a host and port service's call goes to.
