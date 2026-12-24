@@ -100,6 +100,25 @@ func (holds reading) inURL(raw string) []string {
 	return held
 }
 
+// inVariable reports whether value, that of the variable name, has a credential in it that
+// the name does not say: in a URL, a connection string or JSON, or in the headers that one
+// takes a list of (OTEL_EXPORTER_OTLP_HEADERS: "Authorization=…").
+func (holds reading) inVariable(name, value string) bool {
+	if len(holds.inURL(value)) > 0 || holds.inConnection(value) || (&commandReader{holds: holds, seen: map[string]bool{}}).fields(value) {
+		return true
+	}
+	if !strings.HasSuffix(strings.ToUpper(name), "_HEADERS") {
+		return false
+	}
+	for header := range strings.FieldsFuncSeq(value, func(r rune) bool { return r == '\n' || r == ',' }) {
+		at := strings.IndexAny(header, ":=")
+		if at > 0 && holds(strings.TrimSpace(header[:at]), strings.TrimSpace(header[at+1:]), asHeader) {
+			return true
+		}
+	}
+	return false
+}
+
 // inArgs names what holds a credential in a program's arguments. first is a name for a
 // variable that would hold the first of them.
 func inArgs(server string, args []string) (held []string, first string) {
