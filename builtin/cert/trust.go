@@ -299,7 +299,7 @@ func described(seen tlstrust.Seen) []string {
 		out = append(out, "  names    "+names)
 	}
 	if len(seen.Chain) > 1 {
-		out = append(out, "  chain    sent with the CA that signed it: a renewal it signs passes too")
+		out = append(out, "  renewal  one the same CA signs passes too, as its key signed this one")
 	}
 	return append(out, "  sha256   "+seen.Fingerprint())
 }
