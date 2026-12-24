@@ -1,13 +1,13 @@
 package plugin
 
 import (
-	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"slices"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/certchain"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -95,17 +95,15 @@ func (s Service) TLS(req Request) (*TLSPlan, *view.Error) {
 // connection, so a server it does not vouch for is refused as ever: verify-ca
 // always has one (anyIssuer), and a mode that checks nothing has nothing for a
 // trusted certificate to stand in for.
+//
+// The first is the certificate itself, and what the host handed over with it
+// counts only where that one vouches for it (certchain.Vouched): a host that
+// kept everything a server sent hands over a stranger's CA too.
 func (s Service) trustedFor(req Request, mode string, set tlsSettings) []*x509.Certificate {
 	if set.ca != "" || mode != TLSVerifyFull {
 		return nil
 	}
-	var trusted []*x509.Certificate
-	for _, der := range req.Trusted() {
-		if c, err := x509.ParseCertificate(der); err == nil {
-			trusted = append(trusted, c)
-		}
-	}
-	return trusted
+	return certchain.Vouched(certchain.Parse(req.Trusted()))
 }
 
 // trusts reports whether certificates the operator trusted stood in for
@@ -152,9 +150,9 @@ func (s Service) trustNames(req Request, set tlsSettings) (name, renewal string,
 //     operator trusted those bytes and not an issuer — which is how an
 //     appliance's expired self-signed certificate is still reachable, and why
 //     `rta doctor` says when a trusted one has expired;
-//   - or one a CA among the trusted certificates signed, held to its dates and
-//     to renewal's name, which is how a server renewed by the CA it was trusted
-//     with is still the server it was.
+//   - or one the CA that signed it signed too, held to its dates and to
+//     renewal's name, which is how a server renewed by its own CA is still the
+//     server it was.
 //
 // Anything else is refused with the chain it presented and Go's own verdict
 // on it, which Service.Refusal reads as a certificate that changed.
@@ -179,10 +177,8 @@ func verifyTrusting(roots *x509.CertPool, name, renewal string, trusted []*x509.
 		if err == nil {
 			return nil
 		}
-		for _, c := range trusted {
-			if bytes.Equal(c.Raw, peers[0].Raw) {
-				return nil
-			}
+		if len(trusted) > 0 && trusted[0].Equal(peers[0]) {
+			return nil
 		}
 		if signed {
 			opts := x509.VerifyOptions{Roots: issuers, Intermediates: intermediates, DNSName: renewal}

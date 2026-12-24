@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/certchain"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/seal"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -336,7 +337,13 @@ func sameChain(a, b [][]byte) bool {
 }
 
 // List is every server remembered, in the order they were first met.
-func List() ([]Server, *view.Error) { return load() }
+func List() ([]Server, *view.Error) {
+	servers, verr := load()
+	for i := range servers {
+		servers[i].Trusted, servers[i].Pending = servers[i].Trusted.vouched(), servers[i].Pending.vouched()
+	}
+	return servers, verr
+}
 
 // Trusted is the chain trusted for ns's calls to server, nil for none. A store
 // that does not verify answers its refusal, and its caller trusts nothing.
@@ -346,9 +353,24 @@ func Trusted(ns, server string) ([][]byte, *view.Error) {
 		return nil, verr
 	}
 	if i := find(servers, ns, server); i >= 0 && servers[i].Trusted != nil {
-		return servers[i].Trusted.Chain, nil
+		return servers[i].Trusted.vouched().Chain, nil
 	}
 	return nil, nil
+}
+
+// vouched is s with what its certificate vouches for and nothing else that came with it
+// (certchain.Vouched), nil for nil. Applied to what is read as well as to what is kept: a
+// store written before kept everything a server sent.
+func (s *Seen) vouched() *Seen {
+	if s == nil {
+		return nil
+	}
+	kept := *s
+	kept.Chain = nil
+	for _, c := range certchain.Vouched(certchain.Parse(s.Chain)) {
+		kept.Chain = append(kept.Chain, c.Raw)
+	}
+	return &kept
 }
 
 // Outcome is what Record did with a chain a server presented.
@@ -395,16 +417,17 @@ func Record(ns, server, profile string, chain [][]byte, auto bool) (Outcome, Ser
 			i = len(servers) - 1
 		}
 		s := &servers[i]
-		seen := &Seen{Chain: chain, At: now().UTC().Truncate(time.Second), Profile: profile}
+		s.Trusted, s.Pending = s.Trusted.vouched(), s.Pending.vouched()
+		seen := (&Seen{Chain: chain, At: now().UTC().Truncate(time.Second), Profile: profile}).vouched()
 		switch {
-		case s.Trusted != nil && sameChain(s.Trusted.Chain, chain):
+		case s.Trusted != nil && sameChain(s.Trusted.Chain, seen.Chain):
 			rec = *s
 			return servers, false
 		case auto && s.Trusted == nil:
 			seen.How = ByForward
 			s.Trusted, s.Pending = seen, nil
 			outcome = TrustedNow
-		case s.Pending != nil && sameChain(s.Pending.Chain, chain):
+		case s.Pending != nil && sameChain(s.Pending.Chain, seen.Chain):
 			outcome, rec = Waiting, *s
 			return servers, false
 		default:
@@ -456,7 +479,7 @@ func Trust(ns, server, fingerprint string) (Server, *view.Error) {
 					"what is kept")
 			return servers, false
 		}
-		pending := *servers[i].Pending
+		pending := *servers[i].Pending.vouched()
 		if pending.Fingerprint() != fingerprint {
 			refusal = view.Errorf("core.trust.moved", "%s presented another certificate since it was shown", server).
 				WithHint("look at it again: `rta cert trust " + server + "` shows the one it presents now")
