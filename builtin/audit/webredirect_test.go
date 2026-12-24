@@ -2,6 +2,7 @@ package audit
 
 import (
 	"crypto/tls"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -93,6 +94,29 @@ func TestARedirectToAnotherHostIsNotFollowed(t *testing.T) {
 	}
 	if !strings.Contains(redirect, "not followed") {
 		t.Errorf("the redirect row does not say it stopped: %q", redirect)
+	}
+}
+
+// Nor one that only looks like the host the grant names: a letter that folds to an ASCII
+// one in Unicode makes another name of it.
+func TestAHostThatOnlyLooksTheSameIsAnotherHost(t *testing.T) {
+	for location, want := range map[string]error{
+		"https://KEYSTONE.corp/":         nil,
+		"https://keystone.corp:8443/":    nil,
+		"https://%E2%84%AAeystone.corp/": http.ErrUseLastResponse,
+		"https://key%C5%BFtone.corp/":    http.ErrUseLastResponse,
+	} {
+		requested, err := url.Parse("http://keystone.corp/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := http.NewRequest(http.MethodGet, location, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := followSameHost(requested)(next, []*http.Request{{URL: requested}}); !errors.Is(got, want) {
+			t.Errorf("%s: %v, want %v", location, got, want)
+		}
 	}
 }
 

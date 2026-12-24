@@ -49,6 +49,36 @@ func Follow(next *http.Request, via []*http.Request) error {
 	return nil
 }
 
+// SameHost reports whether a and b name one host, whatever their ports, for a
+// policy that keeps a request to the host it was given.
+//
+// **In any case of the letters DNS has, and of no others.** strings.EqualFold
+// folds as Unicode does, where the Kelvin sign (U+212A) is a k and the long s
+// (U+017F) an s, and net/http asks for a name that holds one as the xn-- name it
+// is, which is another host's. A redirect to it was followed as one within the
+// host, with the credential.
+func SameHost(a, b *url.URL) bool { return sameName(a.Hostname(), b.Hostname()) }
+
+// sameName compares a and b byte for byte, A to Z being a to z.
+func sameName(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range len(a) {
+		if lower(a[i]) != lower(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func lower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
 // Client is a client under the policy with nothing else set, for a caller
 // that bounds each request with its context.
 func Client() *http.Client { return &http.Client{CheckRedirect: Follow} }
@@ -95,7 +125,7 @@ func Cause(asked string, err error) error {
 func Elsewhere(asked, last string) string {
 	from, ferr := url.Parse(asked)
 	to, terr := url.Parse(last)
-	if ferr != nil || terr != nil || strings.EqualFold(origin(from), origin(to)) {
+	if ferr != nil || terr != nil || sameName(origin(from), origin(to)) {
 		return ""
 	}
 	return origin(to)

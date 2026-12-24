@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -72,6 +73,31 @@ func TestARedirectIsFollowedAnywhereButDownToPlainHTTPOrOffAWrite(t *testing.T) 
 	}
 	if n := plainHits.Load(); n != 0 {
 		t.Errorf("%d requests went to the plain address", n)
+	}
+}
+
+// DNS is blind to the case of its own letters, and of no others: the Kelvin sign folds
+// to a k and the long s to an s in Unicode, and each is asked for as another name.
+func TestAHostIsTheSameInAnyCaseOfItsOwnLetters(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{
+		{"keystone.corp", "KeyStone.CORP:8443", true},
+		{"keystone.corp", "\u212aeystone.corp", false},
+		{"keystone.corp", "key\u017ftone.corp", false},
+		{"keystone.corp", "keystone.cor", false},
+		{"keystone.corp", "keystone.corq", false},
+		{"keystone.corp", "keystone.corp.example", false},
+		{"a@b", "a`b", false},
+		{"a[b", "a{b", false},
+		{"b\u00fccher.corp", "B\u00fcCHER.corp", true},
+		{"b\u00fccher.corp", "b\u00dccher.corp", false},
+		{"[fe80::a]", "[FE80::A]:443", true},
+	} {
+		if got := SameHost(&url.URL{Host: c.a}, &url.URL{Host: c.b}); got != c.same {
+			t.Errorf("SameHost(%q, %q) = %v, want %v", c.a, c.b, got, c.same)
+		}
 	}
 }
 

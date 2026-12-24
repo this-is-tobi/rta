@@ -107,6 +107,55 @@ func TestARedirectToAnotherAddressIsRefusedAndKeepsNoPath(t *testing.T) {
 	}
 }
 
+// A host written with a letter that folds to one of its own in Unicode is another host:
+// net/http asks a proxy for it by its xn-- name, and every header but Authorization and
+// the cookies went along.
+func TestARedirectToAHostThatOnlyLooksTheSameIsRefused(t *testing.T) {
+	const base = "http://keystone.internal"
+	for location, want := range map[string]RedirectReason{
+		"http://%E2%84%AAeystone.internal/v3":  RedirectElsewhere,
+		"http://key%C5%BFtone.internal/v3":     RedirectElsewhere,
+		"https://%E2%84%AAeystone.internal/v3": RedirectElsewhere,
+		"https://KEYSTONE.internal/v3":         RedirectUpgrade,
+	} {
+		var requests []string
+		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests = append(requests, r.RequestURI)
+			if len(requests) == 1 {
+				w.Header().Set("Location", location)
+				w.WriteHeader(http.StatusTemporaryRedirect)
+			}
+		}))
+		t.Cleanup(proxy.Close)
+		useProxy(t, proxy.URL)
+		req := asked(map[string]any{"url": base})
+		client, verr := vaultService.HTTPClient(req)
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		sent, err := http.NewRequest(http.MethodPost, base+"/v3", strings.NewReader("a password"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent.Header.Set("X-Auth-Token", "s3cret")
+		resp, err := client.Do(sent)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		var refused *RedirectRefusal
+		if !errors.As(err, &refused) || refused.Reason != want {
+			t.Errorf("%s: %v, want a refusal for reason %d", location, err, want)
+			continue
+		}
+		if len(requests) != 1 {
+			t.Errorf("%s: the proxy was asked for %q", location, requests)
+		}
+		if hint := vaultService.Refusal(req, err); !strings.Contains(hint.Message, strings.TrimSuffix(location, "/v3")) {
+			t.Errorf("%s: refused as %q, want the address as it was written", location, hint.Message)
+		}
+	}
+}
+
 // http to https on the same host is an upgrade, refused since the call already
 // crossed in the clear; https to http is refused always; a loop after five; and
 // a client that follows none, any redirect.
