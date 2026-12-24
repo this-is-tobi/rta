@@ -112,6 +112,18 @@ func TestEveryDetailIsHandedOverWhole(t *testing.T) {
 	}
 }
 
+// Where the width is short the reference goes and what was found stays, and no other column
+// of a finding may go before it.
+func TestTheReferenceIsTheFirstColumnToGo(t *testing.T) {
+	r := &Report{}
+	r.AddLinked(grpVulnerable, "lodash", Fail, "vulnerable", refVulnerableDep, "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm")
+	for _, c := range r.Table(true).Columns {
+		if (c.Priority > 0) != (c.Name == "Reference") {
+			t.Errorf("%s has priority %d", c.Name, c.Priority)
+		}
+	}
+}
+
 // Nothing bounds a detail after the check that wrote it, so a text somebody else chose is
 // bounded where it is quoted: high enough for the longest mail policy a domain can publish,
 // and far below what a name server can send.
