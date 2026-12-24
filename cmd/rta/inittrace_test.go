@@ -3,6 +3,9 @@
 package main_test
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -52,5 +55,38 @@ func TestNoPackageOfOursDoesHeavyWorkBeforeMain(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Fatalf("no init lines from our packages in %q: GODEBUG=inittrace=1 stopped reporting, or its format changed", r.stderr)
+	}
+}
+
+// A command that answers and exits is done before the garbage collector has looked
+// at anything, and so is the hook an AI CLI runs at every tool call: what they
+// allocate is thrown away with the process.
+func TestAStartIsOverBeforeTheFirstCollection(t *testing.T) {
+	if testing.Short() {
+		t.Skip("e2e builds the binary")
+	}
+	dir := t.TempDir()
+	payload := `{"session_id":"s1","cwd":"` + dir + `","hook_event_name":"PreToolUse","tool_name":"Bash",` +
+		`"tool_input":{"command":"go test ./... | tail -5"},"tool_use_id":"t1"}`
+	for _, args := range [][]string{
+		{"hook", "claude", "PreToolUse", "--rules"}, {"gen", "uuid"}, {"note", "list"}, {"kv", "--help"}, {"--version"},
+	} {
+		cmd := exec.Command(binary, args...)
+		cmd.Env = append(os.Environ(), "RTA_DATA_DIR="+filepath.Join(dir, "data"), "RTA_CONFIG="+filepath.Join(dir, "config.yaml"),
+			"GODEBUG=gctrace=1", "GOGC=")
+		cmd.Stdin = strings.NewReader(payload)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		if strings.Contains("\n"+string(out), "\ngc 1 @") {
+			t.Errorf("rta %s collects while it starts:\n%s", strings.Join(args, " "), out)
+		}
+	}
+	// And the trace is what says so, or the line above looks for nothing.
+	cmd := exec.Command(binary, "--version")
+	cmd.Env = append(os.Environ(), "GODEBUG=gctrace=1", "GOGC=10")
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains("\n"+string(out), "\ngc 1 @") {
+		t.Fatalf("GODEBUG=gctrace=1 stopped reporting, or its format changed (%v):\n%s", err, out)
 	}
 }
