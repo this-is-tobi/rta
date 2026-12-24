@@ -447,13 +447,21 @@ func (p Place) secretIn(args []string, dir string) bool {
 		if i := strings.LastIndexByte(a, '@'); i >= 0 {
 			candidates = append(candidates, a[i+1:])
 		}
-		for _, c := range candidates {
-			if credname.Path(p.named(c, dir)) {
-				return true
-			}
+		if slices.ContainsFunc(candidates, func(c string) bool { return p.keepsCredential(c, dir) }) {
+			return true
 		}
 	}
 	return false
+}
+
+// keepsCredential reports whether word, read from dir, names a file a credential is
+// kept in, or has a wildcard for some of the name of one.
+func (p Place) keepsCredential(word, dir string) bool {
+	name := p.named(word, dir)
+	if strings.ContainsAny(word, "*?[") {
+		return credname.Sought(name, true)
+	}
+	return credname.Path(name)
 }
 
 // cd is where a cd to args from dir leaves the commands after it: "" where
@@ -494,13 +502,13 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	var r Reach
 	p = p.where(c)
 	for _, f := range c.reads {
-		if credname.Path(p.named(f, *dir)) {
+		if p.keepsCredential(f, *dir) {
 			r |= Secret
 		}
 	}
 	// Written to where a credential is kept, as an edit of one is.
 	for _, f := range c.writes {
-		if credname.Path(p.named(f, *dir)) {
+		if p.keepsCredential(f, *dir) {
 			r |= Secret
 		}
 		if p.outside(f, *dir) {

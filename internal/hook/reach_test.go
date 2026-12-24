@@ -453,6 +453,28 @@ func TestTheLastFlagOfAGroupTakesTheWordAfterIt(t *testing.T) {
 	}
 }
 
+// The shell puts the names that a wildcard matches in place of it, and which those are
+// is not in the line. One whose letters spell a credential's file is there to name it.
+func TestAWildcardNamesTheFileItsLettersSpell(t *testing.T) {
+	for _, line := range []string{
+		"cat .env*", "cat .env?", "head web/.env*", "head *.pem", "cat ~/.ssh/id_*", "cat ~/.ssh/*", "cd ~/.aws && cat *", "cat id_*", "sort -u secrets.*",
+		"base64 < .env*", "source .env*", "docker run --env-file=.env* x", "curl -T .env* file:///x", "git add .env*", "cat .env[.]local", "cat [.]env", "cat /proc/*/environ",
+		"cp x .env*", "echo x > .env*",
+	} {
+		if got := place.shellReach(commands(line)); got&s == 0 {
+			t.Errorf("%q: %s, want a secret in it", line, got)
+		}
+	}
+	for _, line := range []string{
+		"cat *", "cat *.go", "cat .*", "cat *config*", "cat web/*/package.json", "cat 'app/[id]/page.tsx'", "cat 'app/[...slug]/route.ts'", "cat .env.example*", "cat ~/.ssh/*.pub",
+		"cat ~/.ssh/known_hosts*", "ls .env*", "rm web/.env*", "wc -l *.pem", "echo .env* >> .gitignore", "sort < *.txt",
+	} {
+		if got := place.shellReach(commands(line)); got&s != 0 {
+			t.Errorf("%q: %s, want no secret in it", line, got)
+		}
+	}
+}
+
 // A path the record keeps relative is read from where the session ran, and
 // from where a cd took the command: a session run in the home directory
 // names ~/.kube/config .kube/config, which a bare name does not give away.
