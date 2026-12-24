@@ -78,7 +78,15 @@ func aboutRecord(a capAction, c plugin.Capability, base map[string]any) formSubj
 			beside = append(beside, f.Name+" "+textclean.Record(value))
 		}
 	}
-	about := formSubject{said: a.label + ": ", record: strings.Join(named, " "), beside: strings.Join(beside, ", ")}
+	// A key onto another plugin's capability says nothing of its own: its label is the word
+	// of whoever drew the list, which could call lifting a lock "show" over the form that
+	// lifts it. The head names the capability already, so the record follows it as it
+	// follows that name on the line such a key asks (lineFor).
+	said := a.label + ": "
+	if a.foreign() {
+		said = ""
+	}
+	about := formSubject{said: said, record: strings.Join(named, " "), beside: strings.Join(beside, ", ")}
 	switch {
 	case about.record == "" && about.beside == "":
 		return formSubject{}

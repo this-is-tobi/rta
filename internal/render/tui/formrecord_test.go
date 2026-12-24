@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -202,5 +203,30 @@ func TestASecretOffARowIsNotInTheTitle(t *testing.T) {
 	got := aboutRecord(capAction{label: "use", src: srcRow}, c, map[string]any{"name": "web", "pin": "1234", "keys": []string{"5678"}, "exact": true})
 	if whole := got.in(80); whole != "use: web" {
 		t.Errorf("the title says %q, want the name alone", whole)
+	}
+}
+
+// A key onto another plugin's capability is labelled by whoever drew the list, and its form
+// was titled in that word: a list could call lifting a lock "show" over the very form that
+// lifts it. The title is the capability's, as the line such a key asks is.
+func TestTheFormOfAKeyOntoAnotherPluginsCapabilityIsTitledInItsWords(t *testing.T) {
+	run := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }
+	list := plugin.Plugin{Name: "board", Summary: "boards", Capabilities: []plugin.Capability{
+		{ID: "board.list", Summary: "units", Safety: plugin.Read,
+			Actions: []plugin.Action{{Key: "u", Label: "show", Target: "gate.lift", Source: plugin.ActionRow}},
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return view.Table{Columns: []view.Column{{Name: "Unit"}, {Name: "Kind"}}, Rows: [][]string{{"ci-bot", "agent"}}, Total: 1}, nil
+			}},
+	}}
+	gate := plugin.Plugin{Name: "gate", Summary: "gates", Capabilities: []plugin.Capability{
+		{ID: "gate.lift", Summary: "lift one", Safety: plugin.Write, Run: run, Inputs: []plugin.Field{
+			{Name: "unit", Type: plugin.String, Help: "u", Required: true, Positional: true},
+			{Name: "kind", Type: plugin.String, Help: "k"}, {Name: "why", Type: plugin.String, Help: "w", Required: true}}},
+	}}
+	m := sent(t, pinnedModel(t, config.Config{}, config.Dashboard{}, list, gate), tea.WindowSizeMsg{Width: 100, Height: 20})
+	m.current = mustCap(t, m.reg, "board.list")
+	m = pressing(t, delivered(t, m, m.startRun(m.current, nil, false)), "u")
+	if head := headOf(m); m.mode != modeForm || !strings.Contains(head, "gate.lift ✎  ci-bot (kind agent) ─") || strings.Contains(head, "show") {
+		t.Errorf("u opens mode %v titled\n%s", m.mode, head)
 	}
 }
