@@ -885,6 +885,6 @@ func auditMailRouting(r *findings.Report, f mailFacts) {
 	for _, m := range mx {
 		hosts = append(hosts, strings.TrimSuffix(m.Host, "."))
 	}
-	r.Add(grpRouting, "mx", findings.Info, findings.Plural(len(hosts), "mail exchanger")+": "+strings.Join(hosts, ", "),
+	r.Add(grpRouting, "mx", findings.Info, findings.Plural(len(hosts), "mail exchanger")+": "+findings.Clip(strings.Join(hosts, ", ")),
 		refSpoofing)
 }

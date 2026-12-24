@@ -524,7 +524,7 @@ func auditDocumentHeaders(r *findings.Report, h stdhttp.Header) { gradeHeaders(r
 func gradeHeaders(r *findings.Report, h stdhttp.Header, checks []headerCheck) {
 	for _, hc := range checks {
 		status, detail := hc.grade(h)
-		r.Add(grpHeaders, hc.label, status, detail, hc.ref)
+		r.Add(grpHeaders, hc.label, status, findings.Clip(detail), hc.ref)
 	}
 }
 
@@ -792,7 +792,7 @@ func auditCORS(r *findings.Report, h stdhttp.Header) {
 	case allowOrigin == "*":
 		r.Add(grpCORS, "cors", findings.Info, "open to all origins (*) — fine for public, unauthenticated resources", refCORS)
 	default:
-		r.Add(grpCORS, "cors", findings.OK, "restricted to: "+allowOrigin, refCORS)
+		r.Add(grpCORS, "cors", findings.OK, "restricted to: "+findings.Clip(allowOrigin), refCORS)
 	}
 }
 
@@ -825,14 +825,14 @@ func auditExposure(r *findings.Report, h stdhttp.Header) {
 		if versioned {
 			status = findings.Warn
 		}
-		r.Add(grpExposure, e.label, status, "discloses: "+v, refInfoExposure)
+		r.Add(grpExposure, e.label, status, "discloses: "+findings.Clip(v), refInfoExposure)
 	}
 	// X-XSS-Protection is legacy: modern guidance (including OWASP's own) is
 	// that CSP supersedes it and the header itself has been the source of
 	// browser-specific XSS bugs in the past — worth naming when present so a
 	// hardening pass knows it is inherited config, not something to add.
 	if v := every(h, "X-XSS-Protection"); v != "" {
-		r.Add(grpExposure, "x-xss-protection", findings.Info, "present but deprecated — superseded by CSP: "+v, refMisconfig)
+		r.Add(grpExposure, "x-xss-protection", findings.Info, "present but deprecated — superseded by CSP: "+findings.Clip(v), refMisconfig)
 	}
 }
 
@@ -907,7 +907,7 @@ func auditCookies(r *findings.Report, resp *stdhttp.Response) {
 		}
 		sort.Strings(weak)
 		r.Add(grpCookies, attr.check, findings.Warn,
-			strings.Join(weak, ", ")+" — "+attr.why, attr.ref)
+			findings.Clip(strings.Join(weak, ", "))+" — "+attr.why, attr.ref)
 	}
 }
 
