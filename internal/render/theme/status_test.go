@@ -57,10 +57,12 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		// eol
 		"EOL": StatusBad,
 		// net
-		"open":   StatusGood,
-		"closed": StatusMuted,
-		"up":     StatusGood,
-		"down":   StatusBad,
+		"open":        StatusGood,
+		"closed":      StatusMuted,
+		"no answer":   StatusWarn,
+		"unreachable": StatusBad,
+		"up":          StatusGood,
+		"down":        StatusBad,
 		// grant and the permission columns
 		"read":        StatusGood,
 		"write":       StatusWarn,

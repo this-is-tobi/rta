@@ -818,6 +818,11 @@ func ClassifyStatus(s string) StatusKind {
 		strings.HasPrefix(v, "unknown") || strings.HasPrefix(v, "terminating") ||
 		strings.HasPrefix(v, "restarting") || strings.HasPrefix(v, "expiring") ||
 		strings.HasPrefix(v, "degraded") ||
+		// A port that let the connection time out (net.port): a firewall that drops
+		// it, or a host that is not there. Neither the "closed" of a host that
+		// refused, which is an answer and muted, nor a failure anybody has seen,
+		// and the one state of a scan that leaves a question.
+		strings.HasPrefix(v, "no answer") ||
 		// rta's hooks in an AI CLI that are not what this rta wrote, or that
 		// did not report a CLI that ran: the doctor warns of each, and the
 		// hook status drew every one but "outdated" plain. Not "silent": a
