@@ -105,7 +105,9 @@ func TestWhatAValueIsBeneathIsAPathTheCallAlwaysHas(t *testing.T) {
 		{"a path a call may leave out", func(p *Plugin) { tree(p).Actions[0].Under = "elsewhere" }, "neither required nor given a default"},
 		{"a target that takes no path", func(p *Plugin) { tree(p).Actions[1].Under = "root" }, `"demo.file.rm" takes "name" as a string`},
 		{"a target with no positional", func(p *Plugin) {
-			p.Capabilities[1].Actions[0].Target, p.Capabilities[1].Actions[0].Bare = "demo.file.add", false
+			p.Capabilities[1].Actions[0] = Action{Key: "enter", Label: "open", Target: "demo.file.add", Source: ActionRow, Under: "root",
+				Seed: map[string]string{"owner": "Owner"}}
+			p.Capabilities[4].Inputs = append(p.Capabilities[4].Inputs, Field{Name: "owner", Type: String, Help: "whose", Required: true})
 		}, `"demo.file.add" takes no positional input`},
 		{"an action on the page", func(p *Plugin) {
 			tree(p).Actions[0].Source, tree(p).Actions[0].Key = ActionSelf, "o"

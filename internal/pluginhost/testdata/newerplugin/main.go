@@ -36,7 +36,7 @@ func declared() plugin.Plugin {
 			{ID: "newer.item.list", Summary: "list the items", Safety: plugin.Read, Idempotent: true,
 				Actions: []plugin.Action{
 					{Key: "x", Label: "wipe", Target: "newer.item.wipe", Source: plugin.ActionRow},
-					{Key: "enter", Label: "map", Target: "newer.item.map", Source: plugin.ActionRow},
+					{Key: "m", Label: "map", Target: "newer.item.map"},
 				}},
 			{ID: "newer.item.map", Summary: "answer with a map", Safety: plugin.Read, Idempotent: true},
 			{ID: "newer.item.page", Summary: "answer with a map among sections", Safety: plugin.Read, Idempotent: true},

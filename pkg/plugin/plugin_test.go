@@ -54,7 +54,7 @@ func actionable() Plugin {
 				Inputs: []Field{{Name: "id", Type: String, Help: "the item", Required: true, Positional: true}},
 				Copy:   "name"},
 			{ID: "demo.item.add", Summary: "add an item", Safety: Write, Run: noop, Flash: true,
-				Inputs: []Field{{Name: "title", Type: String, Help: "the title"}}},
+				Inputs: []Field{{Name: "title", Type: String, Help: "the title", Positional: true}}},
 			{ID: "demo.item.rm", Summary: "remove an item", Safety: Destructive, Run: noop, Flash: true,
 				Inputs: []Field{{Name: "id", Type: String, Help: "the item", Required: true, Positional: true}}},
 		},
@@ -100,6 +100,13 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 	if err := both.Validate(); err != nil {
 		t.Fatalf("x bound on the list and on a section of the page was refused: %v", err)
 	}
+	// A required flag Seed names a column for is part of what a row says, so it is
+	// enough on its own: a collection's cluster, read off the row of the collection.
+	flagged := actionable()
+	flagged.Capabilities[2].Inputs[0].Positional, flagged.Capabilities[2].Inputs[0].Required = false, true
+	if err := flagged.Validate(); err != nil {
+		t.Fatalf("a row key that fills a required flag was refused: %v", err)
+	}
 	tests := []struct {
 		name    string
 		mutate  func(*Plugin)
@@ -138,6 +145,9 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 		{"a toggle on detail without a detail page", func(p *Plugin) {
 			list(p).Toggles = []Toggle{{Key: "D", Label: "detail", Input: "detail"}}
 		}, "does not declare input \"detail\""},
+		{"a row key onto a capability no row can name a record to", func(p *Plugin) {
+			p.Capabilities[2].Inputs[0].Positional = false
+		}, "\"demo.item.add\" takes nothing a row can fill"},
 		{"a source that is not one", func(p *Plugin) { list(p).Actions[1].Source = "column" }, "source"},
 		{"bare onto a destructive target", func(p *Plugin) { list(p).Actions[2].Bare = true }, "bare"},
 		{"bare with a required input nothing seeds", func(p *Plugin) {

@@ -181,6 +181,119 @@ func TestASectionActionIsHeldToTheListItsSourceReads(t *testing.T) {
 	}
 }
 
+// A key that names no section reads the table that is the whole answer, or a page's
+// only one. On a page of several it is offered on no row and refused where it is
+// pressed, and Validate cannot see it, since what a page holds is known when it is run.
+func TestAPlainRowKeyOnAPageOfSeveralListsIsRejected(t *testing.T) {
+	rows := func(id string) view.Section {
+		return view.Section{ID: id, Title: id, View: view.Table{Columns: []view.Column{{Name: "Name"}}, Rows: [][]string{{"a"}}, Total: 1}}
+	}
+	tree := func(id string) view.Section {
+		return view.Section{ID: id, Title: id, View: view.Tree{Roots: []view.Node{{Label: "a", Ref: "a"}}}}
+	}
+	nested := view.Section{ID: "more", Title: "more", View: view.Sections{Items: []view.Section{rows("inner")}}}
+	page := func(items ...view.Section) view.View { return view.Sections{Items: items} }
+	plain := func(source plugin.ActionSource) plugin.Action {
+		return plugin.Action{Key: "w", Label: "why", Target: "demo.item.show", Source: source}
+	}
+	on := func(source plugin.ActionSource, section string) plugin.Action {
+		a := plain(source)
+		a.Section = section
+		return a
+	}
+	const row, node = plugin.ActionRow, plugin.ActionNode
+	for _, tc := range []struct {
+		name    string
+		actions []plugin.Action
+		answer  view.View
+		wantSub string
+	}{
+		{"a row key and two tables", []plugin.Action{plain(row)}, page(rows("one"), rows("two")), "holds several tables (one, two)"},
+		{"a row key and a table nested under another", []plugin.Action{plain(row)}, page(rows("one"), nested), "holds several tables (one)"},
+		{"a node key and two trees", []plugin.Action{plain(node)}, page(tree("one"), tree("two")), "holds several trees (one, two)"},
+		{"a row key bound on one of them too", []plugin.Action{plain(row), on(row, "two")}, page(rows("one"), rows("two")), ""},
+		{"a row key and one table beside a tree", []plugin.Action{plain(row)}, page(rows("one"), tree("two")), ""},
+		{"a node key and one tree beside two tables", []plugin.Action{plain(node)}, page(tree("one"), rows("two"), rows("three")), ""},
+		{"a row key and only tables no section of the page is", []plugin.Action{plain(row)},
+			page(view.Section{ID: "more", Title: "more", View: page(rows("one"), rows("two"))}), ""},
+		{"a key that reads no row", []plugin.Action{plain(plugin.ActionNone)}, page(rows("one"), rows("two")), ""},
+		{"the table that is the whole answer", []plugin.Action{plain(row)}, rows("one").View, ""},
+	} {
+		home := ok()
+		home.ID, home.Actions = "demo.home", tc.actions
+		home.Run = func(context.Context, plugin.Request) (view.View, error) { return tc.answer, nil }
+		p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{home}}
+		rec := &recorder{}
+		checkActions(rec, drive(rec, p, noConfig(), t.TempDir(), nil), noConfig())
+		switch {
+		case tc.wantSub == "" && len(rec.errs) > 0:
+			t.Errorf("%s: refused:\n%s", tc.name, rec.errText())
+		case tc.wantSub != "" && (!strings.Contains(rec.errText(), tc.wantSub) || !strings.Contains(rec.errText(), string(RuleActions))):
+			t.Errorf("%s: want an error under %s mentioning %q, got:\n%s", tc.name, RuleActions, tc.wantSub, rec.errText())
+		}
+	}
+}
+
+// The TUI opens a Detailed capability on its detail page, so that is the page the keys on
+// its rows are pressed on, and the list the suite ran it for is another answer. It is run
+// for that page as well, and for the keys alone: every other rule is about the answer a
+// script and an agent are given.
+func TestTheDetailPageIsReadForTheKeysOnItsRows(t *testing.T) {
+	list := view.Table{Columns: []view.Column{{Name: "name"}}, Rows: [][]string{{"a"}}, Total: 1}
+	facts := view.KeyValue{Pairs: []view.Pair{{Key: "name", Value: "a"}}, Redacted: []string{"not here"},
+		Warnings: []view.Error{{Code: "demo.item.partial", Message: "one page was not read", Input: "not here"}}}
+	page := view.Sections{Items: []view.Section{{ID: "one", Title: "one", View: list}, {ID: "two", Title: "two", View: list},
+		{ID: "facts", Title: "facts", View: facts}}}
+	drives := func(mutate func(*plugin.Capability), cfg config, inputs map[string]any) (*recorder, []bool) {
+		var ran []bool
+		c := ok()
+		c.Detailed, c.Copy = true, "name"
+		c.Actions = []plugin.Action{{Key: "w", Label: "why", Target: "demo.item.show", Source: plugin.ActionRow}}
+		c.Run = func(_ context.Context, req plugin.Request) (view.View, error) {
+			ran = append(ran, req.Bool("detail"))
+			if req.Bool("detail") {
+				return page, nil
+			}
+			return list, nil
+		}
+		mutate(&c)
+		rec := &recorder{}
+		p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{c}}
+		seen := drive(rec, p, cfg, t.TempDir(), map[string]map[string]any{c.ID: inputs})
+		checkViews(rec, seen, cfg)
+		checkRedaction(rec, seen, cfg)
+		checkActions(rec, seen, cfg)
+		return rec, ran
+	}
+	as := func(*plugin.Capability) {}
+
+	rec, ran := drives(as, noConfig(), nil)
+	if !slices.Equal(ran, []bool{false, true}) {
+		t.Errorf("a list with a key on its rows was run with detail %v, want once without and once with", ran)
+	}
+	if len(rec.errs) != 1 || !strings.Contains(rec.errText(), "holds several tables (one, two)") {
+		t.Errorf("want the plain key refused on the detail page and nothing else, got:\n%s", rec.errText())
+	}
+	for name, tc := range map[string]struct {
+		mutate func(*plugin.Capability)
+		cfg    config
+		inputs map[string]any
+		want   []bool
+	}{
+		"no key on a row":           {func(c *plugin.Capability) { c.Actions = nil }, noConfig(), nil, []bool{false}},
+		"no detail page":            {func(c *plugin.Capability) { c.Detailed = false }, noConfig(), nil, []bool{false}},
+		"the test gave the page":    {as, noConfig(), map[string]any{"detail": true}, []bool{true}},
+		"the rule is waived":        {as, config{skips: map[Rule]map[string]string{RuleActions: {"demo.item.list": "why"}}}, nil, []bool{false}},
+		"it is not run unasked":     {func(c *plugin.Capability) { c.NoPreview = true }, noConfig(), nil, nil},
+		"it changes something":      {func(c *plugin.Capability) { c.Safety = plugin.Write }, noConfig(), nil, []bool{false}},
+		"the test asked to run one": {func(c *plugin.Capability) { c.NoPreview = true }, config{previews: map[string]string{"demo.item.list": "why"}}, nil, []bool{false, true}},
+	} {
+		if _, ran := drives(tc.mutate, tc.cfg, tc.inputs); !slices.Equal(ran, tc.want) {
+			t.Errorf("%s: run with detail %v, want %v", name, ran, tc.want)
+		}
+	}
+}
+
 // Copy names the column `c` copies from a result, and only a run can say
 // whether the column is there: Validate sees a well-formed name, and a name
 // that misses the view is a copy key that hints on the footer and never

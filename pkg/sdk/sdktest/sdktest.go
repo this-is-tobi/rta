@@ -18,7 +18,9 @@
 //
 // # What it does to your machine
 //
-// It runs your Read capabilities, once each, with their declared defaults.
+// It runs your Read capabilities, once each, with their declared defaults,
+// and one that is Detailed and declares keys on its rows once more for the
+// detail page, which is where the TUI has them pressed.
 // That is a real invocation: whatever they read, they read. A capability that
 // should not be run unasked declares NoPreview — the same flag that keeps it
 // off the TUI dashboard, for the same reason — and the suite skips it and
@@ -124,7 +126,9 @@ const (
 	RuleRedaction Rule = "redaction"
 	// RuleActions: what a capability declares the TUI may do with its result
 	// holds against the result it returns — Copy names a column or key the
-	// view has. The rest of that declaration is Validate's.
+	// view has, and a key on a row or a node has a list to act on: the section
+	// it names is one of that kind, and where it names none the page holds no
+	// second. The rest of that declaration is Validate's.
 	RuleActions Rule = "actions"
 	// RuleSpelling: what the plugin declares — its summary, and each
 	// capability's summary, description, inputs' help, and action and toggle
@@ -470,6 +474,25 @@ type observed struct {
 	// dry says the view is a dry run's: what the capability would do, which
 	// is not the answer it gives when it does it.
 	dry bool
+	// page says the view is the detail page the TUI opens the capability on,
+	// run for the keys on its rows (readsDetail) and held to nothing else: what
+	// Copy, Primary and the marks of a secret are about is the answer a script,
+	// a pipe and an agent are given.
+	page bool
+}
+
+// readsDetail reports whether c is run a second time for its detail page: it has
+// one, a key of it acts on a row or a node there, and the test did not ask for the
+// page itself. The TUI opens a Detailed capability on that page, so a key held to
+// the list alone was held to an answer nobody presses it on.
+func readsDetail(c plugin.Capability, req plugin.Request, cfg config) bool {
+	_, given := req.Values()["detail"]
+	return c.Detailed && !given && !cfg.skipped(RuleActions, c.ID) && slices.ContainsFunc(c.Actions, onALine)
+}
+
+// onALine reports whether a is a key on a row of a table or on a node of a tree.
+func onALine(a plugin.Action) bool {
+	return a.Source == plugin.ActionRow || a.Source == plugin.ActionNode
 }
 
 func (c config) skipped(rule Rule, id string) bool {
@@ -482,9 +505,9 @@ func (c config) skipped(rule Rule, id string) bool {
 //
 // Read capabilities run as themselves. Write and Destructive capabilities run
 // with DryRun set and are watched: the directory around them must be
-// unchanged afterwards. Nothing runs twice, and nothing Write runs for real —
-// a conformance suite that mutates the machine it is checking would be a
-// worse bug than any it could find.
+// unchanged afterwards. Nothing Write runs for real, or twice — a conformance
+// suite that mutates the machine it is checking would be a worse bug than any
+// it could find — and a Read runs twice only for its detail page (readsDetail).
 func drive(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[string]map[string]any) []observed {
 	t.Helper()
 
@@ -577,17 +600,14 @@ func drive(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[strin
 		// is what the host renders. Taken for a failure here, every rule on
 		// the view skipped the one capability whose view reaches every
 		// surface unchecked.
-		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
-		v, err := outcome(ctx, c, req)
-		cancel()
-		// A failure that carries its answer has both held to the rules.
-		var answered *plugin.AnsweredError
-		if errors.As(err, &answered) {
-			v = answered.View
-		}
+		v, err := answer(c, req)
 		out = append(out, observed{cap: c, view: v, err: err, dry: mutating})
 
 		if !mutating {
+			if readsDetail(c, req, cfg) {
+				v, err := answer(c, req.With(map[string]any{"detail": true}))
+				out = append(out, observed{cap: c, view: v, err: err, page: true})
+			}
 			continue
 		}
 		after, serr := snap(dir)
@@ -649,6 +669,19 @@ func request(c plugin.Capability, values map[string]any, dryRun bool) plugin.Req
 func outcome(ctx context.Context, c plugin.Capability, req plugin.Request) (view.View, error) {
 	v, err := c.Run(ctx, req)
 	return plugin.Outcome(req.Surface().Exits(), v, err)
+}
+
+// answer is outcome within the time a run of the suite has. A failure that carries its
+// answer has both held to the rules.
+func answer(c plugin.Capability, req plugin.Request) (view.View, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	v, err := outcome(ctx, c, req)
+	var answered *plugin.AnsweredError
+	if errors.As(err, &answered) {
+		v = answered.View
+	}
+	return v, err
 }
 
 // Run calls p's capability id as rta runs it for a person at a terminal, for a

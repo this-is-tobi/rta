@@ -232,7 +232,7 @@ func TestWhatPointsAtARefusedCapabilityGoesWithIt(t *testing.T) {
 	}})
 	p.Capabilities[0].Actions = []plugin.Action{
 		{Key: "x", Label: "wipe", Target: "demo.wipe", Source: plugin.ActionRow, Seed: map[string]string{"key": "Name"}},
-		{Key: "d", Label: "show", Target: "demo.show", Source: plugin.ActionRow},
+		{Key: "d", Label: "show", Target: "demo.show"},
 	}
 	p.Runs = []plugin.Program{{Name: "shred", Setting: "tool"}, {Name: "ls"}}
 	c, err := adopted(p, func(p *rtav1.Plugin) { p.Capabilities[1].Requires = []string{"two_person"} })

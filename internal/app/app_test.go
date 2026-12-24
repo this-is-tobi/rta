@@ -778,6 +778,8 @@ func conformanceInputs(dir string) map[string]map[string]any {
 	_ = os.WriteFile(resolv, []byte("nameserver 1.1.1.1\n"), 0o600)
 	payload := filepath.Join(dir, "payload.txt")
 	_ = os.WriteFile(payload, []byte("hello\n"), 0o600)
+	manifest := filepath.Join(dir, "go.mod")
+	_ = os.WriteFile(manifest, []byte("module example.com/x\n\ngo 1.24\n\nrequire github.com/a/b v1.0.0\n"), 0o600)
 
 	return map[string]map[string]any{
 		// Pure transforms: no reason not to run them.
@@ -787,6 +789,11 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"codec.jwt": {"token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"},
 		"codec.jwk": {"key": `{"kty":"oct","k":"c2VjcmV0"}`},
 		"fs.hash":   {"path": payload},
+
+		// Run although it is NoPreview, since its page is one of several tables
+		// with a key on the rows of one, and only a run says which. Never without
+		// offline: that is the half that would leave the machine.
+		"audit.deps": {"path": manifest, "offline": true},
 
 		// Local state, against the temp data dir.
 		"kv.copy":     {"key": "absent"},
@@ -870,7 +877,8 @@ func TestBuiltinsPassTheConformanceSuite(t *testing.T) {
 			t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 			t.Setenv("RTA_KV_PASSPHRASE", "")
 			t.Setenv("RTA_KV_IDENTITY", "")
-			sdktest.Check(t, p, sdktest.WithInputs(conformanceInputs))
+			sdktest.Check(t, p, sdktest.WithInputs(conformanceInputs),
+				sdktest.Preview("audit.deps", "it reads one go.mod in the test's directory, and offline asks nobody about it"))
 		})
 	}
 	// Each plugin's check holds the keys in its own namespace; a key for a
