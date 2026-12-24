@@ -219,13 +219,13 @@ func TestTheProfilePanesStatusWordsFollowTheSetting(t *testing.T) {
 	})
 }
 
-// The safety class a result's header names is drawn in the status colours, read
-// green, write amber and destructive red, and it is no grade: it says what the call
-// may do, so it keeps its colour under every setting, and its word is still there.
+// The safety class a result's header names is drawn in the status colours, write
+// amber and destructive red, and it is no grade: it says what the call may do, so it
+// keeps its colour under every setting, and its word is still there.
 func TestTheSafetyClassInAResultHeaderKeepsItsColourUnderEverySetting(t *testing.T) {
 	themetest.Each(t, func(t *testing.T, mode theme.Grades) {
 		for safety, kind := range map[plugin.Safety]theme.StatusKind{
-			plugin.Read: theme.StatusGood, plugin.Write: theme.StatusWarn, plugin.Destructive: theme.StatusBad,
+			plugin.Write: theme.StatusWarn, plugin.Destructive: theme.StatusBad,
 		} {
 			m := New(registry.New(), config.Dashboard{}, nil)
 			m.current = plugin.Capability{ID: "x.y", Safety: safety}

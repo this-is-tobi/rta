@@ -160,8 +160,8 @@ func TestAnEmptyPageIsASentenceNotAnEmptyContents(t *testing.T) {
 }
 
 // A narrow pane drops the line's counts, not its warning. At forty columns the
-// pane clipped the right end of "read · idempotent · 15 of 463 rows · ⚠ partial
-// (1 warning)", which is the one part saying the answer is not all there.
+// pane clipped the right end of the line, and "⚠ partial (1 warning)" is the one
+// part saying the answer is not all there.
 func TestANarrowResultLineKeepsItsWarning(t *testing.T) {
 	c := plugin.Capability{ID: "sys.ps", Safety: plugin.Read, Idempotent: true}
 	tbl := view.Table{
@@ -182,7 +182,7 @@ func TestANarrowResultLineKeepsItsWarning(t *testing.T) {
 		}
 	}
 	m.viewport.SetWidth(200)
-	if got := plain(m.resultMeta()); !strings.Contains(got, "read · idempotent · 2 of 463 rows") {
+	if got := plain(m.resultMeta()); !strings.Contains(got, "2 of 463 rows · row 1/2 · ⚠ partial (1 warning)") {
 		t.Errorf("a wide pane lost its counts: %q", got)
 	}
 }
