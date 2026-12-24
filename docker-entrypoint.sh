@@ -6,7 +6,8 @@
 #
 # rta makes two decisions about a plugin, and the image can only honestly
 # answer one of them. Trust — "these bytes may run" — is baked at build time,
-# because the bytes were built in that build and the digest it pins is theirs.
+# because that build installed the bytes, held to the digests of the index it
+# was given, and the digest it pins is theirs.
 # Access — "these bytes may read my cluster credentials" — is a question about
 # *your* machine and your kubeconfig, so the image cannot answer it for
 # everyone who pulls it — and rta holds it to that: an allow written into the
