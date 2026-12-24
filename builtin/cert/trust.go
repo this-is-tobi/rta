@@ -2,7 +2,9 @@ package cert
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -37,12 +39,15 @@ func trustCapabilities() []plugin.Capability {
 				"it, and a renewal signed by the CA it came with too, while a server presenting anything else " +
 				"is refused again and its certificate kept for you to look at. Through a `kube:` forward the " +
 				"first certificate is trusted as it arrives, and only a change waits here. With no server, " +
-				"every certificate waiting is shown, one at a time. Never reachable over MCP.",
+				"every certificate waiting is shown, one at a time. With `sha256`, the digest its administrator " +
+				"gave you, a certificate that is another one is refused. Never reachable over MCP.",
 			Safety:     plugin.Write,
 			Idempotent: true,
 			Inputs: []plugin.Field{
 				{Name: "server", Type: plugin.String, Positional: true, Suggest: suggestWaiting, Help: serverHelp},
 				pluginField,
+				{Name: digestInput, Type: plugin.String,
+					Help: "trust it only if this is its SHA-256, as cert.inspect or openssl prints it"},
 			},
 			HumanOnly: true,
 			Run:       runTrust,
@@ -61,9 +66,11 @@ func trustCapabilities() []plugin.Capability {
 			HumanOnly:  true,
 			// Trusting and forgetting are row actions on the list itself, where both
 			// halves of what they act on are on the row, matched to their inputs by
-			// column name.
+			// column name. Trusting takes the row's digest along: the list may be an hour old, and
+			// the certificate that waits by then is one nobody looked at.
 			Actions: []plugin.Action{
-				{Key: "t", Label: "trust", Target: "cert.trust", Source: plugin.ActionRow},
+				{Key: "t", Label: "trust", Target: "cert.trust", Source: plugin.ActionRow,
+					Seed: map[string]string{digestInput: digestColumn}},
 				{Key: "x", Label: "forget", Target: "cert.forget", Source: plugin.ActionRow},
 			},
 			Run: runTrusted,
@@ -106,6 +113,46 @@ func chosen(req plugin.Request, keep func(tlstrust.Server) bool) ([]tlstrust.Ser
 	return out, nil
 }
 
+const (
+	digestInput  = "sha256"
+	digestColumn = "SHA-256"
+)
+
+// digestGiven is the digest a call names, in the spelling Fingerprint gives one, and ""
+// for a call that names none. Whole: the start of one is what a list shows, and
+// the shorter it is, the less it takes to make another certificate that starts the same.
+func digestGiven(req plugin.Request) (string, *view.Error) {
+	raw := strings.TrimSpace(req.String(digestInput))
+	if raw == "" {
+		return "", nil
+	}
+	// `openssl x509 -fingerprint -sha256` prints "sha256 Fingerprint=AB:CD:…", and a
+	// page about a server "SHA256:" before one as often as not.
+	digest := raw[strings.LastIndexByte(raw, '=')+1:]
+	if name, rest, prefixed := strings.Cut(digest, ":"); prefixed && len(name) > 2 {
+		digest = rest
+	}
+	digest = strings.ToLower(strings.ReplaceAll(digest, ":", ""))
+	if b, err := hex.DecodeString(digest); err != nil || len(b) != sha256.Size {
+		return "", view.Errorf("core.trust.digest", "that is no SHA-256 of a certificate").
+			WithHint("the whole of it, 64 hexadecimal digits with or without colons, as " +
+				req.Surface().CapabilityName("cert.inspect") + " or openssl prints it").WithInput(digestInput)
+	}
+	return digest, nil
+}
+
+// otherThan refuses to trust what waits, none of which is the certificate digest is of.
+func otherThan(req plugin.Request, digest string, waiting []tlstrust.Server) *view.Error {
+	s := waiting[0]
+	what := "what " + s.Server + " presented to " + s.Plugin + " is another certificate than that"
+	if s.Trusted != nil && s.Trusted.Fingerprint() == digest {
+		what = "that certificate is already trusted for " + s.Server + ", which presents another one now"
+	}
+	return view.Errorf("core.trust.other", "%s", what).
+		WithHint("the SHA-256 of the one that waits is " + s.Pending.Fingerprint() + ": compare it with what the " +
+			"server's administrator says it is").WithInput(digestInput)
+}
+
 func waitingOnly(s tlstrust.Server) bool { return s.Pending != nil }
 
 func runTrust(_ context.Context, req plugin.Request) (view.View, error) {
@@ -130,6 +177,17 @@ func runTrust(_ context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("core.trust.unnamed", "%d certificates wait, and none is named", len(waiting)).
 			WithHint("name the server to trust what it presented — " + sf.CapabilityName("cert.trusted") +
 				" lists them — or run this at a terminal, which shows each and asks").WithInput("server")
+	}
+	digest, verr := digestGiven(req)
+	if verr != nil {
+		return nil, verr
+	}
+	if digest != "" {
+		named := slices.DeleteFunc(slices.Clone(waiting), func(s tlstrust.Server) bool { return s.Pending.Fingerprint() != digest })
+		if len(named) == 0 {
+			return nil, otherThan(req, digest, waiting)
+		}
+		waiting = named
 	}
 	if req.DryRun {
 		cards := make([]string, len(waiting))
@@ -168,9 +226,12 @@ func runTrusted(_ context.Context, req plugin.Request) (view.View, error) {
 	}
 	table := view.Table{
 		// Plugin and Server are spelled as cert.trust's and cert.forget's inputs
-		// are, so a row action acts on the record under the cursor.
+		// are, so a row action acts on the record under the cursor, and a certificate
+		// has a row to itself: with the one that waits said only to be another one,
+		// nobody could look at it here before trusting it. The digest is a name, which
+		// is the kind a row action reads whole where the list shows the start of it.
 		Columns: []view.Column{{Name: "Plugin"}, {Name: "Server"}, {Name: "State", Kind: view.KindStatus},
-			{Name: "Since", Kind: view.KindTimestamp}, {Name: "How", Priority: 2}, {Name: "SHA-256", Role: view.RoleID, Priority: 1},
+			{Name: "Since", Kind: view.KindTimestamp}, {Name: "How", Priority: 2}, {Name: digestColumn, Kind: view.KindName, Role: view.RoleID, Priority: 1},
 			{Name: "Certificate", Priority: 3}, {Name: "Ends", Kind: view.KindTimestamp, Priority: 2}},
 		Empty: "no server's certificate is trusted or waiting",
 	}
@@ -183,7 +244,7 @@ func runTrusted(_ context.Context, req plugin.Request) (view.View, error) {
 			}
 			table.Add(rowOf(s.Plugin, s.Server, state, *s.Trusted, at)...)
 		}
-		if s.Pending != nil && s.Trusted == nil {
+		if s.Pending != nil {
 			table.Add(rowOf(s.Plugin, s.Server, "WARN waiting", *s.Pending, at)...)
 		}
 	}
@@ -222,7 +283,7 @@ func rowOf(ns, server, state string, seen tlstrust.Seen, at time.Time) []view.Ce
 	}
 	return []view.Cell{view.Plain(ns), view.Plain(server), view.Plain(state),
 		view.Ago(seen.At), view.Plain(how),
-		view.Plain(short(seen.Fingerprint())), view.Plain(subject), ends}
+		view.Cell{Text: short(seen.Fingerprint()), Value: seen.Fingerprint()}, view.Plain(subject), ends}
 }
 
 func runForget(_ context.Context, req plugin.Request) (view.View, error) {
