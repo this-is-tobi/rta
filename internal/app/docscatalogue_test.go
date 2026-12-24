@@ -85,6 +85,7 @@ const firstPartyCatalogue = "testdata/first-party-plugins.jsonl"
 func shapeOnly(c *rtav1.Capability) {
 	c.Description, c.Agent, c.Copy, c.Primary = "", "", "", ""
 	c.Examples, c.Keywords, c.Actions, c.Toggles = nil, nil, nil, nil
+	c.StrictActions, c.StrictPlaces = nil, nil
 	c.Idempotent, c.NoPreview, c.Reveals, c.Live, c.Flash, c.HasPrefill = false, false, false, false, false, false
 	c.MinWidth, c.RefreshSeconds = 0, 0
 	// The SDK reads it off the fields above and below, so it says nothing they do
