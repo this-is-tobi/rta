@@ -765,6 +765,10 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	base, missing, ok := m.actionSeed(a, at)
 	if !ok {
 		switch {
+		case missing.page && missing.masked:
+			m.refuse(fmt.Sprintf("this page masks its %s, and %s reads nothing masked", missing.column, a.label))
+		case missing.masked:
+			m.refuse(fmt.Sprintf("this row's %s is masked, and %s reads nothing masked", missing.column, a.label))
 		case missing.escaped:
 			m.refuse(fmt.Sprintf("this row's %s is shown escaped, and the list sent no name to %s with it", missing.column, a.label))
 		case missing.page:
@@ -1119,9 +1123,10 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 			}
 			column = columnSpelled(tbl, column)
 			raw, escaped := seedCell(tbl, r, col)
-			if col < 0 || escaped || namesNone(tbl, r, col) {
+			masked := maskedCell(tbl, col)
+			if col < 0 || escaped || masked || namesNone(tbl, r, col) {
 				if a.bare {
-					return nil, seedGap{column: column, escaped: escaped}, false
+					return nil, seedGap{column: column, escaped: escaped, masked: masked}, false
 				}
 				continue
 			}
@@ -1145,7 +1150,7 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 				continue
 			}
 			column, col := a.columnFor(f, tbl, row)
-			if col < 0 {
+			if col < 0 || maskedCell(tbl, col) {
 				continue
 			}
 			if read := cellReader[a.from][strings.ToLower(column)]; read != nil {
@@ -1217,9 +1222,15 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		flags := seededFlags(a)
 		seedKeys = append(seedKeys[:len(seedKeys):len(seedKeys)], flags...)
 		record := pageRecord(m.result.raw)
+		unread := map[string]seedGap{}
 		for _, f := range seedKeys {
 			if key := a.seed[f.Name]; key != "" {
-				if raw := pairNamed(record, key); raw != "" {
+				raw, why := pageLine(record, key)
+				if why != (seedGap{}) {
+					unread[f.Name] = why
+					continue
+				}
+				if raw != "" {
 					if v, err := rowKey(f, raw); err == nil {
 						base[f.Name] = v
 					}
@@ -1240,17 +1251,20 @@ func (m Model) actionSeed(a capAction, at rowCursor) (base map[string]any, missi
 		}
 		for _, f := range need {
 			if _, done := base[f.Name]; !done {
-				return nil, seedGap{column: cmp.Or(a.seed[f.Name], f.Name), page: true}, false
+				gap := unread[f.Name]
+				gap.column, gap.page = cmp.Or(a.seed[f.Name], f.Name), true
+				return nil, gap, false
 			}
 		}
 		// And every other input Seed names a line for, as on a row: the page need not have
-		// the line, and one that holds nothing or does not read leaves its box to the person.
+		// the line, and one that holds nothing, does not read or is masked leaves its box to
+		// the person.
 		for _, f := range a.cap.Inputs {
 			if a.seed[f.Name] == "" || !f.Seedable() {
 				continue
 			}
-			raw := pairNamed(record, a.seed[f.Name])
-			if v, err := rowKey(f, raw); err == nil && !cli.NoValue(raw) {
+			raw, why := pageLine(record, a.seed[f.Name])
+			if v, err := rowKey(f, raw); err == nil && why == (seedGap{}) && !cli.NoValue(raw) {
 				base[f.Name] = v
 			}
 		}
@@ -1287,11 +1301,12 @@ func seededFlags(a capAction) []plugin.Field {
 
 // seedGap is the cell of a row that could not serve as the record's
 // identity: its column, as the table spells it, and whether the row shows it
-// escaped — a name drawn quoted with no name beside it to act on — rather than
-// not at all; or the line of a record's page that could not (page).
+// escaped — a name drawn quoted with no name beside it to act on — or masked,
+// rather than not at all; or the line of a record's page that could not (page).
 type seedGap struct {
 	column  string
 	escaped bool
+	masked  bool
 	// page is a record's own page lacking the line column names, where the
 	// rest is a row lacking a cell. Without it a key on the page that could
 	// not say what it acts on did nothing at all, and said nothing either.
@@ -1337,13 +1352,30 @@ func pageRecord(v view.View) view.KeyValue {
 	return record
 }
 
-func pairNamed(kv view.KeyValue, key string) string {
+// pageLine is the line of a record's page named key as a key reads it, and why it is not
+// read where it is not: a line the page masks.
+//
+// **Masked is not to be read.** The page draws the mask and holds the value, and a key
+// that read it put it in the clear on the line that asks about the call, and in the title
+// of the form it opened: the page said `Join key ••••••` above `restart web-1 (note
+// hunter2)`.
+func pageLine(kv view.KeyValue, key string) (raw string, unread seedGap) {
 	for _, p := range kv.Pairs {
-		if strings.EqualFold(p.Key, key) {
-			return strings.TrimSpace(p.Value)
+		if !strings.EqualFold(p.Key, key) {
+			continue
 		}
+		if kv.IsRedacted(p.Key) {
+			return "", seedGap{masked: true}
+		}
+		return strings.TrimSpace(p.Value), seedGap{}
 	}
-	return ""
+	return "", seedGap{}
+}
+
+// maskedCell reports whether the cells of column col are masked, which a key reads none
+// of, for pageLine's reason.
+func maskedCell(tbl view.Table, col int) bool {
+	return col >= 0 && col < len(tbl.Columns) && tbl.IsRedacted(tbl.Columns[col].Name)
 }
 
 // rowKey parses the selected row's identity cell to the key field's type.

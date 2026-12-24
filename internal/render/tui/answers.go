@@ -415,7 +415,8 @@ func (f *capForm) textOf(name string) string {
 var callKinds = []lockdown.Kind{lockdown.KindCredential, lockdown.KindAgent}
 
 // whoAsked is who the call a acts on came from, on the row at or on the page of the one, by
-// the kind of lock that stops them. A name the screen shows escaped, or none, is left out.
+// the kind of lock that stops them. A name the screen shows escaped or masked, or none, is
+// left out.
 func (m Model) whoAsked(a capAction, at rowCursor) map[string]string {
 	asked := map[string]string{}
 	for _, kind := range callKinds {
@@ -427,7 +428,7 @@ func (m Model) whoAsked(a capAction, at rowCursor) map[string]string {
 				name, _ = seedCell(at.table, r, col)
 			}
 		case srcSelf:
-			name = pairNamed(pageRecord(m.result.raw), string(kind))
+			name, _ = pageLine(pageRecord(m.result.raw), string(kind))
 		}
 		if !cli.NoValue(name) {
 			asked[string(kind)] = name
