@@ -864,7 +864,11 @@ func gradeOpenCode(r *agentReport, c openCodeConfig) {
 		c.fixRule(r, env, "env-files", "have it ask about .env files again",
 			"What OpenCode has by itself, said again after the rule that lifts it.", openCodeDefaults[1:])
 	}
+	c.sayProject(r)
 	c.gradePlugins(r)
+	c.gradeFronts(r)
+	c.gradeRuns(r)
+	c.gradeSent(r)
 }
 
 // everyCommand reports whether rule, one that lets the shell be used, is about commands
