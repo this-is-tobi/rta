@@ -863,6 +863,18 @@ func (m Model) fitCatalogue() Model {
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// A click or a paste is no answer to a question in the footer, and is spent on it
+	// as a key that is not its answer is (armedKeys), wherever it lands. Each screen
+	// let it go on its own terms, so the ones that did not left it up: a click on a tile
+	// opened the tile's page with the line still over it, a paste on the dashboard
+	// started a search, and the enter that ends either answered the line instead. The
+	// wheel keeps it, since what it moves is under the line and not the call it names.
+	if m.armed != nil {
+		switch msg.(type) {
+		case tea.MouseClickMsg, tea.PasteMsg:
+			return m.disarm(), nil
+		}
+	}
 	// The open list takes the mouse and a paste before the screen under it,
 	// whose clicks open tiles and whose paste starts a search: neither was
 	// aimed at it.
