@@ -81,6 +81,8 @@ func pipedValue(ctx context.Context, w io.Writer, c plugin.Capability, values ma
 	switch {
 	case verr != nil:
 		return nil, verr.WithInput(f.Name)
+	case text != "" && f.Type == plugin.SecretSlice:
+		return map[string]any{f.Name: []string{text}}, nil
 	case text != "":
 		return map[string]any{f.Name: text}, nil
 	case external:
@@ -137,11 +139,15 @@ func askForPiped(c plugin.Capability, name string) (string, *view.Error) {
 }
 
 // leftToPipe is the Piped input of c, and whether values leaves it out. Given empty is
-// left out, as it is to every check of what a call must carry (plugin.Missing).
+// left out, as it is to every check of what a call must carry (plugin.Missing), and so is
+// a list of nothing but empty words, which is what a variable that is not set gives.
 func leftToPipe(c plugin.Capability, values map[string]any) (plugin.Field, bool) {
 	i := slices.IndexFunc(c.Inputs, func(f plugin.Field) bool { return f.Piped })
 	if i < 0 {
 		return plugin.Field{}, false
+	}
+	if list, ok := values[c.Inputs[i].Name].([]string); ok {
+		return c.Inputs[i], !slices.ContainsFunc(list, func(s string) bool { return s != "" })
 	}
 	text, _ := values[c.Inputs[i].Name].(string)
 	return c.Inputs[i], text == ""

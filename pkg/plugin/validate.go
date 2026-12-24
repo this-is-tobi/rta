@@ -1084,7 +1084,8 @@ func checkDurationBounds(id string, f Field) error {
 // other surface requires it. Required contradicts the first, since a required
 // input is never left out; a Default or a Config key fills it before the
 // pipe is looked at; Local takes it off MCP, where it would be required; and
-// a pipe carries text, which a number, a switch or a list does not read as.
+// a pipe carries text, which a number, a switch or a list of words does not read as. A
+// list of credentials does, whole and as its one element (Field.Piped).
 //
 // Nor Options. The host holds what was piped to the set as it holds an
 // argument, and `echo json | rta …` would still be refused for the line break
@@ -1104,9 +1105,9 @@ func checkPiped(id string, f Field) error {
 	case f.Local:
 		return fmt.Errorf("capability %q: input %q declares Piped and Local; a Piped input is required over "+
 			"MCP, where a Local one is never offered", id, f.Name)
-	case f.Type != String && f.Type != Text && f.Type != Secret:
+	case f.Type != String && f.Type != Text && !f.Type.Sensitive():
 		return fmt.Errorf("capability %q: input %q declares Piped but is a %s; a pipe carries text, so it "+
-			"fills a %s, a %s or a %s", id, f.Name, f.Type, String, Text, Secret)
+			"fills a %s, a %s, a %s or a %s", id, f.Name, f.Type, String, Text, Secret, SecretSlice)
 	case len(f.Options) > 0:
 		return fmt.Errorf("capability %q: input %q declares Piped beside Options; a pipe carries free text, "+
 			"line break and all, and not one of a few words — drop one of them", id, f.Name)

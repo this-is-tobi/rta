@@ -20,6 +20,7 @@ func TestAPipedInputIsOptionalTextNothingElseFills(t *testing.T) {
 		{Name: "input", Type: Text, Positional: true, Piped: true},
 		{Name: "words", Type: Secret, Piped: true},
 		{Name: "body", Type: String, Piped: true},
+		{Name: "data", Type: SecretSlice, Piped: true},
 	} {
 		if err := declare(f); err != nil {
 			t.Errorf("%+v was refused: %v", f, err)
