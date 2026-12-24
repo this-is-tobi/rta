@@ -14,11 +14,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	gnet "github.com/shirou/gopsutil/v4/net"
 
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
+	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -284,8 +286,13 @@ func Plugin() plugin.Plugin {
 				NeedsGrant: true,
 				Scope:      "host",
 				Description: "Which ports answer, not what they say — `net.probe` shows the banner " +
-					"for one; this maps many at once. Needs a grant for the same reason: the host " +
-					"is the caller's choice.",
+					"for one; this maps many at once. A port is `open`, `closed` when the host refused " +
+					"the connection, or `no answer` when nothing came back before `timeout`: a firewall " +
+					"that drops it, or a host that is not there. One the connection could not leave for, or " +
+					"that a router answered for, is `unreachable`, and the scan fails when all of them are. " +
+					"Needs a grant for the same reason as `net.probe`: the host is the caller's choice.",
+				Agent: "A port is `open`, `closed` (the host refused), `no answer` (nothing came back in time: a " +
+					"firewall, or no such host) or `unreachable`. `net.probe` shows the banner of one.",
 				Inputs: []plugin.Field{
 					{Name: "host", Type: plugin.String, Positional: true, Required: true,
 						Suggest: suggestHostnames, Help: "host to scan"},
@@ -788,11 +795,7 @@ func runPort(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, namingHost(resolveFailed("net.port.resolve", req.Surface(), host, err), err)
 	}
 
-	type result struct {
-		port int
-		open bool
-	}
-	results := make([]result, len(ports))
+	results := make([]portAnswer, len(ports))
 	// A worker pool, not a goroutine per port that then queues on a semaphore.
 	// The old shape spawned every goroutine first and made them wait, so the
 	// bound applied to the concurrent *dials* and the fan-out was the port
@@ -813,7 +816,7 @@ func runPort(ctx context.Context, req plugin.Request) (view.View, error) {
 			for i := range jobs {
 				// Written by index, so the rows keep the caller's port order
 				// without a sort and without a lock.
-				results[i] = result{port: ports[i], open: scanDialer.answers(ctx, ips, ports[i], timeout)}
+				results[i] = scanDialer.answers(ctx, ips, ports[i], timeout)
 			}
 		}()
 	}
@@ -835,17 +838,98 @@ feed:
 		{Name: "Port", Kind: view.KindNumber},
 		{Name: "State", Kind: view.KindStatus},
 	}}
-	openCount := 0
-	for _, r := range results {
-		state := "closed"
-		if r.open {
-			state = "open"
-			openCount++
+	untried := 0
+	var why error
+	for i, r := range results {
+		if r.state == portUntried {
+			untried++
+			if why == nil {
+				why = r.why
+			}
 		}
-		t.Add(view.Count(r.port), view.Plain(state))
+		// The word is declared as well as drawn: "no answer" leads with "no",
+		// which is what a program would read of it otherwise.
+		word := portWords[r.state]
+		t.Add(view.Count(ports[i]), view.Status(word, word))
+	}
+	switch {
+	case untried == len(ports):
+		return nil, view.Errorf("net.port.unreachable", "no port of %s could be tried: %s", host, errnoOf(why)).
+			WithHint("the connections failed before any port could answer — " +
+				req.Surface().CapabilityName("net.overview") + " shows the route this machine has")
+	case untried > 0:
+		t.Warnings = append(t.Warnings, view.Error{Code: "net.port.unreachable", Advisory: true,
+			Message: fmt.Sprintf("%s could not be tried: %s", format.CountOf(untried, "port"), errnoOf(why)),
+			Hint:    "a firewall that answers in the host's place reads this way, and so does a host of this network that is down"})
 	}
 	t.Total = len(t.Rows)
 	return t, nil
+}
+
+// portState is what a scan knows of one port, in the order that decides between
+// the addresses of a host: the most any of them said is the port's.
+//
+// **A refusal and a silence are two answers.** A host that is there and has
+// nothing on the port refuses at once; a firewall that drops the packet, or a
+// host that is not there, says nothing. One word stood for both, `closed`, and
+// they are what a scan is run to tell apart: the service is down, or something
+// is between.
+type portState int
+
+const (
+	// portUntried is a dial that failed before the port could answer: no route,
+	// a router or a firewall answering that the host cannot be reached, no
+	// local port left to dial from.
+	portUntried portState = iota
+	portSilent
+	portClosed
+	portOpen
+)
+
+var portWords = map[portState]string{
+	portUntried: "unreachable",
+	portSilent:  "no answer",
+	portClosed:  "closed",
+	portOpen:    "open",
+}
+
+// portAnswer is a port's state, and why it was not tried where it was not.
+type portAnswer struct {
+	state portState
+	why   error
+}
+
+// or is the answer that says more, a's where they say as much: the first
+// address's reason is the one a dial by name would have given. The zero answer,
+// of no address yet, gives way to any.
+func (a portAnswer) or(b portAnswer) portAnswer {
+	if b.state > a.state || a.state == portUntried && a.why == nil {
+		return b
+	}
+	return a
+}
+
+// answerOf is what a dial that failed with err, or did not, says of the port.
+func answerOf(err error) portAnswer {
+	switch {
+	case err == nil:
+		return portAnswer{state: portOpen}
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return portAnswer{state: portClosed}
+	case noanswer.Is(err):
+		return portAnswer{state: portSilent}
+	}
+	return portAnswer{state: portUntried, why: err}
+}
+
+// errnoOf is a failed dial in the system's own words, without the address and
+// the call around them, which the sentence it goes in has said already.
+func errnoOf(err error) string {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno.Error()
+	}
+	return err.Error()
 }
 
 // portDialer tries a port at the addresses its host resolved to the way
@@ -860,13 +944,13 @@ feed:
 // take time from the last. An even split with no floor would give each of a
 // name's four addresses 250ms of net.port's 1s minimum, and an
 // intercontinental round trip, or a first SYN lost and resent after a second,
-// would read "closed" on a port that a dial by name reads open with the whole
-// second.
+// would read "no answer" on a port that a dial by name reads open with the
+// whole second.
 //
 // **The other address family is raced, 300ms after the first began or as soon
 // as it has failed.** Tried in turn, a name whose IPv6 route drops packets
 // would spend the whole timeout on its AAAA address and never try its IPv4
-// one: the port would read closed where a dial by name reads it open.
+// one: the port would read "no answer" where a dial by name reads it open.
 //
 // dial, now and fallbackDelay are fields so a test can stand in for the
 // network and the clock, and see the deadline each address is given.
@@ -887,10 +971,10 @@ var scanDialer = portDialer{
 // that much is left: net.Dialer's own floor.
 const minAddressShare = 2 * time.Second
 
-// answers reports whether port accepts a connection at any of ips within
-// timeout. ips are in the order the resolver gave them, which puts the family
-// it prefers first.
-func (d portDialer) answers(ctx context.Context, ips []stdnet.IPAddr, port int, timeout time.Duration) bool {
+// answers is what port says at ips within timeout: open where any of them
+// accepts a connection, and otherwise the most that any of them said. ips are in
+// the order the resolver gave them, which puts the family it prefers first.
+func (d portDialer) answers(ctx context.Context, ips []stdnet.IPAddr, port int, timeout time.Duration) portAnswer {
 	ctx, cancel := context.WithDeadline(ctx, d.now().Add(timeout))
 	// Cancelled on return, which also stops a racer still dialling: its
 	// result goes to a channel with room for it that nobody reads.
@@ -909,25 +993,30 @@ func (d portDialer) answers(ctx context.Context, ips []stdnet.IPAddr, port int, 
 	if len(fallbacks) == 0 {
 		return d.inTurn(ctx, deadline, primaries, port)
 	}
-	type outcome struct{ primary, open bool }
+	type outcome struct {
+		primary bool
+		said    portAnswer
+	}
 	results := make(chan outcome, 2)
 	race := func(family []stdnet.IPAddr, primary bool) {
-		results <- outcome{primary: primary, open: d.inTurn(ctx, deadline, family, port)}
+		results <- outcome{primary: primary, said: d.inTurn(ctx, deadline, family, port)}
 	}
 	go race(primaries, true)
 	fallback := time.NewTimer(d.fallbackDelay)
 	defer fallback.Stop()
 	failed := 0
+	var most portAnswer
 	for {
 		select {
 		case <-fallback.C:
 			go race(fallbacks, false)
 		case r := <-results:
-			if r.open {
-				return true
+			most = most.or(r.said)
+			if most.state == portOpen {
+				return most
 			}
 			if failed++; failed == 2 {
-				return false
+				return most
 			}
 			// Stop reports that the other family had not begun: the first
 			// failed inside its 300ms, and the other need not wait out the
@@ -940,25 +1029,29 @@ func (d portDialer) answers(ctx context.Context, ips []stdnet.IPAddr, port int, 
 }
 
 // inTurn tries port at each of ips in order until one accepts, each given its
-// share of what is left until deadline.
-func (d portDialer) inTurn(ctx context.Context, deadline time.Time, ips []stdnet.IPAddr, port int) bool {
+// share of what is left until deadline. An address there was no time left for
+// said nothing.
+func (d portDialer) inTurn(ctx context.Context, deadline time.Time, ips []stdnet.IPAddr, port int) portAnswer {
+	var most portAnswer
 	for i, ip := range ips {
 		if ctx.Err() != nil {
-			return false
+			return most.or(portAnswer{state: portSilent})
 		}
 		until, ok := addressDeadline(d.now(), deadline, len(ips)-i)
 		if !ok {
-			return false
+			return most.or(portAnswer{state: portSilent})
 		}
 		actx, cancel := context.WithDeadline(ctx, until)
 		conn, err := d.dial(actx, "tcp", stdnet.JoinHostPort(ip.String(), strconv.Itoa(port)))
 		cancel()
 		if err == nil {
 			_ = conn.Close()
-			return true
+		}
+		if most = most.or(answerOf(err)); most.state == portOpen {
+			return most
 		}
 	}
-	return false
+	return most
 }
 
 // addressDeadline is when the next of remaining addresses must have answered

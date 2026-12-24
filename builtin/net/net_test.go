@@ -307,7 +307,7 @@ func accepted() (stdnet.Conn, error) {
 // net.port's 1s minimum and its 2s default, the first address has the whole
 // timeout, as it had when the scan dialled by name; an even split would give
 // each of four addresses a quarter, and a 300ms round trip or a lost SYN
-// would read "closed" on an open port.
+// would read "no answer" on an open port.
 func TestAPortsTimeoutIsSharedAmongTheHostsAddressesAsTheDiallerSharesIt(t *testing.T) {
 	for name, tc := range map[string]struct {
 		timeout time.Duration
@@ -338,7 +338,7 @@ func TestAPortsTimeoutIsSharedAmongTheHostsAddressesAsTheDiallerSharesIt(t *test
 					return nil, os.ErrDeadlineExceeded
 				},
 			}
-			if d.answers(context.Background(), documentationIPs(false, tc.addrs), 443, tc.timeout) {
+			if got := d.answers(context.Background(), documentationIPs(false, tc.addrs), 443, tc.timeout); got.state == portOpen {
 				t.Fatal("open, with no address answering")
 			}
 			if !slices.Equal(shares, tc.want) {
@@ -354,7 +354,7 @@ func TestAPortsTimeoutIsSharedAmongTheHostsAddressesAsTheDiallerSharesIt(t *test
 func answersWithin(t *testing.T, d portDialer, ips []stdnet.IPAddr) bool {
 	t.Helper()
 	done := make(chan bool, 1)
-	go func() { done <- d.answers(context.Background(), ips, 443, time.Minute) }()
+	go func() { done <- d.answers(context.Background(), ips, 443, time.Minute).state == portOpen }()
 	select {
 	case open := <-done:
 		return open

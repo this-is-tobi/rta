@@ -1889,7 +1889,7 @@
   },
   {
     "name": "net_port",
-    "description": "TCP connect-scan ports on a host\n\nWhich ports answer, not what they say — `net_probe` shows the banner for one; this maps many at once. Needs a grant for the same reason: the host is the caller's choice.\n\nSafety: read.\n\nRequires a grant.",
+    "description": "TCP connect-scan ports on a host\n\nA port is `open`, `closed` (the host refused), `no answer` (nothing came back in time: a firewall, or no such host) or `unreachable`. `net_probe` shows the banner of one.\n\nSafety: read.\n\nRequires a grant.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
