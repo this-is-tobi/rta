@@ -243,25 +243,37 @@ func TestTheMarkOfAnEditReadsAsMuchAsACommands(t *testing.T) {
 func TestACallNotJudgedInTimeIsReadInPart(t *testing.T) {
 	never := make(chan struct{})
 	t.Cleanup(func() { close(never) })
-	found := func() judgement { return judgement{judged: true, reach: Secret} }
+	found := judgement{judged: true, reach: Secret}
 	for name, c := range map[string]struct {
 		within time.Duration
-		judge  func() judgement
+		judge  judges
 		want   string
 	}{
-		"in time":   {time.Minute, found, "secret"},
-		"too slow":  {time.Millisecond, func() judgement { <-never; return found() }, "partial"},
-		"a failure": {time.Minute, func() judgement { panic("a reader's own") }, "partial"},
+		"in time":           {time.Minute, func(func(judgement)) judgement { return found }, "secret"},
+		"too slow":          {time.Millisecond, func(func(judgement)) judgement { <-never; return found }, "partial"},
+		"a failure":         {time.Minute, func(func(judgement)) judgement { panic("a reader's own") }, "partial"},
+		"a failure halfway": {time.Minute, func(so func(judgement)) judgement { so(found); panic("a reader's own") }, "secret partial"},
 	} {
 		if got := judgeIn(c.within, c.judge).touched(); got != c.want {
 			t.Errorf("%s: touched %q, want %q", name, got, c.want)
 		}
 	}
+	over := make(chan time.Time)
+	if got := judgeUntil(over, func(so func(judgement)) judgement { so(found); close(over); <-never; return found }).touched(); got != "secret partial" {
+		t.Errorf("out of time after it found a secret: touched %q, want that, read in part", got)
+	}
+	// What the rules found is handed on before a credential is looked for.
+	late := func(so func(judgement)) judgement {
+		return sentOf(activity.KindShell, "git push --force").judging(place, func(j judgement) { so(j); panic("a reader's own") })
+	}
+	if got := judgeIn(time.Minute, late).touched(); got != "outbound destructive partial" {
+		t.Errorf("a push whose reading failed after the rules: touched %q, want what they found, read in part", got)
+	}
 	// With no time left the judgement is not begun: what there is of the machine
 	// is for writing the event down.
 	begun := make(chan struct{}, 2)
 	for _, within := range []time.Duration{0, -time.Second} {
-		if got := judgeIn(within, func() judgement { begun <- struct{}{}; return found() }).touched(); got != "partial" {
+		if got := judgeIn(within, func(func(judgement)) judgement { begun <- struct{}{}; return found }).touched(); got != "partial" {
 			t.Errorf("with %s left: touched %q, want it read in part", within, got)
 		}
 	}
