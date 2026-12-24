@@ -128,11 +128,11 @@ func TestTheLineSaysEverythingTheCallGoesOutWith(t *testing.T) {
 		{Name: "tags", Type: plugin.StringSlice}, {Name: "grace", Type: plugin.Int}}}
 	line := m.lineFor(capAction{label: "move", from: c.ID}, c, map[string]any{"unit": "web 1\x1b[2J", "to": "b", "token": "hunter2", "force": true,
 		"quiet": false, "note": "", "tags": []string{"x", "y"}, "grace": 5})
-	if want := `move "web 1\u001b[2J" (to b, with a token, force, tags x, y, grace 5)`; line.said != want {
-		t.Errorf("the line is %q, want %q", line.said, want)
+	if want := `move "web 1\u001b[2J" (to b, with a token, force, tags x, y, grace 5)`; line.said() != want {
+		t.Errorf("the line is %q, want %q", line.said(), want)
 	}
-	if !strings.HasPrefix(line.said, line.whole) || strings.Contains(line.whole, "(") {
-		t.Errorf("what is never cut is %q", line.whole)
+	if start := line.start(-1); !strings.HasPrefix(line.said(), start) || strings.Contains(start, "(") {
+		t.Errorf("the start of the line is %q", start)
 	}
 }
 

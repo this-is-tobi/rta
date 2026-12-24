@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -24,9 +25,12 @@ import (
 
 // askedLine is what the footer asks, and of which call.
 type askedLine struct {
-	// said is the line, and whole the start of it that is never cut: what is done, to
-	// which record and where.
-	said, whole string
+	// word is what is done, record the record it is done to as a record is shown, and
+	// where the environment, " on prod": the start of the line, of which only the record
+	// is ever shortened (start). rest is every other input the call goes out with, each as
+	// the line says it.
+	word, record, where string
+	rest                []string
 	// at is where the call is made, nil for one that is made nowhere in particular.
 	at *callPlace
 	// more says the call takes inputs the line does not hold, which `e` opens the form for.
@@ -45,12 +49,17 @@ type askedLine struct {
 //
 // What another plugin declares goes by its own name and not by the word of the key, which
 // is the word of whoever drew the list.
+//
+// Each value as a record is shown to whoever decides about it (textclean.Record), as a
+// form's title says it (aboutRecord): quoted where it holds a space. Whoever named the
+// record chose its spelling, and drawn as a list draws a name, the record `web-1 on
+// staging (namespace shop)` read as web-1, in staging, in the namespace shop: the line
+// said where the call went in the words of the row it was about.
 func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any) *askedLine {
-	whole := a.label
+	line := &askedLine{word: a.label}
 	if a.foreign() {
-		whole = c.ID
+		line.word = c.ID
 	}
-	var rest []string
 	named := false
 	for _, f := range c.Inputs {
 		v, given := values[f.Name]
@@ -59,27 +68,58 @@ func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any)
 		case !given, v == nil, text == "", v == false:
 			continue
 		case f.Type.Sensitive():
-			rest = append(rest, "with a "+f.Name)
+			line.rest = append(line.rest, "with a "+f.Name)
 		case f.Positional && !named:
-			whole, named = whole+" "+plugin.ListedName(text), true
+			line.record, named = textclean.Record(text), true
 		case v == true:
-			rest = append(rest, f.Name)
+			line.rest = append(line.rest, f.Name)
 		default:
+			shown := []string{textclean.Record(text)}
 			if list, ok := v.([]string); ok {
-				text = strings.Join(list, ", ")
+				shown = make([]string, len(list))
+				for i, s := range list {
+					shown[i] = textclean.Record(s)
+				}
 			}
-			rest = append(rest, f.Name+" "+plugin.ListedName(text))
+			line.rest = append(line.rest, f.Name+" "+strings.Join(shown, ", "))
 		}
 	}
-	at := m.madeAt(c, values, profile.Active())
-	if at != nil && at.name() != "" {
-		whole += " on " + textclean.Terminal(at.name())
+	line.at = m.madeAt(c, values, profile.Active())
+	if line.at != nil && line.at.name() != "" {
+		line.where = " on " + textclean.Terminal(line.at.name())
 	}
-	said := whole
-	if len(rest) > 0 {
-		said += " (" + strings.Join(rest, ", ") + ")"
+	return line
+}
+
+// said is the whole of the line, whatever of it the footer has room for: what a yes is to.
+func (l *askedLine) said() string { return l.start(-1) + inputsSaid(l.rest) }
+
+// start is what is done, to which record and where, with the record in room cells, or
+// whole for a room below 0.
+//
+// **The record is the one part shortened**, and in its middle, as a form's title cuts it
+// (formSubject.in). Shortened by the end, as the rest of a bar is, the environment went
+// with it: a name of 900 characters took every row the line may have, and `on prod` was
+// on one the screen did not draw. The word is the key's and the environment a profile's,
+// both short; the record is whoever named it's.
+func (l *askedLine) start(room int) string {
+	s := l.word
+	if l.record != "" {
+		record := l.record
+		if room >= 0 {
+			record = cutMiddle(record, room, room/2)
+		}
+		s += " " + record
 	}
-	return &askedLine{said: said, whole: whole, at: at}
+	return s + l.where
+}
+
+// inputsSaid is the inputs of a line as it says them.
+func inputsSaid(rest []string) string {
+	if len(rest) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(rest, ", ") + ")"
 }
 
 // asks is m with the question of a up and nothing done: base is the record the key was
@@ -121,7 +161,7 @@ func (l *askedLine) unlike(was *askedLine) string {
 			return why
 		}
 	}
-	if l.said != was.said {
+	if l.said() != was.said() {
 		return "the call is another one by now; enter runs it as it is said here"
 	}
 	return ""
@@ -140,11 +180,27 @@ func (p callPlace) insteadOf(from callPlace) string {
 }
 
 // askedItems is the footer while the question is up.
+//
+// The record has the room the first row leaves beside the word, the environment and the
+// other keys, or recordRoom where that is less.
 func (m Model) askedItems(line *askedLine) []hintItem {
-	items := []hintItem{m.inRows(hintItem{display: "enter", label: line.said, rank: rankAction, keys: []string{"enter"}, group: groupAct},
-		line.whole, m.width-8)}
+	var keys []hintItem
 	if line.more {
-		items = append(items, hintItem{display: "e", label: "other inputs", rank: rankAction, keys: []string{"e"}, group: groupAct})
+		keys = append(keys, hintItem{display: "e", label: "other inputs", rank: rankAction, keys: []string{"e"}, group: groupAct})
 	}
-	return append(items, labelled(bindBack, "cancel"))
+	keys = append(keys, labelled(bindBack, "cancel"))
+	w, start := m.width-8, line.start(-1)
+	if m.width > 0 {
+		room := w - lipgloss.Width(line.word) - 1 - lipgloss.Width(line.where)
+		for _, k := range keys {
+			room -= lipgloss.Width(" · " + k.display + " " + k.label)
+		}
+		start = line.start(max(room, recordRoom))
+	}
+	said := hintItem{display: "enter", label: start + inputsSaid(line.rest), rank: rankAction, keys: []string{"enter"}, group: groupAct}
+	return append([]hintItem{m.inRows(said, start, w)}, keys...)
 }
+
+// recordRoom is the fewest cells a record of the line is shortened to: enough for both
+// ends of it to tell one from another.
+const recordRoom = 12
