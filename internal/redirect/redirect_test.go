@@ -116,6 +116,18 @@ func TestARefusalNamesNoPathOrQuery(t *testing.T) {
 // what went wrong there is told by its host alone: a proxy that lets the first
 // host through and not the second is a rule somebody has to add for the second.
 // An address that does not parse is not told at all.
+func TestAnErrorThatOnlyHoldsTheWordsOfAnotherIsNotIt(t *testing.T) {
+	for _, words := range []string{`malformed HTTP response "x"`, `bad Content-Length "x"`} {
+		err := &url.Error{Op: "Get", URL: "http://weather.internal", Err: errors.New("the server said: " + words)}
+		if NotHTTP(err) || Garbled(err) {
+			t.Errorf("%v is read as net/http's own", err)
+		}
+	}
+	if NotHTTP(nil) || Garbled(nil) {
+		t.Error("no failure is one of an answer")
+	}
+}
+
 func TestTheCauseOfAFailureNamesTheHostItWasSentToAndNoMore(t *testing.T) {
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
@@ -128,13 +140,17 @@ func TestTheCauseOfAFailureNamesTheHostItWasSentToAndNoMore(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		case "/unread":
 			to = "http://blobs.example:SECRET/"
-		case "/garbled":
+		case "/garbled", "/other":
 			conn, _, err := http.NewResponseController(w).Hijack()
 			if err != nil {
 				t.Error(err)
 				return
 			}
-			_, _ = io.WriteString(conn, "HTTP/1.1 302 Found\r\nLocation: "+to+"\x01\r\n\r\n")
+			if r.URL.Path == "/other" {
+				_, _ = io.WriteString(conn, "-ERR SECRET is no command\r\n")
+			} else {
+				_, _ = io.WriteString(conn, "HTTP/1.1 302 Found\r\nLocation: "+to+"\x01\r\n\r\n")
+			}
 			_ = conn.Close()
 			return
 		}
@@ -143,6 +159,7 @@ func TestTheCauseOfAFailureNamesTheHostItWasSentToAndNoMore(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	for path, says := range map[string]string{
+		"/other":   "the answer is not HTTP",
 		"/gone":    "redirected to " + gone.URL + ": dial tcp",
 		"/within":  "EOF",
 		"/unread":  "the answer is a redirect to an address that does not parse",
