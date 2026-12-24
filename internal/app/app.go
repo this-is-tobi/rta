@@ -1003,6 +1003,7 @@ var readConfig = config.Read
 
 type rootSettings struct {
 	read func() (config.Reading, error)
+	line []string
 }
 
 // WithReading hands NewRoot the configuration the caller has already read, as
@@ -1188,7 +1189,11 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 
 	// Namespace commands host their capabilities as subcommands.
 	nsCmds := map[string]*cobra.Command{}
+	only := pluginOf(settings.line, reg)
 	for _, p := range reg.Plugins() {
+		if only != "" && p.Name != only {
+			continue
+		}
 		nsCmd := &cobra.Command{
 			Use:   p.Name,
 			Short: p.Summary,
@@ -1202,23 +1207,19 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 		return ok && o.External()
 	}
 	for _, c := range reg.Capabilities() {
-		attach(nsCmds[c.Words()[0]], c, opts)
+		if group := nsCmds[plugin.Namespace(c.ID)]; group != nil {
+			attach(group, c, opts)
+		}
 	}
 	for _, f := range reg.Refused() {
-		attachRefused(nsCmds[f.Capability.Words()[0]], f)
+		if group := nsCmds[plugin.Namespace(f.Capability.ID)]; group != nil {
+			attachRefused(group, f)
+		}
 	}
 	attachProgramCommands(nsCmds["kv"], opts)
-	root.AddCommand(newMCPCommand(reg, version, opts))
-	root.AddCommand(newHookCommand(opts))
-	root.AddCommand(newExplainCommand(reg, opts))
-	root.AddCommand(newPluginCommand(reg, version, opts))
-	root.AddCommand(newDoctorCommand(reg, opts))
-	root.AddCommand(newInitCommand(opts))
-	root.AddCommand(newUseCommand(opts))
-	root.AddCommand(newPolicyCommand(opts))
-	root.AddCommand(newProfileCommand(reg, opts))
-	root.AddCommand(newDashboardCommand(reg, opts))
-	root.AddCommand(newConfigCommand(reg, opts))
+	if only == "" {
+		attachOwnCommands(root, reg, version, opts)
+	}
 	groupRoot(root, reg)
 	root.SetHelpFunc(helpFunc(opts))
 	describeGroups(root)
@@ -1251,6 +1252,21 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 	codeUsageErrors(root)
 	completeThroughOneRule(root)
 	return root
+}
+
+// attachOwnCommands adds the commands that are rta's own and no capability's.
+func attachOwnCommands(root *cobra.Command, reg *registry.Registry, version string, opts *globalOpts) {
+	root.AddCommand(newMCPCommand(reg, version, opts))
+	root.AddCommand(newHookCommand(opts))
+	root.AddCommand(newExplainCommand(reg, opts))
+	root.AddCommand(newPluginCommand(reg, version, opts))
+	root.AddCommand(newDoctorCommand(reg, opts))
+	root.AddCommand(newInitCommand(opts))
+	root.AddCommand(newUseCommand(opts))
+	root.AddCommand(newPolicyCommand(opts))
+	root.AddCommand(newProfileCommand(reg, opts))
+	root.AddCommand(newDashboardCommand(reg, opts))
+	root.AddCommand(newConfigCommand(reg, opts))
 }
 
 // tuiExit is what the TUI ending means to the command that opened it.
