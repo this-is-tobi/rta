@@ -53,16 +53,14 @@ func TestAColourMovesNothing(t *testing.T) {
 		"\ttabbed: 1\r\nnext: \"a\r\n b\"\n",
 	} {
 		for _, width := range []int{0, 16, 17, 23, 40, 79, 200} {
-			for name, of := range map[string]func(syntax string) view.View{
-				"a text": func(syntax string) view.View { return view.Text{Body: body, Syntax: syntax} },
-				"a line": func(syntax string) view.View {
-					return view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "ok"}, {Key: "body", Value: body, Status: view.StatusPlain, Syntax: syntax}}}
-				},
+			for name, v := range map[string]view.View{
+				"a text": view.Text{Body: body, Syntax: "yaml"},
+				"a line": view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "ok"}, {Key: "body", Value: body, Status: view.StatusPlain, Syntax: "yaml"}}},
 			} {
-				opts := Options{Screen: true, Width: width}
-				got, want := shownAs(t, of("yaml"), opts), shownAs(t, of(""), opts)
-				if ansi.Strip(got) != ansi.Strip(want) {
-					t.Errorf("%s at %d cells is laid out otherwise in colour:\n%q\nwant\n%q", name, width, ansi.Strip(got), ansi.Strip(want))
+				got := shownAs(t, v, Options{Screen: true, Width: width})
+				want := shownAs(t, v, Options{Screen: true, Width: width, NoColor: true})
+				if ansi.Strip(got) != want {
+					t.Errorf("%s at %d cells is laid out otherwise in colour:\n%q\nwant\n%q", name, width, ansi.Strip(got), want)
 				}
 				if got == want {
 					t.Errorf("%s at %d cells has no colour", name, width)

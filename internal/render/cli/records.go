@@ -369,7 +369,6 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 				shown = bar
 			}
 		}
-		value := paint(shown)
 		// Four cells of indent: two for the marker gutter, two so the
 		// fields sit visibly inside their heading.
 		//
@@ -386,6 +385,14 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// beside its label simply overflowed. Its own line has the whole
 		// width, which is the most there is to give.
 		own := hanging(strings.Repeat(" ", lipgloss.Width(lead)+2), st.width)
+		// A cell read whole that holds a document is drawn as one. Its colours go on
+		// last, over the lines it was broken into (paintCode).
+		syntax := ""
+		if rs.alone && i < len(t.Columns) && t.Columns[i].Kind == view.KindText {
+			shown, syntax = st.document(raw, "", st.width-lipgloss.Width(gutter))
+		}
+		value := paint(shown)
+		coloured := func(s string) string { return st.paintCode(s, shown, syntax) }
 		// What follows the value continues under it, at the indent the value's
 		// own lines have.
 		var block, under string
@@ -399,7 +406,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 			(lipgloss.Width(label(i)) > keyW || st.width-lipgloss.Width(gutter) < minWrap)
 		switch {
 		case labelOwn:
-			drawn := own + wrap(value, st.width, own)
+			drawn := own + coloured(wrap(value, st.width, own))
 			if cut(i) {
 				drawn = own + paint(shorten(i, raw, st.width-lipgloss.Width(own)))
 			}
@@ -414,7 +421,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// two. A listing's blocks keep wrapping them where they are.
 		case rs.alone && st.width > 0 &&
 			hangsUnder(value, max(minWrap, st.width-lipgloss.Width(gutter)), st.width-lipgloss.Width(own)):
-			block = labelLine(label(i), lead, st) + "\n" + own + strings.ReplaceAll(value, "\n", "\n"+own)
+			block = labelLine(label(i), lead, st) + "\n" + own + coloured(strings.ReplaceAll(value, "\n", "\n"+own))
 			under = own
 		// A value that cannot be broken and cannot fit beside its label
 		// takes the line to itself, where it has the whole width.
@@ -428,9 +435,9 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 		// stays beside its label, cut by its shape, which keeps a URL's
 		// host and the end of its path on the line the label names.
 		case st.width > 0 && unbreakable(value) && lipgloss.Width(value) > st.width-lipgloss.Width(gutter):
-			block, under = labelLine(label(i), lead, st)+"\n"+own+wrap(value, st.width, own), own
+			block, under = labelLine(label(i), lead, st)+"\n"+own+coloured(wrap(value, st.width, own)), own
 		default:
-			block = lead + st.fieldName().Render(pad(label(i), keyW)) + "  " + wrap(value, st.width, gutter)
+			block = lead + st.fieldName().Render(pad(label(i), keyW)) + "  " + coloured(wrap(value, st.width, gutter))
 			under = gutter
 		}
 		if rs.beside != nil {
