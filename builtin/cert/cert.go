@@ -1022,9 +1022,7 @@ feed:
 	// the exit status would otherwise pass without a certificate read. The table
 	// is drawn first, whole (plugin.AnsweredError), because the thirty-nine
 	// hosts that did answer are why one row failing must not become one error.
-	// Only the CLI exits; the other surfaces are handed the table alone, as
-	// they always were.
-	if failed := unreachableRows(rows); failed > 0 && req.Surface() == plugin.SurfaceCLI {
+	if failed := unreachableRows(rows); failed > 0 {
 		return nil, &plugin.AnsweredError{View: t, Err: view.Errorf("cert.expiry.failed",
 			"%d of %s could not be checked", failed, format.Count(len(rows), "host", "hosts")).
 			WithHint("the rows marked ERROR above say which, and why")}

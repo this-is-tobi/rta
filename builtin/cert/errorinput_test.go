@@ -128,7 +128,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 // box holds a list's fix, and the target the row is about is not an input of
 // its own.
 func TestExpiryNamesNoInputForAHostItCouldNotCheck(t *testing.T) {
-	_, err := runExpiry(context.Background(), req(map[string]any{
+	_, err := expiry(req(map[string]any{
 		"targets": []string{"ftp://example.invalid"}, "warn-within": "30d", "timeout": "2s",
 	}).WithSurface(plugin.SurfaceCLI))
 	if code, input := refusedInput(t, "cert.expiry", err); code != "cert.expiry.failed" || input != "" {

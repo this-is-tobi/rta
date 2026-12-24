@@ -65,7 +65,7 @@ func (p *Page) Add(title string, c Capability, values map[string]any) *Page {
 // to.
 func (p *Page) AddAs(id, title string, c Capability, values map[string]any) *Page {
 	embeddable(fmt.Sprintf("Page.AddAs(%q)", id), c)
-	v, err := Outcome(c.Run(p.ctx, p.section(c, values)))
+	v, err := p.outcome(c, values)
 	if err != nil {
 		// The section is still dropped — that is the whole point of a
 		// composed page surviving one bad sensor — but it stops being
@@ -119,7 +119,14 @@ func (p *Page) Warn(e *view.Error) *Page {
 // c is held to what AddAs holds it to, for the same reason.
 func (p *Page) Run(c Capability, values map[string]any) (view.View, error) {
 	embeddable("Page.Run", c)
-	return Outcome(c.Run(p.ctx, p.section(c, values)))
+	return p.outcome(c, values)
+}
+
+// outcome is what c answers as a part of the page, which ends with no status of its
+// own: a part that has its answer and failed is that answer (AnsweredError).
+func (p *Page) outcome(c Capability, values map[string]any) (view.View, error) {
+	v, err := c.Run(p.ctx, p.section(c, values))
+	return Outcome(false, v, err)
 }
 
 // embeddable panics unless c is a capability any caller of a page may call

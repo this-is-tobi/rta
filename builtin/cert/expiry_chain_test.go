@@ -1,7 +1,6 @@
 package cert
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -105,7 +104,7 @@ func bundleFile(t *testing.T, chain []*x509.Certificate) string {
 
 func expiryRows(t *testing.T, r plugin.Request) [][]string {
 	t.Helper()
-	v, err := runExpiry(context.Background(), r)
+	v, err := expiry(r)
 	if err != nil {
 		t.Fatal(err)
 	}

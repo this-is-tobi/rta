@@ -1595,3 +1595,27 @@ func TestATitleThatRepeatsTheIDOrTheNamespaceIsNoted(t *testing.T) {
 func demoOf(caps ...plugin.Capability) plugin.Plugin {
 	return plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: caps}
 }
+
+// A failure that carries its answer is drawn at a terminal like any other, so the
+// answer is held to the rules on a view and the failure to the ones on an error.
+func TestAnAnsweredFailuresAnswerIsHeldToTheRules(t *testing.T) {
+	c := ok()
+	c.Copy = "digest"
+	c.Run = func(context.Context, plugin.Request) (view.View, error) {
+		return nil, &plugin.AnsweredError{
+			View: view.KeyValue{Pairs: []view.Pair{{Key: "mem", Value: "79%", Figure: "gone"}}, Redacted: []string{"password"}},
+			Err:  view.Errorf("demo.partly", "one could not be read").WithInput("nobody"),
+		}
+	}
+	rec := &recorder{}
+	p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{c}}
+	seen := drive(rec, p, noConfig(), t.TempDir(), nil)
+	checkViews(rec, seen, noConfig())
+	checkRedaction(rec, seen, noConfig())
+	checkActions(rec, seen, noConfig())
+	for _, want := range []string{`"gone"`, `"nobody"`, `"password"`, `"digest"`} {
+		if !strings.Contains(rec.errText(), want) {
+			t.Errorf("no finding names %s: %q", want, rec.errText())
+		}
+	}
+}

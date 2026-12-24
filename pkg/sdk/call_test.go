@@ -382,3 +382,44 @@ func TestAPluginRefusesAPathItDerivedOverMCPAndTellsNoLinkTarget(t *testing.T) {
 		}
 	}
 }
+
+// A failure that carries its answer crosses with it, to the surface whose status the
+// failure is for, and is the answer alone to every other. The failure is the result
+// and the answer beside it, so that a host that does not know the field reads what it
+// always did, a failure.
+func TestAnAnsweredFailureCrossesWithItsAnswer(t *testing.T) {
+	table := view.Table{Columns: []view.Column{{Name: "host"}}, Rows: [][]string{{"a"}, {"b: ERROR"}}}
+	p := plugin.Plugin{
+		Name: "demo", Summary: "d",
+		Capabilities: []plugin.Capability{{
+			ID: "demo.check", Summary: "c", Safety: plugin.Read,
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return nil, &plugin.AnsweredError{View: table,
+					Err: view.Errorf("demo.check.failed", "1 of 2 hosts could not be checked").WithHint("see the rows")}
+			},
+		}},
+	}
+	call := func(sf plugin.Surface) *rtav1.CallResponse {
+		resp, err := newServer(p).Call(context.Background(),
+			&rtav1.CallRequest{CapabilityId: "demo.check", Surface: wire.SurfaceToProto(sf)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return roundTrip(t, resp)
+	}
+
+	atATerminal := call(plugin.SurfaceCLI)
+	if got := wire.ErrorFromProto(atATerminal.GetError()); got == nil || got.Code != "demo.check.failed" || got.Hint != "see the rows" {
+		t.Errorf("at a terminal the failure crossed as %+v", got)
+	}
+	if got, ok := wire.ViewFromProto(atATerminal.GetAnswered()).(view.Table); !ok || len(got.Rows) != 2 {
+		t.Errorf("at a terminal the answer beside it crossed as %#v", atATerminal.GetAnswered())
+	}
+	for _, sf := range []plugin.Surface{plugin.SurfaceMCP, plugin.SurfaceTUI, plugin.SurfaceUnknown} {
+		resp := call(sf)
+		got, ok := wire.ViewFromProto(resp.GetView()).(view.Table)
+		if !ok || len(got.Rows) != 2 || resp.GetError() != nil || resp.GetAnswered() != nil {
+			t.Errorf("surface %q is sent %v, want the table alone", sf, resp)
+		}
+	}
+}

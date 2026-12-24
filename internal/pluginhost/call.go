@@ -74,9 +74,23 @@ func (c *Client) call(ctx context.Context, id string, req plugin.Request) (view.
 		return nil, c.transportError(ctx, id, err)
 	}
 	if e := resp.GetError(); e != nil {
-		return nil, failure(id, req.Surface(), e)
+		failed := failure(id, req.Surface(), e)
+		if resp.GetAnswered() != nil {
+			return nil, &plugin.AnsweredError{View: wire.ViewFromProto(resp.GetAnswered()), Err: failed}
+		}
+		return nil, failed
 	}
 	return wire.AnswerFromProto(resp), nil
+}
+
+// reworded is verr, what the host says in place of err, with the answer err carried
+// beside it, if it did (plugin.AnsweredError).
+func reworded(err error, verr *view.Error) error {
+	var answered *plugin.AnsweredError
+	if errors.As(err, &answered) {
+		return &plugin.AnsweredError{View: answered.View, Err: verr}
+	}
+	return verr
 }
 
 // overLimit is the refusal of an answer gRPC would not receive for being over

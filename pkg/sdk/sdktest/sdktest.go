@@ -50,6 +50,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -461,7 +462,9 @@ func skipLines(cfg config) []string {
 
 // observed is one capability invocation and what came back from it.
 type observed struct {
-	cap  plugin.Capability
+	cap plugin.Capability
+	// view is its answer, nil for a call that has none: a failure can carry one
+	// (plugin.AnsweredError).
 	view view.View
 	err  error
 	// dry says the view is a dry run's: what the capability would do, which
@@ -575,8 +578,13 @@ func drive(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[strin
 		// the view skipped the one capability whose view reaches every
 		// surface unchecked.
 		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
-		v, err := plugin.Outcome(c.Run(ctx, req))
+		v, err := outcome(ctx, c, req)
 		cancel()
+		// A failure that carries its answer has both held to the rules.
+		var answered *plugin.AnsweredError
+		if errors.As(err, &answered) {
+			v = answered.View
+		}
 		out = append(out, observed{cap: c, view: v, err: err, dry: mutating})
 
 		if !mutating {
@@ -637,6 +645,12 @@ func request(c plugin.Capability, values map[string]any, dryRun bool) plugin.Req
 		WithSurface(plugin.SurfaceCLI)
 }
 
+// outcome is what c answers req, read as the runtime reads it (plugin.Outcome).
+func outcome(ctx context.Context, c plugin.Capability, req plugin.Request) (view.View, error) {
+	v, err := c.Run(ctx, req)
+	return plugin.Outcome(req.Surface().Exits(), v, err)
+}
+
 // Run calls p's capability id as rta runs it for a person at a terminal, for a
 // test of what its handler answers: values as they were typed, with the
 // declared defaults under them; refused as rta refuses a call before any
@@ -657,7 +671,7 @@ func Run(ctx context.Context, p plugin.Plugin, id string, values map[string]any,
 		if verr := plugin.CheckRequest(c, req); verr != nil {
 			return nil, verr
 		}
-		return plugin.Outcome(c.Run(ctx, req))
+		return outcome(ctx, c, req)
 	}
 	return nil, fmt.Errorf("sdktest.Run: %s has no capability %q", p.Name, id)
 }

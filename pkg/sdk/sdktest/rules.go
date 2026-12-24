@@ -96,7 +96,6 @@ func checkViews(t reporter, seen []observed, cfg config) {
 					RuleViews, o.cap.ID, o.err)
 			}
 			checkErrorInput(t, o.cap, coded)
-			continue
 		}
 		walkViews(o.view, func(v view.View) { checkOneView(t, o.cap, v) })
 	}
@@ -710,7 +709,7 @@ func checkRedaction(t reporter, seen []observed, cfg config) {
 	t.Helper()
 
 	for _, o := range seen {
-		if cfg.skipped(RuleRedaction, o.cap.ID) || o.err != nil {
+		if cfg.skipped(RuleRedaction, o.cap.ID) || o.err != nil && o.view == nil {
 			continue
 		}
 		nameable, pointed := false, false
@@ -858,7 +857,7 @@ func checkActions(t reporter, seen []observed, cfg config) {
 		// previews it, and a Primary of the response body failed there; a
 		// request's dry run that happened to show the request's body
 		// passed, for the wrong body.
-		if o.err != nil || o.dry || cfg.skipped(RuleActions, c.ID) {
+		if o.err != nil && o.view == nil || o.dry || cfg.skipped(RuleActions, c.ID) {
 			continue
 		}
 		if page, isPage := o.view.(view.Sections); isPage {

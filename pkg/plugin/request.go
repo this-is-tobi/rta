@@ -50,6 +50,10 @@ const (
 	SurfaceCompletion Surface = "completion"
 )
 
+// Exits is whether a call on s ends with a status somebody reads, which the command
+// line's alone does.
+func (s Surface) Exits() bool { return s == SurfaceCLI }
+
 // Tunnel is the kind of forward a call reached its server through, which the
 // host opens on a profile's connection for that one call and closes when it
 // ends (Request.Tunnel).

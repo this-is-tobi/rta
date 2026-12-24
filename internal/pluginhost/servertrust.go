@@ -44,13 +44,13 @@ func (c *Client) trusting(ctx context.Context, id string, inputs []plugin.Field,
 		// What the server presented was for the host to read, and the host has.
 		told := refused.WithPresented(nil)
 		if unread != nil {
-			return v, unkept(told, unread, req.Surface())
+			return v, reworded(err, unkept(told, unread, req.Surface()))
 		}
 		auto := trusted == nil && req.Tunnel() == plugin.TunnelKube
 		outcome, rec, verr := tlstrust.Record(ns, server, req.Profile(), refused.Presented, auto)
 		switch {
 		case verr != nil:
-			return v, unkept(told, verr, req.Surface())
+			return v, reworded(err, unkept(told, verr, req.Surface()))
 		case outcome == tlstrust.TrustedNow:
 			trusted = rec.Trusted.Chain
 			tlstrust.Note(ctx, "trusted the certificate "+server+" presented, as it arrived through the kube: forward"+
@@ -60,9 +60,9 @@ func (c *Client) trusting(ctx context.Context, id string, inputs []plugin.Field,
 		case outcome == tlstrust.Waiting:
 			tlstrust.Note(ctx, "the certificate "+server+" presented, sha256 "+rec.Pending.Fingerprint()+
 				", waits for `rta cert trust "+server+"`")
-			return v, waiting(told, rec, req.Surface())
+			return v, reworded(err, waiting(told, rec, req.Surface()))
 		}
-		return v, told
+		return v, reworded(err, told)
 	}
 }
 

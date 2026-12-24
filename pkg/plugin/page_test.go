@@ -250,9 +250,11 @@ func TestAnErrorHandedBackAsTheViewIsTheCallsFailure(t *testing.T) {
 		"an Error beside another failure": {gone, broken, nil, broken},
 		"a nil Error as the view":         {none, nil, nil, nil},
 	} {
-		//nolint:errorlint // the very error the handler returned, not one it wraps
-		if v, err := plugin.Outcome(tc.view, tc.err); !reflect.DeepEqual(v, tc.want) || err != tc.wantErr {
-			t.Errorf("%s: read as (%#v, %#v), want (%#v, %#v)", name, v, err, tc.want, tc.wantErr)
+		for _, exits := range []bool{false, true} {
+			//nolint:errorlint // the very error the handler returned, not one it wraps
+			if v, err := plugin.Outcome(exits, tc.view, tc.err); !reflect.DeepEqual(v, tc.want) || err != tc.wantErr {
+				t.Errorf("%s: read as (%#v, %#v), want (%#v, %#v)", name, v, err, tc.want, tc.wantErr)
+			}
 		}
 	}
 
@@ -322,5 +324,65 @@ func TestAnAnsweredErrorIsItsFailureAndKeepsItsAnswer(t *testing.T) {
 	}
 	if err.Error() != failure.Message {
 		t.Errorf("Error() = %q, want %q", err.Error(), failure.Message)
+	}
+}
+
+// A failure that carries its answer is for the reader that ends with a status. Every
+// other is handed the answer: the rows that did answer are worth more than the one
+// failure that would stand in their place.
+func TestAnAnsweredErrorIsItsAnswerWhereNothingExits(t *testing.T) {
+	answer := view.Table{Columns: []view.Column{{Name: "Target"}}, Rows: [][]string{{"a"}, {"b: ERROR"}}}
+	partly := &plugin.AnsweredError{View: answer, Err: view.Errorf("x.check.failed", "1 of 2 could not be checked")}
+	gone := view.Errorf("x.gone", "the server went away")
+
+	for name, tc := range map[string]struct {
+		exits   bool
+		err     error
+		want    view.View
+		wantErr bool
+	}{
+		"at a terminal":                     {true, partly, nil, true},
+		"anywhere else":                     {false, partly, answer, false},
+		"wrapped, at a terminal":            {true, fmt.Errorf("checking: %w", partly), nil, true},
+		"wrapped, anywhere else":            {false, fmt.Errorf("checking: %w", partly), answer, false},
+		"no failure in it":                  {true, &plugin.AnsweredError{View: answer}, answer, false},
+		"no answer in it":                   {false, &plugin.AnsweredError{Err: gone}, nil, true},
+		"an Error for its answer":           {false, &plugin.AnsweredError{View: gone, Err: gone}, nil, true},
+		"a nil one, wrapped in other words": {false, fmt.Errorf("checking: %w", (*plugin.AnsweredError)(nil)), nil, true},
+	} {
+		v, err := plugin.Outcome(tc.exits, nil, tc.err)
+		if !reflect.DeepEqual(v, tc.want) || (err != nil) != tc.wantErr {
+			t.Errorf("%s: read as (%#v, %v), want %#v and a failure %v", name, v, err, tc.want, tc.wantErr)
+		}
+		var held *plugin.AnsweredError
+		if tc.exits && tc.wantErr && !errors.As(err, &held) {
+			t.Errorf("%s: the failure lost its answer: %#v", name, err)
+		}
+	}
+
+	for sf, want := range map[plugin.Surface]bool{
+		plugin.SurfaceCLI: true, plugin.SurfaceTUI: false, plugin.SurfaceMCP: false,
+		plugin.SurfaceCompletion: false, plugin.SurfaceUnknown: false,
+	} {
+		if got := sf.Exits(); got != want {
+			t.Errorf("surface %q: Exits() = %v, want %v", sf, got, want)
+		}
+	}
+}
+
+// A page ends with no status of its own, so a part of it that has its answer and failed
+// is drawn: left out, its page would have lost every row for the one that failed.
+func TestAPageKeepsAPartThatAnsweredAndFailed(t *testing.T) {
+	answer := view.Table{Columns: []view.Column{{Name: "Target"}}, Rows: [][]string{{"a"}}}
+	partly := readCap(func(context.Context, plugin.Request) (view.View, error) {
+		return nil, &plugin.AnsweredError{View: answer, Err: view.Errorf("x.check.failed", "1 of 2 could not be checked")}
+	})
+	p := plugin.NewPage(t.Context(), plugin.NewRequest(nil, false, false).WithSurface(plugin.SurfaceCLI))
+	p.Add("hosts", partly, nil)
+	if got := titles(p.View()); len(got) != 1 || got[0] != "hosts" {
+		t.Errorf("the page holds %v and warns %v, want the hosts", got, p.View().Warnings)
+	}
+	if v, err := p.Run(partly, nil); err != nil || !reflect.DeepEqual(v, view.View(answer)) {
+		t.Errorf("Page.Run answered (%#v, %v), want the table", v, err)
 	}
 }

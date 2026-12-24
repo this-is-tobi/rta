@@ -12,6 +12,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/spelling"
+	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
@@ -157,5 +158,40 @@ func TestAnAnswerThisHostCannotReadFailsItsCall(t *testing.T) {
 	if v, err := registered(t, answering{resp: &rtav1.CallResponse{}}).
 		Run(context.Background(), plugin.NewRequest(nil, false, false)); v != nil || err != nil {
 		t.Errorf("a call with nothing to show came back as (%#v, %v)", v, err)
+	}
+}
+
+// A plugin's failure that carries its answer reaches a terminal with it, as a built-in's
+// does, and every other surface as the answer.
+func TestAPluginsAnsweredFailureKeepsItsAnswer(t *testing.T) {
+	table := view.Table{Columns: []view.Column{{Name: "host"}}, Rows: [][]string{{"a"}, {"b: ERROR"}}}
+	partly := answering{resp: &rtav1.CallResponse{
+		Result: &rtav1.CallResponse_Error{Error: wire.ErrorToProto(
+			view.Errorf("demo.check.failed", "open /srv/b.pem: permission denied"))},
+		Answered: wire.ViewToProto(table),
+	}}
+	run := func(sf plugin.Surface) (view.View, error) {
+		return registered(t, partly).Run(context.Background(), plugin.NewRequest(nil, false, false).WithSurface(sf))
+	}
+
+	v, err := run(plugin.SurfaceCLI)
+	var answered *plugin.AnsweredError
+	if v != nil || !errors.As(err, &answered) || answered.Err.Code != "demo.check.failed" {
+		t.Fatalf("at a terminal the call came back as (%#v, %v)", v, err)
+	}
+	if got, ok := answered.View.(view.Table); !ok || len(got.Rows) != 2 {
+		t.Errorf("at a terminal the answer is %#v", answered.View)
+	}
+	for _, sf := range []plugin.Surface{plugin.SurfaceMCP, plugin.SurfaceTUI} {
+		v, err := run(sf)
+		if got, ok := v.(view.Table); !ok || len(got.Rows) != 2 || err != nil {
+			t.Errorf("surface %q: the call came back as (%#v, %v), want the table", sf, v, err)
+		}
+	}
+
+	// Where the host has better words for the failure, the answer stays beside them.
+	told := explainDenied("demo.check", plugin.SurfaceCLI, err, func(string) bool { return false })
+	if !errors.As(told, &answered) || !strings.Contains(answered.Err.Hint, "confine: strict") || answered.View == nil {
+		t.Errorf("reworded, the failure is %#v", told)
 	}
 }

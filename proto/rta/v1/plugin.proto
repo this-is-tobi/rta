@@ -580,6 +580,12 @@ message CallResponse {
     View view = 1;
     Error error = 2;
   }
+  // The whole answer of a call that failed all the same: a row for every host,
+  // one of which could not be reached. Beside an error alone, and beside it
+  // rather than in place of it, so that a host older than this field reads a
+  // failure and never a success. It is sent only to the surface that exits, whose
+  // status is what the failure is for; every other is sent the answer as its view.
+  View answered = 3;
 }
 
 // PrefillRequest asks for the current values of a record's editable fields,
