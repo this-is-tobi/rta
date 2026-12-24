@@ -1,6 +1,58 @@
 package aicli
 
-import "github.com/this-is-tobi/rta/internal/activity"
+import (
+	"strings"
+
+	"github.com/this-is-tobi/rta/internal/activity"
+)
+
+func codexByKey(_, _, variable string) string {
+	return "name the variable instead: `env_key = \"" + variable + "\"` has Codex read the key in the environment that launches it"
+}
+
+// codexByHeader is what is said of a credential in a provider's url or its query, neither
+// of which has a key that names a variable.
+func codexByHeader(_, _, variable string) string {
+	return "send it in a header where the provider takes it there: `env_key = \"" + variable + "\"` has Codex read the key in the " +
+		"environment that launches it, and `env_http_headers` does so for any header"
+}
+
+// codexHeader is what is said of a header of a provider. The key that names a variable for
+// Authorization puts Bearer in front, and so is for a value that has it.
+func codexHeader(key, scheme, variable string) string {
+	if strings.EqualFold(key, "Authorization") && strings.EqualFold(scheme, "Bearer") {
+		return codexByKey(key, scheme, variable)
+	}
+	whole := ""
+	if scheme != "" {
+		whole = ", with the word `" + scheme + "` before it"
+	}
+	return "name the variable instead: `env_http_headers = { \"" + key + "\" = \"" + variable +
+		"\" }` has Codex read the header" + whole + " in the environment that launches it"
+}
+
+const (
+	codexExporters = "There is one such command, for every exporter over OTLP/HTTP"
+	codexGRPC      = "send it over OTLP/HTTP instead, an `otlp-http` in place of `otlp-grpc`: Codex asks a command for the headers of that one " +
+		"(`headers_helper`), and takes those of the other from the file alone"
+)
+
+// codexInherits reports whether a file's shell_environment_policy leaves what the agent
+// runs all of the environment that Codex was started in, as it does with nothing said.
+func codexInherits(settings any) bool {
+	top, _ := settings.(map[string]any)
+	policy, _ := top["shell_environment_policy"].(map[string]any)
+	if inherit, ok := policy["inherit"].(string); ok && inherit != "all" {
+		return false
+	}
+	for _, some := range []string{"exclude", "include_only", "filters"} {
+		if policy[some] != nil {
+			return false
+		}
+	}
+	// As text: a value of TOML that is no string is read as it is written.
+	return policy["ignore_default_excludes"] != "false"
+}
 
 // Claude Code's field names and event names, from Codex's own hooks file. Every
 // payload names the session and the model, and a subagent's names its parent's
@@ -12,12 +64,36 @@ import "github.com/this-is-tobi/rta/internal/activity"
 var codex = Client{
 	Name: "codex", Label: "Codex", Bin: "codex", HomeEnv: "CODEX_HOME", HomeDir: ".codex",
 	Configs: []Config{
-		{Path: "config.toml"},
+		{Path: "config.toml", Settings: true},
 		// A project's own scopes Codex's servers to it, and Codex reads it once
 		// the project is trusted. The audit grades it whether or not it is,
 		// since it is made to be committed and a credential in it travels with
 		// the repository.
-		{Path: ".codex/config.toml", Place: InProject},
+		{Path: ".codex/config.toml", Place: InProject, Settings: true},
+	},
+	// Its configuration reference (learn.chatgpt.com/docs/config-file), read 2026-12-24,
+	// which also lists what it passes over in a project's file. It says of no value
+	// here that a reference in it is expanded, nor that it is not; and of headers_helper
+	// that it is for OTLP/HTTP, with no word of gRPC.
+	Settings: []Setting{
+		{At: "model_providers.*.experimental_bearer_token", Holds: Secret, Each: "provider", Prompts: true, OwnOnly: true,
+			Refer: codexByKey},
+		{At: "model_providers.*.http_headers", Holds: Headers, Each: "provider", Prompts: true, OwnOnly: true,
+			Refer: codexHeader},
+		{At: "model_providers.*.query_params", Holds: Parameters, Each: "provider", Prompts: true, OwnOnly: true, Refer: codexByHeader},
+		{At: "model_providers.*.base_url", Holds: Address, Each: "provider", Prompts: true, OwnOnly: true, Refer: codexByHeader},
+		{At: "model_providers.*.auth", Holds: Program, Each: "provider", Prompts: true, Prints: PrintsKey, OwnOnly: true},
+		{At: "model_providers.*.gateway_oauth.credential_export", Holds: Program, Each: "provider", Prompts: true, Prints: PrintsKey, OwnOnly: true},
+		{At: "otel.exporter.otlp-http.headers", Holds: Headers, Prompts: true, Helper: "headers_helper", Note: codexExporters, OwnOnly: true},
+		{At: "otel.trace_exporter.otlp-http.headers", Holds: Headers, Prompts: true, Helper: "headers_helper", Note: codexExporters, OwnOnly: true},
+		{At: "otel.metrics_exporter.otlp-http.headers", Holds: Headers, Prompts: true, Helper: "headers_helper", Note: codexExporters, OwnOnly: true},
+		{At: "otel.exporter.otlp-grpc.headers", Holds: Headers, Prompts: true, Stuck: codexGRPC, OwnOnly: true},
+		{At: "otel.trace_exporter.otlp-grpc.headers", Holds: Headers, Prompts: true, Stuck: codexGRPC, OwnOnly: true},
+		{At: "otel.metrics_exporter.otlp-grpc.headers", Holds: Headers, Prompts: true, Stuck: codexGRPC, OwnOnly: true},
+		{At: "otel.headers_helper", Holds: Command, Prompts: true, Prints: PrintsHeaders, OwnOnly: true},
+		{At: "shell_environment_policy.set", Holds: Variables, Inherits: codexInherits},
+		{At: "notify", Holds: Program, OwnOnly: true},
+		{At: "hooks.*.*.hooks.*", Holds: Command},
 	},
 	MCP: &MCP{
 		// Read in codex's source (codex-rs/cli/src/mcp_cmd.rs) and not verified

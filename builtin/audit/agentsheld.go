@@ -141,6 +141,10 @@ var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // gradeArguments reports a credential written in a server's arguments, by where it
 // stands and never by its value, as gradeHeld does.
 func gradeArguments(r *agentReport, f agentFile, name string, d serverDecl) {
+	if f.settings && f.client.RunsAt(strings.TrimPrefix(d.at+"."+d.name, ".")) {
+		// Shaped like a server and none: a command of the client's own (gradeOwnSettings).
+		return
+	}
 	held, variable := credentialsOf(d)
 	if len(held) == 0 {
 		return

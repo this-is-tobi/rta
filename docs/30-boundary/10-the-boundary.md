@@ -87,7 +87,7 @@ What actually moves you from World A to World B is upstream of rta:
 - a policy that has OpenCode load your own plugins and use the servers you name, and no project's;
 - a `chmod` for a config other accounts can read;
 - a pinned version for a server fetched at launch;
-- a credential moved out of the file that was carrying it, in an `env` block or, for a server declared as a URL to call rather than a binary to launch, in its `headers`, and for OpenCode in the settings of a provider, an identity or a plugin;
+- a credential moved out of the file that was carrying it, in an `env` block or, for a server declared as a URL to call rather than a binary to launch, in its `headers`, and [in the client's own settings](./60-ai-clients.md#a-credential-in-the-settings-of-a-client), for OpenCode [those of a provider, an identity or a plugin](./60-ai-clients.md#opencode);
 - an https endpoint for one being called in clear;
 - the parts of [the container recipe](./67-containers-and-images.md#in-a-container-for-a-hardened-server) a containerised rta is missing;
 - a deny list for rta's own authority-expanding commands.

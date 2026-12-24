@@ -244,10 +244,16 @@ func reportMisnamedSettings(r *agentReport, f agentFile, h holder, misnamed []he
 		return
 	}
 	list, moves, _ := movesFor(f.client, h, misnamed)
-	r.Add(h.group, h.row, findings.Fail,
+	reportMisnamed(r, f, h.group, h.row, list, moves)
+}
+
+// reportMisnamed reports the settings in list, of the row name, that name a variable in a
+// form the client does not expand there, moves being what to do about each.
+func reportMisnamed(r *agentReport, f agentFile, group findings.Group, name, list, moves string) {
+	r.Add(group, name, findings.Fail,
 		"names "+list+" by a reference "+f.client.Label+" does not expand, in "+shortPath(f.path)+" — it goes by that text as written",
 		findings.Reference{})
-	r.addFix("reference", h.row+" — spell the reference in "+list+" as "+f.client.Label+" reads it",
+	r.addFix("reference", name+" — spell the reference in "+list+" as "+f.client.Label+" reads it",
 		list+" in "+shortPath(f.path)+" names a variable in a form "+f.client.Label+" does not expand, so what is sent is the "+
 			"reference itself rather than its value: "+moves+"."+f.outOfMarkdown()+whereRead(f.client))
 }
