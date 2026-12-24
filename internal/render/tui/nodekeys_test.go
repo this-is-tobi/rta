@@ -121,7 +121,7 @@ func TestAKeyOnANodeAsksForWhatTheNodeDoesNotSay(t *testing.T) {
 	if asked := askedNames(m.form); !slices.Equal(asked, []string{"note"}) {
 		t.Errorf("the form asks %q, want the one input the node does not hold", asked)
 	}
-	if screen := plain(m.View().Content); !strings.Contains(screen, "demo.pin ✎  name own/token") {
+	if screen := plain(m.View().Content); !strings.Contains(screen, "demo.pin ✎  pin: own/token ─") {
 		t.Errorf("the form does not say which key it is for:\n%s", screen)
 	}
 }
@@ -133,7 +133,7 @@ func TestAFormQuotesANameThatDoesNotReadAsItself(t *testing.T) {
 	pin := plugin.Action{Key: "p", Label: "pin", Target: "demo.pin", Source: plugin.ActionNode}
 	tree := view.Tree{Roots: []view.Node{{Label: "token", Ref: "token\nshared/token"}}}
 	m := pressRun(t, storeOn(t, tree, &got, pin), tea.KeyPressMsg{Code: 'p', Text: "p"})
-	if screen := plain(m.View().Content); !strings.Contains(screen, `name "token\nshared/token"`) {
+	if screen := plain(m.View().Content); !strings.Contains(screen, `pin: "token\nshared/token" ─`) {
 		t.Errorf("the form does not say the whole of the name:\n%s", screen)
 	}
 }

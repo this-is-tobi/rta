@@ -97,7 +97,9 @@ type Action struct {
 	// already owns — ReservedActionKeys — because a row action shadows the
 	// screen's own binding of the same key.
 	Key string
-	// Label is the verb the footer shows beside the key: "remove", "why".
+	// Label is the verb the footer shows beside the key: "remove", "why". The
+	// title of the form the key opens says it before the record the form is for,
+	// `remove: web-1 (namespace shop)`.
 	Label string
 	// Target is the capability that opens, one of this plugin's own.
 	Target string

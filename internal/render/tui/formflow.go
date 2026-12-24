@@ -100,7 +100,7 @@ func (m Model) startFormWith(c plugin.Capability, base, prev map[string]any) (te
 	}
 	m.current = c
 	m.form = m.runForm(c, fieldsAfter(c, base), defaults, base)
-	m.form.about = m.aboutCall(c, base)
+	m.form.about = formSubject{said: m.aboutCall(c, base)}
 	m.fitForm()
 	m.mode = modeForm
 	return m, m.firstFocus()
@@ -502,7 +502,7 @@ func (m Model) stageTwo(base, defaults map[string]any) (tea.Model, tea.Cmd) {
 	keys, rest := keyFields(m.current)
 	next := m.runForm(m.current, rest, over(defaults, m.form.secondAnswers), base)
 	next.inherit(m.form)
-	next.about = aboutStage(keys, base)
+	next.about = formSubject{said: aboutStage(keys, base)}
 	next.firstStage = &firstStage{carry: m.form.base, answers: base, about: m.form.about, touched: m.form.touched()}
 	// Answers carried back from a refusal of the key are this step's
 	// own, so going back from it asks before they are lost.
@@ -638,8 +638,8 @@ func (m Model) formRight() string {
 //
 // A secret is left out. Its box was masked so it would not be on screen, and a
 // title is the one line that is always drawn. A name that does not read as itself is
-// quoted: a key takes it off a line somebody else may have named, and one with a line
-// break in it was cut there and read as another's.
+// quoted: a box can be answered by a paste, and one with a line break in it was cut there
+// and read as another's.
 func aboutStage(keys []plugin.Field, answers map[string]any) string {
 	var parts []string
 	for _, f := range keys {
@@ -654,12 +654,16 @@ func aboutStage(keys []plugin.Field, answers map[string]any) string {
 }
 
 // formAbout is what the panel's title says in place of the capability's
-// summary: the parked call an allow form answers (set when it opened, since the
-// call does not change under it), or whom a lock form and what a grant's form are
-// about, which follow the boxes (aboutLock, aboutGrant).
+// summary: the parked call an allow form answers or the record a key was pressed on
+// (set when it opened, since neither changes under it), or whom a lock form and what a
+// grant's form are about, which follow the boxes (aboutLock, aboutGrant).
+//
+// In the cells the title has for it, beside the name of the capability and what is on the
+// right of the head.
 func (m Model) formAbout() string {
-	if m.form.about != "" {
-		return m.form.about
+	if m.form.about != (formSubject{}) {
+		room, _ := nameRoom(m.width, m.formRight())
+		return m.form.about.in(room - lipgloss.Width(capHead(m.current).Title) - 2)
 	}
 	switch m.current.ID {
 	case lockCapability:

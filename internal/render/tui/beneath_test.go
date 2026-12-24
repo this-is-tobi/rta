@@ -120,7 +120,7 @@ func TestAFormSaysWhereWhatItIsAboutIs(t *testing.T) {
 			if m.mode != modeForm || len(got) != 0 {
 				t.Fatalf("d left mode %v and ran %q, want the form", m.mode, got)
 			}
-			if screen := plain(m.View().Content); !strings.Contains(screen, "file ~/src/docs") {
+			if screen := plain(m.View().Content); !strings.Contains(screen, "delete: ~/src/docs ─") {
 				t.Errorf("the form does not say what it would delete:\n%s", screen)
 			}
 		})
