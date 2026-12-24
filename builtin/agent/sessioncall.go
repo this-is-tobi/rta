@@ -234,7 +234,7 @@ func callPage(sf plugin.Surface, found foundSession, i, n int, now time.Time) vi
 	}
 	switch {
 	case e.ReadInPart():
-		add("read in part", "the hook did not read it to its end, and what it touched is what came before that")
+		add("read in part", "the hook did not read all of it or of what it runs, and what it touched is from the part that it read")
 	case readInPart(e):
 		add("read in part", "what it touched is read from the one line of it that the record keeps")
 	}

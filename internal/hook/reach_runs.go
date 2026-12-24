@@ -493,6 +493,11 @@ func (r *reading) make(n int) bool {
 const commandVariables = "GIT_SSH_COMMAND GIT_SSH GIT_EXTERNAL_DIFF GIT_ASKPASS SSH_ASKPASS GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_PAGER " +
 	"PAGER MANPAGER EDITOR VISUAL PROMPT_COMMAND"
 
+// loadedVariables are the variables whose value is a file that is run before the
+// program is: a library the system loads into it, the script of a shell that is
+// given another.
+const loadedVariables = "LD_PRELOAD DYLD_INSERT_LIBRARIES BASH_ENV"
+
 // gitCommands are the keys of git's configuration whose value is a command, in
 // lower case, as git compares them.
 const gitCommands = "core.sshcommand core.pager core.editor core.askpass core.fsmonitor sequence.editor diff.external"
@@ -500,26 +505,33 @@ const gitCommands = "core.sshcommand core.pager core.editor core.askpass core.fs
 // namedCommand is a command that a variable, or a key of git's, names.
 type namedCommand struct{ name, script string }
 
-// namedBy are the commands that a line's variables name: before are a command's
-// words up to its program, where what is set for it alone is, and words those
-// from it on.
+// namedBy are the commands that a line's variables name, and whether one of them
+// has a file loaded, which is no command of the line and is not read: before are a
+// command's words up to its program, where what is set for it alone is, and words
+// those from it on.
 //
 // Whatever program comes after it: a line that sets one for a git that never
 // opens a pager has still written down a command for the next that does.
-func namedBy(before, words []string) (named []namedCommand) {
+func namedBy(before, words []string) (named []namedCommand, loads bool) {
+	program := ""
+	if len(words) > 0 {
+		program = programName(words[0])
+	}
 	set := func(w string) {
 		name, value, _ := strings.Cut(w, "=")
-		if name = strings.TrimSuffix(name, "+"); value != "" && oneOf(name, commandVariables) {
+		switch name = strings.TrimSuffix(name, "+"); {
+		case value == "":
+		case oneOf(name, commandVariables):
 			named = append(named, namedCommand{name, value})
+		case oneOf(name, loadedVariables), name == "ENV" && isShell(program) && strings.Contains(value, "/"):
+			// ENV is a sh's file, and of anything else the name of where it is deployed.
+			loads = true
 		}
 	}
 	for _, w := range before {
 		set(w)
 	}
-	if len(words) == 0 {
-		return named
-	}
-	switch programName(words[0]) {
+	switch program {
 	case "export", "declare", "typeset", "readonly", "local":
 		for _, w := range words[1:] {
 			set(w)
@@ -527,7 +539,7 @@ func namedBy(before, words []string) (named []namedCommand) {
 	case "git":
 		named = append(named, gitSettings(words[1:])...)
 	}
-	return named
+	return named, loads
 }
 
 // gitSettings are the commands that the -c of git's own flags, the ones before
@@ -561,7 +573,7 @@ func gitSettings(args []string) (named []namedCommand) {
 // by the name of the setting, which has no rule, and only its words are judged.
 func (l *lexer) runNamed(n namedCommand, c shellCommand) {
 	from := len(l.r.commands)
-	l.sub(n.script, c.at, l.away || c.away)
+	l.sub(n.script, c.at, l.away || c.away, false)
 	for i := from; i < len(l.r.commands); i++ {
 		k := &l.r.commands[i]
 		k.set = true

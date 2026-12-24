@@ -108,9 +108,10 @@ func readShell(s string) *reading {
 }
 
 // reading is what was read of a command: what it runs, and whether some of it
-// went unread — by its length, the number of its commands, or how deep one is
-// nested — so that whoever finds nothing in it can say that it did not read it
-// whole.
+// went unread — by its length, the number of its commands, how deep one is
+// nested, or because it is a script that the line makes while it runs
+// (reach_unseen.go) — so that whoever finds nothing in it can say that it did not
+// read it whole.
 //
 // **What is opened and never closed is unread too.** A quote, a ${ or a
 // here-document takes the text after it for its own, and one that reaches the
@@ -187,6 +188,9 @@ type lexer struct {
 	// it for its script. The quotes and the comments of that script are nothing to
 	// the first, which runs the substitutions in them too, where pouredAway says.
 	poured, pouredAway bool
+	// composed is a script that a shell filled something into before it ran, and
+	// filled that one did so into the word being read.
+	composed, filled bool
 	// closes is a text that ends at a parenthesis it did not open: a
 	// substitution's, read in place.
 	closes bool
@@ -242,17 +246,17 @@ type lexer struct {
 }
 
 // notedWord is a word that may be text, or code: which of the command's words
-// it is, or of what it is fed, whether it holds a line break, and what a shell
-// would expand in it.
+// it is, or of what it is fed, whether it holds a line break, what a shell would
+// expand in it, and whether one has filled something in.
 type notedWord struct {
-	at          int
-	fed, broken bool
-	live        string
+	at                  int
+	fed, broken, filled bool
+	live                string
 }
 
 // noted is a word at at, and false for one that holds nothing worth noting.
-func noted(w, live string, at int, fed bool) (notedWord, bool) {
-	n := notedWord{at: at, fed: fed, broken: strings.Contains(w, "\n"), live: live}
+func noted(w, live string, filled bool, at int, fed bool) (notedWord, bool) {
+	n := notedWord{at: at, fed: fed, broken: strings.Contains(w, "\n"), filled: filled, live: live}
 	return n, n.broken || strings.Contains(w, "$")
 }
 
@@ -345,9 +349,11 @@ func (l *lexer) step(s string, i int) int {
 		l.endWord()
 		return i + 1
 	case (c == '<' || c == '>') && at(s, i+1) == '(':
-		l.endWord()
+		// A file, that what is in the parentheses writes or reads.
+		l.add(s[i:i+1] + "$()")
+		from := len(l.r.commands)
 		next := l.inner(i+2, 0)
-		l.keep(i, next)
+		l.fills(from)
 		return next
 	case c == '<' || c == '>':
 		return l.redirect(s, i)
@@ -414,13 +420,12 @@ func at(s string, i int) byte {
 	return 0
 }
 
-// keep takes the text from from to to as part of the command being read. What
-// closes a construct is counted as read where the text ends before it.
+// keep takes the text from from to to as part of the command being read.
 func (l *lexer) keep(from, to int) {
 	if !l.kept {
 		l.from, l.kept = from, true
 	}
-	l.to = max(l.to, min(to, len(l.t.s)))
+	l.to = max(l.to, to)
 }
 
 func (l *lexer) add(s string) {
@@ -443,7 +448,7 @@ func (l *lexer) indexes() bool {
 // drop forgets the word read so far.
 func (l *lexer) drop() {
 	l.word.Reset()
-	l.inWord, l.marked, l.live = false, false, ""
+	l.inWord, l.marked, l.live, l.filled = false, false, "", false
 }
 
 // comment is where the one that begins at i does its line: at its end.
@@ -520,7 +525,9 @@ func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 	if s[i] == '`' {
 		end := backtick(s, i+1)
 		l.r.partial = l.r.partial || end == len(s)
-		l.sub(s[i+1:end], l.t.at(i+1, end), l.fillsAway())
+		from := len(l.r.commands)
+		l.sub(s[i+1:end], l.t.at(i+1, end), l.fillsAway(), false)
+		l.fills(from)
 		return "$()", end + 1
 	}
 	switch next := at(s, i+1); {
@@ -529,8 +536,12 @@ func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 		if at(s, i+2) == '(' {
 			sums = l.r.arithmetic(s, i+1)
 		}
-		return "$()", l.inner(i+2, sums)
+		from := len(l.r.commands)
+		end := l.inner(i+2, sums)
+		l.fills(from)
+		return "$()", end
 	case next == '{':
+		l.filled = true
 		l.expands(s[min(i+2, len(s)):])
 		end := l.param(i+2, '}', quoted)
 		return s[i:min(end, i+paramSpan, len(s))], end
@@ -545,6 +556,7 @@ func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 		// $"…" is a string to translate: the string.
 		return "", i + 1
 	}
+	l.filled = l.filled || wholly(s[i:min(i+2, len(s))])
 	l.expands(s[i+1:])
 	return "$", i + 1
 }
@@ -574,7 +586,7 @@ func (l *lexer) inner(i, sums int) int {
 		return i
 	}
 	in := &lexer{r: l.r, t: l.t, depth: l.depth, nesting: l.nesting + 1, level: l.level + l.parens + 1, away: l.fillsAway(),
-		closes: true, sums: sums}
+		composed: l.composed, closes: true, sums: sums}
 	i = in.read(i)
 	// A here-document opened on the line a substitution closes on has its
 	// body after that line.
@@ -791,7 +803,7 @@ func (l *lexer) endWord() {
 	if !l.inWord {
 		return
 	}
-	w, marked, live, target := l.word.String(), l.marked, l.live, l.target
+	w, marked, live, filled, target := l.word.String(), l.marked, l.live, l.filled, l.target
 	l.drop()
 	l.target = 0
 	if target != 0 {
@@ -821,19 +833,19 @@ func (l *lexer) endWord() {
 		}
 		l.docs = append(l.docs, hereDoc{delimiter: w, indented: l.indented, literal: marked})
 	case 's':
-		if n, ok := noted(w, live, len(l.cur.fed), true); ok {
+		if n, ok := noted(w, live, filled, len(l.cur.fed), true); ok {
 			l.noted = append(l.noted, n)
 		}
 		l.cur.fed = append(l.cur.fed, w)
 	case 'n':
 	default:
-		l.operand(w, marked, live)
+		l.operand(w, marked, live, filled)
 	}
 }
 
 // operand takes w as the next word of the command, or as the part of a
 // compound one that it is.
-func (l *lexer) operand(w string, marked bool, live string) {
+func (l *lexer) operand(w string, marked bool, live string, filled bool) {
 	switch {
 	case l.in(caseSubject):
 		l.cases[len(l.cases)-1] = caseIn
@@ -881,7 +893,7 @@ func (l *lexer) operand(w string, marked bool, live string) {
 		l.r.partial = true
 		return
 	}
-	if n, ok := noted(w, live, len(l.cur.words), false); ok {
+	if n, ok := noted(w, live, filled, len(l.cur.words), false); ok {
 		l.noted = append(l.noted, n)
 	}
 	l.named = l.named || !assignment(w)
@@ -965,7 +977,7 @@ func (l *lexer) endCommand() {
 	}
 	runs, said := []shellCommand{c}, !xargs
 	if xargs {
-		if handed := l.handed(c, before, h); len(handed) > 0 {
+		if handed := l.handed(c, before, h, notes); len(handed) > 0 {
 			runs, said = handed, len(handed) == 1
 		}
 	}
@@ -993,7 +1005,11 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		l.r.partial = true
 		return
 	}
-	named := namedBy(c.words[:len(c.words)-len(words)], words)
+	before := len(c.words) - len(words)
+	named, loads := namedBy(c.words[:before], words)
+	if loads || l.unseen(c, words, before, reader, notes) {
+		l.r.partial = true
+	}
 	// Text of many lines given to a program that only says it: a commit's
 	// message, a page echoed into a file. Only what the shell expands in it is
 	// the command's.
@@ -1006,15 +1022,14 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		}
 	}
 	coded := len(words) > 0 && interprets(programName(words[0]))
-	if coded {
-		c.takeCode(words, reader.input, notes)
+	if coded && c.takeCode(words, reader.input, notes) {
+		l.r.partial = true
 	}
 	if len(c.words) == 0 && len(c.writes) == 0 && len(c.reads) == 0 && len(c.fed) == 0 {
 		return
 	}
 	scripts, from, to := scriptsOf(words)
 	if len(scripts) > 0 {
-		before := len(c.words) - len(words)
 		c.script = [2]int{before + from, before + to}
 	}
 	var fed []string
@@ -1025,6 +1040,7 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		// The code of an interpreter that is not this command: one that runs
 		// somewhere else, or in the group that this is the end of.
 		l.emit(shellCommand{words: []string{reader.program}, code: c.fed, level: c.level + 1, at: c.at, away: reader.away})
+		l.r.partial = l.r.partial || madeCode(c.fed, notes)
 		c.fed = nil
 	}
 	l.emit(c)
@@ -1032,10 +1048,10 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		return
 	}
 	for _, s := range scripts {
-		l.sub(s, c.at, l.away || c.away || programName(words[0]) == "ssh")
+		l.sub(s, c.at, l.away || c.away || programName(words[0]) == "ssh", filledIn(notes, false, before+from, before+to))
 	}
-	for _, s := range fed {
-		l.sub(s, c.at, l.away || c.away || reader.away)
+	for i, s := range fed {
+		l.sub(s, c.at, l.away || c.away || reader.away, filledIn(notes, true, i, i+1))
 	}
 	for _, n := range named {
 		l.runNamed(n, c)
@@ -1049,17 +1065,20 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 
 // takeCode sets aside the code that c's program, an interpreter, is given to
 // run, in the arguments of words that hold it and in what it is fed, and leaves
-// in its place what the shell expands in it.
-func (c *shellCommand) takeCode(words []string, input inputKind, notes []notedWord) {
+// in its place what the shell expands in it. made says that some of it is nothing
+// but that.
+func (c *shellCommand) takeCode(words []string, input inputKind, notes []notedWord) (made bool) {
 	before, taken := len(c.words)-len(words), map[int]bool{}
 	for i := 1; i < len(words); i++ {
 		if isCode(words[i-1], words[i]) {
 			taken[before+i] = true
+			made = made || wholly(strings.TrimSpace(words[i])) && filledIn(notes, false, before+i, before+i+1)
 			c.code = append(c.code, words[i])
 			c.words[before+i] = ""
 		}
 	}
 	if input == inputProgram {
+		made = made || madeCode(c.fed, notes)
 		c.code = append(c.code, c.fed...)
 		clear(c.fed)
 	}
@@ -1071,6 +1090,7 @@ func (c *shellCommand) takeCode(words []string, input inputKind, notes []notedWo
 			c.words[w.at] = w.live
 		}
 	}
+	return made
 }
 
 // emit keeps a command read, up to as many as are.
@@ -1085,9 +1105,9 @@ func (l *lexer) emit(c shellCommand) {
 
 // sub reads a script that runs inside the line, a level deeper, in a subshell
 // of the command it is part of. s came out of what was already read, the piece
-// of the line that in is.
-func (l *lexer) sub(s string, in span, away bool) {
-	l.script(&lexer{t: &text{s: s, counted: len(s), in: &in}, level: l.level + l.parens + 1, away: away})
+// of the line that in is, with something filled into it where composed says so.
+func (l *lexer) sub(s string, in span, away, composed bool) {
+	l.script(&lexer{t: &text{s: s, counted: len(s), in: &in}, level: l.level + l.parens + 1, away: away, composed: composed})
 }
 
 // script reads the text of in, which the one being read hands a shell.
@@ -1096,7 +1116,7 @@ func (l *lexer) script(in *lexer) {
 		l.r.partial = l.r.partial || strings.TrimSpace(in.t.s) != ""
 		return
 	}
-	in.r, in.depth, in.nesting = l.r, l.depth+1, l.nesting+1
+	in.r, in.depth, in.nesting, in.composed = l.r, l.depth+1, l.nesting+1, l.composed || in.composed
 	in.read(0)
 }
 
@@ -1127,11 +1147,11 @@ func (l *lexer) bodies(i int) int {
 		t := &text{s: body, counted: min(max(l.t.counted-i, 0), len(body)), in: &d.at}
 		switch d.reader.input {
 		case inputScript:
-			l.script(&lexer{t: t, level: d.level + 1, away: l.away || d.reader.away, poured: !d.literal, pouredAway: l.away})
+			l.script(&lexer{t: t, level: d.level + 1, away: l.away || d.reader.away, composed: !d.literal, poured: !d.literal, pouredAway: l.away})
 		case inputProgram:
 			s := l.r.within(t)
 			l.r.count(t, len(s))
-			l.r.partial = l.r.partial || len(s) < len(body)
+			l.r.partial = l.r.partial || len(s) < len(body) || !d.literal && wholly(strings.TrimSpace(s))
 			l.emit(shellCommand{words: []string{d.reader.program}, code: []string{s}, level: d.level + 1, at: d.at, away: d.reader.away})
 		default:
 			l.r.partial = l.r.partial || !ends
@@ -1294,7 +1314,7 @@ func readerOf(words []string) (r reader) {
 			return reader{}
 		}
 		if interprets(name) {
-			if pos := positionals(words[1:]); len(pos) == 0 || pos[0] == "-" {
+			if pos := positionals(words[1:]); (len(pos) == 0 || pos[0] == "-") && !codeGiven(name, words[1:]) {
 				r.input, r.program = inputProgram, words[0]
 				return r
 			}
@@ -1342,20 +1362,35 @@ func isShell(name string) bool { return oneOf(name, "sh bash zsh dash ksh") }
 // readsScript is whether words run a shell on the script its standard input
 // holds: one given no script and no file to run.
 func readsScript(words []string) bool {
-	_, given, operand := shellArgs(words[1:])
-	return isShell(programName(words[0])) && !given && (operand == "" || operand == "/dev/stdin")
+	from, i := shellArgs(words[1:])
+	return isShell(programName(words[0])) && (from == fromInput || from == fromFile && words[1+i] == "/dev/stdin")
 }
 
-// shellArgs reads the arguments a shell is started with: where the script it
-// is given with -c is among them, whether it is given one, and otherwise the
-// file it runs, "" for its standard input.
+// scriptFrom is where a shell has the script that it runs from.
+type scriptFrom uint8
+
+const (
+	// fromInput is its standard input.
+	fromInput scriptFrom = iota
+	// fromWord is one of its arguments, as its -c says.
+	fromWord
+	// fromFile is a file, which one of its arguments names.
+	fromFile
+	// fromNone is a shell that runs none: asked whether a script is one (-n), it
+	// reads it from any of these, and does nothing it says.
+	fromNone
+)
+
+// shellArgs reads the arguments a shell is started with: where it has its script
+// from, and which of them that is, where it is one. A -c with nothing after it says
+// one past the last.
 //
 // A group of flags is read letter by letter, as every shell has it. An o in one
 // takes the next word for the option it names, wherever in the group it is
 // (-euo pipefail), as bash's O does; a c or an s takes none, and says what the
 // first word past the flags is: `bash -c -e 'make'` runs make.
-func shellArgs(args []string) (script int, given bool, operand string) {
-	stdin, i := false, 0
+func shellArgs(args []string) (from scriptFrom, i int) {
+	given, stdin, checks := false, false, false
 flags:
 	for ; i < len(args); i++ {
 		w := args[i]
@@ -1371,16 +1406,20 @@ flags:
 		default:
 			given = given || strings.Contains(w, "c")
 			stdin = stdin || strings.Contains(w, "s")
-			i += strings.Count(w, "o") + strings.Count(w, "O")
+			options := strings.Count(w, "o") + strings.Count(w, "O")
+			checks = checks || w[0] == '-' && (strings.Contains(w, "n") || options > 0 && wordAt(args, i+1) == "noexec")
+			i += options
 		}
 	}
 	switch {
+	case checks:
+		return fromNone, 0
 	case given:
-		return i, true, ""
+		return fromWord, i
 	case stdin || i >= len(args):
-		return 0, false, ""
+		return fromInput, 0
 	}
-	return 0, false, args[i]
+	return fromFile, i
 }
 
 // scriptsOf are the scripts that the words of a command, from its program on
@@ -1395,11 +1434,9 @@ func scriptsOf(words []string) (scripts []string, from, to int) {
 	args := words[1:]
 	switch name := path.Base(words[0]); {
 	case isShell(name):
-		i, given, _ := shellArgs(args)
-		if !given {
-			return nil, 0, 0
+		if has, i := shellArgs(args); has == fromWord {
+			from, to = i+1, i+2
 		}
-		from, to = i+1, i+2
 	case name == "eval":
 		from, to = len(words)-len(pastDashes(args)), len(words)
 	case name == "watch":

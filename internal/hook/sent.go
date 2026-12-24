@@ -59,8 +59,8 @@ func sentOf(kind, subject string) Sent {
 
 // judgement is what a call was found to do: what it reached for, what it
 // destroys (destructiveOf), and the simple commands of a shell call, which the
-// rules on a command's words read. partial says the call was not read to its end:
-// what was not found in it may be in the rest.
+// rules on a command's words read. partial says the call was not read to its end,
+// or runs a script that is not in it: what was not found may be in the rest.
 type judgement struct {
 	judged   bool
 	reach    Reach
