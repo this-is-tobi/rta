@@ -420,6 +420,10 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"xargs in each other": {"", "echo '" + strings.Repeat("a\n", foundNames) + "' | xargs -I1 sh -c \"echo '" + strings.Repeat("b\n", foundNames) +
 			"' | xargs -I2 sh -c 'echo 1 2 " + strings.Repeat("c", 1024) + "'\"\n", ""},
 		"xargs of one long text": {"printf '%s\\n' a b c d e f g h | xargs -I% sh -c '", "a ", "'"},
+		"filled in programs":     {"sh -c \"", "$X; ", "\""},
+		"files made":             {"", "bash <(a) ", ""},
+		"set-ups in each other":  {"", "$(ssh-agent;", ""},
+		"code filled in":         {"python3 -c \"", "$X", "\""},
 		"finds in each other":    {"", "find a b c d \\( -name a -o -name b \\) -exec ", "rm {}"},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after

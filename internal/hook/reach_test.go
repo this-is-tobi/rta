@@ -633,6 +633,8 @@ func FuzzReachOf(f *testing.F) {
 		"env -S", "env -uS'a \"b\" c' d", "env -iS", "trap", "trap -- a b", "alias a='b c' d=", "parallel :::", "docker run --entrypoint a b c", "docker compose exec",
 		"ssh -p", "ssh h docker exec c python3 <<< 'a'", "A='b' PAGER='c' git -c alias.d='!e' -c", "function f { function", "time { a; } | coproc b",
 		"find a -name b | sort | xargs -Ic sh -c 'd c e'", "fd a | grep b | { xargs -i d {}; xargs; }", "xargs -J <<< 'a\nb'", "echo a | xargs -I a a a",
+		"bash <(a) < <(b) > >(c", "eval \"$(brew shellenv) ${a:-${b}} $1$@\"", "a | python3 -c'b' | sh -c", "python3 -c \"$A\" <<< \"$B\"", "x | xargs -I{} sh -c ' {} '",
+		"sh -c \"${a", "sh -c '${a' \"$b\"", "<(", "a<(b)c <()", "ENV=/a BASH_ENV+=b sh",
 	} {
 		f.Add(seed)
 	}

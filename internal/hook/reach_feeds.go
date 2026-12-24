@@ -22,6 +22,8 @@ type feed struct {
 	text  string
 	live  string
 	known bool
+	// filled says that a shell filled something into the text.
+	filled bool
 	// found are the words of the find, or the fd, that names what it finds here,
 	// and picked says that a program between let through some of the lines alone.
 	found  []string
@@ -98,13 +100,16 @@ func (l *lexer) reads(c *shellCommand, notes []notedWord, r reader, all bool) []
 	switch {
 	case f.known && !l.r.make(len(f.text)):
 	case f.known:
-		notes = append(notes, notedWord{at: len(c.fed), fed: true, broken: strings.Contains(f.text, "\n"), live: f.live})
+		notes = append(notes, notedWord{at: len(c.fed), fed: true, broken: strings.Contains(f.text, "\n"), filled: f.filled, live: f.live})
 		c.fed = append(c.fed, f.text)
 		c.at = cover(f.at, c.at)
-	case f.line == l.line:
+	case f.docs.to > f.docs.from && f.line == l.line:
 		for i := f.docs.from; i < f.docs.to; i++ {
 			l.docs[i].reader, l.docs[i].level, l.docs[i].at = r, c.level, cover(f.at, c.at)
 		}
+	default:
+		// What it runs is what a program before it made.
+		l.r.partial = true
 	}
 	return notes
 }
@@ -123,6 +128,7 @@ func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs s
 		if f.live == "" {
 			f.live = n.live
 		}
+		f.filled = f.filled || n.filled
 	}
 	switch name := programName(words[0]); {
 	case name == "echo":
@@ -132,7 +138,7 @@ func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs s
 		}
 		f.text, f.known = spelled(strings.Join(args, " ")), true
 	case name == "printf":
-		f.text, f.known = printed(pastDashes(words[1:]))
+		f.text, f.known = printed(pastDashes(words[1:]), min(shellBytes, l.r.made))
 	case name == "find" || name == "fd" || name == "fdfind":
 		if !slices.ContainsFunc(words, writesElse) {
 			f.found = words
@@ -258,25 +264,27 @@ func firstOf(s string) string { return s[:min(1, len(s))] }
 
 // handed are the commands that an xargs makes of c, whose program is at from,
 // where the line says what the xargs reads: c with those words after its own, or
-// once for each where a mark stands for one. None where it does not say.
-func (l *lexer) handed(c shellCommand, from int, h handing) (runs []shellCommand) {
+// once for each where a mark stands for one. None where it does not say, which leaves
+// a script unread that is one of those words.
+func (l *lexer) handed(c shellCommand, from int, h handing, notes []notedWord) (runs []shellCommand) {
 	f := l.source()
 	switch {
-	case from == len(c.words) || len(c.reads) > 0:
-		return nil
 	case len(c.fed) > 0:
-		f = &feed{text: c.fed[len(c.fed)-1], known: true, at: c.at}
-	case f == nil || f.taken:
-		return nil
+		f = &feed{text: c.fed[len(c.fed)-1], filled: filledIn(notes, true, 0, len(c.fed)), at: c.at}
+	case f == nil || f.taken || len(c.reads) > 0:
+		f = &feed{}
 	}
 	names, all := f.names(h)
 	mark := h.mark
-	if h.single && mark == "" && scriptHanded(c.words[from:], mark) {
-		// Each of the words is a script, and not only the first.
-		mark = "{}"
-		c.words = append(slices.Clone(c.words), mark)
+	if scriptHanded(c.words[from:], mark) {
+		l.r.partial = l.r.partial || len(names) == 0 || f.filled && slices.ContainsFunc(names, wholly)
+		if h.single && mark == "" {
+			// Each of the words is a script, and not only the first.
+			mark = "{}"
+			c.words = append(slices.Clone(c.words), mark)
+		}
 	}
-	if len(names) == 0 {
+	if len(names) == 0 || from == len(c.words) {
 		return nil
 	}
 	c.at = cover(f.at, c.at)
@@ -309,8 +317,8 @@ func scriptHanded(words []string, mark string) bool {
 	if len(words) == 0 || !isShell(programName(words[0])) {
 		return false
 	}
-	i, given, _ := shellArgs(words[1:])
-	return given && (i+1 >= len(words) || mark != "" && strings.TrimSpace(words[i+1]) == mark)
+	from, i := shellArgs(words[1:])
+	return from == fromWord && (i+1 >= len(words) || mark != "" && strings.TrimSpace(words[i+1]) == mark)
 }
 
 // names are the words that an xargs makes of f, as h says, each line one where a mark
@@ -360,8 +368,8 @@ func spelled(s string) string {
 
 // printed is what printf writes of a format and its arguments, over again while
 // there are more of them, and false for a format with more in it than a place for
-// each.
-func printed(args []string) (string, bool) {
+// each, or for more than most bytes of it.
+func printed(args []string, most int) (string, bool) {
 	if len(args) == 0 {
 		return "", true
 	}
@@ -384,7 +392,7 @@ func printed(args []string) (string, bool) {
 		switch {
 		case len(args) == 0 || len(parts) == 1:
 			return b.String(), true
-		case b.Len() > shellBytes:
+		case b.Len() > most:
 			return "", false
 		}
 	}

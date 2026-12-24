@@ -151,7 +151,7 @@ func TestTheCallPageSaysWhatItCannotShow(t *testing.T) {
 	for key, want := range map[string]string{
 		"secret":       "in a part of it past the line the record keeps — a credential, or where one is kept",
 		"asked":        "rule of two — rta · rule of two: allow it only if you meant to.",
-		"read in part": "the hook did not read it to its end, and what it touched is what came before that",
+		"read in part": "the hook did not read all of it or of what it runs, and what it touched is from the part that it read",
 		"before it":    "ok — the session had taken in no untrusted input and touched no secret",
 		"outcome":      "asked · no result",
 	} {

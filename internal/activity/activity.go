@@ -105,8 +105,9 @@ const (
 
 // What a call touched (Event.Touched): input from outside, a secret, a way
 // out, what it destroys and cannot give back, or, of a call that was read
-// whole, nothing of those; and whether the hook did not read it to its end,
-// which stands alone when nothing was found before that.
+// whole, nothing of those; and whether the hook did not read it to its end, or it
+// runs a script that is not in it, which stands alone when nothing was found in
+// what was read.
 const (
 	TouchedUntrusted   = "untrusted"
 	TouchedSecret      = "secret"

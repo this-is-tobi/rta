@@ -730,7 +730,7 @@ type timelineOf struct {
 // of the calls, by their index in the timeline. In a session that touched any
 // of untrusted input, a secret or a reach outward, each call says which, from
 // per by the same index, that it was read in part where it was longer than the
-// hook reads, then the rules that told of it before it ran; a session no call
+// hook reads or runs a script that is not in it, then the rules that told of it before it ran; a session no call
 // of which touched anything has the column for either of those alone.
 // A narrow screen gives it up after how long each call took and before the
 // call's number, since the page's rule of two section cites the calls that
