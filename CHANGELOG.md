@@ -1,5 +1,76 @@
 # Changelog
 
+## [0.82.0](https://github.com/this-is-tobi/rta/compare/v0.81.0...v0.82.0) (2026-12-24)
+
+
+### Features
+
+* **cert:** a certificate is trusted by its digest, and each has a row of its own ([97f6721](https://github.com/this-is-tobi/rta/commit/97f672150775da76d7bd0e2ee757eeaf339d56c9))
+* **cli:** a credential a pipe may carry is asked for at a terminal ([d533fbd](https://github.com/this-is-tobi/rta/commit/d533fbd160f3cb8f147732e0b7f0cc8b5f02d724))
+* **cli:** rta reads the pipe itself, for every command that takes one ([be6a96c](https://github.com/this-is-tobi/rta/commit/be6a96cc01efdc899473520819bf55dee264b1e4))
+* kv get, codec and http name the language of what they show ([bb5b9c8](https://github.com/this-is-tobi/rta/commit/bb5b9c835557ea03f0472cb88a9737b9dac39472))
+* lifting a lock and trusting a certificate ask in one line ([2f7e543](https://github.com/this-is-tobi/rta/commit/2f7e5437e54d005c4d80d2a113474409200d2792))
+* one long line of JSON is drawn over lines ([7621c50](https://github.com/this-is-tobi/rta/commit/7621c505ea5d01c2000921d69756e3787147c30a))
+* **plugin:** a key on a row that no row can answer is refused where it is declared ([81960b0](https://github.com/this-is-tobi/rta/commit/81960b0f4176e4d2b870852caa85c68a89780c44))
+* **plugin:** a key that changes something can ask in one line before it runs ([fe599b4](https://github.com/this-is-tobi/rta/commit/fe599b4756117e9a136293e0096a3b657e67378d))
+* **plugin:** a plugin's call can answer and still fail ([90179b6](https://github.com/this-is-tobi/rta/commit/90179b69edaadff936328711c6f4d414bc582840))
+* **plugin:** a plugin's input can be read from a pipe ([1611a4d](https://github.com/this-is-tobi/rta/commit/1611a4d9752632a278f779cabe391fadc01baf8d))
+* **plugin:** an error can say what a tile shows in its place ([58852ee](https://github.com/this-is-tobi/rta/commit/58852ee2130980322ecaca821bf1c7536993ccc7))
+* **sdk:** a list of credentials can be piped ([5ed6ed0](https://github.com/this-is-tobi/rta/commit/5ed6ed004fb7239da388f4b45f7f8e853d2f1ca5))
+* **tui:** a page that refreshes itself says so, and keeps its rows when a refresh fails ([1b49cf7](https://github.com/this-is-tobi/rta/commit/1b49cf7cc3f8b068ffb27775b8d8f9d0deb89421))
+* **tui:** an answer says how old it is once it has been there for a minute ([c032201](https://github.com/this-is-tobi/rta/commit/c032201e9a6bd0310ea88c9fedb4de4eb9908c09))
+* **tui:** an answer says which environment it came from ([0061cc7](https://github.com/this-is-tobi/rta/commit/0061cc733ed49103a0dedd647d57a53ec3e1f7bc))
+* **tui:** how long a call took is said only when it was slow ([16b84bf](https://github.com/this-is-tobi/rta/commit/16b84bf47b33afa9da8459bfccd4606d8f5f4d0d))
+* **tui:** the footer says what a key did, and to what ([0e062f6](https://github.com/this-is-tobi/rta/commit/0e062f6dc69d8e2264f67ef13b1196828faad7e7))
+* **tui:** the line over a result names the safety class only above read ([e22ec9d](https://github.com/this-is-tobi/rta/commit/e22ec9d3ae9d4aaca56b90804d3803f67917e723))
+* **view:** a stored value says what language it is written in ([7b982cf](https://github.com/this-is-tobi/rta/commit/7b982cfd96458cc4fcd95003738369934f095e00))
+
+
+### Bug Fixes
+
+* a trusted certificate vouches for no more than the key that signed it ([24b1377](https://github.com/this-is-tobi/rta/commit/24b13777de6f7d9f2d9b1e33afe167b3948bdf2f))
+* **audit:** w asks what pulled a vulnerable package in on the page too ([92be6c3](https://github.com/this-is-tobi/rta/commit/92be6c36d8773eb490939c518a732af2e84ce3f5))
+* **cert:** a digest given empty is refused, and each spelling the help names is read ([98888da](https://github.com/this-is-tobi/rta/commit/98888dadd567897baeec685350f7169b73c509c2))
+* **cert:** certificates sent beside a server's cannot push its issuer out ([b86f1f5](https://github.com/this-is-tobi/rta/commit/b86f1f587cb5bc54aaac971a3122703a21c6bf90))
+* **cli:** a value that lost a character is not written alone ([599a610](https://github.com/this-is-tobi/rta/commit/599a610590dd22835e8c792923e154ee1b7543af))
+* **kv:** a store left unlocked is locked again after a night asleep ([bf636f4](https://github.com/this-is-tobi/rta/commit/bf636f47156d066237702c565a5802892c9467e7))
+* **plugin:** a key that asks first cannot be bound to enter ([7fd4950](https://github.com/this-is-tobi/rta/commit/7fd49508d7d57678cfca26b2792da6bcc0093d94))
+* **sdk:** one value that is not text no longer fails the whole answer ([93be7b5](https://github.com/this-is-tobi/rta/commit/93be7b5263310dc4501a169252ca594922294cba))
+* **tui:** a click or a paste takes the question in the footer away ([4072ebf](https://github.com/this-is-tobi/rta/commit/4072ebfd6110240a1292aede42a6c9f3653c9172))
+* **tui:** a form opened off a row says in its title which record it is for ([b63f7f9](https://github.com/this-is-tobi/rta/commit/b63f7f9613574cf3e57946358df7b837b575c767))
+* **tui:** a key does not act on a name with a character lost in it ([6afceab](https://github.com/this-is-tobi/rta/commit/6afceab912bd24ee7dbed2bc54bca7167facd383))
+* **tui:** a key does not act without a place it cannot read ([cdd9cf9](https://github.com/this-is-tobi/rta/commit/cdd9cf9361acc1bb2178babf16dcfcf03c5d302a))
+* **tui:** a key held down never answers the line, and a line enter put up takes y ([4f3783f](https://github.com/this-is-tobi/rta/commit/4f3783fe03eccdfaa1d6c48d3a849d1fd15c88ff))
+* **tui:** a key of a pinned tile goes where the tile is ([ca63bc1](https://github.com/this-is-tobi/rta/commit/ca63bc16058b860de2a9fe570c4e6e1bf24a7570))
+* **tui:** a key of a record's page fills every box its Seed names ([fde3deb](https://github.com/this-is-tobi/rta/commit/fde3deb59d44c8eb3207976c8bc616f9a896cdcb))
+* **tui:** a key on a tile about one record no longer asks for a row ([ca4eb81](https://github.com/this-is-tobi/rta/commit/ca4eb813cb12a1777c9f799e906e62fae5dbdfc4))
+* **tui:** a key onto another plugin's capability never runs on the press ([85c9d21](https://github.com/this-is-tobi/rta/commit/85c9d21cb6104df8df65b680ad31cc58c2e79085))
+* **tui:** a key takes the repository its page found in the checkout ([75b93e3](https://github.com/this-is-tobi/rta/commit/75b93e36661afa74020cef36a6d9564f6f12dbf4))
+* **tui:** a key that runs at once takes along what its page was read with ([754c59c](https://github.com/this-is-tobi/rta/commit/754c59c9a959b57a8e717ab3e146c708bf2ce32a))
+* **tui:** a key with no form stops on a name the row shows escaped ([c77ac81](https://github.com/this-is-tobi/rta/commit/c77ac8129d61e9bd7f360b46ff35d67e349e4ca3))
+* **tui:** a line or a cell a page masks is never read into a box ([3509919](https://github.com/this-is-tobi/rta/commit/3509919ac4f3285f39f2567c2c9bd6e29053c24c))
+* **tui:** a name a page draws quoted is not read into a box as its drawing ([624dbcf](https://github.com/this-is-tobi/rta/commit/624dbcf6d76aa7ec982e0de555e81fe9f583c60b))
+* **tui:** a read is not made without the cell its row shows escaped ([41b22aa](https://github.com/this-is-tobi/rta/commit/41b22aaba074fb2c64a674d9b6c414cba24933b9))
+* **tui:** a tile that failed is asked again before its pace ([6ce5ec7](https://github.com/this-is-tobi/rta/commit/6ce5ec73877a3c4bf528c4a25a72a3d82942bcbf))
+* **tui:** a tile with nothing to show offers no key of its rows ([8b5345e](https://github.com/this-is-tobi/rta/commit/8b5345eeb94ed903f81039a1c2a3534b7160af61))
+* **tui:** enter on a confirmation runs only where the confirmation said it would ([9ea540e](https://github.com/this-is-tobi/rta/commit/9ea540e5cf1f5c9d19ded3b4988c37403780108a))
+* **tui:** the form of a key onto another plugin's capability drops its label ([96e4560](https://github.com/this-is-tobi/rta/commit/96e45605603d6438af7cb7029e86fd536d537a90))
+* **tui:** the line a key asks shows a URL without its password ([ec9f4c1](https://github.com/this-is-tobi/rta/commit/ec9f4c1b6fecd2b42ad2fe29f37890fb1e25f7c8))
+* **tui:** the line a key asks shows every input it has rows for, and counts the rest ([630448a](https://github.com/this-is-tobi/rta/commit/630448a906f26030931279c21c296f5d6fb5000d))
+* **tui:** the record a key asks about is shown as a record, shortened in its middle ([fb8fc4d](https://github.com/this-is-tobi/rta/commit/fb8fc4d2ef2dd4d2bec09c292a164f65520d8b32))
+* **tui:** the time the machine slept counts for a tile ([75ec051](https://github.com/this-is-tobi/rta/commit/75ec0519866f44d805ad769f5bc488f08aca85a1))
+
+
+### Performance Improvements
+
+* **kv:** only a large derivation hands its memory back ([669e805](https://github.com/this-is-tobi/rta/commit/669e805133ec7595ccb7d8bc4129159c1f488211))
+* **tui:** the catalogue's list is held behind a pointer, and the binary is smaller for it ([6d4454c](https://github.com/this-is-tobi/rta/commit/6d4454c92835ea914e491c9806157aee12c74ae4))
+
+
+### Code Refactoring
+
+* **http:** laying a JSON document out is a package of its own ([f0c7703](https://github.com/this-is-tobi/rta/commit/f0c77038b39c40a5a8f6578fac9cc06078782a00))
+
 ## [0.81.0](https://github.com/this-is-tobi/rta/compare/v0.80.0...v0.81.0) (2026-12-23)
 
 
