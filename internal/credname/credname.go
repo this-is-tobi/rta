@@ -217,6 +217,77 @@ func credentialName(base string) bool {
 	return false
 }
 
+// Sought reports whether a search for pattern, with the wildcards of a shell's, is
+// one for a file that a credential is kept in: by the file's name, or by the whole
+// of its path.
+//
+// **The letters of the pattern have to say so, and not what its wildcards may stand
+// for.** `.env*` and `id_*` are how such a file is looked for as often as by its
+// whole name, and so says every one of them; `*` finds the same file and says
+// nothing, nor does `*config*`, which is a kubeconfig's and everything else's.
+func Sought(pattern string, whole bool) bool {
+	base := pattern[strings.LastIndexByte(pattern, '/')+1:]
+	pieces := spelled(base)
+	name := strings.Join(pieces, "")
+	if strings.HasSuffix(name, ".pub") || strings.HasPrefix(name, "known_hosts") {
+		return false
+	}
+	if whole {
+		p := "/" + strings.Join(spelled(pattern), "") + "/"
+		if slices.ContainsFunc(homeLocations(), func(loc string) bool { return strings.Contains(p, "/"+loc+"/") }) || Path(pattern) {
+			return true
+		}
+	}
+	if credentialName(name) {
+		return true
+	}
+	// An extension alone is a file's only after what a * stands for.
+	if pieces[0] == "" && strings.HasPrefix(name, ".") && credentialName("x"+name) {
+		return true
+	}
+	return slices.ContainsFunc(pieces, begins) && slices.ContainsFunc(begun, func(n string) bool {
+		found, err := path.Match(base, n)
+		return found && err == nil
+	})
+}
+
+// begins reports whether piece begins as the names in begun do, and as few others:
+// with that much of one, a * for the rest is one of them.
+func begins(piece string) bool {
+	return slices.ContainsFunc([]string{"id_", "credential", "secret.", "secrets."}, func(b string) bool { return strings.HasPrefix(piece, b) })
+}
+
+var begun = []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk",
+	"credentials", "credentials.json", "credentials.yaml", "credentials.yml", "credentials.toml",
+	"secret.json", "secret.yaml", "secret.yml", "secret.toml", "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml"}
+
+// spelled is the letters of a pattern between its wildcards, from the ones before
+// the first: a [ ] is one, but for a [ ] of a single letter, which is that letter.
+func spelled(pattern string) []string {
+	pieces, piece := []string{}, []byte{}
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; c {
+		case '*', '?':
+			pieces, piece = append(pieces, string(piece)), piece[:0]
+		case '[':
+			end := strings.IndexByte(pattern[i:], ']')
+			if end == 2 {
+				piece = append(piece, pattern[i+1])
+			} else {
+				pieces, piece = append(pieces, string(piece)), piece[:0]
+			}
+			i += max(end, 0)
+		case '\\':
+			if i++; i < len(pattern) {
+				piece = append(piece, pattern[i])
+			}
+		default:
+			piece = append(piece, c)
+		}
+	}
+	return append(pieces, string(piece))
+}
+
 // example reports whether the words a dotenv file's name is made of say it is
 // an example of one, kept in the repository for its names and not its values.
 func example(words []string) bool {

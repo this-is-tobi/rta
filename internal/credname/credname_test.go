@@ -80,6 +80,37 @@ func TestAPathIsACredentialsByWhereItIsKept(t *testing.T) {
 	}
 }
 
+// A search is for a credential's file where the letters of its pattern spell the
+// name of one, whatever its wildcards stand for, and not where a wildcard alone
+// would have to be it: any * can be .env.
+func TestASearchIsForACredentialByTheLettersOfItsPattern(t *testing.T) {
+	for pattern, want := range map[string]bool{
+		".env": true, ".env*": true, ".env.*": true, "*.env": true, "*.env*": true, ".env?": true, ".env.[a-z]*": true, "[.]env*": true, `\.env*`: true,
+		".envrc*": true, "*.pem": true, "*.pem*": true, "server*.key": true, "*.p12": true, "*.tfstate*": true, "id_*": true, "id_rsa*": true, "*id_rsa*": true, "id_ed*": true,
+		"id_[re]*": true, "id_?sa": true, "*credentials*": true, "credential*": true, "credentials.*": true, "secrets.*": true, "secret.y*ml": true, "kubeconfig*": true, "*.kubeconfig": true,
+		".netrc*": true, "*.git-credentials": true,
+
+		"*": false, "*.*": false, ".*": false, "?": false, "": false, "*.go": false, "*.json": false, "*.yaml": false, "*.e*": false, "*env*": false, "env*": false, "*config*": false,
+		"kube*": false, ".git*": false, ".n*": false, "*secret*": false, "*key*": false, "[a-z]*": false, ".key*": false, ".[!e]*": false, ".env.example*": false, "*.example.env": false, "id_*.go": false,
+		"id_*.pub": false, "id_token*": false, "grid_*": false, "credentials_*.go": false, "known_hosts*": false, "*.pub": false, "[": false, `*\`: false,
+	} {
+		if got := Sought(pattern, false); got != want {
+			t.Errorf("Sought(%q, false) = %v, want %v", pattern, got, want)
+		}
+	}
+	for pattern, want := range map[string]bool{
+		"*/.ssh/*": true, "*/.ssh": true, "./.ssh/*": true, "*/.aws/*": true, "*.aws/*": true, "*/.kube/config*": true, "*/.docker/config.json": true, "/etc/shadow": true,
+		"*/web/.env*": true, "*.pem": true, "*/id_*": true, "*/.config/gcloud/*": true, "/proc/*/environ": true,
+
+		"*/web/*": false, "*": false, "*/*": false, "./vendor/*": false, "*/.sshrc/*": false, "*/.ssh/*.pub": false, "*/.ssh/known_hosts*": false, "*/.config/*": false, "*/.env/*": false,
+		"*ssh/*": false, "*/environ": false,
+	} {
+		if got := Sought(pattern, true); got != want {
+			t.Errorf("Sought(%q, true) = %v, want %v", pattern, got, want)
+		}
+	}
+}
+
 func TestAFieldIsACredentialByItsName(t *testing.T) {
 	for name, want := range map[string]bool{
 		"password": true, "db-password": true, "bearer": true, "basic-auth": true, "apikey": true,

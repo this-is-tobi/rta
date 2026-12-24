@@ -13,6 +13,8 @@ package hook
 import (
 	"slices"
 	"strings"
+
+	"github.com/this-is-tobi/rta/internal/credname"
 )
 
 // foundNames is how many names for what a find finds a command it runs is read
@@ -257,7 +259,7 @@ func foundBy(args []string, picked bool) (names []string, all bool) {
 	// any parentheses, open how many of those there are, and did whether that side
 	// does something with what it finds. whole is whether nothing narrows that.
 	var patterns []sought
-	side, open, did, whole := 0, 0, false, !picked
+	side, open, did, whole, short := 0, 0, false, !picked, false
 	acts := slices.ContainsFunc(args[i:], findActs)
 	for ; i < len(args); i++ {
 		switch a := args[i]; {
@@ -275,13 +277,14 @@ func foundBy(args []string, picked bool) (names []string, all bool) {
 				patterns, whole = patterns[:side], false
 			}
 			side, did = len(patterns), false
-		case a == "-name" || a == "-iname":
+		case oneOf(a, "-name -iname -path -ipath -wholename -iwholename"):
 			i++
-			patterns = append(patterns, sought{pattern: wordAt(args, i)})
-		case a == "-path" || a == "-ipath" || a == "-wholename":
+			patterns = append(patterns, soughtBy(wordAt(args, i), strings.HasPrefix(a, "-i"), !strings.HasSuffix(a, "name") || strings.HasSuffix(a, "wholename")))
+		case a == "-regex" || a == "-iregex":
 			i++
-			patterns = append(patterns, sought{pattern: wordAt(args, i), path: true})
-		case a == "-mindepth" || a == "-maxdepth":
+			s, read := soughtLike(wordAt(args, i), a == "-iregex", true)
+			patterns, short = append(patterns, s), short || !read
+		case a == "-mindepth" || a == "-maxdepth" || a == "-regextype":
 			i++
 		case a == "-type":
 			i++
@@ -302,7 +305,8 @@ func foundBy(args []string, picked bool) (names []string, all bool) {
 	if len(patterns) == 0 {
 		patterns = []sought{{pattern: "*"}}
 	}
-	return inEach(places, patterns)
+	names, all = inEach(places, patterns)
+	return names, all && !short
 }
 
 // findActs is whether w is a find's way of doing something with what it found: with
@@ -312,10 +316,22 @@ func findActs(w string) bool {
 }
 
 // sought is a pattern of a search: for the name of a file, or for the whole of its
-// path, which begins with the place searched, or with a * that stands for it.
+// path, which begins with the place searched, or with a * that stands for it. secret
+// is one that a file a credential is kept in is looked for by.
 type sought struct {
-	pattern string
-	path    bool
+	pattern      string
+	path, secret bool
+}
+
+// soughtBy is a pattern with a shell's wildcards, for a name or a path, which is
+// matched in either case where fold says so.
+func soughtBy(pattern string, fold, path bool) sought {
+	s := sought{pattern: pattern, path: path}
+	if fold {
+		pattern = strings.ToLower(pattern)
+	}
+	s.secret = credname.Sought(pattern, path)
+	return s
 }
 
 // inEach is each of patterns in each of places, up to as many as are read.
@@ -325,11 +341,20 @@ func inEach(places []string, patterns []sought) (in []string, all bool) {
 			if len(in) == foundNames {
 				return in, false
 			}
+			place := strings.TrimSuffix(place, "/") + "/"
+			name := place + s.pattern
 			if s.path && !strings.HasPrefix(s.pattern, "*") {
-				in = append(in, s.pattern)
-				continue
+				name = s.pattern
 			}
-			in = append(in, strings.TrimSuffix(place, "/")+"/"+s.pattern)
+			// What it finds is there, and is a credential's by its own name and not by
+			// the wildcards of the pattern.
+			switch kept := credname.Path(name); {
+			case s.secret && !kept:
+				name = place + "credentials"
+			case kept && !s.secret:
+				name = place + "*"
+			}
+			in = append(in, name)
 		}
 	}
 	return in, true
@@ -391,29 +416,28 @@ func fdRuns(words []string) ([]carried, bool) {
 }
 
 // foundByFd is foundBy for an fd run with args, whose pattern is a regular
-// expression: its letters, after any others where it begins with a file's
-// extension.
+// expression, matched anywhere in a name.
 func foundByFd(args []string) (names []string, all bool) {
 	pos := positionals(args, "-e", "--extension", "-t", "--type", "-d", "--max-depth", "-E", "--exclude", "-j", "--threads",
 		"-S", "--size", "-o", "--owner", "--min-depth", "--exact-depth", "--changed-within", "--changed-before")
-	name, places := "*", []string{"."}
+	looked, places, read := sought{pattern: "*"}, []string{"."}, true
 	if len(pos) > 0 {
-		if name = strings.Trim(strings.ReplaceAll(pos[0], `\\`, ""), "^$"); strings.HasPrefix(name, ".") && !strings.HasPrefix(pos[0], "^") {
-			name = "*" + name
-		}
+		looked, read = soughtLike(pos[0], true, false)
 	}
 	if len(pos) > 1 {
 		places = pos[1:]
 	}
-	extensions := flagValues(args, "-e", "--extension")
-	if len(extensions) == 0 {
-		return inEach(places, []sought{{pattern: name}})
+	called := []sought{looked}
+	if extensions := flagValues(args, "-e", "--extension"); len(extensions) > 0 {
+		called = make([]sought, 0, len(extensions))
+		for _, e := range extensions {
+			k := soughtBy(looked.pattern+"."+e, true, false)
+			k.secret = k.secret || looked.secret
+			called = append(called, k)
+		}
 	}
-	called := make([]sought, 0, len(extensions))
-	for _, e := range extensions {
-		called = append(called, sought{pattern: name + "." + e})
-	}
-	return inEach(places, called)
+	names, all = inEach(places, called)
+	return names, all && read
 }
 
 // carry reads the command h that c, whose words from its program on words are,

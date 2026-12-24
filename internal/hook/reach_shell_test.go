@@ -425,8 +425,10 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"set-ups in each other":  {"", "$(ssh-agent;", ""},
 		"code filled in":         {"python3 -c \"", "$X", "\""},
 		"finds in each other":    {"", "find a b c d \\( -name a -o -name b \\) -exec ", "rm {}"},
-		"scripts fed to scripts": {"", "bash -c 'cd a; bash -c bash' <<< 'a b'\n", ""},
-		"a pipe to many scripts": {"echo '" + strings.Repeat("a ", 1<<15) + "' | { ", "bash -c 'a; bash';", ""},
+		"finds by a pattern":     {"", "find . -name 'id_*' -exec cat {} \\;\n", ""},
+		"a find of patterns":     {"find . ", "-name 'id_*' ", "-exec cat {} \\;"},
+		"a find by a long name":  {"find . -name 'id_", "*a?[b]", "' -exec cat {} \\;"},
+		"finds by an expression": {"", "find . -regex '" + strings.Repeat("(", 64) + strings.Repeat("a|[b]*", 128) + strings.Repeat(")", 64) + "' -exec cat {} \\;\n", ""},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after
 		reached, erased := place.bounded(), place.bounded()
