@@ -142,14 +142,16 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, c plugin.Capability, val
 		return err
 	}
 	if failed == 0 {
-		return nil
+		return judged(cmd, c, page.Items, nil, renderOpts)
 	}
 	partial := &view.Error{
 		Code:    "core.profile.fanout.failed",
 		Message: fmt.Sprintf("%d of %d targets failed", failed, len(targets)),
 		Hint:    "the page says which and why; name one to run it alone, for example `--profile " + targets[0] + "`",
 	}
-	return refuse(cmd, partial, renderOpts)
+	// Of the targets that answered. What the page warns of, one that did not, is what
+	// partial says.
+	return judged(cmd, c, page.Items, refuse(cmd, partial, renderOpts), renderOpts)
 }
 
 // runOnTarget is the single-target path of runCapability for a read: the
