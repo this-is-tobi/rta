@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -179,14 +180,27 @@ func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		nm, cmd := m.runSeeded(armed.act, armed.base)
 		return nm, cmd, true
 	case "e":
-		if armed.line == nil || !armed.line.more {
+		if armed.line == nil {
+			break
+		}
+		base := armed.base
+		// Where the line leaves inputs out, every value it holds goes in a box, the record
+		// and those the row answered with it: the form is then where what the call goes
+		// out with is read, and a box is shown whole.
+		if _, left := m.askedLabel(armed.line); left > 0 {
+			armed.act.boxed = armed.line.boxed
+			base = maps.Clone(base)
+			for name := range armed.line.boxed {
+				delete(base, name)
+			}
+		} else if !armed.line.more {
 			break
 		}
 		armed.act.bare, armed.act.confirm = false, false
 		if armed.line.tile != nil {
 			m = m.onTile(*armed.line.tile)
 		}
-		nm, cmd := m.runSeeded(armed.act, armed.base)
+		nm, cmd := m.runSeeded(armed.act, base)
 		return nm, cmd, true
 	}
 	m.armed = armed
