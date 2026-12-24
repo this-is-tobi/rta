@@ -49,8 +49,9 @@ var fieldWords = []string{
 
 // headerWords are what a header that carries a credential has in its name,
 // separators removed: the words a field's has, and the ones particular to
-// headers — the key, the cookie, the session, the signature.
-var headerWords = append([]string{"cookie", "session", "signature", "key"}, fieldWords...)
+// headers — the key, the cookie, the session, the signature — and Honeycomb's, which
+// calls its key a team.
+var headerWords = append([]string{"cookie", "session", "signature", "key", "honeycombteam"}, fieldWords...)
 
 // Field reports whether a field, an input or a setting, named name holds a
 // credential, whatever separators its name is spelled with.
@@ -62,9 +63,9 @@ func Field(name string) bool {
 // shortFields are a field's whole name where it is a password's: `--pass` of curl
 // and of openssl, which has one for each file. As a header's or in a sentence,
 // `pass: 12` is what a test run says.
-var shortFields = []string{"pass", "passin", "passout"}
+var shortFields = []string{"pass", "passin", "passout", "pw"}
 
-// shortened reports whether name is one that shortens password: DB_PASS and
+// shortened reports whether name is one that shortens password: DB_PASS, DB_PW and
 // MYSQL_PWD, whose last word it is, and SSHPASS, which is one word. The last word
 // and no other place, since it is part of bypass and compass; and not the whole
 // name, since PWD is the working directory.
@@ -73,7 +74,8 @@ func shortened(name string) bool {
 	if last <= 0 {
 		return strings.EqualFold(name, "sshpass")
 	}
-	return strings.EqualFold(name[last+1:], "pass") || strings.EqualFold(name[last+1:], "pwd")
+	word := strings.ToLower(name[last+1:])
+	return word == "pass" || word == "pwd" || word == "pw"
 }
 
 // Header reports whether a header named name carries a credential. The

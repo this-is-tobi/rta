@@ -13,7 +13,7 @@ func TestAVariableIsNamedForACredential(t *testing.T) {
 		"PATH": false, "HOME": false, "SSH_AUTH_SOCK": false, "GIT_AUTHOR_NAME": false, "GIT_AUTHOR_EMAIL": false,
 		"AWS_SHARED_CREDENTIALS_FILE": false, "KEYCHAIN_PATH": false, "TOKEN_URL": false, "VAULT_ADDR": false,
 		"author": false, "CO_AUTHORS": false, "AUTHOR_TOKEN": true, "AUTHORIZATION": true, "PROXY_AUTHORIZATION": true,
-		"RTA_KV_PASSPHRASE": true, "DB_PASS": true, "MYSQL_PWD": true, "SSHPASS": true, "PWD": false, "OLDPWD": false,
+		"RTA_KV_PASSPHRASE": true, "DB_PASS": true, "DB_PW": true, "MYSQL_PWD": true, "SSHPASS": true, "PWD": false, "OLDPWD": false,
 		"BYPASS": false, "PASSPHRASE_FILE": false, "DB_PASS_FILE": false,
 		"AUTH_MODE": false, "TOKEN_TYPE": false, "PASSWORD_STDIN": false, "TOKEN_LIMIT": false,
 		"SESSION_TIMEOUT": false, "TOKEN_TTL": false, "GNUPG_SOCKET": false, "SECRETS_DIR": false, "": false,
@@ -30,7 +30,7 @@ func TestAVariableIsNamedForACredential(t *testing.T) {
 // is spelled with: the ones an API takes its key in as well as Authorization.
 func TestAHeaderIsACredentialByWhatItIsCalled(t *testing.T) {
 	for name, want := range map[string]bool{
-		"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "PRIVATE-TOKEN": true,
+		"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "PRIVATE-TOKEN": true, "X-Honeycomb-Team": true,
 		"X-Api-Key": true, "x_api_key": true, "XApiKey": true, "X-Vault-Token": true, "X-Amz-Signature": true,
 		"Accept": false, "Content-Type": false, "X-Request-Id": false, "User-Agent": false, "": false,
 	} {

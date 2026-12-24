@@ -53,6 +53,14 @@ func TestSecretsMasksWhatACommandOrSentenceCarries(t *testing.T) {
 		{"a private key block", openssh + "\n" + opensshBody + "\n" + opensshEnd, openssh + "***" + opensshEnd},
 		{"a private key cut short", rsa + "\nMIIE", rsa + "***"},
 		{"two on one line", `PGPASSWORD=a psql "postgres://u:p@db/x"`, `PGPASSWORD=*** psql "postgres://***@db/x"`},
+		{"npm's token of a registry", "npm config set //r.example/:_authToken=abc", "npm config set //r.example/:_authToken=***"},
+		{"a flag of two letters for a password", "x --pw=abc --port=1", "x --pw=*** --port=1"},
+		{"a Slack webhook", "curl https://hooks.slack.com/services/T0" + "A1B2C3D4E/B0F6G7H8J9K/" + strings.Repeat("aB3d", 6) + " -d x", "curl https://hooks.slack.com/services/*** -d x"},
+		{"a Slack workflow", "https://hooks.slack.com/triggers/T0" + "A1B2C3/123456789/" + strings.Repeat("aB3d", 6), "https://hooks.slack.com/triggers/***"},
+		{"a Discord webhook", "https://discord.com/api/webhooks/123456789012345678/" + strings.Repeat("aB3d", 17), "https://discord.com/api/webhooks/123456789012345678/***"},
+		{"a versioned Discord webhook", "https://discordapp.com/api/v10/webhooks/123/" + strings.Repeat("aB3d", 17), "https://discordapp.com/api/v10/webhooks/123/***"},
+		{"a Telegram bot", "https://api.telegram.org/bot" + "1234567890:" + strings.Repeat("aB3d", 8), "https://api.telegram.org/bot***"},
+		{"a Teams webhook", "https://acme.webhook.office.com/webhookb2/" + strings.Repeat("0a1b2c3d", 4) + "@x/IncomingWebhook/y", "https://acme.webhook.office.com/webhookb2/***"},
 		{"a JSON body", `curl -d '{"password":"x","user":"me"}' https://h`, `curl -d '{"password":"***","user":"me"}' https://h`},
 		{"a key=value sentence", "set password=hunter2 then retry", "set password=*** then retry"},
 		// A line kept alone, out of a command that went on: a quote it opened is
@@ -220,6 +228,8 @@ func TestSecretsLeavesWhatIsNotOneAlone(t *testing.T) {
 		"kubectl -n dp.prod.example get pods",
 		"pypi-server run -p 8080 ./packages",
 		"rta kv exec ctx7sk -- npx -y @upstash/context7-mcp",
+		"see https://hooks.slack.com/services/ and https://api.telegram.org/bots",
+		"open https://discord.com/api/webhooks/123456789012345678/",
 	} {
 		if got := Secrets(in); got != in {
 			t.Errorf("%q became %q, want it unchanged", in, got)
