@@ -129,7 +129,7 @@ func marksOn(by match.Result, text, part string) []match.Mark {
 // the others. The filter's own answer is of every row there is, after every key, and a page
 // shows some thirty of them: the marks of all, written into it, cost a query many times
 // what finding the rows did.
-func rowMarks(l list.Model, c plugin.Capability) (id, summary []match.Mark) {
+func rowMarks(l *list.Model, c plugin.Capability) (id, summary []match.Mark) {
 	if l.FilterState() == list.Unfiltered {
 		return nil, nil
 	}

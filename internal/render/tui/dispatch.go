@@ -976,12 +976,13 @@ func (m Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		// it, and the terminal will not scroll its own scrollback either
 		// because we took the events. Eighty-five rows, four pages, and a
 		// wheel that does nothing at all.
+		catalogue := m.changedList()
 		for range wheelStep {
 			switch msg.Button {
 			case tea.MouseWheelUp:
-				m.list.CursorUp()
+				catalogue.CursorUp()
 			case tea.MouseWheelDown:
-				m.list.CursorDown()
+				catalogue.CursorDown()
 			}
 		}
 		m.settleCursor(msg.Button == tea.MouseWheelDown)

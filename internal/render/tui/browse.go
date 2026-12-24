@@ -231,7 +231,7 @@ func (d capDelegate) Render(w io.Writer, m list.Model, index int, item list.Item
 		if selected {
 			mark, style = theme.AccentTxt.Render("  ❯ "), theme.Title
 		}
-		idMarks, sumMarks := rowMarks(m, it.c)
+		idMarks, sumMarks := rowMarks(&m, it.c)
 		line := mark + drawMatched(cell(cutID(it.c.ID, idW), idW), it.c.ID, idMarks, style)
 		if permW > 0 {
 			need := d.need(it.c)
@@ -374,16 +374,25 @@ func (m Model) browseView() string {
 	// terminal, which cut the bar's second line: the one with esc and q. The
 	// list keeps its cursor across a resize, so the page it lands on follows.
 	rows, line := m.catalogueRows(footer)
+	catalogue := m.changedList()
 	if m.height > 0 {
-		m.list.SetSize(width, rows)
+		catalogue.SetSize(width, rows)
 	}
 	cols := m.catalogueColumns()
-	m.list.SetDelegate(cols)
-	frame := m.browseHeader(width, cols) + "\n" + m.list.View() + "\n"
+	catalogue.SetDelegate(cols)
+	frame := m.browseHeader(width, cols) + "\n" + catalogue.View() + "\n"
 	if line {
 		frame += m.selectedLine(width, cols) + "\n"
 	}
 	return frame + footer
+}
+
+// changedList is the list for the caller to change: a copy, which m holds from here on, so
+// that the Models m was copied from keep theirs as it was (Model.list).
+func (m *Model) changedList() *list.Model {
+	l := *m.list
+	m.list = &l
+	return m.list
 }
 
 // minCatalogueRows is the fewest rows the list keeps when the line for the
@@ -777,24 +786,25 @@ func (m Model) onCapability() bool {
 func (m *Model) settleCursor(down bool) {
 	// Clamp first. Walking from an out-of-range index would step through the
 	// whole list without ever landing anywhere.
-	if n := len(m.list.VisibleItems()); n > 0 && m.list.Index() >= n {
-		m.list.Select(0)
+	catalogue := m.changedList()
+	if n := len(catalogue.VisibleItems()); n > 0 && catalogue.Index() >= n {
+		catalogue.Select(0)
 	}
 	step := func(forward bool) {
 		if forward {
-			m.list.CursorDown()
+			catalogue.CursorDown()
 			return
 		}
-		m.list.CursorUp()
+		catalogue.CursorUp()
 	}
 	for _, dir := range []bool{down, !down} {
-		for range len(m.list.Items()) {
+		for range len(catalogue.Items()) {
 			if m.onCapability() {
 				return
 			}
-			before := m.list.Index()
+			before := catalogue.Index()
 			step(dir)
-			if m.list.Index() == before {
+			if catalogue.Index() == before {
 				break // boundary: try the other way
 			}
 		}
