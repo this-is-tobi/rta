@@ -534,6 +534,9 @@ func failedReading(t tile) *reading {
 	case t.paused():
 		f.word, f.says = "paused", "credentials refused"
 		summary = f.says
+	case t.refusal != nil:
+		// The refusal is a sentence of its own, and the tile's name is in front of this one.
+		f.says = strings.TrimPrefix(f.says, t.cap.ID+" is ")
 	case t.kept != nil, t.err.Code == runOutCode, t.err.Code == notRunCode:
 		// Said whole, what is waited for would name the capability a second time.
 		f.says = whole

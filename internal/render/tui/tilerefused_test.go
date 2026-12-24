@@ -42,6 +42,11 @@ func TestATileOfARefusedCapabilityIsDrawnWithItsRefusal(t *testing.T) {
 			t.Errorf("the dashboard does not say %q:\n%s", want, frame)
 		}
 	}
+	// The line over the tiles names it once.
+	line := strings.SplitN(frame, "\n", 3)[1]
+	if !strings.Contains(line, "app.wipe") || strings.Count(line, "app.wipe") != 1 || !strings.Contains(line, "refused") {
+		t.Errorf("the line over the tiles reads %q, want app.wipe named once and refused", line)
+	}
 	// It stays the same however long the screen is open: nothing runs for it.
 	at := slices.IndexFunc(m.tiles, func(t tile) bool { return t.cap.ID == "app.wipe" })
 	if at < 0 {
