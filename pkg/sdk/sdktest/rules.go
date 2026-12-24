@@ -913,6 +913,9 @@ func checkSections(t reporter, c plugin.Capability, page view.Sections) {
 				break
 			}
 			for _, column := range slices.Sorted(maps.Values(a.Seed)) {
+				if column == plugin.NoColumn {
+					continue
+				}
 				if !slices.ContainsFunc(tbl.Columns, func(col view.Column) bool { return strings.EqualFold(col.Name, column) }) {
 					t.Errorf("sdktest: %s: %s's action %q reads section %q, which has no column %q",
 						RuleActions, c.ID, a.Key, a.Section, column)

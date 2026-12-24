@@ -1,6 +1,7 @@
 package git
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -34,13 +35,16 @@ func logCapability() plugin.Capability {
 			"the message's own first line, each a table row rather than text to parse. `file` " +
 			"narrows it to commits that touched one path — a file, or anything beneath a " +
 			"directory — the structured equivalent of `git log -- <path>`.",
+		Agent: "The most recent commits reaching HEAD, newest first: hash, author, date and the message's first " +
+			"line. `file` narrows it to commits that touched a file, or anything beneath a directory.",
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 			{Name: "limit", Type: plugin.Int, Config: "log.limit", Default: defaultLogLimit, Min: 1, Max: maxLogLimit,
 				Help: "how many of the most recent commits to show"},
 			{Name: "file", Type: plugin.Path, Help: fileHelp("commits touching this file or directory")},
 		},
-		Run: runLog,
+		Actions: []plugin.Action{openPatch("")},
+		Run:     runLog,
 	}
 }
 
@@ -102,6 +106,15 @@ func runLog(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	t.Total = len(t.Rows)
 	return t, nil
+}
+
+// openPatch is enter on a row that names a commit: the patch of that commit, in
+// the repository the list was read from. The file is left alone, since the row is
+// about the whole commit and holds no file: without the word, the hash was taken
+// for one (plugin.NoColumn).
+func openPatch(section string) plugin.Action {
+	return plugin.Action{Key: "enter", Label: "patch", Target: "git.diff", Source: plugin.ActionRow, Section: section,
+		Seed: map[string]string{"commit": "Hash", "file": plugin.NoColumn}}
 }
 
 // olderCommits says that the history goes on past the commits shown, in place
@@ -177,9 +190,9 @@ const suggestCommitLimit = 20
 // naming a URL simply offers nothing rather than fetching a repository because
 // somebody pressed tab.
 func suggestCommits(_ context.Context, req plugin.Request) []string {
-	path := req.String("path")
+	path, file := req.String("path"), req.String("file")
 	if path == "" {
-		path = "."
+		path = cmp.Or(file, ".")
 	}
 	if ep, err := transport.NewEndpoint(path); err == nil && ep.Protocol != "file" {
 		return nil
@@ -187,7 +200,13 @@ func suggestCommits(_ context.Context, req plugin.Request) []string {
 	// Found and opened as a run finds and opens it, which opens no pipe
 	// planted in the repository: completion's two-second bound cannot
 	// interrupt an open(2) any more than a caller can.
-	root, verr := repoRoot(req, path)
+	var root string
+	var verr *view.Error
+	if path == file {
+		root, _, verr = repositoryOf(req, file)
+	} else {
+		root, verr = repoRoot(req, path)
+	}
 	if verr != nil {
 		return nil
 	}

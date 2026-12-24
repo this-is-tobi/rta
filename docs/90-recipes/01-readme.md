@@ -246,6 +246,8 @@ rta git overview
 rta git overview -o json | jq '.numbers.behind'
 rta git status -o json | jq '.rows'
 rta git blame internal/grant/grant.go
+rta git diff internal/grant                   # what is uncommitted in one file or directory
+rta git diff go.mod --commit HEAD~3           # what one commit did to one file
 ```
 
 `git overview` opens with a `status` row, `ok` or `warn — …` when the next command depends on something: a rebase, a merge or a sequence of picks left half-finished, paths left unmerged, an upstream that is gone. Under it:
@@ -257,6 +259,8 @@ rta git blame internal/grant/grant.go
 - `stash` says how many there are and how old the newest is, and `last commit` ends with its age.
 
 For a script, `-o json` carries the counts under `numbers`: `ahead`, `behind`, `unmerged`, `staged`, `modified`, `untracked` and `stash`. One that is not known is not there, so `null` is a branch with nothing to compare it with or a tree that could not be read, and `0` is that there are none. `ahead` and `behind` are counted to 500, so 500 is that many or more.
+
+`git diff` finds the repository from the file it is given, so a checkout elsewhere needs no second argument: `rta git diff ~/src/shop` is everything uncommitted in that one, and `rta git diff ~/src/shop/go.mod` one file of it. A name that neither the working tree nor the commit holds is refused, where an empty answer means a file with no change in it. In the TUI, `enter` on a row of `git status` opens the diff of that file, and on a commit of `git log` or a line of `git blame` the patch of that commit, in the repository the list was read from.
 
 A dashboard tile says the same in fewer words, what decides the next command first: `1 ahead, 1 behind origin`, and `3h ago · fix: the subject` for the last commit, whose hash and author are on the page the tile opens. It works against a local checkout or a remote URL cloned in memory, and it is read-only.
 

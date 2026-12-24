@@ -1234,6 +1234,37 @@ func TestABareActionMayCarryARequiredFlagItSeeds(t *testing.T) {
 	}
 }
 
+// A key can say that the input its target takes by its place is not on the row:
+// a commit's row opens the patch of the whole commit, and the target's place is
+// the file to narrow it to, which the row's first column filled where nothing was
+// said, with the commit. It says so of that input alone, the one a row fills
+// unasked, and only where the call can be made without it.
+func TestASeedCanSayThatTheRowDoesNotHoldTheInput(t *testing.T) {
+	withSeed := func(change func(*Action)) error {
+		p := actionable()
+		add := &p.Capabilities[2]
+		add.Inputs = append(add.Inputs, Field{Name: "note", Type: String, Help: "a note"})
+		a := &p.Capabilities[0].Actions[3]
+		a.Seed = map[string]string{"title": NoColumn}
+		change(a)
+		return p.Validate()
+	}
+	if err := withSeed(func(*Action) {}); err != nil {
+		t.Errorf("a key that leaves the optional title alone was refused: %v", err)
+	}
+	for name, change := range map[string]func(*Action){
+		"a target that needs it":      func(a *Action) { a.Target, a.Seed = "demo.item.rm", map[string]string{"id": NoColumn} },
+		"a key that runs at once":     func(a *Action) { a.Bare = true },
+		"a key that asks in one line": func(a *Action) { a.Confirm = true },
+		"a key on the record's page":  func(a *Action) { a.Source = ActionSelf },
+		"an input no row fills":       func(a *Action) { a.Seed = map[string]string{"note": NoColumn} },
+	} {
+		if err := withSeed(change); err == nil || !strings.Contains(err.Error(), "from no column") {
+			t.Errorf("%s: %v, want the seed refused", name, err)
+		}
+	}
+}
+
 // Two bad seeds were reported in the order Go walks a map, so loading the
 // same plugin twice could name either: an author fixing one saw the other
 // on the next run and could not tell whether the fix had taken.

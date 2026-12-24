@@ -881,8 +881,8 @@ func fileHelp(what string) string {
 	return what + ", relative to the working directory (the repository's root if it has no checkout)"
 }
 
-// repoFile is the file input git.blame and git.log take, the way go-git wants
-// it: relative to the repository root, with forward slashes.
+// repoFile is the file input git.blame, git.log and git.diff take, the way
+// go-git wants it: relative to the repository root, with forward slashes.
 //
 // **A path like any other, taken from the current directory as git takes
 // one.** The input is a path, so the boundary resolves it against the

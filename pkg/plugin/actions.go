@@ -61,6 +61,20 @@ const (
 // cursor, a row of a table or a node of a tree, and so on what that line is about.
 func (s ActionSource) picks() bool { return s == ActionRow || s == ActionNode }
 
+// NoColumn is what Seed gives for the input the target takes by its place when
+// the row does not hold it: the key opens the target without it.
+//
+// **Because that input is filled whether or not anything is said of it.** Which
+// record a key is for is usually the row's first column, so that is what the
+// target's place is given where no column is named. A commit's row is not about
+// what `git diff` takes by its place, the file to narrow the diff to: enter on a
+// commit handed the hash over as the name of a file.
+//
+// A dash, as a cell draws none, and which no column is called. A host that does
+// not know the word looks for a column of that name, finds none and leaves the
+// input empty, which is what it says.
+const NoColumn = "-"
+
 // Action is one key a result offers: press it and the target opens, seeded
 // from what was on screen. A list's row actions, the actions on a record's
 // own page, and the buttons on a dashboard tile are all this.
@@ -143,6 +157,7 @@ type Action struct {
 	// column, which is an id and the wrong value — and not from a column of
 	// its own name either, since the mapping says that column is not it. A
 	// required flag named here is part of the record's identity (see Bare).
+	// NoColumn is for an input no column holds.
 	Seed map[string]string
 	// Under names an input of the capability on screen, a Path, that the value
 	// this key takes from a row or a node is beneath. `fs usage ~/src` lists
@@ -374,6 +389,11 @@ func (p Plugin) checkActions() error {
 				if column == "" {
 					return fmt.Errorf("%s seeds %q from an empty column name", where, input)
 				}
+				if column == NoColumn {
+					if err := checkNoColumn(where, a, target, sibling, input); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		for _, tg := range c.Toggles {
@@ -462,6 +482,30 @@ func checkRowAction(where string, a Action, target Capability, sibling bool) err
 	}
 	return fmt.Errorf("%s acts on a row, and %q takes nothing a row can fill: a positional input, or a required one Seed names a column for",
 		where, a.Target)
+}
+
+// checkNoColumn admits a key that leaves the target's place unfilled: one on a row,
+// the only source that fills it unasked, for that input alone, onto a target that can
+// be called without it, and not one that runs at once, which stops on a row that does
+// not say what it is for.
+func checkNoColumn(where string, a Action, target Capability, sibling bool, input string) error {
+	refuse := func(why string) error { return fmt.Errorf("%s seeds %q from no column, and %s", where, input, why) }
+	switch {
+	case a.Source != ActionRow:
+		return refuse("only a row fills an input nobody named a column for")
+	case a.Bare || a.Confirm:
+		return refuse("is " + a.manner() + ", which needs the row to say what it is for")
+	case !sibling:
+		return nil
+	}
+	first, _ := positional(target)
+	switch {
+	case first.Name != input:
+		return refuse(fmt.Sprintf("a row fills no input of %q unasked but the first it takes by its place", a.Target))
+	case first.Required:
+		return refuse(fmt.Sprintf("%q cannot be called without it", a.Target))
+	}
+	return nil
 }
 
 // checkNodeAction admits what is asked of a key on a node beyond what a key on a

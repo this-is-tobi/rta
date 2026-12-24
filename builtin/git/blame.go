@@ -48,7 +48,8 @@ func blameCapability() plugin.Capability {
 			{Name: "limit", Type: plugin.Int, Min: 0,
 				Help: "how many lines to show from there; 0 shows the rest of the file"},
 		},
-		Run: runBlame,
+		Actions: []plugin.Action{openPatch("")},
+		Run:     runBlame,
 	}
 }
 
