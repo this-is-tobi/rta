@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/goccy/go-yaml"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
@@ -42,7 +40,7 @@ const (
 func (c *openCodeConfig) readAgentFiles(r *agentReport) {
 	var files []openCodeFile
 	var unopened, unread []string
-	configs := c.client.FilesIn(c.env, c.wd)
+	configs := localFiles(c.client, c.env, c.wd)
 	for i, config := range configs {
 		for _, f := range c.files {
 			if f.path == config.At {
@@ -63,7 +61,7 @@ func (c *openCodeConfig) readAgentFiles(r *agentReport) {
 		}
 		for _, path := range paths {
 			f := agentFile{label: c.client.Label, path: path, client: c.client, project: config.Place == aicli.InProject}
-			data, err := pathin.ReadFile(path, maxAgentFileBytes)
+			data, err := localRead(path, maxAgentFileBytes)
 			if err != nil {
 				unopened = append(unopened, textclean.Name(shortPath(path)))
 				continue
@@ -138,18 +136,24 @@ func (c openCodeConfig) markdownUnder(dir string, places []markdownPlace, left *
 		for len(next) > 0 {
 			at := next[0]
 			next = next[1:]
-			real, err := filepath.EvalSymlinks(at)
+			real, err := localPath(at, c.named...)
+			if isRefused(err) {
+				closed = append(closed, at)
+			}
 			if err != nil || seen[real] {
 				continue
 			}
 			seen[real] = true
-			entries, err := os.ReadDir(at)
+			entries, err := localList(at, c.named...)
 			if errors.Is(err, fs.ErrPermission) {
 				closed = append(closed, at)
 			}
 			for _, entry := range entries {
 				path := filepath.Join(at, entry.Name())
-				info, err := os.Stat(path)
+				info, err := localStat(path, c.named...)
+				if isRefused(err) {
+					closed = append(closed, path)
+				}
 				if err != nil || !place.any && slices.Contains(passedOver, entry.Name()) ||
 					info.IsDir() && !place.under || !info.IsDir() && !c.isMarkdown(path) {
 					continue

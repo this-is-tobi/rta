@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/handover"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -217,11 +216,11 @@ func DeclaredAs(c *aicli.Client, env aicli.Env, dir, name string) (found []Decla
 // WrittenIn is the file of the user's own that c's command writes a server in: the first
 // that is there, and none that a variable names. "" while c has none.
 func WrittenIn(c *aicli.Client, env aicli.Env) string {
-	for _, f := range c.FilesIn(env, "") {
+	for _, f := range localFiles(c, env, "") {
 		if f.NoServers || f.Env != "" || f.Place == aicli.InProject {
 			continue
 		}
-		if _, err := os.Stat(f.At); err == nil {
+		if _, err := localStat(f.At); err == nil {
 			return f.At
 		}
 	}
@@ -244,12 +243,12 @@ type serverMap struct {
 // serverMaps are the servers c reads for a session in dir, in the order it layers them.
 func serverMaps(c *aicli.Client, env aicli.Env, dir string, unread *[]string) []serverMap {
 	var out []serverMap
-	for _, f := range c.FilesIn(env, dir) {
+	for _, f := range localFiles(c, env, dir) {
 		if f.NoServers {
 			continue
 		}
 		file := clientFile(c, f)
-		data, err := pathin.ReadFile(file.path, maxAgentConfigBytes)
+		data, err := localRead(file.path, maxAgentConfigBytes)
 		if os.IsNotExist(err) {
 			continue
 		}

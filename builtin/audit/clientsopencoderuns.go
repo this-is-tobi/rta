@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -39,7 +38,7 @@ func (c openCodeConfig) sayProject(r *agentReport) {
 		files = append(files, f.shown())
 	}
 	for _, dir := range c.projectDirs() {
-		entries, _ := os.ReadDir(dir)
+		entries, _ := localList(dir)
 		if slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return isPlace(entry.Name()) }) {
 			files = append(files, textclean.Name(shortPath(dir)))
 		}
@@ -313,7 +312,7 @@ func (c openCodeConfig) eachCommandFile(visit func(starts string, f agentFile)) 
 		paths, _, _ := c.markdownUnder(dir, []markdownPlace{openCodeCommands}, &left)
 		for _, path := range paths {
 			f := agentFile{path: path, client: c.client, project: true}
-			data, err := pathin.ReadFile(path, maxAgentFileBytes)
+			data, err := localRead(path, maxAgentFileBytes)
 			if err != nil {
 				visit("whatever is in the command "+textclean.Name(format.Clip(agentName(dir, path), 40))+", which rta could not read", f)
 			} else if starts, has := startsWhenCalled(agentName(dir, path), string(data)); has {

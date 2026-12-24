@@ -17,7 +17,9 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// fakeHome writes an agent configuration and points HOME at it.
+// fakeHome writes an agent configuration and points HOME at it. The test runs from a
+// directory with nothing in it, since the audit reads the project it is run in: this
+// repository, as somebody has it.
 func fakeHome(t *testing.T, files map[string]struct {
 	body string
 	mode os.FileMode
@@ -41,6 +43,7 @@ func fakeHome(t *testing.T, files map[string]struct {
 		"OPENAI_API_BASE", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"} {
 		t.Setenv(k, "")
 	}
+	t.Chdir(t.TempDir())
 	return home
 }
 
