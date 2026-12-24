@@ -151,6 +151,12 @@ The certificates are checked before anything is dialled — certificates and not
 
 **Reading `<cluster>-ca` reads its key too.** Kubernetes grants a Secret, not one key of it, and CloudNativePG keeps the CA's private key beside its certificate in that Secret. rta hands on the key the profile named and nothing else, but whoever may read `ca.crt` may read `ca.key`, which signs the client certificate CloudNativePG's `streaming_replica` role logs in with, and that role reads every database to replicate it. On an administrator's kubeconfig that changes nothing. On a least-privileged one it is a grant to weigh before it is given: a Secret holding the certificate alone is the narrower thing to read: the one CloudNativePG is told to use with `serverCASecret` when cert-manager issues its server certificate, or a copy trust-manager keeps in a Secret.
 
+## Behind an outgoing proxy
+
+`HTTPS_PROXY` and `HTTP_PROXY` name the proxy that `https://` and `http://` calls leave this machine through, and `NO_PROXY` the hosts reached without it, in upper case or lower. rta's own calls read them and so do a plugin's, from the environment rta was started in: for an agent, that is its client's. A database's own protocol goes direct, as `pg` and `redis` speak it. `ALL_PROXY` is read by neither.
+
+A value that does not read as an address is dropped in silence by Go's own reader, and the call goes out without the proxy. A password is what breaks one: `%`, `#`, `/` and `?` are written in it as `%25`, `%23`, `%2F` and `%3F`. `rta doctor` names a variable that does not read, and never what it holds; `rta doctor --detail` says which proxy each kind of call goes through.
+
 ## Related
 
 - [Profiles](./40-profiles.md) — the everyday page

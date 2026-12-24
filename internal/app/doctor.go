@@ -370,6 +370,7 @@ func doctorTable(reg *registry.Registry, detail bool) view.Table {
 	doctorDataDir(add)
 	doctorSystemRoot(add)
 	doctorTerminal(add)
+	doctorProxy(add)
 	doctorConfig(add)
 	doctorConfigKeys(add)
 	doctorDashboardTiles(reg, add)
