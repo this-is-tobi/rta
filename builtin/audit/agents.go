@@ -277,9 +277,10 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 		return fixPage(req.Surface(), r), nil
 	}
 	if req.Bool("detail") {
-		summary := append([]view.Pair{
-			{Key: "files read", Value: findings.Plural(found, "file")},
-		}, r.Grade()...)
+		// Behind the grade: what is in front of it is taken for what the page is about
+		// (findings.Read), and then every finding would be about "3 files" to whoever takes
+		// the report, and another one with each file more.
+		summary := append(r.Grade(), view.Pair{Key: "files read", Value: findings.Plural(found, "file")})
 		return r.Answer(r.Page(ctx, req, agentsGroupOrder, view.KeyValue{Pairs: summary}), "audit.clients.incomplete")
 	}
 	return r.Answer(r.Table(true), "audit.clients.incomplete")

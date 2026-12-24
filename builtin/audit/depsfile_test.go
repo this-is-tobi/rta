@@ -187,6 +187,23 @@ func TestEveryDependencyFindingHasAFile(t *testing.T) {
 	}
 }
 
+// The clients of a machine are no one thing that a finding could be said to be about, and how
+// many files were read is no name for them: it changes with the next client.
+func TestTheAuditOfTheClientsIsAboutNoOneThing(t *testing.T) {
+	fakeHome(t, map[string]struct {
+		body string
+		mode os.FileMode
+	}{".cursor/mcp.json": {`{"mcpServers": {"a": {"command": "npx", "args": ["-y", "some-server"]}}}`, 0o600}})
+	v, err := runClients(t.Context(), req(map[string]any{"detail": true}), testCatalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, about, ok := findings.Read(v)
+	if !ok || len(r.Findings) == 0 || about != "" {
+		t.Errorf("a page of %+v is read as one about %q (%v)", r, about, ok)
+	}
+}
+
 // The configuration a project brings is a file of its repository. The ones in a home
 // directory are the person's, and no code host has them.
 func TestOnlyAProjectsAgentConfigurationIsAFileOfItsRepository(t *testing.T) {
