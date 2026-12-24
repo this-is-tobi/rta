@@ -259,7 +259,8 @@ func flagged(args []string, short string, long ...string) bool {
 }
 
 // flagValues are the values args give a flag: the word after it, what
-// follows its = (--command=…), or what follows a short one's letter (-e…).
+// follows its = (--command=…), or what follows a short one's letter, which may be
+// in a group (-e…, -tAc …).
 func flagValues(args []string, short, long string) []string {
 	var out []string
 	for i, a := range args {
@@ -270,8 +271,14 @@ func flagValues(args []string, short, long string) []string {
 			}
 		case strings.HasPrefix(a, long+"="):
 			out = append(out, a[len(long)+1:])
-		case len(short) == 2 && len(a) > 2 && strings.HasPrefix(a, short) && a[1] != '-':
-			out = append(out, a[2:])
+		case len(short) == 2:
+			switch j := valuedLetter(a, []string{short}); {
+			case j == 0:
+			case j < len(a)-1:
+				out = append(out, a[j+1:])
+			case i+1 < len(args):
+				out = append(out, args[i+1])
+			}
 		}
 	}
 	return out
