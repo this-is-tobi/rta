@@ -197,6 +197,14 @@ func TestACredentialAnywhereInTheLineIsReportedAndNeverShown(t *testing.T) {
 			`{"command": "npx", "args": ["-y", "server", "--api-key", "$SECRET"]}`,
 			"launched with --api-key in its arguments",
 			[]string{`"server@1.2.3" in place of "server"`}},
+		"after a flag that does not say so": {
+			`{"command": "npx", "args": ["-y", "server", "-t", "$PASSWORD"]}`,
+			"launched with `npx server`, which fetches",
+			[]string{`"server@1.2.3" in place of "server"`}},
+		"arguments that say what they are": {
+			`{"command": "uvx", "args": ["-p", "python3.12", "server", "--region", "eu-west-1"]}`,
+			"launched with `uvx server`, which fetches",
+			[]string{`"args": ["-p", "python3.12", "server@1.2.3", "--region", "eu-west-1"]`}},
 		"in the address of what is fetched": {
 			`{"command": "uvx", "args": ["--from", "git+https://$SECRET@github.com/acme/server", "server"]}`,
 			"launched with `uvx`, which fetches",
@@ -211,7 +219,7 @@ func TestACredentialAnywhereInTheLineIsReportedAndNeverShown(t *testing.T) {
 			[]string{"It takes the place of the command that is there now"}},
 		"in a command that prints headers": {
 			`{"type": "http", "url": "https://mcp.example.com/", "headersHelper": "echo '{\"Authorization\": \"Bearer $SECRET\"}'"}`,
-			"called with the headers of a command that holds a token",
+			"called with the headers of a command that holds Authorization in JSON",
 			[]string{"`rta kv set svc-token --expose` asks for it, and `rta kv headers 'Authorization: Bearer {svc-token}'` prints a header with it"}},
 	} {
 		t.Run(name, func(t *testing.T) {
