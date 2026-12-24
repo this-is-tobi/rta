@@ -124,7 +124,7 @@ func (m *Model) readStated() config.Config {
 func (t *tile) takeOver(prev tile) {
 	if prev.asks == t.asks || prev.lastFired.IsZero() {
 		t.lastFired, t.storeOpen = prev.lastFired, prev.storeOpen
-		t.inFlight, t.notBefore = prev.inFlight, prev.notBefore
+		t.inFlight, t.notBefore, t.failed = prev.inFlight, prev.notBefore, prev.failed
 	}
 	if prev.from.env == t.asks.of.env && prev.from != t.asks.of {
 		return

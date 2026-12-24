@@ -142,6 +142,9 @@ type tile struct {
 	// credential (view.Error.CredentialRefused). At credentialRefusals the tile
 	// is paused: it is not run again until something asks it to (resume).
 	refused int
+	// failed is how many runs in a row failed otherwise, after which the next comes
+	// sooner than the pace (wait).
+	failed int
 	// notBefore is when a tile whose capability declares an hour or more between
 	// runs may first be run: the moment the TUI opened plus that pace, set once
 	// for those tiles (deferSlowLaunches) and zero for every other. Until then the
@@ -183,7 +186,7 @@ func (t tile) paused() bool { return t.refused >= credentialRefusals }
 // is what the person pressing r asks for, and what a connection that changed
 // under the tile calls for.
 func (t *tile) resume() {
-	t.lastFired, t.inFlight, t.refused, t.notBefore = time.Time{}, false, 0, time.Time{}
+	t.lastFired, t.inFlight, t.refused, t.failed, t.notBefore = time.Time{}, false, 0, 0, time.Time{}
 }
 
 // refusedAfter is the count of refusals in a row once an answer arrives: one
@@ -1304,10 +1307,39 @@ func (t tile) due(now time.Time) bool {
 	if t.lastFired.IsZero() {
 		return true
 	}
-	// The timer is the tick: a pace no longer than it is every tick, whatever
+	// The timer is the tick: a wait no longer than it is every tick, whatever
 	// the few microseconds between a dispatch and the tick scheduled after it.
-	pace := t.pace()
-	return pace <= tileRefreshInterval || clock.Since(t.lastFired, now) >= pace
+	wait := t.wait()
+	return wait <= tileRefreshInterval || clock.Since(t.lastFired, now) >= wait
+}
+
+// firstRetry is how long a tile waits after a run that failed, when that is less than
+// its pace, and it waits twice as long after each one more in a row.
+const firstRetry = 30 * time.Second
+
+// wait is how long after one run of the tile the next is.
+//
+// Its pace, and less while its runs fail. A pace says how often the answer is worth
+// asking for again, and a failed run brought none: a tile that runs every hour, asked in
+// the seconds a laptop takes to find its network again, said "refresh failed" until the
+// next hour. Twice as long each time, so a service that is away for the day is asked a
+// handful of times more and not every half minute of it.
+func (t tile) wait() time.Duration {
+	if t.failed == 0 {
+		return t.pace()
+	}
+	const doublings = 12
+	return min(t.pace(), firstRetry<<min(t.failed-1, doublings))
+}
+
+// failedAfter is the count of failures in a row once an answer arrives. Not one that says
+// there is nothing here to ask about (view.Error.Absent), which is an answer, nor a
+// credential that was refused, which asking sooner only has refused sooner (refusedAfter).
+func failedAfter(count int, answer *view.Error) int {
+	if answer == nil || answer.Absent != "" || answer.CredentialRefused() {
+		return 0
+	}
+	return count + 1
 }
 
 // resetDue forgets the last run of every tile about the named connection —
@@ -1478,7 +1510,7 @@ func (m *Model) tileBack(msg tileMsg) {
 func (m *Model) landTile(i int, v view.View, err *view.Error) {
 	reading := m.hold()
 	t := &m.tiles[i]
-	t.refused = refusedAfter(t.refused, err)
+	t.refused, t.failed = refusedAfter(t.refused, err), failedAfter(t.failed, err)
 	t.view, t.err, t.from = view.MapStrings(v, textclean.Terminal), view.MapErrorStrings(err, textclean.Terminal), t.asks.of
 	raw := make(map[string]returned, len(m.tiles))
 	for _, t := range m.tiles {

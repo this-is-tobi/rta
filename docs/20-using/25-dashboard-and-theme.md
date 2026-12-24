@@ -106,6 +106,8 @@ A capability can declare a pace of its own, and that one is a floor. `eol.watch`
 
 The time the machine sleeps counts. A tile that runs every two hours runs when a laptop wakes in the morning, and until that run is back it shows last night's answer as the old one it is.
 
+A run that failed is followed by another sooner than the pace: after thirty seconds, then a minute, two minutes, four, until the wait is the pace again, and at the pace from the first answer on. The first thing a laptop does awake is run what is due, with its network not back yet, and a tile paced by the hour would say `refresh failed` for the next one. It is the one time a tile is asked sooner than its capability declares. A refused credential is not asked again sooner, since the account would only be locked sooner.
+
 `refresh:` states a pace yourself, and the same key means the same thing in three places: on a tile, on a section under `sections:`, and on the screen, which is the `dashboard:` block or a view. The nearest one wins, tile then section then screen then the capability's own. A section's or a screen's value is a default for the tiles under it and yields to a slower pace a capability declared without a word, since it was never about that tile; a tile's own is a demand, and `rta config check` says when it cannot be met and what the tile will do instead.
 
 ```yaml
