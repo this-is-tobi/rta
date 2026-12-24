@@ -45,8 +45,9 @@ type capForm struct {
 	widgets []huh.Field
 	// about is what the panel's title says in place of the capability's
 	// summary, for a form that answers one thing in particular: the parked call
-	// it would allow (answers.go). Empty for every other form.
-	about string
+	// it would allow (answers.go), the record its key was pressed on
+	// (aboutRecord). Empty for every other form.
+	about formSubject
 	// nameByKind is the name each choice of the kind box stands for, on a lock form opened on
 	// a call that came with more than one (lockChoices). Nil for every other form.
 	nameByKind map[string]string
@@ -273,7 +274,7 @@ type capForm struct {
 // did not ask, the answers it was given, and the screen it was on.
 type firstStage struct {
 	carry, answers map[string]any
-	about          string
+	about          formSubject
 	touched        bool
 }
 

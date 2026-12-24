@@ -839,6 +839,9 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	for name, v := range aim {
 		base[name] = v
 	}
+	// Read before the profile and the store's session answer for boxes of their own,
+	// which say how the call gets there and not which record it is for.
+	about := aboutRecord(a, cap, base)
 	// Safety != Read is the wrong proxy on its own: kv.get is Write for what
 	// it discloses, not because it changes anything, and refreshPending
 	// existing at all is "a mutation happened, reload the list it came
@@ -901,7 +904,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// its box, and the person answers for what it sends.
 	given, credential := connectionGiven(cap, onScreen, base)
 	if credential && cap.Safety != plugin.Read {
-		return m.startFormWith(cap, base, prev)
+		return m.startFormOf(a, cap, base, prev, about)
 	}
 	along, asked := m.goesAlong(a, cap, page, onScreen, base)
 	given = over(along, given)
@@ -928,17 +931,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 		base, a.bare = values, true
 	}
 	if !a.bare && len(fieldsAfter(cap, base)) > 0 {
-		opened, cmd := m.startFormWith(cap, base, prev)
-		if form := opened.(Model).form; form != nil {
-			form.nameByKind = a.asked
-			// A node's line is the last part of what its key opens, and a value put
-			// beneath a folder is on no line at all. The box that has either is
-			// answered and not drawn, so the head says it.
-			if form.about == "" && (a.src == srcNode || a.under != "") {
-				form.about = aboutStage(firstPositional(cap), base)
-			}
-		}
-		return opened, cmd
+		return m.startFormOf(a, cap, base, prev, about)
 	}
 	if cap.Safety == plugin.Destructive {
 		return m, m.startConfirm(cap, base)
