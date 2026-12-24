@@ -453,6 +453,9 @@ func TestEverySpellingOfAnUnrestrictedShellIsGradedAsOne(t *testing.T) {
 		"Bash(sh:*)", "Bash(bash:*)", "Bash(zsh:*)", "Bash(python:*)", "Bash(python3:*)", "Bash(python3.12:*)",
 		"Bash(node:*)", "Bash(env:*)", "Bash(xargs:*)", "Bash(npx:*)", "Bash(sh -c:*)", "Bash(bash -lc *)",
 		"Bash(python3 -c:*)", "Bash(node -e *)", "Bash(sh *)",
+		"Bash(command:*)", "Bash(eval *)", "Bash(sudo:*)", "Bash(perl -e:*)", "Bash(ruby:*)", "Bash(bun *)", "Bash(uvx:*)",
+		"Bash(/bin/sh:*)", "Bash(/usr/bin/env:*)", "Bash(env bash:*)", "Bash(env -i sh -c:*)", "Bash(env FOO=1:*)",
+		"Bash(/usr/bin/env FOO=1 python3 *)",
 	} {
 		t.Run(rule, func(t *testing.T) {
 			fakeHome(t, map[string]struct {
@@ -480,8 +483,10 @@ func TestEverySpellingOfAnUnrestrictedShellIsGradedAsOne(t *testing.T) {
 func TestARuleThatNamesTheCommandsItAllowsIsNotAShell(t *testing.T) {
 	for _, rule := range []string{
 		"Bash(git status:*)", "Bash(go test:*)", "Bash(npm run test:*)", "Bash(ls)", "Bash(sh)",
+		"Bash(sudo systemctl status:*)", "Bash(bun test:*)", "Bash(time make:*)", "Bash(perldoc:*)", "Bash(pythonic:*)",
 		"Bash(python3 script.py)", "Bash(python3 -m pytest:*)", "Bash(npx prettier:*)", "Bash(xargs grep:*)",
-		"Bash(env FOO=bar git:*)", "Bash(shred:*)", "Bash(bashful:*)", "Bash(pythonista:*)", "Bash(nodemon:*)",
+		"Bash(env FOO=bar git:*)", "Bash(env FOO=1 python3 -m pytest:*)", "Bash(/usr/bin/git:*)", "Bash(./sh/run:*)",
+		"Bash(shred:*)", "Bash(bashful:*)", "Bash(pythonista:*)", "Bash(nodemon:*)",
 		"Read", "Read(*)", "WebFetch(*)", "Edit(**)", "Bashful", "Bash(rta grant:*)",
 	} {
 		t.Run(rule, func(t *testing.T) {
