@@ -195,7 +195,7 @@ func TestADigestTrustsThatCertificateAndNoOther(t *testing.T) {
 		{"the one trusted before", tlstrust.Fingerprint(first), "core.trust.other", "already trusted"},
 		{"one it never presented", other, "core.trust.other", waits},
 		{"the start of it", waits[:16], "core.trust.digest", "64"},
-		{"no digest", "sha256:" + strings.Repeat("z", 64), "core.trust.digest", "64"},
+		{"no digest", strings.Repeat("z", 64), "core.trust.digest", "64"},
 	} {
 		for _, dryRun := range []bool{true, false} {
 			err := trust(tc.digest, dryRun)
@@ -210,21 +210,60 @@ func TestADigestTrustsThatCertificateAndNoOther(t *testing.T) {
 	if trusted, _ := tlstrust.Trusted("vault", server); tlstrust.Fingerprint(trusted) != tlstrust.Fingerprint(first) {
 		t.Fatal("a digest that was refused trusted something")
 	}
-	// As openssl prints one: "sha256 Fingerprint=AB:CD:…".
+	// As each tool the help names prints one, and nothing else: a spelling no tool prints
+	// is a digest somebody changed on the way.
 	var pairs []string
 	for i := 0; i < len(waits); i += 2 {
 		pairs = append(pairs, strings.ToUpper(waits[i:i+2]))
 	}
-	for _, spelled := range []string{waits, "SHA256:" + waits, strings.Join(pairs, ":")} {
+	colons := strings.Join(pairs, ":")
+	for _, spelled := range []string{waits, strings.ToUpper(waits), colons, strings.ToLower(colons),
+		"sha256 Fingerprint=" + colons, "SHA256 Fingerprint=" + colons + "\n",
+		"SHA2-256(cert.der)= " + waits, "SHA256(cert.der)= " + waits, "SHA2-256(a)= b.der)= " + waits} {
 		if err := trust(spelled, true); err != nil {
-			t.Errorf("%s: %v", spelled, err)
+			t.Errorf("%q is refused: %v", spelled, err)
 		}
 	}
-	if err := trust("sha256 Fingerprint="+strings.Join(pairs, ":"), false); err != nil {
+	for _, spelled := range []string{"SHA256:" + waits, "SHA256: " + waits, "sha256 " + waits, "SHA2-256(cert.der)=" + waits,
+		"(stdin)= " + waits, colons[:5] + strings.ReplaceAll(colons[5:], ":", ""), "sha256 Fingerprint=" + waits + "00",
+		"MD5(cert.der)= " + waits, waits + " " + waits} {
+		if code, input := refusedInput(t, "cert.trust", trust(spelled, true)); code != "core.trust.digest" || input != "sha256" {
+			t.Errorf("%q: %s on %q, want core.trust.digest on sha256", spelled, code, input)
+		}
+	}
+	if err := trust("sha256 Fingerprint="+colons, false); err != nil {
 		t.Fatalf("as openssl prints it: %v", err)
 	}
 	if trusted, _ := tlstrust.Trusted("vault", server); tlstrust.Fingerprint(trusted) != waits {
 		t.Error("the certificate named is not the one trusted")
+	}
+}
+
+// A digest given empty names no certificate, and was taken for none given: `--sha256 ""`
+// trusted whatever waited, with no terminal to show it on.
+func TestAnEmptyDigestIsRefused(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	const server = "vault.internal:8200"
+	if _, _, verr := tlstrust.Record("vault", server, "", presentedChain(t, "vault"), false); verr != nil {
+		t.Fatal(verr)
+	}
+	for _, digest := range []any{"", "   ", "\t\n"} {
+		for _, dryRun := range []bool{true, false} {
+			_, err := run(t, "cert.trust", map[string]any{"server": server, "sha256": digest}, dryRun, nil)
+			if code, input := refusedInput(t, "cert.trust", err); code != "core.trust.digest" || input != "sha256" {
+				t.Errorf("%q: %s on %q, want core.trust.digest on sha256", digest, code, input)
+			}
+			if said := view.AsError(err, "test"); !strings.Contains(said.Message, "--sha256") {
+				t.Errorf("%q is refused as %q, which does not name the input", digest, said.Message)
+			}
+		}
+	}
+	if trusted, _ := tlstrust.Trusted("vault", server); trusted != nil {
+		t.Error("an empty digest trusted what waited")
+	}
+	// And whatever waits: what is wrong is the input.
+	if _, err := run(t, "cert.trust", map[string]any{"server": "elsewhere:443", "sha256": ""}, false, nil); codeOf(err) != "core.trust.digest" {
+		t.Errorf("an empty digest for a server nothing waits for is refused as %s", codeOf(err))
 	}
 }
 
