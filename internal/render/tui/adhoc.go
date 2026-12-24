@@ -163,14 +163,17 @@ func (m Model) adHocPicked(c plugin.Capability, label string) (string, config.Co
 // connection's credentials still read, and a header that went on saying
 // "through staging/…" would be false exactly when the destination is not that
 // one. The forward the run opened is on the result, and the note follows it.
+//
+// Nor what is held by now (callPlace): the inputs of a page go over to a connection
+// stated in place of the one it was read through (holdAdHoc), so that running it
+// again works, and read off them, the note named the new one over an answer of
+// the old.
 func (m Model) adHocNote() string {
-	c := m.result.cap
-	conn, held := m.adHoc[plugin.Namespace(c.ID)]
-	picked, _ := m.lastValues[profileInput].(string)
-	if !held || picked != adHocLabel(conn) {
+	from := m.result.from
+	if from == nil || !isAdHocPick(from.pick) {
 		return ""
 	}
-	if conn.Tunnelled() && m.result.via == plugin.TunnelNone {
+	if from.forwards && m.result.via == plugin.TunnelNone {
 		if m.result.err != nil {
 			// Nothing reached anywhere: a refusal before the dial says nothing
 			// about where the call would have gone.
@@ -178,7 +181,7 @@ func (m Model) adHocNote() string {
 		}
 		return profile.AdHocName + " · direct, no forward"
 	}
-	return picked
+	return from.pick
 }
 
 // markedRight is a result head's right-hand text with the ad hoc marker in it,

@@ -16,9 +16,9 @@ import (
 // The line over a result: what a person decides by, before they read the answer.
 
 // resultMeta is the line under the panel's title, in the order it is needed: what the
-// call may have changed, how much came back and where in it the cursor is, how it is
-// arranged, and what is in it. A line too narrow for all of that gives up the last of
-// it first (fitMeta).
+// call may have changed, where the answer came from, how much came back and where in it
+// the cursor is, how it is arranged, and what is in it. A line too narrow for all of that
+// gives up the last of it first (fitMeta).
 //
 // **What is not worth a decision is not on it.** It opened with the safety class and
 // `idempotent` on every answer, and on the most of them that was two words to say that
@@ -30,13 +30,14 @@ func (m Model) resultMeta() string {
 	if m.result.err != nil {
 		return ""
 	}
-	parts := make([]string, 0, 6)
+	var parts []metaPart
 	if class := m.classSaid(); class != "" {
-		parts = append(parts, class)
+		parts = append(parts, metaPart{forms: []string{class}})
 	}
+	parts = append(parts, m.fromSaid()...)
 	for _, said := range [][]string{m.countSaid(), m.arrangedSaid(), m.contentsSaid()} {
 		for _, words := range said {
-			parts = append(parts, theme.Subtle.Render(words))
+			parts = append(parts, quiet(words))
 		}
 	}
 	// What the answer could not produce, or what a person should know about
@@ -53,11 +54,11 @@ func (m Model) resultMeta() string {
 	// were headed as whole on their own and as partial inside a page — the
 	// grant roster among them, flat until a role stood — and a key/value
 	// list's, a text's, a tree's and a chart's were not headed at all.
-	warn := ""
 	if head := warningsHead(pageWarnings(m.result.view)); head != "" {
-		warn = theme.WarnText.Render(head)
+		short, _, _ := strings.Cut(head, " (")
+		parts = append(parts, warns(head, short))
 	}
-	return " " + fitMeta(parts, warn, m.viewport.Width())
+	return " " + fitMeta(parts, m.viewport.Width())
 }
 
 // classSaid is the safety class of a call that could change something, in the shared
@@ -175,21 +176,61 @@ func (m Model) contentsSaid() []string {
 	return nil
 }
 
-// fitMeta joins the line's parts, and when they are wider than the pane drops them from
-// the right, so a long line loses what it could best do without rather than being cut
-// mid-word. The warning is held back and always kept: it says "you are not looking at
-// all of it", and at forty columns it was the part the pane clipped.
-func fitMeta(parts []string, warn string, width int) string {
-	sep := theme.Subtle.Render(" · ")
-	for {
-		all := parts
-		if warn != "" {
-			all = append(append([]string{}, parts...), warn)
-		}
-		line := strings.Join(all, sep)
-		if width <= 0 || lipgloss.Width(line)+1 <= width || len(parts) == 0 {
-			return line
-		}
-		parts = parts[:len(parts)-1]
+// metaPart is one thing the line says, in the forms there may be room for, the fullest
+// first.
+type metaPart struct {
+	forms []string
+	// kept is for what a person has to see: it is said in fewer cells once nothing else
+	// is left to give up, and never not at all.
+	kept bool
+}
+
+// quiet is a part that is there to be read, and warns one that has to be seen.
+func quiet(forms ...string) metaPart { return metaPart{forms: drawnIn(theme.Subtle, forms)} }
+
+func warns(forms ...string) metaPart {
+	return metaPart{forms: drawnIn(theme.WarnText, forms), kept: true}
+}
+
+func drawnIn(style lipgloss.Style, forms []string) []string {
+	out := make([]string, len(forms))
+	for i, words := range forms {
+		out[i] = style.Render(words)
 	}
+	return out
+}
+
+// fitMeta joins the line's parts, and when they are wider than the pane gives them up
+// from the right, each in fewer cells first and then altogether, so a long line loses
+// what it could best do without rather than being cut mid-word.
+//
+// What warns is held back and always kept: `⚠ partial` says "you are not looking at all
+// of it", and at forty columns it was the part the pane clipped.
+func fitMeta(parts []metaPart, width int) string {
+	sep := theme.Subtle.Render(" · ")
+	form := make([]int, len(parts))
+	line := func() string {
+		said := make([]string, 0, len(parts))
+		for i, part := range parts {
+			if form[i] < len(part.forms) {
+				said = append(said, part.forms[form[i]])
+			}
+		}
+		return strings.Join(said, sep)
+	}
+	fits := func(s string) bool { return width <= 0 || lipgloss.Width(s)+1 <= width }
+	for _, kept := range []bool{false, true} {
+		for i := len(parts) - 1; i >= 0; i-- {
+			last := len(parts[i].forms)
+			if kept {
+				last--
+			}
+			for ; parts[i].kept == kept && form[i] < last; form[i]++ {
+				if said := line(); fits(said) {
+					return said
+				}
+			}
+		}
+	}
+	return line()
 }

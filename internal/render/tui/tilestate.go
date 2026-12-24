@@ -140,6 +140,14 @@ func (t tile) keptFromAnother() *keptAnswer {
 // baseName is what an answer is said to be from when no environment was switched on.
 const baseName = "base"
 
+// nameForms is the name of an environment in the forms a head or a line may have room
+// for: whole, then cut in the middle, since what tells two environments of one project
+// apart is at one of the ends, and then the least that says which it is.
+func nameForms(name string) [3]string {
+	name = textclean.Terminal(name)
+	return [3]string{name, cli.Shorten(name, fromCells, cli.ShapeMiddle, false), cli.Shorten(name, profileEnd, cli.ShapeMiddle, false)}
+}
+
 // fromAnother is whether what the tile is drawn from is another environment's. What it
 // says is wrong is then nothing that is wrong here.
 func (t tile) fromAnother() bool { return t.kept != nil && t.kept.from != "" }
@@ -175,12 +183,11 @@ func keepAnswer(t tile, r returned, now time.Time) *keptAnswer {
 // is not today's, since yesterday's 14:02 is not.
 //
 // An answer of another environment says whose it is and not when, since no time makes it
-// this one's. The least it says is the name alone. A long one is cut in the middle, since
-// what tells two environments of one project apart is at one of the ends.
+// this one's. The least it says is the name alone.
 func (k keptAnswer) says(now time.Time) (forms [3]string, least string) {
-	if name := textclean.Terminal(k.from); name != "" {
-		return [3]string{"from " + name, "from " + cli.Shorten(name, fromCells, cli.ShapeMiddle, false)},
-			cli.Shorten(name, profileEnd, cli.ShapeMiddle, false)
+	if k.from != "" {
+		name := nameForms(k.from)
+		return [3]string{"from " + name[0], "from " + name[1]}, name[2]
 	}
 	stamp := format.ClockAt(k.at, now)
 	if k.failed {

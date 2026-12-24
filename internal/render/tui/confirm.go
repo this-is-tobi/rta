@@ -41,8 +41,9 @@ type previewMsg struct {
 	view    view.View
 	err     *view.Error
 	elapsed time.Duration
-	// pictures are resultMsg's.
+	// pictures and from are resultMsg's.
 	pictures *picture.Set
+	from     *callPlace
 	// seq identifies the run this preview belongs to, exactly as
 	// resultMsg.seq does: a preview from a run the user walked away from
 	// must not become a confirmation screen over whatever they walked to.
@@ -97,8 +98,8 @@ func (m *Model) startConfirm(c plugin.Capability, values map[string]any) tea.Cmd
 	m.runSeq++
 	m.mode = modeRunning
 	m.previewing = true
-	return tea.Batch(m.spinner.Tick,
-		runCmd(ctx, m.runSeq, c, withoutPicker(c, values), true, m.configFor(c), name, filled, conn, true))
+	return tea.Batch(m.spinner.Tick, madeWith(m.madeAt(c, values, name),
+		runCmd(ctx, m.runSeq, c, withoutPicker(c, values), true, m.configFor(c), name, filled, conn, true)))
 }
 
 // showConfirm puts the confirmation on screen with r as its body — a dry
@@ -109,6 +110,7 @@ func (m *Model) showConfirm(r resultMsg) {
 	m.keepOnTrail()
 	m.result = r.cleaned()
 	m.result.preview = true
+	m.result.now = m.goesNow(r.cap, r.from)
 	m.mode = modeConfirm
 	m.renderResult()
 	m.viewport.GotoTop()
