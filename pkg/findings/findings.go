@@ -23,10 +23,11 @@ package findings
 import (
 	"context"
 	"fmt"
-	"github.com/this-is-tobi/rta/pkg/format"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -68,6 +69,12 @@ type Finding struct {
 	// "… — https…". The advisory page is the single most useful thing a hit can
 	// carry, and it was the one part guaranteed to be thrown away.
 	Link string
+	// File is the file the finding is about, where there is one: what is opened to put
+	// it right, and what a code host shows it beside. Written from the root of the
+	// repository the file is in, with slashes, which is how a host knows it; and as it
+	// was given where it is in none. "" for a finding about an address or a cluster.
+	// Set by InFile.
+	File string
 	// Unchecked marks a check that could not run — a lookup that failed or
 	// timed out, a file that could not be parsed. It is Info, since it says
 	// nothing about the subject, and Worst counts it all the same: a report
@@ -136,6 +143,16 @@ func (r *Report) AddFailed(g Group, check, status, detail string, ref Reference)
 		Finding{Group: g, Check: check, Status: status, Detail: detail, Ref: ref, Unchecked: status == Info, Failed: 1})
 }
 
+// InFile says which file the finding added last is about (Finding.File).
+//
+// Said after it and not an argument of each way to add one: most of what is graded is an
+// address, a record or an object of a cluster, and has none.
+func (r *Report) InFile(file string) {
+	if len(r.Findings) > 0 {
+		r.Findings[len(r.Findings)-1].File = file
+	}
+}
+
 // Answer is v, the report as it was drawn, the way a capability returns it: by
 // itself, or beside a failure with the given code when a check was tried and
 // could not be made (plugin.AnsweredError).
@@ -202,12 +219,12 @@ func (r *Report) Worst() (string, string) {
 // mail and web audit — and a column of nothing is width taken from the prose
 // that needed it, on exactly the narrow terminals this is meant to help.
 func (r *Report) linked() bool {
-	for _, f := range r.Findings {
-		if f.Link != "" {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.Link != "" })
+}
+
+// filed is linked for the column of the files.
+func (r *Report) filed() bool {
+	return slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.File != "" })
 }
 
 // Table is the compact one-table view: one line per finding, and with
@@ -228,23 +245,36 @@ func (r *Report) Table(summary bool) view.Table {
 		// is read, and what it cites is under the page's references whole.
 		{Name: "Reference", Priority: 1},
 	}}
-	links := r.linked()
+	links, files := r.linked(), r.filed()
 	if links {
 		t.Columns = append(t.Columns, view.Column{Name: "Link"})
 	}
+	if files {
+		// Before the reference to go: what is written of a finding names the file
+		// already where a person has to know it.
+		t.Columns = append(t.Columns, view.Column{Name: "File", Kind: view.KindName, Priority: 2})
+	}
 	// Exactly as many cells as there are columns, always: a renderer that
 	// masks by column name cannot mask a cell that has no column.
-	row := func(cells ...string) []string {
-		out := make([]string, len(t.Columns))
-		copy(out, cells)
-		return out
+	add := func(f Finding) {
+		cells := view.PlainRow(f.Check, f.Status, oneLine(f.Detail), f.Ref.String())
+		if links {
+			cells = append(cells, view.Plain(f.Link))
+		}
+		switch {
+		case f.File != "":
+			cells = append(cells, view.Name(f.File))
+		case files:
+			cells = append(cells, view.Plain(""))
+		}
+		t.Add(cells...)
 	}
 	if summary {
 		status, detail := r.Worst()
-		t.Rows = append(t.Rows, row(view.OverallRow, status, detail))
+		add(Finding{Check: view.OverallRow, Status: status, Detail: detail})
 	}
 	for _, f := range r.Findings {
-		t.Rows = append(t.Rows, row(f.Check, f.Status, oneLine(f.Detail), f.Ref.String(), f.Link))
+		add(f)
 	}
 	t.Total = len(t.Rows)
 	return t

@@ -157,6 +157,26 @@ type agentFix struct {
 	body  string // the edit itself, ready to act on
 }
 
+// about says that what was found from the finding numbered from on is about file.
+func (r *agentReport) about(from int, file string) {
+	for i := range r.Findings[from:] {
+		r.Findings[from+i].File = file
+	}
+}
+
+// inProject is a file of the project in wd as its repository names it, and from wd where
+// it is in none. Only a project's file has a name for a finding to carry
+// (findings.Finding.File): one in the home directory is the person's own, on no code host.
+func inProject(wd, file string) string {
+	if at := inRepository(os.Stat, file); at != file {
+		return at
+	}
+	if rel, err := filepath.Rel(wd, file); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	return file
+}
+
 func (r *agentReport) addFix(id, title, body string) {
 	r.fixes = append(r.fixes, agentFix{id: id, title: title, body: body})
 }
@@ -222,12 +242,16 @@ func runClients(ctx context.Context, req plugin.Request, catalog func() []plugin
 		if !slices.Contains(clients, f.client) {
 			clients = append(clients, f.client)
 		}
+		graded := len(r.Findings)
 		auditFileMode(r, f, info.Mode().Perm())
 		if f.toml() {
 			auditAgentTOML(r, f)
 		} else {
 			data, read := auditAgentJSON(r, f)
 			openCode.add(r, f, data, read)
+		}
+		if f.project {
+			r.about(graded, inProject(wd, f.path))
 		}
 	}
 	openCode.readAgentFiles(r)

@@ -112,16 +112,51 @@ func TestEveryDetailIsHandedOverWhole(t *testing.T) {
 	}
 }
 
-// Where the width is short the reference goes and what was found stays, and no other column
-// of a finding may go before it.
-func TestTheReferenceIsTheFirstColumnToGo(t *testing.T) {
+// Where the width is short the file goes, then the reference, and what was found stays: no
+// other column of a finding may go before those two.
+func TestTheFileAndThenTheReferenceAreTheFirstColumnsToGo(t *testing.T) {
 	r := &Report{}
 	r.AddLinked(grpVulnerable, "lodash", Fail, "vulnerable", refVulnerableDep, "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm")
-	for _, c := range r.Table(true).Columns {
-		if (c.Priority > 0) != (c.Name == "Reference") {
-			t.Errorf("%s has priority %d", c.Name, c.Priority)
+	r.InFile("web/package-lock.json")
+	tbl := r.Table(true)
+	var order []string
+	for _, i := range tbl.DropOrder() {
+		order = append(order, tbl.Columns[i].Name)
+	}
+	if got := strings.Join(order, ", "); got != "File, Reference" {
+		t.Errorf("the columns go in the order %q", got)
+	}
+}
+
+// A finding says which file it is about, in the report's own column and nowhere else in the
+// row, and a name that does not read as itself is handed to a program as it is. A report
+// that is about no file has no such column.
+func TestAFindingSaysWhichFileItIsAbout(t *testing.T) {
+	r := &Report{}
+	r.Add(grpInventory, "dependencies", Info, "5 declared", refVulnerableDep)
+	if got := r.Table(true); got.Columns[len(got.Columns)-1].Name != "Reference" {
+		t.Errorf("a report about no file ends on the column %q", got.Columns[len(got.Columns)-1].Name)
+	}
+	odd := "a b" + string(rune(0x202e)) + "/go.mod"
+	r.Add(grpVulnerable, "x/text", Fail, "vulnerable", refVulnerableDep)
+	r.InFile(odd)
+	for name, tbl := range map[string]view.Table{"compact": r.Table(true), "of the group": r.only(grpVulnerable).Table(false)} {
+		at, last := len(tbl.Columns)-1, len(tbl.Rows)-1
+		if c := tbl.Columns[at]; c.Name != "File" || c.Kind != view.KindName {
+			t.Fatalf("%s: the last column is %+v, want the file", name, c)
+		}
+		if got := tbl.Value(last, at); got != odd {
+			t.Errorf("%s: the file is valued %q, want %q", name, got, odd)
+		}
+		if strings.Contains(tbl.Rows[last][at], string(rune(0x202e))) {
+			t.Errorf("%s: the file is drawn as it is: %q", name, tbl.Rows[last][at])
 		}
 	}
+	if got := r.only(grpInventory).Table(false); len(got.Columns) != 4 {
+		t.Errorf("a section with no file in it has %d columns", len(got.Columns))
+	}
+	// Of nothing yet, it is about nothing.
+	(&Report{}).InFile("go.mod")
 }
 
 // Nothing bounds a detail after the check that wrote it, so a text somebody else chose is
@@ -167,6 +202,11 @@ func TestEveryRowMatchesTheColumns(t *testing.T) {
 			r.Add(grpInventory, "dependencies", Info, "5 declared", refVulnerableDep)
 		}, true},
 		{"unlinked", func(r *Report) {
+			r.Add(grpInventory, "dependencies", Info, "5 declared", refVulnerableDep)
+		}, true},
+		{"in a file", func(r *Report) {
+			r.Add(grpVulnerable, "lodash", Fail, "d", refVulnerableDep)
+			r.InFile("go.mod")
 			r.Add(grpInventory, "dependencies", Info, "5 declared", refVulnerableDep)
 		}, true},
 		{"unlinked, no summary", func(r *Report) {
