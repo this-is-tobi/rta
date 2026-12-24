@@ -278,7 +278,9 @@ func Plugin(catalog func() []plugin.Capability, report func() view.View) plugin.
 					"that url — or the client's own settings hold one, in the variables it hands its " +
 					"agent, a command, a header or a permission rule, whether a remote " +
 					"one is reached over plain http, whether one is fetched from a registry at " +
-					"launch rather than pinned, whether the files are readable by anybody else, and " +
+					"launch rather than pinned, whether the files are readable by anybody else, whether " +
+					"the instructions, commands and skills that the project you are in gives a client " +
+					"are links that lead out of it or to a credential, and " +
 					"whether the endpoint every prompt is sent to is the one you expect. " +
 					"**It reads and never writes** — that file is what grants an agent access to " +
 					"your secrets, and the change is yours to make. Credential *names* are reported " +

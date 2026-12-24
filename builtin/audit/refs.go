@@ -41,6 +41,7 @@ var (
 	// access-control decision. Reused by audit.kube.podsecurity for a
 	// privileged container: the same weakness, a different mechanism.
 	refExcessivePriv = findings.Reference{OWASP: findings.OWASPAccessControl, CWE: "CWE-250", Title: "Execution with Unnecessary Privileges"}
+	refLinkFollowing = findings.Reference{OWASP: findings.OWASPAccessControl, CWE: "CWE-59", Title: "Improper Link Resolution Before File Access ('Link Following')"}
 
 	// The kube.* citations below are CIS Kubernetes Benchmark 2.0.1 section
 	// numbers, confirmed against kube-bench's open-source mirror of the

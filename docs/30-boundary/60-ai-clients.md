@@ -306,6 +306,23 @@ The address of a Slack, Discord, Teams or Telegram webhook counts as a credentia
 - **In a command**, `$(rta kv get <entry>)` stands where the value stood. A program that is started without a shell gets it in a variable, with `rta kv exec` in front of its own words.
 - **A command that only prints headers** becomes [`rta kv headers`](../20-using/51-secrets-for-programs.md) with every header it printed.
 
+## A link that leads out of a project
+
+Git keeps a symbolic link with any target, so a repository you cloned can have an `AGENTS.md` that is a link to `~/.aws/credentials`. A client you start there takes it for its instructions, and what is in it can go to the model. `rta audit clients`, run in that repository, names each link that leads out of it or to a credential, from a place a client reads by itself: its instruction files, and its directories of commands, agents, skills, rules and prompts. The row has the target and every client that reads the place, and says so where one reads it only when a skill is called for.
+
+- **It fails where a credential is kept**: the places `aws`, `ssh`, `git` and other tools keep theirs in your home directory, the file an AI client keeps its own sign-in in, such as `~/.codex/auth.json`, and a file of the repository itself such as `.env` or a private key. That `.env` is yours and out of git, while the link to it came with the clone. A link to `.env.example` says nothing.
+- **It is a warning anywhere else outside**, since notes you share between your projects look the same as a link somebody else put there.
+- **A link to another file of the repository says nothing.** Another worktree of it is the same repository, and a submodule is one of its own. A file that the worktrees of a bare repository share, kept beside them, is in none of them, so a link to it is a warning.
+- **What a skill has for its own programs says nothing**, since that is not for the model: a link in the `node_modules` of a skill, or in a directory of it with a `pyvenv.cfg`. rta tells those by the name alone and anybody can add one, so look into them yourself where you do not know who wrote the skill. Nor does a link into the Nix store say anything. One that leads to a credential is named wherever it is.
+
+Several clients read the directories above a project too, up to your home directory, and so does this check. One that is in a repository is judged by that repository. One that is in none is yours, as your home directory is, and there only a link to a credential is named. The clients take a project to be as large as git has it, so a `.hg` in a directory of a git repository does not end what rta looks at.
+
+rta judges a link by its path, step by step, and never opens what is at the end. What is on another host, under `/net` for one, is not asked for either, since that host would learn that you have the project: such a link is judged by its name, and a settings file that is one is said not to have been read. What is on the host that your home directory, the project or a client's own directory is on is read as anything here is.
+
+A project can have more files, deeper directories or longer chains of links than rta goes through. Then a row says which of them it was, and the command ends as an audit that could not check everything does. What is in a `node_modules` is looked at last, and where nothing else was left the row is there for you to know and the command ends as if it had seen all of it.
+
+[`--fix`](./10-the-boundary.md#should-agents-just-be-denied-the-cli) prints nothing for a link, because only you know whether it was meant: remove one you did not expect before you start a client there.
+
 ## Related
 
 - [MCP and the safety gate](./20-mcp.md) — what is exposed before you decide anything
