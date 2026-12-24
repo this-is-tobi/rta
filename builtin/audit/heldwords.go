@@ -527,6 +527,7 @@ func splitLine(line string) []word { return splitText(line[:min(len(line), maxLi
 func splitText(line string, commands bool) []word {
 	levels := []*shellLevel{{first: true}}
 	var inner []word
+	put := 0 // how much of what the line prints stands in it a second time
 	leave := func() {
 		last := levels[len(levels)-1]
 		last.end()
@@ -535,8 +536,9 @@ func splitText(line string, commands bool) []word {
 		into := levels[len(levels)-1]
 		if last.group {
 			into.first = true
-		} else if text := printed(last.words); text != "" && len(text) <= mostPrinted {
+		} else if text := printed(last.words); text != "" && put+len(text) <= mostPrinted {
 			// $(echo x) is x.
+			put += len(text)
 			into.text = append(bytes.TrimSuffix(into.text, []byte(fromShell)), text...)
 		}
 	}
@@ -617,9 +619,9 @@ func splitText(line string, commands bool) []word {
 	return append(levels[0].words, inner...)
 }
 
-// mostPrinted is as long a text as is put where the command that prints it stands: one in
-// another, and that in a third, would each be written out again.
-const mostPrinted = 1 << 10
+// mostPrinted is as much of a line as is put where the command that prints it stands: one in
+// another, and that in a third, would each be written out and read again.
+const mostPrinted = 4 << 10
 
 // mostDocuments is how many a line can give to programs before the next is read as the rest
 // of it: the end of each is looked for in all that is left.
