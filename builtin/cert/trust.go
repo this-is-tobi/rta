@@ -34,7 +34,7 @@ func trustCapabilities() []plugin.Capability {
 				"appliance, a cluster's own CA, a certificate that expired — is refused on its first call, " +
 				"and what it presented is kept here. This shows it, the SHA-256 `cert.inspect` prints with " +
 				"it, and on your yes trusts it for that plugin's calls to that server: a later call reaches " +
-				"it, and a renewal signed by the CA it came with too, while a server presenting anything else " +
+				"it, and a renewal signed by the CA that signed it too, while a server presenting anything else " +
 				"is refused again and its certificate kept for you to look at. Through a `kube:` forward the " +
 				"first certificate is trusted as it arrives, and only a change waits here. With no server, " +
 				"every certificate waiting is shown, one at a time. Never reachable over MCP.",
@@ -299,8 +299,7 @@ func described(seen tlstrust.Seen) []string {
 		out = append(out, "  names    "+names)
 	}
 	if len(seen.Chain) > 1 {
-		out = append(out, fmt.Sprintf("  chain    %d certificates, a renewal signed by a CA among them passes too",
-			len(seen.Chain)))
+		out = append(out, "  chain    sent with the CA that signed it: a renewal it signs passes too")
 	}
 	return append(out, "  sha256   "+seen.Fingerprint())
 }
