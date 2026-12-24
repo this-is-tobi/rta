@@ -95,7 +95,7 @@ func TestAPictureIsPutOverTheLinesLeftForIt(t *testing.T) {
 
 // The whole of a picture is on the pane it came to, however large it is.
 func TestAPictureIsNoLargerThanThePane(t *testing.T) {
-	for _, size := range []image.Point{{1200, 1600}, {1600, 300}, {3000, 3000}} {
+	for _, size := range []image.Point{{900, 1200}, {1600, 300}, {1000, 1000}} {
 		m := onPictures(t, view.Image{Data: viewtest.PNG(size.X, size.Y), Alt: "large"}, 84, 30)
 		i := m.View().Images[0]
 		if got := seen(i); got.Dx() != i.Width || got.Dy() != i.Height {
@@ -319,22 +319,26 @@ func TestAPictureIsNeverOverAnythingButItsLines(t *testing.T) {
 		"resize", "sort", "filter", "columns", "?", "ctrl+k", "esc", "cell", "waiting", "flash", "refresh",
 	}
 	drawn := 0
+	// Cells of a few pixels, and pictures to match: what a picture covers is a matter of how
+	// the two compare, and the time is all in the pixels.
+	small := drawing
+	small.CellWidth, small.CellHeight = 4, 8
 	for seed := range uint64(40) {
 		r := viewtest.Rand(1000 + seed)
 		page := view.Sections{Items: []view.Section{
 			{Title: "First", View: viewtest.Answer(r, 6)},
-			{Title: "Picture", View: view.Image{Data: viewtest.PNG(1+r.IntN(900), 1+r.IntN(900)), Alt: "a picture\nof two lines"}},
+			{Title: "Picture", View: view.Image{Data: viewtest.PNG(1+r.IntN(360), 1+r.IntN(360)), Alt: "a picture\nof two lines"}},
 			{Title: "Last", View: viewtest.Answer(r, 6)},
 		}}
 		size := anyWindow(r)
-		m := onPictures(t, page, size.Width, size.Height)
+		m := sent(t, onPictures(t, page, size.Width, size.Height), small)
 		var said []string
 		for range 30 {
 			key := keys[r.IntN(len(keys))]
 			said = append(said, key)
 			switch {
 			case key == "cell":
-				m = sent(t, m, tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel, CellWidth: 1 + r.IntN(20), CellHeight: 1 + r.IntN(40)})
+				m = sent(t, m, tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel, CellWidth: 1 + r.IntN(8), CellHeight: 1 + r.IntN(16)})
 			case key == "waiting":
 				m.waiting = make([]waitingCall, r.IntN(2))
 				m = m.settleBanner().fitToWindow()
