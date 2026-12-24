@@ -66,7 +66,7 @@ func (s Service) Refusal(req Request, err error) *view.Error {
 
 	var moved *RedirectRefusal
 	if errors.As(err, &moved) {
-		return moved.refusal(req, s.Namespace, setting, redirectWords{hint: s.RedirectHint, form: s.URLForm})
+		return moved.refusal(req, s.Namespace, setting, redirectWords{hint: s.RedirectHint, cause: s.RedirectCause, form: s.URLForm})
 	}
 	if redirect.Unread(err) {
 		return view.Errorf(s.Namespace+".redirect.refused", "%s answered with a redirect to an address that does not parse",
