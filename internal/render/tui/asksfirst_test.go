@@ -455,3 +455,83 @@ func TestLiftingALockAsksInOneLine(t *testing.T) {
 		t.Errorf("it came back to mode %v on %s", m.mode, m.current.ID)
 	}
 }
+
+// askedOverTheTiles is the dashboard of unitBoard with P asked about over its tile.
+func askedOverTheTiles(t *testing.T, ran *[]string) Model {
+	t.Helper()
+	m := pressing(t, unitBoard(t, ran, nil), "esc")
+	m.selected = slices.IndexFunc(m.tiles, func(tl tile) bool { return tl.cap.ID == "site.unit.list" })
+	if m = pressing(t, m, "P"); m.armed == nil || m.mode != modeDashboard {
+		t.Fatalf("P asked nothing over the tiles: mode %v", m.mode)
+	}
+	return m
+}
+
+// tilePlace is a place of the dashboard a click opens a tile at.
+func tilePlace(t *testing.T, m Model) (x, y int) {
+	t.Helper()
+	for y := range m.height {
+		for x := range m.width {
+			if at, ok := m.withLayout().stopAt(x, y-m.banner); ok && at.header == "" && at != (stop{}) {
+				return x, y
+			}
+		}
+	}
+	t.Fatal("no tile is drawn")
+	return 0, 0
+}
+
+// A click or a paste is no answer either, wherever it lands, and it is spent on the
+// question as a key that is not the answer is. A click on a tile opened the tile's page
+// with the question still up over it, and enter there purged; a paste on the dashboard
+// started a search, and enter purged.
+func TestAClickOrAPasteTakesTheQuestionAway(t *testing.T) {
+	for name, input := range map[string]func(Model) tea.Msg{
+		"a click on a tile": func(m Model) tea.Msg {
+			x, y := tilePlace(t, m)
+			return tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
+		},
+		"a right click": func(m Model) tea.Msg {
+			x, y := tilePlace(t, m)
+			return tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight}
+		},
+		"a click on the bar": func(m Model) tea.Msg { return tea.MouseClickMsg{X: 3, Y: m.height - 1, Button: tea.MouseLeft} },
+		"a paste":            func(Model) tea.Msg { return tea.PasteMsg{Content: "site"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ran []string
+			m := askedOverTheTiles(t, &ran)
+			next, cmd := m.Update(input(m))
+			m = delivered(t, next.(Model), cmd)
+			if m.armed != nil || m.mode != modeDashboard || m.searchEditing || m.query != "" || m.flashBad != "nothing ran" {
+				t.Errorf("the question is up %v, mode %v, searching %v %q, saying %q", m.armed != nil, m.mode, m.searchEditing, m.query, m.flashBad)
+			}
+			if m = pressing(t, m, "enter"); len(ran) != 0 {
+				t.Errorf("enter after it ran %q", ran)
+			}
+		})
+	}
+	// On a page as over the tiles.
+	var ran []string
+	m := pressing(t, unitBoard(t, &ran, nil), "R")
+	if m = sent(t, m, tea.PasteMsg{Content: "web"}); m.armed != nil || m.flashBad != "nothing ran" {
+		t.Errorf("a paste on the list left the question up %v, saying %q", m.armed != nil, m.flashBad)
+	}
+	if pressing(t, m, "enter"); slices.ContainsFunc(ran, func(r string) bool { return strings.HasPrefix(r, "restart") }) {
+		t.Errorf("enter after a paste ran %q", ran)
+	}
+}
+
+// The wheel moves what is under the question and not the call it names, so it leaves the
+// question up.
+func TestTheWheelLeavesTheQuestionUp(t *testing.T) {
+	var ran []string
+	m := askedOverTheTiles(t, &ran)
+	x, y := tilePlace(t, m)
+	if m = sent(t, m, tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown}); m.armed == nil {
+		t.Fatal("the wheel took the question away")
+	}
+	if pressing(t, m, "enter"); !slices.Equal(ran, []string{"purge / at staging.internal grace 0"}) {
+		t.Errorf("enter after the wheel ran %q", ran)
+	}
+}

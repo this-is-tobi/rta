@@ -26,8 +26,8 @@ import (
 // the row after it.
 
 // resultClick answers a click on a result. It leaves the bar's message behind,
-// as a key does, and is spent on an armed answer as every key that is not its
-// own is (armedKeys).
+// as a key does. One over an armed answer never gets here: it is spent on the
+// answer before any screen reads it (update).
 func (m Model) resultClick(msg tea.MouseClickMsg) Model {
 	if msg.Button != tea.MouseLeft {
 		return m
@@ -36,9 +36,6 @@ func (m Model) resultClick(msg tea.MouseClickMsg) Model {
 	// its bottom one, with the message that lengthened the bar still on it.
 	line, room := msg.Y-m.banner-1, m.height-lipgloss.Height(m.footerFor(modeResult))-2
 	m.flash = ""
-	if m.armed != nil {
-		return m.disarm()
-	}
 	if line < -1 || line > room {
 		return m
 	}
