@@ -79,6 +79,9 @@ type shellCommand struct {
 	// up to the other: a credential in it is that script's, and is looked for
 	// there.
 	script [2]int
+	// away is a command that runs in a container or on another machine, where the
+	// files it names are.
+	away bool
 	// code is what an interpreter is given to run, in an argument or on its
 	// standard input, which is no word of a shell's (code.go). The argument that
 	// held it is left with what the shell expands in it.
@@ -173,9 +176,14 @@ type lexer struct {
 	// depth is how many scripts this text is inside, each read again out of the
 	// one around it, and nesting how many constructs it is open in.
 	depth, nesting int
-	// level is how many subshells deep the text runs, and parens how many of
-	// its own it has opened so far.
+	// level is how many subshells deep the text runs, parens how many of its own
+	// it has opened so far, and away whether it runs somewhere else than here.
 	level, parens int
+	away          bool
+	// poured is the body of a here-document that a shell fills in before another has
+	// it for its script. The quotes and the comments of that script are nothing to
+	// the first, which runs the substitutions in them too, where pouredAway says.
+	poured, pouredAway bool
 	// closes is a text that ends at a parenthesis it did not open: a
 	// substitution's, read in place.
 	closes bool
@@ -272,6 +280,8 @@ func (l *lexer) step(s string, i int) int {
 			l.marked = true
 		}
 		return i + 2
+	case c == '\'' && l.poured:
+		return l.quoted(i+1, '\'')
 	case c == '\'':
 		l.marked = true
 		j := strings.IndexByte(s[i+1:], '\'')
@@ -283,7 +293,7 @@ func (l *lexer) step(s string, i int) int {
 		l.add(s[i+1 : i+1+j])
 		return i + 2 + j
 	case c == '"':
-		return l.quoted(i + 1)
+		return l.quoted(i+1, '"')
 	case c == '$' || c == '`':
 		w, next := l.expand(s, i, false)
 		l.add(w)
@@ -291,10 +301,7 @@ func (l *lexer) step(s string, i int) int {
 	case c == '\n':
 		return l.newline(i + 1)
 	case c == '#' && !l.inWord:
-		if nl := strings.IndexByte(s[i:], '\n'); nl >= 0 {
-			return i + nl
-		}
-		return len(s)
+		return l.comment(s, i)
 	case c == '\r' && (i+1 == len(s) || s[i+1] == '\n'):
 		// The end of a line, for a script written with Windows' own — but for the
 		// one word a shell compares with another line, the end of a here-document,
@@ -411,9 +418,38 @@ func (l *lexer) drop() {
 	l.inWord, l.marked, l.live = false, false, ""
 }
 
-// quoted reads a double-quoted string from i, just past its opening quote,
-// into the word, and is where it ends.
-func (l *lexer) quoted(i int) int {
+// comment is where the one that begins at i does its line: at its end.
+func (l *lexer) comment(s string, i int) int {
+	ends := "\n"
+	if l.poured {
+		ends = "\n\\$`"
+	}
+	for i < len(s) {
+		j := strings.IndexAny(s[i:], ends)
+		if j < 0 {
+			return len(s)
+		}
+		switch i += j; s[i] {
+		case '\n':
+			return i
+		case '\\':
+			i += 2
+		default:
+			_, i = l.expand(s, i, true)
+			l.drop()
+		}
+	}
+	return i
+}
+
+// quoted reads a string in double quotes from i, just past the one that opens it,
+// into the word, and is where it ends. So is one in single quotes read where a
+// shell fills it in, which is the end it is told by.
+func (l *lexer) quoted(i int, end byte) int {
+	stops, escapes := "\"\\$`", "\"\\$`\n"
+	if end == '\'' {
+		stops, escapes = "'\\$`", "\\$`\n"
+	}
 	l.inWord, l.marked = true, true
 	for {
 		s := l.r.within(l.t)
@@ -421,7 +457,7 @@ func (l *lexer) quoted(i int) int {
 			l.r.partial = true
 			return i
 		}
-		j := strings.IndexAny(s[i:], "\"\\$`")
+		j := strings.IndexAny(s[i:], stops)
 		if j < 0 {
 			l.r.partial = true
 			l.word.WriteString(s[i:])
@@ -430,9 +466,9 @@ func (l *lexer) quoted(i int) int {
 		l.word.WriteString(s[i : i+j])
 		i += j
 		switch {
-		case s[i] == '"':
+		case s[i] == end:
 			return i + 1
-		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\"\\$`\n", s[i+1]) >= 0:
+		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte(escapes, s[i+1]) >= 0:
 			if s[i+1] != '\n' {
 				l.word.WriteByte(s[i+1])
 			}
@@ -456,7 +492,7 @@ func (l *lexer) expand(s string, i int, quoted bool) (string, int) {
 	if s[i] == '`' {
 		end := backtick(s, i+1)
 		l.r.partial = l.r.partial || end == len(s)
-		l.sub(s[i+1:end], l.t.at(i+1, end))
+		l.sub(s[i+1:end], l.t.at(i+1, end), l.fillsAway())
 		return "$()", end + 1
 	}
 	switch next := at(s, i+1); {
@@ -493,6 +529,15 @@ func (l *lexer) expands(w string) {
 	}
 }
 
+// fillsAway is whether what the shell runs to fill the text in runs somewhere else
+// than here.
+func (l *lexer) fillsAway() bool {
+	if l.poured {
+		return l.pouredAway
+	}
+	return l.away
+}
+
 // inner reads what a substitution opened just before i runs, in place, and is
 // where it closes. sums is where the arithmetic it is ends, when it is one.
 func (l *lexer) inner(i, sums int) int {
@@ -500,7 +545,7 @@ func (l *lexer) inner(i, sums int) int {
 		l.r.stop()
 		return i
 	}
-	in := &lexer{r: l.r, t: l.t, depth: l.depth, nesting: l.nesting + 1, level: l.level + l.parens + 1,
+	in := &lexer{r: l.r, t: l.t, depth: l.depth, nesting: l.nesting + 1, level: l.level + l.parens + 1, away: l.fillsAway(),
 		closes: true, sums: sums}
 	i = in.read(i)
 	// A here-document opened on the line a substitution closes on has its
@@ -517,7 +562,7 @@ func (l *lexer) param(i int, end byte, quoted bool) int {
 		l.r.stop()
 		return i
 	}
-	in := &lexer{r: l.r, t: l.t, depth: l.depth, nesting: l.nesting + 1, level: l.level + l.parens}
+	in := &lexer{r: l.r, t: l.t, depth: l.depth, nesting: l.nesting + 1, level: l.level + l.parens, away: l.fillsAway()}
 	for open := 0; ; {
 		s := l.r.within(l.t)
 		if i >= len(s) {
@@ -546,7 +591,7 @@ func (l *lexer) param(i int, end byte, quoted bool) int {
 			}
 			i += j + 2
 		case c == '"':
-			i = in.quoted(i + 1)
+			i = in.quoted(i+1, '"')
 		case c == '$' || c == '`':
 			_, i = in.expand(s, i, quoted)
 		default:
@@ -861,13 +906,10 @@ func (l *lexer) endCommand() {
 	l.cur, l.noted, l.named, l.target, l.test, l.naming = shellCommand{}, nil, false, 0, false, false
 	l.from, l.to, l.kept = 0, 0, false
 	words, _ := programOf(c.words)
-	input := inputOf(words)
+	reader := readerOf(words)
 	for i := range l.docs {
 		if d := &l.docs[i]; !d.placed {
-			d.placed, d.input, d.level, d.at = true, input, c.level, c.at
-			if len(words) > 0 {
-				d.program = words[0]
-			}
+			d.placed, d.reader, d.level, d.at = true, reader, c.level, c.at
 		}
 	}
 	// Text of many lines given to a program that only says it: a commit's
@@ -875,26 +917,26 @@ func (l *lexer) endCommand() {
 	// the command's.
 	for _, w := range notes {
 		switch {
-		case w.broken && w.fed && input == inputData:
+		case w.broken && w.fed && reader.input == inputData:
 			c.fed[w.at] = w.live
 		case w.broken && !w.fed && saysText(words):
 			c.words[w.at] = w.live
 		}
 	}
-	l.run(c, words, input, notes, 0)
+	l.run(c, words, reader, notes, 0)
 }
 
 // run keeps c, a command whose words from its program on are words, and reads
 // what it runs: the script it hands a shell, and the commands its words are
 // (carries), hops of which c is inside.
-func (l *lexer) run(c shellCommand, words []string, input inputKind, notes []notedWord, hops int) {
+func (l *lexer) run(c shellCommand, words []string, reader reader, notes []notedWord, hops int) {
 	if hops > shellDepth {
 		l.r.partial = true
 		return
 	}
 	coded := len(words) > 0 && interprets(programName(words[0]))
 	if coded {
-		c.takeCode(words, input, notes)
+		c.takeCode(words, reader.input, notes)
 	}
 	if len(c.words) == 0 && len(c.writes) == 0 && len(c.reads) == 0 && len(c.fed) == 0 {
 		return
@@ -903,17 +945,26 @@ func (l *lexer) run(c shellCommand, words []string, input inputKind, notes []not
 	if len(scripts) > 0 {
 		before := len(c.words) - len(words)
 		c.script = [2]int{before + from, before + to}
-	} else if input == inputScript {
-		scripts, c.fed = c.fed, nil
-	} else if input == inputProgram && !coded {
-		c.words, c.fed = append(c.words, c.fed...), nil
+	}
+	var fed []string
+	switch {
+	case reader.input == inputScript:
+		fed, c.fed = c.fed, nil
+	case reader.input == inputProgram && !coded:
+		// The code of an interpreter that runs somewhere else, which is a command
+		// of its own.
+		l.emit(shellCommand{words: []string{reader.program}, code: c.fed, level: c.level + 1, at: c.at, away: true})
+		c.fed = nil
 	}
 	l.emit(c)
 	if l.r.flat {
 		return
 	}
 	for _, s := range scripts {
-		l.sub(s, c.at)
+		l.sub(s, c.at, l.away || c.away || programName(words[0]) == "ssh")
+	}
+	for _, s := range fed {
+		l.sub(s, c.at, l.away || c.away || reader.away)
 	}
 	runs, all := carries(words)
 	l.r.partial = l.r.partial || !all
@@ -954,22 +1005,25 @@ func (l *lexer) emit(c shellCommand) {
 		l.r.stop()
 		return
 	}
+	c.away = c.away || l.away
 	l.r.commands = append(l.r.commands, c)
 }
 
 // sub reads a script that runs inside the line, a level deeper, in a subshell
 // of the command it is part of. s came out of what was already read, the piece
 // of the line that in is.
-func (l *lexer) sub(s string, in span) {
-	l.script(&text{s: s, counted: len(s), in: &in}, l.level+l.parens+1)
+func (l *lexer) sub(s string, in span, away bool) {
+	l.script(&lexer{t: &text{s: s, counted: len(s), in: &in}, level: l.level + l.parens + 1, away: away})
 }
 
-func (l *lexer) script(t *text, level int) {
+// script reads the text of in, which the one being read hands a shell.
+func (l *lexer) script(in *lexer) {
 	if l.depth >= shellDepth {
-		l.r.partial = l.r.partial || strings.TrimSpace(t.s) != ""
+		l.r.partial = l.r.partial || strings.TrimSpace(in.t.s) != ""
 		return
 	}
-	(&lexer{r: l.r, t: t, depth: l.depth + 1, nesting: l.nesting + 1, level: level}).read(0)
+	in.r, in.depth, in.nesting = l.r, l.depth+1, l.nesting+1
+	in.read(0)
 }
 
 // hereDoc is a here-document a line opened: what ends it, whether its lines
@@ -980,8 +1034,7 @@ type hereDoc struct {
 	delimiter         string
 	indented, literal bool
 	placed            bool
-	program           string
-	input             inputKind
+	reader            reader
 	level             int
 	at                span
 }
@@ -990,31 +1043,25 @@ type hereDoc struct {
 // is where the last one ends. A body is data, and passed over: what counts of
 // it is what the shell runs or expands in it before the program sees it. One
 // that is a shell's script is read as the script of a sh -c is, and one that
-// is the program of something else as the argument it would have been.
+// is the code of an interpreter as the argument it would have been.
 func (l *lexer) bodies(i int) int {
 	docs := l.docs
 	l.docs = nil
 	for _, d := range docs {
 		body, next, ends := hereBody(l.t.s, i, d, l.closes)
 		t := &text{s: body, counted: min(max(l.t.counted-i, 0), len(body)), in: &d.at}
-		switch d.input {
+		switch d.reader.input {
 		case inputScript:
-			l.script(t, d.level+1)
+			l.script(&lexer{t: t, level: d.level + 1, away: l.away || d.reader.away, poured: !d.literal, pouredAway: l.away})
 		case inputProgram:
 			s := l.r.within(t)
 			l.r.count(t, len(s))
 			l.r.partial = l.r.partial || len(s) < len(body)
-			c := shellCommand{words: []string{d.program}, level: d.level, at: d.at}
-			if interprets(programName(d.program)) {
-				c.code = []string{s}
-			} else {
-				c.words = append(c.words, s)
-			}
-			l.emit(c)
+			l.emit(shellCommand{words: []string{d.reader.program}, code: []string{s}, level: d.level + 1, at: d.at, away: d.reader.away})
 		default:
 			l.r.partial = l.r.partial || !ends
 		}
-		if !d.literal && d.input != inputScript {
+		if !d.literal && d.reader.input != inputScript {
 			l.expansions(t, d.level)
 		}
 		l.t.counted = max(l.t.counted, next)
@@ -1026,7 +1073,7 @@ func (l *lexer) bodies(i int) int {
 // expansions reads what a shell expands in the body of a here-document: the
 // substitutions it runs, and a variable named for a credential.
 func (l *lexer) expansions(t *text, level int) {
-	in := &lexer{r: l.r, t: t, depth: l.depth, nesting: l.nesting, level: level}
+	in := &lexer{r: l.r, t: t, depth: l.depth, nesting: l.nesting, level: level, away: l.away}
 	for i := 0; ; {
 		j := strings.IndexAny(t.s[min(i, len(t.s)):], "\\$`")
 		if j < 0 {
@@ -1142,45 +1189,78 @@ const (
 	inputData inputKind = iota
 	// inputScript is a shell's script, as the argument of its -c is.
 	inputScript
-	// inputProgram is run by what is no shell of this machine's — another
-	// machine's, an interpreter — and is judged as the argument that would have
-	// carried it is: `ssh host '…'`, `python -c '…'`.
+	// inputProgram is the code of a language's interpreter, as the argument of
+	// `python -c` is.
 	inputProgram
 )
 
-// inputOf is what the command words run makes of its standard input.
-func inputOf(words []string) inputKind {
-	if len(words) == 0 {
-		return inputData
-	}
-	args, name := words[1:], programName(words[0])
-	switch {
-	case readsScript(words):
-		return inputScript
-	case !runsCode(name):
-	case name == "ssh":
-		// The host, then the command run there: with none, its shell.
-		remote := skipFlags(args, "-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o",
-			"-p", "-Q", "-R", "-S", "-W", "-w")
-		if len(remote) == 0 {
-			return inputData
-		}
-		there, _ := programOf(strings.Fields(strings.Join(remote[1:], " ")))
-		if len(remote) == 1 || len(there) > 0 && readsScript(there) {
-			return inputProgram
-		}
-	default:
-		if pos := positionals(args); len(pos) == 0 || pos[0] == "-" {
-			return inputProgram
-		}
-	}
-	return inputData
+// reader is what reads a command's standard input: what it makes of it, the
+// interpreter that it is, and whether it runs somewhere else.
+type reader struct {
+	input   inputKind
+	program string
+	away    bool
 }
 
-// runsCode is a program that runs what it is given in an argument or on its
-// standard input, and is no shell of this machine's: another machine's shell,
-// a language's interpreter. The code is not read for what it does.
-func runsCode(name string) bool { return name == "ssh" || interprets(name) }
+// readerOf is what reads the standard input of the command that words run: the
+// program, or the one that it runs in a container or on another machine, each of
+// which may do the same.
+func readerOf(words []string) (r reader) {
+	for range programHops {
+		if len(words) == 0 {
+			return reader{}
+		}
+		name := programName(words[0])
+		if isShell(name) {
+			if readsScript(words) {
+				r.input = inputScript
+				return r
+			}
+			return reader{}
+		}
+		if interprets(name) {
+			if pos := positionals(words[1:]); len(pos) == 0 || pos[0] == "-" {
+				r.input, r.program = inputProgram, words[0]
+				return r
+			}
+			return reader{}
+		}
+		if name == "ssh" {
+			// The host, then the command run there: with none, its shell.
+			remote := sshCommand(words[1:])
+			if remote == nil {
+				return reader{}
+			}
+			if r.away = true; len(remote) == 0 {
+				r.input = inputScript
+				return r
+			}
+			words = strings.Fields(strings.Join(remote, " "))
+		} else {
+			run, ok := elsewhere(words)
+			if !ok {
+				return reader{}
+			}
+			r.away, words = true, slices.Concat(run.before, words[run.at.from:run.at.to])
+		}
+		words, _ = programOf(words)
+	}
+	return reader{}
+}
+
+// sshCommand is what args, an ssh's, run on the host they name, empty for its
+// shell and nil where they name none. ssh reads its flags after the host too, up to
+// the command.
+func sshCommand(args []string) []string {
+	remote := skipFlags(args, sshValued...)
+	if len(remote) == 0 {
+		return nil
+	}
+	return remote[len(remote)-len(skipFlags(remote[1:], sshValued...)):]
+}
+
+var sshValued = []string{"-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-P",
+	"-p", "-Q", "-R", "-S", "-W", "-w"}
 
 func isShell(name string) bool { return oneOf(name, "sh bash zsh dash ksh") }
 
@@ -1231,8 +1311,8 @@ flags:
 // scriptsOf are the scripts that the words of a command, from its program on
 // (programOf), hand a shell to run, now or later, and which of the words they
 // are in, from the one up to the other: sh -c's, eval's, watch's, the one trap
-// keeps for a signal and alias under a name, and the command sops runs with a
-// file's secrets.
+// keeps for a signal and alias under a name, the command sops runs with a file's
+// secrets, and the one ssh hands the shell of another machine.
 func scriptsOf(words []string) (scripts []string, from, to int) {
 	if len(words) == 0 {
 		return nil, 0, 0
@@ -1255,6 +1335,9 @@ func scriptsOf(words []string) (scripts []string, from, to int) {
 		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, ":::") }); i >= 0 {
 			to = i
 		}
+	case name == "ssh":
+		// What follows the host is one text for the shell there.
+		from, to = len(words)-len(sshCommand(args)), len(words)
 	case name == "su":
 		scripts = flagValues(args, "-c", "--command")
 		return scripts, 0, len(words)
@@ -1394,6 +1477,8 @@ func wrapper(name string) ([]string, bool) {
 	case "xargs":
 		return []string{"-I", "-L", "-n", "-P", "-s", "-E", "-d", "-a", "--max-args", "--max-procs",
 			"--delimiter", "--arg-file", "--max-chars", "--eof", "--replace", "--max-lines"}, true
+	case "sshpass":
+		return []string{"-p", "-f", "-d", "-P"}, true
 	case "caffeinate":
 		return []string{"-t", "-w"}, true
 	case "ionice":

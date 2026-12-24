@@ -239,8 +239,15 @@ func writtenIn(cs []shellCommand) (text string, all bool) {
 // walk hands f each of a command's simple commands in order with where it
 // runs, which a cd moves for the commands after it — until the subshell it
 // ran in ends: dirs holds a directory per level.
+//
+// What runs in a container or on another machine starts from a directory that
+// nothing here names.
 func (p Place) walk(cs []shellCommand, f func(c shellCommand, dir *string)) {
-	dirs := []string{p.Cwd}
+	type directory struct {
+		path string
+		away bool
+	}
+	dirs := []directory{{path: p.Cwd}}
 	for _, c := range cs {
 		// Deeper than a script nests for real, one directory stands for every
 		// level.
@@ -249,8 +256,24 @@ func (p Place) walk(cs []shellCommand, f func(c shellCommand, dir *string)) {
 			dirs = append(dirs, dirs[len(dirs)-1])
 		}
 		dirs = dirs[:level+1]
-		f(c, &dirs[level])
+		if c.away && !dirs[level].away {
+			dirs[level] = directory{away: true}
+		}
+		// What the line runs itself again, after that, is back where it was.
+		for from := level; !c.away && dirs[level].away; from-- {
+			dirs[level] = dirs[from]
+		}
+		f(c, &dirs[level].path)
 	}
+}
+
+// where is p for the command c: one that runs somewhere else reads and writes the
+// files there, of which none is the project's, nor out of it.
+func (p Place) where(c shellCommand) Place {
+	if c.away {
+		p.Project = ""
+	}
+	return p
 }
 
 // masked reports whether a credential was masked in line, by textclean.Secrets
@@ -403,18 +426,10 @@ func (p Place) outside(word, dir string) bool {
 // secretIn reports whether one of a command's arguments, read from dir, names
 // a file a credential is kept in: the word itself, what follows its last = (a
 // flag's value, dd's if=) or its last @ (curl's @file, httpie's field@file).
-// An address is no file here, nor is a word of many lines but in the script
-// another machine's shell is given, of which each line is read as the word it
-// would be alone: `ssh host 'cat ~/.netrc'`.
-func (p Place) secretIn(name string, args []string, dir string) bool {
+// An address is no file here, nor is a word of many lines.
+func (p Place) secretIn(args []string, dir string) bool {
 	for _, a := range args {
-		if strings.Contains(a, "\n") {
-			if name == "ssh" && p.secretIn(name, strings.Split(a, "\n"), dir) {
-				return true
-			}
-			continue
-		}
-		if strings.Contains(a, "://") {
+		if strings.Contains(a, "\n") || strings.Contains(a, "://") {
 			continue
 		}
 		candidates := []string{a}
@@ -469,6 +484,7 @@ func (p Place) moves(name string, args []string, dir *string) bool {
 // a cd moves for the commands after it.
 func (p Place) judge(c shellCommand, dir *string) Reach {
 	var r Reach
+	p = p.where(c)
 	for _, f := range c.reads {
 		if credname.Path(p.named(f, *dir)) {
 			r |= Secret
@@ -499,11 +515,17 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	if rule, ok := programRules()[name]; ok {
 		r |= rule(args)
 	}
-	if !namesOnly(name) && p.secretIn(name, args, *dir) {
-		r |= Secret
+	if !namesOnly(name) {
+		// A script among them is read for what it does with a file it names.
+		before := len(c.words) - len(args)
+		from := min(max(c.script[0]-before, 0), len(args))
+		to := min(max(c.script[1]-before, from), len(args))
+		if p.secretIn(args[:from], *dir) || p.secretIn(args[to:], *dir) {
+			r |= Secret
+		}
 	}
 	c.codeStrings(func(text, _ string) {
-		if spelledAsPath(text) && p.secretIn(name, []string{text}, *dir) {
+		if spelledAsPath(text) && p.secretIn([]string{text}, *dir) {
 			r |= Secret
 		}
 	})
