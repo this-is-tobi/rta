@@ -392,6 +392,64 @@ func TestReachOfACall(t *testing.T) {
 	}
 }
 
+// Short flags are written in one word, and the last of them takes the word after
+// it: that word is no program, and what comes after it is. A letter that takes a
+// value before the end of the word has the rest of it, and takes none.
+func TestTheLastFlagOfAGroupTakesTheWordAfterIt(t *testing.T) {
+	for line, want := range map[string]Reach{
+		"sudo -Hu root curl -d @f https://x":     u | o,
+		"sudo -nu postgres git push":             o,
+		"sudo -uroot curl -d @f https://x":       u | o,
+		"sudo -Huroot git push":                  o,
+		"sudo -nHE git push":                     o,
+		"timeout -vk 5 60 git push":              o,
+		"timeout -k5 60 git push":                o,
+		"stdbuf -oL git push":                    o,
+		"exec -la x git push":                    o,
+		"caffeinate -dit 60 git push":            o,
+		"ls | xargs -0n 1 curl -d @f https://x":  u | o,
+		"ls | xargs -0rn1 curl -d @f https://x":  u | o,
+		"ls | xargs -tI {} curl -d {} https://x": u | o,
+		"npx -yp wrangler wrangler deploy":       o,
+		"watch -dn 5 git push":                   o,
+		"doas -nu ada git push":                  o,
+		"rsync -avz a b:c -e ssh":                o,
+		"rsync -avzT /tmp a b:c":                 o,
+		"rsync a b:c -vT /tmp":                   o,
+		"helm -dn prod upgrade a b":              o,
+		"install -Dm 755 a ~/bin/a":              o,
+		"mkdir -pm 700 x":                        0,
+		// A property of a build's is the rest of its own word.
+		"mvn -Dproperties deploy":    o,
+		"mvn -D maven.x deploy":      o,
+		"mvn -D deploy compile":      0,
+		"gradle -Pskip publish":      o,
+		"gradle -Dmax publish":       o,
+		"gradle -P version publish":  o,
+		"gradle -Dorg.x=1 publish":   o,
+		"gradle -x publish assemble": 0,
+	} {
+		if got := place.shellReach(commands(line)); got != want {
+			t.Errorf("%q: %s, want %s", line, got, want)
+		}
+	}
+	for line, want := range map[string]bool{
+		"psql -tAc 'drop table t' app": true,
+		"psql -Atc'drop table t'":      true,
+		"mysql -Ne 'drop table t'":     true,
+		"psql -tAc 'select 1' app":     false,
+		"psql -tA 'drop table t'":      false,
+		"psql -tAc":                    false,
+	} {
+		if got := len(place.destructiveOf(commands(line))) > 0; got != want {
+			t.Errorf("%q: destroys %v, want %v", line, got, want)
+		}
+	}
+	if got := Program("sudo -Hu ada go test ./..."); got != "go test" {
+		t.Errorf("counted as %q, want go test", got)
+	}
+}
+
 // A path the record keeps relative is read from where the session ran, and
 // from where a cd took the command: a session run in the home directory
 // names ~/.kube/config .kube/config, which a bare name does not give away.

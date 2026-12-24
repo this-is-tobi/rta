@@ -1416,7 +1416,7 @@ func positionals(args []string, valued ...string) []string {
 		case a == "--":
 			return append(out, args[i+1:]...)
 		case len(a) > 1 && a[0] == '-':
-			if !strings.Contains(a, "=") && slices.Contains(valued, a) {
+			if takesNext(a, valued) {
 				i++
 			}
 		default:
@@ -1435,7 +1435,7 @@ func skipFlags(words []string, valued ...string) []string {
 		case w == "--":
 			return words[i+1:]
 		case len(w) > 1 && w[0] == '-':
-			if !strings.Contains(w, "=") && slices.Contains(valued, w) {
+			if takesNext(w, valued) {
 				i++
 			}
 		default:
@@ -1444,3 +1444,27 @@ func skipFlags(words []string, valued ...string) []string {
 	}
 	return nil
 }
+
+// takesNext is whether w, a flag or a group of short ones, takes the word after it
+// for its value, as valued says of the flag or of the group's last letter.
+func takesNext(w string, valued []string) bool {
+	return !strings.Contains(w, "=") && (slices.Contains(valued, w) || valuedLetter(w, valued) == len(w)-1)
+}
+
+// valuedLetter is where in w, a group of short flags, the first is that valued says
+// takes a value, and 0 where none does. What is left of w after it is that value.
+func valuedLetter(w string, valued []string) int {
+	if len(w) < 2 || w[0] != '-' || w[1] == '-' {
+		return 0
+	}
+	for i := 1; i < min(len(w), longestGroup); i++ {
+		if slices.ContainsFunc(valued, func(v string) bool { return len(v) == 2 && v[1] == w[i] }) {
+			return i
+		}
+	}
+	return 0
+}
+
+// longestGroup is how much of a group of short flags is read: more than there are
+// letters to put in one.
+const longestGroup = 64

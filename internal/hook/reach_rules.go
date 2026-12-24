@@ -848,7 +848,7 @@ func dotnet(args []string) Reach {
 
 // maven deploys with its deploy phase, whatever comes before it.
 func maven(args []string) Reach {
-	for _, p := range positionals(args, "-f", "--file", "-s", "--settings", "-P", "--activate-profiles", "-pl", "--projects") {
+	for _, p := range positionals(args, "-f", "--file", "-s", "--settings", "-P", "--activate-profiles", "-pl", "--projects", "-D", "--define") {
 		if p == "deploy" || strings.HasPrefix(p, "deploy:") || p == "release:perform" {
 			return Outbound
 		}
@@ -859,7 +859,8 @@ func maven(args []string) Reach {
 // gradle publishes with a publish task, of any project, but to the local
 // Maven repository.
 func gradle(args []string) Reach {
-	for _, p := range positionals(args, "-p", "--project-dir", "-x", "--exclude-task", "-b", "--build-file") {
+	for _, p := range positionals(args, "-p", "--project-dir", "-x", "--exclude-task", "-b", "--build-file",
+		"-P", "--project-prop", "-D", "--system-prop") {
 		task := p[strings.LastIndexByte(p, ':')+1:]
 		if strings.HasPrefix(task, "publish") && task != "publishToMavenLocal" {
 			return Outbound
