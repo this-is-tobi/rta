@@ -148,9 +148,15 @@ func TestAChangedCertificateIsShownBesideTheOneItReplaces(t *testing.T) {
 	}
 	v, verr := run(t, "cert.trusted", nil, false, nil)
 	table, ok := v.(view.Table)
-	if verr != nil || !ok || len(table.Rows) != 1 || table.Rows[0][2] != "WARN changed" || len(table.Warnings) != 1 ||
+	if verr != nil || !ok || len(table.Rows) != 2 || table.Rows[0][2] != "WARN changed" || len(table.Warnings) != 1 ||
 		!strings.Contains(table.Warnings[0].Hint, "rta cert trust "+server) {
 		t.Fatalf("the list: %+v, %+v", v, verr)
+	}
+	// Each certificate on a row of its own, by the whole of its digest: the one that
+	// waits was on the list nowhere, and `t` on the one row trusted it.
+	if table.Rows[1][1] != server || table.Rows[1][2] != "WARN waiting" ||
+		table.Value(0, 5) != tlstrust.Fingerprint(first) || table.Value(1, 5) != tlstrust.Fingerprint(second) {
+		t.Errorf("the two certificates are listed as %q, %q", table.Rows, table.Values)
 	}
 	var shown string
 	if _, verr := run(t, "cert.trust", map[string]any{"server": server}, false,
@@ -164,6 +170,61 @@ func TestAChangedCertificateIsShownBesideTheOneItReplaces(t *testing.T) {
 	v, _ = run(t, "cert.trusted", nil, false, nil)
 	if table := v.(view.Table); len(table.Rows) != 1 || table.Rows[0][2] != "OK trusted" || !strings.Contains(table.Rows[0][4], "on your word") {
 		t.Errorf("listed after it was trusted: %+v", table.Rows)
+	}
+}
+
+// A digest is the certificate somebody looked at, or was told of: what waits is trusted
+// when it is that one, in any spelling a tool prints one in, and refused when it is not.
+func TestADigestTrustsThatCertificateAndNoOther(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	const server = "vault.internal:8200"
+	first, second := presentedChain(t, "vault"), presentedChain(t, "vault")
+	if _, _, verr := tlstrust.Record("vault", server, "lab", first, true); verr != nil {
+		t.Fatal(verr)
+	}
+	if _, _, verr := tlstrust.Record("vault", server, "lab", second, true); verr != nil {
+		t.Fatal(verr)
+	}
+	waits := tlstrust.Fingerprint(second)
+	trust := func(digest string, dryRun bool) error {
+		_, err := run(t, "cert.trust", map[string]any{"server": server, "sha256": digest}, dryRun, nil)
+		return err
+	}
+	other := tlstrust.Fingerprint(presentedChain(t, "vault"))
+	for _, tc := range []struct{ name, digest, code, says string }{
+		{"the one trusted before", tlstrust.Fingerprint(first), "core.trust.other", "already trusted"},
+		{"one it never presented", other, "core.trust.other", waits},
+		{"the start of it", waits[:16], "core.trust.digest", "64"},
+		{"no digest", "sha256:" + strings.Repeat("z", 64), "core.trust.digest", "64"},
+	} {
+		for _, dryRun := range []bool{true, false} {
+			err := trust(tc.digest, dryRun)
+			if code, input := refusedInput(t, "cert.trust", err); code != tc.code || input != "sha256" {
+				t.Errorf("%s: %s on %q, want %s on sha256", tc.name, code, input, tc.code)
+			}
+			if said := view.AsError(err, "test"); !strings.Contains(said.Message+" "+said.Hint, tc.says) {
+				t.Errorf("%s says %q, want %q in it", tc.name, said.Message+" "+said.Hint, tc.says)
+			}
+		}
+	}
+	if trusted, _ := tlstrust.Trusted("vault", server); tlstrust.Fingerprint(trusted) != tlstrust.Fingerprint(first) {
+		t.Fatal("a digest that was refused trusted something")
+	}
+	// As openssl prints one: "sha256 Fingerprint=AB:CD:…".
+	var pairs []string
+	for i := 0; i < len(waits); i += 2 {
+		pairs = append(pairs, strings.ToUpper(waits[i:i+2]))
+	}
+	for _, spelled := range []string{waits, "SHA256:" + waits, strings.Join(pairs, ":")} {
+		if err := trust(spelled, true); err != nil {
+			t.Errorf("%s: %v", spelled, err)
+		}
+	}
+	if err := trust("sha256 Fingerprint="+strings.Join(pairs, ":"), false); err != nil {
+		t.Fatalf("as openssl prints it: %v", err)
+	}
+	if trusted, _ := tlstrust.Trusted("vault", server); tlstrust.Fingerprint(trusted) != waits {
+		t.Error("the certificate named is not the one trusted")
 	}
 }
 
