@@ -951,7 +951,7 @@
   },
   {
     "name": "git_diff",
-    "description": "Line-level changes — uncommitted, or one commit against its parent\n\nUnified diff text. With no `commit`, every uncommitted change, staged and unstaged, against HEAD. `commit` diffs that commit against its parent (the root against the empty tree, a merge against its first parent); two arbitrary commits are not compared. Limits: 16 MiB per file, 64 MiB and 10000 files in all, two seconds (past which it is refused as git.status.timeout); lines after the patch name each file left out or diffed coarsely. Over MCP a working-tree link is diffed only where it names a place under the roots.\n\nSafety: read.",
+    "description": "Line-level changes — uncommitted, or one commit against its parent\n\nUnified diff text: every uncommitted change, staged and unstaged, against HEAD, or with `commit` that commit against its parent (a merge's first, the empty tree for the root); two arbitrary commits are not compared. Limits: 16 MiB per file, 64 MiB and 10000 files in all, two seconds (then refused as git.status.timeout); lines after the patch name each file left out or diffed coarsely. A working-tree link is diffed only where it names a place under the roots.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
@@ -961,9 +961,12 @@
           "description": "diff this commit against its own parent, instead of the working tree against HEAD",
           "type": "string"
         },
+        "file": {
+          "description": "only this file or directory, relative to the working directory; a repository is all of it",
+          "type": "string"
+        },
         "path": {
-          "default": ".",
-          "description": "repository path, or a subdirectory of one; a remote URL is cloned in memory, not over MCP",
+          "description": "the repository, when not the one file is in; a remote URL is cloned in memory, not over MCP",
           "type": "string"
         }
       },
@@ -989,7 +992,7 @@
   },
   {
     "name": "git_log",
-    "description": "Recent commit history\n\nThe most recent commits reaching HEAD, newest first — hash, author, date and the message's own first line, each a table row rather than text to parse. `file` narrows it to commits that touched one path — a file, or anything beneath a directory — the structured equivalent of `git log -- \u003cpath\u003e`.\n\nSafety: read.",
+    "description": "Recent commit history\n\nThe most recent commits reaching HEAD, newest first: hash, author, date and the message's first line. `file` narrows it to commits that touched a file, or anything beneath a directory.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {

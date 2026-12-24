@@ -57,8 +57,31 @@ func statusCapability() plugin.Capability {
 		Inputs: []plugin.Field{
 			pathField("repository path, or a subdirectory of one"),
 		},
-		Run: runStatus,
+		Actions: []plugin.Action{openDiff("")},
+		Run:     runStatus,
 	}
+}
+
+// openDiff is enter on a row of the status: the diff of the file it is about.
+func openDiff(section string) plugin.Action {
+	return plugin.Action{Key: "enter", Label: "diff", Target: "git.diff", Source: plugin.ActionRow, Section: section}
+}
+
+// pathCell is a changed path as a row draws it (statusPath), and in the TUI the
+// path of the file beside it, for the key that opens its diff.
+//
+// **A row names its file from the repository's root, and git.diff takes one from
+// where rta runs**, as every path is taken and as git takes one. Handed on as
+// drawn, the path was another file's, or nobody's, from any directory but the
+// root; and a rename's row draws two names, neither of which is a file's. No
+// other surface has the key, and what a script or an agent reads stays the path
+// alone.
+func pathCell(root, path string, s *git.FileStatus, surface plugin.Surface) view.Cell {
+	c := view.Plain(statusPath(path, s))
+	if file := filepath.Join(root, filepath.FromSlash(path)); surface == plugin.SurfaceTUI && view.ValueOK(view.KindName, file) {
+		c.Value = file
+	}
+	return c
 }
 
 // statusLetters mirrors `git status --porcelain`'s own two-column
@@ -100,8 +123,12 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	pairRenames(repo, status)
 
+	var pathKind view.ColumnKind
+	if req.Surface() == plugin.SurfaceTUI {
+		pathKind = view.KindName
+	}
 	t := view.Table{Columns: []view.Column{
-		{Name: "Path"},
+		{Name: "Path", Kind: pathKind},
 		{Name: "Staged"},
 		{Name: "Worktree"},
 	}, Empty: "nothing to commit, working tree clean"}
@@ -112,7 +139,8 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 	sort.Strings(paths)
 	for _, p := range paths {
 		fs := status[p]
-		t.Rows = append(t.Rows, []string{statusPath(p, fs), statusLetter(fs.Staging), statusLetter(fs.Worktree)})
+		t.Add(pathCell(wt.Filesystem.Root(), p, fs, req.Surface()), view.Plain(statusLetter(fs.Staging)),
+			view.Plain(statusLetter(fs.Worktree)))
 	}
 	t.Total = len(t.Rows)
 	if len(ignored) > 0 {

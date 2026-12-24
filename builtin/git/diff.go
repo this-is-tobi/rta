@@ -42,19 +42,23 @@ func diffCapability() plugin.Capability {
 			"against HEAD, refused as git.status.timeout past two seconds. " +
 			"`commit` diffs that commit against its parent, the root commit against the empty tree, a merge " +
 			"against its first parent; two arbitrary commits are not compared. " +
+			"`file` narrows either to one file or directory, and names the repository too: the one it is in, " +
+			"or itself where it is one, unless `path` names another. " +
 			"One diff reads at most 16 MiB of a file and 64 MiB in all, looks at no more than 10000 files and " +
 			"spends two seconds matching lines; the lines after the patch name each file left out or diffed " +
 			"coarsely. An untracked file under an ignore file `git.status` did not apply is named, never shown. " +
 			"Over MCP a link in the working tree is diffed only where it names a place under " +
 			"the roots.",
-		Agent: "Unified diff text. With no `commit`, every uncommitted change, staged and unstaged, against " +
-			"HEAD. `commit` diffs that commit against its parent (the root against the empty tree, a merge " +
-			"against its first parent); two arbitrary commits are not compared. Limits: 16 MiB per file, " +
-			"64 MiB and 10000 files in all, two seconds (past which it is refused as git.status.timeout); " +
-			"lines after the patch name each file left out or diffed coarsely. Over MCP a working-tree " +
-			"link is diffed only where it names a place under the roots.",
+		Agent: "Unified diff text: every uncommitted change, staged and unstaged, against HEAD, or with " +
+			"`commit` that commit against its parent (a merge's first, the empty tree for the root); two " +
+			"arbitrary commits are not compared. Limits: 16 MiB per file, 64 MiB and 10000 files in all, two " +
+			"seconds (then refused as git.status.timeout); lines after the patch name each file left out or " +
+			"diffed coarsely. A working-tree link is diffed only where it names a place under the roots.",
 		Inputs: []plugin.Field{
-			pathField("repository path, or a subdirectory of one"),
+			{Name: "file", Type: plugin.Path, Positional: true,
+				Help: "only this file or directory, relative to the working directory; a repository is all of it"},
+			{Name: "path", Type: plugin.Path, Positional: true,
+				Help: "the repository, when not the one file is in; a remote URL is cloned in memory, not over MCP"},
 			{Name: "commit", Type: plugin.String, Suggest: suggestCommits,
 				Help: "diff this commit against its own parent, instead of the working tree against HEAD"},
 		},
@@ -63,7 +67,7 @@ func diffCapability() plugin.Capability {
 }
 
 func runDiff(ctx context.Context, req plugin.Request) (view.View, error) {
-	repo, done, verr := openRepo(ctx, req)
+	repo, done, only, verr := openNarrowed(ctx, req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -71,7 +75,12 @@ func runDiff(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	gate := pathGate(req, repo)
 	if commit := req.String("commit"); commit != "" {
-		v, err := diffCommit(ctx, repo, commit, gate)
+		// git.blame's own mark for a commit it stopped at, which is no part of the
+		// name: a row of it is copied, and opened, as it is shown.
+		if name := strings.TrimPrefix(commit, "^"); name != "" {
+			commit = name
+		}
+		v, err := diffCommit(ctx, req, repo, commit, only, gate)
 		// The way out of a name that matches nothing is to look at what does
 		// exist, and which capability does that depends on who is asking.
 		var verr *view.Error
@@ -82,7 +91,7 @@ func runDiff(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return v, err
 	}
-	return diffWorktree(ctx, repo, gate, req)
+	return diffWorktree(ctx, repo, only, gate, req)
 }
 
 // interrupted is a diff the caller stopped waiting for, which answers nothing
@@ -242,7 +251,9 @@ func unresolvedRevision(spec string, err error) *view.Error {
 	return view.Errorf("git.diff.unresolved", "%s does not name a commit: %s", spec, why)
 }
 
-func diffCommit(ctx context.Context, repo *git.Repository, spec string, gate func(string) *view.Error) (view.View, error) {
+func diffCommit(ctx context.Context, req plugin.Request, repo *git.Repository, spec string, only narrowed,
+	gate func(string) *view.Error,
+) (view.View, error) {
 	deadline := matchDeadline(ctx)
 	hash, err := repo.ResolveRevision(plumbing.Revision(spec))
 	if err != nil {
@@ -285,14 +296,23 @@ func diffCommit(ctx context.Context, repo *git.Repository, spec string, gate fun
 	var byHash string
 	var bumps []string
 	if err == nil {
-		bumps = submoduleBumps(changes)
+		bumps = submoduleBumps(only.changes(changes))
+		// Before the diff is narrowed: a file that moved is one change of two
+		// names only while both are here to be paired.
 		changes, byHash, err = detectRenames(changes)
+		changes = only.changes(changes)
 	}
 	switch {
 	case ctx.Err() != nil:
 		return nil, interrupted(shortHash(commit.Hash))
 	case err != nil:
 		return nil, readFailed("git.diff.failed", "diffing "+spec, err)
+	}
+	if !only.whole() && len(changes) == 0 {
+		if verr := only.unknown(req, repo, shortHash(commit.Hash), toTree, fromTree); verr != nil {
+			return nil, verr
+		}
+		return view.Text{Syntax: "diff", Empty: shortHash(commit.Hash) + " changed nothing in " + only.to}, nil
 	}
 	if name, found := firstControlPath(changeNames(changes)); found {
 		return nil, controlPathRefusal("diffing "+spec, name)
@@ -785,9 +805,8 @@ type headFiles struct {
 	byName map[*object.Tree]map[string]*object.TreeEntry
 }
 
-// headFilesOf is HEAD's tree, nil where there is no HEAD to read one from —
-// an empty repository's — which finds nothing.
-func headFilesOf(repo *git.Repository) *headFiles {
+// headTree is the tree of the commit HEAD names, nil where there is none.
+func headTree(repo *git.Repository) *object.Tree {
 	head, err := repo.Head()
 	if err != nil {
 		return nil
@@ -798,6 +817,16 @@ func headFilesOf(repo *git.Repository) *headFiles {
 	}
 	tree, err := commit.Tree()
 	if err != nil {
+		return nil
+	}
+	return tree
+}
+
+// headFilesOf is HEAD's tree, nil where there is no HEAD to read one from —
+// an empty repository's — which finds nothing.
+func headFilesOf(repo *git.Repository) *headFiles {
+	tree := headTree(repo)
+	if tree == nil {
 		return nil
 	}
 	return &headFiles{
@@ -936,7 +965,7 @@ func submoduleHeads(repo *git.Repository, wt *git.Worktree) map[string]plumbing.
 // that touched it, refuses one over it. A variable so a test can lower it.
 var maxDiffBytes int64 = 16 << 20
 
-func diffWorktree(ctx context.Context, repo *git.Repository, gate func(string) *view.Error,
+func diffWorktree(ctx context.Context, repo *git.Repository, only narrowed, gate func(string) *view.Error,
 	req plugin.Request,
 ) (view.View, error) {
 	deadline := matchDeadline(ctx)
@@ -952,8 +981,14 @@ func diffWorktree(ctx context.Context, repo *git.Repository, gate func(string) *
 	case err != nil:
 		return nil, statusFailed("git.diff.failed", err)
 	}
-	if status.IsClean() {
-		return textOrEmpty(""), nil
+	paths, unseen := only.paths(changedPaths(status)), 0
+	if len(paths) == 0 {
+		if !only.whole() {
+			if verr := only.unknown(req, repo, "HEAD", headTree(repo)); verr != nil {
+				return nil, verr
+			}
+		}
+		return textOrEmpty("", only), nil
 	}
 
 	head := headFilesOf(repo)
@@ -977,7 +1012,6 @@ func diffWorktree(ctx context.Context, repo *git.Repository, gate func(string) *
 	entryOf := indexLookup(idx)
 	var bumps []string
 	var heads map[string]plumbing.Hash
-	paths, unseen := changedPaths(status), 0
 	if len(paths) > maxDiffFiles {
 		paths, unseen = paths[:maxDiffFiles], len(paths)-maxDiffFiles
 	}
@@ -1064,7 +1098,7 @@ func diffWorktree(ctx context.Context, repo *git.Repository, gate func(string) *
 		body += ignored.sentence("the untracked files "+format.Plural(len(ignored), "it reaches", "they reach")+
 			" are named rather than diffed") + "\n"
 	}
-	return textOrEmpty(body), nil
+	return textOrEmpty(body, only), nil
 }
 
 // trustsFileMode reports whether the execute bit of a file on disk is read as
@@ -1366,8 +1400,12 @@ func isBinary(content string) bool {
 // was that sentence, so every format carried it: `rta git diff > x.patch` on
 // a clean tree wrote "no uncommitted changes" into the patch, and -o json
 // handed it to a script as the diff. The sentence is for a screen alone.
-func textOrEmpty(body string) view.View {
-	return view.Text{Body: body, Syntax: "diff", Empty: "no uncommitted changes"}
+func textOrEmpty(body string, only narrowed) view.View {
+	empty := "no uncommitted changes"
+	if !only.whole() {
+		empty += " in " + only.to
+	}
+	return view.Text{Body: body, Syntax: "diff", Empty: empty}
 }
 
 // The four small types below implement plumbing/format/diff's Patch,

@@ -672,6 +672,22 @@ func TestExplainCardSaysAKeyReadsANodeAndWhatItIsBeneath(t *testing.T) {
 	}
 }
 
+// The card says that a key leaves an input alone, and never that it reads it
+// from a column called by the mark that says so.
+func TestExplainCardSaysWhichInputAKeyLeavesAlone(t *testing.T) {
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, reg, "explain", "git.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `patch → git.diff, from the row, commit read from "Hash", file left alone`; !strings.Contains(out, want) {
+		t.Errorf("the card does not say %q:\n%s", want, out)
+	}
+}
+
 // An action's seeds were listed in the order Go walks a map, which is a
 // different order on each run: the card, the reference an author checks a
 // declaration against, changed between two runs of the same binary.

@@ -152,6 +152,29 @@ func TestASectionActionIsHeldToTheSectionItNames(t *testing.T) {
 	}
 }
 
+// A seed that says the row does not hold an input names no column, and the
+// section is not held to one.
+func TestASeedFromNoColumnIsNotAColumnTheSectionLacks(t *testing.T) {
+	list := view.Table{Columns: []view.Column{{Name: "Hash"}}, Rows: [][]string{{"abc1234"}}, Total: 1}
+	page := view.Sections{Items: []view.Section{{ID: "log", Title: "Log", View: list}}}
+	home := plugin.Capability{ID: "demo.home", Summary: "the page", Safety: plugin.Read, Idempotent: true,
+		Actions: []plugin.Action{{Key: "enter", Label: "patch", Target: "demo.diff", Source: plugin.ActionRow, Section: "log",
+			Seed: map[string]string{"commit": "Hash", "file": plugin.NoColumn}}},
+		Run: func(context.Context, plugin.Request) (view.View, error) { return page, nil }}
+	diff := plugin.Capability{ID: "demo.diff", Summary: "a diff", Safety: plugin.Read, Idempotent: true,
+		Inputs: []plugin.Field{{Name: "file", Type: plugin.String, Positional: true, Help: "f"}, {Name: "commit", Type: plugin.String, Help: "c"}},
+		Run:    func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "x"}, nil }}
+	p := plugin.Plugin{Name: "demo", Summary: "demo", Capabilities: []plugin.Capability{home, diff}}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	checkActions(rec, drive(rec, p, noConfig(), t.TempDir(), nil), noConfig())
+	if len(rec.errs) > 0 {
+		t.Errorf("refused:\n%s", rec.errText())
+	}
+}
+
 // A key on a node reads a tree and a key on a row a table, and a section holding the
 // other is a key no line of the page offers.
 func TestASectionActionIsHeldToTheListItsSourceReads(t *testing.T) {

@@ -341,7 +341,6 @@ func commitPointingAt(t *testing.T, repo *git.Repository, name string, at plumbi
 // `git show` prints `sub | 2 +-` for the same commit.
 func TestDiffShowsASubmodulePointerBump(t *testing.T) {
 	dir, repo := testRepo(t)
-	_ = dir
 	was := plumbing.NewHash("1111111111111111111111111111111111111111")
 	now := plumbing.NewHash("2222222222222222222222222222222222222222")
 
@@ -365,7 +364,7 @@ func TestDiffShowsASubmodulePointerBump(t *testing.T) {
 		t.Skip("go-git now renders a patch for a gitlink change; this guard is no longer the one needed")
 	}
 
-	v, err := diffCommit(t.Context(), repo, second.String(), func(string) *view.Error { return nil })
+	v, err := diffCommit(t.Context(), req(t, dir, nil), repo, second.String(), narrowed{to: "."}, func(string) *view.Error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

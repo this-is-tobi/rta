@@ -435,6 +435,10 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 			detail += ", once a line saying what it does is confirmed"
 		}
 		for _, input := range slices.Sorted(maps.Keys(a.Seed)) {
+			if a.Seed[input] == plugin.NoColumn {
+				detail += ", " + input + " left alone"
+				continue
+			}
 			detail += fmt.Sprintf(", %s read from %q", input, a.Seed[input])
 		}
 		if a.Under != "" {
