@@ -709,7 +709,8 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	// to them. It led with "pending", for that word's colour, and pending is the
 	// queue `agent pending` shows: the row said "pending 2" while that command
 	// said nothing was waiting. A tile does not spend its lines on where to read
-	// them: `g` opens the log from it.
+	// them: `g` opens the log from it. Nor does the page send anybody to the log for the ones it
+	// lists itself (allowsBelow).
 	listed, why := sf.CapabilityWith("agent.log", "refused")+" lists them", sf.CapabilityWith("agent.log", "refused", "detail")+" says why"
 	listing := 4
 	if tile {
@@ -719,6 +720,9 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	// answered, which errs towards asking: the row is a prompt, not the gate.
 	standing, _ := grant.Load()
 	needsGrant, answered := unanswered(needsGrant, entries, standing, time.Now())
+	if needed, _, _ := grantsNeeded(needsGrant, standing, time.Now()); req.Bool("detail") && len(needed) > 0 {
+		listed = allowsBelow(sf)
+	}
 	needs := "0"
 	if len(needsGrant) > 0 {
 		needs = "warn — " + refusedLine(needsGrant, listed, listing)

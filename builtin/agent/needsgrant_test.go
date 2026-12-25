@@ -104,6 +104,54 @@ func TestARowForEachGrantTheRefusalsAskFor(t *testing.T) {
 	}
 }
 
+// "`agent.log` with the refused box lists them" stood on the page over a list of them, ten lines
+// further down, whose key issues the grant. The line says where they are and what acts there,
+// and sends one to the record only from where they are not listed.
+func TestTheLineOfTheRefusalsPointsAtTheListUnderIt(t *testing.T) {
+	const (
+		refusal   = "warn — 1 refused: note.rm 2; "
+		inThePage = refusal + "below, a allows one"
+		atAShell  = refusal + "below, `rta grant allow --from <call>` allows one"
+		inTheLog  = refusal + "`rta agent log --refused` lists them"
+	)
+	line := func(t *testing.T, sf plugin.Surface, detail bool) string {
+		t.Helper()
+		v, key := overviewOn(t, sf, map[string]any{"detail": detail}), "needs your grant"
+		if page, ok := v.(view.Sections); ok {
+			v = page.Items[0].View
+		} else if sf == plugin.SurfaceTUI {
+			key = tileKeys[key]
+		}
+		return overviewPair(t, v, key)
+	}
+	isolate(t)
+	appendAll(t, refusedForAGrant("note.rm", "2"))
+	for _, c := range []struct {
+		sf     plugin.Surface
+		detail bool
+		want   string
+	}{
+		{plugin.SurfaceTUI, true, inThePage},
+		{plugin.SurfaceTUI, false, "warn — 1 refused"},
+		{plugin.SurfaceCLI, true, atAShell},
+		{plugin.SurfaceCLI, false, inTheLog},
+	} {
+		if got := line(t, c.sf, c.detail); got != c.want {
+			t.Errorf("on %v with detail %v it says %q, want %q", c.sf, c.detail, got, c.want)
+		}
+	}
+	// A record too long for a row is not below: the section says how many, and has nothing for
+	// the key to act on.
+	isolate(t)
+	appendAll(t, refusedForAGrant("note.rm", strings.Repeat("r", 5000)))
+	if tbl := neededGrants(t); len(tbl.Rows) != 0 {
+		t.Fatalf("the list has %d rows", len(tbl.Rows))
+	}
+	if got := line(t, plugin.SurfaceTUI, true); !strings.HasSuffix(got, "`agent.log` with the refused box lists them") {
+		t.Errorf("with none of them below it says %q", got)
+	}
+}
+
 // The profile has a column where a call named one, and with none the four cells
 // that every row fills.
 func TestThePageNamesAProfileOnlyWhereACallDid(t *testing.T) {
