@@ -335,7 +335,8 @@ type passwordFlags struct {
 	attached bool   // mysql's -ppassword, with nothing between
 	next     string // the flag it is the next word after
 	once     bool   // no longer so once another program is named
-	registry bool
+	after    string // the word that makes it so, with later, the flag it then is
+	later    string
 	sudo     bool // whose -S reads a password from its input
 }
 
@@ -346,29 +347,27 @@ func (p *passwordFlags) see(word string) {
 		// The -p of `sshpass -e ssh -p 22` is a port.
 		p.next, p.once = "", false
 	}
-	switch filepath.Base(word) {
+	if p.after != "" && word == p.after {
+		p.next = p.later
+	}
+	program := filepath.Base(word)
+	if o, ok := credname.PasswordOptionOf(program); ok {
+		switch {
+		case o.After != "":
+			p.after, p.later = o.After, o.Letter
+		case o.Attached:
+			p.attached = true
+		default:
+			p.next, p.once = o.Letter, program == "sshpass"
+		}
+	}
+	switch program {
 	case "curl":
 		p.pair = true
 	case "sudo":
 		p.sudo = true
 	case "http", "https", "xh", "xhs":
 		p.auth = true
-	case "mongosh", "mongo", "mongodump", "mongorestore", "mongoexport", "mongoimport":
-		p.next = "-p"
-	case "sqlcmd", "bcp":
-		p.next = "-P"
-	case "mysql", "mariadb", "mysqldump", "mariadb-dump", "mysqladmin", "mariadb-admin", "mysqlimport", "mysqlcheck":
-		p.attached = true
-	case "sshpass":
-		p.next, p.once = "-p", true
-	case "redis-cli":
-		p.next = "-a"
-	case "docker", "podman", "nerdctl", "helm", "skopeo", "oras":
-		p.registry = true
-	case "login":
-		if p.registry {
-			p.next = "-p"
-		}
 	}
 }
 

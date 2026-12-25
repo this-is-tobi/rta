@@ -45,7 +45,7 @@ import (
 // this is here because the next plugin to get it wrong will not be one this
 // repo can edit.
 var fieldWords = []string{
-	"secret", "token", "password", "passwd", "passphrase", "credential", "auth", "bearer", "apikey",
+	"secret", "token", "password", "passwd", "passphrase", "credential", "creds", "auth", "bearer", "apikey",
 }
 
 // headerWords are what a header that carries a credential has in its name,

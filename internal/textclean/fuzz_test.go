@@ -116,6 +116,8 @@ func FuzzSecrets(f *testing.F) {
 	for _, seed := range []string{
 		"PGPASSWORD=s3cret psql", "curl -u a:b -H 'Authorization: Bearer x' https://u:p@h/?token=t",
 		"mysql -pX app", "sshpass -p x ssh h", "--token=a --password b", `{"api_key":"k"}`,
+		`curl -su "ada":"a b" -H 'X-Api-Key: '"$K" h`, `sh -c "curl -u \"a:b c\" h"`, "echo 'x: it'\"'\"'s' | sudo -S ls", "docker run -u $(id -u):$(id -g) x",
+		"redis-cli -a x; docker login -p x h", "set -gx API_KEY x", "htpasswd -nb a b | tee x", "sudo -S <<< x", `jq '{key: .key, password: "x"}'`,
 		"ghp_" + strings.Repeat("a", 36), "-----BEGIN RSA PRIVATE KEY-----\nMII", "", "\xff",
 	} {
 		f.Add(seed)
