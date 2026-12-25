@@ -12,9 +12,11 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -54,6 +56,37 @@ import (
 var confirmTerminal = func() bool {
 	return term.IsTerminal(int(stdio.Real().Fd())) && stderrIsTerminal()
 }
+
+// questionTerminal is the size of the terminal a question is put on (stdio.QuestionSize). A
+// variable, so a test can say one.
+var questionTerminal = stdio.QuestionSize
+
+// questionOptions is renderOptions for what a person is shown over a question.
+func questionOptions(cmd *cobra.Command, noColor bool) cli.Options {
+	return overQuestion(renderOptions(cmd, cli.Pretty, noColor))
+}
+
+// overQuestion is o for what stands over a question (cli.Options.Question), on the
+// terminal the question is put on: COLUMNS may name a wider one, and the answer may be on
+// its way to a pipe, which has no width.
+func overQuestion(o cli.Options) cli.Options {
+	cols, _ := questionTerminal()
+	if o.Width <= 0 || o.Width > cols {
+		o.Width = cols
+	}
+	o.Question = true
+	return o
+}
+
+// onRows is a line of a question as it stands on the terminal the question is put on.
+func onRows(line string) string {
+	cols, _ := questionTerminal()
+	return textclean.Rows(line, cols, charset.ASCIIOnly(os.Getenv))
+}
+
+// previewDraft is where a command is drawn that is run for its preview (confirmByPreview),
+// which is how the options it draws with know that a question will stand under it.
+type previewDraft struct{ bytes.Buffer }
 
 // askLine writes prompt where a person will see it and reads the line they
 // answer with, from the real standard input — never os.Stdin, which is
@@ -112,7 +145,7 @@ func askToProceed(ctx context.Context, w io.Writer) bool {
 // askYes is askToProceed for a question with its own words, for the command
 // that has to say what a yes would do.
 func askYes(ctx context.Context, w io.Writer, prompt string) bool {
-	answer, err := askLine(ctx, prompt)
+	answer, err := askLine(ctx, onRows(prompt))
 	if err != nil {
 		// The question's line is still open: ^D and ^C are not a newline, and what
 		// comes next would run on from the prompt.
@@ -140,11 +173,11 @@ func confirmCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capabil
 	// Whole whatever --columns narrows: the flag asks how the answer reads,
 	// and a column it left out of the preview could be the one that says the
 	// call is about to remove the wrong thing.
-	preview := renderOptions(cmd, cli.Pretty, opts.noColor)
+	preview := questionOptions(cmd, opts.noColor)
 	preview.Columns = nil
 	if opts.external != nil && opts.external(c) {
-		fmt.Fprintf(w, "%s comes from a plugin outside this binary, so rta does not run its preview before "+
-			"you have said yes. It will run with:\n", c.ID)
+		fmt.Fprintln(w, onRows(c.ID+" comes from a plugin outside this binary, so rta does not run its preview before "+
+			"you have said yes. It will run with:"))
 		_ = cli.Render(w, inputsOnly(c, inputs.Caller), preview)
 	} else {
 		v, err := c.Run(ctx, plugin.ResolveRequest(c, inputs, true, false).WithSurface(plugin.SurfaceCLI))
@@ -183,7 +216,7 @@ func confirmByPreview(ctx context.Context, cmd *cobra.Command, opts *globalOpts,
 	}
 	w := cmd.ErrOrStderr()
 	stdout := cmd.OutOrStdout()
-	var drawn bytes.Buffer
+	var drawn previewDraft
 	cmd.SetOut(&drawn)
 	opts.dryRun, opts.nothingToDo = true, false
 	err := preview()
@@ -196,7 +229,8 @@ func confirmByPreview(ctx context.Context, cmd *cobra.Command, opts *globalOpts,
 		opts.nothingToDo = false
 		return true, nil
 	}
-	_, _ = w.Write(drawn.Bytes())
+	// Again for what the command wrote by itself, past the renderer.
+	_, _ = io.WriteString(w, onRows(drawn.String()))
 	if !askToProceed(ctx, w) {
 		return false, declinedConfirmation(w)
 	}

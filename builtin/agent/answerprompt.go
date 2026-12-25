@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/agentcall"
 	"github.com/this-is-tobi/rta/builtin/kv"
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/lockdown"
 	"github.com/this-is-tobi/rta/internal/shutdown"
@@ -103,9 +104,17 @@ var putQuestion = func(card, prompt string) (string, error) {
 	return askLine(stdio.Real(), os.Stderr, card, prompt)
 }
 
+// questionSize is stdio.QuestionSize, a variable so that a test can say a size.
+var questionSize = stdio.QuestionSize
+
 // askLine writes the card and the prompt to out and reads one line from in.
+//
+// On the rows of the terminal and not as lines for it to wrap (textclean.Rows): the record,
+// the arguments and the preview are the agent's, and a line of theirs that the terminal
+// wraps goes on where a line of the card begins.
 func askLine(in io.Reader, out io.Writer, card, prompt string) (string, error) {
-	fmt.Fprint(out, card, prompt)
+	cols, _ := questionSize()
+	fmt.Fprint(out, textclean.Rows(card+prompt, cols, charset.ASCIIOnly(os.Getenv)))
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil {
 		// A closed input ends no line of its own, and what is written next

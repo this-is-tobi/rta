@@ -484,7 +484,7 @@ func newHookInstallCommand(opts *globalOpts) *cobra.Command {
 						Hint:    "re-run with --yes to confirm, or --dry-run to preview"}
 				}
 				w := cmd.ErrOrStderr()
-				_ = cli.Render(w, planView(env, plans, installed, notHere, p), renderOptions(cmd, cli.Pretty, opts.noColor))
+				_ = cli.Render(w, planView(env, plans, installed, notHere, p), questionOptions(cmd, opts.noColor))
 				if !askYes(cmd.Context(), w, "Install rta's hooks into "+labels+"? [y/N] ") {
 					return declinedConfirmation(w)
 				}

@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -72,13 +73,13 @@ func refuse(cmd *cobra.Command, verr *view.Error, opts cli.Options) error {
 // do not depend on who ran the command. A nil cmd — a failure reported before
 // a command was found — has no stderr of its own to put a note on.
 //
-// The characters follow the locale instead (cli.ASCIIOnly), whichever stream
+// The characters follow the locale instead (charset.ASCIIOnly), whichever stream
 // it is: LC_ALL=C says the session cannot show a box, and a CI log captured
 // under it cannot either.
 func renderOptions(cmd *cobra.Command, format cli.Format, noColor bool) cli.Options {
 	screen := isTTY()
 	o := cli.Options{Format: format, NoColor: noColor || !screen, Width: termWidth(), Screen: screen,
-		ASCII: cli.ASCIIOnly(os.Getenv), HiddenHint: "--wide shows all",
+		ASCII: charset.ASCIIOnly(os.Getenv), HiddenHint: "--wide shows all",
 		Pictures: cli.Pictures{Rows: pictureRows()}}
 	if cmd != nil {
 		o.Notes = cmd.ErrOrStderr()
@@ -93,6 +94,11 @@ func renderOptions(cmd *cobra.Command, format cli.Format, noColor bool) cli.Opti
 			o.Wrap = wrap.Value.String() == "true"
 		}
 		o.Columns = columnsAsked(cmd)
+		// A command that is run for its preview (confirmByPreview) draws what a
+		// question will stand under.
+		if _, asked := cmd.OutOrStdout().(*previewDraft); asked {
+			o = overQuestion(o)
+		}
 	}
 	return o
 }

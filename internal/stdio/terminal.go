@@ -48,6 +48,19 @@ func Foreground(fd int) bool {
 	return err == nil && group == unix.Getpgrp()
 }
 
+// QuestionSize is the size of the terminal a person is asked at, which is standard error's:
+// the question is written there, whatever the answer goes to. rows is 0 where the terminal
+// does not say, and cols then the eighty that a terminal is taken to have.
+func QuestionSize() (cols, rows int) {
+	cols, rows, err := term.GetSize(int(os.Stderr.Fd()))
+	if err != nil || cols <= 0 || rows <= 0 {
+		return unsaidWidth, 0
+	}
+	return cols, rows
+}
+
+const unsaidWidth = 80
+
 // taken is a terminal a prompt has set for itself, and how it found it.
 type taken struct {
 	fd    int
