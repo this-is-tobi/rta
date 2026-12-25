@@ -41,6 +41,14 @@ func TestADNSLookupThatCouldNotBeMadeIsNotNoRecords(t *testing.T) {
 	if verr.Code != "net.dns.failed" {
 		t.Errorf("code = %s, want net.dns.failed: %s", verr.Code, verr.Message)
 	}
+	// Go names the first server of this machine's own list whatever was dialled in
+	// its place, so the failure of the resolver that was typed was put on another.
+	if !strings.Contains(verr.Message, "on 127.0.0.1:9") {
+		t.Errorf("the failure does not name the resolver that was asked: %s", verr.Message)
+	}
+	if !strings.Contains(verr.Hint, "is not known") || !strings.Contains(verr.Hint, "--resolver") {
+		t.Errorf("the hint does not say where to look next: %q", verr.Hint)
+	}
 	// The message names every type it asked about, not just the last one: an
 	// auto query that says "resolving AUTO example.com" describes a query
 	// nobody made.
@@ -111,4 +119,16 @@ func nxdomainServer(t *testing.T) string {
 		}
 	}()
 	return pc.LocalAddr().String()
+}
+
+// The resolver is the operator's to choose, so an agent is told whose it is and not
+// which input to change: its tool has none.
+func TestAFailedLookupTellsAnAgentWhoseTheResolverIs(t *testing.T) {
+	_, err := runDNS(t.Context(), plugin.NewRequest(map[string]any{
+		"name": "example.com", "type": "A", "resolver": "127.0.0.1:9", "timeout": "2s",
+	}, false, false).WithSurface(plugin.SurfaceMCP))
+	verr := view.AsError(err, "x")
+	if verr.Code != "net.dns.failed" || !strings.Contains(verr.Hint, "the operator's to change") || strings.Contains(verr.Hint, "--resolver") {
+		t.Errorf("an agent reads %s, hint %q", verr.Code, verr.Hint)
+	}
 }

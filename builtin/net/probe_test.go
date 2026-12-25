@@ -3,10 +3,12 @@ package net
 import (
 	"context"
 	stdnet "net"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -214,11 +216,37 @@ func TestProbeClosedPortIsCoded(t *testing.T) {
 		"host": "127.0.0.1", "port": port, "timeout": "1s", "wait": "1s",
 	}))
 	ve := view.AsError(err, "x")
-	if ve.Code != "net.probe.unreachable" || ve.Hint == "" {
-		t.Errorf("want net.probe.unreachable with hint, got %+v", ve)
+	if ve.Code != "net.probe.unreachable" || !strings.Contains(ve.Hint, "refused") {
+		t.Errorf("want net.probe.unreachable with a hint that says the host refused, got %+v", ve)
 	}
 	if ve.Input != "" {
 		t.Errorf("a refused connection names input %q: the host is there, and so is the port", ve.Input)
+	}
+}
+
+// What the dial came back with is known, so the hint does not leave closed and filtered
+// to whoever reads it: a host that refused is up, one that said nothing may not be, and
+// where there is no way to the host its ports are not the question.
+func TestTheHintOfAFailedDialSaysWhichFailureItWas(t *testing.T) {
+	dial := func(err error) error { return &stdnet.OpError{Op: "dial", Net: "tcp", Err: err} }
+	for _, tc := range []struct {
+		name string
+		err  error
+		says string
+		scan bool
+	}{
+		{"refused", dial(os.NewSyscallError("connect", syscall.ECONNREFUSED)), "the host refused", true},
+		{"silence", dial(context.DeadlineExceeded), "nothing came back", true},
+		{"no route", dial(os.NewSyscallError("connect", syscall.EHOSTUNREACH)), "no way to the host", false},
+		{"another", dial(os.NewSyscallError("connect", syscall.EACCES)), "`rta net port`", true},
+	} {
+		hint := dialHint(plugin.SurfaceCLI, "db.internal", tc.err)
+		if !strings.Contains(hint, tc.says) || strings.Contains(hint, "net port") != tc.scan || strings.Contains(hint, "closed or filtered") {
+			t.Errorf("%s: %q", tc.name, hint)
+		}
+	}
+	if hint := dialHint(plugin.SurfaceMCP, "db.internal", dial(context.DeadlineExceeded)); strings.Contains(hint, "--timeout") || !strings.Contains(hint, "timeout") {
+		t.Errorf("over MCP the deadline is named %q", hint)
 	}
 }
 

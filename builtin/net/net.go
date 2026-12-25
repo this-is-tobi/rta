@@ -552,6 +552,32 @@ func anotherQuestion(sf plugin.Surface) string {
 	return hint + ", or another resolver in " + sf.InputName("resolver")
 }
 
+// anotherResolver is what a lookup that failed leaves to try. asked is the resolver the
+// call named, "" for this machine's own.
+func anotherResolver(sf plugin.Surface, asked string) string {
+	const unknown = "the lookup failed, so whether the name has records is not known — "
+	switch {
+	case sf == plugin.SurfaceMCP:
+		return unknown + "which resolver answers is the operator's to change"
+	case asked == "":
+		return unknown + sf.CapabilityName("net.resolver.list") + " shows what this machine asks, and " +
+			sf.InputName("resolver") + " asks another"
+	}
+	return unknown + "name another resolver in " + sf.InputName("resolver") + ", or leave it out for this machine's own"
+}
+
+// failedAt is err naming the resolver at addr. Go's resolver takes the server it names
+// from this machine's own list, whatever the Dial it is given connects to instead.
+func failedAt(addr string, err error) error {
+	var failed *stdnet.DNSError
+	if !errors.As(err, &failed) {
+		return err
+	}
+	at := *failed
+	at.Server = addr
+	return &at
+}
+
 func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 	// Refused, not trimmed. The name is this capability's record, and the
 	// gate judged it as the call spelled it: " example.com" is not the record
@@ -573,7 +599,8 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 		ctx, cancel = noanswer.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	resolver, label := resolverFor(req.String("resolver"))
+	asked := req.String("resolver")
+	resolver, label := resolverFor(asked)
 
 	types := []string{rtype}
 	auto := rtype == "AUTO"
@@ -593,6 +620,9 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 			var ve *view.Error
 			if errors.As(err, &ve) {
 				return nil, ve.WithInput("type")
+			}
+			if asked != "" {
+				err = failedAt(label, err)
 			}
 			err = noanswer.Cause(ctx, name, err)
 			lastErr = err
@@ -617,7 +647,7 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 	if len(t.Rows) == 0 {
 		if lastErr != nil && !isNotFound(lastErr) {
 			return nil, view.Errorf("net.dns.failed", "resolving %s %s: %v",
-				strings.Join(types, "/"), name, lastErr)
+				strings.Join(types, "/"), name, lastErr).WithHint(anotherResolver(req.Surface(), asked))
 		}
 		return nil, view.Errorf("net.dns.norecords", "no %s records for %s", strings.Join(types, "/"), name).
 			WithHint(anotherQuestion(req.Surface()))
