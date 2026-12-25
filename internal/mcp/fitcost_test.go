@@ -12,8 +12,8 @@ import (
 // The cut an answer gets is a matter of what fits, and how it is found is not.
 // Measuring a value alone rather than the page around it, and each part of a
 // page once rather than at every step, has to land on the very cut that
-// encoding the whole page for every question found, byte for byte: that one is
-// kept below as the oracle, and every fixture is cut both ways.
+// encoding the whole page for every question finds, byte for byte: that one is
+// below as the oracle, and every fixture is cut both ways.
 //
 // Under budgets smaller than a result's, so the oracle, which is what was too
 // slow, stays a fraction of a second; the code is the same at any budget.
@@ -38,6 +38,9 @@ func TestACutIsTheSameCutHoweverCheaplyItIsFound(t *testing.T) {
 					return
 				}
 				gotText, wantText := encodedText(t, got), encodedText(t, want)
+				if len(gotText) > limit {
+					t.Errorf("the cut weighs %d, over the %d there is", len(gotText), limit)
+				}
 				if gotText != wantText {
 					t.Errorf("sent %d bytes, the whole-page probing sent %d, and they part at byte %d",
 						len(gotText), len(wantText), firstDifference(gotText, wantText))
@@ -65,8 +68,8 @@ func firstDifference(a, b string) int {
 	return min(len(a), len(b))
 }
 
-// probedShrink is the cut as it was found before it was made cheap: every
-// question about a candidate answered by encoding the whole page.
+// probedShrink is the cut as it is found with no thought for what that costs:
+// every question about a candidate answered by encoding the whole page.
 func probedShrink(v view.View, limit int, narrow narrowing) (view.View, bool) {
 	switch t := v.(type) {
 	case view.Table:
@@ -74,52 +77,62 @@ func probedShrink(v view.View, limit int, narrow narrowing) (view.View, bool) {
 	case view.Text:
 		return shrinkText(t, limit)
 	case view.KeyValue:
-		pairs := append([]view.Pair(nil), t.Pairs...)
-		out := func() view.KeyValue { o := t; o.Pairs = pairs; return o }
-		for size(out()) > limit {
-			longest := 0
-			for i, p := range pairs {
-				if len(p.Value) > len(pairs[longest].Value) {
-					longest = i
-				}
+		with := func(page view.KeyValue, most int) view.KeyValue {
+			o := page
+			o.Pairs = append([]view.Pair(nil), page.Pairs...)
+			for i, p := range page.Pairs {
+				o.Pairs[i].Value = capped(p.Value, most)
 			}
-			whole := pairs[longest].Value
-			if len(whole) == 0 {
-				return nil, false
-			}
-			n := largest(min(len(whole), limit), func(n int) bool {
-				pairs[longest].Value = cutText(whole, n)
-				return size(out()) <= limit
+			return o
+		}
+		page := t
+		if size(with(page, 0)) > limit {
+			k := largest(len(t.Pairs), func(k int) bool {
+				return size(with(firstPairs(t, k, narrow), shortestCut)) <= limit
 			})
-			pairs[longest].Value = cutText(whole, n)
-			if n == 0 {
-				pairs[longest].Value = ""
-			}
-		}
-		return out(), true
-	case view.Sections:
-		items := append([]view.Section(nil), t.Items...)
-		out := func() view.Sections { o := t; o.Items = items; return o }
-		stuck := make([]bool, len(items))
-		for size(out()) > limit {
-			pick := -1
-			for i, it := range items {
-				if !stuck[i] && (pick < 0 || size(it.View) > size(items[pick].View)) {
-					pick = i
-				}
-			}
-			if pick < 0 {
+			if k == 0 {
 				return nil, false
 			}
-			excess := size(out()) - limit
-			cut, ok := probedShrink(items[pick].View, max(size(items[pick].View)-excess, 0), narrow)
-			if !ok {
-				stuck[pick] = true
-				continue
-			}
-			items[pick].View = cut
+			page = firstPairs(t, k, narrow)
 		}
-		return out(), true
+		most := largest(limit, func(most int) bool { return size(with(page, most)) <= limit })
+		out := with(page, most)
+		for i, p := range page.Pairs {
+			was := out.Pairs[i].Value
+			if out.Pairs[i].Value = capped(p.Value, most+1); size(out) > limit {
+				out.Pairs[i].Value = was
+			}
+		}
+		return out, true
+	case view.Sections:
+		stuck := map[int]bool{}
+		for {
+			items := append([]view.Section(nil), t.Items...)
+			share := largest(limit, func(share int) bool {
+				weighs := size(t)
+				for i, it := range t.Items {
+					if !stuck[i] {
+						weighs -= max(size(it.View)-share, 0)
+					}
+				}
+				return weighs <= limit
+			})
+			before := len(stuck)
+			for i, it := range t.Items {
+				if stuck[i] || size(it.View) <= share {
+					continue
+				}
+				cut, ok := probedShrink(it.View, share, narrow)
+				if !ok {
+					stuck[i] = true
+					break
+				}
+				items[i].View = cut
+			}
+			if out := (view.Sections{Items: items}); len(stuck) == before {
+				return out, size(out) <= limit
+			}
+		}
 	}
 	return nil, false
 }
@@ -161,11 +174,21 @@ func costFixtures(limit int) []costFixture {
 		}
 		return kv
 	}
+	masked := func(kv view.KeyValue) view.View {
+		for i := 0; i < len(kv.Pairs); i += 3 {
+			kv.Redacted = append(kv.Redacted, kv.Pairs[i].Key)
+		}
+		return view.Redact(kv)
+	}
 	return []costFixture{
 		{name: fitsFixture, v: pairs(8, limit/20)},
 		{name: "one large value", v: view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: "200 OK"}, {Key: "body", Value: text(limit * 4)}}}},
 		{name: "many large values", v: pairs(24, limit*3/20)},
 		{name: "many values of every size", v: pairs(60, limit/13)},
+		{name: "values of one length a little over", v: fieldsPage(limit/125, 100)},
+		{name: "more fields than there is room for", v: fieldsPage(limit/40, 18)},
+		{name: "more fields than there is room for, with long values", v: fieldsPage(limit/40, 300)},
+		{name: "more fields than there is room for, some masked", v: masked(fieldsPage(limit/40, 30))},
 		{name: "keys over the budget", v: view.KeyValue{Pairs: []view.Pair{
 			{Key: strings.Repeat("k", limit*5/8), Value: text(limit / 90)},
 			{Key: strings.Repeat("q", limit*5/8), Value: text(limit / 115)},
@@ -176,8 +199,19 @@ func costFixtures(limit int) []costFixture {
 			{ID: "values", Title: "values", View: pairs(12, limit/9)},
 			{ID: "body", Title: "body", View: view.Text{Body: text(limit / 2)}},
 		}}},
+		{name: "a sections page of two lists over the budget each", v: view.Sections{Items: []view.Section{
+			{ID: "left", Title: "left", View: bigTable(limit / 30)},
+			{ID: "note", Title: "note", View: view.Text{Body: "two lists"}},
+			{ID: "right", Title: "right", View: bigTable(limit / 20)},
+		}}},
 		{name: "a sections page with a part that cannot be cut", v: view.Sections{Items: []view.Section{
 			{ID: "tree", Title: "tree", View: view.Tree{Roots: []view.Node{{Label: text(limit * 3 / 8)}}}},
+			{ID: "values", Title: "values", View: pairs(10, limit/4)},
+		}}},
+		{name: "a sections page with parts there is no room for any of", v: view.Sections{Items: []view.Section{
+			{ID: "rows", Title: "rows", View: bigTable(limit / 30)},
+			{ID: "one", Title: "one", View: view.KeyValue{Pairs: []view.Pair{{Key: strings.Repeat("k", limit*3/8), Value: "a"}}}},
+			{ID: "two", Title: "two", View: view.KeyValue{Pairs: []view.Pair{{Key: strings.Repeat("q", limit*2/8), Value: "b"}}}},
 			{ID: "values", Title: "values", View: pairs(10, limit/4)},
 		}}},
 	}
