@@ -116,6 +116,16 @@ func neededTable(sf plugin.Surface, refused []agentlog.Entry, standing []grant.G
 	return t
 }
 
+// allowsBelow is where the page has the refusals it counts, and what issues the grant one of
+// them lacked: the list a few lines further down, and the key its rows answer or, where nothing
+// answers a key, the call that takes the number each of them has.
+func allowsBelow(sf plugin.Surface) string {
+	if sf == plugin.SurfaceTUI {
+		return "below, a allows one"
+	}
+	return "below, `" + sf.Call("grant.allow", plugin.Arg{Name: "from", Value: plugin.Placeholder("call")}) + "` allows one"
+}
+
 // namedOrDash is a name as a cell, or a dash that hands on nothing.
 func namedOrDash(name string) view.Cell {
 	if name == "" {
