@@ -356,8 +356,33 @@ func Credential(f plugin.Field, value string) bool {
 // `PASSWORD=…`. The last is a heuristic and is no reason to declare an input anything
 // but Secret, but a token pasted into the wrong box is one it knows, and it was
 // written down here and offered back on the next form.
+//
+// An address that no parser reads is asked about by what the record would keep of it
+// (textclean.Kept), and any value whatever by whether a password would fit in it
+// (roomForPassword).
 func credentialValue(value string) bool {
-	return credentialHeader(value) || urlCarriesCredential(value) || textclean.Secrets(value) != value
+	return credentialHeader(value) || urlCarriesCredential(value) || roomForPassword(value) ||
+		textclean.Kept(value) != value || textclean.Secrets(value) != value
+}
+
+// roomForPassword reports whether value has a colon before an @, past the scheme it opens
+// with, which is what a name and a password look like in every address there is.
+//
+// **Not the record's rule, which has a host to keep.** https://ana:2024/rest@host is a call to
+// ana on port 2024 and is recorded as one, since a person has to read whom a call was for, so
+// what may be the rest of a password is in the record with it. Nobody reads that here. A value
+// that is left out by mistake costs a suggestion, and one that is kept is offered back for as
+// long as the file is there. An image has its content's digest after the @, and no host.
+func roomForPassword(value string) bool {
+	at := max(strings.LastIndex(value, "@"), strings.LastIndex(value, "%40"))
+	if at < 0 || strings.HasPrefix(value[at:], "@sha256:") {
+		return false
+	}
+	before := value[:at]
+	if _, rest, schemed := strings.Cut(before, "://"); schemed {
+		before = rest
+	}
+	return strings.Contains(before, ":")
 }
 
 // keepableValue is the part of keepable that is about the value and not the

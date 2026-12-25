@@ -3,6 +3,7 @@ package textclean
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -18,6 +19,10 @@ import (
 // its report. So the host is where url.Parse has it, which is what every client here calls
 // by. What that costs is a password that begins with digits and holds a raw / ? or #:
 // https://ana:80/rest@git.example is a call to ana on port 80, and is shown as one.
+//
+// A port that is empty is one that nobody writes, so https://ana:/rest@git.example is a call
+// to ana whose password opens with the /. The host stays, being the one that is called, and
+// what stands between it and the last @ does not.
 //
 // **One that does not parse is guessed about, since nothing is called then.** The last @
 // ends who signs in, as Userinfo has it: a raw / or a bare % in the password is what broke
@@ -56,16 +61,94 @@ func Address(raw string) string {
 // and in one that asks for a record the same letters are a name, user:ana@corp.example,
 // which has to be read to be agreed to.
 func Input(value string) string {
-	_, address := cutBlank(value)
-	scheme, _ := cutScheme(address)
-	name, _ := strings.CutSuffix(scheme, "://")
+	addresses, blank := onlyAddresses(value)
 	switch {
-	case scheme == "//" || isScheme(name):
-		return Address(value)
+	case len(addresses) == 1:
+		return Address(addresses[0]) + blank
 	case strings.Contains(value, "://"):
-		return Credentials(value)
+		return Kept(value)
 	}
 	return value
+}
+
+// Kept is the value of an input as what is kept of a call holds it: the agent record, the
+// queue of the calls that wait for an answer.
+//
+// Input with the text's rules for everything that is no address, a header among them, and
+// for the name alone before a host as well. A question is on a screen until it is answered,
+// and git in ssh://git@host is worth reading there; what is sealed is read for good, and in
+// nats://token@host the name is what signs in.
+func Kept(value string) string {
+	addresses, blank := onlyAddresses(value)
+	if addresses == nil {
+		return Credentials(value)
+	}
+	for i, address := range addresses {
+		addresses[i] = Credentials(Address(address))
+	}
+	return strings.Join(addresses, ",") + blank
+}
+
+// onlyAddresses is value where it is an address and nothing else, or several with a comma
+// between them, and the blanks after it, with which the last would parse for nobody and be
+// guessed about. It is none for every other value.
+//
+// **Not a text that opens with one.** What is guessed about loses all that stands before its
+// last @, and any word can stand before a ://, so in `msg://drop it: now / cc ops@x.example`
+// that was what the call would do, gone from the record and from the question put to a
+// person. So a value with a blank in it is a text, and is held to a text's rule, unless the
+// blank is in a password (blankInPassword), less one that comes after a / in it.
+//
+// One whose scheme lost a character is an address all the same, since it is one that somebody
+// meant to write: what it says is not what it was meant to be, and its password is.
+func onlyAddresses(value string) (addresses []string, blank string) {
+	address := strings.TrimRightFunc(value, unicode.IsSpace)
+	_, opened := cutBlank(address)
+	scheme, _ := cutScheme(opened)
+	name, _ := strings.CutSuffix(scheme, "://")
+	switch {
+	case strings.ContainsFunc(opened, unicode.IsSpace) && !blankInPassword(opened):
+		return nil, ""
+	case scheme != "//" && !isScheme(name) && !shortOfOne(opened):
+		return nil, ""
+	}
+	from := 0
+	for _, next := range nextAddress.FindAllStringIndex(address, -1) {
+		addresses = append(addresses, address[from:next[0]])
+		from = next[0] + 1
+	}
+	return append(addresses, address[from:]), value[len(address):]
+}
+
+// blankInPassword reports whether the first blank in address can only be in a password: a
+// name, a colon and nothing that ends either come before it, and the host after the last @
+// has none. No client takes such an address as it is, and it is what somebody writes whose
+// password has a blank in it. A text that is written so, `msg://note:call me, ops@x.example`,
+// is masked as one, and a person who is asked about it is told that something is.
+func blankInPassword(address string) bool {
+	_, rest := cutScheme(address)
+	opens, _, _ := strings.Cut(strings.Map(toBlank, rest), " ")
+	name, password, signs := strings.Cut(opens, ":")
+	at := strings.LastIndex(rest, "@")
+	return signs && name != "" && at >= 0 && !strings.ContainsAny(name+password, "/?#@") &&
+		!strings.ContainsFunc(rest[at:], unicode.IsSpace)
+}
+
+func toBlank(r rune) rune {
+	if unicode.IsSpace(r) {
+		return ' '
+	}
+	return r
+}
+
+// nextAddress is where another address begins in a list of them.
+var nextAddress = regexp.MustCompile(`,[A-Za-z][A-Za-z0-9+.\-]*://`)
+
+// shortOfOne reports whether address opens with a scheme that lost its colon or a /, and no
+// more of it: ssh/ana is a path.
+func shortOfOne(address string) bool {
+	end := authorityEnd(address)
+	return misspelt(address[:end]) && (strings.HasSuffix(address[:end], ":") || strings.HasPrefix(address[end:], "//"))
 }
 
 // signsIn reports whether an address with no scheme can have who signs in before its host.
@@ -100,8 +183,13 @@ func located(scheme, rest string, shown func(user string) string) string {
 		return authority + afterMisspelt(after)
 	}
 	if parses(scheme, rest) {
-		if at := strings.LastIndex(authority, "@"); at >= 0 {
-			authority = shown(authority[:at]) + authority[at:]
+		signed := strings.LastIndex(authority, "@")
+		if signed >= 0 {
+			authority = shown(authority[:signed]) + authority[signed:]
+		}
+		// In git@host:/srv/x@y, with no scheme, what the colon ends is ssh's.
+		if at := strings.LastIndex(after, "@"); at >= 0 && strings.HasSuffix(authority, ":") && (scheme != "" || signed < 0) {
+			return authority + after[:1] + Masked + "@" + parameters(after[at+1:])
 		}
 		return authority + parameters(after)
 	}

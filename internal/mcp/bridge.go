@@ -264,12 +264,12 @@ func handler(c plugin.Capability, opts Options, reg *registry.Registry) sdk.Tool
 		// refusals are the half an operator most wants back. The zero
 		// values say "refused before anything could authorize it", which
 		// is what an exit before the gate actually was.
-		rec := agentlog.Entry{
+		rec := row{Entry: agentlog.Entry{
 			Cap: c.ID, Tool: plugin.ToolName(c.ID),
 			Outcome: agentlog.Refused, Auth: agentlog.Blocked,
 			Agent: opts.Agent, Client: clientName(req), Credential: credentialName(ctx),
 			Session: opts.Session,
-		}
+		}}
 		// A panic anywhere in call() — in a capability's own Run, or in this
 		// package — must cost this one call, not every other agent and tool
 		// attached to the same `mcp serve` process. go-sdk runs each
@@ -287,7 +287,7 @@ func handler(c plugin.Capability, opts Options, reg *registry.Registry) sdk.Tool
 				refusedBy(&rec, verr)
 				res, err = errResult(verr), nil
 			}
-			record(rec)
+			record(rec.Entry)
 			// After the row is written, never before: a caller that hangs up
 			// during the wait still left its trace.
 			if rec.Outcome == agentlog.Refused {
@@ -321,7 +321,7 @@ func cancelledByClient(ctx context.Context, opts Options) bool {
 // call is the handler's body, with rec filled in as it goes so that the one
 // place that writes the ledger sees what happened on every path.
 func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.Registry,
-	req *sdk.CallToolRequest, rec *agentlog.Entry) (*sdk.CallToolResult, error) {
+	req *sdk.CallToolRequest, rec *row) (*sdk.CallToolResult, error) {
 	// The frozen check comes before every other gate — validation, paths,
 	// grants, consent — because it answers a different question: not "may
 	// this call proceed" but "is this caller allowed to ask". A locked
@@ -364,6 +364,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 				values = map[string]any{}
 			}
 		}
+		rec.sent(c, values)
 		// The published schema says integer, enum, array-of-string — and
 		// nothing between here and the handler enforces any of that. The SDK
 		// says so itself: unmarshalling and validating against the schema are
@@ -401,7 +402,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			!connectionsKnown && plugin.Profilable(c)
 		if verr := toolcall.Validate(c, takesProfile, values); verr != nil {
 			refusedBy(rec, verr)
-			return errResult(forAgent(c, verr)), nil
+			return errResult(forAgent(rec, c, verr)), nil
 		}
 		// A plugin whose section in the operator's file was not applied does
 		// not run on its own defaults instead (pluginconf.Resolver.Withheld),
@@ -479,11 +480,12 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		gated = withoutLocal(c, gated)
 		if verr := toolcall.Require(c, gated, profileName != ""); verr != nil {
 			refusedBy(rec, verr)
-			return errResult(forAgent(c, verr)), nil
+			return errResult(forAgent(rec, c, verr)), nil
 		}
 		// Recorded here, so the ledger shows the call as it would run, and
 		// before the gate, so a refusal records what was asked for. Once the
 		// profile is filled in, the record is brought up to date with it.
+		rec.sent(c, gated)
 		rec.Args = auditArgs(c, opts.runsWith(connections, reg, c, profileName, values, gated))
 		// After defaults, deliberately, and this used to be before them.
 		//
@@ -512,7 +514,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		links, verr := checkPaths(c, gated, opts.Paths)
 		if verr != nil {
 			refusedBy(rec, verr)
-			return errResult(forAgent(c, verr)), nil
+			return errResult(forAgent(rec, c, verr)), nil
 		}
 		// checkPaths writes the path it judged over the one it was given, and
 		// the handler has to receive that one (checkPaths says why). The run
@@ -598,7 +600,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// storeRefusal's hint: the pin's own names where the operator
 			// looks, as commands only the operator can run.
 			refusedBy(rec, verr)
-			return errResult(storeRefusal(verr)), nil
+			return errResult(storeRefusal(rec, verr)), nil
 		}
 		// A call that needs authority is not run if it cannot be recorded.
 		//
@@ -686,7 +688,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 							"while it is no agent can reach another environment — `rta use "+
 							config.RefName(profileName)+"` switches, `rta use --off` switches nothing on")
 					}
-					return errResult(storeRefusal(verr)), nil
+					return errResult(storeRefusal(rec, verr)), nil
 				}
 				return errResult(decided), nil
 			}
@@ -796,7 +798,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 				// upgrade, or a set: value outside its own only: list, leaves a
 				// profile every call of which is refused, and a row that says only
 				// "unusable" sends the operator to a ledger that has nothing in it.
-				noted(rec, textclean.Credentials(verr.Message))
+				noted(rec, rec.kept(verr.Message))
 				// The reason is deliberately discarded on this surface. A person
 				// at a terminal gets profile.Lookup's real message and its list
 				// of what would have worked; an agent gets one sentence for
@@ -830,7 +832,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 				Caller: values, Config: opts.pluginConfig(c), ConfigSection: opts.configSection(c),
 			}, os.LookupEnv); breach != nil {
 				release()
-				return errResult(forAgent(c, fencedRefusal(rec, c, profileName, conn, breach))), nil
+				return errResult(forAgent(rec, c, fencedRefusal(rec, c, profileName, conn, breach))), nil
 			}
 			fence = profile.FenceOf(conn)
 			// After the gate, never before: a secret must not be fetched, and a
@@ -862,7 +864,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 				// agent heard in the row's own fields, and in Note what it was
 				// not told, with what to do about it when the refusal says.
 				refusedBy(rec, agentErr)
-				noted(rec, textclean.Credentials(withRemedy(verr2)))
+				noted(rec, rec.kept(withRemedy(verr2)))
 				return errResult(agentErr), nil
 			}
 			// The forward, if this connection names a cluster. Last, because it
@@ -889,7 +891,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 					"%s could not reach the connection profile %q names", plugin.ToolName(c.ID), profileName).
 					WithHint(readTheRecord())
 				refusedBy(rec, agentErr)
-				noted(rec, textclean.Credentials(withRemedy(verr3)))
+				noted(rec, rec.kept(withRemedy(verr3)))
 				return errResult(agentErr), nil
 			}
 			for input, v := range dialled {
@@ -943,6 +945,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		// The record said what would run as far as it was known before the
 		// gate; with a profile filled in, it says what does.
 		if profileName != "" {
+			rec.sent(c, ran)
 			rec.Args = auditArgs(c, ran)
 		}
 		// A person said yes to what they were shown. A grant is another matter: it is on a
@@ -977,7 +980,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		if verr := plugin.CheckRequest(c, run); verr != nil {
 			release()
 			refusedBy(rec, verr)
-			return errResultAs(forAgent(c, verr), stated), nil
+			return errResultAs(forAgent(rec, c, verr), stated), nil
 		}
 		// A call that waited for an answer, and whose client then went away, runs
 		// nothing: what it would do is what nobody is left to read, and a client that
@@ -1045,7 +1048,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			default:
 				failedBy(rec, ve)
 			}
-			return errResultAs(forAgent(c, ve), stated), nil
+			return errResultAs(forAgent(rec, c, ve), stated), nil
 		}
 		rec.Outcome = agentlog.Ran
 		// A built-in's answer is measured whole, before it is cut to what a
@@ -1088,8 +1091,8 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 // withheld records a call that ran and whose result was not handed over: the
 // outcome is the call's, ran, and the code and the reason say what happened to
 // the answer.
-func withheld(e *agentlog.Entry, verr *view.Error) {
-	e.Outcome, e.Code, e.Reason = agentlog.Ran, agentlog.Clip(verr.Code, maxCode), agentlog.Clip(textclean.Credentials(verr.Message), maxReason)
+func withheld(e *row, verr *view.Error) {
+	e.Outcome, e.Code, e.Reason = agentlog.Ran, agentlog.Clip(verr.Code, maxCode), agentlog.Clip(e.kept(verr.Message), maxReason)
 }
 
 // fencedRefusal is what an agent is told when a call goes outside the fence of
@@ -1120,7 +1123,7 @@ func withheld(e *agentlog.Entry, verr *view.Error) {
 // profile and what it reaches. That is the half of the ledger that lets
 // somebody see an agent probing a boundary — a call that was refused here has
 // spent no grant (the caller released it) and reached nothing.
-func fencedRefusal(rec *agentlog.Entry, c plugin.Capability, ref string, conn config.Connection,
+func fencedRefusal(rec *row, c plugin.Capability, ref string, conn config.Connection,
 	breach *plugin.FenceBreach,
 ) *view.Error {
 	person := profile.FenceRefusal(ref, conn, c, breach, plugin.SurfaceCLI)
@@ -1146,7 +1149,7 @@ func fencedRefusal(rec *agentlog.Entry, c plugin.Capability, ref string, conn co
 	// tool's schema (forAgent).
 	agent = agent.WithHint(hint).WithInput(person.Input)
 	refusedBy(rec, agent)
-	noted(rec, textclean.Credentials(person.Message))
+	noted(rec, rec.kept(person.Message))
 	return agent
 }
 
@@ -1247,10 +1250,10 @@ func takeProfile(c plugin.Capability, values map[string]any, cfg config.Config, 
 // no terminal for. The message stays, since it says why nothing is allowed;
 // the hint says whose the fix is, in the one form that hands a command on
 // (plugin.AskOperator).
-func storeRefusal(verr *view.Error) *view.Error {
+func storeRefusal(rec *row, verr *view.Error) *view.Error {
 	switch verr.Code {
 	case "core.grant.required":
-		return withoutCredentialedCommand(verr)
+		return withoutCredentialedCommand(rec, verr)
 	case "core.grant.rate":
 		return verr
 	}
@@ -1301,11 +1304,12 @@ func withRemedy(verr *view.Error) string {
 // command that does not fix the problem is worse than none. A standing grant
 // would also have to keep the credential in the clear in the grants file, which
 // is the reason to keep it out of the URL, so that is what the agent is told.
-func withoutCredentialedCommand(verr *view.Error) *view.Error {
-	if textclean.Credentials(verr.Hint) == verr.Hint {
+func withoutCredentialedCommand(rec *row, verr *view.Error) *view.Error {
+	if !rec.recordMasked() && textclean.Credentials(verr.Hint) == verr.Hint {
 		return verr
 	}
 	out := *verr
+	out.Message = rec.withoutSent(verr.Message)
 	out.Hint = "a person has to allow this first, but the record it names carries what looks like a credential, " +
 		"which a grant would have to keep in the clear and a command would show — send the credential in an input " +
 		"made for one (a bearer, a basic login, a header), not in the record, and ask again with the record " +
@@ -1688,7 +1692,14 @@ func errResult(e *view.Error) *sdk.CallToolResult { return errResultAs(e, nil) }
 // The two arguments the host adds to a tool's schema are arguments of the tool
 // as much as its own inputs are: detail on a Detailed one, and profile on one a
 // connection can be named for, which the argument check refuses naming.
-func forAgent(c plugin.Capability, verr *view.Error) *view.Error {
+//
+// And it is told without the credentials in what the call sent, as the row keeps it (row).
+func forAgent(rec *row, c plugin.Capability, verr *view.Error) *view.Error {
+	if verr != nil {
+		told := *verr
+		told.Message, told.Hint = rec.withoutSent(verr.Message), rec.withoutSent(verr.Hint)
+		verr = &told
+	}
 	if verr == nil || verr.Input == "" {
 		return verr
 	}

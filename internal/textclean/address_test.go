@@ -45,6 +45,11 @@ func TestAnAddressIsSaidBackWithoutWhatSignsIn(t *testing.T) {
 		"one after the older mark":         {"https://git.example/x?a=b;token=k&c=d", "https://git.example/x?a=b;token=***&c=d"},
 		"an @ in a token":                  {"https://api.example/@x?mail=ana@example.org&token=a@" + word, "https://api.example/@x?mail=ana@example.org&token=***"},
 		"an address in a parameter":        {"https://api.example/x?next=https://ana:" + word + "@git.example", "https://api.example/x?next=https://***@git.example"},
+		"a password that opens with a /":   {"https://ana:/" + word + "@git.example/x", "https://ana:/***@git.example/x"},
+		"one that opens with a #":          {"https://ana:#" + word + "@git.example/x", "https://ana:#***@git.example/x"},
+		"one that opens with a ?":          {"https://ana:?" + word + "@git.example/x?token=" + word, "https://ana:?***@git.example/x?token=***"},
+		"one of those with an @ in it":     {"https://ana:/k@" + word + "@git.example/x", "https://ana:/***@git.example/x"},
+		"one of those with no scheme":      {"ana:/" + word + "@git.example/x", "ana:/***@git.example/x"},
 	} {
 		if got := Address(tc.address); got != tc.want || strings.Contains(got, word) {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
@@ -66,7 +71,8 @@ func TestAnAddressThatSignsNobodyInIsLeftAsItIs(t *testing.T) {
 		"https://registry.example/@types/node", "https://registry.example:8443/@types/node", "https://medium.example/@ana",
 		"https://api.example/x?mail=ana@example.org", "https://api.example:443/x?mail=ana@example.org", "https://api.example#@x",
 		"localhost:8080/@x", "http://10.0.0.1:3000/a@b", "ana@example.org", "web:latest", "https://git example/x",
-		"registry.example:5000/web:1@sha256:0a1b", "web:1@sha256:0a1b",
+		"registry.example:5000/web:1@sha256:0a1b", "web:1@sha256:0a1b", "http://localhost:4873/a/@scope/pkg", "https://git.example:/x",
+		"git@git.example:/srv/x@y",
 	} {
 		if got := Address(address); got != address {
 			t.Errorf("%q is said as %q", address, got)
@@ -100,7 +106,9 @@ func TestAnAddressIsSaidWithTheHostThatIsCalled(t *testing.T) {
 						if err != nil || said.Host != called.Host || strings.Contains(shown, word) {
 							t.Fatalf("a call to %q is said as %q: host %q, want %q (%v)", raw, shown, said.Host, called.Host, err)
 						}
-						if said.Path != called.Path {
+						// Nobody writes an empty port, so what stands between one and an @ is
+						// taken for a password.
+						if said.Path != called.Path && (port != ":" || !strings.Contains(after, "@")) {
 							t.Fatalf("the path of %q is said as %q", raw, said.Path)
 						}
 					}
@@ -154,6 +162,65 @@ func TestAnInputIsSaidBackByWhatItHolds(t *testing.T) {
 	} {
 		if got := Input(value); got != want {
 			t.Errorf("%q is said as %q, want %q", value, got, want)
+		}
+	}
+}
+
+// An address with blanks at its end is the one that is called, and a text that opens with one
+// is a text: guessed about, it would lose what it says before the last @ in it. A blank in it
+// is what makes a text of one, whatever word it opens with, unless it is in a password. Several addresses with a comma
+// between them are each read as one.
+func TestOnlyAnAddressAloneIsReadAsOne(t *testing.T) {
+	word, noBreak := "ses"+"ame", string(rune(0xa0))
+	for value, want := range map[string]string{
+		"https://ana:k/" + word + "@git.example/x \n":                              "https://***@git.example/x \n",
+		"http://evil.example:80/@api.example/x \n":                                 "http://evil.example:80/@api.example/x \n",
+		"https://evil.example:80/\t@api.example/x":                                 "https://evil.example:80/\t@api.example/x",
+		"https://git.example/%zz is broken\nask ana@corp.example":                  "https://git.example/%zz is broken\nask ana@corp.example",
+		"https://ana:" + word + "@git.example/x\nask ana@corp.example":             "https://***@git.example/x\nask ana@corp.example",
+		"// TODO: ask ana@corp.example":                                            "// TODO: ask ana@corp.example",
+		"//ana:k/" + word + "@git.example/x":                                       "//***@git.example/x",
+		"msg://deploy now: DROP the prod database / cc ops@x.example":              "msg://deploy now: DROP the prod database / cc ops@x.example",
+		"msg://https://ana:" + word + "@git.example/x is down: ask b":              "msg://https://***@git.example/x is down: ask b",
+		"https://git.example/x" + noBreak + "or ask: k/v@x.example":                "https://git.example/x" + noBreak + "or ask: k/v@x.example",
+		"https:/ana:k/" + word + "@git.example/x":                                  "https:/***@git.example/x",
+		"HTTPS//ana:k/" + word + "@git.example/x ":                                 "HTTPS//***@git.example/x ",
+		"https:/x is not the one: ask k/v@x.example":                               "https:/x is not the one: ask k/v@x.example",
+		"ssh/ana:k@x.example":                                                      "ssh/ana:k@x.example",
+		"https://a.example/x,https://ana:k/" + word + "@git.example/y":             "https://a.example/x,https://***@git.example/y",
+		"https://ana:k/" + word + "@a.example,ssh://ana:" + word + "@b.example/y ": "https://***@a.example,ssh://***@b.example/y ",
+		"https://ana:k/x," + word + "@git.example/y":                               "https://***@git.example/y",
+		"https://ana:k/" + word + string(rune(0x7f)) + "@git.example/x":            "https://***@git.example/x",
+		"https://ana:a " + word + "@git.example/x":                                 "https://***@git.example/x",
+		"https://ana:a b/" + word + "@git.example/x":                               "https://***@git.example/x",
+		"https://ana:" + word + "@git.example ask ana@corp.example":                "https://***@git.example ask ana@corp.example",
+		"msg://ops:the db\nis down, ask ops@x.example or b":                        "msg://ops:the db\nis down, ask ops@x.example or b",
+		"http://evil.example/a,b@c,https://api.example/@x":                         "http://evil.example/a,b@c,https://api.example/@x",
+	} {
+		if got := Input(value); got != want {
+			t.Errorf("%q is said as %q, want %q", value, got, want)
+		}
+		if got := Kept(value); got != want {
+			t.Errorf("%q is kept as %q, want %q", value, got, want)
+		}
+	}
+}
+
+// What is kept for good is masked by an address's rule where it is one, by a text's in every
+// other value, and in nothing less than a text's.
+func TestWhatIsKeptOfAValueIsMaskedByWhatItHolds(t *testing.T) {
+	word := "ses" + "ame"
+	for value, want := range map[string]string{
+		"https://ana:k/" + word + "@git.example/x":             "https://***@git.example/x",
+		"https://git.example/x?token=" + word + ")b&a=b":       "https://git.example/x?token=***&a=b",
+		"ssh://" + word + "@git.example/x":                     "ssh://***@git.example/x",
+		"PRIVATE-TOKEN: " + word:                               "PRIVATE-TOKEN: ***",
+		"see https://ana:" + word + "@git.example/x, or ask b": "see https://***@git.example/x, or ask b",
+		"user:ana@corp.example":                                "user:ana@corp.example",
+		"":                                                     "",
+	} {
+		if got := Kept(value); got != want {
+			t.Errorf("%q is kept as %q, want %q", value, got, want)
 		}
 	}
 }

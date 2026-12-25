@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/notify"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -36,11 +39,91 @@ import (
 // code is what a later reader (or a SIEM rule) matches exactly and the
 // message is what a person understands, and gluing them into one string
 // made matching the stable half depend on the wording of the other.
-func refusedBy(e *agentlog.Entry, verr *view.Error) {
+func refusedBy(e *row, verr *view.Error) {
 	if e == nil || verr == nil {
 		return
 	}
-	e.Outcome, e.Code, e.Reason = agentlog.Refused, agentlog.Clip(verr.Code, maxCode), agentlog.Clip(textclean.Credentials(verr.Message), maxReason)
+	e.Outcome, e.Code, e.Reason = agentlog.Refused, agentlog.Clip(verr.Code, maxCode), agentlog.Clip(e.kept(verr.Message), maxReason)
+}
+
+// row is the entry of a call while the call is being made, and what of the call the entry
+// does not hold as it was sent.
+//
+// **A sentence about a call repeats what the call sent.** The gate names the record it has no
+// grant for, a fence and a handler the value they refused, and such a sentence is kept beside
+// the record and the argument that are kept masked. In a sentence there is no telling where
+// an address with a / in its password ends, and there is no need to: the row knows the value.
+type row struct {
+	agentlog.Entry
+	takes plugin.Capability
+	holds map[string]any
+}
+
+// sent tells the row what the call holds: the arguments it was sent with, or will run with.
+// They are read once there is a sentence to keep, which there is of no call that ran.
+func (e *row) sent(c plugin.Capability, values map[string]any) { e.takes, e.holds = c, values }
+
+// maskedText is a value a call sent with a credential in it, and how it is kept.
+type maskedText struct{ sent, kept string }
+
+func (e *row) masked() []maskedText {
+	secret := secretInputs(e.takes)
+	var out []maskedText
+	for name, v := range e.holds {
+		if !secret[name] {
+			out = append(out, maskedIn(v)...)
+		}
+	}
+	// The longest first, so that one that holds another is not left with half of it.
+	slices.SortFunc(out, func(a, b maskedText) int {
+		return cmp.Or(cmp.Compare(len(b.sent), len(a.sent)), cmp.Compare(a.sent, b.sent))
+	})
+	return out
+}
+
+// maskedIn is each string of a value that is not kept as it was sent.
+func maskedIn(v any) []maskedText {
+	switch t := v.(type) {
+	case string:
+		if kept := maskedString(t); kept != t {
+			return []maskedText{{t, kept}}
+		}
+	case []string:
+		var out []maskedText
+		for _, s := range t {
+			out = append(out, maskedIn(s)...)
+		}
+		return out
+	case []any:
+		var out []maskedText
+		for _, s := range t {
+			out = append(out, maskedIn(s)...)
+		}
+		return out
+	}
+	return nil
+}
+
+// kept is a sentence about the call as the row keeps it: without the credentials in what the
+// call sent, and without any other.
+func (e *row) kept(said string) string { return textclean.Credentials(e.withoutSent(said)) }
+
+// withoutSent is said with what the call sent put as the row keeps it, in each spelling a
+// sentence quotes a value in.
+func (e *row) withoutSent(said string) string {
+	for _, m := range e.masked() {
+		said = strings.ReplaceAll(said, m.sent, m.kept)
+		for _, quote := range []func(string) string{glyph.Quote, strconv.Quote} {
+			said = strings.ReplaceAll(said, quote(m.sent), quote(m.kept))
+		}
+	}
+	return said
+}
+
+// recordMasked reports whether a record the call names is kept masked, and so cannot be
+// handed on as the name it is.
+func (e *row) recordMasked() bool {
+	return slices.ContainsFunc(e.masked(), func(m maskedText) bool { return slices.Contains(e.Records, m.kept) })
 }
 
 // maxReason and maxCode bound what a handler's error may put in a row. A
@@ -57,7 +140,7 @@ const (
 // Every note a call can get once it has waited for an answer goes through here: an
 // assignment would drop which call the approval went to, and the rows of the others
 // say only that it went to one.
-func noted(e *agentlog.Entry, more string) {
+func noted(e *row, more string) {
 	if e.Note != "" {
 		more = e.Note + "; " + more
 	}
@@ -66,11 +149,11 @@ func noted(e *agentlog.Entry, more string) {
 
 // failedBy is refusedBy's sibling for the other outcome: the call was
 // allowed and the work broke.
-func failedBy(e *agentlog.Entry, verr *view.Error) {
+func failedBy(e *row, verr *view.Error) {
 	if e == nil || verr == nil {
 		return
 	}
-	e.Outcome, e.Code, e.Reason = agentlog.Failed, agentlog.Clip(verr.Code, maxCode), agentlog.Clip(textclean.Credentials(verr.Message), maxReason)
+	e.Outcome, e.Code, e.Reason = agentlog.Failed, agentlog.Clip(verr.Code, maxCode), agentlog.Clip(e.kept(verr.Message), maxReason)
 }
 
 // maxClientName bounds what a caller may write into every one of its own
@@ -201,7 +284,7 @@ func record(e agentlog.Entry) {
 // Two rules, both non-negotiable. A Secret input is masked — a credential
 // that reaches a log file has leaked exactly as thoroughly as one that
 // reaches a model, and this file is meant to be read. And a string is kept
-// exactly as the call runs with it, less what Credentials masks.
+// exactly as the call runs with it, less what textclean.Kept masks.
 //
 // **Exact, not cleaned.** Every string used to go through textclean.Model, the
 // treatment results get, and the card a person answers showed the cleaned
@@ -225,12 +308,7 @@ func auditArgs(c plugin.Capability, values map[string]any) map[string]any {
 	if len(values) == 0 {
 		return nil
 	}
-	secret := make(map[string]bool, len(c.Inputs))
-	for _, f := range c.Inputs {
-		if f.Type.Sensitive() {
-			secret[f.Name] = true
-		}
-	}
+	secret := secretInputs(c)
 	out := make(map[string]any, len(values))
 	for k, v := range values {
 		switch {
@@ -258,6 +336,16 @@ func maskedArgs(values, shown map[string]any) []string {
 	return masked
 }
 
+func secretInputs(c plugin.Capability) map[string]bool {
+	secret := make(map[string]bool, len(c.Inputs))
+	for _, f := range c.Inputs {
+		if f.Type.Sensitive() {
+			secret[f.Name] = true
+		}
+	}
+	return secret
+}
+
 // namedRecords is what the ledger keeps of the records a call names
 // (agentlog.Entry.Records): the ones grant.Scopes reads, exactly as the call
 // spelled them, less the empty one a call naming no record reads as, which
@@ -276,7 +364,7 @@ func namedRecords(c plugin.Capability, values map[string]any) []string {
 	var out []string
 	for _, s := range grant.Scopes(c, values) {
 		if s != "" {
-			out = append(out, textclean.Credentials(s))
+			out = append(out, maskedString(s))
 		}
 	}
 	return out
@@ -284,17 +372,17 @@ func namedRecords(c plugin.Capability, values map[string]any) []string {
 
 // maskedString is s with the credentials in it masked and nothing else changed.
 //
-// The shapes Credentials finds are visible ones, and an invisible character
+// The shapes Kept finds are visible ones, and an invisible character
 // between a URL's scheme and its // would stand between a credential and the
 // shape that finds it, so the cleaned text is read as well: when that one holds
 // a credential the cleaned, masked text is what is kept, the only case in which
 // anything is removed.
 func maskedString(s string) string {
-	if masked := textclean.Credentials(s); masked != s {
+	if masked := textclean.Kept(s); masked != s {
 		return masked
 	}
 	cleaned := textclean.Model(s)
-	if masked := textclean.Credentials(cleaned); masked != cleaned {
+	if masked := textclean.Kept(cleaned); masked != cleaned {
 		return masked
 	}
 	return s
@@ -338,7 +426,7 @@ func maskedValue(v any) any {
 // leaves an input out and one that guesses it took one place of the queue when it was right,
 // and two when it was wrong or there is no such connection.
 func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, values map[string]any,
-	profileName, pin string, verr *view.Error, rec *agentlog.Entry) (allowed bool, decided *view.Error) {
+	profileName, pin string, verr *view.Error, rec *row) (allowed bool, decided *view.Error) {
 	if !opts.Consent || verr == nil {
 		return false, nil
 	}
@@ -381,7 +469,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		Args:       shown,
 		Masked:     maskedArgs(values, shown),
 		Runs:       []any{sent, values},
-		Why:        verr.Message,
+		Why:        rec.kept(verr.Message),
 		Preview:    propose(ctx, c, opts, values, profileName),
 	}, opts.ConsentWait)
 	switch {
@@ -522,7 +610,7 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 // abandoned records a parked call whose client went away, and hands back the gate's
 // own refusal, which is what there was before anybody was asked and which nobody is
 // left to read.
-func abandoned(rec *agentlog.Entry, reason string, verr *view.Error) *view.Error {
+func abandoned(rec *row, reason string, verr *view.Error) *view.Error {
 	rec.Outcome, rec.Auth = agentlog.Refused, agentlog.Blocked
 	rec.Code, rec.Reason = "core.consent.abandoned", reason
 	return verr
