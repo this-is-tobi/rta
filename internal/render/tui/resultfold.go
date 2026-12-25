@@ -240,7 +240,7 @@ const foldedWords = 36
 func sizeOf(v view.View) string {
 	switch v := v.(type) {
 	case view.Table:
-		if n := len(v.Rows); v.Total <= n {
+		if n := len(v.Rows); v.Total <= n && !v.More {
 			return format.CountOf(n, "row")
 		}
 		return rowCount(v)

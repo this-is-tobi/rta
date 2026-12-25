@@ -161,6 +161,11 @@ func TestATallySaysThatAGradedTableIsCut(t *testing.T) {
 	}
 	paged := nodes([3]string{"a", "ok", ""})
 	paged.Total, paged.Page = 0, &view.Cursor{Next: "tok"}
+	goesOn := paged
+	goesOn.Page, goesOn.More = nil, true
+	if got := TallyOf(goesOn); !got.Cut || got.Rows != 1 || got.Total != 0 {
+		t.Errorf("a table that goes on and counts nothing: %+v, want it cut", got)
+	}
 	if got := TallyOf(paged); !got.Cut || got.Rows != 1 || got.Total != 0 {
 		t.Errorf("a page of a list with more after it is tallied as %+v", got)
 	}

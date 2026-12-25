@@ -74,6 +74,9 @@ func PrintPrimary(w io.Writer, v view.View, name string, opts Options) (printed 
 		if t.Total > len(t.Rows) {
 			notes = append(notes, fmt.Sprintf("%d of %s", len(t.Rows), format.CountOf(t.Total, "row")))
 		}
+		if more := continues(t); more != "" {
+			notes = append(notes, more)
+		}
 	case view.KeyValue:
 		found := false
 		for _, p := range t.Pairs {

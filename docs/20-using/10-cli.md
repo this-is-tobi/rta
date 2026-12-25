@@ -75,7 +75,7 @@ rta net dns github.com -o json
 }
 ```
 
-A table's `total` is how many rows there are, so it is more than `rows` when the list was cut at its limit (`sys ps --limit 2` says `2 of 548 rows`). A list that cannot count what it left out without walking all of it, such as `git log` on a long history, leaves `total` out when it stops at its limit and carries a `warnings` entry saying the history continues; when it reached the first commit, `total` is the rows it sent.
+A table's `total` is how many rows there are, so it is more than `rows` when the list was cut at its limit (`sys ps --limit 2` says `2 of 548 rows`). A list that cannot count what it left out without walking all of it, such as `git log` on a long history, leaves `total` out when it stops at its limit, sets `more` to `true` and carries a `warnings` entry saying the history continues; when it reached the first commit, `total` is the rows it sent and there is no `more`. Pretty output and the notes of `-o csv` say `more rows, not counted` under such a list.
 
 **A time is a distance on your screen and a moment everywhere else.** A list says how long ago each row was, `6m ago`, since that is what you look down it for. "6m ago" is only true while you are reading it, so in a pipe, a file, `-o md`, `-o csv` and an answer to an agent the same cell is the moment itself, `2026-10-31T13:02:00Z`: a listing you saved yesterday still says when. `-o json` and `-o yaml` carry both. The detail of one thing says both, `2026-10-31 14:02 (6m ago)`, in your own time zone, and so does the [inspector](./20-tui.md#reading-a-row-whole) of the TUI. What is still to come is said in what is left of it, `in 1h30m`, and a day that matters as a day, the end of a certificate or a due date, is written as the day.
 

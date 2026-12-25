@@ -497,6 +497,16 @@ func TestCopyingAFilteredListCopiesTheRowsShown(t *testing.T) {
 	if flash, got := copied(send(t, filterRows(t, cut, "bill"), "enter")); flash != "copied 2 of the 15 rows returned as JSON" || got["total"] != float64(425) {
 		t.Errorf("of a cut list the flash says %q and the copy is of %v rows", flash, got["total"])
 	}
+	goesOn := relayDeploys(15)
+	goesOn.Total, goesOn.More = 0, true
+	part := relayOn(t, "relay.deploys", &asked, func() view.View { return goesOn }, 100, 24)
+	part = send(t, filterRows(t, part, "bill"), "enter")
+	if screen := plain(part.View().Content); strings.Contains(screen, "more rows, not counted") {
+		t.Errorf("the foot of the rows a filter found says there are more of them:\n%s", screen)
+	}
+	if _, got := copied(part); got["more"] != true {
+		t.Errorf("a copy of a part of a list that goes on does not say so: %v", got)
+	}
 	page := send(t, filterRows(t, psOn(t, func() view.View { return usagePage() }, 100, 30), "logs"), "enter")
 	if flash, _ := copied(page); flash != "copied 1 of 3 rows as JSON" {
 		t.Errorf("on a page the flash says %q", flash)
@@ -527,7 +537,9 @@ func TestAFilterOverACutListSaysOnlyTheRowsReturnedWereSearched(t *testing.T) {
 	uncounted := relayDeploys(15)
 	uncounted.Total = 0
 	uncounted.Warnings = []view.Error{{Code: "relay.cut", Message: "stopped at the limit"}}
-	for name, list := range map[string]view.Table{"counted": cutDeploys(), "uncounted": uncounted} {
+	goesOn := relayDeploys(15)
+	goesOn.Total, goesOn.More = 0, true
+	for name, list := range map[string]view.Table{"counted": cutDeploys(), "uncounted": uncounted, "one that says it goes on": goesOn} {
 		var ran []string
 		m := relayOn(t, "relay.deploys", &ran, func() view.View { return list }, 100, 30)
 		m = filterRows(t, m, "bill")

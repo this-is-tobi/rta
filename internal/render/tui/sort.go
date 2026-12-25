@@ -182,12 +182,13 @@ func orderSaid(v view.View, o tableOrder) string {
 }
 
 // isPart reports whether t is a part of a longer list: a total past its rows,
-// a cursor to more of them, or no total and a warning that says something is
-// missing, which is how a list stopped at its limit with nothing to count it
-// says it goes on (rowCount, warningsHead). Tested on the total alone, git log
-// at its limit sorted oldest first read as the repository's first commits.
+// a cursor to more of them, that it says it goes on, or no total and a warning that
+// says something is missing, which is how a list that says no more than that is told
+// (rowCount, warningsHead). Tested on the total alone, git log at its limit sorted
+// oldest first read as the repository's first commits; and with its warning, which is
+// beside rows that are all there, a filter over it read as a search of the history.
 func isPart(t view.Table) bool {
-	if t.Total > len(t.Rows) || t.Page != nil && t.Page.Next != "" {
+	if t.Total > len(t.Rows) || t.More || t.Page != nil && t.Page.Next != "" {
 		return true
 	}
 	return t.Total == 0 && slices.ContainsFunc(t.Warnings, func(w view.Error) bool { return !w.Advisory })

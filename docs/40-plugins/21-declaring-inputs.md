@@ -113,7 +113,7 @@ A dotted key is one key however it is written: as one key, the way `rta explain`
 | `-U` | `user` | `pg` |
 | `-u` | `user` | `keycloak`, `mariadb`, `mysql` |
 
-**Two names the TUI knows.** An `Int` called `limit`, on a capability that answers a table with a `Total` above its rows, is what `M more rows` raises. An `Int` called `page` is what `[` and `]` turn: the capability is asked again with one less or one more, and what is on the screen stays until the answer is here. The first page is the input's `Min`, or 1. Say there is no such page with an error that names the input, `view.Errorf("tides.page.none", "the almanac has 12 pages").WithInput("page")`, and the page being read stays with that sentence under it.
+**Two names the TUI knows.** An `Int` called `limit`, on a capability that answers a table with a `Total` above its rows or with `More` set, is what `M more rows` raises. An `Int` called `page` is what `[` and `]` turn: the capability is asked again with one less or one more, and what is on the screen stays until the answer is here. The first page is the input's `Min`, or 1. Say there is no such page with an error that names the input, `view.Errorf("tides.page.none", "the almanac has 12 pages").WithInput("page")`, and the page being read stays with that sentence under it.
 
 ## Group the boxes of a form
 

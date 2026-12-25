@@ -1056,6 +1056,62 @@ func TestACursorThatNamesNoInputIsANoteNotAFailure(t *testing.T) {
 	}
 }
 
+// goingOn is a list that stops at the two rows its limit asks for.
+func goingOn(shape func(*view.Table)) plugin.Capability {
+	c := ok()
+	c.Inputs = []plugin.Field{{Name: "limit", Type: plugin.Int, Default: 2, Min: 1, Max: 9, Help: "how many"}}
+	c.Run = func(context.Context, plugin.Request) (view.View, error) {
+		tbl := view.Table{Columns: []view.Column{{Name: "name"}}, Rows: [][]string{{"a"}, {"b"}}}
+		shape(&tbl)
+		return tbl, nil
+	}
+	return c
+}
+
+// A total that is the rows sent is a claim that they are all there are, which is the one
+// thing More says is not so.
+func TestAListThatGoesOnAndCountsItselfWholeIsRejected(t *testing.T) {
+	for name, tc := range map[string]struct {
+		shape func(*view.Table)
+		bad   bool
+	}{
+		"no total":              {func(t *view.Table) { t.More = true }, false},
+		"a total past its rows": {func(t *view.Table) { t.More, t.Total = true, 9 }, false},
+		"a total of its rows":   {func(t *view.Table) { t.More, t.Total = true, 2 }, true},
+	} {
+		if rec := viewsOf(t, goingOn(tc.shape)); strings.Contains(rec.errText(), "sets More") != tc.bad || len(rec.errs) > 0 != tc.bad {
+			t.Errorf("%s: errors %q", name, rec.errText())
+		}
+	}
+}
+
+// A list as long as its limit with a warning beside it is most often one that stopped
+// there, and no program reads that out of the warning. A note, because the warning may be
+// about something else.
+func TestAListThatStopsAtItsLimitWithAWarningIsNotedWhereNothingSaysItGoesOn(t *testing.T) {
+	warn := []view.Error{{Code: "demo.list.partial", Message: "stopped at 2 items; there are more"}}
+	for name, tc := range map[string]struct {
+		shape func(*view.Table)
+		noted bool
+	}{
+		"a warning alone":           {func(t *view.Table) { t.Warnings = warn }, true},
+		"and a total of its rows":   {func(t *view.Table) { t.Warnings, t.Total = warn, 2 }, true},
+		"with More":                 {func(t *view.Table) { t.Warnings, t.More = warn, true }, false},
+		"with a total of the rest":  {func(t *view.Table) { t.Warnings, t.Total = warn, 9 }, false},
+		"with a cursor":             {func(t *view.Table) { t.Warnings, t.Page = warn, &view.Cursor{Next: "b"} }, false},
+		"shorter than its limit":    {func(t *view.Table) { t.Warnings, t.Rows = warn, t.Rows[:1] }, false},
+		"as long, and nothing said": {func(*view.Table) {}, false},
+	} {
+		rec := viewsOf(t, goingOn(tc.shape))
+		if len(rec.errs) > 0 {
+			t.Errorf("%s: a list was refused for it: %s", name, rec.errText())
+		}
+		if got := strings.Contains(rec.logText(), "set view.Table.More"); got != tc.noted {
+			t.Errorf("%s: noted %v, want %v: %q", name, got, tc.noted, rec.logText())
+		}
+	}
+}
+
 // Search finds a query's words in the ID and the summary as prefixes, so a
 // keyword they already start with adds nothing: the note says so, and leaves
 // the ones that earn their place alone.

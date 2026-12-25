@@ -479,6 +479,9 @@ type observed struct {
 	// Copy, Primary and the marks of a secret are about is the answer a script,
 	// a pipe and an agent are given.
 	page bool
+	// limit is how many rows the call asked for, 0 for one that takes no limit
+	// (checkGoesOn).
+	limit int
 }
 
 // readsDetail reports whether c is run a second time for its detail page: it has
@@ -601,7 +604,7 @@ func drive(t reporter, p plugin.Plugin, cfg config, dir string, inputs map[strin
 		// the view skipped the one capability whose view reaches every
 		// surface unchecked.
 		v, err := answer(c, req)
-		out = append(out, observed{cap: c, view: v, err: err, dry: mutating})
+		out = append(out, observed{cap: c, view: v, err: err, dry: mutating, limit: req.Int("limit")})
 
 		if !mutating {
 			if readsDetail(c, req, cfg) {

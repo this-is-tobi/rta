@@ -97,6 +97,8 @@ A capability's `Title` is what a person calls what it shows, for the head of its
 
 A table that stops short hands back where it left off: `Page: &view.Cursor{Next: next, Input: "after"}`. `Next` is the value, and `Input` names the input of the same capability that takes it, so whoever reads the table is told what to pass instead of left to guess. It has to be one an agent can give: a declared `String` that is not `Local`, which `sdktest` checks; a cursor that names no input still works for whoever knows the plugin, and `sdktest` notes it. Any key can be a cursor: over MCP `Next` is the one string of an answer sent as it is rather than cleaned, each character a reader would not see written as its JSON escape, so an agent hands back the key the list stopped at ([what a result holds](../30-boundary/20-mcp.md)).
 
+A list that stopped at its limit and has no cursor to give says how many rows there are in `Total`, and where counting them would cost too much, only that there are more: `More: true`, with `Total` left at zero. Ask for one row past the limit to know. The TUI then offers `M more rows`, says that a filter searched the rows returned and not the rest, and heads the list `20+ rows`, and `-o json` has `"more": true`; none of that can be read out of a warning, which on another list is about a folder that could not be opened. Keep the warning for what it says besides, which input asks for more. `sdktest` refuses `More` beside a `Total` of the rows sent, and notes a list that is as long as its `limit`, has a warning and says in neither way that it goes on.
+
 The other views are built the same way:
 
 ```go

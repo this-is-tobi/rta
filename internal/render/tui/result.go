@@ -604,9 +604,17 @@ func (m Model) rowInSight() bool {
 // says is not there, so the figure is "20 rows" and the warning, which the line
 // keeps whatever the width, carries the rest. A table with no total and no
 // warning is the many that did not count and are whole, and keeps "N of N".
+//
+// One that says it goes on (view.Table.More) has a plus after what it counted:
+// "20+ rows", and "20 of 45+ rows" where it counted some of what it left out.
 func rowCount(t view.Table) string {
 	n := len(t.Rows)
-	if t.Total == 0 && n > 0 && len(t.Warnings) > 0 {
+	switch {
+	case t.More && t.Total <= n:
+		return fmt.Sprintf("%d+ rows", n)
+	case t.More:
+		return fmt.Sprintf("%d of %d+ rows", n, t.Total)
+	case t.Total == 0 && n > 0 && len(t.Warnings) > 0:
 		return format.CountOf(n, "row")
 	}
 	return fmt.Sprintf("%d of %s", n, format.CountOf(max(t.Total, n), "row"))
@@ -1639,7 +1647,8 @@ func (m Model) canRerun() bool {
 
 // moreRows is the limit M re-runs a cut table with: twice the rows it came back
 // with, held to the limit input's own maximum, or false when the table is whole,
-// cannot be re-run, takes no limit, or is at its most already.
+// cannot be re-run, takes no limit, or is at its most already. Cut by its count, or
+// because it says that it goes on.
 //
 // "15 of 425 rows" over a wide terminal's empty half left one way to more:
 // e, find the limit box, type a number. A web table answers the same thing
@@ -1649,7 +1658,7 @@ func (m Model) canRerun() bool {
 // Of the rows returned, however few a filter shows.
 func (m Model) moreRows() (int, bool) {
 	t, ok := m.result.returned.(view.Table)
-	if !ok || t.Total <= len(t.Rows) || len(t.Rows) == 0 || !m.canRerun() {
+	if !ok || t.Total <= len(t.Rows) && !t.More || len(t.Rows) == 0 || !m.canRerun() {
 		return 0, false
 	}
 	i := slices.IndexFunc(m.current.Inputs, func(f plugin.Field) bool {

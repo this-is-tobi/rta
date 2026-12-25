@@ -59,8 +59,8 @@ func TestALogCutAtItsLimitSaysSoAndClaimsNoTotal(t *testing.T) {
 	}
 
 	cut := table(t, runLog, req(t, dir, map[string]any{"limit": 2}))
-	if len(cut.Rows) != 2 || cut.Total != 0 {
-		t.Errorf("a log cut at 2 of 5 commits = %d rows, total %d; want 2 rows and no total", len(cut.Rows), cut.Total)
+	if len(cut.Rows) != 2 || cut.Total != 0 || !cut.More {
+		t.Errorf("a log cut at 2 of 5 commits = %d rows, total %d, more %v; want 2 rows, no total and more", len(cut.Rows), cut.Total, cut.More)
 	}
 	if len(cut.Warnings) != 1 || cut.Warnings[0].Code != "git.log.older" || !cut.Warnings[0].Advisory ||
 		!strings.Contains(cut.Warnings[0].Message, "newest 2 commits") ||
@@ -69,7 +69,7 @@ func TestALogCutAtItsLimitSaysSoAndClaimsNoTotal(t *testing.T) {
 	}
 
 	whole := table(t, runLog, req(t, dir, map[string]any{"limit": 5}))
-	if len(whole.Rows) != 5 || whole.Total != 5 || len(whole.Warnings) != 0 {
+	if len(whole.Rows) != 5 || whole.Total != 5 || whole.More || len(whole.Warnings) != 0 {
 		t.Errorf("a log that reached the first commit = %d rows, total %d, warnings %v; want 5 of 5 and nothing to say",
 			len(whole.Rows), whole.Total, whole.Warnings)
 	}
