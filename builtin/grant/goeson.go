@@ -23,40 +23,79 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// GoOn is registryView.goOn for the answer to a call that issues grants with it: which of the
-// others go on by them. answered is that call, by its request.
-func GoOn(catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy, answered string, issuing []core.Grant) string {
-	return registryView{catalog, artifact, refused}.goOn(false, answered, issuing...).said
-}
-
 // GoingOn is the calls that wait for an answer and that grants let on: as far as can be told
 // before those are written (goOn), and as far as can be seen once they stand (After).
 type GoingOn struct {
 	calls []waits
 	// beside says that they wait beside a call that is answered with the grants.
 	beside bool
+	// total is how many calls that is, and more whether it is only as many as are counted.
+	total int
+	more  bool
 	// uses is how many of the calls the grants have uses for, and atOnce how many of those
-	// they have the pace for now. pace is what the others are held to.
+	// they have the pace for now. pace is what the others are held to, and paced says that it
+	// is what keeps identical calls from going on.
 	uses, atOnce int
 	pace         string
+	paced        bool
+	// grants is what stands once they are issued, with nothing spent.
+	grants []core.Grant
 	// said is the lines that name the calls, and bar what the footer of the TUI has room for
 	// beside whom the grant is to. Both are "" for none.
 	said, bar string
 }
 
-// waits is one of them: its request, and the call as a line names it.
-type waits struct{ id, name string }
+// waits is one request of them, and the call as a line names it.
+type waits struct {
+	id, name string
+	// calls is how many calls wait on the request, which are identical, and room how many of
+	// them the grants let on when it goes.
+	//
+	// **One request, and not one call.** The first of them that goes on settles the question
+	// for all, and each of the others asks the gate for itself at that moment and is refused
+	// where that has no room (internal/mcp). So a grant with no limit runs every one of them,
+	// and none is left to follow at the pace.
+	calls, room int
+	// spend is core.Spend for one of the calls.
+	spend func([]core.Grant) (left, covering []core.Grant, lets bool)
+}
+
+// roomIn is how many of the calls grants let on one after the other, and what that leaves.
+func (w waits) roomIn(grants []core.Grant) (int, []core.Grant) {
+	for n := range w.calls {
+		left, _, lets := w.spend(grants)
+		if !lets {
+			return n, grants
+		}
+		grants = left
+	}
+	return w.calls, grants
+}
 
 // wideCall is how many cells the call of a line may take. The records in it are the agent's to
 // make long, and the request, which is what tells one call from another, comes after them.
 const wideCall = 60
 
-// waitsAs is q, a call of c, for the list of the calls that grants let on.
+// waitsAs is q, a call of c, for the list of the calls that grants let on, and more whether
+// there are more of it than are counted. Of the call that is answered it is the others that are
+// identical to it, since the answer runs one: none where it is alone.
 //
 // What it was called with stands in where it names no record, and also of a call that has a
 // preview, which this list does not show: two of them were otherwise the same line but for the
 // number of the request. After that number, since the arguments are the agent's and the longest.
-func waitsAs(q consent.Request, c plugin.Capability) string {
+func waitsAs(q consent.Request, c plugin.Capability, answered bool) (w waits, more bool) {
+	n, more := q.Count()
+	what, alone := "identical call", 1
+	if answered {
+		what, alone = "more identical call", 0
+		if !more {
+			n--
+		}
+	}
+	identical := ""
+	if n > alone {
+		identical = ", " + howMany(n, more, what)
+	}
 	whose := ""
 	if who := q.Who(); who != "" {
 		whose = who + "'s "
@@ -67,19 +106,52 @@ func waitsAs(q consent.Request, c plugin.Capability) string {
 	if given != "" {
 		given = " with " + given
 	}
-	return whose + textclean.CutCells(agentcall.Named(q.Cap, q.Scopes), wideCall) + " (request " + q.ID + ")" + given
+	name := whose + textclean.CutCells(agentcall.Named(q.Cap, q.Scopes), wideCall) + " (request " + q.ID + identical + ")" + given
+	return waits{id: q.ID, name: name, calls: n}, more
+}
+
+// howMany is n of noun, or more than that.
+func howMany(n int, more bool, noun string) string {
+	if more {
+		return strconv.Itoa(n) + "+ " + format.PluralOf(2, noun)
+	}
+	return format.CountOf(n, noun)
 }
 
 // Said is the lines that say how many of the calls go on and name them, "" for none.
 func (g GoingOn) Said() string { return g.said }
 
-func (g GoingOn) inBar() string { return g.bar }
+// InBar is how many of them wait no longer, for the footer of the TUI: "" before anybody
+// looked (After), and where none is gone.
+func (g GoingOn) InBar() string { return g.bar }
 
 // WouldGoOn is registryView.goOn for who is about to issue grants beside the answer to a call,
-// answered being its request, and RoleWouldGoOn for the grants of the role req names: none
-// where issuing it would be refused, which it says itself.
+// answered being its request. RoleWouldGoOn is that for the grants of the role req names,
+// AllowWouldGoOn for the grant that grant.allow makes of req, and Missed.WouldGoOn for those
+// it makes for a refused call: none where issuing it would be refused, which the run says
+// itself.
 func WouldGoOn(catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy, answered string, issuing []core.Grant) GoingOn {
-	return registryView{catalog, artifact, refused}.goOn(true, answered, issuing...)
+	return registryView{catalog, artifact, refused}.goOn(answered, issuing...)
+}
+
+func AllowWouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) GoingOn {
+	agent, verr := resolveAgent(req.Surface(), req.String("agent"))
+	if verr != nil || req.String("server") != "" || req.Int("from") != 0 {
+		return GoingOn{}
+	}
+	g, _, verr := buildGrant(req.Surface(), catalog, artifact, refused, specOf(req, agent), "")
+	if verr != nil || core.CheckCeiling(g.Target, g.Scope, g.Profile) != nil {
+		return GoingOn{}
+	}
+	return WouldGoOn(catalog, artifact, refused, "", []core.Grant{g})
+}
+
+func (m Missed) WouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) GoingOn {
+	grants, _, verr := Answer(req.Surface(), catalog, artifact, refused, m.Asked, m.terms(req), "")
+	if verr != nil {
+		return GoingOn{}
+	}
+	return WouldGoOn(catalog, artifact, refused, "", grants)
 }
 
 func RoleWouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy, answered string) GoingOn {
@@ -104,8 +176,8 @@ func RoleWouldGoOn(req plugin.Request, catalog func() []plugin.Capability, artif
 // not a number of uses. The calls it has no room for now go on behind the others for as long
 // as they wait, so what there are uses for is counted apart, by the grants without their pace.
 //
-// but is the request the grants are issued beside the answer to, which goes on by that.
-func (r registryView) goOn(dry bool, but string, issuing ...core.Grant) (g GoingOn) {
+// but is the request the grants are issued beside the answer to, which lets one call on.
+func (r registryView) goOn(but string, issuing ...core.Grant) (g GoingOn) {
 	waiting, err := consent.Pending()
 	if err != nil || len(waiting) == 0 {
 		return g
@@ -116,27 +188,35 @@ func (r registryView) goOn(dry bool, but string, issuing ...core.Grant) (g Going
 	}
 	// What issuing them leaves: each takes the place of the one it is equivalent to.
 	grants := slices.Concat(slices.DeleteFunc(standing, func(o core.Grant) bool { return among(issuing, o) }), issuing)
+	g.grants = grants
 	left, unpaced, active, locks := grants, withoutPace(grants), profiles.Fence(), lockdown.NewPin()
 	var paces []string
 	for _, q := range waiting {
 		c := r.capability(q.Cap)
-		if held, _ := locks.Covering(q.Agent, q.Credential); q.ID == but || c.ID == "" || len(held) > 0 || !time.Now().Before(q.Deadline) {
+		w, more := waitsAs(q, c, q.ID == but)
+		if held, _ := locks.Covering(q.Agent, q.Credential); w.calls == 0 || c.ID == "" || len(held) > 0 || !time.Now().Before(q.Deadline) {
 			continue
 		}
 		digest, _ := r.artifact(core.Namespace(q.Cap))
 		by := core.Caller{Agent: q.Agent, Profile: q.Profile, Pin: q.Pin, Digest: digest, Active: active}
 		records := Asked{Records: q.Scopes}.records()
-		_, covering, lets := core.Spend(c, q.Args, records, grants, by)
+		w.spend = func(from []core.Grant) (left, covering []core.Grant, lets bool) {
+			return core.Spend(c, q.Args, records, from, by)
+		}
+		_, covering, lets := w.spend(grants)
 		if !lets || !slices.ContainsFunc(covering, func(o core.Grant) bool { return among(issuing, o) }) {
 			continue
 		}
-		g.calls = append(g.calls, waits{q.ID, waitsAs(q, c)})
-		if after, _, room := core.Spend(c, q.Args, records, unpaced, by); room {
-			unpaced, g.uses = after, g.uses+1
+		w.room, left = w.roomIn(left)
+		inTime := w
+		inTime.calls = max(w.room, 1)
+		n, rest := inTime.roomIn(unpaced)
+		if _, _, unheld := w.spend(rest); w.room > 0 && w.room < w.calls && unheld {
+			g.paced = true
 		}
-		if after, _, room := core.Spend(c, q.Args, records, left, by); room {
-			left, g.atOnce = after, g.atOnce+1
-		}
+		unpaced = rest
+		g.calls, g.total, g.more = append(g.calls, w), g.total+w.calls, g.more || more
+		g.uses, g.atOnce = g.uses+n, g.atOnce+w.room
 		for _, o := range covering {
 			if pace := fmt.Sprintf("%d per %s", o.RateMax, o.RateWindow); o.RateMax > 0 && !slices.Contains(paces, pace) {
 				paces = append(paces, pace)
@@ -146,17 +226,15 @@ func (r registryView) goOn(dry bool, but string, issuing ...core.Grant) (g Going
 	if len(g.calls) == 0 {
 		return g
 	}
-	g.pace = "as the pace of each grant allows"
-	if len(paces) == 1 {
+	switch len(paces) {
+	case 0:
+	case 1:
 		g.pace = paces[0]
+	default:
+		g.pace = "as the pace of each grant allows"
 	}
-	goes := format.Plural(g.atOnce, "goes on now", "go on now")
-	if dry {
-		goes = "would go on"
-	}
-	g.bar = " · " + g.count(g.atOnce, "waiting call") + " " + format.Plural(g.atOnce, "goes on", "go on")
 	g.beside = but != ""
-	g.said = lines(g.count(g.atOnce, "waiting call")+" "+goes+g.others(g.atOnce), g.calls)
+	g.said = lines(g.count(g.atOnce, "waiting call")+" would go on"+g.others(g.atOnce), g.calls)
 	return g
 }
 
@@ -174,20 +252,22 @@ func (g GoingOn) count(n int, what string) string {
 	if g.beside {
 		what = "other " + what
 	}
-	all := format.CountOf(len(g.calls), what)
-	if n < len(g.calls) {
+	all := howMany(g.total, g.more, what)
+	if n < g.total {
 		return fmt.Sprintf("%d of %s", n, all)
 	}
 	return all
 }
 
 // others is what keeps the rest of the calls once n of them went on, "" for nothing: the pace,
-// which they can follow at, or that there are uses for no more.
+// which they can follow at or which has no room for more, or that there are uses for no more.
 func (g GoingOn) others(n int) string {
 	switch {
-	case n < g.uses:
+	case n < g.uses && g.pace != "":
 		return fmt.Sprintf("; %d more can follow, %s", g.uses-n, g.pace)
-	case n == g.uses && n < len(g.calls):
+	case n == g.uses && n < g.total && g.paced:
+		return ", which is all there is room for, " + g.pace
+	case n == g.uses && n < g.total:
 		return ", which is all there are uses for"
 	}
 	return ""
@@ -207,10 +287,10 @@ func lines(head string, calls []waits) string {
 	return strings.Join(out, "\n")
 }
 
-// beforePassphrase writes said to the terminal a passphrase is about to be asked for at, which
+// BeforePassphrase writes said to the terminal a passphrase is about to be asked for at, which
 // is the last place to stop. On its rows (textclean.Rows), as the question of a waiting call
 // is, since the records in it are an agent's.
-func beforePassphrase(w io.Writer, said string) {
+func BeforePassphrase(w io.Writer, said string) {
 	if said == "" {
 		return
 	}
@@ -234,66 +314,132 @@ const (
 // may also have been given up by its client in between, so it is said to wait no longer and
 // not to have run, which the agent record says.
 //
-// Back at once when all that there are uses for now are gone. ctx ends it for whoever reads no
-// answer any more. Never under the lock of the queue, which each of the calls has to take.
+// One that is left should have gone where the grants have had room for it at every look, by what
+// is left of them then: which of the calls take the uses is not known before they do.
+//
+// Back at once when none that is left has room. ctx ends it for whoever reads no answer any
+// more. Never under the lock of the queue, which each of the calls has to take.
 func (g GoingOn) After(ctx context.Context) (GoingOn, []view.Error) {
-	var still []waits
-	for end := time.Now().Add(lookFor); len(g.calls) > 0; {
+	still, stay := g.calls, g.calls
+	for end, last := time.Now().Add(lookFor), false; len(still) > 0; {
 		waiting, err := consent.Pending()
 		if err != nil {
 			return GoingOn{}, nil
 		}
-		still = slices.DeleteFunc(slices.Clone(g.calls), func(c waits) bool {
-			return !slices.ContainsFunc(waiting, func(q consent.Request) bool { return q.ID == c.id })
-		})
-		if len(g.calls)-len(still) >= g.atOnce || !time.Now().Before(end) {
+		still, stay = waitingOf(still, waiting), waitingOf(stay, waiting)
+		if last {
 			break
 		}
+		stay = haveRoom(stay)
+		if len(still) == 0 || !time.Now().Before(end) {
+			break
+		}
+		// A call is off the queue a moment after its use is spent, so there is one more look.
+		last = len(stay) == 0
 		select {
 		case <-ctx.Done():
 			return GoingOn{}, nil
 		case <-time.After(lookEvery):
 		}
 	}
-	gone := len(g.calls) - len(still)
-	stuck := g.stuck(gone, still)
+	left := slices.DeleteFunc(slices.Clone(g.calls), func(c waits) bool {
+		return slices.ContainsFunc(still, func(o waits) bool { return o.id == c.id })
+	})
+	// Of these alone, and not as goOn has it: they did not go in the order of the queue.
+	gone, room, grants := 0, 0, g.grants
+	for _, c := range left {
+		n, rest := c.roomIn(grants)
+		gone, room, grants = gone+c.calls, room+max(n, 1), rest
+	}
+	room = min(room, max(g.uses, 1))
+	stuck := g.stuck(stay, still)
 	g.said, g.bar = "", ""
 	if gone > 0 {
 		no, others := format.Plural(gone, "no longer waits", "no longer wait"), ""
-		if stuck == nil {
-			others = g.others(gone)
-		}
-		left := slices.DeleteFunc(slices.Clone(g.calls), func(c waits) bool { return slices.Contains(still, c) })
-		g.said = lines(g.count(gone, "call")+" that this covers "+no+others, left)
 		g.bar = " · " + g.count(gone, "call") + " " + no
+		if room < gone {
+			others = fmt.Sprintf("; there was room for %d of them", room)
+			g.bar += fmt.Sprintf(", room for %d", room)
+		}
+		if stuck == nil && (room == gone || room < g.uses) {
+			others += g.others(room)
+		}
+		g.said = lines(g.count(gone, "call")+" that this covers "+no+others, left)
 	}
 	return g, stuck
 }
 
+// waitingOf is which of calls are among waiting.
+func waitingOf(calls []waits, waiting []consent.Request) []waits {
+	return slices.DeleteFunc(slices.Clone(calls), func(c waits) bool {
+		return !slices.ContainsFunc(waiting, func(q consent.Request) bool { return q.ID == c.id })
+	})
+}
+
+// haveRoom is which of calls the grants that stand let on now, one after the other: none where
+// those cannot be read.
+func haveRoom(calls []waits) []waits {
+	grants, verr := core.Load()
+	if verr != nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(calls), func(c waits) bool {
+		left, _, lets := c.spend(grants)
+		grants = left
+		return !lets
+	})
+}
+
+// StillWaits is whether the call of request still waits once the grants stand, looked for as
+// long as After looks: for the answer to it that could not be written, where the grants may let
+// it on.
+func StillWaits(ctx context.Context, request string) bool {
+	for end := time.Now().Add(lookFor); ; {
+		waiting, err := consent.Pending()
+		if err != nil || !time.Now().Before(end) {
+			return true
+		}
+		if !slices.ContainsFunc(waiting, func(q consent.Request) bool { return q.ID == request }) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return true
+		case <-time.After(lookEvery):
+		}
+	}
+}
+
 // stuck is the warning about the calls that should have gone on and still wait, none for none:
-// gone of them went, and any of still can be one of those that did not.
+// stay of them, and any of still can be one of those that did not.
 //
 // A warning and not a line of the receipt: the TUI opens an answer that has one as a page, and
 // its footer has room for one line.
-func (g GoingOn) stuck(gone int, still []waits) []view.Error {
-	n := g.atOnce - gone
-	if n <= 0 {
+func (g GoingOn) stuck(stay, still []waits) []view.Error {
+	if len(stay) == 0 {
 		return nil
+	}
+	n := 0
+	for _, c := range stay {
+		n += max(c.room, 1)
 	}
 	what, sep, names := "call", ": ", make([]string, len(still))
 	if g.beside {
 		what = "other call"
 	}
-	if n < len(still) {
+	if len(stay) < len(still) {
 		sep = ", among "
 	}
 	for i, c := range still {
 		names[i] = c.name
 	}
-	return []view.Error{*view.Errorf("grant.still.waiting", "%s should have gone on with this and still %s%s%s",
+	verr := view.Errorf("grant.still.waiting", "%s should have gone on with this and still %s%s%s",
 		format.CountOf(n, what), format.Plural(n, "waits", "wait"), sep, few(names)).
 		WithHint("reconnect the client that asked: its server goes by the plugins and the guard it started with. " +
-			"`rta doctor` names a server that runs another build of rta")}
+			"`rta doctor` names a server that runs another build of rta")
+	// All that was asked for is done, and it is about what a server makes of it.
+	verr.Advisory = true
+	return []view.Error{*verr}
 }
 
 // among reports whether g is one of grants, by what tells one grant from another.

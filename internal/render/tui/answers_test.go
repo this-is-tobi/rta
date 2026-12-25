@@ -231,8 +231,7 @@ func TestAnApprovalThatHoldsSomethingBackSaysWhat(t *testing.T) {
 	}
 	forAWhile := func(t *testing.T, queue Model) Model {
 		t.Helper()
-		form := pump(t, press(t, queue, "A"), tea.PasteMsg{Content: "5m"})
-		return pump(t, form, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+		return sendIt(t, typeIn(t, press(t, queue, "A"), "5m"))
 	}
 	const locked = "credential ci-bot is locked, so the call is refused anyway until `lock.rm name=ci-bot kind=credential`"
 	for name, c := range map[string]struct {

@@ -126,7 +126,7 @@ func TestRemotePendingAllowAndDenyEndToEnd(t *testing.T) {
 		t.Fatal(rerr)
 	}
 	kv, ok := v.(view.KeyValue)
-	if !ok || kv.Pairs[0].Key != "approved" || kv.Pairs[0].Value != "kv.get db-password" {
+	if !ok || kv.Pairs[0].Key != "approved" || kv.Pairs[0].Value != "lab's kv.get db-password once, on lab" {
 		t.Fatalf("allow said: %+v", v)
 	}
 	// The decision file's By is the channel's attribution: the roster label

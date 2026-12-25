@@ -106,7 +106,7 @@ func aboutRecord(a capAction, c plugin.Capability, base map[string]any) formSubj
 func (m Model) startFormOf(a capAction, c plugin.Capability, base, prev map[string]any, about formSubject) (tea.Model, tea.Cmd) {
 	opened, cmd := m.startFormWith(c, base, prev)
 	if form := opened.(Model).form; form != nil {
-		form.nameByKind = a.asked
+		form.nameByKind, form.awhile = a.asked, a.awhile
 		if form.about == (formSubject{}) {
 			form.about = about
 		}

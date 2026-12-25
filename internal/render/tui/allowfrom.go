@@ -166,8 +166,10 @@ func (m *Model) putOver(missed rtagrant.Missed) bool {
 	if m.form == nil {
 		return false
 	}
-	m.form.shown = missed.Lines()
+	m.form.shown, m.form.missed = missed.Lines(), &missed
 	m.form.about = formSubject{said: m.allowTitle(missed)}
+	// Before the room is measured: what goes on by it stands over the boxes too.
+	m.sayGoesOn(nil)
 	if !m.shownFits() {
 		return false
 	}
@@ -308,13 +310,13 @@ func (m Model) byNumber() bool {
 }
 
 // shownStrip is what a form says over its boxes: every line whole, on the rows of the panel
-// it takes at most, and those that warn in the colour of one. Empty for a form that has
-// nothing to say.
+// it takes at most, and those that warn in the colour of one, and which waiting calls go on
+// by it (goesOnRows). Empty for a form that has nothing to say.
 //
 // Laid out as the question of the same grant is at a terminal (textclean.Rows), which marks
 // a row that carries a line on: what is in these lines is an agent's to write.
 func (m Model) shownStrip() string {
-	if m.form == nil || len(m.form.shown) == 0 {
+	if m.form == nil {
 		return ""
 	}
 	width := formWidth(m.width)
@@ -336,7 +338,7 @@ func (m Model) shownStrip() string {
 			lines = append(lines, style.Render(row))
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(append(lines, m.goesOnRows(width, len(lines))...), "\n")
 }
 
 // terminalText is s as this session's terminal is written it, for what a screen lays out

@@ -597,8 +597,7 @@ func runAllowFrom(ctx context.Context, req plugin.Request, reg registryView, seq
 		return nil, view.Errorf("grant.from.unseen", "what call %d asked for has not been shown, so no grant is issued for it", seq).
 			WithHint("open the call in " + sf.CapabilityName("agent.log") + " and allow it from there").WithInput("from")
 	}
-	terms := Terms{TTL: req.String("ttl"), Rate: req.String("rate"), MaxUses: req.Int("max-uses"),
-		Note: cmp.Or(req.String("note"), fmt.Sprintf("for call %d of the agent record", seq))}
+	terms := m.terms(req)
 	grants, capped, verr := Answer(sf, reg.catalog, reg.artifact, reg.refused, m.Asked, terms,
 		core.Origin(sf, term.IsTerminal(int(stdio.Real().Fd()))))
 	if verr != nil {
@@ -615,7 +614,7 @@ func runAllowFrom(ctx context.Context, req plugin.Request, reg registryView, seq
 		card = append(card, capped)
 	}
 	about := m.about()
-	if goesOn := reg.goOn(true, "", grants...); goesOn.said != "" {
+	if goesOn := reg.goOn("", grants...); goesOn.said != "" {
 		about = append(about, goesOn.said)
 	}
 	if req.DryRun {
@@ -679,7 +678,13 @@ func runAllowFrom(ctx context.Context, req plugin.Request, reg registryView, seq
 			core.SignWith(signer, &grants[i])
 		}
 	}
-	return m.issue(ctx, sf, grants, capped, terms.TTL, reg.goOn(true, "", grants...))
+	return m.issue(ctx, sf, grants, capped, terms.TTL, reg.goOn("", grants...))
+}
+
+// terms is what req says of the grants for m.
+func (m Missed) terms(req plugin.Request) Terms {
+	return Terms{TTL: req.String("ttl"), Rate: req.String("rate"), MaxUses: req.Int("max-uses"),
+		Note: cmp.Or(req.String("note"), fmt.Sprintf("for call %d of the agent record", m.Seq))}
 }
 
 // holdTo refuses m where it is not what was shown (Missed.Shown), "" being nothing.
@@ -748,7 +753,7 @@ func barReceipt(lines []string, grants []core.Grant, capped bool, asked string, 
 	if capped {
 		cut = ", capped from the " + asked + " you asked for"
 	}
-	cut += goesOn.inBar()
+	cut += goesOn.InBar()
 	if said := strings.Join(lines, "; ") + cut; len(said) <= barHolds {
 		return said
 	}

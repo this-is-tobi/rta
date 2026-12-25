@@ -215,7 +215,7 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 		}
 	}
 	plan, reg := planTable(prepared, replaces), registryView{catalog, artifact, refused}
-	wouldGo := reg.goOn(true, answered, prepared...).said
+	wouldGo := reg.goOn(answered, prepared...).said
 	if req.DryRun {
 		return iss.dryRun(sf, prepared, plan, notes, replacing, wouldGo), nil
 	}
@@ -224,7 +224,7 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 			iss.listBeforeSigning(os.Stderr, sf, prepared, replaces, notes, replacing)
 			// The card of the call that is answered had them, where one was shown.
 			if answered == "" || req.Yes {
-				beforePassphrase(os.Stderr, wouldGo)
+				BeforePassphrase(os.Stderr, wouldGo)
 			}
 		}
 		signer, verr := unlockPrompted(req)
@@ -244,7 +244,12 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 	if verr := hold(); verr != nil {
 		return nil, verr
 	}
-	goesOn := reg.goOn(answered == "", answered, prepared...)
+	// Beside the answer to a call the queue is held until that is written, so nothing goes on
+	// before this returns: whoever answers looks, once it let the queue go.
+	var goesOn GoingOn
+	if answered == "" {
+		goesOn = reg.goOn("", prepared...)
+	}
 	issued := 0
 	var replaced []core.Grant
 	for _, g := range prepared {
@@ -262,12 +267,7 @@ func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugi
 			replaced = append(replaced, *old)
 		}
 	}
-	// Beside the answer to a call the queue is held until that is written, so nothing goes on
-	// before this returns and there is nothing to look for yet.
-	var warnings []view.Error
-	if answered == "" {
-		goesOn, warnings = goesOn.After(ctx)
-	}
+	goesOn, warnings := goesOn.After(ctx)
 	var until time.Time
 	for _, g := range prepared {
 		if g.Expires.After(until) {
