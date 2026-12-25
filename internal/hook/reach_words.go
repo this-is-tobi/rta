@@ -1,0 +1,545 @@
+package hook
+
+// This file reads which of a program's words are a command: the one it only runs
+// (sudo, timeout, uv run), and the scripts that it hands a shell, in a flag's value
+// (fish --command, git rebase -x) or in words of their own (watch, tmux new-session).
+//
+// **One table says it of every program** (runnings). A rule for each would be read by
+// whoever writes the next one for the program in front of them, and not for the ones
+// that are told the same way: what is missing there is a line of data here.
+
+import (
+	"slices"
+	"strings"
+)
+
+// running is how a program is told of a command that it runs.
+//
+// sub are the words of its own that say it runs one, "" where it needs none: several
+// ways of it with a | between, each of one word or more. valued are the flags after
+// those that take the word after them, and skip how many words of its own come before
+// the command: the file of a lock, the name of a machine. past are the words that the
+// command comes after, where what is before it is not counted: --.
+//
+// scripts are the flags whose value is a script for a shell. One that is only where the
+// value is an assignment of a name has that after a =: --checkpoint-action=exec= is the
+// flag with exec=….
+type running struct {
+	sub, valued, scripts, past string
+	// lone are flags with no value that one of those begins as, which would otherwise be
+	// taken for it cut short.
+	lone  string
+	skip  int
+	words wordsAre
+	// asked are flags without which the program is not told this, and unless the ones
+	// with which it is told something else.
+	asked, unless string
+	// stays is a program that does something itself besides, or has the command run
+	// where it says: it is judged for that, and not looked past.
+	stays bool
+	// away is a command that runs in a container or on another machine.
+	away bool
+	// shell is a program that starts a shell where it is given no command.
+	shell bool
+	// code is a program that runs a file of code or a page itself, where that is what
+	// stands for the command.
+	code bool
+	// connects is a program whose script is how it reaches another machine, and which
+	// says itself whether that sends.
+	connects bool
+}
+
+// wordsAre is what a program makes of its words past its flags.
+type wordsAre uint8
+
+const (
+	// aCommand is a program and its arguments.
+	aCommand wordsAre = iota
+	// aLine is a script where it is one word, and a command where it is more.
+	aLine
+	// oneScript is a script in the first, eachScript one in each of them, and
+	// allScript one that they are all put together for.
+	oneScript
+	eachScript
+	allScript
+	// noCommand is none: what is a command is in a flag.
+	noCommand
+)
+
+// runnings is a function, not a table built at start, as programRules is. The first of a
+// program's that its words are told as is the one.
+func runnings(program string) []running {
+	switch program {
+	// What only runs another, with something set for it: a user, a time, a place.
+	case "sudo":
+		return []running{{valued: "-u -g -C -D -h -p -r -t -U -T -R --user --group --chdir --host --prompt --role --type " +
+			"--other-user --close-from --command-timeout --chroot"}}
+	case "doas":
+		return []running{{valued: "-u -C"}}
+	case "env":
+		return []running{{valued: "-u -C -S --unset --chdir --split-string"}}
+	case "exec":
+		return []running{{valued: "-a"}}
+	case "nice":
+		return []running{{valued: "-n --adjustment"}}
+	case "time":
+		return []running{{valued: "-f -o --format --output"}}
+	case "timeout":
+		return []running{{valued: "-s -k --signal --kill-after", skip: 1}}
+	case "stdbuf":
+		return []running{{valued: "-i -o -e --input --output --error"}}
+	case "xargs":
+		return []running{{valued: "-I -J -L -n -P -R -S -s -E -d -a --max-args --max-procs --delimiter --arg-file --max-chars"}}
+	case "sshpass":
+		return []running{{valued: "-p -f -d -P"}}
+	case "caffeinate":
+		return []running{{valued: "-t -w"}}
+	case "ionice":
+		return []running{{valued: "-c -n -p"}}
+	case "command":
+		return []running{{unless: "-v -V"}}
+	case "builtin", "nohup", "setsid", "unbuffer", "chronic", "noglob", "nocorrect", "busybox", "toybox", "eatmydata",
+		"fakeroot", "firejail", "tini", "dumb-init", "valgrind", "torsocks", "torify", "cross-env", "linux32", "linux64":
+		return []running{{}}
+	case "flock":
+		return []running{{valued: "-w --wait --timeout -E --conflict-exit-code", skip: 1, scripts: "-c --command"}}
+	case "script":
+		return []running{{valued: "-t -T -I -O -B -E -m -o --log-timing --log-in --log-out --log-io --echo --logging-format --output-limit",
+			skip: 1, scripts: "-c --command", shell: true}}
+	case "chroot":
+		return []running{{valued: "-g -G -u --userspec --groups", skip: 1, shell: true}}
+	case "gosu", "su-exec":
+		return []running{{skip: 1}}
+	case "arch":
+		return []running{{valued: "-arch"}}
+	case "setarch":
+		return []running{{skip: 1, shell: true}}
+	case "taskset":
+		return []running{{skip: 1, unless: "-p --pid"}}
+	case "chrt":
+		return []running{{valued: "-T -P -D", skip: 1, unless: "-p --pid"}}
+	case "numactl":
+		return []running{{valued: "-i -m -N -C -p -P --interleave --membind --cpunodebind --physcpubind --preferred"}}
+	case "strace":
+		return []running{{valued: "-e -o -s -E -u -a -b -I -O -P -S -U -X"}}
+	case "ltrace":
+		return []running{{valued: "-e -o -s -u -a -l -n -x -A -D -F"}}
+	case "perf":
+		return []running{{sub: "stat|record|trace", valued: "-e -o -p -t -C -F -c -G -r -I -x --event --output --freq --call-graph --repeat"}}
+	case "systemd-run":
+		return []running{{valued: "-p -u -H -M -E --property --unit --description --slice --host --machine --setenv --uid --gid --nice " +
+			"--service-type --working-directory --on-active --on-boot --on-startup --on-calendar --timer-property"}}
+	case "pkexec":
+		return []running{{valued: "--user", shell: true}}
+	case "setpriv":
+		return []running{{valued: "--reuid --regid --groups --inh-caps --ambient-caps --bounding-set --securebits --selinux-label --apparmor-profile"}}
+	case "unshare":
+		return []running{{valued: "-S -G -R -w --setuid --setgid --root --wd --map-user --map-group", shell: true}}
+	case "nsenter":
+		return []running{{valued: "-t -S -G --target --setuid --setgid", shell: true}}
+	case "proxychains", "proxychains4":
+		return []running{{valued: "-f"}}
+	case "xvfb-run":
+		return []running{{valued: "-e -f -n -p -s -w --error-file --auth-file --server-num --xauth-protocol --server-args --wait"}}
+	case "dbus-run-session":
+		return []running{{valued: "--config-file --dbus-daemon"}}
+	case "faketime":
+		return []running{{valued: "-p", skip: 1}}
+	case "rlwrap":
+		return []running{{valued: "-b -C -D -f -g -H -l -m -M -O -p -P -q -S -s -t -w -z"}}
+	case "sandbox-exec":
+		return []running{{valued: "-f -n -p -D"}}
+	case "xcrun":
+		return []running{{valued: "--sdk --toolchain -sdk -toolchain", unless: "-f --find --help --version"}}
+	case "xterm", "alacritty":
+		return []running{{past: "-e --command", words: aLine, stays: true}}
+	case "gnome-terminal":
+		return []running{{past: "--"}}
+	case "screen":
+		return []running{{valued: "-S -c -e -h -p -s -t -T", unless: "-r -R -x -X -w -Q -ls -list"}}
+	case "runuser":
+		return []running{
+			{valued: "-u -g -G --user --group --supp-group", asked: "-u --user"},
+			{valued: "-g -G -s -w --group --supp-group --shell --whitelist-environment", scripts: "-c --command", words: noCommand},
+		}
+	case "su":
+		return []running{{valued: "-g -G -s -w --group --supp-group --shell --whitelist-environment", scripts: "-c --command", words: noCommand}}
+	case "sg":
+		return []running{{skip: 1, scripts: "-c", words: oneScript, shell: true}}
+
+	// The runners of a language's packages, and of the version of one that a project asks for.
+	case "npx", "bunx", "pnpx":
+		return []running{{valued: "-p --package", scripts: "-c --call"}}
+	case "npm":
+		return []running{{sub: "exec|x", valued: "-p --package -w --workspace", scripts: "-c --call"}}
+	case "pnpm", "yarn":
+		return []running{
+			{sub: "exec|dlx", valued: "-p --package", asked: "-c --shell-mode", words: oneScript},
+			{sub: "exec|dlx", valued: "-p --package"},
+		}
+	case "bun":
+		return []running{{sub: "x", valued: "-p --package"}}
+	case "uvx":
+		return []running{{valued: uvValued}}
+	case "uv":
+		return []running{
+			{sub: "run", valued: uvValued, unless: "-m --module -s --script --gui-script", code: true},
+			{sub: "tool run", valued: uvValued},
+		}
+	case "pipx":
+		return []running{{sub: "run", valued: "--spec --python --index-url -i --pip-args", code: true}}
+	case "poetry", "pipenv", "pdm", "rye", "hatch", "pixi":
+		return []running{{sub: "run", valued: "-p --project -e --environment --manifest-path"}}
+	case "conda", "mamba", "micromamba":
+		return []running{{sub: "run", valued: "-n --name -p --prefix --cwd"}}
+	case "bundle", "rbenv", "pyenv", "nodenv", "jenv", "goenv", "asdf", "opam", "stack", "cabal":
+		return []running{{sub: "exec", valued: "--gemfile --switch"}}
+	case "lerna":
+		return []running{{sub: "exec", valued: "--scope --ignore --concurrency"}}
+	case "fnm":
+		return []running{{sub: "exec", valued: "--using"}}
+	case "volta":
+		return []running{{sub: "run", valued: "--node --npm --pnpm --yarn --env"}}
+	case "nvm", "direnv":
+		return []running{{sub: "exec", skip: 1}}
+	case "rustup":
+		return []running{{sub: "run", skip: 1}}
+	case "foreman", "honcho":
+		return []running{{sub: "run", valued: "-e --env -f --procfile -d --root"}}
+	case "mise", "rtx":
+		return []running{
+			{sub: "exec|x", past: "--"},
+			{sub: "exec|x", scripts: "-c --command", valued: "-j --jobs -C --cd", words: noCommand},
+		}
+	case "devbox":
+		return []running{{sub: "run", past: "--"}}
+	case "nix":
+		return []running{{sub: "develop|shell", past: "-c --command"}}
+	case "nix-shell":
+		return []running{{valued: "-p --packages -I -A --attr --arg --argstr -i", scripts: "--run --command", words: noCommand, shell: true}}
+
+	// What runs a command over again: when a file changes, to time it, beside others.
+	case "entr":
+		return []running{{asked: "-s", words: oneScript}, {}}
+	case "watch":
+		return []running{{valued: "-n --interval -q --equexit", words: allScript}}
+	case "watchexec":
+		return []running{{valued: "-w -W -e -f -i -s -d -o -E --watch --watch-non-recursive --exts --filter --ignore --signal --debounce " +
+			"--on-busy-update --env --workdir --shell --stop-signal --stop-timeout --delay-run --poll --project-origin", words: aLine, stays: true}}
+	case "nodemon":
+		return []running{{valued: "-w --watch -e --ext -i --ignore -d --delay -s --signal --config --cwd", scripts: "-x --exec", words: noCommand}}
+	case "chokidar":
+		return []running{{valued: "-d --debounce -t --throttle -i --ignore", scripts: "-c --command", words: noCommand}}
+	case "onchange":
+		return []running{{past: "--"}}
+	case "cargo":
+		return []running{{sub: "watch", valued: "-x --exec -w --watch -i --ignore -d --delay -C --workdir", scripts: "-s --shell", words: noCommand}}
+	case "hyperfine":
+		return []running{{valued: "-w --warmup -m --min-runs -M --max-runs -r --runs -L --parameter-list -D --parameter-step-size -S --shell " +
+			"--style --sort -u --time-unit --export-asciidoc --export-csv --export-json --export-markdown --export-orgmode --output --input " +
+			"-n --command-name --reference-name",
+			scripts: "-p --prepare -s --setup -c --cleanup -C --conclude --reference", words: eachScript}}
+	case "concurrently":
+		return []running{{valued: "-n --names -m --max-processes -p --prefix -c --prefix-colors -l --prefix-length -s --success " +
+			"--name-separator --restart-tries --restart-after --hide", words: eachScript}}
+
+	// A flag of what does something else.
+	case "fish", "nu", "elvish", "xonsh":
+		return []running{
+			{valued: shellValued, scripts: "-c --command --commands -C --init-command", asked: "-c --command --commands", words: noCommand},
+			{valued: shellValued, scripts: "-C --init-command", words: noCommand},
+		}
+	case "pwsh", "powershell":
+		return []running{{valued: "-ExecutionPolicy -WorkingDirectory -File -f -ConfigurationName -OutputFormat -InputFormat -WindowStyle",
+			scripts: "-c -Command -command -CommandWithArgs", words: noCommand}}
+	case "tar", "bsdtar":
+		return []running{{valued: "-b -C -f -g -H -K -L -N -T -V -X --file --directory --files-from --exclude-from", lone: "--checkpoint",
+			scripts: "-I --use-compress-program --to-command --checkpoint-action=exec= --info-script --new-volume-script -F --rsh-command", words: noCommand}}
+	case "rsync":
+		return []running{{valued: "-f --filter --exclude --include --exclude-from --include-from --files-from -T -B -M -@ --port --log-file --password-file",
+			scripts: "-e --rsh", words: noCommand, connects: true}}
+	case "scp", "sftp":
+		return []running{{valued: "-B -b -c -D -F -i -J -l -P -R -s -X", scripts: "-S " + sshCommands, words: noCommand, connects: true}}
+	case "split":
+		return []running{{valued: "-a -b -C -l -n -t --suffix-length --additional-suffix --bytes --line-bytes --lines --number --separator",
+			scripts: "--filter", words: noCommand}}
+	case "fzf":
+		return []running{{valued: "-q --query -d --delimiter -n --nth --height --header --prompt", scripts: "--preview", words: noCommand}}
+	case "man":
+		return []running{{valued: "-M --manpath -S -s --sections -C --config-file -e -L -m -r", scripts: "-P --pager", words: noCommand}}
+	case "go":
+		return []running{{scripts: "-exec --exec -toolexec --toolexec", words: noCommand}}
+	case "git":
+		return gitRunnings
+	case "tmux":
+		return tmuxRunnings
+
+	// Another machine, or a container.
+	case "ssh":
+		return []running{{valued: strings.Join(sshValued, " "), scripts: sshCommands, words: noCommand, connects: true}}
+	case "autossh":
+		return []running{{valued: "-M " + strings.Join(sshValued, " "), skip: 1, words: allScript, away: true, shell: true}}
+	case "mosh":
+		return []running{{valued: "-p --port --ssh --predict --family --server", skip: 1, away: true}}
+	case "multipass", "lxc", "incus":
+		return []running{{sub: "exec", valued: "-d --working-directory --cwd --env --user --group --mode -T", skip: 1, away: true}}
+	case "limactl":
+		return []running{{sub: "shell", valued: "--workdir --shell", skip: 1, away: true, shell: true}}
+	case "colima":
+		return []running{{sub: "ssh", valued: "-p --profile", away: true, shell: true}}
+	case "devcontainer":
+		return []running{{sub: "exec", valued: "--workspace-folder --container-id --id-label --config --override-config --remote-env --user-data-folder " +
+			"--docker-path --docker-compose-path --log-level --log-format", away: true}}
+	case "adb":
+		return []running{{sub: "shell", valued: "-e", words: allScript, away: true, shell: true}}
+	case "minikube":
+		return []running{{sub: "ssh", valued: "-p --profile -n --node", words: allScript, away: true, shell: true}}
+	case "heroku":
+		return []running{{sub: "run", valued: "-a --app -r --remote -s --size -e --env --type", words: allScript, away: true}}
+	case "vagrant":
+		return []running{{sub: "ssh", scripts: "-c --command", words: noCommand, away: true, shell: true}}
+	case "gcloud":
+		return []running{{sub: "compute ssh|beta compute ssh|alpha compute ssh", valued: "--zone --project --ssh-flag --ssh-key-file",
+			scripts: "--command", words: noCommand, away: true, shell: true}}
+	case "fly", "flyctl":
+		return []running{{sub: "ssh console", valued: "-a --app -c --config -r --region -u --user -o --org --address", scripts: "-C --command",
+			words: noCommand, away: true, shell: true}}
+	case "aws":
+		return []running{{sub: "ecs execute-command", valued: "--cluster --container --task --region --profile", scripts: "--command",
+			words: noCommand, away: true}}
+	case "ansible":
+		// What a module that runs none is given is assignments, which a script may be too.
+		return []running{{valued: "-i --inventory -l --limit -u --user -e --extra-vars -f --forks -m --module-name -M --module-path " +
+			"--become-user --become-method --private-key --key-file -T --timeout -t --tree -B --background -P --poll",
+			scripts: "-a --args", words: noCommand, away: true}}
+	}
+	return nil
+}
+
+// gitRunnings and tmuxRunnings are the longest, and are not made again for each command
+// of a line that has thousands.
+var gitRunnings = []running{
+	{sub: "bisect run", stays: true},
+	{sub: "submodule foreach", words: aLine, stays: true},
+	{sub: "rebase", valued: "-s --strategy -X --strategy-option --onto", scripts: "-x --exec", words: noCommand},
+	{sub: "filter-branch", valued: "-d --subdirectory-filter --original --state-branch", scripts: "--setup --env-filter --tree-filter " +
+		"--index-filter --parent-filter --msg-filter --commit-filter --tag-name-filter", words: noCommand},
+	{sub: "difftool", valued: "-t --tool", scripts: "-x --extcmd", words: noCommand},
+	{sub: "clone", valued: "-b --branch -c --config -j --jobs -o --origin --depth --reference --template --separate-git-dir",
+		scripts: "-u --upload-pack", words: noCommand},
+	{sub: "fetch|pull|ls-remote", scripts: "--upload-pack", words: noCommand},
+	{sub: "push", valued: "-o --push-option --repo", scripts: "--receive-pack --exec", words: noCommand},
+	{sub: "archive", scripts: "--exec", words: noCommand},
+}
+
+var tmuxRunnings = []running{
+	{sub: "new-session|new", valued: "-c -e -F -f -n -s -t -x -y", words: aLine, stays: true},
+	{sub: "new-window|neww|split-window|splitw|respawn-pane|respawnp|respawn-window|respawnw", valued: "-c -e -F -l -n -p -t",
+		words: aLine, stays: true},
+	{sub: "display-popup|popup", valued: "-b -c -d -e -h -s -S -t -T -w -x -y", words: aLine, stays: true},
+	{sub: "run-shell|run", valued: "-c -d -t", words: oneScript},
+	{sub: "if-shell|if", valued: "-t", words: oneScript},
+	{sub: "pipe-pane|pipep", valued: "-t", words: oneScript},
+	{sub: "send-keys|send", valued: "-t -N -c", words: allScript},
+}
+
+const (
+	uvValued = "-p --python --with --with-requirements --with-editable --from --extra --no-extra --group --no-group --only-group " +
+		"--env-file --index --index-url -i --default-index --extra-index-url -f --find-links --directory --project --config-file --cache-dir --color -P -C -w"
+	// shellValued are what the shells that are no sh take a value for.
+	shellValued = "-d --debug -o --debug-output -f --features --profile --config --env-config"
+	// sshCommands are the settings of an ssh, given in its -o, whose value is a command.
+	sshCommands = "-o=proxycommand= -o=localcommand= -o=knownhostscommand="
+)
+
+// toRun is what the words of a program say it runs: where its command begins among them,
+// 0 for none, and the scripts that it hands a shell. file is where the code is that it
+// runs itself, in place of a command, 0 for none.
+type toRun struct {
+	command, file int
+	scripts       []script
+}
+
+// script is one that a program hands a shell, and which of its words it is in. away is
+// one that runs in a container or on another machine, and connects one that is only how
+// the program reaches that.
+type script struct {
+	text           string
+	at             span
+	away, connects bool
+}
+
+// runningOf is how words, a program's from its name on, are told of what it runs, and
+// false for a program that only does something itself.
+func runningOf(words []string) (r running, found toRun, ok bool) {
+	for _, r := range runnings(programName(words[0])) {
+		if found, ok := r.in(words); ok {
+			return r, found, true
+		}
+	}
+	return running{}, toRun{}, false
+}
+
+// valuedBy are the flags of a program that only runs another which take the word after
+// them.
+func valuedBy(program string) []string {
+	if all := runnings(program); len(all) > 0 {
+		return strings.Fields(all[0].valued)
+	}
+	return nil
+}
+
+// in is what words are told as r says, and false where they are not.
+func (r running) in(words []string) (found toRun, ok bool) {
+	from, ok := r.begins(words)
+	if !ok {
+		return toRun{}, false
+	}
+	end := len(words)
+	if r.past != "" {
+		i := slices.IndexFunc(words[from:], func(w string) bool { return oneOf(w, r.past) })
+		if i < 0 {
+			return toRun{}, false
+		}
+		end = from + i
+	}
+	valued, scripts := strings.Fields(r.valued), strings.Fields(r.scripts)
+	flags := slices.Clone(valued)
+	for _, s := range scripts {
+		flag, _, _ := strings.Cut(s, "=")
+		flags = append(flags, flag)
+	}
+	i, plain, skip := from, false, r.skip
+	if r.past != "" || r.words == noCommand {
+		skip = len(words)
+	}
+walk:
+	for i < end {
+		w := words[i]
+		switch {
+		case w == "--" && !plain:
+			plain = true
+		case len(w) > 1 && w[0] == '-' && !plain && !oneOf(w, r.lone):
+			flag, value, given := flagOf(w, flags)
+			if flag != "" && !given {
+				if i++; i == end {
+					break walk
+				}
+				value = words[i]
+			}
+			if text, ok := scriptIn(flag, value, scripts); ok {
+				found.scripts = append(found.scripts, script{text: text, at: span{i, i + 1}, away: r.away, connects: r.connects})
+			}
+		case oneOf(w, r.lone) && !plain:
+		case skip > 0:
+			skip--
+		case r.words == eachScript:
+			found.scripts = append(found.scripts, script{text: w, at: span{i, i + 1}, away: r.away})
+		default:
+			break walk
+		}
+		i++
+	}
+	own := words[from:i]
+	if r.asked != "" && !hasFlag(own, r.asked, valued) || r.unless != "" && hasFlag(own, r.unless, valued) {
+		return toRun{}, false
+	}
+	if r.past != "" {
+		i = end + 1
+	}
+	if i >= len(words) {
+		return found, true
+	}
+	switch {
+	case r.words == oneScript, r.words == aLine && i == len(words)-1:
+		found.scripts = append(found.scripts, script{text: words[i], at: span{i, i + 1}, away: r.away})
+	case r.words == allScript:
+		found.scripts = append(found.scripts, script{text: strings.Join(words[i:], " "), at: span{i, len(words)}, away: r.away})
+	case r.code && (words[i] == "-" || strings.HasSuffix(words[i], ".py") || strings.Contains(words[i], "://")):
+		found.file = i
+	case len(found.scripts) == 0:
+		// What comes after a script is given to it.
+		found.command = i
+	}
+	return found, true
+}
+
+// begins is where in words those come that follow what says that the program runs a
+// command, and false where nothing does.
+func (r running) begins(words []string) (int, bool) {
+	if r.sub == "" {
+		return 1, true
+	}
+	for way := range strings.SplitSeq(r.sub, "|") {
+		rest, ok := words, true
+		for sub := range strings.FieldsSeq(way) {
+			var next []string
+			if next, ok = after(rest, sub); !ok {
+				break
+			}
+			// A word of these is to the next what the program is to it.
+			rest = rest[len(rest)-len(next)-1:]
+		}
+		if ok {
+			return len(words) - len(rest) + 1, true
+		}
+	}
+	return 0, false
+}
+
+// flagOf is which of flags, the ones that take a value, w is or is the group of letters
+// of, "" where it is none, and the value that is in the same word.
+func flagOf(w string, flags []string) (flag, value string, given bool) {
+	name, value, given := strings.Cut(w, "=")
+	if slices.Contains(flags, name) {
+		return name, value, given
+	}
+	if strings.HasPrefix(w, "--") {
+		i := slices.IndexFunc(flags, func(f string) bool { return shortens(name, f, len("--comm")) })
+		if i < 0 {
+			return "", "", false
+		}
+		return flags[i], value, given
+	}
+	i := valuedLetter(w, flags)
+	if i == 0 {
+		return "", "", false
+	}
+	return "-" + w[i:i+1], w[i+1:], i+1 < len(w)
+}
+
+// scriptIn is the script that value, a flag's, is or has in it, as scripts say (running).
+func scriptIn(flag, value string, scripts []string) (string, bool) {
+	for _, s := range scripts {
+		name, key, keyed := strings.Cut(s, "=")
+		switch i := strings.IndexAny(value, "= "); {
+		case name != flag:
+		case !keyed:
+			return value, true
+		case i > 0 && strings.EqualFold(value[:i]+"=", key):
+			return value[i+1:], true
+		}
+	}
+	return "", false
+}
+
+// hasFlag is whether one of args is one of list, a flag alone, with a value or among the
+// letters of a group before one that takes a value.
+func hasFlag(args []string, list string, valued []string) bool {
+	return slices.ContainsFunc(args, func(w string) bool {
+		if len(w) < 2 || w[0] != '-' {
+			return false
+		}
+		name, _, _ := strings.Cut(w, "=")
+		if oneOf(name, list) {
+			return true
+		}
+		letters := w
+		if i := valuedLetter(w, valued); i > 0 {
+			letters = w[:i]
+		}
+		return w[1] != '-' && slices.ContainsFunc(strings.Fields(list), func(f string) bool {
+			return len(f) == 2 && strings.IndexByte(letters, f[1]) > 0
+		})
+	})
+}

@@ -742,6 +742,9 @@ func FuzzReachOf(f *testing.F) {
 		"tar czfC a ~ -C", "tar C", "tar -C", "git -C ~ -C / show a:b:c", "env -C / sudo -D ~ sh -c 'cat a'", "(cd /); echo $(a)", "file:%", "FILE://LocalHost/%2e?#", "a:/b,@=:c/d",
 		"a 3<>/dev/tcp/$b/80 0<c <>d >&/dev/udp/", "9<", "gpg -d", "kubectl get --raw", "yq", "yq -p", "declare -p", "openssl", "tmux",
 		"curl a | tee >(bash) > >(sh)", "=(", "a =(b) <&3 <&- 0<&4", "bash --rcfile <(a) /dev/fd/3", "${SHELL:-", "${A:-b}", "$", "python3 <<E\n$(curl a)$b \\$(c)\nE", "make -f", "deno eval", "at <<E\na\nE", "parallel <<< 'a\nb'", "python3 -W", "node -r <(a)",
+		"fish --command", "fish -C a -c 'b", "npx -c", "npm x --call=a -- b", "pnpm exec -c", "git rebase -x", "git submodule foreach", "git bisect run", "git config alias.a '!b", "git clone -c a.b=c",
+		"flock a -c 'b' c", "flock -w", "script -c a -c b", "mise x a -- -- b", "nix develop -c", "hyperfine a -p b 'c d'", "tmux new a b", "tmux send a b", "tar -I a --checkpoint-action=exec=b",
+		"ssh -o proxycommand='a' b", "rsync -e", "ansible -a", "uv run - <<E\na\nE", "uv run -m a", "gcloud compute ssh --command", "a | xargs -Ib npx -c b", "genv -S 'gcat a'", "screen -r a", "adb shell <<E\na\nE",
 	} {
 		f.Add(seed)
 	}

@@ -3,10 +3,11 @@ package hook
 // A shell command read for what it runs, a line or a script of many: its
 // simple commands, with their words as the program receives them and the
 // files their redirections name. Not a shell: no variable is expanded and no
-// glob matched, though braces are written out (reach_braces.go), and a construct it has no reading of (a function's body) is
-// split where a shell would split it or not at all. What runs inside the
-// line — a command substitution, a process substitution, the script handed to
-// sh -c or eval, or fed to a shell by a here-document — is read too, a few
+// glob matched, though braces are written out (reach_braces.go), and a construct
+// it has no reading of (a function's body) is split where a shell would split it
+// or not at all. What runs inside the line — a command substitution, a process
+// substitution, the script handed to sh -c, eval or another program that runs one
+// (reach_words.go), or fed to a shell by a here-document — is read too, a few
 // levels deep.
 //
 // **What a script holds and what it runs are two things.** Most lines of one
@@ -78,10 +79,9 @@ type shellCommand struct {
 	// input is whether one of the files it reads is its standard input, and not
 	// opened beside that (3<x), and copied that it is another descriptor's.
 	input, copied bool
-	// script is which of its words are a script read on its own, from the one
-	// up to the other: a credential in it is that script's, and is looked for
-	// there.
-	script [2]int
+	// scripts are which of its words are ones read on their own: a credential in
+	// one is that script's, and is looked for there.
+	scripts []span
 	// away is a command that runs in a container or on another machine, where the
 	// files it names are.
 	away bool
@@ -1127,9 +1127,11 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	if len(c.words) == 0 && len(c.writes) == 0 && len(c.reads) == 0 && len(c.fed) == 0 {
 		return
 	}
-	scripts, from, to := scriptsOf(words)
-	if len(scripts) > 0 {
-		c.script = [2]int{before + from, before + to}
+	scripts := scriptsOf(words)
+	for i := range scripts {
+		at := &scripts[i].at
+		at.from, at.to = before+at.from, before+at.to
+		c.scripts = append(c.scripts, *at)
 	}
 	var fed []string
 	switch {
@@ -1147,15 +1149,18 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		return
 	}
 	input := l.input
-	if len(words) > 0 && oneOf(programName(words[0]), "trap alias watch parallel") {
+	if len(words) > 0 && oneOf(programName(words[0]), "trap alias watch watchexec entr nodemon parallel") {
 		// It is run later, or for what the program itself reads.
 		input = nil
 	}
-	l.r.partial = l.r.partial || fetchedIn(notes, false, before+from, before+to)
 	for _, s := range scripts {
-		in := l.under(s, c.at, l.away || c.away || programName(words[0]) == "ssh")
-		in.composed, in.base, in.goes = filledIn(notes, false, before+from, before+to), input, c.goes
+		l.r.partial = l.r.partial || fetchedIn(notes, false, s.at.from, s.at.to)
+		in, from := l.under(s.text, c.at, l.away || c.away || s.away), len(l.r.commands)
+		in.composed, in.base, in.goes = filledIn(notes, false, s.at.from, s.at.to), input, c.goes
 		l.script(in)
+		if s.connects {
+			l.r.connecting(from, programName(words[0])+"'s ssh")
+		}
 	}
 	for i, s := range fed {
 		l.r.partial = l.r.partial || fetchedIn(notes, true, i, i+1)
@@ -1435,6 +1440,9 @@ func readerOf(words []string) (r reader) {
 		}
 		name := programName(words[0])
 		if startsShell(words) || oneOf(name, "source .") && standardInput(wordAt(words, 1)) {
+			if how, _, ok := runningOf(words); ok && how.away {
+				r.away = true
+			}
 			r.input = inputScript
 			return r
 		}
@@ -1499,23 +1507,27 @@ var sshValued = []string{"-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "
 	"-p", "-Q", "-R", "-S", "-W", "-w"}
 
 func isShell(name string) bool {
-	return oneOf(name, "sh bash zsh dash ksh ash mksh yash fish csh tcsh rbash ksh93 oksh")
+	return oneOf(name, "sh bash zsh dash ksh ash mksh yash fish csh tcsh rbash ksh93 oksh osh ysh nu elvish xonsh")
 }
 
 // startsShell is whether words run a program that starts the shell of a user, where
 // it is given no command to run as them: sudo -i, su ada.
 func startsShell(words []string) bool {
 	args := words[1:]
-	switch name := programName(words[0]); name {
-	case "sudo", "doas":
-		valued, _ := wrapper(name)
-		return len(skipFlags(args, valued...)) == 0 && flagged(args, "is", "--login", "--shell")
-	case "su":
-		who := positionals(args, "-s", "--shell", "-g", "--group", "-G", "--supp-group", "-w", "--whitelist-environment")
-		who = slices.DeleteFunc(who, func(w string) bool { return w == "-" })
-		return len(who) <= 1 && len(flagValues(args, "-c", "--command")) == 0
+	name := programName(words[0])
+	if oneOf(name, "sudo doas") {
+		return len(skipFlags(args, valuedBy(name)...)) == 0 && flagged(args, "is", "--login", "--shell")
 	}
-	return false
+	how, found, ok := runningOf(words)
+	if !ok || found.command > 0 || len(found.scripts) > 0 {
+		return false
+	}
+	if oneOf(name, "su runuser") && how.words == noCommand {
+		who := positionals(args, strings.Fields(how.valued)...)
+		who = slices.DeleteFunc(who, func(w string) bool { return w == "-" })
+		return len(who) <= 1
+	}
+	return how.shell
 }
 
 // standardInput is whether w is the name of the file that a program's standard input
@@ -1525,7 +1537,7 @@ func standardInput(w string) bool { return oneOf(w, "/dev/stdin /dev/fd/0 /proc/
 // readsScript is whether words run a shell on the script its standard input
 // holds: one given no script and no file to run.
 func readsScript(words []string) bool {
-	from, i := shellArgs(words[1:])
+	from, i := shellArgs(words)
 	return isShell(programName(words[0])) && (from == fromInput || from == fromFile && standardInput(words[1+i]))
 }
 
@@ -1544,7 +1556,7 @@ const (
 	fromNone
 )
 
-// shellArgs reads the arguments a shell is started with: where it has its script
+// shellArgs reads the arguments that words start a shell with: where it has its script
 // from, and which of them that is, where it is one. A -c with nothing after it says
 // one past the last.
 //
@@ -1552,8 +1564,23 @@ const (
 // takes the next word for the option it names, wherever in the group it is
 // (-euo pipefail), as bash's O does; a c or an s takes none, and says what the
 // first word past the flags is: `bash -c -e 'make'` runs make.
-func shellArgs(args []string) (from scriptFrom, i int) {
-	given, stdin, checks := false, false, false
+func shellArgs(words []string) (from scriptFrom, i int) {
+	args, given, stdin, checks := words[1:], false, false, false
+	if how, found, ok := runningOf(words); ok {
+		// One that is no sh, and has flags of its own.
+		rest := skipFlags(args, strings.Fields(how.valued+" "+how.scripts)...)
+		switch {
+		case how.asked != "" && len(found.scripts) > 0:
+			return fromWord, found.scripts[0].at.from - 1
+		case how.asked != "":
+			return fromWord, len(args)
+		case flagged(args, "n", "--no-execute"):
+			return fromNone, 0
+		case len(rest) == 0:
+			return fromInput, 0
+		}
+		return fromFile, len(args) - len(rest)
+	}
 flags:
 	for ; i < len(args); i++ {
 		w := args[i]
@@ -1587,23 +1614,25 @@ flags:
 
 // scriptsOf are the scripts that the words of a command, from its program on
 // (programOf), hand a shell to run, now or later, and which of the words they
-// are in, from the one up to the other: sh -c's, eval's, watch's, the one trap
-// keeps for a signal and alias under a name, the command sops runs with a file's
-// secrets, and the one ssh hands the shell of another machine.
-func scriptsOf(words []string) (scripts []string, from, to int) {
+// are in: sh -c's, eval's, the one trap keeps for a signal and alias under a name, the
+// command sops runs with a file's secrets, the one ssh hands the shell of another
+// machine, and what the table of programs says of any other (runnings).
+func scriptsOf(words []string) (scripts []script) {
 	if len(words) == 0 {
-		return nil, 0, 0
+		return nil
 	}
-	args := words[1:]
-	switch name := programName(words[0]); {
-	case isShell(name):
-		if has, i := shellArgs(args); has == fromWord {
+	if _, found, ok := runningOf(words); ok {
+		scripts = found.scripts
+	}
+	args, from, to := words[1:], 0, 0
+	name := programName(words[0])
+	switch {
+	case isShell(name) && len(scripts) == 0:
+		if has, i := shellArgs(words); has == fromWord {
 			from, to = i+1, i+2
 		}
 	case name == "eval":
 		from, to = len(words)-len(pastDashes(args)), len(words)
-	case name == "watch":
-		from, to = len(words)-len(skipFlags(args, "-n", "--interval", "-q", "--equexit")), len(words)
 	case name == "parallel":
 		from, to = len(words)-len(skipFlags(args, parallelValued...)), len(words)
 		// Past a ::: are what it runs the command for, each in turn.
@@ -1613,9 +1642,6 @@ func scriptsOf(words []string) (scripts []string, from, to int) {
 	case name == "ssh":
 		// What follows the host is one text for the shell there.
 		from, to = len(words)-len(sshCommand(args)), len(words)
-	case name == "su":
-		scripts = flagValues(args, "-c", "--command")
-		return scripts, 0, len(words)
 	case name == "trap":
 		// With a signal alone it is put back to what it was.
 		if rest := pastDashes(args); len(rest) > 1 && rest[0] != "-" {
@@ -1623,21 +1649,20 @@ func scriptsOf(words []string) (scripts []string, from, to int) {
 			to = from + 1
 		}
 	case name == "alias":
-		for _, a := range args {
-			if _, script, ok := strings.Cut(a, "="); ok {
-				scripts = append(scripts, script)
+		for i, a := range args {
+			if _, text, ok := strings.Cut(a, "="); ok {
+				scripts = append(scripts, script{text: text, at: span{i + 1, i + 2}})
 			}
 		}
-		return scripts, 1, len(words)
 	case name == "sops":
 		if at, _ := sopsScript(words); at > 0 {
 			from, to = at, at+1
 		}
 	}
 	if from >= to || to > len(words) {
-		return nil, 0, 0
+		return scripts
 	}
-	return []string{strings.Join(words[from:to], " ")}, from, to
+	return append(scripts, script{text: strings.Join(words[from:to], " "), at: span{from, to}, away: name == "ssh"})
 }
 
 var parallelValued = []string{"-j", "--jobs", "-n", "--max-args", "-N", "-L", "-I", "-a", "--arg-file", "-d", "--delimiter",
@@ -1653,11 +1678,11 @@ func pastDashes(args []string) []string {
 }
 
 // programOf is a command's words from its program on: past the variables
-// assigned for it and the programs that only run it (sudo, env, timeout,
-// xargs, npx...). Secret, when one of those hands the program a store's
-// secrets in its environment, or when env is run to print the environment. An
-// env given a text to split stays the program: its words are not these (carries).
-// So does a sudo that is given none to run, and starts a shell (startsShell).
+// assigned for it and the programs that only run it (runnings: sudo, env, uv
+// run). Secret, when one of those hands the program a store's secrets in its
+// environment, or when env is run to print the environment. An env given a text to
+// split stays the program: its words are not these (carries). So does one that is
+// given none to run: a sudo that starts a shell (startsShell), a mise with no --.
 func programOf(words []string) ([]string, Reach) {
 	var r Reach
 	for range programHops {
@@ -1668,27 +1693,26 @@ func programOf(words []string) ([]string, Reach) {
 			return nil, r
 		}
 		name := programName(words[0])
-		if valued, ok := wrapper(name); ok && !startsShell(words) {
-			flags := words[1:]
+		if how, found, ok := runningOf(words); ok && how.words == aCommand && !how.stays && !how.away {
 			if name == "env" {
-				if _, _, split := envSplits(flags); split {
+				if _, _, split := envSplits(words[1:]); split {
 					return words, r
 				}
 			}
-			words = skipFlags(flags, valued...)
-			switch {
-			case name == "command" && (slices.Contains(flags[:len(flags)-len(words)], "-v") || slices.Contains(flags[:len(flags)-len(words)], "-V")):
-				return nil, r
-			case name == "timeout" && len(words) > 0:
-				words = words[1:]
-			case name == "env":
-				for len(words) > 0 && assignment(words[0]) {
-					words = words[1:]
-				}
-				if len(words) == 0 {
-					return nil, r | Secret
-				}
+			rest := words[len(words):]
+			if found.command > 0 {
+				rest = words[found.command:]
 			}
+			for name == "env" && len(rest) > 0 && assignment(rest[0]) {
+				rest = rest[1:]
+			}
+			switch {
+			case len(rest) == 0 && name == "env":
+				return nil, r | Secret
+			case len(rest) == 0:
+				return words, r
+			}
+			words = rest
 			continue
 		}
 		if rest, ok := injected(words); ok {
@@ -1697,10 +1721,6 @@ func programOf(words []string) ([]string, Reach) {
 				// sops, whose command is a script it hands a shell (scriptsOf).
 				return words, r
 			}
-			words = rest
-			continue
-		}
-		if rest, ok := runner(words); ok {
 			words = rest
 			continue
 		}
@@ -1727,42 +1747,6 @@ func assignment(w string) bool {
 		}
 	}
 	return name != ""
-}
-
-// wrapper is whether a program only runs the command after it, and which of
-// its flags take the word after them.
-func wrapper(name string) ([]string, bool) {
-	switch name {
-	case "sudo":
-		return []string{"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T", "-R", "--user", "--group",
-			"--chdir", "--host", "--prompt", "--role", "--type", "--other-user", "--close-from", "--command-timeout", "--chroot"}, true
-	case "doas":
-		return []string{"-u", "-C"}, true
-	case "env":
-		return []string{"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, true
-	case "exec":
-		return []string{"-a"}, true
-	case "nice":
-		return []string{"-n", "--adjustment"}, true
-	case "time":
-		return []string{"-f", "-o", "--format", "--output"}, true
-	case "timeout":
-		return []string{"-s", "-k", "--signal", "--kill-after"}, true
-	case "stdbuf":
-		return []string{"-i", "-o", "-e", "--input", "--output", "--error"}, true
-	case "xargs":
-		return []string{"-I", "-J", "-L", "-n", "-P", "-R", "-S", "-s", "-E", "-d", "-a", "--max-args", "--max-procs",
-			"--delimiter", "--arg-file", "--max-chars"}, true
-	case "sshpass":
-		return []string{"-p", "-f", "-d", "-P"}, true
-	case "caffeinate":
-		return []string{"-t", "-w"}, true
-	case "ionice":
-		return []string{"-c", "-n", "-p"}, true
-	case "command", "builtin", "nohup", "setsid", "unbuffer", "chronic", "noglob", "nocorrect", "busybox", "toybox":
-		return nil, true
-	}
-	return nil, false
 }
 
 // injected is the command a secrets manager runs with its secrets in the
@@ -1836,27 +1820,6 @@ func sopsScript(words []string) (at int, ok bool) {
 		return len(words) - len(rest) + slices.Index(rest, pos[1]), true
 	}
 	return 0, true
-}
-
-// runner is the package's command a package runner runs (npx wrangler deploy),
-// and whether words are one.
-func runner(words []string) ([]string, bool) {
-	switch programName(words[0]) {
-	case "npx", "bunx", "pnpx":
-		return skipFlags(words[1:], "-p", "--package"), true
-	case "uvx":
-		return skipFlags(words[1:], "--from", "--with", "--python", "-p"), true
-	}
-	if len(words) < 2 {
-		return nil, false
-	}
-	name, sub := programName(words[0]), words[1]
-	switch {
-	case (name == "pnpm" || name == "yarn") && (sub == "dlx" || sub == "exec"),
-		name == "npm" && sub == "exec", name == "bun" && sub == "x", name == "pipx" && sub == "run":
-		return skipFlags(words[2:], "-p", "--package"), true
-	}
-	return nil, false
 }
 
 // positionals are a command's arguments that are neither flags nor the values

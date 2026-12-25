@@ -221,7 +221,11 @@ func writtenIn(cs []shellCommand) (text string, all bool) {
 			b.WriteByte('\n')
 		})
 		for i, w := range c.words {
-			if i < c.script[0] || i >= c.script[1] {
+			if slices.ContainsFunc(c.scripts, func(s span) bool { return s.from == i }) {
+				// What stands before it is not the flag of what stands after.
+				b.WriteString("'' ")
+			}
+			if !slices.ContainsFunc(c.scripts, func(s span) bool { return s.from <= i && i < s.to }) {
 				b.WriteString(w)
 				b.WriteByte(' ')
 			}
@@ -573,6 +577,13 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	if !tests(name) && (slices.ContainsFunc(c.words, secretVariable) || slices.ContainsFunc(c.fed, secretVariable)) {
 		r |= Secret
 	}
+	// What only runs the command is given files of its own (uv run --env-file).
+	runs := c.words[:len(c.words)-len(words)]
+	for i, w := range runs {
+		if !assignment(w) && p.secretIn(runs[i:i+1], *dir) {
+			r |= Secret
+		}
+	}
 	if name == "" || p.moves(name, args, dir) {
 		return r
 	}
@@ -582,12 +593,13 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	if !namesOnly(name, args) {
 		// A script among them is read for what it does with a file it names.
 		before := len(c.words) - len(args)
-		from := min(max(c.script[0]-before, 0), len(args))
-		to := min(max(c.script[1]-before, from), len(args))
 		files := opened(name, args)
-		if from < to {
+		if len(c.scripts) > 0 {
 			files = slices.Clone(files)
-			clear(files[from:to])
+		}
+		for _, s := range c.scripts {
+			from := min(max(s.from-before, 0), len(files))
+			clear(files[from:min(max(s.to-before, from), len(files))])
 		}
 		if p.secretIn(files, *dir) || p.secretThere(name, files, *dir) {
 			r |= Secret
@@ -607,9 +619,21 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 }
 
 // programName is the name a program's rule is kept under: its file's, in whatever
-// case a file system finds it by (credname.AnyCase), and a package's without the
-// version a runner was given (npx wrangler@3).
-func programName(word string) string { return credname.AnyCase(writtenName(standsFor(word))) }
+// case a file system finds it by (credname.AnyCase), a package's without the
+// version a runner was given (npx wrangler@3), and GNU's without the g that sets it
+// beside a macOS's own (gcat).
+func programName(word string) string {
+	name := credname.AnyCase(writtenName(standsFor(word)))
+	if plain, ok := strings.CutPrefix(name, "g"); ok && oneOf(plain, gnuPrograms) {
+		return plain
+	}
+	return name
+}
+
+// gnuPrograms are the programs of GNU's that Homebrew installs with a g before their
+// name.
+const gnuPrograms = "base32 base64 cat chmod chown cp csplit cut dd echo env find fold grep egrep fgrep head install join ln make mv nice nl nohup od " +
+	"paste pr printf readlink realpath rm sed shred shuf sort split stdbuf tac tail tar tee test time timeout touch truncate uniq xargs"
 
 // standsFor is the program that word is where a variable names it: a shell, for the one
 // that says which the person has ($SHELL), and otherwise the one it is where it is not set

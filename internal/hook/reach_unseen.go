@@ -204,7 +204,7 @@ func filesRun(words []string) (files []ranFile) {
 	case name == "source" || name == ".":
 		first(wordAt(args, 0))
 	case isShell(name):
-		from, i := shellArgs(args)
+		from, i := shellArgs(words)
 		if from == fromNone {
 			return nil
 		}
@@ -213,6 +213,10 @@ func filesRun(words []string) (files []ranFile) {
 		}
 	case language:
 		first(wordAt(in.operands(args), 0))
+	default:
+		if _, found, ok := runningOf(words); ok && found.file > 0 {
+			files = append(files, ranFile{found.file, words[found.file]})
+		}
 	}
 	flags := strings.Fields(runsFiles(name))
 	for i, a := range args {
@@ -239,9 +243,9 @@ func runsFiles(program string) string {
 	switch program {
 	case "bash", "zsh", "sh":
 		return "--rcfile --init-file"
-	case "make", "gmake":
+	case "make":
 		return "-f --file --makefile"
-	case "awk", "gawk", "mawk", "nawk", "sed", "gsed", "php":
+	case "awk", "gawk", "mawk", "nawk", "sed", "php":
 		return "-f --file"
 	case "just":
 		return "-f --justfile"
