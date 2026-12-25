@@ -324,8 +324,11 @@ func TestTheStrictPolicyKeepsWhatWasNotGivenOutOfTheSystemsDirectories(t *testin
 // machine was started by the kernel.
 func TestALocationAmongTooManyEntriesStopsNoPlugin(t *testing.T) {
 	home := signedInHome(t)
-	store := tree(t, "hosts")
-	// Long names, for few files: the kernel counts the bytes.
+	// Long names, and long ones above them, for few files: the kernel counts the bytes of each
+	// path. More of them than the 6 MiB that it takes at the most, however large a stack the
+	// machine that runs this allows.
+	deep := filepath.Join(strings.Repeat("a", 200), strings.Repeat("b", 200), strings.Repeat("c", 200))
+	store := filepath.Join(tree(t, filepath.Join(deep, "hosts")), deep)
 	for i := range 9000 {
 		if err := os.WriteFile(filepath.Join(store, fmt.Sprintf("%05d-%s", i, strings.Repeat("x", 240))), nil, 0o600); err != nil {
 			t.Fatal(err)
