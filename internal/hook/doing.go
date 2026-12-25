@@ -190,7 +190,7 @@ func Program(line string) string {
 		if len(words) == 0 || c.level >= level || c.set {
 			continue
 		}
-		program := programName(words[0])
+		program := writtenName(words[0])
 		if program == "for" || slices.Contains(stageSetters, program) {
 			if name == "" {
 				name = program

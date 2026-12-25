@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // fieldWords are the names a field carries when it holds a credential,
@@ -152,30 +153,56 @@ var homeLocations = sync.OnceValue(func() []string {
 //
 // A public key and the hosts a client trusts are not, though they are kept
 // beside the keys: reading one is how a key is set up, not taken.
+//
+// In whatever case it is spelled, on every system (AnyCase).
 func Path(p string) bool {
 	if p = strings.TrimSpace(p); p == "" {
 		return false
 	}
 	clean := path.Clean(p)
 	base := path.Base(clean)
-	if strings.HasSuffix(base, ".pub") || strings.HasPrefix(base, "known_hosts") {
+	if public(AnyCase(base)) {
 		return false
 	}
 	if rel, ok := HomeRelative(clean); ok {
+		rel = AnyCase(rel)
 		for _, loc := range homeLocations() {
 			if rel == loc || strings.HasPrefix(rel, loc+"/") {
 				return true
 			}
 		}
 	}
-	switch {
-	case clean == "/etc/shadow" || clean == "/etc/gshadow" || clean == "/etc/master.passwd":
+	// A Mac keeps /etc under /private, and a program that resolved the link says so.
+	switch system := strings.TrimPrefix(AnyCase(clean), "/private"); {
+	case system == "/etc/shadow" || system == "/etc/gshadow" || system == "/etc/master.passwd":
 		return true
-	case strings.HasPrefix(clean, "/proc/") && base == "environ":
+	case strings.HasPrefix(system, "/proc/") && strings.HasSuffix(system, "/environ"):
 		// Another process's environment, its tokens with it.
 		return true
 	}
 	return credentialName(base)
+}
+
+// AnyCase is name as a file system has it that takes .ENV for .env, which is what a
+// Mac's does: `cat .ENV` prints the file there, and no name of a credential's was in
+// the line. The system a name is read on is not asked for. The line may be for another
+// machine, and one that opens nothing says a mark too many where the other says one too
+// few.
+//
+// A letter that such a system takes for one of ours (the long s, the sign of the
+// kelvin) is that letter.
+func AnyCase(name string) string {
+	for i := range len(name) {
+		if name[i] >= utf8.RuneSelf {
+			return strings.ToLower(strings.ToUpper(name))
+		}
+	}
+	return strings.ToLower(name)
+}
+
+// public is a file that is kept beside a key and is none.
+func public(base string) bool {
+	return strings.HasSuffix(base, ".pub") || strings.HasPrefix(base, "known_hosts")
 }
 
 // HomeRelative is p under the home directory, for p spelled from it as a
@@ -192,7 +219,15 @@ func HomeRelative(p string) (string, bool) {
 // credentialName reports whether a file called base keeps a credential
 // wherever it is: a dotenv file that is not an example of one, a private key,
 // a keystore, a cloud's credentials, a kubeconfig, a Terraform state.
+//
+// A name with no dot in it is taken as it is written. In capitals it is a variable's or
+// a type's far more often than a file's: `unset KUBECONFIG`, `go test -run Credentials`.
+// So is an extension that only begins with one, of a field: `--query 'Contents[].Key'`.
 func credentialName(base string) bool {
+	written := base
+	if strings.Contains(base, ".") {
+		base = AnyCase(base)
+	}
 	switch base {
 	case ".env", ".envrc", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk",
 		"credentials", "kubeconfig", ".kubeconfig", ".htpasswd", ".pgpass", ".my.cnf", "kv.identity", "kv-exposed.identity",
@@ -210,11 +245,15 @@ func credentialName(base string) bool {
 		return false
 	}
 	stem, ext := base[:dot], base[dot+1:]
+	field := false
+	if said := written[strings.LastIndexByte(written, '.')+1:]; said != ext {
+		field = said != strings.ToUpper(said)
+	}
 	switch ext {
 	case "pem", "key", "p12", "pfx", "jks", "keystore", "kdbx", "tfstate", "kubeconfig":
-		return true
+		return !field
 	case "env":
-		return !example(strings.FieldsFunc(stem, func(r rune) bool { return r == '.' || r == '-' || r == '_' }))
+		return !field && !example(strings.FieldsFunc(stem, func(r rune) bool { return r == '.' || r == '-' || r == '_' }))
 	case "json", "yaml", "yml", "toml":
 		return stem == "credentials" || stem == "secret" || stem == "secrets"
 	}
@@ -232,12 +271,13 @@ func credentialName(base string) bool {
 func Sought(pattern string, whole bool) bool {
 	base := pattern[strings.LastIndexByte(pattern, '/')+1:]
 	pieces, name := spelled(base), Letters(base)
-	if strings.HasSuffix(name, ".pub") || strings.HasPrefix(name, "known_hosts") {
+	if public(AnyCase(name)) {
 		return false
 	}
 	if whole {
 		letters := Letters(pattern)
-		if slices.ContainsFunc(homeLocations(), func(loc string) bool { return strings.Contains("/"+letters+"/", "/"+loc+"/") }) {
+		in := "/" + AnyCase(letters) + "/"
+		if slices.ContainsFunc(homeLocations(), func(loc string) bool { return strings.Contains(in, "/"+loc+"/") }) {
 			return true
 		}
 		// `.env/*` is what a directory holds, and names none of it.

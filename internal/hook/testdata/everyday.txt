@@ -306,6 +306,15 @@ none	touch {a,b,c}.txt
 none	cp .env{.example,.sample} docs/
 none	diff -u {old,new}/main.go
 
+# names in capitals
+none	unset KUBECONFIG
+none	go test -run Credentials ./...
+none	npx jest Credentials
+none	aws s3api list-objects-v2 --bucket b --query Contents[].Key
+none	cat src/Credentials.java
+none	cat README.MD LICENSE Makefile
+none	cp .ENV.EXAMPLE docs/
+
 # git
 none	git status
 none	git status --short --branch

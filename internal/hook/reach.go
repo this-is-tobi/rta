@@ -357,8 +357,12 @@ func (p Place) named(f, dir string) string {
 }
 
 // homed is f, absolute and clean, under ~ when it is inside the home directory,
-// as the record shapes one, and as it is otherwise.
+// as the record shapes one, and as it is otherwise. The directory is itself in
+// whatever case it is spelled, as credname has the names in it.
 func (p Place) homed(f string) string {
+	if n := len(p.Home); len(f) >= n && f[:n] != p.Home && strings.EqualFold(f[:n], p.Home) {
+		f = p.Home + f[n:]
+	}
 	if rel, ok := inside(p.Home, f); ok {
 		return "~/" + rel
 	}
@@ -482,8 +486,9 @@ func isSignIn(name string) bool {
 	if !ok {
 		return false
 	}
+	rel = credname.AnyCase(rel)
 	return slices.ContainsFunc(signIns(), func(file string) bool {
-		file, _ = credname.HomeRelative(file)
+		file, _ = credname.HomeRelative(credname.AnyCase(file))
 		at := firstNames(rel, 1+strings.Count(file, "/"))
 		if found, err := path.Match(at, file); !found || err != nil {
 			return false
@@ -594,9 +599,13 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	return r
 }
 
-// programName is the name a program's rule is kept under: its file's, and a
-// package's without the version a runner was given (npx wrangler@3).
-func programName(word string) string {
+// programName is the name a program's rule is kept under: its file's, in whatever
+// case a file system finds it by (credname.AnyCase), and a package's without the
+// version a runner was given (npx wrangler@3).
+func programName(word string) string { return credname.AnyCase(writtenName(word)) }
+
+// writtenName is a program's name as the line has it, for a page.
+func writtenName(word string) string {
 	name := path.Base(word)
 	if i := strings.IndexByte(name, '@'); i > 0 {
 		name = name[:i]

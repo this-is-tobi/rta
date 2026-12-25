@@ -18,7 +18,6 @@ package hook
 // would run, or put in place of a variable, counts.
 
 import (
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -1517,7 +1516,7 @@ func scriptsOf(words []string) (scripts []string, from, to int) {
 		return nil, 0, 0
 	}
 	args := words[1:]
-	switch name := path.Base(words[0]); {
+	switch name := programName(words[0]); {
 	case isShell(name):
 		if has, i := shellArgs(args); has == fromWord {
 			from, to = i+1, i+2
@@ -1589,7 +1588,7 @@ func programOf(words []string) ([]string, Reach) {
 		if len(words) == 0 {
 			return nil, r
 		}
-		name := path.Base(words[0])
+		name := programName(words[0])
 		if valued, ok := wrapper(name); ok && !startsShell(words) {
 			flags := words[1:]
 			if name == "env" {
@@ -1696,7 +1695,7 @@ func injected(words []string) ([]string, bool) {
 	}
 	var rest []string
 	ok, named := true, false // named: a profile, a service or a namespace comes before the command
-	switch path.Base(words[0]) {
+	switch programName(words[0]) {
 	case "doppler", "op", "infisical", "dotenvx", "teller":
 		rest, ok = after(words, "run")
 	case "aws-vault", "chamber":
@@ -1763,7 +1762,7 @@ func sopsScript(words []string) (at int, ok bool) {
 // runner is the package's command a package runner runs (npx wrangler deploy),
 // and whether words are one.
 func runner(words []string) ([]string, bool) {
-	switch path.Base(words[0]) {
+	switch programName(words[0]) {
 	case "npx", "bunx", "pnpx":
 		return skipFlags(words[1:], "-p", "--package"), true
 	case "uvx":
@@ -1772,7 +1771,7 @@ func runner(words []string) ([]string, bool) {
 	if len(words) < 2 {
 		return nil, false
 	}
-	name, sub := path.Base(words[0]), words[1]
+	name, sub := programName(words[0]), words[1]
 	switch {
 	case (name == "pnpm" || name == "yarn") && (sub == "dlx" || sub == "exec"),
 		name == "npm" && sub == "exec", name == "bun" && sub == "x", name == "pipx" && sub == "run":
