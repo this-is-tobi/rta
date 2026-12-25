@@ -653,10 +653,8 @@ func ReportLoadProblems(w io.Writer, problems []error, unread error, args []stri
 		if errors.As(p.cause, &verr) {
 			said := *verr
 			said.Message = p.about(verr.Message)
-			if unread != nil {
-				if stopped, ok := strings.CutSuffix(p.cause.Error(), ": "+unread.Error()); ok {
-					said.Message, said.Hint = p.about(stopped), ""
-				}
+			if stopped, ok := besidesTheFault(p.cause, unread); ok {
+				said.Message, said.Hint = p.about(stopped), ""
 			}
 			if cli.RenderError(w, &said, opts) == nil {
 				continue
@@ -672,6 +670,15 @@ func ReportLoadProblems(w io.Writer, problems []error, unread error, args []stri
 		// the same rule for what is said about it failing to load.
 		fmt.Fprintln(w, "rta:", textclean.Terminal(p.about(p.cause.Error())))
 	}
+}
+
+// besidesTheFault is what err says before it repeats what the configuration did not load
+// with, and whether it does.
+func besidesTheFault(err, unread error) (string, bool) {
+	if unread == nil {
+		return "", false
+	}
+	return strings.CutSuffix(err.Error(), ": "+unread.Error())
 }
 
 // loadProblem is one cause LoadPlugins reported, and whom it stopped, each
