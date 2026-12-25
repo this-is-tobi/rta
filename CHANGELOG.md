@@ -1,5 +1,79 @@
 # Changelog
 
+## [0.85.0](https://github.com/this-is-tobi/rta/compare/v0.84.0...v0.85.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **grant:** `rta grant allow` without a target is refused with `core.input.missing`, where it was `core.usage`. The exit code is 2 as before.
+* **agent:** the refusal of `rta agent approve --ttl` for a record that ends in a slash has the code `grant.answer.folder`, where it was `agent.approve.folder`.
+
+### Features
+
+* **cli:** the dashboard's list says how tall a tile is, and the receipt the size it was given ([c3b3de0](https://github.com/this-is-tobi/rta/commit/c3b3de05d940746007073c3b50332749e0280ffe))
+* **grant:** --from issues the grant a refused call lacked ([dbc4ae8](https://github.com/this-is-tobi/rta/commit/dbc4ae830024531900fec5b34f9d4b2b303d6ffc))
+* **mcp:** the row of a refused call holds a stamp of the connection it would have used ([7107347](https://github.com/this-is-tobi/rta/commit/7107347af968e305d6f7fb791b2c7c99e0cd89de))
+* **tui:** / searches a page of fields, and one of sections, as it does a text ([fa12620](https://github.com/this-is-tobi/rta/commit/fa1262061f520fc2b77cf4594ba473e1eaaf4e22))
+* **tui:** a on a refused call opens the grant it lacked ([762bf8d](https://github.com/this-is-tobi/rta/commit/762bf8d89ce359f561dd344213b9e6944f566b28))
+* **tui:** a search looks in the folded sections of a page, and opens one to show a match ([016e358](https://github.com/this-is-tobi/rta/commit/016e358ac7a82e4848c96115221d9190264b1f03))
+* **tui:** tab makes the filter of a list a search of the whole page ([45717da](https://github.com/this-is-tobi/rta/commit/45717da9493368b30203a30a47340c0fc8eba7ed))
+
+
+### Bug Fixes
+
+* a password with a / in it is kept in neither the agent record nor the history ([98ae6fe](https://github.com/this-is-tobi/rta/commit/98ae6fe3311e06b2a5ed7ff98820628c7a958e88))
+* a proxy that does not parse is refused, not passed over ([e5b88ac](https://github.com/this-is-tobi/rta/commit/e5b88acab508369e3b2774a7b3a0e336fd57830a))
+* **agent:** a grant that answers a call is for the names the call gave ([58a19ff](https://github.com/this-is-tobi/rta/commit/58a19ffa5bf082b2945f50b7e75650d5a8307502))
+* an address typed with a password is said back without it ([14d4347](https://github.com/this-is-tobi/rta/commit/14d434764c6b32c60ccd775791f2d1e24c8b01f4))
+* **audit:** a comment between two words does not make them one ([bf20518](https://github.com/this-is-tobi/rta/commit/bf20518ad0f8119288229720aaf9f3ed71d4d90d))
+* **audit:** a file that has OpenCode read no rule at all has a row ([53a36a0](https://github.com/this-is-tobi/rta/commit/53a36a0e33b1c0b949d3d001ef80edc7592d03dc))
+* **audit:** a flag that lets OpenCode's agent change directory has a row ([fa08820](https://github.com/this-is-tobi/rta/commit/fa08820d69c351ced99c4ea91d1e9d4b22c4927b))
+* **audit:** a link in a project is another name for OpenCode's own files ([e1508fd](https://github.com/this-is-tobi/rta/commit/e1508fdb35e30078a9b16c6ba7d310fb58108a8d))
+* **audit:** a rule for `$HOME\` is one for the home ([40fd9f8](https://github.com/this-is-tobi/rta/commit/40fd9f84ab519668221813abf34b9028f32419ac))
+* **audit:** a rule for commands is about one program only where it says so ([1bcfdfb](https://github.com/this-is-tobi/rta/commit/1bcfdfb1aecab7361dc72177a6ed3db81e8eb3b7))
+* **audit:** a rule for how a line begins lets all of one OpenCode cannot read ([22377ef](https://github.com/this-is-tobi/rta/commit/22377ef5c13461a4ff7918a772cb5805d1227fb6))
+* **audit:** grade OpenCode's file with its references filled in ([dbb3041](https://github.com/this-is-tobi/rta/commit/dbb30411d22aa0c2fb119291d61d4b038fae3110))
+* **audit:** read the front of an agent the second time OpenCode does ([4c524c2](https://github.com/this-is-tobi/rta/commit/4c524c2f02955d0ba8c80f3deaf3687d30e6d7f4))
+* **audit:** the older form of OpenCode's tools is read in its order ([778850a](https://github.com/this-is-tobi/rta/commit/778850a44d5ba61fe8e05b36c2a2b669b57e3800))
+* **audit:** what a front takes back is believed where it has one reading ([d6c0095](https://github.com/this-is-tobi/rta/commit/d6c00952c4ce9f050dfe269de756e9b4dcdac1c6))
+* **audit:** what is no character in OpenCode's file has a row and hides nothing ([47c1cf8](https://github.com/this-is-tobi/rta/commit/47c1cf808413dfdb7ea55801d6fabf9e549d7a8e))
+* **audit:** what OpenCode's rules leave open is worked out, not tried ([1284eac](https://github.com/this-is-tobi/rta/commit/1284eac29b60dfbedf1927db6bb86637b2493d78))
+* **cli:** a terminal that reads no UTF-8 is written nothing outside ASCII ([e47ef25](https://github.com/this-is-tobi/rta/commit/e47ef257056257b2a82e90630f51eee8c64dd5d4))
+* **cli:** lay a question out on the rows of its terminal, and mark a line that goes on ([b71d927](https://github.com/this-is-tobi/rta/commit/b71d927be70e579d17d3bc13e62a601742f338f6))
+* **cli:** what says an agent's call is laid out as the question about it is ([d58a8d2](https://github.com/this-is-tobi/rta/commit/d58a8d299e86176f832587d2c13340298bf28c15))
+* **config:** rta config prints no password of a plugins section or of a tile ([5e3c202](https://github.com/this-is-tobi/rta/commit/5e3c202d225904faa5fe84cbd7ef23829824ea92))
+* **consent:** an approval runs the call that was read ([ce1462c](https://github.com/this-is-tobi/rta/commit/ce1462cb96e316dd5cc75877b673bcc0ca11303f))
+* **credname:** a credential's file is one in whatever case it is spelled ([2b594a8](https://github.com/this-is-tobi/rta/commit/2b594a899e70e416d80fcf0852ed3249da9e399a))
+* **grant:** a grant that is given no time is under the team's ceiling too ([3292011](https://github.com/this-is-tobi/rta/commit/3292011f1ad808fe6160286dc8b53cb5b5abb551))
+* **grant:** what is issued after the question on a whole plugin is what it asked about ([cad097e](https://github.com/this-is-tobi/rta/commit/cad097ee609673b03c482e698ec3d06601ec2db0))
+* **hook:** a command that another program is told to run is read, wherever it is told ([66c69cf](https://github.com/this-is-tobi/rta/commit/66c69cf0b14708a874ea22ffaba02164580dedda))
+* **hook:** a connection that a shell opens as a file is a send ([11fa526](https://github.com/this-is-tobi/rta/commit/11fa5265d625f397d321fd7614c13ed1fb3750b5))
+* **hook:** a credential is read from where the command has it ([7501a24](https://github.com/this-is-tobi/rta/commit/7501a244c1f961d121ea41ef6bbc6d50c37511e4))
+* **hook:** a program from outside is one however the shell gets it ([953a3d8](https://github.com/this-is-tobi/rta/commit/953a3d8a66934580dc99d8c2772e8855cb274fad))
+* **hook:** a word with braces is read as the words a shell makes of it ([ebcd677](https://github.com/this-is-tobi/rta/commit/ebcd6776e81d451a7cb48657316b105e7f871320))
+* **hook:** rules that cannot be read are said, and not taken for off ([7cf1536](https://github.com/this-is-tobi/rta/commit/7cf15367d4a81ee928108559248d314327bed475))
+* **hook:** what prints a credential is known in every way it is told to ([46461e0](https://github.com/this-is-tobi/rta/commit/46461e0722904e2eb4d6df078ca14b69dd0cb0f7))
+* **net:** a failed lookup or dial says which server and which failure ([1cbeeba](https://github.com/this-is-tobi/rta/commit/1cbeeba3f0a41d3ee23d2e172976c6c43da64d1d))
+* **net:** a host with its port in it is told how to write the two ([6309260](https://github.com/this-is-tobi/rta/commit/6309260471f5ff7b5c678839aabed7eb17cc7a7a))
+* **plugin:** no plugin reads what an AI client signs in with ([f915c4c](https://github.com/this-is-tobi/rta/commit/f915c4ccdb6c6e0a5bc72a3c14a35612782949f1))
+* **plugin:** strict keeps a kubeconfig in /etc from a plugin that was not given one ([c759617](https://github.com/this-is-tobi/rta/commit/c759617ea56146f347fb2c29725889d2a156724b))
+* **profile:** where a connection leads is shown without a credential, however it got there ([e7bddb7](https://github.com/this-is-tobi/rta/commit/e7bddb73ac37eea14b7975d8bcc7b440ffaec93d))
+* **render:** a tab is laid out as wide as it is drawn ([930af5e](https://github.com/this-is-tobi/rta/commit/930af5ea343797857db94e10ba011a767565bfff))
+* **textclean:** a credential in an address is masked in the forms its clients read ([fb29903](https://github.com/this-is-tobi/rta/commit/fb299032ecd3d81aab8fa109d051baea9cce2d0c))
+* **textclean:** a password is masked however a command line is given one ([28c4fe4](https://github.com/this-is-tobi/rta/commit/28c4fe4710f80971f7812f7f38188f401e27524a))
+* **textclean:** the format of a date is no password ([4259a0e](https://github.com/this-is-tobi/rta/commit/4259a0e5de8e94f2d43ef6131b930dda150f89f1))
+* **textclean:** what only looks like a credential is neither masked nor marked ([d4e02d4](https://github.com/this-is-tobi/rta/commit/d4e02d421809f9aec18a032ac1a7f40458112b55))
+* **tui:** a form whose title cuts its record says the whole of it under the title ([31ae742](https://github.com/this-is-tobi/rta/commit/31ae742933178d4fe2b3f6513ab8fa33f259795c))
+* **tui:** a key held down answers no question that it put up ([2f545e8](https://github.com/this-is-tobi/rta/commit/2f545e831d46d38b3e42b5a7c4548b2636ff5572))
+* **tui:** a key on the dashboard does not write over what another terminal wrote since ([c2773ef](https://github.com/this-is-tobi/rta/commit/c2773efd94344dc2d6552addcd48529a758efb18))
+* **tui:** r runs no write a second time once it has succeeded ([898cafb](https://github.com/this-is-tobi/rta/commit/898cafbde205a793119a8066e51f3f50184e38eb))
+* **tunnel:** kubectl is not started behind a proxy variable that does not read ([c5608ae](https://github.com/this-is-tobi/rta/commit/c5608ae74709e282ed1affab0e5e5620493881c4))
+
+
+### Dependencies
+
+* make test keeps no result for the next run ([a344b81](https://github.com/this-is-tobi/rta/commit/a344b815a8484057c4e9e2ba6e5755e534173de7))
+
 ## [0.84.0](https://github.com/this-is-tobi/rta/compare/v0.83.0...v0.84.0) (2026-12-25)
 
 
