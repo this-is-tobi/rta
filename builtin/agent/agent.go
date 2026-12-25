@@ -30,6 +30,7 @@ import (
 	"golang.org/x/term"
 
 	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
+	"github.com/this-is-tobi/rta/builtin/internal/agentcall"
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -656,7 +657,7 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	for _, e := range entries {
 		recent++
 		if e.Outcome == agentlog.Refused {
-			switch kindOf(codeOf(e)) {
+			switch kindOf(agentcall.Code(e)) {
 			case refusedNeedsGrant:
 				needsGrant = append(needsGrant, e)
 			case refusedMalformed:
@@ -2009,7 +2010,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	var prepared []grant.Grant
 	var capped string
 	if ttl != "" {
-		// Measured here rather than inside answerGrants because the surface
+		// Measured here rather than inside rtagrant.Answer because the surface
 		// is this request's fact, not the parked call's.
 		//
 		// Measured, never assumed. This was FromForm unconditionally once, on
@@ -2023,7 +2024,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		// clause: a pty can still fake `terminal`, and detection of the
 		// ordinary case is still the point.
 		from := grant.Origin(req.Surface(), term.IsTerminal(int(stdio.Real().Fd())))
-		prepared, capped, unissued = answerGrants(req.Surface(), catalog, artifact, refused, r, ttl, from)
+		prepared, capped, unissued = rtagrant.Answer(req.Surface(), catalog, artifact, refused,
+			rtagrant.Asked{Cap: r.Cap, Records: r.Scopes, Profile: r.Profile, Pin: r.Pin, Agent: r.Agent},
+			rtagrant.Terms{TTL: ttl, Note: "issued while answering request " + r.ID}, from)
 	}
 	var signer *guard.Signer
 	if ttl != "" && unissued == nil && guard.Enabled() {
@@ -2069,14 +2072,14 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		// request's empty one.
 		agent, back := roleReceipt(issued)
 		verr := view.Errorf("agent.approve.unreleased", "%s was not released: %v; role %s was issued to %s and stands",
-			callNamed(r.Cap, r.Scopes), err, roleName, agent)
+			agentcall.Named(r.Cap, r.Scopes), err, roleName, agent)
 		if back != "" {
 			verr = verr.WithHint("`" + back + "` takes the role back")
 		}
 		return nil, verr
 	}
 	pairs := []view.Pair{
-		{Key: "approved", Value: callNamed(r.Cap, r.Scopes)},
+		{Key: "approved", Value: agentcall.Named(r.Cap, r.Scopes)},
 		{Key: "for", Value: "this call only"},
 	}
 	locks, _ := lockdown.NewPin().Covering(r.Agent, r.Credential)
@@ -2125,7 +2128,7 @@ func unreleased(sf plugin.Surface, r consent.Request, err error, standing []gran
 	if len(names) > 1 {
 		grants, them = "the grants on "+format.And(names)+" were issued and stand", "take them back"
 	}
-	return view.Errorf("agent.approve.unreleased", "%s was not released: %v; %s", callNamed(r.Cap, r.Scopes), err, grants).
+	return view.Errorf("agent.approve.unreleased", "%s was not released: %v; %s", agentcall.Named(r.Cap, r.Scopes), err, grants).
 		WithHint(format.And(back) + " " + them)
 }
 
@@ -2174,119 +2177,6 @@ func records(r consent.Request) []string {
 	return r.Scopes
 }
 
-// noNarrowGrant refuses a --ttl answer whose grants would reach past this
-// call's records, or answers nil when a grant for each keeps to them. The
-// case is a width the operator was never shown: the question they answered
-// named one call and its records.
-//
-// A record ending in a slash is a folder to the grant matcher
-// (grant.IsFolderScope), "https://" included. The agent chose that record,
-// a grant on it covers every record under it, those not yet written
-// included, and the pending list, the request's page and the answer all
-// named it as one record — so an agent parking kv.get on "prod/" came away,
-// one --ttl later, with every secret under prod/, and one parking http.get on
-// "https://" with the whole web. A folder is grant.allow's decision, where
-// the width is said out loud, and the hint is the calls that issue it, one
-// for each record the call names.
-//
-// Several records are not such a case. A grant for each covers them and no
-// record the call did not name — a kv.rename's key and where it goes, and
-// nothing else under either. They were refused as one, which made every
-// parked kv.rename, naming its destination since a rename grant has to
-// cover it, a call --ttl could never answer.
-//
-// Asked once every grant is built (answerGrants), so each record has passed
-// grant allow's checks and the target is the capability's ID: the calls the
-// hint hands over are ones grant allow takes, and no wider than they read.
-func noNarrowGrant(sf plugin.Surface, r consent.Request, ttl string) *view.Error {
-	var folders []string
-	for _, scope := range r.Scopes {
-		if grant.IsFolderScope(scope) {
-			folders = append(folders, textclean.Record(scope))
-		}
-	}
-	if len(folders) == 0 {
-		return nil
-	}
-	calls := make([]string, len(r.Scopes))
-	for i, scope := range r.Scopes {
-		args := []plugin.Arg{
-			{Name: "target", Value: r.Cap, Positional: true},
-			{Name: "scope", Value: scope, Positional: true},
-		}
-		if r.Profile != "" {
-			args = append(args, plugin.Arg{Name: "profile", Value: r.Profile})
-		}
-		if r.Agent != "" {
-			args = append(args, plugin.Arg{Name: "agent", Value: r.Agent})
-		}
-		args = append(args, plugin.Arg{Name: "ttl", Value: ttl})
-		calls[i] = "`" + sf.Call("grant.allow", args...) + "`"
-	}
-	ends, issues := "ends", "issues"
-	if len(folders) > 1 {
-		ends = "end"
-	}
-	if len(calls) > 1 {
-		issues = "issue"
-	}
-	return view.Errorf("agent.approve.folder",
-		"%s %s in a slash, so a grant on it would cover every record under it, not this call's alone",
-		format.And(folders), ends).
-		WithHint(format.And(calls) + " " + issues + " that, if every record under it is what you mean")
-}
-
-// answerGrants builds the grants a --ttl answer issues: exactly the grants
-// the operator would have typed, one for each record the call names, or one on
-// the capability for a call naming none.
-//
-// Built by grant allow's own builder (rtagrant.BuildAnswered), so a grant
-// issued from a prompt is indistinguishable from one issued deliberately — it
-// appears in `rta grant list`, expires the same way, is bound to the same
-// connection and build, and was held to the same checks on the way in. A
-// second builder is a second thing to audit, and this one was: it had drifted
-// from grant allow's three times before it went.
-//
-// And built before the call is decided, so that a grant which will not be
-// issued is known before anybody types a passphrase for it.
-//
-// Every grant is built before noNarrowGrant is asked about the folders, so
-// what the builder refuses is said first: the folder refusal's hint is a
-// grant.allow call, and built from a target or a record grant allow would
-// refuse, or from a plugin's name a forged request put where the capability
-// goes, it handed the operator a call that would be refused in turn or one
-// wider than the call they were shown.
-func answerGrants(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused rtagrant.RefusedBy,
-	r consent.Request, ttl, from string) ([]grant.Grant, string, *view.Error) {
-	var prepared []grant.Grant
-	capped := ""
-	for _, scope := range records(r) {
-		g, note, verr := rtagrant.BuildAnswered(sf, catalog, artifact, refused, operatorid.IssueSpec{
-			Target: r.Cap,
-			Scope:  scope,
-			// The name and, below, the connection behind it, as the call was
-			// made: the pin is what makes this a grant against a place rather
-			// than against a label.
-			Profile: r.Profile,
-			// And who asked. Without it, answering a named agent's question with
-			// --ttl would issue a grant covering the *unnamed* server — a grant
-			// that reads as consent, lists as live, and never authorizes the
-			// agent it was granted to.
-			Agent: r.Agent,
-			TTL:   ttl,
-			Note:  "issued while answering request " + r.ID,
-		}, from, r.Pin)
-		if verr != nil {
-			return nil, "", verr
-		}
-		prepared, capped = append(prepared, g), note
-	}
-	if verr := noNarrowGrant(sf, r, ttl); verr != nil {
-		return nil, "", verr
-	}
-	return prepared, capped, nil
-}
-
 // grantNamed is a grant as an answer names it: its target, and its record as the
 // gate compares one.
 func grantNamed(g grant.Grant) string {
@@ -2296,7 +2186,7 @@ func grantNamed(g grant.Grant) string {
 	return g.Target + " " + textclean.Record(g.Scope)
 }
 
-// alsoGrant issues the grants answerGrants built, signed with signer when the
+// alsoGrant issues the grants rtagrant.Answer built, signed with signer when the
 // guard is on, and hands back the ones it issued beside the words for them.
 //
 // One at a time, as a role's lines are issued: internal/grant writes a grant
@@ -2361,7 +2251,7 @@ func runDeny(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("agent.deny.failed", "%v", err)
 	}
 	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "denied", Value: callNamed(r.Cap, r.Scopes)},
+		{Key: "denied", Value: agentcall.Named(r.Cap, r.Scopes)},
 		{Key: "the agent", Value: "gets your answer rather than a timeout"},
 	}}, nil
 }
@@ -2449,23 +2339,12 @@ func whyLine(e agentlog.Entry) string {
 	return why + " " + note
 }
 
-// callNamed is a call as an answer names it: the capability, and each
-// record it names as the gate compares it. Joined rather than trimmed: a
-// trim took a no-break space off the end of the last record, so the answer
-// named the bare record the operator had not answered for.
-func callNamed(capID string, records []string) string {
-	if shown := textclean.CallRecords(records); shown != "" {
-		return capID + " " + shown
-	}
-	return capID
-}
-
 // choiceNamed is a waiting call beside its id where a person picks one of several: the
 // call, who asked and how long ago. The same call from two clients of one server is two
 // entries, and who asked is what tells them apart. One wording for the list a command
 // answers with and for what a shell completes, which are the same choice.
 func choiceNamed(r consent.Request) string {
-	said := callNamed(r.Cap, r.Scopes)
+	said := agentcall.Named(r.Cap, r.Scopes)
 	if who := r.Who(); who != "" {
 		said += "  (" + who + ", " + format.Ago(r.AskedAt) + ")"
 	}

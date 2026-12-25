@@ -567,6 +567,41 @@ func TestATTLIsRefusedForARecordThatIsAFolder(t *testing.T) {
 	}
 }
 
+// The gate compares an agent and a record byte for byte, and a typed grant is forgiven
+// the white space round its agent. A call is not: a grant for the bare name is for another
+// server than the one that asked, and one on an empty record beside a named one is on every
+// record there is.
+func TestATTLGrantsNoOtherNameThanTheCallGave(t *testing.T) {
+	for name, c := range map[string]struct {
+		call consent.Call
+		says string
+	}{
+		"a padded agent": {consent.Call{Cap: "kv.get", Scopes: []string{"wifi"}, Agent: "claude "}, "which is another"},
+		"an empty record": {consent.Call{Cap: "kv.rename", Scopes: []string{"wifi", ""}, Agent: "claude"},
+			"would be on every record of kv.rename"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			c.call.Safety, c.call.Why = "write", "no active grant"
+			p, err := consent.Ask(c.call, time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(p.Close)
+			v, err := run(t, "agent.approve", map[string]any{"id": p.Request.ID, "ttl": "1h"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w := warned(t, v); !strings.Contains(w.Message, "no grant was issued") || !strings.Contains(w.Message, c.says) {
+				t.Errorf("the answer says %+v", w)
+			}
+			if grants, _ := grant.Load(); len(grants) != 0 {
+				t.Fatalf("issued %+v", grants)
+			}
+		})
+	}
+}
+
 // A folder that climbs out of itself is refused for that, as grant.allow
 // refuses it, rather than answered with a grant.allow call that would be
 // refused in turn.

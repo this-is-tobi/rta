@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/this-is-tobi/rta/builtin/internal/agentcall"
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/lockdown"
@@ -61,7 +62,7 @@ func requestNamed(req plugin.Request, target string) (string, *view.Error) {
 		if target == "agent.approve" && !req.DryRun && (req.Yes || !atTerminal(req)) {
 			return "", view.Errorf("agent.request.unnamed",
 				"%s is waiting, and nothing here would show it to you before it is approved, so name it",
-				callNamed(only.Cap, only.Scopes)).
+				agentcall.Named(only.Cap, only.Scopes)).
 				WithHint("`" + sf.Call(target, plugin.Arg{Name: "id", Value: only.ID, Positional: true}) +
 					"` approves it; at a terminal `" + sf.Call(target) + "` alone shows the call and asks").WithInput("id")
 		}
@@ -170,7 +171,7 @@ func approveQuestion(r consent.Request, role, ttl string) string {
 		if r.Credential != "" {
 			whoever = " and whichever credential " + agentOr(r.Agent) + " is called with"
 		}
-		return "Approve this call, and keep allowing " + callNamed(r.Cap, r.Scopes) +
+		return "Approve this call, and keep allowing " + agentcall.Named(r.Cap, r.Scopes) +
 			", whatever else it is called with" + whoever + ", for " + ttl + "?"
 	}
 	return "Approve once?"
@@ -193,7 +194,7 @@ func agentOr(agent string) string {
 // a short terminal is the top.
 func allowCard(r consent.Request, reveals, granting bool, server string) string {
 	var b strings.Builder
-	head := callNamed(r.Cap, r.Scopes)
+	head := agentcall.Named(r.Cap, r.Scopes)
 	if who := r.Who(); who != "" {
 		head += " — " + who + " asked " + format.Ago(r.AskedAt)
 	}
@@ -307,7 +308,7 @@ func declinedOn(sf plugin.Surface, r consent.Request, server string) view.View {
 		args = append(args, plugin.Arg{Name: "server", Value: server})
 	}
 	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "not approved", Value: callNamed(r.Cap, r.Scopes) + " is still waiting"},
+		{Key: "not approved", Value: agentcall.Named(r.Cap, r.Scopes) + " is still waiting"},
 		{Key: "to refuse it now", Value: "`" + sf.Call("agent.deny", args...) + "`; left alone it expires and the agent is told"},
 	}}
 }

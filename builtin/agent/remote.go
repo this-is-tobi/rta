@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/this-is-tobi/rta/builtin/internal/agentcall"
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/lockdown"
@@ -188,7 +189,7 @@ func remoteAnswer(ctx context.Context, req plugin.Request, server, id string, al
 	if verr := client.Call(ctx, operatorid.VerbConsentAnswer, spec, &out); verr != nil {
 		return nil, verr
 	}
-	what := callNamed(out.Cap, out.Scopes)
+	what := agentcall.Named(out.Cap, out.Scopes)
 	if allow {
 		pairs := []view.Pair{
 			{Key: "approved", Value: what},
