@@ -102,7 +102,7 @@ func (m *Model) resizeSelected(step int) string {
 
 	said := subject + verb + spanWords(next)
 	if err != nil {
-		return m.refused("not saved: " + said + " (this session only: " + err.Error() + ")")
+		return m.unsaved(said, err)
 	}
 	forms := []string{said}
 	if p, ok := m.placeOf(m.currentStop()); ok && next < config.GridTracks && p.span == config.GridTracks {

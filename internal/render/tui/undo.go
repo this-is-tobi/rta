@@ -45,7 +45,7 @@ type change struct {
 	drawn  config.Dashboard
 	onDisk string
 	// filed says the change was written, and then before and after are what the file
-	// stated: not always what the session had, which reads the file once a tick.
+	// stated: not always what the session had, which keeps a change it could not write.
 	filed         bool
 	before, after config.Dashboard
 }
@@ -89,14 +89,32 @@ func (m Model) aboutSection(name string) change {
 	return change{view: m.view, header: name, drawn: arranged(m.dash), onDisk: m.dashOnDisk}
 }
 
+// errChangedSince is why save wrote nothing over an arrangement this session has not read.
+var errChangedSince = errors.New("the dashboard was changed outside this session")
+
 // save writes the arrangement back and keeps what it was, for ctrl+z. A change that
 // could not be written is kept as well: it is on the screen, and is taken back there.
+//
+// **Not over what another terminal wrote since the last tick.** What is written is the
+// lists as this session has them, whole, so an entry `rta dashboard add` had just put in
+// the file was out of it again at the next key pressed here, and nobody was told. The
+// change is not made then: the screen is what the file says, and the key can be pressed
+// again on it (unsaved).
 func (m *Model) save(was change) error {
 	was.after = arranged(m.dash)
 	err := writeArrangement(was.view, was.after, func(stated config.Dashboard, _ bool) error {
+		if dashStamp(was.view, stated) != m.dashOnDisk {
+			return errChangedSince
+		}
 		was.before = arranged(stated)
 		return nil
 	})
+	if errors.Is(err, errChangedSince) {
+		m.syncDashboard(readStamps())
+		m.rebuildTiles()
+		m.selectChanged(was)
+		return err
+	}
 	if was.filed = err == nil; was.filed {
 		// What the file says now is what this session wrote, so the next tick
 		// reads it as its own rather than as an edit to adopt (syncDashboard).
@@ -104,6 +122,15 @@ func (m *Model) save(was change) error {
 	}
 	m.changes = append(slices.Clip(m.changes), was)
 	return err
+}
+
+// unsaved is the note of a key whose change save did not write. did is what it did, which
+// this session goes on with, and has not where the file had been changed since.
+func (m *Model) unsaved(did string, err error) string {
+	if errors.Is(err, errChangedSince) {
+		return m.refused(fmt.Sprintf("nothing done — %s: here it is now", err))
+	}
+	return m.refused("not saved: " + did + " (this session only: " + err.Error() + ")")
 }
 
 // writeArrangement writes the tiles of next to the block of a view, leaving the rest of

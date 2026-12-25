@@ -100,10 +100,14 @@ func grouped() config.Dashboard {
 	}}
 }
 
-// sectioned draws a dashboard over the section registry with every answer in.
+// sectioned draws a dashboard over the section registry with every answer in, from a
+// file that states it.
 func sectioned(t *testing.T, dash config.Dashboard, w, h int) Model {
 	t.Helper()
 	t.Setenv("RTA_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
+	if err := config.Write(config.Config{Dashboard: dash}); err != nil {
+		t.Fatal(err)
+	}
 	return filled(t, New(sectionRegistry(t), dash, nil), w, h)
 }
 

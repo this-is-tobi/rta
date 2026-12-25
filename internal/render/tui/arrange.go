@@ -108,7 +108,7 @@ func (m *Model) hideSelected() string {
 	m.clampScroll()
 
 	if err := m.save(was); err != nil {
-		return m.refused("not saved: " + gist + " (this session only: " + err.Error() + ")")
+		return m.unsaved(gist, err)
 	}
 	return note
 }
@@ -249,7 +249,7 @@ func (m *Model) moveSelected(delta int) string {
 	m.dash.Tiles = reorderTiles(m.dash.Tiles, m.dash.Order)
 	m.dash.Add = reorderTiles(m.dash.Add, m.dash.Order)
 	if err := m.save(was); err != nil {
-		return m.refused("not saved: reordered (this session only: " + err.Error() + ")")
+		return m.unsaved("reordered", err)
 	}
 	return "saved the new order"
 }
