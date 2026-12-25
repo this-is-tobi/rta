@@ -52,6 +52,9 @@ type resultMsg struct {
 	// empty for one that was given nothing. Kept as those words and not as the values: a
 	// credential one of them holds is not on the page for having been typed.
 	asked string
+	// rowsAsked is the rows the run was to ask for beside that, because its pane has room
+	// for them or M asked for them (paneRows), which a run of the same page asks for again.
+	rowsAsked paneRows
 	// at is when the answer came, on the wall clock alone (cleaned).
 	at time.Time
 	// missed is why the last refresh of a live page brought nothing, its rows being the
@@ -1662,23 +1665,14 @@ func (m Model) moreRows() (int, bool) {
 		return 0, false
 	}
 	i := slices.IndexFunc(m.current.Inputs, func(f plugin.Field) bool {
-		return f.Name == "limit" && f.Type == plugin.Int
+		return f.Name == limitInput && f.Type == plugin.Int
 	})
 	if i < 0 {
 		return 0, false
 	}
 	next := 2 * len(t.Rows)
-	var most float64
-	switch hi := m.current.Inputs[i].Max.(type) {
-	case int:
-		most = float64(hi)
-	case int64:
-		most = float64(hi)
-	case float64:
-		most = hi
-	}
-	if most > 0 && float64(next) > most {
-		next = int(most)
+	if most := whole(m.current.Inputs[i].Max); most > 0 {
+		next = min(next, most)
 	}
 	return next, next > len(t.Rows)
 }

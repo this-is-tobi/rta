@@ -516,9 +516,18 @@ func (cfg statedConfig) inputs(in plugin.Inputs) plugin.Inputs {
 // remembered, because a dry run is not a choice anybody made.
 func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string]any, yes bool,
 	cfg statedConfig, profileName string, filled map[string]any, conn config.Connection, dryRun bool) tea.Cmd {
+	return runWithRows(ctx, seq, c, values, yes, cfg, profileName, filled, conn, dryRun, paneRows{})
+}
+
+// runWithRows is runCmd for a page, which has rows of its own to ask for beside what
+// values say (paneRows).
+func runWithRows(ctx context.Context, seq int, c plugin.Capability, values map[string]any, yes bool,
+	cfg statedConfig, profileName string, filled map[string]any, conn config.Connection, dryRun bool, rows paneRows,
+) tea.Cmd {
 	// What the form actually collected, before Resolve lays defaults, config
-	// and the environment over it.
+	// and the environment over it, and without the rows nobody typed.
 	collected := values
+	values = rows.inCall(values)
 	return func() tea.Msg {
 		// A plugin whose section rta could not apply does not run on its own
 		// defaults instead, a dry run included: refused before anything is
@@ -571,7 +580,7 @@ func runCmd(ctx context.Context, seq int, c plugin.Capability, values map[string
 			Caller: values, Profile: filled, ProfileName: profileName, Tunnel: via,
 			Coordinate: profile.Coordinate(conn, via), Fence: profile.FenceOf(conn),
 		})
-		req := plugin.ResolveRequest(c, inputs, dryRun, yes).WithSurface(plugin.SurfaceTUI)
+		req := rows.fill(c, inputs, plugin.ResolveRequest(c, inputs, dryRun, yes).WithSurface(plugin.SurfaceTUI))
 		// A default, not an override. Forcing detail on unconditionally made
 		// the D toggle on kv.list dead: toggleView set detail=false, this put
 		// it back to true one line later, and the handler only ever saw true.
@@ -707,7 +716,8 @@ func (m *Model) refreshInPlace(c plugin.Capability, values map[string]any, yes b
 	if m.cancelRun != nil {
 		m.cancelRun()
 	}
-	name, filled, conn, verr := m.resolveProfile(c, values)
+	rows := m.rowsAgain(values)
+	name, filled, conn, verr := m.resolveProfile(c, rows.inCall(values))
 	if verr != nil {
 		// The next tick is normally scheduled from a completed run's own
 		// resultMsg (tui.go), which returning nil here — no run launched —
@@ -726,14 +736,14 @@ func (m *Model) refreshInPlace(c plugin.Capability, values map[string]any, yes b
 	m.cancelRun = cancel
 	m.runSeq++
 	run := madeWith(m.madeAt(c, values, name),
-		runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false))
+		runWithRows(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false, rows))
 	m.runs.started(asks, c.ID, nil, now)
 	// The clock beside it is what notices that it has not come back. The answer, when
 	// there is one, arms a chain of its own (liveTick), and this one is then nobody's.
 	return tea.Batch(func() tea.Msg {
 		msg := run()
 		if r, ok := msg.(resultMsg); ok {
-			r.live, r.asks, r.fired = true, asks, now
+			r.live, r.asks, r.fired, r.rowsAsked = true, asks, now, rows
 			return r
 		}
 		return msg
@@ -767,14 +777,17 @@ func (m *Model) refreshInPlace(c plugin.Capability, values map[string]any, yes b
 // deadline, each for a reason written where it lives: a run that opened a
 // port-forward (forwardCeiling), and the refresh paths (refreshTimeout).
 func (m *Model) startRun(c plugin.Capability, values map[string]any, yes bool) tea.Cmd {
-	return m.startRunThen(c, values, yes, nil)
+	return m.startRunThen(c, values, yes, m.rowsFor(c, values), nil)
 }
 
-// startRunThen is startRun with something to do once the run has worked, told
-// which connection it went to (keepRun); nil for nothing, which is every run
-// but the one a form sends. Done where the run is, off the update loop and
-// before its answer is on screen, as the shortlists are written.
-func (m *Model) startRunThen(c plugin.Capability, values map[string]any, yes bool, then func(profileName string)) tea.Cmd {
+// startRunThen is startRun for the rows it asks for beside values, and with
+// something to do once the run has worked, told which connection it went to
+// (keepRun); nil for nothing, which is every run but the one a form sends. Done
+// where the run is, off the update loop and before its answer is on screen, as
+// the shortlists are written.
+func (m *Model) startRunThen(c plugin.Capability, values map[string]any, yes bool, rows paneRows,
+	then func(profileName string),
+) tea.Cmd {
 	// A run of anything is not the run a recorded form sent, whose record goes,
 	// a credential typed into it with it: the two that do send one, a form's
 	// last box and enter on its confirmation, record it again after this. Nor
@@ -789,7 +802,7 @@ func (m *Model) startRunThen(c plugin.Capability, values map[string]any, yes boo
 	// `e` reopens, and dropping the answer there would quietly aim the next
 	// one at whatever happens to be switched on instead. Every run in the TUI
 	// goes through here, which is what makes one extraction enough.
-	name, filled, conn, verr := m.resolveProfile(c, values)
+	name, filled, conn, verr := m.resolveProfile(c, rows.inCall(values))
 	if verr != nil {
 		// Surfaced as the run's own result rather than a flash, because it is
 		// the answer to what the person just asked for and belongs on the same
@@ -797,7 +810,7 @@ func (m *Model) startRunThen(c plugin.Capability, values map[string]any, yes boo
 		m.runSeq++
 		m.mode = modeResult
 		m.refusedInPlace(c, values)
-		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq, asked: askedFor(c, values)}
+		m.result = resultMsg{cap: c, err: verr, seq: m.runSeq, asked: askedFor(c, values), rowsAsked: rows}
 		// Without this, m.result held the refusal but View() kept drawing
 		// whatever renderResult last produced — the previous run's body under
 		// this one's title, or a blank one on a session's first run — because
@@ -813,16 +826,18 @@ func (m *Model) startRunThen(c plugin.Capability, values map[string]any, yes boo
 	m.mode = modeRunning
 	m.previewing = false
 	run := madeWith(m.madeAt(c, values, name),
-		runCmd(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false))
-	if then == nil {
-		return tea.Batch(m.spinner.Tick, run)
-	}
+		runWithRows(ctx, m.runSeq, c, withoutPicker(c, values), yes, m.configFor(c), name, filled, conn, false, rows))
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
 		msg := run()
-		if r, ok := msg.(resultMsg); ok && r.err == nil {
+		r, ok := msg.(resultMsg)
+		if !ok {
+			return msg
+		}
+		if r.err == nil && then != nil {
 			then(name)
 		}
-		return msg
+		r.rowsAsked = rows
+		return r
 	})
 }
 

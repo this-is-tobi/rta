@@ -508,7 +508,7 @@ func TestAPageOpenedByNameIsOneAgainOnTheWayBack(t *testing.T) {
 	// The same view again by some other way is not one opened by name, and the
 	// way back leads to what it is now.
 	m.byName = false
-	m.enterTrail(m.current, map[string]any{"team": "a row's"})
+	m.enterTrail(m.current, map[string]any{"team": "a row's"}, paneRows{})
 	if back := play(t, m, "r"); back.byName || back.trail[0].byName {
 		t.Error("a list reached from a row is still one opened by name")
 	}

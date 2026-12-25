@@ -98,8 +98,10 @@ func (i capItem) FilterValue() string { return filterTarget(i.c) }
 type runRef struct {
 	cap    plugin.Capability
 	values map[string]any
-	// byName is Model.byName of the view, for the way back to it.
+	// byName is Model.byName of the view, and rows the ones it was asked for beside its
+	// values (paneRows), for the way back to it.
 	byName bool
+	rows   paneRows
 	// What the reader left the result in when another took the screen: its
 	// lens, the order and the columns chosen, the row the cursor was on
 	// (rowHold) and the place in that row's record, so that coming back from a
@@ -715,8 +717,9 @@ func holdsTable(s view.Sections) bool {
 // enterTrail records the result on screen when it is a view you can act
 // from: refreshing the current level, returning to an earlier one, or
 // descending into a new one (a list into one record's page), which one of the
-// same capability is when a row opened it (below).
-func (m *Model) enterTrail(c plugin.Capability, values map[string]any) {
+// same capability is when a row opened it (below). rows is what its run was to
+// ask for beside values.
+func (m *Model) enterTrail(c plugin.Capability, values map[string]any, rows paneRows) {
 	below := m.below
 	m.below = false
 	if len(capActions(m.reg, c.ID)) == 0 {
@@ -724,10 +727,10 @@ func (m *Model) enterTrail(c plugin.Capability, values map[string]any) {
 	}
 	if i := m.levelOf(c.ID); i >= 0 && !below {
 		m.trail = m.trail[:i+1]
-		m.trail[i].values, m.trail[i].byName = values, m.byName
+		m.trail[i].values, m.trail[i].byName, m.trail[i].rows = values, m.byName, rows
 		return
 	}
-	m.trail = append(m.trail, runRef{cap: c, values: values, byName: m.byName})
+	m.trail = append(m.trail, runRef{cap: c, values: values, byName: m.byName, rows: rows})
 }
 
 // refusedInPlace is keepOnTrail for a call refused before it ran, whose reason
@@ -738,7 +741,7 @@ func (m *Model) enterTrail(c plugin.Capability, values map[string]any) {
 func (m *Model) refusedInPlace(c plugin.Capability, values map[string]any) {
 	m.keepOnTrail()
 	if m.below {
-		m.enterTrail(c, values)
+		m.enterTrail(c, values, paneRows{})
 	}
 }
 
@@ -775,7 +778,7 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 	m.current = t.cap
 	m.lastValues, m.lastYes = t.values, false
 	m.byName = t.byName
-	return m, m.runAgain(t.values)
+	return m, m.runForRows(t.values, t.rows.atLeast(m.rowsFor(t.cap, t.values)))
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1182,7 +1185,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.below = m.below && m.isTop(msg.cap)
 		again := !m.below && m.result.again(msg.cap.ID)
 		said, own := m.left, m.ownWrite
-		refresh := sameInputs(m.asked, m.lastValues)
+		refresh := sameInputs(m.asked, m.lastValues) && m.result.rowsAsked == msg.rowsAsked
 		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)
 		msg.asked = askedFor(msg.cap, m.lastValues)
 		older := msg.live && m.readsOlder()
@@ -1207,7 +1210,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg = msg.inLens(was.lens)
 		}
 		m.result = msg
-		m.enterTrail(msg.cap, m.lastValues)
+		m.enterTrail(msg.cap, m.lastValues, msg.rowsAsked)
 		// A run with no form behind it — `r`, a refresh, a live tick — is
 		// the same screen again, and keeps what was behind it.
 		if sub != nil && (len(m.trail) == 0 || len(m.trail) == 1 && m.isTop(msg.cap)) {
