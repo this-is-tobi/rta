@@ -812,32 +812,14 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			// carries over from the original explicit approval.
 			return m, m.runAgain(m.lastValues), true
 		}
+		if !m.result.unsent && (m.result.view != nil || m.result.err != nil) {
+			return m.askAgain()
+		}
 	case "e":
 		// Edit inputs and run again: the boxes open on what this
 		// result was produced with, and the view toggles the form has
 		// no field for travel beside them.
-		if m.editable(m.current) {
-			refused := m.result.err
-			nm, cmd := m.startForm(m.current, m.lastValues)
-			nm = reached(nm, m.byName)
-			// The result stays held under the form, and esc comes back to it.
-			if opened, ok := nm.(Model); ok && opened.form != nil {
-				opened.form.fromResult = true
-				// And a refusal that names one of the boxes opens it there,
-				// as the form that sent the call would have been (reopenOn):
-				// a run of a tile, a quick run and `r` reach this page with
-				// no form behind them.
-				// The walk moves the cursor itself, so what is asked of the
-				// event loop after it is the form's start and no move of
-				// firstFocus's on top.
-				if f, named := opened.current.ErrorInput(refused); named && opened.form.asks(f.Name) {
-					opened.form.answerAgain(f.Name, refusalLine(refused), m.lastValues)
-					cmd = opened.form.form.Init()
-				}
-				nm = opened
-			}
-			return nm, cmd, true
-		}
+		return m.askAgain()
 	case "y":
 		if text, ok := m.textShown(); ok {
 			return m, tea.Batch(copyInBackground(text, copiedText), tea.SetClipboard(text)), true
