@@ -1572,6 +1572,11 @@ func doctorConfinement(add func(check, status, detail string), detail bool) {
 		// direction that overstates what is protected.
 		add("plugin confinement", "ok", sandboxDetail(deny, detail))
 	}
+	if denyErr == nil {
+		for _, row := range crowdedRows(deny.Crowded, loadedPlugins) {
+			add("plugin confinement", "warn", row)
+		}
+	}
 	// A file of rta's own, or a client's sign-in, whose path the profile has
 	// no spelling for is left out of it rather than stopping every plugin
 	// loading (pluginhost.ResolveAllowing), which leaves it readable by any
@@ -1600,6 +1605,29 @@ func doctorConfinement(add func(check, status, detail string), detail bool) {
 				"holds a quote or a backslash, or is longer than a path can be, which the sandbox profile cannot spell — "+instead)
 		}
 	}
+}
+
+// crowdedRows is a row for each location that strict does not keep from a plugin, or not from
+// one of loaded, which can have been given more of the machine to read than every one is.
+func crowdedRows(every []pluginhost.Crowded, loaded []*pluginhost.Client) []string {
+	left := slices.Clone(every)
+	for _, c := range loaded {
+		left = append(left, c.Crowded()...)
+	}
+	var out []string
+	for _, c := range left {
+		leads := ""
+		if c.At != c.Location {
+			leads = "it leads to " + c.At + ", and "
+		}
+		row := c.Location + " is not kept from a plugin that may read " + c.Folder + ": " + leads + "`confine: strict` leaves " +
+			"a file out of a folder by naming every other entry of it, of which that one has more than a command line takes — " +
+			"keep it as a file of its own outside " + c.Folder
+		if !slices.Contains(out, row) {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // confinementRefusal is why no plugin starts. A config that does not load is one

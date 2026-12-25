@@ -111,8 +111,49 @@ func tier2() map[plugin.Need][]string {
 	for need, r := range rel {
 		out[need] = []string{filepath.Join(home, r)}
 	}
-	out[plugin.NeedKubeconfig] = append(out[plugin.NeedKubeconfig], KubeconfigFiles()...)
+	for _, f := range KubeconfigFiles() {
+		if len(spellings(f)) > 0 {
+			out[plugin.NeedKubeconfig] = append(out[plugin.NeedKubeconfig], f)
+		}
+	}
 	return out
+}
+
+// spellings is p under each name that a rule about it has (withTarget), less the device that
+// holds nothing.
+//
+// KUBECONFIG=/dev/null, and a ~/.netrc or a ~/.npmrc that is a link to it, are how a program
+// is told to read no file. Denied by where it leads, that is the device a program is started
+// with for its input, and a plugin could start none. The link keeps its rule.
+func spellings(p string) []string {
+	return slices.DeleteFunc(withTarget(p), func(at string) bool { return at == os.DevNull })
+}
+
+// ledInto reports whether location, one that an artifact was given, is in other, one that it
+// was not, for no reason but a link.
+//
+// **A link gives nothing that it leads to there.** On macOS a plugin writes what it was given:
+// one with ~/.kube puts a link to ~/.ssh in its place, and one whose kubeconfig is
+// ~/.aws/kube.yaml makes that a link to the credentials beside it, where there is no file yet.
+// What it is given at the next launch is where the operator wrote that it is, in other or
+// anywhere else, so a location that a link leads into another need's stays closed.
+//
+// By what is there and not by the name alone (within): ~/.SSH is ~/.ssh on macOS. A link that
+// other itself is reached by is that location's own, and where home-manager keeps ~/.aws a
+// kubeconfig in it is where ~/.aws leads.
+func ledInto(location, other string) bool {
+	at, there := spellings(location), spellings(other)
+	if len(at) == 0 || len(there) == 0 {
+		return false
+	}
+	written, leads, holds := at[0], at[len(at)-1], there[len(there)-1]
+	if !within(leads, above(leads), holds) {
+		return false
+	}
+	return !slices.ContainsFunc(there, func(form string) bool {
+		rest, err := filepath.Rel(form, written)
+		return err == nil && inside(written, form) && filepath.Join(holds, rest) == leads
+	})
 }
 
 // signIns is what the AI clients keep what they signed in with in: denied for
@@ -154,13 +195,13 @@ func signIns() []string {
 	return dedupe(files)
 }
 
-// signInForms is f, one of signIns, and where it leads, as withTarget has them. What was last
+// signInForms is f, one of signIns, and where it leads, as spellings has them. What was last
 // written to a database that is a link is beside what the link leads to, under the name that
 // has, and no link leads there.
 func signInForms(f string) []string {
-	forms := withTarget(f)
+	forms := spellings(f)
 	if database, ok := strings.CutSuffix(f, aicli.DatabaseLog); ok {
-		for _, at := range withTarget(database) {
+		for _, at := range spellings(database) {
 			forms = append(forms, at+aicli.DatabaseLog)
 		}
 	}
@@ -308,6 +349,17 @@ type DenySet struct {
 	Strict   bool
 	Readable []string
 	Shim     string
+	// Crowded is what strict does not keep back, so that `rta doctor` can say it. Strict
+	// leaves a location out of a directory by naming all that is beside it, and one that a
+	// link leads into /nix/store, where home-manager has ~/.npmrc, is beside more than a
+	// command line takes: every plugin was refused by the kernel before it ran. A plugin
+	// that may read such a directory may read the location in it.
+	Crowded []Crowded
+	// Through is each location this artifact was not given that is a link, where one that it
+	// was given is reached by it: a kubeconfig in ~/.aws, and ~/.aws kept elsewhere. The
+	// macOS profile lets the link be read, and nothing that it leads to: a file is opened by
+	// nobody who cannot read the links on the way.
+	Through []string
 	// Named is what of this machine the operator named for the artifact to
 	// read (plugintrust.Entry.Paths), each with where it leads. Read only,
 	// and only where strict allows rather than denies: the macOS profile
@@ -322,6 +374,13 @@ type DenySet struct {
 	// are on NoRead for those, so the name would only point at what they may
 	// not open.
 	Kubeconfig string
+}
+
+// Crowded is a location that lies among more entries than strict can name.
+type Crowded struct {
+	Location string // as the operator has it
+	At       string // where it is, which is Location or what that leads to
+	Folder   string // the one with the entries, At in it at any depth
 }
 
 // Resolve builds the deny set for this machine.
@@ -354,7 +413,7 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	}
 	var d DenySet
 	for _, p := range tier1() {
-		d.NoAccess = append(d.NoAccess, withTarget(p)...)
+		d.NoAccess = append(d.NoAccess, spellings(p)...)
 	}
 	// And what of rta's own the operator keeps elsewhere: the store's key
 	// where RTA_KV_IDENTITY names it, and the token file and roster this
@@ -376,12 +435,12 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	// it to `rta doctor`, which says so, and the MCP path gate, which renders
 	// nothing, refuses it all the same.
 	for _, f := range paths.OwnFiles() {
-		spellings := withTarget(f)
-		if validate(spellings) != nil {
+		names := spellings(f)
+		if validate(names) != nil {
 			d.Unnamed = append(d.Unnamed, f)
 			continue
 		}
-		d.NoAccess = append(d.NoAccess, spellings...)
+		d.NoAccess = append(d.NoAccess, names...)
 	}
 	// **In plugin.Needs() order, never the map's.** Go randomises map
 	// iteration, and this slice is hashed into the process cache key
@@ -390,20 +449,35 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	// process — which is the exact thing that cache was written to prevent.
 	// Caught by TestTheSameBinaryIsNotLaunchedTwice, which is why it is a
 	// test and not a comment.
-	paths := tier2()
+	locations := tier2()
 	//
 	// A kubeconfig is where KUBECONFIG or the configuration says, so one that the
 	// profile cannot spell is left out and reported, for the reason a file of
 	// rta's own is above. The locations of the home directory are where they are.
+	var notGiven []string
 	for _, need := range plugin.Needs() {
-		for _, p := range paths[need] {
-			switch spellings := withTarget(p); {
-			case allowed[need]:
-				d.Readable = append(d.Readable, spellings...)
-			case validate(spellings) != nil && slices.Contains(KubeconfigFiles(), p):
+		if allowed[need] {
+			continue
+		}
+		notGiven = append(notGiven, locations[need]...)
+		for _, p := range locations[need] {
+			if names := spellings(p); validate(names) == nil || !slices.Contains(KubeconfigFiles(), p) {
+				d.NoRead = append(d.NoRead, names...)
+			} else {
 				d.Unnamed = append(d.Unnamed, p)
-			default:
-				d.NoRead = append(d.NoRead, spellings...)
+			}
+		}
+	}
+	for _, need := range plugin.Needs() {
+		for _, p := range locations[need] {
+			if !allowed[need] || slices.ContainsFunc(notGiven, func(other string) bool { return ledInto(p, other) }) {
+				continue
+			}
+			d.Readable = append(d.Readable, spellings(p)...)
+			for _, other := range notGiven {
+				if info, err := os.Lstat(other); err == nil && info.Mode()&os.ModeSymlink != 0 && p != other && inside(p, other) {
+					d.Through = append(d.Through, other)
+				}
 			}
 		}
 	}
@@ -438,6 +512,7 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 		}
 	}
 	d.NoAccess, d.NoRead, d.NoReadLike, d.Named = dedupe(d.NoAccess), dedupe(d.NoRead), dedupe(d.NoReadLike), dedupe(d.Named)
+	d.Through = dedupe(d.Through)
 	d.NoMove = ancestors(slices.Concat(d.NoAccess, d.NoRead, d.NoReadLike))
 	if err := validate(slices.Concat(d.NoAccess, d.NoRead, d.NoReadLike, d.NoMove)); err != nil {
 		return DenySet{}, err

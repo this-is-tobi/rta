@@ -1,6 +1,7 @@
 package pluginhost
 
 import (
+	"cmp"
 	"errors"
 	"path/filepath"
 	"regexp"
@@ -84,13 +85,30 @@ func (d DenySet) deniedOpen(id, exe string, req plugin.Request, err error) error
 			path = at
 		}
 		return d.givenToNone(path)
-	})
+	}, needFor)
+}
+
+// needFor is the need whose credential location path is in, or "".
+func needFor(path string) plugin.Need {
+	locations := tier2()
+	for _, form := range withTarget(path) {
+		for _, need := range plugin.Needs() {
+			for _, location := range locations[need] {
+				if slices.ContainsFunc(spellings(location), func(l string) bool { return inside(form, l) }) {
+					return need
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // explainDenied is deniedOpen's reading of err, with allows standing for the
-// launch's policy, and never for what no policy allows (givenToNone): the way
-// to have a file read is no way to have one of those.
-func explainDenied(id string, sf plugin.Surface, err error, allows, never func(path string) bool) error {
+// launch's policy, never for what no policy allows (givenToNone), and needed
+// for the need that opens a path: the way to have a file read is no way to
+// have one of the second, and is refused for one of the third (CheckPath).
+func explainDenied(id string, sf plugin.Surface, err error, allows, never func(path string) bool,
+	needed func(path string) plugin.Need) error {
 	var verr *view.Error
 	if !errors.As(err, &verr) {
 		return err
@@ -104,9 +122,14 @@ func explainDenied(id string, sf plugin.Surface, err error, allows, never func(p
 			"system's directories, /etc and /opt among them, its own temporary directory, the tools on its PATH, " +
 			"the credential locations `rta plugin access add` gave it and the paths you named for it, and " +
 			"nothing else — `rta plugin access add " + ns + " --path <its directory>` lets it read the file where it is"
-		if never(m[1]) {
+		switch need := needed(m[1]); {
+		case never(m[1]):
 			hint = "no plugin is given " + m[1] + ", which is rta's own or what an AI client signs in with: " +
 				"have " + ns + " read a file of its own"
+		case need != "":
+			hint = "`confine: strict` keeps " + ns + " from opening " + m[1] + ", which is in the " + string(need) +
+				" credential location: `rta plugin access add " + ns + " " + string(need) + "` gives it to a plugin that " +
+				"declares it needs it, wherever it is"
 		}
 		if sf == plugin.SurfaceMCP {
 			hint = "this server starts its plugins under `confine: strict`, which keeps " + ns + " from opening " +
@@ -149,17 +172,56 @@ func (d DenySet) readable(path string) bool {
 	if d.givenToNone(at) {
 		return false
 	}
-	under := func(roots []string) bool {
-		return slices.ContainsFunc(roots, func(granted string) bool {
-			return slices.ContainsFunc(withTarget(granted), func(form string) bool { return inside(at, form) })
-		})
+	if given, ruled := d.givenAt(at); ruled {
+		return given
 	}
-	if under(d.Readable) {
-		return true
+	return slices.ContainsFunc(d.Named, func(named string) bool {
+		return slices.ContainsFunc(withTarget(named), func(form string) bool { return inside(at, form) })
+	})
+}
+
+// readRule is what a credential location says of reading what is in it.
+type readRule struct {
+	at    string
+	given bool
+}
+
+// readRules is what the credential locations say, the ones this artifact was given and the
+// ones it was not, in the order in which the last one that holds a path decides about it.
+//
+// **What was given is read wherever it is, and nothing beside it is.** One location can lie in
+// another, a kubeconfig in ~/.aws or in ~/.ssh: the inner decides over the outer, and where
+// the two are one, KUBECONFIG being free to name ~/.npmrc, the one that was given does.
+//
+// One list for the macOS profile, for what strict leaves out of a location, and for the gate in
+// front of a call. The gate said yes to a kubeconfig in ~/.aws that the profile refused, each
+// having worked it out for itself.
+func (d DenySet) readRules() []readRule {
+	rules := make([]readRule, 0, len(d.NoRead)+len(d.Readable))
+	for _, at := range d.NoRead {
+		rules = append(rules, readRule{at: at})
 	}
-	// A path the operator named, less the credential locations this artifact
-	// was not given, which the policy carves out of it.
-	return under(d.Named) && !under(d.NoRead)
+	for _, at := range d.Readable {
+		// What no plugin is given is no less so by the name of a location that is.
+		if !d.givenToNone(at) {
+			rules = append(rules, readRule{at: at, given: true})
+		}
+	}
+	// Of two paths where one holds the other, the outer is the shorter. The sort leaves two
+	// that are the same as they are, the given one last.
+	slices.SortStableFunc(rules, func(a, b readRule) int { return cmp.Compare(len(a.at), len(b.at)) })
+	return rules
+}
+
+// givenAt is whether at, a path with no link left in it, is in a location this artifact was
+// given, and whether it is in one at all.
+func (d DenySet) givenAt(at string) (given, ruled bool) {
+	for _, r := range d.readRules() {
+		if inside(at, r.at) {
+			given, ruled = r.given, true
+		}
+	}
+	return given, ruled
 }
 
 // givenToNone is whether at, a path with no link left in it, is one that no
@@ -178,7 +240,7 @@ func (d DenySet) givenToNone(at string) bool {
 func (d DenySet) neverGiven() []string {
 	never := slices.Concat(d.NoAccess, d.SignIns)
 	for _, f := range d.Unnamed {
-		never = append(never, withTarget(f)...)
+		never = append(never, spellings(f)...)
 	}
 	return never
 }

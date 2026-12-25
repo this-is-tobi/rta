@@ -202,6 +202,10 @@ type Client struct {
 	args []string
 }
 
+// Crowded is what this plugin is not kept from under strict (DenySet.Crowded): a path that was
+// named for it can hold a location that the system's directories do not.
+func (c *Client) Crowded() []Crowded { return c.deny.Crowded }
+
 // live returns the stub to call, restarting the process first if it has died.
 //
 // The alternative was a lie in a hint. A crashed plugin left every capability

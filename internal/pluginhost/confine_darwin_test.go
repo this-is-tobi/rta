@@ -8,6 +8,15 @@ import (
 	"testing"
 )
 
+// confining is d as this machine confines with it.
+func confining(t *testing.T, d DenySet) DenySet {
+	t.Helper()
+	if err := available(); err != nil {
+		t.Skipf("no sandbox-exec: %v", err)
+	}
+	return d
+}
+
 // The one test that proves the macOS claim. Everything else in this package
 // asserts that rta *builds* a policy; this runs the policy rta built, through
 // the same /usr/bin/sandbox-exec the spawn path uses, and checks that a read

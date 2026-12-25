@@ -114,6 +114,10 @@ func specHash(d DenySet) string {
 	write("nomove", d.NoMove)
 	write("own", d.Own)
 	write("readable", d.Readable)
+	write("through", d.Through)
+	for _, c := range d.Crowded {
+		write("crowded", []string{c.At})
+	}
 	write("named", d.Named)
 	// Which noread has but for one the profile cannot spell, and strict keeps
 	// that one out as well.

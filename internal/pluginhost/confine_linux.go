@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/paths"
 )
 
 // Linux confines a plugin only when the operator asks, with `confine: strict`
@@ -119,6 +120,7 @@ func strictReady(d *DenySet) error {
 		self = resolved
 	}
 	d.Strict, d.Shim = true, self
+	d.Crowded = crowded(d.allowances())
 	return nil
 }
 
@@ -136,33 +138,27 @@ var (
 	systemWrite = []string{"/dev/null", "/dev/zero", "/dev/full"}
 )
 
+// allowance is a directory or a file that strict allows, by a flag of the shim's, and what is
+// left out of it.
+type allowance struct {
+	flag, root string
+	without    []string
+}
+
 // strictPolicy is the allow list for launching name under d, as the shim's
 // flags: --rx for reading and executing, --ro for reading, --rw for both and
 // writing. Everything not named is refused, rta's own data and configuration
 // directories and the rest of the home directory among it.
 //
 // Each directory it allows is carved, since a directory allowed is all of it:
-// the system's around what no plugin is given (neverGiven) and the home
+// the system's around what this artifact is not given (notGiven) and the home
 // directory, which a server's layout puts inside them (the chart keeps the
-// token file and the roster under /etc/rta, and a service account's home is
-// often under /opt), and a granted location around what no plugin is given
-// alone, since it lies in the home directory by design (a kv key kept in a
-// granted ~/.ssh).
+// token file and the roster under /etc/rta, k3s its kubeconfig under
+// /etc/rancher, and a service account's home is often under /opt), and a
+// granted location around what of the same lies inside it, since it lies in
+// the home directory by design (a kv key kept in a granted ~/.ssh).
 func strictPolicy(d DenySet, name string) []string {
-	never := d.neverGiven()
-	offList := never
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		offList = append(slices.Clone(never), withTarget(home)...)
-	}
 	var out []string
-	add := func(flag string, without []string, paths ...string) {
-		for _, p := range paths {
-			for _, allowed := range carve(p, without) {
-				out = append(out, flag, allowed)
-			}
-		}
-	}
-	add("--rx", offList, systemExec...)
 	// The binary itself and not its directory: a plugin run from the home
 	// directory would otherwise be handed all of it. Not carved, since a
 	// managed plugin's binary lies in rta's own store, and it is the one file
@@ -170,13 +166,49 @@ func strictPolicy(d DenySet, name string) []string {
 	if _, err := os.Lstat(name); err == nil {
 		out = append(out, "--rx", name)
 	}
+	for _, a := range d.allowances() {
+		without := slices.DeleteFunc(slices.Clone(a.without), func(off string) bool {
+			return slices.ContainsFunc(d.Crowded, func(c Crowded) bool { return c.At == off })
+		})
+		for _, allowed := range carve(a.root, without) {
+			out = append(out, a.flag, allowed)
+		}
+	}
+	return out
+}
+
+// homeForms is the home directory as a rule names it, or nothing where there is none.
+func homeForms() []string {
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		return withTarget(h)
+	}
+	return nil
+}
+
+// allowances is what strict allows a plugin under d besides its own binary.
+func (d DenySet) allowances() []allowance {
+	home := homeForms()
+	notGiven := d.notGiven()
+	// The home directory first, for what naming around it leaves of the room (crowded).
+	offList := slices.Concat(home, notGiven)
+	// What the kernel makes up, where no file of anybody's is. A KUBECONFIG that is a pipe of
+	// the shell's is under /proc by the name it leads to, and to carve that out would leave
+	// the plugin a rule for each process of the machine and none for its own.
+	kernels := slices.Concat(d.neverGiven(), home)
+	var out []allowance
+	add := func(flag string, without []string, paths ...string) {
+		for _, p := range paths {
+			out = append(out, allowance{flag, p, without})
+		}
+	}
+	add("--rx", offList, systemExec...)
 	add("--rx", offList, pathDirs(d)...)
-	add("--ro", offList, systemRead...)
-	add("--ro", never, d.Readable...)
-	// What the operator named, less what no plugin is given and the credential
-	// locations this artifact was not: a named ~/.config holds
+	add("--ro", kernels, systemRead...)
+	for _, granted := range d.Readable {
+		add("--ro", d.notGivenInside(granted), granted)
+	}
+	// What the operator named, less the same: a named ~/.config holds
 	// ~/.config/gcloud, which is a need's to open, never a path's.
-	notGiven := append(slices.Clone(never), d.NoRead...)
 	add("--ro", notGiven, d.Named...)
 	// And the CA bundle rta hands every plugin by name (allowedEnv): a
 	// corporate SSL_CERT_FILE kept outside the system's directories was
@@ -184,7 +216,126 @@ func strictPolicy(d DenySet, name string) []string {
 	// the failure read "certificate signed by unknown authority" — about the
 	// server — with nothing to name the setting that refused the file.
 	add("--ro", notGiven, certPaths()...)
-	add("--rw", offList, systemWrite...)
+	add("--rw", kernels, systemWrite...)
+	return out
+}
+
+// policyRoom is how much of a command line what is named to leave a location out may take, in
+// bytes, with the pointer that the kernel counts for each argument.
+//
+// The kernel takes a quarter of the stack's limit for the arguments and the environment
+// together, which is 2 MiB where nobody changed the 8 MiB, and starts nothing with more: tried
+// with limits from 256 KiB up, where it is never less than 128 KiB and never more than 6 MiB. A
+// quarter of the usual leaves the rest to the environment, and holds with half the stack.
+// That is some thousands of entries. /etc has some hundreds, and /nix/store any number.
+const policyRoom = 512 << 10
+
+// crowded is what of the locations left out of allowed is not, since the folders on the way to
+// it hold more entries than there is room to name (Crowded).
+//
+// The home directory is left out all the same: that is no one location, and what is allowed
+// with it in it is every one. Where even that is too much no plugin starts, as none did.
+func crowded(allowed []allowance) []Crowded {
+	home := homeForms()
+	named := map[[2]string]bool{}
+	room := policyRoom
+	var out []Crowded
+	for _, a := range allowed {
+		for _, off := range a.without {
+			if slices.ContainsFunc(out, func(c Crowded) bool { return c.At == off }) {
+				continue
+			}
+			for _, dir := range carvedFor(a.root, off) {
+				key := [2]string{a.root, dir}
+				if named[key] {
+					continue
+				}
+				size, fits := listing(dir, room)
+				if !fits && !slices.Contains(home, off) {
+					out = append(out, Crowded{Location: writtenAs(off), At: off, Folder: dir})
+					break
+				}
+				named[key] = true
+				if fits {
+					room -= size
+				}
+			}
+		}
+	}
+	return out
+}
+
+// carvedFor is the directories that carve names entry by entry to leave off out of root, from
+// root down.
+func carvedFor(root, off string) []string {
+	var out []string
+	for dir := root; dir != off && inside(off, dir); {
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			break
+		}
+		out = append(out, dir)
+		rest, _ := filepath.Rel(dir, off)
+		next, _, _ := strings.Cut(rest, string(filepath.Separator))
+		dir = filepath.Join(dir, next)
+	}
+	return out
+}
+
+// listing is what naming each entry of dir takes of the command line, and whether there is
+// room for that. One that does not fit is not read to its end.
+func listing(dir string, room int) (size int, fits bool) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return 0, true
+	}
+	defer func() { _ = f.Close() }()
+	// A flag and a path, each with the NUL that ends it and a pointer to it.
+	each := len("--rx") + 1 + len(dir) + 1 + 1 + 2*8
+	for {
+		names, err := f.Readdirnames(1024)
+		for _, name := range names {
+			size += each + len(name)
+		}
+		if size > room {
+			return size, false
+		}
+		if err != nil || len(names) == 0 {
+			return size, true
+		}
+	}
+}
+
+// writtenAs is the location that at is a form of, as the operator has it: ~/.npmrc for what it
+// leads to.
+func writtenAs(at string) string {
+	locations := slices.Concat(tier1(), paths.OwnFiles(), signIns())
+	for _, need := range tier2() {
+		locations = append(locations, need...)
+	}
+	for _, location := range locations {
+		if slices.Contains(spellings(location), at) {
+			return location
+		}
+	}
+	return at
+}
+
+// notGiven is what strict keeps out of every directory it allows but a granted location: what
+// no plugin is given, and what this artifact was not of the credential locations. A
+// kubeconfig is where KUBECONFIG says, and /etc/rancher/k3s/k3s.yaml was read there by a
+// plugin that nobody had given one to.
+func (d DenySet) notGiven() []string { return slices.Concat(d.neverGiven(), d.NoRead) }
+
+// notGivenInside is what strict keeps out of granted, a location this artifact was given:
+// what no plugin is, and what readRules has as not given inside it. One that granted lies
+// inside of keeps nothing from it.
+func (d DenySet) notGivenInside(granted string) []string {
+	out := d.neverGiven()
+	for _, other := range d.NoRead {
+		if given, _ := d.givenAt(other); !given && inside(other, granted) {
+			out = append(out, other)
+		}
+	}
 	return out
 }
 
