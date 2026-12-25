@@ -319,8 +319,7 @@ func confirmReplacement(cmd *cobra.Command, opts *globalOpts, path string) error
 		return nil
 	}
 	w := cmd.ErrOrStderr()
-	_ = cli.Render(w, view.KeyValue{Pairs: standingPairs(path, standing, unreadable)},
-		renderOptions(cmd, cli.Pretty, opts.noColor))
+	_ = cli.Render(w, view.KeyValue{Pairs: standingPairs(path, standing, unreadable)}, questionOptions(cmd, opts.noColor))
 	if !askYes(cmd.Context(), w, "Replace it with the starter (max-ttl "+starterTTL+", the other axes empty)? [y/N] ") {
 		return declinedConfirmation(w)
 	}

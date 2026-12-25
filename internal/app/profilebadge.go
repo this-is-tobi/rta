@@ -25,7 +25,7 @@ type BadgeStyle struct {
 	// NoColor keeps the line and drops the paint.
 	NoColor bool
 	// ASCII draws the unmarked environment's bullet as an asterisk, for the
-	// terminals cli.ASCIIOnly says cannot show it.
+	// terminals charset.ASCIIOnly says cannot show it.
 	ASCII bool
 }
 

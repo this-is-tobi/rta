@@ -26,6 +26,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/boxlist"
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/match"
@@ -1107,7 +1108,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 			WarnActiveProfile(badgeOut, cmd, cfg, BadgeStyle{
 				MachineReadable: opts.output != "pretty",
 				NoColor:         opts.noColor || plain,
-				ASCII:           cli.ASCIIOnly(os.Getenv),
+				ASCII:           charset.ASCIIOnly(os.Getenv),
 			})
 			WarnUntrustedPlugins(cmd.ErrOrStderr(), opts.output != "pretty")
 			warnConfigProblems(cmd.ErrOrStderr(), cmd, opts.output != "pretty", reading.Check)
@@ -2405,7 +2406,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 		req = req.WithConfirmer(func(card string) bool {
 			faultOf(cmd).warn(cmd)
 			w := cmd.ErrOrStderr()
-			_ = cli.Render(w, view.Text{Body: card}, renderOptions(cmd, cli.Pretty, opts.noColor))
+			_ = cli.Render(w, view.Text{Body: card}, questionOptions(cmd, opts.noColor))
 			return askToProceed(ctx, w)
 		})
 	}

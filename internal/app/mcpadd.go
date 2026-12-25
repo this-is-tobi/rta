@@ -667,7 +667,7 @@ func (r addReceipt) agreed(cmd *cobra.Command, opts *globalOpts) error {
 			Hint:    "re-run with --yes to confirm, or --dry-run to preview"}
 	}
 	w := cmd.ErrOrStderr()
-	if err := cli.Render(w, r.answer(), renderOptions(cmd, cli.Pretty, opts.noColor)); err != nil {
+	if err := cli.Render(w, r.answer(), questionOptions(cmd, opts.noColor)); err != nil {
 		return err
 	}
 	if !askToProceed(cmd.Context(), w) {

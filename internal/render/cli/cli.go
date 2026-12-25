@@ -19,6 +19,7 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -280,9 +281,19 @@ type Options struct {
 	// ASCII draws the structure — rules, bars, markers, tree branches, the
 	// separators between parts — with ASCII characters only. It is a host's
 	// decision, made once where the options are built from what the terminal
-	// can display (ASCIIOnly), and never a per-view one. The text a view carries
+	// can display (charset.ASCIIOnly), and never a per-view one. The text a view carries
 	// is not rewritten.
 	ASCII bool
+	// Question draws what stands over a question that a person answers on the line
+	// under it: on the rows of a terminal Width cells wide, by the widest count
+	// there is for a character, with a mark on every row that carries a line on
+	// (textclean.Rows).
+	//
+	// An answer is read and this is agreed to, and part of it is often somebody
+	// else's: the name of a record, a plugin's own words. A text wrapped as an
+	// answer is goes on at the edge of the window, where a value with spaces enough
+	// in it writes a line that reads as rta's.
+	Question bool
 	// Trends are the readings a host kept of a page's figures: a dashboard
 	// tile's, kept across the runs it makes. A key/value page on a tile draws
 	// the latest of them after the line that names the figure, on a screen and
@@ -334,6 +345,9 @@ func Render(w io.Writer, v view.View, opts Options) error {
 	// Drawn whole and then written, with whatever was drawn before a failure,
 	// as a render that wrote as it went would have left it.
 	drawn, err := Draw(v, opts)
+	if opts.Question {
+		drawn.Text = textclean.Rows(drawn.Text, opts.Width, opts.ASCII)
+	}
 	if _, werr := io.WriteString(out, drawn.Text); err == nil {
 		err = werr
 	}
@@ -687,6 +701,11 @@ func stylesFor(opts Options) styles {
 	st.screen = opts.Screen
 	st.ascii = opts.ASCII
 	st.glyphs = glyphsFor(opts.ASCII)
+	if opts.Question {
+		// A line of a box from edge to edge is two rows by the count a question is laid
+		// out with, which allows for a terminal that draws it two cells wide.
+		st.glyphs.rule = asciiGlyphs.rule
+	}
 	st.wide = opts.Wide
 	st.cursor = opts.Cursor
 	st.hint = opts.HiddenHint
@@ -694,6 +713,7 @@ func stylesFor(opts Options) styles {
 	st.keepGrid = opts.KeepGrid
 	st.maxRows = opts.MaxRows
 	st.columns = opts.Columns
+	st.question = opts.Question
 	st.lines = opts.Wrap && !opts.Wide
 	st.wrap = st.lines && opts.Width > 0
 	return st
@@ -773,13 +793,13 @@ func prettyText(w io.Writer, t view.Text, st styles, notes io.Writer) error {
 		if err := drawEmpty(w, t.Empty, st); err != nil {
 			return err
 		}
-	case t.Markdown && st.laidOut():
+	case t.Markdown && st.laidOut() && !st.question:
 		if err := prettyMarkdown(w, t.Body, st); err != nil {
 			return err
 		}
 	default:
 		drawn, syntax := st.document(body, t.Syntax, st.width)
-		if _, err := fmt.Fprintln(w, st.paintCode(wrap(drawn, st.width, ""), drawn, syntax)); err != nil {
+		if _, err := fmt.Fprintln(w, st.paintCode(st.flow(drawn), drawn, syntax)); err != nil {
 			return err
 		}
 	}
@@ -1171,7 +1191,7 @@ func drawEmpty(w io.Writer, say string, st styles) error {
 	if say == "" || !st.screen {
 		return nil
 	}
-	_, err := fmt.Fprintln(w, wrap(say, st.width, ""))
+	_, err := fmt.Fprintln(w, st.flow(say))
 	return err
 }
 
@@ -1204,7 +1224,7 @@ func tableFooter(w io.Writer, t view.Table, st styles, hidden []HiddenColumn) er
 		}
 		// Wrapped to the width, since a pane clips a line where a terminal
 		// would wrap it, and what a clip takes is the hint at the line's end.
-		for _, l := range strings.Split(wrap(line, st.width, ""), "\n") {
+		for _, l := range strings.Split(st.flow(line), "\n") {
 			if _, err := fmt.Fprintln(w, st.muted.Render(l)); err != nil {
 				return err
 			}
@@ -1527,6 +1547,16 @@ func hyphenShield(texts ...string) (shield, restore func(string) string) {
 
 func asIs(s string) string { return s }
 
+// flow is s wrapped to the width with nothing before the rows that carry a line on, or s
+// as it is over a question, whose rows are marked where the whole of it is laid out
+// (Options.Question).
+func (st styles) flow(s string) string {
+	if st.question {
+		return s
+	}
+	return wrap(s, st.width, "")
+}
+
 // tokenBreaks are the characters a mid-token break may land after.
 //
 // This is the same argument shieldHyphens makes, pointed the other way. A
@@ -1706,6 +1736,8 @@ type styles struct {
 	cursor bool   // see Options.Cursor
 	hint   string // see Options.HiddenHint
 	tile   bool   // see Options.Tile
+	// question is Options.Question.
+	question bool
 	// keepGrid is Options.KeepGrid as it reaches the table drawn.
 	keepGrid bool
 	// steered says a highlight can be on a row of the table drawn: it is the whole

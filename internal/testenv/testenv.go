@@ -50,7 +50,7 @@ import (
 // names.
 //
 // **So is the terminal they are run from.** rta draws its tables and trees in ASCII
-// under TERM=dumb, TERM=linux or a locale that is not UTF-8 (cli.ASCIIOnly), and a bare
+// under TERM=dumb, TERM=linux or a locale that is not UTF-8 (charset.ASCIIOnly), and a bare
 // `rta` answers TERM=dumb with help. The samples the docs quote are drawn in box
 // characters, so the tests holding them to rta's output failed from an editor's shell,
 // which sets TERM=dumb, and passed on CI, which sets neither. A test of either

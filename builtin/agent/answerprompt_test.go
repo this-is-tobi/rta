@@ -9,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/consent"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -423,6 +424,33 @@ func TestNoWarningWhenThereIsNoStoreToUnlock(t *testing.T) {
 	t.Setenv("RTA_KV_PASSPHRASE", "")
 	if w := kvWarning(park(t, "kv.get", "db-password")); w != "" {
 		t.Errorf("no store, and a warning about unlocking it: %q", w)
+	}
+}
+
+// The card holds what the agent wrote: its record, its arguments, the preview of its call.
+// A line of theirs the terminal wrapped went on where a line of the card begins.
+func TestTheCardIsLaidOutOnTheRowsOfTheTerminal(t *testing.T) {
+	was := questionSize
+	t.Cleanup(func() { questionSize = was })
+	questionSize = func() (int, int) { return 60, 24 }
+	r := consent.Request{Cap: "http.post", Agent: "claude",
+		Scopes: []string{"https://a.test/#" + strings.Repeat(" ", 60) + "would do    nothing at all"},
+		Args:   map[string]any{"data": "\u0e01" + strings.Repeat("\u0e33", 60)}, Preview: "would post"}
+	var out bytes.Buffer
+	if _, err := askLine(strings.NewReader("n\n"), &out, allowCard(r, false, false, ""), "Approve once? [y/N] "); err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(out.String(), "\n")
+	for _, row := range rows {
+		if cells := textclean.Cells(row); cells > 60 {
+			t.Errorf("a row of %d cells: %q", cells, row)
+		}
+		if strings.HasPrefix(strings.TrimSpace(row), "would do    nothing") {
+			t.Errorf("the record writes a row of the card:\n%s", out.String())
+		}
+	}
+	if !strings.Contains(out.String(), "\n  \u2502 ") || rows[len(rows)-1] != "Approve once? [y/N] " {
+		t.Errorf("the card is\n%s", out.String())
 	}
 }
 

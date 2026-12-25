@@ -829,8 +829,8 @@ func upgradeNamed(cmd *cobra.Command, opts *globalOpts, name string) (plugindist
 					Hint:    "re-run with --yes to confirm, or --dry-run to preview"}
 			}
 			w := cmd.ErrOrStderr()
-			fmt.Fprintf(w, "%s %s is installed, and index %s now claims %s — an older version.\n",
-				name, up.FromVersion, up.Index, up.Version)
+			fmt.Fprintln(w, onRows(fmt.Sprintf("%s %s is installed, and index %s now claims %s — an older version.",
+				name, up.FromVersion, up.Index, up.Version)))
 			if !askYes(ctx, w, "Move "+name+" back to "+up.Version+"? [y/N] ") {
 				return up, declinedConfirmation(w)
 			}

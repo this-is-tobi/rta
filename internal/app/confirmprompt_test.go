@@ -17,9 +17,10 @@ import (
 // every question with answer, and returns what they were asked.
 func askedOf(t *testing.T, answer string, err error) *[]string {
 	t.Helper()
-	savedTerminal, savedAsk := confirmTerminal, askLine
-	t.Cleanup(func() { confirmTerminal, askLine = savedTerminal, savedAsk })
+	savedTerminal, savedAsk, savedSize := confirmTerminal, askLine, questionTerminal
+	t.Cleanup(func() { confirmTerminal, askLine, questionTerminal = savedTerminal, savedAsk, savedSize })
 	confirmTerminal = func() bool { return true }
+	questionTerminal = func() (int, int) { return 80, 0 }
 	var asked []string
 	askLine = func(_ context.Context, prompt string) (string, error) {
 		asked = append(asked, prompt)
