@@ -143,7 +143,7 @@ func TestAnAgentsRuleAndEverybodysOpenAFileTogether(t *testing.T) {
 		"and is asked by the agent":        {"", file(rule("external_directory", "*", "allow")+", "+rule("edit", plugins, "ask"), rule("external_directory", "*", "ask")+", "+rule("edit", plugins, "allow")), "", ""},
 		"the file is asked by the agent":   {"", file(rule("edit", plugins, "allow"), rule("external_directory", "*", "allow")+", "+rule("edit", "/*", "ask")), "", ""},
 		"another file":                     {"", file(rule("edit", "~/notes/*", "allow"), rule("external_directory", "*", "allow")), "", ""},
-		"another place":                    {"", file(rule("edit", plugins, "allow"), rule("external_directory", "/tmp/*", "allow")), "", ""},
+		"another place":                    {"", file(rule("edit", plugins, "allow"), rule("external_directory", "/no/home/*", "allow")), "", ""},
 		"everybody's asked behind the one": {"", file(rule("edit", plugins, "allow")+", "+rule("edit", "*lugins/*", "ask"), rule("external_directory", "*", "allow")), "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
