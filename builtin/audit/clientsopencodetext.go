@@ -9,8 +9,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/internal/jsonc"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -58,17 +61,24 @@ func openCodeTextOf(f agentFile, data []byte) openCodeText {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	text, files := openCodeLines(data), newPutFiles()
 	read, others := f.putIn(data, files)
-	out := openCodeText{written: members(read.written), said: members(read.said), ok: json.Valid(read.said)}
+	object := func(text []byte) object {
+		text, _ = withMarks(text, insideStrings(text))
+		return members(text)
+	}
+	out := openCodeText{written: object(read.written), said: object(read.said), ok: json.Valid(read.said)}
 	for _, other := range others {
-		out.others = append(out.others, openCodeText{written: members(other.written), said: members(other.said), ok: true})
+		out.others = append(out.others, openCodeText{written: object(other.written), said: object(other.said), ok: true})
 	}
 	out.dropped = out.ok && jsonc.Lax(read.text)
 
 	var doc any
 	_ = json.Unmarshal(read.said, &doc)
+	_, none := withMarks(data, insideStrings(data))
 	switch {
 	case !out.ok && nestsTooDeep(read.text):
 		out.hides = "values inside one another, deeper than rta reads, and OpenCode has no such end"
+	case none != "":
+		out.hides = none
 	case endsAComment(data):
 		out.hides = "a comment with a carriage return in it, and OpenCode reads what is behind that"
 	case read.escaped:
@@ -81,9 +91,109 @@ func openCodeTextOf(f agentFile, data []byte) openCodeText {
 		out.hides = "a key named __proto__, and OpenCode takes what is under it for what the file says itself"
 	}
 	if out.hides == "" {
-		out.moved, out.unknown = f.movedRule(out.written, read.key, files)
+		var garbled bool
+		if out.moved, out.unknown, garbled = f.movedRule(out.written, read.key, files); garbled {
+			out.hides = "a `{file:…}` with " + bytesThatAreNone
+		}
 	}
 	return out
+}
+
+const bytesThatAreNone = "bytes that are no character, and what OpenCode has in the place of those is not what others have"
+
+// withMarks is text with a mark of its own for each character that is none, and what the first of
+// those is, "" for a text without one: a byte that is no UTF-8, and half of a character by its
+// number, where escapes holds. JavaScript keeps the half as it is, and Go has one and the same
+// character for all of them. So of two names that OpenCode tells apart, one that lets something
+// and one that takes it back, this would read the later alone. Nobody writes either.
+//
+// Two halves with a reference between them are no whole: they are one only where nothing is put
+// in there. The mark is a character that has no meaning, and is there twice where it is itself.
+func withMarks(text []byte, escapes func(at int) bool) (out []byte, none string) {
+	if utf8.Valid(text) && !bytes.Contains(text, []byte(`\u`)) {
+		return text, ""
+	}
+	const units, others = 0x1000, 0x2000
+	says := func(what string, as rune) {
+		none = orElse(none, what)
+		out = utf8.AppendRune(utf8.AppendRune(out, noMeaning), as)
+	}
+	for at := 0; at < len(text); {
+		unit, isUnit := unitAt(text[at:])
+		if text[at] != '\\' || !escapes(at) {
+			c, size := utf8.DecodeRune(text[at:])
+			switch {
+			case c == utf8.RuneError && size == 1:
+				says(bytesThatAreNone, others+rune(text[at]))
+			case c == noMeaning:
+				out = utf8.AppendRune(utf8.AppendRune(out, noMeaning), noMeaning)
+			default:
+				out = append(out, text[at:at+size]...)
+			}
+			at += size
+			continue
+		}
+		size := min(len(text)-at, 2)
+		if isUnit && utf16.IsSurrogate(unit) {
+			size = unitLen
+			other, _ := unitAt(text[at+unitLen:])
+			c := utf16.DecodeRune(unit, other)
+			if c == utf8.RuneError {
+				says("half of a character, which is what `"+string(text[at:at+unitLen])+"` is by itself, and OpenCode does not have there what others do", units+unit-0xd800)
+				at += size
+				continue
+			}
+			size = 2 * unitLen
+			if c == noMeaning {
+				out = append(out, text[at:at+size]...)
+			}
+		}
+		out = append(out, text[at:at+size]...)
+		at += size
+	}
+	return out, none
+}
+
+// noMeaning is that character. withoutMarks is text with the one that Go has for all of them in the
+// place of each mark.
+const noMeaning = '\U000F0000'
+
+func withoutMarks(text string) string {
+	if !strings.ContainsRune(text, noMeaning) {
+		return text
+	}
+	var out strings.Builder
+	marked := false
+	for _, c := range text {
+		switch {
+		case !marked && c == noMeaning:
+			marked = true
+			continue
+		case marked && c != noMeaning:
+			c = utf8.RuneError
+		}
+		marked = false
+		out.WriteRune(c)
+	}
+	return out.String()
+}
+
+// insideStrings says where in text a backslash begins an escape.
+func insideStrings(text []byte) func(at int) bool {
+	places := jsonc.Places(text)
+	return func(at int) bool { return places[at] == jsonc.String }
+}
+
+// unitLen is how long an escape is that names a unit of UTF-16, and unitAt the one that text
+// begins with.
+const unitLen = len(`\u0000`)
+
+func unitAt(text []byte) (rune, bool) {
+	if len(text) < unitLen || text[0] != '\\' || text[1] != 'u' {
+		return 0, false
+	}
+	unit, err := strconv.ParseUint(string(text[2:unitLen]), 16, 16)
+	return rune(unit), err == nil
 }
 
 // deepestJSON is how many values inside one another encoding/json goes into.
@@ -173,6 +283,7 @@ func (f agentFile) endsAComment(put string, files *putFiles) bool {
 type putFiles struct {
 	had       map[string][]byte
 	its       map[string]bool // by the reference, whether it names one of the project's
+	garbled   map[string]bool // by the reference, whether something in it is no character
 	read, put int             // what is left of both
 }
 
@@ -184,13 +295,14 @@ const (
 )
 
 func newPutFiles() *putFiles {
-	return &putFiles{had: map[string][]byte{}, its: map[string]bool{}, read: mostPut, put: mostPut}
+	return &putFiles{had: map[string][]byte{}, its: map[string]bool{}, garbled: map[string]bool{}, read: mostPut, put: mostPut}
 }
 
 // of is what OpenCode puts into f for put, for a file that is the project's own, whether it
 // is one, and whether it was read. Of any other nobody is told what is in it, and nothing
 // for a variable in its path is as good as the next.
 func (p *putFiles) of(f agentFile, put string) (text string, its, read bool) {
+	written := put
 	put = openCodeEnv.ReplaceAllString(put, "")
 	if openCodeFrom.FindString(put) != put {
 		return put, false, true // of `{file:{env:NOPE}}` this is left, and names none
@@ -210,7 +322,9 @@ func (p *putFiles) of(f agentFile, put string) (text string, its, read bool) {
 	if p.put -= len(data); !read || p.put < 0 {
 		return "", true, false
 	}
-	return strings.TrimFunc(string(data), blankAround), true, true
+	marked, none := withMarks(data, func(int) bool { return false })
+	p.garbled[written] = none != ""
+	return strings.TrimFunc(string(marked), blankAround), true, true
 }
 
 // blankAround reports whether trim() of JavaScript takes c away, which is another list than
@@ -317,8 +431,8 @@ func makesAReference(text []byte) bool {
 // movedRule is what is put in where the members of f say what its agents may do or where
 // its skills are, "" for a file with none, and whether any of it is unknown: a variable, or
 // a file that is not the project's or was not read. One in the name of anything, key, is
-// the first.
-func (f agentFile) movedRule(top object, key string, files *putFiles) (moved string, unknown bool) {
+// the first. Garbled says that it is unknown for what is in a file (withMarks).
+func (f agentFile) movedRule(top object, key string, files *putFiles) (moved string, unknown, garbled bool) {
 	places := []json.RawMessage{top.of("permission"), top.of("permissions"), top.of("tools"), top.of("policies"),
 		members(top.of("experimental")).of("policies"), top.of("plugin"), top.of("plugins"), top.of("skills")}
 	for _, key := range []string{"agent", "mode", "agents"} {
@@ -335,18 +449,19 @@ func (f agentFile) movedRule(top object, key string, files *putFiles) (moved str
 			return true
 		}
 		_, its, read := files.of(f, put)
-		return !its || !read
+		garbled = garbled || files.garbled[put]
+		return !its || !read || garbled
 	}
 	unknown = key != "" && is(key)
 	for _, raw := range places {
 		for _, put := range openCodePut.FindAll(raw, -1) {
 			moved = orElse(moved, string(put))
 			if unknown = unknown || is(string(put)); unknown {
-				return moved, true
+				return moved, true, garbled
 			}
 		}
 	}
-	return moved, unknown
+	return moved, unknown, garbled
 }
 
 // anyKey reports whether is holds for a key anywhere in doc.
@@ -368,17 +483,23 @@ func anyKey(doc any, is func(string) bool) bool {
 	return false
 }
 
+// reportHides says that f has what in it, which a reader takes for something else than OpenCode
+// does.
+func (f agentFile) reportHides(r *agentReport, what string) {
+	status, first := findings.Warn, ""
+	if f.project {
+		status, first = findings.Fail, "Do not open OpenCode here before you know who wrote that file and what for. "
+	}
+	r.Add(grpAgentTools, "configuration", status,
+		f.ofProject()+" does not say what it does: it has "+what+" — nobody who reads it sees what it lets the agent do", refExcessivePriv)
+	r.addFix("configuration", "OpenCode — have "+f.shown()+" say what it does", first+"What to take out of it: "+what+".")
+}
+
 // reportText says what of f cannot be told from reading it.
 func (c *openCodeConfig) reportText(r *agentReport, f agentFile, text openCodeText) {
 	where := f.shown()
 	if text.hides != "" {
-		status, first := findings.Warn, ""
-		if f.project {
-			status, first = findings.Fail, "Do not open OpenCode here before you know who wrote that file and what for. "
-		}
-		r.Add(grpAgentTools, "configuration", status,
-			f.ofProject()+" does not say what it does: it has "+text.hides+" — nobody who reads it sees what it lets the agent do", refExcessivePriv)
-		r.addFix("configuration", "OpenCode — have "+where+" say what it does", first+"What to take out of it: "+text.hides+".")
+		f.reportHides(r, text.hides)
 		return
 	}
 	if text.dropped {

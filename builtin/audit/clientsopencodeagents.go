@@ -68,8 +68,14 @@ func (c *openCodeConfig) readAgentFiles(r *agentReport) {
 				continue
 			}
 			front := frontIn(data)
+			marked, none := withMarks([]byte(front.text), func(int) bool { return true })
+			front.text = string(marked)
 			says, plain, ok := front.read()
-			if !ok || config.Place == aicli.InProject && !plain && aboutAnAgent().MatchString(front.text) {
+			switch {
+			case none != "":
+				f.reportHides(r, none)
+				plain = false
+			case !ok, config.Place == aicli.InProject && !plain && aboutAnAgent().MatchString(front.text):
 				unread = append(unread, textclean.Name(shortPath(path)))
 			}
 			if !ok {
