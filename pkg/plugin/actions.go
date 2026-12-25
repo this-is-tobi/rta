@@ -226,7 +226,9 @@ type Toggle struct {
 // for the page of a row or a node and nothing else. `c` is deliberately absent:
 // it is the copy key by convention, and an action may bind it to a copying
 // sibling — unless the capability declares Copy for the same key, which
-// Validate refuses.
+// Validate refuses. So are `n` and `N`, the steps of a search of a text: a page
+// that is a text and binds one has it, and its search is stepped through with
+// tab, which is here.
 var reservedActionKeys = map[string]string{
 	"q": "quit", "esc": "back", "enter": "open", "r": "re-run", "e": "edit inputs", "y": "copy json",
 	"b": "browse", ":": "commands", "/": "search", "?": "help", "tab": "next",

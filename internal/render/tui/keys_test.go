@@ -363,6 +363,17 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 		"a filtered list": func(t *testing.T) (Model, mode) {
 			return send(t, filterRows(t, deploysOn(t, 60, 100, 14), "orbit"), "enter"), modeResult
 		},
+		// A text longer than the screen, and the same while it is searched, where the
+		// steps from match to match are keys and esc ends the search before it leaves.
+		"a long text": func(t *testing.T) (Model, mode) {
+			return readingText(t, lined(300, nil), 100, 24), modeResult
+		},
+		"a text being searched": func(t *testing.T) (Model, mode) {
+			return press(t, lookFor(t, readingText(t, lined(300, nil), 100, 24), "line 1"), "enter"), modeResult
+		},
+		"a text searched for what is not in it": func(t *testing.T) (Model, mode) {
+			return press(t, lookFor(t, readingText(t, lined(300, nil), 100, 24), "nowhere"), "enter"), modeResult
+		},
 		"a list filtered to nothing": func(t *testing.T) (Model, mode) {
 			return send(t, filterRows(t, deploysOn(t, 60, 100, 14), "nowhere"), "enter"), modeResult
 		},
@@ -553,7 +564,7 @@ func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
 		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
 		bindFilter, bindColumns, bindWrap, bindWiden, bindTurn, bindInspect, bindFields, bindStep, bindCopyField, bindCopyRecord,
 		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
-		bindEnds, bindPageView, bindCommands, bindNextProblem, bindUndo, bindSize,
+		bindEnds, bindPageView, bindCommands, bindNextProblem, bindUndo, bindSize, bindFind, bindMatch,
 	} {
 		for _, k := range b.keys {
 			keys[k] = true
@@ -601,12 +612,12 @@ func fingerprint(m Model) string {
 	if m.dialog != nil {
 		asked = fmt.Sprintf("%d:%d", m.dialog.id, m.dialog.focus)
 	}
-	return fmt.Sprintf("%v|%d|%d|%d|%d|%d|%d|%q|%v|%v|%v|%v|%d|%q|%d|%q|%v|%v|%q|%v|%s|%d|%v|%d|%v|%v|%v|%v|%d|%v|%v",
+	return fmt.Sprintf("%v|%d|%d|%d|%d|%d|%d|%q|%v|%v|%v|%v|%d|%q|%d|%q|%v|%v|%q|%v|%s|%d|%v|%d|%v|%v|%v|%v|%d|%v|%v|%v",
 		m.mode, m.selected, m.pluginSel, m.pluginScroll, m.profileSel, m.profileScroll,
 		m.row, m.query, m.searchEditing, m.form != nil, m.themeForm != nil,
 		m.pick != nil, len(m.trail), m.flash, m.tickGen, m.armedDelete, m.armed != nil, m.previewing,
 		m.header, m.folds, asked, m.list.Index(), m.list.FilterState(), m.viewport.YOffset(), m.commands != nil,
-		m.inspect.open, m.inspect.focus, m.inspect.field, m.inspect.top, m.filter, m.result.lens.filters)
+		m.inspect.open, m.inspect.focus, m.inspect.field, m.inspect.top, m.filter, m.result.lens.filters, m.result.lens.find)
 }
 
 // One idea, one word, one notation — everywhere. Three spellings of "the

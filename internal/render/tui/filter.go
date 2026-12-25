@@ -50,9 +50,9 @@ import (
 
 // filterBox is that line while it has the keyboard: the section of the table it
 // filters, and the text as typed. The lens holds the words of the same text, and
-// outlives the box.
+// outlives the box. find says that it searches a text instead (textfind.go).
 type filterBox struct {
-	open          bool
+	open, find    bool
 	section, text string
 }
 
@@ -371,7 +371,6 @@ func (m Model) clearFilters() Model {
 // text, and a key the box has no use for does nothing, since the page's own
 // meaning of it is what a person typing did not mean.
 func (m Model) filterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
-	text := m.filter.text
 	switch msg.String() {
 	case "ctrl+c":
 		return m.quit()
@@ -385,21 +384,32 @@ func (m Model) filterKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m.stepFiltered(-1), nil, true
 	case "down", "ctrl+n":
 		return m.stepFiltered(1), nil, true
+	}
+	if msg.String() == "backspace" && m.filter.text == "" {
+		return m.closeFilter(), nil, true
+	}
+	if text, typed := retyped(m.filter.text, msg); typed {
+		return m.typeFilter(text), nil, true
+	}
+	return m, nil, true
+}
+
+// retyped is text after a key that changes it, a character typed, one taken back, a word
+// or all of it, and false for any other key.
+func retyped(text string, msg tea.KeyPressMsg) (string, bool) {
+	switch msg.String() {
 	case "backspace":
-		if text == "" {
-			return m.closeFilter(), nil, true
-		}
 		r := []rune(text)
-		return m.typeFilter(string(r[:len(r)-1])), nil, true
+		return string(r[:max(len(r)-1, 0)]), true
 	case "alt+backspace", "ctrl+w":
-		return m.typeFilter(trimLastWord(text)), nil, true
+		return trimLastWord(text), true
 	case "ctrl+u":
-		return m.typeFilter(""), nil, true
+		return "", true
 	}
 	if msg.Text == "" || strings.ContainsFunc(msg.Text, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return m, nil, true
+		return text, false
 	}
-	return m.typeFilter(text + msg.Text), nil, true
+	return text + msg.Text, true
 }
 
 // stepFiltered moves the cursor by a row among those of the table being
@@ -421,18 +431,26 @@ func (m Model) pasteIntoFilter(msg tea.PasteMsg) (Model, bool) {
 	if !m.filter.open {
 		return m, false
 	}
-	return m.typeFilter(m.filter.text + pastedQuery(msg.Content)), true
+	text := m.filter.text + pastedQuery(msg.Content)
+	if m.filter.find {
+		return m.typeFind(text), true
+	}
+	return m.typeFilter(text), true
 }
 
 // forgetFilterBox closes the box once the page it is on has gone, or the table
-// it filters has. After every message, and not in each of the ways a page is
-// left: the command list opens any screen from the box, and an answer lands
-// under it.
+// it filters or the text it searches has. After every message, and not in each of
+// the ways a page is left: the command list opens any screen from the box, and an
+// answer lands under it.
 func (m Model) forgetFilterBox() Model {
 	if !m.filter.open {
 		return m
 	}
-	if _, ok := listAt(m.result.returned, m.filter.section); ok && m.mode == modeResult {
+	_, there := listAt(m.result.returned, m.filter.section)
+	if m.filter.find {
+		_, there = m.textShown()
+	}
+	if there && m.mode == modeResult {
 		return m
 	}
 	return m.closeFilter()
@@ -593,10 +611,10 @@ func endOf(text string, w int) string {
 }
 
 // heldLines are the lines of the answer the pane keeps over its top while a
-// filter is on or typed: the meta line and the filter's under it, and on a pane
-// with no room for both and a row, the filter's. On a pane of one line the row
-// has it, and the filter's line only while it is typed in: a key acts on the row,
-// and a text is typed where it can be read.
+// filter is on or typed, or a text is searched: the meta line and the filter's
+// under it, and on a pane with no room for both and a row, the filter's. On a pane
+// of one line the row has it, and the filter's line only while it is typed in: a key
+// acts on the row, and a text is typed where it can be read.
 func (m Model) heldLines() []int {
 	switch h := m.viewport.Height(); {
 	case h >= 5:

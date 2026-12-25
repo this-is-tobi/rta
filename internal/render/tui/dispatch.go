@@ -638,8 +638,12 @@ func (m Model) themeKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 }
 
 func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
-	// The box a filter is typed into has every key while it is open (filter.go).
+	// The box a filter or a search is typed into has every key while it is open
+	// (filter.go, textfind.go).
 	if m.filter.open {
+		if m.filter.find {
+			return m.findKeys(msg)
+		}
 		return m.filterKeys(msg)
 	}
 	// The keys that fold, which no plugin can bind (resultfold.go): before the
@@ -722,6 +726,18 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if _, ok := m.filterList(); ok {
 			return m.openFilter(), nil, true
 		}
+		if _, ok := m.textShown(); ok {
+			return m.openFind(), nil, true
+		}
+	case "n", "tab", "N", "shift+tab":
+		// After the view's own actions, which may bind either letter (bindMatch).
+		if m.finding() {
+			by := 1
+			if key := msg.String(); key == "N" || key == "shift+tab" {
+				by = -1
+			}
+			return m.stepFound(by), nil, true
+		}
 	case "S":
 		// Any table, not only a list with actions: a leaf result's rows are
 		// read in an order as much as an actionable view's are.
@@ -761,6 +777,9 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "q":
 		return m.quit()
 	case "esc":
+		if m.finding() {
+			return m.endFind(), nil, true
+		}
 		if m.filtered() {
 			return m.clearFilters(), nil, true
 		}

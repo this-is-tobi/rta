@@ -74,6 +74,8 @@ type lens struct {
 	off     map[string][]string
 	folds   map[sectionSpot]handFold
 	quiet   map[sectionSpot]bool
+	// find is the search of an answer that is a text (textfind.go).
+	find textFind
 }
 
 // tableOrder is how a result's table is sorted: by the column named, either
@@ -305,7 +307,7 @@ func (r resultMsg) inLens(l lens) resultMsg {
 	if l.order != r.lens.order || !maps.Equal(l.filters, r.lens.filters) {
 		r = r.arranged(l)
 	}
-	r.lens.on, r.lens.off = l.on, l.off
+	r.lens.on, r.lens.off, r.lens.find = l.on, l.off, l.find
 	r.columns = l.columnsOf(r.raw)
 	return r.foldedAs(l)
 }
