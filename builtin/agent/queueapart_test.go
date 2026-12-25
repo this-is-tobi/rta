@@ -92,7 +92,7 @@ func TestTheQueueSaysTheWholeRecordOfEveryCall(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, h := range queueHosts {
-					_, out := drawnQueue(t, pendingTable(h.sf, reqs, func(id string) bool { return id == "kv.get" }, true), h.o)
+					_, out := drawnQueue(t, pendingTable(h.sf, reqs, func(id string) declared { return declared{reveals: id == "kv.get"} }, true), h.o)
 					said := recordsDrawn(out)
 					for _, record := range want {
 						if !strings.Contains(said, textclean.Record(record)) {

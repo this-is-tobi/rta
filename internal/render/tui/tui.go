@@ -17,7 +17,6 @@ import (
 	"image"
 	"maps"
 	"os"
-	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -932,7 +931,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for i, call := range msg.calls {
 			msg.calls[i] = m.told(call)
 		}
-		m.queueMoved = m.queueMoved || !slices.Equal(m.waiting, msg.calls)
+		m.queueMoved = m.queueMoved || !sameQueue(m.waiting, msg.calls)
 		m.waiting = msg.calls
 		m.retell()
 		follow := m.followQueue()

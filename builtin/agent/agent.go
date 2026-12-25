@@ -265,7 +265,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				Safety:     plugin.Read,
 				Idempotent: true,
 				Inputs: []plugin.Field{
-					{Name: "id", Type: plugin.String, Positional: true, Suggest: suggestPending,
+					{Name: "id", Type: plugin.String, Positional: true, Suggest: suggestPending(catalog),
 						Help: "the request id from `agent.pending`; left out when exactly one call is waiting"},
 					{Name: "server", Type: plugin.String, Local: true, Remote: true,
 						Help: "the request is parked on this remote server (a name from remotes.yaml)"},
@@ -302,7 +302,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				Safety: plugin.Write,
 				Scope:  "id",
 				Inputs: []plugin.Field{
-					{Name: "id", Type: plugin.String, Positional: true, Suggest: suggestPending,
+					{Name: "id", Type: plugin.String, Positional: true, Suggest: suggestPending(catalog),
 						Help: "the request id from `agent.pending`; left out when exactly one call is waiting"},
 					{Name: "ttl", Type: plugin.Duration, Min: "1s", Max: plugin.FormatDuration(grant.MaxTTL),
 						Help: "also issue a standing grant for this long, such as 15m"},
@@ -331,14 +331,16 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				Safety: plugin.Write,
 				Scope:  "id",
 				Inputs: []plugin.Field{
-					{Name: "id", Type: plugin.String, Positional: true, Suggest: suggestPending,
+					{Name: "id", Type: plugin.String, Positional: true, Suggest: suggestPending(catalog),
 						Help: "the request id from `agent.pending`; left out when exactly one call is waiting"},
 					{Name: "server", Type: plugin.String, Local: true, Remote: true,
 						Help: "the request is parked on this remote server (a name from remotes.yaml)"},
 					operatorid.PassphraseField.OnlyWith("server"),
 				},
 				HumanOnly: true,
-				Run:       runDeny,
+				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
+					return runDeny(ctx, req, catalog)
+				},
 			},
 		}, append(sessionCapabilities(), usageCapabilities()...)...),
 	}
@@ -361,16 +363,14 @@ func suggestSince(context.Context, plugin.Request) []string {
 	}
 }
 
-func suggestPending(context.Context, plugin.Request) []string {
-	reqs, err := consent.Pending()
-	if err != nil {
-		return nil
+func suggestPending(catalog func() []plugin.Capability) func(context.Context, plugin.Request) []string {
+	return func(context.Context, plugin.Request) []string {
+		reqs, err := consent.Pending()
+		if err != nil || len(reqs) == 0 {
+			return nil
+		}
+		return choices(catalog, reqs, "\t")
 	}
-	out := make([]string, 0, len(reqs))
-	for _, r := range reqs {
-		out = append(out, r.ID+"\t"+choiceNamed(r))
-	}
-	return out
 }
 
 // Connected is one short line naming every server a client has open right
@@ -516,11 +516,11 @@ func connectedView(agent string) view.View {
 	return t
 }
 
-func waitingView(sf plugin.Surface, reqs []consent.Request, err error, reveals func(string) bool, screen bool) view.View {
+func waitingView(sf plugin.Surface, reqs []consent.Request, err error, declares func(string) declared, screen bool) view.View {
 	if err != nil {
 		return view.Text{Body: view.CouldNotRead(err.Error())}
 	}
-	return pendingTable(sf, reqs, reveals, screen)
+	return pendingTable(sf, reqs, declares, screen)
 }
 
 // activityRow is one line of the overview. quiet marks a line that says nothing
@@ -887,7 +887,7 @@ func overview(req plugin.Request, catalog func() []plugin.Capability) (view.View
 	// refusal can still be answered an hour later.
 	return view.Sections{Items: []view.Section{
 		{ID: "activity", Title: "Activity", View: view.KeyValue{Pairs: all, Numbers: numbers}},
-		{ID: waitingSection, Title: "Waiting on you", View: waitingView(sf, waiting, pendingErr, revealer(catalog), screen)},
+		{ID: waitingSection, Title: "Waiting on you", View: waitingView(sf, waiting, pendingErr, declarer(catalog), screen)},
 		{ID: needsGrantSection, Title: "Needs your grant", View: neededTable(sf, needsGrant, standing, time.Now(), screen)},
 		{ID: "connected", Title: "Connected now", View: connectedView(agent)},
 		{ID: "record", Title: "The record", View: view.KeyValue{Pairs: recordPairs(rep, recordErr)}},
@@ -1524,12 +1524,12 @@ func runPending(catalog func() []plugin.Capability) plugin.Handler {
 		if err != nil {
 			return nil, view.Errorf("agent.pending.unreadable", "%v", err)
 		}
-		return pendingTable(req.Surface(), reqs, revealer(catalog), compact.Screen(req)), nil
+		return pendingTable(req.Surface(), reqs, declarer(catalog), compact.Screen(req)), nil
 	}
 }
 
-// pendingTable is the queue as a table. reveals says whether a capability
-// hands the agent a stored value, from this machine's catalogue (revealer); a
+// pendingTable is the queue as a table. declares says what this machine's catalogue
+// has of a capability, that it hands the agent a stored value first (declarer); a
 // queue read from another server passes nil, since what this catalogue says of
 // a capability is not what that server runs.
 //
@@ -1557,7 +1557,7 @@ func runPending(catalog func() []plugin.Capability) plugin.Handler {
 // hundred columns has room for both, the preview cut for the time (cli.Fit). In
 // the TUI the id goes before it: the keys there answer the row under the cursor,
 // and nothing asks for the id the way `rta agent approve <id>` does.
-func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string) bool, screen bool) view.Table {
+func pendingTable(sf plugin.Surface, reqs []consent.Request, declares func(string) declared, screen bool) view.Table {
 	// Shown only when something is asking under a name. The queue is the one
 	// screen where the answer is a decision, so "which of my agents is this"
 	// belongs beside the capability rather than one command away — and where
@@ -1570,23 +1570,25 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 	// call with no credential has only its agent to say who asked, and two servers can
 	// answer credentials of one name.
 	repeated := !slices.ContainsFunc(reqs, func(r consent.Request) bool { return r.Agent != reqs[0].Agent })
-	revealing := make([]bool, len(reqs))
-	anyReveals := false
-	for i, r := range reqs {
-		revealing[i] = reveals != nil && reveals(r.Cap)
-		anyReveals = anyReveals || revealing[i]
+	has := make([]declared, len(reqs))
+	if declares != nil {
+		for i, r := range reqs {
+			has[i] = declares(r.Cap)
+		}
 	}
-	beside := anyReveals && !screen
+	beside := !screen && slices.ContainsFunc(has, func(d declared) bool { return d.reveals })
 	rows := make([][]view.Cell, 0, len(reqs))
 	for i, r := range reqs {
 		left := time.Until(r.Deadline).Truncate(time.Second)
 		if left < 0 {
 			left = 0
 		}
-		// The dry run's answer and nothing else: a call with none listed its
-		// arguments here, which said again what the record column beside it
-		// had (`key=app/db-password` beside `app/db-password`), and read as
-		// a preview it was not. `agent show` has every argument.
+		// The dry run's answer: a call with none listed its arguments here,
+		// which said again what the record column beside it had
+		// (`key=app/db-password` beside `app/db-password`), and read as a
+		// preview it was not. On a screen a call with no record either has the
+		// first of them, said as what they are (outcomeRead), and `agent show`
+		// has every one.
 		//
 		// The record as the gate compares it, byte for byte: a padded or
 		// invisible character in it is shown quoted and named, or the
@@ -1594,7 +1596,7 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		// (textclean.Record).
 		class, outcome, record := view.Plain(r.Safety), r.Preview, recordsCell(r.Scopes)
 		if screen {
-			class, outcome = view.Status(classRead(r, revealing[i]), r.Safety), outcomeRead(r, revealing[i], reveals != nil)
+			class, outcome = view.Status(classRead(r, has[i].reveals), r.Safety), outcomeRead(r, has[i], declares != nil)
 			record = clipRecord(record)
 		}
 		row := []view.Cell{
@@ -1603,7 +1605,7 @@ func pendingTable(sf plugin.Surface, reqs []consent.Request, reveals func(string
 		}
 		if beside {
 			said := ""
-			if revealing[i] {
+			if has[i].reveals {
 				said = revealsCell
 			}
 			row = slices.Insert(row, 4, view.Plain(said))
@@ -1770,7 +1772,7 @@ func credentialCell(e agentlog.Entry) string {
 
 func runShow(catalog func() []plugin.Capability) plugin.Handler {
 	return func(ctx context.Context, req plugin.Request) (view.View, error) {
-		id, verr := requestNamed(req, "agent.show")
+		id, verr := requestNamed(req, "agent.show", catalog)
 		if verr != nil {
 			return nil, verr
 		}
@@ -1947,7 +1949,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// in an answer that says which question it answers, and approve and deny
 	// declare it their record. An id is eight hex digits, so one with white
 	// space around it names nothing waiting, and unknownRequest says so.
-	id, verr := requestNamed(req, "agent.approve")
+	id, verr := requestNamed(req, "agent.approve", catalog)
 	if verr != nil {
 		return nil, verr
 	}
@@ -2257,8 +2259,8 @@ func alsoGrant(prepared []grant.Grant, capped string, signer *guard.Signer) (iss
 	return issued, said(), nil
 }
 
-func runDeny(ctx context.Context, req plugin.Request) (view.View, error) {
-	id, verr := requestNamed(req, "agent.deny")
+func runDeny(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability) (view.View, error) {
+	id, verr := requestNamed(req, "agent.deny", catalog)
 	if verr != nil {
 		return nil, verr
 	}
@@ -2364,16 +2366,28 @@ func whyLine(e agentlog.Entry) string {
 	return why + " " + note
 }
 
-// choiceNamed is a waiting call beside its id where a person picks one of several: the
-// call, who asked and how long ago. The same call from two clients of one server is two
-// entries, and who asked is what tells them apart. One wording for the list a command
+// choices is the waiting calls where a person picks one of several, one to a line: the id,
+// apart from the rest by between, the call, who asked and how long ago. The same call from two
+// clients of one server is two entries, and who asked is what tells them apart; two that name
+// no record are told apart by what they were called with. One wording for the list a command
 // answers with and for what a shell completes, which are the same choice.
-func choiceNamed(r consent.Request) string {
-	said := agentcall.Named(r.Cap, r.Scopes)
-	if who := r.Who(); who != "" {
-		said += "  (" + who + ", " + format.Ago(r.AskedAt) + ")"
+func choices(catalog func() []plugin.Capability, waiting []consent.Request, between string) []string {
+	declares := declarer(catalog)
+	out := make([]string, len(waiting))
+	for i, r := range waiting {
+		out[i] = r.ID + between + agentcall.Named(r.Cap, r.Scopes)
+		var d declared
+		if declares != nil {
+			d = declares(r.Cap)
+		}
+		if given := r.Given(d.inputs); given != "" {
+			out[i] += " — " + given
+		}
+		if who := r.Who(); who != "" {
+			out[i] += "  (" + who + ", " + format.Ago(r.AskedAt) + ")"
+		}
 	}
-	return said
+	return out
 }
 
 // argValue is one argument as a person reads it beside the record: a string

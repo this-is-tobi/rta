@@ -201,6 +201,14 @@ func writeEscape(b *strings.Builder, r rune) {
 	fmt.Fprintf(b, `\u%04x`, r)
 }
 
+// Escape is r as Quote writes one that a reader would not see, for a caller with a reason of
+// its own to write one out.
+func Escape(r rune) string {
+	var b strings.Builder
+	writeEscape(&b, r)
+	return b.String()
+}
+
 // ASCII is s with every character outside ASCII written as Quote escapes one, for a terminal
 // that reads something other than UTF-8 (internal/charset). What is ASCII is left as it is,
 // a backslash too, so it says the same of its own answer.

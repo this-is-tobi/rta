@@ -51,13 +51,23 @@ type waits struct{ id, name string }
 // make long, and the request, which is what tells one call from another, comes after them.
 const wideCall = 60
 
-// waitsAs is q for the list of the calls that grants let on.
-func waitsAs(q consent.Request) string {
+// waitsAs is q, a call of c, for the list of the calls that grants let on.
+//
+// What it was called with stands in where it names no record, and also of a call that has a
+// preview, which this list does not show: two of them were otherwise the same line but for the
+// number of the request. After that number, since the arguments are the agent's and the longest.
+func waitsAs(q consent.Request, c plugin.Capability) string {
 	whose := ""
 	if who := q.Who(); who != "" {
 		whose = who + "'s "
 	}
-	return whose + textclean.CutCells(agentcall.Named(q.Cap, q.Scopes), wideCall) + " (request " + q.ID + ")"
+	with := q
+	with.Preview = ""
+	given := with.Given(c.Inputs)
+	if given != "" {
+		given = " with " + given
+	}
+	return whose + textclean.CutCells(agentcall.Named(q.Cap, q.Scopes), wideCall) + " (request " + q.ID + ")" + given
 }
 
 // Said is the lines that say how many of the calls go on and name them, "" for none.
@@ -120,7 +130,7 @@ func (r registryView) goOn(dry bool, but string, issuing ...core.Grant) (g Going
 		if !lets || !slices.ContainsFunc(covering, func(o core.Grant) bool { return among(issuing, o) }) {
 			continue
 		}
-		g.calls = append(g.calls, waits{q.ID, waitsAs(q)})
+		g.calls = append(g.calls, waits{q.ID, waitsAs(q, c)})
 		if after, _, room := core.Spend(c, q.Args, records, unpaced, by); room {
 			unpaced, g.uses = after, g.uses+1
 		}
