@@ -380,11 +380,8 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 		if f, ok := reg.RefusedCapability(id); ok {
 			return nil, f.Refusal()
 		}
-		hint := "`rta explain` lists every one"
-		if missing, ok := missingPluginHint(reg.Capabilities(), id); ok {
-			hint = missing
-		}
-		return nil, view.Errorf("core.dashboard.unknown", "no capability named %q", id).WithHint(hint)
+		return nil, view.Errorf("core.dashboard.unknown", "no capability named %q", id).
+			WithHint(capabilityNotFound(reg, id).Hint)
 	}
 	if c.Safety != plugin.Read {
 		return nil, notARead(id)
