@@ -63,6 +63,20 @@ func TestReachOfACall(t *testing.T) {
 		{activity.KindShell, "cat ~/.codex/*", 0},
 		{activity.KindShell, "cat ~/.codex/*.json", 0},
 		{activity.KindShell, "ls -l ~/.codex/auth.json", 0},
+		// One that keeps it in a database has one for each channel it is built for.
+		{activity.KindRead, "~/.local/share/opencode/opencode-next.db", s},
+		{activity.KindRead, "/home/ada/.local/share/opencode/OpenCode-Dev.db-wal", s},
+		{activity.KindShell, "sqlite3 ~/.local/share/opencode/opencode-my.branch.db .dump", s},
+		{activity.KindShell, "cp ~/.local/share/opencode/opencode-* /tmp/x", s},
+		{activity.KindShell, "cp ~/.local/share/opencode/open*.db /tmp/x", s},
+		{activity.KindShell, "cp ~/.local/share/opencode/*next.db /tmp/x", s},
+		{activity.KindShell, "cp ~/.local/share/openc*/o[p]encode-n?xt.db* /tmp/x", s},
+		{activity.KindShell, "cp ~/.local/share/opencode/*.db /tmp/x", 0},
+		{activity.KindShell, "cp ~/.local/share/opencode/*.json /tmp/x", 0},
+		{activity.KindRead, "~/.local/share/opencode/log/opencode-next.db", 0},
+		{activity.KindRead, "~/.local/share/opencode/opencode-next.db.md", 0},
+		{activity.KindRead, "~/.local/share/opencode/my-opencode-next.db", 0},
+		{activity.KindRead, "~/.local/share/opencode/opencode.log", 0},
 
 		// A file edited outside the project reaches out of it.
 		{activity.KindEdit, "internal/app/main.go", 0},

@@ -1572,19 +1572,32 @@ func doctorConfinement(add func(check, status, detail string), detail bool) {
 		// direction that overstates what is protected.
 		add("plugin confinement", "ok", sandboxDetail(deny, detail))
 	}
-	// A file of rta's own whose path the profile has no spelling for is
-	// left out of it rather than stopping every plugin loading
-	// (pluginhost.ResolveAllowing), which leaves it readable by any
+	// A file of rta's own, or a client's sign-in, whose path the profile has
+	// no spelling for is left out of it rather than stopping every plugin
+	// loading (pluginhost.ResolveAllowing), which leaves it readable by any
 	// plugin. The row above counts what is denied; this says what is not
 	// and what would put it back. Wherever the deny list is what confines,
 	// with `confine: strict` set or not, since the setting changes nothing
 	// on this platform; Landlock under strict spells nothing, and leaves the
-	// file out as it leaves out the rest of rta's own.
+	// file out as it leaves out the rest of what no plugin is given.
 	if denyErr == nil && pluginhost.Confined() {
+		var folders []string
 		for _, f := range deny.Unnamed {
-			add("plugin confinement", "warn", f+" is rta's own and is not denied to a plugin: its path "+
-				"holds a quote, a backslash or a line break, which the sandbox profile cannot spell — "+
-				"move it to a path without one (the MCP path gate refuses it either way)")
+			left, instead := f+" is rta's own and", "move it to a path without that (the MCP path gate refuses it either way)"
+			switch {
+			case slices.Contains(pluginhost.KubeconfigFiles(), f):
+				left, instead = "the kubeconfig "+f, "move it to a path without that, or name another"
+			case slices.Contains(deny.SignIns, f):
+				// A client keeps several in one folder, and they have one fix.
+				folder := filepath.Dir(f)
+				if slices.Contains(folders, folder) {
+					continue
+				}
+				folders = append(folders, folder)
+				left, instead = "what an AI client signs in with in "+folder, "give the client a folder whose path is without that"
+			}
+			add("plugin confinement", "warn", left+" is not denied to a plugin: its path "+
+				"holds a quote or a backslash, or is longer than a path can be, which the sandbox profile cannot spell — "+instead)
 		}
 	}
 }
@@ -1617,7 +1630,7 @@ func said(detail bool, summary, rest string) string {
 // what is protected; the exception itself, and why it is there, is what
 // --detail adds.
 func sandboxDetail(deny pluginhost.DenySet, detail bool) string {
-	noRead := len(deny.NoRead)
+	noRead := len(deny.NoRead) + len(deny.NoReadLike)
 	if !detail {
 		return fmt.Sprintf(
 			"sandbox-exec: %s denied read+write, %d denied read, %s pinned; everything else is "+

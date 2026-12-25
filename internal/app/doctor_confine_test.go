@@ -60,7 +60,8 @@ func TestTheConfinementRowCountsInTheRightNumber(t *testing.T) {
 			t.Errorf("the row does not say %q: %s", want, got)
 		}
 	}
-	two := pluginhost.DenySet{NoAccess: []string{"/a", "/b"}, NoRead: []string{"/c", "/d"},
+	// What is denied by a part of its name is denied, and counted with the rest.
+	two := pluginhost.DenySet{NoAccess: []string{"/a", "/b"}, NoRead: []string{"/c"}, NoReadLike: []string{"/d-*"},
 		NoMove: []string{"/", "/e"}}
 	got = sandboxDetail(two, true)
 	for _, want := range []string{

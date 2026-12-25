@@ -1030,7 +1030,7 @@ func (w *linkWalk) isCredential(at string, dir bool) bool {
 	if w.amid && isUnder(w.root, at) {
 		low = strings.TrimPrefix(low, foldName(w.root))
 	}
-	if slices.ContainsFunc(w.signIns, func(file string) bool { return isUnder(file, low) }) {
+	if slices.ContainsFunc(w.signIns, func(file string) bool { return aicli.Within(file, low) }) {
 		return true
 	}
 	names := []string{low}

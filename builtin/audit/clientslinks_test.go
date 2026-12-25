@@ -460,6 +460,15 @@ func TestALinkToAClientsSignInFails(t *testing.T) {
 	}
 }
 
+// One that a client has by a part of its name is one whatever that part is.
+func TestALinkToADatabaseThatAClientSignsInWithFails(t *testing.T) {
+	home, project := projectWith(t, nil)
+	data := filepath.Join(home, ".local", "share", "opencode")
+	linked(t, filepath.Join(project, "AGENTS.md"), filepath.Join(data, "opencode-next.db"))
+	linked(t, filepath.Join(project, "docs", "AGENTS.md"), filepath.Join(data, "opencode-next.log"))
+	wantRows(t, linkRows(t, "~/work/app/"), map[string]string{"AGENTS.md": findings.Fail, "docs/AGENTS.md": findings.Warn})
+}
+
 // The directory a variable names can be a link, and the file is where that leads.
 func TestALinkToASignInByItsOtherNameFails(t *testing.T) {
 	home, project := projectWith(t, map[string]string{"AGENTS.md": "../../real/auth.json"})

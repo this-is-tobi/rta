@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -78,12 +79,18 @@ func (d DenySet) deniedOpen(id, exe string, req plugin.Request, err error) error
 	if !d.Strict {
 		return err
 	}
-	return explainDenied(id, req.Surface(), err, func(path string) bool { return d.strictAllows(exe, path) })
+	return explainDenied(id, req.Surface(), err, func(path string) bool { return d.strictAllows(exe, path) }, func(path string) bool {
+		if at, err := filepath.EvalSymlinks(path); err == nil {
+			path = at
+		}
+		return d.givenToNone(path)
+	})
 }
 
 // explainDenied is deniedOpen's reading of err, with allows standing for the
-// launch's policy.
-func explainDenied(id string, sf plugin.Surface, err error, allows func(path string) bool) error {
+// launch's policy, and never for what no policy allows (givenToNone): the way
+// to have a file read is no way to have one of those.
+func explainDenied(id string, sf plugin.Surface, err error, allows, never func(path string) bool) error {
 	var verr *view.Error
 	if !errors.As(err, &verr) {
 		return err
@@ -97,6 +104,10 @@ func explainDenied(id string, sf plugin.Surface, err error, allows func(path str
 			"system's directories, /etc and /opt among them, its own temporary directory, the tools on its PATH, " +
 			"the credential locations `rta plugin access add` gave it and the paths you named for it, and " +
 			"nothing else — `rta plugin access add " + ns + " --path <its directory>` lets it read the file where it is"
+		if never(m[1]) {
+			hint = "no plugin is given " + m[1] + ", which is rta's own or what an AI client signs in with: " +
+				"have " + ns + " read a file of its own"
+		}
 		if sf == plugin.SurfaceMCP {
 			hint = "this server starts its plugins under `confine: strict`, which keeps " + ns + " from opening " +
 				m[1] + "; that is the operator's configuration to change, not the call's"
@@ -122,10 +133,10 @@ var pathDenied = regexp.MustCompile(`\b[a-z]+ (/[^\n]*?): permission denied`)
 // in is not; a check that read the spelling would refuse what works and pass
 // what the open then refuses.
 //
-// And not one of rta's own, which the policy carves out of a granted location
-// (strictPolicy): a store's key kept in a granted ~/.ssh passed here, so the
-// call naming it was handed to the plugin, whose open the kernel refused, and
-// the person read the plugin's "permission denied" on the box that named the
+// And not one that no plugin is given, which the policy carves out of a granted
+// location (strictPolicy): a store's key kept in a granted ~/.ssh passed here,
+// so the call naming it was handed to the plugin, whose open the kernel refused,
+// and the person read the plugin's "permission denied" on the box that named the
 // file where plugin.confine.file would have said why.
 func (d DenySet) readable(path string) bool {
 	at, err := filepath.EvalSymlinks(path)
@@ -135,7 +146,7 @@ func (d DenySet) readable(path string) bool {
 	if at, err = filepath.Abs(at); err != nil {
 		return false
 	}
-	if slices.ContainsFunc(d.ownFiles(), func(own string) bool { return inside(at, own) }) {
+	if d.givenToNone(at) {
 		return false
 	}
 	under := func(roots []string) bool {
@@ -151,15 +162,23 @@ func (d DenySet) readable(path string) bool {
 	return under(d.Named) && !under(d.NoRead)
 }
 
-// ownFiles is rta's own state as strict keeps it out of every location it
-// allows: what the deny set refuses outright, and what of rta's own the
+// givenToNone is whether at, a path with no link left in it, is one that no
+// plugin is given.
+func (d DenySet) givenToNone(at string) bool {
+	return slices.ContainsFunc(d.neverGiven(), func(never string) bool { return inside(at, never) }) ||
+		slices.ContainsFunc(d.SignIns, func(file string) bool { return aicli.Within(file, at) })
+}
+
+// neverGiven is what strict keeps out of every location it allows, one the
+// plugin was granted among them: rta's own state, which the deny set refuses
+// outright, what the AI clients sign in with, and what of rta's own the
 // operator keeps where the macOS profile cannot name it (Unnamed), each with
 // where it leads. One list for the policy and for the gate in front of it, so
-// the two cannot come to disagree about what is rta's.
-func (d DenySet) ownFiles() []string {
-	own := slices.Clone(d.NoAccess)
+// the two cannot come to disagree about what no plugin reads.
+func (d DenySet) neverGiven() []string {
+	never := slices.Concat(d.NoAccess, d.SignIns)
 	for _, f := range d.Unnamed {
-		own = append(own, withTarget(f)...)
+		never = append(never, withTarget(f)...)
 	}
-	return own
+	return never
 }

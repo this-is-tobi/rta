@@ -521,11 +521,33 @@ func isSignIn(name string) bool {
 	return slices.ContainsFunc(signIns(), func(file string) bool {
 		file, _ = credname.HomeRelative(credname.AnyCase(file))
 		at := firstNames(rel, 1+strings.Count(file, "/"))
-		if found, err := path.Match(at, file); !found || err != nil {
-			return false
-		}
-		return !strings.HasPrefix(path.Ext(file), credname.Letters(path.Base(at)))
+		return finds(at, file) && !strings.HasPrefix(path.Ext(file), credname.Letters(path.Base(at)))
 	})
+}
+
+// finds reports whether word finds file, one of signIns: by its name, or with a wildcard for
+// some of it.
+//
+// Where file is every one that is called so (aicli.Several), both can have a wildcard, and one
+// name is both when what each begins with, and what each ends in, are the same as far as the
+// two of them say. That holds for a * in each; with more in the word it says yes to a name or
+// two that is not there.
+func finds(word, file string) bool {
+	if !aicli.Several(file) {
+		found, _ := path.Match(word, file)
+		return found
+	}
+	if in, _ := path.Match(path.Dir(word), path.Dir(file)); !in {
+		return false
+	}
+	word, file = path.Base(word), path.Base(file)
+	begins, ends := word, word
+	if i := strings.IndexAny(word, "*?["); i >= 0 {
+		begins, ends = word[:i], word[strings.LastIndexAny(word, "*?]")+1:]
+	}
+	from, to, _ := strings.Cut(file, "*")
+	return (strings.HasPrefix(begins, from) || strings.HasPrefix(from, begins)) &&
+		(strings.HasSuffix(ends, to) || strings.HasSuffix(to, ends))
 }
 
 // firstNames is the first n names of the path p, or all of them where it has no more.

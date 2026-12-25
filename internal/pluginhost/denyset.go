@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -112,6 +115,58 @@ func tier2() map[plugin.Need][]string {
 	return out
 }
 
+// signIns is what the AI clients keep what they signed in with in: denied for
+// reading only, as tier2 is, and to every plugin, whatever it was granted.
+//
+// **Apart from tier2, whose key is what makes a location grantable.** There is
+// no need that names one of these. A plugin that is given ~/.kube uses it for
+// what kubectl does; what a client signed in with is the person's account with
+// the client's own service, and the tokens of every MCP server that it signed
+// in to, which no plugin has a use for that is not the client's.
+//
+// Read from internal/aicli, which has what the hooks mark a session for
+// reading, so that a file is a credential to both or to neither. Each is where
+// the client's variables put it, read from where rta runs, and where it is
+// without them, since a client that was moved leaves the one it had. A client
+// started where the variable is and rta is not, is one whose directory rta has
+// no way to know.
+//
+// What is every file that is called so comes with the ones that are there now: each may be a
+// link, which is denied by where it leads as well, and strict has a rule for a file and none
+// for a name.
+func signIns() []string {
+	files := aicli.SignIns(aicli.HostEnv())
+	for _, f := range files {
+		if !aicli.Several(f) {
+			continue
+		}
+		dir := filepath.Dir(f)
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if at := filepath.Join(dir, e.Name()); aicli.Within(f, at) {
+				files = append(files, at)
+				if !strings.HasSuffix(at, aicli.DatabaseLog) {
+					files = append(files, at+aicli.DatabaseLog)
+				}
+			}
+		}
+	}
+	return dedupe(files)
+}
+
+// signInForms is f, one of signIns, and where it leads, as withTarget has them. What was last
+// written to a database that is a link is beside what the link leads to, under the name that
+// has, and no link leads there.
+func signInForms(f string) []string {
+	forms := withTarget(f)
+	if database, ok := strings.CutSuffix(f, aicli.DatabaseLog); ok {
+		for _, at := range withTarget(database) {
+			forms = append(forms, at+aicli.DatabaseLog)
+		}
+	}
+	return dedupe(forms)
+}
+
 // KubeconfigFiles is the kubeconfig a plugin granted NeedKubeconfig reads: the
 // files the config's kubeconfig: key names, or else those $KUBECONFIG names
 // where rta was started, or else nothing, which leaves kubectl to its own
@@ -183,15 +238,20 @@ type DenySet struct {
 	// Each holds every path plus, where a path is a symlink, its target.
 	NoAccess []string
 	NoRead   []string
+	// NoReadLike is denied for reading only as well: every file of a directory
+	// that is called so, the last name of each having a * for any letters
+	// (aicli.Several). A plugin runs for as long as its server does, and a file
+	// that a client makes in that time is on no list that was made before it.
+	NoReadLike []string
 	// NoMove is every directory whose own name has to stay where it is for the
-	// two sets above to go on meaning anything. Denied for renaming and
+	// sets above to go on meaning anything. Denied for renaming and
 	// removal, and for nothing else — the entry itself, never its contents.
 	//
 	// **A rule that names a path stops applying when the path stops having
 	// that name.** Proven against /usr/bin/sandbox-exec, not reasoned about:
 	// with `~/.ssh` read-denied and writes deliberately left open, `mv ~/.ssh
 	// ~/x` succeeds and every key is then readable at a path no rule mentions.
-	// Two syscalls, no cleverness, and it applies to all ten of tier2 — the
+	// Two syscalls, no cleverness, and it applies to all of NoRead — the
 	// entire tier bought nothing.
 	//
 	// The ancestors are the same defect one level up and are why this is a
@@ -227,12 +287,19 @@ type DenySet struct {
 	// chose, not for wherever an executable happens to sit.
 	Own []string
 	// Unnamed is what of rta's own the operator keeps elsewhere
-	// (paths.OwnFiles) at a path the profile has no spelling for, left out
-	// of the sets above for ResolveAllowing's reason, and so readable and
-	// writable by a plugin the deny list confines. Listed so that `rta
-	// doctor` can say so rather than report a denial that is not there, and
-	// so that strict, which spells nothing, leaves it out (strictPolicy).
+	// (paths.OwnFiles), what of SignIns a variable puts elsewhere, and a
+	// kubeconfig this artifact was not given, at a path the profile has no
+	// spelling for, left out of the sets above for ResolveAllowing's reason,
+	// and so readable and writable by a plugin the deny list confines. Listed
+	// so that `rta doctor` can say so rather than report a denial that is not
+	// there, and so that strict, which spells nothing, leaves it out
+	// (strictPolicy).
 	Unnamed []string
+	// SignIns is what the AI clients sign in with (signIns), each with where
+	// it leads. On NoRead or NoReadLike too, and apart from them here because
+	// the rest of NoRead is what this artifact was not given and these are what
+	// none can be: strict keeps them out of a location it was given as well.
+	SignIns []string
 
 	// Strict is a launch under `confine: strict` on Linux, which allows
 	// rather than denies (confine_linux.go): Readable is what of the
@@ -324,12 +391,35 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 	// Caught by TestTheSameBinaryIsNotLaunchedTwice, which is why it is a
 	// test and not a comment.
 	paths := tier2()
+	//
+	// A kubeconfig is where KUBECONFIG or the configuration says, so one that the
+	// profile cannot spell is left out and reported, for the reason a file of
+	// rta's own is above. The locations of the home directory are where they are.
 	for _, need := range plugin.Needs() {
 		for _, p := range paths[need] {
-			if allowed[need] {
-				d.Readable = append(d.Readable, withTarget(p)...)
+			switch spellings := withTarget(p); {
+			case allowed[need]:
+				d.Readable = append(d.Readable, spellings...)
+			case validate(spellings) != nil && slices.Contains(KubeconfigFiles(), p):
+				d.Unnamed = append(d.Unnamed, p)
+			default:
+				d.NoRead = append(d.NoRead, spellings...)
+			}
+		}
+	}
+	// And so is a sign-in: where it is is what a variable of the client's says.
+	for _, f := range signIns() {
+		spellings := signInForms(f)
+		d.SignIns = append(d.SignIns, spellings...)
+		if validate(spellings) != nil {
+			d.Unnamed = append(d.Unnamed, f)
+			continue
+		}
+		for _, at := range spellings {
+			if aicli.Several(at) {
+				d.NoReadLike = append(d.NoReadLike, at)
 			} else {
-				d.NoRead = append(d.NoRead, withTarget(p)...)
+				d.NoRead = append(d.NoRead, at)
 			}
 		}
 	}
@@ -347,9 +437,9 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 			d.Named = append(d.Named, withTarget(p)...)
 		}
 	}
-	d.NoAccess, d.NoRead, d.Named = dedupe(d.NoAccess), dedupe(d.NoRead), dedupe(d.Named)
-	d.NoMove = ancestors(append(append([]string{}, d.NoAccess...), d.NoRead...))
-	if err := validate(append(append(append([]string{}, d.NoAccess...), d.NoRead...), d.NoMove...)); err != nil {
+	d.NoAccess, d.NoRead, d.NoReadLike, d.Named = dedupe(d.NoAccess), dedupe(d.NoRead), dedupe(d.NoReadLike), dedupe(d.Named)
+	d.NoMove = ancestors(slices.Concat(d.NoAccess, d.NoRead, d.NoReadLike))
+	if err := validate(slices.Concat(d.NoAccess, d.NoRead, d.NoReadLike, d.NoMove)); err != nil {
 		return DenySet{}, err
 	}
 	if err := strictReady(&d); err != nil {
@@ -461,6 +551,10 @@ func withTarget(p string) []string {
 // symlink. A component created later *as a symlink* still points somewhere
 // this did not name; that is why the deny set is recomputed on every spawn and
 // why the ancestors are pinned against creation and renaming.
+//
+// Every launch does this for every path of the deny set, so what is resolved
+// already is not walked again for the component after it: that one is a link or
+// it is itself.
 func resolveDeepest(abs string) string {
 	out := string(filepath.Separator)
 	for _, seg := range strings.Split(abs, string(filepath.Separator)) {
@@ -468,9 +562,10 @@ func resolveDeepest(abs string) string {
 			continue
 		}
 		next := filepath.Join(out, seg)
-		if resolved, err := filepath.EvalSymlinks(next); err == nil {
-			out = resolved
-			continue
+		if info, err := os.Lstat(next); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			if resolved, err := filepath.EvalSymlinks(next); err == nil {
+				next = resolved
+			}
 		}
 		out = next
 	}
@@ -494,24 +589,34 @@ func resolveDeepest(abs string) string {
 //
 // It fails the build of the command loudly rather than dropping the entry:
 // silently omitting a rule is how a deny set shrinks to nothing without
-// anybody noticing. (A file of rta's own kept where the operator chose is
-// the one exception, left out and reported instead — ResolveAllowing says
-// why.)
+// anybody noticing. (A file kept where the operator chose, rta's own, a
+// kubeconfig or a client's sign-in, is the one exception, left out and
+// reported instead — ResolveAllowing says why.)
 //
-// Parentheses are not refused. Inside a quoted string they are characters
-// like any other, which a profile has to be able to spell for a key synced
-// under `~/Dropbox (Personal)`: proven against /usr/bin/sandbox-exec, a
-// path holding `)) (allow default) ((` denies what it names, and denies the
-// path listed before it too, which an `(allow default)` that had closed the
-// form would have reopened (TestParenthesesInAPathAreCharactersOfIt). What
-// ends a string is a quote, and a backslash, a newline or a carriage return
-// is what %q and SBPL might read two different ways; those stay refused.
+// Everything else stands in the profile as it is, a line break and a no-break
+// space as well: proven against /usr/bin/sandbox-exec, letter by letter
+// (TestAFolderIsKeptFromAPluginWhateverItIsCalled). Parentheses are characters
+// like any other there too, which a profile has to be able to spell for a key
+// synced under `~/Dropbox (Personal)`: a path holding `)) (allow default) ((`
+// denies what it names, and denies the path listed before it too, which an
+// `(allow default)` that had closed the form would have reopened
+// (TestParenthesesInAPathAreCharactersOfIt). What ends a string is a quote, and
+// a backslash is left out of it with the letter after it read as itself, so
+// that the rule names another path. A NUL ends the argument that the profile
+// is.
+//
+// A path as long as the system has none is refused with those: sandbox-exec
+// takes no string of that length, and with it none of the profile.
 func validate(entries []string) error {
-	const forbidden = "\"\n\r\\"
+	const forbidden = "\"\\\x00"
 	for _, e := range entries {
 		if i := strings.IndexAny(e, forbidden); i >= 0 {
 			return fmt.Errorf("refusing to build a sandbox profile: path %q contains %q, "+
 				"which cannot be safely quoted in a policy file", e, e[i:i+1])
+		}
+		if len(e) >= unix.PathMax {
+			return fmt.Errorf("refusing to build a sandbox profile: a path of %d bytes is longer than a path can be, "+
+				"and a policy file with it is taken for none: %q…", len(e), e[:100])
 		}
 	}
 	return nil
