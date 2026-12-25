@@ -194,9 +194,11 @@ func TestANarrowResultLineKeepsItsWarning(t *testing.T) {
 }
 
 // `r` is advertised as "refresh" and ran the call again, so on a result that
-// said "added note 2" a second press made note 3 with nothing asked. A write
-// that is not idempotent is not re-run once it has succeeded; a failure is
-// retried, and a read or an idempotent write is refreshed as before.
+// said "added note 2" a second press made note 3 with nothing asked. A write is
+// not run again once it has succeeded, idempotent or not: the same grant issued
+// twice is one that stands longer, and the same value stored twice is one that
+// takes the place of what was stored since. A failure is retried, and a read is
+// refreshed, a stored value that a write is asked for among them.
 func TestAWriteThatSucceededIsNotRerunByTheRefreshKey(t *testing.T) {
 	m := storeModel(t)
 	run := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }
@@ -207,7 +209,10 @@ func TestAWriteThatSucceededIsNotRerunByTheRefreshKey(t *testing.T) {
 		want bool
 	}{
 		"a read":                         {plugin.Capability{ID: "note.list", Safety: plugin.Read, Run: run}, resultMsg{view: done}, true},
-		"an idempotent write":            {plugin.Capability{ID: "kv.set", Safety: plugin.Write, Idempotent: true, Run: run}, resultMsg{view: done}, true},
+		"an idempotent write":            {plugin.Capability{ID: "kv.set", Safety: plugin.Write, Idempotent: true, Run: run}, resultMsg{view: done}, false},
+		"what reveals a stored value":    {plugin.Capability{ID: "kv.get", Safety: plugin.Write, Reveals: true, Idempotent: true, Run: run}, resultMsg{view: done}, true},
+		"and is spent by it":             {plugin.Capability{ID: "vault.wrap.get", Safety: plugin.Write, Reveals: true, Run: run}, resultMsg{view: done}, false},
+		"or destroys it":                 {plugin.Capability{ID: "kv.pop", Safety: plugin.Destructive, Reveals: true, Idempotent: true, Run: run}, resultMsg{view: done}, false},
 		"a write that is not":            {plugin.Capability{ID: "note.add", Safety: plugin.Write, Run: run}, resultMsg{view: done}, false},
 		"a destructive call that is not": {plugin.Capability{ID: "docker.container.rm", Safety: plugin.Destructive, Run: run}, resultMsg{view: done}, false},
 		"a destructive call that is":     {plugin.Capability{ID: "http.delete", Safety: plugin.Destructive, Idempotent: true, Run: run}, resultMsg{view: done}, false},
@@ -229,5 +234,31 @@ func TestAWriteThatSucceededIsNotRerunByTheRefreshKey(t *testing.T) {
 		if offered != tc.want {
 			t.Errorf("%s: the footer offers the key = %v, want %v", name, offered, tc.want)
 		}
+	}
+}
+
+// Where `r` may not run a write again, it opens the boxes on what the write was made with,
+// as `e` does: whoever presses it wants the thing done again, and is asked.
+func TestTheRefreshKeyOnAWriteOpensItsBoxes(t *testing.T) {
+	runs := 0
+	c := plugin.Capability{ID: "demo.set", Summary: "set it", Safety: plugin.Write, Idempotent: true,
+		Inputs: []plugin.Field{{Name: "name", Type: plugin.String}},
+		Run: func(context.Context, plugin.Request) (view.View, error) {
+			runs++
+			return view.Text{Body: "set"}, nil
+		}}
+	m := storeModel(t)
+	m.mode, m.current, m.lastValues = modeResult, c, map[string]any{"name": "db"}
+	m.result = resultMsg{cap: c, view: view.Text{Body: "set"}, raw: view.Text{Body: "set"}}
+	again := pump(t, m, pressFor("r"))
+	if runs != 0 || again.mode != modeForm || again.form.textOf("name") != "db" {
+		t.Fatalf("r ran it %d times and left %v", runs, again.mode)
+	}
+	if back := pump(t, again, pressFor("esc")); back.mode != modeResult {
+		t.Errorf("esc leads to %v, want the receipt", back.mode)
+	}
+	pump(t, again, pressFor("ctrl+s"))
+	if runs != 1 {
+		t.Errorf("sent, it ran %d times", runs)
 	}
 }

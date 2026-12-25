@@ -1627,21 +1627,26 @@ func rowKey(f plugin.Field, raw string) (any, error) {
 	}
 }
 
-// canRerun says whether `r` does anything on this result, for the key and for
-// the footer that advertises it, which have to agree.
+// canRerun says whether `r` runs what is on this result again, for the key and for
+// the footer that advertises it, which have to agree. Where it does not and the call
+// was sent, the key opens the boxes as `e` does (askAgain).
 //
 // A result that came back is refreshed by running it again, and a call that
 // failed is retried by it. What it is not is a way to do a thing twice: a
-// write that is not idempotent and succeeded, `note.add` among them, was
-// repeated by a second press of the key the footer calls "refresh" — two
-// notes, with nothing asked. Doing it again is `e`, which opens the boxes on
-// what the result was made with and runs on a submit, so it is a decision.
+// write that succeeded, `note.add` among them, was repeated by a second press
+// of the key the footer calls "refresh" — two notes, with nothing asked. Doing
+// it again is `e`, which opens the boxes on what the result was made with and
+// runs on a submit, so it is a decision.
 //
-// Nor is a destructive call that succeeded, idempotent or not. `r` runs on the
-// yes given for the first run, and an idempotent DELETE promises that a second
-// one changes nothing more, which is the server's promise and not one rta can
-// check: the key the footer calls "refresh" would send it again, asking
-// nothing. A failed one is still retried on that yes, as any failure is.
+// Nor is it for a write that is idempotent. That is a promise about running it
+// twice in a row, and a receipt stays on the screen for as long as it is left
+// there: a grant that had run out or was revoked since was issued again, and a
+// value that was stored since was put back. What reveals a stored value is asked
+// for as a write is and changes nothing, so its page is refreshed as a read's,
+// unless reading it is what spends it.
+//
+// A failed one is still retried, a destructive one on the yes given for the
+// first run, as any failure is.
 //
 // Nor is a form that could not open, which sent nothing: `r` made the call
 // there, a write among them, on inputs nobody had confirmed.
@@ -1649,11 +1654,38 @@ func (m Model) canRerun() bool {
 	if m.current.Run == nil || m.result.unsent || (m.result.view == nil && m.result.err == nil) {
 		return false
 	}
-	if m.result.err == nil && m.current.Safety != plugin.Read &&
-		(!m.current.Idempotent || m.current.Safety == plugin.Destructive) {
-		return false
+	reads := m.current.Safety == plugin.Read ||
+		m.current.Safety == plugin.Write && m.current.Reveals && m.current.Idempotent
+	return m.result.err != nil || reads
+}
+
+// askAgain opens the boxes of the capability on screen on what its result was made
+// with, for `e` and for `r` where that may not run it again. False for a capability
+// that asks nothing.
+func (m Model) askAgain() (tea.Model, tea.Cmd, bool) {
+	if !m.editable(m.current) {
+		return m, nil, false
 	}
-	return true
+	refused := m.result.err
+	nm, cmd := m.startForm(m.current, m.lastValues)
+	nm = reached(nm, m.byName)
+	opened, ok := nm.(Model)
+	if !ok || opened.form == nil {
+		return nm, cmd, true
+	}
+	// The result stays held under the form, and esc comes back to it.
+	opened.form.fromResult = true
+	// And a refusal that names one of the boxes opens it there, as the form that
+	// sent the call would have been (reopenOn): a run of a tile, a quick run and
+	// `r` reach this page with no form behind them.
+	//
+	// The walk moves the cursor itself, so what is asked of the event loop after it
+	// is the form's start and no move of firstFocus's on top.
+	if f, named := opened.current.ErrorInput(refused); named && opened.form.asks(f.Name) {
+		opened.form.answerAgain(f.Name, refusalLine(refused), m.lastValues)
+		cmd = opened.form.form.Init()
+	}
+	return opened, cmd, true
 }
 
 // moreRows is the limit M re-runs a cut table with: twice the rows it came back
