@@ -153,13 +153,15 @@ func TestDenyIsOneKeyAndAllowStopsToConfirm(t *testing.T) {
 	}
 }
 
-// Validate refuses bare onto a destructive target and onto one with a
-// required input nothing seeds. What it cannot know is the house rule
-// pinned here: two non-Read capabilities may run on a keypress, and they are
-// named. deny is the fail-safe direction, taking nothing and granting
-// nothing, and so is unexpose, which shuts to programs an entry that was open
-// to them and loses nothing; anything else mutating in one key is a decision
-// for the declaration that names it, not a side effect of setting a flag.
+// Validate refuses bare onto a target with a required input nothing seeds.
+// What it cannot know is the house rule pinned here: two Write capabilities
+// may run on a keypress, and they are named. deny is the fail-safe direction,
+// taking nothing and granting nothing, and so is unexpose, which shuts to
+// programs an entry that was open to them and loses nothing; anything else
+// mutating in one key is a decision for the declaration that names it, not a
+// side effect of setting a flag. A destructive target is not one of those: the
+// key opens the page that asks (bareremoval_test.go), with the boxes nobody
+// was shown at their defaults, so none of them may be a switch that is on.
 func TestBareIsDeclaredOnlyWhereItIsSafe(t *testing.T) {
 	reg := realRegistry(t)
 	failSafe := []string{"agent.deny", "kv.unexpose"}
@@ -171,6 +173,14 @@ func TestBareIsDeclaredOnlyWhereItIsSafe(t *testing.T) {
 			target, ok := reg.Capability(a.Target)
 			if !ok {
 				t.Errorf("%s %s: bare on unknown capability %q", c.ID, a.Key, a.Target)
+				continue
+			}
+			if target.Safety == plugin.Destructive {
+				for _, f := range target.Inputs {
+					if f.Default == true {
+						t.Errorf("%s %s: bare on %s, whose %s is on with nobody asked", c.ID, a.Key, a.Target, f.Name)
+					}
+				}
 				continue
 			}
 			if target.Safety != plugin.Read && !slices.Contains(failSafe, a.Target) {

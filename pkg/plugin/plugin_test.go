@@ -75,6 +75,12 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 	if err := asks.Validate(); err != nil {
 		t.Errorf("a key that asks before a write was refused: %v", err)
 	}
+	// The press opens the page that asks, and runs nothing.
+	opens := actionable()
+	list(&opens).Actions[2].Bare = true
+	if err := opens.Validate(); err != nil {
+		t.Errorf("a key that opens a removal's page at once was refused: %v", err)
+	}
 	// Another plugin's capability may be a target — the consent queue opens
 	// the host's lock form — as long as the action is not bare, and the
 	// host's own detail flag may be toggled on a page that opens detailed.
@@ -154,7 +160,10 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 			p.Capabilities[2].Inputs[0].Positional = false
 		}, "\"demo.item.add\" takes nothing a row can fill"},
 		{"a source that is not one", func(p *Plugin) { list(p).Actions[1].Source = "column" }, "source"},
-		{"bare onto a destructive target", func(p *Plugin) { list(p).Actions[2].Bare = true }, "bare"},
+		{"bare onto a destructive target with a required flag", func(p *Plugin) {
+			list(p).Actions[2].Bare = true
+			p.Capabilities[3].Inputs = append(p.Capabilities[3].Inputs, Field{Name: "why", Type: String, Help: "w", Required: true})
+		}, "is bare and \"demo.item.rm\" requires \"why\""},
 		{"a key that asks onto another plugin", func(p *Plugin) {
 			list(p).Actions[1] = Action{Key: "a", Label: "lock", Target: "lock.add", Confirm: true}
 		}, "another plugin"},
@@ -164,7 +173,7 @@ func TestDeclaredActionsAreAdmitted(t *testing.T) {
 		{"a key that asks before a read", func(p *Plugin) {
 			list(p).Actions[0].Bare, list(p).Actions[0].Confirm = false, true
 		}, "only reads"},
-		{"a key that asks before a page that asks", func(p *Plugin) { list(p).Actions[2].Confirm = true }, "a key that confirms onto destructive"},
+		{"a key that asks before a page that asks", func(p *Plugin) { list(p).Actions[2].Confirm = true }, "asks before destructive \"demo.item.rm\", which has a page that asks"},
 		{"a key that asks on enter", func(p *Plugin) {
 			list(p).Actions[0] = Action{Key: "enter", Label: "retitle", Target: "demo.item.add", Source: ActionRow, Confirm: true}
 		}, "enter is the key that says yes to the line"},

@@ -120,11 +120,25 @@ type Action struct {
 	Source ActionSource
 	// Bare runs the target with what the source seeded and asks for nothing
 	// more, where the default is a form for any input still unfilled. It
-	// waives only the optional-field form: the destructive confirmation is
-	// reached with or without one, and a required input the source cannot
-	// supply is refused at run time — which is why Validate refuses Bare
-	// wherever that could happen. It is the one key that acts without a
+	// waives only the optional-field form, and a required input the source
+	// cannot supply is refused at run time — which is why Validate refuses
+	// Bare wherever that could happen. It is the one key that acts without a
 	// pause, so it is for the fail-safe direction: a deny, a read.
+	//
+	// **Onto a Destructive target it runs nothing.** What the press opens is the
+	// page every destructive call has, which says what this one would do: enter
+	// there does it, `e` opens the form with every box, and esc leaves everything
+	// as it was. So removing a record is the key and then enter, where a form of
+	// boxes nobody came to fill stood in between. The boxes are read by whoever
+	// presses `e` and by nobody else, so leave none that has to be answered for the
+	// removal to be the safe one: a purge is a box whose default is no.
+	//
+	// The page has to be enough to say yes to. The form opens before it, Bare or
+	// not, where the call goes out with something the page does not show (a dry run
+	// is the target's own words, and an input that came along from the list may not
+	// be among them), and where a secret it takes is given by nothing, a store's or
+	// what signs a call to another machine: a dry run that is refused for the
+	// passphrase nobody was asked for is a page about nothing.
 	//
 	// The source supplies the positional identity, and any required flag
 	// Seed names a column (or a page's line) for, when that flag is a
@@ -147,8 +161,8 @@ type Action struct {
 	//
 	// Not beside Bare, and not onto a Read, which has nothing to ask about, nor onto a
 	// Destructive target, which has a page for the question and shows there what it would
-	// do. Not on enter either, which is the yes to the line: pressed twice, it would ask
-	// and run.
+	// do: say Bare for a key that opens that page at once. Not on enter either, which is
+	// the yes to the line: pressed twice, it would ask and run.
 	Confirm bool
 	// Seed maps an input of the target to the column (or the page's key) it
 	// is read from, when that is not the column of the same name: lock.add's
@@ -356,15 +370,6 @@ func (p Plugin) checkActions() error {
 				return err
 			}
 			if a.Bare || a.Confirm {
-				// The run path checks Destructive before bare, so the flag
-				// would be inert there — which is exactly why it is refused
-				// here: a bare destructive action is a claim the code quietly
-				// does not honour, waiting for the next refactor of that
-				// ordering to become true.
-				if target.Safety == Destructive {
-					return fmt.Errorf("%s is %s onto destructive %q; the confirmation screen is reached with or without a form",
-						where, a.manner(), a.Target)
-				}
 				// bare waives only the optional-field form; a required input
 				// it never asks for turns the one-key action into a validation
 				// error. Positional identity comes from the row or the page,
@@ -450,9 +455,10 @@ func (a Action) manner() string {
 }
 
 // checkConfirm refuses a question about nothing: beside Bare, which says not to ask, and
-// onto a target that only reads. And one on enter, which is the key that says yes to it: a
-// press that slips into two, or a key held down, would ask and then answer, the slipped
-// finger the line is there to stop.
+// onto a target that only reads. One asked twice: a destructive target has a page that
+// asks, and a line before it would be a yes to less than the page says. And one on enter,
+// which is the key that says yes to it: a press that slips into two, or a key held down,
+// would ask and then answer, the slipped finger the line is there to stop.
 func checkConfirm(where string, a Action, target Capability, sibling bool) error {
 	switch {
 	case !a.Confirm:
@@ -460,6 +466,9 @@ func checkConfirm(where string, a Action, target Capability, sibling bool) error
 		return fmt.Errorf("%s is Bare, which runs at once, and Confirm, which asks first; say one", where)
 	case sibling && target.Safety == Read:
 		return fmt.Errorf("%s asks before %q, which only reads; say Bare for one that runs at once", where, a.Target)
+	case sibling && target.Safety == Destructive:
+		return fmt.Errorf("%s asks before destructive %q, which has a page that asks; say Bare for a key that opens it at once",
+			where, a.Target)
 	case a.Key == "enter":
 		return fmt.Errorf("%s asks first on enter, and enter is the key that says yes to the line, so a double press "+
 			"would ask and run; bind it to another key", where)

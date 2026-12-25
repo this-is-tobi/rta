@@ -202,7 +202,9 @@ func Plugin() plugin.Plugin {
 					{Key: "E", Label: "expose", Target: exposeID, Source: plugin.ActionRow},
 					{Key: "L", Label: "lock again", Target: "kv.unexpose", Source: plugin.ActionRow, Bare: true},
 					{Key: "m", Label: "rename", Target: "kv.rename", Source: plugin.ActionRow},
-					{Key: "x", Label: "remove", Target: "kv.rm", Source: plugin.ActionRow},
+					// Bare: `purge` is no by default and behind `e` on the page that asks, and a
+					// locked store still has its boxes first.
+					{Key: "x", Label: "remove", Target: "kv.rm", Source: plugin.ActionRow, Bare: true},
 				},
 				Toggles: []plugin.Toggle{{Key: "D", Label: "detail", Input: "detail"}},
 				Run:     runList,
@@ -426,7 +428,7 @@ func Plugin() plugin.Plugin {
 					{Key: "E", Label: "expose", Target: exposeID, Source: plugin.ActionSelf},
 					{Key: "L", Label: "lock again", Target: "kv.unexpose", Source: plugin.ActionSelf, Bare: true},
 					{Key: "m", Label: "rename", Target: "kv.rename", Source: plugin.ActionSelf},
-					{Key: "x", Label: "remove", Target: "kv.rm", Source: plugin.ActionSelf},
+					{Key: "x", Label: "remove", Target: "kv.rm", Source: plugin.ActionSelf, Bare: true},
 					{Key: "a", Label: "add", Target: "kv.set"},
 				},
 				Run: runShow,

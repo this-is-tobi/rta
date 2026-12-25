@@ -980,8 +980,9 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// that would leave out what only a person gives (goesAlong) or what the row shows and
 	// could not say (capAction.unread): the form says where the key goes before it goes
 	// there. A read that needs nothing more ran without it, so enter on the web-1 of a
-	// namespace shown escaped opened the web-1 of the default one.
-	if len(a.boxed) > 0 || asked || a.unread {
+	// namespace shown escaped opened the web-1 of the default one. Nor a call that destroys
+	// something, where its page could not be read for a yes (pageFallsShort).
+	if len(a.boxed) > 0 || asked || a.unread || a.bare && m.pageFallsShort(cap, base, given) {
 		a.bare = false
 	} else if a.bare {
 		more := len(fieldsAfter(cap, base)) > 0
