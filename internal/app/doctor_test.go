@@ -659,12 +659,8 @@ func TestTheDoctorSaysWhenTheLockDoesNotParse(t *testing.T) {
 	}
 }
 
-// A file of rta's own at a path the sandbox profile cannot spell is left out
-// of what a plugin is denied, so that its spelling does not stop every plugin
-// loading. The confinement row counts what is denied, and read alone it lets
-// the operator take the key for one of them: the file gets a warning of its
-// own, where there is a sandbox to be left out of. `confine: strict` changes
-// nothing where the deny list confines, so the warning stands with it set.
+// A `confine:` rta does not read is an error of the row about confinement, which names
+// it: read as strict, a misspelt one would be a setting a person takes to be on.
 func TestTheDoctorSaysAConfineThatIsNotStrictIsNotRead(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("RTA_DATA_DIR", filepath.Join(home, "data"))
@@ -700,6 +696,12 @@ func TestTheConfinementRowLeavesTheConfigFaultToItsOwnRow(t *testing.T) {
 	}
 }
 
+// A file of rta's own at a path the sandbox profile cannot spell is left out
+// of what a plugin is denied, so that its spelling does not stop every plugin
+// loading. The confinement row counts what is denied, and read alone it lets
+// the operator take the key for one of them: the file gets a warning of its
+// own, where there is a sandbox to be left out of. `confine: strict` changes
+// nothing where the deny list confines, so the warning stands with it set.
 func TestTheDoctorNamesAFileOfRtasOwnThePluginSandboxLeavesOut(t *testing.T) {
 	for _, conf := range []string{"", "confine: strict\n"} {
 		home := t.TempDir()
