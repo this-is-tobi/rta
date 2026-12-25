@@ -47,6 +47,9 @@ type Params struct {
 	// the CLI and the next call sees the last result. With every rule off,
 	// the files are byte for byte those of an rta that has no rules.
 	Rules config.HookRules
+	// RulesUnread is why Rules says nothing, when the configuration does not
+	// read: which rules are on is then not known, which is not every rule off.
+	RulesUnread error
 }
 
 // Answering says whether the hooks are written for rules that answer. Any

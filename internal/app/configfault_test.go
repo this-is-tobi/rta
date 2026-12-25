@@ -141,6 +141,13 @@ func overFaults() []overAFault {
 		{"lock add claude --note z", 0, "", "WARN"},
 		{"lock rm codex", 0, "", "WARN"},
 		{"policy show", 0, "", "WARN"},
+		// The hooks' state is read from what is on disk; what they answer with is the
+		// config's to say.
+		{"hook status", 0, "", "WARN"},
+		{"hook rules", 1, "config.invalid", "ERROR"},
+		{"hook rules -o json", 1, "config.invalid", inTheAnswer},
+		{"hook rules check -- ls", 1, "config.invalid", "ERROR"},
+		{"hook rules set secret tell", 1, "config.invalid", "ERROR"},
 		// A call that names an environment does not fall back to the base connection.
 		{"http get http://127.0.0.1:9 --profile prod", 1, "config.invalid", "ERROR"},
 		{"http get http://127.0.0.1:9 --profile prod -o json", 1, "config.invalid", inTheAnswer},

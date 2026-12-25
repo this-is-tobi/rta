@@ -126,3 +126,65 @@ func TestHostParamsCarryTheRuleFromTheConfig(t *testing.T) {
 		}
 	}
 }
+
+// Which rules are on is not known while the configuration does not read, and is
+// not said to be none of them: hooks that carry the rules are then what this rta
+// wrote, and an install over them, which would leave the rules out, is not what
+// they need.
+func TestHooksThatCarryTheRulesAreNotOutdatedByAConfigurationThatDoesNotRead(t *testing.T) {
+	env, rec := machine(t, "claude", "codex"), emptyRecord()
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("RTA_CONFIG", cfg)
+	write := func(text string) Params {
+		t.Helper()
+		if err := os.WriteFile(cfg, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := HostParams(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	apply := func(name string, p Params) {
+		t.Helper()
+		if _, _, err := Apply(entry(t, name), env, p, &rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(p Params) map[string]Condition {
+		t.Helper()
+		conds, err := Conditions(env, p, rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]Condition{}
+		for _, c := range conds {
+			out[c.CLI.Name] = c
+		}
+		return out
+	}
+	apply("codex", write(""))
+	apply("claude", write("hooks:\n  rules:\n    secret: tell\n"))
+	p := write("hooks:\n  rules:\n    secret: tell\n  keep: [\n")
+	if p.RulesUnread == nil {
+		t.Fatal("the parameters do not say that the rules could not be read")
+	}
+	got := read(p)
+	if c := got["claude"]; c.Health() != Installed || !c.RulesUnread || c.OtherRules || c.Since.IsZero() {
+		t.Errorf("Claude Code's, which carry the rules: %v, unread %v, other rules %v, since %v",
+			c.Health(), c.RulesUnread, c.OtherRules, c.Since)
+	}
+	if c := got["codex"]; c.Health() != Installed || c.RulesUnread {
+		t.Errorf("Codex's, written with every rule off: %v, unread %v", c.Health(), c.RulesUnread)
+	}
+	moved := p
+	moved.Binary = "/usr/local/bin/rta"
+	if c := read(moved)["claude"]; c.Health() != Outdated || c.RulesUnread {
+		t.Errorf("hooks an rta at another path wrote: %v, unread %v", c.Health(), c.RulesUnread)
+	}
+	if mended := write("hooks:\n  rules:\n    secret: tell\n"); mended.RulesUnread != nil || read(mended)["claude"].RulesUnread {
+		t.Error("mended, the rules are still said not to be read")
+	}
+}

@@ -929,3 +929,57 @@ func TestASessionIsShownByAStartOfItsOwn(t *testing.T) {
 		t.Errorf("%s opens %q, want the call it was offered for", name, got)
 	}
 }
+
+// A configuration that does not read leaves which rules are on unknown, and a
+// session that starts with none of them: the overview says so of the CLIs whose
+// hooks carry the rules, and does not call the hooks out of date.
+func TestOverviewSaysTheRulesAreNotRead(t *testing.T) {
+	isolate(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("PATH", t.TempDir())
+	cfg := filepath.Join(home, "config.yaml")
+	t.Setenv("RTA_CONFIG", cfg)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(cfg, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("hooks:\n  rules:\n    secret: tell\n")
+	p, err := hook.HostParams(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claude, _ := hook.Find("claude")
+	rec := hook.Record{Files: map[string]string{}}
+	if _, _, err := hook.Apply(claude, hook.HostEnv(), p, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.Save(p.DataDir); err != nil {
+		t.Fatal(err)
+	}
+	if row, ok := pairOf(overviewKV(t, nil), "hooks"); ok {
+		t.Fatalf("while the configuration reads: %q, want nothing to say", row.Value)
+	}
+	write("hooks:\n  rules:\n    secret: tell\n  keep: [\n")
+	kv := overviewKV(t, nil)
+	row, ok := pairOf(kv, "hooks")
+	if !ok || !strings.HasPrefix(row.Value, "warn — ") || !strings.Contains(row.Value, "Claude Code") ||
+		!strings.Contains(row.Value, "rta config check") || strings.Contains(row.Value, "rta hook install") {
+		t.Errorf("hooks = %q (%v), want the rules said not to be read, and no install", row.Value, ok)
+	}
+	if status, _ := pairOf(kv, "status"); status.Value != "warn — which rules Claude Code's hooks answer with could not be read" {
+		t.Errorf("status = %q", status.Value)
+	}
+	c := capability(t, "agent.overview")
+	tile, err := c.Run(context.Background(), plugin.NewRequest(
+		plugin.Resolve(c, plugin.Inputs{Caller: nil}), false, false).WithSurface(plugin.SurfaceTUI))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, ok := pairOf(tile.(view.KeyValue), "hooks"); !ok || row.Value != "warn — Claude Code rules not read" {
+		t.Errorf("the tile's hooks = %q (%v), want the problem in a word", row.Value, ok)
+	}
+}

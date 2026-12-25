@@ -118,8 +118,9 @@ func (f *configFault) before(cmd *cobra.Command, verr *view.Error) {
 
 // aboutConfig are the commands that show, check, change or switch what the config
 // states: over a file that does not read they are refused for it, or say it in
-// their answer.
-var aboutConfig = []string{"config", "dashboard", "profile", "use", "doctor"}
+// their answer. The hooks are written for the rules it turns on, and the rest of
+// `rta hook` reads what is on disk.
+var aboutConfig = []string{"config", "dashboard", "profile", "use", "doctor", "hook install", "hook rules"}
 
 // goesOnOverFault is whether cmd is known before it runs to need nothing of the
 // configuration, so that the warning can stand above whatever it writes: a command of
@@ -131,7 +132,11 @@ func goesOnOverFault(cmd *cobra.Command) bool {
 		return false
 	}
 	words := strings.Fields(cmd.CommandPath())[1:]
-	return len(words) > 0 && !slices.Contains(aboutConfig, words[0]) && !slices.Equal(words, []string{"mcp", "serve"})
+	under := func(command string) bool {
+		named := strings.Fields(command)
+		return len(words) >= len(named) && slices.Equal(words[:len(named)], named)
+	}
+	return len(words) > 0 && !slices.ContainsFunc(aboutConfig, under) && !slices.Equal(words, []string{"mcp", "serve"})
 }
 
 // readsConfigItself is whether the handlers of a namespace read the environments and

@@ -69,7 +69,12 @@ type Condition struct {
 	// rule the other way: written before a rule was turned on, or off. The
 	// rule is then all that differs, and what is said of them names it.
 	OtherRules bool
-	dataDir    string
+	// RulesUnread is hooks that carry the rules while the configuration that says
+	// which are on does not read (Params.RulesUnread). They are Installed, being
+	// what this rta writes for rules that are on, and a session that starts has
+	// none. Hooks written with every rule off lose nothing, and are not this.
+	RulesUnread bool
+	dataDir     string
 }
 
 // Conditions reads every CLI rta puts hooks into, against what p writes.
@@ -85,20 +90,26 @@ func Conditions(env Env, p Params, rec Record) ([]Condition, error) {
 		}
 		cond := Condition{CLI: c, Found: c.Found(env), Files: files, States: states,
 			RecordsTo: RecordsTo(c, env), dataDir: p.DataDir}
-		switch cond.Health() {
-		case Installed:
-			cond.Since = written(c.HomeIn(env), files)
-		case Outdated:
+		if cond.Health() == Outdated {
 			flip := p
 			flip.Rules = config.HookRules{RuleOfTwo: config.RuleAsk}
 			if p.Answering() {
 				flip.Rules = config.HookRules{}
 			}
-			_, other, err := Inspect(c, env, flip, rec)
+			others, other, err := Inspect(c, env, flip, rec)
 			if err != nil {
 				return nil, err
 			}
-			cond.OtherRules = AllInstalled(other)
+			switch {
+			case !AllInstalled(other):
+			case p.RulesUnread != nil:
+				cond.RulesUnread, cond.Files, cond.States = true, others, other
+			default:
+				cond.OtherRules = true
+			}
+		}
+		if cond.Health() == Installed {
+			cond.Since = written(c.HomeIn(env), cond.Files)
 		}
 		out = append(out, cond)
 	}
@@ -162,8 +173,9 @@ func (c Condition) Yours(env Env) string {
 //
 // The rule is read here, from the configuration as this rta reads it, so that
 // an install, status, the doctor and the session pages agree on what the
-// hooks should carry. A configuration that does not read turns no rule on:
-// `rta config check` is where it is named.
+// hooks should carry. A configuration that does not read says nothing of them
+// (RulesUnread), and is no reason to fail here: where the hooks are, and what they
+// record to, is known without it.
 func HostParams(titles bool) (Params, error) {
 	binary, err := paths.Executable()
 	if err != nil {
@@ -173,15 +185,17 @@ func HostParams(titles bool) (Params, error) {
 	if err != nil {
 		return Params{}, fmt.Errorf("the data directory %s: %w", paths.Data(), err)
 	}
-	return Params{Binary: binary, DataDir: dir, PromptTitles: titles, Rules: RulesIn(config.Load)}, nil
+	p := Params{Binary: binary, DataDir: dir, PromptTitles: titles}
+	p.Rules, p.RulesUnread = RulesIn(config.Load)
+	return p, nil
 }
 
 // RulesIn is what the configuration load reads says of the rules, each as
-// the hooks read it, and every rule off when it does not read.
-func RulesIn(load func() (config.Config, error)) config.HookRules {
+// the hooks read it, and why there is none to say when it does not read.
+func RulesIn(load func() (config.Config, error)) (config.HookRules, error) {
 	cfg, err := load()
 	if err != nil {
-		return config.HookRules{}.Resolved()
+		return config.HookRules{}.Resolved(), err
 	}
-	return cfg.TrustedHooks().Rules.Resolved()
+	return cfg.TrustedHooks().Rules.Resolved(), nil
 }

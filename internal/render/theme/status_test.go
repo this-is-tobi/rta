@@ -126,6 +126,7 @@ func TestEveryStatusWordTheBuiltinsUseIsColoured(t *testing.T) {
 		"edited":            StatusWarn,
 		"records elsewhere": StatusWarn,
 		"not reporting":     StatusWarn,
+		"rules not read":    StatusWarn,
 	}
 	for word, want := range cases {
 		if got := ClassifyStatus(word); got != want {

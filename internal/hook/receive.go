@@ -253,17 +253,18 @@ func answerCall(c CLI, dir string, e activity.Event, made call, home string, unt
 			return errAbandoned
 		}
 		// One event per rule, so that the record says which rule said what. That
-		// a call was read in part is no rule's word, and its event says it.
+		// a call was read in part is no rule's word, and its event says it; that
+		// the rules were not read is no word on the call.
 		for _, said := range a.Says {
+			if said.once != "" {
+				s.give(said.once, e.At)
+			}
 			if said.Rule == "" {
 				continue
 			}
 			_ = activity.Append(dir, activity.Event{V: e.V, At: e.At, CLI: e.CLI, Via: e.Via, Session: e.Session,
 				Event: said.Kind, Tool: e.Tool, Kind: e.Kind, Subject: e.Subject, Touched: e.Touched, Call: e.Call,
 				Cwd: e.Cwd, Agent: e.Agent, Reason: said.Rule, Said: said.Text})
-			if said.once != "" {
-				s.give(said.once, e.At)
-			}
 			if said.Kind == AnswerAsk {
 				if s.Asked == nil {
 					s.Asked = map[string]Leg{}
@@ -349,19 +350,37 @@ func rebuildState(s *State, dir, cli, session, home string, now time.Time) {
 	}
 }
 
+// unopened stands in State.Unread for the bytes of a configuration that is there
+// and could not be opened, which has no fingerprint.
+const unopened = "unopened"
+
 // readRules reads the rules again when the configuration's bytes changed
-// since s last did. A file that does not read leaves the rule as it was read
+// since s last did. A file that does not read leaves the rules as they were read
 // last: a typo mid-session neither turns a rule off nor on.
+//
+// A session that never read them has none on, and there is nothing to start it
+// with: the rules another session read last are no configuration, and holding
+// this one to them would keep a second copy of the file that no command shows and
+// nobody can edit. Nor is the call held up, which would stop every agent on the
+// machine over a typo. So the calls go on, and the person is told (rulesUnread).
 func readRules(s *State) {
 	fp, ok := config.Fingerprint()
-	if !ok || fp == s.Print {
+	switch {
+	case !ok:
+		s.Unread = unopened
 		return
-	}
-	cfg, err := config.Load()
-	if err != nil {
+	case fp == s.Unread:
 		return
+	case fp != s.Print:
+		cfg, err := config.Load()
+		if err != nil {
+			s.Unread = fp
+			return
+		}
+		s.Rules, s.Print = cfg.TrustedHooks().Rules.Resolved(), fp
 	}
-	s.Rules, s.Print = cfg.TrustedHooks().Rules.Resolved(), fp
+	s.Unread = ""
+	delete(s.Given, rulesUnreadMark)
 }
 
 // PlaceOf is where a call in cwd ran, which its paths are read against.

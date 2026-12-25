@@ -91,6 +91,37 @@ func readInPartSaid(kind, subject string) string {
 		"), so what they do not mention may still be in it."
 }
 
+// rulesUnread is what the person is told before a call of a session whose
+// configuration does not read: a rule they set to hear from says nothing, and its
+// silence reads as nothing to say. Once, however the file changes while it goes
+// on not reading, and again when it was mended and broke once more (readRules).
+//
+// Not the agent, which needs no word that nothing watches its calls.
+func rulesUnread(s *State) (Said, bool) {
+	if _, told := s.Given[rulesUnreadMark]; told || s.Unread == "" {
+		return Said{}, false
+	}
+	return Said{Kind: AnswerTell, To: ToPerson, Text: rulesUnreadSaid(s), once: rulesUnreadMark}, true
+}
+
+// rulesUnreadMark is the mark of rulesUnread's words, in the place of a rule's.
+const rulesUnreadMark = "rules unread"
+
+// rulesUnreadSaid is by what s had read before the file stopped reading: nothing, rules, or a
+// file with none of them on, which a session does not go on with rules from.
+func rulesUnreadSaid(s *State) string {
+	what := "your configuration does not read, so none of rta's rules is on in this session"
+	switch {
+	case s.Rules.AnyOn():
+		what = "your configuration does not read any more, so this session goes on with the rules it read before, " +
+			"and a new one has none"
+	case s.Print != "":
+		what = "your configuration does not read. No rule of rta's was on when this session last read it, " +
+			"so none is now"
+	}
+	return "rta · rules: " + what + ". `rta config check` says why."
+}
+
 func destructiveSaid(does []string, subject string) string {
 	return "rta · destructive: this " + format.And(does) + " (shell · " + quoted(subject) + ")."
 }
