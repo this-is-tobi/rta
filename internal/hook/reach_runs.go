@@ -51,9 +51,40 @@ func carries(words []string) (runs []carried, all bool) {
 		return []carried{run}, true
 	}
 	if how, found, ok := runningOf(words); ok && how.stays && found.command > 0 {
-		return []carried{{at: span{found.command, len(words)}}}, true
+		return []carried{{at: span{found.command, len(words)}, before: found.before}}, true
+	}
+	if run, ok := moduleRun(words); ok {
+		return []carried{run}, true
 	}
 	return nil, true
+}
+
+// moduleRun is the command that words start an interpreter for, by a module that is a
+// program which runs another: python -m poetry run ….
+func moduleRun(words []string) (carried, bool) {
+	in, _ := languageOf(programName(words[0]))
+	for i := 1; in.module != "" && i < len(words) && strings.HasPrefix(words[i], "-"); i++ {
+		w := words[i]
+		if takesNext(w, in.apart) {
+			i++
+			continue
+		}
+		at := strings.IndexAny(w, in.code+in.module+in.joined)
+		switch {
+		case strings.HasPrefix(w, "--") || at < 0:
+			continue
+		case !strings.Contains(in.module, w[at:at+1]):
+			return carried{}, false
+		}
+		module, rest := w[at+1:], i+1
+		if module == "" {
+			module, rest = wordAt(words, i+1), min(i+2, len(words))
+		}
+		before := []string{module}
+		_, _, ok := runningOf(slices.Concat(before, words[rest:]))
+		return carried{at: span{rest, len(words)}, before: before}, ok
+	}
+	return carried{}, false
 }
 
 // elsewhere is the command that words run in a container or a pod, and whether
@@ -68,10 +99,9 @@ func elsewhere(words []string) (carried, bool) {
 		if end := slices.Index(words, "--"); end > 0 && oneOf(wordAt(pos, 0), "exec run debug rsh") {
 			i = end + 1
 		}
-	default:
-		if how, found, ok := runningOf(words); ok && how.away && found.command > 0 {
-			i = found.command
-		}
+	}
+	if how, found, ok := runningOf(words); ok && how.away && found.command > 0 {
+		i = found.command
 	}
 	return carried{at: span{i, len(words)}, before: before, away: true}, i < len(words) || len(before) > 0
 }

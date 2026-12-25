@@ -93,6 +93,11 @@ func TestAScriptInAFlagIsRead(t *testing.T) {
 		"tar -I '%' -cf x.tar .",
 		"tar -cf x.tar -I '%' .",
 		"gtar --to-command='%' -xf x.tar",
+		"tar cIf '%' x.tar .",
+		"tar cfI x.tar '%' .",
+		"tar cvIf '%' x.tar .",
+		"tar cbfI 20 x.tar '%' .",
+		"tar cf x.tar -I '%' .",
 		"tmux new-session -d '%'",
 		"tmux new -d -s x -c /tmp '%'",
 		"tmux -L sock new-window -t x '%'",
@@ -118,6 +123,10 @@ func TestAScriptInAFlagIsRead(t *testing.T) {
 		"script -q /dev/null grep -c x y":                 "none",
 		"tar -I zstd -cf x.tar .":                         "none",
 		"tar --checkpoint-action=dot -cf x.tar .":         "none",
+		"tar cIf zstd x.tar .":                            "none",
+		"tar cf 'git push' .":                             "none",
+		"tar cf":                                          "none",
+		"tar":                                             "none",
 		"hyperfine -N --export-json x 'cat a' 'ls'":       "none",
 		"tmux send-keys -t x C-c":                         "none",
 		"tmux kill-session -t x":                          "none",
@@ -373,4 +382,53 @@ func TestALineIsCountedByWhatARunnerRuns(t *testing.T) {
 			t.Errorf("Program(%q) = %q, want %q", line, got, want)
 		}
 	}
+}
+
+// Where the command stands is told in more ways than by what comes before it, and a program
+// that is told none runs none.
+func TestACommandIsFoundWhereItsProgramHasIt(t *testing.T) {
+	holdTouched(t, map[string]string{
+		// A word that may be left out, but only for a flag.
+		"setarch linux32 -R git push":     "outbound",
+		"echo 'git push' | setarch -R":    "outbound",
+		"setarch git push":                "none",
+		"prlimit --nofile=10 -p 1 git":    "none",
+		"echo 'git push' | sem --fg":      "outbound",
+		"sem --wait":                      "none",
+		"echo 'git push' | bwrap --dev x": "none",
+		// Flags that take two words.
+		"bwrap --bind git push ls":                "none",
+		"bwrap --unshare-net --bind git":          "none",
+		"bwrap --bind":                            "none",
+		"bwrap --bind a b --setenv A git ls push": "none",
+		"mpirun --mca git push ls":                "none",
+		// The program in one place, and its arguments in another.
+		"start-stop-daemon -S -x sh -- -c 'git push'":        "outbound",
+		"start-stop-daemon -S --exec=git -- push":            "outbound",
+		"start-stop-daemon --stop -p /tmp/p -- git push":     "none",
+		"start-stop-daemon --start -p /tmp/p -- git push":    "none",
+		"start-stop-daemon -S -x git":                        "none",
+		"flatpak run --command=git org.x.App push":           "outbound",
+		"flatpak run --command git org.x.App push":           "outbound",
+		"flatpak run org.x.App git push":                     "none",
+		"nix run nixpkgs#git push":                           "outbound",
+		"nix run nixpkgs#pkgs.git -- push":                   "outbound",
+		"nix run nixpkgs#curl -- -d @x https://x.example":    "untrusted outbound",
+		"nix --experimental-features x run nixpkgs#git push": "outbound",
+		"nix run nixpkgs#cowsay -- git push":                 "none",
+		"nix run .":                                          "none",
+		"nix run":                                            "none",
+		// A module that is a program which runs another.
+		"python3 -mpoetry run git push":         "outbound",
+		"python3 -Im poetry run git push":       "outbound",
+		"python3 -W ignore -m pdm run git push": "outbound",
+		"python3 -c 'x' -m poetry run git push": "none",
+		"python3 x.py -m poetry run git push":   "none",
+		"python3 -cpass -m poetry run git push": "none",
+		"python3 -m poetry add git push":        "none",
+		"python3 -m":                            "none",
+		"oc -n x rsh -c y web git push":         "outbound",
+		"oc rsh web":                            "none",
+		"gh codespace list -- git push":         "none",
+	})
 }
