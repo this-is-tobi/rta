@@ -262,6 +262,11 @@ func (m Model) formEnterWord() string {
 	if !m.enterSubmits() {
 		return "next"
 	}
+	return m.sendWord()
+}
+
+// sendWord is what completing the form does.
+func (m Model) sendWord() string {
 	switch cf := m.form; {
 	case cf.adHocFrom != nil:
 		return "hold"
@@ -273,6 +278,18 @@ func (m Model) formEnterWord() string {
 		return "preview"
 	}
 	return "run"
+}
+
+// sendingDoes is whether completing the form changes something, and does not lead to a page
+// or to more boxes that have a yes of their own.
+func (m Model) sendingDoes() bool {
+	switch m.sendWord() {
+	case "next step", "preview":
+		return false
+	case "run":
+		return m.current.Safety != plugin.Read
+	}
+	return true
 }
 
 // enterSubmits is whether enter completes the form where the cursor is, and does

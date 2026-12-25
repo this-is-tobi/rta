@@ -530,10 +530,6 @@ func (m Model) browseKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 }
 
 func (m Model) formKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
-	if key := msg.String(); m.form != nil && m.form.stillDown(key, time.Now()) {
-		m.refuse(notYet(key))
-		return m, nil, true
-	}
 	switch msg.String() {
 	case "esc":
 		// A picker with a filter open or applied answers esc itself, the way a

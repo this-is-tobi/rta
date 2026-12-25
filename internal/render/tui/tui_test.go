@@ -78,6 +78,7 @@ func TestMain(m *testing.M) {
 	// A store a test makes is cheap to open: what is drawn of it is never the
 	// KDF's cost, which under the race detector was a quarter of a minute a test.
 	kv.ScryptWorkFactor = 10
+	keysClock = pressesApart
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

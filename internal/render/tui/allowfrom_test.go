@@ -459,70 +459,41 @@ func TestANumberTypedInTheFormIsShownBeforeItIsIssued(t *testing.T) {
 	if shown.mode != modeForm || !strings.Contains(asPlain(shown), "would let claude call kv.get on wifi") || shown.form.textOf("ttl") != "5m" {
 		t.Fatalf("sending a number left %v with %q:\n%s", shown.mode, shown.flashBad, asPlain(shown))
 	}
-	pump(t, letGo(shown), pressFor("ctrl+s"))
+	pump(t, shown, pressFor("ctrl+s"))
 	held := grantsHeld(t)
 	if len(held) != 1 || held[0].Scope != "wifi" || held[0].Expires.Sub(held[0].Issued) != 5*time.Minute {
 		t.Errorf("sending what was shown issued %+v, want the one grant for 5m", held)
 	}
 }
 
-// letGo is the shown form of m once the key that opened it has been up for a while.
-func letGo(m Model) Model {
-	m.form.opener.at = m.form.opener.at.Add(-heldFor)
-	return m
-}
-
 // **The key that sent a number does not answer what the number stands for.** A terminal
 // sends a key that is held down as so many presses of it, and the first of them after the
 // form has opened issued a grant that nobody had read a line of.
 func TestAKeyHeldDownIssuesNothingUnread(t *testing.T) {
-	for _, key := range []string{"ctrl+s", "enter"} {
+	for _, key := range []string{"ctrl+s", "enter", "tab"} {
 		t.Run(key, func(t *testing.T) {
 			log := theLog(t, agentlog.Entry{Cap: "kv.get", Records: []string{"wifi"}})
 			opened, _ := log.open(mustCap(t, log.reg, allowCapability))
 			form := inBox(t, opened.(Model), "from", "1")
-			for range 40 {
-				form = pump(t, form, pressFor(key))
-			}
-			if held := grantsHeld(t); len(held) != 0 {
-				t.Fatalf("%s held down issued %+v", key, held)
-			}
-			if form.mode != modeForm || len(form.form.shown) == 0 || !strings.Contains(form.flashBad, "nothing is allowed yet") {
-				t.Fatalf("%s held down left %v with %q:\n%s", key, form.mode, form.flashBad, asPlain(form))
-			}
-			if key != "ctrl+s" {
-				// The key is a press again as soon as it is not that one held on.
-				was := form.form.layout.focused(form.form.form)
-				form = pump(t, letGo(form), pressFor(key))
-				if at := form.form.layout.focused(form.form.form); at == was {
-					t.Errorf("%s, pressed after a while, moved nothing from %v", key, at)
+			clock := byHand(t)
+			// The last box of the number's own form stops a key that walked to it, so it takes
+			// two of them to have what the number stands for on the screen.
+			for len(form.form.shown) == 0 {
+				was := form.form
+				form = clock.hold(t, form, key)
+				if held := grantsHeld(t); len(held) != 0 || form.mode != modeForm || form.flashBad != tooSoon(key) {
+					t.Fatalf("%s held down left %v with %q and issued %+v:\n%s", key, form.mode, form.flashBad, held, asPlain(form))
 				}
+				if form.form == was && !onLastField(form.form.form) {
+					t.Fatalf("%s held down leads nowhere:\n%s", key, asPlain(form))
+				}
+				clock.wait(heldFor)
 			}
-			pump(t, pump(t, form, pressFor("down")), pressFor("ctrl+s"))
+			pump(t, form, pressFor(key))
 			if held := grantsHeld(t); len(held) != 1 {
-				t.Errorf("sent after another key, the form issued %+v", held)
+				t.Errorf("sent once it was let go of, the form issued %+v", held)
 			}
 		})
-	}
-}
-
-// A key is held for as long as it goes on coming, and let go of by another one or by a while
-// without it.
-func TestAKeyIsHeldUntilItStopsComing(t *testing.T) {
-	now := time.Now()
-	form := &capForm{opener: keyPress{key: "ctrl+s", at: now}}
-	for range 5 {
-		now = now.Add(heldFor * 3 / 4)
-		if !form.stillDown("ctrl+s", now) {
-			t.Fatal("a key that went on coming was taken for another press of it")
-		}
-	}
-	if form.stillDown("ctrl+s", now.Add(heldFor)) {
-		t.Error("a key pressed after a while is held still")
-	}
-	form.opener = keyPress{key: "ctrl+s", at: now}
-	if form.stillDown("down", now) || form.stillDown("ctrl+s", now) {
-		t.Error("a key pressed after another one is held still")
 	}
 }
 
@@ -532,7 +503,7 @@ func TestRunningANumberAgainShowsItAgain(t *testing.T) {
 	log := theLog(t, agentlog.Entry{Cap: "kv.get", Records: []string{"wifi"}})
 	opened, _ := log.open(mustCap(t, log.reg, allowCapability))
 	shown := pump(t, inBox(t, opened.(Model), "from", "1"), pressFor("ctrl+s"))
-	receipt := pump(t, letGo(shown), pressFor("ctrl+s"))
+	receipt := pump(t, shown, pressFor("ctrl+s"))
 	if held := grantsHeld(t); len(held) != 1 || receipt.mode != modeResult {
 		t.Fatalf("the form left %v and %+v", receipt.mode, held)
 	}

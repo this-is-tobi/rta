@@ -6,19 +6,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/internal/charset"
-	"github.com/this-is-tobi/rta/internal/clock"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
-	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -292,7 +289,6 @@ func (m Model) showsFirst(values map[string]any) (tea.Model, tea.Cmd, bool) {
 	next, cmd := m.startFormWith(c, given, asked(c, values))
 	form := next.(Model)
 	form.form.inherit(typed)
-	form.form.opener = keyPress{key: typed.pressed, at: time.Now()}
 	if !form.putOver(missed) {
 		m.form = again
 		m.fitForm()
@@ -301,39 +297,6 @@ func (m Model) showsFirst(values map[string]any) (tea.Model, tea.Cmd, bool) {
 	}
 	form.guide(fmt.Sprintf("this is what call %d was refused — ctrl+s allows it", seq))
 	return form, cmd, true
-}
-
-// keyPress is a key, and when it came.
-type keyPress struct {
-	key string
-	at  time.Time
-}
-
-// heldFor is how long after a key put a form up the same key is that press of it still:
-// longer than any wait a system is set to before a key that is held down begins to repeat.
-const heldFor = 2 * time.Second
-
-// stillDown reports whether key is the one that put the form up, held down since, and takes
-// note of it. The first other key ends that, and so does a while without this one.
-//
-// By the time between two of them, and not by what the terminal says of a press
-// (tea.KeyPressMsg.IsRepeat): one says so only where it was asked to and can, and every
-// other sends a key that is held down as so many presses. Whoever presses it too soon is
-// told, and what they lose is a moment; the other way round a grant was issued that nobody
-// had read a line of.
-func (cf *capForm) stillDown(key string, now time.Time) bool {
-	cf.pressed = key
-	if cf.opener.key != key || clock.Since(cf.opener.at, now) >= heldFor {
-		cf.opener = keyPress{}
-		return false
-	}
-	cf.opener.at = now
-	return true
-}
-
-// notYet is why key did nothing on the form it had just put up.
-func notYet(key string) string {
-	return fmt.Sprintf("nothing is allowed yet — read it, then press %s once it has been up for %s", key, format.Duration(heldFor))
 }
 
 // byNumber reports whether the result on screen is of a grant that was to be issued for the

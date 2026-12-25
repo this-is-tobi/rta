@@ -257,6 +257,9 @@ type Model struct {
 	// dialog is a question over the screen, modal while it is up (dialog.go); nil
 	// when none is asked.
 	dialog *dialog
+	// keyDown is the key pressed last, which answers nothing that came up while it was
+	// down (heldkey.go); nil before the first. Replaced whole and never edited in place.
+	keyDown *heldKey
 	// newStore is the form the new store's question was asked before, opened
 	// with the answer (dialog.go, newStoreAnswer); nil when none waits.
 	newStore *newStoreAsk
@@ -792,8 +795,11 @@ func (m Model) reopenTop() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	came := keysClock()
+	m = m.pressed(msg, came)
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
+		nm.keyDown = nm.keyDown.after(keysClock().Sub(came))
 		nm.settleBoxes(m)
 		nm, watch := nm.watchGate(m.mode)
 		fitted, fit := nm.forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().fitForms()
@@ -1332,6 +1338,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
+		// Before anything that answers, since what a key put up is not its to answer while
+		// it is down, and before the footer is cleared, which says what it has done
+		// (heldkey.go).
+		if nm, down := m.stillDown(); down {
+			return nm, nil
+		}
 		m.flash = ""
 		if l := m.boxesOnScreen(); l != nil {
 			l.follow()

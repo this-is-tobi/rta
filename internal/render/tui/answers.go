@@ -37,7 +37,8 @@ import (
 //     standing grant (ttl) or a whole role.
 //   - `x` on a grant row revokes that grant, at once. Deny is one key for the
 //     reason this is: taking access away is the fail-safe direction, and a
-//     revoke the operator did not mean is one `grant.allow` away. It runs only
+//     revoke the operator did not mean is one `grant.allow` away. One of them:
+//     held down, neither key goes on to the next row (heldkey.go). It runs only
 //     when the row names exactly one grant, which is the roster's own `exact`
 //     switch; a row whose cells could not be read back opens the form, because
 //     without it a revoke would widen to every grant of the same target.
@@ -140,14 +141,7 @@ func revokedLine(base map[string]any) string {
 // the same call, ctrl+c quits, and every other key disarms and is spent doing
 // so: a cancel that also moved the cursor would make the safe answer do
 // something, the reason the profile panes' delete gate works the same way.
-//
-// A key held down is neither: it is the press that put the question up, or one
-// that went on past its answer, sent again. Taken for a key, enter held a moment
-// too long answered the line it had just put up.
 func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
-	if msg.IsRepeat && msg.String() != "ctrl+c" {
-		return m, nil, true
-	}
 	armed := m.armed
 	m.armed = nil
 	switch key := msg.String(); key {

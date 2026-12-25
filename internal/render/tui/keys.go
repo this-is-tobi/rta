@@ -1276,16 +1276,15 @@ func (m Model) footerFor(screen mode) string {
 			label = ansi.Truncate(label, max(m.width-3, 8), "…")
 		}
 		bad := theme.BadText
-		return fitHintBar(m.width, footerMaxLines,
-			hintItem{display: "y", label: label, rank: rankAction, keys: []string{"y"}, group: groupAct},
-			hintItem{display: "✗", label: "any other key cancels", rank: rankAction, style: &bad},
-		)
+		return m.questionBar([]hintItem{
+			{display: "y", label: label, rank: rankAction, keys: []string{"y"}, group: groupAct},
+			{display: "✗", label: "any other key cancels", rank: rankAction, style: &bad},
+		})
 	}
 	// An armed answer replaces the bar for the same reason: while one key
 	// answers, the line that names the call is what the screen is for.
 	if m.armed != nil && screen == m.mode {
-		items := m.armedItems()
-		return fitHintBar(m.width, barLines(items), items...)
+		return m.questionBar(m.armedItems())
 	}
 	items := m.barItems(screen)
 	if m.flash != "" {
@@ -1318,6 +1317,18 @@ func (m Model) footerFor(screen mode) string {
 		items = append([]hintItem{m.flashItem(m.flash == m.flashBad && formScreen(screen))}, items...)
 	}
 	return fitBar(m.width, barLines(items), formScreen(screen), items...)
+}
+
+// questionBar is the bar a question in the footer takes the whole of: items, under what the
+// key just pressed did not do. A press that was no answer yet, and a call that goes
+// somewhere else by now, leave the question up and say why, and the bar has that row more.
+func (m Model) questionBar(items []hintItem) string {
+	most := barLines(items)
+	if m.flash != "" && m.flash == m.flashBad {
+		said := m.flashItem(false)
+		items, most = append([]hintItem{said}, items...), most+max(len(said.rows), 1)
+	}
+	return fitHintBar(m.width, most, items...)
 }
 
 // flashItem is the flash as an entry of a bar, wrapped across the bar's rows
