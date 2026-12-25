@@ -185,6 +185,11 @@ func configProblems(reg *registry.Registry, path string, data []byte) []configPr
 	for _, p := range sectionProblems(reg, cfg, whole) {
 		out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text})
 	}
+	for _, p := range entryProblems(reg, cfg) {
+		if !p.missing {
+			out = append(out, configProblem{Key: p.key, Line: lines[p.key], Text: p.text})
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].Line, out[j].Line
 		return (a != 0 && b == 0) || (a != 0 && b != 0 && a < b)
@@ -208,7 +213,10 @@ func statesAScreen(cfg config.Config) bool {
 }
 
 func problemsTable(problems []configProblem, empty string) view.Table {
-	t := view.Table{Columns: []view.Column{{Name: "Line", Kind: view.KindNumber}, {Name: "Key", Kind: view.KindName}, {Name: "Problem"}}}
+	// Whole, as doctor's detail is: a problem is a sentence that ends on what to do
+	// about it, or on the name the key was meant to be.
+	t := view.Table{Columns: []view.Column{{Name: "Line", Kind: view.KindNumber}, {Name: "Key", Kind: view.KindName},
+		{Name: "Problem", Whole: true}}}
 	// A file column only when the configuration is more than one file: a
 	// problem is no use without the file to open, and the one-file case reads
 	// as it always did.
