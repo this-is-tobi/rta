@@ -9,10 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/render/theme/themetest"
+	"github.com/this-is-tobi/rta/internal/render/viewtest"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -159,7 +163,7 @@ func TestACutTileSaysWhatItLeftOut(t *testing.T) {
 		"lines that are not":         {facts("a", "b", "c", "d", "e", "f", "g", "warn — x", "did not answer", "unreachable — x"), "… 3 more · 1 did not answer"},
 		"lines of one word":          {facts("a", "b", "c", "d", "e", "f", "g", "warn — x", "i", "warn — y"), "… 3 more · 2 warn"},
 		"a text":                     {view.Text{Body: strings.Repeat("failed\n", 30)}, "… 23 more"},
-		"a page of parts":            {view.Sections{Items: []view.Section{{Title: "A", View: facts("a", "b", "failed")}, {Title: "Deploys", View: deploys(27, map[int]string{1: "failed", 25: "failed"})}}}, "… 27 more · 2 failed"},
+		"a page of parts":            {view.Sections{Items: []view.Section{{Title: "A", View: facts("a", "b", "failed")}, {Title: "Deploys", View: deploys(27, map[int]string{1: "failed", 25: "failed"})}}}, "… 26 more · 2 failed"},
 		"a page with two such lists": {view.Sections{Items: []view.Section{{Title: "Deploys", View: deploys(27, map[int]string{1: "failed", 25: "failed"})}, {Title: "Deploys", View: deploys(27, map[int]string{0: "Failed"})}}}, "… 52 more · 2 failed"},
 		"a part under a warning":     {view.Sections{Items: []view.Section{{Title: "A", View: noted}, {Title: "B", View: facts("a", "failed", "c", "d")}}}, "… 3 more · 1 failed"},
 	} {
@@ -221,12 +225,14 @@ func TestATileSaysOnceHowManyRowsItIsMissing(t *testing.T) {
 				t.Errorf("%s, %d lines tall, holds %d lines, want %d:\n%s", name, height, len(inside), want, strings.Join(inside, "\n"))
 			}
 			cut, last := len(whole) > height-2, inside[len(inside)-1]
-			if cut != strings.HasPrefix(last, "… ") {
+			// With one line for all of it, the count is at the end of the first row.
+			said := strings.HasPrefix(last, "… ") || height == tileMinHeight && strings.HasPrefix(last, "deploy-00  … ")
+			if cut != said {
 				t.Errorf("%s, %d lines tall, is cut %v and ends with %q", name, height, cut, last)
 			}
-			said := slices.Contains(inside, tc.said)
-			if want := !cut || !tc.again && at < height-3; said != want {
-				t.Errorf("%s, %d lines tall, draws %q %v, want %v:\n%s", name, height, tc.said, said, want, strings.Join(inside, "\n"))
+			drawn := slices.Contains(inside, tc.said)
+			if want := !cut || !tc.again && at < height-3; drawn != want {
+				t.Errorf("%s, %d lines tall, draws %q %v, want %v:\n%s", name, height, tc.said, drawn, want, strings.Join(inside, "\n"))
 			}
 			if tc.again && cut && at <= height-3 && !strings.HasPrefix(last, "… 535 more") {
 				t.Errorf("%s, %d lines tall, does not say how many rows it is missing:\n%s", name, height, strings.Join(inside, "\n"))
@@ -255,6 +261,167 @@ func TestACountOfSeveralLinesIsTakenOutWhole(t *testing.T) {
 		if inside := insideOf(renderTile(tileOf(list), 60, height, false, false)); !slices.Equal(inside, want) {
 			t.Errorf("%d lines tall it holds %q, want %q", height, inside, want)
 		}
+	}
+}
+
+// Two notes on a tile of two lines were `NOTE` and `… 2 more`: the heading of a list
+// of which nothing was drawn. A line that names what is under it gives way where the
+// cut leaves nothing under it, and stays in every box that has room for both.
+func TestAShortTileShowsARowBeforeItsHeading(t *testing.T) {
+	list := func(states ...string) view.Table {
+		tbl := statusTable()
+		for i, state := range states {
+			tbl.Rows = append(tbl.Rows, []string{fmt.Sprintf("deploy-%02d", i), state})
+		}
+		return tbl
+	}
+	of := func(total int, tbl view.Table) view.Table { tbl.Total = total; return tbl }
+	goingOn := func(tbl view.Table) view.Table { tbl.Page = &view.Cursor{Next: "deploy-09"}; return tbl }
+	page := func(parts ...view.View) view.Sections {
+		var s view.Sections
+		for i, v := range parts {
+			s.Items = append(s.Items, view.Section{Title: fmt.Sprintf("Part %d", i+1), View: v})
+		}
+		return s
+	}
+	facts := func(n int) view.KeyValue {
+		var kv view.KeyValue
+		for i := range n {
+			kv.Pairs = append(kv.Pairs, view.Pair{Key: fmt.Sprintf("line-%02d", i), Value: "said"})
+		}
+		return kv
+	}
+	partial := page(facts(1), facts(1))
+	partial.Items[0].View = nil
+
+	const heading = "NAME       STATUS"
+	three := list("ok", "failed", "ready")
+	for name, tc := range map[string]struct {
+		v    view.View
+		room int
+		want []string
+	}{
+		"both rows of a list of two":       {list("ok", "ready"), 2, []string{"deploy-00  ok", "deploy-01  ready"}},
+		"the first of a longer one":        {list("ok", "ready", "ok"), 2, []string{"deploy-00  ok", "… 2 more"}},
+		"the heading, with room for a row": {list("ok", "ready", "ok"), 3, []string{heading, "deploy-00  ok", "… 2 more"}},
+		"what is wrong is under the cut":   {list("ok", "failed", "failed"), 2, []string{"deploy-00  ok", "… 2 more · 2 failed"}},
+		"what is wrong is above it":        {list("failed", "ok", "ok"), 2, []string{"deploy-00  failed", "… 2 more"}},
+		"rows that were not sent":          {of(540, list("ok", "ready")), 2, []string{"deploy-00  ok", "… 539 more"}},
+		"a list that goes on":              {goingOn(list("ok", "ready")), 2, []string{"deploy-00  ok", "… 1+ more"}},
+		"a row, and that the list goes on": {goingOn(list("ok")), 2, []string{"deploy-00  ok", "more rows after deploy-09"}},
+
+		"a part's title and its lines":      {page(facts(2)), 2, []string{"line-00  said", "line-01  said"}},
+		"the first line of a longer part":   {page(facts(4)), 2, []string{"line-00  said", "… 3 more"}},
+		"a title, with room for a line":     {page(facts(4)), 3, []string{"PART 1", "line-00  said", "… 3 more"}},
+		"a title and a heading":             {page(three), 2, []string{"deploy-00  ok", "… 2 more · 1 failed"}},
+		"a title, and a row for a heading":  {page(three), 3, []string{"PART 1", "deploy-00  ok", "… 2 more · 1 failed"}},
+		"a title, a heading and a row":      {page(three), 4, []string{"PART 1", heading, "deploy-00  ok", "… 2 more · 1 failed"}},
+		"a page in a page":                  {page(page(three)), 3, []string{"deploy-00  ok", "deploy-01  failed", "deploy-02  ready"}},
+		"a part with nothing in it":         {partial, 2, []string{"line-00  said"}},
+		"a later part, cut at its heading":  {page(facts(1), three), 6, []string{"PART 1", "line-00  said", "PART 2", "deploy-00  ok", "… 2 more · 1 failed"}}, // and the blank between them
+		"a later part, cut after its title": {page(facts(1), three), 5, []string{"PART 1", "line-00  said", "PART 2", "… 4 more · 1 failed"}},
+	} {
+		tl := tileOf(tc.v)
+		if whole := drawTile(tl, 60, false, everyLine).lines; len(whole) <= tc.room {
+			t.Fatalf("%s: the fixture is %d lines and fits a box of %d", name, len(whole), tc.room)
+		}
+		inside := insideOf(renderTile(tl, 60, tc.room+2, false, false))
+		for i := range inside {
+			inside[i] = strings.TrimRight(inside[i], " ─")
+		}
+		if !slices.Equal(inside, tc.want) {
+			t.Errorf("%s: with room for %d lines it holds\n%s\nwant\n%s", name, tc.room, strings.Join(inside, "\n"), strings.Join(tc.want, "\n"))
+		}
+	}
+}
+
+// With room for one line the count was all of it, on every tile of the screen: `… 5
+// more`, of what the tile did not say. The first thing the answer says has the line,
+// and the count is at the end of it, in as few words as leave the most of it.
+func TestATileOfOneLineHoldsTheFirstThingItSays(t *testing.T) {
+	disks := pairsOf("disk", "ok — 69% of 926.4 GiB", "mem", "warn — 27.4/36.0 GiB", "load", "ok — 12%/core")
+	long := statusTable([]string{"deploy-00", "ok"}, []string{"deploy-01", "ok"})
+	long.Total = 1234567
+	short := statusTable([]string{"deploy-00", "ok"}, []string{"deploy-01", "failed"})
+	short.Total = 1234567
+	unsent := view.Table{Total: 540, Page: &view.Cursor{Next: "a\nb"}}
+	for name, tc := range map[string]struct {
+		v     view.View
+		width int
+		want  string
+	}{
+		"both, where they fit":                {disks, 60, "disk  ok — 69% of 926.4 GiB  … 2 more · 1 warn"},
+		"the count alone, for the whole line": {disks, 42, "disk  ok — 69% of 926.4 GiB  … 2 more"},
+		"the line cut, on a narrower tile":    {disks, 34, "disk  ok — 69% of…  … 2 more"},
+		"a row before the heading":            {statusTable([]string{"deploy-00", "ok"}, []string{"deploy-01", "failed"}), 60, "deploy-00  ok  … 1 more · 1 failed"},
+		"the only row, and no count":          {statusTable([]string{"deploy-00", "ok"}), 60, "deploy-00  ok"},
+		"the count, where it is the longer":   {long, 24, "… 1234566 more"},
+		"a line shorter than the count":       {short, 33, "deploy-00  ok  … 1234566 more"},
+		"the count, of a list with no row":    {unsent, 60, "… 540 more"},
+		"the count, of a blank first cell":    {view.Table{Columns: long.Columns, Rows: [][]string{{"", "ready"}, {"deploy-orbit-api-eu", "ok"}}}, 34, "… 1 more"},
+		"a sentence":                          {view.Text{Body: "\nthe first line of it\nand a second"}, 60, "the first line of it  … 1 more"},
+	} {
+		tl := tileOf(tc.v)
+		if inside := insideOf(renderTile(tl, tc.width, tileMinHeight, false, false)); !slices.Equal(inside, []string{tc.want}) {
+			t.Errorf("%s: a tile of one line, %d wide, holds %q, want %q", name, tc.width, inside, tc.want)
+		}
+	}
+	failed := tile{cap: plugin.Capability{ID: "x.y"}, err: &view.Error{Code: "x.down", Message: "the daemon did not answer", Hint: "start it"}}
+	if inside := insideOf(renderTile(failed, 60, tileMinHeight, false, false)); len(inside) != 1 || !strings.Contains(inside[0], "the daemon did not answer") {
+		t.Errorf("a tile of one line that failed holds %q, want what went wrong", inside)
+	}
+	unrun := tile{cap: plugin.Capability{ID: "x.y"}, notBefore: time.Now().Add(time.Hour)}
+	if inside := insideOf(renderTile(unrun, 24, tileMinHeight, false, false)); !slices.Equal(inside, []string{"not run…  … 1 more"}) {
+		t.Errorf("a tile of one line that was not run holds %q", inside)
+	}
+}
+
+// Whatever an answer holds, something of it is drawn over the count in a box of two
+// lines or more, and with one line for both the two fit it.
+func TestNoCutLeavesATileWithTitlesAndHeadingsAlone(t *testing.T) {
+	short := 0
+	for seed := range uint64(300) {
+		r := viewtest.Rand(seed)
+		tl, width := tileOf(viewtest.Answer(r, 9)), 24+r.IntN(60)
+		whole := drawTile(tl, width, false, tileHeight)
+		named := map[int]bool{}
+		for _, m := range whole.marks {
+			named[m.Line] = m.Row == cli.TitleRow || m.Row == cli.HeadingRow
+		}
+		names := map[string]bool{"": true}
+		says := false
+		for i, line := range whole.lines {
+			if line = strings.TrimSpace(plain(line)); named[i] {
+				names[line] = true
+			} else if line != "" {
+				says = true
+			}
+		}
+		if !says {
+			continue
+		}
+		for room := 1; room <= 4 && room < len(whole.lines); room++ {
+			short++
+			lines := whole.within(tl, room)
+			if len(lines) > room {
+				t.Fatalf("seed %d, %d wide: %d lines for a box of %d", seed, width, len(lines), room)
+			}
+			drawn := slices.ContainsFunc(lines, func(line string) bool {
+				line = strings.TrimSpace(plain(line))
+				return !names[line] && !strings.HasPrefix(line, "… ")
+			})
+			if !drawn && room > 1 || strings.HasPrefix(plain(lines[0]), "…  ") {
+				t.Errorf("seed %d, %d wide, with room for %d lines, says nothing:\n%s\nof\n%s", seed, width, room, plain(strings.Join(lines, "\n")), plain(strings.Join(whole.lines, "\n")))
+			}
+			for _, line := range lines {
+				if w := ansi.StringWidth(line); room == 1 && w > width-4 && !strings.HasPrefix(plain(line), "… ") {
+					t.Errorf("seed %d: a line of %d cells in a box of %d: %q", seed, w, width-4, plain(line))
+				}
+			}
+		}
+	}
+	if short < 500 {
+		t.Errorf("%d answers were cut: too few to say much", short)
 	}
 }
 

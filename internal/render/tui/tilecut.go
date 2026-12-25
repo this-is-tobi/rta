@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -18,8 +20,9 @@ type tileDrawing struct {
 	// or an error in its place.
 	view  view.View
 	marks []cli.Mark
-	// most is the bound its lists were drawn under (tileRenderOptions).
-	most int
+	// inner is how many cells wide a line can be, and most the bound its lists were
+	// drawn under (tileRenderOptions).
+	inner, most int
 }
 
 // within is the lines a box with room for so many holds: all of them, or the first
@@ -28,9 +31,100 @@ func (d tileDrawing) within(t tile, room int) []string {
 	if len(d.lines) <= room {
 		return d.lines
 	}
-	d = d.countedOnce()
-	shown := min(max(room-1, 0), len(d.lines))
-	return append(d.lines[:shown:shown], d.cut(t, shown))
+	d = d.countedOnce().contentFirst(max(room-1, 1))
+	if len(d.lines) <= room && d.leftOut(len(d.lines)).count == 0 {
+		return d.lines
+	}
+	if room <= 1 {
+		return []string{d.oneLine(t)}
+	}
+	shown := min(room-1, len(d.lines))
+	return append(d.lines[:shown:shown], d.cut(t, shown).drawn())
+}
+
+// contentFirst is a drawing that is cut after the first shown lines, with something
+// of the answer in them wherever it has something: the titles of a page's parts and
+// the heading of a list name what is under them, and with nothing drawn under them
+// they were all a short tile said, `NOTE` over `… 2 more`.
+//
+// A heading that would be the last line gives its line to the first row under it,
+// and where the lines would hold nothing else than titles, headings and the blanks
+// between parts, those go. No other box gives one up: a list of three rows would
+// lose its heading in a box of three lines and have it back when it comes to have
+// four rows, and a title over the cut says what the rest is of.
+func (d tileDrawing) contentFirst(shown int) tileDrawing {
+	last := slices.IndexFunc(d.marks, func(m cli.Mark) bool { return m.Row == cli.HeadingRow && m.Line == shown-1 })
+	if last >= 0 {
+		d = d.without(d.marks[last])
+	}
+	if lead := d.setOut(); lead >= shown && lead < len(d.lines) {
+		d = d.without(cli.Mark{Lines: lead})
+	}
+	return d
+}
+
+// setOut is how many lines a drawing has before the first that says something of the
+// answer, and is no title, no heading and no blank.
+func (d tileDrawing) setOut() int {
+	at := 0
+	for _, m := range d.marks {
+		if m.Row != cli.TitleRow && m.Row != cli.HeadingRow || !d.blank(at, m.Line) {
+			break
+		}
+		at = m.Line + m.Lines
+	}
+	for at < len(d.lines) && d.blank(at, at+1) {
+		at++
+	}
+	return at
+}
+
+// blank is whether the lines of d from one up to another have nothing on them.
+func (d tileDrawing) blank(from, to int) bool {
+	return !slices.ContainsFunc(d.lines[from:to], func(line string) bool { return strings.TrimSpace(ansi.Strip(line)) != "" })
+}
+
+// without is a drawing without the lines of mark, and the marks of the lines after
+// them as many further up.
+func (d tileDrawing) without(mark cli.Mark) tileDrawing {
+	end := mark.Line + mark.Lines
+	d.lines = slices.Concat(d.lines[:mark.Line], d.lines[end:])
+	marks := make([]cli.Mark, 0, len(d.marks))
+	for _, m := range d.marks {
+		if m.Line >= mark.Line && m.Line < end {
+			continue
+		}
+		if m.Line >= end {
+			m.Line -= mark.Lines
+		}
+		marks = append(marks, m)
+	}
+	d.marks = marks
+	return d
+}
+
+// oneLine is all that a box with room for one line holds of a drawing that is cut:
+// the first line, and at its end how much is left out. It held the count and nothing
+// else, so on a terminal of six lines every tile said how much it did not say.
+//
+// The worst of what is left out is said where the whole line fits beside it, since
+// the head of the tile has the word already and the line is nowhere else. Then the
+// line is what is cut, and is left out where the count would have the more of it or
+// what is left of it is blank, as of a row with nothing in its first column.
+func (d tileDrawing) oneLine(t tile) string {
+	const gap = "  "
+	line, said := d.lines[0], d.cut(t, 1)
+	width := ansi.StringWidth(line)
+	if width+ansi.StringWidth(gap+said.drawn()) <= d.inner {
+		return line + gap + said.drawn()
+	}
+	count := cutLine{count: said.count}.drawn()
+	room := d.inner - ansi.StringWidth(gap+count)
+	kept := cutWords(ansi.Strip(line), room)
+	if kept == "…" || room < min(width, ansi.StringWidth(count)) {
+		return said.drawn()
+	}
+	return ansi.Truncate(line, ansi.StringWidth(kept), "…") + gap + count
 }
 
 // countedOnce is a drawing that is cut, without the line in which a list says how
@@ -47,13 +141,7 @@ func (d tileDrawing) countedOnce() tileDrawing {
 	if !ok || at < 0 || list.Total <= len(list.Rows) {
 		return d
 	}
-	count := d.marks[at]
-	d.lines = slices.Concat(d.lines[:count.Line], d.lines[count.Line+count.Lines:])
-	d.marks = slices.Concat(d.marks[:at], d.marks[at+1:])
-	for i := range d.marks[at:] {
-		d.marks[at+i].Line -= count.Lines
-	}
-	return d
+	return d.without(d.marks[at])
 }
 
 // cut is the last line of a tile whose box holds the first shown lines of it and
@@ -67,7 +155,7 @@ func (d tileDrawing) countedOnce() tileDrawing {
 // the answer count it, and where what is hidden is wrong in several ways only the
 // worst is named. An answer that is no longer current is all muted, as the lines
 // above are.
-func (d tileDrawing) cut(t tile, shown int) string {
+func (d tileDrawing) cut(t tile, shown int) cutLine {
 	left := d.leftOut(shown)
 	more := fmt.Sprintf("… %d more", left.count)
 	if left.goesOn {
@@ -85,15 +173,31 @@ func (d tileDrawing) cut(t tile, shown int) string {
 			hidden += n
 		}
 	}
-	if hidden == 0 {
-		return theme.Subtle.Render(more)
+	out := cutLine{count: more, grade: worst.grade, old: t.kept != nil}
+	if hidden > 0 {
+		out.worst = fmt.Sprintf("%d %s", hidden, worst.word)
 	}
-	more += " · "
-	words := fmt.Sprintf("%d %s", hidden, worst.word)
-	if t.kept != nil {
-		return theme.Subtle.Render(more + words)
+	return out
+}
+
+// cutLine is what a cut says: how much is left out, and the worst of what that says
+// with how many say it, "" where nothing in it is wrong.
+type cutLine struct {
+	count, worst string
+	grade        grade
+	// old is an answer that is no longer current.
+	old bool
+}
+
+// drawn is c in its colours.
+func (c cutLine) drawn() string {
+	switch {
+	case c.worst == "":
+		return theme.Subtle.Render(c.count)
+	case c.old:
+		return theme.Subtle.Render(c.count + " · " + c.worst)
 	}
-	return theme.Subtle.Render(more) + theme.Grade(worst.grade.kind()).Render(words)
+	return theme.Subtle.Render(c.count+" · ") + theme.Grade(c.grade.kind()).Render(c.worst)
 }
 
 // leftOut is what a cut leaves out of a drawing.
@@ -170,6 +274,7 @@ func (c *cutWalk) answer(v view.View) {
 		}
 	case view.Sections:
 		for _, s := range v.Items {
+			c.pass(cli.TitleRow)
 			if s.View != nil {
 				c.answer(s.View)
 			}

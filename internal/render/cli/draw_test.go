@@ -303,8 +303,10 @@ func TestRenderWritesWhatDrawDraws(t *testing.T) {
 
 // A host that cuts a tile at the lines its box holds says what is under the cut,
 // so a tile's drawing says where each line of a page of facts is and where the
-// warnings are, beside the rows of its tables. Only a tile's: a page is read by
-// the tables in it, and a mark that is no table's would be one more to step over.
+// warnings are, beside the rows of its tables, and where the headings of its parts
+// are, which say nothing where nothing is drawn under them. Only a tile's: a page is
+// read by the tables in it, and a mark that is no table's would be one more to step
+// over.
 func TestATilesDrawingMarksItsLinesAndItsWarnings(t *testing.T) {
 	facts := view.KeyValue{
 		Pairs:    []view.Pair{{Key: "host", Value: "laptop.example"}, {Key: "cert", Value: "-----BEGIN\nabc\nEND-----"}, {Key: "load", Value: "38%"}},
@@ -322,10 +324,13 @@ func TestATilesDrawingMarksItsLinesAndItsWarnings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Mark{
+		{Section: "facts", Row: TitleRow, Line: 0, Lines: 1},
 		{Section: "facts", Row: 0, Line: 1, Lines: 1},
 		{Section: "facts", Row: 1, Line: 2, Lines: 3},
 		{Section: "facts", Row: 2, Line: 5, Lines: 1},
 		{Section: "facts", Row: WarningsRow, Line: 6, Lines: 2},
+		{Section: "note", Row: TitleRow, Line: 9, Lines: 1},
+		{Section: "rows", Row: TitleRow, Line: 12, Lines: 1},
 		{Section: "rows", Row: HeadingRow, Line: 13, Lines: 1},
 		{Section: "rows", Row: 0, Line: 14, Lines: 1},
 		{Section: "rows", Row: 1, Line: 15, Lines: 1},
@@ -335,6 +340,12 @@ func TestATilesDrawingMarksItsLinesAndItsWarnings(t *testing.T) {
 	}
 	if !reflect.DeepEqual(d.Marks, want) {
 		t.Fatalf("marks %+v, want %+v\n%s", d.Marks, want, d.Text)
+	}
+
+	inner := view.Sections{Items: []view.Section{{ID: "note", Title: "Note", View: view.Text{Body: "said"}}}}
+	nested, err := Draw(view.Sections{Items: []view.Section{{ID: "page", Title: "Page", View: inner}}}, opts)
+	if want := []Mark{{Section: "page", Row: TitleRow, Line: 0, Lines: 1}, {Section: "page/note", Row: TitleRow, Line: 1, Lines: 1}}; err != nil || !reflect.DeepEqual(nested.Marks, want) {
+		t.Errorf("a page in a page is marked %+v (%v), want %+v", nested.Marks, err, want)
 	}
 
 	// Rows past the bound are not drawn, and neither is what follows them.
