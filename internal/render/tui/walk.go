@@ -340,10 +340,15 @@ func countTrees(v view.View) int {
 // bind.
 func (m Model) keyElsewhere(key string) (string, bool) {
 	bound := m.boundTo(key)
+	return m.actsElsewhere(keyWithLabel(key, bound), bound)
+}
+
+// actsElsewhere is keyElsewhere for the actions bound, called what.
+func (m Model) actsElsewhere(what string, bound []capAction) (string, bool) {
 	if len(bound) == 0 {
 		return "", false
 	}
-	what, src := keyWithLabel(key, bound), bound[0].src
+	src := bound[0].src
 	cur, _ := m.cursorIn(m.result.raw)
 	switch {
 	case cur.onNode() && len(m.listsOf([]rowCursor{cur}, bound)) > 0:
@@ -361,8 +366,8 @@ func (m Model) keyElsewhere(key string) (string, bool) {
 // headingRefusal is what a row's key says on the heading of a section, where there is no
 // row for it: which one it is on, and how to have its rows where it has any.
 func headingRefusal(a capAction, at rowCursor) string {
-	said := fmt.Sprintf("%s %s acts on a highlighted %s, and the cursor is on the heading of %s",
-		a.key, a.label, a.src.line(), cmp.Or(at.title, at.section))
+	said := fmt.Sprintf("%s acts on a highlighted %s, and the cursor is on the heading of %s",
+		a.named(), a.src.line(), cmp.Or(at.title, at.section))
 	if at.list {
 		said += " — enter unfolds it"
 	}
@@ -374,8 +379,12 @@ func headingRefusal(a capAction, at rowCursor) string {
 // no list said the list was on its own screen, on the screen that shows it.
 func (m Model) noRowSaid(a capAction) string {
 	bound := m.boundTo(a.key)
+	what := keyWithLabel(a.key, bound)
+	if a.as != "" {
+		bound, what = []capAction{a}, a.named()
+	}
 	lists := m.listsOf(walkedLists(m.result.raw), bound)
-	said := keyWithLabel(a.key, bound) + " acts on " + linesSaid(lists, a.src)
+	said := what + " acts on " + linesSaid(lists, a.src)
 	switch len(lists) {
 	case 0:
 		return said

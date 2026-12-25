@@ -206,6 +206,8 @@ Two more things wait for a key to be let go of, where the decision is one that o
 - **The last box of its form.** `enter` and `tab` go from box to box, and on the last one they send the form, so the key that walked there stops on it. `ctrl+s` sends the form from any box.
 - **The next row of its list.** `d` on the queue and `x` on the grants answer one row each time you press them, and not the one that moves up in its place. Go to a row with the arrows and the key answers it at once.
 
+**A row that came under the cursor by itself is answered after a moment.** The queue is read again while you look at it, so the call you are reading can run out and the next one take its place. For two seconds from then no key takes such a decision, or opens the question or the form for one, on that row or on one you go to from it, and the footer says so in the same words. After your own answer the next row is ready at once for another key.
+
 Another key is an answer at once, so `a` and then `enter` approves a call however quickly you press them. A key you hold still goes from box to box of a form, down a list and into the pages it leads to, and `ctrl+c` leaves whatever is up. A terminal does not say whether a key is held down or pressed again, so rta goes by the time between two presses: the same key pressed twice within two seconds counts as held down, and over a connection that stalls for longer than that, a key you hold counts as pressed again.
 
 ## Answering agents
@@ -251,7 +253,7 @@ The grant [roster](../95-reference/10-glossary.md#terms) answers the same way. O
 
 `grant list --detail` answers `x` and `n` on the rows of its `granted` table as the roster does; on a row of what an agent reaches with no grant, they say which list they act on and do nothing.
 
-On the lock list `x` lifts the lock under the cursor, once you have said yes to [the line that names it](#a-key-that-asks-first). The queue refreshes itself every few seconds while it is on screen, so a call that parks while you are reading appears, and one that expires leaves. A form opened from one of these screens asks only about this machine: the `--server` box that aims the same command at a remote queue, and the operator passphrase that signs it, are offered when you type the command's name, not when you act on a row.
+On the lock list `x` lifts the lock under the cursor, once you have said yes to [the line that names it](#a-key-that-asks-first). The queue refreshes itself every few seconds while it is on screen, so a call that parks while you are reading appears, and one that expires leaves. It and the page of the agent tile are also read again as soon as the line above them counts other calls, and the line as soon as you have answered one, so the two agree. A question in the footer and a form go on asking about the call they were opened for, and say so when it is gone. A filter stays as it is, and the cursor stays on its row wherever that row goes; when the row leaves, the one now under the cursor [takes a moment to answer](#asking-first). A form opened from one of these screens asks only about this machine: the `--server` box that aims the same command at a remote queue, and the operator passphrase that signs it, are offered when you type the command's name, not when you act on a row.
 
 ## The catalogue
 

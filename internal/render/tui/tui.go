@@ -17,6 +17,7 @@ import (
 	"image"
 	"maps"
 	"os"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -113,6 +114,9 @@ type runRef struct {
 	cursor  rowHold
 	hidden  rowHold
 	inspect inspector
+	// acts is what the keys of the cursor's row decide on, and next the same of the row
+	// that would take its place (decidedOn, decidedNext).
+	acts, next string
 	// resting and adrift are Model's of it, and top the line its pane was at, which
 	// is what a page left where the reader had it goes back to (rests).
 	resting, adrift bool
@@ -260,6 +264,10 @@ type Model struct {
 	// keyDown is the key pressed last, which answers nothing that came up while it was
 	// down (heldkey.go); nil before the first. Replaced whole and never edited in place.
 	keyDown *heldKey
+	// came is since when the row is on the screen that came under the cursor with nobody
+	// moving it there, zero where none did. For a moment from then nothing is decided on it,
+	// or on a row gone to from it (heldkey.go).
+	came time.Time
 	// newStore is the form the new store's question was asked before, opened
 	// with the answer (dialog.go, newStoreAnswer); nil when none waits.
 	newStore *newStoreAsk
@@ -281,6 +289,9 @@ type Model struct {
 	// from the height because of them.
 	waiting []waitingCall
 	banner  int
+	// queueMoved says that the queue has been another one since a page of it was last read
+	// again for that (followQueue).
+	queueMoved bool
 	// readWaiting looks at the queue; nil reads the real one, which is what
 	// everything but a test wants.
 	readWaiting func() []waitingCall
@@ -802,8 +813,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm.keyDown = nm.keyDown.after(keysClock().Sub(came))
 		nm.settleBoxes(m)
 		nm, watch := nm.watchGate(m.mode)
-		fitted, fit := nm.forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().fitForms()
-		return fitted, tea.Batch(cmd, watch, fit)
+		fitted, fit := nm.seesRow(m).forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().fitForms()
+		return fitted, tea.Batch(cmd, watch, fit, m.lookOnceAnswered(msg))
 	}
 	return next, cmd
 }
@@ -921,9 +932,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for i, call := range msg.calls {
 			msg.calls[i] = m.told(call)
 		}
+		m.queueMoved = m.queueMoved || !slices.Equal(m.waiting, msg.calls)
 		m.waiting = msg.calls
 		m.retell()
-		return m, m.pollWaiting(waitingPoll)
+		follow := m.followQueue()
+		if msg.once {
+			return m, follow
+		}
+		return m, tea.Batch(m.pollWaiting(waitingPoll), follow)
 
 	case tea.ColorProfileMsg:
 		m.noColor = msg.Profile <= colorprofile.ASCII
@@ -1230,6 +1246,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg = msg.inLens(was.lens)
 		}
 		m.result = msg
+		// The page that was left, and neither one that is opened nor another question of it,
+		// whose rows are all as new and were asked for.
+		same := m.levelOf(msg.cap.ID) >= 0 && (back || again && refresh)
 		m.enterTrail(msg.cap, m.lastValues, msg.rowsAsked)
 		// A run with no form behind it — `r`, a refresh, a live tick — is
 		// the same screen again, and keeps what was behind it.
@@ -1257,6 +1276,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tail, left := false, false
 		tables := msg.stopsIn(msg.view)
 		m.row, left = rowNamedIn(tables, was.cursor, m.row)
+		if same && !left {
+			m.row = m.rowDecidedOn(was.acts, m.row)
+		}
 		m = m.backOnHidden(was.hidden)
 		// A log opens where things are now — its last row — and is walked
 		// back from there. On a refresh too: the newest row is the one that
@@ -1279,6 +1301,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if aimed {
 			m = m.standOn(aim.section, aim.row)
 			was.resting, was.adrift, tail = false, false, false
+		}
+		if same {
+			m.came = m.cameFrom(was, own)
+		} else {
+			m.came = time.Time{}
 		}
 		// A row that left is said (leftNotice), and a notice already said is
 		// kept on the row it was about where this refresh found that row. On

@@ -263,11 +263,18 @@ func (m Model) answerKeys(key string, at rowCursor) (tea.Model, tea.Cmd, bool) {
 	switch key {
 	case "A":
 		for _, a := range m.actionsHere() {
-			if a.cap.ID == approveCapability && a.key == "a" {
-				a.form = true
+			if a.approvesAWhile() {
+				a.form, a.as, a.label = true, key, approveAWhile
 				nm, cmd := m.runAction(a, at)
 				return nm, cmd, true
 			}
+		}
+		// Where the cursor has none of its rows, what `a` says there (keyElsewhere),
+		// of this key and of the one list it has.
+		bound := slices.DeleteFunc(m.boundTo("a"), func(a capAction) bool { return !a.approvesAWhile() })
+		if said, ok := m.actsElsewhere(key+" "+approveAWhile, bound); ok {
+			m.refuse(said)
+			return m, nil, true
 		}
 	case "X":
 		if m.current.ID == rosterCapability {
@@ -278,11 +285,17 @@ func (m Model) answerKeys(key string, at rowCursor) (tea.Model, tea.Cmd, bool) {
 	return m, nil, false
 }
 
+// approveAWhile is the word of A.
+const approveAWhile = "approve for a while"
+
+// approvesAWhile is whether a is the key that A is the capital of.
+func (a capAction) approvesAWhile() bool { return a.cap.ID == approveCapability && a.key == "a" }
+
 // answerHints are the capitals above, for the footer of a screen that answers
 // to them: beside the key they extend, so the pair reads as one idea.
 func (m Model) answerHints(a capAction) []hintItem {
-	if a.cap.ID == approveCapability && a.key == "a" {
-		return []hintItem{a.hintAs("A", "approve for a while")}
+	if a.approvesAWhile() {
+		return []hintItem{a.hintAs("A", approveAWhile)}
 	}
 	return nil
 }

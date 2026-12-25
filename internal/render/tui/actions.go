@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"cmp"
+
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -84,6 +86,9 @@ type capAction struct {
 	// capital of a key that has a shortcut (answers.go). Never set by a
 	// declaration.
 	form bool
+	// as is the key that was pressed where key only stands for it, which is that capital:
+	// the one a refusal has to name. Never set by a declaration.
+	as string
 	// seed is the declaration's input-to-column mapping; see plugin.Action.
 	seed map[string]string
 	// from is the capability that declared the action, whose view it acts
@@ -109,6 +114,10 @@ type capAction struct {
 	// is. Never set by a declaration.
 	unread bool
 }
+
+// pressed is the key that a person pressed for a, and named is that key and its word.
+func (a capAction) pressed() string { return cmp.Or(a.as, a.key) }
+func (a capAction) named() string   { return a.pressed() + " " + a.label }
 
 // foreign reports whether the action runs what another plugin than its view's declares.
 //

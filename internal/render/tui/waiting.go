@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -54,6 +55,8 @@ const queueCapability = "agent.pending"
 
 // waitingCall is one parked call as the line shows it.
 type waitingCall struct {
+	// id is the request's, and tells two calls apart that say the same.
+	id    string
 	agent string
 	// credential is the one the call came with, "" where the server has one client.
 	credential string
@@ -70,8 +73,12 @@ type waitingCall struct {
 	identical string
 }
 
-// waitingMsg is the queue as it was read.
-type waitingMsg struct{ calls []waitingCall }
+// waitingMsg is the queue as it was read. once says that it was read out of turn
+// (lookOnceAnswered), so that the next look is somebody else's to arm.
+type waitingMsg struct {
+	calls []waitingCall
+	once  bool
+}
 
 // readWaiting reads the queue off disk.
 func readWaiting() []waitingCall {
@@ -118,7 +125,7 @@ func callOf(r consent.Request) waitingCall {
 	}
 	would, _, _ := strings.Cut(strings.TrimSpace(r.Preview), "\n")
 	return waitingCall{
-		agent: nameOrNone(r.Agent), credential: nameOrNone(r.Credential),
+		id: r.ID, agent: nameOrNone(r.Agent), credential: nameOrNone(r.Credential),
 		call: call, would: textclean.Terminal(would), capID: r.Cap, identical: r.Identical(),
 	}
 }
@@ -134,11 +141,48 @@ func nameOrNone(name string) string {
 
 // pollWaiting reads the queue after delay and says what it found.
 func (m Model) pollWaiting(delay time.Duration) tea.Cmd {
-	read := m.readWaiting
-	if read == nil {
-		read = readWaiting
-	}
+	read := m.queueReader()
 	return tea.Tick(delay, func(time.Time) tea.Msg { return waitingMsg{calls: read()} })
+}
+
+func (m Model) queueReader() func() []waitingCall {
+	if m.readWaiting != nil {
+		return m.readWaiting
+	}
+	return readWaiting
+}
+
+// lookOnceAnswered reads the queue as soon as an answer given here has landed, and not at
+// the next look: the page is read again by then, and said that nothing is waiting under a
+// line that went on counting the call just answered.
+func (m Model) lookOnceAnswered(msg tea.Msg) tea.Cmd {
+	done, ok := msg.(resultMsg)
+	if !ok || done.preview || done.cap.ID != approveCapability && done.cap.ID != denyCapability {
+		return nil
+	}
+	read := m.queueReader()
+	return func() tea.Msg { return waitingMsg{calls: read(), once: true} }
+}
+
+// followQueue reads the page on show again where it holds the queue and the queue has
+// moved, so that the page and the line above it are the same calls. They are read apart,
+// and the page by a slower clock: a call that parked was on the line for seconds over a
+// page that said nothing was waiting, and the agent page, which has no clock, went on
+// saying so until somebody pressed r.
+//
+// In place, as a live page is read again, so the question in the footer and what is typed in
+// a filter are as they were, and so is the row under the cursor for as long as it is listed;
+// on the one that comes in its place nothing is decided at once (Model.came). Over a form, and
+// while an answer is out, nothing is read; that the queue moved is kept for the page that
+// comes back.
+func (m *Model) followQueue() tea.Cmd {
+	if !m.queueMoved || m.mode != modeResult || m.current.ID != queueCapability && m.current.ID != overviewID ||
+		len(m.aimedElsewhere(m.current)) > 0 {
+		return nil
+	}
+	m.queueMoved = false
+	m.tickGen++
+	return m.refreshInPlace(m.current, m.lastValues, m.lastYes)
 }
 
 // bannerRows is how many rows the line takes from the screen on show right now.
@@ -194,7 +238,7 @@ func (m Model) waitingSaid() waitingWords {
 	// screen is measured against has to: a pane that lost a line of its bar
 	// when the list opened and found it again when it closed would scroll under
 	// the reader each time.
-	case m.answersWaiting() && m.commands == nil:
+	case (m.answersWaiting() || m.wIsTheQueue()) && m.commands == nil:
 		said.key = theme.Subtle.Render(" — ") + theme.Key.Render("w") + theme.Subtle.Render(" to answer")
 		said.brief = theme.Subtle.Render(" (") + theme.Key.Render("w") + theme.Subtle.Render(")")
 	default:
@@ -359,6 +403,16 @@ func (m Model) wTakenHere() bool {
 	}
 	_, toggled := m.toggleFor("w")
 	return toggled
+}
+
+// wIsTheQueue is whether the page on show opens the queue with a `w` of its own, as the
+// agent page does. The key is left to the page, since esc comes back to it from there, and
+// it answers all the same.
+func (m Model) wIsTheQueue() bool {
+	return m.mode == modeResult && !m.help && m.dialog == nil && !m.filter.open &&
+		slices.ContainsFunc(capActions(m.reg, m.current.ID), func(a capAction) bool {
+			return a.key == "w" && a.cap.ID == queueCapability
+		})
 }
 
 // openQueue is `w`: the queue of parked calls, from wherever the key was
