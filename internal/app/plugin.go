@@ -24,6 +24,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/tui"
 	"github.com/this-is-tobi/rta/internal/shutdown"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/toolcall"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -429,7 +430,7 @@ func loadedByName(name string) (*pluginhost.Client, *view.Error) {
 			return c, nil
 		}
 	}
-	return nil, view.Errorf("plugin.access.notloaded", "no loaded plugin called %q", name).
+	return nil, view.Errorf("plugin.access.notloaded", "no loaded plugin called %q", textclean.Address(name)).
 		WithHint("`rta plugin list` shows what is loaded; an artifact that is not trusted " +
 			"is never run, so rta cannot know what it declares")
 }
@@ -700,7 +701,7 @@ func newPluginUntrustCommand(opts *globalOpts) *cobra.Command {
 			}
 			if n == 0 {
 				return view.Errorf("plugin.untrust.unknown",
-					"nothing trusted is called %q", which).
+					"nothing trusted is called %q", textclean.Address(which)).
 					WithHint("`rta plugin trust` with no argument lists what is waiting; " +
 						"`rta doctor` lists what is trusted")
 			}
@@ -848,9 +849,11 @@ func discovered(name string) (pluginhost.Untrusted, *view.Error) {
 		}
 		return pluginhost.Untrusted{Name: f.Name, Path: id.Path, Digest: id.Digest}, nil
 	}
+	// An address is typed here by a person who thinks that this takes one.
+	shown := textclean.Address(name)
 	return pluginhost.Untrusted{}, view.Errorf("plugin.trust.notfound",
-		"no plugin called %q is installed", name).
-		WithHint(notFoundHint(name))
+		"no plugin called %q is installed", shown).
+		WithHint(notFoundHint(shown))
 }
 
 // notFoundHint says why a plugin that was just built is not found. The place
@@ -1302,6 +1305,10 @@ func buildPlugin(ctx context.Context, dir string, keep bool, stderr io.Writer) (
 		return "", noop, view.Errorf("plugin.dev.dir", "resolving %q: %v", dir, err)
 	}
 	if _, err := os.Stat(filepath.Join(abs, "go.mod")); err != nil {
+		// And here, where it is a path that nothing is at.
+		if shown := textclean.Address(dir); shown != dir {
+			abs = shown
+		}
 		return "", noop, view.Errorf("plugin.dev.dir", "%s is not a Go module", abs).
 			WithHint("run this from a plugin directory, or `rta plugin new <name>` to make one")
 	}

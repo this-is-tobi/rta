@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1144,5 +1145,29 @@ func TestAHostTheRequestWouldMapToAnotherNameIsRefused(t *testing.T) {
 	}
 	if n := hits.Load(); n != 0 {
 		t.Errorf("%d requests reached the host", n)
+	}
+}
+
+// A host given as an address with a password in front of it is refused for that, and the
+// refusal quoted the password. So did one for a value that does not parse, twice.
+func TestAHostGivenWithAPasswordIsRefusedWithoutIt(t *testing.T) {
+	word := "ses" + "ame"
+	given := []string{
+		"https://ana:" + word + "@127.0.0.1:1/x", "https://" + word + "@127.0.0.1:1/x", "ana:" + word + "@127.0.0.1:1",
+		"https://ana:kx/" + word + "@127.0.0.1:1/x", "https://ana:" + word + "%@127.0.0.1:1/x", " https://ana:" + word + "@127.0.0.1:1/x",
+		"https://127.0.0.1:1/x?token=" + word, "//ana:" + word + "@127.0.0.1:1/x",
+	}
+	for _, host := range append(slices.Clone(given), word+"@127.0.0.1:1", word+"@127.0.0.1:x") {
+		_, err := runWeb(t.Context(), req(map[string]any{"host": host, "timeout": "5s"}))
+		verr := view.AsError(err, "audit.test")
+		if verr == nil || !strings.HasPrefix(verr.Code, "audit.web.") || strings.Contains(verr.Message+verr.Hint, word) ||
+			strings.Contains(verr.Message, "kx") || !strings.Contains(verr.Message, "***") {
+			t.Errorf("%q: %v", host, verr)
+		}
+	}
+	for _, host := range given {
+		if _, mail := mailDomain(host); mail == nil || strings.Contains(mail.Message+mail.Hint, word) || !strings.Contains(mail.Message, "***") {
+			t.Errorf("%q for a mail domain: %v", host, mail)
+		}
 	}
 }

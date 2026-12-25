@@ -14,6 +14,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -145,7 +146,7 @@ func runSend(ctx context.Context, req plugin.Request) (view.View, error) {
 			over = " over TLS"
 		}
 		return view.Text{Body: fmt.Sprintf("would send %s to %s%s: %s", format.CountOf(len(payload), "byte"),
-			stdnet.JoinHostPort(host, strconv.Itoa(port)), over, strconv.Quote(payload))}, nil
+			stdnet.JoinHostPort(textclean.Address(host), strconv.Itoa(port)), over, strconv.Quote(payload))}, nil
 	}
 	return probe(ctx, req, data)
 }
@@ -242,9 +243,9 @@ func nameHint(sf plugin.Surface) string {
 func dialHint(sf plugin.Surface, host string, err error) string {
 	if isResolveFailure(err) {
 		return "the name did not resolve, so no port was tried — " + sf.CapabilityName("net.dns") +
-			" asks the resolver for " + host + " directly"
+			" asks the resolver for " + textclean.Address(host) + " directly"
 	}
-	scan := sf.CapabilityName("net.port") + " scans a range of " + host + "'s ports"
+	scan := sf.CapabilityName("net.port") + " scans a range of " + textclean.Address(host) + "'s ports"
 	switch {
 	case plugin.DialRefused(err):
 		return "the host refused, so it is up and nothing is open on that port — " + scan
@@ -269,17 +270,20 @@ func isResolveFailure(err error) bool {
 func resolveFailed(code string, sf plugin.Surface, host string, err error) *view.Error {
 	reason := "the name resolved to no address"
 	if err != nil {
-		reason = err.Error()
+		reason = lookedUp(host, err)
 	}
-	return view.Errorf(code, "resolving %s: %s", host, reason).
-		WithHint(sf.CapabilityName("net.dns") + " asks the resolver for " + host +
+	shown := textclean.Address(host)
+	return view.Errorf(code, "resolving %s: %s", shown, reason).
+		WithHint(sf.CapabilityName("net.dns") + " asks the resolver for " + shown +
 			" directly, and says whether the name or the lookup is what failed")
 }
 
-// namingHost is verr naming the host input when err is the resolver's answer
-// that the name does not exist, which is what a mistyped host gets. A resolver
-// that did not answer, or answered with a failure of its own, names none: the
-// host may be right, and the network is what failed.
+// lookedUp is what a lookup of host said of it, which names it again. A URL pasted for a
+// host is looked up as it was given, so what signs in with it is taken out of both.
+func lookedUp(host string, err error) string {
+	return strings.ReplaceAll(err.Error(), host, textclean.Address(host))
+}
+
 // dottedNumber refuses a host written only in digits and dots that is no IPv4
 // address — 192.168.1.256, 10.0.0, 192.168.01.1 — saying which part is wrong.
 // It went to the resolver as a name, and came back as a host that does not
@@ -310,6 +314,10 @@ func dottedNumber(host string) *view.Error {
 		WithHint("an IPv4 address is four numbers from 0 to 255 with no leading zeros, as 192.168.1.10").WithInput("host")
 }
 
+// namingHost is verr naming the host input when err is the resolver's answer
+// that the name does not exist, which is what a mistyped host gets. A resolver
+// that did not answer, or answered with a failure of its own, names none: the
+// host may be right, and the network is what failed.
 func namingHost(verr *view.Error, err error) *view.Error {
 	if !isNotFound(err) {
 		return verr
@@ -351,7 +359,8 @@ func probe(ctx context.Context, req plugin.Request, send string) (view.View, err
 	defer cancel()
 	conn, err := (&stdnet.Dialer{}).DialContext(dctx, "tcp", address)
 	if err != nil {
-		return nil, namingHost(view.Errorf("net.probe.unreachable", "connecting to %s: %v", address, noanswer.Cause(dctx, address, err)).
+		shown := stdnet.JoinHostPort(textclean.Address(host), strconv.Itoa(port))
+		return nil, namingHost(view.Errorf("net.probe.unreachable", "connecting to %s: %s", shown, lookedUp(host, noanswer.Cause(dctx, address, err))).
 			WithHint(dialHint(req.Surface(), host, err)), err)
 	}
 	defer func() { _ = conn.Close() }()

@@ -1,6 +1,7 @@
 package textclean
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -105,6 +106,31 @@ func FuzzRecord(f *testing.F) {
 		}
 		if back, ok := glyph.Unquote(out); !ok || back != s {
 			t.Fatalf("Record(%q) = %q, which reads back as %q (%v)", s, out, back, ok)
+		}
+	})
+}
+
+// Address, held against arbitrary text: one that a client calls is said with the host the
+// client calls, whoever wrote the rest of it, and saying it twice is saying it once.
+func FuzzAddress(f *testing.F) {
+	for _, seed := range []string{
+		"https://ana:s3cret@git.example/x", "http://evil.example:80/@api.example/x", "ssh://git@evil.example:22/a@api.example/x",
+		"https://evil.example:443/x?mail=me@api.example#@c", "git@evil.example:a@api.example/x", "ana:s3cret@git.example:x", "//a:b@c/x",
+		" https://a:b%40c/x", "https:/a:b@c", "https//a:b@c", "https://[::1]:x/@y", "https://h/x?a=b;token=c)d&e=f", "/srv/a:b@c", "",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		out := Address(s)
+		called, err := url.Parse(s)
+		if err != nil || called.Host == "" || called.Scheme == "" {
+			return
+		}
+		if shown, err := url.Parse(out); err != nil || shown.Host != called.Host {
+			t.Fatalf("a call to %q is said as %q, whose host is not %q (%v)", s, out, called.Host, err)
+		}
+		if again := Address(out); again != out {
+			t.Fatalf("Address is not idempotent: %q -> %q -> %q", s, out, again)
 		}
 	})
 }

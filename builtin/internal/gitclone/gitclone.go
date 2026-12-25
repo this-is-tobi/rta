@@ -32,6 +32,8 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/internal/proxyenv"
+	"github.com/this-is-tobi/rta/internal/redirect"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -111,9 +113,17 @@ func (s *cappedStorage) Module(name string) (storage.Storer, error) {
 // which is the classification the git binary itself would reach for the same
 // string. So "does this look like a URL" is never answered twice, once here
 // and once wrong.
+//
+// An address that does not parse is one still, and InMemory refuses it. Taken for a path,
+// it was named whole as a directory that is not there, with the / or the % of the password
+// that had broken it.
 func IsRemote(path string) bool {
 	ep, err := transport.NewEndpoint(path)
-	return err == nil && ep.Protocol != "file"
+	if err != nil {
+		scheme, _, ok := strings.Cut(path, "://")
+		return ok && scheme != "" && !strings.Contains(scheme, "/")
+	}
+	return ep.Protocol != "file"
 }
 
 // IsURL reports whether path is written as an address is, scheme and all, which no
@@ -172,6 +182,10 @@ type Options struct {
 // tree does arrive in memory, which is the honest cost and the reason
 // ShallowSingleBranch exists — and the reason maxObjectBytes bounds it.
 func InMemory(ctx context.Context, url string, opts Options) (*git.Repository, *view.Error) {
+	if _, err := transport.NewEndpoint(url); err != nil {
+		return nil, notCloned(url, errors.New("the address does not parse"+textclean.Unparsed(url, err))).
+			WithHint("it is a URL such as https://git.example.com/org/repo " + proxyenv.Escaped)
+	}
 	if verr := unreadSocks(url); verr != nil {
 		return nil, verr
 	}
@@ -185,10 +199,19 @@ func InMemory(ctx context.Context, url string, opts Options) (*git.Repository, *
 	}
 	repo, err := git.CloneContext(cctx, newCappedStorage(), memfs.New(), co)
 	if err != nil {
-		return nil, view.Errorf("git.clone.failed", "cloning %s: %v", url, noanswer.Unfinished(cctx, err)).
+		return nil, notCloned(url, noanswer.Unfinished(cctx, redirect.Cause(url, err))).
 			WithHint(proxyenv.Hint(err, "only unauthenticated (public) URLs are supported"))
 	}
 	return repo, nil
+}
+
+// notCloned is the refusal of a clone of remote, which names it without what signs in with
+// it, and with the host that go-git calls for it. So does why, where go-git says the address
+// again.
+func notCloned(remote string, why error) *view.Error {
+	shown := textclean.GoGitAddress(remote)
+	said := textclean.Credentials(strings.ReplaceAll(why.Error(), remote, shown))
+	return view.Errorf("git.clone.failed", "cloning %s: %s", shown, said)
 }
 
 // unreadSocks is the refusal of a clone over SSH whose proxy is not written as one
@@ -203,8 +226,7 @@ func unreadSocks(remote string) *view.Error {
 	if host := sshHost(remote); host == "" || !socksCarries(host) {
 		return nil
 	}
-	return view.Errorf("git.clone.failed", "cloning %s: %v", remote, &proxyenv.Unread{Variable: variable}).
-		WithHint(proxyenv.SocksForm)
+	return notCloned(remote, &proxyenv.Unread{Variable: variable}).WithHint(proxyenv.SocksForm)
 }
 
 // sshHost is the host that go-git dials for a clone of remote over SSH, which is the one

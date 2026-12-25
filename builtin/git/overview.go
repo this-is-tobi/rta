@@ -353,12 +353,12 @@ func withoutPath(err error) string {
 // is, which is the operator's name on most of them. A repository that is the home
 // directory itself is ~ on every surface, since there the name is that name.
 //
-// One cloned into memory has no directory: it is the URL it came from, with a
+// One cloned into memory has no directory: it is the address it came from, with a
 // credential in it masked before anything is cut out of it.
 func repoLine(req plugin.Request, repo *git.Repository, tile bool) string {
 	root, onDisk := repoDir(repo)
 	if !onDisk {
-		url := maskURLCredentials(req.String("path"))
+		url := textclean.GoGitAddress(req.String("path"))
 		if tile {
 			url = strings.TrimRight(url, "/")
 			url = strings.TrimSuffix(url[strings.LastIndexAny(url, "/:")+1:], ".git")

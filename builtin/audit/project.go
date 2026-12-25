@@ -15,6 +15,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -62,11 +63,12 @@ func openProject(ctx context.Context, req plugin.Request, target string) (*proje
 		return nil, refused
 	case err != nil:
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, view.Errorf("audit.deps.nopath", "no such path: %s", target).
+			return nil, view.Errorf("audit.deps.nopath", "no such path: %s", textclean.Address(target)).
 				WithHint("pass the directory holding the lockfile or SBOM, the file itself, " +
 					"or a repository URL").WithInput("path")
 		}
-		return nil, view.Errorf("audit.deps.path", "reading %s: %v", target, err)
+		return nil, view.Errorf("audit.deps.path", "reading %s: %s", textclean.Address(target),
+			strings.ReplaceAll(err.Error(), target, textclean.Address(target)))
 	case !info.IsDir():
 		return namedProject(req, target)
 	}
@@ -314,10 +316,10 @@ func pathHelp(what string) string {
 }
 
 // remoteLabel is how a report names where it read from, for the header line.
-// A URL is shown as given; a directory is shown as typed.
+// A URL is shown as given, less what signs in with it; a directory is shown as typed.
 func remoteLabel(req plugin.Request, target string) string {
 	if gitclone.Elsewhere(req, target) {
-		return strings.TrimSuffix(target, ".git")
+		return strings.TrimSuffix(textclean.GoGitAddress(target), ".git")
 	}
 	return path.Clean(filepath.ToSlash(target))
 }

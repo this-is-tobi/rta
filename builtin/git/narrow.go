@@ -171,7 +171,7 @@ func repositoryOf(req plugin.Request, file string) (root string, itself bool, _ 
 		return "", false, verr.WithInput("file")
 	}
 	if from != abs && root == from && !isRepository(look, root) {
-		return "", false, view.Errorf("git.path.notfound", "no such file or directory: %s", abs).
+		return "", false, view.Errorf("git.path.notfound", "no such file or directory: %s", asTyped(file, abs)).
 			WithHint("name a file or a directory inside a git repository, or a repository itself").WithInput("file")
 	}
 	return root, realPath(root) == realPath(abs), nil

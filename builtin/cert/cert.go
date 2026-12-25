@@ -34,6 +34,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/pathguard"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -282,7 +283,7 @@ func loadCerts(ctx context.Context, req plugin.Request, target string, timeout t
 		if !errors.Is(err, fs.ErrNotExist) {
 			return nil, nil, view.Errorf("cert.file.unreadable", "reading %s: %v", target, err)
 		}
-		return nil, nil, view.Errorf("cert.file.notfound", "no certificate file at %s", target).
+		return nil, nil, view.Errorf("cert.file.notfound", "no certificate file at %s", textclean.Address(target)).
 			WithHint("over MCP this reads a PEM or DER file under the server's roots and dials no host; " +
 				req.Surface().CapabilityName("cert.expiry") + " checks a live host, with a grant").WithInput("target")
 	}
@@ -298,7 +299,7 @@ func loadCerts(ctx context.Context, req plugin.Request, target string, timeout t
 	// mistyped one: "is a file path, not a host" to a person who knows it is.
 	if looksLikeFile(target) {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, view.Errorf("cert.file.notfound", "no certificate file at %s", target).
+			return nil, nil, view.Errorf("cert.file.notfound", "no certificate file at %s", textclean.Address(target)).
 				WithHint("name a PEM or DER file that exists, or a host[:port] to connect to").WithInput("target")
 		}
 		return nil, nil, view.Errorf("cert.file.unreadable", "reading %s: %v", target, err)
@@ -323,12 +324,12 @@ func urlTarget(target string) (host string, isURL bool, verr *view.Error) {
 	}
 	u, err := url.Parse(target)
 	if err != nil || u.Hostname() == "" {
-		return "", true, view.Errorf("cert.target.invalid", "invalid target %q: a URL with no host in it", target).
+		return "", true, view.Errorf("cert.target.invalid", "invalid target %q: a URL with no host in it", textclean.Address(target)).
 			WithHint("use host, host:port, or an https:// URL for its host").WithInput("target")
 	}
 	if !strings.EqualFold(u.Scheme, "https") {
 		return "", true, view.Errorf("cert.target.invalid", "%q is a %s URL, and a certificate is read from a TLS host",
-			target, strings.ToLower(u.Scheme)).
+			textclean.Address(target), strings.ToLower(u.Scheme)).
 			WithHint("use host, host:port, or an https:// URL for its host").WithInput("target")
 	}
 	port := u.Port()
@@ -392,21 +393,30 @@ func dialCerts(ctx context.Context, sf plugin.Surface, target string, timeout ti
 	case !strings.Contains(target, ":"):
 		addr = target + ":443"
 	}
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
+	shown := textclean.Address(target)
+	invalid := func(why string) *view.Error {
 		// Over MCP this is cert.expiry's dial, which takes no file there
 		// (expiryChain).
 		hint := "use host, host:port, [ipv6]:port, an https:// URL or a PEM file path"
 		if sf == plugin.SurfaceMCP {
 			hint = "use host, host:port, [ipv6]:port or an https:// URL"
 		}
-		return nil, nil, view.Errorf("cert.target.invalid", "invalid target %q: %v", target, err).
-			WithHint(hint).WithInput("target")
+		return view.Errorf("cert.target.invalid", "invalid target %q: %s", shown, why).WithHint(hint).WithInput("target")
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		// Go's own words name the address again.
+		return nil, nil, invalid(strings.ReplaceAll(err.Error(), target, shown))
 	}
 	if looksLikeFile(target) || looksLikeFile(host) {
-		return nil, nil, view.Errorf("cert.target.notahost", "%q is a file path, not a host[:port]", target).
+		return nil, nil, view.Errorf("cert.target.notahost", "%q is a file path, not a host[:port]", shown).
 			WithHint(sf.CapabilityName("cert.expiry") + " checks hosts; " + sf.CapabilityName("cert.inspect") +
 				" reads a certificate file that exists").WithInput("target")
+	}
+	// Asked before the dial, whose own refusal says the port: in ana:password@host, a host
+	// and a port to it, that is the password.
+	if _, err := net.DefaultResolver.LookupPort(ctx, "tcp", port); err != nil {
+		return nil, nil, invalid("what follows its colon is no port")
 	}
 	// We are inspecting, not trusting: report what the host presents even if
 	// the chain is invalid, since verification status is part of the output,
@@ -900,7 +910,7 @@ func runPEM(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	if req.DryRun {
 		return view.Text{Body: fmt.Sprintf("would write %s from %s to %s",
-			format.Count(len(chosen), "certificate", "certificates"), target, out)}, nil
+			format.Count(len(chosen), "certificate", "certificates"), textclean.Address(target), out)}, nil
 	}
 	path := pathguard.ExpandTilde(out)
 	// A directory named as the file is said to be one: the write replaces by
@@ -922,7 +932,7 @@ func runPEM(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, view.Errorf("cert.out.unwritable", "writing %s: %v", path, err).WithInput("out")
 	}
 	return view.Text{Body: fmt.Sprintf("wrote %s from %s to %s (%d bytes, mode 0644)",
-		format.Count(len(chosen), "certificate", "certificates"), target, out, len(body))}, nil
+		format.Count(len(chosen), "certificate", "certificates"), textclean.Address(target), out, len(body))}, nil
 }
 
 // include narrows a presented chain to what was asked for.
@@ -1092,7 +1102,7 @@ func unreachableRows(rows [][]string) int {
 func expiryRow(ctx context.Context, req plugin.Request, target string, within, timeout time.Duration) expiryResult {
 	chain, state, verr := expiryChain(ctx, req, target, timeout)
 	if verr != nil {
-		return expiryResult{cells: []string{target, "-", "-", "ERROR: " + verr.Message}, failing: true}
+		return expiryResult{cells: []string{textclean.Address(target), "-", "-", "ERROR: " + verr.Message}, failing: true}
 	}
 	decider, status := gradeChain(chain, time.Now(), within)
 	// A retired protocol is the host's weakness, graded beside its
@@ -1109,7 +1119,7 @@ func expiryRow(ctx context.Context, req plugin.Request, target string, within, t
 	}
 	return expiryResult{
 		cells: []string{
-			target,
+			textclean.Address(target),
 			humanUntil(decider.NotAfter),
 			decider.NotAfter.Format("2006-01-02"),
 			status,
@@ -1151,7 +1161,7 @@ func expiryChain(ctx context.Context, req plugin.Request, target string, timeout
 		return nil, nil, view.AsError(err, "cert.load")
 	}
 	if len(chain) == 0 {
-		return nil, nil, view.Errorf("cert.none", "no certificate in %s", target)
+		return nil, nil, view.Errorf("cert.none", "no certificate in %s", textclean.Address(target))
 	}
 	return chain, state, nil
 }
@@ -1223,7 +1233,7 @@ func runTLS(ctx context.Context, req plugin.Request) (view.View, error) {
 			// terminal is given would send an agent to the next refusal.
 			hint = sf.CapabilityName("net.probe") + " with `tls` reports a host's TLS version and cipher, with a grant"
 		}
-		return nil, view.Errorf("cert.tls.filetarget", "%q is a file; cert.tls needs a live host", target).
+		return nil, view.Errorf("cert.tls.filetarget", "%q is a file; cert.tls needs a live host", textclean.Address(target)).
 			WithHint(hint).WithInput("target")
 	}
 	return view.KeyValue{Pairs: []view.Pair{

@@ -588,7 +588,7 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 	// caller could have meant that this refuses.
 	name := req.String("name")
 	if name != strings.TrimSpace(name) {
-		return nil, view.Errorf("net.dns.badname", "%q has white space around it, which no name or address has", name).
+		return nil, view.Errorf("net.dns.badname", "%q has white space around it, which no name or address has", textclean.Address(name)).
 			WithHint("give the name as it is written, with nothing around it").WithInput("name")
 	}
 	rtype := strings.ToUpper(strings.TrimSpace(req.String("type")))
@@ -647,10 +647,11 @@ func runDNS(ctx context.Context, req plugin.Request) (view.View, error) {
 	// records — that is an answer, and the resolver gave it.
 	if len(t.Rows) == 0 {
 		if lastErr != nil && !isNotFound(lastErr) {
-			return nil, view.Errorf("net.dns.failed", "resolving %s %s: %v",
-				strings.Join(types, "/"), name, lastErr).WithHint(anotherResolver(req.Surface(), asked))
+			return nil, view.Errorf("net.dns.failed", "resolving %s %s: %s",
+				strings.Join(types, "/"), textclean.Address(name), lookedUp(name, lastErr)).
+				WithHint(anotherResolver(req.Surface(), asked))
 		}
-		return nil, view.Errorf("net.dns.norecords", "no %s records for %s", strings.Join(types, "/"), name).
+		return nil, view.Errorf("net.dns.norecords", "no %s records for %s", strings.Join(types, "/"), textclean.Address(name)).
 			WithHint(anotherQuestion(req.Surface()))
 	}
 	// **One type answering does not make another type's failure stop
@@ -893,7 +894,7 @@ feed:
 	}
 	switch {
 	case untried == len(ports):
-		return nil, view.Errorf("net.port.unreachable", "no port of %s could be tried: %s", host, errnoOf(why)).
+		return nil, view.Errorf("net.port.unreachable", "no port of %s could be tried: %s", textclean.Address(host), errnoOf(why)).
 			WithHint("the connections failed before any port could answer — " +
 				req.Surface().CapabilityName("net.overview") + " shows the route this machine has")
 	case untried > 0:

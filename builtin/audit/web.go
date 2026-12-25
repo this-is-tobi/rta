@@ -67,8 +67,12 @@ func runWeb(ctx context.Context, req plugin.Request) (view.View, error) {
 	// host or URL holds white space at either end, so nothing a caller could
 	// have meant is refused.
 	host := req.String("host")
+	target := normalizeURL(host)
+	// What a refusal quotes: the value as given, less what signs in with it. Read as the
+	// URL it is requested as, where a name alone in front of a host is a token.
+	shown := strings.TrimPrefix(textclean.Address(target), strings.TrimSuffix(target, host))
 	if strings.TrimSpace(host) != host {
-		return nil, view.Errorf("audit.web.badhost", "%q has white space around it, which no host or URL holds", host).
+		return nil, view.Errorf("audit.web.badhost", "%q has white space around it, which no host or URL holds", shown).
 			WithHint("pass the host or URL as it is spelled, with nothing around it").WithInput("host")
 	}
 	// Nor a character a reader does not see as itself, wherever it stands
@@ -82,14 +86,13 @@ func runWeb(ctx context.Context, req plugin.Request) (view.View, error) {
 	if strings.ContainsFunc(host, func(r rune) bool { return !glyph.Seen(r) }) {
 		return nil, view.Errorf("audit.web.badhost",
 			"%s holds white space or a character that draws as nothing, so it names a host other than the one it reads as",
-			textclean.Record(host)).
+			textclean.Record(shown)).
 			WithHint("pass the host or URL with nothing unseen in it; an internationalised name goes in its xn-- form").
 			WithInput("host")
 	}
-	target := normalizeURL(host)
 	u, err := url.Parse(target)
 	if err != nil {
-		return nil, view.Errorf("audit.web.badhost", "invalid host %q: %v", req.String("host"), err).
+		return nil, view.Errorf("audit.web.badhost", "%q does not parse as a host or a URL%s", shown, textclean.Unparsed(target, err)).
 			WithHint("pass a host like example.com or a full https:// URL").WithInput("host")
 	}
 	// Refused rather than trimmed, as audit.mail refuses it, and for the
@@ -101,15 +104,14 @@ func runWeb(ctx context.Context, req plugin.Request) (view.View, error) {
 	// no business being the thing a grant names.
 	if u.User != nil {
 		return nil, view.Errorf("audit.web.badhost",
-			"%q carries credentials before the host, so the host it audits is not the one it reads as",
-			req.String("host")).
+			"%q carries credentials before the host, so the host it audits is not the one it reads as", shown).
 			WithHint("pass the host itself — the part after the @").WithInput("host")
 	}
 	// A value with no host in it — `//x`, a path, `:8443` — was requested as
 	// it stood: refused as unreachable, a hint to check the host was up, or,
 	// for a bare port, dialled on this machine, which is not what it reads as.
 	if u.Hostname() == "" {
-		return nil, view.Errorf("audit.web.badhost", "%q names no host", req.String("host")).
+		return nil, view.Errorf("audit.web.badhost", "%q names no host", shown).
 			WithHint("pass a host like example.com or a full https:// URL").WithInput("host")
 	}
 	// Nor a host in anything but ASCII, however it was spelled: typed, or
@@ -125,7 +127,7 @@ func runWeb(ctx context.Context, req plugin.Request) (view.View, error) {
 	if strings.ContainsFunc(u.Hostname(), func(r rune) bool { return r >= utf8.RuneSelf }) {
 		return nil, view.Errorf("audit.web.badhost",
 			"%s names its host in characters the request maps to others before the name resolves",
-			textclean.Record(host)).
+			textclean.Record(shown)).
 			WithHint("pass an internationalised name in its xn-- form, the name the request resolves").
 			WithInput("host")
 	}
@@ -278,12 +280,12 @@ func (i inspector) RoundTrip(req *stdhttp.Request) (*stdhttp.Response, error) {
 // the two from ever disagreeing.
 func detailedWeb(ctx context.Context, req plugin.Request, r *findings.Report, requested *url.URL, resp *stdhttp.Response) (view.View, error) {
 	landed := resp.Request.URL
-	pairs := []view.Pair{{Key: "target", Value: landed.String()}}
+	pairs := []view.Pair{{Key: "target", Value: textclean.Address(landed.String())}}
 	if landed.String() != requested.String() {
 		// The page says which URL it is about *and* which one was asked for,
 		// because a report read later is read without the command that
 		// produced it.
-		pairs = append(pairs, view.Pair{Key: "requested", Value: requested.String()})
+		pairs = append(pairs, view.Pair{Key: "requested", Value: textclean.Address(requested.String())})
 	}
 	pairs = append(pairs, r.Grade()...)
 	if resp.TLS != nil {
@@ -921,7 +923,7 @@ func auditCookies(r *findings.Report, resp *stdhttp.Response) {
 // change; a resolver that did not answer names none, since the name may be
 // right. host is the name the request was for.
 func webUnreachable(sf plugin.Surface, target, host string, err error) *view.Error {
-	verr := view.Errorf("audit.web.unreachable", "requesting %s: %v", target, redirect.Cause(target, err))
+	verr := view.Errorf("audit.web.unreachable", "requesting %s: %v", textclean.Address(target), redirect.Cause(target, err))
 	// First, since what follows answers for the host, which was not asked.
 	if hint := viaproxy.Hint(sf, target, err); hint != "" {
 		return verr.WithHint(hint)

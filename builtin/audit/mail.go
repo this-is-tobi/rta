@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -104,6 +105,8 @@ func mailReport(ctx context.Context, req plugin.Request, f mailFacts) (view.View
 // ends the authority at the first `/` for it, and refuses the userinfo half
 // as this does.
 func mailDomain(raw string) (string, *view.Error) {
+	// What a refusal quotes: the value as given, less what signs in with it.
+	shown := textclean.Address(raw)
 	// Refused rather than trimmed, here and after the cuts below, as a kube
 	// audit refuses a padded namespace: the domain is this audit's record, and
 	// the gate judged it as the call spelled it. Trimmed, a call on
@@ -113,7 +116,7 @@ func mailDomain(raw string) (string, *view.Error) {
 	// refused: one left inside, after an address's @ or before a port, is
 	// refused by checkDomain's grammar.
 	if strings.TrimSpace(raw) != raw {
-		return "", view.Errorf("audit.mail.baddomain", "%q has white space around it, which no domain holds", raw).
+		return "", view.Errorf("audit.mail.baddomain", "%q has white space around it, which no domain holds", shown).
 			WithHint("pass the domain, an address at it or a URL on it, with nothing around it")
 	}
 	d := raw
@@ -135,7 +138,7 @@ func mailDomain(raw string) (string, *view.Error) {
 	if i := strings.LastIndex(d, "@"); i >= 0 {
 		if scheme {
 			return "", view.Errorf("audit.mail.baddomain",
-				"%q carries credentials before the host, so the domain it audits is not the one it reads as", raw).
+				"%q carries credentials before the host, so the domain it audits is not the one it reads as", shown).
 				WithHint("pass the domain itself — the part after the @ — or an address at it")
 		}
 		d = d[i+1:]
@@ -146,7 +149,7 @@ func mailDomain(raw string) (string, *view.Error) {
 			d = d[:i]
 		}
 	}
-	return checkDomain(strings.ToLower(strings.Trim(d, ".")), raw)
+	return checkDomain(strings.ToLower(strings.Trim(d, ".")), shown)
 }
 
 // A domain and a DKIM selector are the two halves of one DNS name and have

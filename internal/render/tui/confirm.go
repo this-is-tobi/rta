@@ -12,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/render/picture"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -170,7 +171,8 @@ func (m Model) external(c plugin.Capability) bool {
 }
 
 // inputsOnly is the confirmation body when there is no dry run to show: the
-// values the call will run with, credentials masked, and why that is all.
+// values the call will run with, credentials masked, one in an address with them
+// (textclean.Input), and why that is all.
 func inputsOnly(c plugin.Capability, values map[string]any, external bool) view.View {
 	var kv view.KeyValue
 	if p, ok := values[profileInput]; ok && p != nil && p != "" {
@@ -181,7 +183,7 @@ func inputsOnly(c plugin.Capability, values map[string]any, external bool) view.
 		if !ok || v == nil || v == "" {
 			continue
 		}
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: f.Name, Value: fmt.Sprint(v)})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: f.Name, Value: textclean.Input(fmt.Sprint(v))})
 		if f.Type.Sensitive() {
 			kv.Redacted = append(kv.Redacted, f.Name)
 		}

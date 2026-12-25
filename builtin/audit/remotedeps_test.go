@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -164,4 +165,31 @@ func gitFixture(t *testing.T, files map[string]string) string {
 	run("add", "-A")
 	run("commit", "-q", "-m", "fixture")
 	return dir
+}
+
+// The report names the repository it read by the address it was given, and so do the
+// commands it offers for more, each of them kept wherever the report is.
+func TestARepositoryAskedForWithAPasswordIsNamedWithoutIt(t *testing.T) {
+	word := "ses" + "ame"
+	signedIn := func(files map[string]string) string {
+		return strings.Replace(gitURL(t, gitFixture(t, files)), "://", "://ana:"+word+"@git.example", 1)
+	}
+	full := signedIn(map[string]string{"go.mod": "module example.com/x\n\ngo 1.24\n\nrequire github.com/a/b v1.0.0\n"})
+	empty := signedIn(map[string]string{"README": "nothing to read\n"})
+	for name, tc := range map[string]struct {
+		run  plugin.Handler
+		args map[string]any
+	}{
+		"a page":            {runDeps, map[string]any{"path": full, "offline": true, "detail": true}},
+		"nothing to grade":  {runDeps, map[string]any{"path": empty, "offline": true}},
+		"nothing to search": {runWhy, map[string]any{"path": empty, "package": "left-pad"}},
+		"no scheme":         {runDeps, map[string]any{"path": "//ana:" + word + "@git.example/x", "offline": true}},
+	} {
+		tc.args["timeout"] = "5s"
+		v, err := tc.run(t.Context(), plugin.NewRequest(tc.args, false, false).WithSurface(plugin.SurfaceCLI))
+		said := fmt.Sprintf("%+v %+v", v, view.AsError(err, "audit.test"))
+		if strings.Contains(said, word) || !strings.Contains(said, "//***@git.example/") {
+			t.Errorf("%s: %s", name, said)
+		}
+	}
 }

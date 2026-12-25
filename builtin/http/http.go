@@ -32,6 +32,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/jsonlayout"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/internal/session"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -248,7 +249,7 @@ func Plugin() plugin.Plugin {
 // "not standards compliant", and the reader was told to check the URL was
 // reachable, which it was.
 func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error {
-	verr := view.Errorf("http.request.failed", "%s %s: %v", method, url, redirect.Cause(url, err))
+	verr := view.Errorf("http.request.failed", "%s %s: %v", method, textclean.Address(url), redirect.Cause(url, err))
 	// Before every reader below, each of which answers for the host the URL
 	// names: a certificate, a name and a refused port are the proxy's when the
 	// request stopped there, and the host is not the one to ask about them.
@@ -265,7 +266,7 @@ func requestFailed(sf plugin.Surface, method, url string, err error) *view.Error
 	if strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") {
 		hint := "the server answered in plain http; write the URL with http://"
 		if parsed, perr := neturl.Parse(url); perr == nil && parsed.Host != "" {
-			hint = "the server answered in plain http; write the URL as http://" + parsed.Host + parsed.RequestURI()
+			hint = "the server answered in plain http; write the URL as " + textclean.Address("http://"+parsed.Host+parsed.RequestURI())
 		}
 		return verr.WithHint(hint).WithInput("url")
 	}
@@ -358,7 +359,7 @@ func blockedRefusal(sf plugin.Surface, method, url string, err error) *view.Erro
 	} else {
 		hint += " — at the terminal too, with no way round it: nothing of your own is at an address like that"
 	}
-	return view.Errorf("http.request.blocked", "%s %s: %v", method, url, err).WithHint(hint).WithInput(input)
+	return view.Errorf("http.request.blocked", "%s %s: %v", method, textclean.Address(url), redirect.Cause(url, err)).WithHint(hint).WithInput(input)
 }
 
 func runMethod(method string) plugin.Handler {
@@ -612,7 +613,8 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	}
 	httpReq, err := stdhttp.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
-		return nil, view.Errorf("http.request.invalid", "building request: %v", err).WithInput("url")
+		return nil, view.Errorf("http.request.invalid", "%s does not parse as a URL%s", textclean.Address(url), textclean.Unparsed(url, err)).
+			WithHint("a %, #, / or ? of a password in it is written as %25, %23, %2F or %3F").WithInput("url")
 	}
 	// What net/http itself will not send is refused here, before anything
 	// leaves, a dry run included. A scheme this client does not speak, a URL
@@ -622,11 +624,11 @@ func doRequest(ctx context.Context, method string, req plugin.Request) (view.Vie
 	// that "failed", under the hint for a name that did not resolve when it did
 	// not, and a dry run previewed a request that could never be sent.
 	if s := httpReq.URL.Scheme; s != "http" && s != "https" {
-		return nil, view.Errorf("http.request.invalid", "%s is not an http or https URL", url).
+		return nil, view.Errorf("http.request.invalid", "%s is not an http or https URL", textclean.Address(url)).
 			WithHint("this client speaks http and https; write the URL with one of them").WithInput("url")
 	}
 	if httpReq.URL.Host == "" {
-		return nil, view.Errorf("http.request.invalid", "%s names no host", url).
+		return nil, view.Errorf("http.request.invalid", "%s names no host", textclean.Address(url)).
 			WithHint("write the URL with the host in it, as https://api.example.com/items").WithInput("url")
 	}
 	for _, h := range wholeHeaders(req.Surface(), req.StringSlice("header")) {
@@ -884,7 +886,7 @@ func dryRunOf(req plugin.Request, method, url string, httpReq *stdhttp.Request, 
 // other header the call gives by its name alone: a value is the caller's to
 // know, and the one that matters here is masked everywhere else.
 func wouldDelete(req plugin.Request, url string, header stdhttp.Header, from []view.Pair) view.Text {
-	line := "would send DELETE " + url
+	line := "would send DELETE " + textclean.Address(url)
 	var with []string
 	files := map[string]string{}
 	for _, p := range from {
@@ -934,7 +936,7 @@ func dryRunView(method, url string, httpReq *stdhttp.Request, data string, from 
 	pairs := []view.Pair{
 		{Key: "dry run", Value: "nothing was sent"},
 		{Key: "method", Value: method},
-		{Key: "url", Value: url},
+		{Key: "url", Value: textclean.Address(url)},
 	}
 	names := make([]string, 0, len(httpReq.Header))
 	for name := range httpReq.Header {

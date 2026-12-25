@@ -21,6 +21,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/plugintrust"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/shutdown"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -571,7 +572,7 @@ func PreviewRemove(name string) (Removed, *view.Error) {
 
 func remove(name string, dryRun bool) (Removed, *view.Error) {
 	if !plugin.ValidName(name) {
-		return Removed{}, view.Errorf("plugin.remove.spec", "%q is not a plugin name", name)
+		return Removed{}, view.Errorf("plugin.remove.spec", "%q is not a plugin name", textclean.Address(name))
 	}
 	digests := StoredDigests(name)
 	_, locked, verr := lockedForChange(name)
@@ -703,8 +704,9 @@ func upgrade(ctx context.Context, name string, dryRun, guard bool, agreed string
 		return Upgraded{}, verr
 	}
 	if !held {
-		return Upgraded{}, view.Errorf("plugin.upgrade.unknown", "%s is not managed by rta", name).
-			WithHint("`rta plugin install " + name + "` installs it; a copy you put on $PATH " +
+		shown := textclean.Address(name)
+		return Upgraded{}, view.Errorf("plugin.upgrade.unknown", "%s is not managed by rta", shown).
+			WithHint("`rta plugin install " + shown + "` installs it; a copy you put on $PATH " +
 				"yourself upgrades the same way it arrived")
 	}
 	listed, verr := Resolve(locked.Index + "/" + name)

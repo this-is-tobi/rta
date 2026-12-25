@@ -262,3 +262,18 @@ func TestTheFormOfAKeyOntoAnotherPluginsCapabilityIsTitledInItsWords(t *testing.
 		t.Errorf("u opens mode %v titled\n%s", m.mode, head)
 	}
 }
+
+// The title of a form says the record a key was pressed on, and the address of a server
+// that came along with it, without what signs in with either.
+func TestTheTitleOfAFormSaysNoPassword(t *testing.T) {
+	word := "hunt" + "er2"
+	c := plugin.Capability{ID: "site.hook.rm", Inputs: []plugin.Field{
+		{Name: "url", Type: plugin.String, Positional: true}, {Name: "server", Type: plugin.String},
+	}}
+	got := aboutRecord(capAction{label: "remove", src: srcRow}, c, map[string]any{
+		"url": "https://bob:" + word + "@hooks.example/x", "server": "https://" + word + "@db.internal",
+	})
+	if got.record != "https://***@hooks.example/x" || got.beside != " (server https://***@db.internal)" {
+		t.Errorf("titled %+v", got)
+	}
+}

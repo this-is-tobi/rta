@@ -124,13 +124,25 @@ func Cause(asked string, err error) error {
 
 // Elsewhere is the scheme, host and port of last, the address a request for
 // asked ended at, when they are not asked's, or "".
+//
+// A port that is the scheme's own is the same as none. go-git calls
+// https://host:443 as https://host, and a clone of the first was told that it had
+// been redirected to the second.
 func Elsewhere(asked, last string) string {
 	from, ferr := url.Parse(asked)
 	to, terr := url.Parse(last)
-	if ferr != nil || terr != nil || sameName(origin(from), origin(to)) {
+	if ferr != nil || terr != nil || from.Scheme == to.Scheme && SameHost(from, to) && port(from) == port(to) {
 		return ""
 	}
 	return origin(to)
+}
+
+// port is the one a request for u goes to, which is its scheme's where it names none.
+func port(u *url.URL) string {
+	if named := u.Port(); named != "" {
+		return named
+	}
+	return map[string]string{"http": "80", "https": "443"}[u.Scheme]
 }
 
 var (
