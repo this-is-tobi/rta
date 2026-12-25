@@ -150,6 +150,9 @@ type keptDrawing struct {
 	// record beside the list is marked by it at every step (planFor), and a plan
 	// measures every cell of the table.
 	plan keptPlan
+	// finds is the drawing as a search of it reads it, and what the last one found
+	// (textfind.go), nil until there is one and once the lines are drawn again.
+	finds *textFinds
 }
 
 // drawnUnder is what an answer is drawn under: the pane's options with no row
@@ -204,7 +207,7 @@ func (d *keptDrawing) draw(raw view.View, opts cli.Options) {
 		_ = cli.RenderError(&said, view.AsError(err, "core.render.failed"), as.opts)
 		text += said.String()
 	}
-	d.under, d.kept, d.drawing, d.lines = as, true, drawing, strings.Split(text, "\n")
+	d.under, d.kept, d.drawing, d.lines, d.finds = as, true, drawing, strings.Split(text, "\n"), nil
 }
 
 // shown is the lines of raw drawn under opts, the caller's own, and its marks.
@@ -241,7 +244,8 @@ func (d *keptDrawing) marksFor(raw view.View, opts cli.Options) []cli.Mark {
 type lineSpan struct{ first, last int }
 
 // metaLines is what the pane holds above the answer's drawing: the meta line
-// and the line under it, blank or the filter's (filterLine).
+// and the line under it, blank or the filter's (filterLine), or a search's, which is put
+// over the blank one as the pane is drawn (findOver).
 const metaLines = 2
 
 // headingsOf are the headings the pane keeps over its top, one for each grid
@@ -330,7 +334,7 @@ func (m *Model) renderResult() {
 	m.lineDrawn = m.resultMeta()
 	if meta := m.lineDrawn; meta != "" {
 		filter := m.filterLine()
-		if filter != "" {
+		if filter != "" || m.finding() {
 			m.held = m.heldLines()
 		}
 		lines, above = append(strings.Split(meta+"\n"+filter, "\n"), lines...), metaLines
@@ -448,7 +452,7 @@ func (m Model) showing(line int) int {
 func (m Model) paneView() string {
 	body := m.viewport.View()
 	over := m.pinnedAt(m.viewport.YOffset())
-	if len(over) == 0 {
+	if len(over) == 0 && !m.finding() {
 		return body
 	}
 	lines, one := strings.Split(body, "\n"), m.viewport
@@ -457,7 +461,7 @@ func (m Model) paneView() string {
 		one.SetYOffset(at)
 		lines[i] = one.View()
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(m.findOver(lines, m.viewport.YOffset(), over), "\n")
 }
 
 // resultOptions is how the pane draws the current result.
@@ -1694,6 +1698,9 @@ func (m Model) moreRows() (int, bool) {
 // could.
 func (m Model) resultFooterItems() []hintItem {
 	if m.filter.open {
+		if m.filter.find {
+			return m.findItems()
+		}
 		return m.filterItems()
 	}
 	if m.inspecting() {
@@ -1741,8 +1748,17 @@ func (m Model) resultFooterItems() []hintItem {
 	if m.onRow() {
 		keys = append(keys, m.inspectHint())
 	}
+	if hint, ok := m.matchHint(keys); ok {
+		keys = append(keys, hint)
+	}
 	if _, ok := m.filterList(); ok {
 		keys = append(keys, leads(item(bindFilter)))
+	} else if _, text := m.textShown(); text {
+		// First on the bar of a text that is longer than the screen, which is the one
+		// somebody looks for a word of.
+		find := item(bindFind)
+		find.lead = scrolls
+		keys = append(keys, find)
 	}
 	if m.canRerun() {
 		keys = append(keys, leads(again))
@@ -1795,7 +1811,10 @@ func (m Model) resultFooterItems() []hintItem {
 	// The first esc clears a filter that is on and a second one leaves, as in the
 	// catalogue.
 	back := item(bindBack)
-	if m.filtered() {
+	switch {
+	case m.finding():
+		back = labelled(bindBack, "end search")
+	case m.filtered():
 		back = labelled(bindBack, "clear filter")
 	}
 	return append(keys, back, item(bindQuit))
@@ -2006,6 +2025,12 @@ func (m Model) scrolls() bool {
 // are handled first (resultKeys), so on a list of notes `d` checks one off and
 // does not page.
 func (m Model) pagingHint(others []hintItem) hintItem {
+	return without(item(bindPageView), m.keysTaken(others))
+}
+
+// keysTaken are the keys that others of the screen's entries answer to, or one of the
+// view's own actions does.
+func (m Model) keysTaken(others []hintItem) []string {
 	var taken []string
 	for _, it := range others {
 		taken = append(taken, it.keys...)
@@ -2016,7 +2041,7 @@ func (m Model) pagingHint(others []hintItem) hintItem {
 	for _, a := range capActions(m.reg, m.current.ID) {
 		taken = append(taken, a.key)
 	}
-	return without(item(bindPageView), taken)
+	return taken
 }
 
 // scrollMark is how far down the pane is in an answer taller than it, as the

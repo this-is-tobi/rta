@@ -178,10 +178,14 @@ func TestTheHintsEachScreenLeadsWith(t *testing.T) {
 		"note.list with its toggle": "a add · A show done · esc back" + rest,
 		"a long list":               "d done · space inspect · esc back" + rest,
 		"a leaf table":              "space inspect · / filter · esc back" + rest,
-		"a long result":             "y copy text · esc back" + rest,
-		"queue":                     "a approve · d deny · esc back" + rest,
-		"roster":                    "x revoke · n renew · esc back" + rest,
-		"a filtered list":           "p promote · x roll back · esc clear filter" + rest,
+		"a long result":             "/ search · y copy text · esc back" + rest,
+		"a long text":               "/ search · r re-run · esc back" + rest,
+		"a text being searched":     "n/N match · / search · esc end search" + rest,
+		// No match to go to: the search is changed, or ended.
+		"a text searched for what is not in it": "/ search · r re-run · esc end search" + rest,
+		"queue":                                 "a approve · d deny · esc back" + rest,
+		"roster":                                "x revoke · n renew · esc back" + rest,
+		"a filtered list":                       "p promote · x roll back · esc clear filter" + rest,
 		// No row to act on: what is left is the filter and what asks again.
 		"a list filtered to nothing":     "/ filter · r refresh · esc clear filter" + rest,
 		"a list while a filter is typed": "↑↓ row · enter keep · esc clear · ctrl+k commands",

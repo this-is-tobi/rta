@@ -325,7 +325,8 @@ A destructive capability never runs from its form. What opens instead is its own
 | `space` | Open the row in the [inspector](#reading-a-row-whole), every field of it whole, and close it again |
 | `tab` or `shift+tab` | With the inspector beside the list: move into its fields, and back to the list |
 | `←→` | In the inspector: the previous row and the next one, where `↑↓` go from field to field |
-| `/` | [Filter the rows](#filtering-the-rows) as you type, by any of their cells, or the nodes of a tree by their names. `enter` keeps the filter and `esc` clears it |
+| `/` | [Filter the rows](#filtering-the-rows) as you type, by any of their cells, or the nodes of a tree by their names. `enter` keeps the filter and `esc` clears it. On an answer that is a text, [search it](#searching-a-text): `enter` goes to the first match and `esc` ends the search |
+| `n` or `N` | While a text is searched: the next match and the one before, and round past either end. `tab` and `shift+tab` do the same, and are the keys of it on a page that has an action of its own on `n` |
 | `e` | Edit inputs and run again, starting on the box an error names when it names one; `esc` on that form comes back to this result, an error included |
 | `r` | Re-run: refresh a read, retry a failure. A write that succeeded is run again only when it is idempotent, and a destructive call that succeeded never is: `e` does it again, through its question |
 | `y` | Copy what the result shows. A text, such as a patch or a manifest, is copied as it is. Anything else is copied as JSON: its rows in the order they are drawn, every value whole and a masked one masked, and the folded sections of a page with the open ones. With a filter on (`/`), only the rows it leaves go, and with columns turned off (`C`), only the others, and the footer says how much: `copied 8 of 64 rows, 5 of 8 columns as JSON`. The JSON of a filtered table keeps the `total` it was filtered from, and that of a filtered tree says in its `warnings` how many nodes the filter hides. A column hidden only because the pane is narrow is copied. With the keys in the inspector it asks which part of the row: the record as JSON, or one field, with the exact figure or time under each rounded one |
@@ -407,6 +408,25 @@ A tree is filtered to the nodes the words find and the branches those are under,
 While you type, every letter is text, `?` and `q` included, and so is a paste, on one line. `↑` and `↓` move the cursor among the rows found, `backspace` takes a letter back, `ctrl+w` a word and `ctrl+u` all of it, and `ctrl+k` still opens the command list. `enter` keeps the filter and gives the keys back to the page, with every key of the row under the cursor; `/` again opens the line on the text it had. `esc` clears the filter, and on the page it does so before a second `esc` goes back.
 
 The line stays for as long as the filter is on, over the pane however far the rows are scrolled, and says what it hides: `8 of 64 rows · "bill prod"`. Of an answer cut at its limit, only the rows returned were searched, and it says that too: `2 of the 15 rows returned · "api" · the rest were not searched`; `M` asks for more of them. The filter stays through a re-run, a refresh, a toggle, a sort and the way back from a row's own page, as the order and the columns do. The cursor stays on its row while the filter still finds it, and goes to the nearest row shown otherwise. With no row shown the row's keys are not offered and do nothing. On a page of several lists, the one the cursor is in is the one filtered, table or tree, and the line names it.
+
+### Searching a text
+
+On an answer that is a text, a log, a patch, a manifest or a file, `/` opens the same line and nothing is hidden: every match is marked where it is, and the line says how many there are. `enter` goes to the first one from where the page is, `n` to the next and `N` to the one before, and the line says which of them you are at:
+
+```text
+╭─ fs.show  big.log ────────────────────────────────────────────────────── 5% ─╮
+│  10824 lines · log                                                           │
+│  1 of 18 · "connection refused"                                              │
+│ 2026-12-24T00:09:59 info  worker-04 request served id=000599                 │
+│ 2026-12-24T00:10:00 ERROR worker-05 upstream answered connection refused     │
+│ while the proxy was reading its reply from the pool id=000600                │
+```
+
+Past the last match a step goes round to the first, and past the first to the last, and the line says so: `1 of 18 · from the top again`. A match that is on the screen already is only marked as the one you are at, and any other is brought there with the lines that lead to it over it. When you have paged on by yourself, the next step is from what is on the screen. The matches keep an underline, and the one you are at is drawn the other way round, so they are told apart on a terminal with no colour.
+
+What you type is one phrase, its spaces included, and is found in any case until it has a capital in it: `error` finds `ERROR`, and `Error` finds only itself. What is searched is what the page shows, so a phrase that the end of a line of the screen came in the middle of is found, and so is one that a document's colours part. `no match` says that there is none, and the page stays where it was.
+
+In the line, the keys are those of a filter: every letter is text, `↑` and `↓` go from match to match, and `/` again opens it on what it held. `esc` ends the search and leaves the page where it is, there and on the page, before a second `esc` goes back. The search stays through a re-run, a refresh and the way back to the page. The text inside a page of several sections, or in the value of a field, is not searched.
 
 ### Reading a row whole
 

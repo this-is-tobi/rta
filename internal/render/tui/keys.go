@@ -289,6 +289,20 @@ var (
 	// thing done to the rows of an answer.
 	bindFilter = binding{display: "/", keys: []string{"/"}, label: "filter", rank: rankExtra, group: groupArrange,
 		detail: "show only the rows or nodes that hold the words typed", words: []string{"search", "find", "grep", "match"}}
+	// bindFind searches an answer that is a text (textfind.go), which has no rows to
+	// leave out: the key a pager searches with, and the word the dashboard has on it for
+	// finding rather than narrowing.
+	bindFind = binding{display: "/", keys: []string{"/"}, label: "search", rank: rankExtra, group: groupNavigate,
+		detail: "find words in the text and go from one place to the next", words: []string{"find", "grep", "match"}}
+	// bindMatch goes from one place a search found to the next and back, on a pager's own
+	// letters for it. Not reserved to the shell, as bindCopyField's c is not: a plugin
+	// may bind either (grant.list renews on n), and where the page on screen has an
+	// action or a toggle on one it is that one's. So tab and shift+tab step as well,
+	// which no plugin can bind, and are the ones offered there (matchHint).
+	bindMatch = binding{
+		display: "n/N", keys: []string{"n", "N", "tab", "shift+tab"}, label: "match", rank: rankPrimary, group: groupNavigate,
+		verbs: []verb{{keys: []string{"n", "tab"}, label: "next match"}, {keys: []string{"N", "shift+tab"}, label: "previous match"}},
+	}
 	// bindSort opens the orders a result's table can be read in (sort.go).
 	bindSort = binding{display: "S", keys: []string{"S"}, label: "sort", rank: rankExtra, group: groupArrange,
 		detail: "put the table's rows in order by one of its columns", words: []string{"order", "ascending", "descending"}}

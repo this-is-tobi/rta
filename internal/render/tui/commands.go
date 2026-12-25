@@ -161,6 +161,7 @@ type screenStamp struct {
 	heading, folded     bool
 	filters             string
 	filtering           filterBox
+	finding             textFind
 	inspected           inspectShape
 	keyed               bool
 	field               fieldRef
@@ -186,7 +187,7 @@ func (m Model) stampNow() screenStamp {
 		s.held, s.section, s.cell = h.held, h.section, h.cell
 		cur, _ := m.onHeading()
 		s.heading, s.folded = cur.heading, m.result.folded(cur.at)
-		s.filters, s.filtering = fmt.Sprint(m.result.lens.filters), m.filter
+		s.filters, s.filtering, s.finding = fmt.Sprint(m.result.lens.filters), m.filter, m.result.lens.find
 		s.inspected, _, _ = m.inspectLayout()
 		s.keyed, s.field = m.inspect.focus, m.inspect.field
 	case modeBrowse:
