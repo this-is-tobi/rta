@@ -85,6 +85,37 @@ func TestAPathIsACredentialsByWhereItIsKept(t *testing.T) {
 // A search is for a credential's file where the letters of its pattern spell the
 // name of one, whatever its wildcards stand for, and not where a wildcard alone
 // would have to be it: any * can be .env.
+// The file system of a Mac takes .ENV for .env. A name in capitals that is a variable's,
+// or a type's, is no file's for that: `unset KUBECONFIG` opens nothing.
+func TestAPathIsACredentialsInWhateverCaseItIsSpelled(t *testing.T) {
+	for p, want := range map[string]bool{
+		".ENV": true, "/srv/app/.Env": true, ".ENV.LOCAL": true, "PROD.ENV": true, ".EnvRC": true,
+		"server.KEY": true, "CERT.PEM": true, "Store.P12": true, "ID_RSA.pem": true,
+		"Credentials.json": true, "SECRETS.YAML": true, "Prod.TFSTATE": true, "infra.TFState.Backup": true,
+		"~/.SSH/config": true, "~/.Aws/x": true, "~/.config/GH/hosts.yml": true, "$HOME/.NETRC": true,
+		"/etc/Shadow": true, "/private/etc/master.passwd": true, "/proc/1/ENVIRON": true,
+		"/srv/\u017fecret.json": true, ".\u212aubeconfig": true,
+
+		"KUBECONFIG": false, "Credentials": false, "ID_RSA": false, "src/Credentials.java": false,
+		"Contents.Key": false, "Tags.Key": false, "Config.Env": false, "Bundle.Pem": false,
+		".ENV.EXAMPLE": false, "Example.ENV": false, "~/.SSH/ID_RSA.PUB": false, "~/.ssh/Known_Hosts": false,
+	} {
+		if got := Path(p); got != want {
+			t.Errorf("Path(%q) = %v, want %v", p, got, want)
+		}
+	}
+	for pattern, want := range map[string]bool{
+		".ENV*": true, "*.PEM": true, "*.KEY": true, "Secrets.*": false, "*.Key": false, "*KEY*": false,
+	} {
+		if got := Sought(pattern, false); got != want {
+			t.Errorf("Sought(%q) = %v, want %v", pattern, got, want)
+		}
+	}
+	if !Sought("*/.SSH/*", true) {
+		t.Error("a search under .SSH is not one for a credential")
+	}
+}
+
 func TestASearchIsForACredentialByTheLettersOfItsPattern(t *testing.T) {
 	for pattern, want := range map[string]bool{
 		".env": true, ".env*": true, ".env.*": true, "*.env": true, "*.env*": true, ".env?": true, ".env.[a-z]*": true, "[.]env*": true, `\.env*`: true,

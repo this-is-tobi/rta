@@ -255,6 +255,8 @@ An event recorded by an rta from before the hooks wrote what a call touched has 
 - Anywhere, by its name: `.env`, `.env.*` and `*.env` but an example of one (a name with `example`, `sample`, `template`, `dist` or `defaults` in it), `.envrc`, a private key (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, `id_ecdsa_sk`, `id_ed25519_sk`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`), a password database (`*.kdbx`), `credentials`, `credentials.json` and its `.yaml`, `.yml` and `.toml`, `secret` and `secrets` in the same four, a kubeconfig (`kubeconfig`, `.kubeconfig`, `*.kubeconfig`), `.htpasswd`, `.pgpass`, `.my.cnf`, `.netrc`, `.pypirc`, `.git-credentials`, `.vault-token`, rta's own `kv.identity` and `kv-exposed.identity`, and a Terraform state (`*.tfstate`, `*.tfstate.backup`).
 - `/etc/shadow`, `/etc/gshadow` and `/etc/master.passwd`, and another process's environment, `/proc/<pid>/environ`.
 
+Each in whatever case it is spelled, on every system, since a Mac opens `.env` for `cat .ENV` and runs `curl` for `CURL`. A name with no dot in it is taken as it is written, and so is an extension that only begins with a capital: `unset KUBECONFIG`, `go test -run Credentials` and `--query 'Contents[].Key'` name a variable, a test and a field.
+
 A public key (`*.pub`) and the hosts a client trusts (`known_hosts`) are not: reading one is how a key is set up, not taken. A name with a wildcard is one of these where its letters spell it: `cat .env*` and `cp ~/.ssh/id_* /tmp` touch a secret, and `cat *` and `cat *config*`, which could match one as they could anything, do not. Braces are written out as a shell writes them, so `cat .env{,}`, `cp .env{,.bak}` and `cat {README.md,.env}` touch one too.
 
 ### The rules by program

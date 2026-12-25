@@ -9,7 +9,6 @@ package hook
 // person to type a passphrase it should not have asked for.
 
 import (
-	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -75,7 +74,7 @@ var rtaCommands = sync.OnceValue(func() []RTACommand {
 func rtaCommandOf(cs []shellCommand) string {
 	for _, c := range cs {
 		words, _ := programOf(c.words)
-		if len(words) == 0 || path.Base(words[0]) != "rta" {
+		if len(words) == 0 || programName(words[0]) != "rta" {
 			continue
 		}
 		for _, cmd := range rtaCommands() {
