@@ -79,6 +79,46 @@ func overQuestion(o cli.Options) cli.Options {
 	return o
 }
 
+// saysACall reports whether what c answers says what an agent wrote, a call it made or the
+// grant that is made of one, beside rta's own words.
+//
+// **It is read as the question is.** A dry run is what a person is sent to where the question
+// does not fit in the window, and a receipt says what was issued. Drawn as any other answer,
+// a record with spaces enough in it put a note at the edge of the window, under the question
+// that marked the same row as going on.
+//
+// These two groups and no other: the consent they are about is the person's to give, and a
+// record there is an agent's to spell. The answer of another command is read, not agreed to.
+func saysACall(c plugin.Capability) bool {
+	switch plugin.Namespace(c.ID) {
+	case "agent", "grant":
+		return true
+	}
+	return false
+}
+
+// answerOf is o for v, an answer of c: laid out as a question is where it says a call
+// (saysACall) at a terminal. A list and a page of lists are drawn as they are anywhere: a cell
+// is held in its column, and the count a question takes breaks a row of a grid in two.
+func answerOf(c plugin.Capability, v view.View, o cli.Options) cli.Options {
+	if o.Format != cli.Pretty || !o.Screen || !saysACall(c) {
+		return o
+	}
+	switch v.(type) {
+	case view.Text, view.KeyValue:
+		return overQuestion(o)
+	}
+	return o
+}
+
+// refusalOf is answerOf for what c refuses with, which is on standard error.
+func refusalOf(c plugin.Capability, o cli.Options) cli.Options {
+	if o.Format != cli.Pretty || !stderrIsTerminal() || !saysACall(c) {
+		return o
+	}
+	return overQuestion(o)
+}
+
 // onRows is a line of a question as it stands on the terminal the question is put on.
 func onRows(line string) string {
 	cols, _ := questionTerminal()

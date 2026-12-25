@@ -100,6 +100,60 @@ func TestAQuestionIsLaidOutOnTheRowsOfTheTerminal(t *testing.T) {
 	}
 }
 
+// A person whose window is too short for the question is sent to the dry run, and reads the
+// receipt when it is issued. What an agent wrote is in them as it is in the question.
+func TestWhatSaysACallIsLaidOutAsTheQuestionIs(t *testing.T) {
+	const cols = 60
+	call := "claude may call kv.get on x" + strings.Repeat(" ", cols) + forged
+	answers := map[string]view.View{
+		"text": view.Text{Body: call}, "page": view.KeyValue{Pairs: []view.Pair{{Key: "record", Value: call}}},
+		"list": view.Table{Columns: []view.Column{{Name: "record"}}, Rows: [][]string{{strings.Repeat("\u00e9", 2*cols)}, {"deux"}}},
+	}
+	of := func(group string) *registry.Registry {
+		reg := registry.New()
+		var caps []plugin.Capability
+		for what, v := range answers {
+			caps = append(caps, plugin.Capability{ID: group + "." + what, Summary: what, Safety: plugin.Read,
+				Run: func(context.Context, plugin.Request) (view.View, error) { return v, nil }})
+		}
+		caps = append(caps, plugin.Capability{ID: group + ".no", Summary: "refuses", Safety: plugin.Read,
+			Run: func(context.Context, plugin.Request) (view.View, error) {
+				return nil, &view.Error{Code: "a.b", Message: call}
+			}})
+		if err := reg.Register(plugin.Plugin{Name: group, Summary: group, Capabilities: caps}); err != nil {
+			t.Fatal(err)
+		}
+		return reg
+	}
+	askedOf(t, "n", nil)
+	questionTerminal = func() (int, int) { return cols, 24 }
+	t.Setenv("COLUMNS", "200")
+	atTerminals(t, true, true)
+	for _, group := range []string{"agent", "grant"} {
+		for _, what := range []string{"text", "page", "no"} {
+			out, errOut, _ := run(t, of(group), group, what, "--no-color")
+			heldToItsRows(t, out+errOut, cols)
+			if !strings.Contains(out+errOut, "note: this") {
+				t.Errorf("%s %s says\n%s", group, what, out+errOut)
+			}
+		}
+	}
+	if out, _, _ := run(t, of("agent"), "agent", "list", "--no-color"); strings.Contains(out, carriesOn) || !strings.Contains(out, strings.Repeat("\u00e9", 2*cols)) {
+		t.Errorf("a list is broken as a question is:\n%s", out)
+	}
+	t.Setenv("COLUMNS", "")
+	atTerminals(t, false, false)
+	out, errOut, _ := run(t, of("agent"), "agent", "text")
+	_, refusal, _ := run(t, of("agent"), "agent", "no")
+	if out != call+"\n" || errOut != "" || !strings.Contains(refusal, call) {
+		t.Errorf("a pipe is written %q and %q", out, refusal)
+	}
+	atTerminals(t, true, true)
+	if o := answerOf(plugin.Capability{ID: "http.get"}, view.Text{}, renderOptions(&cobra.Command{}, cli.Pretty, true)); o.Question {
+		t.Error("the answer of any command is drawn as a question")
+	}
+}
+
 // The question itself may name what somebody else named: the version an index claims.
 func TestTheWordsOfAQuestionAreLaidOutToo(t *testing.T) {
 	asked := askedOf(t, "n", nil)

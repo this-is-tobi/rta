@@ -179,7 +179,28 @@ func Rows(text string, width int, ascii bool) string {
 	return l.out.String()
 }
 
-// layout is a text on its way onto rows (Rows).
+// Column is text laid out as Rows lays it out where a value stands beside its name or under
+// it: every row but the first is behind indent, so all of them are in the column of the
+// value, where no name begins, and none needs a mark. A line the value begins by itself is
+// no different, for the same reason.
+func Column(text string, width int, indent string) string {
+	if width <= 0 {
+		return text
+	}
+	l := layout{mark: firstFromTheLeft(indent, text)}
+	l.behind = Cells(l.mark)
+	l.first = max(width-l.behind, 2)
+	l.next = l.first
+	for i, line := range strings.Split(text, "\n") {
+		if i > 0 {
+			l.out.WriteString("\n" + l.mark)
+		}
+		l.line(line)
+	}
+	return l.out.String()
+}
+
+// layout is a text on its way onto rows (Rows, Column).
 type layout struct {
 	// first is the cells the first row of a line has, and next the ones the others have
 	// after their mark.

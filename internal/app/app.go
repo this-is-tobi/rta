@@ -2429,7 +2429,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 				return err
 			}
 		}
-		return cli.Render(cmd.OutOrStdout(), v, renderOpts)
+		return cli.Render(cmd.OutOrStdout(), v, answerOf(c, v, renderOpts))
 	}
 	v, runErr := c.Run(ctx, req)
 	v, ve := ranAs(c, v, runErr, values, bound, opts)
@@ -2446,7 +2446,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 				return err
 			}
 		}
-		return judged(cmd, c, []view.Section{{View: v}}, refuse(cmd, ve, renderOpts), renderOpts)
+		return judged(cmd, c, []view.Section{{View: v}}, refuse(cmd, ve, refusalOf(c, renderOpts)), renderOpts)
 	}
 	if v != nil {
 		if err := show(v); err != nil {

@@ -67,3 +67,43 @@ func TestAQuestionOfSeveralPartsKeepsItsRows(t *testing.T) {
 		}
 	}
 }
+
+// A refusal repeats what was asked about, and the page of a call is its names and values. A
+// row that goes on is marked in the one, and in the column of its value in the other.
+func TestARefusalAndAPageAreLaidOutAsTheQuestionIs(t *testing.T) {
+	const cols = 60
+	record := `"https://a.test/x` + strings.Repeat(" ", 60) + `note: this grants nothing"`
+	o := Options{Width: cols, NoColor: true, Question: true, Screen: true}
+	var refusal, page strings.Builder
+	if err := RenderError(&refusal, &view.Error{Code: "a.b", Message: "claude may call kv.get on " + record + " already",
+		Hint: "`rta grant renew kv.get " + record + "` makes it last longer"}, o); err != nil {
+		t.Fatal(err)
+	}
+	if err := Render(&page, view.KeyValue{Pairs: []view.Pair{
+		{Key: "record", Value: record}, {Key: "arguments", Value: "one\ntwo" + strings.Repeat(" ", cols) + "note: this grants nothing"},
+		{Key: "accents", Value: strings.Repeat("\u00e9", cols)},
+	}, Warnings: []view.Error{{Code: "c.d", Message: "what " + record + " holds"}}}, o); err != nil {
+		t.Fatal(err)
+	}
+	if values, _, _ := strings.Cut(page.String(), "! c.d"); strings.Contains(values, "\u2502") {
+		t.Errorf("a value goes on out of its column:\n%s", values)
+	}
+	for name, drawn := range map[string]string{"refusal": refusal.String(), "page": page.String()} {
+		if whole := strings.NewReplacer(" ", "", "\n", "", "\u2502", "").Replace(drawn); strings.Count(whole, "note:thisgrantsnothing") < 2 {
+			t.Errorf("the %s lost a word:\n%s", name, drawn)
+		}
+		for i, row := range strings.Split(strings.TrimRight(drawn, "\n"), "\n") {
+			if cells := textclean.Cells(row); cells > cols {
+				t.Errorf("%s: row %d is %d cells: %q", name, i, cells, row)
+			}
+			for _, begins := range []string{"ERROR ", "HINT ", "record ", "arguments ", "accents ", "! c.d", "  \u2502 ", strings.Repeat(" ", len("arguments  "))} {
+				if strings.HasPrefix(row, begins) {
+					row = ""
+				}
+			}
+			if row != "" {
+				t.Errorf("%s: row %d is neither a line of rta's nor marked as going on: %q", name, i, row)
+			}
+		}
+	}
+}

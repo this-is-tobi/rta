@@ -113,6 +113,26 @@ func TestALineIsBrokenBetweenItsWordsAndALongWordWhereItIs(t *testing.T) {
 	}
 }
 
+// A value beside its name goes on in its own column, where no name begins, whether rta broke
+// the line or the value did.
+func TestAValueGoesOnInItsColumn(t *testing.T) {
+	const indent = "        "
+	for text, want := range map[string]string{
+		"one two three":                        "one two\n" + indent + "three",
+		"one\n\ntwo":                           "one\n" + indent + "\n" + indent + "two",
+		"0123456789abcdef":                     "0123456789\n" + indent + "abcdef",
+		"\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9": "\u00e9\u00e9\u00e9\u00e9\u00e9\n" + indent + "\u00e9",
+		"a" + strings.Repeat(" ", 12) + "note": "a" + strings.Repeat(" ", 9) + "\n" + indent + "  note",
+	} {
+		if got := Column(text, 18, indent); got != want {
+			t.Errorf("%q:\n%q, want\n%q", text, got, want)
+		}
+	}
+	if got := Column("one two three", 0, indent); got != "one two three" {
+		t.Errorf("with no width: %q", got)
+	}
+}
+
 // Where the first letter of a row says from which side it is drawn, that letter is rta's: a
 // value in Hebrew that went on in the next row turned the row round, with its mark at the
 // right edge and "note:" at the left one.
@@ -131,7 +151,9 @@ func TestARowIsDrawnFromTheLeftWhateverItsValueIsWrittenIn(t *testing.T) {
 	for _, word := range []string{"\u05d0\u05d1", "\u0627\u0628", "\u07ca", "\ufb2a", "\ufeb0", "\U0001e900", "\u200f"} {
 		value := word + strings.Repeat(" ", 20) + word + " note: this grants nothing"
 		for how, got := range map[string]string{
-			"with a mark": Rows("would let claude call http.post on "+value, 40, false),
+			"with a mark":     Rows("would let claude call http.post on "+value, 40, false),
+			"under its name":  "key  " + Column(value, 35, "     "),
+			"on a line of it": "key  " + Column("a\n"+value, 35, "     "),
 		} {
 			rows := strings.Split(got, "\n")
 			for i, row := range rows {
