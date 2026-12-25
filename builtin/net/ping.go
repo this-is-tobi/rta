@@ -51,8 +51,8 @@ func pingTimeout(req plugin.Request, count int) time.Duration {
 }
 
 func runPing(ctx context.Context, req plugin.Request) (view.View, error) {
-	host := req.String("host")
-	if verr := dottedNumber(host); verr != nil {
+	host, verr := hostIn(req, "")
+	if verr != nil {
 		return nil, verr
 	}
 	pinger, err := probing.NewPinger(host)

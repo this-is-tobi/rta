@@ -250,9 +250,58 @@ func TestADottedNumberThatIsNoAddressIsRefusedBeforeAnyLookup(t *testing.T) {
 			t.Errorf("net.send dry run %s: %+v", host, ve)
 		}
 	}
-	for _, host := range []string{"127.0.0.1", "10.0.0.1", "example.com", "::1", "host-1.example"} {
-		if verr := dottedNumber(host); verr != nil {
+	for _, host := range []string{"127.0.0.1", "10.0.0.1", "example.com", "::1", "host-1.example", "fe80::1%en0"} {
+		if _, verr := hostIn(plugin.NewRequest(map[string]any{"host": host, "port": 443}, false, true), "port"); verr != nil {
 			t.Errorf("%s: refused as %v, want it taken", host, verr)
+		}
+	}
+}
+
+// A host and its port typed as one word went to the resolver as a name, and came back as a
+// host that does not exist. They are refused before anything is looked up, by what says how
+// to write them to whoever is asking, and a send's dry run says no other address.
+func TestAHostWithItsPortInItIsToldHowToWriteThem(t *testing.T) {
+	for _, c := range []struct {
+		host        string
+		port        int
+		surface     plugin.Surface
+		says, write string
+	}{
+		{"db.example:5432", 5432, plugin.SurfaceCLI, "db.example:5432 is a host and its port, and <host> takes the host alone",
+			"give db.example for <host> and 5432 for <port>"},
+		{"db.example:5432", 5433, plugin.SurfaceCLI, "db.example:5432 is a host and its port, and <host> takes the host alone",
+			"give db.example for <host>, and for <port> the one you mean, 5432 or 5433"},
+		{"[::1]:5432", 5432, plugin.SurfaceTUI, "[::1]:5432 is a host and its port, and the host box takes the host alone",
+			"give ::1 for the host box and 5432 for the port box"},
+		{"db.example:5432", 5432, plugin.SurfaceMCP, `db.example:5432 is a host and its port, and the "host" argument takes the host alone`,
+			`give db.example for the "host" argument and 5432 for the "port" argument`},
+		{"[::1]", 5432, plugin.SurfaceCLI, "[::1] is an address in brackets, and <host> takes it without them", "give ::1 for <host>"},
+	} {
+		for id, h := range map[string]plugin.Handler{"net.probe": runProbe, "net.send": runSend} {
+			for _, dry := range []bool{false, true} {
+				if dry && id == "net.probe" {
+					continue
+				}
+				req := plugin.NewRequest(map[string]any{"host": c.host, "port": c.port, "data": "x"}, dry, true).WithSurface(c.surface)
+				_, err := h(context.Background(), req)
+				ve := view.AsError(err, "x")
+				if err == nil || ve.Code != "net.host.invalid" || ve.Input != "host" || ve.Message != c.says || ve.Hint != c.write {
+					t.Errorf("%s of %s and %d on %v, dry run %t: %+v, want %q and %q", id, c.host, c.port, c.surface, dry, ve, c.says, c.write)
+				}
+			}
+		}
+	}
+	// The others take a host too, and no port of that name.
+	for id, c := range map[string]struct {
+		run   plugin.Handler
+		write string
+	}{
+		"net.port":  {runPort, "give db.example for <host> and 5432 for --ports"},
+		"net.ping":  {runPing, "give db.example for <host>"},
+		"net.trace": {runTrace, "give db.example for <host>"},
+	} {
+		if ve := refusedInput(t, id, c.run, map[string]any{"host": "db.example:5432"}, false, "net.host.invalid"); ve.Input != "host" || ve.Hint != c.write {
+			t.Errorf("%s: %+v, want it naming host with the hint %q", id, ve, c.write)
 		}
 	}
 }

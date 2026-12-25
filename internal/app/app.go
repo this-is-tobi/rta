@@ -29,6 +29,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/guard"
+	"github.com/this-is-tobi/rta/internal/hostport"
 	"github.com/this-is-tobi/rta/internal/match"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/internal/passkey"
@@ -2057,6 +2058,24 @@ func findOrCreate(parent *cobra.Command, name string) *cobra.Command {
 	return cmd
 }
 
+// portInHost is how to write the host and the port that the last of args holds, where that is
+// the host and the port is what is missing after it: `rta net probe db.example:5432`, which is
+// how an address is written everywhere else. "" for anything else.
+//
+// Said and not done, for the reason that a call with both is refused for the same word: the
+// host is the record of the call, and rta changes none on its way (internal/hostport).
+func portInHost(upTo []plugin.Field, args []string) string {
+	n := len(args)
+	if n == 0 || len(upTo) != n+1 || upTo[n-1].Name != "host" || upTo[n].Name != "port" {
+		return ""
+	}
+	host, port, ok := hostport.Split(args[n-1])
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%s is a host and its port: write them as two words, `%s %d`", args[n-1], host, port)
+}
+
 func positionalArgsValidator(fields []plugin.Field) cobra.PositionalArgs {
 	required := 0
 	variadic := false
@@ -2076,7 +2095,12 @@ func positionalArgsValidator(fields []plugin.Field) cobra.PositionalArgs {
 		if len(args) < required {
 			for i, f := range fields {
 				if i >= len(args) && f.Required {
-					return usageErrorOn(cmd, fmt.Errorf("missing <%s> — usage: %s", f.Name, cmd.UseLine()), f.Name)
+					missing := usageErrorOn(cmd, fmt.Errorf("missing <%s> — usage: %s", f.Name, cmd.UseLine()), f.Name)
+					var ve *view.Error
+					if hint := portInHost(fields[:i+1], args); hint != "" && errors.As(missing, &ve) {
+						return ve.WithHint(hint)
+					}
+					return missing
 				}
 			}
 		}

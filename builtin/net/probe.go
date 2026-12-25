@@ -14,6 +14,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
+	"github.com/this-is-tobi/rta/internal/hostport"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -128,8 +129,8 @@ func runSend(ctx context.Context, req plugin.Request) (view.View, error) {
 	// dry run is, which a person is asked about and an operator reads on a
 	// parked agent call.
 	if req.DryRun {
-		host := req.String("host")
-		if verr := dottedNumber(host); verr != nil {
+		host, verr := hostIn(req, "port")
+		if verr != nil {
 			return nil, verr
 		}
 		port := req.Int("port")
@@ -284,6 +285,43 @@ func lookedUp(host string, err error) string {
 	return strings.ReplaceAll(err.Error(), host, textclean.Address(host))
 }
 
+// hostIn is the host that req names, and the refusal of one that is none: a number that is no
+// address, and a host with its port in it. port is the input that the port goes in, "" for a
+// capability that has none.
+//
+// Such a word can name no host, and went to the resolver as one: it came back as a name that
+// does not exist, under a hint to ask the resolver again. **It is told apart here and not taken
+// apart.** The host is what a grant is given for, and the gate has judged the word as it was
+// sent before this is asked: what it was asked about was db.example:5432, and what would be
+// dialled is db.example.
+func hostIn(req plugin.Request, port string) (string, *view.Error) {
+	host := req.String("host")
+	if verr := dottedNumber(host); verr != nil {
+		return "", verr
+	}
+	sf := req.Surface()
+	at := sf.ArgumentName("host")
+	if alone, held, ok := hostport.Split(host); ok {
+		write := "give " + alone + " for " + at
+		switch given := req.Int(port); {
+		case port == "ports":
+			write += " and " + strconv.Itoa(held) + " for " + sf.InputName(port)
+		case port != "" && given != 0 && given != held:
+			write += fmt.Sprintf(", and for %s the one you mean, %d or %d", sf.ArgumentName(port), held, given)
+		case port != "":
+			write += " and " + strconv.Itoa(held) + " for " + sf.ArgumentName(port)
+		}
+		return "", view.Errorf("net.host.invalid", "%s is a host and its port, and %s takes the host alone", host, at).
+			WithHint(write).WithInput("host")
+	}
+	// With any port behind it, one that is in brackets is read as what is in them.
+	if alone, _, ok := hostport.Split(host + ":1"); ok && strings.HasPrefix(host, "[") {
+		return "", view.Errorf("net.host.invalid", "%s is an address in brackets, and %s takes it without them", host, at).
+			WithHint("give " + alone + " for " + at).WithInput("host")
+	}
+	return host, nil
+}
+
 // dottedNumber refuses a host written only in digits and dots that is no IPv4
 // address — 192.168.1.256, 10.0.0, 192.168.01.1 — saying which part is wrong.
 // It went to the resolver as a name, and came back as a host that does not
@@ -326,8 +364,8 @@ func namingHost(verr *view.Error, err error) *view.Error {
 }
 
 func probe(ctx context.Context, req plugin.Request, send string) (view.View, error) {
-	host := req.String("host")
-	if verr := dottedNumber(host); verr != nil {
+	host, verr := hostIn(req, "port")
+	if verr != nil {
 		return nil, verr
 	}
 	port := req.Int("port")

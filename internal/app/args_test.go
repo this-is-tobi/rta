@@ -292,6 +292,38 @@ func TestAMissingArgumentIsNamedWithTheLineToType(t *testing.T) {
 	}
 }
 
+// A host and its port typed as one word leave the port missing, and the refusal has read it:
+// it says how to write the two. For no other pair of arguments, and for no other word.
+func TestAMissingPortThatIsInTheHostIsPointedOut(t *testing.T) {
+	reg := registry.New()
+	run2 := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ran"}, nil }
+	pair := func(first, second string) []plugin.Field {
+		return []plugin.Field{{Name: first, Type: plugin.String, Positional: true, Required: true, Help: "one"},
+			{Name: second, Type: plugin.Int, Positional: true, Required: true, Help: "two"}}
+	}
+	if err := reg.Register(plugin.Plugin{Name: "demo", Summary: "demo plugin", Capabilities: []plugin.Capability{
+		{ID: "demo.dial", Summary: "dial", Safety: plugin.Read, Inputs: pair("host", "port"), Run: run2},
+		{ID: "demo.count", Summary: "count", Safety: plugin.Read, Inputs: pair("host", "count"), Run: run2},
+		{ID: "demo.pair", Summary: "pair", Safety: plugin.Read, Inputs: pair("name", "port"), Run: run2},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ capability, word, hint string }{
+		{"dial", "db.example:5432", "db.example:5432 is a host and its port: write them as two words, `db.example 5432`"},
+		{"dial", "[::1]:5432", "[::1]:5432 is a host and its port: write them as two words, `::1 5432`"},
+		{"dial", "db.example", "--help"},
+		{"dial", "db.example:https", "--help"},
+		{"count", "db.example:5432", "--help"},
+		{"pair", "db.example:5432", "--help"},
+	} {
+		_, _, err := run(t, reg, "demo", c.capability, c.word)
+		var ve *view.Error
+		if !errors.As(err, &ve) || ve.Code != CodeUsage || !strings.HasPrefix(ve.Message, "missing <") || !strings.Contains(ve.Hint, c.hint) {
+			t.Errorf("rta demo %s %s: %+v, want the missing argument and a hint holding %q", c.capability, c.word, err, c.hint)
+		}
+	}
+}
+
 // The same refusal from a command written by hand. positionalArgsValidator
 // fixed it for the capability commands and the rest kept cobra's count:
 // `rta plugin install` with nothing after it said "accepts 1 arg(s), received

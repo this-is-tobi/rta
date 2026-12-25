@@ -796,8 +796,8 @@ func parsePorts(spec string) ([]int, error) {
 }
 
 func runPort(ctx context.Context, req plugin.Request) (view.View, error) {
-	host := req.String("host")
-	if verr := dottedNumber(host); verr != nil {
+	host, verr := hostIn(req, "ports")
+	if verr != nil {
 		return nil, verr
 	}
 	ports, err := parsePorts(req.String("ports"))
