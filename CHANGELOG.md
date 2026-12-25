@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.84.0](https://github.com/this-is-tobi/rta/compare/v0.83.0...v0.84.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **findings:** `TableFor(req.Surface(), summary)` calls `Table(summary)`.
+
+### Features
+
+* **aicli:** each client's entry says what it reads of a project by itself ([c65cce6](https://github.com/this-is-tobi/rta/commit/c65cce6426f60b2283268ee986a6053b38ec7743))
+* **aicli:** each client's entry says where it keeps its sign-in ([41c9848](https://github.com/this-is-tobi/rta/commit/41c984895ebe4b23853fdf8c24c388dfd632913d))
+* **audit:** -o sarif writes a report for code scanning ([4830ab6](https://github.com/this-is-tobi/rta/commit/4830ab62aa7f78d36be5e8073cb4b93dc5df94dd))
+* **audit:** a finding says which file it is about ([1d21e0c](https://github.com/this-is-tobi/rta/commit/1d21e0c06c38b9b7f4bea01f1719cdb8c45e1cb4))
+* **audit:** name the links that lead out of a project where a client reads ([a2445a7](https://github.com/this-is-tobi/rta/commit/a2445a7e430e877ef733f3f22212ef7f9006011c))
+* **cli:** --fail-on makes what an answer found the exit status ([44bc2df](https://github.com/this-is-tobi/rta/commit/44bc2df4fdedfabb375ae5c3772cbf5ed9dd8786))
+* **cli:** help lists a command's own flags apart from the common ones ([117b5b6](https://github.com/this-is-tobi/rta/commit/117b5b657b7e42c38fb4ff615520cc6f0f6287f6))
+* **git:** enter on a commit opens its patch, and on a changed file its diff ([6b69fde](https://github.com/this-is-tobi/rta/commit/6b69fde45b7b18022ef3c01550e995457eeaa4a0))
+* **note:** a removed note is kept aside for 30 days unless it is purged ([5d880d7](https://github.com/this-is-tobi/rta/commit/5d880d70e51ba859ddf47666ac6802d07993390c))
+* **note:** note restore puts a removed note back, and note removed lists them ([97f7316](https://github.com/this-is-tobi/rta/commit/97f73167fd1d0996eeab070ead306811567d7497))
+* **plugin:** a key can open the page of a removal with no form before it ([09f7960](https://github.com/this-is-tobi/rta/commit/09f796051d36871dff052f699b9e8bdc933d90fa))
+* **search:** the command somebody knows finds the capability that answers it ([2f0baff](https://github.com/this-is-tobi/rta/commit/2f0baff4f1011244c547c72558716fdfe6f447b4))
+* **tui:** { and } make the selected tile narrower and wider ([2f63e29](https://github.com/this-is-tobi/rta/commit/2f63e2949c8eb033fc26bc4be25a71dc7b46141b))
+* **tui:** / searches an answer that is a text ([155895d](https://github.com/this-is-tobi/rta/commit/155895d3fbe9b9147dc0d73bea854f6797e05954))
+* **tui:** a list asks for the rows its pane has room for ([f428259](https://github.com/this-is-tobi/rta/commit/f4282599390e6f87c0f63166337842e788c64e6f))
+* **tui:** ctrl+z takes back the last change to the dashboard ([7842f16](https://github.com/this-is-tobi/rta/commit/7842f16f70d4af008286492f169fd06a93cc6160))
+* **tui:** the title of a page says what was asked ([5858851](https://github.com/this-is-tobi/rta/commit/585885137ed579881a39c95f4846285859bb138d))
+* **view:** a table can say it goes on without saying of how many ([0014667](https://github.com/this-is-tobi/rta/commit/00146671fbbb354a2254a8a68fb72c3f514c8f19))
+
+
+### Bug Fixes
+
+* a deep tree is fitted to an answer in a few tries, not one per level ([a81e214](https://github.com/this-is-tobi/rta/commit/a81e21460e8dcda776ee667634d20466b7c7b9e3))
+* a proxy that is not written as one is neither asked nor named ([c3ebdc9](https://github.com/this-is-tobi/rta/commit/c3ebdc92e9e518844cc9b20fffc2b6985af325d1))
+* **audit:** auditing a project calls no host that its files name ([7d7137c](https://github.com/this-is-tobi/rta/commit/7d7137cafe481d5d8aa61cab36cd231107212397))
+* **audit:** no finding of the clients audit is about "3 files" ([ab1175a](https://github.com/this-is-tobi/rta/commit/ab1175a112e3016196fe3f56ca1e64b2fede4fe2))
+* **audit:** what a host answers is quoted to a bound ([40842d8](https://github.com/this-is-tobi/rta/commit/40842d80653b97754558addaefa371ad119bc8e7))
+* **cli:** a config that does not parse is said once, as what it is ([7533c0c](https://github.com/this-is-tobi/rta/commit/7533c0c14c042ed19ec1d2675fc0875528097384))
+* **cli:** a markdown table takes room as its text does ([dc45786](https://github.com/this-is-tobi/rta/commit/dc457865122ea413359dd6087e9aaac703efb0ae))
+* **cli:** a row called overall no longer passes a list that is cut ([ba487a4](https://github.com/this-is-tobi/rta/commit/ba487a47af2bfc17e7c6d9abaf66cd7ba4919740))
+* **cli:** dashboard add says what a misspelled capability was near ([86207ab](https://github.com/this-is-tobi/rta/commit/86207abe11fec3b4eb2905d7932aee51e14765ab))
+* **config:** the check names a dashboard entry that is no tile ([50464fd](https://github.com/this-is-tobi/rta/commit/50464fd15dd6d4354b0fa84e5b955d4dd0aa6b24))
+* **doctor:** on Linux the confinement row leaves the config fault to its row ([741621b](https://github.com/this-is-tobi/rta/commit/741621b4417de5379fca4d3c858d087ab7eb7014))
+* **findings:** a finding's detail is handed over whole, and the drawing cuts it ([93b0921](https://github.com/this-is-tobi/rta/commit/93b0921f3154bf64232968219dae749b6bc072b3))
+* **findings:** on a narrow screen the reference gives way to what was found ([735296d](https://github.com/this-is-tobi/rta/commit/735296db9f3e6fd506abdee742f472060c908fdb))
+* **format:** a byte dump and a patch's index line fit 80 columns ([43a3945](https://github.com/this-is-tobi/rta/commit/43a39452d342c342412af6c30aae42130fc8e482))
+* **fs:** a file cut short says how much of it is missing ([3295d92](https://github.com/this-is-tobi/rta/commit/3295d92e414275341c34935da1c79c9bda4d4e8c))
+* **git:** a file named like a remote is the file it is ([6898bfb](https://github.com/this-is-tobi/rta/commit/6898bfb75e4991be9fd0c2ce664659685e23a362))
+* **git:** a path that does not exist is refused inside a checkout too ([341a905](https://github.com/this-is-tobi/rta/commit/341a905ad3c9e9306e3a333b784faec5002cefbb))
+* **hook:** a read of a client's own sign-in is a read of a credential ([b4785fa](https://github.com/this-is-tobi/rta/commit/b4785fad374e413351200c0f366bcbc1b630991d))
+* **http:** a request nobody answered says how long it waited ([17f337f](https://github.com/this-is-tobi/rta/commit/17f337f4e1fa882b1c6dcc80cc9d45e476b50dc7))
+* **mcp:** one long value no longer takes the room of all the others ([2bd0e16](https://github.com/this-is-tobi/rta/commit/2bd0e16286a7580223ddecaa6a03d5e7bffb5d72))
+* **net:** net.port tells a port that refused from one nobody answered for ([5656a68](https://github.com/this-is-tobi/rta/commit/5656a6898d5003b8fc9b61f728ec14c796526b36))
+* **picture:** the work a picture asks for is bounded, and not only its size ([586f1c9](https://github.com/this-is-tobi/rta/commit/586f1c9654d2f90821900976f5925d76cb9e6769))
+* **render:** a tile draws a share as a bar, and how it moved only when it did ([bf97091](https://github.com/this-is-tobi/rta/commit/bf97091d42deb071fbc3423ede7b061df2321e81))
+* **render:** one very long title no longer squeezes the columns beside it ([364bbe6](https://github.com/this-is-tobi/rta/commit/364bbe66bdb2840d1211353bee019e335727c5b9))
+* **render:** what a cut path does not fill goes to the text beside it ([0a5dd19](https://github.com/this-is-tobi/rta/commit/0a5dd19ba376464fa1204ea057d0bfd119168f3b))
+* **tui:** a key acts on a row on the last line of the pane ([c9bb9ce](https://github.com/this-is-tobi/rta/commit/c9bb9ced5742cb539c0d8dde007a3cb9fca90e4f))
+* **tui:** a short tile shows a row before its heading ([38bfaac](https://github.com/this-is-tobi/rta/commit/38bfaac07fd31ea940f10d70c4e1be814ececb9f))
+* **tui:** the dashboard says what its config states in vain ([fd30a94](https://github.com/this-is-tobi/rta/commit/fd30a94dc25b6c8a7db0a9952ba86774700658f4))
+* **tunnel:** a Secret is read by the keys a profile maps, and not whole ([5289853](https://github.com/this-is-tobi/rta/commit/528985330dba88decc6d5eec53d49ad7e92d3fda))
+
+
+### Performance Improvements
+
+* **agentlog:** the lines of the record are verified on every processor ([e123ad4](https://github.com/this-is-tobi/rta/commit/e123ad4f28646a2497826b70c4f630c0f4fb35cd))
+* **app:** a line that names a capability builds that plugin's commands alone ([06e93e2](https://github.com/this-is-tobi/rta/commit/06e93e29c3adf4a3a13678ab44b9d7932b09063a))
+* **app:** the configuration is read while the plugins load ([680e349](https://github.com/this-is-tobi/rta/commit/680e3498e1ed69ce5bde9fa69e37495d02d16ed6))
+* **mcp:** a tree too large to hand over is not walked to its end ([c692759](https://github.com/this-is-tobi/rta/commit/c692759a80f1646e13d8c9fdcb1b5a0ffd8b3e60))
+* **pluginhost:** what a plugin is denied is resolved while it is hashed ([0139dfc](https://github.com/this-is-tobi/rta/commit/0139dfcbe2e451bce3aaf89d3b8b3c33ea804499))
+* **registry:** the built-ins are held to the rules by a test and not at every start ([4bddb61](https://github.com/this-is-tobi/rta/commit/4bddb61a39dc5ba61262cc67dec00907643ac86f))
+* **start:** a command is over before the garbage collector looks at it ([0b2d588](https://github.com/this-is-tobi/rta/commit/0b2d5885c502bf3bde60b82956815957c78ea958))
+
+
+### Code Refactoring
+
+* **audit:** the walk up to a repository and the .git file are read once ([7dfb31a](https://github.com/this-is-tobi/rta/commit/7dfb31a8e9fb2f4ecd1ac9f0f56472357bb2f4d7))
+
 ## [0.83.0](https://github.com/this-is-tobi/rta/compare/v0.82.0...v0.83.0) (2026-12-24)
 
 
