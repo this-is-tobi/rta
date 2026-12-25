@@ -306,5 +306,5 @@ func (m Model) pickView() string {
 		return ""
 	}
 	footer := m.footerFor(modePick)
-	return m.formPanel(capHead(m.pick.cap), m.pick.form.View(), footer)
+	return m.formPanel(capHead(m.pick.cap), "", m.pick.form.View(), footer)
 }

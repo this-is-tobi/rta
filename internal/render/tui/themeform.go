@@ -819,7 +819,7 @@ func (m Model) themeView() string {
 	if m.themePick != nil {
 		footer := m.footerFor(modeTheme)
 		head := panelHead{Title: "theme", Note: "one palette per environment, over your own"}
-		return m.formPanel(head, m.themePick.form.View(), footer)
+		return m.formPanel(head, "", m.themePick.form.View(), footer)
 	}
 	if m.themeForm == nil {
 		return ""
@@ -835,5 +835,5 @@ func (m Model) themeView() string {
 			Note: "#rrggbb, or blank for the colours beneath it — yours, then its colour"}
 	}
 	head.Right, head.Foot = m.themeForm.layout.position(m.themeForm.form), m.themeForm.layout.legend(footRoom(m.width))
-	return m.formPanel(head, body, footer)
+	return m.formPanel(head, "", body, footer)
 }

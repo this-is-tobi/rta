@@ -21,6 +21,9 @@ type formSubject struct {
 	record, beside string
 }
 
+// whole is the subject with nothing cut.
+func (s formSubject) whole() string { return s.said + s.record + s.beside }
+
 // in is the subject in room cells, where what is beside the name leaves the name half of
 // them at least.
 //

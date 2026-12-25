@@ -138,6 +138,38 @@ func TestALongRecordIsCutInTheMiddleOfTheTitle(t *testing.T) {
 	}
 }
 
+// A title that lost a part of its record is followed by the whole of it, on the row over the
+// boxes that is blank otherwise: the two ends tell the records of a list apart, and do not
+// say which one a write is about to change. Nothing on the form moves for it.
+func TestARecordTheTitleCutsIsWholeOverTheBoxes(t *testing.T) {
+	name := "platform/production/payments/shard/password"
+	whole := "restart: " + name + " (namespace shop)"
+	row := formsRow("Name", name, "Namespace", "shop")
+	cut, room := formOff(t, row, nil, "u", 80), formOff(t, row, nil, "u", 120)
+	under := func(m Model, at int) string { return strings.Split(plain(m.formView()), "\n")[at] }
+
+	if head := headOf(cut); strings.Contains(head, whole) {
+		t.Fatalf("the title holds the whole of it, so this shows nothing:\n%s", head)
+	}
+	if got := strings.Trim(under(cut, 1), "│ "); got != whole {
+		t.Errorf("under a title that is cut the form says %q, want %q", got, whole)
+	}
+	if got := strings.Trim(under(room, 1), "│ "); got != "" {
+		t.Errorf("the form says %q again under a title that holds it", got)
+	}
+	for _, m := range []Model{cut, room} {
+		if got := under(m, 2); !strings.Contains(got, "┃ why") {
+			t.Errorf("the row under it is not the first box's:\n%s", got)
+		}
+	}
+
+	// One too long for the row as well keeps both its ends there.
+	long := formOff(t, formsRow("Name", "platform/"+strings.Repeat("shard/", 20)+"password"), nil, "u", 80)
+	if got := under(long, 1); !strings.Contains(got, "restart: platform/") || !strings.Contains(got, "/password") || lipgloss.Width(got) != 80 {
+		t.Errorf("a record longer than the row is drawn as\n%s", got)
+	}
+}
+
 // A form is drawn at the width of the screen it is on, which can change while it is up.
 func TestTheTitleOfAFormIsCutForTheScreenItIsOn(t *testing.T) {
 	name := "platform/production/payments/shard/primary/password"
