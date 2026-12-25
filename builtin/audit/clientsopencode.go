@@ -706,11 +706,14 @@ func (f agentFile) ofProject() string {
 	return f.shown()
 }
 
-func (rule openCodeRule) outEntry() string {
-	return "`" + textclean.Name(format.Clip(rule.out, 40)) + "`"
-}
+func (rule openCodeRule) outEntry() string { return "`" + drawn(rule.out, textclean.Name) + "`" }
 
-func (rule openCodeRule) agentName() string { return textclean.Record(format.Clip(rule.agent, 40)) }
+func (rule openCodeRule) agentName() string { return drawn(rule.agent, textclean.Record) }
+
+// drawn is text of a file in a sentence, with one character for each that is none (withMarks).
+func drawn(text string, as func(string) string) string {
+	return as(format.Clip(withoutMarks(text), 40))
+}
 
 // everyones reports whether rule is for every agent in every directory, or is what
 // OpenCode has by itself.
@@ -768,7 +771,7 @@ const anyCommandReaches = "the agent can run any command, which includes every t
 
 func (c openCodeConfig) reportShell(r *agentReport, rule openCodeRule) {
 	detail := "OpenCode runs commands without asking until a rule has it ask, and none of yours does — " + anyCommandReaches
-	name, pattern := rule.runnerIn(), "`"+textclean.Name(format.Clip(rule.resource, 40))+"`"
+	name, pattern := rule.runnerIn(), "`"+drawn(rule.resource, textclean.Name)+"`"
 	front, _ := rule.leavesOfCommand()
 	ofADirectory := rule.out == "" && front.isPlain() && strings.HasSuffix(front.begun, "/")
 	switch {
@@ -827,7 +830,7 @@ const (
 
 // reportUnread says that rule lets more than the command it names.
 func (c openCodeConfig) reportUnread(r *agentReport, rule openCodeRule) {
-	pattern := "`" + textclean.Name(format.Clip(rule.resource, 40)) + "`"
+	pattern := "`" + drawn(rule.resource, textclean.Name) + "`"
 	r.Add(grpAgentTools, "unread commands", findings.Warn,
 		rule.by()+" lets "+pattern+" run without asking, and that goes for whatever stands behind it once OpenCode cannot read the line, as "+
 			"with `eval` or an alias in it — it asks about such a line as one command, and refuses it only where a rule denies some command", refExcessivePriv)

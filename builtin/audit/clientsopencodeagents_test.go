@@ -220,6 +220,34 @@ func TestAnOpenCodeAgentThatWasNotReadIsSaid(t *testing.T) {
 	}
 }
 
+// What is no character is another one to each reader, so what a rule takes back by it is not
+// what stands there. Nobody writes one, in front of an agent as little as elsewhere.
+func TestWhatIsNoCharacterInFrontOfAnAgentIsSaid(t *testing.T) {
+	const allows = "---\npermissions:\n  - {action: shell, resource: \"*\", effect: allow}\n"
+	for name, tc := range map[string]struct {
+		front string
+		says  string
+	}{
+		"bytes":          {"  - {action: shell, resource: \"*\", effect: ask}\ndescription: caf\xe9\n", "bytes that are no character"},
+		"half of one":    {"  - {action: shell, resource: \"*\", effect: ask}\ndescription: \"" + escaped("d83d") + "\"\n", "half of a character"},
+		"in what it is":  {"---\ncaf\xe9", ""},
+		"nothing at all": {"description: caf\u00e9\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			openCodeAt(t, map[string]string{"opencode.json": asksShell})
+			openCodeHere(t, map[string]string{".opencode/agents/a.md": allows + tc.front + "---\n"})
+			rows := agentRowList(t)
+			said := rowsNamed(rows, "configuration")
+			if tc.says == "" && len(said) > 0 || tc.says != "" && (len(said) != 1 || !has(said, findings.Fail, tc.says, "agents/a.md, a file of this project,")) {
+				t.Errorf("the rows are %v, want one that says %q", said, tc.says)
+			}
+			if len(rowsNamed(rows, "shell")) != 1 {
+				t.Errorf("what it lets is not graded: %v", rows)
+			}
+		})
+	}
+}
+
 // A file can be called anything, and a repository calls it that.
 func TestAnOpenCodeAgentsFileIsNamedPlainly(t *testing.T) {
 	const odd = "a\x1b[2J.md"

@@ -3,6 +3,7 @@ package audit
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/pkg/findings"
 )
@@ -53,10 +54,27 @@ func TestAFileThatSaysSomethingElseToOpenCodeIsSaid(t *testing.T) {
 		"brackets that nothing closes":   {`{"x": ` + strings.Repeat("[", 10001) + `, ` + allow + `}`, "", false},
 		"brackets in a comment":          {`{/* ` + strings.Repeat("[", 10001) + ` */}`, "", false},
 		"what looks like a comment only": {`{"$schema": "https://opencode.ai/config.json"}`, "", false},
+		"half of a character":            {`{"username": "` + escaped("d83d") + `"}`, "half of a character", false},
+		"the other half of one":          {`{"username": "a` + escaped("DE00") + `"}`, "half of a character", false},
+		"two halves the wrong way round": {`{"username": "` + escaped("de00") + escaped("d83d") + `"}`, "half of a character", false},
+		"both halves":                    {`{"username": "` + escaped("d83d") + escaped("de00") + `"}`, "", false},
+		"both, and a variable between":   {`{"username": "` + escaped("d83d") + `{env:A}` + escaped("de00") + `"}`, "half of a character", false},
+		"what looks like half of one":    {`{"username": "\` + escaped("d83d") + `"}`, "", false},
+		"half of one in a comment":       {`{/* ` + escaped("d83d") + ` */}`, "", false},
+		"bytes that are no character":    {"{\"username\": \"\xe2\x82\"}", "bytes that are no character", false},
+		"and those in a comment":         {"{// caf\xe9\n}", "bytes that are no character", false},
+		"the mark for one that is none":  {"{\"username\": \"" + string(utf8.RuneError) + "\"}", "", false},
+		"a rule for half of one": {`{"permission": {"bash": {"*` + escaped("d83d") + `*": "allow", "*` + escaped("d83e") + `*": "ask"}}}`,
+			"half of a character", true},
+		"a rule for bytes that are none": {"{\"permission\": {\"bash\": {\"*\": \"allow\", \"*\xe2\x82*\": \"ask\"}}}", "bytes that are no character", true},
+		"a rule from a file with them":   {`{"permission": {"bash": {"*": "allow"}}, "permissions": [{"action": "shell", "resource": "{file:./half}*", "effect": "ask"}]}`, "bytes that are no character", true},
+		"an effect from a file with them": {`{"permission": {"bash": "allow"}, "tools": {"bash": "{file:./half}"}}`,
+			"bytes that are no character", true},
+		"a prompt with them": {`{"agents": {"a": {"system": "{file:./half}"}}}`, "", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			openCodeAt(t, map[string]string{"opencode.json": asksShell})
-			openCodeHere(t, map[string]string{"opencode.json": tc.body, "e.txt": "x */ x", "prompt.txt": "Read this."})
+			openCodeHere(t, map[string]string{"opencode.json": tc.body, "e.txt": "x */ x", "prompt.txt": "Read this.", "half": "\xe2\x82"})
 			all := agentRowList(t)
 			rows := rowsNamed(all, "configuration")
 			status := findings.Fail
@@ -198,6 +216,26 @@ func TestAFileThatHidesSomethingHasAFix(t *testing.T) {
 	for _, want := range []string{"Do not open OpenCode here before you know who wrote", "a key named __proto__", "Write the value where `{env:A}` stands"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no fix says %q in:\n%s", want, all)
+		}
+	}
+}
+
+// The mark for what is no character is in no row, and what is one to begin with stays.
+func TestWhatIsNoCharacterIsDrawnAsOne(t *testing.T) {
+	const own = "\U000F0000"
+	for text, want := range map[string]string{
+		"a":                               "a",
+		"\xe2\x82b":                       "\ufffd\ufffdb",
+		escaped("d83d") + "b":             "\ufffdb",
+		escaped("d83d") + escaped("de00"): escaped("d83d") + escaped("de00"),
+		own + "\xff" + own:                own + "\ufffd" + own,
+		escaped("db80") + escaped("dc00"): escaped("db80") + escaped("dc00") + escaped("db80") + escaped("dc00"),
+		"\\" + escaped("d83d"):            "\\" + escaped("d83d"),
+		"\\" + `"` + escaped("d83d"):      "\\" + `"` + "\ufffd",
+	} {
+		marked, _ := withMarks([]byte(text), func(int) bool { return true })
+		if got := withoutMarks(string(marked)); got != want {
+			t.Errorf("%q is drawn as %q, want %q", text, got, want)
 		}
 	}
 }
