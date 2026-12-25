@@ -57,6 +57,7 @@ type openCodeFile struct {
 	rules, policies []openCodeRule
 	agents          []openCodeAgent
 	plugins         []string
+	cd              saysOfCd
 }
 
 type openCodeAgent struct {
@@ -158,6 +159,7 @@ func (c *openCodeConfig) takeIn(f agentFile, text openCodeText, doubtful bool) {
 // reads the rules, which lets everything, and is only nothing in a file that is not taken.
 func (f *openCodeFile) takesBack() {
 	f.rules, f.policies = allowing(f.rules), nil
+	f.cd.takesBack()
 	for i := range f.agents {
 		f.agents[i].maybe = true
 	}
@@ -246,7 +248,7 @@ func (c openCodeConfig) ownFile() string {
 // The names and the shapes of an older release are read beside today's, as OpenCode
 // reads them: in one file its older rules come before the ones in today's form.
 func openCodeFileOf(f agentFile, text openCodeText) openCodeFile {
-	out, top := openCodeFile{agentFile: f}, text.said
+	out, top := openCodeFile{agentFile: f, cd: saysOfCdIn(text.said)}, text.said
 	in := func(rules []openCodeRule, agent string) []openCodeRule {
 		for i := range rules {
 			rules[i].file, rules[i].agent = &f, agent
@@ -746,6 +748,8 @@ func gradeOpenCode(r *agentReport, c openCodeConfig) {
 	if edits, ok := c.opens(openCodeConfig.letsOwnFiles); ok && !answered {
 		c.reportOwnFiles(r, edits)
 	}
+	c.tried = new(int)
+	c.gradeCd(r)
 	c.tried = new(int)
 	if env, ok := c.opens(openCodeConfig.letsEnvFiles); ok {
 		r.Add(grpAgentTools, "env files", findings.Warn,

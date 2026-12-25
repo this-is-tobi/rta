@@ -260,8 +260,9 @@ type ruling struct {
 	// two apart, in the order that they go in.
 	held [2][]heldBy
 	// denies says that one of the rules denies something and that none behind it is for every
-	// text, and clears that there is one of those, before which nothing counts.
-	denies, clears bool
+	// text, others that one of those does not, and clears that there is one for every text,
+	// before which nothing counts.
+	denies, others, clears bool
 }
 
 // readyOnce is what is the same for every agent that a list of rules is asked about for. A
@@ -270,9 +271,9 @@ type readyOnce struct {
 	before []openCodeRule
 	ruled  map[string]*ruling
 	held   map[string][2][]heldBy
-	// here are the files of a project that OpenCode goes by, and inHome those of the home.
-	here   textKind
-	inHome []*ownInHome
+	// own are the files that OpenCode goes by, and anywhere the same by every name they have for
+	// an agent that can go to another directory.
+	own, anywhere *ownFiles
 }
 
 func newReadyOnce() *readyOnce {
@@ -306,7 +307,9 @@ func (c openCodeConfig) ruling(rules []openCodeRule, action string) ruling {
 		}
 		*c.tried += len(rule.resource)
 		g := globOf(rule.resource, r.fold)
-		r.denies = r.denies || rule.effect == "deny" && !r.clears
+		if !r.clears {
+			r.denies, r.others = r.denies || rule.effect == "deny", r.others || rule.effect != "deny"
+		}
 		r.clears = r.clears || g.holds(g.start)
 		if rule.effect == "allow" {
 			r.allows, r.globs, r.later = append(r.allows, rule), append(r.globs, g), append(r.later, len(r.asks))
