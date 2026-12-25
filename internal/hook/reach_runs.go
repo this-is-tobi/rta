@@ -553,7 +553,7 @@ func namedBy(before, words []string) (named []namedCommand, loads bool) {
 		case value == "":
 		case oneOf(name, commandVariables):
 			named = append(named, namedCommand{name, value})
-		case oneOf(name, loadedVariables), name == "ENV" && isShell(program) && strings.Contains(value, "/"):
+		case oneOf(name, loadedVariables), name == "ENV" && isShell(program) && (strings.Contains(value, "/") || strings.HasPrefix(value, madeFile)):
 			// ENV is a sh's file, and of anything else the name of where it is deployed.
 			loads = true
 		}

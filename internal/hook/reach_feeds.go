@@ -20,10 +20,9 @@ import (
 // once a command has read it, after which there is nothing left for another.
 type feed struct {
 	text  string
-	live  string
 	known bool
-	// filled says that a shell filled something into the text.
-	filled bool
+	// What a shell filled into the text.
+	expansion
 	// found are the words of the find, or the fd, that names what it finds here,
 	// and picked says that a program between let through some of the lines alone.
 	found  []string
@@ -107,7 +106,7 @@ func (l *lexer) fedTo(c shellCommand, notes []notedWord, docs span) *group {
 		f := &feed{text: c.fed[last], known: true, at: c.at}
 		for _, n := range notes {
 			if n.fed && n.at == last {
-				f.filled, f.live = n.filled, n.live
+				f.expansion = n.expansion
 			}
 		}
 		return &group{feed: f}
@@ -140,7 +139,7 @@ func (l *lexer) reads(c *shellCommand, notes []notedWord, r reader, all bool) []
 	switch {
 	case f.known && !l.r.make(len(f.text)):
 	case f.known:
-		notes = append(notes, notedWord{at: len(c.fed), fed: true, broken: strings.Contains(f.text, "\n"), filled: f.filled, live: f.live})
+		notes = append(notes, notedWord{at: len(c.fed), fed: true, broken: strings.Contains(f.text, "\n"), expansion: f.expansion})
 		c.fed = append(c.fed, f.text)
 		c.at = cover(f.at, c.at)
 	case f.docs.to > f.docs.from && f.line == f.by.line:
@@ -170,7 +169,7 @@ func (l *lexer) writes(c shellCommand, words []string, notes []notedWord, docs s
 		if f.live == "" {
 			f.live = n.live
 		}
-		f.filled = f.filled || n.filled
+		f.filled, f.fetched = f.filled || n.filled, f.fetched || n.fetched
 	}
 	switch name := programName(words[0]); {
 	case name == "echo":
@@ -312,14 +311,14 @@ func (l *lexer) handed(c shellCommand, from int, h handing, notes []notedWord) (
 	f := l.source()
 	switch {
 	case len(c.fed) > 0:
-		f = &feed{text: c.fed[len(c.fed)-1], filled: filledIn(notes, true, 0, len(c.fed)), at: c.at}
+		f = &feed{text: c.fed[len(c.fed)-1], at: c.at, expansion: expansion{filled: filledIn(notes, true, 0, len(c.fed)), fetched: fetchedIn(notes, true, 0, len(c.fed))}}
 	case f == nil || f.taken || c.input:
 		f = &feed{}
 	}
 	names, all := f.names(h)
 	mark := h.mark
 	if scriptHanded(c.words[from:], mark) {
-		l.r.partial = l.r.partial || len(names) == 0 || f.filled && slices.ContainsFunc(names, wholly)
+		l.r.partial = l.r.partial || len(names) == 0 || f.fetched || f.filled && slices.ContainsFunc(names, wholly)
 		if h.single && mark == "" {
 			// Each of the words is a script, and not only the first.
 			mark = "{}"

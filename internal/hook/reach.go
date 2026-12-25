@@ -609,7 +609,31 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 // programName is the name a program's rule is kept under: its file's, in whatever
 // case a file system finds it by (credname.AnyCase), and a package's without the
 // version a runner was given (npx wrangler@3).
-func programName(word string) string { return credname.AnyCase(writtenName(word)) }
+func programName(word string) string { return credname.AnyCase(writtenName(standsFor(word))) }
+
+// standsFor is the program that word is where a variable names it: a shell, for the one
+// that says which the person has ($SHELL), and otherwise the one it is where it is not set
+// (${PYTHON:-python3}). A variable that says neither is a program nobody named.
+func standsFor(word string) string {
+	name, ok := strings.CutPrefix(word, "$")
+	if !ok {
+		return word
+	}
+	name, braced := strings.CutPrefix(name, "{")
+	variable := variableName(name)
+	if variable == "SHELL" || variable == "BASH" {
+		return "sh"
+	}
+	if variable == "" {
+		return word // ${=x} is x, split as zsh splits it, and not a variable that x stands for
+	}
+	if rest := strings.TrimPrefix(name[len(variable):], ":"); braced && len(rest) > 1 && (rest[0] == '-' || rest[0] == '=') {
+		if other := strings.Trim(strings.TrimSuffix(rest[1:], "}"), `"'`); !strings.ContainsAny(other, "$` ") {
+			return other
+		}
+	}
+	return word
+}
 
 // writtenName is a program's name as the line has it, for a page.
 func writtenName(word string) string {
