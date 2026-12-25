@@ -468,9 +468,13 @@ func newMCPServeCommand(reg *registry.Registry, version string) *cobra.Command {
 			loader := &config.Loader{}
 			profileCfg, cfgErr := loader.Load()
 			if cfgErr != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "rta: the config did not read, so a call to a plugin that profiles govern is refused until it does:", cfgErr)
+				faultReadBy(cmd, cfgErr).warnThat(cmd, "running on the defaults, and a call to a plugin "+
+					"that profiles govern is refused until the config reads")
 				profileCfg = config.Config{}
 			}
+			// Where the file came to read after rta started, what this process loaded
+			// its plugins and their settings from is still the defaults.
+			faultOf(cmd).warn(cmd)
 			// Refused here, by the same function `rta grant allow --agent`
 			// uses. A server that accepted a name the grant command rejects
 			// could never be granted anything and would say so nowhere — the

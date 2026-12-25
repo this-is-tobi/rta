@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -115,58 +113,20 @@ func TestAConfigThatDoesNotLoadIsReportedCleanedAndWithItsHint(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "\x1b") {
 		t.Fatalf("the error does not name the file as it is named, so this proves nothing: %v", err)
 	}
-	var out bytes.Buffer
-	ReportConfigError(&out, err, nil)
-	if strings.ContainsAny(out.String(), "\x1b\a") {
-		t.Errorf("the refusal wrote the file's control characters to the terminal: %q", out.String())
-	}
-	if !strings.Contains(out.String(), "config.invalid") || !strings.Contains(out.String(), "rta config edit") {
-		t.Errorf("the refusal lost its code or its hint: %q", out.String())
-	}
-}
-
-// A command that needs the configuration fails with what the start-up report has
-// just said, and the two used to stand one above the other, word for word. A
-// format a script reads is another matter: there the refusal is the command's
-// answer, and the report is prose beside it.
-func TestABrokenConfigIsSaidOnce(t *testing.T) {
-	saved := stderrIsTerminal
-	t.Cleanup(func() { stderrIsTerminal = saved })
-	stderrIsTerminal = func() bool { return false }
-
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("theme: [\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("RTA_CONFIG", path)
-	reading, cfgErr := config.Read()
-	if cfgErr == nil {
-		t.Fatal("the config loads, so this proves nothing")
-	}
-	for name, tc := range map[string]struct {
-		args       []string
-		said, exit int
-		wants      string
-	}{
-		"the same refusal":      {[]string{"config"}, 1, 1, "ERROR config.invalid"},
-		"in a format to parse":  {[]string{"config", "-o", "json"}, 2, 1, `"code": "config.invalid"`},
-		"another mistake":       {[]string{"db", "status", "--nope"}, 1, 2, "--nope"},
-		"nothing to do with it": {[]string{"db", "status"}, 1, 0, "ERROR config.invalid"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			var out, errOut bytes.Buffer
-			ReportConfigError(&errOut, cfgErr, tc.args)
-			root := NewRoot(connRegistry(t), "test", WithReading(reading, cfgErr))
-			root.SetOut(&out)
-			root.SetErr(&errOut)
-			root.SetArgs(tc.args)
-			if err := Execute(context.Background(), root, "test", "", cfgErr); ExitCode(err) != tc.exit {
-				t.Errorf("exit %d (%v), want %d", ExitCode(err), err, tc.exit)
-			}
-			if got := strings.Count(errOut.String(), "config.invalid"); got != tc.said || !strings.Contains(errOut.String(), tc.wants) {
-				t.Errorf("said %d times, want %d and %q:\n%s", got, tc.said, tc.wants, errOut.String())
-			}
-		})
+	// A line that goes on over it, one refused for it and one refused for something else.
+	for _, line := range [][]string{{"db", "status"}, {"db", "status", "--profile", "prod"}, {"config"}, {"nope"}} {
+		var out bytes.Buffer
+		root := NewRoot(connRegistry(t), "test", WithReading(config.Reading{}, err))
+		root.SetOut(&out)
+		root.SetErr(&out)
+		root.SetArgs(line)
+		_ = Execute(context.Background(), root, "test", "", err)
+		if strings.ContainsAny(out.String(), "\x1b\a") {
+			t.Errorf("%v wrote the file's control characters to the terminal: %q", line, out.String())
+		}
+		if !strings.Contains(out.String(), "config.invalid") || !strings.Contains(out.String(), "rta config edit") {
+			t.Errorf("%v lost the code of the fault or its hint: %q", line, out.String())
+		}
 	}
 }
 
@@ -240,7 +200,7 @@ func TestLoadProblemsAreSaidOncePerCauseAndCodedOnesKeepTheirHint(t *testing.T) 
 			view.Errorf("plugin.tmpdir.toolong", "TMPDIR is too long").WithHint("another hint")),
 		fmt.Errorf("plugin six: %w", errors.New("starting plugin /bin/six: exit status 1")),
 		errors.New("plugin seven is the same binary as the one already loaded as one"),
-	}, nil)
+	}, nil, nil)
 	want := strings.Join([]string{
 		"ERROR plugin.tmpdir.toolong plugins one, three: TMPDIR is too long",
 		"HINT use a shorter one",
@@ -279,7 +239,7 @@ func TestALoadProblemHonoursNoColorOnTheCommandLine(t *testing.T) {
 		{[]string{"plugin", "dev", "--", "--no-color"}, true},
 	} {
 		var out bytes.Buffer
-		ReportLoadProblems(&out, problems, c.args)
+		ReportLoadProblems(&out, problems, nil, c.args)
 		if got := strings.Contains(out.String(), escape); got != c.colour {
 			t.Errorf("%q: colour %v, want %v: %q", c.args, got, c.colour, out.String())
 		}

@@ -168,7 +168,7 @@ func main() {
 	var host *pluginhost.Host
 	var problems []error
 	reading, cfgErr := app.ReadConfigWhile(func() { host, problems = app.LoadPlugins(ctx, reg, os.Args[1:]) })
-	app.ReportLoadProblems(os.Stderr, problems, os.Args[1:])
+	app.ReportLoadProblems(os.Stderr, problems, cfgErr, os.Args[1:])
 	// Everything else worth knowing about a loaded plugin goes to `rta
 	// doctor` instead of here: this runs before every command, and a fact
 	// about the installation printed on every command is noise.
@@ -204,8 +204,11 @@ func main() {
 	// RTA_OUTPUT laid over the file and asks the same read every later
 	// question of the files (app.WithReading), and nothing between here and
 	// there writes the config back.
+	//
+	// What it did not load with is not said here: it is a warning to a command that goes
+	// on without the file and a refusal to one that cannot, and app.Execute, which knows
+	// the command, sees to it that it is said once.
 	cfg := reading.Config()
-	app.ReportConfigError(os.Stderr, cfgErr, os.Args[1:])
 	app.SetPluginConfig(pluginconf.Resolve(cfg, reg))
 
 	// Before the command tree, so every renderer — CLI, TUI and help alike —

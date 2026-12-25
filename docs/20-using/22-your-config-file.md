@@ -138,6 +138,18 @@ The colours are held to the same questions wherever they are written, a profile'
 
 A key rta does not read is ignored, which on its own would make a typo look like a setting that does nothing, so every command at a terminal warns about one, the dashboard counts what does nothing on [the line under its header](./20-tui.md#what-needs-attention), and `rta doctor` has a `config` row for each with its line. Under `plugins:` it does more than warn: a key the plugin does not read stops that plugin, and every call of it is refused until the key is fixed, with the key it was likely meant as in the hint (the new name, when the plugin renamed it). A mistyped host would otherwise send the call to the plugin's default destination with your credential, and a renamed [TLS](../95-reference/10-glossary.md#acronyms) key would quietly become the plugin's default mode. `rta config check` exits `1` when it finds something and says `has nothing rta ignores` when it does not, so it fits a pre-commit hook. It names what a profile states and its calls never read as well — a `set:` line for a key every read takes as its scope, which a call names ([a call names its scope](./40-profiles.md#defining-one)). An ID on the dashboard that names no tile is named with what it was near (`tile sys.dsk draws nothing: unknown capability "sys.dsk" — did you mean: sys.disk`), and so is one in `hidden:` or `order:`, since the screen itself says nothing of either. It holds the file and not the machine, so a profile that maps a credential onto [the store](./50-secrets.md) passes whether or not this machine has made one, and so does a tile of a plugin this machine does not have: `rta profile list` and `rta doctor` say that a store is still to be made, and `rta doctor` that a tile's plugin is missing. A value `output:` cannot take is the one problem that stops commands: every command that renders fails as `core.output.invalid` and names the file, and `rta doctor`, `rta config` and `rta config set output pretty` still run so you can fix it.
 
+**A file that does not parse is read as no file, and rta says so once.** A command that needs nothing from it goes on, under a warning on standard error that names the line:
+
+```text
+ WARN  config.invalid running on the defaults: parsing
+       /Users/ana/.config/rta/config.yaml: [2:12] sequence end token ']' not
+       found
+ HINT  fix it — `rta config edit` opens the file and says what is wrong
+       when you save; `rta config schema` lists every key it reads
+```
+
+One that needs it is refused, and the refusal is where the fault is named: `rta config`, `rta dashboard`, `rta profile`, `rta use`, bare `rta` at a terminal, issuing a grant for a profile or a role, and any call made with `--profile` or while `rta use` has an environment on, which would otherwise reach the wrong place. The grants and locks that stand, and your team's policy, are kept in files of their own and hold as before. `rta mcp serve` starts and [refuses every call a profile could change](../30-boundary/20-mcp.md#what-an-argument-is-held-to) until the file reads, and on Linux no plugin starts, since the file may be the one that asks for [strict confinement](../40-plugins/10-plugins.md#confinement).
+
 ## Split it across files
 
 When one file grows long — a profile per environment, a team's roles, the colours — put some of it in `config.d`, the directory beside the file: `~/.config/rta/config.d/` next to `config.yaml`, or `<name>.d` next to the file `RTA_CONFIG` names (`mine.d` beside `mine.yaml`). Every `.yaml` or `.yml` file in it is read after the file, in the order of its name, and says the same keys the file does:
