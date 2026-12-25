@@ -15,8 +15,8 @@ import (
 func TestAPatternAnyCommandCanBeWrittenForIsAShell(t *testing.T) {
 	for pattern, open := range map[string]bool{
 		"*e*": true, "*sh *": true, "* --version": true, "b?sh *": true, "p* *": true, "c*": true, "/bin/*sh *": true,
-		"*/python3 *": true, "/bin/sh *": true, "env bash *": true, "/usr/bin/env node *": true, "python? -c *": true,
-		"git *": false, "g* status": false, "go test *": false, "env FOO=1 make *": false, "python3 -m pytest *": false,
+		"*/python3 *": true, "/bin/sh *": true, "env bash *": true, "sudo bash *": true, "exec sh -c *": true, "/usr/bin/env node *": true, "python? -c *": true,
+		"git *": false, "g* status": false, "go test *": false, "env FOO=1 make *": false, "sudo make *": false, "python3 -m pytest *": false,
 		"./b?sh.txt": false, "pg_dump *": false, "ls": false,
 	} {
 		t.Run(pattern, func(t *testing.T) {
@@ -37,6 +37,26 @@ func TestAPatternAnyCommandCanBeWrittenForIsAShell(t *testing.T) {
 				t.Errorf("the edits are %s", fix)
 			}
 		})
+	}
+}
+
+// Nothing in a rule for the programs of a directory says that it is one for any program, so the
+// row does, and the edit names one of them.
+func TestARuleForTheProgramsOfADirectorySaysWhyItIsAShell(t *testing.T) {
+	for resource, want := range map[string]string{
+		"./scripts/*":             "a path that goes on with `..` names any program there is",
+		"sudo .venv/bin/*":        "a path that goes on with `..` names any program there is",
+		"* && git status":         "any command can be written so that this fits it",
+		"FOO=\\\"$BAR\\\" make *": "any command can be written so that this fits it",
+	} {
+		openCodeAt(t, map[string]string{"opencode.json": `{"permissions": [{"action": "shell", "resource": "*", "effect": "ask"}, {"action": "shell", "resource": "` + resource + `", "effect": "allow"}]}`})
+		if rows := rowsNamed(agentRowList(t), "shell"); len(rows) != 1 || !has(rows, findings.Fail, want) {
+			t.Errorf("%s has %v, want %q", resource, rows, want)
+		}
+		_, fix := fixBodies(t)
+		if names := strings.Contains(fix, "name the program it is there for, as `./scripts/build *` does"); names != strings.HasPrefix(want, "a path") {
+			t.Errorf("the edit for %s reads %s", resource, fix)
+		}
 	}
 }
 

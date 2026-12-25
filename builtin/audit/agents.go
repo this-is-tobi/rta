@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"os"
 	"os/user"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1036,6 +1035,10 @@ func gradePermissions(r *agentReport, f agentFile, doc any) {
 					"run is `Bash` unrestricted by another name: the agent can run any command, which includes " +
 					"every tool that reaches the things rta gates"
 			}
+			if how == shellAnyPath {
+				detail = "`" + rule + "` is allowed in " + shortPath(f.path) + " — a path that goes on with `..` names any program " +
+					"there is: the agent can run any command, which includes every tool that reaches the things rta gates"
+			}
 			r.Add(grpAgentTools, "shell", findings.Fail, detail, refExcessivePriv)
 			r.addFix("shell", f.label+" — scope the shell",
 				"Replace the \""+rule+"\" entry in "+shortPath(f.path)+" with the command "+
@@ -1067,87 +1070,6 @@ func shownRule(rule string) string {
 }
 
 var ruleWord = lazily(`[A-Za-z0-9_+~-]{16,}`)
-
-// How a Bash permission rule bounds the shell.
-const (
-	// shellScoped: the rule names commands, or is not a shell's at all.
-	shellScoped = iota
-	// shellOpen: every command, as the bare rule and its argument-less spellings.
-	shellOpen
-	// shellInterpreter: an interpreter and anything after it, which runs any command.
-	shellInterpreter
-)
-
-// anyShellProgram are the programs that run whatever they are handed, so a
-// rule allowing one with a wildcard allows every command by another way in. A
-// version of python is one too (python3, python3.12). By what each is handed: a script, a
-// program to start with its words, or a package to fetch and run.
-var (
-	anyShellProgram = strings.Fields("sh bash zsh dash ksh fish busybox node bun deno python python3 perl ruby php osascript " +
-		"env xargs command exec eval sudo doas nohup time npx bunx pnpx uvx pipx")
-	pythonVersion = regexp.MustCompile(`^python\d+(\.\d+)*$`)
-)
-
-// shellRule reads a Claude Code permission rule for how much of a shell it
-// allows.
-//
-// Only the bare `Bash` was graded, so rewriting the flagged entry as `Bash(*)`
-// turned the row green and `Bash(sh:*)` never had one. `*`, `:*` and `**` in the
-// brackets say nothing about which command and are the bare rule. A prefix that
-// is an interpreter, alone or with only its flags (`sh -c`, `python3 -c`), and
-// then a wildcard, is the interpreter running anything: `Bash(git status:*)` is a
-// decision about git, and `Bash(python3 script.py)` about one script. A prefix
-// with another word in it (`python3 -m pytest`, `npx prettier`, `xargs grep`)
-// names what runs and is left alone, even though a wildcard follows.
-//
-// An interpreter is one by its path too, and behind `env`, which runs what it is given.
-func shellRule(rule string) int {
-	rule = strings.TrimSpace(rule)
-	name, args, bracketed := strings.Cut(rule, "(")
-	if !strings.EqualFold(strings.TrimSpace(name), "bash") {
-		return shellScoped
-	}
-	if !bracketed {
-		return shellOpen
-	}
-	args, closed := strings.CutSuffix(strings.TrimSpace(args), ")")
-	if !closed {
-		return shellScoped
-	}
-	args = strings.TrimSpace(args)
-	if args != "" && strings.Trim(args, "*: ") == "" {
-		return shellOpen
-	}
-	prefix, wildcard := strings.CutSuffix(args, "*")
-	if !wildcard {
-		return shellScoped
-	}
-	words := strings.Fields(strings.TrimSuffix(strings.TrimSpace(prefix), ":"))
-	if len(words) == 0 {
-		return shellScoped
-	}
-	name, given := programOf(words)
-	if !slices.Contains(anyShellProgram, name) && !pythonVersion.MatchString(name) || slices.ContainsFunc(given, func(w string) bool { return !strings.HasPrefix(w, "-") }) {
-		return shellScoped
-	}
-	return shellInterpreter
-}
-
-// programOf is the name of the program that words run, and what it is given. Of `env` that
-// is the one it starts, behind the flags and the variables, or itself where none is named.
-func programOf(words []string) (string, []string) {
-	for {
-		name, given := path.Base(words[0]), words[1:]
-		if name != "env" {
-			return name, given
-		}
-		at := slices.IndexFunc(given, func(w string) bool { return !strings.HasPrefix(w, "-") && !strings.Contains(w, "=") })
-		if at < 0 {
-			return name, nil
-		}
-		words = given[at:]
-	}
-}
 
 // orElse fills a hole a shallow parse could not, so a fix never prints an
 // empty spot where a name belongs.

@@ -2,7 +2,6 @@ package audit
 
 import (
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 )
@@ -16,50 +15,122 @@ var oneCommand = sync.OnceValue(func() textKind {
 	return inTurn(maybe(anything, byAny), textKind{{is: notBlank}}, maybe(anything, byAny))
 })
 
-// givenAnything are the commands that make rule one for any of them, nil where it is not of
-// that kind: what an interpreter is given, or what stands in front of the words that a
-// pattern ends in, which the command then has at its end and need not heed.
-func givenAnything(rule openCodeRule) textKind {
+// startsAnything are the commands that make rule one for any of them, nil where it is not of
+// that kind. OpenCode takes a slash in a rule and a backslash in a command for the same.
+func (c openCodeConfig) startsAnything(rule openCodeRule) textKind {
+	at := strings.IndexAny(rule.resource, "*?")
+	if at < 0 {
+		return nil
+	}
 	whatever := maybe(anything, byAny)
 	first := textKind{{is: notBlank, by: byWildcard}}
-	switch {
-	case interpreterIn(rule) != "":
-		return inTurn(whatever, first, whatever)
-	case strings.HasPrefix(rule.resource, "*"):
+	if at == 0 && rule.resource[0] == '*' {
 		return inTurn(first, whatever)
-	case strings.HasPrefix(rule.resource, "?"):
-		// Nothing that begins like that is about one program, until a word has a letter in it.
-		return inTurn(some(notBlank, byWildcard), oneOf(nil, inTurn(text(" "), whatever)))
 	}
-	return nil
+	front, left := rule.leavesOfCommand()
+	var kinds []textKind
+	switch {
+	case left == reachNamed:
+		return nil
+	case left == reachAny:
+		return inTurn(whatever, first, whatever)
+	case at == 0:
+		// Nothing that begins like that is about one program, until a word has a letter in it.
+		kinds = append(kinds, inTurn(some(notBlank, byWildcard), oneOf(nil, inTurn(text(" "), whatever))))
+	}
+	dir := front.begun[:strings.LastIndexByte(front.begun, '/')+1]
+	if left == reachProgram {
+		flags := again(inTurn(text(" -"), maybe(notBlank, byAny)))
+		kinds = append(kinds, inTurn(oneOfTexts("", dir, "/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/"),
+			oneOfTexts(programRunners()...), aVersion(), flags, text(" "), first, whatever))
+		if names := c.finishedAs(rule, at-len(front.begun)); len(names) > 0 {
+			kinds = append(kinds, inTurn(aPathTo(), oneOfTexts(names...), aVersion(), text(" "), whatever, first, whatever))
+		}
+	}
+	if dir != "" && front.begun == dir {
+		kinds = append(kinds, inTurn(text(dir), maybe(notBlank, byAny), text("../"), textKind{{is: notBlank}}, whatever))
+	}
+	if len(kinds) == 0 {
+		return nil
+	}
+	return inTurn(text(rule.resource[:at-len(front.begun)]), oneOf(kinds...))
 }
 
-// startsAnything is an interpreter that is given anything, for the rules that let one be in a
-// pattern no program is named in: `b?sh *` and `/bin/*sh *` do, and so does `p* *`. It can be
-// started by its path or behind env, and have words that begin with a dash first. What it is
-// given has to stand where the pattern has a wildcard: `python3 -m pytest *` says what runs.
-var startsAnything = sync.OnceValue(func() textKind {
-	names := slices.DeleteFunc(slices.Clone(anyShellProgram), func(name string) bool { return strings.HasPrefix(name, "python") })
-	python := inTurn(text("python"), maybe(ofAVersion, byAny))
-	flags := again(inTurn(text(" -"), maybe(notBlank, byAny)))
-	return inTurn(oneOfTexts("", "/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/", "env ", "/usr/bin/env "),
-		oneOf(python, oneOfTexts(names...)), flags, text(" "), textKind{{is: notBlank, by: byWildcard}}, maybe(anything, byAny))
-})
+// aVersion is what can be behind the name of a program, nothing among it, and aPathTo what can
+// be in front, by a rule that has the last slash of it.
+func aVersion() textKind { return inTurn(oneOf(nil, text("-")), maybe(ofAVersion, byAny)) }
+func aPathTo() textKind {
+	return oneOf(nil, inTurn(maybe(notBlank, byAny), textKind{{unit: '/', by: byItself}}))
+}
+
+// finishedAs are the programs that the word of rule at that place, which has a wildcard in it,
+// stands for, and with whose names there the rule leaves what runs open: `n?m exec *` is one
+// for any command, and `n?m test *` is none.
+func (c openCodeConfig) finishedAs(rule openCodeRule, at int) []string {
+	word, behind, _ := strings.Cut(rule.resource[at:], " ")
+	stands := func(names ...string) bool {
+		s := search{pattern: globOf(word, false), kind: inTurn(aPathTo(), oneOfTexts(names...), aVersion()), spent: c.tried}
+		return s.finds()
+	}
+	if !stands(programNames()...) {
+		return nil
+	}
+	var out []string
+	for _, name := range programNames() {
+		as := openCodeRule{resource: rule.resource[:at] + name + " " + behind}
+		if _, left := as.leavesOfCommand(); left != reachNamed && stands(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// leavesOfCommand is what rule has in front of its first wildcard, one behind some of it, and
+// what it leaves to who writes the command. Where that is in the name of the program, the rest of
+// the name has to be written plainly as well: `?=1 *` is a variable, and any program behind it.
+func (rule openCodeRule) leavesOfCommand() (shellFront, reach) {
+	at := strings.IndexAny(rule.resource, "*?")
+	if at < 0 {
+		return shellFront{}, reachNamed
+	}
+	front := frontOf(rule.resource[:at], true)
+	if !front.isPlain() {
+		return front, reachAny
+	}
+	left := front.leaves()
+	if at == 0 {
+		left = reachProgram // which is what nothing in front of it leaves
+	}
+	name, _, _ := strings.Cut(rule.resource[at:], " ")
+	if left == reachProgram && !namesAProgram(strings.NewReplacer("*", "", "?", "").Replace(name)) {
+		left = reachAny
+	}
+	return front, left
+}
+
+// runnerIn is what rule has run anything, as it calls it, "" for a rule of another kind.
+func (rule openCodeRule) runnerIn() string {
+	front, left := rule.leavesOfCommand()
+	if left != reachAny || !front.isPlain() || len(front.words) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(strings.Join(front.words, " ") + " " + front.begun)
+}
 
 // letsShell is the rule by which rules let the agent run any command: one for all of
-// them, one for an interpreter that is given anything, or one so wide that a command can
-// be written for it.
+// them, one for a program that runs what it is given and is given anything, or one so wide that
+// a command can be written for it.
 func (c openCodeConfig) letsShell(rules []openCodeRule) (openCodeRule, bool) {
 	r := c.ruling(rules, "shell")
 	if rule, ok := r.leaves(oneCommand(), openCodeRule.everyCommand); ok {
 		return rule, true
 	}
 	for i, rule := range r.allows {
-		if given := givenAnything(rule); given != nil && (c.pastTrying(rule.resource, rules) || r.isAbout(i, given) && r.leavesOf(i, given)) {
+		if kind := c.startsAnything(rule); kind != nil && (c.pastTrying(rule.resource, rules) || r.isAbout(i, kind) && r.leavesOf(i, kind)) {
 			return rule, true
 		}
 	}
-	return r.leaves(startsAnything(), anyRule)
+	return openCodeRule{}, false
 }
 
 // aName is the name of a file or of a directory, and aPath one or more directories.
