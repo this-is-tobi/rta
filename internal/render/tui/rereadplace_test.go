@@ -56,7 +56,7 @@ func TestAListReadAgainShorterShowsTheCursorsRow(t *testing.T) {
 	for _, n := range []int{60, 30, 5, 1} {
 		got := reread(t, m, rowsOf(n), true)
 		rowOnPane(t, got, "with fewer rows,")
-		if got.viewport.PastBottom() {
+		if got.viewport.port.PastBottom() {
 			t.Errorf("with %d rows the pane is past the end of the answer", n)
 		}
 	}
