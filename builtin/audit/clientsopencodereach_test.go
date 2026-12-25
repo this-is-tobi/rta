@@ -75,6 +75,9 @@ func TestARuleForTheHomeIsAWayRound(t *testing.T) {
 	}{
 		"all of it":                   {`{"action": "edit", "resource": "~/**", "effect": "allow"}`, true},
 		"by its variable":             {`{"action": "edit", "resource": "$HOME/.config/*", "effect": "allow"}`, true},
+		"by it and the other mark":    {`{"action": "edit", "resource": "$HOME\\.config\\opencode\\plugins\\*", "effect": "allow"}`, true},
+		"by ~ and the other mark":     {`{"action": "edit", "resource": "~\\.config\\opencode\\plugins\\*", "effect": "allow"}`, false},
+		"nothing that ends there":     {`{"action": "edit", "resource": "~/.config/opencode/opencode.json/", "effect": "allow"}`, false},
 		"another part of it":          {`{"action": "edit", "resource": "~/work/*", "effect": "allow"}`, false},
 		"another name that begins so": {`{"action": "edit", "resource": "~x/*", "effect": "allow"}`, false},
 		"where outside is asked":      {`{"action": "edit", "resource": "~/**", "effect": "allow"}, ` + outside, false},

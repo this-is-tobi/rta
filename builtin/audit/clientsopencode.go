@@ -167,15 +167,31 @@ func (f *openCodeFile) takesBack() {
 // begins with, as OpenCode does for the actions whose resource is one, by their names.
 func (c openCodeConfig) fromHome(rules []openCodeRule) {
 	for i, rule := range rules {
-		if !slices.Contains(onPaths, rule.action) {
-			continue
-		}
-		for _, home := range []string{"~", "$HOME"} {
-			if rest, begins := strings.CutPrefix(rule.resource, home); begins && (rest == "" || rest[0] == '/') {
-				rules[i].resource = filepath.Join(c.env.Home, rest)
-			}
+		if slices.Contains(onPaths, rule.action) {
+			rules[i].resource = inHome(c.env.Home, rule.resource)
 		}
 	}
+}
+
+// inHome is resource with home in front of it, for one that begins with a name of the home.
+// OpenCode has `$HOME\` for one on every system, and leaves a slash that is the last of it, which
+// makes the pattern one that no file has.
+func inHome(home, resource string) string {
+	rest, begins := strings.CutPrefix(resource, "~")
+	if !begins {
+		rest, begins = strings.CutPrefix(resource, "$HOME")
+		if under, other := strings.CutPrefix(rest, `\`); other {
+			rest = "/" + under
+		}
+	}
+	if !begins || rest != "" && rest[0] != '/' {
+		return resource
+	}
+	at := filepath.Join(home, rest)
+	if len(rest) > 1 && strings.HasSuffix(rest, "/") {
+		at += "/"
+	}
+	return at
 }
 
 // sayUnread says what OpenCode goes by over every file here and is not read.
