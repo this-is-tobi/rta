@@ -36,13 +36,19 @@ func TestPlainTextTellsTextFromBinary(t *testing.T) {
 	}
 }
 
-// The layout people read hexdump -C in: a short last line keeps the ASCII
-// column where the full lines put it.
+// The layout people read hexdump -C in, less the bars around the text: a short
+// last line keeps the text column where the full lines put it, and a row fits the
+// pane of a terminal of 80 columns, whose border and margins take four.
 func TestDumpLaysOutEveryByte(t *testing.T) {
 	raw := []byte("0123456789abcdef\x00")
 	want := "17 bytes, not plain text:\n" +
-		"00000000  30 31 32 33 34 35 36 37  38 39 61 62 63 64 65 66  |0123456789abcdef|\n" +
-		"00000010  00                                                |.|"
+		"00000000  30 31 32 33 34 35 36 37  38 39 61 62 63 64 65 66  0123456789abcdef\n" +
+		"00000010  00                                                ."
+	for line := range strings.Lines(Dump(raw, 64)) {
+		if n := utf8.RuneCountInString(strings.TrimRight(line, "\n")); n > 76 {
+			t.Errorf("a row takes %d cells, want 76 at most: %q", n, line)
+		}
+	}
 	if got := Dump(raw, 64); got != want {
 		t.Errorf("dump =\n%s\nwant\n%s", got, want)
 	}

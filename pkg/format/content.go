@@ -58,6 +58,10 @@ func textControl(c byte) bool {
 // Dump renders raw in the layout `hexdump -C` made familiar — offset, sixteen
 // bytes in hex, the printable ones beside them — showing at most limit
 // bytes, and saying so when that is fewer than there are.
+//
+// Less the bars that layout draws around the text: with them a row takes 78 cells,
+// and a pane in a terminal of 80 columns has 76, so every row of it was broken in
+// two. The text column starts at the same place in each row and needs no fence.
 func Dump(raw []byte, limit int) string {
 	limit = max(limit, 0)
 	shown := raw
@@ -81,7 +85,7 @@ func Dump(raw []byte, limit int) string {
 				b.WriteByte(' ')
 			}
 		}
-		b.WriteString(" |")
+		b.WriteByte(' ')
 		for _, c := range line {
 			if c >= 0x20 && c < 0x7f {
 				b.WriteByte(c)
@@ -89,7 +93,6 @@ func Dump(raw []byte, limit int) string {
 				b.WriteByte('.')
 			}
 		}
-		b.WriteString("|")
 	}
 	return b.String()
 }

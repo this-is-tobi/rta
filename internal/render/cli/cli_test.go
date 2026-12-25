@@ -931,11 +931,11 @@ func TestASchemeIsNeverSeveredFromItsURL(t *testing.T) {
 // A value laid out in lines is drawn under its key when the key column would
 // break those lines and the room under it keeps every one whole.
 //
-// The value is http.get's answer for a binary body. Each row of its dump is 78
-// cells, 92 beside a 12-cell key, so an 80-column terminal broke every row at
-// a space: the |.PNG........IHDR| gutter landed on a line of its own, away
+// The value is http.get's answer for a binary body. Each row of its dump is 76
+// cells, 90 beside a 12-cell key, so an 80-column terminal broke every row at
+// a space: the .PNG........IHDR column landed on a line of its own, away
 // from the bytes it spells, and the short last row lost the padding that
-// lines its gutter up with the others.
+// lines its text up with the others.
 func TestALaidOutValueIsDrawnUnderItsKeyRatherThanBroken(t *testing.T) {
 	body := format.Dump([]byte{
 		0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 'I', 'H', 'D', 'R',

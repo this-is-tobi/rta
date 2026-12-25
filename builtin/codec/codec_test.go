@@ -140,7 +140,7 @@ func decodeText(t *testing.T, run func(context.Context, plugin.Request) (view.Vi
 func TestBinaryDecodesToADumpOfEveryByte(t *testing.T) {
 	got := decodeText(t, runB64, map[string]any{"value": "AAECAwT/"})
 	want := "6 bytes, not plain text:\n00000000  00 01 02 03 04 ff"
-	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "|......|") {
+	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " ......") {
 		t.Errorf("dump = %q, want it to start %q and end with the ASCII column", got, want)
 	}
 	// Text stays text, line breaks and all.
