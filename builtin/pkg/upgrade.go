@@ -51,6 +51,8 @@ func upgradeCapability() plugin.Capability {
 		ID:      "pkg.upgrade",
 		Flash:   true,
 		Summary: "Bring one manager's packages, one package, or one of your own binaries up to date",
+		// The command somebody would have typed for it.
+		Keywords: managerKeywords,
 		// Destructive, and off the MCP surface with the rest of the
 		// namespace (host's wrapper). It mutates the host — replaces binaries
 		// on $PATH, and under a system manager touches everything the machine

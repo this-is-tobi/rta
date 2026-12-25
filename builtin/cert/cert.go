@@ -113,6 +113,7 @@ func Plugin() plugin.Plugin {
 			{
 				ID:          "cert.inspect",
 				Summary:     "Show certificate details for a host or PEM file",
+				Keywords:    []string{"openssl"},
 				Safety:      plugin.Read,
 				Idempotent:  true,
 				Description: overMCPReadsAFile,
@@ -123,6 +124,7 @@ func Plugin() plugin.Plugin {
 			{
 				ID:          "cert.chain",
 				Summary:     "Show the certificate chain presented by a host",
+				Keywords:    []string{"openssl"},
 				Safety:      plugin.Read,
 				Idempotent:  true,
 				Description: overMCPReadsAFile,

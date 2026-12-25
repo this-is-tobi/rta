@@ -51,7 +51,7 @@ func TestAResultMarksTheCharactersThatFoundIt(t *testing.T) {
 		{"a keyword, which is in neither", "secret", password, "gen.password", "Generate a password, random"},
 		{"a word inside others, when a better place found it", "port", Item{ID: "net.port", Summary: "Exports a port"}, "net.[port]", "Exports a [port]"},
 		{"a word inside others, when nothing better did", "ports", Item{ID: "kv.env", Summary: "Print values as shell exports"}, "kv.env", "Print values as shell ex[ports]"},
-		{"every time inside one word", "an", Item{ID: "x.y", Summary: "one banana"}, "x.y", "one b[anan]a"},
+		{"every time inside one word", "hotel", Item{ID: "x.y", Summary: "one xhotelhotels"}, "x.y", "one x[hotelhotel]s"},
 		{"the singular of a plural", "ports", Item{ID: "net.port", Summary: "Scan a host"}, "net.[port]", "Scan a host"},
 		{"a part of a hyphenated segment", "update", Item{ID: "pkg.self-update", Summary: "Itself"}, "pkg.self-[update]", "Itself"},
 		{"a word with a letter too many", "cpuu", Item{ID: "sys.cpu", Summary: "Show CPU model"}, "sys.[cpu]", "Show [CPU] model"},

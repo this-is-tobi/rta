@@ -64,12 +64,12 @@
 === automatic 60x20 search-open ===
  rta  dashboard  ↓ more
  nothing needs attention · 5 tiles
-╭─ ⌕ search ─────── 1/5 · ↑↓ pick · enter run · esc clear ─╮
+╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
 │ ❯ alpha.overview  what alpha sees                 read   │
-│   beta.overview  what beta sees                   read   │
-│   delta.overview  what delta sees                 read   │
-│   gamma.overview  what gamma sees                 read ↓ │
+│                                                          │
+│                                                          │
+│                                                          │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ alpha.overview ─────────────────────────────────────────╮
 │ who   ANSWER-alpha                                       │
@@ -150,7 +150,7 @@
  nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
-│ ❯ tall.info  tall                                 read   │
+│   no matches                                             │
 │                                                          │
 │                                                          │
 │                                                          │
@@ -234,7 +234,7 @@
  nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
-│ ❯ tall.info  tall                                 read   │
+│   no matches                                             │
 │                                                          │
 │                                                          │
 │                                                          │
@@ -318,7 +318,7 @@
  nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
-│ ❯ tall.info  tall                                 read   │
+│   no matches                                             │
 │                                                          │
 │                                                          │
 │                                                          │
@@ -403,8 +403,8 @@
 ╭─ ⌕ search ───────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                     │
 │ ❯ agent.overview  Agents · agent.overview         read   │
-│   grant.list  Grants · grant.list                 read   │
-│   relay.deploy.list  relay.deploy.list            read   │
+│                                                          │
+│                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ ● System  sys.overview ─────────────── memory pressure ─╮
@@ -473,12 +473,12 @@
 === automatic 80x24 search-open ===
  rta  dashboard
  nothing needs attention · 5 tiles
-╭─ ⌕ search ─────────────────────────── 1/5 · ↑↓ pick · enter run · esc clear ─╮
+╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
 │ ❯ alpha.overview  what alpha sees                                     read   │
-│   beta.overview  what beta sees                                       read   │
-│   delta.overview  what delta sees                                     read   │
-│   gamma.overview  what gamma sees                                     read ↓ │
+│                                                                              │
+│                                                                              │
+│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─ alpha.overview ────────────────────╮ ╭─ beta.overview ──────────────────────╮
 │ who   ANSWER-alpha                  │ │ who   ANSWER-beta                    │
@@ -571,7 +571,7 @@
  nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
-│ ❯ tall.info  tall                                                     read   │
+│   no matches                                                                 │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -671,7 +671,7 @@
  nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
-│ ❯ tall.info  tall                                                     read   │
+│   no matches                                                                 │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -771,7 +771,7 @@
  nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
-│ ❯ tall.info  tall                                                     read   │
+│   no matches                                                                 │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -872,8 +872,8 @@
 ╭─ ⌕ search ───────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                         │
 │ ❯ agent.overview  Agents · agent.overview                             read   │
-│   grant.list  Grants · grant.list                                     read   │
-│   relay.deploy.list  relay.deploy.list                                read   │
+│                                                                              │
+│                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─ ● System  sys.overview ───── warn ─╮ ╭─ ● agent.overview ───── ● 2 waiting ─╮
@@ -948,10 +948,10 @@
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
 │ ❯ alpha.overview  what alpha sees                                                         read   │
-│   beta.overview  what beta sees                                                           read   │
-│   delta.overview  what delta sees                                                         read   │
-│   gamma.overview  what gamma sees                                                         read   │
-│   epsilon.overview  what epsilon sees                                                     read   │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ alpha.overview ──────────────────────────────╮ ╭─ beta.overview ────────────────────────────────╮
@@ -1062,7 +1062,7 @@
  nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
-│ ❯ tall.info  tall                                                                         read   │
+│   no matches                                                                                     │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -1186,7 +1186,7 @@
  nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
-│ ❯ tall.info  tall                                                                         read   │
+│   no matches                                                                                     │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -1310,7 +1310,7 @@
  nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
-│ ❯ tall.info  tall                                                                         read   │
+│   no matches                                                                                     │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -1432,8 +1432,8 @@
 ╭─ ⌕ search ───────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                             │
 │ ❯ agent.overview  Agents · agent.overview                                                 read   │
-│   grant.list  Grants · grant.list                                                         read   │
-│   relay.deploy.list  relay.deploy.list                                                    read   │
+│                                                                                                  │
+│                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -1502,10 +1502,10 @@
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
 │ ❯ alpha.overview  what alpha sees                                                                                         read   │
-│   beta.overview  what beta sees                                                                                           read   │
-│   delta.overview  what delta sees                                                                                         read   │
-│   gamma.overview  what gamma sees                                                                                         read   │
-│   epsilon.overview  what epsilon sees                                                                                     read   │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
@@ -1609,7 +1609,7 @@
  nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
-│ ❯ tall.info  tall                                                                                                         read   │
+│   no matches                                                                                                                     │
 │                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
@@ -1783,7 +1783,7 @@
  nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
-│ ❯ tall.info  tall                                                                                                         read   │
+│   no matches                                                                                                                     │
 │                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
@@ -1964,7 +1964,7 @@
  nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
-│ ❯ tall.info  tall                                                                                                         read   │
+│   no matches                                                                                                                     │
 │                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
@@ -2101,8 +2101,8 @@
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                             │
 │ ❯ agent.overview  Agents · agent.overview                                                                                 read   │
-│   grant.list  Grants · grant.list                                                                                         read   │
-│   relay.deploy.list  relay.deploy.list                                                                                    read   │
+│                                                                                                                                  │
+│                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
@@ -2181,10 +2181,10 @@
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
 │ ❯ alpha.overview  what alpha sees                                                                                                                                                             read   │
-│   beta.overview  what beta sees                                                                                                                                                               read   │
-│   delta.overview  what delta sees                                                                                                                                                             read   │
-│   gamma.overview  what gamma sees                                                                                                                                                             read   │
-│   epsilon.overview  what epsilon sees                                                                                                                                                         read   │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -2280,7 +2280,7 @@
  nothing needs attention · 5 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
-│ ❯ tall.info  tall                                                                                                                                                                             read   │
+│   no matches                                                                                                                                                                                         │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -2467,7 +2467,7 @@
  nothing needs attention · 7 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
-│ ❯ tall.info  tall                                                                                                                                                                             read   │
+│   no matches                                                                                                                                                                                         │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -2653,7 +2653,7 @@
  nothing needs attention · 4 tiles
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
-│ ❯ tall.info  tall                                                                                                                                                                             read   │
+│   no matches                                                                                                                                                                                         │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -2792,8 +2792,8 @@
 ╭─ ⌕ search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑↓ pick · enter run · esc clear ─╮
 │ ❯ a▌                                                                                                                                                                                                 │
 │ ❯ agent.overview  Agents · agent.overview                                                                                                                                                     read   │
-│   grant.list  Grants · grant.list                                                                                                                                                             read   │
-│   relay.deploy.list  relay.deploy.list                                                                                                                                                        read   │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

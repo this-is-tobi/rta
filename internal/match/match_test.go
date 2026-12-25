@@ -50,6 +50,39 @@ func TestAWordFoundInsideAnotherIsNotWhatLeadsTheResults(t *testing.T) {
 	}
 }
 
+// A few letters are inside a great many words, and somebody who types them means a
+// word: `tar` found everything that starts something, and `dns` typed for a name
+// whose summary says so was one of a page of them. Where a word begins with them
+// they are the start of typing it, however few they are, and five letters are a
+// fragment of something in particular.
+func TestAShortWordInsideAnotherIsNoHit(t *testing.T) {
+	items := []Item{
+		{ID: "svc.restart", Summary: "Bring a service back"},
+		{ID: "arc.unpack", Summary: "Unpack an archive", Keywords: []string{"tarball"}},
+		{ID: "svc.up", Summary: "Start a service"},
+		{ID: "sum.digest", Summary: "Say what a file hashes to"},
+		{ID: "key.show", Summary: "Show a key", Keywords: []string{"prodigal"}},
+	}
+	for query, want := range map[string][]string{
+		"tar":     {"arc.unpack"},
+		"dig":     {"sum.digest"},
+		"tart":    nil,
+		"start":   {"svc.up", "svc.restart"},
+		"estar":   {"svc.restart"},
+		"odiga":   {"key.show"},
+		"tar svc": nil,
+	} {
+		if got := ids(items, Find(query, items)); !slices.Equal(got, want) && len(got)+len(want) > 0 {
+			t.Errorf("%q finds %v, want %v", query, got, want)
+		}
+	}
+	// Letters and not bytes: a word of four is short in any alphabet.
+	accented := []Item{{ID: "note.show", Summary: "Le préféré"}}
+	if got := Find("féré", accented); len(got) != 0 {
+		t.Errorf("a word of four letters inside another found %v", ids(accented, got))
+	}
+}
+
 func TestEveryWordOfAQueryHasToFindSomething(t *testing.T) {
 	got := ids(catalogue, Find("hosts list", catalogue))
 	if !slices.Equal(got, []string{"net.hosts.list"}) {
@@ -87,6 +120,18 @@ func TestAPluralFindsTheSingular(t *testing.T) {
 	}
 	if got := Find("ps", []Item{{ID: "a.p", Summary: "x"}}); len(got) != 0 {
 		t.Errorf("a short word lost its s and found %v", got)
+	}
+}
+
+// The plural in a sentence does not hide the singular in the name.
+func TestAPluralIsFoundInTheBetterOfItsTwoPlaces(t *testing.T) {
+	items := []Item{
+		{ID: "net.listen", Summary: "What this machine listens on", Keywords: []string{"port"}},
+		{ID: "net.port", Summary: "Scan the ports of a host"},
+		{ID: "kv.env", Summary: "Print values as shell exports"},
+	}
+	if got := ids(items, Find("ports", items)); !slices.Equal(got, []string{"net.port", "net.listen", "kv.env"}) {
+		t.Errorf("ports finds %v, want net.port first", got)
 	}
 }
 
