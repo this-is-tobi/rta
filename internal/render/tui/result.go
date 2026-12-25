@@ -1754,8 +1754,8 @@ func (m Model) resultFooterItems() []hintItem {
 	}
 	if _, ok := m.filterList(); ok {
 		keys = append(keys, leads(item(bindFilter)))
-	} else if _, text := m.textShown(); text {
-		// First on the bar of a text that is longer than the screen, which is the one
+	} else if searchable(m.result.view) {
+		// First on the bar of a page that is longer than the screen, which is the one
 		// somebody looks for a word of.
 		find := item(bindFind)
 		find.lead = scrolls
@@ -1949,12 +1949,21 @@ func (m Model) turn(step int) Model {
 	if next != at {
 		m.goTo(next)
 	}
-	span, found := m.rowSpan(m.resultOptions())
-	m.adrift = found && m.keeping(span, m.viewport.YOffset()) != m.viewport.YOffset()
+	m.adrift = m.strayed()
 	if next != at {
 		m.renderResult()
 	}
 	return m
+}
+
+// strayed reports whether the pane is where no drawing that keeps the cursor's row in view
+// would leave it.
+func (m Model) strayed() bool {
+	if !m.walked() {
+		return false
+	}
+	span, found := m.rowSpan(m.resultOptions())
+	return found && m.keeping(span, m.viewport.YOffset()) != m.viewport.YOffset()
 }
 
 // rowAlong is the row the cursor goes to from row at when the pane has turned by

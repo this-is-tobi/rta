@@ -50,7 +50,7 @@ import (
 
 // filterBox is that line while it has the keyboard: the section of the table it
 // filters, and the text as typed. The lens holds the words of the same text, and
-// outlives the box. find says that it searches a text instead (textfind.go).
+// outlives the box. find says that it searches the page instead (textfind.go).
 type filterBox struct {
 	open, find    bool
 	section, text string
@@ -439,16 +439,16 @@ func (m Model) pasteIntoFilter(msg tea.PasteMsg) (Model, bool) {
 }
 
 // forgetFilterBox closes the box once the page it is on has gone, or the table
-// it filters or the text it searches has. After every message, and not in each of
-// the ways a page is left: the command list opens any screen from the box, and an
-// answer lands under it.
+// it filters or what it searches has. After every message, and not in each of the ways a
+// page is left: the command list opens any screen from the box, and an answer lands under
+// it.
 func (m Model) forgetFilterBox() Model {
 	if !m.filter.open {
 		return m
 	}
 	_, there := listAt(m.result.returned, m.filter.section)
 	if m.filter.find {
-		_, there = m.textShown()
+		there = searchable(m.result.view)
 	}
 	if there && m.mode == modeResult {
 		return m
@@ -611,7 +611,7 @@ func endOf(text string, w int) string {
 }
 
 // heldLines are the lines of the answer the pane keeps over its top while a
-// filter is on or typed, or a text is searched: the meta line and the filter's
+// filter is on or typed, or the page is searched: the meta line and the filter's
 // under it, and on a pane with no room for both and a row, the filter's. On a pane
 // of one line the row has it, and the filter's line only while it is typed in: a key
 // acts on the row, and a text is typed where it can be read.

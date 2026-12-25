@@ -726,7 +726,7 @@ func (m Model) resultKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if _, ok := m.filterList(); ok {
 			return m.openFilter(), nil, true
 		}
-		if _, ok := m.textShown(); ok {
+		if searchable(m.result.view) {
 			return m.openFind(), nil, true
 		}
 	case "n", "tab", "N", "shift+tab":

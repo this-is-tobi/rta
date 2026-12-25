@@ -181,6 +181,7 @@ func TestTheHintsEachScreenLeadsWith(t *testing.T) {
 		"a long result":             "/ search · y copy text · esc back" + rest,
 		"a long text":               "/ search · r re-run · esc back" + rest,
 		"a text being searched":     "n/N match · / search · esc end search" + rest,
+		"a page being searched":     "n/N match · / search · esc end search" + rest,
 		// No match to go to: the search is changed, or ended.
 		"a text searched for what is not in it": "/ search · r re-run · esc end search" + rest,
 		"queue":                                 "a approve · d deny · esc back" + rest,
