@@ -235,15 +235,15 @@ func TestYAMLAndCSVAreCleaned(t *testing.T) {
 // multi-line, and a tab is how half the world's output is aligned.
 func TestNewlineAndTabSurvive(t *testing.T) {
 	v := view.Text{Body: "one\ntwo\tthree"}
-	var buf bytes.Buffer
-	if err := Render(&buf, v, Options{Format: Pretty, NoColor: true, Width: 80}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(buf.String(), "one\ntwo") {
-		t.Errorf("the newline was dropped: %q", buf.String())
-	}
-	if !strings.Contains(buf.String(), "\t") {
-		t.Errorf("the tab was dropped: %q", buf.String())
+	// Drawn to a width, a tab is the blanks it stands for (spread).
+	for width, want := range map[int]string{0: "one\ntwo\tthree", 80: "one\ntwo three"} {
+		var buf bytes.Buffer
+		if err := Render(&buf, v, Options{Format: Pretty, NoColor: true, Width: width}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimRight(buf.String(), "\n"); got != want {
+			t.Errorf("at %d the text is %q, not %q", width, got, want)
+		}
 	}
 }
 

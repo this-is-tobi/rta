@@ -1397,6 +1397,9 @@ func refusalBlock(w io.Writer, e *view.Error, says string, style lipgloss.Style,
 	st := newStyles(opts.NoColor)
 	st.width = opts.Width
 	st.glyphs = glyphsFor(opts.ASCII)
+	if st.width > 0 {
+		e = view.MapErrorStrings(e, spread)
+	}
 	w = profiled(w, opts)
 	// The hanging indent is measured, not counted out by hand. Every badge
 	// carries Padding(0, 1) when there is colour and nothing when there is not

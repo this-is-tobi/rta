@@ -586,3 +586,96 @@ func TestAFieldAskedToBeReadWholeWrapsInARecord(t *testing.T) {
 		}
 	}
 }
+
+// tabbedTable is lines of code beside the commit each came from, which is where
+// a cell holds a tab.
+func tabbedTable() view.Table {
+	t := view.Table{Columns: []view.Column{
+		{Name: "Line", Role: view.RoleTitle},
+		{Name: "Text"},
+		{Name: "Commit"},
+	}}
+	t.Add(view.Plain("1"), view.Plain("func main() {"), view.Plain("4830ab62"))
+	t.Add(view.Plain("2"), view.Plain("\tif err := run(os.Args[1:], os.Stdout);\terr != nil {"), view.Plain("97f73167"))
+	t.Add(view.Plain("3"), view.Plain("\t\tos.Exit(1)"), view.Plain("5d880d70"))
+	return t
+}
+
+// TestATabInACellIsAsWideAsItIsDrawn holds a tab to what a row was laid out for:
+// measured as no cell and drawn as several, it pushed the cells after it out of
+// their columns, and the last of them off the edge.
+func TestATabInACellIsAsWideAsItIsDrawn(t *testing.T) {
+	for _, width := range []int{0, 80, 48} {
+		out, widest := renderWidth(t, tabbedTable(), Options{Width: width, Screen: true})
+		if strings.Contains(out, "\t") {
+			t.Fatalf("a tab was left in the rows at %d:\n%q", width, out)
+		}
+		if width > 0 && widest > width {
+			t.Errorf("drawn %d wide at %d:\n%s", widest, width, out)
+		}
+		for i, cells := range cellsOf(t, out, []string{"LINE", "TEXT", "COMMIT"}) {
+			if want := tabbedTable().Rows[i][2]; cells[2] != want {
+				t.Errorf("row %d at %d has %q under its commit, not %q:\n%s", i, width, cells[2], want, out)
+			}
+		}
+	}
+	wrapped, widest := renderWidth(t, tabbedTable(), Options{Width: 48, Wrap: true, Screen: true})
+	if strings.Contains(wrapped, "\t") || widest > 48 {
+		t.Errorf("wrapped, drawn %d wide:\n%q", widest, wrapped)
+	}
+}
+
+// TestATabIsLaidOutAsWideAsItIsDrawn is the same of every other shape: a line is
+// broken for the width it has with its tabs drawn, and holds none of them.
+func TestATabIsLaidOutAsWideAsItIsDrawn(t *testing.T) {
+	said := strings.Repeat("\tone\ttwo and three", 6)
+	fault := view.Errorf("a.b", "%s", said)
+	fault.Hint = said
+	for name, v := range map[string]view.View{
+		"a text":   view.Text{Body: said + "\n" + said},
+		"a field":  view.KeyValue{Pairs: []view.Pair{{Key: "line", Value: said}, {Key: "size", Value: "3"}}},
+		"a branch": view.Tree{Roots: []view.Node{{Label: "root", Children: []view.Node{{Label: said, Detail: said}}}}},
+		"a list":   view.Table{Columns: []view.Column{{Name: "File"}, {Name: "A\tline"}}, Rows: [][]string{{"a.go", said}}},
+		"a fault":  fault,
+	} {
+		for _, width := range []int{80, 40} {
+			out, widest := renderWidth(t, v, Options{Width: width, Screen: true})
+			if strings.Contains(out, "\t") || widest > width {
+				t.Errorf("%s at %d is drawn %d wide:\n%q", name, width, widest, out)
+			}
+		}
+	}
+}
+
+// TestATabGoesToTheNextStop holds what is written in columns with tabs to its
+// columns, a line of a patch to the lines beside it, and a list of a markdown text
+// that is indented with tabs to its own levels.
+func TestATabGoesToTheNextStop(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\tb\nabc\tb":            "a   b\nabc b",
+		"abcd\tb":                 "abcd    b",
+		"+\tnew\n \told":          "+   new\n    old",
+		"\u754c\tb":               "\u754c  b",
+		"nothing of the kind\n x": "nothing of the kind\n x",
+	} {
+		if got := spread(in); got != want {
+			t.Errorf("%q is spread as %q, not %q", in, got, want)
+		}
+	}
+	list := view.Text{Markdown: true, Body: "1.\tone\n\t-\tunder it\n2.\ttwo\n"}
+	asBlanks := view.Text{Markdown: true, Body: "1.  one\n    - under it\n2.  two\n"}
+	got, _ := renderWidth(t, list, Options{Width: 60, Screen: true})
+	want, _ := renderWidth(t, asBlanks, Options{Width: 60, Screen: true})
+	if got != want {
+		t.Errorf("a list indented with tabs is drawn\n%s\nand with blanks\n%s", got, want)
+	}
+}
+
+// TestAPipeIsWrittenTheTabsOfAText holds a text to its bytes where nothing asked
+// for a width: `rta git diff > x.patch` is owed a patch that applies.
+func TestAPipeIsWrittenTheTabsOfAText(t *testing.T) {
+	body := "-\tone\n+\ttwo"
+	if out, _ := renderWidth(t, view.Text{Body: body}, Options{}); out != body {
+		t.Errorf("a pipe was written %q for %q", out, body)
+	}
+}

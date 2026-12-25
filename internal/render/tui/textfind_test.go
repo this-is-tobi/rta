@@ -58,6 +58,28 @@ func foundOn(m Model, match string) string {
 	return ""
 }
 
+// A tab is as wide on the pane as the pane draws it, in a text, a field and the row of a
+// table, and one space of a query as wide as that.
+func TestAMatchAfterATabIsMarkedWhereItIs(t *testing.T) {
+	said := "\tport:\tthe harbour"
+	for name, v := range map[string]view.View{
+		"a text":  view.Text{Body: said},
+		"a field": view.KeyValue{Pairs: []view.Pair{{Key: "file", Value: said}, {Key: "size", Value: "3"}}},
+		"a page": view.Sections{Items: []view.Section{{ID: "one", Title: "One", View: view.Text{Body: said}},
+			{ID: "two", Title: "Two", View: view.Text{Body: "more"}}}},
+	} {
+		m := readingPage(t, v, 80, 24)
+		for _, query := range []string{"harbour", "port:"} {
+			if got := foundOn(press(t, lookFor(t, m, query), "enter"), query); got == "" {
+				t.Errorf("%s: %q is marked somewhere else:\n%q", name, query, m.paneView())
+			}
+		}
+		if got := findSays(lookFor(t, m, "port: the")); got != "/ port: the▏  1 match" {
+			t.Errorf("%s: a phrase with a tab in it: %q", name, got)
+		}
+	}
+}
+
 // A log of ten thousand lines had the pager's keys and nothing else: the line somebody
 // came for was found by reading.
 func TestSlashSearchesALongText(t *testing.T) {

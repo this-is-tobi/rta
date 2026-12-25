@@ -1091,14 +1091,19 @@ func evenRows(t view.Table) [][]string {
 // line is trimmed, and an empty one dropped, since what was its indentation or
 // a blank line between two paragraphs is a run of spaces or a mark beside
 // nothing once it is joined.
+//
+// A tab is the blanks it stands for (spread) at no width too, where a grid is
+// drawn all the same: left in, it is no cell of its column and pushes the ones
+// after it out of theirs.
 func rowsAsDrawn(t view.Table, st styles) [][]string {
 	rows := evenRows(t)
 	for i, c := range t.Columns {
-		if st.lines || st.wraps(c) {
-			continue
-		}
+		joined := !st.lines && !st.wraps(c)
 		for _, row := range rows {
-			row[i] = oneLine(row[i], st.glyphs.join)
+			if joined {
+				row[i] = oneLine(row[i], st.glyphs.join)
+			}
+			row[i] = spread(row[i])
 		}
 	}
 	return rows
