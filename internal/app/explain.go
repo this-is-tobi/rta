@@ -432,7 +432,7 @@ func cardOf(reg *registry.Registry, c plugin.Capability) view.KeyValue {
 		case a.Bare:
 			detail += ", without a form"
 			if target, ok := reg.Capability(a.Target); ok && target.Safety == plugin.Destructive {
-				detail += ", once a page saying what it would do is confirmed"
+				detail += ", once a page showing the call is confirmed"
 			}
 		case a.Confirm:
 			detail += ", once a line saying what it does is confirmed"
