@@ -86,7 +86,7 @@ func TestAFileUnderANamedPathIsReadable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d := DenySet{Strict: true, Named: []string{certs}, NoRead: []string{gcloud}}
+	d := DenySet{Strict: true, Named: []string{certs}, NoRead: withTarget(gcloud)}
 	if !d.readable(filepath.Join(certs, "ca.pem")) {
 		t.Error("a file under the named path is not readable")
 	}

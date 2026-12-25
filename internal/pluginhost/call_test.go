@@ -191,7 +191,7 @@ func TestAPluginsAnsweredFailureKeepsItsAnswer(t *testing.T) {
 
 	// Where the host has better words for the failure, the answer stays beside them.
 	none := func(string) bool { return false }
-	told := explainDenied("demo.check", plugin.SurfaceCLI, err, none, none)
+	told := explainDenied("demo.check", plugin.SurfaceCLI, err, none, none, func(string) plugin.Need { return "" })
 	if !errors.As(told, &answered) || !strings.Contains(answered.Err.Hint, "confine: strict") || answered.View == nil {
 		t.Errorf("reworded, the failure is %#v", told)
 	}

@@ -59,6 +59,16 @@ func spelledLike(p string) string {
 func profile(d DenySet) string {
 	var b strings.Builder
 	b.WriteString("(version 1)\n(allow default)\n")
+	// The credential locations first, since what no plugin is given is denied over a
+	// location that this one was.
+	b.WriteString(readForms(d.readRules()))
+	if len(d.Through) > 0 {
+		b.WriteString("(allow file-read*\n")
+		for _, link := range d.Through {
+			b.WriteString("  (literal " + spelled(link) + ")\n")
+		}
+		b.WriteString(")\n")
+	}
 	if len(d.NoAccess) > 0 {
 		b.WriteString("(deny file-read* file-write*\n")
 		for _, p := range d.NoAccess {
@@ -67,14 +77,14 @@ func profile(d DenySet) string {
 		b.WriteString(")\n")
 	}
 	var unread strings.Builder
-	for _, p := range d.NoRead {
-		unread.WriteString("  (subpath " + spelled(p) + ")\n")
-	}
 	for _, p := range d.NoReadLike {
 		unread.WriteString("  " + spelledLike(p) + "\n")
 	}
 	if unread.Len() > 0 {
 		b.WriteString("(deny file-read*\n" + unread.String() + ")\n")
+	}
+	for _, p := range d.NoRead {
+		unread.WriteString("  (subpath " + spelled(p) + ")\n")
 	}
 	// **A rule that names a path stops applying when the path stops having
 	// that name.** Renaming is the operation that does it, and in SBPL a
@@ -106,6 +116,37 @@ func profile(d DenySet) string {
 		for _, p := range d.Own {
 			b.WriteString("  (subpath " + spelled(p) + ")\n")
 		}
+		b.WriteString(")\n")
+	}
+	return b.String()
+}
+
+// readForms is rules as the profile has them, a form for each run of them that say the same.
+//
+// A location that was given and cannot be spelled is no rule, and is what the one around it
+// is, if there is any: refused, which is the side to be wrong on. ResolveAllowing has held the
+// others to validate.
+func readForms(rules []readRule) string {
+	var b strings.Builder
+	open := ""
+	for _, r := range rules {
+		if r.given && validate([]string{r.at}) != nil {
+			continue
+		}
+		verb := "deny"
+		if r.given {
+			verb = "allow"
+		}
+		if verb != open {
+			if open != "" {
+				b.WriteString(")\n")
+			}
+			b.WriteString("(" + verb + " file-read*\n")
+			open = verb
+		}
+		b.WriteString("  (subpath " + spelled(r.at) + ")\n")
+	}
+	if open != "" {
 		b.WriteString(")\n")
 	}
 	return b.String()

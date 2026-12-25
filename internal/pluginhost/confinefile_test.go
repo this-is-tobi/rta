@@ -71,7 +71,7 @@ func TestStrictRefusesAFileACallNamesBeforeThePluginIsSentIt(t *testing.T) {
 		{"a file outside it, with strict off", false, map[string]any{"file": elsewhere}, ""},
 	} {
 		stub := &countingStub{}
-		c := &Client{stub: stub, deny: DenySet{Strict: tc.strict, Readable: []string{granted}}}
+		c := &Client{stub: stub, deny: DenySet{Strict: tc.strict, Readable: withTarget(granted)}}
 		dst := plugin.Capability{ID: "db.restore", Inputs: inputs}
 		c.attach(&dst, &rtav1.Capability{})
 		_, err := dst.Run(context.Background(), plugin.NewRequest(tc.values, false, false).WithSurface(plugin.SurfaceCLI))
@@ -127,6 +127,12 @@ func TestAStrictRefusalNamesTheInputAsItsReaderGaveIt(t *testing.T) {
 func TestAKernelRefusalUnderStrictNamesTheSetting(t *testing.T) {
 	allows := func(path string) bool { return strings.HasPrefix(path, "/etc/") }
 	never := func(path string) bool { return path == "/home/op/.client/auth.json" }
+	needed := func(path string) plugin.Need {
+		if path == "/srv/rancher/k3s.yaml" {
+			return plugin.NeedKubeconfig
+		}
+		return ""
+	}
 	const own = "--ca-file is a path on this machine"
 	refused := func(msg string) error {
 		return view.Errorf("prom.tls.ca.unreadable", "%s", msg).WithHint(own)
@@ -148,14 +154,18 @@ func TestAKernelRefusalUnderStrictNamesTheSetting(t *testing.T) {
 			"no plugin is given /home/op/.client/auth.json"},
 		{"the same, read by an agent", plugin.SurfaceMCP, "open /home/op/.client/auth.json: permission denied",
 			"keeps prom from opening /home/op/.client/auth.json; that is the operator's configuration"},
+		{"a kubeconfig it was not given", plugin.SurfaceCLI, "open /srv/rancher/k3s.yaml: permission denied",
+			"/srv/rancher/k3s.yaml, which is in the kubeconfig credential location: `rta plugin access add prom kubeconfig` gives it"},
+		{"the same, read by an agent", plugin.SurfaceMCP, "open /srv/rancher/k3s.yaml: permission denied",
+			"keeps prom from opening /srv/rancher/k3s.yaml; that is the operator's configuration"},
 		{"a file the policy allows", plugin.SurfaceCLI, "open /etc/shadow: permission denied", own},
 		{"a server's own refusal", plugin.SurfaceCLI, "ERROR: permission denied for table users", own},
 	} {
-		got := explainDenied("prom.overview", tc.sf, refused(tc.msg), allows, never)
+		got := explainDenied("prom.overview", tc.sf, refused(tc.msg), allows, never, needed)
 		var verr *view.Error
 		if !errors.As(got, &verr) || !strings.Contains(verr.Hint, tc.hint) ||
 			verr.Code != "prom.tls.ca.unreadable" || verr.Message != tc.msg ||
-			strings.Contains(tc.msg, ".client/") && strings.Contains(verr.Hint, "--path") {
+			(strings.Contains(tc.msg, ".client/") || strings.Contains(tc.msg, "k3s.yaml")) && strings.Contains(verr.Hint, "--path") {
 			t.Errorf("%s: %+v", tc.why, got)
 			continue
 		}
@@ -164,7 +174,7 @@ func TestAKernelRefusalUnderStrictNamesTheSetting(t *testing.T) {
 		}
 	}
 	transport := errors.New("the plugin process exited")
-	if got := explainDenied("prom.overview", plugin.SurfaceCLI, transport, allows, never); got != transport {
+	if got := explainDenied("prom.overview", plugin.SurfaceCLI, transport, allows, never, needed); got != transport {
 		t.Errorf("a failure that is not the plugin's became %v", got)
 	}
 	if err := refused(inHome); (DenySet{}).deniedOpen("prom.overview", "", plugin.NewRequest(nil, false, false), err) != err {

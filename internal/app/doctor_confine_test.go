@@ -48,6 +48,25 @@ func TestTheConfinementSummaryKeepsTheBoundAndPointsAtTheException(t *testing.T)
 	}
 }
 
+// What strict could not name its way around is said once, with where it leads and what to do
+// about it, and a location that is no link says nothing of leading anywhere.
+func TestDoctorNamesWhatStrictDoesNotKeepBack(t *testing.T) {
+	const store = "/nix/store"
+	link := pluginhost.Crowded{Location: "/home/ana/.npmrc", At: store + "/x-npmrc", Folder: store}
+	itself := pluginhost.Crowded{Location: store + "/y-kube.yaml", At: store + "/y-kube.yaml", Folder: store}
+	rows := crowdedRows([]pluginhost.Crowded{link, itself, link}, nil)
+	if len(rows) != 2 {
+		t.Fatalf("%d rows for two locations: %q", len(rows), rows)
+	}
+	if !strings.HasPrefix(rows[0], "/home/ana/.npmrc is not kept from a plugin that may read /nix/store: it leads to /nix/store/x-npmrc, and ") ||
+		!strings.HasSuffix(rows[0], "keep it as a file of its own outside /nix/store") {
+		t.Errorf("the link is said as %q", rows[0])
+	}
+	if strings.Contains(rows[1], "leads to") {
+		t.Errorf("a location that is no link is said as %q", rows[1])
+	}
+}
+
 // Each of the row's counts agrees with its noun, one included: a deny set is
 // the machine's, and one with a single entry of a kind said 1 paths.
 func TestTheConfinementRowCountsInTheRightNumber(t *testing.T) {

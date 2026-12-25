@@ -2,13 +2,26 @@ package pluginhost
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
+
+// confining is d as strict confines with it here, the test binary being the shim (TestMain).
+func confining(t *testing.T, d DenySet) DenySet {
+	t.Helper()
+	if landlockABI() < 1 {
+		t.Skip("this kernel has no Landlock")
+	}
+	d.Strict, d.Shim = true, os.Args[0]
+	return d
+}
 
 // flagged is the paths policy gives after flag.
 func flagged(policy []string, flag string) []string {
@@ -248,6 +261,181 @@ func TestTheStrictPolicyCarvesRtasOwnAndTheHomeDirectoryOutOfWhatItAllows(t *tes
 	if got := carve(opt, withTarget(filepath.Join(opt, "service"))); !slices.Equal(got,
 		[]string{filepath.Join(opt, "share")}) {
 		t.Errorf("a system directory holding the home directory carves to %q, want everything but it", got)
+	}
+}
+
+// besideSystem makes root one of the system's directories for one test.
+func besideSystem(t *testing.T, root string) {
+	t.Helper()
+	was := systemExec
+	t.Cleanup(func() { systemExec = was })
+	systemExec = append(slices.Clone(was), root)
+}
+
+// A kubeconfig is where the operator says, and k3s has its own under /etc: a credential
+// location is kept out of the system's directories until the plugin is given it, and what
+// lies beside it there is read as before. So is one on the PATH, and one inside a location
+// of another need that the plugin was given.
+func TestTheStrictPolicyKeepsWhatWasNotGivenOutOfTheSystemsDirectories(t *testing.T) {
+	system := tree(t, "hosts", "rancher/k3s/k3s.yaml", "rancher/k3s/registries.yaml")
+	kubeconfig := filepath.Join(system, "rancher/k3s/k3s.yaml")
+	besideSystem(t, system)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", system)
+	t.Setenv("SSL_CERT_FILE", "")
+	t.Setenv("SSL_CERT_DIR", "")
+	policy := strictPolicy(DenySet{Strict: true, NoRead: []string{kubeconfig}}, "/bin/sh")
+	for i := 1; i < len(policy); i += 2 {
+		if inside(kubeconfig, policy[i]) {
+			t.Errorf("%s %s allows a kubeconfig the plugin was not given", policy[i-1], policy[i])
+		}
+	}
+	for _, want := range []string{"hosts", "rancher/k3s/registries.yaml"} {
+		if !slices.Contains(flagged(policy, "--rx"), filepath.Join(system, want)) {
+			t.Errorf("%s, which is beside it, is not allowed: %q", want, policy)
+		}
+	}
+	piped := flagged(strictPolicy(DenySet{Strict: true, NoRead: []string{"/proc/1/fd/63", "/dev/zero"}}, "/bin/sh"), "--ro")
+	if !slices.Contains(piped, "/proc") {
+		t.Errorf("a kubeconfig that is a pipe of the shell's costs the plugin what it reads about itself: %q", piped)
+	}
+	given := strictPolicy(DenySet{Strict: true, Readable: []string{kubeconfig}}, "/bin/sh")
+	if !slices.Contains(flagged(given, "--ro"), kubeconfig) {
+		t.Errorf("one the plugin was given is not allowed: %q", given)
+	}
+
+	ssh := tree(t, "id_ed25519", "cluster.yaml")
+	cluster := filepath.Join(ssh, "cluster.yaml")
+	d := DenySet{Strict: true, Readable: []string{ssh}, NoRead: []string{cluster}}
+	ro := flagged(strictPolicy(d, "/bin/sh"), "--ro")
+	if slices.Contains(ro, ssh) || slices.Contains(ro, cluster) || !slices.Contains(ro, filepath.Join(ssh, "id_ed25519")) {
+		t.Errorf("a kubeconfig in the location of another need: %q", ro)
+	}
+	// The other way round, a file given by its own need inside a location that was not.
+	d = DenySet{Strict: true, Readable: []string{cluster}, NoRead: []string{ssh}}
+	if ro := flagged(strictPolicy(d, "/bin/sh"), "--ro"); !slices.Contains(ro, cluster) || slices.Contains(ro, ssh) {
+		t.Errorf("a kubeconfig that was given, in a location that was not: %q", ro)
+	}
+}
+
+// A location that a link leads into a folder with more entries than an exec takes is not left
+// out of it: the plugin starts, reads what else is there, and the set says what it is not kept
+// from. home-manager makes ~/.npmrc a link into /nix/store, and with that one no plugin of the
+// machine was started by the kernel.
+func TestALocationAmongTooManyEntriesStopsNoPlugin(t *testing.T) {
+	home := signedInHome(t)
+	store := tree(t, "hosts")
+	// Long names, for few files: the kernel counts the bytes.
+	for i := range 9000 {
+		if err := os.WriteFile(filepath.Join(store, fmt.Sprintf("%05d-%s", i, strings.Repeat("x", 240))), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	npmrc := writeFile(t, "a token", store, "zz-npmrc")
+	near := writeFile(t, "clusters", store, "rancher", "k3s.yaml")
+	small := tree(t, "beside", "kube/config")
+	// As many as an /etc has.
+	for i := range 500 {
+		if err := os.WriteFile(filepath.Join(small, fmt.Sprintf("%05d-%s", i, strings.Repeat("x", 100))), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	besideSystem(t, store)
+	besideSystem(t, small)
+	link := filepath.Join(home, ".npmrc")
+	if err := os.Symlink(npmrc, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBECONFIG", near+":"+filepath.Join(small, "kube", "config"))
+	t.Setenv("RTA_CONFIG", writeFile(t, "confine: strict\n", home, ".config", "rta", "config.yaml"))
+	d, err := Resolve()
+	if err != nil {
+		if landlockABI() < 1 {
+			t.Skip("this kernel has no Landlock")
+		}
+		t.Fatal(err)
+	}
+	if want := []Crowded{{near, near, store}, {link, npmrc, store}}; !slices.Equal(d.Crowded, want) {
+		t.Errorf("not kept back: %+v, want %+v", d.Crowded, want)
+	}
+	if out, err := confinedCommand(t, d, "/bin/cat", filepath.Join(store, "hosts")); err != nil {
+		t.Errorf("a plugin does not start, or reads nothing of the folder: %v %.200s", err, out)
+	}
+	// One that is among some hundreds is kept back all the same.
+	if out, err := confinedCommand(t, d, "/bin/cat", filepath.Join(small, "kube", "config")); err == nil {
+		t.Errorf("a plugin reads a kubeconfig it was not given: %s", out)
+	}
+	with := d
+	with.Crowded = nil
+	if specHash(d) == specHash(with) {
+		t.Error("what is not kept back left the process's hash as it was")
+	}
+	if _, err := confinedCommand(t, with, "/bin/true"); err == nil {
+		t.Error("a policy that names every entry starts a plugin, so this test proves nothing")
+	}
+}
+
+// The home directory is no location among others: a folder of the system's that holds it is
+// named entry by entry however many there are, and never allowed whole.
+func TestTheHomeDirectoryIsLeftOutHoweverManyAreBesideIt(t *testing.T) {
+	users := tree(t, "ana/notes", "app/readme")
+	for i := range 2500 {
+		if err := os.WriteFile(filepath.Join(users, fmt.Sprintf("%05d-%s", i, strings.Repeat("x", 240))), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home := filepath.Join(users, "ana")
+	t.Setenv("HOME", home)
+	besideSystem(t, users)
+	kube := filepath.Join(users, "app", "readme")
+	d := DenySet{Strict: true, NoRead: []string{kube}}
+	if d.Crowded = crowded(d.allowances()); len(d.Crowded) != 0 {
+		t.Errorf("what is beside the home directory costs nothing more to leave out, and is not: %+v", d.Crowded)
+	}
+	if policy := strictPolicy(d, "/bin/sh"); slices.Contains(policy, users) || slices.Contains(policy, home) || slices.Contains(policy, kube) {
+		t.Error("the policy allows the home directory, or a location beside it")
+	}
+}
+
+// The set a plugin is launched under, from the variable to the kernel: a shell under it is
+// refused the kubeconfig without the access, reads what is beside it, and reads it with the
+// access.
+func TestTheShimRefusesAKubeconfigOfTheSystemsWithoutTheAccess(t *testing.T) {
+	if landlockABI() < 1 {
+		t.Skip("this kernel has no Landlock")
+	}
+	system := tree(t, "hosts", "rancher/k3s/k3s.yaml")
+	kubeconfig := filepath.Join(system, "rancher/k3s/k3s.yaml")
+	if err := os.WriteFile(kubeconfig, []byte("clusters: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	besideSystem(t, system)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("RTA_CONFIG", filepath.Join(home, "rta", "config.yaml"))
+	t.Setenv("RTA_DATA_DIR", filepath.Join(home, "data"))
+	t.Setenv("KUBECONFIG", kubeconfig)
+	for name, tc := range map[string]struct {
+		given []plugin.Need
+		reads bool
+	}{"without the access": {nil, false}, "with it": {[]plugin.Need{plugin.NeedKubeconfig}, true}} {
+		t.Run(name, func(t *testing.T) {
+			d, err := ResolveAllowing(tc.given, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.Strict = true
+			args := append(append([]string{ConfineCommand}, strictPolicy(d, "/bin/sh")...), "--", "/bin/sh", "-c",
+				"cat "+filepath.Join(system, "hosts")+"; cat "+kubeconfig)
+			out, _ := exec.Command(os.Args[0], args...).CombinedOutput() //nolint:gosec // the test binary, as the shim
+			if !strings.Contains(string(out), "hosts") {
+				t.Errorf("the confined shell could not read beside the kubeconfig:\n%s", out)
+			}
+			if got := strings.Contains(string(out), "clusters: []"); got != tc.reads {
+				t.Errorf("the confined shell read the kubeconfig: %v, want %v\n%s", got, tc.reads, out)
+			}
+		})
 	}
 }
 
