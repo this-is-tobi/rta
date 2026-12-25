@@ -17,6 +17,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/procgroup"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -56,10 +57,14 @@ type sshSpec struct {
 	dest string
 }
 
+// shown is the ssh destination as an error says it: ssh takes no password there, and one
+// written all the same is part of the user it is asked to log in as.
+func (s sshSpec) shown() string { return textclean.Setting(s.host) }
+
 // parseSSH splits [user@]host[:port]/desthost:destport.
 func parseSSH(spec string) (sshSpec, *view.Error) {
 	bad := func(why string) *view.Error {
-		return view.Errorf("tunnel.target.malformed", "%q is not an ssh target: %s", spec, why).
+		return view.Errorf("tunnel.target.malformed", "%q is not an ssh target: %s", textclean.Setting(spec), why).
 			WithHint("the form is [user@]host[:port]/desthost:destport, e.g. " +
 				"tobi@bastion:2222/vault.internal:8200 — the head is an ~/.ssh/config " +
 				"alias or hostname, the tail is what the far end dials")
@@ -216,7 +221,7 @@ func probeSSH(ctx context.Context, name string, spec sshSpec, tun *Tunnel) *view
 			"profile %q did not come up in time", name).
 			WithHint(fmt.Sprintf("`ssh -W %s %s` by hand shows what it is waiting for — "+
 				"a destination that never closes an idle connection can also park this probe",
-				spec.dest, spec.host))
+				spec.dest, spec.shown()))
 	}
 	exited, err := startPinned(cmd, false)
 	if err != nil {
@@ -475,14 +480,14 @@ func sshFailed(name string, spec sshSpec, stderr string) *view.Error {
 		// apart. A tile pausing on it is the honest outcome in both: the next
 		// run offers what this one did, and nothing changes until the person
 		// does something about the keys.
-		return view.Errorf("tunnel.auth.failed", "%s: %s refused the key", name, spec.host).
-			WithHint("BatchMode is on, so nothing here can prompt — `ssh " + spec.host +
+		return view.Errorf("tunnel.auth.failed", "%s: %s refused the key", name, spec.shown()).
+			WithHint("BatchMode is on, so nothing here can prompt — `ssh " + spec.shown() +
 				"` by hand shows what it wants (an agent, a passphrase, a different key)")
 	case strings.Contains(s, "Host key verification failed") ||
 		strings.Contains(s, "REMOTE HOST IDENTIFICATION HAS CHANGED"):
-		return view.Errorf("tunnel.hostkey.unknown", "%s: the host key for %s is not trusted", name, spec.host).
+		return view.Errorf("tunnel.hostkey.unknown", "%s: the host key for %s is not trusted", name, spec.shown()).
 			WithHint("rta never answers a host-key prompt for you — connect once by hand " +
-				"with `ssh " + spec.host + "` so it lands in known_hosts")
+				"with `ssh " + spec.shown() + "` so it lands in known_hosts")
 	case strings.Contains(s, "Could not resolve hostname"):
 		return view.Errorf("tunnel.host.unknown", "%s: %s", name, one).
 			WithHint("check the host in the `ssh:` target — an ~/.ssh/config alias works here too")
@@ -491,12 +496,12 @@ func sshFailed(name string, spec sshSpec, stderr string) *view.Error {
 			WithHint("the ssh host itself is not answering — the destination was never reached")
 	case strings.Contains(s, "open failed") || strings.Contains(s, "stdio forwarding failed"):
 		return view.Errorf("tunnel.dest.unreachable",
-			"%s: %s cannot reach %s", name, spec.host, spec.dest).
+			"%s: %s cannot reach %s", name, spec.shown(), spec.dest).
 			WithHint("the login worked and the far end refused — check the destination in the " +
 				"`ssh:` target, or from the host: `nc -vz " + strings.Replace(spec.dest, ":", " ", 1) + "`")
 	case s == "":
 		return view.Errorf("tunnel.open.failed", "profile %q: ssh exited without forwarding", name).
-			WithHint("`ssh -W " + spec.dest + " " + spec.host + "` by hand shows why")
+			WithHint("`ssh -W " + spec.dest + " " + spec.shown() + "` by hand shows why")
 	default:
 		return view.Errorf("tunnel.open.failed", "%s: %s", name, one).
 			WithHint("that message is ssh's; rta shells out to it so your ssh config keeps working")

@@ -1,6 +1,9 @@
 package textclean
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCredentialsMasksWhatIsACredentialByItsShape(t *testing.T) {
 	for _, tc := range []struct{ name, in, want string }{
@@ -59,5 +62,59 @@ func TestCredentialsLeavesWhatIsNotOneAlone(t *testing.T) {
 func TestANameThatOnlyLooksLikeACredentialIsMaskedToo(t *testing.T) {
 	if got, want := Credentials("https://h/tokens?tokenize=1"), "https://h/tokens?tokenize=***"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A name in an address is read as the client reads it, and a fragment's parameters are named
+// as a query's are.
+func TestAParameterIsReadAsTheClientReadsIt(t *testing.T) {
+	const secret = "hunter" + "2"
+	for in, want := range map[string]string{
+		"https://db/x?pass=" + secret:                 "https://db/x?pass=***",
+		"https://db/x?a=1&jwt=" + secret:              "https://db/x?a=1&jwt=***",
+		"https://db/x?a=1;pass=" + secret:             "https://db/x?a=1;pass=***",
+		"https://db/x?p%61ssword=" + secret:           "https://db/x?p%61ssword=***",
+		"https://db/cb#access_token=" + secret:        "https://db/cb#access_token=***",
+		"https://db/cb#access_token=" + secret + "&a": "https://db/cb#access_token=***&a",
+		"https://db/x?p%zz=1":                         "https://db/x?p%zz=1",
+		"https://h/docs#section-2":                    "https://h/docs#section-2",
+		"https://h/docs#page=2":                       "https://h/docs#page=2",
+	} {
+		if got := Credentials(in); got != want {
+			t.Errorf("%q is kept as %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The value of a setting is one address, and is masked by the rules of what connects with
+// it: a client that takes it sends the credential, whether a URL parser reads it or not.
+func TestASettingIsShownWithoutTheCredentialInIt(t *testing.T) {
+	const secret = "hunter" + "2"
+	for in, want := range map[string]string{
+		"postgres://app:" + secret + "@db/x":          "postgres://***@db/x",
+		"app:" + secret + "@tcp(db:3306)/prod":        "***@tcp(db:3306)/prod",
+		"app:hun " + secret + "@tcp(db:3306)/prod":    "***@tcp(db:3306)/prod",
+		"db1:5432, app:" + secret + "@db2:5432":       "***@db2:5432",
+		"db1 app:" + secret + "@db2":                  "***@db2",
+		"app:" + secret + "@h1,app:" + secret + "@h2": "***@h2",
+		"user/" + secret + "@db":                      "user/***@db",
+		"user/" + secret + "@//db.internal:1521/prod": "user/***@//db.internal:1521/prod",
+		"app:" + secret + "@bastion/db:5432":          "***@bastion/db:5432",
+		"host=db user=app password=" + secret:         "host=db user=app password=***",
+		"https://db/x?password=" + secret:             "https://db/x?password=***",
+	} {
+		got := Setting(in)
+		if got != want || strings.Contains(got, secret) {
+			t.Errorf("%q is shown %q, want %q", in, got, want)
+		}
+	}
+	for _, s := range []string{
+		"", "db.internal:5432", "reader@internal", "me@bastion:2222/vault.internal:8200", "admin@homelab/databases/svc/postgres:5432",
+		"admin@homelab/databases", "git@github.com:org/repo.git", "org/img@sha256:" + strings.Repeat("ab", 32), "/srv/app@2/x",
+		"docker.io/library/nginx@1", "https://db.internal/x?page=2", "@scope/pkg@1.2.0",
+	} {
+		if got := Setting(s); got != s {
+			t.Errorf("%q is shown %q", s, got)
+		}
 	}
 }

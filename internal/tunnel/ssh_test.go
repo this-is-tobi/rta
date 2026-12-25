@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // fakeSSH installs a script that stands in for `ssh` — the same argument as
@@ -526,5 +528,30 @@ func TestSSHHostsListsAliasesAndSkipsPatterns(t *testing.T) {
 	sshConfigPath = func() (string, error) { return filepath.Join(t.TempDir(), "absent"), nil }
 	if hosts := SSHHosts(); hosts != nil {
 		t.Fatalf("a missing config yielded %v, want none", hosts)
+	}
+}
+
+// A connection with a password in it is malformed as often as not, which is when its error
+// quotes it: on a screen, in the doctor's report and in the answer to an agent.
+func TestAnErrorQuotesATargetWithoutTheCredentialInIt(t *testing.T) {
+	const secret = "hunter" + "2"
+	for name, verr := range map[string]*view.Error{
+		"ssh":                    CheckSSH("app:" + secret + "@bastion"),
+		"kube":                   CheckKube("https://app:" + secret + "@h/ns/svc:80"),
+		"namespace":              CheckKubeNamespace("https://app:" + secret + "@vault.example"),
+		"refused by the bastion": sshFailed("staging", sshSpec{host: "app:" + secret + "@bastion", dest: "db:5432"}, "Permission denied (publickey)."),
+		"no such destination":    sshFailed("staging", sshSpec{host: "app:" + secret + "@bastion", dest: "db:5432"}, "open failed"),
+		"no word from ssh":       sshFailed("staging", sshSpec{host: "app:" + secret + "@bastion", dest: "db:5432"}, ""),
+	} {
+		if verr == nil {
+			t.Errorf("%s: nothing is wrong with it", name)
+			continue
+		}
+		if said := verr.Message + " " + verr.Hint; strings.Contains(said, secret) || !strings.Contains(said, "***@") {
+			t.Errorf("%s: %s", name, said)
+		}
+	}
+	if verr := CheckSSH("tobi@bastion"); verr == nil || !strings.Contains(verr.Message, `"tobi@bastion"`) {
+		t.Errorf("a target with no credential is quoted %v", verr)
 	}
 }
