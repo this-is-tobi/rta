@@ -3,12 +3,12 @@ package audit
 import (
 	"bytes"
 	"encoding/json"
+	"iter"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -87,9 +87,9 @@ type openCodeConfig struct {
 	named []string
 	// answers is the file that has it answer its own questions, "" for none.
 	answers string
-	// before are the rules that go before the ones lets is asked about, for what takes more
-	// than one action: those for every agent, where it is asked about one of them.
-	before []openCodeRule
+	// ready is what holds for every agent, made once: the rules that go before the ones lets is
+	// asked about, for what takes more than one action, among it.
+	ready *readyOnce
 	// tried is what was held against what so far (pastTrying), of every copy of this.
 	tried *int
 	// anyCase says that a path is the same file in capitals and in small letters here, as
@@ -100,7 +100,7 @@ type openCodeConfig struct {
 // openCodeIn is OpenCode as env's machine has it, before any of its files is read.
 func openCodeIn(env aicli.Env, wd string) *openCodeConfig {
 	c, _ := aicli.Find("opencode")
-	return &openCodeConfig{client: c, env: env, wd: wd, here: c.Found(env), tried: new(int), anyCase: runtime.GOOS == "darwin"}
+	return &openCodeConfig{client: c, env: env, wd: wd, here: c.Found(env), tried: new(int), ready: newReadyOnce(), anyCase: runtime.GOOS == "darwin"}
 }
 
 // add takes in f, holding data, or that it was not read. What f holds by itself, which is
@@ -502,93 +502,56 @@ func isTrue(raw json.RawMessage) bool { return string(raw) == "true" }
 // is any run of characters, a slash among them, and ? is one of them. A * after a space
 // at the end stands for no argument as well.
 func openCodeMatch(pattern, value string) bool {
-	pattern, value = strings.ReplaceAll(pattern, `\`, "/"), strings.ReplaceAll(value, `\`, "/")
-	if bare, ok := strings.CutSuffix(pattern, " *"); ok && wildcard(bare, value) {
-		return true
+	if !strings.ContainsAny(pattern, `*?\`) && !strings.Contains(value, `\`) {
+		return pattern == value
 	}
-	return wildcard(pattern, value)
-}
-
-// wildcard goes back to the last * alone when what follows it does not fit, so that no
-// pattern a repository can write takes longer than its length times that of value.
-func wildcard(pattern, value string) bool {
-	p, v, star, from := 0, 0, -1, 0
-	for v < len(value) {
-		switch {
-		case p < len(pattern) && pattern[p] == '*':
-			star, from = p, v
-			p++
-		case p < len(pattern) && (pattern[p] == '?' || pattern[p] == value[v]):
-			p++
-			v++
-		case star >= 0:
-			from++
-			p, v = star+1, from
-		default:
-			return false
-		}
+	g := globOf(pattern, false)
+	at := g.start
+	for _, unit := range unitsOf(strings.ReplaceAll(value, `\`, "/"), false) {
+		at = g.read(at, rune(unit))
 	}
-	return strings.Trim(pattern[p:], "*") == ""
+	return g.fits(at)
 }
 
 // onPaths are the actions whose resource is a path, by OpenCode's own list.
 var onPaths = []string{"external_directory", "read", "edit"}
 
-// fits reports whether pattern stands for resource, of action or in front of it.
-func (c openCodeConfig) fits(pattern, action, resource string) bool {
-	if c.anyCase && slices.Contains(onPaths, action) {
-		pattern, resource = strings.ToLower(pattern), strings.ToLower(resource)
-	}
-	return openCodeMatch(pattern, resource)
+// foldsCase reports whether capitals make no difference to what action is about.
+func (c openCodeConfig) foldsCase(action string) bool {
+	return c.anyCase && slices.Contains(onPaths, action)
 }
 
-// decides is the last of rules about action on resource.
-func (c openCodeConfig) decides(rules []openCodeRule, action, resource string) (openCodeRule, bool) {
-	for _, rule := range slices.Backward(rules) {
-		if openCodeMatch(rule.action, action) && c.fits(rule.resource, action, resource) {
-			return rule, true
+// policiesOf are the policies about action, in the order they go in: the file that is read
+// first goes before the later ones, and in one the last goes, which is how a project's cannot
+// undo what the person's own says. OpenCode takes none that says anything but yes or no.
+func (c openCodeConfig) policiesOf(action string) iter.Seq[openCodeRule] {
+	return func(yield func(openCodeRule) bool) {
+		for _, f := range c.files {
+			for _, p := range slices.Backward(f.policies) {
+				if p.action == action && p.effect != "ask" && !yield(p) {
+					return
+				}
+			}
 		}
 	}
-	return openCodeRule{}, false
 }
 
-// policy is what the policies say of action, "" where none that fits says anything. The
-// file that is read first goes before the later ones, and in one the last goes, which is
-// how a project's cannot undo what the person's own says.
+// policy is what the policies say of action, "" where none that fits says anything.
 func (c openCodeConfig) policy(action string, fits func(openCodeRule) bool) string {
-	for _, f := range c.files {
-		for _, p := range slices.Backward(f.policies) {
-			if p.action == action && fits(p) {
-				return p.effect
-			}
+	for p := range c.policiesOf(action) {
+		if fits(p) {
+			return p.effect
 		}
 	}
 	return ""
 }
-
-// held reports whether a policy refuses action on resource, or has OpenCode ask about it
-// whatever the rules say.
-func (c openCodeConfig) held(action, resource string) bool {
-	on := func(p openCodeRule) bool { return c.fits(p.resource, action, action+":"+resource) }
-	return c.policy("tool.use", on) == "deny" || c.policy("experimental.tool.auto", on) == "deny"
-}
-
-// lets is the rule by which one of rules has action done on resource with no question.
-func (c openCodeConfig) lets(rules []openCodeRule, action, resource string) (openCodeRule, bool) {
-	rule, ok := c.decides(rules, action, resource)
-	return rule, ok && rule.effect == "allow" && !c.held(action, resource)
-}
-
-// anyCommand is a command nobody names in a rule, so that the rule that fits it is one
-// for every command.
-const anyCommand = "zqxj zqxj"
 
 // mostTried is how many characters are held against another before what is left is taken
 // as it looks, which is open. A repository can write a list of any length, of entries of
 // any length, each of them held against all the others, so that the two together would
 // keep the audit busy for a day. Left out, what is past the end would be a place to hide
 // the one that matters.
-const mostTried = 1 << 28
+const mostTried = 1 << 27
 
 // pastTrying takes entry as held against every one of rules and every policy, and reports
 // whether that is more than is tried. By what it can cost at worst, before it is done.
@@ -608,72 +571,6 @@ func (c openCodeConfig) pastTrying(entry string, rules []openCodeRule) bool {
 	return *c.tried > mostTried
 }
 
-// anyWay are ways to have an interpreter run any command, for the rules that let one do so
-// in a pattern no program is named in: `b?sh *` and `/bin/*sh *` do, and so does `p* *`.
-var anyWay = sync.OnceValue(func() []string {
-	prefixes := []string{"", "/bin/", "/usr/bin/", "env ", "/usr/bin/env "}
-	ways := make([]string, 0, len(anyShellProgram)*len(prefixes))
-	for _, name := range anyShellProgram {
-		for _, at := range prefixes {
-			ways = append(ways, at+name+" -c "+anyCommand)
-		}
-	}
-	return ways
-})
-
-// letsShell is the rule by which rules let the agent run any command: one for all of
-// them, one for an interpreter that is given anything, or one so wide that a command can
-// be written for it.
-func (c openCodeConfig) letsShell(rules []openCodeRule) (openCodeRule, bool) {
-	if rule, ok := c.lets(rules, "shell", anyCommand); ok {
-		return rule, true
-	}
-	last := openCodeRule{}
-	for _, rule := range slices.Backward(rules) {
-		if rule.effect != "allow" || !openCodeMatch(rule.action, "shell") {
-			continue
-		}
-		if last.effect == "" {
-			last = rule
-		}
-		given := anyFor(rule)
-		if given == "" {
-			continue
-		}
-		if c.pastTrying(given, rules) {
-			return rule, true
-		}
-		if _, ok := c.lets(rules, "shell", given); ok {
-			return rule, true
-		}
-	}
-	if last.effect == "" {
-		return last, false
-	}
-	for _, command := range anyWay() {
-		if c.pastTrying(command, rules) {
-			return last, true
-		}
-		if rule, ok := c.lets(rules, "shell", command); ok {
-			return rule, true
-		}
-	}
-	return openCodeRule{}, false
-}
-
-// anyFor is a command that rule lets run and that can run any other: what an interpreter
-// is given, or what stands in front of the words a pattern ends in, which the command
-// then has at its end and need not heed. "" for a rule of another kind.
-func anyFor(rule openCodeRule) string {
-	if interpreterIn(rule) != "" {
-		return strings.ReplaceAll(rule.resource, "*", anyCommand)
-	}
-	if end, begins := strings.CutPrefix(rule.resource, "*"); begins {
-		return anyCommand + " " + strings.NewReplacer("*", "zqxj", "?", "x").Replace(end)
-	}
-	return ""
-}
-
 // interpreterIn is the interpreter that rule has run anything, as it calls it, "" for a
 // rule of another kind (shellRule).
 func interpreterIn(rule openCodeRule) string {
@@ -683,54 +580,10 @@ func interpreterIn(rule openCodeRule) string {
 	return strings.TrimRight(rule.resource, "*: ")
 }
 
-// openCodeOwn are files that are OpenCode's own wherever they are: code it loads, the rules
-// it goes by, and what is told to an agent, which can have code in front of it as well.
-var openCodeOwn = []string{".opencode/plugins/any.ts", ".opencode/plugins/any.js", ".opencode/agents/any.md",
-	".opencode/commands/any.md", ".opencode/skills/any/SKILL.md", ".claude/skills/any/SKILL.md", ".agents/skills/any/SKILL.md",
-	"opencode.json", "opencode.jsonc"}
-
-// openCodeOwnAtHome are the same in the directory it has in the person's home. A file that is
-// not in the project is matched by its whole path, and is asked about by the directory it is
-// in as well.
-var openCodeOwnAtHome = []string{"plugins/any.ts", "plugins/any.js", "agents/any.md", "commands/any.md", "skills/any/SKILL.md",
-	"opencode.json", "opencode.jsonc"}
-
-// envFiles are files of the kind OpenCode asks about by itself.
-var envFiles = []string{".env", ".env.local", ".env.production"}
-
-func (c openCodeConfig) letsOwnFiles(rules []openCodeRule) (openCodeRule, bool) {
-	if rule, ok := c.letsOneOf(rules, "edit", openCodeOwn); ok {
-		return rule, true
-	}
-	every := slices.Concat(c.before, rules)
-	for _, name := range openCodeOwnAtHome {
-		file := filepath.Join(c.client.HomeIn(c.env), name)
-		if _, ok := c.lets(every, "external_directory", filepath.Join(filepath.Dir(file), "*")); !ok {
-			continue
-		}
-		if rule, ok := c.lets(rules, "edit", file); ok {
-			return rule, true
-		}
-	}
-	return openCodeRule{}, false
-}
-
-func (c openCodeConfig) letsEnvFiles(rules []openCodeRule) (openCodeRule, bool) {
-	return c.letsOneOf(rules, "read", envFiles)
-}
-
-func (c openCodeConfig) letsOneOf(rules []openCodeRule, action string, files []string) (openCodeRule, bool) {
-	for _, file := range files {
-		if rule, ok := c.lets(rules, action, file); ok {
-			return rule, true
-		}
-	}
-	return openCodeRule{}, false
-}
-
 // lettingAny is the rule by which lets finds one open to every agent, or else to one of
 // them, whose own rules go after those for all.
 func (c openCodeConfig) lettingAny(lets func(openCodeConfig, []openCodeRule) (openCodeRule, bool)) (openCodeRule, bool) {
+	c.ready = newReadyOnce()
 	rules := slices.Clone(openCodeDefaults)
 	if by, out := c.takenOut(); out {
 		_, open := lets(c, rules)
@@ -759,7 +612,7 @@ func (c openCodeConfig) lettingAny(lets func(openCodeConfig, []openCodeRule) (op
 	if rule, ok := lets(c, rules); ok {
 		return rule, true
 	}
-	c.before = rules
+	c.ready.before = rules
 	for _, agent := range agents {
 		if rule, ok := lets(c, agent.rules); ok {
 			return rule, true
@@ -876,9 +729,12 @@ func gradeOpenCode(r *agentReport, c openCodeConfig) {
 	}
 	// The edit that has it ask before a command has it ask before these too.
 	answered := open && (shell.everyCommand() && shell.everyones() || shell.out != "")
+	// Each of the three is followed as far as the first, whatever that one took.
+	c.tried = new(int)
 	if edits, ok := c.opens(openCodeConfig.letsOwnFiles); ok && !answered {
 		c.reportOwnFiles(r, edits)
 	}
+	c.tried = new(int)
 	if env, ok := c.opens(openCodeConfig.letsEnvFiles); ok {
 		r.Add(grpAgentTools, "env files", findings.Warn,
 			env.by()+" lets the agent read .env files without asking — it is the one thing OpenCode asks about by itself",
@@ -893,9 +749,11 @@ func gradeOpenCode(r *agentReport, c openCodeConfig) {
 	c.gradeSent(r)
 }
 
-// everyCommand reports whether rule, one that lets the shell be used, is about commands
-// of any name.
-func (rule openCodeRule) everyCommand() bool { return openCodeMatch(rule.resource, anyCommand) }
+// everyCommand reports whether rule, one that lets the shell be used, is about commands of any
+// name and any length.
+func (rule openCodeRule) everyCommand() bool {
+	return strings.Contains(rule.resource, "*") && strings.Trim(rule.resource, "*? ") == ""
+}
 
 const anyCommandReaches = "the agent can run any command, which includes every tool that reaches the things rta gates"
 
@@ -982,8 +840,12 @@ func (c openCodeConfig) fixRule(r *agentReport, rule openCodeRule, id, title, wh
 			"Take "+rule.outEntry()+" out of \"plugins\" in "+rule.in()+". Until then nothing holds that a file says about "+
 				"what the agent may do, but for the policies.")
 	default:
-		r.addFix(id, "OpenCode — take `"+rules[0].action+"` back from the agent "+rule.agentName(),
-			"Take the rule for `"+rules[0].action+"` out of that agent in "+rule.in()+", or have it name what the agent "+
+		action := rules[0].action
+		if rule.action == "external_directory" {
+			action = rule.action
+		}
+		r.addFix(id, "OpenCode — take `"+action+"` back from the agent "+rule.agentName(),
+			"Take the rule for `"+action+"` out of that agent in "+rule.in()+", or have it name what the agent "+
 				"is there for. The rules of an agent go after the ones for every agent, so nothing you say for all of them holds for this one.")
 	}
 }

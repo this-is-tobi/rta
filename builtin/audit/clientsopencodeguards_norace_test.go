@@ -6,7 +6,32 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/this-is-tobi/rta/internal/aicli"
 )
+
+// So many ways lead through a pattern with a * and many a ? behind it that nobody can go them
+// all. What is asked of such a list is answered in the time there is, by what is worse.
+func TestAListNobodyCanFollowToItsEndIsTakenToLeaveSomething(t *testing.T) {
+	behind := func(n int) []openCodeRule {
+		return []openCodeRule{
+			{action: "t", resource: strings.Repeat("*a", 60) + "x", effect: "allow"},
+			{action: "t", resource: "*a" + strings.Repeat("?", n) + "b*", effect: "ask"},
+			{action: "t", resource: "*aa" + strings.Repeat("?", n) + "c*", effect: "ask"},
+			{action: "t", resource: "*x", effect: "ask"},
+		}
+	}
+	for n, want := range map[int]bool{2: false, 40: true} {
+		c := openCodeIn(aicli.Env{Home: "/nobody/ada"}, "/w")
+		if _, got := c.ruling(behind(n), "t").leaves(maybe(anything, byAny), anyRule); got != want {
+			t.Errorf("%d in a row: %v, want %v", n, got, want)
+		}
+		if *c.tried > mostTried+mostTried/8 {
+			t.Errorf("%d in a row: %d characters were held against another, and %d is the most", n, *c.tried, mostTried)
+		}
+	}
+}
 
 // A list no person would write is not held against every rule to its end, nor is it a
 // place to hide what it opens: past what is tried, it is taken as it looks.
@@ -56,6 +81,57 @@ func TestWhatIsBehindALongListIsSaid(t *testing.T) {
 				if got := len(rowsNamed(rows, row)); (got > 0) != (row == tc.row) {
 					t.Errorf("%d rows of %s, want one of %q alone", got, row, tc.row)
 				}
+			}
+		})
+	}
+}
+
+// Thousands of agents go by the same rules and the same policies, and each is asked about: what
+// is the same for all of them is made ready once, and a file of a megabyte is not one that keeps
+// the audit busy. By the clock, with much room, since that is what a repository can take.
+func TestAFileOfAMegabyteIsGradedInTheTimeOfOne(t *testing.T) {
+	const own, home = ".opencode/plugins/", "~/.config/opencode/plugins/"
+	list := func(n int, entry func(i int) string) string {
+		entries := make([]string, n)
+		for i := range entries {
+			entries[i] = entry(i)
+		}
+		return strings.Join(entries, ", ")
+	}
+	rule := func(action, resource, effect string) string {
+		return fmt.Sprintf(`{"action":%q,"resource":%q,"effect":%q}`, action, resource, effect)
+	}
+	rules := func(n int, action, resource, effect string) string {
+		return list(n, func(i int) string { return rule(action, strings.ReplaceAll(resource, "#", fmt.Sprint(i)), effect) })
+	}
+	agents := func(n int, rules string) string {
+		return `"agents": {` + list(n, func(i int) string { return fmt.Sprintf(`"a%d": {"permissions": [%s]}`, i, rules) }) + `}`
+	}
+	asks := rule("*", "*", "ask")
+	asksAll := `{"permissions": [` + asks + `]}`
+	for name, tc := range map[string]struct {
+		project string
+		row     string // "" for none
+	}{
+		"policies by agents":             {`{"permissions": [` + asks + `], "policies": [` + rules(8000, "tool.use", "x#", "deny") + `], ` + agents(8000, "") + `}`, ""},
+		"rules for outside by agents":    {`{"permissions": [` + asks + `, ` + rules(8000, "external_directory", "x#", "ask") + `], ` + agents(8000, "") + `}`, ""},
+		"questions by agents that allow": {`{"permissions": [` + asks + `, ` + rules(4000, "edit", own+"a#*?z", "ask") + `], ` + agents(4000, rule("edit", own+"a*.ts", "allow")+", "+rule("edit", own+"*", "ask")) + `}`, ""},
+		"questions about the home by agents that let it": {`{"permissions": [` + asks + `, ` + rules(3000, "edit", home+"a#*", "allow") + `, ` + rule("edit", home+"a*", "ask") + `], ` +
+			agents(4000, rule("external_directory", home+"*", "allow")) + `}`, "edits"},
+		"policies that go on by agents that allow": {`{"permissions": [` + asks + `], "policies": [` + rules(4000, "tool.use", "edit:"+own+"a#*?z", "deny") + `], ` +
+			agents(4000, rule("edit", own+"a*.ts", "allow")+", "+rule("edit", own+"*", "ask")) + `}`, ""},
+		"many ways through a pattern": {`{"permissions": [` + asks + `, ` + rules(4000, "edit", strings.Repeat("*a", 60)+"x*#", "allow") + `, ` + rule("edit", "*a"+strings.Repeat("?", 40)+"b*", "ask") + `]}`, "edits"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			openCodeAt(t, map[string]string{"opencode.json": asksAll})
+			openCodeHere(t, map[string]string{"opencode.json": tc.project})
+			began := time.Now()
+			rows := agentRowList(t)
+			if took := time.Since(began); took > 8*time.Second {
+				t.Errorf("it took %s", took)
+			}
+			if got := len(rowsNamed(rows, "edits")); (got > 0) != (tc.row == "edits") {
+				t.Errorf("%d rows of edits, want one of %q", got, tc.row)
 			}
 		})
 	}
