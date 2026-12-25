@@ -217,7 +217,7 @@ func TestIssueNamesTheInputItRefuses(t *testing.T) {
 		return []plugin.Capability{{ID: "ops.restart", Safety: plugin.Write,
 			Inputs: []plugin.Field{{Name: "dsn", Type: plugin.String, Config: "dsn"}}}}
 	}
-	_, err := runIssue(issueReq(map[string]any{"profile": "ops"}, false, false), writes, builtIn, noneRefused)
+	_, err := runIssue(context.Background(), issueReq(map[string]any{"profile": "ops"}, false, false), writes, builtIn, noneRefused)
 	namesInput(t, issue, refusal(t, err), "grant.issue.empty", "safety")
 
 	roles := guardCapIn(t, "grant.roles")

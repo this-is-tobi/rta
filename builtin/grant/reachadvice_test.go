@@ -67,7 +67,7 @@ func TestARoleSaysHowFarItReachesBeforeAfterAndInsteadOfIssuing(t *testing.T) {
 	ownRole(t, configDir, "  oncall:\n    grants: [kv, kv.get db-password]\n")
 	issueKV := func(values map[string]any, dry bool) view.Sections {
 		t.Helper()
-		v, err := runIssue(issueReq(values, dry, false), reachCatalog, builtIn, noneRefused)
+		v, err := runIssue(context.Background(), issueReq(values, dry, false), reachCatalog, builtIn, noneRefused)
 		if err != nil {
 			t.Fatal(err)
 		}

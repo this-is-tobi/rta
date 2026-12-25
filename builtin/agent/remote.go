@@ -180,7 +180,7 @@ func remoteAnswer(ctx context.Context, req plugin.Request, server, id string, al
 	// terminal and with --yes it is answered as it always was, for the reason
 	// runApprove gives.
 	if allow && !req.Yes && atTerminal(req) {
-		if !confirmApprove(r, "", "", false, server) {
+		if !confirmApprove(r, "", "", false, server, "") {
 			return declinedOn(req.Surface(), r, server), nil
 		}
 	}

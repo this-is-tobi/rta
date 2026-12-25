@@ -129,10 +129,10 @@ func TestAnApprovalAnotherProcessTookFirstIsSpentHere(t *testing.T) {
 	here := ask(t, aCall(), time.Minute)
 	there := &Parked{Request: here.Request}
 	there.question = &question{request: here.Request, callers: []*Parked{there}}
-	if a := there.take("test"); !a.Allowed {
+	if a := there.take("test", false); !a.Allowed {
 		t.Fatalf("the first to take the approval got %+v", a)
 	}
-	if a := here.take("test"); a.Allowed || !a.Spent {
+	if a := here.take("test", false); a.Allowed || !a.Spent {
 		t.Fatalf("the second to take it got %+v, want it spent", a)
 	}
 }

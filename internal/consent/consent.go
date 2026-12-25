@@ -84,6 +84,8 @@ const (
 	// pollEvery is how often a parked call looks for its answer. Fast
 	// enough that saying yes feels immediate, slow enough to be free.
 	pollEvery = 200 * time.Millisecond
+	// PollEvery is pollEvery for who waits for a call to be gone from the queue.
+	PollEvery = pollEvery
 	// DefaultWait is how long a parked call waits by default. Under most
 	// MCP clients' own timeouts, and long enough to switch windows and read
 	// a line.
@@ -358,10 +360,37 @@ type Parked struct {
 	// the person has been told of it, and is not told again (internal/mcp).
 	Joined bool
 
+	// Gate, where there is one, lets the call through as soon as a grant covers it.
+	Gate Gate
+
 	question *question
 	// key opens the answer, kept once it has been read. Missing until something
 	// on this machine has been answered for the first time.
 	key []byte
+	// refund gives back the use of a grant that did not let the call through: see giveBack.
+	refund func()
+}
+
+// Gate is what a parked call was refused by, for it to be asked again while the call waits.
+// A person who issues the grant has answered as much as one who says yes, and the call used
+// to wait out its time beside that grant and be told that nobody was there.
+//
+// Whoever parks the call brings it, since that is who knows of grants (internal/mcp). What
+// is decided here is when it is asked, and that the answer and the grant do not both let
+// one call through: see Parked.pass.
+type Gate interface {
+	// Moved is whether the gate may say something else than it did last. Each look at a
+	// question asks it, so it reads no more than says whether anything changed.
+	Moved() bool
+	// Open asks the gate, and spends the use that the call makes of a grant. The call goes
+	// on waiting where it is not open; refund gives the use back where the call is not let
+	// through after all.
+	//
+	// **It waits for nobody.** The queue is held while it is asked, and whoever answers a call
+	// waits for the queue: a denial was refused because the grants were in use. Where it would
+	// have to wait it is not open, and is asked again at a later look. refund may wait, and is
+	// called once the queue is let go.
+	Open() (refund func(), open bool)
 }
 
 // question is one request on disk and the calls of this process that wait on it.
@@ -396,6 +425,10 @@ type question struct {
 	spent bool
 	by    string
 	among int
+	// granted says that what let the call through was a grant, and nobody's answer.
+	granted bool
+	// gone says that nothing let a call through: the question was not there to be taken.
+	gone bool
 }
 
 // shared is every question this process waits on, by the call it is about.
@@ -650,9 +683,15 @@ type Answer struct {
 	// Spent is an approval that went to another of the identical calls waiting on
 	// the question: nobody turned this one down, and nothing is left to run it on.
 	Spent bool
+	// Gone, with Spent, is a question that something had taken off the queue by the time a
+	// call was to go on by it. Nothing says that another call did.
+	Gone bool
 	// Unused is an approval given while the last client still waiting was going
 	// away: the person was told the call was released, and nothing ran.
 	Unused bool
+	// Granted is a grant that came to cover the call while nobody had answered, which let
+	// it through, or with Spent another of the identical calls. By is empty then.
+	Granted bool
 	// Among is how many identical calls were waiting when the approval was taken.
 	Among int
 	// Err is an approval that is there and could not be taken: whether another call
@@ -690,6 +729,9 @@ func (p *Parked) Wait(ctx context.Context) Answer {
 	defer ticker.Stop()
 	for {
 		if a, done := p.collect(ctx); done {
+			return a
+		}
+		if a, done := p.passGate(ctx); done {
 			return a
 		}
 		select {
@@ -767,7 +809,7 @@ func (p *Parked) collect(ctx context.Context) (Answer, bool) {
 	if a, found = p.look(ctx); found != ours {
 		return a, found == settled
 	}
-	return p.take(a.By), true
+	return p.take(a.By, false), true
 }
 
 // look reads what there is for p, with sharedMu held. The answer names who gave it
@@ -775,7 +817,7 @@ func (p *Parked) collect(ctx context.Context) (Answer, bool) {
 func (p *Parked) look(ctx context.Context) (Answer, turn) {
 	q := p.question
 	if q.spent {
-		return Answer{Answered: true, Spent: true, By: q.by, Among: q.among}, settled
+		return q.told(), settled
 	}
 	d, ok := p.decision()
 	switch {
@@ -802,7 +844,13 @@ func (p *Parked) decision() (decision, bool) {
 	return d, ok && d.Digest == p.Request.Digest
 }
 
-// take spends the approval on p, with sharedMu and the queue's lock held.
+// told is what the calls waiting on q hear once it is settled and let none of them through.
+func (q *question) told() Answer {
+	return Answer{Answered: !q.granted, Spent: true, Gone: q.gone, Granted: q.granted, By: q.by, Among: q.among}
+}
+
+// take spends the approval on p, with sharedMu and the queue's lock held, or settles the
+// question by the grant that covers p.
 //
 // **Removing the question is what takes it, and the lock is what makes that exact.**
 // The removal alone reads like a claim, since a file can only be removed once, and it
@@ -813,19 +861,98 @@ func (p *Parked) decision() (decision, bool) {
 // The question goes first and its answer after it: an answer whose question is gone
 // is swept by the next look at the queue (Scan), so a process that dies between the
 // two leaves nothing that releases anything.
-func (p *Parked) take(by string) Answer {
+func (p *Parked) take(by string, granted bool) Answer {
 	q := p.question
 	err := os.Remove(requestPath(q.request.ID))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Answer{Answered: true, By: by, Err: err}
+		return Answer{Answered: !granted, By: by, Err: err}
 	}
-	q.spent, q.by, q.among = true, by, len(q.callers)
+	q.spent, q.gone, q.granted, q.by, q.among = true, err != nil, granted, by, len(q.callers)
 	q.unshare()
-	if err != nil {
-		return Answer{Answered: true, Spent: true, By: by, Among: q.among}
+	if q.gone {
+		return q.told()
 	}
 	_ = os.Remove(decisionPath(q.request.ID))
-	return Answer{Allowed: true, Answered: true, By: by, Among: q.among}
+	return Answer{Allowed: true, Answered: !granted, Granted: granted, By: by, Among: q.among}
+}
+
+// passGate is pass, for a call that has something to ask the gate and may be the one to.
+//
+// Asked at the pace of every look and not told when a grant is issued: whoever issues one
+// is another process, and a look at whether a file is another one costs less than the look
+// for an answer beside it. Of the calls on one question only the newest asks, so the cost
+// grows with the questions, of which there are MaxParked at most, and not with the calls.
+func (p *Parked) passGate(ctx context.Context) (Answer, bool) {
+	if p.Gate == nil {
+		return Answer{}, false
+	}
+	sharedMu.Lock()
+	newest := p.question.newest(p)
+	sharedMu.Unlock()
+	if !newest || !p.Gate.Moved() {
+		return Answer{}, false
+	}
+	release, err := lockQueue()
+	if err != nil {
+		return Answer{}, false
+	}
+	defer p.giveBack()
+	defer release()
+	return p.pass(ctx)
+}
+
+// giveBack gives back what pass spent of a grant for a call that did not go on by it. Once
+// the queue is let go, since it waits for the lock of the grants as any call does.
+func (p *Parked) giveBack() {
+	if p.refund != nil {
+		p.refund()
+		p.refund = nil
+	}
+}
+
+// pass lets p through where a grant covers it by now, with the queue's lock held.
+//
+// **Under the lock an answer is written under, with a look for one first.** So a call goes
+// on by the person's answer or by the grant and never by both: an answer that is there is
+// the one that counts, a no as much as a yes, and one that comes after finds no question
+// left. And a use of the grant is spent by a call that goes on, or left for giveBack.
+//
+// The newest call alone, as an approval is taken, so that a grant for one more call goes to
+// the one whose client is still there to read what it did. The others are told that the
+// question is settled, and ask the gate for themselves (internal/mcp).
+//
+// Without sharedMu while the gate is asked, which reads the grants and writes them: every
+// other call of this process would wait with it. Nothing settles a question but under the
+// lock that is held here, for as long as it is: it is a lease, and a process that is stopped
+// between the two looks finds an answer that somebody was told counts. So there are two.
+//
+// A question that cannot be taken off the queue ends no wait: it is still there to be answered.
+func (p *Parked) pass(ctx context.Context) (Answer, bool) {
+	if p.Gate == nil || ctx.Err() != nil {
+		return Answer{}, false
+	}
+	sharedMu.Lock()
+	_, found := p.look(ctx)
+	newest := p.question.newest(p)
+	sharedMu.Unlock()
+	if found != unanswered || !newest {
+		return Answer{}, false
+	}
+	refund, open := p.Gate.Open()
+	if !open {
+		return Answer{}, false
+	}
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	if _, found := p.look(ctx); found != unanswered {
+		p.refund = refund
+		return Answer{}, false
+	}
+	a := p.take("", true)
+	if !a.Allowed {
+		p.refund = refund
+	}
+	return a, a.Err == nil
 }
 
 // giveUp ends p's wait, its client gone or its time up, with a last look.
@@ -834,7 +961,10 @@ func (p *Parked) take(by string) Answer {
 // it is the last one an answer can still be for. Looking and leaving without the
 // lock, an answer written between the two was one the person had been told
 // released a call, for a question that was gone. Under it, either this finds the
-// answer or whoever gives it finds no question.
+// answer or whoever gives it finds no question. A grant is looked for there as well, for
+// the one issued since the look before. Once: where the grants are in use at that moment the
+// call ends as one that nobody answered, since its time is up, and the same call sent again
+// is let through by the grant.
 func (p *Parked) giveUp(ctx context.Context) Answer {
 	sharedMu.Lock()
 	if !p.question.newest(p) {
@@ -844,7 +974,11 @@ func (p *Parked) giveUp(ctx context.Context) Answer {
 	sharedMu.Unlock()
 	release, err := lockQueue()
 	if err == nil {
+		defer p.giveBack()
 		defer release()
+		if a, passed := p.pass(ctx); passed {
+			return a
+		}
 	}
 	sharedMu.Lock()
 	defer sharedMu.Unlock()
@@ -864,7 +998,7 @@ func (p *Parked) lastLook(ctx context.Context, unlocked error) Answer {
 			a.Err = unlocked
 			return a
 		}
-		return p.take(a.By)
+		return p.take(a.By, false)
 	}
 	among := len(q.callers)
 	q.leave(p)
@@ -1129,6 +1263,45 @@ func DecideBound(id, digest string, allow bool, by string) error {
 	return decide(id, digest, allow, by)
 }
 
+// Held is the queue while somebody writes the grants that go with an answer.
+//
+// `--ttl` and `--role` issue what they issue and then answer the call, and a call that waits
+// is let through by a grant too (Gate). Between the two writes it went on by the grant it was
+// about to be approved beside: the answer found no question, the record named no person, and
+// a grant for one more call was used up by this one. So nothing on the queue is settled from
+// the first grant to the answer. For as long as that takes and no longer, since every call
+// that is to be parked waits for the same lock: a person is asked nothing under it.
+type Held struct{ release func() }
+
+// Hold holds the queue for an answer to id, or says why id is not there to be answered.
+func Hold(id string) (*Held, error) {
+	release, err := lockQueue()
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := answerable(id, ""); err != nil {
+		release()
+		return nil, err
+	}
+	return &Held{release: release}, nil
+}
+
+// Release lets the queue go. It does nothing the second time, nor on none.
+func (h *Held) Release() {
+	if h != nil && h.release != nil {
+		h.release()
+		h.release = nil
+	}
+}
+
+// Decide is consent.Decide under the lock h holds, or under one of its own where h is nil.
+func (h *Held) Decide(id string, allow bool, by string) error {
+	if h == nil {
+		return Decide(id, allow, by)
+	}
+	return answer(id, "", allow, by)
+}
+
 func decide(id, digest string, allow bool, by string) error {
 	// Under the queue's lock from the read to the write, so that this and the
 	// last call that waits cannot cross (Parked.giveUp), and two answers given at
@@ -1138,6 +1311,12 @@ func decide(id, digest string, allow bool, by string) error {
 		return err
 	}
 	defer release()
+	return answer(id, digest, allow, by)
+}
+
+// answerable is the request an answer to id would be to, and the key it is sealed with, with
+// the queue's lock held.
+func answerable(id, digest string) (Request, []byte, error) {
 	// Read directly rather than through Find, and check honesty here.
 	//
 	// Find filters already, so routing through it would be shorter and would
@@ -1148,7 +1327,7 @@ func decide(id, digest string, allow bool, by string) error {
 	// has itself confirmed match the one on disk.
 	req, ok := load(id)
 	if !ok {
-		return fmt.Errorf("no request %q is waiting", id)
+		return Request{}, nil, fmt.Errorf("no request %q is waiting", id)
 	}
 	// Two ways to be unanswerable, and they are not the same news. A request
 	// that is not there expired or was answered already; one that is there and
@@ -1156,22 +1335,31 @@ func decide(id, digest string, allow bool, by string) error {
 	// them "nothing is waiting" would file an attack on their consent prompt
 	// under housekeeping.
 	if !req.Honest() {
-		return fmt.Errorf("request %q does not describe the call it is bound to, so it "+
+		return Request{}, nil, fmt.Errorf("request %q does not describe the call it is bound to, so it "+
 			"cannot be answered — something rewrote it after rta parked it", id)
 	}
 	if digest != "" && req.Digest != digest {
 		// Honest on its own only proves the file agrees with itself; a swap
 		// for a *different* honest request under the same id passes it. The
 		// answerer's digest is what pins the file to the call they read.
-		return fmt.Errorf("request %q no longer describes the call that was read before answering — "+
+		return Request{}, nil, fmt.Errorf("request %q no longer describes the call that was read before answering — "+
 			"it was replaced after being displayed, and the answer given binds nothing that is waiting", id)
 	}
 	key, err := seal.Key(keyFile, true)
 	if err != nil {
-		return fmt.Errorf("consent key: %w", err)
+		return Request{}, nil, fmt.Errorf("consent key: %w", err)
 	}
 	if _, answered := readDecision(key, id); answered {
-		return fmt.Errorf("request %q was already answered — the caller collects the answer on its next poll", id)
+		return Request{}, nil, fmt.Errorf("request %q was already answered — the caller collects the answer on its next poll", id)
+	}
+	return req, key, nil
+}
+
+// answer writes the answer to id, with the queue's lock held.
+func answer(id, digest string, allow bool, by string) error {
+	req, key, err := answerable(id, digest)
+	if err != nil {
+		return err
 	}
 	d := decision{
 		// Derived from what was displayed, never copied from the file. Equal

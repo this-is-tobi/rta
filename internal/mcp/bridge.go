@@ -330,15 +330,10 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 	// and it covers the read tier the grant gate never touches — which is
 	// exactly the surface a misbehaving agent's bearer token still opened
 	// after every grant was revoked.
-	if l, alarm := opts.locks.Check(opts.Agent, credentialName(ctx)); l != nil || alarm != "" {
-		if alarm != "" {
-			fmt.Fprintf(os.Stderr, "rta: %s\n", alarm)
-		}
-		if l != nil {
-			verr := lockdown.Refusal(l)
-			refusedBy(rec, verr)
-			return errResult(verr), nil
-		}
+	if l := opts.frozen(credentialName(ctx)); l != nil {
+		verr := lockdown.Refusal(l)
+		refusedBy(rec, verr)
+		return errResult(verr), nil
 	}
 	{
 		values := map[string]any{}
@@ -646,9 +641,17 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// person, and proceed on their word.
 			// Everything about the refusal is preserved for the case where
 			// the answer never comes.
+			//
+			// Or on a grant that is issued while the call waits, which is their
+			// word as well: the gate is asked again until somebody answers.
+			release = func() {}
+			again := &gateAgain{c: c, values: gated, by: by, opts: opts, credential: credentialName(ctx)}
 			asked = opts.runsWith(connections, reg, c, profileName, values, gated)
-			allowed, decided := askConsent(ctx, c, opts, values, asked, profileName, by.Pin, verr, rec)
-			spent := decided != nil && decided.Code == "core.consent.spent"
+			allowed, decided := askConsent(ctx, c, opts, values, asked, profileName, by.Pin, verr, rec, again)
+			if again.let {
+				release, covering = again.release, again.covering
+			}
+			spent := decided != nil && (decided.Code == "core.consent.spent" || decided.Code == "core.consent.gone")
 			// Where the call led when it was made, for whoever reads the refusal
 			// later. Taken before anything below reads the file again, and written
 			// on the rows of the calls that end here.
@@ -697,8 +700,10 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// operator to lock the very principal that asked. During an
 			// incident, "lock add" must poison what is already parked, not
 			// only what asks next, so the pin is consulted again on the way
-			// out of consent: an approval races a lock, the lock wins.
-			if l, _ := opts.locks.Check(opts.Agent, credentialName(ctx)); l != nil {
+			// out of consent: an approval races a lock, the lock wins, and so
+			// it does over a grant, whose use nothing was done with.
+			if l := opts.frozen(credentialName(ctx)); l != nil {
+				release()
 				verr := lockdown.Refusal(l)
 				refusedBy(rec, verr)
 				return errResult(verr), nil
@@ -748,6 +753,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 				rec.Auth = agentlog.Standing
 				rec.Role, rec.RoleIssued = roleOf(covering)
 			case by.Pin != asked:
+				release()
 				verr := view.Errorf("core.profile.moved",
 					"%s was not run: the connection it names changed while it waited for an answer, and the answer was about the one before",
 					plugin.ToolName(c.ID)).
@@ -757,10 +763,6 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 					"a connection it no longer names and the call was not run; a grant issued with the answer "+
 					"is pinned to the connection before the edit")
 				return errResult(verr), nil
-			default:
-				// Approved live: there is no grant, so there is no use to
-				// refund either.
-				release = func() {}
 			}
 		} else if grant.Required(c, profileName) {
 			rec.Auth = agentlog.Standing
@@ -1021,9 +1023,8 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// releases sits above: a profile that would not resolve, a call
 			// outside its fence, a credential it could not fill, a forward
 			// that would not open, an input the host refused once the profile
-			// and the config had filled the rest. A lock is not one of them: it
-			// refuses before the use is reserved, so there is nothing to give
-			// back. A flaky capability burning a one-time grant costs the
+			// and the config had filled the rest, and a lock placed as a grant
+			// let a waiting call through. A flaky capability burning a one-time grant costs the
 			// operator a re-issue, which is the honest outcome.
 			ve := view.AsError(err, c.ID+".failed")
 			// A handler's own policy gate — localOnly, humanOnly, a

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"fmt"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -313,6 +314,19 @@ func (o Options) active() string {
 		return profile.Fence()
 	}
 	return o.Active()
+}
+
+// frozen is the lock on the agent or on the credential of the caller, or nil.
+//
+// The one way a call asks. That something tampered with the locks is said once, to whichever
+// check is the first to find it (lockdown.Pin), and a check that drops it is the last anybody
+// hears of it.
+func (o Options) frozen(credential string) *lockdown.Lock {
+	l, alarm := o.locks.Check(o.Agent, credential)
+	if alarm != "" {
+		fmt.Fprintf(os.Stderr, "rta: %s\n", alarm)
+	}
+	return l
 }
 
 // connectionsRead is one read of the operator's connections, carried on a

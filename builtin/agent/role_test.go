@@ -303,7 +303,9 @@ func TestARoleIssuedForACallThatCouldNotBeReleasedIsStillReported(t *testing.T) 
 	ownRole(t, configDir, "  dev:\n    grants:\n      - kv.set\n      - kv.get db-password\n")
 	r := parkFor(t, "claude")
 	decided := decide
-	decide = func(string, bool, string) error { return errors.New("no request \"" + r.ID + "\" is waiting") }
+	decide = func(*consent.Held, string, bool, string) error {
+		return errors.New("no request \"" + r.ID + "\" is waiting")
+	}
 	t.Cleanup(func() { decide = decided })
 
 	v, err := run(t, "agent.approve", map[string]any{"id": r.ID, "role": "dev"})

@@ -2,6 +2,7 @@ package grant
 
 import (
 	"slices"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -23,11 +24,7 @@ import (
 // does — the record of a call leaves out arguments that are too long for it — each of
 // records is one the call acts on, which asks for a use too many rather than one too few.
 func Lacking(c plugin.Capability, values map[string]any, records []string, grants []Grant, by Caller) (missing []string, covering []Grant) {
-	if !slices.Equal(Scopes(c, values), records) {
-		const all = "records"
-		c = plugin.Capability{ID: c.ID, Scope: all}
-		values = map[string]any{all: records}
-	}
+	c, values = naming(c, values, records)
 	rested := slices.Clone(grants)
 	for i := range rested {
 		rested[i].Recent = nil
@@ -37,4 +34,38 @@ func Lacking(c plugin.Capability, values map[string]any, records []string, grant
 		covering = append(covering, grants[i])
 	}
 	return missing, covering
+}
+
+// naming is c and values for a call on records, where values are what a record of the call
+// kept and may name others.
+func naming(c plugin.Capability, values map[string]any, records []string) (plugin.Capability, map[string]any) {
+	if slices.Equal(Scopes(c, values), records) {
+		return c, values
+	}
+	const all = "records"
+	return plugin.Capability{ID: c.ID, Scope: all}, map[string]any{all: records}
+}
+
+// Spend is what is left of grants once a call of c on records was let through, and which of
+// them let it, or ok false where they do not. The arithmetic of the gate on grants in hand,
+// and nothing is written: for who has to say of a call that waits what a grant about to be
+// issued comes to, where ReserveNaming can only be asked of the ones that stand.
+//
+// grants are as Load gives them, the team's ceiling applied. values are as Lacking takes them.
+func Spend(c plugin.Capability, values map[string]any, records []string, grants []Grant, by Caller) (left, covering []Grant, ok bool) {
+	c, values = naming(c, values, records)
+	now := time.Now()
+	view, at := reachable(grants, by)
+	tally, used, missing, _ := allocate(c, values, view, by)
+	if len(missing) > 0 {
+		return grants, nil, false
+	}
+	left = slices.Clone(grants)
+	for i, n := range tally {
+		g := &left[at[i]]
+		g.Uses += n
+		g.Recent = slices.Clone(g.Recent)
+		g.mark(now, n)
+	}
+	return left, pick(view, used), true
 }

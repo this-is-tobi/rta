@@ -565,7 +565,7 @@ func differs(sf plugin.Surface, seq int64, input, given, named string) *view.Err
 }
 
 // runAllowFrom is runApprove for a grant named by the call that lacked it.
-func runAllowFrom(req plugin.Request, reg registryView, seq int64) (view.View, error) {
+func runAllowFrom(ctx context.Context, req plugin.Request, reg registryView, seq int64) (view.View, error) {
 	sf := req.Surface()
 	if server := req.String("server"); server != "" {
 		return nil, view.Errorf("grant.from.server", "%s reads the record of this machine, and the calls %s refused are in its own",
@@ -614,11 +614,15 @@ func runAllowFrom(req plugin.Request, reg registryView, seq int64) (view.View, e
 	if capped != "" {
 		card = append(card, capped)
 	}
+	about := m.about()
+	if goesOn := reg.goOn(true, "", grants...); goesOn.said != "" {
+		about = append(about, goesOn.said)
+	}
 	if req.DryRun {
 		if guard.Enabled() {
 			card = append(card, "the guard will ask for its passphrase")
 		}
-		return view.Text{Body: strings.Join(append(card, m.about()...), "\n")}, nil
+		return view.Text{Body: strings.Join(append(card, about...), "\n")}, nil
 	}
 	// Every one is asked about, and not the wide ones alone as when a grant is typed:
 	// what was typed is a number, and these lines are the first the person sees of what
@@ -631,7 +635,7 @@ func runAllowFrom(req plugin.Request, reg registryView, seq int64) (view.View, e
 	switch {
 	case req.Yes || shown != "" || guard.Enabled() && guard.Remote():
 	case req.CanConfirm():
-		question := strings.Join(append(card, m.about()...), "\n") + "\n\n" + issueQuestion(m.Agent, len(grants))
+		question := strings.Join(append(card, about...), "\n") + "\n\n" + issueQuestion(m.Agent, len(grants))
 		// How much there is to read is the agent's to choose, who named the records, and
 		// the answer is typed under the last of it.
 		if !req.ConfirmFits(question) {
@@ -675,7 +679,7 @@ func runAllowFrom(req plugin.Request, reg registryView, seq int64) (view.View, e
 			core.SignWith(signer, &grants[i])
 		}
 	}
-	return m.issue(sf, grants, capped, terms.TTL)
+	return m.issue(ctx, sf, grants, capped, terms.TTL, reg.goOn(true, "", grants...))
 }
 
 // holdTo refuses m where it is not what was shown (Missed.Shown), "" being nothing.
@@ -701,9 +705,10 @@ func issueQuestion(agent string, n int) string {
 func lasts(g core.Grant) time.Duration { return g.Expires.Sub(g.Issued) }
 
 // issue stores the grants, one at a time as every command that issues several does, and
-// answers with their receipt. Should one fail after another stood, the refusal names
-// those that stand and the calls that take them back.
-func (m Missed) issue(sf plugin.Surface, grants []core.Grant, capped, asked string) (view.View, error) {
+// answers with their receipt, goesOn being what waits for them (GoingOn.After). Should
+// one fail after another stood, the refusal names those that stand and the calls that take
+// them back.
+func (m Missed) issue(ctx context.Context, sf plugin.Surface, grants []core.Grant, capped, asked string, goesOn GoingOn) (view.View, error) {
 	var lines, back []string
 	for _, g := range grants {
 		if verr := core.Issue(g, true); verr != nil {
@@ -716,15 +721,19 @@ func (m Missed) issue(sf plugin.Surface, grants []core.Grant, capped, asked stri
 		lines = append(lines, nowMay(g, lasts(g)))
 		back = append(back, "`"+TakeBack(sf, g)+"`")
 	}
+	goesOn, warnings := goesOn.After(ctx)
 	// The screen showed the rest before the key was pressed, and its bar holds a line.
 	if sf == plugin.SurfaceTUI {
-		return view.Text{Body: barReceipt(lines, grants, capped != "", asked)}, nil
+		return view.Text{Body: barReceipt(lines, grants, capped != "", asked, goesOn), Warnings: warnings}, nil
+	}
+	if goesOn.said != "" {
+		lines = append(lines, goesOn.said)
 	}
 	if capped != "" {
 		lines = append(lines, capped)
 	}
 	lines = append(append(lines, m.beside()...), fmt.Sprintf("call %d was refused and stays so: %s has to ask again", m.Seq, m.Agent))
-	return view.Text{Body: strings.Join(lines, "\n")}, nil
+	return view.Text{Body: strings.Join(lines, "\n"), Warnings: warnings}, nil
 }
 
 // barHolds is how long a receipt the TUI's footer shows as it is; a longer one is
@@ -733,12 +742,13 @@ const barHolds = 120
 
 // barReceipt is lines as one for the footer, or how many grants stand, for whom and until
 // when, where the records in them are too long for it. That a window was cut is said here
-// alone: the form was filled before anybody could say so.
-func barReceipt(lines []string, grants []core.Grant, capped bool, asked string) string {
+// alone: the form was filled before anybody could say so. goesOn is what waited for them.
+func barReceipt(lines []string, grants []core.Grant, capped bool, asked string, goesOn GoingOn) string {
 	cut := ""
 	if capped {
 		cut = ", capped from the " + asked + " you asked for"
 	}
+	cut += goesOn.inBar()
 	if said := strings.Join(lines, "; ") + cut; len(said) <= barHolds {
 		return said
 	}

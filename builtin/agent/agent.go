@@ -196,7 +196,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				Description: "With `rta mcp serve --consent`, a call that needs a grant nobody " +
 					"issued is parked instead of refused, and waits for you. Each row is one such " +
 					"call: its id, what it wants, against which connection, and how long it will " +
-					"keep waiting. Answer with `agent.approve` or `agent.deny`. " +
+					"keep waiting. Answer with `agent.approve` or `agent.deny`; a grant that covers it " +
+					"lets it go on as well. " +
 					"With `server` (a name from remotes.yaml): the same queue read from a " +
 					"remote rta server as a signed operator call, your operator key's passphrase " +
 					"asked first.",
@@ -1925,7 +1926,21 @@ func answeredBy(req plugin.Request) string {
 // decide is how an approval is written, a var so a test can refuse it after a
 // role was issued: the one failure that has something already done to report
 // in it, and one a test cannot reach in time by waiting out a deadline.
-var decide = consent.Decide
+var decide = (*consent.Held).Decide
+
+// holdFor holds the queue for the answer to id from the first grant that goes with it
+// (consent.Held), or refuses where the call stopped waiting while the card was read or a
+// passphrase typed: a grant is not left behind for a call that is gone.
+func holdFor(sf plugin.Surface, id string) (*consent.Held, *view.Error) {
+	held, err := consent.Hold(id)
+	if err == nil {
+		return held, nil
+	}
+	if _, ok := consent.Find(id); !ok {
+		return nil, unknownRequest(sf, id)
+	}
+	return nil, view.Errorf("agent.approve.failed", "%v", err)
+}
 
 func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused rtagrant.RefusedBy) (view.View, error) {
 	// As given, never trimmed, in show and deny too: the id is the one value
@@ -1979,22 +1994,25 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// (confirmApprove). After the refusals that need no answer from anybody, so a
 	// yes is never followed by a no the ceiling already knew.
 	if !req.DryRun && !req.Yes && atTerminal(req) {
-		if !confirmApprove(r, roleName, ttl, revealsValue(catalog, r.Cap), "") {
+		if !confirmApprove(r, roleName, ttl, revealsValue(catalog, r.Cap), "", letsOn(req, r, catalog, artifact, refused).Said()) {
 			return declined(req.Surface(), r), nil
 		}
 	}
+	var held *consent.Held
+	defer func() { held.Release() }()
 	var issued view.View
 	if roleName != "" {
 		// Asked again, because a confirmation lasts as long as the person
 		// reading the card takes, and a call that stopped waiting meanwhile
-		// is not one to issue a day's authority in answer to.
+		// is not one to issue a day's authority in answer to. And once more as the
+		// first grant is written (holdFor), which can be a passphrase later.
 		if _, ok := consent.Find(id); !ok {
 			return nil, unknownRequest(req.Surface(), id)
 		}
-		sub := plugin.NewRequest(map[string]any{
-			"role": roleName, "agent": r.Agent, "passphrase": req.String("passphrase"),
-		}, req.DryRun, req.Yes).WithSurface(req.Surface())
-		v, err := rtagrant.IssueRole(sub, catalog, artifact, refused)
+		v, err := rtagrant.IssueRole(ctx, roleFor(req, r), catalog, artifact, refused, id, func() (verr *view.Error) {
+			held, verr = holdFor(req.Surface(), id)
+			return verr
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -2008,7 +2026,11 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		if shown := textclean.CallRecords(r.Scopes); shown != "" {
 			what += " (" + shown + ")"
 		}
-		return view.Text{Body: fmt.Sprintf("would approve %s for the agent waiting on request %s", what, id)}, nil
+		would := fmt.Sprintf("would approve %s for the agent waiting on request %s", what, id)
+		if goesOn := letsOn(req, r, catalog, artifact, refused).Said(); goesOn != "" {
+			would += ", and keep allowing it for " + ttl + "\n" + goesOn
+		}
+		return view.Text{Body: would}, nil
 	}
 	// The guard, before the decision and not after: answering consumes the
 	// parked request, so a passphrase refused past that point would release
@@ -2026,23 +2048,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	var prepared []grant.Grant
 	var capped string
 	if ttl != "" {
-		// Measured here rather than inside rtagrant.Answer because the surface
-		// is this request's fact, not the parked call's.
-		//
-		// Measured, never assumed. This was FromForm unconditionally once, on
-		// the argument that answering a parked request is always a person —
-		// but `rta agent approve` runs from any shell, and an agent that parks
-		// a call through its own MCP session can answer it the same way it
-		// would run `grant allow`. The assumption made this the one issuing
-		// path where a self-issued grant got recorded as the *most* trusted
-		// origin, while grant.allow was carefully writing `command` for the
-		// identical act. Same measurement as grant.allow's, same honesty
-		// clause: a pty can still fake `terminal`, and detection of the
-		// ordinary case is still the point.
-		from := grant.Origin(req.Surface(), term.IsTerminal(int(stdio.Real().Fd())))
-		prepared, capped, unissued = rtagrant.Answer(req.Surface(), catalog, artifact, refused,
-			rtagrant.Asked{Cap: r.Cap, Records: r.Scopes, Profile: r.Profile, Pin: r.Pin, Agent: r.Agent},
-			rtagrant.Terms{TTL: ttl, Note: "issued while answering request " + r.ID}, from)
+		prepared, capped, unissued = grantsFor(req, r, catalog, artifact, refused)
 	}
 	var signer *guard.Signer
 	if ttl != "" && unissued == nil && guard.Enabled() {
@@ -2057,17 +2063,17 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// soon as it sees the answer (internal/mcp): written after the answer, the
 	// grant was there or not by how long two files take to write.
 	var standing []grant.Grant
-	var note string
+	var note, goesOn string
 	if ttl != "" && unissued == nil {
-		// Asked again, for what the role asks it: reading the card and typing a
-		// passphrase take as long as they take, and a call that stopped waiting
-		// meanwhile is not one to leave a grant behind for.
-		if _, ok := consent.Find(id); !ok {
-			return nil, unknownRequest(req.Surface(), id)
+		if held, verr = holdFor(req.Surface(), id); verr != nil {
+			return nil, verr
 		}
+		goesOn = rtagrant.GoOn(catalog, artifact, refused, id, prepared)
 		standing, note, unissued = alsoGrant(prepared, capped, signer)
 	}
-	if err := decide(id, true, answeredBy(req)); err != nil {
+	err := decide(held, id, true, answeredBy(req))
+	held.Release()
+	if err != nil {
 		if len(standing) > 0 {
 			return nil, unreleased(req.Surface(), r, err, standing)
 		}
@@ -2120,6 +2126,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 			return view.KeyValue{Pairs: pairs, Warnings: append(warnings, failed)}, nil //nolint:nilerr // the call is already approved; the grant that failed is reported in the answer, not as one
 		}
 		pairs[1] = view.Pair{Key: "for", Value: note}
+		if goesOn != "" {
+			pairs = append(pairs, view.Pair{Key: "waiting", Value: goesOn})
+		}
 	}
 	if issued != nil {
 		pairs[1] = view.Pair{Key: "for", Value: "this call, and the whole of role " + roleName + " issued to " + r.Agent}

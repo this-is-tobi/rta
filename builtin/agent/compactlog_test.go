@@ -232,7 +232,8 @@ func TestResultPhrasesAreReadFromTheCodesTheRecordAlreadyCarries(t *testing.T) {
 		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.profile.required"}, "refused · needs a profile"},
 		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.lock.frozen"}, "refused · locked"},
 		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.consent.declined"}, "refused · you declined"},
-		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.consent.spent"}, "refused · approval already used"},
+		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.consent.spent"}, "refused · went to an identical call"},
+		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.consent.gone"}, "refused · request was gone"},
 		{agentlog.Entry{Outcome: agentlog.Refused, Code: "core.mcp.path.outside"}, "refused · path outside the roots"},
 		// A grant that names a connection the call then could not use: which half
 		// failed is what the row can say, and the operator reading it is the one

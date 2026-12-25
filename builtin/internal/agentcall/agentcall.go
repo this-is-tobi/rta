@@ -51,7 +51,7 @@ func looksLikeCode(s string) bool {
 // the gate found none, or found none and put the call to a person whose answer never
 // reached it. Not the call a person declined, which a grant would have let through
 // as well and which somebody has already said no to.
-var unanswered = []string{"core.grant.required", "core.consent.expired", "core.consent.abandoned", "core.consent.spent"}
+var unanswered = []string{"core.grant.required", "core.consent.expired", "core.consent.abandoned", "core.consent.spent", "core.consent.gone"}
 
 // WantedGrant reports whether e was refused for want of a grant: what a person who
 // issues one now answers.
@@ -102,7 +102,10 @@ func RefusalWords(code string) string {
 	case "core.consent.declined":
 		return "you declined"
 	case "core.consent.spent":
-		return "approval already used"
+		// The approval, or a grant issued while the call waited.
+		return "went to an identical call"
+	case "core.consent.gone":
+		return "request was gone"
 	case "core.consent.expired", "core.consent.abandoned":
 		return "nobody answered"
 	case "core.consent.moved":

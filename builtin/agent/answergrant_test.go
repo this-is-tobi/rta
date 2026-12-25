@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -21,13 +22,13 @@ func TestAGrantGivenWithAnAnswerStandsWhenTheCallIsReleased(t *testing.T) {
 	decided := decide
 	t.Cleanup(func() { decide = decided })
 	standing := -1
-	decide = func(id string, allow bool, by string) error {
+	decide = func(held *consent.Held, id string, allow bool, by string) error {
 		grants, verr := grant.Load()
 		if verr != nil {
 			t.Error(verr)
 		}
 		standing = len(grants)
-		return decided(id, allow, by)
+		return decided(held, id, allow, by)
 	}
 	if _, err := run(t, "agent.approve", map[string]any{"id": r.ID, "ttl": "15m"}); err != nil {
 		t.Fatal(err)
@@ -45,7 +46,9 @@ func TestAGrantIssuedForACallThatCouldNotBeReleasedIsStillReported(t *testing.T)
 	r := park(t, "kv.rename", "prod/db", "scratch/db")
 	decided := decide
 	t.Cleanup(func() { decide = decided })
-	decide = func(string, bool, string) error { return errors.New("no request \"" + r.ID + "\" is waiting") }
+	decide = func(*consent.Held, string, bool, string) error {
+		return errors.New("no request \"" + r.ID + "\" is waiting")
+	}
 
 	v, err := run(t, "agent.approve", map[string]any{"id": r.ID, "ttl": "15m"})
 	var ve *view.Error
@@ -90,4 +93,75 @@ func TestNoGrantIsIssuedForACallThatStoppedWaitingWhileThePersonRead(t *testing.
 	if grants, verr := grant.Load(); verr != nil || len(grants) != 0 {
 		t.Fatalf("grants = %+v, %v — want none for a call nobody was waiting on", grants, verr)
 	}
+}
+
+// onAnyGrant is a call's gate that lets it through as soon as a grant stands.
+type onAnyGrant struct{}
+
+func (onAnyGrant) Moved() bool { return true }
+
+func (onAnyGrant) Open() (func(), bool) {
+	grants, verr := grant.Load()
+	return func() {}, verr == nil && len(grants) > 0
+}
+
+// A person who approves a call and issues a grant with the answer approved it, and the call
+// goes on by that however long the two take to write: let through by the grant in between,
+// it was recorded as one nobody had answered, and the answer said the call was gone.
+func TestACallApprovedWithAGrantGoesOnByTheApproval(t *testing.T) {
+	for name, answer := range map[string]map[string]any{
+		"a grant": {"ttl": "15m"},
+		"a role":  {"role": "dev"},
+	} {
+		configDir := roleSetup(t)
+		ownRole(t, configDir, "  dev:\n    grants:\n      - kv.get\n")
+		call := consent.Call{Cap: "kv.get", Safety: "write", Scopes: []string{"db-password"}, Agent: "claude", Why: "no active grant"}
+		p, err := consent.Ask(call, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		p.Gate = onAnyGrant{}
+		call.Args = map[string]any{"key": "db-password", "reveal": true}
+		other, err := consent.Ask(call, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(other.Close)
+		answered := make(chan consent.Answer, 1)
+		go func() { answered <- p.Wait(context.Background()) }()
+
+		decided := decide
+		decide = func(held *consent.Held, id string, allow bool, by string) error {
+			time.Sleep(time.Second)
+			return decided(held, id, allow, by)
+		}
+		answer["id"] = p.Request.ID
+		v, err := run(t, "agent.approve", answer)
+		decide = decided
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := <-answered; !got.Allowed || !got.Answered || got.Granted {
+			t.Errorf("%s: the call went on by %+v, want the person's own answer", name, got)
+		}
+		// The receipt names the call that the grant is an answer to, and not the one answered.
+		if got := goesOnLine(v); !strings.Contains(got, other.Request.ID) || strings.Contains(got, p.Request.ID) {
+			t.Errorf("%s: the receipt says %q of what else waits, want %s", name, got, other.Request.ID)
+		}
+	}
+}
+
+func goesOnLine(v view.View) string {
+	switch v := v.(type) {
+	case view.KeyValue:
+		return pairValue(v, "waiting")
+	case view.Sections:
+		for _, item := range v.Items {
+			if got := goesOnLine(item.View); got != "" {
+				return got
+			}
+		}
+	}
+	return ""
 }
