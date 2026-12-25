@@ -265,9 +265,10 @@ func sizeOf(v view.View) string {
 
 // foldedNow reports whether the section at spot is folded under l: what a person did to
 // it, or the rule. listed says it is the list its key names, whose filter keeps it open
-// while it is on: the rows it finds are what was asked for, and a fold would hide them.
+// while it is on: the rows it finds are what was asked for, and a fold would hide them. So
+// does a search that found something in it (openedOver).
 func (l lens) foldedNow(spot sectionSpot, listed bool) bool {
-	if listed && l.filters[spot.key] != "" {
+	if listed && l.filters[spot.key] != "" || l.opened[spot] {
 		return false
 	}
 	if hand, ok := l.folds[spot]; ok {
@@ -276,8 +277,13 @@ func (l lens) foldedNow(spot sectionSpot, listed bool) bool {
 	return l.quiet[spot]
 }
 
-// folding is l with the section at spot as f has it. A copy, for heldWith's reason.
+// folding is l with the section at spot as f has it, whatever a search did to it. A copy,
+// for heldWith's reason.
 func (l lens) folding(spot sectionSpot, f handFold) lens {
+	if l.opened[spot] {
+		l.opened = maps.Clone(l.opened)
+		delete(l.opened, spot)
+	}
 	folds := maps.Clone(l.folds)
 	if folds == nil {
 		folds = map[sectionSpot]handFold{}
@@ -297,7 +303,7 @@ func (l lens) folding(spot sectionSpot, f handFold) lens {
 // has nothing to tell a person who is reading something else. l.quiet is nil where the
 // rule has not been asked.
 func (r resultMsg) foldedAs(l lens) resultMsg {
-	r.lens.folds, r.lens.quiet, r.folds, r.steered = l.folds, l.quiet, nil, nil
+	r.lens.folds, r.lens.quiet, r.lens.opened, r.folds, r.steered = l.folds, l.quiet, l.opened, nil, nil
 	page, ok := foldable(r.returned)
 	if !ok {
 		return r
@@ -322,7 +328,7 @@ func (r resultMsg) foldedAs(l lens) resultMsg {
 			folds[i] = foldedSaid(it.View)
 			continue
 		}
-		steered[i] = r.lens.folds[spot].steered && places[i] == 0
+		steered[i] = (r.lens.folds[spot].steered || r.lens.opened[spot]) && places[i] == 0
 	}
 	r.folds, r.steered = &folds, steered
 	return r
@@ -342,8 +348,9 @@ func (r resultMsg) folded(at int) bool {
 // no row on it.
 //
 // And the heading of a section with no row to stand on that was opened from it: the
-// cursor stays where the key was pressed, and the same key folds it again. Nowhere
-// else, or every heading of a page would be a step on the way down its rows.
+// cursor stays where the key was pressed, and the same key folds it again. And of one a
+// search has open, which was such a place and is again. Nowhere else, or every heading of
+// a page would be a step on the way down its rows.
 //
 // v is the answer on screen, as drawn, as arranged or as returned.
 func (r resultMsg) stopsIn(v view.View) []rowCursor {

@@ -74,8 +74,10 @@ type lens struct {
 	off     map[string][]string
 	folds   map[sectionSpot]handFold
 	quiet   map[sectionSpot]bool
-	// find is the search of the page (textfind.go).
-	find textFind
+	// find is the search of the page (textfind.go), and opened the folded sections it
+	// opened for a match in them, for as long as it is on.
+	find   textFind
+	opened map[sectionSpot]bool
 }
 
 // tableOrder is how a result's table is sorted: by the column named, either

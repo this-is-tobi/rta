@@ -252,6 +252,138 @@ func TestASearchOfAPageStaysThroughARun(t *testing.T) {
 	}
 }
 
+// allFolded is pageWithNoList with every section folded by hand.
+func allFolded(t *testing.T, w, h int) Model {
+	t.Helper()
+	m := send(t, readingPage(t, pageWithNoList(), w, h), "Z")
+	if got := len(foldedHeadings(m)); got != 4 {
+		t.Fatalf("premise: %d sections are folded, want 4:\n%s", got, strings.Join(paneSays(m), "\n"))
+	}
+	return m
+}
+
+// A page that says a word is not on it, when a fold is all that is over it, is believed. So
+// what is folded is counted and gone to with the rest, in the order of the page, and is
+// folded again once the search is over.
+func TestAStepOpensTheSectionItsMatchIsFoldedIn(t *testing.T) {
+	m := lookFor(t, allFolded(t, 80, 24), "harbour")
+	if got := findSays(m); got != "/ harbour▏  5 matches" || len(foldedHeadings(m)) != 4 {
+		t.Errorf("with the word typed the line reads %q and %q are folded, want every match and every section", got, foldedHeadings(m))
+	}
+	got := stepsTo(t, m, "harbour")
+	for i, want := range []string{"fact7   value 7 harbour", "BODY OF THE HARBOUR ", "line 33 harbour", "harbour  ━", "fact29  value 29 harbour"} {
+		if i >= len(got) || !strings.HasPrefix(strings.TrimPrefix(got[i], "+ "), want) {
+			t.Errorf("the match %d is on %q, want %q", i+1, got[min(i, len(got)-1)], want)
+		}
+	}
+	if cur, on := m.onHeading(); !on || cur.section != "about" {
+		t.Errorf("the steps took the cursor from the first heading to %+v", cur)
+	}
+	m = keysOn(t, m, "enter", "n", "n")
+	if got := foldedHeadings(m); len(got) != 2 {
+		t.Errorf("gone to a match in the first section and one in the second, folded are %q", got)
+	}
+	m = press(t, m, "esc")
+	if got := foldedHeadings(m); len(got) != 4 || m.mode != modeResult {
+		t.Errorf("with the search over, folded are %q", got)
+	}
+	if got := strings.Join(paneSays(m), "\n"); !strings.Contains(got, "BODY OF THE HARBOUR") {
+		t.Errorf("the page left the section that was being read:\n%s", got)
+	}
+}
+
+// The sections that fold again above what is being read take their lines off the page and
+// not the reader with them.
+func TestFoldingAgainLeavesThePaneOnWhatItShows(t *testing.T) {
+	m := readingPage(t, pageWithNoList(), 80, 24)
+	if m = send(t, m, "z"); len(foldedHeadings(m)) != 1 {
+		t.Fatalf("premise: folded are %q", foldedHeadings(m))
+	}
+	m = keysOn(t, lookFor(t, m, "harbour"), "enter", "n", "n")
+	before := paneSays(m)
+	if foundOn(m, "harbour") != "line 33 harbour" || len(foldedHeadings(m)) != 0 {
+		t.Fatalf("premise: the page is not in the second section with the first open:\n%s", strings.Join(before, "\n"))
+	}
+	m = press(t, m, "esc")
+	// Under the two lines a search keeps over the top.
+	if after := paneSays(m); !slices.Equal(after[metaLines:], before[metaLines:]) || len(foldedHeadings(m)) != 1 {
+		t.Errorf("folded are %q, and the pane went from\n%s\nto\n%s", foldedHeadings(m), strings.Join(before, "\n"), strings.Join(after, "\n"))
+	}
+}
+
+// The keys that fold a section fold one that a search opened, and it stays as they leave it
+// until the search goes to it again.
+func TestASectionASearchOpenedFoldsByHand(t *testing.T) {
+	m := press(t, lookFor(t, allFolded(t, 80, 24), "harbour"), "enter")
+	if got := foldedHeadings(m); len(got) != 3 {
+		t.Fatalf("premise: folded are %q", got)
+	}
+	m = sent(t, m, resultMsg{cap: m.current, view: pageWithNoList(), live: true})
+	if got := foldedHeadings(m); len(got) != 3 || foundOn(m, "harbour") == "" {
+		t.Errorf("run again, folded are %q:\n%s", got, strings.Join(paneSays(m), "\n"))
+	}
+	if m = send(t, m, "z"); len(foldedHeadings(m)) != 4 {
+		t.Errorf("z left folded %q", foldedHeadings(m))
+	}
+	m = keysOn(t, m, "home", "n")
+	if got := foundOn(m, "harbour"); got != "fact7   value 7 harbour" {
+		t.Errorf("n went to %q", got)
+	}
+	// Opened by hand while a search is on, it is open after it as well.
+	m = keysOn(t, lookFor(t, allFolded(t, 80, 24), "harbour"), "enter", "z", "z", "esc")
+	if got := foldedHeadings(m); len(got) != 3 {
+		t.Errorf("a section opened by hand is folded with the search: %q", got)
+	}
+}
+
+// A search ends as well where its line is left with nothing in it, by any key that closes
+// the line, and what it opened folds then.
+func TestASearchEmptiedFoldsWhatItOpened(t *testing.T) {
+	for _, key := range []string{"enter", "backspace", "esc"} {
+		m := press(t, lookFor(t, allFolded(t, 80, 24), "harbour"), "enter")
+		m = keysOn(t, m, "/", "ctrl+u")
+		if got := foldedHeadings(m); len(got) != 3 {
+			t.Fatalf("premise: folded are %q", got)
+		}
+		if m = press(t, m, key); m.filter.open || m.finding() || len(foldedHeadings(m)) != 4 {
+			t.Errorf("%s on an empty line leaves it open (%v), or %q folded", key, m.filter.open, foldedHeadings(m))
+		}
+	}
+}
+
+// What a fold hides is what the page would draw there: a masked value in it is its mask.
+func TestAMaskedValueUnderAFoldIsItsMask(t *testing.T) {
+	hidden := strings.Join([]string{"hush", "ed", "word"}, "-")
+	page := pageWithNoList()
+	page.Items[1].View = view.KeyValue{Redacted: []string{"password"}, Pairs: []view.Pair{{Key: "name", Value: "quay"}, {Key: "password", Value: hidden}}}
+	m := send(t, readingPage(t, page, 80, 24), "Z")
+	for query, want := range map[string]string{"hush": "no match", hidden: "no match", view.Mask: "1 match", "quay": "2 matches"} {
+		if got := findSays(lookFor(t, m, query)); got != "/ "+query+"▏  "+want {
+			t.Errorf("searched for %q the line reads %q, want %s", query, got, want)
+		}
+	}
+}
+
+// What the folds hide is drawn for a search once, however long the word is, and for no page
+// that is not searched.
+func TestWhatIsFoldedIsDrawnOnceForASearch(t *testing.T) {
+	m := allFolded(t, 80, 24)
+	if m.result.drawn.behind != nil {
+		t.Error("the sections are drawn behind their folds before anybody searches")
+	}
+	m = lookFor(t, m, "h")
+	drawn, read := &m.result.drawn.behind[0].lines[0], m.result.drawn.finds.small
+	m = typed(t, m, "arbour")
+	if &m.result.drawn.behind[0].lines[0] != drawn || m.result.drawn.finds.small != read {
+		t.Error("the folded sections are drawn or read again at a key")
+	}
+	// With a capital the page is read once more, as it is, and what is behind the folds is
+	// what was drawn.
+	if m = typed(t, m, "S"); m.result.drawn.finds.exact == nil || &m.result.drawn.behind[0].lines[0] != drawn {
+		t.Error("the folded sections are drawn again for a query with a capital")
+	}
+}
+
 // `/` opens no line, and the bar offers none, where there is nothing to look for: a page
 // with nothing on it, and a picture.
 func TestSlashSearchesNothingWhereThereIsNothingToFind(t *testing.T) {

@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -27,6 +29,11 @@ import (
 // it, and so is a phrase the end of the pane came in the middle of (runsOn). So a masked
 // value is searched as its mask, and nothing here is ever handed what is behind one: a
 // count that went up as a secret is typed would spell it.
+//
+// **A fold hides nothing from it.** The rows a folded section keeps off the page are
+// searched with the ones on it, in their place under its heading, and a step to one opens
+// the section, as a filter opens the one its list is in. It folds again when the search
+// ends. Nothing opens as a query is typed: the page would move under somebody reading it.
 //
 // **The answer is drawn once and read once.** What a search looks in is kept beside the
 // drawing (keptDrawing), and what it finds with it. So a key typed looks for the text and
@@ -63,8 +70,10 @@ type textFinds struct {
 type matchSpan struct{ from, to int }
 
 // readRow is where a row of the drawing is in what is read: from up to to, without the
-// indent it is drawn with where it goes on with the row before.
-type readRow struct{ from, to, indent int }
+// indent it is drawn with where it goes on with the row before. line is the line of the
+// drawing it is. A row that a fold hides is on none and has that of the heading it is
+// under, and behind is the place of its section, counted from 1.
+type readRow struct{ from, to, indent, line, behind int }
 
 // readRows is every row of a drawing in one text, without its colours, and what parts a row
 // from the next: a line break, or what runsOn says.
@@ -84,33 +93,93 @@ func partedBy(marks []cli.Mark, n int) []bool {
 	return parted
 }
 
-// readLines makes lines, drawn width cells wide with marks on them, what a search looks in.
-func readLines(lines []string, marks []cli.Mark, width int, small bool) *readRows {
-	r, own := &readRows{rows: make([]readRow, 0, len(lines))}, partedBy(marks, len(lines))
-	var said strings.Builder
-	before := ""
-	for i, line := range lines {
-		row, indent := ansi.Strip(line), 0
-		if small {
-			row = strings.ToLower(row)
+// read makes the drawing, which is of raw, what a search looks in: its lines, and under the
+// heading of each folded section the ones the fold hides.
+func (d *keptDrawing) read(raw view.View, small bool) *readRows {
+	in := pageReader{width: d.under.opts.Width, small: small}
+	own, behind := partedBy(d.drawing.Marks, len(d.lines)), d.behindFolds(raw)
+	for i, line := range d.lines {
+		in.add(line, own[i], readRow{line: i})
+		for j, hidden := range behind[i].lines {
+			in.add(hidden, behind[i].own[j], readRow{line: i, behind: behind[i].place + 1})
 		}
-		if i > 0 {
-			parted, on := "\n", false
-			if !own[i] {
-				parted, on = runsOn(before, row, width)
-			}
-			if on {
-				indent = len(row) - len(strings.TrimLeft(row, " "))
-			}
-			said.WriteString(parted)
-		}
-		from := said.Len()
-		said.WriteString(row[indent:])
-		r.rows = append(r.rows, readRow{from: from, to: said.Len(), indent: indent})
-		before = row
 	}
-	r.said = said.String()
-	return r
+	return &readRows{said: in.said.String(), rows: in.rows}
+}
+
+// pageReader reads the lines of a drawing width cells wide, in small letters or as they are.
+type pageReader struct {
+	width  int
+	small  bool
+	said   strings.Builder
+	rows   []readRow
+	before string
+}
+
+// add reads line, which is where at says. own says it begins something of its own.
+func (p *pageReader) add(line string, own bool, at readRow) {
+	row := ansi.Strip(line)
+	if p.small {
+		row = strings.ToLower(row)
+	}
+	if len(p.rows) > 0 {
+		parted, on := "\n", false
+		if !own {
+			parted, on = runsOn(p.before, row, p.width)
+		}
+		if on {
+			at.indent = len(row) - len(strings.TrimLeft(row, " "))
+		}
+		p.said.WriteString(parted)
+	}
+	at.from = p.said.Len()
+	p.said.WriteString(row[at.indent:])
+	at.to, p.before = p.said.Len(), row
+	p.rows = append(p.rows, at)
+}
+
+// foldedPart is what a fold hides of the section at place: the lines it is drawn on under
+// its heading, and which of them begin something of their own.
+type foldedPart struct {
+	place int
+	lines []string
+	own   []bool
+}
+
+// behindFolds is what the folds of the drawing hide of raw, each by the line its heading is
+// on, drawn as it is once it is open. Drawn when a search first asks, and once: most pages
+// are never searched, and most of those have no fold.
+func (d *keptDrawing) behindFolds(raw view.View) map[int]foldedPart {
+	page, is := raw.(view.Sections)
+	folds := d.under.opts.Folds
+	if d.behind != nil || !is || folds == nil || len(*folds) == 0 {
+		return d.behind
+	}
+	page.Items, page.Warnings = slices.Clone(page.Items), nil
+	for i := range page.Items {
+		if _, folded := (*folds)[i]; !folded {
+			page.Items[i].View = nil
+		}
+	}
+	opts := d.under.opts
+	opts.Folds = &cli.Folds{}
+	drawing, _ := cli.Draw(page, opts)
+	d.count(drawing)
+	lines := strings.Split(drawing.Text, "\n")
+	own := partedBy(drawing.Marks, len(lines))
+	d.behind = map[int]foldedPart{}
+	for place := range *folds {
+		here, _ := headingMark(d.drawing.Marks, place)
+		from, found := headingMark(drawing.Marks, place)
+		to := len(lines)
+		if next, more := headingMark(drawing.Marks, place+1); more {
+			to = next.Line - 1 // the blank line that parts the two
+		}
+		if found && from.Line+1 < to {
+			d.behind[here.Line] = foldedPart{place: place, lines: lines[from.Line+1 : to], own: own[from.Line+1 : to]}
+		}
+	}
+	return d.behind
 }
 
 // runsOn is what is between row and next, the row drawn under it, and whether they are one
@@ -182,14 +251,25 @@ func (r *readRows) goesOn(at int, rest string) (int, bool) {
 }
 
 // rowsOf is the rows m is on, the first and the last.
-func (r *readRows) rowsOf(m matchSpan) (first, last int) {
-	holding := func(at int) int { return sort.Search(len(r.rows), func(i int) bool { return r.rows[i].to > at }) }
+func (r *readRows) rowsOf(m matchSpan) (first, last readRow) {
+	holding := func(at int) readRow {
+		return r.rows[sort.Search(len(r.rows), func(i int) bool { return r.rows[i].to > at })]
+	}
 	return holding(m.from), holding(m.to - 1)
 }
 
-// find is what query finds in the drawing: in any case, and in its own where it has a
-// capital, which nobody types who does not mean it.
-func (d *keptDrawing) find(query string) *textFinds {
+// rowOn is the row on a line of the drawing, and false for a line it does not have.
+func (r *readRows) rowOn(line int) (readRow, bool) {
+	i := sort.Search(len(r.rows), func(i int) bool { return r.rows[i].line >= line })
+	if i == len(r.rows) || r.rows[i].line != line {
+		return readRow{}, false
+	}
+	return r.rows[i], true
+}
+
+// find is what query finds in the drawing, which is of raw: in any case, and in its own
+// where it has a capital, which nobody types who does not mean it.
+func (d *keptDrawing) find(raw view.View, query string) *textFinds {
 	if d.finds == nil {
 		d.finds = &textFinds{}
 	}
@@ -202,20 +282,20 @@ func (d *keptDrawing) find(query string) *textFinds {
 		kept, small = &f.exact, false
 	}
 	if *kept == nil {
-		*kept = readLines(d.lines, d.drawing.Marks, d.under.opts.Width, small)
+		*kept = d.read(raw, small)
 	}
 	f.query, f.in, f.matches = query, *kept, (*kept).all(query)
 	return f
 }
 
-// marked is line, which is the row at index row of the drawing, with the matches on it
-// drawn as ones, and the match at index at as the one the search is at. in is how many
-// cells further in than the drawing has it the line is drawn.
-func (f *textFinds) marked(line string, row, at, in int) string {
-	if row < 0 || row >= len(f.in.rows) {
+// marked is line, which is the drawing's at index on, with the matches on it drawn as ones,
+// and the match at index at as the one the search is at. in is how many cells further in
+// than the drawing has it the line is drawn.
+func (f *textFinds) marked(line string, on, at, in int) string {
+	r, found := f.in.rowOn(on)
+	if !found {
 		return line
 	}
-	r := f.in.rows[row]
 	text := f.in.said[r.from:r.to]
 	var ranges []lipgloss.Range
 	done := 0
@@ -271,7 +351,7 @@ func (m Model) finding() bool {
 // finds is what the search of the page on screen found, and nil where there is none.
 func (m Model) finds() *textFinds {
 	if query := m.result.lens.find.query; query != "" && m.finding() && m.result.drawn != nil {
-		return m.result.drawn.find(query)
+		return m.result.drawn.find(m.result.raw, query)
 	}
 	return nil
 }
@@ -303,11 +383,55 @@ func (m Model) typeFind(text string) Model {
 	return m
 }
 
-// endFind takes the search off the page, and leaves the page where it is.
+// endFind takes the search off the page, and leaves the page where it is: at the heading of
+// what it folds again (foldedNow), where that is what was being read.
 func (m Model) endFind() Model {
+	l := m.result.lens
+	l.find, l.opened = textFind{}, nil
 	m.filter, m.result.lens.find = filterBox{}, textFind{}
-	m.renderResult()
+	if len(m.result.lens.opened) == 0 {
+		m.renderResult()
+		return m
+	}
+	place, under := m.sectionOn(m.viewport.YOffset())
+	m = m.unfoldedAs(l)
+	if first, _, found := m.sectionLines(place); found && place >= 0 {
+		if m.result.folded(place) {
+			under = 0
+		}
+		m.viewport.SetYOffset(first + under)
+		m.adrift = m.strayed()
+	}
 	return m
+}
+
+// unfoldedAs is the page with its sections as l has them, for a search that opens one or is
+// done with the ones it opened, and the pane where it was: only the search says where the
+// pane goes.
+func (m Model) unfoldedAs(l lens) Model {
+	resting, top := m.resting, m.viewport.YOffset()
+	m.result.drawn = &keptDrawing{}
+	m = m.viewedIn(l)
+	m.resting = resting
+	m.viewport.SetYOffset(top)
+	m.adrift = m.strayed()
+	return m
+}
+
+// sectionOn is the place of the section that line of the answer is in, -1 above them all,
+// and how far under its heading that is.
+func (m Model) sectionOn(line int) (place, under int) {
+	place, under = -1, line
+	for _, mark := range m.result.drawn.marksFor(m.result.raw, m.resultOptions()) {
+		if mark.Row != cli.TitleRow {
+			continue
+		}
+		if mark.Line+metaLines > line {
+			break
+		}
+		place, under = place+1, line-mark.Line-metaLines
+	}
+	return place, under
 }
 
 // findKeys is the line's turn at a key, which is all of them, as a filter's (filterKeys).
@@ -355,25 +479,57 @@ func (m Model) stepFound(by int) Model {
 	case by > 0:
 		at = sort.Search(of, func(i int) bool {
 			first, _ := f.in.rowsOf(f.matches[i])
-			return first+metaLines >= over
+			return first.line+metaLines >= over
 		})
 	default:
 		at = sort.Search(of, func(i int) bool {
 			_, last := f.in.rowsOf(f.matches[i])
-			return last+metaLines >= below
+			return last.line+metaLines >= below
 		}) - 1
 	}
-	find := &m.result.lens.find
-	find.round = 0
+	round := 0
 	switch {
 	case at >= of:
-		at, find.round = 0, 1
+		at, round = 0, 1
 	case at < 0:
-		at, find.round = of-1, -1
+		at, round = of-1, -1
 	}
-	find.at = at + 1
-	m.showFound(f, at)
+	if row, _ := f.in.rowsOf(f.matches[at]); row.behind > 0 {
+		if m, at = m.openedOver(at, row.behind-1); at < 0 {
+			return m
+		}
+	}
+	m.result.lens.find.at, m.result.lens.find.round = at+1, round
+	m.showFound(m.finds(), at)
 	return m
+}
+
+// openedOver is the page with the section at place open, whose fold hides the match at index
+// at, and where that match is among the ones of the page as it is then.
+//
+// By which of the section's it is, and not by its index: the words a heading says of what
+// is folded under it are a match too, as long as they are on the page.
+func (m Model) openedOver(at, place int) (Model, int) {
+	f := m.finds()
+	nth := at - slices.IndexFunc(f.matches, func(found matchSpan) bool {
+		row, _ := f.in.rowsOf(found)
+		return row.behind == place+1
+	})
+	page, _ := foldable(m.result.returned)
+	l := m.result.lens
+	l.opened = maps.Clone(l.opened)
+	if l.opened == nil {
+		l.opened = map[sectionSpot]bool{}
+	}
+	l.opened[sectionSpots(page)[place]] = true
+	m = m.unfoldedAs(l)
+	f = m.finds()
+	heading, _, _ := m.sectionLines(place)
+	under := sort.Search(len(f.matches), func(i int) bool {
+		row, _ := f.in.rowsOf(f.matches[i])
+		return row.line+metaLines > heading
+	})
+	return m, min(under+nth, len(f.matches)-1)
 }
 
 // foundInSight says whether the match at index at is on the pane, the whole of it and under
@@ -381,7 +537,7 @@ func (m Model) stepFound(by int) Model {
 func (m Model) foundInSight(f *textFinds, at int) bool {
 	first, last := f.in.rowsOf(f.matches[at])
 	top := m.viewport.YOffset()
-	return first+metaLines >= top+len(m.pinnedAt(top)) && last+metaLines < top+m.viewport.Height()
+	return first.behind == 0 && first.line+metaLines >= top+len(m.pinnedAt(top)) && last.line+metaLines < top+m.viewport.Height()
 }
 
 // showFound scrolls the pane for the match at index at to be on it, with a third of the
@@ -394,7 +550,7 @@ func (m Model) foundInSight(f *textFinds, at int) bool {
 func (m *Model) showFound(f *textFinds, at int) {
 	if !m.foundInSight(f, at) {
 		first, _ := f.in.rowsOf(f.matches[at])
-		line := first + metaLines
+		line := first.line + metaLines
 		m.viewport.SetYOffset(min(line-m.viewport.Height()/3, m.showing(line)))
 	}
 	m.adrift = m.strayed()
