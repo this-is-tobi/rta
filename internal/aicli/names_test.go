@@ -25,6 +25,7 @@ var mayName = map[string]string{
 	"internal/usage/copilot.go":              "reads the format of Copilot CLI's session events",
 	"internal/plans/codex.go":                "reads the plan's figures out of Codex's rollouts",
 	"builtin/audit/clientsopencode.go":       "reads the rules of what OpenCode asks about, which it layers in a way of its own",
+	"builtin/audit/clientsopencodecd.go":     "asks about OpenCode's files by their names from another directory, where a tool of its own goes",
 	"builtin/audit/clientsopencodefronts.go": "reads the markdown files OpenCode takes code from, the skills of other clients among them",
 	"builtin/audit/clientsopencodekinds.go":  "names the files OpenCode goes by in each directory, the skills of other clients among them",
 	"builtin/audit/clientsopencoderuns.go":   "reads what OpenCode starts by itself, which is where it differs from another client",

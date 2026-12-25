@@ -255,26 +255,42 @@ type ownInHome struct {
 	editsBy, outsideBy []int
 }
 
-// ownsInHome are all of those.
-func (c openCodeConfig) ownsInHome() []*ownInHome {
-	var out []*ownInHome
-	add := func(dir string, places []openCodePlace) {
+// ownFiles are the files that OpenCode goes by, as they are asked about: those of a project by
+// one name, and those of the home.
+type ownFiles struct {
+	here   textKind
+	inHome []*ownInHome
+}
+
+func (own *ownFiles) add(edits, outside textKind) {
+	own.inHome = append(own.inHome, &ownInHome{edits: edits, outside: outside})
+}
+
+func (own *ownFiles) folded(fold bool) *ownFiles {
+	own.here = own.here.folded(fold)
+	for _, one := range own.inHome {
+		one.edits, one.outside = one.edits.folded(fold), one.outside.folded(fold)
+	}
+	return own
+}
+
+// ownFilesFromHere are those of them by the names they have where OpenCode is opened.
+func (c openCodeConfig) ownFilesFromHere() *ownFiles {
+	own := &ownFiles{here: inTurn(c.upTheProject(), openCodeOwn())}
+	in := func(dir string, places []openCodePlace) {
 		for _, p := range places {
 			for _, name := range p.names {
 				at := text(dir + "/" + name)
-				out = append(out, &ownInHome{edits: inTurn(at, p.here), outside: inTurn(at, text("*"))})
+				own.add(inTurn(at, p.here), inTurn(at, text("*")))
 				if p.under != nil {
-					out = append(out, &ownInHome{edits: inTurn(at, aPath(), p.under), outside: inTurn(at, aPath(), text("*"))})
+					own.add(inTurn(at, aPath(), p.under), inTurn(at, aPath(), text("*")))
 				}
 			}
 		}
 	}
-	add(c.client.HomeIn(c.env), openCodePlaces())
-	add(c.env.Home, openCodeSkillPlaces())
-	for _, own := range out {
-		own.edits, own.outside = own.edits.folded(c.anyCase), own.outside.folded(c.anyCase)
-	}
-	return out
+	in(c.client.HomeIn(c.env), openCodePlaces())
+	in(c.env.Home, openCodeSkillPlaces())
+	return own.folded(c.anyCase)
 }
 
 // letsOwnFiles is the rule by which rules let the agent write a file that OpenCode goes by:
@@ -289,19 +305,25 @@ func (c openCodeConfig) letsOwnFiles(rules []openCodeRule) (openCodeRule, bool) 
 	if c.ready == nil {
 		c.ready = newReadyOnce()
 	}
+	return c.letsFiles(rules, &c.ready.own, c.ownFilesFromHere)
+}
+
+// letsFiles is the rule by which rules let one of files be written, which made has the first
+// time that they are asked for.
+func (c openCodeConfig) letsFiles(rules []openCodeRule, files **ownFiles, made func() *ownFiles) (openCodeRule, bool) {
 	edits, outside := c.ruling(rules, "edit"), c.ruling(rules, "external_directory")
 	if len(edits.allows) == 0 && len(outside.allows) == 0 {
 		return openCodeRule{}, false
 	}
-	if c.ready.here == nil {
-		c.ready.here, c.ready.inHome = inTurn(c.upTheProject(), openCodeOwn()).folded(c.anyCase), c.ownsInHome()
+	if *files == nil {
+		*files = made()
 	}
 	for i, rule := range edits.allows {
-		if edits.isAbout(i, c.ready.here) && edits.leavesOf(i, c.ready.here) {
+		if edits.isAbout(i, (*files).here) && edits.leavesOf(i, (*files).here) {
 			return rule, true
 		}
 	}
-	for _, own := range c.ready.inHome {
+	for _, own := range (*files).inHome {
 		mine, theirs := edits.about(own.edits), outside.about(own.outside)
 		if len(mine) == 0 && len(theirs) == 0 {
 			continue // and what everybody's rules let by themselves was asked about before
