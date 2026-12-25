@@ -296,7 +296,12 @@ type Options struct {
 	// Question draws what stands over a question that a person answers on the line
 	// under it: on the rows of a terminal Width cells wide, by the widest count
 	// there is for a character, with a mark on every row that carries a line on
-	// (textclean.Rows).
+	// (textclean.Rows). A value that stands beside its name goes on in its column
+	// instead (textclean.Column).
+	//
+	// And what says the same before the question or after it, the dry run of an answer
+	// and its receipt, and a refusal that repeats what was asked about: a person reads
+	// them to the same end, and what somebody else wrote is in them too.
 	//
 	// An answer is read and this is agreed to, and part of it is often somebody
 	// else's: the name of a record, a plugin's own words. A text wrapped as an
@@ -956,7 +961,7 @@ func prettyWarnings(w io.Writer, warnings []view.Error, st styles) error {
 		if e.Hint != "" {
 			line += st.muted.Render(st.glyphs.dash + e.Hint)
 		}
-		if _, err := fmt.Fprintln(w, wrap(line, st.width, "  ")); err != nil {
+		if _, err := fmt.Fprintln(w, st.goesOn(line, "  ")); err != nil {
 			return err
 		}
 	}
@@ -987,16 +992,20 @@ func prettyKeyValue(w io.Writer, kv view.KeyValue, st styles, trends map[string]
 		switch {
 		case hangsUnderKey(val, width+2, st.width):
 			key, line = st.fieldName().Render(p.Key), "%s\n%s\n"
+			if st.question {
+				val = st.underItsKey(val)
+				break
+			}
 			val = hangIndent + strings.ReplaceAll(val, "\n", "\n"+hangIndent)
 		case hasNoRoomBesideKey(val, width+2, st.width):
 			key, line = st.fieldName().Render(p.Key), "%s\n%s\n"
-			val = hangIndent + strings.ReplaceAll(wrap(val, st.width-len(hangIndent), ""), "\n", "\n"+hangIndent)
+			val = st.underItsKey(val)
 		case beside:
 			// One line that fits with what is drawn after it, so nothing to
 			// wrap: figuresOf measured it.
 			val = pad(val, drawnAt-width-2-trendGap) + strings.Repeat(" ", trendGap) + drawn
 		default:
-			val = wrap(val, st.width, strings.Repeat(" ", width+2))
+			val = st.inItsColumn(val, strings.Repeat(" ", width+2))
 		}
 		if document && !beside {
 			val = st.paintCode(val, text, syntax)
@@ -1438,15 +1447,21 @@ func refusalBlock(w io.Writer, e *view.Error, says string, style lipgloss.Style,
 	// (theme.ErrBadge, theme.HintBadge), so a hardcoded 6 was right in a pipe
 	// and two cells short on a terminal — which is the half nobody diffs.
 	badge := style.Render(says) + " "
-	head := badge + st.muted.Render(e.Code) + " "
-	if _, err := fmt.Fprintln(w, wrap(head+e.Message, st.width, indent(badge))); err != nil {
+	block := func(badge, line string) error {
+		if opts.Question {
+			line = textclean.Rows(line, opts.Width, opts.ASCII)
+		} else {
+			line = wrap(line, st.width, indent(badge))
+		}
+		_, err := fmt.Fprintln(w, line)
+		return err
+	}
+	if err := block(badge, badge+st.muted.Render(e.Code)+" "+e.Message); err != nil {
 		return err
 	}
 	if e.Hint != "" {
 		hint := st.hintBadge.Render("HINT") + " "
-		if _, err := fmt.Fprintln(w, wrap(hint+e.Hint, st.width, indent(hint))); err != nil {
-			return err
-		}
+		return block(hint, hint+e.Hint)
 	}
 	return nil
 }
@@ -1567,6 +1582,32 @@ func (st styles) flow(s string) string {
 		return s
 	}
 	return wrap(s, st.width, "")
+}
+
+// goesOn is line wrapped to the width with cont before the rows that carry it on, or as it
+// is over a question, as flow leaves it.
+func (st styles) goesOn(line, cont string) string {
+	if st.question {
+		return line
+	}
+	return wrap(line, st.width, cont)
+}
+
+// inItsColumn is a value that stands behind indent, wrapped to the width with every row
+// under its first, by the widest count there is over a question (Options.Question).
+func (st styles) inItsColumn(val, indent string) string {
+	if st.question {
+		return textclean.Column(val, st.width, indent)
+	}
+	return wrap(val, st.width, indent)
+}
+
+// underItsKey is a value on the lines under its key, wrapped.
+func (st styles) underItsKey(val string) string {
+	if st.question {
+		return hangIndent + textclean.Column(val, st.width, hangIndent)
+	}
+	return hangIndent + strings.ReplaceAll(wrap(val, st.width-len(hangIndent), ""), "\n", "\n"+hangIndent)
 }
 
 // tokenBreaks are the characters a mid-token break may land after.
