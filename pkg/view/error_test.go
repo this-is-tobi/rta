@@ -2,6 +2,11 @@ package view
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -175,5 +180,31 @@ func TestTheSentenceForAGlanceIsInNoOutput(t *testing.T) {
 	onlyAbsent := &Error{Absent: "a"}
 	if up := MapErrorStrings(onlyAbsent, strings.ToUpper); up.Absent != "A" {
 		t.Errorf("an error with nothing else to map keeps %q", up.Absent)
+	}
+}
+
+// What makes an Error is short enough for the compiler to write out at every call, and rta
+// calls it by the thousand. A new way to make one that leaves the directive out puts that
+// back a part at a time, with nothing on any screen or in any test that says so.
+func TestWhatMakesAnErrorIsNotWrittenOutAtEveryCall(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "error.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makes := 0
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		// AsError hands on the one it is given.
+		if !ok || fn.Name.Name == "AsError" || fn.Type.Results == nil || len(fn.Type.Results.List) != 1 ||
+			types.ExprString(fn.Type.Results.List[0].Type) != "*Error" {
+			continue
+		}
+		makes++
+		if fn.Doc == nil || !slices.ContainsFunc(fn.Doc.List, func(c *ast.Comment) bool { return c.Text == "//go:noinline" }) {
+			t.Errorf("%s makes an Error and has no //go:noinline (Errorf says why)", fn.Name.Name)
+		}
+	}
+	if makes < 6 {
+		t.Errorf("found %d functions that make an Error, want Errorf, Refusef and the four With at least", makes)
 	}
 }
