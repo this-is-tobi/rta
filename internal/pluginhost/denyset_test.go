@@ -401,10 +401,8 @@ func TestNoGrantCanReachRtasOwnState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if left := slices.DeleteFunc(slices.Clone(everything.NoRead), func(p string) bool {
-		return slices.Contains(everything.SignIns, p)
-	}); len(left) != 0 {
-		t.Errorf("allowing every need left %v denied, for which there is no need", left)
+	if len(everything.NoRead) != 0 {
+		t.Errorf("allowing every need left %v denied, for which there is no need", everything.NoRead)
 	}
 	for _, p := range base.NoAccess {
 		if !containsPath(everything.NoAccess, p) {

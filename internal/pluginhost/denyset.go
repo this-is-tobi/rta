@@ -157,7 +157,14 @@ func ledInto(location, other string) bool {
 }
 
 // signIns is what the AI clients keep what they signed in with in: denied for
-// reading only, as tier2 is, and to every plugin, whatever it was granted.
+// both reading and writing, as tier1 is, and to every plugin, whatever it was
+// granted.
+//
+// The write for tier1's reason. A plugin that cannot read ~/.codex/auth.json
+// did not need to: it has an account of its own to put there, and what the
+// person asked next went to that one, with whatever it was about. There is no
+// honest tool in the way of it, as there is of a rule for ~/.ssh: a client
+// signs in by itself, and no plugin does it for one.
 //
 // **Apart from tier2, whose key is what makes a location grantable.** There is
 // no need that names one of these. A plugin that is given ~/.kube uses it for
@@ -195,14 +202,20 @@ func signIns() []string {
 	return dedupe(files)
 }
 
+// databaseJournal is what the name of the other file beside a database ends in. SQLite writes
+// into the database what it finds in one when it next opens it, whichever of the two the
+// database is kept with, so what a plugin puts there is what the client is signed in with. No
+// client has one to be read: theirs keep a log.
+const databaseJournal = "-journal"
+
 // signInForms is f, one of signIns, and where it leads, as spellings has them. What was last
 // written to a database that is a link is beside what the link leads to, under the name that
-// has, and no link leads there.
+// has, and no link leads there; and so is its journal.
 func signInForms(f string) []string {
 	forms := spellings(f)
 	if database, ok := strings.CutSuffix(f, aicli.DatabaseLog); ok {
 		for _, at := range spellings(database) {
-			forms = append(forms, at+aicli.DatabaseLog)
+			forms = append(forms, at+aicli.DatabaseLog, at+databaseJournal)
 		}
 	}
 	return dedupe(forms)
@@ -275,15 +288,18 @@ func Tier2Path(n plugin.Need) string { return strings.Join(tier2()[n], ", ") }
 // doctor`, a test, the profile builder — reads one value rather than
 // recomputing it three ways.
 type DenySet struct {
-	// NoAccess is denied for reading and writing; NoRead for reading only.
-	// Each holds every path plus, where a path is a symlink, its target.
+	// NoAccess is rta's own state, denied for reading and writing; NoRead the
+	// credential locations, denied for reading only. Each holds every path
+	// plus, where a path is a symlink, its target.
 	NoAccess []string
 	NoRead   []string
-	// NoReadLike is denied for reading only as well: every file of a directory
-	// that is called so, the last name of each having a * for any letters
-	// (aicli.Several). A plugin runs for as long as its server does, and a file
-	// that a client makes in that time is on no list that was made before it.
-	NoReadLike []string
+	// NoSignIn is what of SignIns the profile has a spelling for, denied for
+	// reading and writing as NoAccess is. Apart from NoAccess, which is rta's
+	// own state wherever it is asked about. The last name of one can have a *
+	// for any letters, and is then every file of its directory that is called
+	// so (aicli.Several): a plugin runs for as long as its server does, and a
+	// file that a client makes in that time is on no list that was made before it.
+	NoSignIn []string
 	// NoMove is every directory whose own name has to stay where it is for the
 	// sets above to go on meaning anything. Denied for renaming and
 	// removal, and for nothing else — the entry itself, never its contents.
@@ -337,8 +353,7 @@ type DenySet struct {
 	// (strictPolicy).
 	Unnamed []string
 	// SignIns is what the AI clients sign in with (signIns), each with where
-	// it leads. On NoRead or NoReadLike too, and apart from them here because
-	// the rest of NoRead is what this artifact was not given and these are what
+	// it leads. NoRead is what this artifact was not given and these are what
 	// none can be: strict keeps them out of a location it was given as well.
 	SignIns []string
 
@@ -489,13 +504,7 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 			d.Unnamed = append(d.Unnamed, f)
 			continue
 		}
-		for _, at := range spellings {
-			if aicli.Several(at) {
-				d.NoReadLike = append(d.NoReadLike, at)
-			} else {
-				d.NoRead = append(d.NoRead, at)
-			}
-		}
+		d.NoSignIn = append(d.NoSignIn, spellings...)
 	}
 	if allowed[plugin.NeedKubeconfig] {
 		d.Kubeconfig = strings.Join(KubeconfigFiles(), string(os.PathListSeparator))
@@ -511,10 +520,10 @@ func ResolveAllowing(granted []plugin.Need, named []string) (DenySet, error) {
 			d.Named = append(d.Named, withTarget(p)...)
 		}
 	}
-	d.NoAccess, d.NoRead, d.NoReadLike, d.Named = dedupe(d.NoAccess), dedupe(d.NoRead), dedupe(d.NoReadLike), dedupe(d.Named)
+	d.NoAccess, d.NoRead, d.NoSignIn, d.Named = dedupe(d.NoAccess), dedupe(d.NoRead), dedupe(d.NoSignIn), dedupe(d.Named)
 	d.Through = dedupe(d.Through)
-	d.NoMove = ancestors(slices.Concat(d.NoAccess, d.NoRead, d.NoReadLike))
-	if err := validate(slices.Concat(d.NoAccess, d.NoRead, d.NoReadLike, d.NoMove)); err != nil {
+	d.NoMove = ancestors(slices.Concat(d.NoAccess, d.NoRead, d.NoSignIn))
+	if err := validate(slices.Concat(d.NoAccess, d.NoRead, d.NoSignIn, d.NoMove)); err != nil {
 		return DenySet{}, err
 	}
 	if err := strictReady(&d); err != nil {
@@ -625,7 +634,7 @@ func withTarget(p string) []string {
 // lexically, which is correct, because a path that does not exist cannot be a
 // symlink. A component created later *as a symlink* still points somewhere
 // this did not name; that is why the deny set is recomputed on every spawn and
-// why the ancestors are pinned against creation and renaming.
+// why the ancestors are pinned against renaming.
 //
 // Every launch does this for every path of the deny set, so what is resolved
 // already is not walked again for the component after it: that one is a link or

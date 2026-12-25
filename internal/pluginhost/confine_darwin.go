@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -37,11 +38,15 @@ const dataVolume = "/System/Volumes/Data"
 // validate has refused.
 func spelled(p string) string { return `"` + p + `"` }
 
-// spelledLike is the rule for a path of NoReadLike: every file of its directory, there now or
-// later, that is called so. The directory is named, and not made a part of the expression,
-// since the names above are compared as the file system compares them, in either case, and an
-// expression is letter for letter.
-func spelledLike(p string) string {
+// spelledSignIn is the rule for a path of NoSignIn: the file, or every file of its directory,
+// there now or later, that is called so. The directory is named, and not made a part of the
+// expression, so that it is spelled as every other is, whatever is in its name. Both are
+// compared in either case where the file system does: a file that a plugin makes in capitals
+// is the one that the client opens there (TestNoPluginMakesASignInInCapitals).
+func spelledSignIn(p string) string {
+	if !aicli.Several(p) {
+		return "(subpath " + spelled(p) + ")"
+	}
 	parts := strings.Split(filepath.Base(p), "*")
 	for i, part := range parts {
 		parts[i] = regexp.QuoteMeta(part)
@@ -69,20 +74,17 @@ func profile(d DenySet) string {
 		}
 		b.WriteString(")\n")
 	}
-	if len(d.NoAccess) > 0 {
+	if len(d.NoAccess)+len(d.NoSignIn) > 0 {
 		b.WriteString("(deny file-read* file-write*\n")
 		for _, p := range d.NoAccess {
 			b.WriteString("  (subpath " + spelled(p) + ")\n")
 		}
+		for _, p := range d.NoSignIn {
+			b.WriteString("  " + spelledSignIn(p) + "\n")
+		}
 		b.WriteString(")\n")
 	}
 	var unread strings.Builder
-	for _, p := range d.NoReadLike {
-		unread.WriteString("  " + spelledLike(p) + "\n")
-	}
-	if unread.Len() > 0 {
-		b.WriteString("(deny file-read*\n" + unread.String() + ")\n")
-	}
 	for _, p := range d.NoRead {
 		unread.WriteString("  (subpath " + spelled(p) + ")\n")
 	}
@@ -99,7 +101,8 @@ func profile(d DenySet) string {
 	// inside them stays ordinary — `~` is on that list, and denying writes
 	// under a subpath rooted there would deny most of what a plugin does.
 	//
-	// NoAccess needs neither: file-write* already contains file-write-unlink.
+	// NoAccess and NoSignIn need neither: file-write* already contains
+	// file-write-unlink.
 	if unread.Len() > 0 || len(d.NoMove) > 0 {
 		b.WriteString("(deny file-write-unlink\n" + unread.String())
 		for _, p := range d.NoMove {

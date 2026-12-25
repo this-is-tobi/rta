@@ -49,8 +49,8 @@ func writeFile(t *testing.T, text string, parts ...string) string {
 }
 
 // What an AI client is signed in with is kept from every plugin, where a variable of the
-// client's puts it and where it is without: for reading and not for writing, with the
-// directory it is in pinned, and whatever the plugin was given.
+// client's puts it and where it is without: with the directory it is in pinned, whatever the
+// plugin was given, and as what no plugin can be given and not as a location or rta's own.
 func TestNoPluginReadsWhatAnAIClientSignedInWith(t *testing.T) {
 	home := signedInHome(t)
 	moved := t.TempDir()
@@ -73,14 +73,14 @@ func TestNoPluginReadsWhatAnAIClientSignedInWith(t *testing.T) {
 		}
 		for _, f := range files {
 			for _, form := range withTarget(f) {
-				if !slices.Contains(d.NoRead, form) && !slices.Contains(d.NoReadLike, form) {
-					t.Errorf("a plugin given %s may read %s", label, form)
+				if !slices.Contains(d.NoSignIn, form) {
+					t.Errorf("a plugin given %s may read and write %s", label, form)
 				}
 				if !slices.Contains(d.NoMove, filepath.Dir(form)) {
 					t.Errorf("a plugin given %s may rename %s, and what is in it out of its rule", label, filepath.Dir(form))
 				}
-				if slices.Contains(d.NoAccess, form) || slices.Contains(d.NoRead, filepath.Dir(form)) {
-					t.Errorf("a plugin given %s is denied more than the reading of %s", label, form)
+				if slices.Contains(d.NoAccess, form) || slices.Contains(d.NoRead, form) || slices.Contains(d.NoSignIn, filepath.Dir(form)) {
+					t.Errorf("a plugin given %s is denied %s as something else, or what is beside it", label, form)
 				}
 			}
 		}
@@ -99,10 +99,10 @@ func TestASignInThatTheProfileCannotSpellStopsNoPlugin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the place of a client's sign-in stopped every plugin: %v", err)
 	}
-	if slices.Contains(d.NoRead, at) || !slices.Contains(d.Unnamed, at) {
-		t.Errorf("%s: denied %v, reported %v; want it left out of the profile and reported", at, d.NoRead, d.Unnamed)
+	if slices.Contains(d.NoSignIn, at) || !slices.Contains(d.Unnamed, at) {
+		t.Errorf("%s: denied %v, reported %v; want it left out of the profile and reported", at, d.NoSignIn, d.Unnamed)
 	}
-	if !slices.Contains(d.NoRead, filepath.Join(home, ".codex", "auth.json")) {
+	if !slices.Contains(d.NoSignIn, filepath.Join(home, ".codex", "auth.json")) {
 		t.Error("where the client keeps it without the variable went with it")
 	}
 	// Strict spells nothing.
@@ -160,9 +160,9 @@ func TestTheSpecHashTracksASignIn(t *testing.T) {
 		t.Error("a sign-in left the process's hash as it was")
 	}
 	with = d
-	with.NoReadLike = []string{"/work/opencode-*.db"}
+	with.NoSignIn = []string{"/work/opencode-*.db"}
 	if specHash(d) == specHash(with) {
-		t.Error("the files that are called as a sign-in left the process's hash as it was")
+		t.Error("a sign-in that the profile denies left the process's hash as it was")
 	}
 }
 
@@ -179,9 +179,10 @@ func TestAPathThatIsTooLongForOneStopsNoPlugin(t *testing.T) {
 		t.Fatalf("the place of a file stopped every plugin: %v", err)
 	}
 	for _, at := range []string{filepath.Join(long, "auth.json"), filepath.Join(long, "config")} {
-		if slices.Contains(d.NoRead, at) || !slices.Contains(d.Unnamed, at) {
+		denied := slices.Contains(d.NoRead, at) || slices.Contains(d.NoSignIn, at)
+		if denied || !slices.Contains(d.Unnamed, at) {
 			t.Errorf("…/%s is in the profile %t and reported %t; want it left out and reported",
-				filepath.Base(at), slices.Contains(d.NoRead, at), slices.Contains(d.Unnamed, at))
+				filepath.Base(at), denied, slices.Contains(d.Unnamed, at))
 		}
 	}
 	// Where rta's own state is, rta decides, and a launch that does not deny it is none.
@@ -192,7 +193,8 @@ func TestAPathThatIsTooLongForOneStopsNoPlugin(t *testing.T) {
 }
 
 // OpenCode has a database for each channel it is built for, and one can be a link: each is
-// denied by its name, and by where it leads with what was last written to it there.
+// denied by its name, and by where it leads with what is beside it there: what was last written
+// to it, and what SQLite would take back into it.
 func TestEveryDatabaseOfAClientIsASignIn(t *testing.T) {
 	home := signedInHome(t)
 	data := filepath.Join(home, ".local", "share", "opencode")
@@ -215,13 +217,14 @@ func TestEveryDatabaseOfAClientIsASignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, at := range []string{next, next + "-wal", filepath.Join(data, "opencode-later.db"), filepath.Join(data, "opencode-later.db-wal"),
-		filepath.Join(kept, "tokens"), filepath.Join(kept, "tokens-wal"), filepath.Join(kept, "own"), filepath.Join(kept, "own-wal")} {
+		filepath.Join(data, "opencode-later.db-journal"), next + "-journal", filepath.Join(data, "mine-journal"),
+		filepath.Join(kept, "tokens"), filepath.Join(kept, "tokens-wal"), filepath.Join(kept, "tokens-journal"),
+		filepath.Join(kept, "own"), filepath.Join(kept, "own-wal"), filepath.Join(kept, "own-journal")} {
 		if !d.givenToNone(at) {
 			t.Errorf("%s is given to a plugin that is given what holds it", at)
 		}
-		like := slices.ContainsFunc(d.NoReadLike, func(file string) bool { return aicli.Within(file, at) })
-		if !like && !slices.Contains(d.NoRead, at) {
-			t.Errorf("%s is not denied: %v, %v", at, d.NoRead, d.NoReadLike)
+		if !slices.ContainsFunc(d.NoSignIn, func(file string) bool { return aicli.Within(file, at) }) {
+			t.Errorf("%s is not denied: %v", at, d.NoSignIn)
 		}
 	}
 	if d.givenToNone(log) || d.givenToNone(filepath.Join(data, "opencode.json")) {
