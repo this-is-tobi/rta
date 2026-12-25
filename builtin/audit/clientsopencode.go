@@ -220,9 +220,7 @@ func openCodeFileOf(f agentFile, top object) openCodeFile {
 		}
 		return rules
 	}
-	older := object{}
-	older.enable(members(top.of("tools")), olderAction)
-	out.rules = in(slices.Concat(olderRules(older), olderPermission(top.of("permission")), rulesIn(top.of("permissions"))), "")
+	out.rules = in(slices.Concat(olderTools(members(top.of("tools"))), olderPermission(top.of("permission")), rulesIn(top.of("permissions"))), "")
 	out.policies = in(slices.Concat(rulesIn(members(top.of("experimental")).of("policies")), rulesIn(top.of("policies"))), "")
 	for i, p := range out.policies {
 		kind, name, _ := strings.Cut(p.resource, ":")
@@ -332,8 +330,38 @@ func olderAction(name string) string {
 		return "shell"
 	case "write", "patch", "apply_patch":
 		return "edit"
+	case "task":
+		return "subagent"
+	case "experimental_image_generate":
+		return "generate_image"
+	case "experimental_video_generate":
+		return "generate_video"
 	}
 	return name
+}
+
+// olderTools are tools that are on or off, as the rules they are: one for each, in the order
+// they are written. Two of them can be one tool by its names of then and now, and the later
+// is behind whatever stands between the two.
+func olderTools(tools object) []openCodeRule {
+	var rules []openCodeRule
+	for _, tool := range tools.list {
+		if effect := onOrOff(tool.value); effect != "" {
+			rules = append(rules, openCodeRule{action: olderAction(tool.key), resource: "*", effect: effect})
+		}
+	}
+	return rules
+}
+
+// onOrOff is what a rule says of a tool that is, "" for one that is neither.
+func onOrOff(raw json.RawMessage) string {
+	switch string(raw) {
+	case "true":
+		return "allow"
+	case "false":
+		return "deny"
+	}
+	return ""
 }
 
 // olderPermission is the older form of the rules: one word for everything, or a word or
@@ -363,15 +391,19 @@ func olderRules(tools object) []openCodeRule {
 }
 
 // olderAgent is the older form of an agent's rules, where what it says of a tool under
-// permission stands in the place it has under tools.
+// permission stands in the place it has under tools. There a tool that is named twice, by the
+// names it has here, is where it was first.
 func olderAgent(says object) []openCodeRule {
 	tools := object{}
-	tools.enable(members(says.of("tools")), func(name string) string {
+	for _, tool := range members(says.of("tools")).list {
+		name := tool.key
 		if name == "write" || name == "patch" {
-			return "edit"
+			name = "edit"
 		}
-		return name
-	})
+		if effect := onOrOff(tool.value); effect != "" {
+			tools.set(name, json.RawMessage(`"`+effect+`"`))
+		}
+	}
 	permission := says.of("permission")
 	if effect := textOf(permission); effect != "" {
 		tools.set("*", permission)
@@ -456,18 +488,6 @@ func (o object) of(key string) json.RawMessage {
 		return o.list[at].value
 	}
 	return nil
-}
-
-// enable takes in tools that are on or off, each under the name called gives it.
-func (o *object) enable(tools object, called func(string) string) {
-	for _, tool := range tools.list {
-		switch string(tool.value) {
-		case "true":
-			o.set(called(tool.key), json.RawMessage(`"allow"`))
-		case "false":
-			o.set(called(tool.key), json.RawMessage(`"deny"`))
-		}
-	}
 }
 
 func textOf(raw json.RawMessage) string {

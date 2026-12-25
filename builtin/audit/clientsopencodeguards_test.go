@@ -134,6 +134,49 @@ func TestOpenCodesShellIsGradedByTheRuleThatDecides(t *testing.T) {
 	}
 }
 
+// Tools that are on or off in an older release's file are rules like any other, one for each
+// entry in the order they are written: an older name does not go where today's stands.
+func TestToolsThatAreOnOrOffAreReadInTheirOrder(t *testing.T) {
+	for tools, want := range map[string]string{
+		`"bash": false, "*": false, "shell": true`:        "shell",
+		`"shell": false, "*": false, "bash": true`:        "shell",
+		`"bash": true, "*": false`:                        "",
+		`"bash": true, "*": false, "shell": false`:        "",
+		`"shell": true, "*": true, "bash": false`:         "edits",
+		`"bash": 1, "*": false, "shell": "true"`:          "",
+		`"write": false, "*": false, "edit": true`:        "edits",
+		`"edit": false, "*": false, "write": true`:        "edits",
+		`"patch": false, "*": false, "apply_patch": true`: "edits",
+		`"edit": true, "write": true, "*": false`:         "",
+	} {
+		openCodeAt(t, map[string]string{"opencode.json": `{"permissions": [{"action": "*", "resource": "*", "effect": "ask"}]}`})
+		openCodeHere(t, map[string]string{"opencode.json": `{"tools": {` + tools + `}}`})
+		rows, open := agentRowList(t), ""
+		for _, name := range []string{"shell", "edits"} {
+			if len(rowsNamed(rows, name)) > 0 {
+				open = name
+			}
+		}
+		if open != want {
+			t.Errorf("{%s} opens %q, want %q", tools, open, want)
+		}
+	}
+}
+
+// What a tool was called before is what a rule about it is read by, for every one of them.
+func TestAToolIsCalledWhatOpenCodeCallsItNow(t *testing.T) {
+	top := members([]byte(`{"tools": {"bash": true, "write": true, "patch": true, "apply_patch": true, "task": true,
+	  "experimental_image_generate": true, "experimental_video_generate": true, "webfetch": true}}`))
+	var called []string
+	for _, rule := range openCodeFileOf(agentFile{}, top).rules {
+		called = append(called, rule.action)
+	}
+	want := []string{"shell", "edit", "edit", "edit", "subagent", "generate_image", "generate_video", "webfetch"}
+	if !slices.Equal(called, want) {
+		t.Errorf("the tools are called %q, want %q", called, want)
+	}
+}
+
 // The person's own files are read one after another, and what a later one says goes.
 func TestOpenCodesLaterFileDecides(t *testing.T) {
 	openCodeAt(t, map[string]string{"opencode.json": asksShell, "opencode.jsonc": opensAll})
