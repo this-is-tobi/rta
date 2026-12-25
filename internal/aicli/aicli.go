@@ -103,6 +103,9 @@ type Client struct {
 	//
 	// None of Configs, which can have a credential in them because a person wrote it there:
 	// Settings are for finding that one.
+	//
+	// A * in the last name of one stands for any letters, for a client that has a part of the
+	// name from how it was built (SignIns).
 	SignIn []Config
 	// MCP is how rta is registered with the client; nil for one rta only hears
 	// through another's hooks.
@@ -124,7 +127,8 @@ type Config struct {
 	Path string // under Place
 	Place
 	// Env is the variable that names the file, for one that is wherever a person says,
-	// in place of a Path.
+	// in place of a Path. What it holds is read from where the client is run, and from
+	// where it keeps what it writes for one that is InData.
 	Env string
 	// Above says of a project's file that the client reads the one in each directory
 	// above the one it is run in as well, the nearest last.
@@ -137,7 +141,19 @@ type Config struct {
 	NoServers bool
 	// Settings says that the file has the client's own settings (Client.Settings).
 	Settings bool
+	// Database says that the file is one of SQLite's, which has what was last written to it
+	// in another beside it (DatabaseLog) until it takes that over, a token that was just
+	// renewed among it.
+	Database bool
 }
+
+// DatabaseLog is what the name of the file beside a Database ends in, after the whole of the
+// database's own.
+const DatabaseLog = "-wal"
+
+// inMemory is what a variable holds in place of the name of a Database for one that is kept in
+// no file.
+const inMemory = ":memory:"
 
 // Over is configuration that goes over every file of a client's Configs: what a variable
 // holds, and what an administrator sets for the whole machine.
@@ -322,7 +338,10 @@ func (env Env) path(name string) string {
 // the user's when there is no home directory for it to be under, and for one a
 // variable names when that is not set.
 func (c *Client) PathIn(env Env, dir string, f Config) string {
-	if f.Env != "" {
+	switch {
+	case f.Env != "" && f.Place == InData:
+		return c.named(env, f.Env)
+	case f.Env != "":
 		return env.path(f.Env)
 	}
 	under := c.HomeIn(env)
@@ -340,23 +359,77 @@ func (c *Client) PathIn(env Env, dir string, f Config) string {
 	return filepath.Join(under, f.Path)
 }
 
+// named is the file that the variable name says, from where the client keeps what it writes; ""
+// when it is not set, and for one that says no file.
+func (c *Client) named(env Env, name string) string {
+	if env.Getenv == nil {
+		return ""
+	}
+	set := env.Getenv(name)
+	switch {
+	case set == "" || set == inMemory:
+		return ""
+	case filepath.IsAbs(set):
+		return filepath.Clean(set)
+	}
+	data := c.DataIn(env)
+	if data == "" {
+		return ""
+	}
+	return filepath.Join(data, set)
+}
+
 // SignIns are the files and the directories that the clients keep what they signed in with
 // in (Client.SignIn): where the variables of env put them, and where they are without, since
 // a client whose directory is moved leaves the one it had.
 //
-// Under a home directory of ~ they are as a person writes them.
+// Under a home directory of ~ they are as a person writes them. One whose last name has a *
+// in it is every file of that directory that is called so, there now or later (Several);
+// whether a path is one of them, or in one, is for Within to say.
 func SignIns(env Env) []string {
 	var files []string
+	add := func(at string) {
+		if !slices.Contains(files, at) {
+			files = append(files, at)
+		}
+	}
 	for _, c := range clients {
 		for _, f := range c.SignIn {
 			for _, env := range []Env{env, {Home: env.Home}} {
-				if at := c.PathIn(env, "", f); at != "" && !slices.Contains(files, at) {
-					files = append(files, at)
+				at := c.PathIn(env, "", f)
+				// A variable that says a directory is a mistake and no database: the client does
+				// not start with it, and what is kept from a plugin would be all of that
+				// directory, the home of the person as well as another.
+				if at == "" || f.Env != "" && isDir(at) {
+					continue
+				}
+				add(at)
+				if f.Database {
+					add(at + DatabaseLog)
 				}
 			}
 		}
 	}
 	return files
+}
+
+// Several reports whether file, one of SignIns, is every file of its directory that is called
+// so. What is in the names of the directories above it is what they are called, a * as well.
+func Several(file string) bool { return strings.Contains(filepath.Base(file), "*") }
+
+// Within reports whether at is file, one of SignIns, or is in it.
+func Within(file, at string) bool {
+	if at == file {
+		return true
+	}
+	if !Several(file) {
+		return strings.HasPrefix(at, strings.TrimSuffix(file, "/")+"/")
+	}
+	name, in := strings.CutPrefix(at, strings.TrimSuffix(filepath.Dir(file), "/")+"/")
+	name, _, _ = strings.Cut(name, "/")
+	letterForLetter := strings.NewReplacer(`\`, `\\`, "[", `\[`, "?", `\?`)
+	called, _ := path.Match(letterForLetter.Replace(filepath.Base(file)), name)
+	return in && called
 }
 
 // File is one of a client's files where it is for one directory.

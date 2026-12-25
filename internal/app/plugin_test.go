@@ -1506,7 +1506,7 @@ func TestTheDevReportCountsWhatItsSandboxDenies(t *testing.T) {
 			NoAccess: []string{"/a"}, NoRead: []string{"/b"},
 		},
 		"sandboxed: 2 paths denied read+write, 2 denied read": {
-			NoAccess: []string{"/a", "/b"}, NoRead: []string{"/c", "/d"},
+			NoAccess: []string{"/a", "/b"}, NoRead: []string{"/c"}, NoReadLike: []string{"/d-*"},
 		},
 	} {
 		if got := sandboxedLine(deny); !strings.HasPrefix(got, want) {

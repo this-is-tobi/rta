@@ -16,14 +16,21 @@ func TestWhereAClientKeepsItsSignIn(t *testing.T) {
 		"copilot":  ".copilot/config.json .copilot/mcp-oauth-config .copilot/mcp-secrets .copilot/providers.json",
 		"codex":    ".codex/auth.json .codex/.credentials.json",
 		"gemini":   ".gemini/oauth_creds.json .gemini/gemini-credentials.json .gemini/mcp-oauth-tokens.json .gemini/a2a-oauth-tokens.json",
-		"opencode": ".local/share/opencode/auth.json .local/share/opencode/mcp-auth.json .local/share/opencode/opencode.db",
+		"opencode": ".local/share/opencode/auth.json .local/share/opencode/mcp-auth.json .local/share/opencode/opencode.db .local/share/opencode/opencode-*.db",
 		"grok":     ".grok/auth.json .grok/mcp_credentials.json",
 	}
 	all := SignIns(Env{Home: "/home/ada"})
 	for _, c := range Clients() {
 		var at []string
 		for _, f := range c.SignIn {
-			at = append(at, c.PathIn(Env{Home: "/home/ada"}, "", f))
+			if named := c.PathIn(Env{Home: "/home/ada"}, "", f); f.Env == "" {
+				at = append(at, named)
+			} else if named != "" {
+				t.Errorf("%s says %s with nothing in it", f.Env, named)
+			}
+			if in := at[len(at)-1] + DatabaseLog; f.Database != slices.Contains(all, in) && f.Env == "" {
+				t.Errorf("%s is a database %t, and what is beside one is among them %t", at[len(at)-1], f.Database, !f.Database)
+			}
 		}
 		var wanted []string
 		for _, name := range strings.Fields(want[c.Name]) {
@@ -58,6 +65,68 @@ func TestASignInThatMovedIsInBothPlaces(t *testing.T) {
 	for i, at := range got {
 		if slices.Contains(got[:i], at) || strings.HasPrefix(at, "/work/claude/.config") {
 			t.Errorf("%s is there twice, or was never moved: %v", at, got)
+		}
+	}
+}
+
+// The database that OpenCode's variable names is read from its data folder and not from where
+// rta runs, as its source has it, and what was last written to it is beside it.
+func TestTheDatabaseThatAVariableNamesIsASignIn(t *testing.T) {
+	for set, want := range map[string]string{
+		"/work/own.db":   "/work/own.db",
+		"../own/own.db":  "/work/data/own/own.db",
+		"own.db":         "/work/data/opencode/own.db",
+		"./a//b/../c.db": "/work/data/opencode/a/c.db",
+		"":               "",
+		":memory:":       "",
+		// A directory is no database, and all of it would be kept from every plugin.
+		t.TempDir(): "",
+	} {
+		vars := map[string]string{"XDG_DATA_HOME": "/work/data", "OPENCODE_DB": set}
+		with := SignIns(Env{Home: "/home/ada", Getenv: func(name string) string { return vars[name] }})
+		delete(vars, "OPENCODE_DB")
+		without := SignIns(Env{Home: "/home/ada", Getenv: func(name string) string { return vars[name] }})
+		more := slices.DeleteFunc(slices.Clone(with), func(at string) bool { return slices.Contains(without, at) })
+		var wanted []string
+		if want != "" {
+			wanted = []string{want, want + "-wal"}
+		}
+		if !slices.Equal(more, wanted) || len(with) != len(without)+len(wanted) {
+			t.Errorf("OPENCODE_DB=%s adds %v, want %v and nothing left out", set, more, wanted)
+		}
+	}
+	if got := SignIns(Env{Getenv: func(string) string { return "own.db" }}); slices.Contains(got, "own.db") {
+		t.Errorf("a name with no data folder to be in is at %v", got)
+	}
+}
+
+// A sign-in with a * in its last name is each file of its directory that is called so, and
+// nothing else stands for something other than itself.
+func TestWhatASignInHolds(t *testing.T) {
+	for _, c := range []struct {
+		file, at string
+		want     bool
+	}{
+		{"/d/auth.json", "/d/auth.json", true},
+		{"/d/keys", "/d/keys/one", true},
+		{"/d/auth.json", "/d/auth.jsonl", false},
+		{"/d/o-*.db", "/d/o-next.db", true},
+		{"/d/o-*.db", "/d/o-.db", true},
+		{"/d/o-*.db", "/d/o-*.db", true},
+		{"/d/o-*.db", "/d/o-next.db/x", true},
+		{"/d/o-*.db", "/d/o.db", false},
+		{"/d/o-*.db", "/d/o-next.db-shm", false},
+		{"/d/o-*.db", "/d/in/o-next.db", false},
+		{"/d/o-*.db", "/other/o-next.db", false},
+		{"/d/*", "/other/o-next.db", false},
+		{"/a*b/auth.json", "/axb/auth.json", false},
+		{"/a*b/auth.json", "/a*b/auth.json", true},
+		{"/a*b/o-*.db", "/axb/o-next.db", false},
+		{"/d/[o]?" + `\` + "*.db", "/d/[o]?" + `\` + "next.db", true},
+		{"/d/[o]?" + `\` + "*.db", "/d/oxnext.db", false},
+	} {
+		if got := Within(c.file, c.at); got != c.want {
+			t.Errorf("%s holds %s: %t, want %t", c.file, c.at, got, c.want)
 		}
 	}
 }

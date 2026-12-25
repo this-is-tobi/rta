@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
@@ -21,6 +23,32 @@ import (
 
 const confined = true
 
+// dataVolume is where macOS has the volume with everything of the person's on it, which it
+// shows at the root of the machine as well: /Users is a second name of a directory there. No
+// link leads from one to the other, so nothing that follows links finds them to be the same.
+const dataVolume = "/System/Volumes/Data"
+
+// spelled is p as a rule of the profile names it: as it is, between quotes.
+//
+// **Not %q, which writes a string for Go.** That has an escape for what it would not print, a
+// no-break space, a zero width joiner in an emoji, a tab, and the profile's language has none:
+// it leaves the backslash out and reads the letters after it, so the rule named a path that is
+// not there, and the folder it was for was open. What cannot stand between the quotes as it is,
+// validate has refused.
+func spelled(p string) string { return `"` + p + `"` }
+
+// spelledLike is the rule for a path of NoReadLike: every file of its directory, there now or
+// later, that is called so. The directory is named, and not made a part of the expression,
+// since the names above are compared as the file system compares them, in either case, and an
+// expression is letter for letter.
+func spelledLike(p string) string {
+	parts := strings.Split(filepath.Base(p), "*")
+	for i, part := range parts {
+		parts[i] = regexp.QuoteMeta(part)
+	}
+	return "(require-all (subpath " + spelled(filepath.Dir(p)) + `) (regex #"/` + strings.Join(parts, "[^/]*") + `$"))`
+}
+
 // profile renders the SBPL policy.
 //
 // (allow default) first, then deny forms, because SBPL is last-match-wins:
@@ -34,16 +62,19 @@ func profile(d DenySet) string {
 	if len(d.NoAccess) > 0 {
 		b.WriteString("(deny file-read* file-write*\n")
 		for _, p := range d.NoAccess {
-			fmt.Fprintf(&b, "  (subpath %q)\n", p)
+			b.WriteString("  (subpath " + spelled(p) + ")\n")
 		}
 		b.WriteString(")\n")
 	}
-	if len(d.NoRead) > 0 {
-		b.WriteString("(deny file-read*\n")
-		for _, p := range d.NoRead {
-			fmt.Fprintf(&b, "  (subpath %q)\n", p)
-		}
-		b.WriteString(")\n")
+	var unread strings.Builder
+	for _, p := range d.NoRead {
+		unread.WriteString("  (subpath " + spelled(p) + ")\n")
+	}
+	for _, p := range d.NoReadLike {
+		unread.WriteString("  " + spelledLike(p) + "\n")
+	}
+	if unread.Len() > 0 {
+		b.WriteString("(deny file-read*\n" + unread.String() + ")\n")
 	}
 	// **A rule that names a path stops applying when the path stops having
 	// that name.** Renaming is the operation that does it, and in SBPL a
@@ -59,13 +90,10 @@ func profile(d DenySet) string {
 	// under a subpath rooted there would deny most of what a plugin does.
 	//
 	// NoAccess needs neither: file-write* already contains file-write-unlink.
-	if len(d.NoRead) > 0 || len(d.NoMove) > 0 {
-		b.WriteString("(deny file-write-unlink\n")
-		for _, p := range d.NoRead {
-			fmt.Fprintf(&b, "  (subpath %q)\n", p)
-		}
+	if unread.Len() > 0 || len(d.NoMove) > 0 {
+		b.WriteString("(deny file-write-unlink\n" + unread.String())
 		for _, p := range d.NoMove {
-			fmt.Fprintf(&b, "  (literal %q)\n", p)
+			b.WriteString("  (literal " + spelled(p) + ")\n")
 		}
 		b.WriteString(")\n")
 	}
@@ -76,7 +104,7 @@ func profile(d DenySet) string {
 	if len(d.Own) > 0 {
 		b.WriteString("(allow file-read*\n")
 		for _, p := range d.Own {
-			fmt.Fprintf(&b, "  (subpath %q)\n", p)
+			b.WriteString("  (subpath " + spelled(p) + ")\n")
 		}
 		b.WriteString(")\n")
 	}

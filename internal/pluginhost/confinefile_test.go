@@ -126,6 +126,7 @@ func TestAStrictRefusalNamesTheInputAsItsReaderGaveIt(t *testing.T) {
 // the plugin's.
 func TestAKernelRefusalUnderStrictNamesTheSetting(t *testing.T) {
 	allows := func(path string) bool { return strings.HasPrefix(path, "/etc/") }
+	never := func(path string) bool { return path == "/home/op/.client/auth.json" }
 	const own = "--ca-file is a path on this machine"
 	refused := func(msg string) error {
 		return view.Errorf("prom.tls.ca.unreadable", "%s", msg).WithHint(own)
@@ -143,13 +144,18 @@ func TestAKernelRefusalUnderStrictNamesTheSetting(t *testing.T) {
 			"keeps prom from opening /home/op/my certs/ca.pem; that is the operator's configuration to change"},
 		{"a tool off the policy's PATH", plugin.SurfaceCLI, "fork/exec /home/op/bin/pg_dump: permission denied",
 			"keeps prom from opening /home/op/bin/pg_dump"},
+		{"one that no plugin is given", plugin.SurfaceCLI, "open /home/op/.client/auth.json: permission denied",
+			"no plugin is given /home/op/.client/auth.json"},
+		{"the same, read by an agent", plugin.SurfaceMCP, "open /home/op/.client/auth.json: permission denied",
+			"keeps prom from opening /home/op/.client/auth.json; that is the operator's configuration"},
 		{"a file the policy allows", plugin.SurfaceCLI, "open /etc/shadow: permission denied", own},
 		{"a server's own refusal", plugin.SurfaceCLI, "ERROR: permission denied for table users", own},
 	} {
-		got := explainDenied("prom.overview", tc.sf, refused(tc.msg), allows)
+		got := explainDenied("prom.overview", tc.sf, refused(tc.msg), allows, never)
 		var verr *view.Error
 		if !errors.As(got, &verr) || !strings.Contains(verr.Hint, tc.hint) ||
-			verr.Code != "prom.tls.ca.unreadable" || verr.Message != tc.msg {
+			verr.Code != "prom.tls.ca.unreadable" || verr.Message != tc.msg ||
+			strings.Contains(tc.msg, ".client/") && strings.Contains(verr.Hint, "--path") {
 			t.Errorf("%s: %+v", tc.why, got)
 			continue
 		}
@@ -158,7 +164,7 @@ func TestAKernelRefusalUnderStrictNamesTheSetting(t *testing.T) {
 		}
 	}
 	transport := errors.New("the plugin process exited")
-	if got := explainDenied("prom.overview", plugin.SurfaceCLI, transport, allows); got != transport {
+	if got := explainDenied("prom.overview", plugin.SurfaceCLI, transport, allows, never); got != transport {
 		t.Errorf("a failure that is not the plugin's became %v", got)
 	}
 	if err := refused(inHome); (DenySet{}).deniedOpen("prom.overview", "", plugin.NewRequest(nil, false, false), err) != err {

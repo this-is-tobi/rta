@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/this-is-tobi/rta/internal/credname"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -20,18 +22,19 @@ func TestAPathThatCouldCloseAPolicyFormIsRefused(t *testing.T) {
 	for _, bad := range []string{
 		`/tmp/x")) (allow file-read* (subpath "/`,
 		`/tmp/quote"here`,
-		"/tmp/new\nline",
-		"/tmp/carriage\rreturn",
 		`/tmp/back\slash`,
+		"/tmp/" + "\x00" + "nul",
+		"/" + strings.Repeat("a", unix.PathMax-1),
 	} {
 		if err := validate([]string{bad}); err == nil {
-			t.Errorf("%q was accepted into a policy", bad)
+			t.Errorf("%.40q was accepted into a policy", bad)
 		}
 	}
 	// And the ordinary case still passes, including the spaces, unicode and
 	// parentheses real home directories and synced folders have in them —
-	// inside the quotes a parenthesis closes nothing, which the darwin test
-	// TestParenthesesInAPathAreCharactersOfIt runs rather than asserts.
+	// inside the quotes a parenthesis closes nothing and a line break is one,
+	// which the darwin tests TestParenthesesInAPathAreCharactersOfIt and
+	// TestAFolderIsKeptFromAPluginWhateverItIsCalled run rather than assert.
 	for _, ok := range []string{
 		"/Users/someone/.ssh",
 		"/Users/Ada Lovelace/Library/Application Support/rta",
@@ -39,9 +42,12 @@ func TestAPathThatCouldCloseAPolicyFormIsRefused(t *testing.T) {
 		"/Users/tobi/Développement/rta",
 		"/Users/someone/Dropbox (Personal)/keys/rta.txt",
 		"/tmp/x)) (allow default) ((y",
+		"/tmp/new\nline",
+		"/tmp/carriage\rreturn",
+		"/" + strings.Repeat("a", unix.PathMax-2),
 	} {
 		if err := validate([]string{ok}); err != nil {
-			t.Errorf("%q was refused: %v", ok, err)
+			t.Errorf("%.40q was refused: %v", ok, err)
 		}
 	}
 }
@@ -395,8 +401,10 @@ func TestNoGrantCanReachRtasOwnState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(everything.NoRead) != 0 {
-		t.Errorf("allowing every need left %d locations denied", len(everything.NoRead))
+	if left := slices.DeleteFunc(slices.Clone(everything.NoRead), func(p string) bool {
+		return slices.Contains(everything.SignIns, p)
+	}); len(left) != 0 {
+		t.Errorf("allowing every need left %v denied, for which there is no need", left)
 	}
 	for _, p := range base.NoAccess {
 		if !containsPath(everything.NoAccess, p) {

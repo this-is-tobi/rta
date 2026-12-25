@@ -110,10 +110,14 @@ func specHash(d DenySet) string {
 	fmt.Fprintf(h, "strict:%t\n", d.Strict)
 	write("noaccess", d.NoAccess)
 	write("noread", d.NoRead)
+	write("noreadlike", d.NoReadLike)
 	write("nomove", d.NoMove)
 	write("own", d.Own)
 	write("readable", d.Readable)
 	write("named", d.Named)
+	// Which noread has but for one the profile cannot spell, and strict keeps
+	// that one out as well.
+	write("sign-ins", d.SignIns)
 	// The KUBECONFIG it was started with, which a process keeps: one launched
 	// before kubeconfig: changed would go on reading the files it was given.
 	write("kubeconfig", []string{d.Kubeconfig})

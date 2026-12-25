@@ -39,6 +39,9 @@ import (
 // only under strict, which DenySet.Strict carries for one launch.
 const confined = false
 
+// dataVolume is macOS's: Linux has no directory that is there under two names without a link.
+const dataVolume = ""
+
 func profile(DenySet) string { return "" }
 
 // wrap starts the plugin through the shim when the deny set asks for strict
@@ -139,16 +142,17 @@ var (
 // directories and the rest of the home directory among it.
 //
 // Each directory it allows is carved, since a directory allowed is all of it:
-// the system's around rta's own state and the home directory, which a
-// server's layout puts inside them (the chart keeps the token file and the
-// roster under /etc/rta, and a service account's home is often under /opt),
-// and a granted location around rta's own state alone, since it lies in the
-// home directory by design (a kv key kept in a granted ~/.ssh).
+// the system's around what no plugin is given (neverGiven) and the home
+// directory, which a server's layout puts inside them (the chart keeps the
+// token file and the roster under /etc/rta, and a service account's home is
+// often under /opt), and a granted location around what no plugin is given
+// alone, since it lies in the home directory by design (a kv key kept in a
+// granted ~/.ssh).
 func strictPolicy(d DenySet, name string) []string {
-	own := d.ownFiles()
-	offList := own
+	never := d.neverGiven()
+	offList := never
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		offList = append(slices.Clone(own), withTarget(home)...)
+		offList = append(slices.Clone(never), withTarget(home)...)
 	}
 	var out []string
 	add := func(flag string, without []string, paths ...string) {
@@ -168,11 +172,11 @@ func strictPolicy(d DenySet, name string) []string {
 	}
 	add("--rx", offList, pathDirs(d)...)
 	add("--ro", offList, systemRead...)
-	add("--ro", own, d.Readable...)
-	// What the operator named, less rta's own and the credential locations
-	// this artifact was not given: a named ~/.config holds ~/.config/gcloud,
-	// which is a need's to open, never a path's.
-	notGiven := append(slices.Clone(own), d.NoRead...)
+	add("--ro", never, d.Readable...)
+	// What the operator named, less what no plugin is given and the credential
+	// locations this artifact was not: a named ~/.config holds
+	// ~/.config/gcloud, which is a need's to open, never a path's.
+	notGiven := append(slices.Clone(never), d.NoRead...)
 	add("--ro", notGiven, d.Named...)
 	// And the CA bundle rta hands every plugin by name (allowedEnv): a
 	// corporate SSL_CERT_FILE kept outside the system's directories was

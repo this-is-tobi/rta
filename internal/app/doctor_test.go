@@ -702,6 +702,10 @@ func TestTheConfinementRowLeavesTheConfigFaultToItsOwnRow(t *testing.T) {
 // the operator take the key for one of them: the file gets a warning of its
 // own, where there is a sandbox to be left out of. `confine: strict` changes
 // nothing where the deny list confines, so the warning stands with it set.
+//
+// And so is what a client signs in with, where a variable of the client's puts it at such
+// a path: one warning for the folder, however many files the client has in it. And a
+// kubeconfig, which is nothing of rta's own.
 func TestTheDoctorNamesAFileOfRtasOwnThePluginSandboxLeavesOut(t *testing.T) {
 	for _, conf := range []string{"", "confine: strict\n"} {
 		home := t.TempDir()
@@ -716,12 +720,17 @@ func TestTheDoctorNamesAFileOfRtasOwnThePluginSandboxLeavesOut(t *testing.T) {
 			}
 		}
 		key := filepath.Join(home, `the "work" box`, "rta.txt")
+		client := filepath.Join(home, `the "work" client`)
+		cluster := filepath.Join(home, strings.Repeat("deeper/", 1000), "clusters.yaml")
 		t.Setenv("RTA_KV_IDENTITY", key)
+		noHostCLIs(t)
+		t.Setenv("CODEX_HOME", client)
+		t.Setenv("KUBECONFIG", cluster)
 		var rows []string
 		doctorConfinement(func(check, status, detail string) { rows = append(rows, check+" "+status+" "+detail) }, false)
 		var warned []string
 		for _, r := range rows {
-			if strings.Contains(r, key) {
+			if strings.Contains(r, key) || strings.Contains(r, client) || strings.Contains(r, cluster) {
 				warned = append(warned, r)
 			}
 		}
@@ -731,8 +740,10 @@ func TestTheDoctorNamesAFileOfRtasOwnThePluginSandboxLeavesOut(t *testing.T) {
 			}
 			continue
 		}
-		if len(warned) != 1 || !strings.HasPrefix(warned[0], "plugin confinement warn") {
-			t.Fatalf("config %q: doctor = %q, want one warning naming %s", conf, rows, key)
+		if len(warned) != 3 || !strings.HasPrefix(warned[0], "plugin confinement warn "+key+" is rta's own and is not denied") ||
+			!strings.HasPrefix(warned[1], "plugin confinement warn the kubeconfig "+cluster+" is not denied") ||
+			!strings.HasPrefix(warned[2], "plugin confinement warn what an AI client signs in with in "+client+" is not denied") {
+			t.Fatalf("config %q: doctor = %q, want one warning naming %s, one naming the kubeconfig and one naming %s", conf, rows, key, client)
 		}
 		if !strings.HasPrefix(rows[0], "plugin confinement ok") {
 			t.Errorf("config %q: the confinement row itself = %q, want it to stand: every other entry is denied",
