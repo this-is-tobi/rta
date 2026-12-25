@@ -56,7 +56,7 @@ func CompleteKube(ctx context.Context, partial string) (Completion, *view.Error)
 		return kubeContexts(ctx)
 	case 2:
 		return kubeList(ctx, Completion{What: "namespaces in " + segs[0]},
-			segs[0]+"/", "/", "--context", segs[0], "get", "namespaces", "-o", "name")
+			segs[0]+"/", "/", segs[0], "get", "namespaces", "-o", "name")
 	case 3:
 		prefix := segs[0] + "/" + segs[1] + "/"
 		items := make([]string, 0, len(kubeKinds))
@@ -75,7 +75,7 @@ func CompleteKube(ctx context.Context, partial string) (Completion, *view.Error)
 			// plugin the named file declares.
 			return kubeList(ctx, Completion{What: kind + " names in " + ns},
 				partial[:strings.LastIndexByte(partial, '/')+1], ":",
-				"--context", kctx, "--namespace", ns, "get", "-o", "name", "--", kind)
+				kctx, "--namespace", ns, "get", "-o", "name", "--", kind)
 		}
 		return kubePorts(ctx, partial, kctx, ns, kind, name)
 	default:
@@ -109,10 +109,10 @@ func CompleteSecretRef(ctx context.Context, coordinate, partial string) (Complet
 	}
 	if !hasKey {
 		return kubeList(ctx, Completion{What: "Secrets in " + ns},
-			"", "/", "--context", kctx, "--namespace", ns, "get", "secrets", "-o", "name")
+			"", "/", kctx, "--namespace", ns, "get", "secrets", "-o", "name")
 	}
 	return kubeList(ctx, Completion{What: "keys of Secret " + name},
-		name+"/", "", "--context", kctx, "--namespace", ns, "get", "secret",
+		name+"/", "", kctx, "--namespace", ns, "get", "secret",
 		"-o", `go-template={{range $k, $v := .data}}{{$k}}{{"\n"}}{{end}}`, "--", name)
 }
 
@@ -158,8 +158,7 @@ func kubePorts(ctx context.Context, partial, kctx, ns, kind, name string) (Compl
 		path = "{.spec.template.spec.containers[*].ports[*].containerPort}"
 	}
 	c := Completion{What: "declared ports of " + name}
-	lines, verr := kubeLines(ctx, c.What,
-		"--context", kctx, "--namespace", ns, "get", "-o", "jsonpath="+path, "--", kind, name)
+	lines, verr := clusterLines(ctx, c.What, kctx, "--namespace", ns, "get", "-o", "jsonpath="+path, "--", kind, name)
 	if verr != nil {
 		return c, verr
 	}
@@ -180,8 +179,8 @@ func kubePorts(ctx context.Context, partial, kctx, ns, kind, name string) (Compl
 
 // kubeList runs one listing and rewrites each found name as prefix+name+next.
 // `-o name` output arrives as kind/name; the name is what completes.
-func kubeList(ctx context.Context, c Completion, prefix, next string, args ...string) (Completion, *view.Error) {
-	lines, verr := kubeLines(ctx, c.What, args...)
+func kubeList(ctx context.Context, c Completion, prefix, next, kctx string, args ...string) (Completion, *view.Error) {
+	lines, verr := clusterLines(ctx, c.What, kctx, args...)
 	if verr != nil {
 		return c, verr
 	}
@@ -210,6 +209,15 @@ func kubeList(ctx context.Context, c Completion, prefix, next string, args ...st
 // other completion paths keep; a name like that can still be typed.
 func offerable(name string) bool {
 	return name != "" && !textclean.Deceives(name)
+}
+
+// clusterLines is kubeLines for what the cluster of kctx is asked, which is
+// everything but what the kubeconfig says by itself.
+func clusterLines(ctx context.Context, what, kctx string, args ...string) ([]string, *view.Error) {
+	if verr := proxyUnread(ctx, "listing "+what, kctx); verr != nil {
+		return nil, verr
+	}
+	return kubeLines(ctx, what, append([]string{"--context", kctx}, args...)...)
 }
 
 // kubeLines runs one read-only kubectl and returns its stdout lines.

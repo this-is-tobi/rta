@@ -11,6 +11,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/kubeerr"
 	"github.com/this-is-tobi/rta/internal/procgroup"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -63,9 +64,6 @@ type list[T any] struct {
 // and decodes the list it returns.
 func kubeGetJSON(ctx context.Context, kubeContext, namespace, kind string, out any) *view.Error {
 	args := []string{"get", kind, "-o", "json", "--request-timeout=15s"}
-	if kubeContext != "" {
-		args = append(args, "--context="+kubeContext)
-	}
 	switch {
 	case clusterScoped[kind]:
 	case namespace != "":
@@ -73,7 +71,7 @@ func kubeGetJSON(ctx context.Context, kubeContext, namespace, kind string, out a
 	default:
 		args = append(args, "--all-namespaces")
 	}
-	return kubectlJSON(ctx, args, kind, out)
+	return kubectlJSON(ctx, kubeContext, args, kind, out)
 }
 
 // clusterScoped are the kinds that belong to no namespace. kubectl takes
@@ -89,19 +87,23 @@ var clusterScoped = map[string]bool{
 // half of the answer is kubectl's own and ignored; the server half is the
 // control plane's build.
 func kubeVersionJSON(ctx context.Context, kubeContext string, out any) *view.Error {
-	args := []string{"version", "-o", "json", "--request-timeout=15s"}
+	return kubectlJSON(ctx, kubeContext, []string{"version", "-o", "json", "--request-timeout=15s"}, "the server version", out)
+}
+
+// kubectlJSON runs kubectl with args against the cluster of kubeContext, the
+// current one when empty, bounded, stdin closed, and decodes the JSON it prints
+// into out. what names the thing asked for in the one error that is about the
+// answer rather than the call.
+func kubectlJSON(ctx context.Context, kubeContext string, args []string, what string, out any) *view.Error {
+	ctx, cancel := context.WithTimeout(ctx, kubectlTimeout)
+	defer cancel()
+	if unread := kubeerr.UnreadProxy(ctx, kubectlBin, kubeContext); unread != nil {
+		return view.Errorf("audit.kube.proxy.invalid", "%v, so the cluster was not asked", unread).
+			WithHint(proxyenv.Form)
+	}
 	if kubeContext != "" {
 		args = append(args, "--context="+kubeContext)
 	}
-	return kubectlJSON(ctx, args, "the server version", out)
-}
-
-// kubectlJSON runs kubectl with args, bounded, stdin closed, and decodes the
-// JSON it prints into out. what names the thing asked for in the one error
-// that is about the answer rather than the call.
-func kubectlJSON(ctx context.Context, args []string, what string, out any) *view.Error {
-	ctx, cancel := context.WithTimeout(ctx, kubectlTimeout)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, kubectlBin, args...)
 	var errBuf strings.Builder
 	cmd.Stderr = &errBuf
@@ -276,11 +278,8 @@ func scopeOf(ctx context.Context, req plugin.Request) (scope, *view.Error) {
 	}
 	kubeContext := req.String("context")
 	args := []string{"get", "namespace", ns, "-o", "json", "--request-timeout=15s"}
-	if kubeContext != "" {
-		args = append(args, "--context="+kubeContext)
-	}
 	var got limitedNamespace
-	switch verr := kubectlJSON(ctx, args, "namespace "+ns, &got); {
+	switch verr := kubectlJSON(ctx, kubeContext, args, "namespace "+ns, &got); {
 	case verr == nil:
 		return scope{ns: ns}, nil
 	case verr.Code == "audit.kube.denied":

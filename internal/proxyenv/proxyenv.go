@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/http/httpproxy"
@@ -88,12 +89,45 @@ func Checked(target, proxy *url.URL, err error) (*url.URL, error) {
 // name, and this machine, are still called directly.
 func dropped(target *url.URL) bool {
 	value := os.Getenv(Variable(target))
-	if value == "" || Read(value) != nil {
-		return false
-	}
+	return value != "" && Read(value) == nil && proxied(target)
+}
+
+// proxied reports whether a call to target goes through the proxy of its scheme, once one
+// is named.
+func proxied(target *url.URL) bool {
 	named := httpproxy.Config{HTTPProxy: standIn, HTTPSProxy: standIn, NoProxy: exceptions()}
 	proxy, err := named.ProxyFunc()(target)
 	return proxy != nil || err != nil
+}
+
+// Ahead is what a call to target would be refused with here, nil for one that would be
+// made: for the call of a program that rta starts, which reads the same variables with
+// Go's own reader and says nothing of the one it drops, or takes for another. They are
+// read as they are now, which is what that program is handed, and not as net/http read
+// them once for this process.
+func Ahead(target *url.URL) *Unread {
+	variable := Variable(target)
+	if !unread(variable) || !proxied(target) {
+		return nil
+	}
+	return &Unread{Variable: variable}
+}
+
+// AnyUnread reports whether a variable that names the proxy of some call does not read,
+// for whoever would first have to find out where a call goes to ask Ahead of it.
+func AnyUnread() bool {
+	return slices.ContainsFunc([]string{"https", "http"}, func(scheme string) bool {
+		return unread(Variable(&url.URL{Scheme: scheme}))
+	})
+}
+
+func unread(variable string) bool {
+	value := os.Getenv(variable)
+	if value == "" {
+		return false
+	}
+	proxy := Read(value)
+	return proxy == nil || !NamesAHost(proxy)
 }
 
 // exceptions is the hosts that net/http calls directly, whatever proxy is named.
