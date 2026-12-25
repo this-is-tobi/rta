@@ -9,6 +9,7 @@ import (
 	"github.com/go-git/go-git/v5/config"
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // bareRepo builds a real bare repository on the local disk, pushed to from a
@@ -96,5 +97,35 @@ func TestOpenRepoRoutesARemoteLookingPathToCloneRatherThanLocalOpen(t *testing.T
 	if verr.Code != "git.clone.failed" {
 		t.Errorf("code = %q, want git.clone.failed — a URL-shaped path must be routed to the clone, "+
 			"not treated as a bogus local path", verr.Code)
+	}
+}
+
+// An address that does not parse was taken for a path, and named in full as a directory
+// that is not there. It is an address all the same: refused as one, and over MCP too.
+func TestAnAddressThatDoesNotParseIsNoPath(t *testing.T) {
+	word := "ses" + "ame"
+	remote := "https://ana:kx/" + word + "@git.example/x"
+	for surface, code := range map[plugin.Surface]string{plugin.SurfaceCLI: "git.clone.failed", plugin.SurfaceMCP: "git.remote.mcp"} {
+		_, _, verr := openRepo(context.Background(), req(t, remote, nil).WithSurface(surface))
+		if verr == nil || verr.Code != code || strings.Contains(verr.Message+verr.Hint, word) || strings.Contains(verr.Message+verr.Hint, "kx") {
+			t.Errorf("%s: %v, want %s with nothing of the password", surface, verr, code)
+		}
+	}
+}
+
+// An address with no scheme, or with a blank before it, is a path to git, and is named
+// without its password where it is not there.
+func TestAnAddressTakenForAPathIsNamedWithoutItsPassword(t *testing.T) {
+	t.Chdir(t.TempDir())
+	word := "ses" + "ame"
+	for _, address := range []string{"//ana:" + word + "@git.example/x", " //ana:" + word + "@git.example/x", " ana:" + word + "@git.example"} {
+		_, _, verr := openRepo(context.Background(), req(t, address, nil).WithSurface(plugin.SurfaceCLI))
+		if verr == nil || verr.Code != "git.path.notfound" || strings.Contains(verr.Message, word) || !strings.Contains(verr.Message, "***@git.example") {
+			t.Errorf("a repository at one: %v", verr)
+		}
+		_, _, verr = repositoryOf(req(t, "", nil).WithSurface(plugin.SurfaceCLI), address)
+		if verr == nil || verr.Code != "git.path.notfound" || strings.Contains(verr.Message, word) || !strings.Contains(verr.Message, "***@git.example") {
+			t.Errorf("a file at one: %v", verr)
+		}
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -109,31 +108,16 @@ func (m *Model) lineFor(a capAction, c plugin.Capability, values map[string]any)
 	return line
 }
 
-// valueSaid is a value as the line says it: as a record is shown (textclean.Record), with
-// the password of a URL left out.
+// valueSaid is a value as the line says it, and the title of a form: as a record is shown
+// (textclean.Record), without what signs in with an address.
 //
 // **A URL is a box that may hold a credential, and only its value says so.** A Secret is
 // said to be given and no more; a host or an endpoint is not one, and the line said `host
 // https://bob:hunter2@db.internal`, typed into a form by the person, on a footer whoever
-// stands behind them reads. The password goes as url.URL.Redacted puts it and the user
-// stays, since who the call goes as is part of what a yes is to. A value url.Parse refuses
-// for its userinfo, a space in the password, which clients percent-encode and send all the
-// same, loses the whole of it (textclean.Userinfo): which part of it is the password,
-// nothing but that parse would have said.
-func valueSaid(v string) string {
-	u, err := url.Parse(v)
-	switch {
-	case err == nil && u.User != nil:
-		if _, set := u.User.Password(); set {
-			v = u.Redacted()
-		}
-	case err != nil:
-		if i := strings.Index(v, "://"); i > 0 && strings.Contains(v[i:], "@") {
-			v = textclean.Userinfo(v)
-		}
-	}
-	return textclean.Record(v)
-}
+// stands behind them reads. It is said as every other place says one (textclean.Input):
+// with the host that is called, which is what the yes is to, and with nothing of a token,
+// which goes in the place of the name as often as not.
+func valueSaid(v string) string { return textclean.Record(textclean.Input(v)) }
 
 // said is the whole of the line, whatever of it the footer has room for: what a yes is to.
 func (l *askedLine) said() string { return l.start(-1) + inputsSaid(l.rest, 0) }

@@ -9,6 +9,7 @@ import (
 	stdnet "net"
 	stdhttp "net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -889,5 +890,44 @@ func TestABodyIsSaidToBeInTheLanguageItIsIn(t *testing.T) {
 		if said != "json" {
 			t.Errorf("the body of %s is said to be in %q", method, said)
 		}
+	}
+}
+
+// The URL is said back in every refusal and in the preview of a request, which masks a
+// header that signs in: what signs in from inside the URL was printed beside it.
+func TestAURLIsSaidBackWithoutWhatSignsIn(t *testing.T) {
+	word := "ses" + "ame"
+	for name, tc := range map[string]struct{ url, want string }{
+		"a user and a password": {"https://ana:" + word + "@127.0.0.1:1/x", "https://***@127.0.0.1:1/x"},
+		"a token":               {"https://" + word + "@127.0.0.1:1/x", "https://***@127.0.0.1:1/x"},
+		"no scheme":             {"ana:" + word + "@127.0.0.1:1/x", "https://***@127.0.0.1:1/x"},
+		"another scheme":        {"ssh://ana:" + word + "@127.0.0.1:1/x", "ssh://***@127.0.0.1:1/x"},
+		"no host":               {"https://ana:" + word + "@/x", "https://***@/x"},
+		"a / in the password":   {"https://ana:kx/" + word + "@127.0.0.1:1/x", "https://***@127.0.0.1:1/x"},
+		"a % in it":             {"https://ana:" + word + "%@127.0.0.1:1/x", "https://***@127.0.0.1:1/x"},
+		"a token in the query":  {"https://127.0.0.1:1/x?access_token=" + word, "https://127.0.0.1:1/x?access_token=***"},
+	} {
+		_, err := doRequest(t.Context(), stdhttp.MethodGet, req(map[string]any{"url": tc.url}))
+		verr := view.AsError(err, "http.test")
+		if verr == nil || !strings.Contains(verr.Message, tc.want) || strings.Contains(verr.Message+verr.Hint, word) || strings.Contains(verr.Message, "kx") {
+			t.Errorf("%s: %v, want %s", name, verr, tc.want)
+		}
+	}
+	url := "https://ana:" + word + "@127.0.0.1:1/x?access_token=" + word
+	for _, method := range []string{stdhttp.MethodPost, stdhttp.MethodDelete} {
+		v, err := doRequest(t.Context(), method, plugin.NewRequest(map[string]any{"url": url, "timeout": "5s"}, true, false))
+		if said := fmt.Sprintf("%+v", v); err != nil || strings.Contains(said, word) || !strings.Contains(said, "https://***@127.0.0.1:1/x?access_token=***") {
+			t.Errorf("the preview of a %s: %s, %v", method, said, err)
+		}
+	}
+	plain := requestFailed(plugin.SurfaceCLI, stdhttp.MethodGet, url, errors.New("http: server gave HTTP response to HTTPS client"))
+	if strings.Contains(plain.Message+plain.Hint, word) || !strings.Contains(plain.Hint, "http://127.0.0.1:1/x?access_token=***") {
+		t.Errorf("an answer in plain http: %s — %s", plain.Message, plain.Hint)
+	}
+	// As the dial refuses it, which net/http puts the URL in front of.
+	inside := &blockedAddrError{host: "127.0.0.1", ip: stdnet.ParseIP("127.0.0.1")}
+	blocked := blockedRefusal(plugin.SurfaceCLI, stdhttp.MethodGet, url, &neturl.Error{Op: "Get", URL: url, Err: inside})
+	if want := "GET https://***@127.0.0.1:1/x?access_token=***: " + inside.Error(); blocked == nil || blocked.Message != want {
+		t.Errorf("an address that is not public: %v, want %s", blocked, want)
 	}
 }

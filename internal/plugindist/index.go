@@ -207,18 +207,13 @@ func IndexOrigin(ctx context.Context, ix Index) (string, *view.Error) {
 // origin can hold an escape sequence: classifyGitURL refuses one on the way
 // in, but a .git/config written before that grammar existed was never checked.
 //
-// The scp-like spelling and a bare path come back unmasked, and that is
-// correct rather than a gap: url.Parse refuses `git@host:path` outright, and
-// neither shape can carry userinfo in the first place.
+// It names the host that git calls, which for the scp-like spelling is not where a URL has
+// it (textclean.GitAddress). A bare path comes back as it is.
 func OriginForDisplay(origin string) string {
 	if textclean.Deceives(origin) {
 		return "an origin holding control or invisible characters"
 	}
-	u, err := url.Parse(origin)
-	if err != nil || u.User == nil {
-		return origin
-	}
-	return u.Scheme + "://" + view.Mask + "@" + u.Host + u.Path
+	return textclean.GitAddress(origin)
 }
 
 // AddIndex clones url as the index called name. The url may be anything git
@@ -269,7 +264,7 @@ var pinRef = sync.OnceValue(func() *regexp.Regexp {
 
 func addIndex(ctx context.Context, name, url, ref string, dryRun bool) *view.Error {
 	if !indexName.MatchString(name) {
-		return view.Errorf("plugin.index.name", "%q is not an index name", name).
+		return view.Errorf("plugin.index.name", "%q is not an index name", textclean.Address(name)).
 			WithHint("lowercase letters, digits and dashes, up to 32")
 	}
 	if ref != "" && !pinRef().MatchString(ref) {
@@ -341,7 +336,7 @@ func addIndex(ctx context.Context, name, url, ref string, dryRun bool) *view.Err
 		// URL straight from the operator's hand never did. A URL carrying no
 		// userinfo comes back unchanged, so the hint stays something to paste.
 		shown := OriginForDisplay(url)
-		return view.Errorf("plugin.index.add", "cloning %s: %s", shown, gitSaid(out, err)).
+		return view.Errorf("plugin.index.add", "cloning %s: %s", shown, strings.ReplaceAll(gitSaid(out, err), url, shown)).
 			WithHint(gitHint("clone", "--", shown, dir) + " by hand shows the whole exchange")
 	}
 	if ref != "" {
@@ -585,13 +580,16 @@ func classifyGitURL(raw string) (gitURLKind, *view.Error) {
 	bad := func(format string, args ...any) (gitURLKind, *view.Error) {
 		return gitRemoteURL, view.Errorf("plugin.index.url", format, args...)
 	}
+	// Quoted below as OriginForDisplay shows one: some of these are refused for being
+	// written in a way that nothing parses, a password among them.
+	shown := OriginForDisplay(raw)
 	if strings.TrimSpace(raw) == "" {
 		return bad("an index is a git repository, and none was named")
 	}
 	if strings.HasPrefix(raw, "-") {
 		// The same argv rule every shell-out in this codebase holds: a value
 		// that lands in argv may not begin like an option.
-		return bad("%q is not a repository", raw)
+		return bad("%q is not a repository", shown)
 	}
 	if textclean.Deceives(raw) {
 		return bad("the repository holds control or invisible characters")
@@ -599,7 +597,7 @@ func classifyGitURL(raw string) (gitURLKind, *view.Error) {
 	if m := gitScheme.FindStringSubmatch(raw); m != nil {
 		u, err := url.Parse(raw)
 		if err != nil {
-			return bad("%q does not parse as a URL", raw)
+			return bad("%q does not parse as a URL", shown)
 		}
 		// m[1] rather than u.Scheme, which url.Parse has lowercased: git
 		// matches its built-in transports case-sensitively and looks for a
@@ -610,7 +608,7 @@ func classifyGitURL(raw string) (gitURLKind, *view.Error) {
 			// Hostname() strips the brackets from an IPv6 literal, so the
 			// host pattern never sees them.
 			if !gitHost.MatchString(u.Hostname()) && net.ParseIP(u.Hostname()) == nil {
-				return bad("%q names no host", raw)
+				return bad("%q names no host", shown)
 			}
 			return gitRemoteURL, nil
 		case "file":
@@ -620,24 +618,24 @@ func classifyGitURL(raw string) (gitURLKind, *view.Error) {
 			// admits it — which would hand the file:// artifact gate a
 			// "local" answer for a string git does not read as a local path.
 			if u.Host != "" && u.Host != "localhost" {
-				return bad("file URL %q names a host; a local index is file:///path", raw)
+				return bad("file URL %q names a host; a local index is file:///path", shown)
 			}
 			if !strings.HasPrefix(u.Path, "/") {
-				return bad("file URL %q must carry an absolute path", raw)
+				return bad("file URL %q must carry an absolute path", shown)
 			}
 			return gitLocalURL, nil
 		case "http", "git":
 			kind, verr := bad("%q is cleartext, and an index states the sha256 every "+
-				"install verifies against", raw)
+				"install verifies against", shown)
 			return kind, verr.WithHint("whoever is nearest the wire would choose both the " +
 				"artifact and the hash it has to match, which is why a manifest may not " +
 				"name an http:// artifact either — clone it over https or ssh")
 		default:
-			return bad("%q: the schemes are https, ssh and file", raw)
+			return bad("%q: the schemes are https, ssh and file", shown)
 		}
 	}
 	if gitHelper.MatchString(raw) {
-		kind, verr := bad("%q names a git remote helper, not a repository", raw)
+		kind, verr := bad("%q names a git remote helper, not a repository", shown)
 		return kind, verr.WithHint("`<transport>::<argument>` runs git-remote-<transport>, " +
 			"and the built-in ext:: helper's argument is a command line — an index is an " +
 			"https or ssh URL, or a path on this machine")
@@ -650,7 +648,7 @@ func classifyGitURL(raw string) (gitURLKind, *view.Error) {
 			host = host[at+1:]
 		}
 		if !gitHost.MatchString(host) {
-			return bad("%q is not <user>@<host>:<path>", raw)
+			return bad("%q is not <user>@<host>:<path>", shown)
 		}
 		return gitRemoteURL, nil
 	}
@@ -851,7 +849,7 @@ func detachIndex(ix Index) *view.Error {
 }
 
 func noSuchIndex(name string) *view.Error {
-	verr := view.Errorf("plugin.index.unknown", "no index called %q is attached", name)
+	verr := view.Errorf("plugin.index.unknown", "no index called %q is attached", textclean.Address(name))
 	if all := Indexes(); len(all) > 0 {
 		names := make([]string, 0, len(all))
 		for _, ix := range all {
@@ -1120,8 +1118,9 @@ func Resolve(spec string) (Listed, *view.Error) {
 		// The whole of what was typed, not the half left after the first slash:
 		// `/tmp/x` — a path, from a person who thinks install takes a file —
 		// was answered as `"tmp/x" is not a plugin name`, a word they never
-		// wrote. And a hint, since the next step is not in the sentence.
-		return Listed{}, view.Errorf("plugin.install.spec", "%q is not a plugin name", spec).
+		// wrote. And a hint, since the next step is not in the sentence. An address
+		// is typed here too, by a person who thinks install takes one.
+		return Listed{}, view.Errorf("plugin.install.spec", "%q is not a plugin name", textclean.Address(spec)).
 			WithHint("`rta plugin search` lists the names an index offers, and `index/name` picks the index; " +
 				"the version is the index's claim, pinned by attaching the index with `--ref`. A plugin you " +
 				"built is run with `rta plugin dev`, or put on $PATH and approved with `rta plugin trust`")

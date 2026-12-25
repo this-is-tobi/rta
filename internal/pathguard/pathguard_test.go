@@ -222,6 +222,11 @@ func TestARemoteAddressIsNotAPath(t *testing.T) {
 			t.Errorf("%q refused as %q, want core.mcp.path.remote", v, verr.Code)
 		}
 	}
+	// The refusal is kept in the record, and what masks a sentence there does not know a
+	// password with a / in it from a path.
+	if _, verr := g.Check("path", "https://ana:kx/ter2@example.com/a"); verr == nil || !strings.Contains(verr.Message, `"https://***@example.com/a" names a remote endpoint`) {
+		t.Errorf("an address with a password: %v", verr)
+	}
 }
 
 // A doubled forward slash is an ordinary absolute path that Clean collapses,

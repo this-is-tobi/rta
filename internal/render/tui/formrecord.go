@@ -6,7 +6,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
@@ -52,7 +51,7 @@ func (s formSubject) in(room int) string {
 // which a box would mask and a title does not. A switch is left out: it says how the call
 // reads the others (rowNamesOne).
 //
-// Each value as a record is shown to whoever decides about it (textclean.Record), quoted
+// Each value as a record is shown to whoever decides about it (valueSaid), quoted
 // where it holds a space as well as where it would not read as itself. Whoever named the
 // record could otherwise write the brackets in the name, and choose what the title says
 // the form is for.
@@ -77,9 +76,9 @@ func aboutRecord(a capAction, c plugin.Capability, base map[string]any) formSubj
 		switch {
 		case value == "":
 		case f.Positional:
-			named = append(named, textclean.Record(value))
+			named = append(named, valueSaid(value))
 		default:
-			beside = append(beside, f.Name+" "+textclean.Record(value))
+			beside = append(beside, f.Name+" "+valueSaid(value))
 		}
 	}
 	// A key onto another plugin's capability says nothing of its own: its label is the word

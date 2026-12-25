@@ -2021,6 +2021,27 @@ func TestPluginTrustGivenAPathSaysItTakesAName(t *testing.T) {
 	}
 }
 
+// An address is not a name either, and what signs in with one is in no refusal of it.
+func TestAPluginCommandGivenAnAddressSaysItWithoutItsPassword(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Chdir(t.TempDir())
+	run := session(t, registry.New())
+	word := "ses" + "ame"
+	for _, address := range []string{"https://ana:" + word + "@git.example/x", "//ana:" + word + "@git.example/x", "ana:" + word + "@git.example"} {
+		for _, args := range [][]string{{"trust", address}, {"untrust", address}, {"access", "add", address, "ssh"}, {"dev", address}} {
+			_, _, err := run(append([]string{"plugin"}, args...)...)
+			var verr *view.Error
+			if !errors.As(err, &verr) {
+				t.Fatalf("plugin %s: %v", args[0], err)
+			}
+			if said := verr.Message + " " + verr.Hint; strings.Contains(said, word) || !strings.Contains(said, "***@git.example") {
+				t.Errorf("plugin %s says %s", args[0], said)
+			}
+		}
+	}
+}
+
 // The first install step in the docs builds into ~/.local/bin, which is on no
 // $PATH until somebody put it there, and the failure that followed was two
 // errors that never named the directory. When the file is there, the refusal

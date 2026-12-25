@@ -221,3 +221,26 @@ func TestTheCauseIsStillTheErrorItWas(t *testing.T) {
 		t.Errorf("an error that is no request's was changed")
 	}
 }
+
+// A redirect is said where the request went to another address, and a port that is its
+// scheme's own is not another one: a clone of https://host:443, which go-git calls as
+// https://host, failed as "redirected to https://host".
+func TestAnAddressIsAnotherByItsSchemeItsHostOrItsPort(t *testing.T) {
+	for _, tc := range []struct{ asked, last, want string }{
+		{"https://git.example:443/x", "https://git.example/x", ""},
+		{"https://git.example/x", "https://git.example:443/x/info", ""},
+		{"http://git.example:80/x", "http://git.example/x", ""},
+		{"HTTPS://Git.example/x", "https://git.example/y", ""},
+		{"https://[::1]:443/x", "https://[::1]/x", ""},
+		{"https://git.example/x", "https://git.example:8443/x", "https://git.example:8443"},
+		{"https://git.example:80/x", "https://git.example/x", "https://git.example"},
+		{"http://git.example:443/x", "http://git.example/x", "http://git.example"},
+		{"http://git.example/x", "https://git.example/x", "https://git.example"},
+		{"https://git.example:443/x", "http://git.example:443/x", "http://git.example:443"},
+		{"https://git.example/x", "https://blobs.example/x", "https://blobs.example"},
+	} {
+		if got := Elsewhere(tc.asked, tc.last); got != tc.want {
+			t.Errorf("%s, then %s: %q, want %q", tc.asked, tc.last, got, tc.want)
+		}
+	}
+}

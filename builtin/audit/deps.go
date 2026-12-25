@@ -50,11 +50,11 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 	names, shown, cov, err := proj.manifests(recursive)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, view.Errorf("audit.deps.nopath", "no such path: %s", path).
+			return nil, view.Errorf("audit.deps.nopath", "no such path: %s", remoteLabel(req, path)).
 				WithHint("pass the directory holding the lockfile or SBOM, the file itself, " +
 					"or a repository URL").WithInput("path")
 		}
-		return nil, view.Errorf("audit.deps.path", "reading %s: %v", path, err)
+		return nil, view.Errorf("audit.deps.path", "reading %s: %v", remoteLabel(req, path), err)
 	}
 	if len(names) == 0 {
 		// "Nothing is declared here" and "nothing could be read here" are

@@ -5,7 +5,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -133,5 +135,46 @@ func TestExpiryNamesNoInputForAHostItCouldNotCheck(t *testing.T) {
 	}).WithSurface(plugin.SurfaceCLI))
 	if code, input := refusedInput(t, "cert.expiry", err); code != "cert.expiry.failed" || input != "" {
 		t.Errorf("an unreachable host at a terminal: %s naming %q, want cert.expiry.failed naming none", code, input)
+	}
+}
+
+// A target is an address as often as a file, and one that names no host was quoted whole.
+func TestATargetIsSaidBackWithoutWhatSignsIn(t *testing.T) {
+	word := "ses" + "ame"
+	for _, target := range []string{
+		"https://ana:kx/" + word + "@127.0.0.1:1/x", "https://ana:" + word + "%@127.0.0.1:1/x", "ssh://ana:" + word + "@127.0.0.1:1/x",
+	} {
+		_, isURL, verr := urlTarget(target)
+		if !isURL || verr == nil || strings.Contains(verr.Message+verr.Hint, word) || strings.Contains(verr.Message, "kx") || !strings.Contains(verr.Message, "://***@127.0.0.1:1/x") {
+			t.Errorf("%s: %v", target, verr)
+		}
+	}
+	_, _, err := dialCerts(t.Context(), plugin.SurfaceCLI, "ana:"+word+"@127.0.0.1:1", time.Second)
+	if verr := view.AsError(err, "cert.test"); verr == nil || strings.Contains(verr.Message+verr.Hint, word) {
+		t.Errorf("a host behind a password: %v", verr)
+	}
+}
+
+// The same for the refusals of a target that is no URL, and for the answers that name it:
+// the row of a host, which is there whether the host answered or not.
+func TestATargetIsNamedWithoutWhatSignsIn(t *testing.T) {
+	word := "ses" + "ame"
+	for name, tc := range map[string]struct{ target, shown string }{
+		"with a path":            {"ana:" + word + "@127.0.0.1/x", "***@127.0.0.1/x"},
+		"with no path":           {"ana:" + word + "@127.0.0.1", "***@127.0.0.1"},
+		"with no scheme":         {"//ana:" + word + "@127.0.0.1/x", "//***@127.0.0.1/x"},
+		"with a / of it missing": {"https:/ana:" + word + "@127.0.0.1/x", "https:/***@127.0.0.1/x"},
+		"after a blank":          {" https://ana:" + word + "@127.0.0.1/x", " https://***@127.0.0.1/x"},
+	} {
+		_, err := runInspect(context.Background(), req(map[string]any{"target": tc.target, "timeout": "2s"}).WithSurface(plugin.SurfaceCLI))
+		if verr := view.AsError(err, "cert.test"); verr == nil || strings.Contains(verr.Message+verr.Hint, word) || !strings.Contains(verr.Message, tc.shown) {
+			t.Errorf("%s: %v", name, verr)
+		}
+	}
+	for name, surface := range map[string]plugin.Surface{"a person": plugin.SurfaceCLI, "an agent": plugin.SurfaceMCP} {
+		row := expiryRow(context.Background(), req(nil).WithSurface(surface), "https://ana:"+word+"@127.0.0.1:1/x", 0, time.Second)
+		if said := strings.Join(row.cells, " "); strings.Contains(said, word) || row.cells[0] != "https://***@127.0.0.1:1/x" {
+			t.Errorf("%s is given %q", name, said)
+		}
 	}
 }

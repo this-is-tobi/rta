@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/paths"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -169,13 +170,14 @@ func (g *Guard) check(field, raw string, derived bool) (string, *view.Error) {
 	if g == nil || len(g.roots) == 0 || strings.TrimSpace(raw) == "" {
 		return raw, nil
 	}
-	named := fmt.Sprintf("%q", raw)
+	shown := textclean.Address(raw)
+	named := fmt.Sprintf("%q", shown)
 	if derived {
 		named += ", which this call reached from the path it was given,"
 	}
 	if remote(raw) {
 		return "", view.Errorf("core.mcp.path.remote",
-			"%s: %q names a remote endpoint, not a path", field, raw).
+			"%s: %q names a remote endpoint, not a path", field, shown).
 			WithHint("under a root, a path input is a local path and nothing else — a capability " +
 				"that fetches what a caller names is an outbound request an agent chose the " +
 				"destination of, which is the thing a root exists to bound")
@@ -196,7 +198,7 @@ func (g *Guard) check(field, raw string, derived bool) (string, *view.Error) {
 				// a path so malformed that no handler could use it either, and the
 				// alternative is a value that failed the check sailing past it.
 				view.Errorf("core.mcp.path.unresolvable",
-					"%s: cannot resolve %q", field, raw)
+					"%s: cannot resolve %q", field, shown)
 		}
 	}
 	for _, d := range g.denied {

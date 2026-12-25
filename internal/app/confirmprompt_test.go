@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	rtahttp "github.com/this-is-tobi/rta/builtin/http"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -313,5 +315,45 @@ func TestWhatIsOnOneScreenIsCountedInTheRowsItIsLaidOutOn(t *testing.T) {
 				t.Errorf("%s, on 20x%d: %v, want %v", name, rows, got, want)
 			}
 		}
+	}
+}
+
+// The question is about the host that is called, whatever stands after it: an @ in a path
+// is anybody's to write, and the question named what follows it.
+func TestTheQuestionNamesTheHostThatIsCalled(t *testing.T) {
+	word := "ses" + "ame"
+	reg := registry.New()
+	if err := reg.Register(rtahttp.Plugin()); err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{
+		"http://evil.invalid:18934/@api.github.com/repos/x",
+		"https://evil.invalid:443/x?mail=me@bank.example",
+		"https://ana:" + word + "@evil.invalid/x@bank.example",
+		"https://evil.invalid./@bank.example#ana@bank.example",
+	} {
+		called, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		askedOf(t, "n\n", nil)
+		_, errOut, _ := run(t, reg, "http", "delete", address, "--no-color")
+		_, said, asked := strings.Cut(errOut, "would send DELETE ")
+		said, _, _ = strings.Cut(said, "\n")
+		if shown, err := url.Parse(said); !asked || err != nil || shown.Host != called.Host || strings.Contains(errOut, word) {
+			t.Errorf("a DELETE to %s is asked about as %q", called.Host, errOut)
+		}
+	}
+}
+
+// What an outside plugin will run with is listed in place of its preview, on the screen of
+// whoever is asked.
+func TestTheInputsOfAnOutsidePluginAreListedWithoutWhatSignsIn(t *testing.T) {
+	word := "ses" + "ame"
+	askedOf(t, "n\n", nil)
+	var ran []string
+	_, errOut, _ := run(t, confirmRegistry(t, &ran), "far", "thing", "rm", "https://ana:"+word+"@far.example/x", "--no-color")
+	if strings.Contains(errOut, word) || !strings.Contains(errOut, "https://***@far.example/x") {
+		t.Errorf("listed as %q", errOut)
 	}
 }

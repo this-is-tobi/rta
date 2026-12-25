@@ -26,12 +26,13 @@ import (
 
 // Form is how the address of a proxy is written, for the hint of whoever says that
 // one is not.
-const Form = "it is host:port, or a URL such as http://proxy.example.com:3128 " + escaped
+const Form = "it is host:port, or a URL such as http://proxy.example.com:3128 " + Escaped
 
 // SocksForm is Form for the one that Socks reads, which takes nothing but a URL.
-const SocksForm = "it is a URL such as socks5://proxy.example.com:1080 " + escaped
+const SocksForm = "it is a URL such as socks5://proxy.example.com:1080 " + Escaped
 
-const escaped = "with a %, #, / or ? of its password written as %25, %23, %2F or %3F"
+// Escaped is how a password goes in a URL, a proxy's as any other's.
+const Escaped = "with a %, #, / or ? of its password written as %25, %23, %2F or %3F"
 
 // Unread is a call that was not made because the proxy it goes through is not
 // written as one. It holds the variable and none of the value, any part of which can

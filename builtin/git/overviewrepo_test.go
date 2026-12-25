@@ -146,8 +146,10 @@ func TestAClonedRepositoryIsNamedByItsURL(t *testing.T) {
 		{"https://example.com/sea/harbour.git", "harbour", "https://example.com/sea/harbour.git"},
 		{"https://example.com/sea/harbour/", "harbour", "https://example.com/sea/harbour/"},
 		{"git@example.com:harbour.git", "harbour", "git@example.com:harbour.git"},
-		{"https://bob:" + token + "@example.com/harbour", "harbour", "https://bob:" + view.Mask + "@example.com/harbour"},
-		{"https://" + token + "@example.com", view.Mask + "@example.com", "https://" + view.Mask + "@example.com"},
+		{"https://bob:" + token + "@example.com/harbour", "harbour", "https://***@example.com/harbour"},
+		{"https://" + token + "@example.com", "***@example.com", "https://***@example.com"},
+		{"bob:" + token + "@example.com:sea/harbour.git", "harbour", "***@example.com:sea/harbour.git"},
+		{"git@evil.example:a@example.com/harbour", "harbour", "git@evil.example:a@example.com/harbour"},
 	} {
 		if got := repoLine(req(t, c.url, nil), repo, true); got != c.tile {
 			t.Errorf("tile: repo = %q, want %q", got, c.tile)

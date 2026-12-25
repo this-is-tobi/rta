@@ -2,6 +2,9 @@ package gitclone
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/go-git/go-git/v5/plumbing/transport/ssh"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
@@ -259,4 +263,78 @@ func TestACloneThatRanOutOfTimeSaysItDidNotFinish(t *testing.T) {
 		t.Fatalf("got %v, want git.clone.failed", verr)
 	}
 	noanswertest.Told(t, verr.Message, ": it did not finish in time")
+}
+
+// The address somebody typed is said back in the refusal, and the password in it was as
+// well: into a scrollback, an answer in JSON, and whatever reads either. go-git says it a
+// second time, in the words of the request that failed. The host is this machine in each,
+// where nothing listens, or where what listens has no repository.
+func TestARefusedCloneSaysItsAddressWithoutWhatSignsIn(t *testing.T) {
+	word := "ses" + "ame"
+	t.Setenv("SSH_AUTH_SOCK", "")
+	for _, name := range []string{"ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(name, "")
+	}
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	t.Cleanup(broken.Close)
+	answers := strings.TrimPrefix(broken.URL, "http://")
+	for name, tc := range map[string]struct{ remote, said string }{
+		"a user and a password":           {"https://ana:" + word + "@127.0.0.1:1/x", "cloning https://***@127.0.0.1:1/x: dial tcp"},
+		"a token in the name's place":     {"https://" + word + "@127.0.0.1:1/x", "cloning https://***@127.0.0.1:1/x: dial tcp"},
+		"an answer that is no repository": {"http://" + word + "@" + answers + "/x", "cloning http://***@" + answers + "/x: "},
+		"an @ after the host":             {"https://127.0.0.1:1/@git.example/x", "cloning https://127.0.0.1:1/@git.example/x: dial tcp"},
+		"a port that is the scheme's own": {"https://127.0.0.2.invalid:443/x", "cloning https://127.0.0.2.invalid:443/x: dial tcp"},
+		"a user and a password over scp":  {"ana:" + word + "@127.0.0.1:1:x", "cloning ***@127.0.0.1:1:x: "},
+		"a / that leaves no address":      {"https://ana:kx/" + word + "@git.example/x", "cloning https://***@git.example/x: the address does not parse"},
+		"a % that leaves none":            {"https://ana:" + word + "%@git.example/x", "cloning https://***@git.example/x: the address does not parse"},
+		"a token in the query":            {"https://127.0.0.1:1/x?private_token=" + word, "cloning https://127.0.0.1:1/x?private_token=***: dial tcp"},
+		"over SSH":                        {"ssh://ana:" + word + "@127.0.0.1:1/x", "cloning ssh://***@127.0.0.1:1/x: "},
+		"over SSH, a name alone":          {"ssh://git@127.0.0.1:1/x", "cloning ssh://git@127.0.0.1:1/x: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !IsRemote(tc.remote) {
+				t.Fatal("taken for a path, which is said whole")
+			}
+			_, verr := InMemory(t.Context(), tc.remote, Options{})
+			if verr == nil {
+				t.Fatal("cloned something")
+			}
+			if !strings.HasPrefix(verr.Message, tc.said) || strings.Contains(verr.Message+verr.Hint, word) || strings.Contains(verr.Message, "kx") {
+				t.Errorf("%s — %s, want %q", verr.Message, verr.Hint, tc.said)
+			}
+		})
+	}
+
+	t.Setenv("ALL_PROXY", "socks5://127.0.0.1:1/x@proxy.corp:1080")
+	if _, verr := InMemory(t.Context(), "ssh://ana:"+word+"@127.0.0.1:1/x", Options{}); verr == nil ||
+		!strings.HasPrefix(verr.Message, "cloning ssh://***@127.0.0.1:1/x: ALL_PROXY does not read") {
+		t.Errorf("refused for its proxy: %v", verr)
+	}
+}
+
+// A repository is named with the host go-git calls for it, however the address is written:
+// git@evil.example:a@git.example/x is a path on evil.example, and was named as git.example.
+func TestARepositoryIsNamedWithTheHostThatIsCalled(t *testing.T) {
+	word := "ses" + "ame"
+	for _, remote := range []string{
+		"git@evil.example:a@git.example/x", "git@evil.example:2222:a@git.example/x", "evil.example:a@git.example/x",
+		"git@evil.example:org/x?at=ana@git.example", "ana:" + word + "@evil.example:org/x", "ana:" + word + "@evil.example:2222:org/x@y",
+		" ana:" + word + "@evil.example:org/x", "ana:" + word + "@git.example/x", "ana:" + word + "@git.example",
+		"ssh://git@evil.example:22/a@git.example/x", "ssh://ana:" + word + "@evil.example/a@git.example/x",
+		"https://ana:" + word + "@evil.example/x@git.example", "https://evil.example:443/@git.example/x",
+		"https://1.2.3.4.:80/@git.example/x", "git+ssh://ana:" + word + "@evil.example/x",
+	} {
+		called, err := transport.NewEndpoint(remote)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused := notCloned(remote, errors.New("no")).Message
+		shown := strings.TrimSuffix(strings.TrimPrefix(refused, "cloning "), ": no")
+		if strings.Contains(shown, word) {
+			t.Errorf("%s is named with its password", shown)
+		}
+		if at, err := transport.NewEndpoint(shown); err != nil || at.Host != called.Host || at.Port != called.Port || at.Protocol != called.Protocol {
+			t.Errorf("a clone from %s is named as one of %s (%v)", called.Host, shown, err)
+		}
+	}
 }

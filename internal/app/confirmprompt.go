@@ -292,7 +292,8 @@ func confirmByPreview(ctx context.Context, cmd *cobra.Command, opts *globalOpts,
 
 // inputsOnly is what a call will run with, for a confirmation that has no
 // preview of its own to show: the inputs that have a value, in the order the
-// capability declares them, a credential masked.
+// capability declares them, a credential masked, and one in an address with it
+// (textclean.Input).
 func inputsOnly(c plugin.Capability, values map[string]any) view.View {
 	var kv view.KeyValue
 	for _, f := range c.Inputs {
@@ -300,7 +301,7 @@ func inputsOnly(c plugin.Capability, values map[string]any) view.View {
 		if !ok || v == nil || v == "" {
 			continue
 		}
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: f.Name, Value: fmt.Sprint(v), Status: view.StatusPlain})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: f.Name, Value: textclean.Input(fmt.Sprint(v)), Status: view.StatusPlain})
 		if f.Type.Sensitive() {
 			kv.Redacted = append(kv.Redacted, f.Name)
 		}

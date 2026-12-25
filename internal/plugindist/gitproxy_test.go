@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -190,4 +191,95 @@ func TestADownloadNotMadeForItsProxySaysHowOneIsWritten(t *testing.T) {
 	}
 	_, verr := ociToken(t.Context(), `Bearer realm="https://auth.example/token"`, ociRef{host: "registry.example", repo: "x"})
 	said("a token", verr)
+}
+
+// The address of an index is said back in the refusals of an attach, in what git said and
+// in the command to run by hand, and is listed. One that does not parse as a URL, or parses
+// as another, was said whole.
+func TestAnIndexIsNamedWithoutWhatSignsIn(t *testing.T) {
+	word := "ses" + "ame"
+	for _, variable := range append([]string{"no_proxy", "NO_PROXY", "http_proxy", "HTTP_PROXY"}, gitVariables...) {
+		t.Setenv(variable, "")
+		_ = os.Unsetenv(variable)
+	}
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	for name, tc := range map[string]struct{ address, want string }{
+		"a user and a password":      {"https://ana:" + word + "@127.0.0.1:1/x", "https://***@127.0.0.1:1/x"},
+		"an @ after the host":        {"https://127.0.0.1:1/@git.example/x?token=" + word, "https://127.0.0.1:1/@git.example/x?token=***"},
+		"a / that leaves no address": {"https://ana:kx/" + word + "@git.example/x", "https://***@git.example/x"},
+		"cleartext":                  {"http://ana:" + word + "@git.example/x", "http://***@git.example/x"},
+		"a token in the query":       {"https://127.0.0.1:1/x?private_token=" + word, "https://127.0.0.1:1/x?private_token=***"},
+	} {
+		if got := OriginForDisplay(tc.address); got != tc.want {
+			t.Errorf("%s is listed as %q", name, got)
+		}
+		verr := AddIndex(t.Context(), "other", tc.address)
+		if verr == nil || strings.Contains(verr.Message+verr.Hint, word) || strings.Contains(verr.Message, "kx") || !strings.Contains(verr.Message, tc.want) {
+			t.Errorf("%s: %v", name, verr)
+		}
+	}
+	if got := OriginForDisplay("ssh://git@git.example/x"); got != "ssh://git@git.example/x" {
+		t.Errorf("a name to sign in over SSH with is listed as %q", got)
+	}
+}
+
+// An index is listed with the host git calls for it. In git's short form that is what
+// stands before the first colon, whatever follows it.
+func TestAnIndexIsNamedWithTheHostThatGitCalls(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	word := "ses" + "ame"
+	dir := t.TempDir()
+	asked := filepath.Join(dir, "asked")
+	ssh := filepath.Join(dir, "ssh")
+	if err := os.WriteFile(ssh, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >'"+asked+"'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSH_COMMAND", "'"+ssh+"'")
+	t.Setenv("GIT_SSH_VARIANT", "simple")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	callsFor := func(address string) string {
+		_ = os.Remove(asked)
+		_ = gitCommand(t.Context(), "ls-remote", "--", address).Run()
+		args, err := os.ReadFile(asked)
+		if err != nil {
+			t.Fatalf("git ran no ssh for %s: %v", address, err)
+		}
+		host, _, _ := strings.Cut(string(args), "\n")
+		return host[strings.LastIndex(host, "@")+1:]
+	}
+	for _, address := range []string{
+		"git@evil.example:a@git.example/x", "evil.example:a@git.example/x", "ana:" + word + "@git.example/x",
+		"ana:" + word + "@git.example:org/x", "ssh://git@evil.example/a@git.example/x", "ssh://ana:" + word + "@evil.example/x",
+	} {
+		shown := OriginForDisplay(address)
+		if strings.Contains(shown, word) {
+			t.Errorf("%s is listed with its password", shown)
+		}
+		if called, listed := callsFor(address), callsFor(shown); called != listed {
+			t.Errorf("an index on %s is listed as %s, which is one on %s", called, shown, listed)
+		}
+	}
+}
+
+// A person who thinks that a plugin is installed from its address types one, and it was
+// quoted whole, in as many refusals as there are commands that take a name.
+func TestAnAddressInThePlaceOfANameIsSaidWithoutItsPassword(t *testing.T) {
+	t.Setenv("RTA_DATA_DIR", t.TempDir())
+	word := "ses" + "ame"
+	for _, address := range []string{"https://ana:" + word + "@git.example/x", "ana:" + word + "@git.example/x", "//ana:" + word + "@git.example/x"} {
+		_, resolved := Resolve(address)
+		_, removed := Remove(address)
+		_, upgraded := Upgrade(t.Context(), address)
+		for command, verr := range map[string]*view.Error{
+			"install": resolved, "remove": removed, "upgrade": upgraded,
+			"index add": AddIndex(t.Context(), address, "https://git.example/x"), "index remove": RemoveIndex(address),
+		} {
+			if verr == nil || strings.Contains(verr.Message+verr.Hint, word) || !strings.Contains(verr.Message, "***") {
+				t.Errorf("%s of %s: %v", command, strings.Replace(address, word, "…", 1), verr)
+			}
+		}
+	}
 }

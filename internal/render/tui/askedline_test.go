@@ -264,9 +264,7 @@ func TestAKeyThatRunsAtOnceStopsOnACellShownEscaped(t *testing.T) {
 }
 
 // A URL may carry a password, and the line is on a screen whoever stands behind the person
-// reads: the password is left out as url.URL.Redacted leaves it, the user it goes as kept,
-// and the call goes out with it. A URL url.Parse refuses, a space in its password, loses
-// its whole userinfo.
+// reads: what signs in is left out, and the call goes out with it.
 func TestTheLineNeverShowsThePasswordOfAURL(t *testing.T) {
 	word := "hunt" + "er2"
 	host := "https://bob:" + word + "@db.internal"
@@ -274,10 +272,55 @@ func TestTheLineNeverShowsThePasswordOfAURL(t *testing.T) {
 	cells := map[string]string{"unit": "web-1", "node": "https://ops:a " + word + "@n1.internal"}
 	m := pressing(t, rowBoard(t, &ran, 160, 24, cells, map[string]any{"host": host}), "R")
 	foot := plain(m.footerFor(m.mode))
-	if strings.Contains(foot, word) || !strings.Contains(foot, "host https://bob:xxxxx@db.internal") || !strings.Contains(foot, "node https://***@n1.internal") {
+	if strings.Contains(foot, word) || !strings.Contains(foot, "host https://***@db.internal") || !strings.Contains(foot, "node https://***@n1.internal") {
 		t.Fatalf("the line says %q", foot)
 	}
 	if pressing(t, m, "enter"); len(ran) != 1 || !strings.Contains(ran[0], "host="+host) || !strings.Contains(ran[0], "node="+cells["node"]) {
 		t.Errorf("enter ran %q", ran)
+	}
+}
+
+// The yes is to the host that is called, and an @ after it is anybody's to write.
+func TestTheLineNamesTheHostThatIsCalled(t *testing.T) {
+	for _, tc := range []struct{ host, said string }{
+		{"http://evil.invalid:18934/@api.github.com/x", "host http://evil.invalid:18934/@api.github.com/x"},
+		{"https://evil.invalid:443/?mail=me@bank.example", "host https://evil.invalid:443/?mail=me@bank.example"},
+		{"https://bob:" + "hunt" + "er2@evil.invalid/x@bank.example", "host https://***@evil.invalid/x@bank.example"},
+	} {
+		var ran []string
+		cells := map[string]string{"unit": "web-1", "node": "n1"}
+		m := pressing(t, rowBoard(t, &ran, 160, 24, cells, map[string]any{"host": tc.host}), "R")
+		if foot := plain(m.footerFor(m.mode)); !strings.Contains(foot, tc.said) {
+			t.Errorf("%s is asked about as %q", tc.host, foot)
+		}
+	}
+}
+
+// What signs in with an address is left out of it wherever it is said, and a text or a
+// record that only looks like one is said as it is.
+func TestAValueIsSaidWithoutWhatSignsIn(t *testing.T) {
+	word := "hunt" + "er2"
+	for value, want := range map[string]string{
+		"//bob:" + word + "@db.internal/x":                  "//***@db.internal/x",
+		"ssh://git@db.internal/x":                           "ssh://git@db.internal/x",
+		"see https://bob:" + word + "@db.internal and mail": `"see https://***@db.internal and mail"`,
+		"user:ana@corp.example":                             "user:ana@corp.example",
+		"mail ana@corp.example, or see https://db.internal": `"mail ana@corp.example, or see https://db.internal"`,
+	} {
+		if got := valueSaid(value); got != want {
+			t.Errorf("said as %q, want %q", got, want)
+		}
+	}
+}
+
+// What a call runs with is listed where a plugin has no preview to show, and an address in it
+// names the host that is called and nothing that signs in there.
+func TestWhatACallRunsWithIsListedWithoutWhatSignsIn(t *testing.T) {
+	word := "hunt" + "er2"
+	c := plugin.Capability{ID: "far.thing.rm", Inputs: []plugin.Field{{Name: "server"}, {Name: "from"}}}
+	body := inputsOnly(c, map[string]any{"server": "https://bob:" + word + "@db.internal/x", "from": "http://evil.invalid:80/@db.internal"}, true)
+	kv := body.(view.Sections).Items[0].View.(view.KeyValue)
+	if len(kv.Pairs) != 2 || kv.Pairs[0].Value != "https://***@db.internal/x" || kv.Pairs[1].Value != "http://evil.invalid:80/@db.internal" {
+		t.Errorf("listed as %+v", kv.Pairs)
 	}
 }

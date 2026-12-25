@@ -32,6 +32,7 @@ import (
 	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -397,6 +398,17 @@ func openAt(req plugin.Request, files *repoFiles, root, path string, what reads)
 	// which every capability here asks for by its type.
 	repo.Storer = storage
 	return repo, nil
+}
+
+// asTyped is how a refusal names what a path was made absolute from: as abs, or, where it is
+// an address that was taken for a path, as it was typed and without what signs in with it.
+// //ana:password@host/x is one to a person and a path to git, and with the slash it loses on
+// the way to abs, nothing in it says so any more.
+func asTyped(path, abs string) string {
+	if shown := textclean.Address(path); shown != path {
+		return shown
+	}
+	return abs
 }
 
 // noSuchDirectory is the refusal of a path that is not there. A directory that
@@ -813,7 +825,7 @@ func repoRoot(req plugin.Request, path string) (string, *view.Error) {
 		}
 		if cur == abs {
 			if _, err := look.Stat(checked); errors.Is(err, iofs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-				return "", noSuchDirectory(abs)
+				return "", noSuchDirectory(asTyped(path, abs))
 			}
 		}
 		_, err := look.Stat(filepath.Join(checked, gitDirName))

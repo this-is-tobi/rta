@@ -1,6 +1,7 @@
 package net
 
 import (
+	"fmt"
 	stdnet "net"
 	"strings"
 	"testing"
@@ -130,5 +131,49 @@ func TestAFailedLookupTellsAnAgentWhoseTheResolverIs(t *testing.T) {
 	verr := view.AsError(err, "x")
 	if verr.Code != "net.dns.failed" || !strings.Contains(verr.Hint, "the operator's to change") || strings.Contains(verr.Hint, "--resolver") {
 		t.Errorf("an agent reads %s, hint %q", verr.Code, verr.Hint)
+	}
+}
+
+// A host is asked for by name, and an address pasted in its place is looked up as one. The
+// resolver's answer names it a second time.
+func TestAnAddressGivenForAHostIsSaidBackWithoutWhatSignsIn(t *testing.T) {
+	word := "ses" + "ame"
+	host := "https://ana:" + word + "@git.example/x"
+	gone := &stdnet.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	for name, verr := range map[string]*view.Error{
+		"a scan":       resolveFailed("net.port.resolve", plugin.SurfaceCLI, host, &stdnet.OpError{Op: "lookup", Err: gone}),
+		"nothing said": resolveFailed("net.ping.resolve", plugin.SurfaceCLI, host, nil),
+	} {
+		if strings.Contains(verr.Message+verr.Hint, word) || !strings.Contains(verr.Message, "resolving https://***@git.example/x: ") ||
+			!strings.Contains(verr.Hint, "https://***@git.example/x") {
+			t.Errorf("%s: %s — %s", name, verr.Message, verr.Hint)
+		}
+	}
+	if hint := dialHint(plugin.SurfaceCLI, host, gone); strings.Contains(hint, word) {
+		t.Errorf("a probe: %s", hint)
+	}
+	for name, resolver := range map[string]string{"no records": nxdomainServer(t), "no answer": "127.0.0.1:9"} {
+		_, err := runDNS(t.Context(), plugin.NewRequest(map[string]any{"name": host, "type": "A", "resolver": resolver, "timeout": "1s"}, false, false))
+		if verr := view.AsError(err, "net.test"); verr == nil || strings.Contains(verr.Message+verr.Hint, word) || !strings.Contains(verr.Message, "https://***@git.example/x") {
+			t.Errorf("%s: %v", name, verr)
+		}
+	}
+	for name, run := range map[string]struct {
+		handler plugin.Handler
+		args    map[string]any
+	}{
+		"a name after a blank": {runDNS, map[string]any{"name": " " + host}},
+		"no scheme":            {runDNS, map[string]any{"name": " //ana:" + word + "@git.example/x"}},
+		"a probe":              {runProbe, map[string]any{"host": "ana:" + word + "@git.example", "port": 443, "timeout": "1s"}},
+		"a send":               {runSend, map[string]any{"host": "ana:" + word + "@git.example", "port": 443, "data": "x", "timeout": "1s"}},
+	} {
+		_, err := run.handler(t.Context(), plugin.NewRequest(run.args, false, false))
+		if verr := view.AsError(err, "net.test"); verr == nil || strings.Contains(verr.Message+verr.Hint, word) || !strings.Contains(verr.Message, "***@git.example") {
+			t.Errorf("%s: %v", name, verr)
+		}
+	}
+	v, err := runSend(t.Context(), plugin.NewRequest(map[string]any{"host": "ana:" + word + "@git.example", "port": 443, "data": "x"}, true, false))
+	if said := fmt.Sprintf("%+v", v); err != nil || strings.Contains(said, word) || !strings.Contains(said, "***@git.example") {
+		t.Errorf("the preview of a send: %s, %v", said, err)
 	}
 }

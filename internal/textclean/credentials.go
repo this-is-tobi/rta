@@ -74,6 +74,11 @@ const Masked = "***"
 // `user/password@db`, whose user stays. A name with neither, `reader@internal` or a
 // bastion's `me@host:22/db:5432`, is shown as it is, and so are the two that are spelled as
 // the third is and are something else: a package of a scope and an image by its digest.
+//
+// **Not for what a call was given, which is Address's to show.** An `@` in the path of an
+// address is taken here for the end of a password, and the host that is said is then what
+// follows it. Whoever wrote the configuration wrote that one as well, and what is kept off
+// the screen is their own password; an agent writes the address of a call.
 func Setting(s string) string {
 	before, after, found := strings.CutLast(s, "@")
 	switch {
