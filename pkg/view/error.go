@@ -90,6 +90,8 @@ func (e *Error) Error() string { return e.Message }
 
 // WithPresented returns a copy of the error carrying the chain a server
 // presented (Presented).
+//
+//go:noinline
 func (e *Error) WithPresented(chain [][]byte) *Error {
 	c := *e
 	c.Presented = chain
@@ -98,6 +100,8 @@ func (e *Error) WithPresented(chain [][]byte) *Error {
 
 // WithAbsent returns a copy of the error with the sentence a glance says in its
 // place (Absent).
+//
+//go:noinline
 func (e *Error) WithAbsent(sentence string) *Error {
 	c := *e
 	c.Absent = sentence
@@ -135,6 +139,13 @@ func (e *Error) CredentialRefused() bool {
 func (*Error) isView() {}
 
 // Errorf builds a coded Error with a formatted message and no hint.
+//
+// Never inlined, and neither is anything else here that makes an Error. An Error
+// is a large struct on the heap and these are short, so the compiler wrote all
+// of it out at every call: thousands of copies, half a megabyte of rta, to spare
+// a call on the way to a failure, which nobody waits for.
+//
+//go:noinline
 func Errorf(code, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
@@ -144,11 +155,15 @@ func Errorf(code, format string, args ...any) *Error {
 // A separate constructor rather than a chained setter so that the policy
 // gates are one grep away: `view.Refusef` lists every place a handler says
 // no to a caller's standing.
+//
+//go:noinline
 func Refusef(code, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...), Refusal: true}
 }
 
 // WithHint returns a copy of the error carrying an actionable next step.
+//
+//go:noinline
 func (e *Error) WithHint(hint string) *Error {
 	c := *e
 	c.Hint = hint
@@ -157,6 +172,8 @@ func (e *Error) WithHint(hint string) *Error {
 
 // WithInput returns a copy of the error naming the declared input it is about
 // (Input), or naming none for "".
+//
+//go:noinline
 func (e *Error) WithInput(name string) *Error {
 	c := *e
 	c.Input = name
