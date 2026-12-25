@@ -182,6 +182,53 @@ func TestAnAnswersPicturesAreHeldToTheBoundTogether(t *testing.T) {
 	}
 }
 
+// inPasses is a JPEG of w by h pixels written in that many passes, none of which says
+// anything: each is a head and a run of nothing for every block there is.
+func inPasses(w, h, passes int) []byte {
+	var b bytes.Buffer
+	segment := func(marker byte, body ...byte) {
+		b.Write([]byte{0xff, marker, 0, byte(len(body) + 2)})
+		b.Write(body)
+	}
+	b.Write([]byte{0xff, 0xd8})
+	segment(0xdb, append([]byte{0}, bytes.Repeat([]byte{1}, 64)...)...)
+	segment(0xc2, 8, byte(h>>8), byte(h), byte(w>>8), byte(w), 1, 1, 0x11, 0)
+	// One code of one bit, which is a run of 16,384 blocks and 14 bits more of them.
+	segment(0xc4, append(append([]byte{0x10, 1}, make([]byte, 15)...), 0xe0)...)
+	runs := (w+7)/8*((h+7)/8)/(1<<14) + 1
+	for range passes {
+		segment(0xda, 1, 1, 0, 1, 63, 0)
+		b.Write(make([]byte, runs*15/8+1))
+	}
+	b.Write([]byte{0xff, 0xd9})
+	return b.Bytes()
+}
+
+// A file of a few kilobytes can ask for its pixels to be gone over a thousand times, so
+// they are held to the bound as many times as that is, and not refused for the ten times
+// a picture that sharpens as it loads takes.
+func TestTheTimesAPictureIsWrittenOverCount(t *testing.T) {
+	const w, h = 64, 48
+	for times, ok := range map[int]bool{1: true, passes: true, passes + 1: false, 40 * passes: false} {
+		i := view.Image{Data: inPasses(w, h, times)}
+		p, err := readAll(i, w*h).Of(i)
+		if ok && (p == nil || err != nil) {
+			t.Errorf("written %d times over it is refused: %v", times, err)
+		}
+		if !ok && (p != nil || err == nil || err.Code != "core.image.toolarge" || !strings.Contains(err.Message, "64x48 pixels written many times over")) {
+			t.Errorf("written %d times over it is %v, %v", times, p, err)
+		}
+	}
+	many, plain := view.Image{Data: inPasses(w, h, 3*passes)}, view.Image{Data: asPNG(t, quarters(w, h))}
+	s := readAll(view.Sections{Items: []view.Section{{View: many}, {View: plain}}}, 3*w*h)
+	if p, err := s.Of(many); p == nil || err != nil {
+		t.Errorf("with room for its three times it is %v, %v", p, err)
+	}
+	if p, err := s.Of(plain); p != nil || err == nil || err.Code != "core.image.toolarge" {
+		t.Errorf("the one beside it, with no room left, is %v, %v", p, err)
+	}
+}
+
 func TestDamagedPicturesAreSaidToBe(t *testing.T) {
 	whole := asPNG(t, quarters(64, 48))
 	var b bytes.Buffer
@@ -389,6 +436,7 @@ func TestAPageIsAsWideAsItsRoom(t *testing.T) {
 		{"in no room", 200, 100, -4, screen, image.Pt(10, 5)},
 		{"past what is drawn", 1000, 4000, 400, screen, image.Pt(2000, 8000)},
 		{"a line", 3, 9000, 80, screen, image.Pt(12, 36000)},
+		{"past what is written in half blocks", 100, 10000, 200, Half, image.Pt(141, 14142)},
 	} {
 		pixels, cells := only(t, asPNG(t, quarters(c.w, c.h))).Wide(c.cols, c.cell)
 		if want := image.Pt((c.pixels.X+c.cell.X-1)/c.cell.X, (c.pixels.Y+c.cell.Y-1)/c.cell.Y); cells != want {

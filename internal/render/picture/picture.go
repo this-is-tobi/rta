@@ -50,6 +50,13 @@ const (
 	// drawn is how many there are at most in one drawn as wide as the room there is
 	// (Wide). Four bytes each, and as many again on the way to the terminal.
 	drawn = 16_000_000
+	// written is how many there are at most in one drawn that way in half blocks, where
+	// two of them are a character and the colours it is written in, some forty bytes. It
+	// is five thousand lines of a wide terminal, and a hundred pages of a document.
+	written = 2_000_000
+	// passes is how many times over a JPEG may write its pixels for them to count once.
+	// One that sharpens as it loads is written in about ten.
+	passes = 20
 )
 
 // Set is the pictures of one answer, decoded: each a Picture, or what is wrong with it.
@@ -122,6 +129,10 @@ func read(i view.Image, left int) (*Picture, int, *view.Error) {
 		return nil, 0, err
 	}
 	pixels := info.Width * info.Height
+	over := 1
+	if info.Format == "jpeg" {
+		over = timesOver(i.Data)
+	}
 	if info.Width > mostSide || info.Height > mostSide || pixels > left {
 		say := "and rta draws at most 50 million of them"
 		if left < most && pixels <= most {
@@ -129,6 +140,10 @@ func read(i view.Image, left int) (*Picture, int, *view.Error) {
 		}
 		return nil, 0, view.Errorf("core.image.toolarge", "the picture is %dx%d pixels, %s", info.Width, info.Height, say).
 			WithHint("ask for a smaller one, or open the file in a program made for one this large")
+	}
+	if pixels *= over; pixels > left {
+		return nil, 0, view.Errorf("core.image.toolarge", "the picture is %dx%d pixels written many times over, which takes too long to decode", info.Width, info.Height).
+			WithHint("no program writes one so; if it is yours, save it again as a plain JPEG or a PNG")
 	}
 	img, derr := decode(info.Format, i.Data)
 	if derr != nil {
@@ -146,6 +161,17 @@ func read(i view.Image, left int) (*Picture, int, *view.Error) {
 	}
 	sum := sha256.Sum256(i.Data)
 	return &Picture{ID: hex.EncodeToString(sum[:]), pixels: held}, pixels, nil
+}
+
+// timesOver is how many times the pixels of a JPEG count, for the passes it is written in.
+//
+// A pass goes over the whole picture and can be written in a hundred bytes, so a file of a
+// megabyte can ask for ten thousand of them, which is minutes of work that its size in
+// pixels says nothing of. A pass begins with these two bytes, and what is compressed never
+// holds them. A preview or a profile in the head of the file can, a few times, which the
+// room there is before a second one counts takes in.
+func timesOver(data []byte) int {
+	return max(1, (bytes.Count(data, []byte{0xff, 0xda})+passes-1)/passes)
 }
 
 // decode is the picture data holds, by the decoder of the format it was measured as.
@@ -219,7 +245,11 @@ const mostTimes = 4
 func (p *Picture) Wide(cols int, cell image.Point) (*image.RGBA, image.Point) {
 	have := p.pixels.Rect.Size()
 	across := min(max(1, cols)*cell.X, mostTimes*have.X)
-	size := ofAtMost(image.Pt(across, max(1, (have.Y*across+have.X/2)/have.X)), drawn)
+	room := drawn
+	if cell == Half {
+		room = written
+	}
+	size := ofAtMost(image.Pt(across, max(1, (have.Y*across+have.X/2)/have.X)), room)
 	switch {
 	case size == have:
 		return inCells(p.pixels, cell)
