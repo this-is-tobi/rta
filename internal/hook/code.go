@@ -63,8 +63,11 @@ func languageOf(program string) (language, bool) {
 		return language{code: "e"}, true
 	case "julia":
 		return language{code: "eE", joined: "LJptm", apart: []string{"-L", "--load", "-J", "-p", "-t"}, prompts: true}, true
-	case "tclsh", "expect", "pwsh", "powershell":
+	case "tclsh", "expect":
 		return language{code: "c", prompts: true}, true
+	case "pwsh", "powershell":
+		// What its -c has is a script (runnings).
+		return language{apart: []string{"-ExecutionPolicy", "-WorkingDirectory", "-File", "-f"}, prompts: true}, true
 	}
 	return language{}, false
 }

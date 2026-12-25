@@ -29,16 +29,16 @@ type going struct {
 // goings is a function, not a table built at start, as programRules is.
 func goings(program string) (going, bool) {
 	switch program {
-	case "tar", "gtar", "bsdtar":
+	case "tar", "bsdtar":
 		return going{letter: "-C", long: "--directory --cd", valued: "bCfFgHIKLNTVX", bare: true}, true
 	case "git":
 		return going{letter: "-C", long: "--work-tree", valued: "Cc", before: true}, true
-	case "make", "gmake":
+	case "make":
 		return going{letter: "-C", long: "--directory", valued: "CfIoW"}, true
 	case "jar":
 		return going{letter: "-C"}, true
 	// What only runs another.
-	case "env", "genv":
+	case "env":
 		return going{letter: "-C", long: "--chdir", valued: "uCSP"}, true
 	case "sudo":
 		return going{letter: "-D", long: "--chdir", valued: "ugCDhprtUTR"}, true

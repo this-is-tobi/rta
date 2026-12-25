@@ -263,7 +263,7 @@ func underXargs(before []string) (h handing, ok bool) {
 	if i < 0 {
 		return h, false
 	}
-	valued, _ := wrapper("xargs")
+	valued := valuedBy("xargs")
 	flags := before[i+1:]
 	flags = flags[:len(flags)-len(skipFlags(flags, valued...))]
 	// The letters whose value is what is left of the word, or none.
@@ -355,10 +355,16 @@ func (l *lexer) handed(c shellCommand, from int, h handing, notes []notedWord) (
 // run that as its script: where it has none of its own, or only the mark that
 // stands for it.
 func scriptHanded(words []string, mark string) bool {
-	if len(words) == 0 || !isShell(programName(words[0])) {
+	if len(words) == 0 {
 		return false
 	}
-	from, i := shellArgs(words[1:])
+	if mark != "" && slices.ContainsFunc(scriptsOf(words), func(s script) bool { return strings.TrimSpace(s.text) == mark }) {
+		return true
+	}
+	if !isShell(programName(words[0])) {
+		return false
+	}
+	from, i := shellArgs(words)
 	return from == fromWord && (i+1 >= len(words) || mark != "" && strings.TrimSpace(words[i+1]) == mark)
 }
 

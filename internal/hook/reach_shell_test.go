@@ -449,6 +449,13 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"files a program runs":   {"make", " -f <(a)", ""},
 		"code with its flags":    {"python3", " -W a -c b", ""},
 		"what is written to":     {"", "a >(b >(c)) ", ""},
+		"what git is told":       {"", "git rebase -x a b\n", ""},
+		"what tmux is told":      {"", "tmux new-window -t x 'a b'\n", ""},
+		"runners in each other":  {"", strings.Repeat("flock a ", programHops) + "b\n", ""},
+		"runners without end":    {"", "flock a ", ""},
+		"scripts in the words":   {"hyperfine ", "'a b' ", ""},
+		"scripts in the flags":   {"", "npx -c 'a b'\n", ""},
+		"flags of a runner":      {"uv run ", "--with a ", "b"},
 		"finds by an expression": {"", "find . -regex '" + strings.Repeat("(", 64) + strings.Repeat("a|[b]*", 128) + strings.Repeat(")", 64) + "' -exec cat {} \\;\n", ""},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after

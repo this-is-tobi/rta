@@ -50,6 +50,9 @@ func carries(words []string) (runs []carried, all bool) {
 	if run, ok := elsewhere(words); ok {
 		return []carried{run}, true
 	}
+	if how, found, ok := runningOf(words); ok && how.stays && found.command > 0 {
+		return []carried{{at: span{found.command, len(words)}}}, true
+	}
 	return nil, true
 }
 
@@ -64,6 +67,10 @@ func elsewhere(words []string) (carried, bool) {
 		pos := positionals(words[1:], kubeValued...)
 		if end := slices.Index(words, "--"); end > 0 && oneOf(wordAt(pos, 0), "exec run debug rsh") {
 			i = end + 1
+		}
+	default:
+		if how, found, ok := runningOf(words); ok && how.away && found.command > 0 {
+			i = found.command
 		}
 	}
 	return carried{at: span{i, len(words)}, before: before, away: true}, i < len(words) || len(before) > 0
@@ -573,27 +580,57 @@ func namedBy(before, words []string) (named []namedCommand, loads bool) {
 }
 
 // gitSettings are the commands that the -c of git's own flags, the ones before
-// its command, name. An alias is a command of git's, and one of the shell's
-// behind a !, which a credential helper that is not the name of one is too.
+// its command, name, those that a clone is given for what it makes, and the one that a
+// config keeps for every git after it.
 func gitSettings(args []string) (named []namedCommand) {
-	for i := 0; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
+	set := func(key, value string) {
+		if n, ok := gitSetting(strings.ToLower(key), value); ok {
+			named = append(named, n)
+		}
+	}
+	i := 0
+	for ; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
 		if !slices.Contains(gitValued, args[i]) {
 			continue
 		}
-		i++
-		key, value, _ := strings.Cut(wordAt(args, i), "=")
-		key = strings.ToLower(key)
-		script, shell := strings.CutPrefix(value, "!")
-		alias, helper := strings.HasPrefix(key, "alias."), strings.HasPrefix(key, "credential.") && strings.HasSuffix(key, ".helper")
-		switch {
-		case args[i-1] != "-c" || value == "":
-		case (alias || helper) && shell, oneOf(key, gitCommands), strings.HasPrefix(key, "pager."):
-			named = append(named, namedCommand{key, script})
-		case alias:
-			named = append(named, namedCommand{key, "git " + value})
+		if i++; args[i-1] == "-c" {
+			key, value, _ := strings.Cut(wordAt(args, i), "=")
+			set(key, value)
+		}
+	}
+	args = args[min(i, len(args)):]
+	switch wordAt(args, 0) {
+	case "clone":
+		for _, s := range flagValues(args, "-c", "--config") {
+			key, value, _ := strings.Cut(s, "=")
+			set(key, value)
+		}
+	case "config":
+		pos := positionals(args[1:], "-f", "--file", "--blob", "-t", "--type", "--default", "--comment", "--value")
+		if len(pos) > 2 && pos[0] == "set" {
+			pos = pos[1:]
+		}
+		if len(pos) > 1 {
+			set(pos[0], pos[1])
 		}
 	}
 	return named
+}
+
+// gitSetting is the command that value is for key, one of git's configuration, and
+// false where it is none. An alias is a command of git's, and one of the shell's
+// behind a !, which a credential helper that is not the name of one is too.
+func gitSetting(key, value string) (namedCommand, bool) {
+	script, shell := strings.CutPrefix(value, "!")
+	alias, helper := strings.HasPrefix(key, "alias."), strings.HasPrefix(key, "credential.") && strings.HasSuffix(key, ".helper")
+	switch {
+	case value == "":
+	case (alias || helper) && shell, oneOf(key, gitCommands), strings.HasPrefix(key, "pager."):
+		return namedCommand{key, script}, true
+	case alias:
+		return namedCommand{key, "git " + value}, true
+	}
+	return namedCommand{}, false
 }
 
 // runNamed reads the command n, which c sets.
@@ -605,11 +642,19 @@ func (l *lexer) runNamed(n namedCommand, c shellCommand) {
 	from := len(l.r.commands)
 	l.sub(n.script, c.at, l.away || c.away, false)
 	for i := from; i < len(l.r.commands); i++ {
-		k := &l.r.commands[i]
-		k.set = true
-		words, _ := programOf(k.words)
-		if len(words) > 0 && programName(words[0]) == "ssh" && oneOf(n.name, "GIT_SSH_COMMAND GIT_SSH core.sshcommand") {
-			words[0] = n.name
+		l.r.commands[i].set = true
+	}
+	if oneOf(n.name, "GIT_SSH_COMMAND GIT_SSH core.sshcommand") {
+		l.r.connecting(from, n.name)
+	}
+}
+
+// connecting has the commands read since the from-th go by name where they are an ssh:
+// the connection of the program that they are given to.
+func (r *reading) connecting(from int, name string) {
+	for _, k := range r.commands[min(from, len(r.commands)):] {
+		if words, _ := programOf(k.words); len(words) > 0 && programName(words[0]) == "ssh" {
+			words[0] = name
 		}
 	}
 }

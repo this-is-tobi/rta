@@ -379,6 +379,74 @@ none	tsx scripts/seed.ts
 none	node -r dotenv/config index.js
 none	python3 -W ignore -m pytest -q
 
+# what runs another, and scripts in a flag
+none	flock -n /tmp/x.lock make lint
+none	script -qec 'npm test' /dev/null
+none	mise exec node@22 -- npm run build
+none	mise x -- golangci-lint run
+none	uv run --frozen ruff check .
+none	uv run -m pytest tests/unit
+none	uv tool run ruff format
+none	uv sync --all-extras
+none	pdm run pytest
+none	pipenv run python manage.py migrate
+none	conda run -n dev pytest -x
+none	bundle exec rubocop -A
+none	rbenv exec ruby -v
+none	direnv exec . make test
+none	rustup run nightly cargo test
+none	nix develop --command go test ./...
+none	nix shell nixpkgs#jq -c jq . a.json
+none	npx -y -p typescript -c 'tsc --noEmit'
+none	npm exec -- prettier --write src
+none	npm exec -c 'eslint . && prettier --check .'
+none	pnpm -r exec tsc --noEmit
+none	pnpm --filter web exec vitest run
+none	yarn dlx sort-package-json
+none	xcrun --sdk macosx --show-sdk-path
+none	xcrun swift build
+none	arch -arm64 brew list
+none	strace -f -e trace=openat ./bin/app
+none	perf stat -d ./bench
+none	valgrind --leak-check=full ./a.out
+none	systemd-run --user --scope make -j8
+none	xvfb-run -a npm run e2e
+none	tini -- node server.js
+none	ls src | entr -r go run .
+none	entr -s 'make test'
+none	watchexec -e go -- go test ./...
+none	nodemon --exec 'go run .' -e go
+none	cargo watch -x check -x test
+none	cargo watch -s 'cargo test && cargo clippy'
+none	concurrently -k 'npm:watch' 'npm:serve'
+none	hyperfine --prepare 'make clean' 'make -j8'
+none	fish -c 'make test'
+none	fish --command 'npm test'
+none	tar -I 'zstd -T0' -cf /tmp/x.tar.zst dist
+none	tar --use-compress-program=pigz -cf /tmp/x.tar.gz dist
+none	go test -exec 'sudo -E' ./internal/net
+none	split -l 1000 --filter='gzip > $FILE.gz' big.log part-
+none	tmux new -d -s web 'npm run dev'
+none	tmux split-window -h 'tail -f server.log'
+none	tmux capture-pane -p -t web
+none	screen -dmS web npm run dev
+none	git rebase --exec 'go build ./... && go test ./...' main
+none	git submodule foreach --recursive 'git fetch --tags'
+none	git submodule foreach git status -s
+none	git bisect run go test ./internal/hook
+none	git config core.hooksPath .githooks
+none	git config --global core.editor 'code --wait'
+none	git config alias.lg 'log --graph --oneline'
+untrusted	git clone --config core.autocrlf=input --no-checkout /srv/x.git
+none	su -c 'make install' build
+none	gsed -i 's/a/b/' x.txt
+none	gtimeout 60 go test ./...
+none	gfind . -name '*.go' -newer go.mod
+none	limactl shell default uname -a
+none	adb shell getprop ro.build.version.release
+none	vagrant ssh -c 'systemctl status nginx'
+none	minikube ssh -- df -h
+
 # git
 none	git status
 none	git status --short --branch
