@@ -208,18 +208,30 @@ rta note rm 4 --yes
 
 ## `--help`
 
-Every command's `--help` says what it does in a line, then how to type it (`USAGE`), its `ARGUMENTS`, `EXAMPLES` and `FLAGS`, and ends with the `DETAILS` that explain the rest, laid out for the width of your terminal — eighty columns in a pipe, `COLUMNS` when you set it.
+Every command's `--help` says what it does in a line, then how to type it (`USAGE`), its `ARGUMENTS`, `EXAMPLES` and `FLAGS`, and ends with the `DETAILS` that explain the rest, laid out for the width of your terminal — eighty columns in a pipe, `COLUMNS` when you set it. `FLAGS` is what this command takes, and `COMMON FLAGS` after it is what every command has: how an answer is drawn, in which format, and what makes it an exit status. `--dry-run` and `--yes` are with the first, and only where the command writes or has something to preview.
 
 ```bash
 rta cert expiry --help
 ```
 
 ```
-  Arguments:
-    targets  hosts to check (host[:port], or an https:// URL)
+  Check certificate expiry for one or more hosts
 
   USAGE
     rta cert expiry <targets...> [--flags]
+
+  ARGUMENTS
+    targets  hosts to check (host[:port], or an https:// URL)
+
+  FLAGS
+    --timeout      Connect timeout (10s)
+    --warn-within  Flag a certificate that ends within this long, such as 30d
+                   (30d)
+
+  COMMON FLAGS
+    --columns      Narrow every table to these columns, in this order, in every
+                   format (id,status)
+    …
 ```
 
 The arguments are read from the same declaration as the flags below them, so a capability cannot take one without documenting it — `<targets...>` alone would never tell you it accepts a port, and the dots say it takes several.

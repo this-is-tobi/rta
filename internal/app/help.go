@@ -164,21 +164,22 @@ func (h *helper) render(cmd *cobra.Command) string {
 			h.example(&b, ex)
 		}
 	}
-	groups, flags := h.commandRows(cmd), h.flagRows(cmd)
+	groups := h.commandRows(cmd)
+	flags, common := h.flagRows(cmd)
 	// One first column across the groups and the flags, so the descriptions of
 	// the whole screen start in the same place.
 	var all []row
 	for _, g := range groups {
 		all = append(all, g.rows...)
 	}
-	keyWidth := h.keyWidth(all, flags)
+	keyWidth := h.keyWidth(all, flags, common)
+	groups = append(groups, group{"flags", flags}, group{"common flags", common})
 	for _, g := range groups {
+		if len(g.rows) == 0 {
+			continue
+		}
 		h.section(&b, g.title)
 		h.rows(&b, g.rows, keyWidth)
-	}
-	if len(flags) > 0 {
-		h.section(&b, "flags")
-		h.rows(&b, flags, keyWidth)
 	}
 	if details != "" {
 		h.section(&b, "details")
@@ -373,15 +374,14 @@ func listKey(sub *cobra.Command) string {
 	return key
 }
 
-// flagRows are the flags worth listing on cmd — its own and the root's, without
-// the ones that mean nothing here — and the help flag, which cobra adds only
-// once a command is run and so is not in the set when help is asked for by
-// name.
-func (h *helper) flagRows(cmd *cobra.Command) []row {
+// flagRows are the flags worth listing on cmd, without the ones that mean nothing
+// here: its own, and apart from them the ones every command has (commonFlag). Those end
+// with the help flag, which cobra adds only once a command is run and so is not in the
+// set when help is asked for by name.
+func (h *helper) flagRows(cmd *cobra.Command) (own, common []row) {
 	// Merges the root's persistent flags into the set; Flags() alone is without
 	// them until a command has been run.
 	cmd.InheritedFlags()
-	var rows []row
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		// The root's --version is listed below, as the version row; a command's
 		// own --version is a flag like any other, and `plugin manifest`'s, the
@@ -394,17 +394,42 @@ func (h *helper) flagRows(cmd *cobra.Command) []row {
 			key = "-" + f.Shorthand + ", " + key
 		}
 		r := row{key: key, desc: sentence(asCommands(cmd.Root(), f.Usage))}
+		if f.Name == "output" && writesReport(cmd) {
+			r.desc += ", or sarif"
+		}
 		if f.DefValue != "" && f.DefValue != "false" && f.DefValue != "0" && f.DefValue != "[]" {
 			r.note = "(" + f.DefValue + ")"
 		}
-		rows = append(rows, r)
+		if commonFlag(cmd, f) {
+			common = append(common, r)
+		} else {
+			own = append(own, r)
+		}
 	})
-	rows = append(rows, row{key: "-h, --help", desc: "Show this help"})
+	common = append(common, row{key: "-h, --help", desc: "Show this help"})
 	if !cmd.HasParent() && cmd.Version != "" {
-		rows = append(rows, row{key: "-v, --version", desc: "Show the version"})
+		common = append(common, row{key: "-v, --version", desc: "Show the version"})
 	}
-	slices.SortStableFunc(rows, func(a, b row) int { return strings.Compare(longName(a.key), longName(b.key)) })
-	return rows
+	slices.SortStableFunc(common, func(a, b row) int { return strings.Compare(longName(a.key), longName(b.key)) })
+	return own, common
+}
+
+// commonFlag is whether f says how an answer is drawn or judged, whatever the command
+// is: the root's, and --fail-on, which each read has a flag of its own for
+// (addFailOnFlag). Among the flags of the command they were most of the list, with the
+// one somebody opened the help for in the middle.
+//
+// Not the root's --yes and --dry-run. They are listed only on a command that writes, or
+// that has something to preview (listsFlag), so a page that has them says by it what the
+// command does.
+func commonFlag(cmd *cobra.Command, f *pflag.Flag) bool {
+	switch f.Name {
+	case "yes", "dry-run":
+		return false
+	case failOnFlag:
+		return cmd.Annotations[annotSafety] != ""
+	}
+	return cmd.Root().PersistentFlags().Lookup(f.Name) == f
 }
 
 // longName is the flag's long spelling, which is how pflag sorts them and how
@@ -564,7 +589,7 @@ func (h *helper) rows(b *strings.Builder, rows []row, keyWidth int) {
 	room := max(h.width-descAt, 20)
 	for _, r := range rows {
 		key, kw := h.styleKey(r), ansi.StringWidth(r.key)
-		lines := wrapWords(strings.TrimSpace(r.desc+" "+r.note), room)
+		lines := wrapWords(breakChoices(strings.TrimSpace(r.desc+" "+r.note), room), room)
 		switch {
 		case len(lines) == 0:
 			h.line(b, helpIndent, key)
@@ -580,6 +605,29 @@ func (h *helper) rows(b *strings.Builder, rows []row, keyWidth int) {
 			}
 		}
 	}
+}
+
+// breakChoices is text with every list of choices that is wider than room, `string|json|…`,
+// parted after as many of them as fit: it is one word to wrapWords, which leaves such a
+// one whole for a reader to scroll to, and no choice is cut by a break after its `|`.
+func breakChoices(text string, room int) string {
+	words := strings.Split(text, " ")
+	for i, word := range words {
+		if ansi.StringWidth(word) <= room || !strings.Contains(word, "|") {
+			continue
+		}
+		var lines []string
+		line := ""
+		for _, choice := range strings.SplitAfter(word, "|") {
+			if line != "" && ansi.StringWidth(line+choice) > room {
+				lines = append(lines, line)
+				line = ""
+			}
+			line += choice
+		}
+		words[i] = strings.Join(append(lines, line), " ")
+	}
+	return strings.Join(words, " ")
 }
 
 // dimNote paints a trailing note where the wrap left it.
@@ -600,12 +648,35 @@ func (h *helper) styleKey(r row) string {
 
 // example draws one line of an example block: a comment dimmed, a command as
 // written. Never cut short; a command truncated on a narrow terminal is one
-// that cannot be copied.
+// that cannot be copied. What a command is for goes above it where the two are wider
+// than the terminal, or its edge would part the command from its own end.
 func (h *helper) example(b *strings.Builder, line string) {
+	if helpIndent+ansi.StringWidth(line) > h.width {
+		if command, title := splitTitle(line); title != "" {
+			h.example(b, title)
+			line = command
+		}
+	}
 	if strings.HasPrefix(strings.TrimSpace(line), "#") {
 		line = h.muted.Render(line)
 	}
 	h.line(b, helpIndent, line)
+}
+
+// splitTitle is an example without the comment that says what it is for, and that
+// comment, "" where the line has none. A `#` inside quotes starts none, and the last line
+// of a command written over several has nothing taken off it: the comment above it would
+// stand in the middle of what is copied.
+func splitTitle(line string) (command, title string) {
+	at := strings.LastIndex(line, "  # ")
+	if at < 0 || strings.HasPrefix(line, " ") {
+		return line, ""
+	}
+	command = strings.TrimRight(line[:at], " ")
+	if strings.Count(command, "'")%2+strings.Count(command, `"`)%2 > 0 {
+		return line, ""
+	}
+	return command, line[at+2:]
 }
 
 // exampleLines are a command's examples without the indent they were written

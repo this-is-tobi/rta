@@ -241,7 +241,7 @@ func checkCommandLine(cmd *cobra.Command, output string) error {
 		}
 	} else if _, err := cli.ParseFormat(output); err != nil && cmd.Flags().Changed("output") {
 		return &view.Error{Code: CodeUsage, Message: err.Error(),
-			Hint: "--output takes " + formatNames() + ", and sarif on an audit"}
+			Hint: "--output takes " + inWords(outputsOf(cmd))}
 	}
 	if err := cmd.ValidateRequiredFlags(); err != nil {
 		return usageErrorOn(cmd, err, missingFlagInput(cmd))
@@ -1182,7 +1182,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 		},
 	}
 	pf := root.PersistentFlags()
-	pf.StringVarP(&opts.output, "output", "o", defaultOutput, "output format: pretty|json|yaml|csv|md, and sarif on an audit")
+	pf.StringVarP(&opts.output, "output", "o", defaultOutput, "output format: pretty|json|yaml|csv|md")
 	pf.BoolVar(&opts.noColor, "no-color", false, "disable styled output")
 	pf.Bool("wide", false, "draw tables at their natural width: every column, every value whole")
 	pf.Bool("no-trunc", false, "fit tables to the width, wrapping a long value rather than cutting it (--wide wins)")
@@ -1194,11 +1194,7 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 	// is what makes its absence here conspicuous rather than acceptable.
 	completeFlag(root, "output",
 		func(cmd *cobra.Command, _ []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			formats := cli.Formats()
-			if cmd.Annotations[annotAudit] != "" {
-				formats = append(formats, string(sarifFormat)+"\tfor code scanning")
-			}
-			return formats, cobra.ShellCompDirectiveNoFileComp
+			return outputsOf(cmd), cobra.ShellCompDirectiveNoFileComp
 		})
 
 	// Namespace commands host their capabilities as subcommands.
