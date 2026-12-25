@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -81,6 +83,103 @@ func TestADiffIsNarrowedToAFileOrADirectory(t *testing.T) {
 		}
 		if got := filesOf(txt.Body); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: shows %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// A repository names its own files, and one can be named as a repository over SSH is:
+// the diff of it connected there. Nothing listens on the port here.
+func TestAFileNamedLikeARemoteIsDiffedAsTheFileItIs(t *testing.T) {
+	dir, repo := testRepo(t)
+	const name = "git@127.0.0.1:1:x"
+	commitFile(t, repo, dir, name, "one\n", "a name")
+	writeFile(t, dir, name, "two\n")
+	writeFile(t, dir, "other.txt", "new\n")
+	t.Chdir(dir)
+	patch, err := diffOf(t, map[string]any{"file": name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files := filesOf(patch.Body); !slices.Equal(files, []string{name}) {
+		t.Errorf("the patch shows %q, want %q alone", files, name)
+	}
+}
+
+// What a change took away is not on the disk, and it is still the file: in the diff
+// of the change, and of the commit that made it. A name the repository does not hold
+// is the remote.
+func TestADeletedFileNamedLikeARemoteIsStillTheFile(t *testing.T) {
+	dir, repo := testRepo(t)
+	const file, tree, never = "git@127.0.0.1:1:x", "git@127.0.0.1:1:dir", "git@127.0.0.1:1:never"
+	commitFile(t, repo, dir, file, "one\n", "a name")
+	commitFile(t, repo, dir, tree+"/inside.txt", "one\n", "a directory's")
+	t.Chdir(dir)
+	for _, name := range []string{file, tree} {
+		if err := os.RemoveAll(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shows := func(when string, values map[string]any, want string) {
+		t.Helper()
+		patch, err := diffOf(t, values)
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if files := filesOf(patch.Body); !slices.Equal(files, []string{want}) {
+			t.Errorf("%s: the patch shows %q, want %q alone", when, files, want)
+		}
+	}
+	shows("a file", map[string]any{"file": file}, file)
+	shows("a directory", map[string]any{"file": tree}, tree+"/inside.txt")
+
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	gone, err := wt.Commit("both go", &git.CommitOptions{Author: &object.Signature{Name: "t", Email: "t@example.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, repo, dir, "after.txt", "one\n", "and something after")
+	shows("a file its commit deleted", map[string]any{"file": file, "commit": gone.String()}, file)
+	shows("a directory its commit deleted", map[string]any{"file": tree, "commit": gone.String()}, tree+"/inside.txt")
+
+	// From a directory below, a name taken from the root, as a status gives it, is not that
+	// of a file, and is no host either.
+	const fresh = "git@127.0.0.1:1:fresh"
+	writeFile(t, dir, fresh, "one\n")
+	commitFile(t, repo, dir, "below/"+never, "one\n", "one in a directory below")
+	t.Chdir(filepath.Join(dir, "below"))
+	if err := os.Remove(never); err != nil {
+		t.Fatal(err)
+	}
+	shows("a file of the directory below", map[string]any{"file": never}, "below/"+never)
+	for when, values := range map[string]map[string]any{
+		"a file at the root":           {"file": fresh},
+		"one a commit deleted there":   {"file": file, "commit": gone.String()},
+		"a directory a commit deleted": {"file": tree, "commit": gone.String()},
+	} {
+		_, err := diffOf(t, values)
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != "git.path.notfound" {
+			t.Errorf("below, %s: %v, want that it is not there", when, err)
+		}
+	}
+	t.Chdir(dir)
+
+	for when, values := range map[string]map[string]any{
+		"a name that is nowhere":         {"file": never},
+		"one another commit holds":       {"file": file},
+		"one of no commit that is there": {"file": file, "commit": strings.Repeat("0", 40)},
+		"a URL of the name a file has":   {"file": "ssh://git@127.0.0.1:1/x"},
+	} {
+		_, err := diffOf(t, values)
+		var verr *view.Error
+		if !errors.As(err, &verr) || !strings.HasPrefix(verr.Code, "git.clone") {
+			t.Errorf("%s: %v, want the remote it names not answering", when, err)
 		}
 	}
 }
@@ -227,6 +326,11 @@ func TestADiffOfAFileThatDidNotChangeIsNotOneOfAFileThatIsNotThere(t *testing.T)
 	}
 	if txt, err := diffOf(t, map[string]any{"file": "gone.txt"}); err != nil || !slices.Equal(filesOf(txt.Body), []string{"gone.txt"}) {
 		t.Errorf("a deleted file is %q, %v, want the diff that deletes it", txt.Body, err)
+	}
+	writeFile(t, dir, ".gitignore", "*.log\n")
+	writeFile(t, dir, "debug.log", "one\n")
+	if txt, err := diffOf(t, map[string]any{"file": "debug.log"}); err != nil || txt.Body != "" {
+		t.Errorf("a file git ignores is %q, %v, want that there is nothing to show of it", txt.Body, err)
 	}
 	for name, in := range map[string]map[string]any{
 		"a name that is nothing":              {"file": "nope"},

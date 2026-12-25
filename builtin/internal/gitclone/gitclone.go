@@ -11,9 +11,14 @@ package gitclone
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-git/go-billy/v5/memfs"
@@ -109,6 +114,39 @@ func (s *cappedStorage) Module(name string) (storage.Storer, error) {
 func IsRemote(path string) bool {
 	ep, err := transport.NewEndpoint(path)
 	return err == nil && ep.Protocol != "file"
+}
+
+// IsURL reports whether path is written as an address is, scheme and all, which no
+// name of a file is taken for.
+func IsURL(path string) bool { return strings.Contains(path, "://") }
+
+// Elsewhere reports whether path is a repository to fetch: one that names a remote
+// (IsRemote), and nothing that is there under that name.
+//
+// **A file can be called git@host:x**, and whoever writes a repository names its
+// files. Taken for the remote it spells, `rta git diff` of a name a shell had
+// completed connected to a host of theirs, with the keys the operator's agent holds.
+// git asks in this order too, and takes what is on the disk first. Not said of a name
+// outside the roots a call is held to, which is refused as the remote it reads as.
+//
+// Nor of an address (IsURL). The path https://host/repo is read as is a directory
+// called https: with the host in it, which a repository can hold as well, and it would
+// answer for the address somebody typed. What cannot be looked at is taken to be there,
+// and is refused by whoever opens it.
+func Elsewhere(req plugin.Request, path string) bool {
+	if !IsRemote(path) || IsURL(path) {
+		return IsRemote(path)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return true
+	}
+	here, verr := req.Confine("path", abs)
+	if verr != nil {
+		return true
+	}
+	_, err = os.Lstat(here)
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ENAMETOOLONG)
 }
 
 // Options narrows what a clone brings back.

@@ -66,7 +66,7 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		if len(cov.unreadable) > 0 {
 			return nil, view.Errorf("audit.deps.unreadable",
-				"nothing could be read under %s: %s", remoteLabel(path), strings.Join(cov.unreadable, ", ")).
+				"nothing could be read under %s: %s", remoteLabel(req, path), strings.Join(cov.unreadable, ", ")).
 				WithHint("run as a user that can list those directories, or point " + req.Surface().ArgumentName("path") +
 					" at one that is readable")
 		}
@@ -75,7 +75,7 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 		if !recursive {
 			hint += ". In a monorepo the manifests are a level down: try " + req.Surface().InputName("recursive")
 		}
-		return nil, view.Errorf("audit.deps.nomanifest", "no lockfile or SBOM in %s", remoteLabel(path)).
+		return nil, view.Errorf("audit.deps.nomanifest", "no lockfile or SBOM in %s", remoteLabel(req, path)).
 			WithHint(hint).WithInput("path")
 	}
 
@@ -122,11 +122,11 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	if req.Bool("detail") {
 		summary := append([]view.Pair{
-			{Key: "path", Value: remoteLabel(path)},
+			{Key: "path", Value: remoteLabel(req, path)},
 			{Key: "manifests", Value: manifestSummary(path, shown)},
 			{Key: "dependencies", Value: strconv.Itoa(len(inv.all))},
 		}, r.Grade()...)
-		summary = append(summary, depsDeeper(req.Surface(), remoteLabel(path), gitclone.IsRemote(path), shown)...)
+		summary = append(summary, depsDeeper(req.Surface(), remoteLabel(req, path), gitclone.Elsewhere(req, path), shown)...)
 		return r.Answer(r.Page(ctx, req, depsGroupOrder, view.KeyValue{Pairs: summary}), "audit.deps.incomplete")
 	}
 	return r.Answer(r.Table(true), "audit.deps.incomplete")

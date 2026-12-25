@@ -50,7 +50,7 @@ type project struct {
 
 // openProject resolves what --path names.
 func openProject(ctx context.Context, req plugin.Request, target string) (*project, *view.Error) {
-	if gitclone.IsRemote(target) {
+	if gitclone.Elsewhere(req, target) {
 		return cloneProject(ctx, req, target)
 	}
 	info, err := pathin.Stat(req, target)
@@ -315,8 +315,8 @@ func pathHelp(what string) string {
 
 // remoteLabel is how a report names where it read from, for the header line.
 // A URL is shown as given; a directory is shown as typed.
-func remoteLabel(target string) string {
-	if gitclone.IsRemote(target) {
+func remoteLabel(req plugin.Request, target string) string {
+	if gitclone.Elsewhere(req, target) {
 		return strings.TrimSuffix(target, ".git")
 	}
 	return path.Clean(filepath.ToSlash(target))

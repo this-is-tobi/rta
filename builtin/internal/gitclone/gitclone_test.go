@@ -15,6 +15,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer/noanswertest"
 	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // testRepo initializes a real, on-disk, non-bare repository in a temp
@@ -124,6 +125,57 @@ func TestACloneOverSSHIsNotSentToWhatIsLeftOfItsProxy(t *testing.T) {
 	t.Setenv("no_proxy", "git.corp")
 	if _, verr := InMemory(t.Context(), "git@127.0.0.1:x", Options{}); verr == nil || verr.Hint == proxyenv.SocksForm {
 		t.Errorf("NO_PROXY is not read first: %v", verr)
+	}
+}
+
+// What is on the disk under a name is what the name means, whatever else it spells.
+func TestAFileNamedLikeARemoteIsTheFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	const file, link = "git@example.com:there", "git@example.com:link"
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("nowhere", link); err != nil {
+		t.Fatal(err)
+	}
+	const locked = "git@example.com:locked"
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(locked, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, locked), 0o700) })
+	if err := os.MkdirAll("https:/example.com/repo.git", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	open := plugin.NewRequest(nil, false, false)
+	outside := open.WithConfinement(func(string, string) (string, *view.Error) {
+		return "", view.Errorf("core.test", "outside the roots")
+	})
+	for name, tc := range map[string]struct {
+		req  plugin.Request
+		path string
+		want bool
+	}{
+		"a file of that name":                   {open, file, false},
+		"a link to nothing":                     {open, link, false},
+		"a file in a directory nobody can read": {open, locked + "/file", false},
+		"nothing of that name":                  {open, "git@example.com:gone", true},
+		"nothing under a file of that name":     {open, file + "/gone", true},
+		"a name longer than a file's can be":    {open, "git@example.com:" + strings.Repeat("a", 300), true},
+		"a URL":                                 {open, "https://example.org/repo.git", true},
+		"a URL that a directory spells":         {open, "https://example.com/repo.git", true},
+		"a path":                                {open, dir, false},
+		"a file the caller may not see":         {outside, file, true},
+	} {
+		if got := Elsewhere(tc.req, tc.path); got != tc.want {
+			t.Errorf("%s: %t, want %t", name, got, tc.want)
+		}
 	}
 }
 
