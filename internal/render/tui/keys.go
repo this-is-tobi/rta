@@ -491,6 +491,13 @@ type hintItem struct {
 	inPane bool
 }
 
+// item is the entry of a binding.
+//
+// Never inlined, and neither is anything below that makes an entry: one is a large struct,
+// a screen lists a dozen, and the compiler wrote each of them out field by field where it
+// is listed.
+//
+//go:noinline
 func item(b binding) hintItem {
 	it := labelled(b, b.label)
 	it.detail = b.detail
@@ -501,6 +508,8 @@ func item(b binding) hintItem {
 // of thing on a screen that cannot be guessed from any other screen. It is an
 // act, which is what a declared action is, and a key of this shape that is
 // something else says so (inGroup).
+//
+//go:noinline
 func action(key, label string) hintItem {
 	return hintItem{display: key, label: label, rank: rankAction, keys: []string{key}, group: groupAct}
 }
@@ -508,6 +517,8 @@ func action(key, label string) hintItem {
 // labelled overrides a binding's word for one screen, for the cases where the
 // same key genuinely does a more specific thing worth naming. The binding's
 // detail is about the thing it names in general, and is left with it.
+//
+//go:noinline
 func labelled(b binding, label string) hintItem {
 	return hintItem{
 		display: b.display, label: label, rank: b.rank, keys: b.keys, group: b.group,
@@ -518,6 +529,8 @@ func labelled(b binding, label string) hintItem {
 // inGroup is the entry listed under another group than the one its binding
 // or its builder gives it: the same key does a different kind of thing on a
 // screen of its own, and the overlay sorts by what it does here.
+//
+//go:noinline
 func inGroup(g group, it hintItem) hintItem {
 	it.group = g
 	return it
@@ -527,6 +540,8 @@ func inGroup(g group, it hintItem) hintItem {
 // screen for, or could not guess. A screen marks more than its bar has room for,
 // and the first of them it offers are the ones shown, so the order it lists them
 // in is the order of what matters most there.
+//
+//go:noinline
 func leads(it hintItem) hintItem {
 	it.lead = true
 	return it
@@ -536,6 +551,8 @@ func leads(it hintItem) hintItem {
 // a form's next step, a confirmation's run, a picker's choice — and is an act,
 // where bindOpen is the enter that opens something. Both are one key; the
 // overlay sorts by what it does where it is pressed.
+//
+//go:noinline
 func enterActs(label string) hintItem {
 	return inGroup(groupAct, labelled(bindOpen, label))
 }
@@ -547,6 +564,8 @@ func enterActs(label string) hintItem {
 // It is not a licence to hide keys: an alias is a key somebody would try, not
 // one they would have to be told. Anything that does something a person could
 // not guess from the displayed key belongs in its own entry.
+//
+//go:noinline
 func alias(it hintItem, extra ...string) hintItem {
 	it.keys = append(append([]string{}, it.keys...), extra...)
 	return it
@@ -556,6 +575,8 @@ func alias(it hintItem, extra ...string) hintItem {
 // screen, and an entry that teaches the keys of a pager has to leave the ones a
 // row action or a toggle of the same screen has already claimed to them: `d`
 // pages the pane of a text and checks a note off on the list of notes.
+//
+//go:noinline
 func without(it hintItem, taken []string) hintItem {
 	it.keys = slices.DeleteFunc(slices.Clone(it.keys), func(k string) bool { return slices.Contains(taken, k) })
 	return it
