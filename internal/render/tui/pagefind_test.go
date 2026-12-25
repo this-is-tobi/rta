@@ -384,6 +384,228 @@ func TestWhatIsFoldedIsDrawnOnceForASearch(t *testing.T) {
 	}
 }
 
+// searchFor types text to search the whole of a page with a list, which `/` filters.
+func searchFor(t *testing.T, m Model, text string) Model {
+	t.Helper()
+	m = keysOn(t, m, "/", "tab")
+	if !m.filter.open || !m.filter.find {
+		t.Fatalf("tab made no search of the filter's line:\n%s", strings.Join(paneSays(m), "\n"))
+	}
+	return typed(t, m, text)
+}
+
+// Whoever types a word of the page into the filter of its list has it found with one key,
+// and the page as it was: the rows are all there again and the pane is where it was read.
+func TestTabMakesAFilterASearchOfThePage(t *testing.T) {
+	m := machineOn(t, machinePage(), 80, 24)
+	before := paneSays(m)
+	m = typed(t, press(t, m, "/"), "laptop")
+	if got := findSays(m); got != "/ Disks › laptop▏  0 of 3 rows" {
+		t.Fatalf("premise: the filter's line reads %q", got)
+	}
+	m = press(t, m, "tab")
+	if got := findSays(m); got != "/ whole page › laptop▏  1 match" {
+		t.Errorf("after tab the line reads %q", got)
+	}
+	if after := paneSays(m); !slices.Equal(after[metaLines:], before[metaLines:]) {
+		t.Errorf("the page went from\n%s\nto\n%s", strings.Join(before, "\n"), strings.Join(after, "\n"))
+	}
+	if keys := plainFooter(m); !strings.Contains(keys, "tab filter rows") {
+		t.Errorf("the bar does not say the way back: %s", keys)
+	}
+	if m = press(t, m, "enter"); foundOn(m, "laptop") != "host    laptop" {
+		t.Errorf("enter went to %q", foundOn(m, "laptop"))
+	}
+	m = keysOn(t, m, "/", "tab")
+	if got := findSays(m); got != "/ Disks › laptop▏  0 of 3 rows" {
+		t.Errorf("after a second tab the line reads %q", got)
+	}
+	if m = press(t, m, "esc"); m.finding() || m.filtered() || m.mode != modeResult {
+		t.Errorf("esc left a search or a filter on: %q", findSays(m))
+	}
+}
+
+// The pane goes back to what was being read, wherever the filter had taken it.
+func TestTabTakesThePaneBackToWhatWasRead(t *testing.T) {
+	page := machinePage()
+	page.Items[4].View = lined(60, map[int]string{40: "harbour"})
+	m := machineOn(t, page, 80, 24)
+	for range 3 {
+		m = send(t, m, "pgdown")
+	}
+	before := m.viewport.YOffset()
+	m = typed(t, press(t, m, "/"), "disk2")
+	if m.viewport.YOffset() == before {
+		t.Fatal("premise: the filter left the pane where it was")
+	}
+	if m = press(t, m, "tab"); m.viewport.YOffset() != before {
+		t.Errorf("the pane is at line %d, and was at %d", m.viewport.YOffset(), before)
+	}
+}
+
+// Where the rows of one list are all there is on a page, its filter is the search of it,
+// and tab in its line does nothing and is not said to.
+func TestTabChangesNothingWhereAListIsAllThereIs(t *testing.T) {
+	alone := view.Sections{Items: []view.Section{{ID: "sensors", Title: "Sensors", View: graded("core", 30, "ok")}}}
+	for name, m := range map[string]Model{"a list": deploysOn(t, 30, 100, 24), "a page of one list": machineOn(t, alone, 100, 24)} {
+		m = typed(t, press(t, m, "/"), "or")
+		if keys := plainFooter(m); strings.Contains(keys, "tab") {
+			t.Errorf("%s: the bar offers %s", name, keys)
+		}
+		if got := press(t, m, "tab"); fingerprint(got) != fingerprint(m) {
+			t.Errorf("%s: tab does something:\n%s", name, strings.Join(paneSays(got), "\n"))
+		}
+	}
+}
+
+// The row a search finds is the one its keys act on, and a match in no row leaves the
+// cursor where it is, with those keys on nothing that is not on the screen.
+func TestAStepPutsTheCursorOnTheRowItIsIn(t *testing.T) {
+	var removed []string
+	page := machinePage()
+	page.Items[4].View = lined(60, map[int]string{50: "core17 was changed"})
+	m := openedAt(t, machineRegistry(t, &removed), "demo.machine", page, 80, 24)
+	m = press(t, searchFor(t, m, "core17"), "enter")
+	standsOn(t, m, "sensors", 0, "core17")
+	if got := foundOn(m, "core17"); !strings.HasPrefix(got, "▸ core17") || !m.rowInSight() {
+		t.Errorf("the match is on %q, want the row with the cursor:\n%s", got, strings.Join(paneSays(m), "\n"))
+	}
+	m = press(t, m, "n")
+	standsOn(t, m, "sensors", 0, "core17")
+	if got := foundOn(m, "core17"); got != "line 50 core17 was changed" || m.rowInSight() {
+		t.Errorf("the second match is on %q, with the row in sight (%v)", got, m.rowInSight())
+	}
+	refused := press(t, m, "x")
+	if refused.mode != modeResult || !strings.Contains(refused.flash, "press") {
+		t.Errorf("x on a row that is off the screen says %q in mode %v", refused.flash, refused.mode)
+	}
+	if len(removed) > 0 {
+		t.Errorf("x removed %q from off the screen", removed)
+	}
+	if m = press(t, m, "esc"); len(foldedHeadings(m)) != 2 {
+		t.Errorf("with the search over, folded are %q", foldedHeadings(m))
+	}
+}
+
+// A page that is searched again under the reader, by a live tick, keeps the search, the
+// row and the pane.
+func TestASearchOfAPageWithAListStaysThroughATick(t *testing.T) {
+	m := press(t, searchFor(t, machineOn(t, machinePage(), 80, 24), "svc9"), "enter")
+	before := paneSays(m)
+	m = sent(t, m, resultMsg{cap: m.current, view: machinePage(), live: true})
+	standsOn(t, m, "services", 0, "svc9")
+	if after := paneSays(m); !slices.Equal(after, before) {
+		t.Errorf("the page went from\n%s\nto\n%s", strings.Join(before, "\n"), strings.Join(after, "\n"))
+	}
+}
+
+// A long list keeps the names of its columns over the top of the pane, and the word in
+// them is one match, drawn where they are, that no step has to leave the rows to show.
+func TestAWordOfAHeadingKeptOverTheRowsIsFoundOnce(t *testing.T) {
+	page := view.Sections{Items: []view.Section{
+		{ID: "about", Title: "About", View: facts(3, nil)}, {ID: "sensors", Title: "Sensors", View: graded("core", 60, "failed")},
+	}}
+	m := machineOn(t, page, 80, 24)
+	for range 3 {
+		m = send(t, m, "pgdown")
+	}
+	if m = searchFor(t, m, "temp"); findSays(m) != "/ whole page › temp▏  1 match" {
+		t.Errorf("the line reads %q", findSays(m))
+	}
+	at := m.viewport.YOffset()
+	m = press(t, m, "enter")
+	if got := foundOn(m, "TEMP"); !strings.HasPrefix(got, "NAME ") || m.viewport.YOffset() != at {
+		t.Errorf("the match is on %q, with the page moved from line %d to %d:\n%s", got, at, m.viewport.YOffset(), strings.Join(paneSays(m), "\n"))
+	}
+}
+
+// A masked cell is its mask to a search and to what it says a filter finds.
+func TestASearchOfAPageNeverTellsAMaskedCell(t *testing.T) {
+	hidden := strings.Join([]string{"hush", "ed", "word"}, "-")
+	page := machinePage()
+	page.Items[2].View = view.Table{Columns: []view.Column{{Name: "key"}, {Name: "secret"}}, Redacted: []string{"secret"}, Rows: [][]string{{"one", hidden}, {"two", hidden}}}
+	m := machineOn(t, page, 80, 24)
+	for n := 3; n <= len(hidden); n++ {
+		if got := findSays(searchFor(t, m, hidden[:n])); got != "/ whole page › "+hidden[:n]+"▏  no match" {
+			t.Errorf("with %q typed the line reads %q", hidden[:n], got)
+		}
+	}
+	if got := findSays(searchFor(t, m, view.Mask)); got != "/ whole page › "+view.Mask+"▏  2 matches" {
+		t.Errorf("searched for the mask the line reads %q", got)
+	}
+}
+
+// `no match` for a name that is on the page with its end cut to the column is believed, and
+// the filter, which reads the whole of a value, is a key away.
+func TestASearchThatFindsNothingSaysWhatAFilterDoes(t *testing.T) {
+	page := machinePage()
+	long := strings.Repeat("a-long-name-", 12) + "of-the-harbour"
+	page.Items[2].View = view.Table{Columns: []view.Column{{Name: "name"}, {Name: "state"}}, Rows: [][]string{{long, "failed"}, {"short", "failed"}}}
+	m := searchFor(t, machineOn(t, page, 80, 24), "of-the-harbour")
+	if got := findSays(m); got != "/ whole page › of-the-harbour▏  no match · a filter finds 1 row" {
+		t.Errorf("the line reads %q", got)
+	}
+	if m = press(t, m, "tab"); findSays(m) != "/ Disks › of-the-harbour▏  1 of 2 rows" {
+		t.Errorf("after tab the line reads %q", findSays(m))
+	}
+}
+
+// A filter left on another list is said while the page is searched, since the rows it
+// leaves out are not searched, and esc takes them off one at a time.
+func TestAFilterThatIsOnIsSaidWhileAPageIsSearched(t *testing.T) {
+	m := keysOn(t, typed(t, press(t, machineOn(t, machinePage(), 100, 24), "/"), "disk2"), "enter", "down")
+	if cur, on := m.onHeading(); !on || cur.section != "services" {
+		t.Fatalf("premise: the cursor is in %+v", cur)
+	}
+	m = searchFor(t, m, "disk")
+	if got := findSays(m); got != "/ whole page › disk▏  2 matches · 1 filter on" {
+		t.Errorf("the line reads %q", got)
+	}
+	if m = press(t, m, "enter"); findSays(m) != `1 of 2 · 1 filter on · "disk"` {
+		t.Errorf("kept, the line reads %q", findSays(m))
+	}
+	if m = press(t, m, "esc"); findSays(m) != `Disks › 1 of 3 rows · "disk2"` {
+		t.Errorf("after esc the line reads %q", findSays(m))
+	}
+	if m = press(t, m, "esc"); m.filtered() || m.mode != modeResult {
+		t.Errorf("a second esc left the filter on, or the page: %q", findSays(m))
+	}
+}
+
+// The record of the row is beside the page that is searched and follows the steps, which
+// take the keys back from it, and one that is over the page goes.
+func TestAStepTakesTheKeysBackFromTheRecord(t *testing.T) {
+	for name, w := range map[string]int{"beside": 140, "over": 80} {
+		m := press(t, searchFor(t, machineOn(t, machinePage(), w, 24), "svc"), "enter")
+		m = send(t, m, "space")
+		if name == "beside" {
+			m = send(t, m, "tab")
+		}
+		if !m.recordKeyed() {
+			t.Fatalf("premise: the record %s the page has no keys", name)
+		}
+		m = press(t, m, "n")
+		standsOn(t, m, "services", 0, "svc2")
+		if m.recordKeyed() || foundOn(m, "svc") == "" {
+			t.Errorf("the record %s the page keeps the keys, or hides the match:\n%s", name, plain(m.View().Content))
+		}
+	}
+}
+
+// A key typed and a step draw a page of thousands of rows no more than a step of the
+// cursor does, and read it once.
+func TestASearchDoesNotDrawALongListAgain(t *testing.T) {
+	page := machinePage()
+	page.Items[2].View = saying(graded("disk", 2000, "failed"), 1900, "gone")
+	m := searchFor(t, machineOn(t, page, 80, 24), "g")
+	drawn, read := &m.result.drawn.lines[0], m.result.drawn.finds.small
+	m = keysOn(t, typed(t, m, "one"), "enter", "n", "N")
+	if &m.result.drawn.lines[0] != drawn || m.result.drawn.finds.small != read {
+		t.Error("the page was drawn or read again")
+	}
+	standsOn(t, m, "disks", 0, "disk1900")
+}
+
 // `/` opens no line, and the bar offers none, where there is nothing to look for: a page
 // with nothing on it, and a picture.
 func TestSlashSearchesNothingWhereThereIsNothingToFind(t *testing.T) {

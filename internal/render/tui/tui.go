@@ -456,9 +456,11 @@ type Model struct {
 	heads []pinned
 	// held are the lines of it that say a filter is on, kept over the pane's top
 	// at every scroll (heldLines) and found with the headings; filter is the box
-	// one is typed into while it is open (filter.go).
+	// one is typed into while it is open (filter.go), and readAt where the page was
+	// being read when it was opened on a list with no filter on it, nil for one that had.
 	held   []int
 	filter filterBox
+	readAt *readingAt
 	// placed are the pictures of the answer, each at the line of the pane's content that
 	// is left for it (picturesShown), found with the headings too.
 	placed []cli.PlacedPicture

@@ -1751,16 +1751,23 @@ func (m Model) resultFooterItems() []hintItem {
 	if m.onRow() {
 		keys = append(keys, m.inspectHint())
 	}
+	// Before the keys of the row it is on, whose letters it leaves to them: what a person
+	// who searches presses next.
 	if hint, ok := m.matchHint(keys); ok {
-		keys = append(keys, hint)
+		keys = append([]hintItem{hint}, keys...)
 	}
-	if _, ok := m.filterList(); ok {
-		keys = append(keys, leads(item(bindFilter)))
-	} else if searchable(m.result.view) {
+	switch _, lists := m.filterList(); {
+	case lists && !m.finding():
+		filter := leads(item(bindFilter))
+		if searchable(m.result.returned) {
+			filter.detail += ", or tab there to find them anywhere on the page"
+		}
+		keys = append(keys, filter)
+	case searchable(m.result.returned):
 		// First on the bar of a page that is longer than the screen, which is the one
 		// somebody looks for a word of.
 		find := item(bindFind)
-		find.lead = scrolls
+		find.lead = scrolls || lists
 		keys = append(keys, find)
 	}
 	if m.canRerun() {
