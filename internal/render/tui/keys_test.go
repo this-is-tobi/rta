@@ -2,6 +2,9 @@ package tui
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -898,4 +901,30 @@ func press(t *testing.T, m Model, key string) Model {
 	t.Helper()
 	out, _ := m.Update(pressFor(key))
 	return out.(Model)
+}
+
+// What the bars offer is listed in more than a hundred places, and a hint is a large struct:
+// what makes one is short enough for the compiler to write it out in each of them.
+func TestAHintIsNotWrittenOutWhereItIsListed(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "keys.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makes := 0
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Type.Results == nil || len(fn.Type.Results.List) != 1 {
+			continue
+		}
+		if made, ok := fn.Type.Results.List[0].Type.(*ast.Ident); !ok || made.Name != "hintItem" {
+			continue
+		}
+		makes++
+		if fn.Doc == nil || !slices.ContainsFunc(fn.Doc.List, func(c *ast.Comment) bool { return c.Text == "//go:noinline" }) {
+			t.Errorf("%s makes a hint and has no //go:noinline (item says why)", fn.Name.Name)
+		}
+	}
+	if makes < 8 {
+		t.Errorf("found %d functions that make a hint, want the eight there are at least", makes)
+	}
 }
