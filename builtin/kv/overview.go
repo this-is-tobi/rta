@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -445,7 +446,7 @@ func inventoryOf(s store) inventory {
 	// The most keys first, then the most bytes, then by name: which are cut is
 	// what a bounded table has to get right, and an order that depended on the
 	// map it was counted in would cut a different folder each time.
-	slices.SortFunc(inv.top, func(a, b folderTally) int {
+	inorder.By(inv.top, func(a, b folderTally) int {
 		return cmp.Or(cmp.Compare(b.keys, a.keys), cmp.Compare(b.bytes, a.bytes), strings.Compare(a.name, b.name))
 	})
 	return inv
@@ -578,7 +579,7 @@ func (inv inventory) kindsLine() string {
 	for k := range inv.kinds {
 		names = append(names, k)
 	}
-	slices.SortFunc(names, func(a, b string) int {
+	inorder.By(names, func(a, b string) int {
 		return cmp.Or(cmp.Compare(inv.kinds[b], inv.kinds[a]), strings.Compare(a, b))
 	})
 	parts := make([]string, len(names))

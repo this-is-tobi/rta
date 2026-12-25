@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/this-is-tobi/rta/internal/aicli"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -209,7 +210,7 @@ func (d DenySet) readRules() []readRule {
 	}
 	// Of two paths where one holds the other, the outer is the shorter. The sort leaves two
 	// that are the same as they are, the given one last.
-	slices.SortStableFunc(rules, func(a, b readRule) int { return cmp.Compare(len(a.at), len(b.at)) })
+	inorder.By(rules, func(a, b readRule) int { return cmp.Compare(len(a.at), len(b.at)) })
 	return rules
 }
 

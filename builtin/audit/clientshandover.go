@@ -9,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/handover"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -90,7 +91,7 @@ func EntryUses(home, wd string) []EntryUse {
 			}
 		}
 	}
-	slices.SortFunc(uses, func(a, b EntryUse) int {
+	inorder.By(uses, func(a, b EntryUse) int {
 		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Server, b.Server), cmp.Compare(a.Label, b.Label))
 	})
 	return slices.Compact(uses)

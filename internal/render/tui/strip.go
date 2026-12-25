@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -124,7 +125,7 @@ func (m Model) stripItems() []stripItem {
 	if it, ok := m.configItem(); ok {
 		items = append(items, it)
 	}
-	slices.SortStableFunc(items, func(a, b stripItem) int {
+	inorder.By(items, func(a, b stripItem) int {
 		return cmp.Or(cmp.Compare(b.grade, a.grade), cmp.Compare(a.nth, b.nth))
 	})
 	items = append(items, rest...)

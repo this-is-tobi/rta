@@ -9,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // TotalsPrefix starts the name of every file RecordTotals writes.
@@ -133,7 +134,7 @@ func RecordTotals(dataDir, cli string, at time.Time, r Reading) error {
 		return err
 	}
 	last = append(last, lastTotals{CLI: cli, Session: r.Session, At: at.UTC(), Totals: now})
-	slices.SortStableFunc(last, func(a, b lastTotals) int { return a.At.Compare(b.At) })
+	inorder.By(last, func(a, b lastTotals) int { return a.At.Compare(b.At) })
 	if n := len(last) - rememberedTotals; n > 0 {
 		last = last[n:]
 	}

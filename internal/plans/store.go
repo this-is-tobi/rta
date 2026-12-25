@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // refresh is how long an unchanged snapshot goes before it is written again.
@@ -71,7 +72,7 @@ func Save(dataDir string, s Snapshot, now time.Time) (bool, error) {
 			return false, nil
 		}
 	}
-	slices.SortStableFunc(s.Windows, func(a, b Window) int { return rank(a.Name) - rank(b.Name) })
+	inorder.By(s.Windows, func(a, b Window) int { return rank(a.Name) - rank(b.Name) })
 	data, err := json.Marshal(s)
 	if err != nil {
 		return false, err
@@ -106,7 +107,7 @@ func Load(dataDir string) ([]Snapshot, error) {
 			out = append(out, s)
 		}
 	}
-	slices.SortFunc(out, func(a, b Snapshot) int {
+	inorder.By(out, func(a, b Snapshot) int {
 		if c := strings.Compare(a.CLI, b.CLI); c != 0 {
 			return c
 		}

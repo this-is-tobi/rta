@@ -16,6 +16,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/credname"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -83,7 +84,7 @@ func gradeLinks(ctx context.Context, r *agentReport, env aicli.Env, wd string, n
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	slices.SortFunc(links, worstLink)
+	inorder.By(links, worstLink)
 	had, rest := map[string]int{}, map[string]string{}
 	for _, l := range links {
 		status := l.status()
@@ -689,7 +690,7 @@ func (w *linkWalk) found() []linkOut {
 	for _, l := range w.out {
 		out = append(out, *l)
 	}
-	slices.SortFunc(out, worstLink)
+	inorder.By(out, worstLink)
 	return out
 }
 

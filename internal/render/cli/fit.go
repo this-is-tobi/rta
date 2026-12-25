@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -965,7 +966,7 @@ func giveUpRanking(t view.Table, left []bool, title int) (order, ranks []int) {
 			ranks[i] = giveUpRank(t, i)
 		}
 	}
-	slices.SortStableFunc(order, func(a, b int) int {
+	inorder.By(order, func(a, b int) int {
 		if ranks[a] != ranks[b] {
 			return ranks[a] - ranks[b]
 		}

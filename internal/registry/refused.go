@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -80,7 +81,7 @@ func (r *Registry) Refused() []Refused {
 	for _, f := range r.refused {
 		out = append(out, f)
 	}
-	slices.SortFunc(out, func(a, b Refused) int { return strings.Compare(a.Capability.ID, b.Capability.ID) })
+	inorder.By(out, func(a, b Refused) int { return strings.Compare(a.Capability.ID, b.Capability.ID) })
 	return out
 }
 

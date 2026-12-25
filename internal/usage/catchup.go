@@ -18,6 +18,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // lockWait is how long a catch-up queues behind another one before it shows
@@ -301,7 +302,7 @@ func settleOldest(t *Tally, todo []found, unlisted, unseen []string, bytes int, 
 			read = append(read, f)
 		}
 	}
-	slices.SortStableFunc(read, func(a, b found) int { return a.mod.Compare(b.mod) })
+	inorder.By(read, func(a, b found) int { return a.mod.Compare(b.mod) })
 	var files []*File
 	var before time.Time
 	for _, f := range read {
@@ -391,7 +392,7 @@ func resolveAll(t *Tally, sources []source, l *listing) (todo []found, unlisted 
 			todo = append(todo, found{rd: x.rd, root: x.root, file: f, mod: info.ModTime(), size: info.Size()})
 		}
 	}
-	slices.SortStableFunc(todo, func(a, b found) int { return b.mod.Compare(a.mod) })
+	inorder.By(todo, func(a, b found) int { return b.mod.Compare(a.mod) })
 	return todo, unlisted
 }
 

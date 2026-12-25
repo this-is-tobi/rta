@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/usage"
@@ -120,7 +121,7 @@ func planWindows(dataDir string, env hook.Env, now time.Time) ([]planRow, error)
 		}
 		// The root rta reads for the CLI first, then the others by path.
 		home := c.HomeIn(env)
-		slices.SortStableFunc(mine, func(a, b plans.Snapshot) int {
+		inorder.By(mine, func(a, b plans.Snapshot) int {
 			if (a.Root == home) != (b.Root == home) {
 				if a.Root == home {
 					return -1
@@ -369,7 +370,7 @@ func plansRow(tile, detail bool, now time.Time, fig spendFigures, found *view.Ve
 		return activityRow{}, 0, false, false
 	}
 	if tile {
-		slices.SortStableFunc(groups, func(a, b []planRow) int {
+		inorder.By(groups, func(a, b []planRow) int {
 			return cmp.Compare(nearLimit(nearest(b)), nearLimit(nearest(a)))
 		})
 	}

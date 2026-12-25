@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // The dashboard is one canvas, as wide as the screen and as long as what is on it,
@@ -392,7 +393,7 @@ func (m Model) stopAt(x, y int) (stop, bool) {
 // paintWindow draws the window, a line at a time across what is on it.
 func (m Model) paintWindow() string {
 	shown := slices.AppendSeq(make([]place, 0, len(m.places())), m.window())
-	slices.SortStableFunc(shown, func(a, b place) int { return cmp.Compare(a.x, b.x) })
+	inorder.By(shown, func(a, b place) int { return cmp.Compare(a.x, b.x) })
 	rest := make([]string, len(shown))
 	for i, p := range shown {
 		rest[i] = m.drawPlace(p)

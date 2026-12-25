@@ -33,6 +33,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
 	"github.com/this-is-tobi/rta/builtin/internal/x509check"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/pathguard"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -1073,7 +1074,7 @@ type expiryResult struct {
 // yet ends in a year, and a sort by date put both at the bottom of a table that
 // is cut. Stable, so hosts that tie keep the order they were listed in.
 func soonestFirst(results []expiryResult) {
-	slices.SortStableFunc(results, func(a, b expiryResult) int {
+	inorder.By(results, func(a, b expiryResult) int {
 		switch {
 		case a.failing && !b.failing:
 			return -1

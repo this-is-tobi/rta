@@ -21,6 +21,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/usage"
@@ -131,7 +132,7 @@ func spendRows(rows []usage.Row, prices usage.Prices, group func(usage.Key) usag
 		s.USD += usd
 		s.Applied = applied
 	}
-	slices.SortStableFunc(out, func(a, b spendRow) int {
+	inorder.By(out, func(a, b spendRow) int {
 		return cmp.Or(
 			cmp.Compare(b.cost(), a.cost()),
 			cmp.Compare(b.Tokens(), a.Tokens()),
@@ -448,7 +449,7 @@ func byDaySection(fig spendFigures, rows []usage.Row, since time.Time, detail bo
 			}
 		}
 	})
-	slices.SortStableFunc(names, func(a, b string) int {
+	inorder.By(names, func(a, b string) int {
 		ia, ib := slices.Index(order, a), slices.Index(order, b)
 		if ia < 0 {
 			ia = len(order)

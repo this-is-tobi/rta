@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/guptarohit/asciigraph"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -228,7 +229,7 @@ func xAxis(labels []string, points, drawn, axis int, st styles) string {
 	var placed []axisSpan
 	fits := func(add ...axisSpan) bool {
 		all := append(slices.Clone(placed), add...)
-		slices.SortFunc(all, func(a, b axisSpan) int { return cmp.Compare(a.from, b.from) })
+		inorder.By(all, func(a, b axisSpan) int { return cmp.Compare(a.from, b.from) })
 		for k, s := range all {
 			if s.from < from || s.to > to || k > 0 && s.from-all[k-1].to < axisGap {
 				return false
@@ -273,7 +274,7 @@ func axisRow(placed []axisSpan, st styles) string {
 	if len(placed) == 0 {
 		return ""
 	}
-	slices.SortFunc(placed, func(a, b axisSpan) int { return cmp.Compare(a.from, b.from) })
+	inorder.By(placed, func(a, b axisSpan) int { return cmp.Compare(a.from, b.from) })
 	var row strings.Builder
 	end := 0
 	for _, s := range placed {

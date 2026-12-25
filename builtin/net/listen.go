@@ -5,13 +5,13 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"slices"
 	"strconv"
 	"syscall"
 
 	psnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -95,7 +95,7 @@ func runListen(ctx context.Context, req plugin.Request) (view.View, error) {
 	// reach, though putting the exposed ones on top is tempting: "is 8080
 	// taken" is the other half of what this answers, and a table that reorders
 	// itself by judgement is worse at it.
-	slices.SortFunc(rows, func(a, b socket) int {
+	inorder.By(rows, func(a, b socket) int {
 		if c := cmp.Compare(a.port, b.port); c != 0 {
 			return c
 		}

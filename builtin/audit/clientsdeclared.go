@@ -10,6 +10,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/internal/handover"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -209,7 +210,7 @@ func DeclaredAs(c *aicli.Client, env aicli.Env, dir, name string) (found []Decla
 	}
 	// Of two in one scope the later is what the client goes by (aicli.Client.Configs).
 	slices.Reverse(found)
-	slices.SortStableFunc(found, func(a, b Declared) int { return rank(a.Scope) - rank(b.Scope) })
+	inorder.By(found, func(a, b Declared) int { return rank(a.Scope) - rank(b.Scope) })
 	return found, unread
 }
 

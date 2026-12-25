@@ -24,11 +24,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // Event is one thing a CLI reported. Field names are short because a line is
@@ -291,7 +291,7 @@ func read(dataDir string, from, now time.Time, needle []byte, prefix string) (ev
 			return events, skipped, err
 		}
 	}
-	slices.SortStableFunc(events, func(a, b Event) int { return a.At.Compare(b.At) })
+	inorder.By(events, func(a, b Event) int { return a.At.Compare(b.At) })
 	return events, skipped, nil
 }
 
@@ -399,7 +399,7 @@ func days(dataDir string) ([]dayOnDisk, error) {
 		}
 		out = append(out, dayOnDisk{day: day, path: filepath.Join(Dir(dataDir), entry.Name()), size: info.Size()})
 	}
-	slices.SortFunc(out, func(a, b dayOnDisk) int { return a.day.Compare(b.day) })
+	inorder.By(out, func(a, b dayOnDisk) int { return a.day.Compare(b.day) })
 	return out, nil
 }
 

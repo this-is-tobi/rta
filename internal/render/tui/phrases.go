@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -66,7 +67,7 @@ func phrasesOf(facts []fact) (phrases []phrase, calls int) {
 			phrases = append(phrases, f.phrase())
 		}
 	}
-	slices.SortStableFunc(phrases, func(a, b phrase) int { return cmp.Compare(b.grade, a.grade) })
+	inorder.By(phrases, func(a, b phrase) int { return cmp.Compare(b.grade, a.grade) })
 	return append(phrases, waiting...), len(waiting)
 }
 

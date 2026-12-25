@@ -33,6 +33,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -592,7 +593,8 @@ func toldCell(e activity.Entry) string {
 // toldByRule is each rule's count of the calls it told of, the most first and
 // then by name: "3 rta commands, 2 destructive, 1 secret".
 func toldByRule(by map[string]int) string {
-	rules := slices.SortedFunc(maps.Keys(by), func(a, b string) int {
+	rules := slices.Collect(maps.Keys(by))
+	inorder.By(rules, func(a, b string) int {
 		return cmp.Or(cmp.Compare(by[b], by[a]), cmp.Compare(config.HookRuleLabel(a), config.HookRuleLabel(b)))
 	})
 	parts := make([]string, len(rules))

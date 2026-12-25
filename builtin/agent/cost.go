@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/activity"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/usage"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -88,7 +89,8 @@ func costRow(tile bool, rows []usage.Row, p usage.Prices, prog usage.Progress, n
 		row.Value = "today " + dollars(today) + " · week " + dollars(week)
 	default:
 		row.Value = "today " + dollars(today) + " · this week " + dollars(week)
-		clis := slices.SortedFunc(maps.Keys(byCLI), func(a, b string) int {
+		clis := slices.Collect(maps.Keys(byCLI))
+		inorder.By(clis, func(a, b string) int {
 			return cmp.Or(cmp.Compare(byCLI[b], byCLI[a]), cmp.Compare(a, b))
 		})
 		var parts []string

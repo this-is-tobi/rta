@@ -2,10 +2,11 @@ package match
 
 import (
 	"cmp"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // Why an item was found, said of its text: a list of matches that does not show
@@ -139,7 +140,7 @@ func wordsIn(s string) []placed {
 // joined is the marks in the order of the text, those that touch or overlap as one:
 // two words of a query can begin the same word.
 func joined(marks []Mark) []Mark {
-	slices.SortFunc(marks, func(a, b Mark) int { return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End)) })
+	inorder.By(marks, func(a, b Mark) int { return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End)) })
 	var out []Mark
 	for _, m := range marks {
 		if n := len(out); n > 0 && m.Start <= out[n-1].End {

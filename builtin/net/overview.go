@@ -14,6 +14,7 @@ import (
 	gnet "github.com/shirou/gopsutil/v4/net"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -191,7 +192,7 @@ func readInterfaces(ctx context.Context, via string) (addrFact, trafficFact) {
 func addressesOf(ifs []stdnet.Interface, via string) addrFact {
 	var f addrFact
 	ordered := slices.Clone(ifs)
-	slices.SortStableFunc(ordered, func(a, b stdnet.Interface) int {
+	inorder.By(ordered, func(a, b stdnet.Interface) int {
 		switch {
 		case a.Name == via && b.Name != via:
 			return -1

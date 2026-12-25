@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // Session is one CLI session as its hooks reported it: who, where, when, and
@@ -253,7 +255,7 @@ func Sessions(events []Event) []Session {
 		}
 		out = append(out, *b.s)
 	}
-	slices.SortStableFunc(out, func(a, b Session) int { return b.Started.Compare(a.Started) })
+	inorder.By(out, func(a, b Session) int { return b.Started.Compare(a.Started) })
 	return out
 }
 
