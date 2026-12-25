@@ -17,12 +17,7 @@ import (
 // readingText is a page of the text t, as a read that answered it opens it.
 func readingText(t *testing.T, body view.Text, w, h int) Model {
 	t.Helper()
-	m, _ := realModel(t, w, h)
-	c := plugin.Capability{ID: "demo.text", Summary: "a text", Safety: plugin.Read, Idempotent: true,
-		Run: func(context.Context, plugin.Request) (view.View, error) { return body, nil }}
-	m.current, m.mode = c, modeResult
-	shown, _ := m.Update(resultMsg{cap: c, view: body})
-	return shown.(Model)
+	return readingPage(t, body, w, h)
 }
 
 // lined is n lines of a text, each with its number, and what says says of it.
@@ -341,7 +336,7 @@ func TestASearchDoesNotDrawTheTextAgain(t *testing.T) {
 	m := readingText(t, lined(5000, map[int]string{50: "refused", 4120: "refused"}), 80, 24)
 	drawn := &m.result.drawn.lines[0]
 	m = lookFor(t, m, "r")
-	read := m.result.drawn.finds.folded
+	read := m.result.drawn.finds.small
 	if read == nil {
 		t.Fatal("the text was not read")
 	}
@@ -349,13 +344,13 @@ func TestASearchDoesNotDrawTheTextAgain(t *testing.T) {
 	if &m.result.drawn.lines[0] != drawn {
 		t.Error("the text was drawn again")
 	}
-	if m.result.drawn.finds.folded != read {
+	if m.result.drawn.finds.small != read {
 		t.Error("the text was read again")
 	}
 	// Drawn for another width it is another text to look in.
 	wide, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
 	m = press(t, wide.(Model), "n")
-	if m.result.drawn.finds.folded == read {
+	if m.result.drawn.finds.small == read {
 		t.Error("the text drawn for another width was looked for in the one before")
 	}
 	if got := foundOn(m, "refused"); got != "line 50 refused" {

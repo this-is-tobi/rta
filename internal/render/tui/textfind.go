@@ -10,18 +10,23 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// Searching a text: `/` on an answer that is one opens the line a filter is typed in on a
-// table (filter.go), enter goes to the first match, and n and N to the next one and the one
-// before, round past either end. A text has no rows to leave out, and what is around the
-// line somebody looks for is why they read it here, so nothing of it is hidden: the matches
-// are marked where they are and the pane is taken from one to the next.
+// Searching a page: `/` on an answer with no list to filter, a text, fields, or a page of
+// them, opens the line a filter is typed in on a table (filter.go), enter goes to the first
+// match, and n and N to the next one and the one before, round past either end. Such a page
+// has no rows to leave out, and what is around the line somebody looks for is why they read
+// it here, so nothing of it is hidden: the matches are marked where they are and the pane
+// is taken from one to the next.
 //
 // **What is searched is what is drawn**, the lines the pane has, without the codes that
 // colour them: a word that a document's colours part in two is one word to whoever reads
-// it, and so is a phrase the end of the pane came in the middle of (runsOn).
+// it, and so is a phrase the end of the pane came in the middle of (runsOn). So a masked
+// value is searched as its mask, and nothing here is ever handed what is behind one: a
+// count that went up as a secret is typed would spell it.
 //
 // **The answer is drawn once and read once.** What a search looks in is kept beside the
 // drawing (keptDrawing), and what it finds with it. So a key typed looks for the text and
@@ -46,12 +51,12 @@ func foundStyle(at bool) lipgloss.Style { return markStyle().Reverse(at) }
 
 // textFinds is a drawn text as a search reads it, and what the last one found.
 type textFinds struct {
-	// exact is the rows as they are and folded the same in small letters, each made when
+	// exact is the rows as they are and small the same in small letters, each made when
 	// the first search that wants it is.
-	exact, folded *readRows
-	query         string
-	in            *readRows
-	matches       []matchSpan
+	exact, small *readRows
+	query        string
+	in           *readRows
+	matches      []matchSpan
 }
 
 // matchSpan is where one match is in the rows it was found in (readRows.said), in bytes.
@@ -68,9 +73,20 @@ type readRows struct {
 	rows []readRow
 }
 
-// readLines makes lines, drawn width cells wide, what a search looks in.
-func readLines(lines []string, width int, small bool) *readRows {
-	r := &readRows{rows: make([]readRow, 0, len(lines))}
+// partedBy says which of n lines begin something of their own, by the marks of what is
+// drawn on them. A row of a grid ends where the pane does as often as not, whatever is under
+// it, and by the room there was (runsOn) it would go on in the next one.
+func partedBy(marks []cli.Mark, n int) []bool {
+	parted := make([]bool, n+1)
+	for _, mark := range marks {
+		parted[min(mark.Line, n)], parted[min(mark.Line+mark.Lines, n)] = true, true
+	}
+	return parted
+}
+
+// readLines makes lines, drawn width cells wide with marks on them, what a search looks in.
+func readLines(lines []string, marks []cli.Mark, width int, small bool) *readRows {
+	r, own := &readRows{rows: make([]readRow, 0, len(lines))}, partedBy(marks, len(lines))
 	var said strings.Builder
 	before := ""
 	for i, line := range lines {
@@ -79,7 +95,10 @@ func readLines(lines []string, width int, small bool) *readRows {
 			row = strings.ToLower(row)
 		}
 		if i > 0 {
-			parted, on := runsOn(before, row, width)
+			parted, on := "\n", false
+			if !own[i] {
+				parted, on = runsOn(before, row, width)
+			}
 			if on {
 				indent = len(row) - len(strings.TrimLeft(row, " "))
 			}
@@ -118,16 +137,48 @@ func runsOn(row, next string, width int) (parted string, on bool) {
 }
 
 // all is every match of query, in order and none over another.
+//
+// A space of the query is as many as are drawn there. What is between a field's name and
+// its value, or between two columns, is the drawing's and not the answer's, and `no match`
+// for the words a person has under their eyes would be believed.
 func (r *readRows) all(query string) []matchSpan {
+	first, rest := query, ""
+	if i := strings.IndexByte(query, ' '); i >= 0 {
+		first, rest = query[:i+1], query[i+1:]
+	}
 	var out []matchSpan
 	for at := 0; ; {
-		i := strings.Index(r.said[at:], query)
+		i := strings.Index(r.said[at:], first)
 		if i < 0 {
 			return out
 		}
-		out = append(out, matchSpan{at + i, at + i + len(query)})
-		at += i + len(query)
+		from := at + i
+		to, found := r.goesOn(from+len(first), rest)
+		if !found {
+			at = from + 1
+			continue
+		}
+		out, at = append(out, matchSpan{from, to}), to
 	}
+}
+
+// goesOn is where rest ends in what is said from at on, which a space of the query is
+// before, and false where it is not there.
+func (r *readRows) goesOn(at int, rest string) (int, bool) {
+	for rest != "" {
+		word, after, more := strings.Cut(rest, " ")
+		if word != "" {
+			at += len(r.said[at:]) - len(strings.TrimLeft(r.said[at:], " "))
+		}
+		if more {
+			word += " "
+		}
+		if !strings.HasPrefix(r.said[at:], word) {
+			return at, false
+		}
+		at, rest = at+len(word), after
+	}
+	return at, true
 }
 
 // rowsOf is the rows m is on, the first and the last.
@@ -146,20 +197,21 @@ func (d *keptDrawing) find(query string) *textFinds {
 	if f.in != nil && f.query == query {
 		return f
 	}
-	kept, small := &f.folded, true
+	kept, small := &f.small, true
 	if strings.ContainsFunc(query, unicode.IsUpper) {
 		kept, small = &f.exact, false
 	}
 	if *kept == nil {
-		*kept = readLines(d.lines, d.under.opts.Width, small)
+		*kept = readLines(d.lines, d.drawing.Marks, d.under.opts.Width, small)
 	}
 	f.query, f.in, f.matches = query, *kept, (*kept).all(query)
 	return f
 }
 
 // marked is line, which is the row at index row of the drawing, with the matches on it
-// drawn as ones, and the match at index at as the one the search is at.
-func (f *textFinds) marked(line string, row, at int) string {
+// drawn as ones, and the match at index at as the one the search is at. in is how many
+// cells further in than the drawing has it the line is drawn.
+func (f *textFinds) marked(line string, row, at, in int) string {
 	if row < 0 || row >= len(f.in.rows) {
 		return line
 	}
@@ -173,19 +225,50 @@ func (f *textFinds) marked(line string, row, at int) string {
 			continue
 		}
 		ranges = append(ranges, lipgloss.NewRange(
-			r.indent+ansi.StringWidth(text[:start]), r.indent+ansi.StringWidth(text[:end]), foundStyle(i == at)))
+			in+r.indent+ansi.StringWidth(text[:start]), in+r.indent+ansi.StringWidth(text[:end]), foundStyle(i == at)))
 		done = end
 	}
 	return lipgloss.StyleRanges(line, ranges...)
 }
 
-// finding reports whether the text on screen is being searched, or a search typed.
-func (m Model) finding() bool {
-	_, text := m.textShown()
-	return text && (m.filter.open && m.filter.find || m.result.lens.find.query != "")
+// searchable reports whether v is a page to search: one with something to read on it that is
+// not the rows of its one list, which are what a filter is for, and no picture.
+func searchable(v view.View) bool {
+	page, is := v.(view.Sections)
+	if !is {
+		switch v.(type) {
+		case nil, view.Table, view.Tree, view.Image:
+			return false
+		}
+		return holdsAnything(v)
+	}
+	lists := 0
+	for _, it := range page.Items {
+		switch t := it.View.(type) {
+		case view.Table:
+			if len(t.Rows) > 0 {
+				lists++
+				continue
+			}
+		case view.Tree:
+			if len(t.Roots) > 0 {
+				lists++
+				continue
+			}
+		}
+		if holdsAnything(it.View) {
+			return true
+		}
+	}
+	return lists > 1
 }
 
-// finds is what the search of the text on screen found, and nil where there is none.
+// finding reports whether the page on screen is being searched, or a search typed.
+func (m Model) finding() bool {
+	return (m.filter.open && m.filter.find || m.result.lens.find.query != "") && searchable(m.result.view)
+}
+
+// finds is what the search of the page on screen found, and nil where there is none.
 func (m Model) finds() *textFinds {
 	if query := m.result.lens.find.query; query != "" && m.finding() && m.result.drawn != nil {
 		return m.result.drawn.find(query)
@@ -305,16 +388,19 @@ func (m Model) foundInSight(f *textFinds, at int) bool {
 // pane above it, since what led to a line of a log is what it is read with. Not where it is
 // on the pane already: the eye finds the mark that moved, and loses its place on a page
 // that did.
+//
+// A page with a place for the cursor is turned away from it, as its pager turns it, and is
+// not brought back to it when it is drawn again (rests).
 func (m *Model) showFound(f *textFinds, at int) {
-	if m.foundInSight(f, at) {
-		return
+	if !m.foundInSight(f, at) {
+		first, _ := f.in.rowsOf(f.matches[at])
+		line := first + metaLines
+		m.viewport.SetYOffset(min(line-m.viewport.Height()/3, m.showing(line)))
 	}
-	first, _ := f.in.rowsOf(f.matches[at])
-	line := first + metaLines
-	m.viewport.SetYOffset(min(line-m.viewport.Height()/3, m.showing(line)))
+	m.adrift = m.strayed()
 }
 
-// findLine is the line under the meta line while a text is searched: the box, or where in
+// findLine is the line under the meta line while a page is searched: the box, or where in
 // what was found the page is. One line always, and in the place of the filter's, so that
 // opening it, closing it and leaving it on move no line of the text.
 //
@@ -370,7 +456,7 @@ func (m Model) findOver(drawn []string, top int, held []int) []string {
 	if !m.finding() {
 		return drawn
 	}
-	f := m.finds()
+	f, steered := m.finds(), m.steeredLine()
 	at, _ := m.foundAt()
 	for i, line := range drawn {
 		is := top + i
@@ -384,10 +470,33 @@ func (m Model) findOver(drawn []string, top int, held []int) []string {
 			one.SetContentLines([]string{m.findLine()})
 			drawn[i] = one.View()
 		case is >= metaLines && f != nil:
-			drawn[i] = f.marked(line, is-metaLines, at)
+			in := 0
+			if is-metaLines == steered {
+				in = steeredSign
+			}
+			drawn[i] = f.marked(line, is-metaLines, at, in)
 		}
 	}
 	return drawn
+}
+
+// steeredSign is the cells of the sign an open section's heading has before its title while
+// the cursor is on it (cli.RowMark.Item).
+const steeredSign = 2
+
+// steeredLine is the line of the drawing that heading is on, and -1 where the cursor is on
+// none: the one line whose words are drawn further in for the cursor being there, where any
+// other has the cells its mark is drawn in.
+func (m Model) steeredLine() int {
+	cur, on := m.onHeading()
+	if !on || m.result.folded(cur.at) {
+		return -1
+	}
+	mark, found := headingMark(m.result.drawn.marksFor(m.result.raw, m.resultOptions()), cur.at)
+	if !found {
+		return -1
+	}
+	return mark.Line
 }
 
 // findItems is the bar while a search is typed.

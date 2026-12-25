@@ -374,6 +374,10 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 		"a text searched for what is not in it": func(t *testing.T) (Model, mode) {
 			return press(t, lookFor(t, readingText(t, lined(300, nil), 100, 24), "nowhere"), "enter"), modeResult
 		},
+		// The same on a page that is no text, fields and sections of them.
+		"a page being searched": func(t *testing.T) (Model, mode) {
+			return press(t, lookFor(t, readingPage(t, pageWithNoList(), 100, 24), "harbour"), "enter"), modeResult
+		},
 		"a list filtered to nothing": func(t *testing.T) (Model, mode) {
 			return send(t, filterRows(t, deploysOn(t, 60, 100, 14), "nowhere"), "enter"), modeResult
 		},

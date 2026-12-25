@@ -74,7 +74,7 @@ type lens struct {
 	off     map[string][]string
 	folds   map[sectionSpot]handFold
 	quiet   map[sectionSpot]bool
-	// find is the search of an answer that is a text (textfind.go).
+	// find is the search of the page (textfind.go).
 	find textFind
 }
 
