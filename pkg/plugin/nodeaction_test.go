@@ -74,7 +74,7 @@ func TestAKeyOnANodeIsAdmittedAsAKeyOnARowIs(t *testing.T) {
 		{"bare onto another plugin", func(p *Plugin) {
 			tree(p).Actions[1] = Action{Key: "K", Label: "lock", Target: "lock.add", Source: ActionNode, Bare: true}
 		}, "another plugin"},
-		{"bare onto a destructive target", func(p *Plugin) { tree(p).Actions[1].Bare = true }, "bare onto destructive"},
+		{"a key that asks before a page that asks", func(p *Plugin) { tree(p).Actions[1].Confirm = true }, "asks before destructive"},
 		{"bare with a required flag nothing seeds", func(p *Plugin) {
 			tree(p).Actions[0].Bare = true
 			p.Capabilities[2].Inputs = append(p.Capabilities[2].Inputs, Field{Name: "as", Type: String, Help: "f", Required: true})

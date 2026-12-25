@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -55,12 +57,18 @@ func (m Model) quickRunFrom(c plugin.Capability, given map[string]any) (map[stri
 		}
 	}
 	base := withStoreSession(c, given)
-	for _, f := range fieldsAfter(c, base) {
-		if f.Type.Sensitive() && !readsOnlyAcrossAServer(c, f, base) && !m.answered(c, f, base) {
-			return nil, false
-		}
+	if m.wantsSecret(c, base) {
+		return nil, false
 	}
 	return base, true
+}
+
+// wantsSecret is whether c takes a secret that a call with base goes without and nothing
+// else is known to supply, so that the form has a box to ask it in.
+func (m Model) wantsSecret(c plugin.Capability, base map[string]any) bool {
+	return slices.ContainsFunc(fieldsAfter(c, base), func(f plugin.Field) bool {
+		return f.Type.Sensitive() && !readsOnlyAcrossAServer(c, f, base) && !m.answered(c, f, base)
+	})
 }
 
 // readsOnlyAcrossAServer is whether a credential is read for a call to another

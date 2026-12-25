@@ -264,6 +264,16 @@ func TestExplainCardListsWhatTheTUICanDoWithTheResult(t *testing.T) {
 			t.Errorf("note.list's card is missing %q:\n%s", want, out)
 		}
 	}
+	// A key that asks for no box and destroys something says what comes before that.
+	out, _, err = run(t, reg, "explain", "kv.list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const asks = ", from the row, without a form, once a page saying what it would do is confirmed"
+	if one := strings.Join(strings.Fields(out), " "); !strings.Contains(one, "remove → kv.rm"+asks) ||
+		strings.Contains(one, "lock again → kv.unexpose"+asks) {
+		t.Errorf("kv.list's card does not say that x is asked about on a page, and L is not:\n%s", out)
+	}
 	out, _, err = run(t, reg, "explain", "gen.password")
 	if err != nil {
 		t.Fatal(err)

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,6 +117,47 @@ func (m *Model) showConfirm(r resultMsg) {
 	m.mode = modeConfirm
 	m.renderResult()
 	m.viewport.GotoTop()
+}
+
+// pageFallsShort is whether the page that asks about c, a call that destroys something, is
+// not enough to say yes to when a key opens it with no form before it (plugin.Action.Bare):
+// base is what the record and the row gave the call, along what came with the key from the
+// view it was pressed on.
+//
+// **A dry run says what its author thought to say.** The page of a plugin outside this
+// binary lists every input of the call (inputsOnly), and what comes along is read there.
+// A built-in's says what would be done to the record, and `would remove web` says nothing of
+// the hosts file the list on screen was read from, which nobody typed for the removal. So
+// the form has it in its box, as it did, whenever the call goes out with anything but the
+// record: words of the dry run's that happen to hold the value would be no proof it was
+// meant. The environment is said over the page (resultMeta), and a store's passphrase in
+// the header.
+//
+// And a secret nobody gave, a store's passphrase or the one that signs a call to another
+// machine: the dry run would be refused for it, on a page whose enter is the same refusal.
+func (m Model) pageFallsShort(c plugin.Capability, base, along map[string]any) bool {
+	if c.Safety != plugin.Destructive {
+		return false
+	}
+	values := over(base, along)
+	if m.wantsSecret(c, values) {
+		return true
+	}
+	if c.Run == nil || m.external(c) {
+		return false
+	}
+	record := firstPositional(c)
+	return slices.ContainsFunc(c.Inputs, func(f plugin.Field) bool {
+		isRecord := len(record) > 0 && f.Name == record[0].Name
+		return !isRecord && !f.Type.Sensitive() && says(values[f.Name])
+	})
+}
+
+// says is whether v is more than what a call is without: a box that is empty or a switch
+// that is off.
+func says(v any) bool {
+	list, isList := v.([]string)
+	return v != nil && v != "" && v != false && (!isList || len(list) > 0)
 }
 
 // external reports whether c came from a plugin outside this binary.
