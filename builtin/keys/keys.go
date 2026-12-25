@@ -10,10 +10,10 @@
 // --identity already reads ~/.ssh/id_ed25519 today for exactly this reason.
 //
 // "Absorbing melt" means the idea, not the module: melt.go itself is a
-// twenty-line wrapper around github.com/tyler-smith/go-bip39, so this
-// package calls go-bip39 directly rather than adding a dependency on a
-// dependency — the same call builtin/debug made absorbing sequin as
-// charmbracelet/x/ansi rather than as sequin itself. The SSH-specific half —
+// twenty-line wrapper around github.com/tyler-smith/go-bip39, and what that
+// does for a seed is short enough to be written here (mnemonic.go), with the
+// module kept for the tests to hold it to — builtin/debug absorbed sequin the
+// same way, as charmbracelet/x/ansi rather than as sequin itself. The SSH-specific half —
 // parsing an OpenSSH private key, prompting for its passphrase, marshaling a
 // restored one back out — has no library to absorb; melt's own version of it
 // lives in an unexported cmd/melt/main.go, so sshkey.go mirrors
@@ -296,7 +296,7 @@ func runBackup(_ context.Context, req plugin.Request) (view.View, error) {
 // here asks for — while sshkey.go already marshals an OpenSSH private key,
 // with and without a passphrase, because keys.restore needed exactly that.
 // The same call builtin/debug made absorbing sequin as charmbracelet/x/ansi,
-// and this package made absorbing melt as go-bip39.
+// and this package made absorbing melt as the two functions of mnemonic.go.
 //
 // So this is ed25519.GenerateKey and the writer that already existed. The
 // generation itself is four lines; everything that makes a key file correct —
