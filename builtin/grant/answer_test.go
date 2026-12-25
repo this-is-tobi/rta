@@ -17,11 +17,27 @@ func callCatalog() []plugin.Capability {
 		plugin.Capability{ID: "kv.get", Safety: plugin.Write, NeedsGrant: true, Reveals: true, Scope: "key", Inputs: []plugin.Field{key}},
 		plugin.Capability{ID: "kv.rename", Safety: plugin.Write, Scope: "key", ScopeAlso: []string{"to"},
 			Inputs: []plugin.Field{key, {Name: "to", Type: plugin.String}}},
+		plugin.Capability{ID: "kv.each", Safety: plugin.Write, Scope: "key", Inputs: []plugin.Field{{Name: "key", Type: plugin.StringSlice}}},
 		plugin.Capability{ID: "kv.env", Safety: plugin.Write, NeedsGrant: true, Reveals: true},
 		plugin.Capability{ID: "kv.dump", Safety: plugin.Write, HumanOnly: true, Scope: "key", Inputs: []plugin.Field{key}},
 		plugin.Capability{ID: "net.send", Safety: plugin.Write, Scope: "host",
-			Inputs: []plugin.Field{{Name: "host", Type: plugin.String}, {Name: "payload", Type: plugin.String}, {Name: "wait", Type: plugin.Int, Default: 3}}},
+			Inputs: []plugin.Field{{Name: "host", Type: plugin.String}, {Name: "payload", Type: plugin.String},
+				{Name: "wait", Type: plugin.Int, Default: 3, Config: "send.wait"}}},
+		plugin.Capability{ID: "s3.get", Safety: plugin.Write, Scope: "key", Inputs: []plugin.Field{key,
+			{Name: "address", Type: plugin.String, Config: "address", Local: true, Endpoint: plugin.EndpointAddress}, {Name: "bucket", Type: plugin.String, Config: "bucket"}}},
 	)
+}
+
+// callCapability is one of callCatalog's, for a test that asks the gate itself.
+func callCapability(t *testing.T, id string) plugin.Capability {
+	t.Helper()
+	for _, c := range callCatalog() {
+		if c.ID == id {
+			return c
+		}
+	}
+	t.Fatalf("the catalogue has no %s", id)
+	return plugin.Capability{}
 }
 
 // **A grant that answers a call names what the call named, byte for byte**, whichever

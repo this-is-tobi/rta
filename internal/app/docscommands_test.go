@@ -409,13 +409,14 @@ func TestEveryFlagOfTheSetUpAndBoundaryCommandsIsNamedInTheDocs(t *testing.T) {
 // first time it is copied, which is how the remote-server example and the
 // README every new plugin is scaffolded with came to say it for years after
 // the other pages learned to. Prose naming the command (`rta grant allow
-// kv.get` as the whole-store form) is not an example and is not read.
+// kv.get` as the whole-store form) is not an example and is not read. One that names a
+// refused call by its number (`--from`) is for the agent that made the call.
 func TestEveryGrantAnExampleIssuesNamesItsAgent(t *testing.T) {
 	root := repoRoot(t)
 	issue := regexp.MustCompile("rta grant allow[^`\n]*")
 	for _, page := range markdownPages(t, root) {
 		for _, line := range shellLines(readDoc(t, root, page)) {
-			if strings.HasPrefix(line.text, "rta grant allow") && !strings.Contains(line.text, "--agent") {
+			if strings.HasPrefix(line.text, "rta grant allow") && !strings.Contains(line.text, "--agent") && !strings.Contains(line.text, "--from") {
 				t.Errorf("%s:%d: `%s` names no --agent", page, line.line, line.text)
 			}
 		}

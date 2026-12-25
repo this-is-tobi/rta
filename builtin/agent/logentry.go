@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,45 +32,30 @@ import (
 // The filters hold beside the number as they hold beside each other, and are not
 // refused with it: a row's action fills the inputs that share a column's name, so
 // a call opened from the list arrives with its own agent and session as filters.
-func runLogEntry(seq int64, f logFilter, req plugin.Request) (view.View, error) {
+//
+// A person at a command line is handed the command that issues what the call lacked,
+// second on the page, and only one that issues it: grantable asks everything the
+// command does. A screen has the key.
+func runLogEntry(seq int64, f logFilter, req plugin.Request, grantable func(plugin.Surface, int64) bool) (view.View, error) {
 	found, err := agentlog.ReadAfter(seq-1, 1)
 	if err != nil {
 		return nil, view.Errorf("agent.log.unreadable", "%v", err)
 	}
 	if len(found) == 0 || found[0].Seq != seq {
-		return nil, noSuchCall(seq, len(found) > 0, req.Surface())
+		return nil, agentcall.None(seq, len(found) > 0, req.Surface(), "seq")
 	}
 	if !f.keeps(found[0]) {
 		return nil, view.Errorf("agent.log.filtered", "call %d is in the record and does not match the filters given with it", seq).
 			WithHint("`" + req.Surface().Call("agent.log", plugin.Arg{Name: "seq", Value: seq, Positional: true}) + "` alone shows it").
 			WithInput("seq")
 	}
-	return entryPage(found[0], compact.For(req)), nil
-}
-
-// noSuchCall says why the record has no call numbered seq, which are three pieces
-// of news: it was never written, it was let go of or cut off with everything
-// before it, or it is gone from between two that are there. The last is what the
-// chain is for, so it is sent to what reads the chain.
-func noSuchCall(seq int64, later bool, sf plugin.Surface) error {
-	lists := sf.CapabilityName("agent.log") + " lists the calls it holds"
-	checks := sf.CapabilityWith("agent.log", "detail") + " checks the record and says what is gone from it"
-	if !later {
-		newest, err := agentlog.Read(1)
-		if err != nil || len(newest) == 0 {
-			return view.Errorf("agent.log.unknown", "there is no call %d — no call has arrived over MCP yet", seq).
-				WithInput("seq")
-		}
-		return view.Errorf("agent.log.unknown", "there is no call %d — the newest is %d", seq, newest[0].Seq).
-			WithHint(lists).WithInput("seq")
+	terse, sf := compact.For(req), req.Surface()
+	page := entryPage(found[0], terse)
+	if terse && sf != plugin.SurfaceTUI && agentcall.WantedGrant(found[0]) && grantable(sf, seq) {
+		page.Pairs = slices.Insert(page.Pairs, 1, view.Pair{Key: "to allow it",
+			Value: sf.Call("grant.allow", plugin.Arg{Name: "from", Value: seq}), Status: view.StatusPlain})
 	}
-	oldest, err := agentlog.ReadAfter(0, 1)
-	if err == nil && len(oldest) > 0 && oldest[0].Seq > seq {
-		return view.Errorf("agent.log.unknown", "call %d is not in the record any more, which starts at %d", seq, oldest[0].Seq).
-			WithHint(checks).WithInput("seq")
-	}
-	return view.Errorf("agent.log.missing", "call %d is missing from the record, which holds calls before it and after it", seq).
-		WithHint(checks).WithInput("seq")
+	return page, nil
 }
 
 // entryPage is e as a page: every field under its own name for a program, and for

@@ -281,3 +281,37 @@ func TestTheInputsAQuestionIsAskedOnAreNoVerdict(t *testing.T) {
 		}
 	}
 }
+
+// sizedTerminal gives the terminal a question is put on a size for the length of a test.
+func sizedTerminal(t *testing.T, cols, rows int) {
+	t.Helper()
+	saved := questionTerminal
+	t.Cleanup(func() { questionTerminal = saved })
+	questionTerminal = func() (int, int) { return cols, rows }
+}
+
+// What a person answers under is counted in the rows it is laid out on, which no terminal
+// draws as more: a line wider than the window takes several, a letter and its marks as many
+// as the terminal that draws the marks apart needs, and a colour none.
+func TestWhatIsOnOneScreenIsCountedInTheRowsItIsLaidOutOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		drawn string
+		rows  int
+	}{
+		"one line":                  {"Go ahead? ", 1},
+		"three lines":               {"a\nb\nGo ahead? ", 3},
+		"a line as wide":            {strings.Repeat("a", 20) + "\nq", 2},
+		"a line one wider":          {strings.Repeat("a", 21) + "\nq", 3},
+		"wide characters":           {strings.Repeat("\u5bc6", 11) + "\nq", 3},
+		"colour":                    {"\x1b[33m" + strings.Repeat("a", 20) + "\x1b[0m\nq", 2},
+		"marks drawn one by one":    {"\u0e01" + strings.Repeat("\u0e33", 19) + "\nq", 2},
+		"and one more than fits it": {"\u0e01" + strings.Repeat("\u0e33", 20) + "\nq", 3},
+	} {
+		for rows, want := range map[int]bool{tc.rows: true, tc.rows - 1: tc.rows == 1} {
+			sizedTerminal(t, 20, rows)
+			if got := onOneScreen(tc.drawn); got != want {
+				t.Errorf("%s, on 20x%d: %v, want %v", name, rows, got, want)
+			}
+		}
+	}
+}

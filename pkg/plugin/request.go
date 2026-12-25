@@ -92,6 +92,7 @@ type Request struct {
 
 	pipedPrimary bool
 	confirm      func(card string) bool
+	confirmRoom  func(card string) bool
 	// temporary is the inputs whose path names a file written for this call
 	// alone (Temporary).
 	temporary map[string]bool
@@ -436,8 +437,24 @@ func (r Request) WithConfirmer(ask func(card string) bool) Request {
 	return r
 }
 
+// WithConfirmRoom stamps a way to tell whether a card is on the person's screen whole when
+// they answer. Called by the boundary that stamps WithConfirmer, which draws the card and
+// alone knows how it wraps and how tall the screen is.
+//
+// It is for a handler whose card is as long as somebody other than the person makes it. A
+// question is answered at the bottom of the screen, and what a long card pushes off the top
+// is agreed to unread.
+func (r Request) WithConfirmRoom(fits func(card string) bool) Request {
+	r.confirmRoom = fits
+	return r
+}
+
 // CanConfirm is whether WithConfirmer was stamped: whether anyone can be asked.
 func (r Request) CanConfirm() bool { return r.confirm != nil }
+
+// ConfirmFits is whether card, with the question under it, is on the screen whole. True
+// where nothing says how tall the screen is, as Confirm then asks as it always did.
+func (r Request) ConfirmFits(card string) bool { return r.confirmRoom == nil || r.confirmRoom(card) }
 
 // Confirm shows card to the person and reports whether they said yes. It is false
 // when nobody can be asked, which a handler tells apart with CanConfirm.

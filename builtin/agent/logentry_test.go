@@ -12,6 +12,7 @@ import (
 	"github.com/this-is-tobi/rta/builtin/internal/compact"
 	"github.com/this-is-tobi/rta/builtin/internal/timefmt"
 	"github.com/this-is-tobi/rta/internal/agentlog"
+	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -302,5 +303,73 @@ func TestACallsPageGradesWhatItsColumnsDo(t *testing.T) {
 		if got := theme.ClassifyStatus(kv.GradeWord(i)); got != want && p.Key != "authorized" {
 			t.Errorf("%s %q is drawn as %v, want %v", p.Key, p.Value, got, want)
 		}
+	}
+}
+
+// The page of a refusal a grant answers hands over the command that issues it, by the
+// call's number: the capability, the record, the profile and the agent are four things
+// to type again, and one to get wrong. Only where it issues one, and only for a person
+// at a command line: a program has the fields, and a screen has the key.
+func TestThePageOfARefusalNamesTheGrantItLacked(t *testing.T) {
+	defer compact.Pretend(true)()
+	isolate(t)
+	call := func(records ...string) agentlog.Entry { return refusedForAGrant("kv.get", records...) }
+	of := func(e agentlog.Entry, change func(*agentlog.Entry)) agentlog.Entry {
+		change(&e)
+		return e
+	}
+	const line = "to allow it"
+	for name, tc := range map[string]struct {
+		call agentlog.Entry
+		says bool
+	}{
+		"a record":      {call("db"), true},
+		"a folder":      {call("prod/"), false},
+		"a masked one":  {call("https://***@h/x"), false},
+		"no name":       {of(call("db"), func(e *agentlog.Entry) { e.Agent = "" }), false},
+		"one declined":  {of(call("db"), func(e *agentlog.Entry) { e.Auth, e.Code = agentlog.Denied, "core.consent.declined" }), false},
+		"one that ran":  {of(call("db"), func(e *agentlog.Entry) { e.Outcome, e.Auth, e.Code = agentlog.Ran, agentlog.Live, "" }), false},
+		"one malformed": {of(call("db"), func(e *agentlog.Entry) { e.Code = "core.mcp.badargs" }), false},
+	} {
+		appendRow(t, tc.call)
+		last, err := agentlog.Read(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, keys := logEntry(t, map[string]any{"seq": int(last[0].Seq)})
+		want := ""
+		if tc.says {
+			want = "rta grant allow --from " + strconv.FormatInt(last[0].Seq, 10)
+			if keys[1] != line {
+				t.Errorf("%s: the page opens on %q, want the command under the result", name, keys[:2])
+			}
+		}
+		if page[line] != want {
+			t.Errorf("%s: %s = %q, want %q", name, line, page[line], want)
+		}
+	}
+	appendRow(t, call("other"))
+	last, _ := agentlog.Read(1)
+	seq := map[string]any{"seq": int(last[0].Seq)}
+	v, err := capability(t, "agent.log").Run(t.Context(), plugin.NewRequest(seq, false, false).WithSurface(plugin.SurfaceTUI))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(v.(view.KeyValue).Pairs, func(p view.Pair) bool { return p.Key == line }) {
+		t.Error("the screen's page spells a command, where it has a key")
+	}
+	func() {
+		defer compact.Pretend(false)()
+		if page, _ := logEntry(t, seq); page[line] != "" {
+			t.Errorf("a program is handed %q among the call's fields", page[line])
+		}
+	}()
+	// Granted by now, the command would answer that there is nothing to issue.
+	now := time.Now()
+	if verr := grant.Issue(grant.Grant{Target: "kv.get", Agent: "claude", Scope: "other", Issued: now, Expires: now.Add(time.Hour)}, true); verr != nil {
+		t.Fatal(verr)
+	}
+	if page, _ := logEntry(t, seq); page[line] != "" {
+		t.Errorf("a call that is granted by now is offered %q", page[line])
 	}
 }
