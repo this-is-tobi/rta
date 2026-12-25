@@ -24,3 +24,19 @@ func TestARequestAsksOnlyThroughTheConfirmerItWasGiven(t *testing.T) {
 		t.Error("stamping a copy gave the original a confirmer")
 	}
 }
+
+// What nobody measured fits, and what was measured is asked of what measured it.
+func TestACardFitsWhereNothingSaysHowTallTheScreenIs(t *testing.T) {
+	plain := NewRequest(nil, false, false)
+	if !plain.ConfirmFits("card") {
+		t.Error("a card does not fit a screen nobody measured")
+	}
+	var measured string
+	stamped := plain.WithConfirmRoom(func(card string) bool { measured = card; return false })
+	if stamped.With(map[string]any{"key": "x"}).ConfirmFits("card") || measured != "card" {
+		t.Errorf("measured %q, or the measure was lost to With", measured)
+	}
+	if stamped.CanConfirm() {
+		t.Error("a measure alone is a way to ask")
+	}
+}

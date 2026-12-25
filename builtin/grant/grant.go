@@ -86,6 +86,7 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 		}
 		return nil
 	}
+	calls := registryView{catalog, artifact, refused}
 	return plugin.Plugin{
 		Name:    "grant",
 		Summary: "Permissions for AI agents that expire on their own",
@@ -111,9 +112,12 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					"spends it too, and only a call refused before it ran gives it back. `rate` bounds how fast instead of how much: " +
 					"10/1h allows ten calls in any hour and tells the agent when to " +
 					"come back, so a session that has gone wrong slows to something you can " +
-					"notice rather than draining at machine speed.",
+					"notice rather than draining at machine speed. `from` names the grant by the number of a " +
+					"refused call in the agent record: for the agent, the profile and the records that call " +
+					"named and no wider, shown whole at a terminal before it is issued. A call that was " +
+					"refused for another reason, or whose record is masked or does not verify, is refused by name.",
 				Inputs: []plugin.Field{
-					{Name: "target", Type: plugin.String, Positional: true, Required: true,
+					{Name: "target", Type: plugin.String, Positional: true,
 						Suggest: suggestGatedTargets,
 						Help:    "capability to allow, e.g. kv.get — or a plugin name for all of it"},
 					{Name: "scope", Type: plugin.String, Positional: true, Suggest: suggestTargetScope,
@@ -124,6 +128,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					{Name: "agent", Type: plugin.String, Suggest: suggestHeldAgents,
 						Help: "which agent it is for — the name a server is started as (`rta mcp serve --as`); " +
 							"omit only when this machine knows exactly one"},
+					{Name: "from", Type: plugin.Int, Min: 1, Suggest: calls.suggestRefused,
+						Help: "instead of naming it: the number of a refused call, as `agent.log` lists it — the grant that call lacked"},
 					{Name: "ttl", Type: plugin.Duration, Default: "15m", Min: "1s", Max: plugin.FormatDuration(core.MaxTTL),
 						Suggest: suggestTTL,
 						Help:    "how long it lasts: 30s, 15m, 2h"},
@@ -617,14 +623,25 @@ func checkProfile(target, ref string) (string, string, *view.Error) {
 	if ref == "" {
 		return "", "", nil
 	}
+	key, conn, verr := connectionNamed(target, ref)
+	if verr != nil {
+		return "", "", verr
+	}
+	return ref, profiles.ConnStamp(key, conn), nil
+}
+
+// connectionNamed is the one connection ref names for target's plugin, and the key it
+// has in the profile, or the refusal of a reference that names none or several.
+func connectionNamed(target, ref string) (string, config.Connection, *view.Error) {
+	none := config.Connection{}
 	cfg, err := config.Load()
 	if err != nil {
-		return "", "", view.AsError(err, "grant.config")
+		return "", none, view.AsError(err, "grant.config")
 	}
 	name, instance := config.SplitRef(ref)
 	p, verr := configuredEnvironment(cfg, name, core.Namespace(target))
 	if verr != nil {
-		return "", "", verr
+		return "", none, verr
 	}
 	// A profile spans plugins now, so the question is whether this one says
 	// anything about the target's — not whether the whole profile is that
@@ -632,7 +649,7 @@ func checkProfile(target, ref string) (string, string, *view.Error) {
 	// would issue a permission that can never be exercised.
 	ns := core.Namespace(target)
 	if ns != "" && !p.Covers(ns) {
-		return "", "", view.Errorf("grant.profilemismatch",
+		return "", none, view.Errorf("grant.profilemismatch",
 			"profile %q says nothing about %s", name, ns).
 			WithHint(profileCovers(p, name)).WithInput("profile")
 	}
@@ -650,12 +667,12 @@ func checkProfile(target, ref string) (string, string, *view.Error) {
 	case instance != "":
 		key, conn, ok = p.ForInstance(ns, instance)
 		if !ok {
-			return "", "", view.Errorf("grant.unknowninstance",
+			return "", none, view.Errorf("grant.unknowninstance",
 				"profile %q has no %s instance called %q", name, ns, instance).
 				WithHint("it has: " + strings.Join(profiles.InstanceRefs(p, name, ns), ", ")).WithInput("profile")
 		}
 	case p.Ambiguous(ns):
-		return "", "", view.Errorf("grant.instancerequired",
+		return "", none, view.Errorf("grant.instancerequired",
 			"profile %q holds several %s connections, and consent must name which one", name, ns).
 			WithHint("one of: " + strings.Join(profiles.InstanceRefs(p, name, ns), ", ")).WithInput("profile")
 	default:
@@ -665,10 +682,10 @@ func checkProfile(target, ref string) (string, string, *view.Error) {
 		// Covers() just said otherwise, so this is a target with no namespace
 		// at all — nothing a grant can name today, and a pin over the whole
 		// profile would be the wrong answer rather than a safe one.
-		return "", "", view.Errorf("grant.profilescope",
+		return "", none, view.Errorf("grant.profilescope",
 			"%q does not name a plugin, so there is no connection to grant against", target)
 	}
-	return ref, profiles.ConnStamp(key, conn), nil
+	return key, conn, nil
 }
 
 // configuredEnvironment is the profile a grant is about: one that exists, and
@@ -710,6 +727,20 @@ func profileHint(cfg config.Config, ns string) string {
 func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability,
 	artifact func(string) (string, bool), refused RefusedBy,
 ) (view.View, error) {
+	if seq := int64(req.Int("from")); seq != 0 {
+		return runAllowFrom(req, registryView{catalog, artifact, refused}, seq)
+	}
+	// Neither says what is allowed. Said here, before an agent is asked for and before a
+	// server is, since what is missing first is what the grant is on.
+	if core.Normalize(req.String("target")) == "" {
+		// Under the code of an input that is left out, which exits 2 as one does: the
+		// target is not declared as required since a number may stand in for it, so
+		// nothing refused it before this.
+		sf, none := req.Surface(), noTarget(req.Surface())
+		return nil, view.Errorf("core.input.missing", "%s", none.Message).WithInput(none.Input).
+			WithHint(none.Hint + ", or give " + sf.InputName("from") + " the number of a refused call, as " +
+				sf.CapabilityWith("agent.log", "refused") + " lists it")
+	}
 	if server := req.String("server"); server != "" {
 		return remoteAllow(ctx, req, server, catalog)
 	}
@@ -823,8 +854,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		}
 		msg = wouldLet(g, ttl) + note
 	} else {
-		msg = fmt.Sprintf("%s may %s for %s (until %s)%s%s",
-			subject(g), describe(g), format.Duration(ttl), format.Clock(g.Expires), usesSuffix(g.MaxUses), rateSuffix(g))
+		msg = nowMay(g, ttl)
 	}
 	// Which ceiling bit, whether the environment this names is even
 	// switched on, and whether the agent is one this machine has seen:
@@ -834,12 +864,11 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// is running, and a 15-minute grant issued and then noticed is most of a
 	// grant wasted. Said on a dry run too: finding this out is what the dry
 	// run was for.
-	for _, n := range append(append([]string{cappedNote(notes)}, reachNotes(catalog, g)...),
-		credentialNote(catalog, g), inactiveProfileNote(g), unusableProfileNote(catalog, artifact, refused, g),
-		profilelessNote(catalog, g), unknownAgentNote(seen, g.Agent), olderServerNote()) {
-		if n != "" {
-			msg += "\n" + n
-		}
+	if capped := cappedNote(notes); capped != "" {
+		msg += "\n" + capped
+	}
+	for _, n := range (registryView{catalog, artifact, refused}).notesOn(seen, g) {
+		msg += "\n" + n
 	}
 	return view.Text{Body: msg}, nil
 }
@@ -849,6 +878,12 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 func wouldLet(g core.Grant, ttl time.Duration) string {
 	return fmt.Sprintf("would let %s %s for %s%s%s",
 		subject(g), describe(g), format.Duration(ttl), usesSuffix(g.MaxUses), rateSuffix(g))
+}
+
+// nowMay is wouldLet once the grant stands: the sentence a receipt opens with.
+func nowMay(g core.Grant, ttl time.Duration) string {
+	return fmt.Sprintf("%s may %s for %s (until %s)%s%s",
+		subject(g), describe(g), format.Duration(ttl), format.Clock(g.Expires), usesSuffix(g.MaxUses), rateSuffix(g))
 }
 
 // usesSuffix renders the use-count half of a grant's lifetime, when there is

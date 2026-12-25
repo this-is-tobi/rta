@@ -157,7 +157,12 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 				Actions: []plugin.Action{
 					{Key: "enter", Label: "show", Target: "agent.log", Source: plugin.ActionRow, Bare: true},
 				},
-				Run: runLog,
+				Run: func(_ context.Context, req plugin.Request) (view.View, error) {
+					return runLog(req, func(sf plugin.Surface, seq int64) bool {
+						_, verr := rtagrant.Missing(sf, catalog, artifact, refused, seq, "")
+						return verr == nil
+					})
+				},
 			},
 			{
 				ID:      "agent.metrics",
@@ -1140,7 +1145,9 @@ func (f logFilter) keeps(e agentlog.Entry) bool {
 	return false
 }
 
-func runLog(_ context.Context, req plugin.Request) (view.View, error) {
+// runLog answers the record's calls, or one of them. grantable reports whether a grant
+// can be issued for the call of a number, and is asked of a call shown on its own page.
+func runLog(req plugin.Request, grantable func(plugin.Surface, int64) bool) (view.View, error) {
 	limit := req.Int("limit")
 	if limit <= 0 {
 		limit = 30
@@ -1159,7 +1166,7 @@ func runLog(_ context.Context, req plugin.Request) (view.View, error) {
 		after:    int64(req.Int("after")),
 	}
 	if seq := req.Int("seq"); seq > 0 {
-		return runLogEntry(int64(seq), f, req)
+		return runLogEntry(int64(seq), f, req, grantable)
 	}
 	// Read more than asked for when filtering, so `--refused --limit 10`
 	// answers with ten refusals rather than the refusals among the last ten

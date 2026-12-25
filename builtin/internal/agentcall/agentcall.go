@@ -1,13 +1,21 @@
 // Package agentcall is one call of the agent record as every command that reads
 // the record says it: which code refused it, what that code is in words, and what
-// the call is called.
+// there is to say about a number that names no call.
+//
+// Two plugins read the record a call at a time, `agent log` to show one and `grant
+// allow --from` to issue the grant it lacked, and a call has to be the same call on
+// both: a refusal one of them says a grant would have answered and the other
+// refuses for another reason sends a person from one screen to the other and back.
 package agentcall
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Code is the code of whatever refused or broke a call. A row written before
@@ -37,6 +45,30 @@ func looksLikeCode(s string) bool {
 		}
 	}
 	return true
+}
+
+// unanswered are the codes of the refusals a grant would have kept from being one:
+// the gate found none, or found none and put the call to a person whose answer never
+// reached it. Not the call a person declined, which a grant would have let through
+// as well and which somebody has already said no to.
+var unanswered = []string{"core.grant.required", "core.consent.expired", "core.consent.abandoned", "core.consent.spent"}
+
+// WantedGrant reports whether e was refused for want of a grant: what a person who
+// issues one now answers.
+//
+// The gate's own refusals only (agentlog.Blocked). A capability that ran and refused
+// by itself is recorded with how it was let through, and the code of that refusal is
+// the capability's to choose: a plugin answering core.grant.required would otherwise
+// have a person issue a grant for a call that had one.
+func WantedGrant(e agentlog.Entry) bool {
+	return e.Outcome == agentlog.Refused && e.Auth == agentlog.Blocked && slices.Contains(unanswered, Code(e))
+}
+
+// SaysWantedGrant is WantedGrant asked of what the compact log and a call's page say
+// became of a call, or of the code the detailed ones give in place of it, for a screen
+// that holds those words and not the entry.
+func SaysWantedGrant(result string) bool {
+	return slices.ContainsFunc(unanswered, func(code string) bool { return result == RefusedFor(code) || result == code })
 }
 
 // RefusedFor is a refusal as a row says it: "refused · no grant".
@@ -116,4 +148,30 @@ func Named(capID string, records []string) string {
 		return capID + " " + shown
 	}
 	return capID
+}
+
+// None says why the record has no call numbered seq, which are three pieces
+// of news: it was never written, it was let go of or cut off with everything
+// before it, or it is gone from between two that are there. The last is what the
+// chain is for, so it is sent to what reads the chain. later is whether the record
+// holds a call after it, and input the name of the input the number was given as.
+func None(seq int64, later bool, sf plugin.Surface, input string) *view.Error {
+	lists := sf.CapabilityName("agent.log") + " lists the calls it holds"
+	checks := sf.CapabilityWith("agent.log", "detail") + " checks the record and says what is gone from it"
+	if !later {
+		newest, err := agentlog.Read(1)
+		if err != nil || len(newest) == 0 {
+			return view.Errorf("agent.log.unknown", "there is no call %d — no call has arrived over MCP yet", seq).
+				WithInput(input)
+		}
+		return view.Errorf("agent.log.unknown", "there is no call %d — the newest is %d", seq, newest[0].Seq).
+			WithHint(lists).WithInput(input)
+	}
+	oldest, err := agentlog.ReadAfter(0, 1)
+	if err == nil && len(oldest) > 0 && oldest[0].Seq > seq {
+		return view.Errorf("agent.log.unknown", "call %d is not in the record any more, which starts at %d", seq, oldest[0].Seq).
+			WithHint(checks).WithInput(input)
+	}
+	return view.Errorf("agent.log.missing", "call %d is missing from the record, which holds calls before it and after it", seq).
+		WithHint(checks).WithInput(input)
 }

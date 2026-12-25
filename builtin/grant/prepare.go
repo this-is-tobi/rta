@@ -67,14 +67,19 @@ func refusedTarget(refused RefusedBy, target string) *view.Error {
 	return nil
 }
 
+// noTarget is the refusal of a grant that names nothing to allow.
+func noTarget(sf plugin.Surface) *view.Error {
+	return view.Errorf("grant.notarget", "name what to allow").
+		WithHint("for example `" + sf.Call("grant.allow", plugin.Arg{Name: "target", Value: "kv.get", Positional: true},
+			plugin.Arg{Name: "scope", Value: "db-password", Positional: true}, plugin.Arg{Name: "ttl", Value: "15m"}) + "`").WithInput("target")
+}
+
 func build(sf plugin.Surface, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
 	spec operatorid.IssueSpec, from string, answer *answered) (core.Grant, buildNotes, *view.Error) {
 	var notes buildNotes
 	target := core.Normalize(spec.Target)
 	if target == "" {
-		return core.Grant{}, notes, view.Errorf("grant.notarget", "name what to allow").
-			WithHint("for example `" + sf.Call("grant.allow", plugin.Arg{Name: "target", Value: "kv.get", Positional: true},
-				plugin.Arg{Name: "scope", Value: "db-password", Positional: true}, plugin.Arg{Name: "ttl", Value: "15m"}) + "`").WithInput("target")
+		return core.Grant{}, notes, noTarget(sf)
 	}
 	if verr := refusedTarget(refused, target); verr != nil {
 		return core.Grant{}, notes, verr
@@ -1170,6 +1175,49 @@ type registryView struct {
 func (r registryView) Capabilities() []plugin.Capability { return r.catalog() }
 
 func (r registryView) RefusedBy(namespace string) []registry.Refused { return r.refused(namespace) }
+
+// notesOn is what a person is told of grants beside what they let through, each thing
+// once: what they reach, whether anything stands in their way, and that a server open now
+// may decide by other rules. For a grant that was typed and one named by the call that
+// lacked it, which said less of the same grant while each kept a list of its own.
+//
+// seen is the agents this machine knows (unknownAgentNote), and none where the name was
+// not typed.
+func (r registryView) notesOn(seen []string, grants ...core.Grant) []string {
+	var notes []string
+	add := func(all ...string) {
+		for _, n := range all {
+			if n != "" && !slices.Contains(notes, n) {
+				notes = append(notes, n)
+			}
+		}
+	}
+	for _, g := range grants {
+		add(reachNotes(r.catalog, g)...)
+		add(credentialNote(r.catalog, g), inactiveProfileNote(g), unusableProfileNote(r.catalog, r.artifact, r.refused, g),
+			profilelessNote(r.catalog, g), unknownAgentNote(seen, g.Agent), lockedNote(g.Agent))
+	}
+	add(olderServerNote())
+	return notes
+}
+
+// lockedNote warns when a lock refuses every call of the agent a grant is for: the receipt
+// says the agent may, and nothing it says is let through until the lock is lifted.
+func lockedNote(agent string) string {
+	locks, _ := lockdown.NewPin().Covering(agent, "")
+	if len(locks) == 0 {
+		return ""
+	}
+	if locks[0].Held() {
+		return "note: the locks rta keeps cannot be read or do not verify, so every call is refused until `" +
+			plugin.SurfaceCLI.Call("lock.list") + "` has been looked at"
+	}
+	who, lift := make([]string, len(locks)), make([]string, len(locks))
+	for i, l := range locks {
+		who[i], lift[i] = l.Said(), "`"+l.LiftCall(plugin.SurfaceCLI)+"`"
+	}
+	return fmt.Sprintf("note: %s %s locked, so this grant does nothing until %s", format.And(who), format.Plural(len(locks), "is", "are"), format.And(lift))
+}
 
 func (r registryView) Origin(namespace string) (registry.Origin, bool) {
 	digest, known := r.artifact(namespace)

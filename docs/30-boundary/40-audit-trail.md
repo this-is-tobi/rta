@@ -39,19 +39,22 @@ rta agent log 323
 ```
 
 ```
-result      refused · no grant
-seq         323
-at          2026-08-30 14:02:11 (3m ago)
-capability  kv.get
-agent       claude
-client      claude-code 2.1.0
-session     7c1e09ab
-record      db-password
-arguments   key=db-password
-authorized  blocked
-code        core.grant.required
-why         no active grant for kv_get db-password
+result       refused · no grant
+to allow it  rta grant allow --from 323
+seq          323
+at           2026-08-30 14:02:11 (3m ago)
+capability   kv.get
+agent        claude
+client       claude-code 2.1.0
+session      7c1e09ab
+record       db-password
+arguments    key=db-password
+authorized   blocked
+code         core.grant.required
+why          no active grant for kv_get db-password
 ```
+
+The second line is there for a call that a grant would let through now, and is the command that [issues it](./30-grants.md#from-a-call-that-was-refused). A call that was refused for another reason, or whose grant stands by now, has none.
 
 `--detail`, a pipe or `-o json` carry every field of every call instead, with the arguments clipped to a cell's width; the call's page has them whole, in every format. The number is the entry's own, the one a broken chain is reported by.
 

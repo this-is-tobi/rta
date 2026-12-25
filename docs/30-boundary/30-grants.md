@@ -22,6 +22,7 @@ That reads as: allow the agent `claude` to call `kv.get`, but only on the key `d
 | `--max-uses` | Expire after this many calls that run, failures included |
 | `--rate` | Bound how *fast*, as calls/window — `10/1h` |
 | `--note` | Why, shown by `grant list` |
+| `--from` | Instead of the target, the scope, the agent and the profile: the number of [a call that was refused](#from-a-call-that-was-refused) |
 
 Leaving the scope out of a grant on a capability that reveals a stored value, such as `kv.get`, covers every record it reaches, so the receipt says so while the clock is running: `note: kv.get reveals the stored value itself, and with no record named it does so for every record it reaches — name one to allow only that record`. A plugin name counts the capabilities of that kind it carries. The [roster](../95-reference/10-glossary.md#terms) says it again for as long as the grant stands: `rta grant list` carries an advisory for every grant that names a whole plugin, counting what it covers, the destructive capabilities among them and the ones that reveal a stored value, so a row that reads `kv` beside one that reads `kv.get deploy-key` is not mistaken for its sibling.
 
@@ -32,6 +33,46 @@ A grant that lets an agent read the store can hand it a credential a [profile](.
 A whole environment at once is `rta grant issue --profile staging --agent claude`: one grant per capability per connection, reads unless you say more, under one passphrase. [Roles](./35-roles-consent-and-the-guard.md#everything-an-environment-covers-without-writing-the-role) says what it covers and what it leaves out.
 
 **Only a person at a terminal can issue one.** An agent that could grant itself access would be no gate at all, so there is no [MCP](../95-reference/10-glossary.md#acronyms) tool for this and no flag that makes one.
+
+### From a call that was refused
+
+A call that waits for you is approved with its grant in one step, [`rta agent approve <id> --ttl 1h`](./35-roles-consent-and-the-guard.md#live-consent-when-you-would-rather-be-asked). One that was refused is on [the record](./40-audit-trail.md), and its number issues the grant it lacked:
+
+```bash
+rta grant allow --from 323 --ttl 1h
+```
+
+```
+would let claude call kv.get on db-password for 1h
+asked by call 323, 3m ago, and refused: no grant
+
+Issue this grant to claude?
+Go ahead? [y/N] y
+claude may call kv.get on db-password for 1h (until 15:05)
+call 323 was refused and stays so: claude has to ask again
+```
+
+The grant is for the agent, the connection and the records that call named, and no wider: one for each record, less those a grant with uses left covers by now. Each holds wherever a call names the record, so what `kv.rename old new` gets lets `kv.rename new old` through too. `--ttl`, `--max-uses`, `--rate` and `--note` are yours to say, `--dry-run` issues nothing, and the guard, the [team policy](./50-team-policy.md) and the longest time allowed hold as for a grant you type. Completing `--from` in your shell offers the refused calls a grant would let through, the newest first.
+
+**What the number stands for was written by an agent, so it is shown before it is issued.** At a terminal the question is always asked. Where nobody can be asked, in a script, in a pipe or with `-o json`, nothing is issued and the command exits `3`: `--dry-run` prints what the question would have shown, and `--yes` says that you have read it. The agent chose how long that is, so where it does not fit the window with the question under it, nothing is asked and nothing is issued.
+
+The lines say what a grant holds a call to and what may be anything, whatever this call gave (`note: a grant holds the url alone: data, header, bearer and 2 more may be anything`), where the profile leads, and what the receipt of a typed grant says. A line that takes more than one row of the window goes on behind a mark, `  │ `, so a row that begins with `note:` is rta's own and never part of a name the agent chose. All of it is read again once you have answered: if a profile or the team policy was edited, or a grant ran out, while the question stood, nothing is issued, and the refusal says to look again.
+
+Two of the lines are warnings:
+
+- **The call named no record.** The grant is on every record the capability reaches.
+- **The call would go somewhere else now.** The record keeps a profile's name and a [stamp](./40-audit-trail.md) of where it led, which says that it changed and not from what, so the warning says where it leads now, naming the reference each credential is read from and never its value. A call that named no profile is warned of in the same way where the plugin's own section (`s3:`) gives it something else than it did, an address for one; what the agent gave itself is no part of that. A call recorded before rta kept a stamp is warned of for want of one. A variable in the environment of the server is written in no file, and is not known here.
+
+**A number that would not issue the grant the call lacked is refused**, with what to do instead:
+
+- **The call wanted no grant.** It ran, failed on its own, or was refused by a [lock](./45-stop-an-agent-now.md), a rate, a path outside the roots, a bad argument or a tool rta does not offer. Nor is a call you declined allowed by its number: a no is taken back by typing the grant.
+- **The record does not hold the whole name.** A credential in it is masked, or it was too long to keep. The refusal gives the command, with the record left for you to write.
+- **It names a folder.** `prod/` covers every key under it, and the agent chose the slash. The refusal gives the command that grants the folder, if that is what you mean.
+- **The record does not verify.** Whatever could write to the file could have written the call, so nothing is issued until [the chain](./40-audit-trail.md#the-chain) is whole.
+- **The number names nothing.** The record drops its oldest calls as it grows and never gives a number twice. A server with a data directory of its own numbers its own calls, so the refusal names the file that was read.
+- **It cannot be granted now.** The plugin is gone, the profile no longer reaches it, or the team policy forbids it.
+
+A scope given beside the number narrows the grant to one of the records the call named; a target, an agent or a profile has to be the call's own. `--server` is refused with it: the calls a remote server refused are in [its own record](./66-operators.md).
 
 ## The four bounds, and what each is for
 

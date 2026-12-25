@@ -2403,11 +2403,18 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	// they were started, so nothing is asked there, as nothing is where nobody is
 	// typing (Request.WithConfirmer).
 	if renderOpts.Format == cli.Pretty && confirmTerminal() {
+		draw := func(w io.Writer, card string) {
+			_ = cli.Render(w, view.Text{Body: card}, questionOptions(cmd, opts.noColor))
+		}
 		req = req.WithConfirmer(func(card string) bool {
 			faultOf(cmd).warn(cmd)
 			w := cmd.ErrOrStderr()
-			_ = cli.Render(w, view.Text{Body: card}, questionOptions(cmd, opts.noColor))
+			draw(w, card)
 			return askToProceed(ctx, w)
+		}).WithConfirmRoom(func(card string) bool {
+			var drawn strings.Builder
+			draw(&drawn, card)
+			return onOneScreen(drawn.String() + proceedPrompt)
 		})
 	}
 	show := func(v view.View, failed ...view.Error) error {

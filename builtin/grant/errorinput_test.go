@@ -59,7 +59,7 @@ func TestAllowNamesTheInputItRefuses(t *testing.T) {
 	instancedConfig(t)
 	allow := guardCap(t, "grant.allow")
 	for _, c := range []inputCase{
-		{"a target of white space", map[string]any{"target": " "}, "grant.notarget", "target"},
+		{"a target of white space", map[string]any{"target": " "}, "core.input.missing", "target"},
 		{"a target nothing answers to", map[string]any{"target": "kv.gett"}, "grant.unknowntarget", "target"},
 		{"a target that needs no grant", map[string]any{"target": "todo.list"}, "grant.needless", "target"},
 		{"a window that is no duration", map[string]any{"target": "kv.get", "ttl": "soon"}, "grant.badttl", "ttl"},

@@ -180,7 +180,19 @@ func declinedConfirmation(w io.Writer) error {
 // askToProceed asks the question and reports whether the answer was yes. Only
 // "y" and "yes" are: anything else, an empty line and ^D included, is no.
 func askToProceed(ctx context.Context, w io.Writer) bool {
-	return askYes(ctx, w, "Go ahead? [y/N] ")
+	return askYes(ctx, w, proceedPrompt)
+}
+
+const proceedPrompt = "Go ahead? [y/N] "
+
+// onOneScreen reports whether drawn is on the screen whole once it is written, the line the
+// answer is typed on included. A terminal whose height nobody can say holds it.
+//
+// Counted in the rows it is laid out on (onRows), none of which is wider than the window by
+// any reading. What stands over a question is laid out already, and stays as it is.
+func onOneScreen(drawn string) bool {
+	_, rows := questionTerminal()
+	return rows <= 0 || strings.Count(onRows(drawn), "\n")+1 <= rows
 }
 
 // askYes is askToProceed for a question with its own words, for the command
