@@ -248,7 +248,7 @@ func TestCompletingARequestSaysWhoAsked(t *testing.T) {
 		parkAs(t, "claude", "").ID:     "note.rm 3  (claude, ",
 	}
 	unnamed := parkAs(t, "", "").ID
-	offered := suggestPending(t.Context(), plugin.Request{})
+	offered := suggestPending(nil)(t.Context(), plugin.Request{})
 	if len(offered) != len(want)+1 {
 		t.Fatalf("%d calls are offered, want %d:\n%s", len(offered), len(want)+1, strings.Join(offered, "\n"))
 	}

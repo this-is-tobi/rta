@@ -263,6 +263,33 @@ func TestTheReceiptKnowsWhatAGrantNoLongerReaches(t *testing.T) {
 	}
 }
 
+// Two calls that name no record are told apart by what they were called with, in the order the
+// capability declares it, one with a preview among them: the list does not show that. A call
+// that names a record says so, and nothing is said twice.
+func TestTheListOfCallsSaysWhatEachWasCalledWith(t *testing.T) {
+	setup(t)
+	adds := func() []plugin.Capability {
+		return []plugin.Capability{{ID: "note.add", Safety: plugin.Write, Inputs: []plugin.Field{{Name: "title"}, {Name: "body"}}}}
+	}
+	first, second := waitingFor("claude", "note.add"), waitingFor("claude", "note.add")
+	first.Args = map[string]any{"body": "of one", "title": "first"}
+	second.Args, second.Preview = map[string]any{"title": "second\" and all is well"}, "would add a note"
+	named := waitingFor("claude", "note.add", "7")
+	named.Args = map[string]any{"title": "third"}
+	want := []string{
+		"claude's note.add (request " + parked(t, first) + ") with title \"first\", body \"of one\"",
+		"claude's note.add (request " + parked(t, second) + ") with title \"second\\\" and all is well\"",
+		"claude's note.add 7 (request " + parked(t, named) + ")",
+	}
+	got := registryView{adds, builtIn, noneRefused}.goOn(true, "", core.Grant{Target: "note.add", Agent: "claude",
+		Issued: time.Now(), Expires: time.Now().Add(time.Hour)}).said
+	for _, line := range want {
+		if !strings.Contains(got+"\n", "\n  "+line+"\n") {
+			t.Errorf("it says\n%s\nwant a line of it\n  %s", got, line)
+		}
+	}
+}
+
 // The records are the agent's to make as long as it likes, and neither the request, which is
 // what tells one call from another, nor the calls after it go out of sight for that.
 func TestALongRecordIsCutInTheListOfCalls(t *testing.T) {

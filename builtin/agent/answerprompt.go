@@ -43,8 +43,9 @@ import (
 // run; `--yes` and anything that is not a terminal name the request, as
 // they always had to. Showing and denying are never a release, so they guess.
 //
-// target is the capability being answered, for the call the list names.
-func requestNamed(req plugin.Request, target string) (string, *view.Error) {
+// target is the capability being answered, for the call the list names, and catalog what
+// says of each which of its arguments come first.
+func requestNamed(req plugin.Request, target string, catalog func() []plugin.Capability) (string, *view.Error) {
 	if id := req.String("id"); id != "" {
 		return id, nil
 	}
@@ -78,12 +79,8 @@ func requestNamed(req plugin.Request, target string) (string, *view.Error) {
 	}
 	waiting := append([]consent.Request(nil), q.Waiting...)
 	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].AskedAt.Before(waiting[j].AskedAt) })
-	lines := make([]string, 0, len(waiting))
-	for _, r := range waiting {
-		lines = append(lines, "  "+r.ID+"  "+choiceNamed(r))
-	}
-	return "", view.Errorf("agent.request.several", "%d calls are waiting, so say which:\n%s",
-		len(waiting), strings.Join(lines, "\n")).
+	return "", view.Errorf("agent.request.several", "%d calls are waiting, so say which:\n  %s",
+		len(waiting), strings.Join(choices(catalog, waiting, "  "), "\n  ")).
 		WithHint("`" + sf.Call(target, plugin.Arg{Name: "id", Value: plugin.Placeholder("id"), Positional: true}) + "`").WithInput("id")
 }
 
@@ -396,31 +393,47 @@ func classRead(r consent.Request, reveals bool) string {
 // which of the two a write is (revealsRead). The cell of one with no preview says
 // that it may be a reveal, and in its first words, which are what a narrow queue
 // keeps: an empty one beside "write" would read as a call that only writes.
-func outcomeRead(r consent.Request, reveals, known bool) string {
+//
+// A call that has no preview and names no record either says here what it was called with
+// (consent.Request.Given), after "with", so that it does not read as one: two of them were
+// the same row twice.
+func outcomeRead(r consent.Request, d declared, known bool) string {
+	var said []string
 	switch {
 	case !known && r.Preview == "" && r.Safety == string(plugin.Write):
-		return "may reveal a stored value"
-	case !reveals:
-		return strings.TrimPrefix(r.Preview, "would ")
-	case r.Preview == "":
-		return "reveals " + revealsCell
+		said = append(said, "may reveal a stored value")
+	case d.reveals:
+		said = append(said, "reveals "+revealsCell)
 	}
-	return "reveals " + revealsCell + " · " + r.Preview
+	switch given := r.Given(d.inputs); {
+	case given != "":
+		said = append(said, "with "+given)
+	case r.Preview != "" && len(said) > 0:
+		said = append(said, r.Preview)
+	case r.Preview != "":
+		said = append(said, strings.TrimPrefix(r.Preview, "would "))
+	}
+	return strings.Join(said, " · ")
 }
 
-// revealer is revealsValue for every call of a queue, the catalogue read once:
-// nil for a nil catalogue, which says nothing reveals.
-func revealer(catalog func() []plugin.Capability) func(string) bool {
+// declared is what this machine's catalogue has to say of a waiting call: whether it hands
+// over a stored value (revealsValue), and its inputs, in the order it is asked with them.
+type declared struct {
+	reveals bool
+	inputs  []plugin.Field
+}
+
+// declarer is what the catalogue declares for every call of a queue, read once: nil for a nil
+// catalogue, which says nothing of any.
+func declarer(catalog func() []plugin.Capability) func(string) declared {
 	if catalog == nil {
 		return nil
 	}
-	reveals := map[string]bool{}
+	all := map[string]declared{}
 	for _, c := range catalog() {
-		if c.Reveals {
-			reveals[c.ID] = true
-		}
+		all[c.ID] = declared{reveals: c.Reveals, inputs: c.Inputs}
 	}
-	return func(id string) bool { return reveals[id] }
+	return func(id string) declared { return all[id] }
 }
 
 // kvWarning is what a person approving a kv call is told before the agent finds

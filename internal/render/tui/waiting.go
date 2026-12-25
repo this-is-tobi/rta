@@ -13,6 +13,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
 // A call parked for you, shown wherever you are.
@@ -64,10 +65,12 @@ type waitingCall struct {
 	call string
 	// would is what the capability said it would do, first line only.
 	would string
-	// capID is the capability as the request names it, to look up in this
-	// machine's catalogue (told), and reveals is what the catalogue says.
-	capID   string
+	// request is the call as it was parked, for what this machine's catalogue has to say
+	// of it (told): whether it reveals a stored value, and given, what it was called with
+	// where nothing else says what it is about.
+	request consent.Request
 	reveals bool
+	given   string
 	// identical is how many identical calls wait on the question, "" for one
 	// (consent.Request.Identical).
 	identical string
@@ -104,15 +107,23 @@ func (m Model) waitingByID(id string) (waitingCall, bool) {
 
 // told is w with what this machine's catalogue says of its capability: whether
 // it hands the agent a stored value, which kv.get does under the safety class
-// "write" that every gate reads. From the registry and never from the request,
-// a file the agent's server wrote, as agent.show's reveals line is; and here,
-// on the screen's own turn, rather than in the poll that read the queue, which
-// runs beside it.
+// "write" that every gate reads, and which of its arguments come first. From the
+// registry and never from the request, a file the agent's server wrote, as
+// agent.show's reveals line is; and here, on the screen's own turn, rather than
+// in the poll that read the queue, which runs beside it.
 func (m Model) told(w waitingCall) waitingCall {
-	if c, ok := m.reg.Capability(w.capID); ok {
-		w.reveals = c.Reveals
+	var inputs []plugin.Field
+	if c, ok := m.reg.Capability(w.request.Cap); ok {
+		w.reveals, inputs = c.Reveals, c.Inputs
 	}
+	w.given = w.request.Given(inputs)
 	return w
+}
+
+// sameQueue is whether two looks found the same calls. What a request says is settled when it
+// is parked, and only how many identical calls wait on it goes up.
+func sameQueue(a, b []waitingCall) bool {
+	return slices.EqualFunc(a, b, func(a, b waitingCall) bool { return a.id == b.id && a.identical == b.identical })
 }
 
 // callOf is a request as the screen says it. Everything in it came from an
@@ -126,7 +137,7 @@ func callOf(r consent.Request) waitingCall {
 	would, _, _ := strings.Cut(strings.TrimSpace(r.Preview), "\n")
 	return waitingCall{
 		id: r.ID, agent: nameOrNone(r.Agent), credential: nameOrNone(r.Credential),
-		call: call, would: textclean.Terminal(would), capID: r.Cap, identical: r.Identical(),
+		call: call, would: textclean.Terminal(would), request: r, identical: r.Identical(),
 	}
 }
 
@@ -317,7 +328,9 @@ func (w waitingCall) whose() string {
 // and that it reveals the stored value when this machine's catalogue says so.
 // A call to kv.get has no preview, since rta previews destructive calls, and
 // it is a write to every gate, so nothing else on the line said that the
-// answer is the secret.
+// answer is the secret. Then what the call was made with, for one that names no
+// record and has no preview: last, because the agent wrote it and decides how
+// long it is, and the line is cut at its end.
 func (w waitingCall) outcome() string {
 	var said []string
 	if w.would != "" {
@@ -325,6 +338,9 @@ func (w waitingCall) outcome() string {
 	}
 	if w.reveals {
 		said = append(said, "reveals the stored value")
+	}
+	if w.given != "" {
+		said = append(said, w.given)
 	}
 	if len(said) == 0 {
 		return ""
@@ -348,10 +364,19 @@ func (w waitingCall) among() string {
 }
 
 // approvedLine is approveLine once it has been done.
-func (w waitingCall) approvedLine() string { return "approved " + w.whose() + " once" }
+func (w waitingCall) approvedLine() string { return "approved " + w.whose() + " once" + w.with() }
 
 // deniedLine is the receipt for a call that was turned down.
-func (w waitingCall) deniedLine() string { return "denied " + w.whose() }
+func (w waitingCall) deniedLine() string { return "denied " + w.whose() + w.with() }
+
+// with is what the call was made with, after the call, on a receipt: which of two calls that
+// name nothing was answered is said nowhere else once the row has left the queue.
+func (w waitingCall) with() string {
+	if w.given == "" {
+		return ""
+	}
+	return " — " + w.given
+}
 
 // approveLine is what pressing a would do, said as the question it answers.
 func (w waitingCall) approveLine() string { return w.approves() + w.outcome() }
