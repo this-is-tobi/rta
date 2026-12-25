@@ -1837,6 +1837,9 @@ func showView(sf plugin.Surface, r consent.Request, reveals bool, server string,
 	if r.Profile != "" {
 		pairs = append(pairs, view.Pair{Key: "connection", Value: r.Profile, Status: view.StatusPlain})
 	}
+	if line := r.Unread(); line != "" {
+		pairs = append(pairs, view.Pair{Key: "masked", Value: line})
+	}
 	// Which agent asked, on the page where the operator decides. Omitted when
 	// nothing was named, because "agent: —" on a detail page reads as a fact
 	// about this request rather than as an absence of configuration.
@@ -1898,7 +1901,7 @@ func notPreviewed(r consent.Request, what string) string {
 	switch {
 	case r.Safety != string(plugin.Destructive):
 		return "no preview: rta previews destructive calls, and this one " + what +
-			" — the capability and its arguments above are the whole of it"
+			" — the capability and its arguments above are the whole of it" + r.Less()
 	case r.Profile != "":
 		return "no preview: this call names a connection, and rta resolves connections only " +
 			"after you answer — a preview run without one would describe the wrong place convincingly"

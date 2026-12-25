@@ -476,11 +476,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		gated := plugin.Resolve(c, plugin.Inputs{
 			Caller: values, ProfileName: profileName, Config: opts.pluginConfig(c),
 		})
-		for _, f := range c.Inputs {
-			if f.Local {
-				delete(gated, f.Name)
-			}
-		}
+		gated = withoutLocal(c, gated)
 		if verr := toolcall.Require(c, gated, profileName != ""); verr != nil {
 			refusedBy(rec, verr)
 			return errResult(forAgent(c, verr)), nil
@@ -488,7 +484,7 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		// Recorded here, so the ledger shows the call as it would run, and
 		// before the gate, so a refusal records what was asked for. Once the
 		// profile is filled in, the record is brought up to date with it.
-		rec.Args = auditArgs(c, gated)
+		rec.Args = auditArgs(c, opts.runsWith(connections, reg, c, profileName, values, gated))
 		// After defaults, deliberately, and this used to be before them.
 		//
 		// The old ordering exempted declared defaults from the root check, on
@@ -634,8 +630,9 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			Active:  opts.active(),
 		}
 		release, covering, verr := grant.ReserveNaming(c, gated, by)
-		// A call the gate refuses here goes on only once a person has answered.
+		// A call the gate refuses here goes on only once a person has answered, about asked.
 		waited := verr != nil
+		var asked map[string]any
 		if verr != nil {
 			verr = opts.ended.explain(verr, c, gated, by, refusalKey(ctx, opts))
 			// The gate names the call's own capability; the grant on the
@@ -647,7 +644,8 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 			// person, and proceed on their word.
 			// Everything about the refusal is preserved for the case where
 			// the answer never comes.
-			allowed, decided := askConsent(ctx, c, opts, gated, profileName, by.Pin, verr, rec)
+			asked = opts.runsWith(connections, reg, c, profileName, values, gated)
+			allowed, decided := askConsent(ctx, c, opts, values, asked, profileName, by.Pin, verr, rec)
 			spent := decided != nil && decided.Code == "core.consent.spent"
 			// Where the call led when it was made, for whoever reads the refusal
 			// later. Taken before anything below reads the file again, and written
@@ -941,16 +939,24 @@ func call(ctx context.Context, c plugin.Capability, opts Options, reg *registry.
 		for field, l := range links {
 			run = run.WithLink(field, l.path, l.target)
 		}
+		ran := withoutLocal(c, run.Values())
 		// The record said what would run as far as it was known before the
 		// gate; with a profile filled in, it says what does.
 		if profileName != "" {
-			ran := run.Values()
-			for _, f := range c.Inputs {
-				if f.Local {
-					delete(ran, f.Name)
-				}
-			}
 			rec.Args = auditArgs(c, ran)
+		}
+		// A person said yes to what they were shown. A grant is another matter: it is on a
+		// record and a connection, which are bound above, and nobody read the rest.
+		if rec.Auth == agentlog.Live {
+			if input := movedFrom(c, asked, ran); input != "" {
+				release()
+				verr := view.Errorf("core.consent.moved",
+					"%s was not run: its %s is no longer what the operator was asked about", plugin.ToolName(c.ID), input).
+					WithHint("call it again, and the operator is asked about what it runs with now")
+				refusedBy(rec, verr)
+				noted(rec, "the approval was used by this call, and nothing ran on it")
+				return errResult(verr), nil
+			}
 		}
 		// The host's input guard, run here as well as inside c.Run, for the
 		// values toolcall.Validate never saw: what the operator's config or

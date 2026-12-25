@@ -9,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/kv"
 	"github.com/this-is-tobi/rta/internal/consent"
+	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -346,6 +347,49 @@ func TestTheCardShowsEveryArgumentOnARowAndSaysWhenItCutOne(t *testing.T) {
 	}
 	if strings.Contains(q.card, "are all of it") {
 		t.Errorf("the card claims to be all of it after cutting an argument:\n%s", q.card)
+	}
+}
+
+// What is masked in a call is part of what a yes allows, and three stars in it are as easily
+// the agent's own: the card and the page say of which arguments they are not the whole.
+func TestTheCardAndThePageSayWhatIsMasked(t *testing.T) {
+	r := consent.Request{
+		Cap: "http.post", Safety: "write", Agent: "claude", Deadline: time.Now().Add(time.Minute),
+		Args: map[string]any{"url": "https://git.example/x", "data": "msg://***@corp.example", "note": "***"},
+	}
+	page := func() string { return drawn(t, showView(plugin.SurfaceCLI, r, false, "", false), cli.JSON) }
+	const row = "a credential, or what reads as one, in data: the call carries it as it was sent"
+	for name, shown := range map[string]string{"card": allowCard(r, false, false, ""), "page": page()} {
+		if strings.Contains(shown, row) || strings.Contains(shown, "less what is masked") {
+			t.Errorf("the %s of a call that is shown whole says something is masked:\n%s", name, shown)
+		}
+	}
+	r.Masked = []string{"data"}
+	for name, shown := range map[string]string{
+		"card": allowCard(r, false, false, ""), "card of another server": allowCard(r, false, false, "lab"), "page": page(),
+	} {
+		if !strings.Contains(shown, row) {
+			t.Errorf("the %s does not say what is masked:\n%s", name, shown)
+		}
+		if !strings.Contains(shown, "all of it, less what is masked") && !strings.Contains(shown, "the whole of it, less what is masked") {
+			t.Errorf("the %s claims to be the whole of the call:\n%s", name, shown)
+		}
+	}
+}
+
+// The page a cut card sends its reader to masks what the card masks.
+func TestACutCardClaimsNoMoreOfThePageThanItHolds(t *testing.T) {
+	r := consent.Request{
+		ID: "abcd1234", Cap: "http.post", Safety: "write", Agent: "claude", Deadline: time.Now().Add(time.Minute),
+		Args: map[string]any{"url": "https://git.example/x", "data": strings.Repeat("a", 200), "bearer": view.Mask},
+	}
+	const claim = "has all of them"
+	if card := allowCard(r, false, false, ""); !strings.Contains(card, claim) || strings.Contains(card, claim+", less") {
+		t.Errorf("a card that cut an argument and masks none:\n%s", card)
+	}
+	r.Masked = []string{"bearer"}
+	if card := allowCard(r, false, false, ""); !strings.Contains(card, claim+", less what is masked") {
+		t.Errorf("a card that cut an argument and masks another:\n%s", card)
 	}
 }
 

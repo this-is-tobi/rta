@@ -221,6 +221,9 @@ func allowCard(r consent.Request, reveals, granting bool, server string) string 
 		}
 		row(label, line)
 	}
+	if line := r.Unread(); line != "" {
+		row("masked", line)
+	}
 	if line := revealsRead(reveals, server); line != "" {
 		row("reveals", line)
 	}
@@ -448,9 +451,9 @@ func notPreviewedBrief(r consent.Request, cut, reveals bool, server string) stri
 	}
 	switch {
 	case r.Safety != string(plugin.Destructive) && cut:
-		return "no preview — " + what + ", and the arguments above are cut: " + showCall(r, server) + " has all of them"
+		return "no preview — " + what + ", and the arguments above are cut: " + showCall(r, server) + " has all of them" + r.Less()
 	case r.Safety != string(plugin.Destructive):
-		return "no preview — " + what + ", so the capability and arguments above are all of it"
+		return "no preview — " + what + ", so the capability and arguments above are all of it" + r.Less()
 	case r.Profile != "":
 		return "no preview — the connection is resolved only after you answer"
 	default:

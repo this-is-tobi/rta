@@ -27,6 +27,14 @@
 // A request that does not agree with itself is kept off the queue and
 // counted, because it was written by something that is not rta.
 //
+// **What a person is not shown is said to be missing, and tells calls apart.** A credential
+// in an argument is masked before the call comes here, so the digest is the same for two
+// calls that differ in it alone: they shared one question, and the yes to the one that was
+// read ran the other. Which text is masked is up to whoever writes it, since anything
+// shaped as a credential is, so that was a way to have any text approved. Two calls share a
+// question only when they run with the same values (Call.Runs), which are compared in the
+// memory of the process that asks and are written nowhere.
+//
 // **Decisions are sealed; requests are not.** A decision is an
 // authorization, and an unsealed one rebuilds exactly the hole the grant seal
 // closed for grants — a confined plugin, denied every read of the data
@@ -67,6 +75,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/seal"
+	"github.com/this-is-tobi/rta/pkg/format"
 )
 
 const (
@@ -134,6 +143,8 @@ type Request struct {
 	// rows with nothing to tell them apart.
 	Credential string         `json:"credential,omitempty"`
 	Args       map[string]any `json:"args,omitempty"`
+	// Masked names the arguments that Args does not hold whole, in order.
+	Masked []string `json:"masked,omitempty"`
 	// Preview is what the capability said it would do, from its own
 	// --dry-run, so the operator approves an outcome rather than an
 	// intention. Display like everything else here: it is the most
@@ -169,6 +180,26 @@ func (r Request) Identical() string {
 	return strconv.Itoa(r.Calls)
 }
 
+// Unread says which arguments a person is asked about without being shown the whole of
+// them, for every place that puts the call before somebody, and nothing where they see it
+// all. Said and not left to the mask to say: the text around it is the agent's, which can
+// write three stars as well as rta can.
+func (r Request) Unread() string {
+	if len(r.Masked) == 0 {
+		return ""
+	}
+	return "a credential, or what reads as one, in " + format.And(r.Masked) + ": the call carries it as it was sent"
+}
+
+// Less goes after a sentence that says the arguments are the whole of the call, and takes
+// back what Unread says is missing.
+func (r Request) Less() string {
+	if len(r.Masked) == 0 {
+		return ""
+	}
+	return ", less what is masked"
+}
+
 // Who is the client that asked, as a sentence names it: the agent, with the
 // credential it came with where there is one.
 func (r Request) Who() string {
@@ -191,8 +222,15 @@ type Call struct {
 	Agent      string
 	Credential string
 	Args       map[string]any
-	Why        string
-	Preview    string
+	// Masked is Request.Masked.
+	Masked  []string
+	Why     string
+	Preview string
+	// Runs is what the call was sent and runs with, credentials and all, in any shape that
+	// %#v tells apart from another call's. It decides which calls are one question (slot) and is in
+	// nothing that is written or sent: whoever reads a request could try passwords against
+	// even a digest of it until one fits.
+	Runs any
 }
 
 // Call reconstructs the call this request displays, so that the digest can be
@@ -214,7 +252,7 @@ type Call struct {
 func (r Request) Call() Call {
 	return Call{
 		Cap: r.Cap, Safety: r.Safety, Scopes: r.Scopes,
-		Profile: r.Profile, Pin: r.Pin, Agent: r.Agent, Credential: r.Credential, Args: r.Args,
+		Profile: r.Profile, Pin: r.Pin, Agent: r.Agent, Credential: r.Credential, Args: r.Args, Masked: r.Masked,
 	}
 }
 
@@ -292,6 +330,9 @@ func (c Call) Digest() string {
 			v = []byte(fmt.Sprintf("%q", fmt.Sprint(c.Args[k])))
 		}
 		fmt.Fprintf(h, "arg:%d:%s=%d:%s\n", len(k), k, len(v), v)
+	}
+	for _, k := range c.Masked {
+		field("masked", k)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -384,7 +425,12 @@ func park(req Request, slot string) *Parked {
 	return q.wait(false)
 }
 
-// sharedKey scopes the join to the queue directory: the files a question
+// slot is where shared holds the question about c, whose digest is given: one that another
+// call has as well only when it reads the same, runs with the same values and was going to do
+// the same. A person who reads what a record holds before saying yes to its removal has not
+// said it of what the record held by the time the call was sent again.
+//
+// Scoped to the queue directory: the files a question
 // names live under one data directory, and a process that changes it —
 // every test does — must not hand back a request from the other one.
 //
@@ -392,7 +438,10 @@ func park(req Request, slot string) *Parked {
 // and it has to: two of them sending the same call are not one that sent it again. An
 // approval goes to one of the calls on a question, and the client of the other could not
 // read the result it is told to use instead.
-func sharedKey(digest string) string { return Dir() + "\x00" + digest }
+func (c Call) slot(digest string) string {
+	told := sha256.Sum256(fmt.Appendf(nil, "%q %#v", c.Preview, c.Runs))
+	return Dir() + "\x00" + digest + string(told[:])
+}
 
 // wait adds a call to the ones waiting on q.
 func (q *question) wait(joined bool) *Parked {
@@ -447,7 +496,7 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 		wait = MaxWait
 	}
 	digest := c.Digest()
-	slot := sharedKey(digest)
+	slot := c.slot(digest)
 	if p := join(slot); p != nil {
 		return p, nil
 	}
@@ -499,7 +548,7 @@ func Ask(c Call, wait time.Duration) (*Parked, error) {
 	now := time.Now()
 	req := Request{
 		ID: id, Digest: digest, Cap: c.Cap, Safety: c.Safety,
-		Scopes: c.Scopes, Profile: c.Profile, Pin: c.Pin, Agent: c.Agent, Credential: c.Credential, Args: c.Args, Why: c.Why,
+		Scopes: c.Scopes, Profile: c.Profile, Pin: c.Pin, Agent: c.Agent, Credential: c.Credential, Args: c.Args, Masked: c.Masked, Why: c.Why,
 		Preview: c.Preview,
 		AskedAt: now.UTC().Truncate(time.Second),
 		// Truncated too, so the deadline an operator reads and the one this
@@ -557,7 +606,7 @@ func fit(req *Request) ([]byte, error) {
 	// Said rather than silently dropped: the operator is about to decide with
 	// less in front of them than rta had.
 	req.Why = "the description of this call was too long to show, so it was left out — " +
-		"the capability and its arguments above are the whole of what you are approving"
+		"the capability and its arguments above are the whole of what you are approving" + req.Less()
 	if body, err = json.MarshalIndent(req, "", "  "); err != nil {
 		return nil, err
 	}
