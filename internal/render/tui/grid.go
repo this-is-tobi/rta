@@ -102,7 +102,7 @@ func (m Model) span(i int) int {
 	}
 	t := m.tiles[i]
 	floor := m.minTracks()
-	if t.width > 0 && t.widthDemand {
+	if t.widthFrom == fromTile {
 		return min(max(t.width, floor), config.GridTracks)
 	}
 	s := m.autoSpan()
@@ -872,7 +872,7 @@ func (m Model) dashOwnItems() []hintItem {
 		items = append(items, item(bindMove))
 	}
 	if m.selected > 0 {
-		items = append(items, item(bindHide))
+		items = append(items, item(bindSize), item(bindHide))
 	}
 	if i := m.lastChange(); i >= 0 {
 		undo := item(bindUndo)

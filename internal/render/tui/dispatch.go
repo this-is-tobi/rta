@@ -170,6 +170,12 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "]", ">":
 		m.flash = m.moveSelected(1)
 		return m, nil, true
+	case "{":
+		m.flash = m.resizeSelected(-1)
+		return m, nil, true
+	case "}":
+		m.flash = m.resizeSelected(1)
+		return m, nil, true
 	case "r":
 		// Asks a paused tile again, or runs one that was left for its first pace,
 		// and nothing else: a tile that is running needs no key, and the footer

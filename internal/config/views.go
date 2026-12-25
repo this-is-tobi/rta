@@ -55,8 +55,8 @@ var viewName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 // addresses the block.
 func ValidViewName(name string) bool { return name != DefaultView && viewName.MatchString(name) }
 
-// View is one named arrangement of the landing screen: the six fields of the
-// `dashboard:` block, and no views of its own.
+// View is one named arrangement of the landing screen: the fields of the
+// `dashboard:` block that arrange one, and no views of its own.
 //
 // It is also what a profile writes in its own entry (ProfileDashboard), so the
 // keys a view has are the keys that block has, by being the same type: a field

@@ -152,6 +152,15 @@ var (
 		display: "[ ]", keys: []string{"[", "]", "<", ">"}, label: "move", rank: rankExtra, group: groupArrange,
 		verbs: []verb{{keys: []string{"[", "<"}, label: "move tile back"}, {keys: []string{"]", ">"}, label: "move tile forward"}},
 	}
+	// The selected tile's width (resize.go), on the keys beside the ones that move it
+	// and with their shift, as V and v are one pair: what is on the left makes less of
+	// it and what is on the right more.
+	bindSize = binding{
+		display: "{ }", keys: []string{"{", "}"}, label: "resize", rank: rankExtra, group: groupArrange,
+		detail: "a third, half or all of the row",
+		words:  []string{"size", "resize", "width", "shrink", "smaller", "grow", "enlarge", "bigger", "larger", "columns"},
+		verbs:  []verb{{keys: []string{"{"}, label: "narrower tile"}, {keys: []string{"}"}, label: "wider tile"}},
+	}
 	bindHide = binding{display: "H", keys: []string{"H"}, label: "hide", rank: rankExtra, group: groupArrange}
 	// Takes back the last thing a key did to the arrangement (undo.go, which says why
 	// it is not z).
