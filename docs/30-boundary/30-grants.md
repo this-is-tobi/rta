@@ -36,7 +36,7 @@ A whole environment at once is `rta grant issue --profile staging --agent claude
 
 ### From a call that was refused
 
-A call that waits for you is approved with its grant in one step, [`rta agent approve <id> --ttl 1h`](./35-roles-consent-and-the-guard.md#live-consent-when-you-would-rather-be-asked). One that was refused is on [the record](./40-audit-trail.md), and its number issues the grant it lacked:
+A call that waits for you is approved with its grant in one step, [`rta agent approve <id> --ttl 1h`](./35-roles-consent-and-the-guard.md#live-consent-when-you-would-rather-be-asked), and a grant you issue yourself lets the calls that wait for it go on. `--dry-run` names them first, as does any question it asks, and the receipt says which of them no longer wait (the footer of the TUI counts them). One that was refused is on [the record](./40-audit-trail.md), and its number issues the grant it lacked:
 
 ```bash
 rta grant allow --from 323 --ttl 1h

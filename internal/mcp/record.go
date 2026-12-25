@@ -425,8 +425,11 @@ func maskedValue(v any) any {
 // (consent.Call.Runs). Without that a client could try what a connection sets: a call that
 // leaves an input out and one that guesses it took one place of the queue when it was right,
 // and two when it was wrong or there is no such connection.
+//
+// again is that gate, for the call to be let through by a grant issued while it waits.
+// again.let says that one did, and the record then says which grant and names nobody.
 func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, values map[string]any,
-	profileName, pin string, verr *view.Error, rec *row) (allowed bool, decided *view.Error) {
+	profileName, pin string, verr *view.Error, rec *row, again *gateAgain) (allowed bool, decided *view.Error) {
 	if !opts.Consent || verr == nil {
 		return false, nil
 	}
@@ -509,9 +512,19 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		}
 	}
 
+	parked.Gate = again
 	answer := parked.Wait(ctx)
 	id := parked.Request.ID
 	switch {
+	case answer.Allowed && answer.Granted:
+		again.let = true
+		rec.Auth = agentlog.Standing
+		rec.Role, rec.RoleIssued = roleOf(again.covering)
+		rec.Note = fmt.Sprintf("waited on request %s until %s let it through", id, grantWords(again.covering))
+		if answer.Among > 1 {
+			rec.Note += fmt.Sprintf(", one of %d identical calls", answer.Among)
+		}
+		return true, nil
 	case answer.Allowed:
 		rec.Auth = agentlog.Live
 		if answer.By != "" {
@@ -536,7 +549,20 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		rec.Note = fmt.Sprintf("request %s was %s, and nothing ran: the client had gone", id, approvedWords(answer.By))
 		return false, abandoned(rec, "the client stopped waiting as the answer came", verr)
 	case answer.Spent:
-		rec.Note = fmt.Sprintf("%s waited on request %s, %s", format.Count(answer.Among, "identical call", "identical calls"), id, approvedWords(answer.By))
+		settled := approvedWords(answer.By)
+		if answer.Granted {
+			settled = "which a grant let one of through"
+		}
+		rec.Note = fmt.Sprintf("%s waited on request %s, %s", format.Count(answer.Among, "identical call", "identical calls"), id, settled)
+		if answer.Gone {
+			// Not a word of another call, since none is known to have gone on. This one
+			// still does where the caller finds that a grant covers it.
+			until := "it was " + settled
+			if answer.Granted {
+				until = "a grant covered the call"
+			}
+			rec.Note = fmt.Sprintf("waited on request %s until %s, and the request was gone from the queue by then", id, until)
+		}
 		// A client that has the result of one of its calls withdraws the others, and
 		// what it withdrew is not run because the answer came with a grant that
 		// would cover it: the work would be done twice, for nobody.
@@ -545,6 +571,16 @@ func askConsent(ctx context.Context, c plugin.Capability, opts Options, sent, va
 		}
 		// Otherwise the row is filled in by the caller, which looks first at whether
 		// the answer issued a grant this call can go on under.
+		if answer.Gone {
+			return false, view.Errorf("core.consent.gone",
+				"this call was not run: its request was gone from the operator's queue before it could go on").
+				WithHint("calling it again asks the operator again")
+		}
+		if answer.Granted {
+			return false, view.Errorf("core.consent.spent",
+				"a grant let one call through, and it was another call identical to this one").
+				WithHint("use that call's result; calling again asks the operator again")
+		}
 		return false, view.Errorf("core.consent.spent",
 			"the operator approved one call, and it went to another call identical to this one").
 			WithHint("use that call's result; calling again asks the operator again")

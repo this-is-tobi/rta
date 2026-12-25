@@ -161,8 +161,14 @@ func RolesInForce() (string, *view.Error) {
 // IssueRole is the issue flow for another built-in: agent.approve answers a
 // parked call with the whole role its line belongs to. Same lines printed,
 // same ceiling per line, same one passphrase, same team-role rule.
-func IssueRole(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) (view.View, error) {
-	return runIssue(req, catalog, artifact, refused)
+//
+// answered is the request of that call, and hold is run once nothing is left to ask or to
+// refuse, as the first grant is about to be written, and stops the issuance by what it
+// refuses.
+func IssueRole(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
+	answered string, hold func() *view.Error,
+) (view.View, error) {
+	return issueBeside(ctx, req, catalog, artifact, refused, answered, hold)
 }
 
 // SuggestRoles completes a role name, for agent.approve's --role.
@@ -176,7 +182,13 @@ func EffectiveWindow(r role.Source) string { return windowWords(r) }
 // with the one key it returns — the point of issuing a list at all.
 var unlockPrompted = guard.UnlockPrompted
 
-func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) (view.View, error) {
+func runIssue(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy) (view.View, error) {
+	return issueBeside(ctx, req, catalog, artifact, refused, "", func() *view.Error { return nil })
+}
+
+func issueBeside(ctx context.Context, req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused RefusedBy,
+	answered string, hold func() *view.Error,
+) (view.View, error) {
 	iss, verr := planIssue(req, catalog)
 	if verr != nil {
 		return nil, verr
@@ -202,13 +214,18 @@ func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact f
 			replacing = append(replacing, *old)
 		}
 	}
-	plan := planTable(prepared, replaces)
+	plan, reg := planTable(prepared, replaces), registryView{catalog, artifact, refused}
+	wouldGo := reg.goOn(true, answered, prepared...).said
 	if req.DryRun {
-		return iss.dryRun(sf, prepared, plan, notes, replacing), nil
+		return iss.dryRun(sf, prepared, plan, notes, replacing, wouldGo), nil
 	}
 	if guard.Enabled() {
 		if sf == plugin.SurfaceCLI {
 			iss.listBeforeSigning(os.Stderr, sf, prepared, replaces, notes, replacing)
+			// The card of the call that is answered had them, where one was shown.
+			if answered == "" || req.Yes {
+				beforePassphrase(os.Stderr, wouldGo)
+			}
 		}
 		signer, verr := unlockPrompted(req)
 		if verr != nil {
@@ -224,6 +241,10 @@ func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact f
 			WithHint("`" + sf.Call("grant.roles", roleArg(src.Name)) + "` shows the lines; run again with " +
 				"--yes once read, or `" + sf.Call("grant.guard.on") + "` to be asked every time")
 	}
+	if verr := hold(); verr != nil {
+		return nil, verr
+	}
+	goesOn := reg.goOn(answered == "", answered, prepared...)
 	issued := 0
 	var replaced []core.Grant
 	for _, g := range prepared {
@@ -241,23 +262,32 @@ func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact f
 			replaced = append(replaced, *old)
 		}
 	}
+	// Beside the answer to a call the queue is held until that is written, so nothing goes on
+	// before this returns and there is nothing to look for yet.
+	var warnings []view.Error
+	if answered == "" {
+		goesOn, warnings = goesOn.After(ctx)
+	}
 	var until time.Time
 	for _, g := range prepared {
 		if g.Expires.After(until) {
 			until = g.Expires
 		}
 	}
-	ends := view.Pair{Key: "until", Value: format.Clock(until) + " (" + format.Left(time.Until(until)) + ")"}
+	ends := []view.Pair{{Key: "until", Value: format.Clock(until) + " (" + format.Left(time.Until(until)) + ")"}}
+	if goesOn.said != "" {
+		ends = append(ends, view.Pair{Key: "waiting", Value: goesOn.said})
+	}
 	if iss.env != nil {
 		// The bundle is named by what it is, so it has no "refreshed, not
 		// doubled" to claim: a grant it replaces may be a hand-issued one as
 		// readily as an earlier bundle, and the summary says which.
-		pairs := append(iss.environmentFacts(sf, notes, replaced, false), ends,
+		pairs := append(append(iss.environmentFacts(sf, notes, replaced, false), ends...),
 			view.Pair{Key: "take back", Value: takeBackBundle(sf, iss.env.name, iss.agent)})
 		return view.Sections{Items: []view.Section{
 			{ID: "environment", Title: "Environment", View: view.KeyValue{Pairs: pairs}},
 			{ID: "grants", Title: "Grants", View: plan},
-		}}, nil
+		}, Warnings: warnings}, nil
 	}
 	src, agent := *iss.role, iss.agent
 	sameRole := true
@@ -277,14 +307,14 @@ func runIssue(req plugin.Request, catalog func() []plugin.Capability, artifact f
 	case len(replaced) > 0:
 		pairs = append(pairs, view.Pair{Key: "replaced", Value: fmt.Sprintf("%d — the grants column says which", len(replaced))})
 	}
-	pairs = append(pairs, ends, view.Pair{Key: "take back", Value: takeBack(sf, src.Name, agent)})
+	pairs = append(append(pairs, ends...), view.Pair{Key: "take back", Value: takeBack(sf, src.Name, agent)})
 	if len(notes) > 0 {
 		pairs = append(pairs, view.Pair{Key: "note", Value: strings.Join(notes, "\n")})
 	}
 	return view.Sections{Items: []view.Section{
 		{ID: "role", Title: "Role", View: view.KeyValue{Pairs: pairs}},
 		{ID: "grants", Title: "Grants", View: plan},
-	}}, nil
+	}, Warnings: warnings}, nil
 }
 
 // issuance is what one `grant issue` hands the flow in runIssue: the lines to
@@ -559,13 +589,21 @@ func (i issuance) environmentFacts(sf plugin.Surface, notes []string, replaced [
 	return pairs
 }
 
-// dryRun is what would be issued, as the receipt would say it.
-func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Table, notes []string, replacing []core.Grant) view.View {
+// dryRun is what would be issued, as the receipt would say it, and waiting the calls that wait
+// for it.
+func (i issuance) dryRun(sf plugin.Surface, prepared []core.Grant, plan view.Table, notes []string, replacing []core.Grant, waiting string) view.View {
 	if i.env != nil {
+		pairs := i.environmentFacts(sf, notes, replacing, true)
+		if waiting != "" {
+			pairs = append(pairs, view.Pair{Key: "waiting", Value: waiting})
+		}
 		return view.Sections{Items: []view.Section{
-			{ID: "environment", Title: "Environment", View: view.KeyValue{Pairs: i.environmentFacts(sf, notes, replacing, true)}},
+			{ID: "environment", Title: "Environment", View: view.KeyValue{Pairs: pairs}},
 			{ID: "grants", Title: "Grants", View: plan},
 		}}
+	}
+	if waiting != "" {
+		notes = append(notes, waiting)
 	}
 	return view.Sections{Items: []view.Section{
 		{ID: "role", Title: "Role", View: view.Text{Body: fmt.Sprintf(

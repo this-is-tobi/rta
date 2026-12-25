@@ -63,7 +63,7 @@ func envSetup(t *testing.T) (configDir, repo string) {
 }
 
 func bundleHandler(req plugin.Request) (view.View, error) {
-	return runIssue(req, envCatalog, builtIn, noneRefused)
+	return runIssue(context.Background(), req, envCatalog, builtIn, noneRefused)
 }
 
 func bundleIssue(t *testing.T, values map[string]any) view.Sections {

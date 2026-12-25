@@ -184,14 +184,7 @@ func TestTheOtherIdenticalCallsGoOnUnderAGrantIssuedWithTheAnswer(t *testing.T) 
 	s := connect(t, Options{Consent: true, ConsentWait: 20 * time.Second})
 	const sent, uses = 5, 2
 	answered := identicalCalls(t, s, sent)
-	question := theOneQuestion(t, sent)
-	now := time.Now()
-	if verr := grant.Save([]grant.Grant{{
-		Target: "demo.item.reveal", Scope: "db-password", Role: "dev", MaxUses: uses, Issued: now, Expires: now.Add(time.Hour),
-	}}); verr != nil {
-		t.Fatal(verr)
-	}
-	decideOn(t, question, true)
+	answerWithGrants(t, theOneQuestion(t, sent), grant.Grant{Target: "demo.item.reveal", Scope: "db-password", Role: "dev", MaxUses: uses})
 
 	results := answered()
 	if ran, spent := holding(results, itRan), holding(results, "core.consent.spent"); ran != 1+uses || spent != sent-1-uses {
@@ -220,12 +213,6 @@ func TestALockPlacedWhileIdenticalCallsWaitStopsThemAll(t *testing.T) {
 	s := connect(t, Options{Consent: true, ConsentWait: 20 * time.Second, Agent: "claude"})
 	answered := identicalCalls(t, s, 3)
 	question := theOneQuestion(t, 3)
-	now := time.Now()
-	if verr := grant.Save([]grant.Grant{{
-		Target: "demo.item.reveal", Scope: "db-password", Agent: "claude", Issued: now, Expires: now.Add(time.Hour),
-	}}); verr != nil {
-		t.Fatal(verr)
-	}
 	l, verr := lockdown.Build("agent", "claude", "", "", "terminal")
 	if verr != nil {
 		t.Fatal(verr)
@@ -233,7 +220,7 @@ func TestALockPlacedWhileIdenticalCallsWaitStopsThemAll(t *testing.T) {
 	if verr := lockdown.Add(l); verr != nil {
 		t.Fatal(verr)
 	}
-	decideOn(t, question, true)
+	answerWithGrants(t, question, grant.Grant{Target: "demo.item.reveal", Scope: "db-password", Agent: "claude"})
 	if results := answered(); holding(results, "core.lock.frozen") != 3 {
 		t.Fatalf("the calls of a locked agent were answered %q", results)
 	}
@@ -387,11 +374,7 @@ func TestAnApprovalThatCannotBeUsedIsRecordedWithTheReason(t *testing.T) {
 // approveWithAGrant answers question as `--ttl` does, the grant first, with one use.
 func approveWithAGrant(t *testing.T, question consent.Request) {
 	t.Helper()
-	now := time.Now()
-	if verr := grant.Save([]grant.Grant{{Target: question.Cap, MaxUses: 1, Issued: now, Expires: now.Add(time.Hour)}}); verr != nil {
-		t.Fatal(verr)
-	}
-	decideOn(t, question, true)
+	answerWithGrants(t, question, grant.Grant{Target: question.Cap, MaxUses: 1})
 }
 
 // stillGranted fails unless the grant approveWithAGrant issued has its use left: a

@@ -137,14 +137,20 @@ func askLine(in io.Reader, out io.Writer, card, prompt string) (string, error) {
 // record, the arguments and what the capability's own dry run said it would
 // do — the page `agent show` draws, in the few lines a question has room for.
 //
+// goesOn is which other calls a yes lets on (letsOn), under all the rest: they run at once,
+// and are as much what the answer is about as the call it names.
+//
 // Anything but y or yes is no, a closed input included: the call stays parked,
 // and the person is told how to refuse it now or leave it to expire.
-func confirmApprove(r consent.Request, role, ttl string, reveals bool, server string) bool {
+func confirmApprove(r consent.Request, role, ttl string, reveals bool, server, goesOn string) bool {
 	// Written to the terminal directly, past the renderer that cleans everything
 	// else a person reads here, so the card is cleaned on the way out: a record or
 	// a preview carrying a cursor movement must not be able to redraw the card
 	// above the question it is the subject of.
 	card := allowCard(r, reveals, role != "" || ttl != "", server)
+	if goesOn != "" {
+		card += cardRow("waiting", strings.ReplaceAll(goesOn, "\n", "\n"+cardRow("", ""))) + "\n"
+	}
 	answer, _ := putQuestion(textclean.Terminal(card), approveQuestion(r, role, ttl)+" [y/N] ")
 	switch strings.ToLower(answer) {
 	case "y", "yes":
@@ -208,7 +214,7 @@ func allowCard(r consent.Request, reveals, granting bool, server string) string 
 		head += " — " + who + " asked " + format.Ago(r.AskedAt)
 	}
 	fmt.Fprintln(&b, head)
-	row := func(label, value string) { fmt.Fprintf(&b, "  %-10s  %s\n", label, value) }
+	row := func(label, value string) { fmt.Fprintln(&b, cardRow(label, value)) }
 	if r.Profile != "" {
 		row("connection", r.Profile)
 	}
@@ -256,6 +262,9 @@ func allowCard(r consent.Request, reveals, granting bool, server string) string 
 	}
 	return b.String()
 }
+
+// cardRow is a line of the card, value beside what it is.
+func cardRow(label, value string) string { return fmt.Sprintf("  %-10s  %s", label, value) }
 
 // showCall is the command that has the whole of a call its card cut.
 func showCall(r consent.Request, server string) string {

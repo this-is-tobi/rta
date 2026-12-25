@@ -9,6 +9,7 @@ package grant
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"sort"
@@ -115,7 +116,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					"notice rather than draining at machine speed. `from` names the grant by the number of a " +
 					"refused call in the agent record: for the agent, the profile and the records that call " +
 					"named and no wider, shown whole at a terminal before it is issued. A call that was " +
-					"refused for another reason, or whose record is masked or does not verify, is refused by name.",
+					"refused for another reason, or whose record is masked or does not verify, is refused by name. " +
+					"A call that is waiting for an answer goes on by a grant that covers it, and the receipt says which.",
 				Inputs: []plugin.Field{
 					{Name: "target", Type: plugin.String, Positional: true,
 						Suggest: suggestGatedTargets,
@@ -192,8 +194,8 @@ func Plugin(catalog func() []plugin.Capability, artifact func(string) (string, b
 					{Name: "note", Type: plugin.String, Help: "with profile: why — shown by `grant.list`"},
 					guard.PassphraseField,
 				},
-				Run: func(_ context.Context, req plugin.Request) (view.View, error) {
-					return runIssue(req, catalog, artifact, refused)
+				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
+					return runIssue(ctx, req, catalog, artifact, refused)
 				},
 			},
 			{
@@ -728,7 +730,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	artifact func(string) (string, bool), refused RefusedBy,
 ) (view.View, error) {
 	if seq := int64(req.Int("from")); seq != 0 {
-		return runAllowFrom(req, registryView{catalog, artifact, refused}, seq)
+		return runAllowFrom(ctx, req, registryView{catalog, artifact, refused}, seq)
 	}
 	// Neither says what is allowed. Said here, before an agent is asked for and before a
 	// server is, since what is missing first is what the grant is on.
@@ -800,9 +802,16 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// (Request.CanConfirm), with --yes, on a dry run, which is the same card
 	// without the question, or under a remote guard, which refuses a grant made
 	// here whatever the answer.
-	asked := false
+	//
+	// The calls that wait for it and go on with it are said there too, and before the
+	// passphrase where nothing else is asked.
+	asked, reg := false, registryView{catalog, artifact, refused}
+	goesOn := reg.goOn(true, "", g)
 	if !req.DryRun && !req.Yes && req.CanConfirm() && (!guard.Enabled() || !guard.Remote()) {
 		if reach := wideReach(catalog, g); len(reach) > 0 {
+			if goesOn.said != "" {
+				reach = append(reach, goesOn.said)
+			}
 			if !req.Confirm(wouldLet(g, ttl) + "\n" + strings.Join(reach, "\n")) {
 				return nil, notConfirmed(g)
 			}
@@ -812,6 +821,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	guarded := !req.DryRun && guard.Enabled()
 	var signer guard.Signer
 	if guarded {
+		if req.Surface() == plugin.SurfaceCLI && !asked {
+			beforePassphrase(os.Stderr, goesOn.said)
+		}
 		if signer, verr = guard.UnlockPrompted(req); verr != nil {
 			return nil, verr
 		}
@@ -843,8 +855,15 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// which is how a revoke issued in between got written back out. The
 	// replace-equivalent rule itself now lives in core.Issue, shared with
 	// the consent prompt that can also issue one.
+	//
+	// The queue is read again: a call can have come since the question was put.
+	goesOn = reg.goOn(true, "", g)
 	if verr := core.Issue(g, !req.DryRun); verr != nil {
 		return nil, verr
+	}
+	var warnings []view.Error
+	if !req.DryRun {
+		goesOn, warnings = goesOn.After(ctx)
 	}
 	var msg string
 	if req.DryRun {
@@ -856,6 +875,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	} else {
 		msg = nowMay(g, ttl)
 	}
+	if goesOn.said != "" {
+		msg += "\n" + goesOn.said
+	}
 	// Which ceiling bit, whether the environment this names is even
 	// switched on, and whether the agent is one this machine has seen:
 	// worded by cappedNote and inactiveProfileNote, shared with the operator
@@ -864,13 +886,17 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// is running, and a 15-minute grant issued and then noticed is most of a
 	// grant wasted. Said on a dry run too: finding this out is what the dry
 	// run was for.
-	if capped := cappedNote(notes); capped != "" {
+	capped, beside := cappedNote(notes), reg.notesOn(seen, g)
+	if req.Surface() == plugin.SurfaceTUI && !req.DryRun && len(beside) == 0 {
+		return view.Text{Body: barReceipt([]string{nowMay(g, ttl)}, []core.Grant{g}, capped != "", req.String("ttl"), goesOn), Warnings: warnings}, nil
+	}
+	if capped != "" {
 		msg += "\n" + capped
 	}
-	for _, n := range (registryView{catalog, artifact, refused}).notesOn(seen, g) {
+	for _, n := range beside {
 		msg += "\n" + n
 	}
-	return view.Text{Body: msg}, nil
+	return view.Text{Body: msg, Warnings: warnings}, nil
 }
 
 // wouldLet is the sentence a dry run answers with, and the first line of the

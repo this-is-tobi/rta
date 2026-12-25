@@ -37,6 +37,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -969,6 +970,22 @@ func Normalize(target string) string {
 
 // Path is where grants are kept.
 func Path() string { return filepath.Join(paths.Data(), file) }
+
+// Stamp is one word for the grant file as it is, and another once something was written to it:
+// what to look at five times a second instead of reading the grants (internal/mcp). Every
+// write is a new file under the old name, so it is told by which file it is as well as by its
+// time, which two writes can share.
+func Stamp() string {
+	info, err := os.Stat(Path())
+	if err != nil {
+		return "none"
+	}
+	var id uint64
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		id = st.Ino
+	}
+	return fmt.Sprintf("%d.%d.%d", id, info.ModTime().UnixNano(), info.Size())
+}
 
 // Ceiling is the team's policy in force right now.
 //
@@ -2330,6 +2347,19 @@ func Reserve(c plugin.Capability, values map[string]any, by Caller) (release fun
 // record across a time window. Provenance only: the answer is exactly
 // Reserve's, and nothing decides on the names.
 func ReserveNaming(c plugin.Capability, values map[string]any, by Caller) (release func(), covering []Grant, verr *view.Error) {
+	return reserve(c, values, by, lockTimeout)
+}
+
+// ReserveAtOnce is ReserveNaming for a caller that others wait for while it asks: where the
+// grants are in use it is refused with core.grant.lock at once, which says nothing about
+// whether one covers the call. Unlocked is when to ask again.
+func ReserveAtOnce(c plugin.Capability, values map[string]any, by Caller) (release func(), covering []Grant, verr *view.Error) {
+	// Under zero, since at zero it still watches a lock that looks abandoned for as long as it
+	// takes to be sure (filelock.Acquire).
+	return reserve(c, values, by, -1)
+}
+
+func reserve(c plugin.Capability, values map[string]any, by Caller, patience time.Duration) (release func(), covering []Grant, verr *view.Error) {
 	if !Required(c, by.Profile) {
 		return func() {}, nil, nil
 	}
@@ -2357,7 +2387,7 @@ func ReserveNaming(c plugin.Capability, values map[string]any, by Caller) (relea
 		return func() {}, pick(view, covered), nil
 	}
 
-	unlock, verr := acquireLock()
+	unlock, verr := acquireLockWithin(patience)
 	if verr != nil {
 		return nil, nil, verr
 	}
@@ -2490,13 +2520,15 @@ func anyLimited(grants []Grant) bool {
 }
 
 const (
-	lockFile = "grants.json.lock"
-	// lockStale reclaims a lock left behind by a process that crashed while
-	// holding it, rather than waiting on it forever.
-	lockStale   = 5 * time.Second
+	lockFile    = "grants.json.lock"
 	lockRetry   = 10 * time.Millisecond
 	lockTimeout = 2 * time.Second
 )
+
+// lockStale reclaims a lock left behind by a process that crashed while
+// holding it, rather than waiting on it forever. A variable, so that a test need
+// not wait out a share of it.
+var lockStale = 5 * time.Second
 
 // acquireLock serializes read-modify-write access to the grant file across
 // processes and goroutines: two MCP tool calls spending the same one-time
@@ -2526,13 +2558,31 @@ const (
 // whose token won, releasing it is a no-op unless the token is still ours,
 // and breaking a stale one moves the file first and confirms by identity that
 // it moved the one it judged.
-func acquireLock() (release func(), verr *view.Error) {
+func acquireLock() (release func(), verr *view.Error) { return acquireLockWithin(lockTimeout) }
+
+// acquireLockWithin is acquireLock with a patience of the caller's own.
+func acquireLockWithin(patience time.Duration) (release func(), verr *view.Error) {
 	path := filepath.Join(paths.Data(), lockFile)
-	release, err := filelock.Acquire(path, lockStale, lockRetry, lockTimeout)
+	release, err := filelock.Acquire(path, lockStale, lockRetry, patience)
 	if err != nil {
 		return nil, filelock.Failed(err, "core.grant.lock", "acquiring the grant file lock")
 	}
 	return release, nil
+}
+
+// Unlocked reports whether the grants are free to be written now, for whoever was refused by
+// ReserveAtOnce and holds nothing by the time it asks. Not a promise about the next moment.
+//
+// It takes the lock to find out, and so takes away one that a process left behind as it died,
+// which ReserveAtOnce does not stay for: asked by that alone, a call would find the grants in
+// use for as long as it asks.
+func Unlocked() bool {
+	release, verr := acquireLockWithin(0)
+	if verr != nil {
+		return false
+	}
+	release()
+	return true
 }
 
 // RevokeProfile drops every grant naming an environment, and reports how many

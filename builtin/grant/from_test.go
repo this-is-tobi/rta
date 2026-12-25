@@ -503,7 +503,7 @@ func TestOnlyACallAGrantWouldHaveAnsweredIsTaken(t *testing.T) {
 	}
 	// Nobody answered it, or the approval came to nothing: a grant would have let it
 	// through, and nobody has said no to it.
-	for _, code := range []string{"core.consent.expired", "core.consent.abandoned", "core.consent.spent"} {
+	for _, code := range []string{"core.consent.expired", "core.consent.abandoned", "core.consent.spent", "core.consent.gone"} {
 		if _, err := allowFrom(req(map[string]any{"from": refusedCall(t, agentlog.Entry{Records: []string{code}, Code: code})})); err != nil {
 			t.Errorf("%s: %v", code, err)
 		}

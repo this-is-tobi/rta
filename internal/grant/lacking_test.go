@@ -63,3 +63,49 @@ func TestAPaceThatIsUsedUpIsNotLacking(t *testing.T) {
 		t.Errorf("missing %q, want the record no wait lets through", missing)
 	}
 }
+
+// Spending a call off grants in hand is what the gate does to the ones it keeps: the same
+// ones are leant on, the same uses are gone, and what was handed in is as it was.
+func TestSpendingInHandIsWhatTheGateSpends(t *testing.T) {
+	c := plugin.Capability{ID: "kv.each", Safety: plugin.Write, Scope: "key"}
+	by, now := Caller{Agent: "claude"}, time.Now()
+	for name, tc := range map[string]struct {
+		grants []Grant
+		uses   []int
+		ok     bool
+	}{
+		"one use":          {[]Grant{{Target: "kv.each", Agent: "claude", Scope: "p/", MaxUses: 1}}, []int{1, 1}, true},
+		"two uses":         {[]Grant{{Target: "kv.each", Agent: "claude", Scope: "p/", MaxUses: 2}}, []int{1, 2}, true},
+		"another agent's":  {[]Grant{{Target: "kv.each", Agent: "copilot"}, {Target: "kv.each", Agent: "claude", MaxUses: 1}}, []int{1, 1}, true},
+		"a pace of one":    {[]Grant{{Target: "kv.each", Agent: "claude", RateMax: 1, RateWindow: "1h"}}, []int{1, 1}, true},
+		"on another of it": {[]Grant{{Target: "kv.each", Agent: "claude", Scope: "q/"}}, nil, false},
+	} {
+		grants := slices.Clone(tc.grants)
+		for i := range grants {
+			grants[i].Issued, grants[i].Expires = now, now.Add(time.Hour)
+		}
+		left := grants
+		for call, uses := range tc.uses {
+			after, covering, ok := Spend(c, map[string]any{"key": "p/a"}, []string{"p/a"}, left, by)
+			if want := call == 0 || uses > tc.uses[call-1]; ok != want || (ok && len(covering) != 1) {
+				t.Fatalf("%s: call %d goes on %v by %+v, want %v", name, call, ok, covering, want)
+			}
+			total := 0
+			for _, g := range after {
+				total += g.Uses
+			}
+			if total != uses {
+				t.Errorf("%s: %d uses are gone after call %d, want %d", name, total, call, uses)
+			}
+			left = after
+		}
+		if _, _, ok := Spend(c, map[string]any{"key": "p/a"}, []string{"p/a"}, grants, by); ok != tc.ok {
+			t.Errorf("%s: goes on %v, want %v", name, ok, tc.ok)
+		}
+		for i := range grants {
+			if grants[i].Uses != 0 || len(grants[i].Recent) != 0 {
+				t.Errorf("%s: the grants handed in were spent from: %+v", name, grants[i])
+			}
+		}
+	}
+}
