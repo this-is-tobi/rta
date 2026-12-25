@@ -34,6 +34,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/kubeerr"
 	"github.com/this-is-tobi/rta/internal/procgroup"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -128,7 +129,7 @@ var forwarding = regexp.MustCompile(`Forwarding from (\d{1,3}(?:\.\d{1,3}){3}):(
 // parseKube splits context/namespace/kind/name:port.
 func parseKube(spec string) (ctx, ns, kind, name string, port int, verr *view.Error) {
 	bad := func(why string) *view.Error {
-		return view.Errorf("tunnel.target.malformed", "%q is not a kube coordinate: %s", spec, why).
+		return view.Errorf("tunnel.target.malformed", "%q is not a kube coordinate: %s", textclean.Setting(spec), why).
 			WithHint("the form is context/namespace/kind/name:port, e.g. " +
 				"homelab/databases/svc/postgres:5432")
 	}
@@ -174,7 +175,7 @@ func parseKube(spec string) (ctx, ns, kind, name string, port int, verr *view.Er
 func parseKubeNamespace(spec string) (kctx, ns string, verr *view.Error) {
 	bad := func(why string) *view.Error {
 		return view.Errorf("tunnel.secrets.malformed",
-			"%q is not a cluster and namespace: %s", spec, why).
+			"%q is not a cluster and namespace: %s", textclean.Setting(spec), why).
 			WithHint("the form is context/namespace, e.g. homelab/databases — a service and " +
 				"port belong in `kube:`, which also opens a forward")
 	}

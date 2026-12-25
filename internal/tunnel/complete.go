@@ -80,7 +80,7 @@ func CompleteKube(ctx context.Context, partial string) (Completion, *view.Error)
 		return kubePorts(ctx, partial, kctx, ns, kind, name)
 	default:
 		return Completion{}, view.Errorf("tunnel.target.malformed",
-			"%q is not a kube coordinate: want four slash-separated segments", partial).
+			"%q is not a kube coordinate: want four slash-separated segments", textclean.Setting(partial)).
 			WithHint("the form is context/namespace/kind/name:port, e.g. " +
 				"homelab/databases/svc/postgres:5432")
 	}

@@ -1,6 +1,7 @@
 package textclean
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -29,7 +30,7 @@ func Credentials(s string) string {
 		return s
 	}
 	s = urlUserinfo.ReplaceAllString(s, "${1}"+Masked+"@")
-	s = maskNamed(s, queryParam, credname.Param)
+	s = maskNamed(s, queryParam, credentialParam)
 	return maskNamed(s, headerLine, credname.Header)
 }
 
@@ -46,8 +47,51 @@ func maskNamed(s string, re *regexp.Regexp, credential func(string) bool) string
 	})
 }
 
+// credentialParam is credname.Param for a name as an address holds it: a client that reads
+// `p%61ssword` sends a password.
+func credentialParam(name string) bool {
+	if read, err := url.QueryUnescape(name); err == nil {
+		name = read
+	}
+	return credname.Param(name)
+}
+
 // Masked stands where a credential was.
 const Masked = "***"
+
+// Setting masks what is a credential in s, the whole value of one setting that says where
+// something leads, whatever is wrong with it: the userinfo of an address by the rules of
+// what reads it, and then everything whose shape is a credential's (Secrets).
+//
+// For what is shown of the configuration, whose every key may hold one by mistake, and for
+// an error that quotes such a key: the value it says is malformed is the one a password was
+// typed into the wrong half of.
+//
+// An address is one with a scheme (Userinfo), one with a colon somewhere before its last
+// `@`, and one of two parts before it. The second is `user:password@host`, which most
+// clients take without a scheme, a list of hosts in which a later one has a userinfo, and a
+// password with a space in it, so whatever stands before the `@` goes. The third is Oracle's
+// `user/password@db`, whose user stays. A name with neither, `reader@internal` or a
+// bastion's `me@host:22/db:5432`, is shown as it is, and so are the two that are spelled as
+// the third is and are something else: a package of a scope and an image by its digest.
+func Setting(s string) string {
+	before, after, found := strings.CutLast(s, "@")
+	switch {
+	case !found:
+	case strings.Contains(before, ":"):
+		s = Userinfo(s)
+	case userAndPassword(before) && !digest.MatchString(after):
+		user, _, _ := strings.Cut(before, "/")
+		s = user + "/" + Masked + "@" + after
+	}
+	return Secrets(s)
+}
+
+// userAndPassword reports whether s is `user/password`, and not a package's `@scope/name`.
+func userAndPassword(s string) bool {
+	user, password, two := strings.Cut(s, "/")
+	return two && user != "" && user[0] != '@' && password != "" && !strings.Contains(password, "/")
+}
 
 // Userinfo masks the userinfo of a value that is one URL — a proxy variable,
 // an agent gateway's base URL — whole, username included: the host is the
@@ -125,8 +169,12 @@ var (
 	// too, which is the side to be wrong on in a record kept for good. The
 	// value ends where a URL does in prose — at a quote, a backtick, an angle
 	// or round bracket, a semicolon — so the quote that closes a command or a
-	// message around the URL is not taken with it.
-	queryParam = regexp.MustCompile(`([?&;]([^=&#?;\s"'\x60<>()]+)=)[^&#\s"'\x60<>);]*`)
+	// message around the URL is not taken with it. A fragment's are read the same
+	// way: an OAuth provider answers with the token as the first of them.
+	queryParam = regexp.MustCompile(`([?&;#]([^=&#?;\s"'\x60<>()]+)=)[^&#\s"'\x60<>);]*`)
+
+	// What stands after the @ of an image that is named by its content.
+	digest = regexp.MustCompile(`^[a-z0-9]+:[0-9a-f]{32,}$`)
 
 	// A header at the start of a value or of a line, the value of every header
 	// in a list of them being one string, its name held to the same list:

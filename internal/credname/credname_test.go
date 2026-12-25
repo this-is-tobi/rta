@@ -83,6 +83,7 @@ func TestAQueryParameterIsACredentialAsAHeaderIs(t *testing.T) {
 	for name, want := range map[string]bool{
 		"api_key": true, "access_token": true, "sig": true, "SIG": true,
 		"signature": true, "page": false, "sort": false, "design": false,
+		"pwd": true, "pass": true, "jwt": true, "pw": true, "compass": false, "bypass": false, "passed": false, "spw": false,
 	} {
 		if got := Param(name); got != want {
 			t.Errorf("Param(%q) = %v, want %v", name, got, want)
