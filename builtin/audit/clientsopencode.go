@@ -757,10 +757,12 @@ func gradeOpenCode(r *agentReport, c openCodeConfig) {
 	shell, open := c.opens(openCodeConfig.letsShell)
 	if open {
 		c.reportShell(r, shell)
+	} else if unread, ok := c.opens(openCodeConfig.letsUnread); ok {
+		c.reportUnread(r, unread)
 	}
 	// The edit that has it ask before a command has it ask before these too.
 	answered := open && (shell.everyCommand() && shell.everyones() || shell.out != "")
-	// Each of the three is followed as far as the first, whatever that one took.
+	// Each of them is followed as far as the first, whatever that one took.
 	c.tried = new(int)
 	if edits, ok := c.opens(openCodeConfig.letsOwnFiles); ok && !answered {
 		c.reportOwnFiles(r, edits)
@@ -808,30 +810,65 @@ func (c openCodeConfig) reportShell(r *agentReport, rule openCodeRule) {
 	if name != "" && rule.everyones() {
 		r.addFix("shell", "OpenCode — say what `"+name+"` may run",
 			"In "+rule.in()+", have the rule for `"+name+"` name what it is there for, as "+
-				"`python3 -m pytest *` does, or take it out: what you say of every command goes for it then.")
+				"`python3 -m pytest *` does, or take it out: what you say of every command goes for it then."+lastRefuses)
 		return
 	}
 	if ofADirectory && rule.everyones() {
 		r.addFix("shell", "OpenCode — have the rule for "+pattern+" name a program",
 			"In "+rule.in()+", have the rule for "+pattern+" name the program it is there for, as `./scripts/build *` does, "+
-				"or take it out: what you say of every command goes for it then.")
+				"or take it out: what you say of every command goes for it then."+lastRefuses)
 		return
 	}
 	if rule.out == "" && rule.everyones() && !rule.everyCommand() {
 		r.addFix("shell", "OpenCode — have the rule for "+pattern+" begin with a command",
 			"In "+rule.in()+", have the rule for "+pattern+" begin with the command it is there for, as `git log *` does, "+
-				"or take it out: what you say of every command goes for it then.")
+				"or take it out: what you say of every command goes for it then."+lastRefuses)
 		return
 	}
 	c.fixRule(r, rule, "shell", "have it ask before a command",
-		"The commands that are allowed are examples; choosing what belongs in the list is the fix. The last three are "+
+		"The commands that are allowed are examples; choosing what belongs in the list is the fix. The ones for `edit` are "+
 			"OpenCode's own files. What is written in .opencode/plugins or in front of a skill is code it runs, and what "+
-			"is written in opencode.json is a rule it goes by, so without them the agent has a way round the first.",
-		append([]openCodeRule{
+			"is written in opencode.json is a rule it goes by, so without them the agent has a way round the first. "+whyRefuses,
+		slices.Concat([]openCodeRule{
 			{action: "shell", resource: "*", effect: "ask"},
 			{action: "shell", resource: "git status *", effect: "allow"},
 			{action: "shell", resource: "go test *", effect: "allow"},
-		}, askOwnFiles...))
+		}, askOwnFiles, []openCodeRule{refusesUnread}))
+}
+
+// refusesUnread is the rule that has OpenCode refuse a command line it cannot read. Any that
+// denies some command does, so it is one for what nobody misses.
+var refusesUnread = openCodeRule{action: "shell", resource: "eval *", effect: "deny"}
+
+const (
+	whyRefuses = "The one that denies `eval *` is there for what it makes OpenCode do with every command line that it cannot read, " +
+		"one with an alias or a here-document in it as well: it refuses those once a rule denies some command, and until then a rule for " +
+		"the command that one begins with lets all of it. Keep it behind any rule for `*`, which takes it out."
+	lastRefuses = " And have the last rule for commands deny `eval *`, unless one behind the rule for all of them denies something already. " +
+		"It is there for what it makes OpenCode do with every command line that it cannot read, which is to refuse it: until then a rule " +
+		"for the command that one begins with lets all of it."
+)
+
+// reportUnread says that rule lets more than the command it names.
+func (c openCodeConfig) reportUnread(r *agentReport, rule openCodeRule) {
+	pattern := "`" + textclean.Name(format.Clip(rule.resource, 40)) + "`"
+	r.Add(grpAgentTools, "unread commands", findings.Warn,
+		rule.by()+" lets "+pattern+" run without asking, and that goes for whatever stands behind it once OpenCode cannot read the line, as "+
+			"with `eval` or an alias in it — it asks about such a line as one command, and refuses it only where a rule denies some command", refExcessivePriv)
+	const title = "have it refuse a command line it cannot read"
+	switch {
+	case rule.everyones():
+		c.fixRule(r, rule, "unread", title, whyRefuses, []openCodeRule{refusesUnread})
+	case rule.file.project:
+		asks := refusesUnread
+		asks.effect = "ask"
+		c.fixRule(r, rule, "unread", title, whyRefuses, []openCodeRule{asks})
+	default:
+		r.addFix("unread", "OpenCode — "+title,
+			"In "+rule.in()+", have the last rule for commands of the agent "+rule.agentName()+" be one that denies `eval *`:\n\n"+
+				openCodeList("permissions", []openCodeRule{refusesUnread})+"\n\nIn the older form that is `\"eval *\": \"deny\"` at the end of what "+
+				"\"permission\" says of `bash`. "+whyRefuses)
+	}
 }
 
 var askOwnFiles = []openCodeRule{
@@ -885,9 +922,12 @@ func (c openCodeConfig) fixRule(r *agentReport, rule openCodeRule, id, title, wh
 		if rule.action == "external_directory" {
 			action = rule.action
 		}
-		r.addFix(id, "OpenCode — take `"+action+"` back from the agent "+rule.agentName(),
-			"Take the rule for `"+action+"` out of that agent in "+rule.in()+", or have it name what the agent "+
-				"is there for. The rules of an agent go after the ones for every agent, so nothing you say for all of them holds for this one.")
+		detail := "Take the rule for `" + action + "` out of that agent in " + rule.in() + ", or have it name what the agent " +
+			"is there for. The rules of an agent go after the ones for every agent, so nothing you say for all of them holds for this one."
+		if action == refusesUnread.action {
+			detail += lastRefuses
+		}
+		r.addFix(id, "OpenCode — take `"+action+"` back from the agent "+rule.agentName(), detail)
 	}
 }
 
