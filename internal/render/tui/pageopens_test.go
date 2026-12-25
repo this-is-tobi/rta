@@ -9,6 +9,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -189,5 +190,60 @@ func TestATileOpenedAgainOpensItsPageAtTheTop(t *testing.T) {
 	atItsTop(t, m, "opened again,")
 	if at, _ := m.cursorIn(m.result.view); at.section != "a" || at.row != 0 {
 		t.Errorf("the cursor is on %s row %d, want the first row of the first list", at.section, at.row)
+	}
+}
+
+// The pane keeps a line under the row it brings the cursor to, which says where to stop
+// and not what is on the screen. A page that opens with its first row on the last line
+// of the pane draws that row highlighted, and a key pressed on it said that the row was
+// back on the screen and to press again.
+func TestAKeyActsOnARowOnThePanesLastLine(t *testing.T) {
+	open := plugin.Action{Key: "o", Label: "open", Target: "demo.run.show", Source: plugin.ActionRow, Bare: true, Section: "a"}
+	o := tea.KeyPressMsg{Code: 'o', Text: "o"}
+	onLast, below := 0, 0
+	for facts := range 30 {
+		var got ran
+		page := ledPage(facts)
+		m := openedAt(t, homeRegistry(t, func() view.View { return page }, &got, open), "demo.home", page, 80, 24)
+		span, _ := m.rowSpan(m.resultOptions())
+		first := pressRun(t, m, o)
+		switch last := m.viewport.YOffset() + m.viewport.Height() - 1; span.first {
+		case last:
+			onLast++
+			if got.run["id"] != 1 {
+				t.Errorf("o on a row on the last line of the pane ran %v and said %q:\n%s", got.run, first.flash, plain(m.resultView()))
+			}
+		case last + 1:
+			below++
+			if got.run != nil || !strings.Contains(first.flash, "back on screen now — press o again") {
+				t.Errorf("o on a row under the pane ran %v and said %q", got.run, first.flash)
+			}
+			rowOnPane(t, first, "after o,")
+			if pressRun(t, first, o); got.run["id"] != 1 {
+				t.Errorf("the second o ran %v", got.run)
+			}
+		}
+	}
+	if onLast == 0 || below == 0 {
+		t.Fatalf("no page has its first row on the last line of the pane (%d) or on the one under it (%d)", onLast, below)
+	}
+}
+
+// Nor is a row on the screen under the heading that the pane holds over its top.
+func TestAKeyDoesNotActOnARowUnderThePinnedHeading(t *testing.T) {
+	open := plugin.Action{Key: "o", Label: "open", Target: "demo.run.show", Source: plugin.ActionRow, Bare: true, Section: "a"}
+	var got ran
+	page := view.Sections{Items: []view.Section{
+		{ID: "a", Title: "Runs", View: rowsOf(9)},
+		{ID: "summary", Title: "Summary", View: factsOf(60)},
+	}}
+	m := openedAt(t, homeRegistry(t, func() view.View { return page }, &got, open), "demo.home", page, 80, 24)
+	span, _ := m.rowSpan(m.resultOptions())
+	m.viewport.SetYOffset(span.first)
+	if len(m.pinnedAt(span.first)) == 0 {
+		t.Fatal("no heading is pinned over the row, so this proves nothing")
+	}
+	if after := pressRun(t, m, tea.KeyPressMsg{Code: 'o', Text: "o"}); got.run != nil || !strings.Contains(after.flash, "back on screen now") {
+		t.Errorf("o on a row under the heading ran %v and said %q", got.run, after.flash)
 	}
 }
