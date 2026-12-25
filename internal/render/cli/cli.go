@@ -1382,15 +1382,27 @@ func RenderError(w io.Writer, e *view.Error, opts Options) error {
 		_, err = w.Write(out)
 		return err
 	}
+	return refusalBlock(w, e, "ERROR", newStyles(opts.NoColor).errBadge, opts)
+}
+
+// RenderWarning writes a coded fault the command goes on in spite of, in the block
+// RenderError draws and under a badge that does not say the command failed. Meant for
+// stderr, and drawn for a person whatever opts.Format is: a warning is beside the
+// answer, which is what a program reads.
+func RenderWarning(w io.Writer, e *view.Error, opts Options) error {
+	return refusalBlock(w, cleanPtr(e), "WARN", newStyles(opts.NoColor).hintBadge, opts)
+}
+
+func refusalBlock(w io.Writer, e *view.Error, says string, style lipgloss.Style, opts Options) error {
 	st := newStyles(opts.NoColor)
 	st.width = opts.Width
 	st.glyphs = glyphsFor(opts.ASCII)
 	w = profiled(w, opts)
-	// The hanging indent is measured, not counted out by hand. Both badges
-	// carry Padding(0, 1) when there is colour and nothing when there is not
+	// The hanging indent is measured, not counted out by hand. Every badge
+	// carries Padding(0, 1) when there is colour and nothing when there is not
 	// (theme.ErrBadge, theme.HintBadge), so a hardcoded 6 was right in a pipe
 	// and two cells short on a terminal — which is the half nobody diffs.
-	badge := st.errBadge.Render("ERROR") + " "
+	badge := style.Render(says) + " "
 	head := badge + st.muted.Render(e.Code) + " "
 	if _, err := fmt.Fprintln(w, wrap(head+e.Message, st.width, indent(badge))); err != nil {
 		return err

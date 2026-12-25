@@ -351,6 +351,13 @@ func configCheckCommand(reg *registry.Registry, render renderFn) *cobra.Command 
 			if len(problems) == 0 {
 				return render(cmd, problemsTable(nil, where+" has nothing rta ignores."), nil)
 			}
+			// The table names what the config did not load with, on its line.
+			fault := faultOf(cmd)
+			if fault != nil && slices.ContainsFunc(problems, func(p configProblem) bool {
+				return p.Fatal && strings.Contains(fault.err.Message, p.Text)
+			}) {
+				fault.told()
+			}
 			if err := render(cmd, problemsTable(problems, ""), nil); err != nil {
 				return err
 			}

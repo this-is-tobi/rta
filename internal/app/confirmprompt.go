@@ -149,9 +149,7 @@ func confirmCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capabil
 	} else {
 		v, err := c.Run(ctx, plugin.ResolveRequest(c, inputs, true, false).WithSurface(plugin.SurfaceCLI))
 		if err != nil {
-			ve := view.AsError(err, c.ID+".failed")
-			_ = cli.RenderError(w, ve, renderOpts)
-			return Rendered(ve)
+			return refuse(cmd, view.AsError(err, c.ID+".failed"), renderOpts)
 		}
 		if v != nil {
 			_ = cli.Render(w, v, preview)

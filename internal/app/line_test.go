@@ -13,6 +13,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // described is everything a command says of itself and everything it takes, so
@@ -77,7 +78,7 @@ func TestTheCommandsOfALineAreTheOnesOfTheWholeTree(t *testing.T) {
 
 // answerOver answers a line over root with what cmd would have been run with, in place
 // of running it.
-func answerOver(t *testing.T, root *cobra.Command, words, line []string) string {
+func answerOver(t *testing.T, root *cobra.Command, words, line []string, unread error) string {
 	t.Helper()
 	cmd := commandNamed(t, root, words)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -89,7 +90,7 @@ func answerOver(t *testing.T, root *cobra.Command, words, line []string) string 
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
 	root.SetArgs(line)
-	err := Execute(context.Background(), root, "test", "", nil)
+	err := Execute(context.Background(), root, "test", "", unread)
 	return fmt.Sprintf("%s---\n%s---\n%v, exit %d", &stdout, &stderr, err, ExitCode(err))
 }
 
@@ -118,10 +119,20 @@ func TestALineIsAnsweredAsOverTheWholeTree(t *testing.T) {
 			{"--profile", "nowhere"}, {"--no-profile"}, {"--version"}, {"--", "--help"},
 		} {
 			line := append(slices.Clone(words), after...)
-			got := answerOver(t, NewRoot(reg, "test", ForLine(line)), words, line)
-			want := answerOver(t, NewRoot(reg, "test"), words, line)
+			got := answerOver(t, NewRoot(reg, "test", ForLine(line)), words, line, nil)
+			want := answerOver(t, NewRoot(reg, "test"), words, line, nil)
 			if got != want {
 				t.Errorf("`rta %s` answers\n%s\nand over the whole tree\n%s", strings.Join(line, " "), got, want)
+			}
+		}
+		// And over a config that does not parse, which the root and Execute speak of.
+		for _, after := range [][]string{nil, {"--help"}, {"--bogus"}} {
+			line := append(slices.Clone(words), after...)
+			unread := view.Errorf("config.invalid", "parsing config.yaml: no")
+			got := answerOver(t, NewRoot(reg, "test", ForLine(line)), words, line, unread)
+			want := answerOver(t, NewRoot(reg, "test"), words, line, unread)
+			if got != want || !strings.Contains(got, "running on the defaults") {
+				t.Errorf("over a config that does not parse, `rta %s` answers\n%s\nand over the whole tree\n%s", strings.Join(line, " "), got, want)
 			}
 		}
 	}

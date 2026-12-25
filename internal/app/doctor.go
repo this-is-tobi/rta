@@ -74,6 +74,7 @@ func newDoctorCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command {
 			if err != nil {
 				format = cli.Pretty
 			}
+			faultOf(cmd).told() // by the config row
 			renderOpts := renderOptions(cmd, format, opts.noColor)
 			report := doctorTable(reg, detail)
 			verdict := judge(report)
@@ -1198,7 +1199,11 @@ func ceilingLimits(c policy.Ceiling) string {
 // moment.
 func doctorRoles(add func(check, status, detail string)) {
 	if roles, verr := role.Available(); verr != nil {
-		add("roles", "error", verr.Message)
+		detail := verr.Message
+		if _, err := config.Load(); err != nil && view.AsError(err, verr.Code).Message == detail {
+			detail = "not known while the config does not read — the config row says why"
+		}
+		add("roles", "error", detail)
 	} else if len(roles) == 0 {
 		add("roles", "info", "none defined — a `roles:` block in your config or a policy file names what `rta grant issue` issues")
 	} else {

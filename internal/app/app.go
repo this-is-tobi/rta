@@ -641,13 +641,23 @@ func pluginsReached(reg *registry.Registry, args []string) (load bool, name stri
 // it unparsed (noColorOnCommandLine): the lines this replaced were plain
 // text, and a coloured badge heading a run whose command line says
 // --no-color is the flag not doing what it says.
-func ReportLoadProblems(w io.Writer, problems []error, args []string) {
+//
+// **What the configuration did not load with is left out**, since it is said once for
+// the whole line (configFault), and so is its hint. On Linux it stops every plugin,
+// because the file may be the one that asks for strict confinement, and what is
+// said here is that.
+func ReportLoadProblems(w io.Writer, problems []error, unread error, args []string) {
 	opts := renderOptions(nil, cli.Pretty, !stderrIsTerminal() || noColorOnCommandLine(args))
 	for _, p := range groupLoadProblems(problems) {
 		var verr *view.Error
 		if errors.As(p.cause, &verr) {
 			said := *verr
 			said.Message = p.about(verr.Message)
+			if unread != nil {
+				if stopped, ok := strings.CutSuffix(p.cause.Error(), ": "+unread.Error()); ok {
+					said.Message, said.Hint = p.about(stopped), ""
+				}
+			}
 			if cli.RenderError(w, &said, opts) == nil {
 				continue
 			}
@@ -661,29 +671,6 @@ func ReportLoadProblems(w io.Writer, problems []error, args []string) {
 		// its answers and a coded refusal go through the renderer; this is
 		// the same rule for what is said about it failing to load.
 		fmt.Fprintln(w, "rta:", textclean.Terminal(p.about(p.cause.Error())))
-	}
-}
-
-// ReportConfigError says, at startup, that the configuration did not load, in
-// the same form and for the same reasons ReportLoadProblems says a plugin did
-// not: drawn by the renderer, in pretty whatever -o asks for, honouring a
-// --no-color in args.
-//
-// It was a line of its own words, the error's message as it came, which lost
-// two things. The hint — `rta config edit` opens the file and says what is
-// wrong — is not in the message, so the line said a file was broken and not
-// how to find where. And the message names the file, and may repeat some of what
-// is in it, so an escape sequence there was acted on by the terminal before every
-// command. The file is the operator's, but a drop-in from a shared dotfiles
-// repository, or ./.rta.yaml read for want of a config directory, is somebody
-// else's bytes; the renderer cleans what it draws.
-func ReportConfigError(w io.Writer, err error, args []string) {
-	if err == nil {
-		return
-	}
-	opts := renderOptions(nil, cli.Pretty, !stderrIsTerminal() || noColorOnCommandLine(args))
-	if cli.RenderError(w, view.AsError(err, "config.invalid"), opts) != nil {
-		fmt.Fprintln(w, "rta:", textclean.Terminal(err.Error()))
 	}
 }
 
@@ -1099,6 +1086,9 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 			// terminal check below: stdout can be a terminal when stderr is
 			// not, and the result is drawn in whatever this sets.
 			ApplyTheme(cfg, environmentOf(cmd))
+			if goesOnOverFault(cmd) {
+				faultOf(cmd).warn(cmd)
+			}
 			if !stderrIsTerminal() {
 				return nil
 			}
@@ -1148,13 +1138,11 @@ func NewRoot(reg *registry.Registry, version string, options ...RootOption) *cob
 				return cmd.Help()
 			}
 			if cfgErr != nil {
-				// Not the file's own error again: main has just written it to
-				// stderr, parse excerpt and all, and repeating that for ten
-				// lines said one thing twice. What is new here is the
-				// consequence, and where the fix is.
+				// The consequence first: the parse error alone does not say
+				// that it is why no dashboard opened.
 				verr := view.AsError(cfgErr, "config.invalid")
-				return view.Errorf(verr.Code, "the dashboard does not open over a config file it cannot read; "+
-					"the message above names the fault").WithHint(verr.Hint)
+				return view.Errorf(verr.Code, "the dashboard does not open over a config file it cannot read: %s",
+					verr.Message).WithHint(verr.Hint)
 			}
 			// bubbletea stops on the cancelled context itself and hands the
 			// terminal back on the way out; a deadline cutting that short
@@ -2381,6 +2369,11 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	if verr != nil {
 		return refuse(cmd, verr, renderOpts)
 	}
+	// Before the run, which may take a minute or change something, and not under
+	// its answer: from here the call is one on the defaults.
+	if !readsConfigItself(plugin.Namespace(c.ID)) {
+		faultOf(cmd).warn(cmd)
+	}
 	if asking {
 		if err := confirmCapability(ctx, cmd, c, inputs, opts, renderOpts); err != nil {
 			return err
@@ -2403,6 +2396,7 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	// typing (Request.WithConfirmer).
 	if renderOpts.Format == cli.Pretty && confirmTerminal() {
 		req = req.WithConfirmer(func(card string) bool {
+			faultOf(cmd).warn(cmd)
 			w := cmd.ErrOrStderr()
 			_ = cli.Render(w, view.Text{Body: card}, renderOptions(cmd, cli.Pretty, opts.noColor))
 			return askToProceed(ctx, w)
@@ -2431,6 +2425,9 @@ func runCapability(ctx context.Context, cmd *cobra.Command, c plugin.Capability,
 	}
 	v, runErr := c.Run(ctx, req)
 	v, ve := ranAs(c, v, runErr, values, bound, opts)
+	if !faultOf(cmd).is(ve) {
+		faultOf(cmd).warn(cmd)
+	}
 	if ve != nil {
 		// A failure that carries its answer (plugin.AnsweredError) is drawn
 		// first, whole, as doctor draws its report before it exits 1: stdout is

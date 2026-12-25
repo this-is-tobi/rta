@@ -477,6 +477,21 @@ func TestRenderError(t *testing.T) {
 	}
 }
 
+// What a command goes on in spite of is beside its answer, so it is prose in every
+// format, cleaned as an error is.
+func TestAWarningIsAnErrorsBlockThatDoesNotSayTheCommandFailed(t *testing.T) {
+	e := view.Errorf("config.invalid", "running on the defaults: parsing a\x1b]0;owned\a.yaml").WithHint("edit it")
+	for _, format := range []Format{Pretty, JSON, YAML, Markdown, CSV} {
+		var buf bytes.Buffer
+		if err := RenderWarning(&buf, e, Options{Format: format, NoColor: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := buf.String(), "WARN config.invalid running on the defaults: parsing a.yaml\nHINT edit it\n"; got != want {
+			t.Errorf("%s: %q, want %q", format, got, want)
+		}
+	}
+}
+
 // --output has to keep applying when something goes wrong, which is exactly
 // when a script needs a code it can branch on. RenderError special-cased json
 // alone, so `-o json` gave a structured envelope and `-o yaml` gave a styled

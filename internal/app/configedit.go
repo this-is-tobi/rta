@@ -54,6 +54,11 @@ func configEditCommand(reg *registry.Registry, render renderFn, opts *globalOpts
 				name = args[0]
 			}
 			v, verr := runConfigEdit(reg, opts.dryRun, name)
+			// The file that did not read when rta started may be the one just put
+			// right, which is what this command is for.
+			if _, err := config.Load(); err == nil {
+				faultOf(cmd).told()
+			}
 			return render(cmd, v, verr)
 		},
 	}
