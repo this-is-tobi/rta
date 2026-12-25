@@ -109,11 +109,18 @@ type Report struct {
 }
 
 // Add records one graded check.
+//
+// Never inlined, and neither is any other way to add one: each is an append of a large
+// struct and little else, which the compiler wrote out at every check of every audit.
+//
+//go:noinline
 func (r *Report) Add(g Group, check, status, detail string, ref Reference) {
 	r.Findings = append(r.Findings, Finding{Group: g, Check: check, Status: status, Detail: detail, Ref: ref})
 }
 
 // AddLinked is Add for a finding that can be followed somewhere.
+//
+//go:noinline
 func (r *Report) AddLinked(g Group, check, status, detail string, ref Reference, link string) {
 	r.Findings = append(r.Findings,
 		Finding{Group: g, Check: check, Status: status, Detail: detail, Ref: ref, Link: link})
@@ -121,6 +128,8 @@ func (r *Report) AddLinked(g Group, check, status, detail string, ref Reference,
 
 // AddUnchecked records a check that could not run, and why: graded Info and
 // counted by Worst, so the overall line says what the report did not read.
+//
+//go:noinline
 func (r *Report) AddUnchecked(g Group, check, detail string, ref Reference) {
 	r.Findings = append(r.Findings,
 		Finding{Group: g, Check: check, Status: Info, Detail: detail, Ref: ref, Unchecked: true})
@@ -129,6 +138,8 @@ func (r *Report) AddUnchecked(g Group, check, detail string, ref Reference) {
 // AddUncheckedN is AddUnchecked for one row that stands for n checks that could
 // not run — the images an audit could not grade, which a row per image would
 // bury the graded ones under. The overall line counts n.
+//
+//go:noinline
 func (r *Report) AddUncheckedN(g Group, check, detail string, ref Reference, n int) {
 	r.Findings = append(r.Findings,
 		Finding{Group: g, Check: check, Status: Info, Detail: detail, Ref: ref, Unchecked: true, Count: n})
@@ -138,6 +149,8 @@ func (r *Report) AddUncheckedN(g Group, check, detail string, ref Reference, n i
 // status is Info for one that says nothing about the subject, a DNS lookup that
 // timed out, which is then counted by Worst as AddUnchecked's are; and Warn for
 // one the subject's owner has to put right, a lockfile that cannot be read.
+//
+//go:noinline
 func (r *Report) AddFailed(g Group, check, status, detail string, ref Reference) {
 	r.Findings = append(r.Findings,
 		Finding{Group: g, Check: check, Status: status, Detail: detail, Ref: ref, Unchecked: status == Info, Failed: 1})
