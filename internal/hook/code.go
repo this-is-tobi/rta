@@ -15,28 +15,129 @@ package hook
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/credname"
 )
 
+// language is how a program that runs a language's code is told of it.
+//
+// code are the letters of its flags whose value is code, in the word after one or in the
+// rest of its own, module the one that names a module to run, and joined the others whose
+// value may be the rest of the word, which is then no code. apart are the flags whose
+// value is the word after, which is not the file it runs. script is a word that comes
+// before that file, and starts nothing by itself, and evals one that comes before code,
+// each "" where there is none; and prompts whether with no file at all it reads its
+// standard input.
+type language struct {
+	code, module, joined string
+	apart                []string
+	script, evals        string
+	prompts              bool
+}
+
+// languageOf is a function, not a table built at start, as programRules is.
+func languageOf(program string) (language, bool) {
+	if strings.HasPrefix(program, "python") || strings.HasPrefix(program, "pypy") {
+		return language{code: "c", module: "m", joined: "WXQ", apart: []string{"-W", "-X", "--check-hash-based-pycs"}, prompts: true}, true
+	}
+	switch program {
+	case "node", "tsx", "ts-node":
+		return language{code: "ep", joined: "Cr", apart: []string{"-r", "--require", "--import", "--loader", "-C", "--conditions", "--env-file"}, prompts: true}, true
+	case "deno":
+		return language{code: "ep", script: "run", evals: "eval", apart: []string{"-c", "--config", "--import-map", "-L", "--log-level"}, prompts: true}, true
+	case "bun":
+		return language{code: "ep", joined: "r", script: "run", apart: []string{"-r", "--preload", "--cwd", "-c", "--config", "--env-file"}}, true
+	case "perl":
+		return language{code: "eE", joined: "CDFIMVdimx", apart: []string{"-I"}, prompts: true}, true
+	case "ruby":
+		return language{code: "e", joined: "CEFIKTWirx", apart: []string{"-I", "-r", "-C", "-E"}, prompts: true}, true
+	case "php":
+		return language{code: "rRBE", joined: "FScdftz", apart: []string{"-c", "-d", "-f", "-F", "-S", "-t", "-z"}, prompts: true}, true
+	case "lua", "luajit":
+		return language{code: "e", joined: "l", apart: []string{"-l"}, prompts: true}, true
+	case "osascript":
+		return language{code: "e", joined: "ls", apart: []string{"-l", "-s"}, prompts: true}, true
+	case "rscript":
+		return language{code: "e"}, true
+	case "julia":
+		return language{code: "eE", joined: "LJptm", apart: []string{"-L", "--load", "-J", "-p", "-t"}, prompts: true}, true
+	case "tclsh", "expect", "pwsh", "powershell":
+		return language{code: "c", prompts: true}, true
+	}
+	return language{}, false
+}
+
 // interprets is a program that runs a language's code, given in an argument or
 // on its standard input.
 func interprets(name string) bool {
-	return strings.HasPrefix(name, "python") || oneOf(name, "node ruby perl php")
+	_, ok := languageOf(name)
+	return ok
 }
 
-// isCode is whether w, the argument of an interpreter that comes after before,
-// is code: what follows the flag that takes it, alone or the last of a group
-// (python -c, perl -ne, node --eval, php -r), or any argument of many lines.
-func isCode(before, w string) bool {
-	switch {
-	case strings.Contains(w, "\n") || before == "--eval" || before == "--print":
-		return true
-	case len(before) < 2 || before[0] != '-' || before[1] == '-':
-		return false
+// operands are args, those of the language's program, without its flags: the file that it
+// runs first, and what that is given.
+func (in language) operands(args []string) []string {
+	pos := positionals(args, in.apart...)
+	if in.script != "" && len(pos) > 0 && pos[0] == in.script {
+		return pos[1:]
 	}
-	return strings.IndexByte("ceEpr", before[len(before)-1]) >= 0
+	return pos
+}
+
+// readsCode is whether args have the language's program run what its standard input
+// holds.
+func (in language) readsCode(args []string) bool {
+	pos := in.operands(args)
+	if len(pos) > 0 {
+		return (pos[0] == "-" || standardInput(pos[0])) && !in.codeGiven(args)
+	}
+	return in.prompts && !in.codeGiven(args)
+}
+
+// codeGiven is whether one of args is a flag with the code or the module that the
+// language's program runs in the same word: python's -c'print(1)' and -mjson.tool, perl's
+// -lne'print', node's --eval=….
+func (in language) codeGiven(args []string) bool {
+	return slices.ContainsFunc(args, func(w string) bool {
+		if strings.HasPrefix(w, "--eval=") || strings.HasPrefix(w, "--print=") {
+			return true
+		}
+		if len(w) < 2 || w[0] != '-' || w[1] == '-' {
+			return false
+		}
+		// The first letter that takes a value has all that is left.
+		i := strings.IndexAny(w, in.code+in.module+in.joined)
+		return i > 0 && i+1 < len(w) && strings.IndexByte(in.code+in.module, w[i]) >= 0
+	})
+}
+
+// codeIn is which of words, an interpreter's, are code: what follows the flag that
+// takes it, alone or the last of a group (python -c, perl -ne, node --eval, php -r), up
+// to the file it runs, whose own flags are its own; and any argument of many lines.
+func codeIn(words []string) (at []int) {
+	in, _ := languageOf(programName(words[0]))
+	own := true
+	for i := 1; i < len(words); i++ {
+		w, before := words[i], words[i-1]
+		switch {
+		case strings.Contains(w, "\n"), own && (in.takesCode(before) || in.evals != "" && before == in.evals):
+			at = append(at, i)
+		case len(w) > 1 && w[0] == '-', takesNext(before, in.apart), w == in.script, w == in.evals:
+		default:
+			own = false
+		}
+	}
+	return at
+}
+
+// takesCode is whether the word after flag is code.
+func (in language) takesCode(flag string) bool {
+	if flag == "--eval" || flag == "--print" {
+		return true
+	}
+	return len(flag) > 1 && flag[0] == '-' && flag[1] != '-' && strings.IndexByte(in.code, flag[len(flag)-1]) >= 0
 }
 
 // codeStrings hands f each string written in the code c's interpreter is
@@ -58,7 +159,7 @@ func (c shellCommand) codeStrings(f func(text, name string)) {
 }
 
 func stringsIn(code, language string, f func(text, name string)) {
-	slashes, hash := oneOf(language, "node php"), language != "node"
+	slashes, hash := oneOf(language, "node tsx ts-node deno bun php"), !oneOf(language, "node tsx ts-node deno bun lua luajit")
 	for i := 0; i < len(code); {
 		begins := i == 0 || strings.IndexByte(" \t\n;", code[i-1]) >= 0
 		switch c := code[i]; {

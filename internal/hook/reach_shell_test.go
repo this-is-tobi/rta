@@ -442,6 +442,13 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"places in each other":   {"", "env -C a ", ""},
 		"addresses of files":     {"", "file:%61/b ", ""},
 		"scripts in places":      {"", "env -C a sh -c b\n", ""},
+		"pages in a word":        {"echo \"", "$(curl a)", "\""},
+		"pages in each other":    {"", "$(curl $(gh api;", ""},
+		"pages in a document":    {"python3 <<EOF\n", "$(curl a) ", "\nEOF\n"},
+		"pages in a script":      {"bash <<EOF\n", "$(curl a) ", "\nEOF\n"},
+		"files a program runs":   {"make", " -f <(a)", ""},
+		"code with its flags":    {"python3", " -W a -c b", ""},
+		"what is written to":     {"", "a >(b >(c)) ", ""},
 		"finds by an expression": {"", "find . -regex '" + strings.Repeat("(", 64) + strings.Repeat("a|[b]*", 128) + strings.Repeat(")", 64) + "' -exec cat {} \\;\n", ""},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after

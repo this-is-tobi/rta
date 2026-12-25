@@ -10,6 +10,11 @@ package hook
 // `sh -c "$X"` are another thing. There the line is a shell given a text to run,
 // which is what is read here, and the text is not in it. What such a line does was
 // not looked for and not found, so it is not said to do nothing.
+//
+// **Nor is a value.** `bash -c "cd $DIR && make"` is read: what a variable or a git of
+// the line's fills in there is where it goes. What a page or an issue does is written by
+// somebody else, who can end the word it stands in and begin a command of their own, so
+// a script with some of that in it is no more read than one that is all of it.
 
 import (
 	"slices"
@@ -102,12 +107,51 @@ func namesShell(w string) bool {
 // from-th print.
 func (l *lexer) fills(from int) {
 	l.filled = l.filled || !printsSetUp(l.r.commands[min(from, len(l.r.commands)):])
+	if l.r.brings(from) {
+		l.fetches()
+	}
+}
+
+// fetches notes that some of what fills the word being read came from outside, where the
+// text that word is in may be a script itself.
+func (l *lexer) fetches() {
+	l.fetched = true
+	l.r.partial = l.r.partial || l.poured
+}
+
+// brings is whether one of the commands read since the from-th takes something in from
+// outside. Each is asked once, however many substitutions it is inside.
+func (r *reading) brings(from int) bool {
+	for ; r.asked < len(r.commands); r.asked++ {
+		if takesIn(r.commands[r.asked]) {
+			r.brought = r.asked + 1
+		}
+	}
+	return r.brought > from
+}
+
+// takesIn is whether c by itself takes in untrusted input.
+func takesIn(c shellCommand) bool {
+	if slices.ContainsFunc(c.reads, connection) {
+		return true
+	}
+	words, _ := programOf(c.words)
+	if len(words) == 0 {
+		return false
+	}
+	judge, ok := programRules()[programName(words[0])]
+	return ok && judge(words[1:])&Untrusted != 0
 }
 
 // filledIn is whether an expansion filled in one of a command's words from the one
 // up to the other, or of the texts it is fed.
 func filledIn(notes []notedWord, fed bool, from, to int) bool {
 	return slices.ContainsFunc(notes, func(n notedWord) bool { return n.filled && n.fed == fed && from <= n.at && n.at < to })
+}
+
+// fetchedIn is filledIn for what came from outside.
+func fetchedIn(notes []notedWord, fed bool, from, to int) bool {
+	return slices.ContainsFunc(notes, func(n notedWord) bool { return n.fetched && n.fed == fed && from <= n.at && n.at < to })
 }
 
 // madeFile is the start of the word for a process substitution, a file that is
@@ -121,38 +165,107 @@ func (l *lexer) unseen(c shellCommand, words []string, before int, r reader, not
 	if len(words) == 0 {
 		return false
 	}
-	if l.composed && wholly(words[0]) && filledIn(notes, false, before, before+1) {
+	if wholly(words[0]) && (l.composed && filledIn(notes, false, before, before+1) || fetchedIn(notes, false, before, before+1)) {
 		return true
 	}
-	if r.input != inputData && slices.ContainsFunc(c.reads, func(f string) bool { return strings.HasPrefix(f, madeFile) }) {
+	if r.input != inputData && (c.copied || slices.ContainsFunc(c.reads, func(f string) bool { return strings.HasPrefix(f, madeFile) })) {
 		return true
 	}
-	i := fileRun(words)
-	return i > 0 && strings.HasPrefix(words[i], madeFile) && filledIn(notes, false, before+i, before+i+1)
+	return slices.ContainsFunc(filesRun(words), func(f ranFile) bool {
+		switch {
+		case strings.HasPrefix(f.name, madeFile):
+			return filledIn(notes, false, before+f.at, before+f.at+1)
+		case strings.HasPrefix(f.name, "/dev/fd/") || strings.HasPrefix(f.name, "/proc/self/fd/"):
+			return !standardInput(f.name)
+		}
+		// A page, which a deno runs as it does a file.
+		return strings.HasPrefix(f.name, "https://") || strings.HasPrefix(f.name, "http://")
+	})
 }
 
-// fileRun is which of words is the file that they have a shell or an interpreter
-// run, and 0 where none is.
-func fileRun(words []string) int {
-	file := ""
-	switch name := programName(words[0]); {
-	case name == "source" || name == ".":
-		file = wordAt(words, 1)
-	case isShell(name):
-		if from, i := shellArgs(words[1:]); from == fromFile {
-			return i + 1
+// ranFile is a file that a command has a program run, by the name it gives it, and which
+// of the command's words that is in.
+type ranFile struct {
+	at   int
+	name string
+}
+
+// filesRun are the files that words have a shell, an interpreter or another program run
+// the commands or the code in: the one it is started with, and those that its flags name.
+func filesRun(words []string) (files []ranFile) {
+	args, name := words[1:], programName(words[0])
+	first := func(file string) {
+		if i := slices.Index(args, file); i >= 0 && !slices.Contains(codeIn(words), i+1) {
+			files = append(files, ranFile{i + 1, file})
 		}
-	case interprets(name):
-		file = wordAt(positionals(words[1:]), 0)
 	}
-	return max(slices.Index(words, file), 0)
+	in, language := languageOf(name)
+	switch {
+	case name == "source" || name == ".":
+		first(wordAt(args, 0))
+	case isShell(name):
+		from, i := shellArgs(args)
+		if from == fromNone {
+			return nil
+		}
+		if from == fromFile {
+			files = append(files, ranFile{i + 1, args[i]})
+		}
+	case language:
+		first(wordAt(in.operands(args), 0))
+	}
+	flags := strings.Fields(runsFiles(name))
+	for i, a := range args {
+		for _, flag := range flags {
+			long, value, given := strings.Cut(a, "=")
+			switch {
+			case a == flag || len(a) > 2 && len(flag) == 2 && valuedLetter(a, []string{flag}) == len(a)-1:
+				if i+1 < len(args) {
+					files = append(files, ranFile{i + 2, args[i+1]})
+				}
+			case given && long == flag:
+				files = append(files, ranFile{i + 1, value})
+			case len(flag) == 2 && len(a) > 2 && strings.HasPrefix(a, flag):
+				files = append(files, ranFile{i + 1, a[2:]})
+			}
+		}
+	}
+	return files
+}
+
+// runsFiles are the flags of a program that name a file it runs: a shell's before it
+// reads a command, a make's in place of its own.
+func runsFiles(program string) string {
+	switch program {
+	case "bash", "zsh", "sh":
+		return "--rcfile --init-file"
+	case "make", "gmake":
+		return "-f --file --makefile"
+	case "awk", "gawk", "mawk", "nawk", "sed", "gsed", "php":
+		return "-f --file"
+	case "just":
+		return "-f --justfile"
+	case "node", "tsx", "ts-node", "bun":
+		return "-r --require --import --preload"
+	case "ruby":
+		return "-r"
+	case "expect":
+		return "-f"
+	case "vim", "nvim", "vi":
+		return "-S -u"
+	case "emacs":
+		return "-l --load"
+	case "gdb":
+		return "-x --command"
+	}
+	return ""
 }
 
 // madeCode is whether one of the texts an interpreter is fed for its code is
-// nothing but what an expansion left.
+// nothing but what an expansion left, or has some of it from outside.
 func madeCode(fed []string, notes []notedWord) bool {
 	for i, code := range fed {
-		if wholly(strings.TrimSpace(code)) && filledIn(notes, true, i, i+1) {
+		if fetchedIn(notes, true, i, i+1) || wholly(strings.TrimSpace(code)) && filledIn(notes, true, i, i+1) {
 			return true
 		}
 	}
@@ -194,34 +307,4 @@ func wholly(w string) bool {
 		}
 	}
 	return true
-}
-
-// codeGiven is whether one of args, the interpreter's called name, is a flag with
-// the code or the module that it runs in the same word: python's -c'print(1)' and
-// -mjson.tool, perl's -lne'print', node's --eval=….
-func codeGiven(name string, args []string) bool {
-	code, other := "", ""
-	switch {
-	case strings.HasPrefix(name, "python"):
-		code, other = "cm", "WXQ"
-	case name == "perl":
-		code, other = "eE", "CDFIMVdimx"
-	case name == "ruby":
-		code, other = "e", "CEFIKTWirx"
-	case name == "node":
-		code, other = "ep", "Cr"
-	case name == "php":
-		code, other = "rRBE", "FScdftz"
-	}
-	return slices.ContainsFunc(args, func(w string) bool {
-		if strings.HasPrefix(w, "--eval=") || strings.HasPrefix(w, "--print=") {
-			return true
-		}
-		if len(w) < 2 || w[0] != '-' || w[1] == '-' {
-			return false
-		}
-		// The first letter that takes a value has all that is left.
-		i := strings.IndexAny(w, code+other)
-		return i > 0 && i+1 < len(w) && strings.IndexByte(code, w[i]) >= 0
-	})
 }

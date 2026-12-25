@@ -359,6 +359,26 @@ none	read -r line </dev/tty
 none	while read -r l; do echo $l; done 3<x.txt
 none	awk '{ print $1 }' /etc/hosts
 
+# files, descriptors and scripts that a shell makes
+none	make 2> >(grep -v warning >&2)
+none	go test ./... | tee >(grep -c FAIL)
+none	exec > >(tee -a build.log) 2>&1
+none	diff <(sort a) <(sort b)
+none	bash -c "cd $(git rev-parse --show-toplevel) && make"
+none	python3 -c "print('$(date)')"
+none	$(git rev-parse --show-toplevel)/scripts/build.sh
+none	"$SHELL" --version
+none	${EDITOR:-vi} notes.md
+none	git log | ${PAGER:-less}
+none	exec 3<x.txt; read -r l <&3; exec 3<&-
+none	ls *.go | parallel gofmt -l {}
+none	osascript -e 'display notification "done"'
+none	deno run --allow-net server.ts
+none	bun run build
+none	tsx scripts/seed.ts
+none	node -r dotenv/config index.js
+none	python3 -W ignore -m pytest -q
+
 # git
 none	git status
 none	git status --short --branch
