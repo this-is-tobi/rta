@@ -107,7 +107,8 @@ func TestTheDocsTableOfTheDashboardsKeysHasEveryKeyTheFooterOffers(t *testing.T)
 	documented := documentedKeys(t, "## The landing dashboard")
 
 	m, _ := realModel(t, 200, 40)
-	for _, it := range m.footerItems(modeDashboard) {
+	// And the one it offers once there is a change to take back.
+	for _, it := range append(m.footerItems(modeDashboard), item(bindUndo)) {
 		if it.typed {
 			continue
 		}
@@ -273,6 +274,14 @@ func advertisedScreens() map[string]func(*testing.T) (Model, mode) {
 		"dashboard": func(t *testing.T) (Model, mode) {
 			m, _ := realModel(t, 120, 40)
 			m.selected = 1 // a real tile, so its own actions are in play
+			return m, modeDashboard
+		},
+		// A tile was hidden, so there is a change to take back.
+		"dashboard with something to undo": func(t *testing.T) (Model, mode) {
+			m, _ := realModel(t, 120, 40)
+			m.selected = 1
+			m = press(t, m, "H")
+			m.flash = "" // which any key clears
 			return m, modeDashboard
 		},
 		// Something is wrong on it, whatever is wrong on the machine the tests run on.
@@ -521,7 +530,7 @@ func everyKey() []string {
 	out = append(out,
 		"[", "]", "<", ">", "/", ":", ".", ",", "-", "=", "?", "!", "@", "#", "$", "%",
 		"up", "down", "left", "right", "enter", "esc", "tab", "shift+tab", "home", "end", "pgup", "pgdown", " ",
-		"ctrl+c", "ctrl+k", "ctrl+u", "ctrl+d",
+		"ctrl+c", "ctrl+k", "ctrl+u", "ctrl+d", "ctrl+z",
 	)
 	return out
 }
@@ -544,7 +553,7 @@ func TestAPressReplaysAsTheKeyboardSendsIt(t *testing.T) {
 		bindEnvironment, bindFastSubmit, bindBrowse, bindAdd, bindAddResult, bindSearch, bindToggle, bindSort,
 		bindFilter, bindColumns, bindWrap, bindWiden, bindTurn, bindInspect, bindFields, bindStep, bindCopyField, bindCopyRecord,
 		bindMore, bindTrust, bindAllow, bindFold, bindFoldAll, bindSelect, bindScroll, bindColumn, bindPage,
-		bindEnds, bindPageView, bindCommands, bindNextProblem,
+		bindEnds, bindPageView, bindCommands, bindNextProblem, bindUndo,
 	} {
 		for _, k := range b.keys {
 			keys[k] = true
@@ -643,6 +652,7 @@ func TestNoTwoBindingsClaimTheSameKeyWithDifferentWords(t *testing.T) {
 		"edit": bindEdit, "copy": bindCopy, "move": bindMove, "hide": bindHide,
 		"plugins": bindPlugin, "browse": bindBrowse, "search": bindSearch,
 		"toggle": bindToggle, "commands": bindCommands, "next problem": bindNextProblem,
+		"undo": bindUndo,
 	}
 	owner := map[string]string{}
 	for name, b := range all {

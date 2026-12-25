@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -58,25 +57,34 @@ func (m *Model) hideSelected() string {
 		return ""
 	}
 	gone := m.tiles[m.selected]
-	var note string
+	was := m.aboutTile(m.selected)
+	was.offer, was.done = "put back "+gone.key(), "put back "+gone.key()
+	// Each says the key that takes it back, and past it the way back that is still one
+	// in the next run, where the footer has the room for it whole.
+	back := " · " + bindUndo.display + " puts it back"
+	var note, gist string
 	switch {
 	case gone.expanded:
 		// One panel of several its entry became: hidden by its key, so its
 		// siblings stay and a connection added to the profile later still
 		// gets its panel. Withdrawing the entry would take them all down.
 		m.dash.Hidden = append(m.dash.Hidden, gone.key())
-		note = fmt.Sprintf("hid %s — `rta dashboard unhide %s --profile %s` brings it back",
-			gone.key(), gone.cap.ID, gone.profile)
+		gist = "hid " + gone.key()
+		note = m.fitting(
+			fmt.Sprintf("%s%s, and so does `rta dashboard unhide %s --profile %s`", gist, back, gone.cap.ID, gone.profile),
+			gist+back)
 	case gone.source == tileStated:
 		m.dash.Tiles = dropEntry(m.dash.Tiles, gone)
-		note = fmt.Sprintf("removed %s from the stated dashboard", gone.key())
+		gist = "removed " + gone.key()
+		note = m.fitting(gist+" from the stated dashboard"+back, gist+back)
 	case gone.source == tileAdded:
 		way := addedEntry(m.dash.Add, gone).AddCommand(m.view)
 		m.dash.Add = dropTile(m.dash.Add, gone.key())
 		// Say how it comes back, as the exact command: an undo that is
 		// "find the config file" is one people are right to be nervous
 		// about pressing toward.
-		note = fmt.Sprintf("removed %s — `%s` puts it back", gone.key(), way)
+		gist = "removed " + gone.key()
+		note = m.fitting(fmt.Sprintf("%s%s, and so does `%s`", gist, back, way), gist+back)
 		// An entry that stood in the automatic tile's place: with the
 		// entry gone that tile is back on the next build, and H meant off
 		// the screen, so the tile is hidden as well — p shows it the way
@@ -85,12 +93,13 @@ func (m *Model) hideSelected() string {
 			if !slices.Contains(m.dash.Hidden, gone.cap.ID) {
 				m.dash.Hidden = append(m.dash.Hidden, gone.cap.ID)
 			}
-			note = fmt.Sprintf("removed %s and hid the automatic tile it stood for — `%s` puts it back as it was, p the plain one",
-				gone.key(), way)
+			whole := gist + " and hid the automatic tile it stood for"
+			note = m.fitting(fmt.Sprintf("%s%s, and so does `%s`, p the plain one", whole, back, way), whole+back, gist+back)
 		}
 	default:
 		m.dash.Hidden = append(m.dash.Hidden, gone.cap.ID)
-		note = fmt.Sprintf("hid %s — press p to bring it back", gone.cap.ID)
+		gist = "hid " + gone.cap.ID
+		note = m.fitting(gist+back+", and so does p", gist+back)
 	}
 	m.tiles = append(m.tiles[:m.selected], m.tiles[m.selected+1:]...)
 	// Where the selection goes may be a tile that is folded away, which is not
@@ -98,8 +107,8 @@ func (m *Model) hideSelected() string {
 	m.keepSelection()
 	m.clampScroll()
 
-	if err := m.save(); err != nil {
-		return m.refused("not saved: " + note + " (this session only: " + err.Error() + ")")
+	if err := m.save(was); err != nil {
+		return m.refused("not saved: " + gist + " (this session only: " + err.Error() + ")")
 	}
 	return note
 }
@@ -210,6 +219,11 @@ func (m *Model) moveSelected(delta int) string {
 		a, b = lo, hi
 		_, c = beside(hi)
 	}
+	was, moved := m.aboutTile(sel), m.tiles[sel].entryKey()
+	if onHeader {
+		was, moved = m.aboutSection(m.header), "the section "+sectionLabel(m.header)
+	}
+	was.offer, was.done = "move "+moved+" back", "moved "+moved+" back"
 	next := swapRuns(m.tiles, a, b, c)
 	// A stated list keeps its own order and the added entries follow it
 	// (buildTiles), so a move across that seam would show an order the file
@@ -234,7 +248,7 @@ func (m *Model) moveSelected(delta int) string {
 	m.dash.Order = m.visibleEntries()
 	m.dash.Tiles = reorderTiles(m.dash.Tiles, m.dash.Order)
 	m.dash.Add = reorderTiles(m.dash.Add, m.dash.Order)
-	if err := m.save(); err != nil {
+	if err := m.save(was); err != nil {
 		return m.refused("not saved: reordered (this session only: " + err.Error() + ")")
 	}
 	return "saved the new order"
@@ -331,39 +345,6 @@ func swapRuns(tiles []tile, a, b, c int) []tile {
 	out = append(out, tiles[b:c]...)
 	out = append(out, tiles[a:b]...)
 	return append(out, tiles[c:]...)
-}
-
-// save writes the arrangement back, leaving the rest of the config alone:
-// the dashboard is one part of the file, and moving a tile must not rewrite
-// anything else — including this shell's RTA_* environment, which is why it
-// re-reads the file rather than the resolved config (config.LoadFile).
-func (m *Model) save() error {
-	// Refused on a path nobody named, and this is the half of the dashboard
-	// gate that is not about reading. app.go draws config.TrustedDashboard(),
-	// so on such a path m.dash holds the automatic arrangement rather than
-	// whatever the file states — and this function copies m.dash *back into
-	// the file*. Without the refusal, gating the read turns one `h` keypress
-	// into "erase the dashboard: block somebody wrote", which is a worse
-	// outcome than the hole the gate closes.
-	if !config.TrustedPath() {
-		return errors.New(config.Path() + " is not a config file rta honours, so the " +
-			"arrangement was not written — set $RTA_CONFIG to name it deliberately")
-	}
-	if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
-		block, _ := cfg.Block(m.view)
-		block.Hidden = m.dash.Hidden
-		block.Order = m.dash.Order
-		block.Tiles = m.dash.Tiles
-		block.Add = m.dash.Add
-		cfg.SetBlock(m.view, block)
-		return cfg, true
-	}); err != nil {
-		return err
-	}
-	// What the file says now is what this session wrote, so the next tick
-	// reads it as its own rather than as an edit to adopt (syncDashboard).
-	m.dashOnDisk = dashStamp(m.view, m.dash)
-	return nil
 }
 
 // dropEntry removes the one stated entry the tile t was built from.

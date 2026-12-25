@@ -153,6 +153,12 @@ var (
 		verbs: []verb{{keys: []string{"[", "<"}, label: "move tile back"}, {keys: []string{"]", ">"}, label: "move tile forward"}},
 	}
 	bindHide = binding{display: "H", keys: []string{"H"}, label: "hide", rank: rankExtra, group: groupArrange}
+	// Takes back the last thing a key did to the arrangement (undo.go, which says why
+	// it is not z).
+	bindUndo = binding{
+		display: "ctrl+z", keys: []string{"ctrl+z"}, label: "undo", rank: rankExtra, group: groupArrange,
+		words: []string{"revert", "restore", "take back", "bring back", "unhide", "mistake"},
+	}
 	// The dashboard's screens: V walks them forward and v the other way round.
 	// One hint for the pair, as [ ] is for moving a tile either way, since the
 	// two answer in exactly the same situations and read as one idea; the

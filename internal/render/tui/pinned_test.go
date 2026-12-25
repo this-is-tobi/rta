@@ -90,7 +90,7 @@ func TestHOnAnEntryInPlaceOfTheAutomaticTileHidesItToo(t *testing.T) {
 	if got := strings.Join(tileKeys(m.tiles), " "); got != "db.status" || m.tiles[1].source != tileAdded {
 		t.Fatalf("tiles = %q (source %v), want the entry in the automatic tile's place", got, m.tiles[1].source)
 	}
-	m.selected = 1
+	m.selected, m.width = 1, noteRoom
 	if note := m.hideSelected(); !strings.Contains(note, "`rta dashboard add db.status --width 6`") {
 		t.Errorf("note = %q, want the whole entry as the way back", note)
 	}
@@ -190,6 +190,7 @@ func TestRemovingAnAddedTileWithdrawsItsEntry(t *testing.T) {
 	if m.tiles[m.selected].key() != "db.status@prod" {
 		t.Fatalf("tiles = %v", keys)
 	}
+	m.width = noteRoom
 	note := m.hideSelected()
 	if !strings.Contains(note, "rta dashboard add db.status --profile prod") {
 		t.Errorf("note = %q, want the command that puts it back", note)
@@ -216,7 +217,7 @@ func TestHSpellsTheWayBackOfAnEntryWhole(t *testing.T) {
 	const line = "rta dashboard add db.status --profile prod --width 6 --section host --with dbname=shop"
 	pressH := func(t *testing.T, m Model) string {
 		t.Helper()
-		m.selected = -1
+		m.selected, m.width = -1, noteRoom
 		for i, ti := range m.tiles {
 			if ti.key() == "db.status@prod" {
 				m.selected = i

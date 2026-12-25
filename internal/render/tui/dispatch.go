@@ -129,6 +129,9 @@ func (m Model) dashboardKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// text editor: the arrangement is a visual thing.
 		m.flash = m.hideSelected()
 		return m, nil, true
+	case "ctrl+z":
+		cmd := m.undo()
+		return m, cmd, true
 	case "V":
 		// Another screen of the dashboard: the default, then each view in
 		// turn. Session-only, so looking at the databases' screen does not
