@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -220,6 +222,161 @@ func TestACallThatDoesNotGoOnIsSaidToWait(t *testing.T) {
 	}
 }
 
+// servedTimes is served for n identical calls, which wait on one request. The newest goes on by the
+// grant and each of the others asks the gate for itself then, as in the server: ran counts them.
+func servedTimes(t *testing.T, c consent.Call, n int) (request string, ran *atomic.Int32) {
+	t.Helper()
+	c.Args, ran = map[string]any{"key": c.Scopes[0]}, new(atomic.Int32)
+	gate := theGate{registryView{catalog, builtIn, noneRefused}.capability(c.Cap), c}
+	ctx, stop := context.WithCancel(context.Background())
+	var calls sync.WaitGroup
+	t.Cleanup(func() { stop(); calls.Wait() })
+	for range n {
+		p, err := consent.Ask(c, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Gate, request = gate, p.Request.ID
+		calls.Go(func() {
+			defer p.Close()
+			a := p.Wait(ctx)
+			if a.Spent {
+				_, a.Allowed = gate.Open()
+			}
+			if a.Allowed {
+				ran.Add(1)
+			}
+		})
+	}
+	// The number is written by the calls as they look for their answer.
+	time.Sleep(2 * consent.PollEvery)
+	return request, ran
+}
+
+// Identical calls wait on one request, and a grant runs as many of them as it has room for: five
+// removals that ran were one line that said "1 waiting call would go on". The others are refused,
+// since what they waited on is answered, and none of them follows at the pace.
+func TestIdenticalCallsAreEachCounted(t *testing.T) {
+	for name, c := range map[string]struct {
+		calls         int
+		other         bool
+		terms         map[string]any
+		before, after string
+		identical     string
+		ran           int32
+	}{
+		"no limit": {5, false, nil, "5 waiting calls would go on:", "5 calls that this covers no longer wait:", "5 identical calls", 5},
+		"fewer uses": {5, false, map[string]any{"max-uses": 2}, "2 of 5 waiting calls would go on, which is all there are uses for:",
+			"5 calls that this covers no longer wait; there was room for 2 of them:", "5 identical calls", 2},
+		"a pace": {3, false, map[string]any{"rate": "1/3s"}, "1 of 3 waiting calls would go on, which is all there is room for, 1 per 3s:",
+			"3 calls that this covers no longer wait; there was room for 1 of them:", "3 identical calls", 1},
+		"a pace, and another call": {3, true, map[string]any{"rate": "1/3s"}, "1 of 4 waiting calls would go on; 1 more can follow, 1 per 3s:",
+			"", "3 identical calls", 1},
+		"past what is counted": {120, false, nil, "99+ waiting calls would go on:", "99+ calls that this covers no longer wait:", "99+ identical calls", 120},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				setup(t)
+				request, ran := servedTimes(t, waitingFor("claude", "kv.get", "same"), c.calls)
+				if c.other {
+					served(t, waitingFor("claude", "kv.get", "other"))
+				}
+				values := map[string]any{"target": "kv.get", "agent": "claude"}
+				for k, v := range c.terms {
+					values[k] = v
+				}
+				line := "\n  claude's kv.get same (request " + request + ", " + c.identical + ")"
+				if got := dryAllow(t, values); !strings.HasPrefix(got, c.before+"\n") || !strings.Contains(got+"\n", line+"\n") {
+					t.Errorf("a dry run says\n%s\nwant %s and%s", got, c.before, line)
+				}
+				v := run(t, allowH, values)
+				if got := says(t, v); c.after != "" && got != c.after+line {
+					t.Errorf("the receipt says\n%s\nwant %s%s", got, c.after, line)
+				}
+				if warned := view.WarningsOf(v); len(warned) != 0 {
+					t.Errorf("it warns %+v", warned)
+				}
+				time.Sleep(2 * consent.PollEvery)
+				if c.after != "" && ran.Load() != c.ran {
+					t.Errorf("%d ran, want %d", ran.Load(), c.ran)
+				}
+			})
+		})
+	}
+}
+
+// Which of the calls takes the last use is theirs to settle, and the one that is left waits for a
+// grant with nothing in it: not for a server that ought to have let it go.
+func TestACallThatIdenticalOnesLeftNoUseForIsNoFault(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		setup(t)
+		// Before them in the queue, and not the one that goes.
+		parked(t, waitingFor("claude", "kv.get", "stays"))
+		time.Sleep(time.Second)
+		servedTimes(t, waitingFor("claude", "kv.get", "same"), 5)
+		v := run(t, allowH, map[string]any{"target": "kv.get", "agent": "claude", "max-uses": 2})
+		if warned := view.WarningsOf(v); len(warned) != 0 {
+			t.Errorf("the uses are spent and it warns %+v", warned)
+		}
+		if got, _, _ := strings.Cut(says(t, v), "\n"); got != "5 of 6 calls that this covers no longer wait; there was room for 2 of them:" {
+			t.Errorf("the receipt says %q", got)
+		}
+	})
+	for range 8 {
+		synctest.Test(t, func(t *testing.T) {
+			setup(t)
+			_, ran := servedTimes(t, waitingFor("claude", "kv.get", "same"), 5)
+			_, other := servedTimes(t, waitingFor("claude", "kv.get", "other"), 1)
+			v := run(t, allowH, map[string]any{"target": "kv.get", "agent": "claude", "max-uses": 2})
+			if warned := view.WarningsOf(v); len(warned) != 0 {
+				t.Errorf("%d and %d ran and it warns %+v", ran.Load(), other.Load(), warned)
+			}
+			got, _, _ := strings.Cut(says(t, v), "\n")
+			if got != "5 of 6 calls that this covers no longer wait; there was room for 2 of them:" &&
+				got != "6 calls that this covers no longer wait; there was room for 2 of them:" {
+				t.Errorf("the receipt says %q", got)
+			}
+		})
+	}
+}
+
+// What the receipt says of the calls that went is by the uses there were, whichever took them, and
+// a call whose use is spent is looked for once more, since it is off the queue a moment later.
+func TestTheLastLookFindsTheCallThatSpentTheUse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		setup(t)
+		g := core.Grant{Target: "kv.get", Agent: "claude", MaxUses: 2, Issued: time.Now(), Expires: time.Now().Add(time.Hour)}
+		var calls []*consent.Parked
+		for _, record := range []string{"same", "same", "same", "other"} {
+			p, err := consent.Ask(waitingFor("claude", "kv.get", record), time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls = append(calls, p)
+			if len(calls) == 3 {
+				ctx, stop := context.WithTimeout(t.Context(), 2*consent.PollEvery)
+				p.Wait(ctx)
+				stop()
+			}
+		}
+		goesOn := registryView{catalog, builtIn, noneRefused}.goOn("", g)
+		g.Uses = g.MaxUses
+		if verr := core.Save([]core.Grant{g}); verr != nil {
+			t.Fatal(verr)
+		}
+		go func() {
+			time.Sleep(lookEvery / 2)
+			for _, p := range calls {
+				p.Close()
+			}
+		}()
+		after, warned := goesOn.After(t.Context())
+		if got, _, _ := strings.Cut(after.Said(), "\n"); got != "4 calls that this covers no longer wait; there was room for 2 of them:" || len(warned) != 0 {
+			t.Errorf("it says %q and warns %+v, of %q", got, warned, goesOn.Said())
+		}
+	})
+}
+
 // Whoever stopped reading is not waited for.
 func TestTheLookEndsWithWhoeverAsked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -254,11 +411,11 @@ func TestTheReceiptKnowsWhatAGrantNoLongerReaches(t *testing.T) {
 	if waiting, err := consent.Pending(); err != nil || len(waiting) != 2 {
 		t.Fatalf("the queue has %d calls, %v, want the late one in it", len(waiting), err)
 	}
-	if got := reg.goOn(true, "", g).said; !strings.Contains(got, "db-password") || strings.Contains(got, "late") {
+	if got := reg.goOn("", g).said; !strings.Contains(got, "db-password") || strings.Contains(got, "late") {
 		t.Errorf("with one that is out of time it says %q", got)
 	}
 	build = "two"
-	if got := reg.goOn(true, "", g).said; got != "" {
+	if got := reg.goOn("", g).said; got != "" {
 		t.Errorf("of a grant for another build: %q", got)
 	}
 }
@@ -281,7 +438,7 @@ func TestTheListOfCallsSaysWhatEachWasCalledWith(t *testing.T) {
 		"claude's note.add (request " + parked(t, second) + ") with title \"second\\\" and all is well\"",
 		"claude's note.add 7 (request " + parked(t, named) + ")",
 	}
-	got := registryView{adds, builtIn, noneRefused}.goOn(true, "", core.Grant{Target: "note.add", Agent: "claude",
+	got := registryView{adds, builtIn, noneRefused}.goOn("", core.Grant{Target: "note.add", Agent: "claude",
 		Issued: time.Now(), Expires: time.Now().Add(time.Hour)}).said
 	for _, line := range want {
 		if !strings.Contains(got+"\n", "\n  "+line+"\n") {
@@ -321,16 +478,16 @@ func TestTheReceiptPromisesNothingTheGateWouldRefuse(t *testing.T) {
 	call := waitingFor("claude", "kv.get", "db-password")
 	call.Profile, call.Pin = "staging", profile.ConnStampFor(cfg, "staging", "kv")
 	parked(t, call)
-	if got := reg.goOn(true, "", on(call.Pin)).said; !strings.Contains(got, "would go on") {
+	if got := reg.goOn("", on(call.Pin)).said; !strings.Contains(got, "would go on") {
 		t.Fatalf("on the connection asked about: %q", got)
 	}
-	if got := reg.goOn(true, "", on("the one before an edit")).said; got != "" {
+	if got := reg.goOn("", on("the one before an edit")).said; got != "" {
 		t.Errorf("on another connection: %q", got)
 	}
 	if verr := profile.SaveSelection(profile.Selection{Active: "prod"}); verr != nil {
 		t.Fatal(verr)
 	}
-	if got := reg.goOn(true, "", on(call.Pin)).said; got != "" {
+	if got := reg.goOn("", on(call.Pin)).said; got != "" {
 		t.Errorf("with prod switched on: %q", got)
 	}
 	if verr := profile.SaveSelection(profile.Selection{Active: "staging"}); verr != nil {
@@ -343,7 +500,7 @@ func TestTheReceiptPromisesNothingTheGateWouldRefuse(t *testing.T) {
 	if verr != nil {
 		t.Fatal(verr)
 	}
-	if got := reg.goOn(true, "", on(call.Pin)).said; got != "" {
+	if got := reg.goOn("", on(call.Pin)).said; got != "" {
 		t.Errorf("of a locked agent: %q", got)
 	}
 }
@@ -436,11 +593,11 @@ func TestTheQuestionOfAGrantSaysWhatItLetsOn(t *testing.T) {
 		}
 	})
 	var out strings.Builder
-	beforePassphrase(&out, "")
+	BeforePassphrase(&out, "")
 	if out.Len() != 0 {
 		t.Errorf("with nothing to say it says %q", out.String())
 	}
-	beforePassphrase(&out, "1 waiting call would go on:\n  claude's\x1b[2A kv.get")
+	BeforePassphrase(&out, "1 waiting call would go on:\n  claude's\x1b[2A kv.get")
 	if got := out.String(); got != "1 waiting call would go on:\n  claude's kv.get\n" {
 		t.Errorf("it writes %q", got)
 	}
@@ -516,6 +673,14 @@ func theFooterSaysHowMany(t *testing.T) {
 	if got := again(map[string]any{"max-uses": 1}, "one", "two"); !strings.HasSuffix(got, " · 1 of 2 calls no longer waits") {
 		t.Errorf("with one use for two it says %q", got)
 	}
+	if verr := core.Save(nil); verr != nil {
+		t.Fatal(verr)
+	}
+	// On a record of their own: which of the two before went is theirs to settle.
+	servedTimes(t, waitingFor("claude", "kv.get", "three"), 3)
+	if got := allow(map[string]any{"scope": "three", "max-uses": 1}); !strings.HasSuffix(got, " · 3 calls no longer wait, room for 1") {
+		t.Errorf("with one use for three identical ones it says %q", got)
+	}
 	// The footer has no room to say what still waits and what to do, and a warning opens the
 	// answer as a page.
 	if verr := core.Save(nil); verr != nil {
@@ -536,5 +701,26 @@ func theFooterSaysHowMany(t *testing.T) {
 	warns(map[string]any{"from": seq, ShownInput: m.Shown()}, parked(t, waitingFor("claude", "kv.get", "too")))
 	if got := allow(map[string]any{"scope": strings.Repeat("long/", 30) + "key"}); !strings.HasPrefix(got, "1 grant issued to claude for 15m (until ") {
 		t.Errorf("of a long record it says %q", got)
+	}
+}
+
+// The form of a grant says what goes on by it, and nothing of a grant that is refused, as one
+// that the policy forbids is, or of one for another server, where none of these calls waits.
+func TestAFormSaysNothingOfAGrantThatIsRefused(t *testing.T) {
+	setup(t)
+	parked(t, waitingFor("claude", "kv.get", "wifi"))
+	said := func(values map[string]any) string {
+		values["target"], values["agent"] = "kv.get", "claude"
+		return AllowWouldGoOn(req(values), catalog, builtIn, noneRefused).Said()
+	}
+	if got := said(map[string]any{}); !strings.HasPrefix(got, "1 waiting call would go on:\n") {
+		t.Fatalf("it says %q", got)
+	}
+	if got := said(map[string]any{"server": "build"}); got != "" {
+		t.Errorf("of a grant on another server it says %q", got)
+	}
+	withPolicy(t, "never:\n  - kv.get\n")
+	if got := said(map[string]any{}); got != "" {
+		t.Errorf("of a grant that the policy forbids it says %q", got)
 	}
 }

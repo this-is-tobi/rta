@@ -452,7 +452,13 @@ func (m Model) afterFormUpdate(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 		// its own: it changes m, and the order in which one expression reads m
 		// and calls what changes it is not Go's to promise.
 		sub := m.submitting()
-		values := sub.values
+		values, verr := sub.form.lastsAWhile(sub.values)
+		if verr != nil {
+			if nm, cmd, ok := m.reopenOn(sub, m.current, verr); ok {
+				return nm, cmd
+			}
+			return m.formError(m.current, values, verr)
+		}
 		if nm, cmd, held := m.outOfView(values); held {
 			return nm, cmd
 		}

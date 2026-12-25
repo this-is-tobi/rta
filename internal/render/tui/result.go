@@ -700,6 +700,12 @@ func flashText(msg resultMsg) string {
 			line = t.Body
 		case view.KeyValue:
 			line = receiptLine(t)
+		case view.Sections:
+			// The receipt, and then the pages of what was done with it.
+			if len(t.Items) > 0 {
+				first, _ := t.Items[0].View.(view.KeyValue)
+				line = receiptLine(first)
+			}
 		}
 		if line != "" && !strings.Contains(line, "\n") && len(line) <= maxFlashLen {
 			return line
@@ -895,14 +901,21 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// read a list.
 	cap := a.cap
 	aim := m.aimedElsewhere(cap)
-	if a.confirm && len(aim) > 0 {
+	if len(aim) > 0 && (a.confirm || a.bare && cap.Safety != plugin.Read) {
 		// A call to another machine is signed, and what unlocks the signature is a box.
 		a.bare, a.confirm = false, false
 	}
 	if len(aim) == 0 {
 		cap.Inputs = hereOnly(cap.Inputs)
 	}
-	cap.Inputs = guardIdle(cap)
+	switch {
+	case a.awhile:
+		cap.Inputs = awhileInputs(guardIdle(cap))
+	case len(aim) > 0 && (cap.ID == approveCapability || cap.ID == denyCapability):
+		cap.Inputs = signedInputs(cap.Inputs)
+	default:
+		cap.Inputs = guardIdle(cap)
+	}
 	cap.Inputs = m.grantNotes(cap, base)
 	cap.Inputs = lockChoices(cap, base, a.asked)
 	for name, v := range aim {
@@ -931,6 +944,9 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	// the declared defaults of the capability replacing it.
 	page, onScreen := m.current, m.continuing(cap)
 	prev := over(over(m.suggested(cap), a.leftOpen(onScreen)), a.boxed)
+	if a.awhile {
+		prev = over(map[string]any{ttlInput: awhileTTL}, prev)
+	}
 	// The environment travels with it, and it is not one of those inputs:
 	// `profile` is reserved on a capability a profile can fill, so `asked`
 	// filters it out by construction. Without this, a row from a listing run
@@ -976,7 +992,7 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 		return m.startFormOf(a, cap, base, prev, about)
 	}
 	along, asked := m.goesAlong(a, cap, page, onScreen, base)
-	given = over(along, given)
+	given = over(m.signedAs(cap, aim), over(along, given))
 	// A bare action waives only the optional-field form — never the
 	// destructive gate, which is the confirmation screen and is reached
 	// whether or not a form came first: with inputs still to ask, the form
@@ -1048,6 +1064,29 @@ func (m Model) aimedElsewhere(cap plugin.Capability) map[string]any {
 		aim[f.Name] = v
 	}
 	return aim
+}
+
+// signedAs is the secret that opened the server which aim points c at, as the view on screen was
+// given it, for a read of the same server: its queue was read with that, and enter on one of the
+// calls went out with nothing to sign it and was refused. Never for a write, which the person
+// signs for by itself (runSeeded).
+func (m Model) signedAs(c plugin.Capability, aim map[string]any) map[string]any {
+	if c.Safety != plugin.Read {
+		return nil
+	}
+	var given map[string]any
+	for _, f := range c.Inputs {
+		_, aimed := aim[f.With]
+		v, _ := m.lastValues[f.Name].(string)
+		if !aimed || !f.Type.Sensitive() || v == "" {
+			continue
+		}
+		if given == nil {
+			given = map[string]any{}
+		}
+		given[f.Name] = v
+	}
+	return given
 }
 
 // connectionGiven is what the view on screen was given (onScreen, read by

@@ -17,15 +17,28 @@ import (
 // grant of a --ttl or a --role: none for an answer that issues nothing, and none where that
 // would be refused, which the run says.
 func letsOn(req plugin.Request, r consent.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused rtagrant.RefusedBy) rtagrant.GoingOn {
+	role, ttl := strings.TrimSpace(req.String("role")), strings.TrimSpace(req.String("ttl"))
 	switch {
-	case strings.TrimSpace(req.String("role")) != "":
+	case role != "" && ttl != "":
+	case role != "":
 		return rtagrant.RoleWouldGoOn(roleFor(req, r), catalog, artifact, refused, r.ID)
-	case strings.TrimSpace(req.String("ttl")) != "":
+	case ttl != "":
 		if grants, _, verr := grantsFor(req, r, catalog, artifact, refused); verr == nil {
 			return rtagrant.WouldGoOn(catalog, artifact, refused, r.ID, grants)
 		}
 	}
 	return rtagrant.GoingOn{}
+}
+
+// LetsOn is letsOn for the call that req names, for the form that answers it, which has to say
+// what it lets on while it is filled. A call the policy forbids is not approved, so nothing goes
+// on beside it, nor does anything of this machine's by an answer to another server.
+func LetsOn(req plugin.Request, catalog func() []plugin.Capability, artifact func(string) (string, bool), refused rtagrant.RefusedBy) rtagrant.GoingOn {
+	r, waits := consent.Find(req.String("id"))
+	if !waits || req.String("server") != "" || checkCeiling(r) != nil {
+		return rtagrant.GoingOn{}
+	}
+	return letsOn(req, r, catalog, artifact, refused)
 }
 
 // roleFor is the request that issues the role req names to whoever asked for r.

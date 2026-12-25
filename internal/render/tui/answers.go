@@ -184,8 +184,7 @@ func (m Model) armedKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if armed.line != nil {
 			break
 		}
-		armed.act.bare = false
-		nm, cmd := m.runSeeded(armed.act, armed.base)
+		nm, cmd := m.runSeeded(armed.act.forAWhile(), armed.base)
 		return nm, cmd, true
 	case "e":
 		if armed.line == nil {
@@ -263,11 +262,15 @@ func (m Model) answerKeys(key string, at rowCursor) (tea.Model, tea.Cmd, bool) {
 	switch key {
 	case "A":
 		for _, a := range m.actionsHere() {
-			if a.approvesAWhile() {
-				a.form, a.as, a.label = true, key, approveAWhile
-				nm, cmd := m.runAction(a, at)
-				return nm, cmd, true
+			if !a.approvesAWhile() {
+				continue
 			}
+			if len(m.aimedElsewhere(a.cap)) > 0 {
+				m.refuse("A issues this machine's grants, and this queue is another server's")
+				return m, nil, true
+			}
+			nm, cmd := m.runAction(a.forAWhile(), at)
+			return nm, cmd, true
 		}
 		// Where the cursor has none of its rows, what `a` says there (keyElsewhere),
 		// of this key and of the one list it has.
@@ -285,16 +288,10 @@ func (m Model) answerKeys(key string, at rowCursor) (tea.Model, tea.Cmd, bool) {
 	return m, nil, false
 }
 
-// approveAWhile is the word of A.
-const approveAWhile = "approve for a while"
-
-// approvesAWhile is whether a is the key that A is the capital of.
-func (a capAction) approvesAWhile() bool { return a.cap.ID == approveCapability && a.key == "a" }
-
 // answerHints are the capitals above, for the footer of a screen that answers
 // to them: beside the key they extend, so the pair reads as one idea.
 func (m Model) answerHints(a capAction) []hintItem {
-	if a.approvesAWhile() {
+	if a.approvesAWhile() && len(m.aimedElsewhere(a.cap)) == 0 {
 		return []hintItem{a.hintAs("A", approveAWhile)}
 	}
 	return nil

@@ -86,6 +86,9 @@ type capAction struct {
 	// capital of a key that has a shortcut (answers.go). Never set by a
 	// declaration.
 	form bool
+	// awhile says that the form is the one of A, which keeps allowing the call
+	// (forAWhile). Never set by a declaration.
+	awhile bool
 	// as is the key that was pressed where key only stands for it, which is that capital:
 	// the one a refusal has to name. Never set by a declaration.
 	as string

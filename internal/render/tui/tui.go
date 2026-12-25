@@ -812,7 +812,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm.keyDown = nm.keyDown.after(keysClock().Sub(came))
 		nm.settleBoxes(m)
 		nm, watch := nm.watchGate(m.mode)
-		fitted, fit := nm.seesRow(m).forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().fitForms()
+		fitted, fit := nm.seesRow(m).forgetLeft().forgetFilterBox().fitBanner().fitCatalogue().fitResult().fitInspect().sayGoesOn(msg).fitForms()
 		return fitted, tea.Batch(cmd, watch, fit, m.lookOnceAnswered(msg))
 	}
 	return next, cmd
@@ -1200,7 +1200,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.refreshPending, m.subjectGone = false, false
 				m.flash = flashText(msg)
 				if m.said != "" {
-					m.flash, m.flashWhole = m.said, m.said
+					m.flash = m.said
+				}
+				if m.said != "" || givesAccess(msg.cap) {
+					m.flashWhole = m.flash
 				}
 				m.said = ""
 				if len(m.trail) > 0 {

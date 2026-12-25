@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/agentlog"
@@ -299,6 +300,10 @@ func TestARoleIsNotIssuedForACallTheCeilingForbids(t *testing.T) {
 // Answered with a view instead, the command exited 0, and a script's next step
 // ran for a call that was never released.
 func TestARoleIssuedForACallThatCouldNotBeReleasedIsStillReported(t *testing.T) {
+	synctest.Test(t, aRoleIssuedForACallNotReleased)
+}
+
+func aRoleIssuedForACallNotReleased(t *testing.T) {
 	configDir := roleSetup(t)
 	ownRole(t, configDir, "  dev:\n    grants:\n      - kv.set\n      - kv.get db-password\n")
 	r := parkFor(t, "claude")

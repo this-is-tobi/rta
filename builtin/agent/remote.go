@@ -191,8 +191,9 @@ func remoteAnswer(ctx context.Context, req plugin.Request, server, id string, al
 	}
 	what := agentcall.Named(out.Cap, out.Scopes)
 	if allow {
+		r.Cap, r.Scopes = out.Cap, out.Scopes
 		pairs := []view.Pair{
-			{Key: "approved", Value: what},
+			approved(req.Surface(), r, once+", on "+server, ""),
 			{Key: "for", Value: "this call only, on " + server},
 		}
 		there := func(l lockdown.Lock) string { return l.LiftOn(req.Surface(), server, client.URL) }

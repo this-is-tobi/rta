@@ -19,6 +19,7 @@ import (
 	huh "charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
+	rtagrant "github.com/this-is-tobi/rta/builtin/grant"
 	"github.com/this-is-tobi/rta/internal/boxlist"
 	"github.com/this-is-tobi/rta/internal/recent"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -51,13 +52,23 @@ type capForm struct {
 	// nameByKind is the name each choice of the kind box stands for, on a lock form opened on
 	// a call that came with more than one (lockChoices). Nil for every other form.
 	nameByKind map[string]string
-	cap        plugin.Capability
-	fields     []plugin.Field // the fields this stage collects
-	base       map[string]any // request values this form does not collect itself
-	final      bool           // completing this form runs the capability
-	bindings   map[string]*string
-	bools      map[string]*bool
-	slices     map[string]*[]string // multi-select bindings
+	// awhile is set on the form of A, which goes out for a while and never for once
+	// (lastsAWhile), and gaveWay while a role stands in place of the time it opened on
+	// (roleOrTime).
+	awhile, gaveWay bool
+	// missed is the refused call that a grant form shows (putOver), nil for every other.
+	// goesOn is what the form says of the waiting calls it lets on, and goesOnBy the answers
+	// it says that of (sayGoesOn).
+	missed   *rtagrant.Missed
+	goesOn   string
+	goesOnBy map[string]any
+	cap      plugin.Capability
+	fields   []plugin.Field // the fields this stage collects
+	base     map[string]any // request values this form does not collect itself
+	final    bool           // completing this form runs the capability
+	bindings map[string]*string
+	bools    map[string]*bool
+	slices   map[string]*[]string // multi-select bindings
 	// choices is what each picker offers, by field name: huh hands back neither
 	// the words it lists nor how many there are.
 	choices map[string][]huh.Option[string]
@@ -757,7 +768,8 @@ func (cf *capForm) state() map[string]string {
 // A value somebody gave, in a previous run `e` reopens or a record being edited,
 // is not a default: it is theirs, and editing it is what they came to do. The
 // provenance is displayed's own — a derived mark, or no seed at all — so the two
-// agree on which boxes are displays.
+// agree on which boxes are displays. The time A opens on is neither: nobody gave it, so
+// typing replaces it, and an empty box does not stand for it.
 func (cf *capForm) showsDefault(name string) bool {
 	shown := cf.opened[name]
 	bound, ok := cf.bindings[name]
@@ -765,7 +777,7 @@ func (cf *capForm) showsDefault(name string) bool {
 		return false
 	}
 	_, seeded := cf.seed[name]
-	return cf.derived[name] || !seeded
+	return cf.derived[name] || !seeded || cf.awhile && name == ttlInput && shown == awhileTTL
 }
 
 // retype is what a box that shows its default does with a message before the
@@ -791,13 +803,18 @@ func (cf *capForm) retype(name string, msg tea.Msg) {
 			return
 		}
 		if k.Text != "" && k.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && cf.showsDefault(name) {
-			cf.syncs[name].Set("")
-			cf.inputs[name].Accessor(cf.syncs[name])
+			cf.fill(name, "")
 		}
 		cf.engaged[name] = true
 	case tea.PasteMsg:
 		cf.engaged[name] = true
 	}
+}
+
+// fill puts text in a text box that is on the screen.
+func (cf *capForm) fill(name, text string) {
+	cf.syncs[name].Set(text)
+	cf.inputs[name].Accessor(cf.syncs[name])
 }
 
 // pastedLine is a paste into a one-line box without the line endings it ends
@@ -850,8 +867,13 @@ func (cf *capForm) stepTouched() bool { return cf.stepEdited || !maps.Equal(cf.s
 func (cf *capForm) inherit(from *capForm) {
 	cf.fromResult = from.fromResult
 	cf.byName = from.byName
-	cf.about, cf.shown = from.about, from.shown
-	cf.nameByKind = from.nameByKind
+	cf.about, cf.shown, cf.missed = from.about, from.shown, from.missed
+	cf.nameByKind, cf.awhile, cf.gaveWay = from.nameByKind, from.awhile, from.gaveWay
+	if cf.awhile && from.engaged[ttlInput] {
+		// Typed, though it is the time A opens on: a refusal brings the form back with it, and a
+		// role beside it is refused as often as it is sent (roleOrTime).
+		cf.engaged[ttlInput] = true
+	}
 	cf.edited = from.touched()
 	cf.stepEdited = from.stepTouched()
 	cf.firstStage = from.firstStage

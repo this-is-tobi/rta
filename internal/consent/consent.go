@@ -165,6 +165,11 @@ type Request struct {
 // mostCalls is the largest number of identical calls that is said as itself.
 const mostCalls = 99
 
+// Count is how many calls wait on the question, and whether more do than are counted.
+func (r Request) Count() (n int, more bool) {
+	return min(max(r.Calls, 1), mostCalls), r.Calls > mostCalls
+}
+
 // Identical is how many identical calls wait on the question, as a person is told
 // it, and nothing when there is one. An answer is to all of them and an approval
 // runs one, so it is said wherever the question is.

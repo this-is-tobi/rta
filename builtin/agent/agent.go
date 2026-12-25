@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -1930,6 +1931,10 @@ func answeredBy(req plugin.Request) string {
 // in it, and one a test cannot reach in time by waiting out a deadline.
 var decide = (*consent.Held).Decide
 
+// issueGrant is how a grant beside an answer is written, a var so that a test can refuse one
+// after another stood.
+var issueGrant = grant.Issue
+
 // holdFor holds the queue for the answer to id from the first grant that goes with it
 // (consent.Held), or refuses where the call stopped waiting while the card was read or a
 // passphrase typed: a grant is not left behind for a call that is gone.
@@ -1967,7 +1972,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	roleName := strings.TrimSpace(req.String("role"))
 	if roleName != "" && strings.TrimSpace(req.String("ttl")) != "" {
 		return nil, view.Errorf("agent.approve.either", "%s issues the whole role; %s issues this one line — pick one",
-			req.Surface().InputName("role"), req.Surface().InputName("ttl"))
+			req.Surface().InputName("role"), req.Surface().InputName("ttl")).WithInput("ttl")
 	}
 	ttl := strings.TrimSpace(req.String("ttl"))
 	// The team's ceiling binds a live "yes" exactly as it binds `grant allow`:
@@ -1995,13 +2000,17 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// A person at a terminal is shown what they are about to release, and asked
 	// (confirmApprove). After the refusals that need no answer from anybody, so a
 	// yes is never followed by a no the ceiling already knew.
-	if !req.DryRun && !req.Yes && atTerminal(req) {
+	asked := !req.DryRun && !req.Yes && atTerminal(req)
+	if asked {
 		if !confirmApprove(r, roleName, ttl, revealsValue(catalog, r.Cap), "", letsOn(req, r, catalog, artifact, refused).Said()) {
 			return declined(req.Surface(), r), nil
 		}
 	}
 	var held *consent.Held
 	defer func() { held.Release() }()
+	// Which others go on by what is issued, read while the queue is held, since none goes on by
+	// a grant meanwhile, and looked at again once it is let go (rtagrant.GoingOn).
+	var goesOn rtagrant.GoingOn
 	var issued view.View
 	if roleName != "" {
 		// Asked again, because a confirmation lasts as long as the person
@@ -2012,7 +2021,9 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 			return nil, unknownRequest(req.Surface(), id)
 		}
 		v, err := rtagrant.IssueRole(ctx, roleFor(req, r), catalog, artifact, refused, id, func() (verr *view.Error) {
-			held, verr = holdFor(req.Surface(), id)
+			if held, verr = holdFor(req.Surface(), id); verr == nil {
+				goesOn = letsOn(req, r, catalog, artifact, refused)
+			}
 			return verr
 		})
 		if err != nil {
@@ -2054,6 +2065,10 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	}
 	var signer *guard.Signer
 	if ttl != "" && unissued == nil && guard.Enabled() {
+		// The card had them, where one was shown.
+		if !asked && req.Surface() == plugin.SurfaceCLI {
+			rtagrant.BeforePassphrase(os.Stderr, rtagrant.WouldGoOn(catalog, artifact, refused, id, prepared).Said())
+		}
 		s, verr := guard.UnlockPrompted(req)
 		if verr != nil {
 			return nil, verr
@@ -2065,22 +2080,26 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// soon as it sees the answer (internal/mcp): written after the answer, the
 	// grant was there or not by how long two files take to write.
 	var standing []grant.Grant
-	var note, goesOn string
+	var note string
 	if ttl != "" && unissued == nil {
 		if held, verr = holdFor(req.Surface(), id); verr != nil {
 			return nil, verr
 		}
-		goesOn = rtagrant.GoOn(catalog, artifact, refused, id, prepared)
 		standing, note, unissued = alsoGrant(prepared, capped, signer)
+		goesOn = rtagrant.WouldGoOn(catalog, artifact, refused, id, standing)
 	}
 	err := decide(held, id, true, answeredBy(req))
+	_, waits := consent.Find(id)
 	held.Release()
 	if err != nil {
-		if len(standing) > 0 {
-			return nil, unreleased(req.Surface(), r, err, standing)
-		}
-		if issued == nil {
+		if len(standing) == 0 && issued == nil {
 			return nil, view.Errorf("agent.approve.failed", "%v", err)
+		}
+		// What was issued stands and is an answer of its own: a call that still waited for
+		// this one goes on by that, and "was not released" of one that ran is not so.
+		gone := waits && !rtagrant.StillWaits(ctx, id)
+		if len(standing) > 0 {
+			return nil, unreleased(req.Surface(), r, err, gone, standing)
 		}
 		// The role was issued a moment ago and stands, whatever became of
 		// the call: issuing it can take a passphrase and as long as typing
@@ -2094,23 +2113,26 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		// read from it rather than worked out again here: issuing resolved
 		// the agent, which for a call made by the unnamed server is not the
 		// request's empty one.
-		agent, back := roleReceipt(issued)
-		verr := view.Errorf("agent.approve.unreleased", "%s was not released: %v; role %s was issued to %s and stands",
-			agentcall.Named(r.Cap, r.Scopes), err, roleName, agent)
+		agent, back := receiptPair(issued, "agent"), receiptPair(issued, "take back")
+		verr := answerLost(r, err, gone, "role "+roleName+" was issued to "+agent+" and stands")
 		if back != "" {
 			verr = verr.WithHint("`" + back + "` takes the role back")
 		}
 		return nil, verr
 	}
 	pairs := []view.Pair{
-		{Key: "approved", Value: agentcall.Named(r.Cap, r.Scopes)},
+		approved(req.Surface(), r, once, ""),
 		{Key: "for", Value: "this call only"},
 	}
+	goesOn, stuck := goesOn.After(ctx)
 	locks, _ := lockdown.NewPin().Covering(r.Agent, r.Credential)
 	here := func(l lockdown.Lock) string { return "`" + l.LiftCall(req.Surface()) + "`" }
-	warnings := lockedWarnings(req.Surface(), locks, here)
+	warnings := append(lockedWarnings(req.Surface(), locks, here), stuck...)
 	if w := kvWarning(r); w != "" {
 		pairs = append(pairs, view.Pair{Key: "warning", Value: w})
+	}
+	if said := goesOn.Said(); said != "" {
+		pairs = append(pairs, view.Pair{Key: "waiting", Value: said})
 	}
 	if ttl != "" {
 		if unissued != nil {
@@ -2122,17 +2144,17 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 			failed := *unissued
 			failed.Message = "no grant was issued: " + unissued.Message
 			if note != "" {
+				pairs[0] = approved(req.Surface(), r, lasting(standing), "")
 				pairs[1] = view.Pair{Key: "for", Value: note}
 				failed.Message = "not every grant was issued: " + unissued.Message
 			}
 			return view.KeyValue{Pairs: pairs, Warnings: append(warnings, failed)}, nil //nolint:nilerr // the call is already approved; the grant that failed is reported in the answer, not as one
 		}
+		pairs[0] = approved(req.Surface(), r, lasting(standing), cappedFrom(ttl, capped)+goesOn.InBar())
 		pairs[1] = view.Pair{Key: "for", Value: note}
-		if goesOn != "" {
-			pairs = append(pairs, view.Pair{Key: "waiting", Value: goesOn})
-		}
 	}
 	if issued != nil {
+		pairs[0] = approved(req.Surface(), r, withRole(roleName, issued), goesOn.InBar())
 		pairs[1] = view.Pair{Key: "for", Value: "this call, and the whole of role " + roleName + " issued to " + r.Agent}
 		items := []view.Section{{ID: "answer", Title: "Answered", View: view.KeyValue{Pairs: pairs}}}
 		if s, ok := issued.(view.Sections); ok {
@@ -2143,10 +2165,22 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	return view.KeyValue{Pairs: pairs, Warnings: warnings}, nil
 }
 
-// unreleased is the refusal of an answer whose grants were issued and whose call
-// was not released, naming the grants, which stand, and the calls that take them
-// back: the counterpart, for --ttl, of what a role issued for such a call says.
-func unreleased(sf plugin.Surface, r consent.Request, err error, standing []grant.Grant) *view.Error {
+// answerLost is the refusal of an answer to r that could not be written after what was issued
+// beside it, which stands. gone says that the call waits no longer all the same: it was not
+// approved, which its record says, and a person who is told that it was not released asks the
+// agent to run it a second time.
+func answerLost(r consent.Request, err error, gone bool, issued string) *view.Error {
+	named := agentcall.Named(r.Cap, r.Scopes)
+	if gone {
+		return view.Errorf("agent.approve.unwritten", "%s no longer waits, though the answer to it could not be written: %v; %s, and lets on what it covers",
+			named, err, issued)
+	}
+	return view.Errorf("agent.approve.unreleased", "%s was not released: %v; %s", named, err, issued)
+}
+
+// unreleased is answerLost for the grants of --ttl, naming them and the calls that take them
+// back: the counterpart of what a role issued for such a call says.
+func unreleased(sf plugin.Surface, r consent.Request, err error, gone bool, standing []grant.Grant) *view.Error {
 	names, back := make([]string, len(standing)), make([]string, len(standing))
 	for i, g := range standing {
 		names[i], back[i] = grantNamed(g), "`"+rtagrant.TakeBack(sf, g)+"`"
@@ -2155,29 +2189,7 @@ func unreleased(sf plugin.Surface, r consent.Request, err error, standing []gran
 	if len(names) > 1 {
 		grants, them = "the grants on "+format.And(names)+" were issued and stand", "take them back"
 	}
-	return view.Errorf("agent.approve.unreleased", "%s was not released: %v; %s", agentcall.Named(r.Cap, r.Scopes), err, grants).
-		WithHint(format.And(back) + " " + them)
-}
-
-// roleReceipt is who the receipt of an issued role says it went to, and the
-// call it gives to take the role back, empty where it says neither.
-func roleReceipt(issued view.View) (agent, back string) {
-	s, _ := issued.(view.Sections)
-	for _, item := range s.Items {
-		kv, ok := item.View.(view.KeyValue)
-		if item.ID != "role" || !ok {
-			continue
-		}
-		for _, p := range kv.Pairs {
-			switch p.Key {
-			case "agent":
-				agent = p.Value
-			case "take back":
-				back = p.Value
-			}
-		}
-	}
-	return agent, back
+	return answerLost(r, err, gone, grants).WithHint(format.And(back) + " " + them)
 }
 
 // checkCeiling holds a parked call to the team's ceiling as a grant for it
@@ -2228,10 +2240,7 @@ func alsoGrant(prepared []grant.Grant, capped string, signer *guard.Signer) (iss
 	// that one parked and expired, to an operator who had just been told
 	// it would not.
 	var names []string
-	said := func() string {
-		window := prepared[0].Expires.Sub(prepared[0].Issued)
-		return fmt.Sprintf("this call, and %s for the next %s", format.And(names), format.Duration(window))
-	}
+	said := func() string { return "this call, and " + format.And(names) + " " + forTheNext(prepared[0]) }
 	// The window starts now, as each grant is written, and not when the builder
 	// ran before the passphrase was asked for (Grant.StartingAt).
 	now := time.Now()
@@ -2245,7 +2254,7 @@ func alsoGrant(prepared []grant.Grant, capped string, signer *guard.Signer) (iss
 		if signer != nil {
 			grant.SignWith(*signer, &g)
 		}
-		if verr := grant.Issue(g, true); verr != nil {
+		if verr := issueGrant(g, true); verr != nil {
 			if len(issued) == 0 {
 				return nil, "", verr
 			}

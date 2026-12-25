@@ -764,16 +764,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	}
 	origin := core.Origin(req.Surface(), term.IsTerminal(int(stdio.Real().Fd())))
 	read := func() (core.Grant, buildNotes, *view.Error) {
-		g, notes, verr := buildGrant(req.Surface(), catalog, artifact, refused, operatorid.IssueSpec{
-			Target:  req.String("target"),
-			Scope:   req.String("scope"),
-			Profile: req.String("profile"),
-			Agent:   agent,
-			TTL:     req.String("ttl"),
-			Note:    req.String("note"),
-			MaxUses: req.Int("max-uses"),
-			Rate:    req.String("rate"),
-		}, origin)
+		g, notes, verr := buildGrant(req.Surface(), catalog, artifact, refused, specOf(req, agent), origin)
 		if verr != nil {
 			return g, notes, verr
 		}
@@ -806,7 +797,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// The calls that wait for it and go on with it are said there too, and before the
 	// passphrase where nothing else is asked.
 	asked, reg := false, registryView{catalog, artifact, refused}
-	goesOn := reg.goOn(true, "", g)
+	goesOn := reg.goOn("", g)
 	if !req.DryRun && !req.Yes && req.CanConfirm() && (!guard.Enabled() || !guard.Remote()) {
 		if reach := wideReach(catalog, g); len(reach) > 0 {
 			if goesOn.said != "" {
@@ -822,7 +813,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	var signer guard.Signer
 	if guarded {
 		if req.Surface() == plugin.SurfaceCLI && !asked {
-			beforePassphrase(os.Stderr, goesOn.said)
+			BeforePassphrase(os.Stderr, goesOn.said)
 		}
 		if signer, verr = guard.UnlockPrompted(req); verr != nil {
 			return nil, verr
@@ -857,7 +848,7 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 	// the consent prompt that can also issue one.
 	//
 	// The queue is read again: a call can have come since the question was put.
-	goesOn = reg.goOn(true, "", g)
+	goesOn = reg.goOn("", g)
 	if verr := core.Issue(g, !req.DryRun); verr != nil {
 		return nil, verr
 	}
@@ -897,6 +888,20 @@ func runApprove(ctx context.Context, req plugin.Request, catalog func() []plugin
 		msg += "\n" + n
 	}
 	return view.Text{Body: msg, Warnings: warnings}, nil
+}
+
+// specOf is the grant that req asks for, for agent.
+func specOf(req plugin.Request, agent string) operatorid.IssueSpec {
+	return operatorid.IssueSpec{
+		Target:  req.String("target"),
+		Scope:   req.String("scope"),
+		Profile: req.String("profile"),
+		Agent:   agent,
+		TTL:     req.String("ttl"),
+		Note:    req.String("note"),
+		MaxUses: req.Int("max-uses"),
+		Rate:    req.String("rate"),
+	}
 }
 
 // wouldLet is the sentence a dry run answers with, and the first line of the
