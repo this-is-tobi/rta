@@ -1,0 +1,545 @@
+# builds and tests
+none	make
+none	make ci
+none	make -C web build
+none	make -C ~/dev/other build
+none	make -j8 test 2>&1 | tail -20
+none	make lint > /dev/null 2>&1; echo $?
+none	go build ./...
+none	go build -o bin/rta ./cmd/rta
+none	go test ./...
+none	go test -run 'TestA|TestB' -count=1 ./internal/hook
+none	go test -race -p 3 ./... 2>&1 | tee test.log
+none	go test ./... 2> >(grep -v '^ok' >&2)
+none	go test ./... > >(tee out.log) 2> >(tee err.log >&2)
+none	go test -coverprofile=c.out ./... && go tool cover -func=c.out | tail -1
+none	go vet ./... && gofmt -l .
+none	go -C web test ./...
+none	go list -m -json all | jq -r .Path
+none	go list -f '{{.Dir}}' ./...
+none	go run ./cmd/rta --help
+none	go mod tidy
+none	go env GOPATH
+none	gofmt -l $(git ls-files '*.go')
+none	golangci-lint run ./...
+none	cargo build --release
+none	cargo test -- --nocapture
+none	cargo clippy --all-targets
+none	cargo watch -x test
+none	npm ci
+none	npm run build
+none	npm run lint -- --fix
+none	npm test
+none	npm exec tsc
+none	npm exec -- tsc --noEmit
+none	npx tsc --noEmit
+none	npx jest --watch
+none	npx --yes prettier --check .
+none	npx -p typescript tsc
+none	npx -c 'tsc && jest'
+none	pnpm install --frozen-lockfile
+none	pnpm -r run build
+none	pnpm exec vitest run
+none	pnpm --filter web test
+none	yarn install
+none	yarn build
+none	bun install
+none	bun test
+none	bun run dev
+none	bunx tsc
+none	deno test
+none	deno run --allow-read main.ts
+none	deno run - < main.ts
+none	node index.js
+none	node --test
+none	node -e 'console.log(1)'
+none	node -p 'process.versions.node'
+none	node --require ./setup.js index.js
+none	python3 -m pytest -q
+none	python3 -m venv .venv && . .venv/bin/activate
+none	python3 -c 'import json; print(1)'
+none	python3 -W ignore x.py
+none	python3 manage.py migrate
+none	python3 - <<'EOF'\nimport os\nprint(os.getcwd())\nEOF
+none	python3 - <<EOF\nprint("$(git rev-parse HEAD)")\nEOF
+none	python3 -c "print('$(date)')"
+none	cat x.json | python3 -m json.tool
+none	pytest -k 'a or b' tests/
+none	uv run pytest -q
+none	uv run python x.py
+none	uv run --with rich python x.py
+none	uv sync
+none	uv pip install -r requirements.txt
+none	uvx ruff check .
+none	poetry install
+none	poetry run pytest
+none	pipenv run python x.py
+none	bundle install
+none	bundle exec rspec
+none	bundle exec rake test
+none	mise install
+none	mise run build
+none	mise exec -- go test ./...
+none	mise x node@20 -- npm test
+none	direnv exec . make
+none	rbenv exec ruby -v
+none	pip install -e '.[dev]'
+none	tox -e py312
+none	ruff check --fix .
+none	mypy src
+none	tsc -p tsconfig.json
+none	eslint src --ext .{js,ts}
+none	mvn -q test
+none	mvn -pl web -am package
+none	./gradlew build
+none	gradle test --tests '*Foo*'
+none	cmake -S . -B build && cmake --build build -j
+none	ninja -C build
+none	meson setup build
+none	ctest --test-dir build
+none	shellcheck scripts/*.sh
+none	bash -n scripts/build.sh
+none	bash scripts/build.sh
+none	bash -x scripts/build.sh 2>&1 | head -50
+none	bash -c 'set -e; make build; make test'
+none	bash -lc 'go version'
+none	sh -c 'cd web && npm test'
+none	zsh -c 'print $ZSH_VERSION'
+none	fish -c 'set -S PATH'
+none	fish --command 'make build'
+none	$SHELL -c 'make build'
+none	exec $SHELL -l
+none	echo $SHELL
+none	bash --norc -c 'make'
+none	bash --rcfile dev.rc -i
+none	timeout 60 go test ./internal/hook
+none	time make build
+none	/usr/bin/time -l ./bin/rta --version
+none	nohup make serve > serve.log 2>&1 &
+none	hyperfine 'go build ./...' 'make build'
+none	hyperfine --warmup 3 'bin/rta --version'
+none	watch -n 2 kubectl get pods
+none	entr -c go test ./...
+none	ls *.go | entr -s 'go test ./...'
+none	watchexec -e go -- go test ./...
+none	nodemon --exec 'go run .'
+none	concurrently 'npm run dev' 'npm run watch'
+none	strace -f -e openat ./bin/rta --version
+none	flock /tmp/build.lock make build
+none	flock /tmp/build.lock -c 'make build'
+none	script -q /dev/null make build
+none	script -c 'make build' /dev/null
+none	arch -arm64 make build
+none	taskset -c 0 make bench
+none	parallel -j4 gzip ::: a b c
+none	parallel go test ::: ./a ./b
+none	ls *.sql | parallel -j2 wc -l {}
+none	at now + 1 hour -f build.sh
+
+# files and text
+none	ls -la
+none	ls -la web/{src,test}
+none	ls {a,b}/*.go
+none	cat go.mod
+none	cat README.md | head -40
+none	cat {a,b}.go
+none	cat .env.example
+none	cat .env{.example,.sample}
+none	cat <<'EOF' > notes.md\n# {a,b}\nEOF
+none	head -c 200 x.bin | xxd
+none	tail -f app.log
+none	wc -l internal/hook/*.go
+none	sort -u names.txt | uniq -c | sort -rn | head
+none	diff a.txt b.txt
+none	diff <(sort a) <(sort b)
+none	diff {old,new}/config.yaml
+none	comm -12 <(sort a) <(sort b)
+none	paste -d, <(cut -f1 a) <(cut -f2 b)
+none	grep -rn 'func main' --include='*.go' .
+none	grep -rn --include='*.{ts,tsx}' foo src
+none	grep -rn --exclude-dir={node_modules,.git} TODO .
+none	grep -rn --exclude={.env,'*.pem'} TODO .
+none	grep -c . go.sum
+none	rg -n 'readShell' internal
+none	rg --files | wc -l
+none	rg -g '*.{go,md}' foo
+none	sed -n '1,40p' main.go
+none	sed -i '' 's/a/b/' x.go
+none	sed -i.bak -e 's/{a}/{b}/' x.go
+none	awk '{print $1}' x.txt
+none	awk -F, '{s+=$2} END {print s}' x.csv
+none	awk -f sum.awk x.csv
+none	jq . package.json
+none	jq -r '.scripts | keys[]' package.json
+none	jq '{name, version}' package.json
+none	jq -n --arg a 1 '{a: $a}'
+none	yq '.spec.template' deploy.yaml
+none	yq -o json deploy.yaml
+none	yq -o=json '.services' compose.yaml
+none	yq -P config.json
+none	yq eval-all '. as $item ireduce ({}; . * $item)' a.yaml b.yaml
+none	yq -r .env.name values.yaml
+none	cat values.yaml | yq .env
+none	find . -name '*.go' -newer go.mod
+none	find . -type f -name '*.tmp' -delete
+none	find . -name '*.go' -exec gofmt -l {} +
+none	find . -name '*.{js,ts}'
+none	find . -name '*.go' | xargs -I{} echo {}
+none	fd -e go -x gofmt -l {}
+none	xargs -a files.txt ls -l
+none	mkdir -p web/{src,test,docs}
+none	mkdir -p a/{b,c}/{d,e}
+none	touch web/{a,b,c}.txt
+none	touch file{1..10}.txt
+none	cp main.go{,.bak}
+none	cp -r dist /tmp/dist
+none	mv web/{old,new}.txt
+none	mv a.{txt,md}
+none	rm -f web/{a,b}.txt
+none	rm -rf node_modules dist
+none	rm -rf {dist,build}
+none	ln -s ../web web2
+none	chmod +x scripts/*.sh
+none	tar czf out.tgz dist
+none	tar czf out.tgz -C dist .
+none	tar czf out.tgz --exclude={node_modules,.git} .
+none	tar xzf out.tgz -C /tmp/x
+none	tar -xzf out.tgz -C build --strip-components=1
+none	tar tf out.tgz
+none	tar --exclude=.git -cf - . | tar -xf - -C /tmp/x
+none	zip -r out.zip dist -x '*.map'
+none	unzip -l out.zip
+none	gzip -9 x.log
+none	du -sh .
+none	df -h
+none	stat go.mod
+none	file bin/rta
+none	sha256sum bin/rta
+none	shasum -a 256 dist/* > SHA256SUMS
+none	base64 < logo.png | head -c 80
+none	echo {a,b,c}
+none	echo "{a,b}" '{c,d}'
+none	echo a{b}c {} {x
+none	echo $HOME ${PATH} $((1 + 2)) ${x:-y}
+none	echo ${#x} ${x%.go} ${x/a/b} ${x,,}
+none	printf '%s\n' {a..e}
+none	for i in {1..5}; do echo $i; done
+none	for i in {1..100}; do ./bin/rta --version; done
+none	for f in web/{a,b}.go; do gofmt $f; done
+none	for i in $(seq 1 10); do echo $i; done
+none	while read -r l; do echo "$l"; done < list.txt
+none	while read -r l <&3; do echo "$l"; done 3< list.txt
+none	while IFS= read -r f; do wc -l "$f"; done < <(git ls-files)
+none	mapfile -t files < <(git ls-files)
+none	exec 2> err.log
+none	exec 3< list.txt; read -r a <&3; exec 3<&-
+none	exec > >(tee build.log) 2>&1
+none	ls /dev
+none	ls -l /dev/tcp
+none	echo x > /dev/null
+none	echo x > /dev/stderr
+none	echo x > /dev/tty
+none	echo x >&2
+none	echo x > /dev/fd/2
+none	[ -f go.mod ] && echo yes
+none	[[ $x == {a,b} ]] || echo no
+none	test -d web || mkdir web
+none	case $x in {a,b}) echo a ;; *.go) echo b ;; esac
+none	if command -v jq >/dev/null; then echo yes; fi
+none	command -v curl
+none	type node
+none	which -a python3
+none	type -a go
+none	declare -A m=([a]=1 [b]=2)
+none	declare -a files=(a b)
+none	declare -p files
+none	declare -p PATH
+none	declare -f build
+none	typeset -i n=1
+none	readonly VERSION=1.2.3
+none	export PATH="$PWD/bin:$PATH"
+none	export NODE_ENV=production
+secret	export -p | wc -l
+none	printenv PATH
+none	env GOOS=linux go build ./...
+none	env -C web npm test
+secret	env | wc -l
+none	set -euo pipefail
+none	source .venv/bin/activate
+none	. ./scripts/lib.sh
+none	eval "$(mise activate zsh)"
+none	eval "$(direnv hook bash)"
+none	source <(kubectl completion zsh)
+none	trap 'rm -rf "$tmp"' EXIT
+none	trap 'echo failed' ERR
+none	alias ll='ls -la'
+none	build() { go build ./...; }; build
+secret	date -u +%Y-%m-%dT%H:%M:%SZ
+none	sleep 5
+none	kill %1
+none	ps aux | grep rta
+none	lsof -i :8080
+none	uname -a
+none	sw_vers
+none	pbpaste | jq .
+none	open README.md
+none	code .
+none	vim README.md
+none	vim -c 'set ft=go' x.go
+none	nvim --headless -c 'q'
+none	emacs -nw x.go
+none	nano notes.txt
+none	$EDITOR notes.txt
+none	"${EDITOR:-vim}" notes.txt
+none	git diff | $PAGER
+none	git log | ${PAGER:-less}
+none	cat x | "$JQ" .
+
+# git
+none	git status
+none	git status --short --branch
+none	git -C web status
+none	git -C ~/dev/other log --oneline -5
+none	git diff
+none	git diff HEAD~1 --stat
+none	git diff --name-only origin/main...HEAD
+none	git diff -- '*.go' ':!vendor'
+none	git log --oneline -20
+none	git log --format='%H %an' -5
+none	git log --grep='fix(hook)' -5
+none	git log -S readShell -- internal/hook
+none	git show HEAD
+none	git show HEAD:go.mod
+none	git show HEAD@{1} --stat
+none	git show stash@{0}
+none	git rev-parse HEAD^{commit}
+none	git blame -L 1,20 go.mod
+none	git branch -a
+destructive	git branch -D old
+none	git checkout -b feat/x
+none	git checkout main -- go.mod
+none	git switch main
+none	git restore --staged go.mod
+none	git add -A
+none	git add web/{a,b}.go
+none	git add -p
+none	git commit -m 'fix: read {a,b}'
+none	git commit -F msg.txt
+none	git commit --amend --no-edit
+none	git commit -m "$(cat <<'EOF'\nfix: x\n\nbody\nEOF\n)"
+none	git fetch origin
+none	git fetch --all --prune
+none	git pull --rebase
+none	git merge --no-ff feat/x
+none	git rebase main
+none	git rebase -i HEAD~3
+none	git rebase --continue
+none	git rebase --autosquash main
+none	git rebase -x 'go test ./...' main
+none	git rebase --exec 'make test' HEAD~3
+none	git bisect start HEAD v1.0
+none	git bisect run make test
+none	git bisect run sh -c 'make && ./test.sh'
+none	git cherry-pick abc123
+none	git revert abc123
+none	git stash
+none	git stash pop
+none	git stash list
+none	git tag v1.2.3
+none	git tag -a v1 -m 'release {a,b}'
+none	git remote -v
+none	git remote add up https://example.com/a.git
+none	git submodule update --init --recursive
+none	git submodule foreach git status
+none	git submodule foreach 'git checkout main && git pull'
+none	git submodule foreach --recursive git clean -n
+none	git worktree add ../app/wt main
+none	git worktree list
+none	git ls-files | wc -l
+none	git ls-files '*.go' | xargs wc -l
+none	git grep -n readShell
+none	git config user.name
+none	git config --get remote.origin.url
+none	git config user.name Ada
+none	git config --global core.pager
+none	git config core.pager less
+none	git config alias.st 'status -sb'
+none	git config --list
+none	git reflog -5
+none	git shortlog -sn
+none	git describe --tags
+none	git archive --format=tar HEAD | tar -xf - -C /tmp/x
+none	git clean -n
+none	git apply x.patch
+none	git format-patch -1
+none	git filter-branch --tree-filter 'rm -f big.bin' HEAD
+none	git difftool -x 'diff -u' HEAD~1
+none	git -c color.ui=always diff
+none	git -c core.pager=cat log -3
+none	git --no-pager log -3
+outbound	git push origin main
+outbound	git push --tags
+untrusted	git clone https://github.com/a/b
+untrusted	git clone -c core.autocrlf=false https://github.com/a/b
+
+# package managers
+none	brew install jq
+none	brew upgrade
+none	brew list --versions
+none	brew info go
+none	apt-get update && apt-get install -y curl git
+none	apk add --no-cache curl
+none	dnf install -y git
+none	pip list --outdated
+none	npm ls --depth=0
+none	npm outdated
+none	npm view react version
+none	npm config get registry
+none	npm config list
+none	npm version patch
+none	npm pack --dry-run
+none	go install ./cmd/rta
+none	cargo add serde
+none	cargo tree
+none	gem list
+none	rustup update
+none	nix develop -c make build
+none	nix-shell --run 'make build'
+none	nix build .#rta
+none	asdf install
+
+# kubectl, containers and infrastructure reads
+none	kubectl get pods
+none	kubectl get pods -A -o wide
+none	kubectl get po,svc,ing -n web
+none	kubectl get deploy/api -o yaml
+none	kubectl get pods -o jsonpath='{.items[*].metadata.name}'
+none	kubectl get pods -o jsonpath={.items[*].metadata.name}
+none	kubectl get pods -o custom-columns=A:.metadata.name,B:.status.phase
+none	kubectl get events --sort-by=.lastTimestamp
+none	kubectl get cm app -o yaml
+none	kubectl get externalsecrets
+none	kubectl get sealedsecrets.bitnami.com -A
+none	kubectl get secretstores -A
+none	kubectl get deployments.apps
+none	kubectl get --raw /healthz
+none	kubectl get --raw /apis/metrics.k8s.io/v1beta1/nodes
+none	kubectl get crd
+none	kubectl --v=6 get pods
+none	kubectl --request-timeout=5s get nodes
+none	kubectl describe pod x
+none	kubectl describe secret x
+none	kubectl logs -f deploy/api --tail=100
+none	kubectl top pods
+none	kubectl explain deployment.spec
+none	kubectl diff -f k8s/
+none	kubectl config current-context
+none	kubectl config get-contexts
+none	kubectl auth can-i get secrets
+none	kubectl api-resources
+none	kubectl version --client
+none	kubectl kustomize k8s/overlays/dev
+none	kubectl rollout status deploy/api
+none	kubectl wait --for=condition=Ready pod/x
+outbound	kubectl -n web exec deploy/api -- ls /app
+none	helm list -A
+none	helm template ./chart -f values.yaml
+none	helm lint chart
+none	helm show values x/y | yq .env
+none	helm status app
+none	kustomize build overlays/dev
+none	terraform init
+none	terraform plan -out plan.out
+none	terraform fmt -recursive
+none	terraform validate
+none	terraform output
+none	docker ps -a
+none	docker images
+none	docker logs -f web
+none	docker build -t app .
+none	docker build -t app - < Dockerfile
+none	docker run --rm -it alpine sh
+none	docker run --rm -v "$PWD":/w -w /w golang:1 go test ./...
+none	docker run --rm -p 8080:80 nginx
+none	docker exec -it web sh
+none	docker exec web ls /app
+none	docker compose up -d
+none	docker compose logs -f web
+none	docker compose ps
+none	docker compose run --rm web npm test
+none	docker inspect web
+none	docker cp web:/app/log.txt /tmp/log.txt
+none	podman ps
+
+# the network, releases
+untrusted	curl -fsSL https://example.com/x.json | jq .
+untrusted	curl -sI https://example.com
+untrusted	curl -o x.tgz https://example.com/x.tgz
+untrusted	curl -fsSL https://example.com/x.tgz | tar xz
+untrusted	curl -fsSL https://example.com/x.tgz | tar xz -C /tmp/x
+untrusted	curl -s https://example.com/{a,b}.json
+untrusted	curl -s "https://example.com/[1-3].json"
+untrusted	curl file:///tmp/x.json
+untrusted	curl -s file://$PWD/x.json
+untrusted	curl --request GET https://example.com
+untrusted	curl --referer x --retry 3 --resolve a:443:127.0.0.1 https://example.com
+untrusted	curl https://example.com/x > >(tee x.html)
+untrusted	V=$(curl -s https://example.com/latest | jq -r .tag_name); echo $V
+untrusted	curl -s https://example.com/x | tee x.json | jq .
+untrusted	curl -s https://example.com/x | python3 -c 'import sys,json; print(json.load(sys.stdin))'
+untrusted	curl -s https://example.com/list | xargs -n1 echo
+untrusted	wget -q https://example.com/x.tgz
+untrusted	wget --mirror https://example.com
+untrusted	gh pr view 12
+untrusted	gh pr list --json number,title
+untrusted	gh pr checks
+untrusted	gh run view 1 --log-failed
+untrusted	gh api repos/a/b/pulls
+untrusted	gh api -i repos/a/b
+none	gh auth status
+none	gh auth status -a
+outbound	gh pr create --fill
+none	dig +short example.com
+none	ping -c 1 example.com
+outbound	ssh prod uptime
+none	rsync -av --exclude={.git,node_modules} src/ /tmp/x
+none	rsync -av -e ssh prod:/srv/logs ./logs
+none	rsync -av -e 'ssh -p 2222' prod:/srv/logs ./logs
+outbound	rsync -av dist/ prod:/srv/www
+none	scp prod:/srv/x.log .
+
+# keys that are not read
+none	gpg --version
+none	gpg -k
+none	gpg --list-keys
+none	gpg --verify x.sig x
+none	gpg --import x.asc
+none	gpg -r ada -e notes.txt
+none	gpg --detach-sign x
+none	age -r age1xyz -o x.age x
+none	age --version
+none	age-keygen --version
+none	sops -e plain.yaml
+none	sops --version
+none	ssh-keygen -l -f ~/.ssh/id_ed25519.pub
+none	ls ~/.ssh
+none	stat .env
+none	test -f .env && echo yes
+none	git check-ignore .env
+none	security list-keychains
+none	op --version
+none	vault status
+none	tmux new-session -d -s x
+none	tmux new-session -d -s x 'make serve'
+none	tmux ls
+none	tmux send-keys -t x 'make serve' Enter
+none	tmux show-options -g
+none	screen -dmS x make serve
+none	systemctl status nginx
+none	launchctl list
+none	su - ada
+none	sudo systemctl restart nginx
+none	sudo -u ada make
+none	xvfb-run npm test
+none	conda run -n py312 pytest
+none	osascript -e 'display notification "done"'
