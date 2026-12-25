@@ -35,6 +35,10 @@ func TestARuleForCommandsSaysWhatRunsOrIsForAny(t *testing.T) {
 			"yash *", "xonsh *", "elvish -c *", "sbcl --eval *", "scala -e *", "babashka -e *", "R -e *", "powershell -c *",
 			"valgrind *", "lldb -o x *", "firejail --quiet *", "sshpass -p x *", "watchexec -e go *", "entr -r *", "srun -n 4 *", "faketime x *", "hyperfine make *", "mosh x *",
 			"python3 -m *", "python3 -m timeit *", "python3 -Im pdb *", "python3 -m poetry run *",
+			"nodemon *", "nodemon x.js *", "chokidar src *", "git bisect run *", "git -C x bisect run *", "git submodule foreach *", "cargo watch -x test *", "tmux -L x splitw *",
+			"setarch x86_64 *", "bwrap --bind / / *", "bwrap --bind / / --setenv A b sh *", "mpirun --mca btl self *", "nix run --override-input a b *",
+			"gtimeout 5 *", "genv A=1 sh *", "gosu ada *", "gosu ada sh *", "gosu*", "taskset -c 0,1 *", "sg docker *", "chamber exec a b *", "chamber exec a b -- *", "rta kv exec A=a -- *",
+			"oc rsh web *", "oc -n x exec web -- *", "podman compose exec web *", "gnome-terminal --tab -- *", "gcloud beta compute ssh *", "aws --profile x ecs execute-command *",
 			// Whatever is in a directory, and from there wherever a path leads.
 			"./*", ".venv/bin/*", "scripts/*", "/opt/*", "~/bin/*", "../*", "sudo ./*", "bash scripts/*", "node src/*.js", "npx @x/*",
 			// A name that can be finished as one of these.
@@ -43,9 +47,15 @@ func TestARuleForCommandsSaysWhatRunsOrIsForAny(t *testing.T) {
 			"n?m exec *", "go* run *", "docke? run *", "s?do -u root *", "./b?n/sh *", "./b*/bash *", "?ash -x *", "b?sh -o x *",
 		},
 		false: {
+			"git -C *", "git -C x *", "git -c a=b *", "git -C x status *", "git --no-pager log *", "git bisect start *", "git submodule update *", "git rebase *",
+			"kubectl -n *", "npm --prefix *", "docker --context *", "aws --profile x s3 ls *", "sops -d *", "cargo --locked *", "tmux -L x ls *", "oc get *", "adb devices *", "rta kv list *",
+			"setarch x86_64 make *", "bwrap --bind / / make *", "bwrap --bind bash sh make *", "mpirun -np 4 --mca btl self ./x *",
+			"gtimeout 5 make *", "genv A=1 make *", "gosu ada make *", "taskset -c 0,1 make *", "taskset 0x3 make *", "rustup run stable cargo test *", "xcrun simctl list *",
+			"doppler run -- npm test *", "chamber exec a b -- make *", "rtx x node@20 -- npm test *", "oc exec web -- ls *", "podman compose up *", "rta kv exec A=a -- make *",
+			"g* status *", "nodenv *", "gitk *", "attach *", "batches *",
 			"git *", "git status *", "git  status *", "git log*", "git*", "ls*", "npm *", "npm*", "npm run *", "npm run test:*", "npm test -- --x=y *", "pnpm test *", "yarn *",
 			"go test *", "go test -run=X *", "go build ./... *", "make *", "make CC=gcc *", "cargo test *", "cargo run *", "terraform plan*", "kubectl get *", "docker ps *", "docker compose up *",
-			"kubectl -n x get *", "g?t status *", "g*t@2 status *", "n?m test *", "go* test *", "docke? ps *", "b?sh x.sh *", "python3.1? -m pytest *", "?it *", "shred *", "bashful *", "pythonic *", "nodemon *", "perldoc *", "timeouts *", "pg_dump *", "tsc *", "phpunit *", "task *",
+			"kubectl -n x get *", "g?t status *", "g*t@2 status *", "n?m test *", "go* test *", "docke? ps *", "b?sh x.sh *", "python3.1? -m pytest *", "?it *", "shred *", "bashful *", "pythonic *", "perldoc *", "timeouts *", "pg_dump *", "tsc *", "phpunit *", "task *",
 			"node x.js *", "node scripts/build.js *", "node --test x.js *", "node --import ./a.js x.js *", "python3 x.py *", "python3 -u x.py *", "bash -eux x.sh *", "bash dev/x.sh *",
 			"bash scripts/b*", "python3 manage.py*", "source venv/bin/activate *", "./gradlew *", "./gradlew*", "./x/build.sh *", "/usr/bin/git *", "~/go/bin/x *", ".venv/bin/pytest *",
 			"python3 -m pytest *", "python3 -W ignore -m pytest *", "python3 -Bm pytest *", "python3 -m venv *", "python3 -m pytes*",
@@ -79,11 +89,13 @@ func TestARuleOfClaudeCodesSaysWhatRunsOrIsForAny(t *testing.T) {
 			"timeout:*", "timeout 5:*", "nice -n 10 *", "sudo -u root:*", "xargs -n 1 sh:*", "docker run:*", "docker exec -it web:*", "npm exec:*", "npx tsx:*", "uv run *", "ssh:*",
 			"BASH:*", "zsh-5.9:*", `"bash":*`, `b''ash:*`, `b\ash:*`, "$SHELL:*", "A=1 *", "A=1 bash:*", "source:*", "python3 -m:*", "bash /dev/stdin:*",
 			"python3 -c 'import json:*", `node -e "x:*`, "sudo * status", "ba*", ".venv/bin/py*",
+			"gtimeout:*", "gtimeout*", "gosu*", "gosu ada:*", "git bisect run:*", `kubectl -n "$NS" exec:*`, `kubectl -n "a b" exec:*`,
 		},
 		shellAnyPath: {"./scripts/*", ".venv/bin/*", "bash scripts/*", "sudo ./*"},
 		shellScoped: {
 			"A=1 make:*", "A=$X psql *", `A="x y" psql *`, "timeout 5 make:*", "sudo -u root apt:*", "xargs -n 1 grep:*", "npx -y prettier:*", "npm:*", "npm run:*", "git * main", "docker compose up:*",
 			"for f in:*", "do echo:*", "if:*", `git commit -m "x:*`, "curl -H 'A: b' *", "[ -f x ] *", "bas/h:*", "command -v:*", "./gradlew:*", "source venv/bin/activate && python *", "uv run pytest:*",
+			"git -C:*", `git -C "$DIR":*`, `git -C "$DIR" status:*`, `git -c "core.pager=less -R" log:*`, `kubectl -n "$NS" get:*`, "g* status", "go*", "git*", "gosu ada make:*",
 		},
 	} {
 		for _, rule := range rules {
