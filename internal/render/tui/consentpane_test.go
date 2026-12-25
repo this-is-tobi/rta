@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/spinner"
+
 	"github.com/this-is-tobi/rta/builtin/all"
 	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -93,7 +95,7 @@ func TestTheRowUnderTheCursorIsTheRequestThatGetsAnswered(t *testing.T) {
 	}
 	_ = pending
 
-	m := Model{reg: reg, row: 1}
+	m := Model{reg: reg, row: 1, spinner: &spinner.Model{}}
 	m.current = pending
 	tbl := view.Table{
 		Columns: []view.Column{{Name: "id"}, {Name: "capability"}},

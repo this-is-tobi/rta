@@ -436,7 +436,9 @@ func (m *Model) paint(cfg config.Config) []theme.Problem {
 // drawn as says which palette it was in (tileDrawings, keptDrawing), and the lists,
 // forms and panes draw each time.
 func (m *Model) repaint() {
-	m.spinner.Style = spinnerStyle()
+	recoloured := *m.spinner
+	recoloured.Style = spinnerStyle()
+	m.spinner = &recoloured
 	if m.mode == modeResult || m.mode == modeConfirm {
 		m.renderResult()
 	}

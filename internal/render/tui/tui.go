@@ -25,7 +25,6 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/viewport"
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/this-is-tobi/rta/internal/charset"
@@ -158,9 +157,10 @@ type Model struct {
 	// copied for every method called on one. A copy on the stack costs more than its
 	// making: the compiler writes down which words of it are pointers for every call made
 	// while it is there, and those tables were megabytes of the binary.
-	list      *list.Model
-	viewport  viewport.Model
-	spinner   spinner.Model
+	list     *list.Model
+	viewport pane
+	// spinner is behind a pointer as the list is, and replaced, never written through.
+	spinner   *spinner.Model
 	form      *capForm
 	themeForm *themeForm
 	// themePick is the choice of whose palette the theme editor is on, which
@@ -366,8 +366,8 @@ type Model struct {
 	barred  map[string]bool
 	noGrant noGrant
 	// stated is the config file as it last read, which the tiles go by while it does
-	// not (readStated).
-	stated config.Config
+	// not (readStated), and nil until it has read once.
+	stated *config.Config
 	// bound is the active environment's contribution to each capability, keyed
 	// by capability ID.
 	//
@@ -578,8 +578,8 @@ func New(reg *registry.Registry, dash config.Dashboard,
 		reg:        reg,
 		pluginCfg:  pluginCfg,
 		list:       &l,
-		viewport:   viewport.New(),
-		spinner:    sp,
+		viewport:   newPane(),
+		spinner:    &sp,
 		cell:       cellUnknown,
 		tiles:      buildTiles(reg, dash),
 		dash:       dash,
@@ -949,8 +949,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.wheel(msg)
 	case spinner.TickMsg:
 		if m.mode == modeRunning {
-			var cmd tea.Cmd
-			m.spinner, cmd = m.spinner.Update(msg)
+			turned, cmd := m.spinner.Update(msg)
+			m.spinner = &turned
 			return m, cmd
 		}
 		return m, nil

@@ -2,16 +2,18 @@ package tui
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 )
 
-// maxModel is what a Model may weigh, twice over what it does. Every method of one copies
+// maxModel is what a Model may weigh, a sixth over what it does. Every method of one copies
 // it, and the binary holds a map of its pointers for every call made beside a copy: with
-// the catalogue's list held by value it was several times this, and the maps megabytes.
-const maxModel = 16 << 10
+// the catalogue's list held by value it was several times this, and the maps megabytes. Held
+// so, the viewport or the spinner puts it over this again.
+const maxModel = 3584
 
 func TestAModelIsCheapToCopy(t *testing.T) {
 	m := reflect.TypeFor[Model]()
@@ -67,5 +69,73 @@ func TestACopyOfAModelKeepsItsCatalogue(t *testing.T) {
 	small.width, small.height = 60, 20
 	if _ = small.browseView(); of(small) != stood {
 		t.Errorf("a frame changed the list of the Model it draws: %+v, was %+v", of(small), stood)
+	}
+}
+
+// Every way to change a pane is tried on a copy of one, which leaves the one it was copied
+// from as it was: a viewport changed through the pointer both have would turn them both.
+func TestACopyOfAPaneIsChangedAlone(t *testing.T) {
+	type at struct {
+		width, height, line, of int
+		drawn                   string
+	}
+	of := func(p pane) at { return at{p.Width(), p.Height(), p.YOffset(), p.TotalLineCount(), p.View()} }
+	was := newPane()
+	was.SetWidth(20)
+	was.SetHeight(5)
+	was.SetContentLines(strings.Split(strings.Repeat("a line of it\n", 40), "\n"))
+	was.SetYOffset(7)
+	stood := of(was)
+	ways := map[string]func(*pane){
+		"SetWidth":        func(p *pane) { p.SetWidth(9) },
+		"SetHeight":       func(p *pane) { p.SetHeight(3) },
+		"SetYOffset":      func(p *pane) { p.SetYOffset(12) },
+		"SetContentLines": func(p *pane) { p.SetContentLines([]string{"another"}) },
+		"ScrollUp":        func(p *pane) { p.ScrollUp(2) },
+		"ScrollDown":      func(p *pane) { p.ScrollDown(2) },
+		"GotoTop":         func(p *pane) { p.GotoTop() },
+		"GotoBottom":      func(p *pane) { p.GotoBottom() },
+		"Update":          func(p *pane) { *p, _ = p.Update(tea.KeyPressMsg{Code: tea.KeyDown}) },
+	}
+	for name, change := range ways {
+		changed := was
+		if change(&changed); of(changed) == stood {
+			t.Errorf("%s changed nothing, so it shows nothing", name)
+		}
+		if now := of(was); now != stood {
+			t.Fatalf("%s changed the pane it was copied from: %+v, was %+v", name, now, stood)
+		}
+	}
+	var none pane
+	if none.SetWidth(4); none.Width() != 4 || new(pane).View() != "" {
+		t.Error("the zero pane is not an empty one")
+	}
+	// What only a pointer to a pane has is what can change one.
+	reads := reflect.TypeFor[pane]()
+	for m := range reflect.TypeFor[*pane]().Methods() {
+		if _, reads := reads.MethodByName(m.Name); !reads && ways[m.Name] == nil {
+			t.Errorf("%s can change a pane and is not tried here", m.Name)
+		}
+	}
+}
+
+// The spinner turns and takes the palette's colour in the Model that is handed on, and the
+// one it was copied from keeps the frame it was on.
+func TestACopyOfAModelKeepsItsSpinner(t *testing.T) {
+	was := browsing(t)
+	was.mode = modeRunning
+	frame := was.spinner.View()
+	next, _ := was.Update(was.spinner.Tick())
+	if now := next.(Model).spinner.View(); now == frame {
+		t.Error("a tick turned nothing, so it shows nothing")
+	}
+	if now := was.spinner.View(); now != frame {
+		t.Errorf("a tick turned the spinner of the Model it was given: %q, was %q", now, frame)
+	}
+	held := was.spinner
+	repainted := was
+	repainted.repaint()
+	if repainted.spinner == held || was.spinner != held {
+		t.Error("a new palette wrote through the spinner two Models have")
 	}
 }

@@ -101,9 +101,12 @@ func (m Model) ask(tiles []tile, cfg config.Config) {
 // environment has connections. They are held against the file again once it reads.
 func (m *Model) readStated() config.Config {
 	if cfg, err := config.LoadFile(); err == nil {
-		m.stated = cfg
+		m.stated = &cfg
 	}
-	return m.stated
+	if m.stated == nil {
+		return config.Config{}
+	}
+	return *m.stated
 }
 
 // takeOver is the tile going on from prev, which had the same capability, profile and

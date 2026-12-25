@@ -232,7 +232,7 @@ func TestAnotherEnvironmentIsSaidWhateverTheWidth(t *testing.T) {
 // where nothing would change starts none, and is not drawn again.
 func TestTheLineAddsNoClockAndDrawsAgainOnlyWhatChanged(t *testing.T) {
 	m := siteFrom(t, "staging", nil)
-	m.viewport.SetContent("not drawn again")
+	m.viewport.SetContentLines([]string{"not drawn again"})
 	next, cmd := m.Update(waitingMsg{})
 	m = next.(Model)
 	if got := m.viewport.GetContent(); got != "not drawn again" {
