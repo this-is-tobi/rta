@@ -10,6 +10,8 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/this-is-tobi/rta/internal/app"
 	"github.com/this-is-tobi/rta/internal/checkout"
 	_ "github.com/this-is-tobi/rta/internal/collector"
@@ -18,6 +20,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/pluginhost"
 	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/proxyenv"
+	"github.com/this-is-tobi/rta/internal/registry"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -93,6 +96,12 @@ func versionFrom(stamp, module string) string {
 		return stamp
 	}
 	return strings.TrimPrefix(module, "v")
+}
+
+// commandsFor is the command tree that answers line, which is most often one
+// capability's and not all of rta's (app.ForLine).
+func commandsFor(line []string, reg *registry.Registry, options ...app.RootOption) *cobra.Command {
+	return app.NewRoot(reg, buildVersion(), append(options, app.ForLine(line))...)
 }
 
 func main() {
@@ -226,7 +235,7 @@ func main() {
 	// color, never the run.
 	app.ApplyTheme(cfg, profile.Active())
 
-	root := app.NewRoot(reg, buildVersion(), app.WithReading(reading, cfgErr), app.ForLine(os.Args[1:]))
+	root := commandsFor(os.Args[1:], reg, app.WithReading(reading, cfgErr))
 	interrupts.Attach(root, host.CloseAll)
 
 	err = app.Execute(ctx, root, buildVersion(), buildCommit(), cfgErr)

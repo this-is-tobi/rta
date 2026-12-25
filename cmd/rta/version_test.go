@@ -2,7 +2,11 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/this-is-tobi/rta/internal/app"
+)
 
 func TestVersionFrom(t *testing.T) {
 	cases := []struct {
@@ -24,4 +28,20 @@ func TestVersionFrom(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The binary is started once for one line, and hands it to the tree. A flag in front of
+// the same call has every command. Counted here and not by what a start of the binary
+// costs: how often one collects moves with the machine, by as much as the two differ.
+func TestACommandIsNotStartedWithTheWholeTree(t *testing.T) {
+	reg, err := app.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := len(commandsFor([]string{"gen", "uuid"}, reg).Commands())
+	whole := len(commandsFor([]string{"--yes", "gen", "uuid"}, reg).Commands())
+	if line == 0 || line >= whole/2 {
+		t.Errorf("`rta gen uuid` is answered over %d commands, and `rta --yes gen uuid`, over the whole tree, over %d", line, whole)
+	}
+	t.Logf("%d commands for the line, %d for the whole tree", line, whole)
 }
