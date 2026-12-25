@@ -11,6 +11,10 @@ import "bytes"
 //
 // The comma is dropped at the brace that shows it was one too many, and not where it
 // stands: a comment may be between the two.
+//
+// A comment leaves a blank, as it is one to every parser of the format: `1/**/2` is two
+// numbers, and a file with that in it is one that no client takes, where 12 would have
+// been a file like any other.
 func Strip(data []byte) []byte {
 	out := make([]byte, 0, len(data))
 	inStr, esc := false, false
@@ -42,6 +46,7 @@ func Strip(data []byte) []byte {
 			for i += 2; i+1 < len(data) && (data[i] != '*' || data[i+1] != '/'); i++ {
 			}
 			i++
+			out = append(out, ' ')
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
 			out = append(out, c)
 		case (c == '}' || c == ']') && comma >= 0:

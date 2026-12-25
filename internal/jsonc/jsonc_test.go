@@ -55,6 +55,16 @@ func TestAnExtraCommaIsDroppedAcrossTheCommentAfterIt(t *testing.T) {
 	}
 }
 
+// Two words with a comment between them are two to every parser of the format, so what
+// they would be without it is in no file.
+func TestACommentIsABlank(t *testing.T) {
+	for _, src := range []string{"1/**/2", "[tr/* */ue]", "[1/* a */, 2/**/3]", "1// a\n2", "/**/1/**/2", "[-/**/1]"} {
+		if left := Strip([]byte(src)); json.Valid(left) {
+			t.Errorf("%q was made JSON: %s", src, left)
+		}
+	}
+}
+
 // What is a string and what is a comment decides whether something in it is read at all.
 // A parser that is strict about the format takes nothing of a file with either of these.
 func TestLaxFindsWhatStripPassesOver(t *testing.T) {
