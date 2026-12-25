@@ -214,6 +214,24 @@ func TestAMarkdownColumnOfFiguresIsSetRight(t *testing.T) {
 }
 
 // A line of pipes is a table only over the line that makes it one.
+// A row may stop short of its table's last column. A table that is hardly written at all is
+// shown as its author typed it: drawn, a few kilobytes of it take gigabytes.
+func TestATableItsLinesLeaveEmptyIsAsItWasWritten(t *testing.T) {
+	short := noteOnScreen(t, "| Name | Port | Note |\n|---|---|---|\n| api |\n| web | 443 |\n", Options{Width: 60})
+	if strings.Contains(short, "|") || !strings.Contains(short, "api") || !strings.Contains(short, "443") {
+		t.Errorf("rows that stop short are drawn as:\n%s", short)
+	}
+	const cols, rows = 300, 300
+	body := strings.Repeat("|a", cols) + "|\n" + strings.Repeat("|-", cols) + "|\n" + strings.Repeat("|\n", rows)
+	got := noteOnScreen(t, "before\n\n"+body+"\nafter\n", Options{Width: 60})
+	if lines := strings.Count(got, "\n|\n"); lines == 0 || len(got) > 2*len(body) {
+		t.Errorf("%d bytes are drawn as %d, with %d lines as written", len(body), len(got), lines)
+	}
+	if !strings.Contains(got, "before") || !strings.Contains(got, "after") {
+		t.Error("what is around it is gone")
+	}
+}
+
 func TestProseWithAPipeInItIsNoTable(t *testing.T) {
 	for _, body := range []string{"run a | b\nthen c", "a | b\n---", "| a | b |\n| - |\n| c | d |", "|\n|-|"} {
 		if got := noteOnScreen(t, body, Options{Width: 80}); strings.Contains(got, "RUN A") || strings.Contains(ansi.Strip(got), "A  B") {
