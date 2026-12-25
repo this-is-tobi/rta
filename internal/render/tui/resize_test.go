@@ -191,7 +191,7 @@ func TestResizingSaysWhenTheRowIsDrawnWholeAllTheSame(t *testing.T) {
 
 // The tile goes on with what it says: it asks the same of the same place.
 func TestResizingKeepsWhatTheTileSays(t *testing.T) {
-	m := groupedOnFile(t)
+	m := sectioned(t, grouped(), 120, 60)
 	i := 4
 	said := m.tiles[i].view
 	m.selectStop(stop{tile: i})
@@ -202,7 +202,7 @@ func TestResizingKeepsWhatTheTileSays(t *testing.T) {
 }
 
 func TestResizingIsOfATileAndNothingElse(t *testing.T) {
-	m := groupedOnFile(t)
+	m := sectioned(t, grouped(), 120, 60)
 	file := stated(t, "")
 	for _, key := range []string{"{", "}"} {
 		if h := press(t, selectHeader(m, "databases"), key); !strings.Contains(refusalOf(h), "one tile at a time") || stated(t, "") != file {

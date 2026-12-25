@@ -40,16 +40,6 @@ func stated(t *testing.T, view string) string {
 	return dashStamp(view, block)
 }
 
-// groupedOnFile is grouped() as the file states it too.
-func groupedOnFile(t *testing.T) Model {
-	t.Helper()
-	m := sectioned(t, grouped(), 120, 60)
-	if err := config.Write(config.Config{Dashboard: grouped()}); err != nil {
-		t.Fatal(err)
-	}
-	return m
-}
-
 // noteRoom is a terminal wide enough for the longest note H has, which gives up the
 // command that puts a tile back where it would be cut.
 const noteRoom = 240
@@ -200,7 +190,7 @@ func TestUndoOfAMoveKeepsTheSelectionOnWhatMoved(t *testing.T) {
 		t.Errorf("screen %v, selected %d, note %q", got, m.selected, m.flash)
 	}
 
-	m = selectHeader(groupedOnFile(t), "edge")
+	m = selectHeader(sectioned(t, grouped(), 120, 60), "edge")
 	before := capIDs(m)
 	m = press(t, m, "[")
 	if capIDs(m) == before {
@@ -214,7 +204,7 @@ func TestUndoOfAMoveKeepsTheSelectionOnWhatMoved(t *testing.T) {
 
 // What comes back into a folded section would come back unseen.
 func TestUndoUnfoldsTheSectionOfWhatComesBack(t *testing.T) {
-	m := groupedOnFile(t)
+	m := sectioned(t, grouped(), 120, 60)
 	m = press(t, selectKey(t, m, "beta.status"), "H")
 	m.setCollapsed("databases", true)
 	m = press(t, selectKey(t, m, "delta.status"), "ctrl+z")
@@ -340,43 +330,84 @@ func TestUndoLeavesTheRestOfTheFileAsItIsNow(t *testing.T) {
 	}
 }
 
-// A key pressed before the tick has read what another terminal wrote writes this
-// session's lists over it. Taking the key back brings that back too, and the tick
-// after draws it.
-func TestUndoRestoresWhatTheChangeWroteOver(t *testing.T) {
-	m := arrangedModel(t, config.Dashboard{}, 100)
+// A key pressed before the tick has read what another terminal wrote used to write this
+// session's lists over it. It draws what the file says instead, says so, and does what
+// it is for at the next press.
+func TestAKeyDoesNotWriteOverWhatAnotherTerminalWroteSince(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		press func(t *testing.T, m Model) Model
+	}{
+		{"H", func(t *testing.T, m Model) Model { return press(t, selectKey(t, m, "alpha.info"), "H") }},
+		{"]", func(t *testing.T, m Model) Model { return press(t, selectKey(t, m, "alpha.info"), "]") }},
+		{"}", func(t *testing.T, m Model) Model { return press(t, selectKey(t, m, "alpha.info"), "}") }},
+		{"space in the plugins", func(t *testing.T, m Model) Model {
+			if m.mode != modeDashboard {
+				m = press(t, m, "esc")
+			}
+			m = press(t, m, "p")
+			m.pluginSel = slices.IndexFunc(m.plugins, func(r pluginRow) bool { return r.tile == "alpha.info" })
+			m = press(t, m, "space")
+			if on := slices.Contains(tileIDs(m.tiles), "alpha.info"); m.plugins[m.pluginSel].shown != on {
+				t.Errorf("the pane says shown %v of a tile that is on the dashboard: %v", !on, on)
+			}
+			return m
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := arrangedModel(t, config.Dashboard{}, 100)
+			if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
+				cfg.Dashboard.Add = []config.Tile{{ID: "zeta.inspect", With: map[string]any{"host": "one.example.org"}}}
+				cfg.Dashboard.Order = []string{"beta.info", "alpha.info"}
+				return cfg, true
+			}); err != nil {
+				t.Fatal(err)
+			}
+			theirs := stated(t, "")
+			m = tc.press(t, m)
+			if got := stated(t, ""); got != theirs {
+				t.Errorf("the file states %s, want what the other writer wrote: %s", got, theirs)
+			}
+			if got := tileIDs(m.tiles); !slices.Contains(got, "zeta.inspect") || !slices.Contains(got, "alpha.info") {
+				t.Errorf("screen %v, want the other writer's", got)
+			}
+			if cut := ansi.Truncate(refusalOf(m), 77, ""); !strings.HasPrefix(cut, "nothing done") || !strings.Contains(cut, "changed outside this session") {
+				t.Errorf("note = %q", m.flash)
+			}
+			if got := m.tiles[max(m.selected, 0)].key(); got != "alpha.info" {
+				t.Errorf("%s is selected, want the tile the key was pressed on", got)
+			}
+			if m.lastChange() >= 0 {
+				t.Error("ctrl+z has something to take back, and nothing was done")
+			}
+			m = tc.press(t, m)
+			if got := stated(t, ""); got == theirs || !strings.Contains(got, "zeta.inspect") {
+				t.Errorf("the second press left %s (%q)", got, m.flash)
+			}
+		})
+	}
+}
+
+// And + in the catalogue, which lands on the dashboard: the entry it did not write is
+// not on it.
+func TestAddingATileDoesNotWriteOverWhatAnotherTerminalWroteSince(t *testing.T) {
+	m := addModel(t, twoProfileConfig(), config.Dashboard{})
 	if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
-		cfg.Dashboard.Hidden = []string{"beta.info"}
+		cfg.Dashboard.Hidden = []string{"db.status"}
 		return cfg, true
 	}); err != nil {
 		t.Fatal(err)
 	}
 	theirs := stated(t, "")
-	m = press(t, press(t, selectKey(t, m, "alpha.info"), "H"), "ctrl+z")
-	if got := stated(t, ""); got != theirs {
-		t.Errorf("the file states %s, want what the other writer wrote: %s", got, theirs)
+	m, _ = plus(inCatalogue(t, m, "clock.now"))
+	if got := stated(t, ""); got != theirs || slices.Contains(tileKeys(m.tiles), "clock.now") {
+		t.Errorf("the file states %s and the screen has %v, want what the other writer wrote: %s", got, tileKeys(m.tiles), theirs)
 	}
-	if m.syncTiles(); !slices.Equal(m.dash.Hidden, []string{"beta.info"}) {
-		t.Errorf("hidden = %v, want the other writer's", m.dash.Hidden)
+	if !strings.HasPrefix(refusalOf(m), "nothing done") {
+		t.Errorf("note = %q", m.flash)
 	}
-	if got := tileIDs(m.tiles); !slices.Equal(got, []string{"alpha.info"}) || m.tiles[max(m.selected, 0)].cap.ID != "alpha.info" {
-		t.Errorf("screen %v with %d selected, want alpha.info alone and selected", got, m.selected)
-	}
-}
-
-// What the other writer did moves the tiles as well, and the selection is on the one
-// that came back wherever it is by then.
-func TestUndoSelectsByTheTilesTheFileStates(t *testing.T) {
-	m := groupedOnFile(t)
-	if err := config.Mutate(func(cfg config.Config) (config.Config, bool) {
-		cfg.Dashboard.Tiles = cfg.Dashboard.Tiles[1:]
-		return cfg, true
-	}); err != nil {
-		t.Fatal(err)
-	}
-	m = press(t, press(t, selectKey(t, m, "delta.status"), "H"), "ctrl+z")
-	if got := capIDs(m); strings.Contains(got, "alpha") || m.tiles[max(m.selected, 0)].cap.ID != "delta.status" {
-		t.Errorf("screen %s with %d selected, want delta.status selected on the other writer's", got, m.selected)
+	if m, _ = plus(inCatalogue(t, m, "clock.now")); !strings.Contains(stated(t, ""), "clock.now") || !slices.Equal(m.dash.Hidden, []string{"db.status"}) {
+		t.Errorf("the second press wrote %s", stated(t, ""))
 	}
 }
 

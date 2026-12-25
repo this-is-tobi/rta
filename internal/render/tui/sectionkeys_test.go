@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -181,14 +180,14 @@ func TestClickingAHeaderFoldsItAndClickingATileStillOpensIt(t *testing.T) {
 // nothing.
 func TestHideOnAHeaderRefusesAndWritesNothing(t *testing.T) {
 	m := sectioned(t, grouped(), 120, 60)
-	path := config.Path()
+	file := stated(t, "")
 	m = selectHeader(m, "databases")
 	m = press(t, m, "H")
 	if m.flash == "" || m.flash != m.flashBad || !strings.Contains(m.flash, "z") {
 		t.Errorf("H on a header said %q (refusal %q)", m.flash, m.flashBad)
 	}
-	if _, err := os.Stat(path); err == nil {
-		t.Error("H on a header wrote the config")
+	if got := stated(t, ""); got != file {
+		t.Errorf("H on a header wrote the config: %s", got)
 	}
 	if got := shape(m); got != "#databases [1 2] [3] #edge [4] [5]" {
 		t.Errorf("rows = %s: a tile went", got)
@@ -254,9 +253,10 @@ func TestTheBarOverAHeaderOffersToFoldIt(t *testing.T) {
 func TestAFoldIsNotWrittenAndSurvivesTheTilesBeingBuiltAgain(t *testing.T) {
 	m := sectioned(t, grouped(), 120, 60)
 	m.selected = 1
+	file := stated(t, "")
 	m = press(t, m, "z")
-	if _, err := os.Stat(config.Path()); err == nil {
-		t.Error("folding wrote the config")
+	if got := stated(t, ""); got != file {
+		t.Errorf("folding wrote the config: %s", got)
 	}
 	m.rebuildTiles()
 	if !m.collapsed("databases") || shape(m) != "#databases [3] #edge [4] [5]" {

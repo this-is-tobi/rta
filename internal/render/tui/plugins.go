@@ -4,6 +4,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"slices"
 
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -464,7 +465,10 @@ func (m *Model) toggleShown(idx int) string {
 	}
 	note := verb + " " + row.tile
 	if err := m.save(was); err != nil {
-		return m.refused("not saved: " + note + " (this session only: " + err.Error() + ")")
+		if errors.Is(err, errChangedSince) {
+			m.plugins = m.pluginInventory()
+		}
+		return m.unsaved(note, err)
 	}
 	return note
 }
