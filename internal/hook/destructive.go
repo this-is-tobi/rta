@@ -204,6 +204,7 @@ func (p Place) destructiveOf(cs []shellCommand) []string {
 			return
 		}
 		name, args := programName(words[0]), words[1:]
+		dir = p.own(c, dir)
 		if p.moves(name, args, dir) {
 			return
 		}

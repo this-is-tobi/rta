@@ -739,6 +739,7 @@ func FuzzReachOf(f *testing.F) {
 		"bash <(a) < <(b) > >(c", "eval \"$(brew shellenv) ${a:-${b}} $1$@\"", "a | python3 -c'b' | sh -c", "python3 -c \"$A\" <<< \"$B\"", "x | xargs -I{} sh -c ' {} '",
 		"sh -c \"${a", "sh -c '${a' \"$b\"", "<(", "a<(b)c <()", "ENV=/a BASH_ENV+=b sh",
 		"cat .env{,}", "cp {a,b{c,d}}{1..3} {x..z..2}", "echo {1..999999999}{,}{,}", "{cat,.e{n,m}v} >{a,b}", "a{{b,c}", "x={a,b} y{,", "{08..-1..3}{}{a}",
+		"tar czfC a ~ -C", "tar C", "tar -C", "git -C ~ -C / show a:b:c", "env -C / sudo -D ~ sh -c 'cat a'", "(cd /); echo $(a)", "file:%", "FILE://LocalHost/%2e?#", "a:/b,@=:c/d",
 	} {
 		f.Add(seed)
 	}

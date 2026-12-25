@@ -267,7 +267,11 @@ func opened(name string, args []string) []string {
 			unread = append(unread, len(args)-len(rest)+i)
 		}
 	}
-	if len(unread) == 0 {
+	named := func(string) (string, bool) { return "", false }
+	if strings.HasPrefix(name, "git ") {
+		named = inRevision
+	}
+	if len(unread) == 0 && !slices.ContainsFunc(rest, func(a string) bool { _, ok := named(a); return ok }) {
 		return args
 	}
 	args = slices.Clone(args)
@@ -276,7 +280,19 @@ func opened(name string, args []string) []string {
 			args[i] = ""
 		}
 	}
+	for i, a := range args {
+		if file, ok := named(a); ok {
+			args[i] = file
+		}
+	}
 	return args
+}
+
+// inRevision is the file of a HEAD~2:web/.env, which git reads out of a commit, and
+// whether word is one.
+func inRevision(word string) (string, bool) {
+	_, file, ok := strings.Cut(word, ":")
+	return file, ok && file != "" && !strings.HasPrefix(file, "//") && !strings.HasPrefix(word, "-")
 }
 
 // wording is how a program is given text: whether its first word that is no flag is one,

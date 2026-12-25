@@ -453,6 +453,12 @@ func (l *lexer) carry(c shellCommand, words []string, h carried, notes []notedWo
 			in = append(in, n)
 		}
 	}
+	goes := c.goes
+	if h.away {
+		// Which directory that is, the files there would say.
+		goes = nil
+	}
+	l.r.begin(c.level + 1)
 	names := h.names
 	if h.mark == "" || !slices.ContainsFunc(run, func(w string) bool { return strings.Contains(w, h.mark) }) {
 		names = []string{""}
@@ -463,7 +469,7 @@ func (l *lexer) carry(c shellCommand, words []string, h carried, notes []notedWo
 			return
 		}
 		program, _ := programOf(k)
-		l.run(shellCommand{words: k, level: c.level + 1, at: c.at, away: c.away || h.away}, program, reader{}, in, hops+1)
+		l.run(shellCommand{words: k, level: c.level + 1, at: c.at, away: c.away || h.away, goes: goes}, program, reader{}, in, hops+1)
 	}
 }
 

@@ -436,6 +436,12 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"braces with nothing in": {"", strings.Repeat("{,}", 1024) + "\n", ""},
 		"braces of a long text":  {"", strings.Repeat("{a,}", 512) + strings.Repeat("b", 4096) + "\n", ""},
 		"deep files of braces":   {deep, ">{a..z}{a..z} ", ""},
+		"lists of paths":         {"", "a/b:a/b,", ""},
+		"places in a place":      {"tar c", " -C a b", ""},
+		"places told":            {"", "tar cC a b\n", ""},
+		"places in each other":   {"", "env -C a ", ""},
+		"addresses of files":     {"", "file:%61/b ", ""},
+		"scripts in places":      {"", "env -C a sh -c b\n", ""},
 		"finds by an expression": {"", "find . -regex '" + strings.Repeat("(", 64) + strings.Repeat("a|[b]*", 128) + strings.Repeat(")", 64) + "' -exec cat {} \\;\n", ""},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after

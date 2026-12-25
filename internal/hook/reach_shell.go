@@ -82,6 +82,11 @@ type shellCommand struct {
 	// away is a command that runs in a container or on another machine, where the
 	// files it names are.
 	away bool
+	// goes are the directories that it is told to run in, each read from the one
+	// before it, by what only runs it (env -C ~), and begins the outermost of the
+	// subshells that began since the command before it, 0 where none did.
+	goes   []string
+	begins int
 	// set is a command that a variable names, for another program to run and not
 	// this line.
 	set bool
@@ -126,6 +131,8 @@ type reading struct {
 	// that nothing more is read, whatever is left.
 	left, ahead, made int
 	stopped           bool
+	// began is the outermost level at which a subshell began since the last command.
+	began int
 	// flat is a reading of the words alone, for a text that is no script.
 	flat bool
 }
@@ -162,6 +169,13 @@ func (r *reading) count(t *text, i int) {
 	}
 }
 
+// begin notes that a subshell begins at level, whether anything runs in it or not.
+func (r *reading) begin(level int) {
+	if r.began == 0 || level < r.began {
+		r.began = level
+	}
+}
+
 // stop ends the reading before the end of the command.
 func (r *reading) stop() { r.partial, r.stopped = true, true }
 
@@ -191,6 +205,8 @@ type lexer struct {
 	// composed is a script that a shell filled something into before it ran, and
 	// filled that one did so into the word being read.
 	composed, filled bool
+	// goes are the directories that the command whose script this is runs in.
+	goes []string
 	// closes is a text that ends at a parenthesis it did not open: a
 	// substitution's, read in place.
 	closes bool
@@ -401,6 +417,7 @@ func (l *lexer) step(s string, i int) int {
 		l.endCommand()
 		l.open()
 		l.parens++
+		l.r.begin(l.level + l.parens)
 		if array {
 			l.array = l.parens
 		}
@@ -595,6 +612,7 @@ func (l *lexer) inner(i, sums int) int {
 	}
 	in := &lexer{r: l.r, t: l.t, depth: l.depth, nesting: l.nesting + 1, level: l.level + l.parens + 1, away: l.fillsAway(),
 		composed: l.composed, closes: true, sums: sums}
+	l.r.begin(in.level)
 	i = in.read(i)
 	// A here-document opened on the line a substitution closes on has its
 	// body after that line.
@@ -1050,6 +1068,7 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 		return
 	}
 	before := len(c.words) - len(words)
+	c.goes = append(slices.Clip(c.goes), sentTo(c.words[:before])...)
 	named, loads := namedBy(c.words[:before], words)
 	if loads || l.unseen(c, words, before, reader, notes) {
 		l.r.partial = true
@@ -1098,7 +1117,7 @@ func (l *lexer) run(c shellCommand, words []string, reader reader, notes []noted
 	}
 	for _, s := range scripts {
 		in := l.under(s, c.at, l.away || c.away || programName(words[0]) == "ssh")
-		in.composed, in.base = filledIn(notes, false, before+from, before+to), input
+		in.composed, in.base, in.goes = filledIn(notes, false, before+from, before+to), input, c.goes
 		l.script(in)
 	}
 	for i, s := range fed {
@@ -1151,6 +1170,7 @@ func (l *lexer) emit(c shellCommand) {
 		return
 	}
 	c.away = c.away || l.away
+	c.begins, l.r.began = l.r.began, 0
 	l.r.commands = append(l.r.commands, c)
 }
 
@@ -1175,6 +1195,10 @@ func (l *lexer) script(in *lexer) {
 		return
 	}
 	in.r, in.depth, in.nesting, in.composed = l.r, l.depth+1, l.nesting+1, l.composed || in.composed
+	in.r.begin(in.level)
+	for _, dir := range in.goes {
+		in.emit(shellCommand{words: []string{"cd", "--", dir}, level: in.level, at: in.t.at(0, 0)})
+	}
 	in.read(0)
 }
 
