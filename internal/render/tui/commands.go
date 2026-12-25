@@ -147,7 +147,8 @@ type commandList struct {
 // The row is held by what names it (rowHold) and not by its index, for the
 // reason the cursor is: a refresh that parked a call above it moves the index,
 // and the cursor stays on the row, so the entry may as well. Only the row
-// leaving refuses.
+// leaving refuses. And by what its keys decide on (decidedOn), since several
+// grants are called by one name.
 type screenStamp struct {
 	mode                mode
 	current             string
@@ -158,6 +159,7 @@ type screenStamp struct {
 	searchSel           int
 	held                bool
 	section, cell       string
+	acts                string
 	heading, folded     bool
 	filters             string
 	filtering           filterBox
@@ -184,7 +186,7 @@ func (m Model) stampNow() screenStamp {
 	case modeResult, modeConfirm:
 		tables := m.result.stopsIn(m.result.raw)
 		h := holdAt(tables, min(m.row, walkedRowCount(tables)-1))
-		s.held, s.section, s.cell = h.held, h.section, h.cell
+		s.held, s.section, s.cell, s.acts = h.held, h.section, h.cell, m.decidedOn(m.row)
 		cur, _ := m.onHeading()
 		s.heading, s.folded = cur.heading, m.result.folded(cur.at)
 		s.filters, s.filtering, s.finding = fmt.Sprint(m.result.lens.filters), m.filter, m.result.lens.find

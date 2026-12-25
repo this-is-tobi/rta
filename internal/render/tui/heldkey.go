@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/list"
@@ -26,6 +27,14 @@ import (
 // alone: the last box of a form, which the key that leaves every other box sends it from,
 // and the row that moves up when the one under the key is gone. Enter on the first box of
 // an approval approved the call, and `d` on a queue of four denied all of them.
+//
+// **A row that came under the cursor by itself has come up for every key** (Model.came), and not
+// only for the one that is down. A page is read again while a person reads it, the call they
+// are on leaves by its deadline or by a grant, and the key that was on its way denied the one
+// that moved up, or asked about it and had its yes. So nothing is decided on such a row until
+// it has been on the screen for as long as a key has to be up. Nor on one that is gone to from
+// it meanwhile: the arrow was aimed from the row that left, and lands one further. The row a
+// person goes to on a page that stood still is one they have seen.
 //
 // **By the time between two presses, and not by what the terminal says of one**
 // (tea.KeyPressMsg.IsRepeat). Most terminals say nothing. Those that can are asked with two
@@ -94,6 +103,8 @@ type heldKey struct {
 	// last is when it came last, and from what was on the screen when it went down.
 	last time.Time
 	from onShow
+	// down is when it went down, the first of the presses that may be one.
+	down time.Time
 	// late says that something else is on the screen by now, for the press being answered.
 	late bool
 	// decided says that it took a decision about a row since it went down, one that is a
@@ -107,9 +118,9 @@ type heldKey struct {
 // the machine's clock moves: a clock set forward would have let go of a key that is down.
 // It stands still while a laptop sleeps, and what that costs is one more press.
 func (h *heldKey) press(key string, now time.Time, shown onShow) *heldKey {
-	next := heldKey{key: key, last: now, from: shown}
+	next := heldKey{key: key, last: now, from: shown, down: now}
 	if h != nil && h.key == key && now.Sub(h.last) < heldFor {
-		next.from, next.late, next.decided = h.from, h.from != shown, h.decided
+		next.from, next.late, next.decided, next.down = h.from, h.from != shown, h.decided, h.down
 	}
 	return &next
 }
@@ -251,7 +262,7 @@ func (m Model) unread(c plugin.Capability) string {
 
 // decided is m with the key being answered taken for one that runs c.
 func (m Model) decided(c plugin.Capability) Model {
-	if m.keyDown == nil || c.Safety == plugin.Read || !c.HumanOnly {
+	if m.keyDown == nil || !personsAlone(c) {
 		return m
 	}
 	down := *m.keyDown
@@ -259,6 +270,95 @@ func (m Model) decided(c plugin.Capability) Model {
 	m.keyDown = &down
 	return m
 }
+
+// personsAlone is whether running c is a decision that no agent can take.
+func personsAlone(c plugin.Capability) bool { return c.HumanOnly && c.Safety != plugin.Read }
+
+// justCame is why the key being answered does not do a on the row under the cursor, "" where it
+// does. By when the key went down and not by this press of it, so that one held down since
+// before the row came, or pressed on and on, is let go of first, as it is told to be.
+//
+// Any key that leads to such a decision, one that opens a form or asks first among them: what
+// it puts up names the row, and it is put up over the one the person meant.
+func (m Model) justCame(a capAction) string {
+	if m.came.IsZero() || m.keyDown == nil || !a.src.picks() || !personsAlone(a.cap) ||
+		m.keyDown.down.Sub(m.came) >= heldFor {
+		return ""
+	}
+	return tooSoon(a.pressed())
+}
+
+// decidedOn is what the keys of the row at the cursor's index i that take a decision act on, ""
+// for a row that has none. It is what makes two rows one: the name of a row (rowHold) is one
+// that several grants have, and x revokes the grant and not the name.
+func (m Model) decidedOn(i int) string {
+	cur, on := cursorAt(m.result.stopsIn(m.result.raw), i)
+	if !on || cur.heading {
+		return ""
+	}
+	var acts strings.Builder
+	all := capActions(m.reg, m.result.cap.ID)
+	for _, a := range all {
+		if a.src.picks() && personsAlone(a.cap) && m.answersAt(a, all, cur, on) {
+			base, _, _ := m.actionSeed(a, cur)
+			// Quoted, or what an agent wrote in one cell could read as another.
+			fmt.Fprintf(&acts, "%s %#v\n", a.cap.ID, base)
+		}
+	}
+	return acts.String()
+}
+
+// decidedNext is decidedOn for the row that takes the place of the cursor's in its list once
+// that one has gone: the one below it, or above it where it is the last.
+func (m Model) decidedNext() string {
+	stops := m.result.stopsIn(m.result.raw)
+	cur, on := cursorAt(stops, m.row)
+	for _, i := range []int{m.row + 1, m.row - 1} {
+		if next, there := cursorAt(stops, i); on && there && next.at == cur.at {
+			return m.decidedOn(i)
+		}
+	}
+	return ""
+}
+
+// rowDecidedOn is the index of the row whose keys act on acts, and i where there is none or the
+// row there is one.
+func (m Model) rowDecidedOn(acts string, i int) int {
+	if acts == "" || m.decidedOn(i) == acts {
+		return i
+	}
+	for j := range walkedRowCount(m.result.stopsIn(m.result.raw)) {
+		if m.decidedOn(j) == acts {
+			return j
+		}
+	}
+	return i
+}
+
+// cameFrom is Model.came for a page that was read again, or come back to, and was left as was.
+// A row that is still the same record keeps the time there is. After the person's own write
+// (own) the next one down is what they saw would come.
+func (m Model) cameFrom(was runRef, own bool) time.Time {
+	switch acts := m.decidedOn(m.row); {
+	case acts == was.acts:
+		return m.came
+	case acts == "", own && acts == was.next:
+		return time.Time{}
+	}
+	return keysClock()
+}
+
+// seesRow is m with that time as it is after a message that found the screen as was: begun again
+// where what was over the page is gone, which is read again under it.
+func (m Model) seesRow(was Model) Model {
+	if !m.came.IsZero() && was.pageCovered() && !m.pageCovered() {
+		m.came = keysClock()
+	}
+	return m
+}
+
+// pageCovered is whether something lies over the page that it is read again under.
+func (m Model) pageCovered() bool { return m.help || m.commands != nil || m.dialog != nil }
 
 // pressed is m with msg taken for what it says of the key that is down.
 func (m Model) pressed(msg tea.Msg, now time.Time) Model {

@@ -347,7 +347,7 @@ func (m Model) asLeft() runRef {
 	in.focus = in.focus && walkedRowCount(tables) > 0
 	in.laid.drawn = nil
 	return runRef{lens: m.result.lens, cursor: holdAt(tables, m.row), hidden: m.hiddenHold(), inspect: in,
-		resting: m.resting, adrift: m.adrift, top: m.viewport.YOffset()}
+		acts: m.decidedOn(m.row), next: m.decidedNext(), resting: m.resting, adrift: m.adrift, top: m.viewport.YOffset()}
 }
 
 // keepOnTrail keeps that on the result's own trail entry, for the way back to
@@ -363,6 +363,7 @@ func (m *Model) keepOnTrail() {
 	}
 	was := m.asLeft()
 	m.trail[i].lens, m.trail[i].cursor, m.trail[i].inspect = was.lens, was.cursor, was.inspect
+	m.trail[i].acts, m.trail[i].next = was.acts, was.next
 	m.trail[i].resting, m.trail[i].adrift, m.trail[i].top = was.resting, was.adrift, was.top
 }
 

@@ -791,11 +791,18 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 	if a.src.picks() && m.mode == modeResult && m.walked() && !m.rowInSight() && !m.inspecting() {
 		m.attend()
 		m.renderResult()
-		m.guide(fmt.Sprintf("%s %s acts on the highlighted %s, back on screen now — press %s again", a.key, a.label, a.src.line(), a.key))
+		if !m.came.IsZero() {
+			m.came = keysClock()
+		}
+		m.guide(fmt.Sprintf("%s acts on the highlighted %s, back on screen now — press %s again", a.named(), a.src.line(), a.pressed()))
 		return m, nil
 	}
 	if where, ok := m.follows(a); !ok {
 		m.refuse(a.cap.ID + " acts on this machine only, and these " + a.src.line() + "s are " + where + "'s")
+		return m, nil
+	}
+	if why := m.justCame(a); why != "" {
+		m.sayWhole(why)
 		return m, nil
 	}
 	base, missing, ok := m.actionSeed(a, at)
@@ -818,7 +825,7 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 		case missing.column != "":
 			m.refuse(fmt.Sprintf("this %s has no %s to %s", a.src.line(), missing.column, a.label))
 		case a.src.picks() && at.stops() == 0 && m.filtered():
-			m.refuse(fmt.Sprintf("%s %s acts on a highlighted %s, and the filter shows none — esc clears the filter", a.key, a.label, a.src.line()))
+			m.refuse(fmt.Sprintf("%s acts on a highlighted %s, and the filter shows none — esc clears the filter", a.named(), a.src.line()))
 		case a.section != "" && at.stops() == 0:
 			m.refuse(m.noRowSaid(a))
 		case a.src.picks() && at.stops() == 0:
@@ -827,8 +834,8 @@ func (m Model) runAction(a capAction, at rowCursor) (tea.Model, tea.Cmd) {
 			// which draws the grants in a section of their own, did nothing
 			// a person could see. It says so, and the footer, which leaves a
 			// row action off such a page, agrees with it.
-			m.refuse(fmt.Sprintf("%s %s acts on a highlighted %s of a %s, and this page has none — "+
-				"it is on the %s's own screen", a.key, a.label, a.src.line(), a.src.list(), a.src.list()))
+			m.refuse(fmt.Sprintf("%s acts on a highlighted %s of a %s, and this page has none — "+
+				"it is on the %s's own screen", a.named(), a.src.line(), a.src.list(), a.src.list()))
 		}
 		return m, nil
 	}
