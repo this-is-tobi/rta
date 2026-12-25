@@ -305,13 +305,13 @@ func (c openCodeConfig) letsOwnFiles(rules []openCodeRule) (openCodeRule, bool) 
 	if c.ready == nil {
 		c.ready = newReadyOnce()
 	}
-	return c.letsFiles(rules, &c.ready.own, c.ownFilesFromHere)
+	return c.letsFiles("edit", rules, &c.ready.own, c.ownFilesFromHere)
 }
 
-// letsFiles is the rule by which rules let one of files be written, which made has the first
-// time that they are asked for.
-func (c openCodeConfig) letsFiles(rules []openCodeRule, files **ownFiles, made func() *ownFiles) (openCodeRule, bool) {
-	edits, outside := c.ruling(rules, "edit"), c.ruling(rules, "external_directory")
+// letsFiles is the rule by which rules let action, which is to write or to read, be done with one
+// of files, which made has the first time that they are asked for.
+func (c openCodeConfig) letsFiles(action string, rules []openCodeRule, files **ownFiles, made func() *ownFiles) (openCodeRule, bool) {
+	edits, outside := c.ruling(rules, action), c.ruling(rules, "external_directory")
 	if len(edits.allows) == 0 && len(outside.allows) == 0 {
 		return openCodeRule{}, false
 	}

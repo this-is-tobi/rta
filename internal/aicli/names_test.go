@@ -28,6 +28,7 @@ var mayName = map[string]string{
 	"builtin/audit/clientsopencodecd.go":     "asks about OpenCode's files by their names from another directory, where a tool of its own goes",
 	"builtin/audit/clientsopencodefronts.go": "reads the markdown files OpenCode takes code from, the skills of other clients among them",
 	"builtin/audit/clientsopencodekinds.go":  "names the files OpenCode goes by in each directory, the skills of other clients among them",
+	"builtin/audit/clientsopencodelinks.go":  "asks about OpenCode's files by the names that a project's links give them",
 	"builtin/audit/clientsopencoderuns.go":   "reads what OpenCode starts by itself, which is where it differs from another client",
 	"builtin/audit/clientsopencodesent.go":   "reads what OpenCode sends by itself",
 	"builtin/audit/clientsopencodetext.go":   "reads the text of OpenCode's files as OpenCode does, which puts variables and files into it",

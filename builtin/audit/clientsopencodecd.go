@@ -99,7 +99,7 @@ func (c openCodeConfig) letsOwnFilesFromAnywhere(rules []openCodeRule) (openCode
 	if c.ruling(rules, "cd").deniesAll() {
 		return openCodeRule{}, false
 	}
-	return c.letsFiles(rules, &c.ready.anywhere, c.ownFilesFromAnywhere)
+	return c.letsFiles("edit", rules, &c.ready.anywhere, c.ownFilesFromAnywhere)
 }
 
 // ownFilesFromAnywhere are the names that OpenCode's own files have from any directory: every

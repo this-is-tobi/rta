@@ -723,8 +723,9 @@ func (rule openCodeRule) everyones() bool {
 	return rule.file == nil || rule.agent == "" && rule.out == "" && !rule.file.project
 }
 
-// gradeOpenCode reports what OpenCode does without asking.
-func gradeOpenCode(r *agentReport, c openCodeConfig) {
+// gradeOpenCode reports what OpenCode does without asking, and has the links of the project noted
+// down where there is something of OpenCode's to grade them by (gradeLinked).
+func gradeOpenCode(r *agentReport, c openCodeConfig) (links *linkNotes) {
 	if c.answers != "" {
 		r.Add(grpAgentTools, "permission mode", findings.Fail,
 			"session.permissions is autoaccept in "+shortPath(c.answers)+" — every question OpenCode's rules ask is "+
@@ -745,8 +746,12 @@ func gradeOpenCode(r *agentReport, c openCodeConfig) {
 	answered := open && (shell.everyCommand() && shell.everyones() || shell.out != "")
 	// Each of them is followed as far as the first, whatever that one took.
 	c.tried = new(int)
-	if edits, ok := c.opens(openCodeConfig.letsOwnFiles); ok && !answered {
+	edits, written := c.opens(openCodeConfig.letsOwnFiles)
+	if written && !answered {
 		c.reportOwnFiles(r, edits)
+	}
+	if c.here || len(c.files) > 0 {
+		links = &linkNotes{had: map[string]bool{}, left: linksNoted, written: written}
 	}
 	c.tried = new(int)
 	c.gradeCd(r)
@@ -763,6 +768,7 @@ func gradeOpenCode(r *agentReport, c openCodeConfig) {
 	c.gradeFronts(r)
 	c.gradeRuns(r)
 	c.gradeSent(r)
+	return links
 }
 
 // everyCommand reports whether rule, one that lets the shell be used, is about commands of any
