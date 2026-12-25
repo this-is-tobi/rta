@@ -66,6 +66,9 @@ func Secrets(ctx context.Context, name string, t Target) (map[string]string, *vi
 				"credentials you already have keep working — install kubectl, or " +
 				"drop `secret:` and export the credential yourself")
 	}
+	if verr := proxyUnread(ctx, fmt.Sprintf("profile %q", name), kctx); verr != nil {
+		return nil, verr
+	}
 
 	// One call, not one per key: N invocations is N cluster round trips and N
 	// chances to see a secret mid-rotation and assemble a username from

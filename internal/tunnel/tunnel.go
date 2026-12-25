@@ -34,6 +34,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/kubeerr"
 	"github.com/this-is-tobi/rta/internal/procgroup"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -271,6 +272,9 @@ func openInstrumented(ctx context.Context, name string, t Target) (*Tunnel, *vie
 			WithHint("rta shells out rather than linking client-go, so the cluster " +
 				"credentials you already have keep working — install kubectl, or " +
 				"give the plugin a plain --host and --port")
+	}
+	if verr := proxyUnread(ctx, fmt.Sprintf("profile %q", name), kctx); verr != nil {
+		return nil, verr
 	}
 
 	// Its own process group, so a kubectl that ignores its parent's death is
@@ -540,6 +544,18 @@ func clusterUnreachableError(name, stderr, byHand string) *view.Error {
 	return view.Errorf("tunnel.cluster.unreachable", "profile %q: the cluster%s cannot be reached — %s",
 		name, at, kubeerr.Unreachable(stderr)).
 		WithHint("the network, a VPN or the cluster itself, not rta — `" + byHand + "` fails the same way by hand")
+}
+
+// proxyUnread is the refusal of a kubectl that is not started, because the proxy its call
+// to the cluster of kctx would go through is not written as one (kubeerr.UnreadProxy), nil
+// for every other; subject says what it was for.
+func proxyUnread(ctx context.Context, subject, kctx string) *view.Error {
+	unread := kubeerr.UnreadProxy(ctx, kubectl, kctx)
+	if unread == nil {
+		return nil
+	}
+	return view.Errorf("tunnel.proxy.invalid", "%s: %v, so the cluster was not asked", subject, unread).
+		WithHint(proxyenv.Form)
 }
 
 // loginHint names the command that fixes it, by asking kubectl locally which

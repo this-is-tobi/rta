@@ -2,7 +2,9 @@
 // rta that drive it: the forward and the secret read in internal/tunnel and the
 // kube.* audits. Each is told by a person's mistake or a cluster's state in its
 // own words, and one of the stderr shapes — a cluster that did not answer — is
-// a klog line that none of them should put in front of a reader.
+// a klog line that none of them should put in front of a reader. One failure it
+// never says, a proxy it could not read, is found before it is started
+// (UnreadProxy).
 package kubeerr
 
 import (

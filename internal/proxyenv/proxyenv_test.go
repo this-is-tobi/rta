@@ -153,7 +153,49 @@ func TestAProxyThatGoDropsIsNotOneThatIsNotSet(t *testing.T) {
 			case tc.want != "" && (proxy != nil || !errors.As(err, &unread) || unread.Variable != tc.want):
 				t.Errorf("%v, %v, want a refusal over %s", proxy, err, tc.want)
 			}
+			if got := ahead(at); got != tc.want {
+				t.Errorf("a program that rta starts is stopped over %q, want %q", got, tc.want)
+			}
 		})
+	}
+}
+
+func ahead(target *url.URL) string {
+	if unread := Ahead(target); unread != nil {
+		return unread.Variable
+	}
+	return ""
+}
+
+// A program that rta starts takes what is left of an address for the proxy as Go does, and
+// where its call goes is worth finding out only once a variable does not read.
+func TestAProxyThatAnotherProgramWouldMisreadIsSaidAhead(t *testing.T) {
+	const misread, reads = "http://user:80/ter2@proxy.corp:3128", "http://user:pw@proxy.corp:3128"
+	for name, tc := range map[string]struct {
+		variable, value, exceptions string
+		any                         bool
+		want                        string
+	}{
+		"one that names no host":      {"HTTPS_PROXY", misread, "", true, "HTTPS_PROXY"},
+		"in small letters":            {"https_proxy", misread, "", true, "https_proxy"},
+		"for a call that goes direct": {"HTTPS_PROXY", misread, "a.example", true, ""},
+		"for the other scheme":        {"HTTP_PROXY", misread, "", true, ""},
+		"one that reads":              {"HTTPS_PROXY", reads, "", false, ""},
+		"one git reads":               {"ALL_PROXY", misread, "", false, ""},
+		"none":                        {"HTTPS_PROXY", "", "", false, ""},
+	} {
+		for _, variable := range []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"} {
+			t.Setenv(variable, "")
+			t.Setenv(strings.ToLower(variable), "")
+		}
+		t.Setenv("NO_PROXY", tc.exceptions)
+		t.Setenv(tc.variable, tc.value)
+		if got := AnyUnread(); got != tc.any {
+			t.Errorf("%s: one that does not read: %t", name, got)
+		}
+		if got := ahead(&url.URL{Scheme: "https", Host: "a.example:6443"}); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
 	}
 }
 
