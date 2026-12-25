@@ -48,8 +48,9 @@ var mdDelimiter = regexp.MustCompile(`^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$`)
 // tableAt is the table that begins with the first of lines, and how many of them it is.
 //
 // Drawn as rta's own tables are, by the code that draws them, so a narrow screen gets
-// its rows whole and one after the other where the grid has no room. ok is false for
-// lines that are no table.
+// its rows whole and one after the other where the grid has no room. One that its lines
+// leave mostly empty (mostLeftOut) is as it was written. ok is false for lines that are no
+// table.
 func tableAt(lines []string, st styles) (drawn string, n int, ok bool) {
 	if len(lines) < 2 || !strings.Contains(lines[0], "|") || !strings.Contains(lines[1], "-") {
 		return "", 0, false
@@ -69,14 +70,22 @@ func tableAt(lines []string, st styles) (drawn string, n int, ok bool) {
 	if !named {
 		return "", 0, false
 	}
+	written := 0
 	for n = 2; n < len(lines) && strings.Contains(lines[n], "|"); n++ {
+		cells := tableCells(lines[n])
+		cells = cells[:min(len(cells), len(head))]
+		written += len(cells)
+		t.Rows = append(t.Rows, cells)
+	}
+	if len(head)*len(t.Rows) > written+mostLeftOut {
+		return asWritten(lines[:n]), n, true
+	}
+	for i, cells := range t.Rows {
 		row := make([]string, len(head))
-		for i, cell := range tableCells(lines[n]) {
-			if i < len(row) {
-				row[i] = drawInline(cell, newStyles(true))
-			}
+		for j, cell := range cells {
+			row[j] = drawInline(cell, newStyles(true))
 		}
-		t.Rows = append(t.Rows, row)
+		t.Rows[i] = row
 	}
 	for i, side := range sides {
 		if setRight(side) && figures(t.Rows, i) {
@@ -88,6 +97,24 @@ func tableAt(lines []string, st styles) (drawn string, n int, ok bool) {
 		return "", 0, false
 	}
 	return strings.TrimRight(b.String(), "\n"), n, true
+}
+
+// mostLeftOut is how many cells the lines of a table may leave out, beside as many as they
+// write.
+//
+// A line may end before its table does, and what it leaves out is drawn all the same: a
+// thousand columns over a thousand lines of one pipe are a million cells out of a few
+// kilobytes, and one file in a repository somebody else wrote fills the memory of whoever
+// opens it. Held to what is written, a table takes room as its text does.
+const mostLeftOut = 1000
+
+// asWritten is lines as they are, which is how this shows a form it does not draw.
+func asWritten(lines []string) string {
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = strings.TrimSpace(line)
+	}
+	return strings.Join(out, "\n")
 }
 
 // setRight is whether what stands under a heading sets its column flush right.
