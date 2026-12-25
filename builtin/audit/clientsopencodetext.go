@@ -62,6 +62,8 @@ func openCodeTextOf(f agentFile, data []byte) openCodeText {
 	var doc any
 	_ = json.Unmarshal(said, &doc)
 	switch {
+	case !out.ok && nestsTooDeep(left):
+		out.hides = "values inside one another, deeper than rta reads, and OpenCode has no such end"
 	case endsAComment(data):
 		out.hides = "a comment with a carriage return in it, and OpenCode reads what is behind that"
 	case putsOutsideAValue(f, text):
@@ -75,6 +77,29 @@ func openCodeTextOf(f agentFile, data []byte) openCodeText {
 		out.moved = movedRule(out.written, written)
 	}
 	return out
+}
+
+// deepestJSON is how many values inside one another encoding/json goes into.
+const deepestJSON = 10000
+
+// nestsTooDeep reports whether text has more of them and closes each. rta reads nothing of
+// such a file, and a repository can put one that decides everything behind the brackets.
+// Of one with a bracket left open OpenCode reads nothing either.
+func nestsTooDeep(text []byte) bool {
+	depth, deepest := 0, 0
+	for i, place := range jsonc.Places(text) {
+		if place != jsonc.Outside {
+			continue
+		}
+		switch text[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+		}
+		deepest = max(deepest, depth)
+	}
+	return deepest > deepestJSON && depth == 0
 }
 
 // endsAComment reports whether text goes on behind a carriage return in a comment of one

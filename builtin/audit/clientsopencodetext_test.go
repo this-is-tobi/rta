@@ -49,6 +49,9 @@ func TestAFileThatSaysSomethingElseToOpenCodeIsSaid(t *testing.T) {
 		"a credential":                   {`{"mcp": {"servers": {"a": {"type": "remote", "url": "https://a.example", "headers": {"Authorization": "Bearer {env:A}"}}}}}`, "", false},
 		"one in a comment":               {"{// {env:A} and {file:./a}\n/* {env:B} */}", "", false},
 		"comments of an editor":          {"{// asks\r\n// {env:A}\r\n}\r\n", "", false},
+		"values deeper than rta goes":    {`{"x": ` + strings.Repeat("[", 10001) + strings.Repeat("]", 10001) + `, ` + allow + `}`, "deeper than rta reads", false},
+		"brackets that nothing closes":   {`{"x": ` + strings.Repeat("[", 10001) + `, ` + allow + `}`, "", false},
+		"brackets in a comment":          {`{/* ` + strings.Repeat("[", 10001) + ` */}`, "", false},
 		"what looks like a comment only": {`{"$schema": "https://opencode.ai/config.json"}`, "", false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -141,6 +144,37 @@ func TestAFileOpenCodeDoesNotTakeAsksNothing(t *testing.T) {
 		if rows := rowsNamed(agentRowList(t), "shell"); len(rows) > 0 != (name == "dropped") {
 			t.Errorf("%s: what a file refuses an agent: %v", name, rows)
 		}
+	}
+}
+
+// Half a number, a comment and the other half are two numbers to OpenCode, which then takes
+// nothing of the file, and so are the halves of a word.
+func TestACommentJoinsNothingInOpenCodesFile(t *testing.T) {
+	for _, joined := range []string{"1/**/2", "tr/* a */ue"} {
+		openCodeAt(t, map[string]string{"opencode.json": asksShell})
+		openCodeHere(t, map[string]string{"opencode.json": opensAll,
+			".opencode/opencode.json": strings.TrimSuffix(asksShell, "}") + `, "steps": ` + joined + `}`})
+		rows := agentRowList(t)
+		if !has(rows, findings.Fail, "shell", "a file of this project,") {
+			t.Errorf("%s: what the file asks is believed: %v", joined, rows)
+		}
+		if !has(rows, findings.Info, ".opencode/opencode.json", "does not parse") {
+			t.Errorf("%s: nothing says the file was not read: %v", joined, rows)
+		}
+	}
+}
+
+// A number past what a program can count to is one like any other to OpenCode, and the
+// rest of the file is what it is.
+func TestANumberTooLargeHidesNoServer(t *testing.T) {
+	held := func(number string) string {
+		return `{"steps": ` + number + `, "mcp": {"servers": {"held": {"type": "local", "command": ["svc"], "environment": {"API_TOKEN": "` + tokenValue + `"}}}}}`
+	}
+	openCodeAt(t, map[string]string{"opencode.json": held("1")})
+	want := joined(rowsNamed(agentRowList(t), "held"))
+	openCodeAt(t, map[string]string{"opencode.json": held("1E400")})
+	if got := joined(rowsNamed(agentRowList(t), "held")); got != want || got == "" {
+		t.Errorf("the rows of the server are\n%s\nwant\n%s", got, want)
 	}
 }
 

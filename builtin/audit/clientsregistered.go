@@ -3,6 +3,7 @@ package audit
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -399,14 +400,20 @@ func configTree(path string, data []byte) (any, bool) {
 		doc, err := tomlTree(string(data))
 		return doc, err == nil
 	}
+	if doc, ok := jsonTree(data); ok {
+		return doc, true
+	}
+	return jsonTree(jsonc.Strip(data))
+}
+
+// jsonTree is what data holds as JSON. A number larger than a float has room for is one the
+// clients read, as infinity, and it stands for nothing here: a file with one in it says all
+// the rest of what it says.
+func jsonTree(data []byte) (any, bool) {
 	var doc any
-	if json.Unmarshal(data, &doc) == nil {
-		return doc, true
-	}
-	if json.Unmarshal(jsonc.Strip(data), &doc) == nil {
-		return doc, true
-	}
-	return nil, false
+	err := json.Unmarshal(data, &doc)
+	var tooLarge *json.UnmarshalTypeError
+	return doc, err == nil || errors.As(err, &tooLarge)
 }
 
 // Claude Code's registrations are read apart from the walk above, by its own
