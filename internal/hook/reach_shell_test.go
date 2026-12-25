@@ -428,6 +428,14 @@ func TestAMegabyteCommandCostsABoundedAmount(t *testing.T) {
 		"finds by a pattern":     {"", "find . -name 'id_*' -exec cat {} \\;\n", ""},
 		"a find of patterns":     {"find . ", "-name 'id_*' ", "-exec cat {} \\;"},
 		"a find by a long name":  {"find . -name 'id_", "*a?[b]", "' -exec cat {} \\;"},
+		"words of braces":        {"", "a {b,c}{d,e}\n", ""},
+		"small braces":           {"", "{a,} ", ""},
+		"a long word of braces":  {"", "{a,b}", ""},
+		"braces without end":     {"", "echo {1..999999999}{a..z}\n", ""},
+		"braces in each other":   {"", "{a,", ""},
+		"braces with nothing in": {"", strings.Repeat("{,}", 1024) + "\n", ""},
+		"braces of a long text":  {"", strings.Repeat("{a,}", 512) + strings.Repeat("b", 4096) + "\n", ""},
+		"deep files of braces":   {deep, ">{a..z}{a..z} ", ""},
 		"finds by an expression": {"", "find . -regex '" + strings.Repeat("(", 64) + strings.Repeat("a|[b]*", 128) + strings.Repeat(")", 64) + "' -exec cat {} \\;\n", ""},
 	} {
 		script := c.before + strings.Repeat(c.unit, (1<<20)/len(c.unit)+1) + c.after

@@ -738,6 +738,7 @@ func FuzzReachOf(f *testing.F) {
 		"find a -name b | sort | xargs -Ic sh -c 'd c e'", "fd a | grep b | { xargs -i d {}; xargs; }", "xargs -J <<< 'a\nb'", "echo a | xargs -I a a a",
 		"bash <(a) < <(b) > >(c", "eval \"$(brew shellenv) ${a:-${b}} $1$@\"", "a | python3 -c'b' | sh -c", "python3 -c \"$A\" <<< \"$B\"", "x | xargs -I{} sh -c ' {} '",
 		"sh -c \"${a", "sh -c '${a' \"$b\"", "<(", "a<(b)c <()", "ENV=/a BASH_ENV+=b sh",
+		"cat .env{,}", "cp {a,b{c,d}}{1..3} {x..z..2}", "echo {1..999999999}{,}{,}", "{cat,.e{n,m}v} >{a,b}", "a{{b,c}", "x={a,b} y{,", "{08..-1..3}{}{a}",
 	} {
 		f.Add(seed)
 	}

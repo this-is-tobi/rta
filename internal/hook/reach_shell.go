@@ -3,7 +3,7 @@ package hook
 // A shell command read for what it runs, a line or a script of many: its
 // simple commands, with their words as the program receives them and the
 // files their redirections name. Not a shell: no variable is expanded and no
-// glob matched, and a construct it has no reading of (a function's body) is
+// glob matched, though braces are written out (reach_braces.go), and a construct it has no reading of (a function's body) is
 // split where a shell would split it or not at all. What runs inside the
 // line — a command substitution, a process substitution, the script handed to
 // sh -c or eval, or fed to a shell by a here-document — is read too, a few
@@ -58,8 +58,9 @@ const (
 	shellAhead = 4 * shellBytes
 	// shellMade is how much is made in one reading that the command does not
 	// hold: the words of a command that another runs, with the name of what it is
-	// run on where they have a place for one (reach_runs.go), and what a printf
-	// writes to a shell (reach_feeds.go). A line written for real makes a few
+	// run on where they have a place for one (reach_runs.go), what a printf
+	// writes to a shell (reach_feeds.go), and the words that braces make beside
+	// the first (reach_braces.go). A line written for real makes a few
 	// hundred bytes, and one whose every word is such a place would make them all
 	// over again for each name: all of it is judged as what the line holds is, and
 	// the hook has as long for that as for a line of the longest that is read.
@@ -215,6 +216,9 @@ type lexer struct {
 	// named for a credential that the word expands.
 	marked bool
 	live   string
+	// braces are where in the word its braces are, and from the first of them on
+	// its commas, but for those that are quoted.
+	braces []int
 	// target is what the next word is the target of: 'w' a file written, 'r'
 	// one read, 'd' a descriptor or a file (>&), 'h' a here-document's
 	// delimiter, 's' a here-string, 'n' none of them.
@@ -410,6 +414,8 @@ func (l *lexer) step(s string, i int) int {
 		l.parens = max(l.parens-1, 0)
 		l.end()
 		return i + 1
+	case c == '{', len(l.braces) > 0 && (c == ',' || c == '}'):
+		l.braces = append(l.braces, l.word.Len())
 	}
 	l.add(s[i : i+1])
 	return i + 1
@@ -451,7 +457,7 @@ func (l *lexer) indexes() bool {
 // drop forgets the word read so far.
 func (l *lexer) drop() {
 	l.word.Reset()
-	l.inWord, l.marked, l.live, l.filled = false, false, "", false
+	l.inWord, l.marked, l.live, l.filled, l.braces = false, false, "", false, nil
 }
 
 // comment is where the one that begins at i does its line: at its end.
@@ -806,7 +812,7 @@ func (l *lexer) endWord() {
 	if !l.inWord {
 		return
 	}
-	w, marked, live, filled, target := l.word.String(), l.marked, l.live, l.filled, l.target
+	w, marked, live, filled, target, braces := l.word.String(), l.marked, l.live, l.filled, l.target, l.braces
 	l.drop()
 	l.target = 0
 	if target != 0 {
@@ -819,6 +825,36 @@ func (l *lexer) endWord() {
 		}
 		return
 	}
+	if !l.spellsBraces(w, target, braces) {
+		l.place(w, target, marked, live, filled)
+		return
+	}
+	l.r.braced(w, braces, func(made string) {
+		// What braces leave nothing of is no word, and what they make no keyword.
+		if made != "" || marked {
+			l.place(made, target, marked || made != w, live, filled)
+		}
+	})
+}
+
+// spellsBraces is whether the shell writes out the braces of w, a word that is the
+// target of what target says: anywhere but in what it compares, in the value of a
+// variable that the command assigns, and in what it takes for a text.
+func (l *lexer) spellsBraces(w string, target byte, braces []int) bool {
+	if len(braces) < 2 || w[braces[len(braces)-1]] == '{' || l.r.flat || l.test || l.in(caseSubject) {
+		return false
+	}
+	switch target {
+	case 0:
+		return l.named || l.array > 0 || !assignment(w)
+	case 'w', 'r', 'd':
+		return true
+	}
+	return false
+}
+
+// place takes w for what target says it is.
+func (l *lexer) place(w string, target byte, marked bool, live string, filled bool) {
 	switch target {
 	case 'w':
 		l.cur.writes = append(l.cur.writes, w)
