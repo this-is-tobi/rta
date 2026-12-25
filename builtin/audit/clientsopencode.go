@@ -611,15 +611,6 @@ func (c openCodeConfig) pastTrying(entry string, rules []openCodeRule) bool {
 	return *c.tried > mostTried
 }
 
-// interpreterIn is the interpreter that rule has run anything, as it calls it, "" for a
-// rule of another kind (shellRule).
-func interpreterIn(rule openCodeRule) string {
-	if shellRule("Bash("+rule.resource+")") != shellInterpreter {
-		return ""
-	}
-	return strings.TrimRight(rule.resource, "*: ")
-}
-
 // lettingAny is the rule by which lets finds one open to every agent, or else to one of
 // them, whose own rules go after those for all.
 func (c openCodeConfig) lettingAny(lets func(openCodeConfig, []openCodeRule) (openCodeRule, bool)) (openCodeRule, bool) {
@@ -799,13 +790,17 @@ const anyCommandReaches = "the agent can run any command, which includes every t
 
 func (c openCodeConfig) reportShell(r *agentReport, rule openCodeRule) {
 	detail := "OpenCode runs commands without asking until a rule has it ask, and none of yours does — " + anyCommandReaches
-	name, pattern := interpreterIn(rule), "`"+textclean.Name(format.Clip(rule.resource, 40))+"`"
+	name, pattern := rule.runnerIn(), "`"+textclean.Name(format.Clip(rule.resource, 40))+"`"
+	front, _ := rule.leavesOfCommand()
+	ofADirectory := rule.out == "" && front.isPlain() && strings.HasSuffix(front.begun, "/")
 	switch {
 	case name != "":
 		detail = "`" + name + "` may be given anything to run without asking, by " + strings.TrimSuffix(rule.by(), ",") +
 			" — an interpreter given anything to run is the shell unrestricted by another name: " + anyCommandReaches
 	case rule.out != "" || rule.file != nil && rule.everyCommand():
 		detail = rule.by() + " lets every command run without asking — " + anyCommandReaches
+	case ofADirectory:
+		detail = rule.by() + " lets " + pattern + " run without asking, and a path that goes on with `..` names any program there is — " + anyCommandReaches
 	case rule.file != nil:
 		detail = rule.by() + " lets " + pattern + " run without asking, and any command can be written so that this fits it — " + anyCommandReaches
 	}
@@ -814,6 +809,12 @@ func (c openCodeConfig) reportShell(r *agentReport, rule openCodeRule) {
 		r.addFix("shell", "OpenCode — say what `"+name+"` may run",
 			"In "+rule.in()+", have the rule for `"+name+"` name what it is there for, as "+
 				"`python3 -m pytest *` does, or take it out: what you say of every command goes for it then.")
+		return
+	}
+	if ofADirectory && rule.everyones() {
+		r.addFix("shell", "OpenCode — have the rule for "+pattern+" name a program",
+			"In "+rule.in()+", have the rule for "+pattern+" name the program it is there for, as `./scripts/build *` does, "+
+				"or take it out: what you say of every command goes for it then.")
 		return
 	}
 	if rule.out == "" && rule.everyones() && !rule.everyCommand() {
