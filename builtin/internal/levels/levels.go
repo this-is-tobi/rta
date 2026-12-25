@@ -50,10 +50,11 @@ const warningRoom = 512
 // Fit is the tree build makes of as many levels as budget holds, asked at the most, and
 // how many those are. A budget of 0 holds any tree.
 //
-// All of them are tried first, so a tree that fits is built once. After that from the
-// first level down, since a level that fits is small and each one tried tells whether the
-// next is worth a walk. build is called once per try and hands back what it had when the
-// room was spent.
+// All of them are tried first, so a tree that fits is built once. After that it is twice
+// the levels that fit, or halfway to the fewest that do not, whichever is less: a tree is
+// known by building it, and one try per level built a folder nested hundreds deep, or a
+// key with a thousand slashes, that many times over. asked is no measure of either, since
+// it is what the caller typed. build hands back what it had when the room was spent.
 //
 // A tree whose first level alone is over the budget is handed back with that level whole,
 // for the surface to refuse as it does any answer it cannot cut: there is no smaller
@@ -66,14 +67,15 @@ func Fit(budget, asked int, build func(levels int, room *Room) view.Tree) (view.
 	if whole := build(asked, room); !room.Spent() && weight(whole) <= budget {
 		return whole, asked
 	}
-	best, shown := build(1, nil), 1
-	for n := 2; n < asked; n++ {
+	best, shown, over := build(1, nil), 1, asked
+	for shown+1 < over {
+		n := shown + min(shown, (over-shown)/2)
 		room = &Room{left: budget}
-		next := build(n, room)
-		if room.Spent() || weight(next)+warningRoom > budget {
-			break
+		if next := build(n, room); room.Spent() || weight(next)+warningRoom > budget {
+			over = n
+		} else {
+			best, shown = next, n
 		}
-		best, shown = next, n
 	}
 	return best, shown
 }
