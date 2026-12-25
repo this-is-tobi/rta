@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/internal/aicli"
 	"github.com/this-is-tobi/rta/pkg/findings"
 )
 
@@ -94,17 +95,69 @@ func TestARuleForTheHomeIsAWayRound(t *testing.T) {
 	}
 }
 
+// What an agent asks outside of the project and what it asks about the file are two questions to
+// one list, which is everybody's rules and its own behind them. So one of its own opens a file
+// together with one of everybody's, whichever of the two it is.
+func TestAnAgentsRuleAndEverybodysOpenAFileTogether(t *testing.T) {
+	rule := func(action, resource, effect string) string {
+		return fmt.Sprintf(`{"action": %q, "resource": %q, "effect": %q}`, action, resource, effect)
+	}
+	asksAll := `{"permissions": [` + rule("*", "*", "ask") + `]}`
+	const plugins = "~/.config/opencode/plugins/*"
+	file := func(everybodys, agents string) string {
+		return `{"permissions": [` + rule("*", "*", "ask") + ", " + everybodys + `], "agents": {"build": {"permissions": [` + agents + `]}}}`
+	}
+	for name, tc := range map[string]struct {
+		own, here string
+		row, fix  string // "" for no row
+	}{
+		"outside is the agent's":  {"", file(rule("edit", plugins, "allow"), rule("external_directory", "*", "allow")), "of the agent build", "Take the rule for `external_directory` out of that agent"},
+		"the file is the agent's": {"", file(rule("external_directory", "*", "allow"), rule("edit", plugins, "allow")), "of the agent build", ""},
+		"the file is the person's": {`{"permissions": [` + rule("*", "*", "ask") + ", " + rule("edit", "~/*", "allow") + `]}`,
+			`{"agents": {"build": {"permissions": [` + rule("external_directory", "*", "allow") + `]}}}`, "of the agent build", ""},
+		"outside is everybody's in a project's": {`{"permissions": [` + rule("*", "*", "ask") + ", " + rule("edit", "~/*", "allow") + `]}`,
+			`{"permissions": [` + rule("external_directory", "*", "allow") + `]}`, "a file of this project,", ""},
+		"and is asked by the agent":        {"", file(rule("external_directory", "*", "allow")+", "+rule("edit", plugins, "ask"), rule("external_directory", "*", "ask")+", "+rule("edit", plugins, "allow")), "", ""},
+		"the file is asked by the agent":   {"", file(rule("edit", plugins, "allow"), rule("external_directory", "*", "allow")+", "+rule("edit", "/*", "ask")), "", ""},
+		"another file":                     {"", file(rule("edit", "~/notes/*", "allow"), rule("external_directory", "*", "allow")), "", ""},
+		"another place":                    {"", file(rule("edit", plugins, "allow"), rule("external_directory", "/tmp/*", "allow")), "", ""},
+		"everybody's asked behind the one": {"", file(rule("edit", plugins, "allow")+", "+rule("edit", "*lugins/*", "ask"), rule("external_directory", "*", "allow")), "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			own := map[string]string{"opencode.json": asksAll}
+			if tc.own != "" {
+				own["opencode.json"] = tc.own
+			}
+			openCodeAt(t, own)
+			openCodeHere(t, map[string]string{"opencode.json": tc.here})
+			rows := rowsNamed(agentRowList(t), "edits")
+			if tc.row == "" {
+				if len(rows) > 0 {
+					t.Errorf("the rows are %v, want none", rows)
+				}
+				return
+			}
+			if len(rows) != 1 || !has(rows, findings.Warn, tc.row) {
+				t.Errorf("the rows are %v, want one with %q", rows, tc.row)
+			}
+		})
+	}
+	openCodeAt(t, map[string]string{"opencode.json": file(rule("edit", plugins, "allow"), rule("external_directory", "*", "allow"))})
+	if _, fix := fixBodies(t); !strings.Contains(fix, "Take the rule for `external_directory` out of that agent") {
+		t.Errorf("the edits are %s", fix)
+	}
+}
+
 // The questions the edits print are about every one of the files.
 func TestTheEditCoversEveryFileOfOpenCodesOwn(t *testing.T) {
-	c := openCodeConfig{tried: new(int)}
+	c := openCodeIn(aicli.Env{Home: "/nobody/ada"}, t.TempDir())
 	rules := append([]openCodeRule{{action: "*", resource: "*", effect: "allow"}}, askOwnFiles...)
-	files := slices.Clone(openCodeOwn)
-	for _, name := range openCodeOwnAtHome {
-		files = append(files, "/home/ada/.config/opencode/"+name)
+	if _, open := c.letsOwnFiles(rules); open {
+		t.Error("one of them can still be written")
 	}
-	for _, file := range files {
-		if _, open := c.lets(rules, "edit", file); open {
-			t.Errorf("%s can still be written", file)
+	for i := range askOwnFiles {
+		if _, open := c.letsOwnFiles(slices.Delete(slices.Clone(rules), i+1, i+2)); !open {
+			t.Errorf("%s asks about nothing that the others do not", askOwnFiles[i].resource)
 		}
 	}
 }
@@ -127,7 +180,7 @@ func TestAPathIsMatchedAsItsMachineHasIt(t *testing.T) {
 	} {
 		for mac, want := range map[bool]bool{true: tc.mac, false: tc.linux} {
 			c := openCodeConfig{anyCase: mac, tried: new(int)}
-			if _, got := c.lets(tc.rules, tc.action, tc.resource); got != want {
+			if _, got := c.ruling(tc.rules, tc.action).leaves(text(tc.resource), anyRule); got != want {
 				t.Errorf("%s, any case %v: %v, want %v", name, mac, got, want)
 			}
 		}
@@ -136,8 +189,8 @@ func TestAPathIsMatchedAsItsMachineHasIt(t *testing.T) {
 	refuses := openCodeFile{policies: []openCodeRule{{action: "tool.use", resource: "READ:*.ENV", effect: "deny"}}}
 	for _, mac := range []bool{true, false} {
 		c := openCodeConfig{anyCase: mac, tried: new(int), files: []openCodeFile{refuses}}
-		if got := c.held("read", ".env"); got != mac {
-			t.Errorf("any case %v: held is %v", mac, got)
+		if _, got := c.ruling(rules("read", "*", "allow"), "read").leaves(text(".env"), anyRule); got == mac {
+			t.Errorf("any case %v: let is %v", mac, got)
 		}
 	}
 }

@@ -548,6 +548,7 @@ func TestAPatternIsReadAsOpenCodeReadsIt(t *testing.T) {
 		{"ls *", "ls", true}, {"ls *", "ls -la", true}, {"ls *", "lsof", false}, {"ls*", "lsof", true},
 		{"*.env", ".env", true}, {"*.env", ".env.local", false}, {"A", "a", false}, {"a.b", "aXb", false},
 		{`a\*`, "a/b", true}, {"**", "x", true}, {"*b*b", "abab", true}, {"*b*c", "abab", false}, {"", "", true}, {"", "a", false},
+		{"* *", "", true}, {"a **", "a", false}, {"a?", "a\u00e9", true}, {"a?", "a\U0001f600", false}, {"a??", "a\U0001f600", true},
 	} {
 		if got := openCodeMatch(tc.pattern, tc.value); got != tc.want {
 			t.Errorf("%q on %q = %v", tc.pattern, tc.value, got)

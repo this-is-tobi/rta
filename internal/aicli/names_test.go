@@ -26,6 +26,7 @@ var mayName = map[string]string{
 	"internal/plans/codex.go":                "reads the plan's figures out of Codex's rollouts",
 	"builtin/audit/clientsopencode.go":       "reads the rules of what OpenCode asks about, which it layers in a way of its own",
 	"builtin/audit/clientsopencodefronts.go": "reads the markdown files OpenCode takes code from, the skills of other clients among them",
+	"builtin/audit/clientsopencodekinds.go":  "names the files OpenCode goes by in each directory, the skills of other clients among them",
 	"builtin/audit/clientsopencoderuns.go":   "reads what OpenCode starts by itself, which is where it differs from another client",
 	"builtin/audit/clientsopencodesent.go":   "reads what OpenCode sends by itself",
 	"builtin/audit/clientsopencodetext.go":   "reads the text of OpenCode's files as OpenCode does, which puts variables and files into it",
