@@ -1278,6 +1278,10 @@ func denyBlock(catalog func() []plugin.Capability) string {
 
 // lazily is the pattern expr, compiled where it is first asked for: every command pays for
 // one that is compiled as the program starts.
+//
+// Never inlined: it is a closure around another, for each pattern there is.
+//
+//go:noinline
 func lazily(expr string) func() *regexp.Regexp {
 	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })
 }

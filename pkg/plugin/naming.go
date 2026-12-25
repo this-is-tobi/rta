@@ -369,6 +369,10 @@ func boxList(list []string) string {
 //
 // The CLI's spelling is the flag. A Positional input is not given by one,
 // and is named with ArgumentName instead.
+//
+// Never inlined: it is short, and more than a hundred hints name an input.
+//
+//go:noinline
 func (s Surface) InputName(name string) string {
 	switch s {
 	case SurfaceMCP:

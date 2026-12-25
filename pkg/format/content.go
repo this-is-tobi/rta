@@ -137,6 +137,10 @@ func Head(text string, limit int) (head string, rest int) {
 // offset, and a name with an accent in it came out with a replacement glyph
 // where its last letter was. Truncate and Head are for a body, whose reader
 // is told how much of it was left out.
+//
+// Never inlined: its loop was written out wherever a cell or a label is cut.
+//
+//go:noinline
 func Clip(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s

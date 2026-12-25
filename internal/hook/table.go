@@ -99,6 +99,12 @@ func Find(name string) (CLI, bool) {
 	return withCode(c), true
 }
 
+// withCode is the client with what is code of its hooks (codes).
+//
+// Never inlined: a CLI is a large struct, and what looks one up is short enough to be
+// written out where it is called.
+//
+//go:noinline
 func withCode(c *aicli.Client) CLI {
 	out := CLI{Client: *c, Hooks: *c.Hooks}
 	for i := range codes {
