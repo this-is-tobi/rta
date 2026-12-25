@@ -80,8 +80,36 @@ func TestALongFileIsCutAtALineAndSaysHowMuchIsLeft(t *testing.T) {
 	if len(got.Warnings) != 1 || got.Warnings[0].Code != "fs.show.cut" {
 		t.Fatalf("a cut file warns %v", got.Warnings)
 	}
-	if said := got.Warnings[0].Message; !strings.Contains(said, "1.0 MiB") {
-		t.Errorf("the warning does not say how large the file is: %q", said)
+	left := maxShown/100*100 + 5000 - len(got.Body)
+	if said := got.Warnings[0].Message; !strings.HasSuffix(said, "the last "+humanBytes(int64(left))+" are not") {
+		t.Errorf("the warning does not say how much is left, %d bytes: %q", left, said)
+	}
+}
+
+// "only the first 1023.9 KiB of 1.0 MiB is shown" left the reader to take one
+// figure from another that reads the same, in another unit. What is missing is
+// what the warning is for, so it is said, in the unit of what is there.
+func TestACutFileSaysHowMuchOfItIsMissing(t *testing.T) {
+	const kib = 1 << 10
+	for name, c := range map[string]struct {
+		shown, whole int64
+		want         string
+	}{
+		"a little over":              {1007 * kib, 1024 * kib, "the first 1007.0 KiB are shown, the last 17.0 KiB are not"},
+		"a few lines over":           {1024*kib - 300, 1024 * kib, "the first 1023.7 KiB are shown, the last 300 B are not"},
+		"about twice as much":        {1024*kib - 60, 2150 * kib, "the first 1.0 MiB are shown, the last 1.1 MiB are not"},
+		"far more than is shown":     {1024 * kib, 5 << 30, "the first 1.0 MiB are shown, the last 5.0 GiB are not"},
+		"a header and one long line": {6, 6 + 2048*kib, "the first 6 B are shown, the last 2.0 MiB are not"},
+		"a size nothing told":        {1024 * kib, 0, "the first 1.0 MiB are shown, the rest is not"},
+	} {
+		if got := leftOut(c.shown, c.whole); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	line := strings.Repeat("a", 1023) + "\n"
+	got := shownText(t, write(t, "over.log", []byte(strings.Repeat(line, maxShown/len(line)+17))))
+	if len(got.Warnings) != 1 || got.Warnings[0].Message != "the first 1024.0 KiB are shown, the last 17.0 KiB are not" {
+		t.Errorf("a file cut 17 KiB short warns %v", got.Warnings)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/this-is-tobi/rta/builtin/internal/pathin"
@@ -109,17 +110,52 @@ func showText(path, body string, cut bool, info os.FileInfo) view.Text {
 	text := view.TextOf(filepath.Base(path), body)
 	text.Empty = path + " is empty."
 	if cut {
-		of := ""
-		if info.Size() > int64(len(body)) {
-			of = " of " + humanBytes(info.Size())
-		}
 		text.Warnings = append(text.Warnings, view.Error{
 			Code:    "fs.show.cut",
-			Message: "only the first " + humanBytes(int64(len(body))) + of + " is shown",
+			Message: leftOut(int64(len(body)), info.Size()),
 			Hint:    "open it in a pager to read the rest",
 		})
 	}
 	return text
+}
+
+// leftOut is what a file of whole bytes is told by when its first shown are all
+// that is on the page: how much of it is not. Of the whole it was the figure a
+// reader had to work out, and with a file just over the limit from two that read
+// the same, "1.0 MiB of 1.0 MiB".
+//
+// A size not above what was read is no size: a file of /proc has none, and one
+// that was written over has the size of what it was.
+func leftOut(shown, whole int64) string {
+	if whole <= shown {
+		return "the first " + humanBytes(shown) + " are shown, the rest is not"
+	}
+	first, last := inOneUnit(shown, whole-shown)
+	return "the first " + first + " are shown, the last " + last + " are not"
+}
+
+// inOneUnit is humanBytes for two sizes read side by side: both in the unit of
+// the smaller, so that neither has to be converted to compare them. Two that are
+// a unit apart anyway are each in their own, since nobody takes them for near.
+func inOneUnit(a, b int64) (string, string) {
+	small, large := min(a, b), max(a, b)
+	if large/1024 >= small {
+		return humanBytes(a), humanBytes(b)
+	}
+	unit, name := 1.0, "B"
+	for _, next := range []string{"KiB", "MiB", "GiB", "TiB", "PiB"} {
+		if float64(small)/unit < 1000 {
+			break
+		}
+		unit, name = unit*1024, next
+	}
+	in := func(n int64) string {
+		if name == "B" {
+			return strconv.FormatInt(n, 10) + " B"
+		}
+		return strconv.FormatFloat(float64(n)/unit, 'f', 1, 64) + " " + name
+	}
+	return in(a), in(b)
 }
 
 // showBytes describes a file that is not text: what it is, by how it begins, and those
