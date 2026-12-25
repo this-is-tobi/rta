@@ -3,6 +3,10 @@ package findings
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -414,5 +418,28 @@ func TestAFailedCheckIsCountedOnce(t *testing.T) {
 	r.AddFailed(grpInventory, "b", Warn, "d", refVulnerableDep)
 	if status, tally := r.Worst(); status != Warn || tally != "1 warning, 1 check could not run" {
 		t.Errorf("Worst() = %q, %q", status, tally)
+	}
+}
+
+// A way to add a finding is one append of a large struct, short enough for the compiler to
+// write it out wherever a check grades something, which is hundreds of places in an audit.
+func TestAFindingIsNotWrittenOutAtEveryCheck(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "findings.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adds := 0
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv == nil || !strings.HasPrefix(fn.Name.Name, "Add") {
+			continue
+		}
+		adds++
+		if !slices.ContainsFunc(fn.Doc.List, func(c *ast.Comment) bool { return c.Text == "//go:noinline" }) {
+			t.Errorf("%s has no //go:noinline (Add says why)", fn.Name.Name)
+		}
+	}
+	if adds < 5 {
+		t.Errorf("found %d ways to add a finding, want the five there are at least", adds)
 	}
 }
