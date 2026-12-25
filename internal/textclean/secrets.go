@@ -12,7 +12,7 @@ import (
 // carries beyond it: an assignment or a flag named for a credential
 // (`PGPASSWORD=…`, `--token …`), a credential header anywhere on a line, a JSON
 // field so named, the password forms that take no name (`mysql -p…`,
-// `sshpass -p …`, `curl -u user:…`), and the tokens whose shape says what they
+// `docker login -p …`, `curl -u user:…`), and the tokens whose shape says what they
 // are wherever they stand (GitHub's, GitLab's, Slack's, a model provider's, an
 // AWS access key, a JWT, a private key block, and those of the other services that
 // give theirs a prefix).
@@ -179,9 +179,13 @@ func quoted(s string, m []int, in byte) (from, to int) {
 // the end of s when nothing does.
 func closing(s string, i int, quote byte) int {
 	for i < len(s) {
+		n := 0
+		if quote == '\'' {
+			n = quoteInQuotes(s[i:])
+		}
 		switch {
-		case quote == '\'' && strings.HasPrefix(s[i:], quoteInQuotes):
-			i += len(quoteInQuotes)
+		case n > 0:
+			i += n
 		case s[i] == quote:
 			return i
 		case s[i] == '\\' && quote == '"':
@@ -193,9 +197,17 @@ func closing(s string, i int, quote byte) int {
 	return len(s)
 }
 
-// quoteInQuotes is how a string in single quotes holds one: closed, one that is
-// escaped, and opened again.
-const quoteInQuotes = `'\''`
+// quoteInQuotes is how long the piece is that s begins with, where it is the one that puts
+// a single quote in a string in single quotes: the string closed, a quote that is escaped
+// or in the other quotes, and the string opened again. 0 for any other.
+func quoteInQuotes(s string) int {
+	for _, piece := range []string{`'\''`, `'"'"'`} {
+		if strings.HasPrefix(s, piece) {
+			return len(piece)
+		}
+	}
+	return 0
+}
 
 // quotes reads which quote each place of a command line stands in, from its start.
 type quotes struct {
@@ -339,7 +351,7 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 		// A whole block, or what is left of one cut short: the body is the
 		// secret, the markers say what it was.
 		privateKey: re(`-----BEGIN (?P<kind>[A-Z0-9 ]*)PRIVATE KEY-----(?s:.*?)(?P<end>-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`),
-		rules: []rule{
+		rules: append([]rule{
 			{needs: `"`, at: re(`"(?P<name>[A-Za-z0-9_\-]+)"\s*:\s*"`), value: matching(`^(?P<value>(?:[^"\\]|\\.)*)`), named: credname.Header},
 			// The same in a double-quoted word, with each of its quotes escaped, and
 			// one in a value escaped twice; and with single quotes, as a program
@@ -355,10 +367,14 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			// all: stopping at a quote missed httpie's quoted value whole, and
 			// left the quoted part of a bare one for -u's word to take and the
 			// rest for a second pass, one quote at a time.
-			{needs: `'`, at: re(`'` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^'\r\n]|'\\'')+)`), named: credname.Header},
+			{needs: `'`, at: re(`'` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^'\r\n]|'\\''|'"'"')+)`), named: credname.Header},
+			{needs: `'`, at: re(`'` + headerName + `[^'\r\n]*'`), value: joined, named: credname.Header},
 			{needs: `\"`, at: re(`\\"` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^"\\\r\n]|\\[^"\r\n])+)`), named: credname.Header},
 			{needs: `"`, at: re(`(?:^|[^\\])"` + headerName), value: matching(`^[ \t]*(?P<value>(?:[^"\\\r\n]|\\[^\r\n]|\\$)+)`), named: credname.Header},
-			{needs: `:`, at: re(`(?m)(?:^|[\s(])` + headerName), value: matching(`^[ \t]*(?P<value>[^\r\n]+)`), named: credname.Header},
+			{needs: `"`, at: re(`(?:^|[^\\])"` + headerName + `(?:[^"\\\r\n]|\\[^\r\n])*"`), value: joined, named: credname.Header},
+			// A field in braces, whose name is held to the narrower list, as an option's is.
+			{needs: `"`, at: re(`[{,][ \t]*(?P<name>[A-Za-z_][A-Za-z0-9_\-]*)[ \t]*:[ \t]*"`), value: matching(`^(?P<value>(?:[^"\\]|\\.)*)`), named: credentialFlag},
+			{needs: `:`, at: re(`(?m)(?:^|[\s(]|\\n|\s--?[A-Za-z][A-Za-z0-9_\-]*=)` + headerName), value: matching(`^[ \t]*(?P<value>[^\r\n]+)`), named: credname.Header},
 			// npm's, whose names begin with the address of a registry.
 			{needs: `_`, at: re(`:(?P<name>_(?:authToken|auth|password))=`), value: word, named: credname.Header},
 			{needs: `-`, at: re(`(?:^|[\s"'])(?P<name>--?[A-Za-z][A-Za-z0-9_\-]*)`), value: wordAfter(`^(?:=|[ \t]+)`), named: credentialFlag, refuses: nextFlag},
@@ -366,21 +382,8 @@ var secretShapes = sync.OnceValue(func() secretPatterns {
 			// a command for a shell, which has words of its own.
 			{needs: `=`, at: re(`(?:\s-[A-Za-z]*c|\beval|\bssh\b[^|;&\n"']*)[ \t]+["']` + assignment), value: word, named: assignedName},
 			{needs: `=`, at: re(`["']` + assignment), value: quoted, named: assignedName, refuses: maskedAlready},
-			{needs: `=`, at: re("(?:^|[\\s;&|(,`]|\\s--?[A-Za-z][A-Za-z0-9_\\-]*=|\\s-[eD])" + assignment), value: word, named: assignedName},
-			// -p takes its password attached in the MySQL family and is a port
-			// everywhere else, so it is masked only after one of their names.
-			{needs: `-p`, at: re(`\b(?:mysql|mariadb|mysqldump|mysqladmin|mysqlimport|mysqlcheck)\b[^|;&\n]*?\s-p`), value: word},
-			{needs: `sshpass`, at: re(`\bsshpass[ \t]+-p`), value: wordAfter(`^[ \t]*`)},
-			// user:password after -u or --user; mysql's -uroot has no colon.
-			// Quoted whole, the password runs to the closing quote; after a bare
-			// user it is a word, which may be quoted itself. One pattern for both
-			// took a quoted password for none, and cut a quoted pair at its first
-			// space. No user is called as a date is written: in `date -u +%H:%M`, as
-			// in every script that writes the time, the -u is for UTC.
-			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)'(?:[^\s:'+]|\+[^\s:'%])[^\s:']*:`), value: matching(`^(?P<value>(?:[^']|'\\'')+)`)},
-			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)"(?:[^\s:"+]|\+[^\s:"%])[^\s:"]*:`), value: matching(`^(?P<value>(?:[^"\\]|\\(?s:.)|\\$)+)`)},
-			{needs: `-u`, at: re(`(?:^|\s)(?:-u[ \t]*|--user[= \t][ \t]*)(?:[^\s:'"+]|\+[^\s:'"%])[^\s:'"]*:`), value: word},
-		},
+			{needs: `=`, at: re("(?:^|[\\s;&|(,`]|\\\\n|\\$env:|\\s--?[A-Za-z][A-Za-z0-9_\\-]*=|\\s-[eD])" + assignment), value: word, named: assignedName},
+		}, passwordRules(re)...),
 		// Whoever has the address can post to it, so the service gives it out as it does
 		// a token. What is before that part says which service it is.
 		webhooks: re(`(?P<at>\bhooks\.slack\.com/(?:services|workflows|triggers)/` +

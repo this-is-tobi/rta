@@ -150,6 +150,9 @@ var afterFlags = map[string]string{
 	`xh --auth me:$SECRET h`:                                                "the password after --auth",
 	`mongosh -u me -p $SECRET h`:                                            "the password after -p",
 	`sqlcmd -S h -U sa -P $SECRET`:                                          "the password after -P",
+	`ldapsearch -x -D cn=me -w $SECRET -b dc=x`:                             "the password after -w",
+	`az login --service-principal -u me -p $SECRET`:                         "the password after -p",
+	`7z x -p$SECRET a.7z`:                                                   "the password after -p",
 	`aws configure set aws_secret_access_key $SECRET --profile a`:           "aws_secret_access_key",
 	`aws configure set profile.a.aws_session_token $SECRET`:                 "aws_session_token",
 	`npm config set //registry.example.com/:_authToken $SECRET`:             "_authToken",
@@ -172,7 +175,7 @@ func TestAPasswordIsFoundAfterTheFlagsThatDoNotNameIt(t *testing.T) {
 	for _, line := range []string{
 		`curl -u me https://h/`, `curl -u "$USER:$PASS" https://h/`, `curl -u ${env:USER}:${env:PASS} https://h/`, `curl -u me: https://h/`,
 		`docker run -u 1000:1000 image`, `sudo -u me:$SECRET ls`, `ssh -p 2222 h`, `docker run -p 8080:80 image`,
-		`mysql -u root -p app`, `mysql -p"$PW" app`, `docker run --name mysql -p3306:3306 mysql:8`, `docker login -u me --password-stdin`,
+		`mysql -u root -p app`, `az account show ; x -p$SECRET`, `ldapsearch -W -D cn=me`, `mysql -p"$PW" app`, `docker run --name mysql -p3306:3306 mysql:8`, `docker login -u me --password-stdin`,
 		`gh auth login -p https`, `sshpass -e ssh -p 22 h`, `curl -u "${WHO:-me}:$PASS" https://h/`, `curl -u me:${PASS} https://h/`,
 		`rta kv exec API_TOKEN=api-token -- ./x`, `sshpass -f ~/.pw ssh h`, `mysql -uroot app ; x -p$SECRET`, `x --token; deploy2 prod`,
 		`echo "$PW" | docker login --password-stdin`, `pass show a | sudo -S ls`, `echo $SECRET | sha256sum -S`, `echo $SECRET || sudo -S ls`, `echo $SECRET; sudo -S ls`,
