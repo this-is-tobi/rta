@@ -253,6 +253,29 @@ func TestDoctorResolvesAPinnedTileTheWayTheDashboardDrawsIt(t *testing.T) {
 	}
 }
 
+// An ID that is no capability is refused with what it was near, in the words of the
+// commands that name one elsewhere: explain, and doctor and the check of a tile the
+// file states.
+func TestDashboardAddSaysWhatAnUnknownCapabilityWasNear(t *testing.T) {
+	reg, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := session(t, reg)
+	for id, want := range map[string]string{
+		"sys.dsk":      "did you mean: sys.disk",
+		"pg.overview":  "",
+		"zzzzz.qqqqqq": "rta explain",
+	} {
+		explained := capabilityNotFound(reg, id).Hint
+		_, said, err := run("dashboard", "add", id)
+		said = strings.Join(strings.Fields(said), " ")
+		if refusedUnder(err) != "core.dashboard.unknown" || !strings.Contains(said, want) || !strings.HasSuffix(said, "HINT "+explained) {
+			t.Errorf("`rta dashboard add %s` is refused under %q with %q, want the hint %q", id, refusedUnder(err), said, explained)
+		}
+	}
+}
+
 func TestDashboardAddRefusesWhatATileCannotBe(t *testing.T) {
 	run := session(t, setRegistry(t))
 	cases := []struct {
