@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/match"
 )
 
@@ -273,7 +274,7 @@ func nearestFlags(cmd *cobra.Command, typed string) []string {
 			found = append(found, scored{f.Name, d})
 		}
 	})
-	slices.SortStableFunc(found, func(a, b scored) int { return cmp.Or(a.dist-b.dist, strings.Compare(a.name, b.name)) })
+	inorder.By(found, func(a, b scored) int { return cmp.Or(a.dist-b.dist, strings.Compare(a.name, b.name)) })
 	out := make([]string, 0, 3)
 	for _, f := range found[:min(len(found), 3)] {
 		out = append(out, "--"+f.name)

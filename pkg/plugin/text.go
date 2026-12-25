@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -153,7 +154,7 @@ func StripFrames(s string) string {
 	}
 	// Right to left, so an earlier span's offsets are still the offsets of the
 	// string being cut.
-	slices.SortFunc(spans, func(a, b [2]int) int { return b[0] - a[0] })
+	inorder.By(spans, func(a, b [2]int) int { return b[0] - a[0] })
 	out := s
 	last := len(s) + 1
 	for _, sp := range spans {

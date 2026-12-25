@@ -38,6 +38,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -337,7 +338,7 @@ func (g *Guard) openRoot(path string) (*os.Root, string, error) {
 			holds = append(holds, holding{r, rel})
 		}
 	}
-	slices.SortStableFunc(holds, func(a, b holding) int { return len(b.root) - len(a.root) })
+	inorder.By(holds, func(a, b holding) int { return len(b.root) - len(a.root) })
 	var deepest error
 	for _, h := range holds {
 		root, err := os.OpenRoot(h.root)

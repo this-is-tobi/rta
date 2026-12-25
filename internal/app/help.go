@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -410,7 +411,7 @@ func (h *helper) flagRows(cmd *cobra.Command) (own, common []row) {
 	if !cmd.HasParent() && cmd.Version != "" {
 		common = append(common, row{key: "-v, --version", desc: "Show the version"})
 	}
-	slices.SortStableFunc(common, func(a, b row) int { return strings.Compare(longName(a.key), longName(b.key)) })
+	inorder.By(common, func(a, b row) int { return strings.Compare(longName(a.key), longName(b.key)) })
 	return own, common
 }
 

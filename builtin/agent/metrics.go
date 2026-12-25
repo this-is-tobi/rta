@@ -16,6 +16,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/usage"
@@ -292,7 +293,8 @@ func tokenSamples(rows []usage.Row) []sample {
 		sum.Add(r.Counts)
 		sums[k] = sum
 	}
-	keys := slices.SortedFunc(maps.Keys(sums), func(a, b key) int {
+	keys := slices.Collect(maps.Keys(sums))
+	inorder.By(keys, func(a, b key) int {
 		return cmp.Or(cmp.Compare(a.cli, b.cli), cmp.Compare(a.model, b.model), cmp.Compare(a.provider, b.provider))
 	})
 	var out []sample
@@ -341,7 +343,8 @@ func costSamples(rows []usage.Row, prices usage.Prices) []sample {
 			sums[key{r.CLI, r.Model}] += usd
 		}
 	}
-	keys := slices.SortedFunc(maps.Keys(sums), func(a, b key) int {
+	keys := slices.Collect(maps.Keys(sums))
+	inorder.By(keys, func(a, b key) int {
 		return cmp.Or(cmp.Compare(a.cli, b.cli), cmp.Compare(a.model, b.model))
 	})
 	out := make([]sample, 0, len(keys))

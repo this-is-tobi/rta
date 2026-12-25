@@ -18,6 +18,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/filelock"
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // largestTally is the most of the tally file that is read, and the most that is
@@ -203,11 +204,11 @@ func Lock(dataDir string, wait time.Duration) (release func(), err error) {
 
 func encode(t *Tally) ([]byte, error) {
 	cells := slices.Collect(maps.Keys(t.rows))
-	slices.SortFunc(cells, func(a, b cell) int {
+	inorder.By(cells, func(a, b cell) int {
 		return cmp.Or(cmp.Compare(a.hour, b.hour), cmp.Compare(a.file, b.file), compareKeys(t.keys[a.key], t.keys[b.key]))
 	})
 	days := slices.Collect(maps.Keys(t.gone))
-	slices.SortFunc(days, func(a, b day) int {
+	inorder.By(days, func(a, b day) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), compareKeys(t.keys[a.key], t.keys[b.key]))
 	})
 	s := stored{V: version, Keys: [][6]string{}, Rows: make([][]json.Number, 0, len(cells)), Files: t.Files, Counted: t.counted, Refusals: t.Refusals, Next: t.next}

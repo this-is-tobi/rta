@@ -35,6 +35,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/plans"
 	"github.com/this-is-tobi/rta/internal/stdio"
@@ -961,7 +962,7 @@ func kindCount(kind string, n int) string {
 func modesOf(s activity.Session) string {
 	c, _ := hook.Find(s.CLI)
 	modes := slices.Clone(s.Modes)
-	slices.SortStableFunc(modes, func(a, b string) int {
+	inorder.By(modes, func(a, b string) int {
 		aOff, bOff := slices.Contains(c.ModesOff, a), slices.Contains(c.ModesOff, b)
 		switch {
 		case aOff && !bOff:

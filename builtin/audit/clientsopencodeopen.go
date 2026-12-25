@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf16"
+
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // What a list of OpenCode's rules leaves open, worked out from the rules themselves.
@@ -597,7 +599,7 @@ func (s *search) read(now state, unit rune) state {
 		then.mine = s.at(then.mine, at.pattern, at.kind)
 	}
 	*s.spent += aStep + len(now.mine) + aTrack*len(then.mine)
-	slices.SortFunc(then.mine, func(a, b point) int {
+	inorder.By(then.mine, func(a, b point) int {
 		return cmp.Or(cmp.Compare(a.pattern, b.pattern), cmp.Compare(a.kind, b.kind))
 	})
 	then.mine = slices.Compact(then.mine)

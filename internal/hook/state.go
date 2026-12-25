@@ -24,6 +24,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/filelock"
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // stateVersion is the shape of a state file. One of another shape is read as
@@ -198,7 +199,8 @@ func (s *State) forgetOldAsks(now time.Time) {
 	if len(s.Asked) <= maxAsked {
 		return
 	}
-	keys := slices.SortedFunc(maps.Keys(s.Asked), func(a, b string) int { return s.Asked[b].At.Compare(s.Asked[a].At) })
+	keys := slices.Collect(maps.Keys(s.Asked))
+	inorder.By(keys, func(a, b string) int { return s.Asked[b].At.Compare(s.Asked[a].At) })
 	for _, k := range keys[maxAsked:] {
 		delete(s.Asked, k)
 	}

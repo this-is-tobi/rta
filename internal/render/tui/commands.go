@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/match"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -307,7 +308,7 @@ func (m Model) commandEntries() []command {
 		out = append(out, m.dashboardCommands()...)
 		out = append(out, m.catalogueCommands()...)
 	}
-	slices.SortStableFunc(out, func(a, b command) int { return cmp.Compare(a.place, b.place) })
+	inorder.By(out, func(a, b command) int { return cmp.Compare(a.place, b.place) })
 	return out
 }
 

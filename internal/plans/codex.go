@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // codexFiles is how many of the most recently written rollouts are read, and
@@ -50,7 +52,7 @@ func Codex(codexHome string) (Snapshot, bool, error) {
 	if err != nil {
 		return Snapshot{}, false, err
 	}
-	slices.SortFunc(files, func(a, b codexFile) int { return b.modified.Compare(a.modified) })
+	inorder.By(files, func(a, b codexFile) int { return b.modified.Compare(a.modified) })
 	var best Snapshot
 	found := false
 	for _, f := range files[:min(len(files), codexFiles)] {

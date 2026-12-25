@@ -22,6 +22,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/consent"
 	"github.com/this-is-tobi/rta/internal/grant"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/notify"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/textclean/glyph"
@@ -75,7 +76,7 @@ func (e *row) masked() []maskedText {
 		}
 	}
 	// The longest first, so that one that holds another is not left with half of it.
-	slices.SortFunc(out, func(a, b maskedText) int {
+	inorder.By(out, func(a, b maskedText) int {
 		return cmp.Or(cmp.Compare(len(b.sent), len(a.sent)), cmp.Compare(a.sent, b.sent))
 	})
 	return out

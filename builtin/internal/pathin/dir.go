@@ -5,9 +5,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // ErrChanged is the refusal of something that is not what it was a moment
@@ -69,7 +70,7 @@ func (d *Dir) ReadDir() ([]fs.DirEntry, error) {
 	defer func() { _ = f.Close() }()
 	entries, err := f.ReadDir(-1)
 	err = d.at("readdir", ".", err)
-	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	inorder.By(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	out := make([]fs.DirEntry, len(entries))
 	for i, e := range entries {
 		out[i] = entry{DirEntry: e, dir: d}

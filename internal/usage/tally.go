@@ -9,9 +9,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"syscall"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // headLen is how much of a file's start names it. Every history file rta
@@ -175,7 +176,7 @@ func (t *Tally) Rows(from time.Time) []Row {
 	for a, n := range sums {
 		out = append(out, Row{Hour: time.Unix(a.hour, 0).UTC(), Key: t.keys[a.key], Counts: n})
 	}
-	slices.SortFunc(out, func(a, b Row) int {
+	inorder.By(out, func(a, b Row) int {
 		if c := a.Hour.Compare(b.Hour); c != 0 {
 			return c
 		}
@@ -196,7 +197,7 @@ func (t *Tally) Gone() []Row {
 	for d, n := range t.gone {
 		out = append(out, Row{Hour: time.Unix(d.start, 0).UTC(), Key: t.keys[d.key], Counts: n})
 	}
-	slices.SortFunc(out, func(a, b Row) int {
+	inorder.By(out, func(a, b Row) int {
 		if c := a.Hour.Compare(b.Hour); c != 0 {
 			return c
 		}

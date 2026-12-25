@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/inorder"
 )
 
 // PricesChecked is the day the table below was last held against the vendors'
@@ -192,7 +193,7 @@ var byModel = sync.OnceValue(func() map[string][]Price {
 		m[e.Model] = append(m[e.Model], e)
 	}
 	for _, rows := range m {
-		slices.SortStableFunc(rows, func(a, b Price) int { return a.Since.Compare(b.Since) })
+		inorder.By(rows, func(a, b Price) int { return a.Since.Compare(b.Since) })
 	}
 	return m
 })

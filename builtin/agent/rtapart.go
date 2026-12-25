@@ -41,6 +41,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/activity"
 	"github.com/this-is-tobi/rta/internal/agentlog"
 	"github.com/this-is-tobi/rta/internal/hook"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -168,7 +169,7 @@ func joinRows(sessions []activity.Session, rows []agentlog.Brief, now time.Time,
 		each[i] = targetsOf(i, s)
 	}
 	targets := slices.Concat(each...)
-	slices.SortStableFunc(targets, func(a, b mcpTarget) int {
+	inorder.By(targets, func(a, b mcpTarget) int {
 		if a.answered != b.answered {
 			if a.answered {
 				return -1
@@ -181,7 +182,8 @@ func joinRows(sessions []activity.Session, rows []agentlog.Brief, now time.Time,
 	// can put out of order, and a window of it is searched by halves below.
 	byTime := func(a, b agentlog.Brief) int { return a.At.Compare(b.At) }
 	if !slices.IsSortedFunc(rows, byTime) {
-		rows = slices.SortedStableFunc(slices.Values(rows), byTime)
+		rows = slices.Clone(rows)
+		inorder.By(rows, byTime)
 	}
 
 	used := make([]bool, len(rows))

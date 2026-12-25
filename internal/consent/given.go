@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -51,7 +52,7 @@ func (r Request) Given(inputs []plugin.Field) string {
 		}
 		return len(inputs)
 	}
-	slices.SortFunc(names, func(a, b string) int { return cmp.Or(cmp.Compare(place(a), place(b)), cmp.Compare(a, b)) })
+	inorder.By(names, func(a, b string) int { return cmp.Or(cmp.Compare(place(a), place(b)), cmp.Compare(a, b)) })
 	said := make([]string, 0, mostGiven)
 	for _, name := range names[:min(len(names), mostGiven)] {
 		one := givenName(name) + " " + givenValue(r.Args[name])

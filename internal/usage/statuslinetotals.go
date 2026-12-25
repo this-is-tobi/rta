@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/plans"
 )
 
@@ -99,7 +100,7 @@ func (statusLineReader) read(f *os.File, st *File, s sink, deadline time.Time) (
 	if err != nil {
 		return st.Offset, 0, st.State, err
 	}
-	slices.SortStableFunc(last, func(a, b statusLineLast) int { return a.At.Compare(b.At) })
+	inorder.By(last, func(a, b statusLineLast) int { return a.At.Compare(b.At) })
 	if n := len(last) - statusLineSeen; n > 0 {
 		last = last[n:]
 	}

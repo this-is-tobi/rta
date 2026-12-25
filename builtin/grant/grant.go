@@ -21,6 +21,7 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	core "github.com/this-is-tobi/rta/internal/grant"
 	"github.com/this-is-tobi/rta/internal/guard"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	operatorid "github.com/this-is-tobi/rta/internal/operator"
 	profiles "github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
@@ -1451,7 +1452,7 @@ func reachTable(caps []plugin.Capability, holds func(plugin.Capability) bool) vi
 	// Sorted before the rows are added, never after: sorting the rows alone
 	// would leave each value beside another capability's row.
 	held := slices.DeleteFunc(slices.Clone(caps), func(c plugin.Capability) bool { return !holds(c) })
-	slices.SortFunc(held, func(a, b plugin.Capability) int { return strings.Compare(a.ID, b.ID) })
+	inorder.By(held, func(a, b plugin.Capability) int { return strings.Compare(a.ID, b.ID) })
 	for _, c := range held {
 		record := "no"
 		if c.Scope != "" {

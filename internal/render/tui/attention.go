@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -243,7 +244,7 @@ func (w *factWalk) table(t view.Table) {
 			}
 		}
 	}
-	slices.SortStableFunc(facts, func(a, b fact) int { return cmp.Compare(b.grade, a.grade) })
+	inorder.By(facts, func(a, b fact) int { return cmp.Compare(b.grade, a.grade) })
 }
 
 // gradedColumns are the places of the columns a row is graded by.

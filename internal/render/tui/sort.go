@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -614,7 +615,7 @@ func sortTable(t view.Table, col int, desc bool) (view.Table, []int) {
 		keys[i] = keyOf(t, i, col)
 	}
 	perm := everyPlace(len(t.Rows))
-	slices.SortStableFunc(perm, func(a, b int) int { return keys[a].compare(keys[b], desc) })
+	inorder.By(perm, func(a, b int) int { return keys[a].compare(keys[b], desc) })
 	return takeRows(t, perm), perm
 }
 

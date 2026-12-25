@@ -15,6 +15,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/atomicfile"
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/inorder"
 	"github.com/this-is-tobi/rta/internal/shellquote"
 )
 
@@ -445,7 +446,7 @@ func Remove(c CLI, env Env, rec *Record) (removed, kept []string, err error) {
 		}
 	}
 	// Longest first: a directory's path is longer than its parent's.
-	slices.SortFunc(dirs, func(a, b string) int { return len(b) - len(a) })
+	inorder.By(dirs, func(a, b string) int { return len(b) - len(a) })
 	for _, d := range dirs {
 		if err := os.Remove(d); err == nil || errors.Is(err, fs.ErrNotExist) {
 			rec.dropDir(d)
