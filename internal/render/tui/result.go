@@ -151,8 +151,10 @@ type keptDrawing struct {
 	// measures every cell of the table.
 	plan keptPlan
 	// finds is the drawing as a search of it reads it, and what the last one found
-	// (textfind.go), nil until there is one and once the lines are drawn again.
-	finds *textFinds
+	// (textfind.go), nil until there is one and once the lines are drawn again; behind is
+	// what the folds of the page hide, for the search to look in, as long.
+	finds  *textFinds
+	behind map[int]foldedPart
 }
 
 // drawnUnder is what an answer is drawn under: the pane's options with no row
@@ -207,7 +209,7 @@ func (d *keptDrawing) draw(raw view.View, opts cli.Options) {
 		_ = cli.RenderError(&said, view.AsError(err, "core.render.failed"), as.opts)
 		text += said.String()
 	}
-	d.under, d.kept, d.drawing, d.lines, d.finds = as, true, drawing, strings.Split(text, "\n"), nil
+	d.under, d.kept, d.drawing, d.lines, d.finds, d.behind = as, true, drawing, strings.Split(text, "\n"), nil, nil
 }
 
 // shown is the lines of raw drawn under opts, the caller's own, and its marks.

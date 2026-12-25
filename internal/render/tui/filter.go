@@ -347,8 +347,12 @@ func (m Model) openFilter() Model {
 	return m
 }
 
-// closeFilter takes the keys back from the box, and leaves the filter it typed.
+// closeFilter takes the keys back from the box, and leaves the filter it typed. One left
+// with nothing in it to search the page for ends the search.
 func (m Model) closeFilter() Model {
+	if m.filter.find && m.result.lens.find.query == "" {
+		return m.endFind()
+	}
 	m.filter = filterBox{}
 	m.renderResult()
 	return m
