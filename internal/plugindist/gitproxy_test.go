@@ -3,6 +3,8 @@ package plugindist
 import (
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -113,6 +115,42 @@ func TestGitIsRefusedAProxyOnlyWhereItWouldGoThroughIt(t *testing.T) {
 				t.Errorf("%v, want a refusal over %s", verr, tc.want)
 			}
 		})
+	}
+}
+
+// git takes a % that is not written as one for the character it is, and goes through the
+// proxy. rta's own calls are refused for the same value, which Go drops.
+func TestAPercentInAProxysPasswordIsGitsToTake(t *testing.T) {
+	asked := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case asked <- r.Method + " " + r.Host:
+		default:
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+	for _, variable := range append([]string{"no_proxy", "NO_PROXY", "http_proxy", "HTTP_PROXY"}, gitVariables...) {
+		t.Setenv(variable, "")
+		_ = os.Unsetenv(variable)
+	}
+	t.Setenv("HTTPS_PROXY", strings.Replace(srv.URL, "://", "://user:ter2%@", 1))
+	const index = "https://a.example/org/index"
+	dir := t.TempDir()
+	if verr := unreadProxy(t.Context(), "test.proxy", dir, index); verr != nil {
+		t.Errorf("refused, where git goes through the proxy: %v", verr)
+	}
+	out, err := gitCommand(t.Context(), "clone", "--quiet", "--", index, dir+"/clone").CombinedOutput()
+	if err == nil {
+		t.Fatal("cloned something")
+	}
+	select {
+	case got := <-asked:
+		if got != "CONNECT a.example:443" {
+			t.Errorf("the proxy was asked %q", got)
+		}
+	default:
+		t.Errorf("git did not go through the proxy: %s", out)
 	}
 }
 

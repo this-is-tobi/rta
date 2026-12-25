@@ -1,12 +1,9 @@
 package app
 
 import (
-	"net/url"
 	"os"
 	"slices"
 	"strings"
-
-	"golang.org/x/net/http/httpproxy"
 
 	"github.com/this-is-tobi/rta/internal/proxyenv"
 )
@@ -15,10 +12,10 @@ import (
 // through: rta's own, and a plugin's, which is handed the same variables
 // (pluginhost's allowedEnv).
 //
-// Go reads them, and one it cannot read it drops with nothing said: a password
-// with a % in it, and every call the operator sent through a proxy goes out
-// without one. Others it reads as something they are not, and the call is refused
-// (proxyenv.Unread).
+// Go reads them, and one it cannot read it drops with nothing said, where others it
+// reads as something they are not. rta makes no call through either (proxyenv.Unread),
+// so every one that was to go through the proxy fails, and a plugin built before that
+// was so still goes out without it.
 //
 // **No row holds the value.** It is where the proxy's password is, and in one that
 // does not read, that can be any part of it: only the host of one that does is
@@ -33,10 +30,8 @@ func doctorProxy(add func(check, status, detail string)) {
 			unset = true
 			continue
 		}
-		switch proxy := goReads(value); {
-		case proxy == nil:
-			add("proxy", "warn", variable+" does not read as an address, so an "+scheme+":// call goes out without the proxy"+form)
-		case !proxyenv.NamesAHost(proxy):
+		switch proxy := proxyenv.Read(value); {
+		case proxy == nil || !proxyenv.NamesAHost(proxy):
 			add("proxy", "warn", variable+" does not read as the address of a proxy, so an "+scheme+":// call fails"+form)
 		case !slices.Contains([]string{"http", "https", "socks5", "socks5h"}, proxy.Scheme):
 			add("proxy", "warn", variable+" names its proxy by "+proxy.Scheme+"://, which is taken for http://, so an "+scheme+
@@ -69,12 +64,4 @@ func proxyVariable(lower string) (name, value string) {
 		}
 	}
 	return "", ""
-}
-
-// goReads is the proxy Go takes value for, nil for one it drops. Asked of the
-// package net/http has a copy of, and not of net/http, which reads the environment
-// once for the whole process.
-func goReads(value string) *url.URL {
-	proxy, _ := (&httpproxy.Config{HTTPSProxy: value}).ProxyFunc()(&url.URL{Scheme: "https", Host: "proxied.invalid"})
-	return proxy
 }

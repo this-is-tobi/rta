@@ -2,7 +2,11 @@ package proxyenv
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -77,24 +81,79 @@ func TestTheVariableNamedIsTheOneThatIsSet(t *testing.T) {
 // passes over what is not the address of a SOCKS proxy.
 func TestSocksIsTheProxyThatACloneOverSSHGoesThrough(t *testing.T) {
 	const socks = "socks5://proxy.corp:1080"
+	const none, unread = "no proxy", "one that names no host"
 	for name, tc := range map[string]struct{ upper, lower, variable, host string }{
-		"in capitals":           {socks, "socks5://other.corp:1080", "ALL_PROXY", "proxy.corp:1080"},
-		"in small letters":      {"", "socks5h://proxy.corp", "all_proxy", "proxy.corp"},
-		"one that speaks HTTP":  {"http://proxy.corp:3128", "", "ALL_PROXY", ""},
-		"a host with no scheme": {"proxy.corp:1080", socks, "ALL_PROXY", ""},
-		"what does not parse":   {"socks5://user:50%@proxy.corp", "", "ALL_PROXY", ""},
-		"none":                  {"", "", "", ""},
+		"in capitals":                     {socks, "socks5://other.corp:1080", "ALL_PROXY", "proxy.corp:1080"},
+		"in small letters":                {"", "socks5h://proxy.corp", "all_proxy", "proxy.corp"},
+		"one that speaks HTTP":            {"http://proxy.corp:3128", "", "ALL_PROXY", none},
+		"a host with no scheme":           {"proxy.corp:1080", socks, "ALL_PROXY", none},
+		"what does not parse":             {"socks5://user:50%@proxy.corp", "", "ALL_PROXY", unread},
+		"nor does this one":               {"", " SOCKS5H://user:50%@proxy.corp", "all_proxy", unread},
+		"one that speaks HTTP, unparsed":  {"http://user:50%@proxy.corp", "", "ALL_PROXY", none},
+		"a host with no scheme, unparsed": {"user:50%@proxy.corp:1080", "", "ALL_PROXY", none},
+		"none":                            {"", "", "", none},
 	} {
 		t.Setenv("ALL_PROXY", tc.upper)
 		t.Setenv("all_proxy", tc.lower)
 		variable, proxy := Socks()
-		host := ""
+		host := none
 		if proxy != nil {
 			host = proxy.Host
+			if !NamesAHost(proxy) {
+				host = unread
+			}
 		}
 		if variable != tc.variable || host != tc.host {
 			t.Errorf("%s: %q names %q, want %q and %q", name, variable, host, tc.variable, tc.host)
 		}
+	}
+}
+
+// Go passes over an address that does not parse, and the call went out without the proxy
+// somebody asked for, with nothing said.
+func TestAProxyThatGoDropsIsNotOneThatIsNotSet(t *testing.T) {
+	const dropped = "http://user:50%@proxy.corp:3128"
+	type env map[string]string
+	for name, tc := range map[string]struct {
+		env          env
+		target, want string
+	}{
+		"a % in the password":           {env{"HTTPS_PROXY": dropped}, "https://a.example/x", "HTTPS_PROXY"},
+		"in small letters":              {env{"http_proxy": dropped}, "http://a.example", "http_proxy"},
+		"a line break after it":         {env{"HTTPS_PROXY": "http://proxy.corp:3128\n"}, "https://a.example", "HTTPS_PROXY"},
+		"a SOCKS one":                   {env{"HTTPS_PROXY": "socks5://user:50%@proxy.corp:1080"}, "https://a.example", "HTTPS_PROXY"},
+		"an exception for another host": {env{"HTTPS_PROXY": dropped, "NO_PROXY": "b.example"}, "https://a.example", "HTTPS_PROXY"},
+		"an exception for this one":     {env{"HTTPS_PROXY": dropped, "NO_PROXY": "b.example,.example"}, "https://a.example", ""},
+		"one in small letters":          {env{"HTTPS_PROXY": dropped, "no_proxy": "*"}, "https://a.example", ""},
+		"this machine":                  {env{"HTTPS_PROXY": dropped, "HTTP_PROXY": dropped}, "http://127.0.0.1:8200", ""},
+		"the other scheme's":            {env{"HTTP_PROXY": dropped}, "https://a.example", ""},
+		"one that reads, excepted":      {env{"HTTPS_PROXY": "http://proxy.corp:3128", "NO_PROXY": "a.example"}, "https://a.example", ""},
+		"none":                          {env{}, "https://a.example", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, variable := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"} {
+				t.Setenv(variable, tc.env[variable])
+				t.Setenv(strings.ToLower(variable), tc.env[strings.ToLower(variable)])
+			}
+			at, err := url.Parse(tc.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// As net/http answers, which has a copy of this reader. No case here sets
+			// both names of a variable, which the two read in another order.
+			proxy, err := httpproxy.FromEnvironment().ProxyFunc()(at)
+			if proxy != nil || err != nil {
+				t.Fatalf("Go does not drop it: %v, %v", proxy, err)
+			}
+			proxy, err = Checked(at, proxy, err)
+			var unread *Unread
+			switch {
+			case tc.want == "" && (proxy != nil || err != nil):
+				t.Errorf("%v, %v, want a call that goes directly", proxy, err)
+			case tc.want != "" && (proxy != nil || !errors.As(err, &unread) || unread.Variable != tc.want):
+				t.Errorf("%v, %v, want a refusal over %s", proxy, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -127,5 +186,94 @@ func TestAProxyThatReadsIsTheOneAsked(t *testing.T) {
 	}
 	if proxy, err := read(t, "", "https://a.example"); proxy != nil || err != nil {
 		t.Errorf("no proxy named: %v, %v", proxy, err)
+	}
+}
+
+// asksGo names the variable that makes the test binary the process below.
+const asksGo = "RTA_TEST_ASKS_GO"
+
+// The process that the next test runs again and again, since net/http reads the
+// environment once for the whole of one. It says what net/http makes of a call to each
+// address, and what is made of the same call here: which variable names its proxy, and,
+// once that one does not parse, whether the call is refused.
+func TestProcessThatAsksGo(t *testing.T) {
+	if os.Getenv(asksGo) == "" {
+		return
+	}
+	for _, target := range []string{"https://a.example/x", "https://b.example/x", "http://a.example/x", "http://b.example/x"} {
+		at, err := url.Parse(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proxy, err := http.ProxyFromEnvironment(&http.Request{URL: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		goes := "directly"
+		if proxy != nil {
+			goes = proxy.String()
+		}
+		fmt.Println("asked", target, goes, os.Getenv(Variable(at)))
+	}
+	for _, variable := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		if os.Getenv(variable) != "" {
+			_ = os.Setenv(variable, "http://user:50%@proxy.corp:3128")
+		}
+	}
+	for _, host := range []string{"a.example", "b.example"} {
+		for _, scheme := range []string{"https", "http"} {
+			_, err := Checked(&url.URL{Scheme: scheme, Host: host}, nil, nil)
+			fmt.Println("dropped", scheme+"://"+host+"/x", err != nil)
+		}
+	}
+}
+
+// Both names of a variable can be set, to two values, and net/http takes the capitals. It is
+// asked, and not a copy of what it reads with: whatever order the Go this is built with
+// takes them in, a call goes through the proxy or directly here as it does there.
+func TestTheEnvironmentIsReadInTheOrderThatGoReadsIt(t *testing.T) {
+	const capitals, small = "http://capitals.corp:3128", "http://small.corp:3128"
+	for name, env := range map[string][]string{
+		"another host in each":     {"HTTPS_PROXY=" + capitals, "HTTP_PROXY=" + capitals, "NO_PROXY=a.example", "no_proxy=b.example"},
+		"the same, the other way":  {"HTTPS_PROXY=" + capitals, "HTTP_PROXY=" + capitals, "NO_PROXY=b.example", "no_proxy=a.example"},
+		"every host, in small":     {"HTTPS_PROXY=" + capitals, "HTTP_PROXY=" + capitals, "NO_PROXY=b.example", "no_proxy=*"},
+		"one, in small":            {"HTTPS_PROXY=" + capitals, "HTTP_PROXY=" + capitals, "no_proxy=b.example"},
+		"another proxy in each":    {"HTTPS_PROXY=" + capitals, "https_proxy=" + small, "HTTP_PROXY=" + small, "http_proxy=" + capitals},
+		"a proxy in small letters": {"https_proxy=" + small, "http_proxy=" + small, "NO_PROXY=", "no_proxy=a.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestProcessThatAsksGo$") //nolint:gosec // this test binary
+			for _, set := range os.Environ() {
+				if variable, _, _ := strings.Cut(set, "="); !strings.HasSuffix(strings.ToLower(variable), "_proxy") && variable != "REQUEST_METHOD" {
+					cmd.Env = append(cmd.Env, set)
+				}
+			}
+			cmd.Env = append(append(cmd.Env, asksGo+"=1"), env...)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			goes, refused := map[string]string{}, map[string]string{}
+			for line := range strings.Lines(string(out)) {
+				said := strings.Fields(line)
+				switch {
+				case len(said) == 4 && said[0] == "asked":
+					goes[said[1]] = said[2]
+					if said[2] != "directly" && said[2] != said[3] {
+						t.Errorf("Go calls %s through %s, and the variable named holds %s", said[1], said[2], said[3])
+					}
+				case len(said) == 3 && said[0] == "dropped":
+					refused[said[1]] = said[2]
+				}
+			}
+			if len(goes) != 4 || len(refused) != 4 {
+				t.Fatalf("the process said:\n%s", out)
+			}
+			for target, way := range goes {
+				if want := fmt.Sprint(way != "directly"); refused[target] != want {
+					t.Errorf("Go calls %s %s, and with a proxy that does not parse the refusal is %s", target, way, refused[target])
+				}
+			}
+		})
 	}
 }

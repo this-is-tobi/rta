@@ -654,6 +654,21 @@ func TestProxySummaryMasksCredentials(t *testing.T) {
 	}
 }
 
+// With both names set the capitals are what a call goes by, for the proxy and for what is
+// called without it.
+func TestProxySummaryIsOfTheNameThatIsRead(t *testing.T) {
+	for _, name := range proxyEnvVars {
+		t.Setenv(name, "small."+strings.ReplaceAll(name, "_", "-"))
+		t.Setenv(strings.ToUpper(name), "")
+	}
+	t.Setenv("HTTPS_PROXY", "capital.https-proxy")
+	t.Setenv("NO_PROXY", "capital.no-proxy")
+	want := "https_proxy=capital.https-proxy · http_proxy=small.http-proxy · all_proxy=small.all-proxy · no_proxy=capital.no-proxy"
+	if got := proxySummary(); got != want {
+		t.Errorf("the summary is %q, want %q", got, want)
+	}
+}
+
 func TestDNSServersParsesResolvConf(t *testing.T) {
 	fixture := filepath.Join(t.TempDir(), "resolv.conf")
 	content := "# comment\ndomain local\nnameserver 192.168.1.1\nnameserver 9.9.9.9\n"
