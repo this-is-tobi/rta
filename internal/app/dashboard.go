@@ -367,6 +367,13 @@ func refuseUnhonouredDashboard() *view.Error {
 			"directory arranges nothing, because a cloned repository must not")
 }
 
+// notARead is the refusal of a tile whose capability changes something.
+func notARead(id string) *view.Error {
+	return view.Errorf("core.dashboard.notread",
+		"%s is not a read, and a tile runs on a timer with no confirmation", id).
+		WithHint("only a read can be a tile — `rta explain " + id + "` names its safety class")
+}
+
 func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryRun bool) (view.View, *view.Error) {
 	c, ok := reg.Capability(id)
 	if !ok {
@@ -380,9 +387,7 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 		return nil, view.Errorf("core.dashboard.unknown", "no capability named %q", id).WithHint(hint)
 	}
 	if c.Safety != plugin.Read {
-		return nil, view.Errorf("core.dashboard.notread",
-			"%s is not a read, and a tile runs on a timer with no confirmation", id).
-			WithHint("only a read can be a tile — `rta explain " + id + "` names its safety class")
+		return nil, notARead(id)
 	}
 	if verr := refuseUnhonouredDashboard(); verr != nil {
 		return nil, verr

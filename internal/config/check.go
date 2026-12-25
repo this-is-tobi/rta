@@ -283,7 +283,8 @@ var keyHomes = sync.OnceValue(func() map[string]string {
 // KeyLines is the line each key of the text is written on, by its dotted path:
 // output, dashboard.width, plugins.http.timeout, and dashboard.add[1].id for
 // a key inside a list. A key written flat, with a dot in its name, has the
-// path it spells. What a reader that keeps no position of its own — the
+// path it spells, and a plain value of a list is a line of its own:
+// dashboard.hidden[0]. What a reader that keeps no position of its own — the
 // palette, a plugin's declaration — names a problem by, to be given a line.
 func KeyLines(data []byte) map[string]int {
 	lines := map[string]int{}
@@ -309,7 +310,11 @@ func KeyLines(data []byte) map[string]int {
 			walk(v.Value, key)
 		case *ast.SequenceNode:
 			for i, e := range v.Values {
-				walk(e, fmt.Sprintf("%s[%d]", path, i))
+				at := fmt.Sprintf("%s[%d]", path, i)
+				if _, plain := e.(ast.ScalarNode); plain {
+					lines[at] = e.GetToken().Position.Line
+				}
+				walk(e, at)
 			}
 		}
 	}

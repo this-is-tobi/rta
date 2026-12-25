@@ -35,19 +35,7 @@ type sectionProblem struct{ key, text string }
 // for: the profile whose connections name a group may be in another file than the
 // view that states how it starts.
 func sectionProblems(reg *registry.Registry, own, whole config.Config) []sectionProblem {
-	type block struct {
-		prefix string
-		d      config.Dashboard
-	}
-	blocks := []block{{"dashboard", own.Dashboard}}
-	for _, name := range slices.Sorted(maps.Keys(own.Dashboard.Views)) {
-		blocks = append(blocks, block{"dashboard.views." + name, own.Dashboard.Views[name].Dashboard()})
-	}
-	for _, name := range own.ProfileNames() {
-		if inline := own.Profiles[name].Dashboard.Inline; inline != nil {
-			blocks = append(blocks, block{"profiles." + name + ".dashboard", inline.Dashboard()})
-		}
-	}
+	blocks := screenBlocks(own)
 	out := make([]sectionProblem, 0, len(blocks))
 	for _, b := range blocks {
 		out = append(out, blockSectionProblems(reg, b.prefix, b.d, whole)...)

@@ -570,16 +570,19 @@ func doctorConfigKeys(add func(check, status, detail string)) {
 	}
 }
 
-// doctorDashboardTiles is a warning for each tile the config states or adds
-// whose capability the registry does not have: one that was renamed or removed,
-// a plugin no longer installed, or a typo. The dashboard draws such a tile as
-// nothing at all, so the config row's "1 dashboard tile" was true and the
-// screen still missed it. And one for each refusal a tile draws instead of its
-// numbers: of its capability, by this rta, or of the profile it is pinned to.
+// doctorDashboardTiles is a warning for each tile the config states or adds that
+// is none (entryProblems): a capability that was renamed or removed, a plugin no
+// longer installed, or a typo. The dashboard draws such a tile as nothing at all,
+// so the config row's "1 dashboard tile" was true and the screen still missed it.
+// And one for each refusal a tile draws instead of its numbers: of its capability,
+// by this rta, or of the profile it is pinned to.
 func doctorDashboardTiles(reg *registry.Registry, add func(check, status, detail string)) {
 	cfg, err := config.LoadFile()
 	if err != nil {
 		return
+	}
+	for _, p := range entryProblems(reg, cfg) {
+		add("dashboard", "warn", p.text)
 	}
 	blocks := map[string]config.Dashboard{"": blockOf(cfg, "")}
 	for _, name := range cfg.ViewNames() {
@@ -588,15 +591,15 @@ func doctorDashboardTiles(reg *registry.Registry, add func(check, status, detail
 	for _, name := range append([]string{""}, cfg.ViewNames()...) {
 		stated := len(blocks[name].Tiles)
 		for i, t := range append(slices.Clone(blocks[name].Tiles), blocks[name].Add...) {
-			c, ok := reg.Capability(t.ID)
-			if !ok {
-				e, draws := capabilityNotFound(reg, t.ID), "nothing"
-				if _, refused := reg.RefusedCapability(t.ID); refused {
-					draws = "an error"
-				}
-				add("dashboard", "warn", "tile "+t.ID+inView(name)+" draws "+draws+": "+e.Message+" — "+e.Hint)
+			if f, refused := reg.RefusedCapability(t.ID); refused {
+				verr := f.Refusal()
+				add("dashboard", "warn", "tile "+t.ID+inView(name)+" draws an error: "+verr.Message+" — "+verr.Hint)
 				continue
 			}
+			if noTile(reg, t.ID) != nil {
+				continue
+			}
+			c, _ := reg.Capability(t.ID)
 			// The refusal the tile draws in place of a run, worded once.
 			if verr := pluginconf.TileWith(c, pluginconf.RenamedIn(reg.Plugins(), plugin.Namespace(c.ID)), t.With); verr != nil {
 				add("dashboard", "warn", "tile "+t.Key()+inView(name)+" draws an error: "+verr.Message+" — "+verr.Hint)
