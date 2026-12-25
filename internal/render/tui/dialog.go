@@ -86,6 +86,9 @@ type dialog struct {
 	back bool
 }
 
+// dialogAnswers are the keys that close a dialog, whichever way they answer it.
+var dialogAnswers = []string{"enter", " ", "space", "y", "Y", "n", "N", "esc"}
+
 // openDialog puts a question over the current screen. The dialog is replaced
 // whole and never edited in place, so a copy of the model taken before it
 // opened does not see it change.

@@ -545,12 +545,8 @@ func (m Model) completeLocally(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// own tab already advances them.
 		return m.updateForm(msg)
 	}
-	typed := strings.TrimSpace(*cf.bindings[name])
-	var offered []string
-	if offer := cf.offers[name]; offer != nil {
-		offered = offer()
-	}
-	switch tabOn(typed, offered, cf.settled(name, typed)) {
+	means, typed, offered := cf.tabIn(name)
+	switch means {
 	case tabAccepts:
 		// The widget takes the ghost and the cursor stays, which is what lets
 		// a path be walked a segment at a time.
@@ -561,6 +557,27 @@ func (m Model) completeLocally(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.advanceForm()
+}
+
+// tabIn is which of them tab does in the box of that name as it is, with what is typed there
+// and what it can be completed to.
+func (cf *capForm) tabIn(name string) (means tabMeaning, typed string, offered []string) {
+	typed = strings.TrimSpace(*cf.bindings[name])
+	if offer := cf.offers[name]; offer != nil {
+		offered = offer()
+	}
+	return tabOn(typed, offered, cf.settled(name, typed)), typed, offered
+}
+
+// tabSends is whether tab sends the form from the box the cursor is in: the last one, once
+// there is nothing left to complete in it. A picker's own tab leads on and never out.
+func (m Model) tabSends() bool {
+	name, ok := m.focusedInput()
+	if !ok || !onLastField(m.form.form) {
+		return false
+	}
+	means, _, _ := m.form.tabIn(name)
+	return means == tabAdvances
 }
 
 // tabMeaning is which of tab's three jobs one press is.

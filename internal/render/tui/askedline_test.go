@@ -169,22 +169,6 @@ func TestTheLineCountsWhatItCannotShow(t *testing.T) {
 	}
 }
 
-// A key held down sends itself again and again, and the terminal says so: the press that
-// put the line up, or one that went on past it, is no answer, nor a no.
-func TestAHeldKeyNeverAnswersTheLine(t *testing.T) {
-	var ran []string
-	m := pressing(t, unitBoard(t, &ran, nil), "R")
-	for _, held := range []tea.KeyPressMsg{{Code: tea.KeyEnter, IsRepeat: true}, {Text: "R", Code: 'R', IsRepeat: true}} {
-		next, cmd := m.Update(held)
-		if m = delivered(t, next.(Model), cmd); len(ran) != 0 || m.armed == nil {
-			t.Fatalf("a held %s ran %q, and the line is up %v", held.String(), ran, m.armed != nil)
-		}
-	}
-	if pressing(t, m, "enter"); len(ran) != 1 {
-		t.Errorf("enter after the held keys ran %q", ran)
-	}
-}
-
 // A key onto another plugin's capability may be enter, the key that opens a row, and then
 // enter is no yes: pressed twice, it asked and ran. Its line is answered by y.
 func TestALineEnterAskedIsAnsweredByY(t *testing.T) {

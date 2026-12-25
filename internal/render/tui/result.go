@@ -1008,6 +1008,12 @@ func (m Model) runSeeded(a capAction, base map[string]any) (tea.Model, tea.Cmd) 
 	if a.foreign() && !a.sure {
 		return was.asks(a, cap, pressed, base, false), nil
 	}
+	if why := m.unread(cap); why != "" {
+		was.said = ""
+		was.sayWhole(why)
+		return was, nil
+	}
+	m = m.decided(cap)
 	m.lastValues, m.lastYes = base, false
 	return m, m.startRun(cap, base, false)
 }
