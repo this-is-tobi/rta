@@ -153,9 +153,9 @@ The certificates are checked before anything is dialled — certificates and not
 
 ## Behind an outgoing proxy
 
-`HTTPS_PROXY` and `HTTP_PROXY` name the proxy that `https://` and `http://` calls leave this machine through, and `NO_PROXY` the hosts reached without it, in upper case or lower. rta's own calls read them and so do a plugin's, from the environment rta was started in: for an agent, that is its client's. A database's own protocol goes direct, as `pg` and `redis` speak it. `ALL_PROXY` is read by neither.
+`HTTPS_PROXY` and `HTTP_PROXY` name the proxy that `https://` and `http://` calls leave this machine through, and `NO_PROXY` the hosts reached without it, in upper case or lower. rta's own calls read them and so do a plugin's, from the environment rta was started in: for an agent, that is its client's. A database's own protocol goes direct, as `pg` and `redis` speak it. `ALL_PROXY` is read by neither, only by git: a repository named by its SSH address is cloned through the `socks5://` proxy that variable names.
 
-A value that does not read as an address is dropped in silence by Go's own reader, and the call goes out without the proxy. A password is what breaks one: `%`, `#`, `/` and `?` are written in it as `%25`, `%23`, `%2F` and `%3F`. `rta doctor` names a variable that does not read, and never what it holds; `rta doctor --detail` says which proxy each kind of call goes through.
+A password is what breaks such a value: `%`, `#`, `/` and `?` are written in it as `%25`, `%23`, `%2F` and `%3F`. With a `%` as it is, Go's own reader drops the value in silence, and the call goes out without the proxy. One of the others ends the address where it stands, and the call is refused before anything is sent. `rta doctor` names a variable that does not read, and never what it holds; `rta doctor --detail` says which proxy each kind of call goes through.
 
 ## Related
 

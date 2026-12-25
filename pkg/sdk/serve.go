@@ -8,6 +8,7 @@ import (
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
 
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
@@ -38,6 +39,9 @@ func Serve(p plugin.Plugin) {
 // ServeErr is Serve, returning instead of exiting. Tests and embedders use
 // it; a plugin's main does not need it.
 func ServeErr(p plugin.Plugin) error {
+	// For a client the plugin made itself, or a library of its did: one from
+	// plugin.Service reads the variable this way already.
+	proxyenv.Default()
 	if err := p.Validate(); err != nil {
 		return err
 	}

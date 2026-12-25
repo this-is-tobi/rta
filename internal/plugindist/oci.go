@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -301,7 +302,8 @@ func ociRequest(ctx context.Context, target, accept, token string) (*http.Respon
 	}
 	resp, err := ociClient(req.URL.Host).Do(req)
 	if err != nil {
-		return nil, view.Errorf("plugin.install.oci", "reaching %s: %v", target, redirect.Cause(target, err))
+		return nil, view.Errorf("plugin.install.oci", "reaching %s: %v", target, redirect.Cause(target, err)).
+			WithHint(proxyenv.Hint(err, ""))
 	}
 	return resp, nil
 }
@@ -404,7 +406,8 @@ func ociToken(ctx context.Context, challenge string, ref ociRef) (string, *view.
 	}
 	resp, err := downloads.Do(req)
 	if err != nil {
-		return "", view.Errorf("plugin.install.oci", "reaching %s: %v", realm, redirect.Cause(realm, err))
+		return "", view.Errorf("plugin.install.oci", "reaching %s: %v", realm, redirect.Cause(realm, err)).
+			WithHint(proxyenv.Hint(err, ""))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

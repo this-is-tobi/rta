@@ -3,6 +3,9 @@ package sdk
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,11 +14,35 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/wire"
 	"github.com/this-is-tobi/rta/pkg/view"
 	rtav1 "github.com/this-is-tobi/rta/proto/rta/v1"
 )
+
+// A plugin's own client, or a library's, goes out on the transport they all share, and a
+// plugin that put a proxy of its own there before it was served has its reasons.
+func TestAPluginsOwnClientReadsTheProxyVariableAsRtaDoes(t *testing.T) {
+	type choice = func(*http.Request) (*url.URL, error)
+	shared := http.DefaultTransport.(*http.Transport)
+	before := shared.Proxy
+	t.Cleanup(func() { shared.Proxy = before })
+	own := http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy.corp:3128"})
+	for name, tc := range map[string]struct{ set, want choice }{
+		"nothing of its own": {http.ProxyFromEnvironment, proxyenv.Proxy},
+		"a proxy of its own": {own, own},
+		"no proxy at all":    {nil, nil},
+	} {
+		shared.Proxy = tc.set
+		if err := ServeErr(plugin.Plugin{}); err == nil {
+			t.Fatal("a plugin that declares nothing was served")
+		}
+		if reflect.ValueOf(shared.Proxy).Pointer() != reflect.ValueOf(tc.want).Pointer() {
+			t.Errorf("%s: the shared transport has another", name)
+		}
+	}
+}
 
 // The host reads a pipe up to plugin.MaxPiped, and gRPC takes 4 MiB of a call unless it
 // is told otherwise: a document between the two was read whole and then refused by the

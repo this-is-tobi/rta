@@ -34,6 +34,7 @@ import (
 	"unicode"
 
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -317,11 +318,12 @@ func (s *source) get(ctx context.Context, rawURL, accept string, limit int64, wh
 }
 
 // requestFailed is a request for rawURL that did not get an answer, which is
-// retryable whatever kept it from one.
+// retryable whatever kept it from one, unless it was never made (proxyenv.Unread).
 func requestFailed(what, rawURL string, err error) *view.Error {
+	const network = "check network access: api.github.com and raw.githubusercontent.com must be reachable"
 	failed := view.Errorf("gitignore.request.failed", "asking GitHub for %s: %v", what, redirect.Cause(rawURL, err)).
-		WithHint("check network access: api.github.com and raw.githubusercontent.com must be reachable")
-	failed.Retryable = true
+		WithHint(proxyenv.Hint(err, network))
+	failed.Retryable = failed.Hint == network
 	return failed
 }
 

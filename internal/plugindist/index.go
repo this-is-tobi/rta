@@ -323,6 +323,9 @@ func addIndex(ctx context.Context, name, url, ref string, dryRun bool) *view.Err
 		return verr
 	}
 	defer stage.remove()
+	if verr := unreadProxy(ctx, "plugin.index.add", stage.dir, url); verr != nil {
+		return verr
+	}
 	staged := filepath.Join(stage.dir, name)
 	cmd := gitCommand(ctx, "clone", "--quiet", "--", url, staged)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -338,8 +341,7 @@ func addIndex(ctx context.Context, name, url, ref string, dryRun bool) *view.Err
 		// URL straight from the operator's hand never did. A URL carrying no
 		// userinfo comes back unchanged, so the hint stays something to paste.
 		shown := OriginForDisplay(url)
-		return view.Errorf("plugin.index.add", "cloning %s: %s", shown,
-			firstLine(string(out), err.Error())).
+		return view.Errorf("plugin.index.add", "cloning %s: %s", shown, gitSaid(out, err)).
 			WithHint(gitHint("clone", "--", shown, dir) + " by hand shows the whole exchange")
 	}
 	if ref != "" {
@@ -704,10 +706,14 @@ func updateIndex(ctx context.Context, name string, dryRun bool) *view.Error {
 		if IndexPin(ctx, ix) != "" {
 			continue
 		}
+		if origin, verr := IndexOrigin(ctx, ix); verr == nil {
+			if verr := unreadProxy(ctx, "plugin.index.update", ix.Dir, origin); verr != nil {
+				return verr
+			}
+		}
 		cmd := gitCommand(ctx, "-C", ix.Dir, "pull", "--quiet", "--ff-only")
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return view.Errorf("plugin.index.update", "updating %s: %s", ix.Name,
-				firstLine(string(out), err.Error())).
+			return view.Errorf("plugin.index.update", "updating %s: %s", ix.Name, gitSaid(out, err)).
 				WithHint(gitHint("-C", ix.Dir, "pull", "--ff-only") + " by hand shows why — " +
 					"a rewritten index history needs a deliberate re-add")
 		}

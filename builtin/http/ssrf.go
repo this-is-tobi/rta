@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 )
 
 // Where an http.* call is allowed to connect, decided at the moment it
@@ -294,12 +296,12 @@ func ownNetwork(ctx context.Context) bool {
 type trustedProxyKey struct{}
 
 // proxyFunc decides which proxy, if any, a request should go through. A
-// var wrapping stdhttp.ProxyFromEnvironment rather than a direct call to
+// var wrapping proxyenv.Proxy rather than a direct call to
 // it, so a test can replace the decision: net/http caches its own
 // environment read behind a process-wide sync.Once, which makes setting
 // HTTP_PROXY/HTTPS_PROXY at test time unreliable the moment any earlier
 // test in the same process has already sent a request.
-var proxyFunc = stdhttp.ProxyFromEnvironment
+var proxyFunc = proxyenv.Proxy
 
 // withTrustedProxy decides, once, whether req would be proxied under the
 // current environment, and if so marks that proxy's own address as trusted

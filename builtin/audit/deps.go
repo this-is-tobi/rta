@@ -12,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
 	"github.com/this-is-tobi/rta/builtin/internal/noanswer"
+	"github.com/this-is-tobi/rta/internal/proxyenv"
 	"github.com/this-is-tobi/rta/internal/redirect"
 	"github.com/this-is-tobi/rta/pkg/findings"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -98,7 +99,7 @@ func runDeps(ctx context.Context, req plugin.Request) (view.View, error) {
 		vulns, err = queryOSV(qctx, client, inv.queryable)
 		if err != nil {
 			return nil, view.Errorf("audit.deps.osv", "querying osv.dev: %v", err).
-				WithHint(req.Surface().InputName("offline") + " inventories the dependencies without asking anything")
+				WithHint(proxyenv.Hint(err, req.Surface().InputName("offline")+" inventories the dependencies without asking anything"))
 		}
 		// Only for what the first question found, which on a clean project is
 		// nothing at all. The deadline is the one the caller already set for
