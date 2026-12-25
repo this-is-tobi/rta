@@ -130,7 +130,7 @@ func (st styles) barStyle(word string) lipgloss.Style {
 	if k := theme.ClassifyStatus(word); st.color && (k == theme.StatusWarn || k == theme.StatusBad) {
 		return theme.Grade(k)
 	}
-	return st.muted
+	return *st.muted
 }
 
 // trend is one glyph per reading, its height the reading's place on the scale. A

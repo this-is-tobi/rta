@@ -247,7 +247,7 @@ func drawRecord(w io.Writer, t view.Table, headers []string, row []string, n, ke
 	// The selected record is marked as well as accented: a background band
 	// on a heading is easy to miss on a terminal with a busy theme, and the
 	// marker survives --no-color, where the accent is nothing at all.
-	marker, style, idStyle := "  ", st.paneName(), st.muted
+	marker, style, idStyle := "  ", st.paneName(), *st.muted
 	nameIndent := hanging("    ", st.width)
 	if rs.alone {
 		marker, nameIndent = "", hanging("  ", st.width)
