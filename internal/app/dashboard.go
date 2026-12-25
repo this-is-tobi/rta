@@ -138,6 +138,7 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 		{Name: "Screen"},
 		{Name: "Re-runs"},
 		{Name: "Width"},
+		{Name: "Height"},
 		{Name: "With"},
 	}}
 	for _, p := range layoutNow(reg, cfg, v) {
@@ -158,7 +159,7 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 			screen = "hidden"
 		}
 		t.Add(view.Plain(p.ID), view.Plain(p.Profile), nameCell(p.Section), view.Plain(source), view.Plain(screen),
-			view.Plain(every), widthCell(p), view.Plain(withLine(p.With)))
+			view.Plain(every), statedCell(p.Width, p.WidthFrom), statedCell(p.Height, p.HeightFrom), view.Plain(withLine(p.With)))
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -577,6 +578,12 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 	if section != "" {
 		pairsOut = append(pairsOut, view.Pair{Key: "section",
 			Value: section + " — drawn with the other tiles that name it, under a header that folds (z in the TUI)"})
+	}
+	if width > 0 {
+		pairsOut = append(pairsOut, view.Pair{Key: "width", Value: strconv.Itoa(width) + " of the 12 parts the screen is wide"})
+	}
+	if height > 0 {
+		pairsOut = append(pairsOut, view.Pair{Key: "height", Value: strconv.Itoa(height) + " lines"})
 	}
 	every, from := tui.PaceOf(c, entry, blockOf(cfg, drawn))
 	paceText := "every " + pace(every)
@@ -1318,13 +1325,14 @@ func refreshFlag(cmd *cobra.Command, c plugin.Capability) (string, *view.Error) 
 	return config.FormatRefresh(want), nil
 }
 
-// widthCell is the width stated for a tile and where, valued as the number, and "auto"
-// for a tile nothing states one for, whose width is what the terminal has room for.
-func widthCell(p tui.Placement) view.Cell {
-	if p.Width == 0 {
+// statedCell is the width or the height stated for a tile and where, valued as the
+// number, and "auto" for a tile nothing states one for: its width is what the terminal
+// has room for, and its height what it has to say.
+func statedCell(n int, from string) view.Cell {
+	if n == 0 {
 		return view.Plain("auto")
 	}
-	return view.Number(strconv.Itoa(p.Width)+" ("+p.WidthFrom+")", float64(p.Width))
+	return view.Number(strconv.Itoa(n)+" ("+from+")", float64(n))
 }
 
 // sizeCell is a section's stated width or height, as text says (a number, or

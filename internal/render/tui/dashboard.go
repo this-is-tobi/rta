@@ -84,9 +84,10 @@ type tile struct {
 	// are defaults, which yield to it.
 	width     int
 	widthFrom string
-	// height is the height of the tile's box in lines, resolved the same way; 0
-	// leaves it to what the tile has to say.
-	height int
+	// height is the height of the tile's box in lines and heightFrom who stated it,
+	// resolved the same way; 0 leaves it to what the tile has to say.
+	height     int
+	heightFrom string
 	// box is the lines the tile's box has been given for what it says, which it does not
 	// go under while the screen stays as it is, but for the ones it was lent (keepBoxes);
 	// 0 for a tile whose next answer sets them, up or down.
@@ -867,7 +868,7 @@ func PaceOf(c plugin.Capability, entry config.Tile, dash config.Dashboard) (time
 
 // resolveGrid gives a tile the width and the height its section or the screen
 // states when its own entry states none: the same cascade as a pace, the nearest
-// statement wins, and which it was is told apart by widthFrom. A tile's own
+// statement wins, and which it was is told apart by widthFrom and heightFrom. A tile's own
 // width is kept as it is, and a default width is only ever a default.
 func resolveGrid(t *tile, dash config.Dashboard) {
 	sec := dash.SectionOf(t.section)
@@ -879,11 +880,13 @@ func resolveGrid(t *tile, dash config.Dashboard) {
 	case dash.Width > 0:
 		t.width, t.widthFrom = dash.Width, fromScreen
 	}
-	if t.height == 0 {
-		t.height = sec.Height
-		if t.height == 0 {
-			t.height = dash.Height
-		}
+	switch {
+	case t.height > 0:
+		t.heightFrom = fromTile
+	case sec.Height > 0:
+		t.height, t.heightFrom = sec.Height, fromSection
+	case dash.Height > 0:
+		t.height, t.heightFrom = dash.Height, fromScreen
 	}
 }
 
@@ -1095,7 +1098,11 @@ type Placement struct {
 	// a tile whose width is a default (Model.span).
 	Width     int
 	WidthFrom string
-	With      map[string]any
+	// Height is the height that is stated for the tile's box, in lines, and HeightFrom
+	// where; 0 and "" when none is, and what the tile has to say makes it.
+	Height     int
+	HeightFrom string
+	With       map[string]any
 	// Hidden marks a panel `hidden:` keeps off the screen, listed anyway:
 	// a person asking why a tile is missing is asking this list.
 	Hidden bool
@@ -1127,7 +1134,8 @@ func Layout(reg *registry.Registry, dash config.Dashboard, instances Instances) 
 	for _, t := range tiles[1:] {
 		out = append(out, Placement{
 			ID: t.cap.ID, Profile: t.profile, Source: t.source.String(),
-			Refresh: t.pace(), PaceFrom: t.paceFrom, Width: t.width, WidthFrom: t.widthFrom, With: t.values, Expanded: t.expanded, Section: t.section,
+			Refresh: t.pace(), PaceFrom: t.paceFrom, Width: t.width, WidthFrom: t.widthFrom, Height: t.height, HeightFrom: t.heightFrom,
+			With: t.values, Expanded: t.expanded, Section: t.section,
 			Hidden: (t.source == tileAuto && hidden[t.cap.ID]) || (t.expanded && hidden[t.key()]), Refused: t.refusal,
 		})
 	}
