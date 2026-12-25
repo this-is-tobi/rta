@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/this-is-tobi/rta/internal/jsonc"
 	"github.com/this-is-tobi/rta/internal/textclean"
@@ -35,37 +36,43 @@ var (
 
 // openCodeText is a file of OpenCode's, read both ways.
 type openCodeText struct {
-	// written is what stands in it, and said what is left with no variable set and no file
-	// to be read, which is as much as the file says by itself.
+	// said is what it says with everything put in, and written the same with the references
+	// in its values, for a row that names one (putTogether).
 	written, said object
 	ok            bool
+	// others is the same for what else it can say, by what a variable holds.
+	others []openCodeText
 	// hides is what in it a reader takes for something else than OpenCode does, "" for
 	// nothing, and moved is one of the values that decide what the agent may do where
-	// something is put in.
+	// something is put in. unknown says that there is one that nobody can tell from here.
 	hides, moved string
+	unknown      bool
 	// dropped says that it reads for one here and that OpenCode takes none of it.
 	dropped bool
 }
 
+// openCodeLines is data with the ends of its lines as OpenCode has them where it reads JSON.
+func openCodeLines(data []byte) []byte { return bytes.ReplaceAll(data, []byte("\r"), []byte("\n")) }
+
 func openCodeTextOf(f agentFile, data []byte) openCodeText {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
-	text := bytes.ReplaceAll(data, []byte("\r"), []byte("\n"))
-	written := jsonc.Strip(text)
-	said := written
-	left := openCodeFrom.ReplaceAll(openCodeEnv.ReplaceAll(text, nil), nil)
-	if put := jsonc.Strip(left); json.Valid(put) {
-		said = put
+	text, files := openCodeLines(data), newPutFiles()
+	read, others := f.putIn(data, files)
+	out := openCodeText{written: members(read.written), said: members(read.said), ok: json.Valid(read.said)}
+	for _, other := range others {
+		out.others = append(out.others, openCodeText{written: members(other.written), said: members(other.said), ok: true})
 	}
-	out := openCodeText{written: members(written), said: members(said), ok: json.Valid(said)}
-	out.dropped = out.ok && jsonc.Lax(left)
+	out.dropped = out.ok && jsonc.Lax(read.text)
 
 	var doc any
-	_ = json.Unmarshal(said, &doc)
+	_ = json.Unmarshal(read.said, &doc)
 	switch {
-	case !out.ok && nestsTooDeep(left):
+	case !out.ok && nestsTooDeep(read.text):
 		out.hides = "values inside one another, deeper than rta reads, and OpenCode has no such end"
 	case endsAComment(data):
 		out.hides = "a comment with a carriage return in it, and OpenCode reads what is behind that"
+	case read.escaped:
+		out.hides = "`{env:…}` or `{file:…}` right behind a backslash, which takes the first character of what OpenCode puts there, or the mark behind it"
 	case putsOutsideAValue(f, text):
 		out.hides = "`{env:…}` or `{file:…}` where no single value is, and OpenCode puts something else there before it reads the rest"
 	case makesAReference(text):
@@ -74,7 +81,7 @@ func openCodeTextOf(f agentFile, data []byte) openCodeText {
 		out.hides = "a key named __proto__, and OpenCode takes what is under it for what the file says itself"
 	}
 	if out.hides == "" {
-		out.moved = movedRule(out.written, written)
+		out.moved, out.unknown = f.movedRule(out.written, read.key, files)
 	}
 	return out
 }
@@ -165,14 +172,50 @@ func (f agentFile) endsAComment(put string, files *putFiles) bool {
 // are put into get: a repository can name as many as fit in a file, as often as it likes.
 type putFiles struct {
 	had       map[string][]byte
-	read, put int // what is left of both
+	its       map[string]bool // by the reference, whether it names one of the project's
+	read, put int             // what is left of both
 }
 
-const mostPut = 16 << 20
+const (
+	mostPut = 16 << 20
+	// perPut is what one more file counts for beside what is in it, since where each of them
+	// is has to be asked.
+	perPut = 4 << 10
+)
 
 func newPutFiles() *putFiles {
-	return &putFiles{had: map[string][]byte{}, read: mostPut, put: mostPut}
+	return &putFiles{had: map[string][]byte{}, its: map[string]bool{}, read: mostPut, put: mostPut}
 }
+
+// of is what OpenCode puts into f for put, for a file that is the project's own, whether it
+// is one, and whether it was read. Of any other nobody is told what is in it, and nothing
+// for a variable in its path is as good as the next.
+func (p *putFiles) of(f agentFile, put string) (text string, its, read bool) {
+	put = openCodeEnv.ReplaceAllString(put, "")
+	if openCodeFrom.FindString(put) != put {
+		return put, false, true // of `{file:{env:NOPE}}` this is left, and names none
+	}
+	its, had := p.its[put]
+	if !had {
+		if p.read -= perPut; p.read <= 0 {
+			return "", true, false
+		}
+		its = f.hasInProject(put)
+		p.its[put] = its
+	}
+	if !its {
+		return "", false, true
+	}
+	data, read := p.at(f.named(put))
+	if p.put -= len(data); !read || p.put < 0 {
+		return "", true, false
+	}
+	return strings.TrimFunc(string(data), blankAround), true, true
+}
+
+// blankAround reports whether trim() of JavaScript takes c away, which is another list than
+// Go's by two.
+func blankAround(c rune) bool { return c == '\ufeff' || c != '\u0085' && unicode.IsSpace(c) }
 
 // at is what is in the file at path, nothing for one that is not there, and false for one
 // that is and could not be read, or for which there is no room left.
@@ -194,18 +237,21 @@ func (p *putFiles) at(path string) ([]byte, bool) {
 }
 
 // filledIn is text with the files of the project itself put in where it names them, as
-// OpenCode does when it reads f, and the first of them that could not be read.
+// OpenCode does when it reads f, and the first that may be one of those and was not read:
+// `{file:{env:PWD}/…}` leads back to where OpenCode is opened.
 func (f agentFile) filledIn(text string, files *putFiles) (filled, unread string) {
 	filled = openCodePut.ReplaceAllStringFunc(text, func(put string) string {
-		if !f.hasInProject(put) {
+		if !strings.HasPrefix(put, "{file:") {
 			return put
 		}
-		data, read := files.at(f.named(put))
-		if files.put -= len(data); !read || files.put < 0 {
+		text, its, read := files.of(f, put)
+		if !read || !its && text == "" && strings.Contains(put, "{env:") {
 			unread = orElse(unread, put)
-			return ""
 		}
-		return strings.TrimSpace(string(data))
+		if !its {
+			return put
+		}
+		return text
 	})
 	return filled, unread
 }
@@ -268,19 +314,11 @@ func makesAReference(text []byte) bool {
 	})
 }
 
-// movedRule is what is put in where the members of a file say what its agents may do or
-// where its skills are, or in the name of anything, "" for a file with none.
-func movedRule(top object, text []byte) string {
-	put := func(raw []byte) string { return string(openCodePut.Find(raw)) }
-	if put(text) == "" {
-		return ""
-	}
-	var doc any
-	_ = json.Unmarshal(text, &doc)
-	key := ""
-	if anyKey(doc, func(name string) bool { key = put([]byte(name)); return key != "" }) {
-		return key
-	}
+// movedRule is what is put in where the members of f say what its agents may do or where
+// its skills are, "" for a file with none, and whether any of it is unknown: a variable, or
+// a file that is not the project's or was not read. One in the name of anything, key, is
+// the first.
+func (f agentFile) movedRule(top object, key string, files *putFiles) (moved string, unknown bool) {
 	places := []json.RawMessage{top.of("permission"), top.of("permissions"), top.of("tools"), top.of("policies"),
 		members(top.of("experimental")).of("policies"), top.of("plugin"), top.of("plugins"), top.of("skills")}
 	for _, key := range []string{"agent", "mode", "agents"} {
@@ -291,12 +329,24 @@ func movedRule(top object, text []byte) string {
 			}
 		}
 	}
+	moved = key
+	is := func(put string) bool {
+		if strings.HasPrefix(put, "{env:") {
+			return true
+		}
+		_, its, read := files.of(f, put)
+		return !its || !read
+	}
+	unknown = key != "" && is(key)
 	for _, raw := range places {
-		if found := put(raw); found != "" {
-			return found
+		for _, put := range openCodePut.FindAll(raw, -1) {
+			moved = orElse(moved, string(put))
+			if unknown = unknown || is(string(put)); unknown {
+				return moved, true
+			}
 		}
 	}
-	return ""
+	return moved, unknown
 }
 
 // anyKey reports whether is holds for a key anywhere in doc.

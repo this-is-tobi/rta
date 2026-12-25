@@ -252,7 +252,7 @@ func serverMaps(c *aicli.Client, env aicli.Env, dir string, unread *[]string) []
 		if os.IsNotExist(err) {
 			continue
 		}
-		tree, ok := configTree(file.path, data)
+		tree, ok := configTree(file, data)
 		if err != nil || !ok {
 			if !file.project {
 				*unread = append(*unread, file.path)

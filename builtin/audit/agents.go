@@ -346,7 +346,7 @@ func auditAgentJSON(r *agentReport, f agentFile) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
-	doc, ok := configTree(f.path, data)
+	doc, ok := configTree(f, data)
 	if !ok {
 		// Not a failure worth grading: its client reads no more of it than this does.
 		// Not nothing either — the servers in it went ungraded, and the overall says so

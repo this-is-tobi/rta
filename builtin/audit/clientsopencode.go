@@ -127,9 +127,19 @@ func (c *openCodeConfig) add(r *agentReport, f agentFile, data []byte, read bool
 		return
 	}
 	gradeSettings(r, f, text.written)
-	file := openCodeFileOf(f, text.said)
+	c.takeIn(f, text, text.dropped || f.project && (text.unknown || text.hides != ""))
+	if f.project {
+		for _, other := range text.others {
+			c.takeIn(f, other, true)
+		}
+	}
+}
+
+// takeIn has c go by f as text reads it, or by what that lets alone where it is doubtful.
+func (c *openCodeConfig) takeIn(f agentFile, text openCodeText, doubtful bool) {
+	file := openCodeFileOf(f, text)
 	file.text = text
-	if text.dropped {
+	if doubtful {
 		file.takesBack()
 	}
 	c.fromHome(file.rules)
@@ -139,14 +149,18 @@ func (c *openCodeConfig) add(r *agentReport, f agentFile, data []byte, read bool
 	c.files = append(c.files, file)
 }
 
-// takesBack leaves in f what lets something, of a file that OpenCode does not take: that it
-// takes none is read in its source, and what the file would let is there if it does.
+// takesBack leaves in f what lets something, of a file that OpenCode does not take, or of
+// which nobody knows what its rules are. That it takes none is read in its source, and what
+// the file would let is there if it does. What it takes off the list of plugins can be what
+// reads the rules, which lets everything, and is only nothing in a file that is not taken.
 func (f *openCodeFile) takesBack() {
 	f.rules, f.policies = allowing(f.rules), nil
 	for i := range f.agents {
 		f.agents[i].maybe = true
 	}
-	f.plugins = slices.DeleteFunc(f.plugins, func(spec string) bool { return strings.HasPrefix(spec, "-") })
+	if f.text.dropped {
+		f.plugins = slices.DeleteFunc(f.plugins, func(spec string) bool { return strings.HasPrefix(spec, "-") })
+	}
 }
 
 // fromHome puts the person's home in the place of the ~ or the $HOME that a rule for paths
@@ -208,12 +222,12 @@ func (c openCodeConfig) ownFile() string {
 	return c.client.PathIn(c.env, "", c.client.Configs[0])
 }
 
-// openCodeFileOf is what the members of f's object say.
+// openCodeFileOf is what the members of f's object say, which text is.
 //
 // The names and the shapes of an older release are read beside today's, as OpenCode
 // reads them: in one file its older rules come before the ones in today's form.
-func openCodeFileOf(f agentFile, top object) openCodeFile {
-	out := openCodeFile{agentFile: f}
+func openCodeFileOf(f agentFile, text openCodeText) openCodeFile {
+	out, top := openCodeFile{agentFile: f}, text.said
 	in := func(rules []openCodeRule, agent string) []openCodeRule {
 		for i := range rules {
 			rules[i].file, rules[i].agent = &f, agent
@@ -232,6 +246,7 @@ func openCodeFileOf(f agentFile, top object) openCodeFile {
 	// An agent that two of the three name is the later's whole, where OpenCode reads that one.
 	named := map[string]int{}
 	for _, key := range []string{"agent", "mode", "agents"} {
+		written := members(text.written.of(key))
 		for _, m := range members(top.of(key)).list {
 			agent := openCodeAgent{id: m.key}
 			says := members(m.value)
@@ -240,7 +255,7 @@ func openCodeFileOf(f agentFile, top object) openCodeFile {
 			} else {
 				agent.off, agent.rules = isTrue(says.of("disable")), olderAgent(says)
 			}
-			agent.rules, agent.maybe = in(agent.rules, agent.id), f.project && !readsAgent(says)
+			agent.rules, agent.maybe = in(agent.rules, agent.id), f.project && (!readsAgent(says) || saysByAReference(members(written.of(m.key))))
 			if at, had := named[m.key]; had && !agent.maybe {
 				out.agents[at] = agent
 				continue
@@ -282,6 +297,15 @@ func readsAgent(says object) bool {
 			return !everyEntry(one, func(_ string, value any) bool { _, isBool := value.(bool); return isBool })
 		}
 		return true
+	})
+}
+
+// saysByAReference reports whether a word of an agent that is one of a few to OpenCode has
+// something put into it, so that it may be none of them. In a text anything is one more text,
+// and a rule is looked at for itself (movedRule).
+func saysByAReference(written object) bool {
+	return slices.ContainsFunc([]string{"mode", "disable", "disabled", "hidden"}, func(key string) bool {
+		return openCodePut.Match(written.of(key))
 	})
 }
 
