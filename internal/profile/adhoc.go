@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/internal/config"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -25,13 +26,13 @@ const AdHocName = "ad hoc"
 // picker calls the connection it holds. Taken as the three things a call can
 // state, and not as a Connection, because the CLI reads them from flags as
 // typed — before anything has checked them — so a connection about to be
-// refused still says where it was going.
+// refused still says where it was going, without a credential that was typed into it.
 func AdHocWords(kube, secretsFrom string, secrets int) string {
 	switch {
 	case kube != "":
-		return "through " + kube
+		return "through " + textclean.Setting(kube)
 	case secretsFrom != "":
-		return "credentials from " + secretsFrom
+		return "credentials from " + textclean.Setting(secretsFrom)
 	case secrets > 0:
 		return "credentials by reference"
 	}

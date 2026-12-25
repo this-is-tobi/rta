@@ -17,6 +17,7 @@ import (
 // word to a person or seeds a wrong value into a form.
 
 func TestAConnectionsAddressIsTheMostAddressLikeThingItStates(t *testing.T) {
+	word := strings.Repeat("hunter", 2)
 	for _, tc := range []struct {
 		conn config.Connection
 		want string
@@ -27,6 +28,8 @@ func TestAConnectionsAddressIsTheMostAddressLikeThingItStates(t *testing.T) {
 		{config.Connection{Set: map[string]any{"bucket": "backups", "url": "https://s3"}}, "https://s3"},
 		{config.Connection{Set: map[string]any{"port": 5432}}, "the default"},
 		{config.Connection{}, "the default"},
+		{config.Connection{Kube: "https://app:" + word + "@h/ns/svc:80"}, "https://***@h/ns/svc:80"},
+		{config.Connection{SSH: "app:" + word + "@bastion"}, "***@bastion"},
 	} {
 		if got := connAddress("pg", nil, tc.conn, "the default"); got != tc.want {
 			t.Errorf("connAddress(%+v) = %q, want %q", tc.conn, got, tc.want)

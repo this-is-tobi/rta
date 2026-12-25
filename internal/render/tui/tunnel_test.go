@@ -153,6 +153,21 @@ func TestATileWithoutAClusterConnectionIsUnaffected(t *testing.T) {
 	}
 }
 
+// A form names the forward that fills its boxes, in the box and in the note under it, and a
+// target copied from a command that logs in holds what logs in.
+func TestAFormNamesAForwardWithoutTheCredentialInIt(t *testing.T) {
+	word := strings.Repeat("hunter", 2)
+	c := plugin.Capability{ID: "db.query", Inputs: []plugin.Field{
+		{Name: "host", Type: plugin.String, Config: "host", Endpoint: plugin.EndpointHost}}}
+	for _, conn := range []config.Connection{{SSH: "app:" + word + "@bastion"}, {Kube: "https://app:" + word + "@h/ns/svc:80"}} {
+		fields, shows, _ := forwardDisplays(c, c.Inputs, nil, conn)
+		said := fields[0].Help + " " + fmt.Sprint(shows["host"])
+		if strings.Contains(said, word) || strings.Count(said, "***@") != 2 {
+			t.Errorf("the box of %s and its note say %q", conn.TunnelKey(), said)
+		}
+	}
+}
+
 // A forward that cannot be opened makes the tile report the failure, rather
 // than quietly falling back to the plugin's default host.
 //

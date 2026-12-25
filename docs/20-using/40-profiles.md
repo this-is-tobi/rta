@@ -127,7 +127,7 @@ That is reported, and it matters most in the direction you would actually hit it
 problem   under pg: nothing in pg reads "password" — `rta explain <capability>` lists the config keys it reads
 ```
 
-The value itself is redacted in that output, because the config file is written world-readable on the documented basis that it holds no secrets. Move it:
+The value itself is redacted in that output, because the config file is written world-readable on the documented basis that it holds no secrets. So is the value of a key the plugin does not declare, since `pasword` is where a mistyped one ends up, and so are the user and the password of an address, wherever the block holds one (`kube:`, `ssh:` and `secrets-from:` included), and a credential inside a longer value such as a connection string. The TUI's pane, a completion and `rta config get profiles.…` keep the same ones back. Move it:
 
 ```yaml
 secrets:

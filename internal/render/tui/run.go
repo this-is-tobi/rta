@@ -388,7 +388,7 @@ func forwardDisplays(c plugin.Capability, fs []plugin.Field, given map[string]an
 	if port != 0 {
 		target = strings.TrimSuffix(target, ":"+strconv.Itoa(port))
 	}
-	coordinate := conn.TunnelKey() + ":" + target
+	coordinate := conn.TunnelKey() + ":" + textclean.Setting(target)
 	for _, f := range fs {
 		if f.Endpoint != plugin.EndpointNone && plugin.ProfileFillable(c, f) {
 			if _, ok := given[f.Name]; !ok {

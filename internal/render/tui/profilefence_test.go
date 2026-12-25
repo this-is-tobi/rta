@@ -212,6 +212,29 @@ func TestRepointingAnEntryDropsTheFenceOfThePluginItLeft(t *testing.T) {
 	}
 }
 
+// The pane says where an environment leads and holds no credential of it, whichever way one
+// got into the file.
+//
+// Fails with the pane printing what the file states as it states it.
+func TestTheProfilePanePrintsNoCredential(t *testing.T) {
+	noHistory(t)
+	word := strings.Repeat("hunter", 2)
+	m := profileModel(t, config.Config{Profiles: map[string]config.Profile{
+		"staging": {Plugins: map[string]config.Connection{"db": {
+			Set:  map[string]any{"host": "bob:s/" + word + "@staging.internal", "pasword": word},
+			Only: map[string]any{"pasword": []any{word}},
+		}}},
+	}})
+	got := connSummary(m.profiles[0].conns[0])
+	if strings.Contains(got, word) || !strings.Contains(got, "host=***@staging.internal") || !strings.Contains(got, "pasword=***") {
+		t.Errorf("summary = %q", got)
+	}
+	ref := credentialRow{input: "password", ref: config.SecretRef{Input: "password", Scheme: "vault", Ref: word}}
+	if got := ref.source(); strings.Contains(got, word) {
+		t.Errorf("source = %q", got)
+	}
+}
+
 // The pane is the one place in the TUI that says a connection is fenced, since
 // the form beside it does not edit the list.
 func TestTheProfilePaneSaysAConnectionIsFenced(t *testing.T) {
@@ -226,7 +249,8 @@ func TestTheProfilePaneSaysAConnectionIsFenced(t *testing.T) {
 		t.Errorf("summary = %q, want the default and the fence", got)
 	}
 	// A connection that is fenced and sets nothing is not "sets nothing".
-	only := connRow{key: "db", conn: config.Connection{Only: map[string]any{"schema": []any{"app"}}}}
+	only := connRow{key: "db", declared: row.conns[0].declared,
+		conn: config.Connection{Only: map[string]any{"schema": []any{"app"}}}}
 	if got := connSummary(only); strings.Contains(got, "sets nothing") || !strings.Contains(got, "only schema=app") {
 		t.Errorf("summary = %q", got)
 	}

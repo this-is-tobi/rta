@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +12,9 @@ import (
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/paths"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
+	"github.com/this-is-tobi/rta/internal/profile"
 	"github.com/this-is-tobi/rta/internal/registry"
+	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/internal/yamlguard"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -203,11 +206,16 @@ func runConfigGet(reg *registry.Registry, raw string) (view.View, *view.Error) {
 	if verr != nil && verr.Code == "core.config.key.secret" {
 		return nil, verr
 	}
-	if sub, ok := configBlock(cfg, name); ok {
+	if sub, ok := configBlock(withoutProfileCredentials(reg, cfg), name); ok {
 		sub = redactCredentials(reg, name, sub)
-		if text, isText := sub.(string); isText && text == redactedCredential {
+		switch sub {
+		case redactedCredential:
 			return nil, view.Errorf("core.config.key.secret", "%s is a credential, so it is not printed", name).
 				WithHint("a config file is plaintext that is read on every call: `rta config edit` takes it out")
+		case redactedUnknown:
+			return nil, view.Errorf("core.config.key.secret",
+				"nothing reads %s, so nothing says it is not a credential, and it is not printed", name).
+				WithHint("`rta config edit` shows it, and `rta profile show` names the key it was likely meant as")
 		}
 		out, merr := yamlguard.Marshal(sub)
 		if merr != nil {
@@ -231,6 +239,61 @@ func runConfigGet(reg *registry.Registry, raw string) (view.View, *view.Error) {
 // redactedCredential stands where a credential stated in the file would print.
 const redactedCredential = "(redacted — a credential does not belong in this file)"
 
+// redactedUnknown stands where the value of a key would print that its plugin does not
+// declare, in a profile: a password under a mistyped name is one of those.
+const redactedUnknown = "(redacted — nothing reads this key, so nothing says it is not a credential)"
+
+// withoutProfileCredentials is cfg with every credential its profiles state replaced, by
+// the rule `rta profile show` prints them by (profile.Shown). Done to the config and not
+// to the tree it prints as: a profile's keys are reached by as many names as the file has
+// levels, and each would have to be told apart again.
+func withoutProfileCredentials(reg *registry.Registry, cfg config.Config) config.Config {
+	profiles := make(map[string]config.Profile, len(cfg.Profiles))
+	for name, p := range cfg.Profiles {
+		plugins := make(map[string]config.Connection, len(p.Plugins))
+		for key, conn := range p.Plugins {
+			declared := reg.DeclaredBy(config.PluginNamespace(key))
+			conn.Kube, conn.SSH = textclean.Setting(conn.Kube), textclean.Setting(conn.SSH)
+			conn.SecretsFrom = textclean.Setting(conn.SecretsFrom)
+			conn.Set = shownBlock(declared, conn.Set)
+			conn.Only = shownBlock(declared, conn.Only)
+			conn.Secrets = maps.Clone(conn.Secrets)
+			for _, ref := range conn.SecretRefs() {
+				if profile.ShownRef(ref) == textclean.Masked {
+					conn.Secrets[ref.Input] = redactedCredential
+				}
+			}
+			plugins[key] = conn
+		}
+		if p.Plugins != nil {
+			p.Plugins = plugins
+		}
+		profiles[name] = p
+	}
+	if cfg.Profiles != nil {
+		cfg.Profiles = profiles
+	}
+	return cfg
+}
+
+func shownBlock(declared []plugin.Capability, block map[string]any) map[string]any {
+	if block == nil {
+		return nil
+	}
+	out := make(map[string]any, len(block))
+	for k, v := range block {
+		shown, why := profile.Shown(declared, k, v)
+		switch why {
+		case profile.WithheldCredential:
+			shown = redactedCredential
+		case profile.WithheldUnknown:
+			shown = redactedUnknown
+		}
+		out[k] = shown
+	}
+	return out
+}
+
 // credentialInputs is the name of every input of a plugin that holds a
 // credential, whether or not a profile could fill it: a bearer token typed into
 // a `plugins:` section is as much a credential on a screen as a passphrase is, and
@@ -239,20 +302,12 @@ func credentialInputs(reg *registry.Registry, ns string) map[string]bool {
 	out := map[string]bool{}
 	for _, c := range reg.DeclaredBy(ns) {
 		for _, f := range c.Inputs {
-			if holdsCredential(f) {
+			if profile.HoldsCredential(f) {
 				out[f.Name] = true
 			}
 		}
 	}
 	return out
-}
-
-// holdsCredential reports whether f's value is one a screen and a file must not
-// carry. An input of a type this rta does not know may be a new kind of
-// credential, and only one that offers a config key says it is not: a credential
-// never has one (plugin.Plugin.Validate).
-func holdsCredential(f plugin.Field) bool {
-	return f.Type.Sensitive() || (f.Type == "" && f.Config == "")
 }
 
 // redactCredentials is the block `rta config get` prints with every credential

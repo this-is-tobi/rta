@@ -428,6 +428,9 @@ type connRow struct {
 	key     string
 	conn    config.Connection
 	problem string
+	// declared is all that the entry's plugin declares, which says what of conn a
+	// screen may hold (profile.Shown). Nothing for a plugin that is not registered.
+	declared []plugin.Capability
 	// note is profileRow.note for this one entry, led by what to write
 	// instead.
 	note string
@@ -480,7 +483,7 @@ func (c credentialRow) unreadable() bool {
 func (c credentialRow) winner() (won, beaten string) {
 	ref := ""
 	if c.ref.Scheme != "" {
-		ref = c.ref.Scheme + ":" + c.ref.Ref
+		ref = profile.ShownRef(c.ref)
 	}
 	switch {
 	case c.exported && ref != "":
@@ -608,6 +611,7 @@ func (m Model) profileRows() []profileRow {
 			conn := p.Plugins[key]
 			conns = append(conns, connRow{
 				key: key, conn: conn, problem: perPlugin[name][key], note: pluginNote[name][key],
+				declared:    m.reg.DeclaredBy(config.PluginNamespace(key)),
 				credentials: m.credentialRows(name, key, conn),
 			})
 			if problem == "" && perPlugin[name][key] != "" {
@@ -1205,13 +1209,15 @@ func connSummary(c connRow) string {
 	}
 	parts := make([]string, 0, len(keys)+len(fenced))
 	for _, k := range keys {
-		parts = append(parts, textclean.Terminal(fmt.Sprintf("%s=%v", k, c.conn.Set[k])))
+		shown, _ := profile.Shown(c.declared, k, c.conn.Set[k])
+		parts = append(parts, textclean.Terminal(fmt.Sprintf("%s=%v", k, shown)))
 	}
 	// After the defaults and said as what it is: a list nothing outside can be
 	// named from. Shown because the form beside this pane does not edit it, so
 	// the pane is the one place in the TUI that says a connection is fenced.
 	for _, k := range fenced {
-		parts = append(parts, textclean.Terminal("only "+k+"="+fenceText(c.conn.Only[k])))
+		shown, _ := profile.Shown(c.declared, k, c.conn.Only[k])
+		parts = append(parts, textclean.Terminal("only "+k+"="+fenceText(shown)))
 	}
 	return theme.Subtle.Render(strings.Join(parts, " "))
 }
@@ -1263,9 +1269,9 @@ func connDetail(c connRow) string {
 func tunnelText(conn config.Connection) string {
 	switch conn.TunnelKey() {
 	case "kube":
-		return "the kube forward to " + conn.Kube
+		return "the kube forward to " + textclean.Setting(conn.Kube)
 	case "ssh":
-		return "the ssh forward via " + conn.SSH
+		return "the ssh forward via " + textclean.Setting(conn.SSH)
 	}
 	return "a tunnel"
 }
