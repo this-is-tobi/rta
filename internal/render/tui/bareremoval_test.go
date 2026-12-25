@@ -379,3 +379,51 @@ func TestRemovingAnEntryIsTwoKeysInAnOpenStoreAndAsksInALockedOne(t *testing.T) 
 		})
 	}
 }
+
+// x on a note is x and then enter, off the list and off its own page. What it keeps, and
+// that it can keep nothing, is on the page and behind e.
+func TestRemovingANoteIsTwoKeysAndPurgeIsBehindE(t *testing.T) {
+	for _, id := range []string{"note.list", "note.show"} {
+		t.Run(id, func(t *testing.T) {
+			noHistory(t)
+			t.Setenv("RTA_CONFIG", t.TempDir()+"/config.yaml")
+			t.Setenv("RTA_DATA_DIR", t.TempDir())
+			reg := realRegistry(t)
+			asked := func(id string, values map[string]any) (view.View, error) {
+				return mustCap(t, reg, id).Run(context.Background(), plugin.NewRequest(values, false, false))
+			}
+			if _, err := asked("note.add", map[string]any{"title": "water the plants"}); err != nil {
+				t.Fatal(err)
+			}
+			there := func() bool { _, err := asked("note.show", map[string]any{"id": 1}); return err == nil }
+
+			m := sent(t, New(reg, config.Dashboard{}, nil), tea.WindowSizeMsg{Width: 100, Height: 30})
+			values := map[string]any{}
+			if id == "note.show" {
+				values["id"] = 1
+			}
+			m.current, m.lastValues = mustCap(t, reg, id), values
+			m = delivered(t, m, m.startRun(m.current, values, false))
+
+			m = pressing(t, m, "x")
+			if m.mode != modeConfirm || !there() || !strings.Contains(plain(m.confirmView()), "would remove note 1: water the plants") {
+				t.Fatalf("x left mode %v, the note still there: %v; want the page:\n%s", m.mode, there(), plain(m.confirmView()))
+			}
+			boxes := pressing(t, m, "e")
+			if boxes.mode != modeForm || !boxFor(boxes, "purge") || !there() {
+				t.Fatalf("e left mode %v, the note still there: %v; want the boxes, purge among them", boxes.mode, there())
+			}
+			if pressing(t, boxes, "esc"); !there() {
+				t.Error("esc on the boxes removed the note")
+			}
+			if pressing(t, m, "esc"); !there() {
+				t.Error("esc on the page removed the note")
+			}
+			// Back on the list, and off the page of a note that is gone.
+			after := map[string]mode{"note.list": modeResult, "note.show": modeDashboard}[id]
+			if m = pressing(t, m, "enter"); there() || m.mode != after {
+				t.Errorf("enter left mode %v, the note still there: %v", m.mode, there())
+			}
+		})
+	}
+}

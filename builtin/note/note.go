@@ -94,6 +94,31 @@ func suggestAnyID(context.Context, plugin.Request) []string {
 	return itemstore.SuggestIDs(storeFile, ns, false)
 }
 
+// suggestRemovable is suggestAnyID for the verb that takes a note out, and the
+// notes removed earlier as well once the call says to purge, which is all that
+// can still be done to one here.
+func suggestRemovable(ctx context.Context, req plugin.Request) []string {
+	ids := suggestAnyID(ctx, req)
+	if req.Bool("purge") {
+		ids = append(ids, suggestRemovedIDs(ctx, req)...)
+	}
+	return ids
+}
+
+// suggestRemovedIDs offers the notes that were removed and are still kept, the
+// last one removed first, since that is the one a slip is about.
+func suggestRemovedIDs(context.Context, plugin.Request) []string {
+	s, err := load()
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(s.Removed))
+	for _, r := range slices.Backward(s.Removed) {
+		out = append(out, fmt.Sprintf("%d\t%s", r.ID, r.Title))
+	}
+	return out
+}
+
 // suggestDoneIDs offers only what can actually be re-opened.
 func suggestDoneIDs(context.Context, plugin.Request) []string {
 	s, err := load()
@@ -145,7 +170,9 @@ func Plugin() plugin.Plugin {
 					{Key: "t", Label: "to-do/note", Target: "note.toggle", Source: plugin.ActionRow},
 					{Key: "d", Label: "done", Target: "note.done", Source: plugin.ActionRow},
 					{Key: "o", Label: "re-open", Target: "note.reopen", Source: plugin.ActionRow},
-					{Key: "x", Label: "remove", Target: "note.rm", Source: plugin.ActionRow},
+					// Bare: `purge` is no unless somebody says otherwise, behind `e` on the
+					// page that asks.
+					{Key: "x", Label: "remove", Target: "note.rm", Source: plugin.ActionRow, Bare: true},
 				},
 				Toggles: []plugin.Toggle{{Key: "A", Label: "show done", Input: "all"}},
 				Run:     runList,
@@ -153,9 +180,8 @@ func Plugin() plugin.Plugin {
 			{
 				ID: "note.show", Summary: "Show one note: metadata, content, sub-notes, references",
 				Safety: plugin.Read, Idempotent: true,
-				Description: "A composed page rather than one blob: structured metadata (status, due, " +
-					"tags, parent, progress) stays separate from the markdown content, so both " +
-					"stay readable and machine callers can read a due date without parsing prose. " +
+				Description: "Metadata (status, due, tags, parent, progress) stays separate from the " +
+					"markdown content, so a due date is read without parsing prose. " +
 					"Sub-notes and cross-references (\"#12\" in a body, resolved both ways) follow.",
 				Inputs: []plugin.Field{
 					{Name: "id", Type: plugin.Int, Positional: true, Required: true, Help: "note id",
@@ -167,7 +193,7 @@ func Plugin() plugin.Plugin {
 					{Key: "t", Label: "to-do/note", Target: "note.toggle", Source: plugin.ActionSelf},
 					{Key: "d", Label: "done", Target: "note.done", Source: plugin.ActionSelf},
 					{Key: "o", Label: "re-open", Target: "note.reopen", Source: plugin.ActionSelf},
-					{Key: "x", Label: "remove", Target: "note.rm", Source: plugin.ActionSelf},
+					{Key: "x", Label: "remove", Target: "note.rm", Source: plugin.ActionSelf, Bare: true},
 					{Key: "a", Label: "add", Target: "note.add"},
 				},
 				Run: runShow,
@@ -257,15 +283,23 @@ func Plugin() plugin.Plugin {
 				Run: runReopen,
 			},
 			{
-				ID: "note.rm", Summary: "Remove notes permanently", Safety: plugin.Destructive,
+				ID: "note.rm", Summary: "Remove notes, kept aside for " + keptFor + " unless purged", Safety: plugin.Destructive,
 				Flash: true,
 				Scope: "id",
-				Description: "Sub-notes are re-parented to the removed note's parent, never deleted silently. " +
+				Description: "The note leaves every list, search and count, and is kept aside whole for " + keptFor +
+					". `purge` is the removal that has no undo: the note is destroyed when it returns, and " +
+					"it also finishes off one removed earlier. A write to the notebook drops what has had " +
+					"its " + keptFor + ", and the oldest past " + strconv.Itoa(itemstore.MaxRemoved) + " kept.\n\n" +
+					"Sub-notes are re-parented to the removed note's parent, never deleted silently. " +
 					"Several ids remove several notes in one call, all or none, each one a record a grant " +
 					"or a consent has to cover.",
+				Agent: "Sub-notes move up to the removed note's parent, never deleted silently. Several ids " +
+					"go all or none, each one a record a grant or a consent has to cover.",
 				Inputs: []plugin.Field{
 					{Name: "id", Type: plugin.StringSlice, Positional: true, Required: true,
-						Help: "note id, or several", Suggest: suggestAnyID},
+						Help: "note id, or several", Suggest: suggestRemovable},
+					{Name: "purge", Type: plugin.Bool,
+						Help: "destroy it, or one removed earlier — no restore"},
 				},
 				Run: runRemove,
 			},
@@ -403,17 +437,22 @@ func titleCell(it itemstore.Item, progress [2]int, detail bool) string {
 // leads because a renderer colours a status cell by its first word
 // (theme.ClassifyStatus), and the day follows because a grade alone ("WARN
 // soon") never said which one — the list had to be opened note by note to find
-// out. A year is written only when it is not this one.
+// out.
 func dueCell(due *time.Time, done bool, now time.Time) string {
 	grade := itemstore.DueStatus(due, done, now)
 	if grade == "" {
 		return ""
 	}
-	layout := "Jan 2"
-	if due.Year() != now.Year() {
-		layout = "Jan 2 2006"
+	return grade + " · " + dayOf(*due, now)
+}
+
+// dayOf is t's day as a list has room for it, its year only when it is not this
+// one.
+func dayOf(t, now time.Time) string {
+	if t.Year() != now.Year() {
+		return t.Format("Jan 2 2006")
 	}
-	return grade + " · " + due.Format(layout)
+	return t.Format("Jan 2")
 }
 
 // dueGlance is the Due cell on a tile of the dashboard: how far off the day is, and
@@ -1138,78 +1177,4 @@ func runToggle(_ context.Context, req plugin.Request) (view.View, error) {
 		return nil, err
 	}
 	return view.Text{Body: fmt.Sprintf("note %d is now %s: %s", id, became, it.Title)}, nil
-}
-
-func runRemove(_ context.Context, req plugin.Request) (view.View, error) {
-	ids, verr := namedIDs(req.Surface(), req)
-	if verr != nil {
-		return nil, verr
-	}
-	// Held across the whole load-decide-save below — see itemstore.Lock.
-	unlock, err := itemstore.Lock(storeFile)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	s, err := load()
-	if err != nil {
-		return nil, err
-	}
-	if verr := findAll(req.Surface(), s, ids); verr != nil {
-		return nil, verr
-	}
-	var lines []string
-	for _, id := range ids {
-		i, _ := index(s, id)
-		if req.DryRun {
-			lines = append(lines, fmt.Sprintf("would remove note %d: %s", id, s.Items[i].Title))
-			continue
-		}
-		removed, reparented := removeNote(&s, id)
-		line := fmt.Sprintf("removed note %d: %s", id, removed)
-		if reparented > 0 {
-			line += " (" + format.CountOf(reparented, "sub-note") + " moved up)"
-		}
-		lines = append(lines, line)
-	}
-	if !req.DryRun {
-		if err := save(s); err != nil {
-			return nil, err
-		}
-	}
-	return view.Text{Body: strings.Join(lines, "\n")}, nil
-}
-
-// removeNote takes note id out of s and hands its sub-notes to its parent. The
-// note is looked up afresh each time, so a call removing several can name a
-// note and its sub-note in either order.
-func removeNote(s *itemstore.Store, id int) (title string, reparented int) {
-	i, _ := index(*s, id)
-	title = s.Items[i].Title
-	parent := s.Items[i].Parent
-	// A note an old rm left as its own parent has no parent to hand its
-	// sub-notes up to but itself, which is going: they go to the top, or
-	// they were left under a note that was no longer there.
-	if parent == id {
-		parent = 0
-	}
-	// Sub-notes move up to the removed note's parent — never silently
-	// orphaned or deleted along with it.
-	for j := range s.Items {
-		// Not the note removed, which an old rm may have left as its own
-		// parent: it goes, and is no sub-note moved up.
-		if s.Items[j].Parent == id && j != i {
-			s.Items[j].Parent = parent
-			// A store an edit put in a cycle before edit refused one: the
-			// removed note's parent can be its own sub-note, and moving
-			// that sub-note up would make it its own parent, or one of a
-			// smaller cycle. The top is where it is seen.
-			if reaches(*s, parent, s.Items[j].ID) {
-				s.Items[j].Parent = 0
-			}
-			reparented++
-		}
-	}
-	s.Items = append(s.Items[:i], s.Items[i+1:]...)
-	return title, reparented
 }

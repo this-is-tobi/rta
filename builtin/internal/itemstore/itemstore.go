@@ -31,8 +31,19 @@ type Item struct {
 	Tags  []string `json:"tags,omitempty"`
 	// Parent is the enclosing item's ID, 0 for top level. Sub-items let a
 	// task be broken down without inventing a second store.
-	Parent int        `json:"parent,omitempty"`
-	Due    *time.Time `json:"due,omitempty"`
+	Parent int `json:"parent,omitempty"`
+	// MovedUpFrom is the parents this item had that were removed from over it,
+	// the nearest first: Parent is where the last removal left it, and this is
+	// what putting one of them back reads to take the item back under it.
+	//
+	// On the item and not on the removed parent, because who is under whom can
+	// change on either side of a removal. Removing 2 and then 1, over a 3 that is
+	// under 2 under 1, moves 3 twice, and the two can be put back in either
+	// order: a list kept by each parent has to be corrected by every removal and
+	// every return of the other, and this one is right by itself. It is emptied
+	// when somebody moves the item, whose place is then their choice.
+	MovedUpFrom []int      `json:"movedUpFrom,omitempty"`
+	Due         *time.Time `json:"due,omitempty"`
 	// Todo is the checkbox: a note with one is something to do, and Done is
 	// whether it has been. A note without one is just a note — never done,
 	// never hidden, and a toggle away from becoming a task.
@@ -77,6 +88,8 @@ func (i Item) Matches(query string) bool {
 type Store struct {
 	NextID int    `json:"nextId"`
 	Items  []Item `json:"items"`
+	// Removed is in the order the items were removed.
+	Removed []Removed `json:"removed,omitempty"`
 }
 
 // DataDir resolves where local stores live. Exported so sibling built-ins
@@ -150,8 +163,10 @@ func Lock(file string) (release func(), err error) {
 }
 
 // Save writes the store atomically, so a crash mid-write cannot leave a
-// half-written task list behind. 0600: it is one user's notes.
+// half-written task list behind. 0600: it is one user's notes. What was removed
+// too long ago, or is one too many, is left out of what it writes (settle).
 func Save(file, ns string, s Store) error {
+	s.settle(time.Now())
 	dir, err := paths.EnsureData()
 	if err != nil {
 		return filelock.Failed(err, ns+".store.mkdir", "creating "+dir)
