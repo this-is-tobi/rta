@@ -1184,6 +1184,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		said, own := m.left, m.ownWrite
 		refresh := sameInputs(m.asked, m.lastValues)
 		m.ownWrite, m.asked = false, maps.Clone(m.lastValues)
+		msg.asked = askedFor(msg.cap, m.lastValues)
 		older := msg.live && m.readsOlder()
 		was, back := m.heldState(msg.cap.ID)
 		if !refresh && !back {

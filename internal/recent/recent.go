@@ -319,42 +319,52 @@ func offerable(c plugin.Capability, profile string, values map[string]any) map[s
 // question, asked beside this one, so that a list kept for another purpose
 // cannot leave this one out with it.
 //
-// By declared type first. Secret is the one that matters and it is refused
-// outright: a credential must not reach a file rta writes for convenience,
-// whatever else is true about it. Text is a body written in an editor, with
-// anything in it.
-//
-// Then a toggle and a closed set are kept whatever the input is called, since a
-// yes, a no and a word the declaration itself lists are no credential. Any other
-// input named for one is refused, as a backstop to the type: declared a plain
-// String, it is one a plugin got wrong (credname).
-//
-// And last the value (keepableValue).
+// A credential is refused outright (Credential): it must not reach a file rta
+// writes for convenience, whatever else is true about it. So is Text, a body
+// written in an editor, with anything in it. A toggle and a closed set are kept,
+// and of anything else the value is asked last (keepableValue).
 func keepable(f plugin.Field, value string) bool {
 	switch {
-	case value == "" || f.Type.Sensitive() || f.Type == plugin.Text:
+	case value == "" || f.Type == plugin.Text || Credential(f, value):
 		return false
 	case f.Type == plugin.Bool || len(f.Options) > 0:
 		return true
-	case credname.Field(f.Name) || credname.Field(f.Config):
-		return false
 	}
 	return keepableValue(value)
 }
 
+// Credential reports whether a value given to f is a credential or may be one, which
+// is what no file of rta's holds and no title of a page says.
+//
+// By declared type first. Then a toggle and a closed set are none whatever the input is
+// called, since a yes, a no and a word the declaration itself lists give nothing away.
+// Any other input named for one is, as a backstop to the type: declared a plain String,
+// it is one a plugin got wrong (credname). And last the value (credentialValue).
+func Credential(f plugin.Field, value string) bool {
+	switch {
+	case f.Type.Sensitive():
+		return true
+	case f.Type == plugin.Bool || len(f.Options) > 0:
+		return false
+	}
+	return credname.Field(f.Name) || credname.Field(f.Config) || credentialValue(value)
+}
+
+// credentialValue reports whether a value is a credential in one of the shapes that are
+// one on any input: a header and a URL named for one, and then whatever the agent
+// record would mask in a command line (textclean.Secrets), a provider's token, a JWT,
+// `PASSWORD=…`. The last is a heuristic and is no reason to declare an input anything
+// but Secret, but a token pasted into the wrong box is one it knows, and it was
+// written down here and offered back on the next form.
+func credentialValue(value string) bool {
+	return credentialHeader(value) || urlCarriesCredential(value) || textclean.Secrets(value) != value
+}
+
 // keepableValue is the part of keepable that is about the value and not the
 // input it was given to: that it is one short line, that a screen draws it as
-// what it is, and that it is no credential in one of the shapes that are one on
-// any input.
-//
-// Those are a header and a URL named for one, and then whatever the agent
-// record would mask in a command line (textclean.Secrets): a provider's token, a
-// JWT, `PASSWORD=…`. The last is a heuristic and is no reason to declare an input
-// anything but Secret, but a token pasted into the wrong box is one it knows, and
-// it was written down here and offered back on the next form.
+// what it is, and that it is no credential whatever it was given to.
 func keepableValue(value string) bool {
-	return len(value) <= maxValue && !textclean.Deceives(value) &&
-		!credentialHeader(value) && !urlCarriesCredential(value) && textclean.Secrets(value) == value
+	return len(value) <= maxValue && !textclean.Deceives(value) && !credentialValue(value)
 }
 
 func notKeepable(value string) bool { return !keepableValue(value) }

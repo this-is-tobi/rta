@@ -350,7 +350,7 @@ func (m Model) formError(c plugin.Capability, values map[string]any, err error) 
 	m.current = c
 	m.refusedInPlace(c, values)
 	m.lastValues, m.lastYes = values, false
-	m.result = resultMsg{cap: c, err: view.AsError(err, c.ID+".failed"), unsent: true}
+	m.result = resultMsg{cap: c, err: view.AsError(err, c.ID+".failed"), unsent: true, asked: askedFor(c, values)}
 	m.mode = modeResult
 	m.renderResult()
 	m.viewport.GotoTop()
