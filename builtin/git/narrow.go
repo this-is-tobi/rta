@@ -3,8 +3,11 @@ package git
 import (
 	"context"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/this-is-tobi/rta/builtin/internal/gitclone"
@@ -64,13 +67,21 @@ func (n narrowed) unknown(req plugin.Request, repo *git.Repository, where string
 			return nil
 		}
 	}
-	if wt, err := repo.Worktree(); err == nil {
-		if dir, err := worktreeDir(req, wt); err == nil && newWorkingFiles(dir).at(n.to) != nil {
-			return nil
-		}
+	if n.onDisk(req, repo) {
+		return nil
 	}
 	return view.Errorf("git.path.notfound", "%s is neither in the working tree nor in %s", n.to, where).
 		WithHint("a relative path is taken from the directory rta runs in").WithInput("file")
+}
+
+// onDisk reports whether the working tree of repo has what n names.
+func (n narrowed) onDisk(req plugin.Request, repo *git.Repository) bool {
+	wt, err := repo.Worktree()
+	if err != nil {
+		return false
+	}
+	dir, err := worktreeDir(req, wt)
+	return err == nil && newWorkingFiles(dir).at(n.to) != nil
 }
 
 // openNarrowed opens the repository a diff is asked about, and says which part of
@@ -82,11 +93,11 @@ func (n narrowed) unknown(req plugin.Request, repo *git.Repository, where string
 // working tree, which no path is in, and a remote, which is no path at all.
 func openNarrowed(ctx context.Context, req plugin.Request) (_ *git.Repository, done func(), _ narrowed, _ *view.Error) {
 	path, file := req.String("path"), req.String("file")
-	if path == "" && gitclone.IsRemote(file) {
-		path, file = file, ""
-	}
 	at := func(dir string) (*git.Repository, func(), *view.Error) {
 		return openRepo(ctx, req.With(map[string]any{"path": dir}))
+	}
+	if path == "" && gitclone.Elsewhere(req, file) && !knownHere(req, file, at) {
+		path, file = file, ""
 	}
 	whole := narrowed{to: "."}
 	switch {
@@ -173,6 +184,59 @@ func isRepository(look *beneathRoots, dir string) bool {
 	return err == nil || isGitDir(look, dir)
 }
 
+// knownHere reports whether file is one that the repository around the working
+// directory has, asked of a name that is not on the disk and that a remote could have
+// (gitclone.Elsewhere). A deletion is a change like another, and the row of one names
+// a file as whoever wrote the repository called it.
+//
+// Taken from the root as well, which is where `git status` names a file from. In a
+// directory below, a name copied from it is not the file's, and it is refused as one
+// that is not there; it was called as a host before.
+func knownHere(req plugin.Request, file string, at func(string) (*git.Repository, func(), *view.Error)) bool {
+	if gitclone.IsURL(file) {
+		return false
+	}
+	repo, done, verr := at(".")
+	if verr != nil {
+		return false
+	}
+	defer done()
+	commit := strings.TrimPrefix(req.String("commit"), "^")
+	if rel, verr := repoFile(repo, file, req.Surface(), ""); verr == nil && (narrowed{to: rel}).recorded(repo, commit) {
+		return true
+	}
+	fromRoot := narrowed{to: file}
+	return fromRoot.recorded(repo, commit) || fromRoot.onDisk(req, repo)
+}
+
+// recorded reports whether repo holds what n names: staged, in the last commit, or in
+// the one spec names and the one before it, which a diff of that is made of.
+func (n narrowed) recorded(repo *git.Repository, spec string) bool {
+	if idx, err := repo.Storer.Index(); err == nil {
+		if _, err := idx.Entry(n.to); err == nil {
+			return true
+		}
+	}
+	trees := []*object.Tree{headTree(repo)}
+	if hash, err := repo.ResolveRevision(plumbing.Revision(spec)); spec != "" && err == nil {
+		if commit, err := repo.CommitObject(*hash); err == nil {
+			tree, _ := commit.Tree()
+			trees = append(trees, tree)
+			if parent, err := commit.Parent(0); err == nil {
+				tree, _ := parent.Tree()
+				trees = append(trees, tree)
+			}
+		}
+	}
+	return slices.ContainsFunc(trees, func(t *object.Tree) bool {
+		if t == nil {
+			return false
+		}
+		_, err := t.FindEntry(n.to)
+		return err == nil
+	})
+}
+
 // recordedHere is the repository around the working directory, where file is
 // another one inside it that it records: a submodule, or a link to a checkout.
 //
@@ -198,12 +262,7 @@ func recordedHere(req plugin.Request, file string, at func(string) (*git.Reposit
 	if verr != nil {
 		return nil, nil, narrowed{}, false
 	}
-	if idx, err := repo.Storer.Index(); err == nil {
-		if _, err := idx.Entry(only.to); err == nil {
-			return repo, done, only, true
-		}
-	}
-	if headFilesOf(repo).entry(only.to) != nil {
+	if only.recorded(repo, "") {
 		return repo, done, only, true
 	}
 	done()

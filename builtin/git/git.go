@@ -107,7 +107,7 @@ func openRepoRefs(ctx context.Context, req plugin.Request) (repo *git.Repository
 
 func open(ctx context.Context, req plugin.Request, what reads) (*git.Repository, func(), *view.Error) {
 	path := req.String("path")
-	if gitclone.IsRemote(path) {
+	if gitclone.Elsewhere(req, path) {
 		if verr := gitclone.RefuseOverMCP(req, "repository"); verr != nil {
 			return nil, nil, verr
 		}

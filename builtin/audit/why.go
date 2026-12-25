@@ -71,11 +71,11 @@ func runWhy(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		if len(cov.unreadable) > 0 {
 			return nil, view.Errorf("audit.why.unreadable",
-				"nothing could be read under %s: %s", remoteLabel(path), strings.Join(cov.unreadable, ", ")).
+				"nothing could be read under %s: %s", remoteLabel(req, path), strings.Join(cov.unreadable, ", ")).
 				WithHint("run as a user that can list those directories, or point " + req.Surface().InputName("path") +
 					" at one that is readable")
 		}
-		return nil, view.Errorf("audit.why.nomanifest", "no lockfile or SBOM in %s", remoteLabel(path)).
+		return nil, view.Errorf("audit.why.nomanifest", "no lockfile or SBOM in %s", remoteLabel(req, path)).
 			WithHint("reads what a project already declares, so one of these has to exist: " +
 				strings.Join(ecosystems, "; ")).WithInput("path")
 	}
