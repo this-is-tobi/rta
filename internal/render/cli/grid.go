@@ -90,9 +90,9 @@ func drawGrid(w io.Writer, t view.Table, plan Plan, st styles, highlight int, so
 		// Cut to the column where a tile gave it less than the heading says: a
 		// page's floors are never under one, so there it is the heading whole.
 		name := Shorten(heading(t.Columns[c.Index], sorted, st.glyphs), c.Width, ShapeEnd, st.ascii)
-		style := st.header
+		style := *st.header
 		if sorted.Column != "" && t.Columns[c.Index].Name == sorted.Column {
-			style = st.key
+			style = *st.key
 		}
 		head = aligned(head, name, c, style, len(name))
 	}
@@ -268,7 +268,7 @@ func (st styles) cellStyle(t view.Table, row, col int) lipgloss.Style {
 	case c.Kind == view.KindUsage:
 		return theme.UsageStyle(t.Rows[row][col])
 	case c.Role == view.RoleID:
-		return st.muted
+		return *st.muted
 	}
 	return lipgloss.NewStyle()
 }

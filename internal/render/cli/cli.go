@@ -1420,7 +1420,7 @@ func RenderError(w io.Writer, e *view.Error, opts Options) error {
 		_, err = w.Write(out)
 		return err
 	}
-	return refusalBlock(w, e, "ERROR", newStyles(opts.NoColor).errBadge, opts)
+	return refusalBlock(w, e, "ERROR", *newStyles(opts.NoColor).errBadge, opts)
 }
 
 // RenderWarning writes a coded fault the command goes on in spite of, in the block
@@ -1428,7 +1428,7 @@ func RenderError(w io.Writer, e *view.Error, opts Options) error {
 // stderr, and drawn for a person whatever opts.Format is: a warning is beside the
 // answer, which is what a program reads.
 func RenderWarning(w io.Writer, e *view.Error, opts Options) error {
-	return refusalBlock(w, cleanPtr(e), "WARN", newStyles(opts.NoColor).hintBadge, opts)
+	return refusalBlock(w, cleanPtr(e), "WARN", *newStyles(opts.NoColor).hintBadge, opts)
 }
 
 func refusalBlock(w io.Writer, e *view.Error, says string, style lipgloss.Style, opts Options) error {
@@ -1822,34 +1822,37 @@ type styles struct {
 	// root, a code span, a link and the heading a table is sorted by. header is
 	// any other heading. The names of a fact and of a section are not held here
 	// (fieldName, paneName).
-	key       lipgloss.Style
-	header    lipgloss.Style
-	muted     lipgloss.Style
-	faint     lipgloss.Style
-	warn      lipgloss.Style
-	errBadge  lipgloss.Style
-	hintBadge lipgloss.Style
+	//
+	// Each is the theme's own, by its address: a styles is copied for every cell of a
+	// grid, and seven styles held by value were nine tenths of the copy.
+	key       *lipgloss.Style
+	header    *lipgloss.Style
+	muted     *lipgloss.Style
+	faint     *lipgloss.Style
+	warn      *lipgloss.Style
+	errBadge  *lipgloss.Style
+	hintBadge *lipgloss.Style
 }
 
 func newStyles(noColor bool) styles {
 	if noColor {
 		return styles{
 			glyphs: unicodeGlyphs,
-			key:    theme.Plain, header: theme.Plain,
-			muted: theme.Plain, faint: theme.Plain, warn: theme.Plain,
-			errBadge: theme.Plain, hintBadge: theme.Plain,
+			key:    &theme.Plain, header: &theme.Plain,
+			muted: &theme.Plain, faint: &theme.Plain, warn: &theme.Plain,
+			errBadge: &theme.Plain, hintBadge: &theme.Plain,
 		}
 	}
 	return styles{
 		color:     true,
 		glyphs:    unicodeGlyphs,
-		key:       theme.Key,
-		header:    theme.Header,
-		muted:     theme.Subtle,
-		faint:     theme.Faded,
-		warn:      theme.WarnText,
-		errBadge:  theme.ErrBadge,
-		hintBadge: theme.HintBadge,
+		key:       &theme.Key,
+		header:    &theme.Header,
+		muted:     &theme.Subtle,
+		faint:     &theme.Faded,
+		warn:      &theme.WarnText,
+		errBadge:  &theme.ErrBadge,
+		hintBadge: &theme.HintBadge,
 	}
 }
 
@@ -1858,8 +1861,7 @@ func newStyles(noColor bool) styles {
 // without colour.
 //
 // Asked for and not held in styles, which every cell of a grid copies on its
-// way to being drawn: each style it holds is paid for by every table, whether
-// or not the table draws one.
+// way to being drawn, whether or not it draws one of these.
 func (st *styles) fieldName() lipgloss.Style {
 	if !st.color {
 		return theme.Plain

@@ -83,10 +83,10 @@ func (st styles) sectionHeading(title string, f *Folded, here bool) string {
 			state = ansi.Truncate(state, max(lipgloss.Width(state)-n, 1), st.glyphs.ellipsis)
 		}
 	}
-	segs := []segment{{text: lead, style: st.faint}, {text: title, style: st.paneName()}}
-	for _, p := range []segment{{text: size, style: st.muted}, {text: state, style: st.graded(f)}} {
+	segs := []segment{{text: lead, style: *st.faint}, {text: title, style: st.paneName()}}
+	for _, p := range []segment{{text: size, style: *st.muted}, {text: state, style: st.graded(f)}} {
 		if p.text != "" {
-			segs = append(segs, segment{text: st.glyphs.join, style: st.faint}, p)
+			segs = append(segs, segment{text: st.glyphs.join, style: *st.faint}, p)
 		}
 	}
 	used := 0
@@ -97,7 +97,7 @@ func (st styles) sectionHeading(title string, f *Folded, here bool) string {
 	if pad := st.width - used - 1; pad > 0 {
 		rest = " " + strings.Repeat(st.glyphs.rule, pad)
 	}
-	segs = append(segs, segment{text: rest, style: st.faint})
+	segs = append(segs, segment{text: rest, style: *st.faint})
 	return st.line(segs, here && st.color, st.width)
 }
 

@@ -94,12 +94,12 @@ func (l treeLine) draw(w io.Writer, st styles) error {
 // where a line ends is on for what the host draws after it, and the band is a background
 // that would run on through the pane's border.
 func (l treeLine) drawWalked(w io.Writer, st styles, i int, marked bool) error {
-	parts := []segment{{text: l.trunk, style: theme.Plain}, {text: l.joint, style: st.muted}, {text: l.node.Label, style: theme.Plain}}
+	parts := []segment{{text: l.trunk, style: theme.Plain}, {text: l.joint, style: *st.muted}, {text: l.node.Label, style: theme.Plain}}
 	if l.root {
-		parts[2].style = st.key
+		parts[2].style = *st.key
 	}
 	if l.node.Detail != "" {
-		parts = append(parts, segment{text: " "}, segment{text: l.node.Detail, style: st.muted})
+		parts = append(parts, segment{text: " "}, segment{text: l.node.Detail, style: *st.muted})
 	}
 	var text strings.Builder
 	for _, p := range parts {
