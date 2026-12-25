@@ -87,8 +87,10 @@ func runTree(ctx context.Context, req plugin.Request) (view.View, error) {
 		parts := strings.Split(strings.TrimPrefix(k, folderPrefix(folder)), "/")
 		deepest = max(deepest, len(parts))
 		cur := top
+		cur.keys++
 		for _, p := range parts[:len(parts)-1] {
 			cur = cur.child(p, true)
+			cur.keys++
 		}
 		leaf := cur.child(parts[len(parts)-1], false)
 		leaf.key, leaf.kind = k, s.Entries[k].Kind
@@ -122,20 +124,24 @@ func folderPrefix(folder string) string {
 // page but the map.
 //
 // key is the whole name of the entry a leaf is, and empty on a folder, which has no page
-// of its own: what a key pressed on the node opens (view.Node.Ref).
+// of its own: what a key pressed on the node opens (view.Node.Ref). keys is how many are
+// in a folder, at any depth: counted as they are put there, since a tree is drawn more
+// than once to fit an answer and a count at each folder walks all that is under it.
 type treeNode struct {
 	label    string
 	folder   bool
 	key      string
 	kind     string
+	keys     int
 	children []*treeNode
 }
 
+// child is the node of label in n, made where it is not there yet. The keys come sorted,
+// so all that start with one folder come together and the last child is the one to look
+// at: looking at them all made a store of many keys side by side slow by their square.
 func (n *treeNode) child(label string, folder bool) *treeNode {
-	for _, c := range n.children {
-		if c.label == label && c.folder == folder {
-			return c
-		}
+	if last := len(n.children) - 1; last >= 0 && n.children[last].label == label && n.children[last].folder == folder {
+		return n.children[last]
 	}
 	c := &treeNode{label: label, folder: folder}
 	n.children = append(n.children, c)
@@ -158,22 +164,11 @@ func (n *treeNode) render(down int, room *levels.Room) []view.Node {
 		node := view.Node{Label: plugin.ListedName(c.label), Detail: c.kind, Ref: c.key}
 		if c.folder {
 			node.Label += "/"
-			node.Detail = format.CountOf(c.leaves(), "key")
+			node.Detail = format.CountOf(c.keys, "key")
 			node.Children = c.render(down-1, room)
 		}
 		out = append(out, node)
 	}
 	room.Take(out)
 	return out
-}
-
-func (n *treeNode) leaves() int {
-	if !n.folder {
-		return 1
-	}
-	total := 0
-	for _, c := range n.children {
-		total += c.leaves()
-	}
-	return total
 }

@@ -72,6 +72,33 @@ func TestKVTreeDrawsOneFolder(t *testing.T) {
 // name, quoted where it does not read as itself, and prod/token and staging/token are one
 // label twice: what the key is handed is the whole name, which kv.show answers for. A
 // folder is a name of nothing the store holds, and hands over none.
+// Keys sort by their characters and a / is one among them, so what is beside a folder
+// in the list may be neither in it nor after it: each folder is still one node, and
+// counts what is in it.
+func TestEachFolderOfTheTreeIsOneNodeWhateverSortsBesideIt(t *testing.T) {
+	setup(t)
+	setKeys(t, "a", "a-b/x", "a.b/c/d", "a.b/c/e", "a/x/k", "a/x-y", "a/x/l", "a/y", "a0/k", "b//c")
+	v, err := runTree(context.Background(), req(map[string]any{}, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	var walk func(at string, nodes []view.Node)
+	walk = func(at string, nodes []view.Node) {
+		for _, n := range nodes {
+			if len(n.Children) > 0 {
+				got = append(got, at+n.Label+" "+n.Detail)
+				walk(at+n.Label, n.Children)
+			}
+		}
+	}
+	walk("", v.(view.Tree).Roots)
+	want := []string{"a-b/ 1 key", "a.b/ 2 keys", "a.b/c/ 2 keys", "a/ 4 keys", "a/x/ 2 keys", "a0/ 1 key", "b/ 1 key", `b/""/ 1 key`}
+	if !slices.Equal(got, want) {
+		t.Errorf("folders = %q, want %q", got, want)
+	}
+}
+
 func TestALeafOfTheTreeIsCalledByItsWholeKey(t *testing.T) {
 	setup(t)
 	odd := "prod/api " + string(rune(0x200b)) + "token"

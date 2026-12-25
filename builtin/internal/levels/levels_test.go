@@ -73,6 +73,66 @@ func TestABuildStopsOnceItsBudgetIsSpent(t *testing.T) {
 	}
 }
 
+// chain is a tree of one folder in another, deep times, with two files beside each.
+func chain(deep int, builds *int) func(int, *Room) view.Tree {
+	return func(n int, room *Room) view.Tree {
+		*builds++
+		var level func(at int) []view.Node
+		level = func(at int) []view.Node {
+			if at > n || at > deep || room.Spent() {
+				return nil
+			}
+			out := []view.Node{{Label: "folder/", Detail: "3 entries", Children: level(at + 1)}, {Label: "one"}, {Label: "two"}}
+			room.Take(out)
+			return out
+		}
+		return view.Tree{Roots: level(1)}
+	}
+}
+
+// Every try is a walk from the root, so what a deep tree costs is how many there are. The
+// levels asked for are the caller's word, and are as often a round number as the depth.
+func TestADeepTreeIsBuiltAFewTimesAndNotOncePerLevel(t *testing.T) {
+	for _, asked := range []int{900, 1 << 30} {
+		for _, budget := range []int{2 << 10, 20 << 10, 60 << 10} {
+			builds := 0
+			build := chain(900, &builds)
+			tree, shown := Fit(budget, asked, build)
+			if builds > 24 {
+				t.Errorf("a budget of %d, %d levels asked for: %d of 900 shown after %d builds", budget, asked, shown, builds)
+			}
+			if got := weight(tree) + warningRoom; got > budget {
+				t.Errorf("a budget of %d: the %d levels shown weigh %d with their warning", budget, shown, got)
+			}
+			if more, _ := Fit(0, shown+1, build); weight(more)+warningRoom <= budget {
+				t.Errorf("a budget of %d shows %d levels, and one more fits", budget, shown)
+			}
+		}
+	}
+}
+
+// A walk that was given up hands back nothing, which fits: the tries still end, and none
+// is of a number of levels nobody asked for.
+func TestTheTriesEndWhenAWalkIsGivenUp(t *testing.T) {
+	const asked = int(^uint(0) >> 1)
+	tries := 0
+	_, shown := Fit(1<<10, asked, func(n int, room *Room) view.Tree {
+		if tries++; tries > 200 {
+			t.Fatal("still trying")
+		}
+		if n < 1 || n > asked {
+			t.Fatalf("asked for %d levels", n)
+		}
+		if tries == 1 {
+			room.Take(make([]view.Node, 1<<10))
+		}
+		return view.Tree{}
+	})
+	if shown < 1 {
+		t.Errorf("%d levels are shown", shown)
+	}
+}
+
 // There is no smaller tree than one level, so it is handed back whole, and the surface
 // says of it what it says of any answer it cannot cut.
 func TestAFirstLevelOverTheBudgetIsHandedBackWhole(t *testing.T) {
