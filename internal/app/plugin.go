@@ -1269,7 +1269,7 @@ func renderNested(w io.Writer, root *cobra.Command, args []string, err error) er
 	if err == nil || errors.As(err, &rendered) || !errors.As(err, &verr) {
 		return err
 	}
-	if cli.RenderError(w, verr, renderOptionsFor(root, args)) != nil {
+	if drawError(w, verr, renderOptionsFor(root, args)) != nil {
 		return err
 	}
 	return Rendered(verr)

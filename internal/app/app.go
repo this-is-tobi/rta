@@ -379,7 +379,7 @@ func RenderTopLevelError(w io.Writer, root *cobra.Command, err error) bool {
 	if !errors.As(err, &ve) {
 		return false
 	}
-	return cli.RenderError(w, ve, topLevelRenderOptions(root)) == nil
+	return drawError(w, ve, topLevelRenderOptions(root)) == nil
 }
 
 // topLevelRenderOptions rebuilds what a command would have rendered with.
@@ -657,7 +657,7 @@ func ReportLoadProblems(w io.Writer, problems []error, unread error, args []stri
 			if stopped, ok := besidesTheFault(p.cause, unread); ok {
 				said.Message, said.Hint = p.about(stopped), ""
 			}
-			if cli.RenderError(w, &said, opts) == nil {
+			if drawError(w, &said, opts) == nil {
 				continue
 			}
 		}
@@ -669,7 +669,7 @@ func ReportLoadProblems(w io.Writer, problems []error, unread error, args []stri
 		// the end of a problem like this one (pluginhost's lastWords), and
 		// its answers and a coded refusal go through the renderer; this is
 		// the same rule for what is said about it failing to load.
-		fmt.Fprintln(w, "rta:", textclean.Terminal(p.about(p.cause.Error())))
+		fmt.Fprintln(w, "rta:", onStderr(textclean.Terminal(p.about(p.cause.Error()))))
 	}
 }
 

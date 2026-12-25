@@ -120,7 +120,7 @@ func drawAnswer(t tile, inner int, selected bool, most int) tileDrawing {
 		body = theme.Subtle.Render(ansi.Wordwrap(say, max(inner, 1), ""))
 	default:
 		var buf bytes.Buffer
-		_ = cli.RenderError(&buf, pausedAs(t), cli.Options{Format: cli.Pretty, Width: inner})
+		_ = cli.RenderError(&buf, pausedAs(t), cli.Options{Format: cli.Pretty, Width: inner, ASCII: spelledOut(), Spell: spelledOut()})
 		body = buf.String()
 	}
 	if t.kept != nil {

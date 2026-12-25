@@ -14,7 +14,6 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -316,7 +315,7 @@ func (i *Interrupts) report(line commandLine, sig os.Signal) {
 	if i.onTTY || i.prompting() {
 		fmt.Fprintln(i.stderr)
 	}
-	if line.root == nil || cli.RenderError(i.stderr, verr, renderOptionsFor(line.root, line.args)) != nil {
+	if line.root == nil || drawError(i.stderr, verr, renderOptionsFor(line.root, line.args)) != nil {
 		fmt.Fprintln(i.stderr, "rta:", verr.Message)
 	}
 }

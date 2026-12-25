@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -52,8 +53,35 @@ func viewRender(opts *globalOpts, prettyOnBadFormat bool) renderFn {
 // refuse draws what a command is refused with, and marks it as drawn.
 func refuse(cmd *cobra.Command, verr *view.Error, opts cli.Options) error {
 	faultOf(cmd).before(cmd, verr)
-	_ = cli.RenderError(cmd.ErrOrStderr(), verr, opts)
+	_ = drawError(cmd.ErrOrStderr(), verr, opts)
 	return Rendered(verr)
+}
+
+// drawError is cli.RenderError for w, which is standard error, and drawWarning is
+// cli.RenderWarning. opts are for the answer, so what they say of the terminal is what
+// standard output is, and `rta x | cat` refuses on the terminal all the same. A test holds
+// every refusal to these two (TestARefusalIsDrawnForStandardError).
+func drawError(w io.Writer, verr *view.Error, opts cli.Options) error {
+	opts.Spell = spelledOut(stderrIsTerminal())
+	return cli.RenderError(w, verr, opts)
+}
+
+func drawWarning(w io.Writer, verr *view.Error, opts cli.Options) error {
+	opts.Spell = spelledOut(stderrIsTerminal())
+	return cli.RenderWarning(w, verr, opts)
+}
+
+// spelledOut reports whether what is written where terminal says that a person reads it as
+// it comes is spelled out in ASCII (cli.Options.Spell). A pipe and a file get the bytes.
+func spelledOut(terminal bool) bool { return terminal && charset.NotUTF8(os.Getenv) }
+
+// onStderr is a line that is written to standard error past the renderer, as its terminal
+// can show it.
+func onStderr(line string) string {
+	if stderrIsTerminal() {
+		return charset.Shown(os.Getenv, line)
+	}
+	return line
 }
 
 // renderOptions is what a command draws its result with. Every render path
@@ -79,7 +107,7 @@ func refuse(cmd *cobra.Command, verr *view.Error, opts cli.Options) error {
 func renderOptions(cmd *cobra.Command, format cli.Format, noColor bool) cli.Options {
 	screen := isTTY()
 	o := cli.Options{Format: format, NoColor: noColor || !screen, Width: termWidth(), Screen: screen,
-		ASCII: charset.ASCIIOnly(os.Getenv), HiddenHint: "--wide shows all",
+		ASCII: charset.ASCIIOnly(os.Getenv), Spell: spelledOut(screen), HiddenHint: "--wide shows all",
 		Pictures: cli.Pictures{Rows: pictureRows()}}
 	if cmd != nil {
 		o.Notes = cmd.ErrOrStderr()

@@ -75,13 +75,14 @@ func overQuestion(o cli.Options) cli.Options {
 		o.Width = cols
 	}
 	o.Question = true
+	o.Spell = spelledOut(true)
 	return o
 }
 
 // onRows is a line of a question as it stands on the terminal the question is put on.
 func onRows(line string) string {
 	cols, _ := questionTerminal()
-	return textclean.Rows(line, cols, charset.ASCIIOnly(os.Getenv))
+	return textclean.Rows(charset.Shown(os.Getenv, line), cols, charset.ASCIIOnly(os.Getenv))
 }
 
 // previewDraft is where a command is drawn that is run for its preview (confirmByPreview),
@@ -132,7 +133,7 @@ func readLineOrDone(ctx context.Context, read func(delim byte) (string, error)) 
 // and a line saying so — an empty answer is easily taken for a command that
 // hung.
 func declinedConfirmation(w io.Writer) error {
-	fmt.Fprintln(w, "Not confirmed — nothing was changed.")
+	fmt.Fprintln(w, onStderr("Not confirmed — nothing was changed."))
 	return Rendered(&view.Error{Code: CodeConfirmRequired, Message: "not confirmed"})
 }
 

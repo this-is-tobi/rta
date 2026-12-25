@@ -8,9 +8,10 @@ import (
 )
 
 // glyphs are the characters the renderer draws structure with, as opposed to
-// the text it is handed. Text is never rewritten: a value with an accent in it
-// is the capability's, and a terminal that shows it wrongly is showing it
-// wrongly in either mode.
+// the text it is handed. The set is no reason to rewrite text: a value with an
+// accent in it is the capability's, and the console, whose font has no rounded
+// corner, reads it as UTF-8 all the same. What is rewritten is what a terminal
+// would read as something else (Options.Spell).
 type glyphs struct {
 	// rule is the heading band a section draws to the width of the terminal.
 	rule string

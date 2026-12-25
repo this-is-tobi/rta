@@ -110,3 +110,16 @@ func each(table *unicode.RangeTable, f func(rune)) {
 		}
 	}
 }
+
+// A text that holds an escape reads as the drawing of another one, and only a whole escape
+// is one: a path with a \u in it is a path.
+func TestATextThatHoldsAnEscapeIsKnown(t *testing.T) {
+	for s, want := range map[string]bool{
+		`x\u00db`: true, `\\u00DB`: true, `\users\u00e9`: true, `\u202e`: true,
+		``: false, `x\users`: false, `\u00d`: false, `\u00zz`: false, `C:\update`: false, `u00db`: false,
+	} {
+		if got := HoldsEscape(s); got != want {
+			t.Errorf("%q: %v, want %v", s, got, want)
+		}
+	}
+}

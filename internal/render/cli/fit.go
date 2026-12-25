@@ -134,7 +134,7 @@ func PlanFor(v view.View, section string, o Options) (Plan, view.Table, bool) {
 		return Plan{}, view.Table{}, false
 	}
 	st := stylesFor(o)
-	t, _ = view.Redact(sanitize(t)).(view.Table)
+	t, _ = view.Redact(o.clean(t)).(view.Table)
 	return fitCleaned(t, st, o.Sorted.at("")), t, true
 }
 
@@ -258,7 +258,7 @@ const (
 // records, and no note names what was left off.
 func Fit(t view.Table, o Options) Plan {
 	st := stylesFor(o)
-	t, _ = view.Redact(sanitize(t)).(view.Table)
+	t, _ = view.Redact(o.clean(t)).(view.Table)
 	return fitCleaned(t, st, o.Sorted.at(""))
 }
 

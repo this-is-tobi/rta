@@ -65,7 +65,7 @@ func newExplainCommand(reg *registry.Registry, opts *globalOpts) *cobra.Command 
 					}
 				}
 				ve := capabilityNotFound(reg, args[0])
-				_ = cli.RenderError(cmd.ErrOrStderr(), ve, renderOpts)
+				_ = drawError(cmd.ErrOrStderr(), ve, renderOpts)
 				// Marked, because it has just been printed. Returning it bare
 				// made `rta explain <typo>` print the same error twice, in two
 				// slightly different layouts — this one, then main's.

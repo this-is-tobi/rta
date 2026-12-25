@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 )
 
@@ -32,7 +33,7 @@ import (
 // ^D on an empty line is nothing typed, as it is to ReadSecret.
 func ReadSecretLine(prompt string) (line []byte, more bool, err error) {
 	defer shutdown.Prompting()()
-	fmt.Fprint(os.Stderr, prompt)
+	fmt.Fprint(os.Stderr, charset.Shown(os.Getenv, prompt))
 	line, more, err = readSecretLine(int(Real().Fd()))
 	fmt.Fprintln(os.Stderr)
 	line, err = noAnswer(line, err)

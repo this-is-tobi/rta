@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -147,8 +148,12 @@ func Draw(v view.View, o Options) (Drawing, error) {
 	rec := &recorder{w: &buf}
 	st := stylesFor(o)
 	st.rec, st.steered = rec, true
-	err := renderPretty(rec, sanitizeFor(v, o.Width), o, st)
-	return Drawing{Text: buf.String(), Marks: rec.marks, Pictures: rec.pictures, parts: rec.parts}, err
+	err := renderPretty(rec, o.clean(v), o, st)
+	text := buf.String()
+	if o.Spell {
+		text = charset.Framed(text)
+	}
+	return Drawing{Text: text, Marks: rec.marks, Pictures: rec.pictures, parts: rec.parts}, err
 }
 
 // recorder is the writer a drawing is written through: it counts the lines

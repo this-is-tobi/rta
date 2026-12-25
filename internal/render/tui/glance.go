@@ -101,7 +101,8 @@ func cutWhole(v view.View) view.View {
 // measured, so a column is as wide, and kept or dropped, as it would be with the
 // whole table drawn.
 func tileRenderOptions(inner, most int) cli.Options {
-	return cli.Options{Format: cli.Pretty, Width: inner, Fill: true, Screen: true, Tile: true, MaxRows: most}
+	return cli.Options{Format: cli.Pretty, Width: inner, Fill: true, Screen: true, Tile: true, MaxRows: most,
+		ASCII: spelledOut(), Spell: spelledOut()}
 }
 
 // glanceKeyValue keeps each value of a key/value tile to one line, cut the way

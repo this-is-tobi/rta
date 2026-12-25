@@ -482,6 +482,7 @@ func (m Model) resultOptions() cli.Options {
 	opts := cli.Options{
 		Format: cli.Pretty, Width: max(listW-4, 20), Fill: true,
 		Screen: true, Cursor: m.listed(), KeepGrid: m.listed(), Wrap: m.wrap, Folds: m.result.folds,
+		ASCII: spelledOut(), Spell: spelledOut(),
 	}
 	if _, chart := m.result.raw.(view.Chart); chart {
 		opts.Height = max(m.viewport.Height()-2, 0)

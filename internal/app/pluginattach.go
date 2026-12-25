@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/plugindist"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 	"github.com/this-is-tobi/rta/internal/stdio"
@@ -212,7 +213,7 @@ var askToAttach = func(url string) (bool, error) {
 // after the question's words.
 func askYesNo(in io.Reader, out io.Writer, question string) (bool, error) {
 	defer shutdown.Prompting()()
-	if _, err := fmt.Fprint(out, question); err != nil {
+	if _, err := fmt.Fprint(out, charset.Shown(os.Getenv, question)); err != nil {
 		return false, err
 	}
 	line, err := bufio.NewReader(in).ReadString('\n')

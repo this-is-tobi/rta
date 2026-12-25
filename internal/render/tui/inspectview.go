@@ -162,7 +162,7 @@ func (m Model) recordIn(w, h int) recordPane {
 		return p
 	}
 	fates := m.rowFates(cur)
-	opts := cli.InspectOptions{Width: w, Fates: fates, Cursor: true, Field: -1}
+	opts := cli.InspectOptions{Width: w, Fates: fates, Cursor: true, Field: -1, ASCII: spelledOut(), Spell: spelledOut()}
 	drawn, err := cli.Inspect(tbl, row, opts)
 	if err != nil {
 		return p

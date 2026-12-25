@@ -47,6 +47,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/shutdown"
 )
 
@@ -124,7 +125,7 @@ var readPassword = readTerminalSecret
 // own words.
 func ReadSecret(prompt string) ([]byte, error) {
 	defer shutdown.Prompting()()
-	fmt.Fprint(os.Stderr, prompt)
+	fmt.Fprint(os.Stderr, charset.Shown(os.Getenv, prompt))
 	in, done := Terminal()
 	defer done()
 	secret, err := readPassword(int(in.Fd()))
