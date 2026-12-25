@@ -238,6 +238,16 @@ func writtenIn(cs []shellCommand) (text string, all bool) {
 	return text[:min(len(text), writtenBytes)], len(text) <= writtenBytes
 }
 
+// own is the directory that c itself runs in, where dir is the shell's: another one
+// for a command that is told to go there first, and none of it is the next command's.
+func (p Place) own(c shellCommand, dir *string) *string {
+	if len(c.goes) == 0 {
+		return dir
+	}
+	there := p.gone(c.goes, *dir)
+	return &there
+}
+
 // walk hands f each of a command's simple commands in order with where it
 // runs, which a cd moves for the commands after it — until the subshell it
 // ran in ends: dirs holds a directory per level.
@@ -254,6 +264,10 @@ func (p Place) walk(cs []shellCommand, f func(c shellCommand, dir *string)) {
 		// Deeper than a script nests for real, one directory stands for every
 		// level.
 		level := min(c.level, shellLevels)
+		if c.begins > 0 {
+			// Where the subshell before it at that level went is nothing to it.
+			dirs = dirs[:min(len(dirs), c.begins, shellLevels)]
+		}
 		for len(dirs) <= level {
 			dirs = append(dirs, dirs[len(dirs)-1])
 		}
@@ -437,29 +451,6 @@ func (p Place) outside(word, dir string) bool {
 	return !in
 }
 
-// secretIn reports whether one of a command's arguments, read from dir, names
-// a file a credential is kept in: the word itself, what follows its last = (a
-// flag's value, dd's if=) or its last @ (curl's @file, httpie's field@file).
-// An address is no file here, nor is a word of many lines.
-func (p Place) secretIn(args []string, dir string) bool {
-	for _, a := range args {
-		if strings.Contains(a, "\n") || strings.Contains(a, "://") {
-			continue
-		}
-		candidates := []string{a}
-		if i := strings.LastIndexByte(a, '='); i >= 0 {
-			candidates = append(candidates, a[i+1:])
-		}
-		if i := strings.LastIndexByte(a, '@'); i >= 0 {
-			candidates = append(candidates, a[i+1:])
-		}
-		if slices.ContainsFunc(candidates, func(c string) bool { return p.keepsCredential(c, dir) }) {
-			return true
-		}
-	}
-	return false
-}
-
 // keepsCredential reports whether word, read from dir, names a file a credential is
 // kept in, or has a wildcard for some of the name of one.
 func (p Place) keepsCredential(word, dir string) bool {
@@ -562,6 +553,7 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 	}
 	words, env := programOf(c.words)
 	r |= env
+	dir = p.own(c, dir)
 	name, args := "", []string(nil)
 	if len(words) > 0 {
 		name, args = programName(words[0]), words[1:]
@@ -582,7 +574,11 @@ func (p Place) judge(c shellCommand, dir *string) Reach {
 		from := min(max(c.script[0]-before, 0), len(args))
 		to := min(max(c.script[1]-before, from), len(args))
 		files := opened(name, args)
-		if p.secretIn(files[:from], *dir) || p.secretIn(files[to:], *dir) {
+		if from < to {
+			files = slices.Clone(files)
+			clear(files[from:to])
+		}
+		if p.secretIn(files, *dir) || p.secretThere(name, files, *dir) {
 			r |= Secret
 		}
 	}

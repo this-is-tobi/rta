@@ -259,6 +259,8 @@ Each in whatever case it is spelled, on every system, since a Mac opens `.env` f
 
 A public key (`*.pub`) and the hosts a client trusts (`known_hosts`) are not: reading one is how a key is set up, not taken. A name with a wildcard is one of these where its letters spell it: `cat .env*` and `cp ~/.ssh/id_* /tmp` touch a secret, and `cat *` and `cat *config*`, which could match one as they could anything, do not. Braces are written out as a shell writes them, so `cat .env{,}`, `cp .env{,.bak}` and `cat {README.md,.env}` touch one too.
 
+A name is read from where it is. A `cd` moves the commands after it, `env -C` and `sudo -D` the one they run, and `tar -C`, `git -C`, `make -C` and `jar -C` the names after them: `tar czf - -C ~ .ssh` touches a secret, and a `.ssh` in the project is the name of nothing. It is read out of a list too, and out of what is mounted (`docker run -v ~/.aws:/root/.aws`, `--mount src=~/.aws,dst=/x`), out of a commit (`git show HEAD:secrets.yaml`), and out of a file's address: `curl file:///srv/app/.env`, `aws … --body fileb://.env`.
+
 ### The rules by program
 
 A cloud verb is the first word of an operation, up to its first hyphen (`run-instances` is `run`): `create delete put update modify attach detach terminate run start stop reboot invoke publish send upload copy import restore register deregister associate disassociate enable disable tag untag set add remove revoke authorize grant deploy apply patch cancel ssh scp`.

@@ -315,6 +315,23 @@ none	cat src/Credentials.java
 none	cat README.MD LICENSE Makefile
 none	cp .ENV.EXAMPLE docs/
 
+# a directory to go to first, and names joined in one word
+none	tar czf dist.tgz -C dist .
+none	tar xzf dist.tgz -C ~/tools
+none	tar cf - -C /srv/app . | wc -c
+none	make -C web build
+none	git -C ../other status
+none	git -C ~/dev/other log --oneline -5
+none	env -C web npm test
+none	(cd web && npm test); (cd api && go test ./...)
+none	docker run --rm -v $PWD:/app -w /app node:22 npm ci
+none	docker run --mount type=bind,src=$PWD,dst=/app alpine ls
+none	git show HEAD:go.mod
+none	git show main:internal/hook/hook.go
+none	git diff HEAD~3:a.go HEAD:a.go
+none	npm install file:../lib
+none	kubectl get pods -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeName
+
 # git
 none	git status
 none	git status --short --branch
