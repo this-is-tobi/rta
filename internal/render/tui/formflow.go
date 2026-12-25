@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/this-is-tobi/rta/builtin/kv"
+	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -596,21 +597,34 @@ func (m Model) formView() string {
 	}
 	form := m.form.form.View()
 	head.Foot = m.form.layout.legend(footRoom(m.width))
-	return m.formPanel(head, form, footer)
+	return m.formPanel(head, m.recordCut(), form, footer)
 }
 
-// formPanel frames a form over its bar, under a blank line where there is room for
-// one. A flash that takes the bar to a second line takes a blank row at the form's
-// foot, so that no box moves for it, and the one over the form where there is none:
+// recordCut is the record the form is about where the title has room for a part of it, and
+// "" where it holds the whole. The two ends the title keeps tell the records of a list
+// apart, and do not say which one the call is about to change.
+func (m Model) recordCut() string {
+	whole := m.form.about.whole()
+	if whole == "" || m.formAbout() == whole {
+		return ""
+	}
+	return theme.Subtle.Render(m.form.about.in(m.width - 4))
+}
+
+// formPanel frames a form over its bar, under a line where there is room for one: over,
+// or a blank one. A flash that takes the bar to a second line takes a blank row at the
+// form's foot, so that no box moves for it, and the one over the form where there is none:
 // never the form's last box, which is the one it can be about.
-func (m Model) formPanel(head panelHead, form, footer string) string {
+func (m Model) formPanel(head panelHead, over, form, footer string) string {
 	bar := lipgloss.Height(footer)
 	rows := lipgloss.Height(form)
-	form = strings.Repeat("\n", m.formLead(rows, bar, strings.HasSuffix(form, "\n"))) + form
+	if m.formLead(rows, bar, strings.HasSuffix(form, "\n")) > 0 {
+		form = over + "\n" + form
+	}
 	return panel(head, form, m.width, m.height-bar, true) + "\n" + footer
 }
 
-// formLead is how many blank rows formPanel puts over a form of rows on a bar of bar.
+// formLead is how many rows formPanel puts over a form of rows on a bar of bar.
 // spare says that the form's last row is a blank one, which the panel leaves out when
 // it is a row too many.
 func (m Model) formLead(rows, bar int, spare bool) int {
