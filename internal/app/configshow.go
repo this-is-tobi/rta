@@ -31,6 +31,7 @@ func runConfigShow(reg *registry.Registry) (view.View, *view.Error) {
 	if err != nil {
 		return nil, view.AsError(err, "core.config.read")
 	}
+	file = withoutCredentials(reg, file)
 	text, err := config.ReadText()
 	if err != nil {
 		return nil, view.AsError(err, "core.config.read")
@@ -82,7 +83,8 @@ func configSource() string {
 }
 
 // configTable is every key the file states, each with where its value comes
-// from: the file, or the environment where that outranks it.
+// from: the file, or the environment where that outranks it. file is what
+// withoutCredentials made of it.
 func configTable(reg *registry.Registry, file config.Config) view.Table {
 	t := view.Table{Columns: []view.Column{{Name: "Key"}, {Name: "Value"}, {Name: "Source"}}}
 	add := func(key, value, source string) { t.Rows = append(t.Rows, []string{key, value, source}) }
@@ -132,13 +134,11 @@ func configTable(reg *registry.Registry, file config.Config) view.Table {
 		_, registered := reg.Origin(ns)
 		readers := pluginconf.Readers(reg, ns)
 		unused := pluginconf.Unused(reg.RefusedBy(ns), readers)
-		credentials := credentialInputs(reg, ns)
 		for _, leaf := range config.SectionLeaves(file.Plugins[h]) {
 			value := strings.Join(configValueLines(leaf.Value), ", ")
 			source := from("plugins", h)
 			switch {
-			case credentials[leaf.Key] || credentials[leaf.Key[strings.LastIndex(leaf.Key, ".")+1:]]:
-				value = redactedCredential
+			case leaf.Value == redactedCredential:
 				source += " (nothing reads it)"
 			case !registered:
 				source += " (no plugin named " + ns + " is registered)"
@@ -192,11 +192,15 @@ func runConfigGet(reg *registry.Registry, raw string) (view.View, *view.Error) {
 	if err != nil {
 		return nil, view.AsError(err, "core.config.read")
 	}
+	cfg = withoutCredentials(reg, cfg)
 	key, verr := resolveConfigKey(reg, raw)
 	name := raw
 	if verr == nil {
 		name = key.Name
 		if v, ok := key.read(cfg); ok {
+			if verr := notPrinted(name, v); verr != nil {
+				return nil, verr
+			}
 			return view.Text{Body: strings.Join(configValueLines(v), "\n")}, nil
 		}
 	}
@@ -206,16 +210,9 @@ func runConfigGet(reg *registry.Registry, raw string) (view.View, *view.Error) {
 	if verr != nil && verr.Code == "core.config.key.secret" {
 		return nil, verr
 	}
-	if sub, ok := configBlock(withoutProfileCredentials(reg, cfg), name); ok {
-		sub = redactCredentials(reg, name, sub)
-		switch sub {
-		case redactedCredential:
-			return nil, view.Errorf("core.config.key.secret", "%s is a credential, so it is not printed", name).
-				WithHint("a config file is plaintext that is read on every call: `rta config edit` takes it out")
-		case redactedUnknown:
-			return nil, view.Errorf("core.config.key.secret",
-				"nothing reads %s, so nothing says it is not a credential, and it is not printed", name).
-				WithHint("`rta config edit` shows it, and `rta profile show` names the key it was likely meant as")
+	if sub, ok := configBlock(cfg, name); ok {
+		if verr := notPrinted(name, sub); verr != nil {
+			return nil, verr
 		}
 		out, merr := yamlguard.Marshal(sub)
 		if merr != nil {
@@ -237,26 +234,63 @@ func runConfigGet(reg *registry.Registry, raw string) (view.View, *view.Error) {
 }
 
 // redactedCredential stands where a credential stated in the file would print.
-const redactedCredential = "(redacted — a credential does not belong in this file)"
+const redactedCredential = redactedOpen + "a credential does not belong in this file)"
 
-// redactedUnknown stands where the value of a key would print that its plugin does not
-// declare, in a profile: a password under a mistyped name is one of those.
-const redactedUnknown = "(redacted — nothing reads this key, so nothing says it is not a credential)"
+// redactedOpen begins what stands for a value that is not printed (unknownKeyShown), and
+// the parenthesis it opens is closed after the reason.
+const redactedOpen = "(redacted — "
 
-// withoutProfileCredentials is cfg with every credential its profiles state replaced, by
-// the rule `rta profile show` prints them by (profile.Shown). Done to the config and not
-// to the tree it prints as: a profile's keys are reached by as many names as the file has
-// levels, and each would have to be told apart again.
+// notPrinted is the refusal of `rta config get` for v, what the configuration states at name
+// as withoutCredentials left it, nil where that is a value.
+func notPrinted(name string, v any) *view.Error {
+	said, _ := v.(string)
+	if said == redactedCredential {
+		return view.Errorf("core.config.key.secret", "%s is a credential, so it is not printed", name).
+			WithHint("a config file is plaintext that is read on every call: `rta config edit` takes it out")
+	}
+	why, withheld := strings.CutPrefix(said, redactedOpen)
+	if !withheld {
+		return nil
+	}
+	return view.Errorf("core.config.key.secret", "%s is not printed: %s", name, strings.TrimSuffix(why, ")")).
+		WithHint("`rta config edit` shows it, and `rta config check` says what is wrong with the key")
+}
+
+// withoutCredentials is cfg as `rta config` prints it: every credential it states replaced,
+// in a profile, in a `plugins:` section and in what a tile is called with, by the one rule
+// there is of what a screen may hold (profile.Shown). A section's keys were printed as they
+// are written where a profile's were not, so a password under a mistyped name, or inside an
+// address, was on the page that is read and pasted to ask what is wrong with the file.
+//
+// Done to the config and not to the tree it prints as: a key is reached by as many names as
+// the file has levels, and each would have to be told apart again.
+func withoutCredentials(reg *registry.Registry, cfg config.Config) config.Config {
+	cfg = withoutProfileCredentials(reg, cfg)
+	if cfg.Plugins != nil {
+		sections := make(map[string]map[string]any, len(cfg.Plugins))
+		for heading, section := range cfg.Plugins {
+			ns := config.PluginNamespace(heading)
+			sections[heading] = shownSection(ns, reg.DeclaredBy(ns), section)
+		}
+		cfg.Plugins = sections
+	}
+	cfg.Dashboard = shownDashboard(reg, cfg.Dashboard)
+	return cfg
+}
+
+// withoutProfileCredentials is withoutCredentials for the profiles, whose page
+// (`rta profile show`) prints them by the same rule.
 func withoutProfileCredentials(reg *registry.Registry, cfg config.Config) config.Config {
 	profiles := make(map[string]config.Profile, len(cfg.Profiles))
 	for name, p := range cfg.Profiles {
 		plugins := make(map[string]config.Connection, len(p.Plugins))
 		for key, conn := range p.Plugins {
-			declared := reg.DeclaredBy(config.PluginNamespace(key))
+			ns := config.PluginNamespace(key)
+			declared := reg.DeclaredBy(ns)
 			conn.Kube, conn.SSH = textclean.Setting(conn.Kube), textclean.Setting(conn.SSH)
 			conn.SecretsFrom = textclean.Setting(conn.SecretsFrom)
-			conn.Set = shownBlock(declared, conn.Set)
-			conn.Only = shownBlock(declared, conn.Only)
+			conn.Set = shownBlock(ns, declared, conn.Set)
+			conn.Only = shownBlock(ns, declared, conn.Only)
 			conn.Secrets = maps.Clone(conn.Secrets)
 			for _, ref := range conn.SecretRefs() {
 				if profile.ShownRef(ref) == textclean.Masked {
@@ -268,6 +302,10 @@ func withoutProfileCredentials(reg *registry.Registry, cfg config.Config) config
 		if p.Plugins != nil {
 			p.Plugins = plugins
 		}
+		if screen := p.Dashboard.Inline; screen != nil {
+			shown := shownDashboard(reg, screen.Dashboard()).View()
+			p.Dashboard.Inline = &shown
+		}
 		profiles[name] = p
 	}
 	if cfg.Profiles != nil {
@@ -276,91 +314,74 @@ func withoutProfileCredentials(reg *registry.Registry, cfg config.Config) config
 	return cfg
 }
 
-func shownBlock(declared []plugin.Capability, block map[string]any) map[string]any {
+// shownBlock is a connection's `set:` or its `only:` as it prints.
+func shownBlock(ns string, declared []plugin.Capability, block map[string]any) map[string]any {
 	if block == nil {
 		return nil
 	}
 	out := make(map[string]any, len(block))
 	for k, v := range block {
-		shown, why := profile.Shown(declared, k, v)
-		switch why {
-		case profile.WithheldCredential:
-			shown = redactedCredential
-		case profile.WithheldUnknown:
-			shown = redactedUnknown
-		}
-		out[k] = shown
+		out[k] = shownValue(ns, declared, k, v)
 	}
 	return out
 }
 
-// credentialInputs is the name of every input of a plugin that holds a
-// credential, whether or not a profile could fill it: a bearer token typed into
-// a `plugins:` section is as much a credential on a screen as a passphrase is, and
-// so is one of a capability this rta refuses to run.
-func credentialInputs(reg *registry.Registry, ns string) map[string]bool {
-	out := map[string]bool{}
-	for _, c := range reg.DeclaredBy(ns) {
-		for _, f := range c.Inputs {
-			if profile.HoldsCredential(f) {
-				out[f.Name] = true
-			}
+// shownSection is a `plugins:` section as it prints, in the shape it is written in: a key is
+// the same one whether it has dots in it or a block for each part (config.FlatSection), and
+// is judged by the whole of it. One that ends in the name of a credential is that
+// credential, however much of the capability's name somebody wrote before it.
+func shownSection(ns string, declared []plugin.Capability, section map[string]any) map[string]any {
+	var shown func(block map[string]any, at string) map[string]any
+	shown = func(block map[string]any, at string) map[string]any {
+		if block == nil {
+			return nil
 		}
-	}
-	return out
-}
-
-// redactCredentials is the block `rta config get` prints with every credential
-// a `plugins:` section states replaced, wherever in it the key is written and
-// however the name of the block reaches it: the whole of `plugins`, one plugin's
-// section, or one of its keys. `rta config show` redacts the same ones, so one
-// command cannot print what the other withholds.
-func redactCredentials(reg *registry.Registry, name string, tree any) any {
-	segs := strings.Split(name, ".")
-	if segs[0] != "plugins" {
-		return tree
-	}
-	var redact func(v any, credentials map[string]bool) any
-	redact = func(v any, credentials map[string]bool) any {
-		m, ok := v.(map[string]any)
-		if !ok {
-			return v
-		}
-		out := make(map[string]any, len(m))
-		for k, e := range m {
-			last := k[strings.LastIndex(k, ".")+1:]
-			if credentials[k] || credentials[last] {
-				out[k] = redactedCredential
+		out := make(map[string]any, len(block))
+		for k, v := range block {
+			key := at + k
+			if inner, isBlock := v.(map[string]any); isBlock {
+				out[k] = shown(inner, key+".")
 				continue
 			}
-			out[k] = redact(e, credentials)
+			out[k] = shownValue(ns, declared, key, v)
+			if _, why := profile.Shown(declared, key[strings.LastIndex(key, ".")+1:], v); why == profile.WithheldCredential {
+				out[k] = redactedCredential
+			}
 		}
 		return out
 	}
-	heading := func(h string) map[string]bool {
-		ns, _, _ := strings.Cut(h, "@")
-		return credentialInputs(reg, ns)
+	return shown(section, "")
+}
+
+func shownValue(ns string, declared []plugin.Capability, key string, v any) any {
+	shown, why := profile.Shown(declared, key, v)
+	switch why {
+	case profile.WithheldCredential:
+		return redactedCredential
+	case profile.WithheldUnknown:
+		return unknownKeyShown(ns, declared, key)
 	}
-	if len(segs) == 1 {
-		sections, ok := tree.(map[string]any)
-		if !ok {
-			return tree
-		}
-		out := make(map[string]any, len(sections))
-		for h, section := range sections {
-			out[h] = redact(section, heading(h))
+	return shown
+}
+
+// shownDashboard is d with what each of its tiles is called with as it prints.
+func shownDashboard(reg *registry.Registry, d config.Dashboard) config.Dashboard {
+	tiles := func(stated []config.Tile) []config.Tile {
+		out := slices.Clone(stated)
+		for i, t := range out {
+			out[i], _ = profile.ShownTile(reg.DeclaredBy(plugin.Namespace(t.ID)), t)
 		}
 		return out
 	}
-	// plugins.<heading>[.<key>...]: the heading is the second segment, and what
-	// follows it is the key's own path, which a credential's name may end.
-	credentials := heading(segs[1])
-	if len(segs) > 2 {
-		if last := segs[len(segs)-1]; credentials[last] || credentials[strings.Join(segs[2:], ".")] {
-			return redactedCredential
+	d.Tiles, d.Add = tiles(d.Tiles), tiles(d.Add)
+	if d.Views != nil {
+		views := make(map[string]config.View, len(d.Views))
+		for name, v := range d.Views {
+			views[name] = shownDashboard(reg, v.Dashboard()).View()
 		}
+		d.Views = views
 	}
-	return redact(tree, credentials)
+	return d
 }
 
 // configBlock is the part of the file at a dotted name, as the tree the file

@@ -1032,9 +1032,9 @@ func fencePairs(ns string, declared []plugin.Capability, conn config.Connection)
 // A plugin that is not registered declares nothing, which is not a plugin that says no.
 func unknownKeyShown(ns string, declared []plugin.Capability, key string) string {
 	if len(declared) == 0 {
-		return fmt.Sprintf("(redacted — %s is not registered, so nothing says it is not a credential)", ns)
+		return fmt.Sprintf(redactedOpen+"%s is not registered, so nothing says it is not a credential)", ns)
 	}
-	return fmt.Sprintf("(redacted — nothing in %s is called %q, so nothing says it is not a credential)", ns, key)
+	return fmt.Sprintf(redactedOpen+"nothing in %s is called %q, so nothing says it is not a credential)", ns, key)
 }
 
 // saidOnce is the problem rows of a profile's page, or its warning rows,

@@ -552,7 +552,7 @@ func TestConfigShowWithNoFileSaysSoAndHowToWriteOne(t *testing.T) {
 	}
 }
 
-// A key nothing reads is shown as the file has it, marked, and a credential
+// A key nothing reads is shown with why its value is not, and a credential
 // stated where it does not belong is never printed back.
 func TestConfigShowMarksWhatNothingReadsAndNeverPrintsACredential(t *testing.T) {
 	text := "plugins:\n  net:\n    timout: 5\n    token: hunter2\n  nope:\n    x: 1\n  gen:\n    password.symbols: true\n"
@@ -670,8 +670,8 @@ func TestConfigSetRefusesWhatAWorkingDirectoryFileWouldNotHonour(t *testing.T) {
 // declared a secret and no config key), by the whole section, the whole block or
 // the key itself.
 //
-// Fails without redactCredentials and credentialInputs: get printed the value
-// and show printed the bearer.
+// Fails without withoutCredentials: get printed the value and show printed the
+// bearer.
 func TestConfigGetNeverPrintsACredentialThatShowWithholds(t *testing.T) {
 	reg := configRegistry(t)
 	run := func(context.Context, plugin.Request) (view.View, error) { return view.Text{Body: "ok"}, nil }

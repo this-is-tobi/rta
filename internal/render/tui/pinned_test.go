@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -221,6 +222,9 @@ func TestHSpellsTheWayBackOfAnEntryWhole(t *testing.T) {
 		for i, ti := range m.tiles {
 			if ti.key() == "db.status@prod" {
 				m.selected = i
+				// An input it takes, as the other surface's db does: what stands under a
+				// name nobody declares is not repeated.
+				m.tiles[i].cap.Inputs = append(slices.Clone(ti.cap.Inputs), plugin.Field{Name: "dbname", Type: plugin.String})
 			}
 		}
 		if m.selected < 0 {
@@ -233,6 +237,15 @@ func TestHSpellsTheWayBackOfAnEntryWhole(t *testing.T) {
 		m := pinnedModel(t, twoProfileConfig(), config.Dashboard{Add: []config.Tile{entry}})
 		if note := pressH(t, m); !strings.Contains(note, "`"+line+"`") {
 			t.Errorf("note = %q, want the way back to be %q", note, line)
+		}
+	})
+	t.Run("with a password in it", func(t *testing.T) {
+		word := strings.Repeat("hunter", 2)
+		holding := entry
+		holding.With = map[string]any{"dbname": "postgres://ana:" + word + "@db.internal/shop"}
+		m := pinnedModel(t, twoProfileConfig(), config.Dashboard{Add: []config.Tile{holding}})
+		if note := pressH(t, m); strings.Contains(note, word) || strings.Contains(note, "dashboard add") || !strings.Contains(note, "puts it back") {
+			t.Errorf("note = %q, want the key alone to be the way back", note)
 		}
 	})
 	t.Run("on a view", func(t *testing.T) {

@@ -118,7 +118,7 @@ func newDashboardCommand(reg *registry.Registry, opts *globalOpts) *cobra.Comman
 			return render(cmd, viewsTable(cfg), nil)
 		},
 	}
-	cmd.AddCommand(list, views, sections, dashboardAddCommand(reg, render, opts), dashboardRemoveCommand(render, opts),
+	cmd.AddCommand(list, views, sections, dashboardAddCommand(reg, render, opts), dashboardRemoveCommand(reg, render, opts),
 		dashboardHideCommand(reg, render, opts, true), dashboardHideCommand(reg, render, opts, false))
 	return cmd
 }
@@ -142,6 +142,7 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 		{Name: "With"},
 	}}
 	for _, p := range layoutNow(reg, cfg, v) {
+		called, _ := profile.ShownTile(reg.DeclaredBy(plugin.Namespace(p.ID)), config.Tile{ID: p.ID, With: p.With})
 		every := "every " + pace(p.Refresh)
 		if p.PaceFrom != "" {
 			every += " (" + p.PaceFrom + ")"
@@ -159,7 +160,7 @@ func dashboardTable(reg *registry.Registry, cfg config.Config, v string) view.Vi
 			screen = "hidden"
 		}
 		t.Add(view.Plain(p.ID), view.Plain(p.Profile), nameCell(p.Section), view.Plain(source), view.Plain(screen),
-			view.Plain(every), statedCell(p.Width, p.WidthFrom), statedCell(p.Height, p.HeightFrom), view.Plain(withLine(p.With)))
+			view.Plain(every), statedCell(p.Width, p.WidthFrom), statedCell(p.Height, p.HeightFrom), view.Plain(withLine(called.With)))
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -334,7 +335,7 @@ func completeSections(cmd *cobra.Command, _ []string, _ string) ([]cobra.Complet
 	return out, cobra.ShellCompDirectiveNoFileComp
 }
 
-func dashboardRemoveCommand(render renderFn, opts *globalOpts) *cobra.Command {
+func dashboardRemoveCommand(reg *registry.Registry, render renderFn, opts *globalOpts) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "rm <capability>",
 		Aliases: []string{"remove"},
@@ -345,7 +346,7 @@ func dashboardRemoveCommand(render renderFn, opts *globalOpts) *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeAddedTiles,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			v, verr := runDashboardRemove(cmd, args[0], opts.dryRun)
+			v, verr := runDashboardRemove(cmd, args[0], reg, opts.dryRun)
 			return render(cmd, v, verr)
 		},
 	}
@@ -573,7 +574,8 @@ func runDashboardAdd(cmd *cobra.Command, id string, reg *registry.Registry, dryR
 				plugin.Namespace(id) + " connection that environment holds; --profile <name> pins it"})
 	}
 	if len(with) > 0 {
-		pairsOut = append(pairsOut, view.Pair{Key: "with", Value: withLine(with)})
+		called, _ := profile.ShownTile([]plugin.Capability{c}, entry)
+		pairsOut = append(pairsOut, view.Pair{Key: "with", Value: withLine(called.With)})
 	}
 	if section != "" {
 		pairsOut = append(pairsOut, view.Pair{Key: "section",
@@ -810,7 +812,7 @@ func tileCanRunUnasked(c plugin.Capability, with map[string]any, pinned bool) *v
 	return verr.WithHint("`--with " + missing[0] + "=<value>` states it for every run")
 }
 
-func runDashboardRemove(cmd *cobra.Command, id string, dryRun bool) (view.View, *view.Error) {
+func runDashboardRemove(cmd *cobra.Command, id string, reg *registry.Registry, dryRun bool) (view.View, *view.Error) {
 	if verr := refuseUnhonouredDashboard(); verr != nil {
 		return nil, verr
 	}
@@ -860,9 +862,13 @@ func runDashboardRemove(cmd *cobra.Command, id string, dryRun bool) (view.View, 
 	if dryRun {
 		label, verb = "would write", "would remove"
 	}
+	back := "`" + removed.AddCommand(drawn) + "`"
+	if _, whole := profile.ShownTile(reg.DeclaredBy(plugin.Namespace(id)), removed); !whole {
+		back = "its `with:` may hold a credential, so it is not printed: `rta dashboard add " + id + "` with the same `--with` puts it back"
+	}
 	return view.KeyValue{Pairs: append([]view.Pair{
 		{Key: label, Value: verb + " " + key + " from the dashboard" + inView(drawn) + " in " + dashboardFile(drawn)},
-		{Key: "back", Value: "`" + removed.AddCommand(drawn) + "`"},
+		{Key: "back", Value: back},
 	}, whichOfSeveral(cmd, now, drawn)...)}, nil
 }
 
