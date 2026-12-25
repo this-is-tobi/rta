@@ -112,7 +112,7 @@ func TestSeveralIDsDryRun(t *testing.T) {
 	setup(t)
 	addNotes(t, "a", "b")
 
-	if got := text(t, runRemove, ids("1", "2"), true); got != "would remove note 1: a\nwould remove note 2: b" {
+	if got := text(t, runRemove, ids("1", "2"), true); got != "would remove note 1: a\nwould remove note 2: b\nkept until "+keptDay() {
 		t.Errorf("rm --dry-run = %q", got)
 	}
 	if got := text(t, runDone, ids("1", "2"), true); got != "would check off note 1: a\nwould check off note 2: b" {
@@ -146,14 +146,14 @@ func TestRemoveSeveralIncludingAParentAndItsChild(t *testing.T) {
 	}
 }
 
-// One note answers as it always did: the same line, nothing added for a list of
-// one.
-func TestOneIDAnswersAsItAlwaysDid(t *testing.T) {
+// One note answers on one line, which the footer of the TUI has room for: nothing
+// is added for a list of one.
+func TestOneIDAnswersOnOneLine(t *testing.T) {
 	setup(t)
 	text(t, runAdd, map[string]any{"title": "parent"}, false)
 	text(t, runAdd, map[string]any{"title": "child", "parent": 1}, false)
 
-	if got := text(t, runRemove, ids("1"), false); got != "removed note 1: parent (1 sub-note moved up)" {
+	if got := text(t, runRemove, ids("1"), false); got != "removed note 1: parent (1 sub-note moved up) — kept until "+keptDay() {
 		t.Errorf("rm 1 = %q", got)
 	}
 }

@@ -1694,7 +1694,7 @@
   },
   {
     "name": "note_rm",
-    "description": "Remove notes permanently\n\nSub-notes are re-parented to the removed note's parent, never deleted silently. Several ids remove several notes in one call, all or none, each one a record a grant or a consent has to cover.\n\nSafety: destructive.\n\nRequires a grant.",
+    "description": "Remove notes, kept aside for 30 days unless purged\n\nSub-notes move up to the removed note's parent, never deleted silently. Several ids go all or none, each one a record a grant or a consent has to cover.\n\nSafety: destructive.\n\nRequires a grant.",
     "destructive_hint": true,
     "input_schema": {
       "additionalProperties": false,
@@ -1705,6 +1705,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "purge": {
+          "description": "destroy it, or one removed earlier — no restore",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1734,7 +1738,7 @@
   },
   {
     "name": "note_show",
-    "description": "Show one note: metadata, content, sub-notes, references\n\nA composed page rather than one blob: structured metadata (status, due, tags, parent, progress) stays separate from the markdown content, so both stay readable and machine callers can read a due date without parsing prose. Sub-notes and cross-references (\"#12\" in a body, resolved both ways) follow.\n\nSafety: read.",
+    "description": "Show one note: metadata, content, sub-notes, references\n\nMetadata (status, due, tags, parent, progress) stays separate from the markdown content, so a due date is read without parsing prose. Sub-notes and cross-references (\"#12\" in a body, resolved both ways) follow.\n\nSafety: read.",
     "read_only_hint": true,
     "idempotent_hint": true,
     "input_schema": {
