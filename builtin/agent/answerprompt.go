@@ -114,7 +114,7 @@ var questionSize = stdio.QuestionSize
 // wraps goes on where a line of the card begins.
 func askLine(in io.Reader, out io.Writer, card, prompt string) (string, error) {
 	cols, _ := questionSize()
-	fmt.Fprint(out, textclean.Rows(card+prompt, cols, charset.ASCIIOnly(os.Getenv)))
+	fmt.Fprint(out, textclean.Rows(charset.Shown(os.Getenv, card+prompt), cols, charset.ASCIIOnly(os.Getenv)))
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil {
 		// A closed input ends no line of its own, and what is written next

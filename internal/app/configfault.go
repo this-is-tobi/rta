@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/this-is-tobi/rta/internal/render/cli"
 	"github.com/this-is-tobi/rta/internal/textclean"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -101,8 +100,8 @@ func (f *configFault) warnThat(cmd *cobra.Command, consequence string) {
 	warning := *f.err
 	warning.Message = consequence + ": " + warning.Message
 	w := cmd.ErrOrStderr()
-	if cli.RenderWarning(w, &warning, opts) != nil {
-		fmt.Fprintln(w, "rta:", textclean.Terminal(warning.Message))
+	if drawWarning(w, &warning, opts) != nil {
+		fmt.Fprintln(w, "rta:", onStderr(textclean.Terminal(warning.Message)))
 	}
 }
 

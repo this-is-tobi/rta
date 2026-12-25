@@ -21,6 +21,7 @@ import (
 
 	"github.com/this-is-tobi/rta/builtin/internal/itemstore"
 	"github.com/this-is-tobi/rta/internal/atomicfile"
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/filelock"
 	"github.com/this-is-tobi/rta/internal/near"
@@ -344,7 +345,7 @@ var promptWhoReads = func() (key bool, err error) {
 // read and its first 64 bytes kept: stopping at the 64th left the rest of a
 // longer line for that prompt, which took it as the first answer.
 var readAnswer = func(prompt string) (string, error) {
-	fmt.Fprint(os.Stderr, prompt)
+	fmt.Fprint(os.Stderr, charset.Shown(os.Getenv, prompt))
 	in, done := answerFrom()
 	defer done()
 	var line []byte

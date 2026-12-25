@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -25,8 +26,9 @@ type InspectOptions struct {
 	// its natural width, no value wrapped.
 	Width int
 	// NoColor draws no colour, and ASCII only ASCII characters for what the
-	// renderer draws itself (Options.ASCII): a value is never rewritten.
-	NoColor, ASCII bool
+	// renderer draws itself (Options.ASCII): a value is never rewritten by it. Spell is
+	// Options.Spell, which writes the values so too.
+	NoColor, ASCII, Spell bool
 	// Fates is what the list drawn beside the row did with each of its columns,
 	// by column (Plan.Fate), and the mark before each field says it. nil, or a
 	// column past its end, marks nothing.
@@ -76,10 +78,11 @@ func Inspect(t view.Table, row int, o InspectOptions) (Inspection, error) {
 	if row < len(t.Values) && t.Values[row] != nil {
 		one.Values = [][]string{t.Values[row]}
 	}
-	one, _ = view.Redact(sanitizeFor(one, o.Width)).(view.Table)
+	drawing := Options{NoColor: o.NoColor, ASCII: o.ASCII, Spell: o.Spell, Width: o.Width, Wrap: true, Screen: true}
+	one, _ = view.Redact(drawing.clean(one)).(view.Table)
 	one.Rows = evenRows(one)
 
-	st := stylesFor(Options{NoColor: o.NoColor, ASCII: o.ASCII, Width: o.Width, Wrap: true, Screen: true})
+	st := stylesFor(drawing)
 	var buf bytes.Buffer
 	rec := &recorder{w: &buf}
 	st.rec = rec
@@ -121,6 +124,9 @@ func Inspect(t view.Table, row int, o InspectOptions) (Inspection, error) {
 		return Inspection{}, err
 	}
 	text := strings.TrimRight(buf.String(), "\n")
+	if o.Spell {
+		text = charset.Framed(text)
+	}
 	if key := legend(st, o.Fates, spans, strings.Repeat(" ", lipgloss.Width(rs.lead(0, st))-2)); key != "" {
 		text += "\n\n" + key
 	}

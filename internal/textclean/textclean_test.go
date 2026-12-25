@@ -409,3 +409,18 @@ func TestCallRecordsSaysNothingForACallThatNamesNone(t *testing.T) {
 		}
 	}
 }
+
+// Spelled out for a terminal that reads no UTF-8, a character is what a record may hold as
+// text. The two are different records, and a person who answers for one reads which.
+func TestNoTwoRecordsAreShownAlikeInASCII(t *testing.T) {
+	character, text := "prod\u00db", `prod\u00db`
+	if shown := glyph.ASCII(Record(character)); shown != text {
+		t.Fatalf("the character is %q", shown)
+	}
+	if shown := glyph.ASCII(Record(text)); shown != `"prod\\u00db"` {
+		t.Errorf("its spelling as text is shown %q", shown)
+	}
+	if shown := Record(`C:\users`); shown != `C:\users` {
+		t.Errorf("a path is shown %q", shown)
+	}
+}

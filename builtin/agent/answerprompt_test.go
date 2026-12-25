@@ -454,6 +454,20 @@ func TestTheCardIsLaidOutOnTheRowsOfTheTerminal(t *testing.T) {
 	}
 }
 
+// A terminal that reads a byte at a time takes the second byte of a character for the start
+// of a control sequence, and the record cleared the card it is on.
+func TestTheCardIsASCIIWhereTheTerminalReadsNoUTF8(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	r := consent.Request{Cap: "http.post", Agent: "claude", Scopes: []string{"x\u00dbH\u00db2J"}}
+	var out bytes.Buffer
+	if _, err := askLine(strings.NewReader("n\n"), &out, allowCard(r, false, false, ""), "Approve once? [y/N] "); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsFunc(out.String(), func(r rune) bool { return r > 0x7f }) || !strings.Contains(out.String(), `x\u00dbH\u00db2J`) {
+		t.Errorf("the card is\n%s", out.String())
+	}
+}
+
 func TestAClosedInputEndsTheQuestionsLine(t *testing.T) {
 	var out bytes.Buffer
 	answer, err := askLine(strings.NewReader(""), &out, "card\n", "Approve once? [y/N] ")

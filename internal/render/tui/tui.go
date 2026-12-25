@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"image"
 	"maps"
+	"os"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -27,6 +28,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	"github.com/charmbracelet/colorprofile"
 
+	"github.com/this-is-tobi/rta/internal/charset"
 	"github.com/this-is-tobi/rta/internal/config"
 	"github.com/this-is-tobi/rta/internal/pluginconf"
 	"github.com/this-is-tobi/rta/internal/pluginhost"
@@ -1488,8 +1490,18 @@ func (m Model) View() tea.View {
 		v.SetContent(m.bannerLine() + "\n" + v.Content)
 	}
 	v.Images = m.picturesShown()
+	// The one place every screen goes through. The pages have spelled their values out by
+	// now (cli.Options.Spell); this is for the frames round them, and for what a screen
+	// writes of a value by itself.
+	if spelledOut() {
+		v.SetContent(charset.Framed(v.Content))
+	}
 	return v
 }
+
+// spelledOut reports whether this session is drawn in ASCII, values and all, because its
+// terminal reads something other than UTF-8 (charset.Shown).
+func spelledOut() bool { return charset.NotUTF8(os.Getenv) }
 
 // screen is whatever the current mode draws, in the height it was given.
 func (m Model) screen() tea.View {

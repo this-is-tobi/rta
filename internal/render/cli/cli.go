@@ -20,6 +20,7 @@ import (
 
 	"github.com/this-is-tobi/rta/internal/render/theme"
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -282,8 +283,16 @@ type Options struct {
 	// separators between parts — with ASCII characters only. It is a host's
 	// decision, made once where the options are built from what the terminal
 	// can display (charset.ASCIIOnly), and never a per-view one. The text a view carries
-	// is not rewritten.
+	// is not rewritten by it (Spell).
 	ASCII bool
+	// Spell writes every character outside ASCII as JSON spells one, in the text a view
+	// carries too, and leaves none in the drawing: for a terminal that reads something
+	// other than UTF-8 (charset.Shown), where a character in a value is not one that is
+	// drawn wrongly but bytes the terminal acts on.
+	//
+	// Pretty output alone, and only for a terminal: what goes to a pipe or a file is read by
+	// something else, and the formats a program reads are the bytes they always are.
+	Spell bool
 	// Question draws what stands over a question that a person answers on the line
 	// under it: on the rows of a terminal Width cells wide, by the widest count
 	// there is for a character, with a mark on every row that carries a line on
@@ -1414,6 +1423,9 @@ func RenderWarning(w io.Writer, e *view.Error, opts Options) error {
 }
 
 func refusalBlock(w io.Writer, e *view.Error, says string, style lipgloss.Style, opts Options) error {
+	if opts.Spell {
+		e = view.MapErrorStrings(e, glyph.ASCII)
+	}
 	st := newStyles(opts.NoColor)
 	st.width = opts.Width
 	st.glyphs = glyphsFor(opts.ASCII)

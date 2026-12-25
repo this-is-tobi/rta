@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/this-is-tobi/rta/internal/textclean"
+	"github.com/this-is-tobi/rta/internal/textclean/glyph"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -44,19 +45,36 @@ func sanitize(v view.View) view.View {
 	return view.MapStrings(v, textclean.Terminal)
 }
 
-// sanitizeFor is sanitize for a view about to be laid out in width cells, whose
-// tabs are the blanks they stand for (spread).
+// clean is v as pretty output under o draws it: with nothing a terminal acts on, spelled out
+// where the terminal reads no UTF-8 (Options.Spell), and with each tab as the blanks it
+// stands for where there is a width to lay it out in (spread).
 //
 // A tab is measured as no cell and drawn as several, so a line holding one was
 // broken for a width it did not have: it ran past the edge, and an interactive
 // pane broke it a second time or left its end off. At no width nothing is
 // broken, and a text is what a pipe is owed byte for byte: a Makefile, or a
-// patch that has to apply.
-func sanitizeFor(v view.View, width int) view.View {
-	if width <= 0 {
-		return sanitize(v)
+// patch that has to apply. The tabs come last, since a character that is spelled
+// out is wider and a stop is counted from what stands before it.
+func (o Options) clean(v view.View) view.View {
+	return view.MapStrings(v, func(s string) string {
+		s = textclean.Terminal(s)
+		if o.Spell {
+			s = spell(s)
+		}
+		if o.Width > 0 {
+			s = spread(s)
+		}
+		return s
+	})
+}
+
+// spell is s in ASCII, but for the dash a cell with nothing in it is drawn as (NoValue),
+// which the drawing says in its own way (charset.Framed).
+func spell(s string) string {
+	if NoValue(s) {
+		return s
 	}
-	return view.MapStrings(v, func(s string) string { return spread(textclean.Terminal(s)) })
+	return glyph.ASCII(s)
 }
 
 // tabStop is how far apart the stops of a tab are. Four is what markdown takes

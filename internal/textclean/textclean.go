@@ -222,7 +222,9 @@ func Deceives(s string) bool {
 // shown as it is can never be mistaken for one shown quoted: every quoted
 // form begins with one, and the quoting is one to one, so no two records
 // are ever shown alike — the property a byte-for-byte judge needs from what
-// the person answering it reads.
+// the person answering it reads. Nor does it hold the escape of a character as
+// text (glyph.HoldsEscape): on a terminal that is written ASCII, the record that
+// has the character itself is drawn so (charset.Shown), and the two were one line.
 //
 // A record that names a host in anything but ASCII is followed by that host's
 // ASCII form, its xn-- name, in parentheses (hostNote): a lookalike host reads
@@ -297,7 +299,7 @@ func CallRecords(records []string) string {
 }
 
 func readsAsItself(s string) bool {
-	return s != "" && s[0] != '"' && utf8.ValidString(s) &&
+	return s != "" && s[0] != '"' && utf8.ValidString(s) && !glyph.HoldsEscape(s) &&
 		!strings.ContainsFunc(s, func(r rune) bool { return r == ' ' || !glyph.Seen(r) })
 }
 

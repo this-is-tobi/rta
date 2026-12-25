@@ -201,6 +201,43 @@ func writeEscape(b *strings.Builder, r rune) {
 	fmt.Fprintf(b, `\u%04x`, r)
 }
 
+// ASCII is s with every character outside ASCII written as Quote escapes one, for a terminal
+// that reads something other than UTF-8 (internal/charset). What is ASCII is left as it is,
+// a backslash too, so it says the same of its own answer.
+func ASCII(s string) string {
+	if !strings.ContainsFunc(s, outsideASCII) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 16)
+	for _, r := range s {
+		if outsideASCII(r) {
+			writeEscape(&b, r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func outsideASCII(r rune) bool { return r > unicode.MaxASCII }
+
+// HoldsEscape reports whether s holds, as text of its own, what a character is written as
+// where it is spelled out: \u and four hex digits. Drawn as it is, such a text is the
+// drawing of another one.
+func HoldsEscape(s string) bool {
+	for {
+		_, after, found := strings.Cut(s, `\u`)
+		if !found {
+			return false
+		}
+		if len(after) >= 4 && strings.Trim(after[:4], "0123456789abcdefABCDEF") == "" {
+			return true
+		}
+		s = after
+	}
+}
+
 // Unquote is the value Quote spelled as s, and ok is false for any s Quote
 // never writes: no quotes around it, an escape JSON has no reading for, a
 // surrogate half with no other half, or a character Quote would have

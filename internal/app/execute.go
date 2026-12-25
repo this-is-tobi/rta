@@ -65,5 +65,5 @@ func versionLine(version, commit string) string {
 func renderUncoded(w io.Writer, root *cobra.Command, err error) {
 	opts := topLevelRenderOptions(root)
 	opts.Format = cli.Pretty
-	_ = cli.RenderError(w, &view.Error{Message: err.Error()}, opts)
+	_ = drawError(w, &view.Error{Message: err.Error()}, opts)
 }
